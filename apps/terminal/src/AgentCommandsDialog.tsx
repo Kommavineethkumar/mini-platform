@@ -14,12 +14,19 @@ export function AgentCommandsDialog(props: { patterns: AgentPattern[]; onSave: (
   const liveList = useRef(list);
   const fields = useRef<{ pattern: string; agent: AgentId | "" }>({ pattern: "", agent: "" });
   const closed = useRef(false);
+  const composing = useRef(false);
+  const [composingText, setComposingText] = useState(false);
+  const updatePattern = (text: string) => {
+    fields.current.pattern = text;
+    setPattern(text);
+    setError(null);
+  };
   const replaceList = (next: AgentPattern[]) => {
     liveList.current = next;
     setList(next);
   };
   const close = (save = false) => {
-    if (closed.current) return;
+    if (closed.current || (save && composing.current)) return;
     closed.current = true;
     if (save) props.onSave(liveList.current);
     props.onClose();
@@ -27,7 +34,7 @@ export function AgentCommandsDialog(props: { patterns: AgentPattern[]; onSave: (
 
   const add = () => {
     const text = fields.current.pattern.trim();
-    if (closed.current || !text) return;
+    if (closed.current || composing.current || !text) return;
     const current = liveList.current;
     const why = patternError(text)
       ?? (current.some((p) => p.pattern === text) ? "This pattern is already in the list." : null)
@@ -44,7 +51,7 @@ export function AgentCommandsDialog(props: { patterns: AgentPattern[]; onSave: (
     <Dialog title="Also treat these commands as agents" width={560}
       sub="Terminal already recognises Claude Code, Codex, Gemini CLI and other well-known coding agents. Add one it does not know by typing how its command starts, such as my-agent. Use * for any text and ? for any one character; the pattern then has to match the whole command."
       onClose={() => close()}
-      footer={<><span style={{ flex: 1 }} /><Button onClick={() => close()}>Cancel</Button><Button kind="primary" onClick={() => close(true)}>Save</Button></>}
+      footer={<><span style={{ flex: 1 }} /><Button onClick={() => close()}>Cancel</Button><Button kind="primary" disabled={composingText} onClick={() => close(true)}>Save</Button></>}
     >
       <div class="plist">
         {list.map((p) => (
@@ -59,7 +66,13 @@ export function AgentCommandsDialog(props: { patterns: AgentPattern[]; onSave: (
       <form class="pform agadd" onSubmit={(e) => { e.preventDefault(); add(); }}>
         <label class="pfield"><span>Command pattern</span>
           <input class="inp" spellcheck={false} value={pattern} placeholder="my-agent" aria-invalid={error ? "true" : undefined}
-            onInput={(e) => { fields.current.pattern = e.currentTarget.value; setPattern(fields.current.pattern); setError(null); }} />
+            onInput={(e) => updatePattern(e.currentTarget.value)}
+            onCompositionStart={() => { composing.current = true; setComposingText(true); }}
+            onCompositionEnd={(e) => {
+              composing.current = false;
+              setComposingText(false);
+              updatePattern(e.currentTarget.value);
+            }} />
         </label>
         <label class="pfield"><span>Treat as</span>
           <select class="inp" value={agent} onChange={(e) => {
@@ -71,7 +84,7 @@ export function AgentCommandsDialog(props: { patterns: AgentPattern[]; onSave: (
           </select>
         </label>
         <ErrorNote error={error} />
-        <div><Button type="submit" disabled={!pattern.trim()}>Add</Button></div>
+        <div><Button type="submit" disabled={composingText || !pattern.trim()}>Add</Button></div>
       </form>
     </Dialog>
   );
