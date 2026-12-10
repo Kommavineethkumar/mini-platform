@@ -54,6 +54,8 @@ mod auto_mac_ui;
 mod lift;
 #[cfg(target_os = "macos")]
 mod macos;
+#[cfg(target_os = "macos")]
+mod touch_id;
 #[cfg(target_os = "linux")]
 mod auto_gtk;
 #[cfg(target_os = "linux")]

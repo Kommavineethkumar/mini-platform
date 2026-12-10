@@ -28,6 +28,7 @@ pub fn router(state: S) -> Router {
         .route("/api/v1/data-protection/passphrase", put(set_passphrase).delete(remove_passphrase))
         .route("/api/v1/data-protection/lock", post(lock_now))
         .route("/api/v1/data-protection/auto-lock", put(auto_lock_put))
+        .route("/api/v1/data-protection/touch-id", put(touch_id_put))
         .route("/api/v1/data-protection/migrate", post(migrate_now))
         .route("/api/v1/data-protection/erase", post(erase))
         .route("/api/v1/data-protection/sealed", get(sealed_list))
@@ -80,7 +81,19 @@ async fn setup(State(s): State<S>, c: Caller, Json(b): Json<Value>) -> ApiResult
 async fn unlock(State(s): State<S>, c: Caller, Json(b): Json<Value>) -> ApiResult<Json<Value>> {
     c.need_shell()?;
     let st = s.clone();
-    let out: Value = if b["retryOs"].as_bool() == Some(true) {
+    let out: Value = if b["touchId"].as_bool() == Some(true) {
+        // Touch ID stands in for the passphrase only where the key is already in the OS keychain and the person locked Mini
+        // on purpose; the prompt is shown here, so a page cannot skip it.
+        dp_blocking(move || {
+            if !st.protection.locked_by_user_with_os_slot() {
+                return Err(MiniError::new(ErrorCode::Conflict, "Touch ID can open Mini only after you locked it and while its key is in the keychain.").with_detail(json!({ "reason": "touch_id_unavailable" })));
+            }
+            let gate = crate::biometric::installed();
+            crate::biometric::require_with(gate.as_deref(), crate::biometric::enabled(&st.store), "unlock Mini")?;
+            st.protection.retry_os(&st.store).map(|_| json!({}))
+        })
+        .await?
+    } else if b["retryOs"].as_bool() == Some(true) {
         dp_blocking(move || st.protection.retry_os(&st.store).map(|_| json!({}))).await?
     } else if let Some(k) = b["recoveryKey"].as_str().map(String::from) {
         match dp_blocking({
@@ -182,6 +195,28 @@ async fn auto_lock_put(State(s): State<S>, c: Caller, Json(b): Json<Value>) -> A
         s.store.setting_set("privacy.autoLock.onSleep", &json!(on))?;
     }
     s.emit(Event::new("dataProtection.changed", json!({ "autoLock": true })));
+    Ok(Json(s.protection.status(&s.store)))
+}
+
+/// `{enabled: bool}`: turn the Touch ID confirmation on or off. Either way the owner proves who they are first, so a page
+/// cannot switch a protection off (or claim it works) by itself. Needs a computer that can ask.
+async fn touch_id_put(State(s): State<S>, c: Caller, Json(b): Json<Value>) -> ApiResult<Json<Value>> {
+    c.need_shell()?;
+    let on = b["enabled"].as_bool().ok_or_else(|| err(ErrorCode::InvalidInput, "enabled is true or false."))?;
+    let st = s.clone();
+    dp_blocking(move || {
+        let was = crate::biometric::enabled(&st.store);
+        if on != was {
+            let gate = crate::biometric::installed();
+            // `require_with(.., true, ..)`: the setting is not on yet when turning it on, and turning it off must ask too.
+            crate::biometric::require_with(gate.as_deref(), true, if on { "turn on Touch ID for Mini" } else { "turn off Touch ID for Mini" })?;
+            st.store.setting_set(crate::biometric::SETTING, &json!(on))?;
+        }
+        Ok(json!({}))
+    })
+    .await?;
+    s.log(&Actor::User, None, "dataProtection.touchId", None, if on { "Touch ID turned on" } else { "Touch ID turned off" }.to_string(), "ok", json!({ "enabled": on }), None, None);
+    s.emit(Event::new("dataProtection.changed", json!({ "touchId": on })));
     Ok(Json(s.protection.status(&s.store)))
 }
 

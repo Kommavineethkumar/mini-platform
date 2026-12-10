@@ -114,6 +114,11 @@ define_class!(
             self.post(UserEvent::Menu(MenuAction::Shortcuts));
         }
 
+        #[unsafe(method(miniCheckUpdates:))]
+        fn check_updates(&self, _sender: Option<&AnyObject>) {
+            self.post(UserEvent::Menu(MenuAction::CheckUpdates));
+        }
+
         #[unsafe(method(miniDiagnostics:))]
         fn diagnostics(&self, _sender: Option<&AnyObject>) {
             self.post(UserEvent::Menu(MenuAction::Diagnostics));
@@ -454,6 +459,7 @@ pub fn install(mtm: MainThreadMarker, proxy: EventLoopProxy<UserEvent>, app_name
     services_menu.setAutoenablesItems(true);
     let mini_items = [
         item(mtm, &format!("About {app_name}"), Some(sel!(orderFrontStandardAboutPanel:)), "", none, None),
+        item(mtm, "Check for Updates…", Some(sel!(miniCheckUpdates:)), "", none, Some(t)),
         sep(),
         item(mtm, "Settings…", Some(sel!(miniSettings:)), ",", cmd, Some(t)),
         item(mtm, "Keyboard Shortcuts", Some(sel!(miniShortcuts:)), "/", cmd, Some(t)),
