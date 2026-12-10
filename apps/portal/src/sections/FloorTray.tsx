@@ -48,7 +48,7 @@ export function DryRunDots({ counts, label }: { counts: DryRunCounts; label: str
 
 /** The dots a room shows for a dry run on it, or nothing. */
 export function RoomDryRun({ roomId, result }: { roomId: string; result?: TeamDryRun | null }) {
-  if (!result || result.kind !== "counted" || result.team.id !== roomId) return null;
+  if (result?.kind !== "counted" || result.team.id !== roomId) return null;
   return <DryRunDots counts={result.counts} label={roomDryRunLabel(result)} />;
 }
 
