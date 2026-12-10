@@ -33,6 +33,7 @@ export * from "./widgets";
 export * from "./connection";
 export * from "./codeInput";
 export * from "./statePanel";
+export * from "./pending";
 export * from "./scrollEdge";
 export * from "./cutTip";
 export * from "./stepper";
