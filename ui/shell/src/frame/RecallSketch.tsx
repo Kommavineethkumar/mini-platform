@@ -1,6 +1,7 @@
 // Half-remembered, the sketch (labs.recall; docs/design/mini-vision/command.html#recall): "Sketch where it was" in the
 // clue form (frame/RecallClue.tsx). A miniature screen of three columns and a dock: place the question mark where the
-// thing stood and the apps you remember around it, then say what it was and roughly when. The list under it is the
+// thing stood and the apps you remember around it, then say what it was, roughly when and who (you, the Agent or the app
+// that sent it). The list under it is the
 // things from the layout record that fit (state/recallSketch.ts `sketchRecall`), each saying which clues it fit and which
 // it missed. Every clue starts as a maybe; S, or pressing it in the How sure row, makes it sure, and a sure clue leaves
 // out things that miss it. "Not it" hides a result for this sketch; when nothing is left, one press loosens the clue
@@ -17,10 +18,11 @@ import { RECALL_WHEN_CHIPS, recallChoices, recallWhen, type RecallEntry } from "
 import { recallAppName, recallRecord } from "../state/layoutRecallStore";
 import { paneLabel, viewsOf } from "../state/recallMatch";
 import {
-  SKETCH_CELLS, SKETCH_DOCK, SKETCH_KINDS, cellWords, clearCell, emptySketch, placeNear, placeThing, setKind, setSketchLevel, setWhen, sketchClueName,
+  SKETCH_CELLS, SKETCH_DOCK, SKETCH_KINDS, cellWords, clearCell, emptySketch, placeNear, placeThing, setKind, setSketchLevel, setWhen, setWho, sketchClueName,
   sketchFromQuery, sketchHasClue, sketchKey, sketchKeys, sketchLevel, sketchLine, sketchRecall, weakestSketchClue, whenChip,
   type Sketch, type SketchCell, type SketchHit, type SketchKind,
 } from "../state/recallSketch";
+import { whoChoices, whoLabel } from "../state/recallWho";
 import { ChipGroup } from "./RecallClue";
 import { RECALL_HERE } from "./recallCommands";
 
@@ -46,7 +48,10 @@ export function RecallSketch({ seed, onOpen }: { seed: string; onOpen: (ref: str
   const now = useMemo(() => Date.now(), []);
   const record = useMemo(() => recallRecord(now), [now]);
   const choices = useMemo(() => recallChoices(record, recallAppName), [record]);
-  const [sketch, setSketch] = useState<Sketch>(() => sketchFromQuery(seed, choices.apps, now) ?? emptySketch);
+  // Who: Me, then the Agent and the apps that sent or handed over something kept in the record (state/recallWho.ts).
+  const senderName = (id: string) => choices.apps.find((a) => a.id === id)?.name ?? recallAppName(id, "");
+  const who = useMemo(() => whoChoices(record.entries).map((id) => ({ id, label: whoLabel(id, senderName), name: senderName(id) })), [record]);
+  const [sketch, setSketch] = useState<Sketch>(() => sketchFromQuery(seed, choices.apps, now, who) ?? emptySketch);
   // What a press on the screen puts there: the thing, or an app (the first one seen, once the thing is placed).
   const [brush, setBrush] = useState<string>(THING);
   const [at, setAt] = useState<SketchCell>(0);
@@ -92,6 +97,7 @@ export function RecallSketch({ seed, onOpen }: { seed: string; onOpen: (ref: str
 
   const flip = (key: string) => setSketch((s) => setSketchLevel(s, key, sketchLevel(s, key) === "sure" ? "maybe" : "sure"));
   const pickKind = (id: string) => setSketch((s) => setKind(s, s.kind === id ? undefined : (id as SketchKind)));
+  const pickWho = (id: string) => setSketch((s) => setWho(s, s.who === id ? undefined : id));
   const pickWhen = (id: string) => setSketch((s) => {
     if (s.when && (s.when.chip ?? `typed`) === id) return setWhen(s, undefined);
     const chip = RECALL_WHEN_CHIPS.find((w) => w.id === id);
@@ -176,6 +182,8 @@ export function RecallSketch({ seed, onOpen }: { seed: string; onOpen: (ref: str
           onLevel={() => flip(sketchKey.kind)} levelOf={() => sketchLevel(sketch, sketchKey.kind)} />
         <ChipGroup id="rsk-when" label="Roughly when" chips={[...typedWhen, ...RECALL_WHEN_CHIPS]} picked={sketch.when ? [sketch.when.chip ?? "typed"] : []} onPick={pickWhen}
           onLevel={() => flip(sketchKey.when)} levelOf={() => sketchLevel(sketch, sketchKey.when)} />
+        <ChipGroup id="rsk-who" label="Who" chips={who} picked={sketch.who ? [sketch.who] : []} onPick={pickWho}
+          onLevel={() => flip(sketchKey.who)} levelOf={() => sketchLevel(sketch, sketchKey.who)} />
         {keys.length > 0 && <ChipGroup id="rsk-sure" label="How sure"
           chips={keys.map((k) => ({ id: k, label: clueName(k), level: sketchLevel(sketch, k), aria: `Sure about ${clueName(k)}` }))}
           picked={keys.filter((k) => sketchLevel(sketch, k) === "sure")} onPick={flip} />}

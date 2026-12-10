@@ -8,7 +8,7 @@ import { DEFAULT_SETTINGS, type Settings, type Tab } from "../core/types";
 
 const settings = signal<Settings>({ ...DEFAULT_SETTINGS });
 vi.mock("../state", () => ({ settings }));
-const { cuts, privateCuts } = await import("../xrayCutsState");
+const { cuts, privateCuts, paused, privatePaused } = await import("../xrayCutsState");
 const { CutMark, cutMarkLabel } = await import("./CutMark");
 
 const tab = (url: string, isPrivate = false): Tab => ({ id: "t1", url, title: "", pinned: false, private: isPrivate, agent: false, lastActive: 0 }) as Tab;
@@ -18,6 +18,8 @@ beforeEach(() => {
   settings.value = { ...DEFAULT_SETTINGS, labsXray: true };
   cuts.value = { "news.test": ["ads.test", "px.test"] };
   privateCuts.value = { "news.test": ["more.test"] };
+  paused.value = [];
+  privatePaused.value = [];
 });
 afterEach(() => { render(null, root); root.remove(); });
 
@@ -49,5 +51,17 @@ describe("X-ray cut mark in the address field", () => {
     await act(() => render(h(CutMark, { tab: tab("https://news.test/"), onOpen: () => {} }), root));
     expect(mark()).toBeNull();
     expect(cutMarkLabel(1, "a.test")).toBe("1 site cut on a.test. Site information");
+  });
+
+  it("strikes the shield through while this site's cuts are paused; a private pause shows only in a private tab", async () => {
+    paused.value = ["news.test"];
+    await act(() => render(h(CutMark, { tab: tab("https://news.test/"), onOpen: () => {} }), root));
+    expect(mark()?.getAttribute("aria-label")).toBe("2 sites cut on news.test, paused. Site information");
+    expect(mark()?.querySelector(".ask-mark-p.no")).not.toBeNull();
+    await act(() => { paused.value = []; privatePaused.value = ["news.test"]; });
+    expect(mark()?.getAttribute("aria-label")).toBe("2 sites cut on news.test. Site information");
+    expect(mark()?.querySelector(".ask-mark-p.no")).toBeNull();
+    await act(() => render(h(CutMark, { tab: tab("https://news.test/", true), onOpen: () => {} }), root));
+    expect(mark()?.getAttribute("aria-label")).toBe("3 sites cut on news.test, paused. Site information");
   });
 });

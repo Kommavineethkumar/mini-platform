@@ -3,7 +3,7 @@
 // remember (the question mark) and the apps they remember around it, then adds what it was (a page, a PDF, a note…) and
 // roughly when. Mini matches the sketch against the layout record already kept on this device (state/layoutRecall.ts):
 // every view that could be the thing is scored by where it stood on the screen, which apps stood beside it and on which
-// side, what kind of thing it was, and when. Each clue is a maybe (it only changes the order) until the person marks it
+// side, what kind of thing it was, when, and who put it on screen (you, the Agent or another app; state/recallWho.ts). Each clue is a maybe (it only changes the order) until the person marks it
 // sure (then a view that misses it leaves the list), and each result says which clues it fit and which it missed.
 //
 // Nothing new is recorded and nothing leaves the device: a result only opens that one view again, beside the pane you are
@@ -11,6 +11,7 @@
 import { whenWindow, type RecallEntry, type RecallRecord, type RecallView, type RecallWhenChip } from "./layoutRecall";
 import { SIDE_WORDS, WANT_WORDS, readBesideQuery, sideFit, sideOf, thingLabel, type BesideSide } from "./recallBeside";
 import { FUZZY_MIN, bestFacet, describeWhen, timeFit, viewFacets, viewsOf, wordFit, type TimeSpec } from "./recallMatch";
+import { readWho, whoFit, whoLabel, whoMiss, whoOf, whoPhrase, type WhoClue } from "./recallWho";
 
 type AppName = (appId: string, recorded: string) => string;
 const keepName: AppName = (_a, r) => r;
@@ -46,18 +47,20 @@ export interface Sketch {
   near: readonly SketchNear[];
   kind?: SketchKind;
   when?: SketchWhen;
+  /** Who put it on screen: the person ("me") or the app that sent or handed it over (state/recallWho.ts). */
+  who?: WhoClue;
   /** The clues marked sure (`sketchKey` values); every other placed clue is a maybe. */
   sure?: readonly string[];
 }
 export const emptySketch: Sketch = { thing: 0, near: [] };
 
 /** The key a clue's level is kept under. */
-export const sketchKey = { near: (cell: SketchCell) => `near:${cell}`, kind: "kind", when: "when", place: "place" } as const;
+export const sketchKey = { near: (cell: SketchCell) => `near:${cell}`, kind: "kind", when: "when", who: "who", place: "place" } as const;
 export const sketchLevel = (s: Sketch, key: string): "sure" | "maybe" => (s.sure?.includes(key) ? "sure" : "maybe");
 
 /** The clue keys the sketch holds (the place of the thing counts only beside another clue). */
 export function sketchKeys(s: Sketch): string[] {
-  return [...(s.kind ? [sketchKey.kind] : []), ...s.near.map((n) => sketchKey.near(n.cell)), ...(s.when ? [sketchKey.when] : [])];
+  return [...(s.kind ? [sketchKey.kind] : []), ...s.near.map((n) => sketchKey.near(n.cell)), ...(s.when ? [sketchKey.when] : []), ...(s.who ? [sketchKey.who] : [])];
 }
 /** Does the sketch say anything to search by? The thing's place alone does not. */
 export const sketchHasClue = (s: Sketch): boolean => sketchKeys(s).length > 0;
@@ -98,6 +101,10 @@ export function setKind(s: Sketch, kind: SketchKind | undefined): Sketch {
 export function setWhen(s: Sketch, when: SketchWhen | undefined): Sketch {
   const { when: _w, ...rest } = s;
   return pruneSure(when ? { ...rest, when } : rest);
+}
+export function setWho(s: Sketch, who: WhoClue | undefined): Sketch {
+  const { who: _w, ...rest } = s;
+  return pruneSure(who ? { ...rest, who } : rest);
 }
 /** A "Roughly when" chip as a window, read at `now`. */
 export function whenChip(chip: RecallWhenChip, label: string, now: number): SketchWhen {
@@ -166,7 +173,8 @@ const lower = (s: string) => s.charAt(0).toLowerCase() + s.slice(1);
 
 /**
  * The things a sketch points to, best first, one per distinct thing (its best-fitting moment, the newest on a tie).
- * Clues: what it was (1), each app placed around it (1, times how well its side fits), roughly when (1), and where the
+ * Clues: what it was (1), each app placed around it (1, times how well its side fits), roughly when (1), who put it on
+ * screen (1; a view from a layout recorded before who was kept fits half, and never a sure who), and where the
  * thing stood on the screen (half a clue, only beside another). A sure clue leaves out a view that misses it: a sure app
  * must have stood on the drawn side, a sure kind must fit, a sure time must hold. A view needs `FUZZY_MIN` to show.
  */
@@ -186,6 +194,7 @@ export function sketchRecall(r: RecallRecord, s: Sketch, now: number, o: { limit
       if (o.hidden?.has(key)) continue;
       let sum = 0, weight = 0, at = e.until;
       const fits: string[] = [], sureFits: string[] = [], misses: string[] = [], sides: string[] = [];
+      let whoNote = "";
       if (s.kind) {
         const label = SKETCH_KINDS.find((x) => x.id === s.kind)?.label ?? s.kind;
         const f = kindFit(v, s.kind, appName);
@@ -227,6 +236,18 @@ export function sketchRecall(r: RecallRecord, s: Sketch, now: number, o: { limit
         if (tf.fit >= 1) (sure.has(sketchKey.when) ? sureFits : fits).push(label);
         else misses.push(tf.fit > 0 ? `close to ${label}` : `not ${label}`);
       }
+      if (s.who) {
+        const wf = whoFit(e, v, s.who);
+        if (sure.has(sketchKey.who) && wf < 1) continue;
+        sum += wf; weight += 1;
+        const name = (id: string) => appName(id, "");
+        if (wf >= 1) {
+          (sure.has(sketchKey.who) ? sureFits : fits).push(whoPhrase(s.who, name));
+          // A maybe who that fits is said in the reason ("…, from the Agent"); a sure one is said under Sure.
+          if (!sure.has(sketchKey.who)) whoNote = whoPhrase(s.who, name);
+        }
+        else misses.push(whoMiss(whoOf(e, v), s.who, name));
+      }
       const pf = placeFit(s.thing, placeOf(e, a));
       sum += pf * 0.5; weight += 0.5;
       if (pf <= 0.5) misses.push(`not ${cellWords(s.thing)}`);
@@ -234,7 +255,7 @@ export function sketchRecall(r: RecallRecord, s: Sketch, now: number, o: { limit
       if (score < FUZZY_MIN) continue;
       const prev = best.get(key);
       if (prev && prev.score >= score) continue;
-      const reason = [...sides, describeWhen(at, now, o.locale)].join(", ");
+      const reason = [...sides, describeWhen(at, now, o.locale), whoNote].filter(Boolean).join(", ");
       best.set(key, { entry: e, index: a, view: v, label: thingLabel(v, appName), reason, sure: sureFits, misses, score, at, key });
     }
   }
@@ -250,6 +271,8 @@ export function sketchLine(h: Pick<SketchHit, "reason" | "sure" | "misses">): st
 export function sketchClueName(s: Sketch, key: string, appName: (appId: string) => string = (id) => id): string {
   if (key === sketchKey.kind) return SKETCH_KINDS.find((k) => k.id === s.kind)?.label ?? "";
   if (key === sketchKey.when) return s.when?.label ?? "";
+  // An id given back as its own name is an app that is not installed: whoLabel names it by its id's last part.
+  if (key === sketchKey.who) return s.who ? whoLabel(s.who, (id) => { const n = appName(id); return n === id ? "" : n; }) : "";
   const n = s.near.find((x) => sketchKey.near(x.cell) === key);
   return n ? `${appName(n.appId)}, ${cellWords(n.cell)}` : "";
 }
@@ -259,6 +282,7 @@ export function loosenSketchClue(s: Sketch, key: string): Sketch {
   if (sketchLevel(s, key) === "sure") return setSketchLevel(s, key, "maybe");
   if (key === sketchKey.kind) return setKind(s, undefined);
   if (key === sketchKey.when) return setWhen(s, undefined);
+  if (key === sketchKey.who) return setWho(s, undefined);
   const cell = Number(key.slice("near:".length)) as SketchCell;
   return clearCell(s, cell);
 }
@@ -291,20 +315,32 @@ export function weakestSketchClue(r: RecallRecord, s: Sketch, now: number, o: { 
  * yesterday") seed its level as if S had been pressed: what it was, the neighbour and the time each start sure when typed
  * so, else as maybes. A neighbour typed only as "beside" stays a maybe, because a sure app in the sketch must stand on the
  * side drawn and "beside" names no side.
+ *
+ * Who (`senders`, the who choices with their names): "from the Agent", "the Agent sent", "I opened it myself" seed the
+ * Who row, sure when typed so ("definitely from the Agent"). Those words are taken out before the rest is read, so the
+ * sender is never read as the neighbour. Who alone, with no neighbour, still starts a sketch (with what it was, if typed).
  */
-export function sketchFromQuery(query: string, apps: readonly { id: string; name: string }[], now: number): Sketch | null {
-  const read = readBesideQuery(query, now);
-  if (!read) return null;
+export function sketchFromQuery(query: string, apps: readonly { id: string; name: string }[], now: number, senders: readonly { id: string; name: string }[] = []): Sketch | null {
+  const typedWho = senders.length ? readWho(query, senders) : null;
+  const whoOnly = (): Sketch | null => {
+    if (!typedWho) return null;
+    const words = typedWho.rest.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+    const kind = SKETCH_KINDS.find((k) => words.some((w) => k.words.includes(w)))?.id;
+    return { thing: 0, near: [], ...(kind ? { kind } : {}), who: typedWho.who, ...(typedWho.sure ? { sure: [sketchKey.who] } : {}) };
+  };
+  const read = readBesideQuery(typedWho ? typedWho.rest : query, now);
+  if (!read) return whoOnly();
   const { clue, time, levels } = read;
   const app = apps.map((x) => ({ x, fit: Math.max(0, ...clue.near.map((w) => Math.max(...x.name.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean).map((n) => wordFit(w, n)), 0))) }))
     .filter((y) => y.fit >= 0.75).sort((p, q) => q.fit - p.fit)[0]?.x;
-  if (!app) return null;
+  if (!app) return whoOnly();
   const [thing, cell]: [SketchCell, SketchCell] = clue.side === "right" ? [1, 0] : clue.side === "below" ? [SKETCH_DOCK, 0] : clue.side === "above" ? [0, SKETCH_DOCK] : [0, 1];
   const kind = SKETCH_KINDS.find((k) => clue.thing.some((w) => k.words.includes(w)))?.id;
   const sure = [
     ...(kind && levels.get("thing") === "sure" ? [sketchKey.kind] : []),
     ...(clue.side !== "beside" && levels.get("near") === "sure" ? [sketchKey.near(cell)] : []),
     ...(time && levels.get("time") === "sure" ? [sketchKey.when] : []),
+    ...(typedWho?.sure ? [sketchKey.who] : []),
   ];
-  return { thing, near: [{ cell, appId: app.id }], ...(kind ? { kind } : {}), ...(time ? { when: { ...time } } : {}), ...(sure.length ? { sure } : {}) };
+  return { thing, near: [{ cell, appId: app.id }], ...(kind ? { kind } : {}), ...(time ? { when: { ...time } } : {}), ...(typedWho ? { who: typedWho.who } : {}), ...(sure.length ? { sure } : {}) };
 }

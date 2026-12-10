@@ -3120,6 +3120,8 @@ export class Controller {
     // The hallway (round twenty-four): every Room reads it, so nothing is brought into it.
     if (isHallway(room.id)) return fail(HALLWAY_REFUSAL);
     if (stop.kind === "results") return await this.bringResultsAcross(run, stop, room, say, fail);
+    // Round thirty-five: a note in Notes is never brought across; the one way is to ask in its Room.
+    if (stop.kind === "notes") return fail("A note in Notes is not brought across. Ask in its room instead.");
     const ctx = this.bringContext(run, room);
     say("bringing");
     try {
@@ -3151,7 +3153,7 @@ export class Controller {
     const run = this.state.runs[runId] ?? (await this.store.getRun(runId).catch(() => undefined));
     const stop = cleanStop(run?.steps.find((s) => s.id === stepId)?.customs);
     const room = roomOfContext(run?.context);
-    if (!run || !stop || !room || stop.kind === "results" || stop.room === room.id || isHallway(room.id)) return false;
+    if (!run || !stop || !room || stop.kind === "results" || stop.kind === "notes" || stop.room === room.id || isHallway(room.id)) return false;
     const r = await this.memory.peekAcross(stop.itemId, this.bringContext(run, room), { author: "person", chatId: run.conversationId }).catch((e) => ({ status: "refused" as const, reason: errMessage(e) }));
     if (r.status !== "ok") {
       this.set({ customs: { ...this.state.customs, [stepId]: { state: "failed", text: r.reason } } });

@@ -346,3 +346,35 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
 .narrow .root-switch > svg { display: none; }
 /* biome-ignore lint/style/noDescendingSpecificity: rule order is part of the shipped cascade; reordering was not shown cascade-neutral on this visual release */
 .narrow .toolbar.unified .root-switch .inp, .narrow .root-switch .inp { min-width: 0; max-width: 132px; }
+
+/* ---- the bar knows the pane: a dry run drawn in the pane while the command bar is on one of Files' actions (BarDryRun.tsx).
+   The row it touches is outlined, a new file is a dashed ghost row, and a strip along the bottom (the bar covers the top)
+   says what would happen. Nothing in it can be pressed. */
+.files { position: relative; }
+.file-row.dry-mark { outline: 2px solid var(--accent); outline-offset: -2px; }
+.file-row .dry-old { text-decoration: line-through; color: var(--muted); flex: 0 1 auto; }
+.file-row .dry-name { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink); font-weight: var(--fw-medium); }
+.file-row.dry-ghost { cursor: default; pointer-events: none; border: 2px dashed var(--accent); background: color-mix(in srgb, var(--accent) 8%, transparent); }
+.files .bar-dry {
+  position: absolute; z-index: 3; /* style-ok: above the file list and preview, below kit dialogs and sheets */
+  left: var(--sp-3); right: var(--sp-3); bottom: var(--sp-3); max-height: 45%; overflow: hidden;
+  display: flex; flex-direction: column; gap: var(--sp-1); padding: var(--sp-2) var(--sp-25);
+  border: 2px dashed var(--accent); border-radius: var(--r-lg); background: var(--raised); color: var(--ink); pointer-events: none;
+}
+.files .bar-dry-cap { display: flex; align-items: center; gap: var(--sp-15); min-width: 0; font-size: var(--fs-sm); color: var(--ink2); }
+.files .bar-dry-tag { flex: none; padding: var(--sp-05) var(--sp-15); border-radius: var(--r-pill); background: color-mix(in srgb, var(--accent) 16%, transparent); color: var(--ink); font-size: var(--fs-meta); font-weight: var(--fw-semibold); }
+.files .bar-dry-what { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.files .bar-dry-lines { display: flex; flex-direction: column; gap: var(--sp-05); min-width: 0; }
+.files .bar-dry-line { display: flex; align-items: baseline; gap: var(--sp-15); min-width: 0; padding: 0 var(--sp-1); border-radius: var(--r-xs); }
+.files .bar-dry-line.add { background: var(--ok-wash); }
+.files .bar-dry-line.del { background: var(--danger-wash); }
+.files .bar-dry-sign { flex: none; width: 1ch; font-family: var(--mono); font-size: var(--fs-sm); color: var(--ink2); }
+.files .bar-dry-line code { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: pre; font-family: var(--mono); font-size: var(--fs-sm); color: var(--ink); }
+.files .bar-dry-sub, .files .bar-dry-more { font-size: var(--fs-meta); color: var(--muted); }
+@media (prefers-reduced-motion: no-preference) {
+  :root:not([data-motion="reduced"]) .files :is(.bar-dry, .dry-ghost) { animation: mini-fade var(--dur-base) var(--ease); }
+}
+@media (forced-colors: active) {
+  .files .bar-dry, .file-row.dry-ghost { border-color: Highlight; background: Canvas; color: CanvasText; }
+  .file-row.dry-mark { outline: 2px dashed Highlight; }
+}
