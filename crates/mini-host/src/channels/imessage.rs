@@ -1,7 +1,8 @@
 //! iMessage, through the Mac's own Messages app: incoming messages, and what its tables say of the files
-//! sent with them, are read from Messages' database (`~/Library/Messages/chat.db`, opened read-only; no
-//! file is opened) and replies are sent by asking Messages to send them
-//! (AppleScript, run by `/usr/bin/osascript`). Apple has no API for either, so this is what there is.
+//! sent with them, are read from Messages' database (`~/Library/Messages/chat.db`, opened read-only) and
+//! replies are sent by asking Messages to send them (AppleScript, run by `/usr/bin/osascript`). Apple has
+//! no API for either, so this is what there is. A file is opened only when it is asked for by its id, and
+//! only where Messages keeps what it received (`~/Library/Messages/Attachments`).
 //!
 //! There is no bot: the channel is the owner's own Apple ID. Whoever writes to the owner is seen here, which
 //! is why [`ChannelAdapter::silent_to_strangers`] is true. Reading the database needs Full Disk Access for
@@ -73,6 +74,20 @@ const NEW_FILES: &str = "SELECT j.message_id, a.guid, a.transfer_name, a.mime_ty
      ORDER BY j.message_id, a.ROWID";
 /// What Messages names the stored preview of a link, whether or not it marked it hidden.
 const LINK_PREVIEW: &str = ".pluginPayloadAttachment";
+
+/// Where one file is and how large Messages says it is, by the `guid` of its `attachment` row.
+const ONE_FILE: &str = "SELECT filename, total_bytes FROM attachment WHERE guid = ?1";
+/// What `attachment.filename` starts with when Messages writes it against the home folder, as it does.
+const KEPT_UNDER: &str = "~/Library/Messages/";
+/// The folder, beside the database, that Messages keeps received files in. Nothing outside it is opened.
+const ATTACHMENTS: &str = "Attachments";
+/// The longest id looked up. Messages' are a short prefix and a UUID.
+const MAX_GUID_CHARS: usize = 256;
+
+const NO_SUCH_FILE: &str = "Messages has no such file";
+const NOT_ON_THIS_MAC: &str = "the file is not on this Mac; Messages may not have downloaded it yet";
+const ELSEWHERE: &str = "the file is not where Messages keeps what it receives";
+const UNREADABLE: &str = "could not read the file from Messages";
 
 pub struct IMessage {
     database: PathBuf,
@@ -211,6 +226,72 @@ fn failed(error: rusqlite::Error) -> ChannelError {
         Some(AuthorizationForStatementDenied | CannotOpen | PermissionDenied) => ChannelError::Unauthorized,
         _ => ChannelError::Transient(format!("could not read Messages: {error}")),
     }
+}
+
+fn too_large(max_bytes: u64) -> ChannelError {
+    ChannelError::Transient(format!("the Messages file is larger than {max_bytes} bytes"))
+}
+
+/// The bytes of the file Messages calls `guid`, refusing one longer than `max_bytes`: by what the
+/// database says of it, by what the disk says of it, and again as it is read.
+///
+/// `database` is Messages' own, and the folder it is in is Messages': a path written against the home
+/// folder is read against that folder, and a file is opened only if, with every link followed, it is
+/// inside the `Attachments` folder there. No error says where the file is.
+fn file_bytes(database: &Path, guid: &str, max_bytes: u64) -> Result<Vec<u8>, ChannelError> {
+    use std::io::{ErrorKind, Read};
+    let transient = |message: &str| ChannelError::Transient(message.to_owned());
+    let (filename, declared) = {
+        let connection = open(database)?;
+        let mut statement = match connection.prepare(ONE_FILE) {
+            Ok(statement) => statement,
+            // No attachment table that this can read: the file cannot be found.
+            Err(error) if error.sqlite_error_code() == Some(rusqlite::ffi::ErrorCode::Unknown) => return Err(transient(NO_SUCH_FILE)),
+            Err(error) => return Err(failed(error)),
+        };
+        let found = statement.query_row([guid], |row| Ok((row.get::<_, Option<String>>(0)?, row.get::<_, Option<i64>>(1)?)));
+        match found {
+            Ok(found) => found,
+            Err(rusqlite::Error::QueryReturnedNoRows) => return Err(transient(NO_SUCH_FILE)),
+            Err(error) => return Err(failed(error)),
+        }
+    };
+    if declared.and_then(|bytes| u64::try_from(bytes).ok()).is_some_and(|bytes| bytes > max_bytes) {
+        return Err(too_large(max_bytes));
+    }
+    // No path: Messages knows of the file and has not fetched it (it is still in iCloud).
+    let filename = filename.filter(|filename| !filename.is_empty()).ok_or_else(|| transient(NOT_ON_THIS_MAC))?;
+    let messages = database.parent().ok_or_else(|| transient(ELSEWHERE))?;
+    let path = match filename.strip_prefix(KEPT_UNDER) {
+        Some(rest) => messages.join(rest),
+        None => PathBuf::from(filename),
+    };
+    if !path.is_absolute() {
+        return Err(transient(ELSEWHERE));
+    }
+    let unread = |error: std::io::Error| transient(if error.kind() == ErrorKind::NotFound { NOT_ON_THIS_MAC } else { UNREADABLE });
+    // With `..` and every link resolved, so a path that only looks as if it were inside is seen for what it is.
+    let root = messages.join(ATTACHMENTS).canonicalize().map_err(unread)?;
+    let path = path.canonicalize().map_err(unread)?;
+    if !path.starts_with(&root) {
+        return Err(transient(ELSEWHERE));
+    }
+    // A plain file, asked before it is opened: opening anything else could wait for ever.
+    if !std::fs::symlink_metadata(&path).map_err(unread)?.is_file() {
+        return Err(transient(UNREADABLE));
+    }
+    let file = std::fs::File::open(&path).map_err(unread)?;
+    let size = file.metadata().map_err(unread)?.len();
+    if size > max_bytes {
+        return Err(too_large(max_bytes));
+    }
+    // One byte more than is allowed, so a file that grew since it was measured is caught.
+    let mut bytes = Vec::new();
+    file.take(max_bytes.saturating_add(1)).read_to_end(&mut bytes).map_err(unread)?;
+    if bytes.len() as u64 > max_bytes {
+        return Err(too_large(max_bytes));
+    }
+    Ok(bytes)
 }
 
 fn rows_after(connection: &Connection, cursor: i64) -> Result<(Vec<Row>, i64), ChannelError> {
@@ -427,6 +508,24 @@ impl ChannelAdapter for IMessage {
         })
     }
 
+    /// The file as Messages keeps it on this Mac, found by the id `poll` gave it. Nothing is asked of
+    /// Apple: a file Messages has not downloaded is not fetched for it.
+    fn fetch<'a>(&'a self, _token: &'a str, attachment: &'a Attachment, max_bytes: u64) -> BoxFut<'a, Vec<u8>> {
+        Box::pin(async move {
+            if attachment.size.is_some_and(|size| size > max_bytes) {
+                return Err(too_large(max_bytes));
+            }
+            let guid = attachment.id.clone();
+            if guid.is_empty() || guid.len() > MAX_GUID_CHARS {
+                return Err(ChannelError::Transient("not a Messages file id".into()));
+            }
+            let database = self.database.clone();
+            tokio::task::spawn_blocking(move || file_bytes(&database, &guid, max_bytes))
+                .await
+                .map_err(|_| ChannelError::Transient("reading Messages stopped".into()))?
+        })
+    }
+
     /// Messages cannot be asked to show that somebody is writing.
     fn typing<'a>(&'a self, _token: &'a str, _chat_id: &'a str) -> BoxFut<'a, ()> {
         Box::pin(async { Ok(()) })
@@ -459,7 +558,7 @@ mod tests {
     const DATE_MS: i64 = 1_704_067_200_000;
 
     struct Rig {
-        _dir: tempfile::TempDir,
+        dir: tempfile::TempDir,
         database: Connection,
         adapter: IMessage,
         said: PathBuf,
@@ -471,7 +570,7 @@ mod tests {
         let database = Connection::open(&path).unwrap();
         database.execute_batch(SCHEMA).unwrap();
         let said = dir.path().join("said");
-        Rig { adapter: IMessage::at(path, PathBuf::from("/usr/bin/osascript")), database, said, _dir: dir }
+        Rig { adapter: IMessage::at(path, PathBuf::from("/usr/bin/osascript")), database, said, dir }
     }
 
     impl Rig {
@@ -499,6 +598,28 @@ mod tests {
                 )
                 .unwrap();
             self.database.execute("INSERT INTO message_attachment_join VALUES (?1, ?2)", (message, self.database.last_insert_rowid())).unwrap();
+        }
+
+        /// The folder that stands for `~/Library/Messages`: the one the database is in.
+        fn messages(&self) -> &Path {
+            self.dir.path()
+        }
+
+        /// Put `bytes` where [`Rig::attach`] says the file `guid` is.
+        fn store(&self, guid: &str, name: &str, bytes: &[u8]) {
+            let folder = self.messages().join("Attachments/ab/11").join(guid);
+            std::fs::create_dir_all(&folder).unwrap();
+            std::fs::write(folder.join(name), bytes).unwrap();
+        }
+
+        /// An `attachment` row for `guid` that says the file is at `filename`.
+        fn kept_at(&self, guid: &str, filename: Option<&str>, bytes: i64) {
+            self.database.execute("INSERT INTO attachment (guid, filename, total_bytes) VALUES (?1, ?2, ?3)", (guid, filename, bytes)).unwrap();
+        }
+
+        async fn fetch(&self, guid: &str, max_bytes: u64) -> Result<Vec<u8>, ChannelError> {
+            let file = Attachment { id: guid.into(), ..Default::default() };
+            self.adapter.fetch("", &file, max_bytes).await
         }
 
         async fn poll(&self, cursor: Option<&str>) -> Batch {
@@ -670,6 +791,149 @@ mod tests {
         );
         // Where Messages keeps the file on this Mac is kept nowhere: only its id is.
         assert!(!format!("{:?}", batch.messages).contains("Library"));
+    }
+
+    const TOO_LARGE: &str = "the Messages file is larger than 1024 bytes";
+
+    fn refused(message: &str) -> Result<Vec<u8>, ChannelError> {
+        Err(ChannelError::Transient(message.into()))
+    }
+
+    #[tokio::test]
+    async fn fetch_reads_the_file_messages_keeps_for_the_id() {
+        let rig = rig();
+        rig.row("photo", DIRECT, "text = '\u{fffc}'");
+        rig.attach("at_0_AAAA", "IMG_0001.HEIC", Some("image/heic"), 5, false);
+        rig.store("at_0_AAAA", "IMG_0001.HEIC", b"hello");
+        // As `poll` hands it over, size and all.
+        let batch = rig.poll(Some("0")).await;
+        assert_eq!(rig.adapter.fetch("", &batch.messages[0].attachments[0], 5).await.unwrap(), b"hello");
+        // A path Messages wrote in full, not against the home folder.
+        rig.store("at_0_BBBB", "memo.m4a", b"voice");
+        let whole = rig.messages().join("Attachments/ab/11/at_0_BBBB/memo.m4a");
+        rig.kept_at("at_0_BBBB", whole.to_str(), 5);
+        assert_eq!(rig.fetch("at_0_BBBB", 1024).await.unwrap(), b"voice");
+        // An empty file is a file.
+        rig.store("at_0_CCCC", "empty", b"");
+        rig.kept_at("at_0_CCCC", Some("~/Library/Messages/Attachments/ab/11/at_0_CCCC/empty"), 0);
+        assert_eq!(rig.fetch("at_0_CCCC", 1024).await.unwrap(), b"");
+    }
+
+    #[tokio::test]
+    async fn a_file_larger_than_the_cap_is_refused_however_it_is_found_out() {
+        let rig = rig();
+        rig.row("big", DIRECT, "text = '\u{fffc}'");
+        // The message said so: the database is not read, which here does not even have the row.
+        let said = Attachment { size: Some(1025), id: "at_0_NONE".into(), ..Default::default() };
+        assert_eq!(rig.adapter.fetch("", &said, 1024).await, refused(TOO_LARGE));
+        // The database says so: the file, which is small, is not opened.
+        rig.attach("at_0_AAAA", "a.bin", None, 1025, false);
+        rig.store("at_0_AAAA", "a.bin", b"small");
+        assert_eq!(rig.fetch("at_0_AAAA", 1024).await, refused(TOO_LARGE));
+        // The database says less than the truth, or nothing: the disk says so.
+        for (guid, declared) in [("at_0_BBBB", 5), ("at_0_CCCC", 0), ("at_0_DDDD", -1)] {
+            rig.attach(guid, "b.bin", None, declared, false);
+            rig.store(guid, "b.bin", &[0; 1025]);
+            assert_eq!(rig.fetch(guid, 1024).await, refused(TOO_LARGE), "{guid}");
+            // Exactly the cap is allowed.
+            assert_eq!(rig.fetch(guid, 1025).await.unwrap().len(), 1025);
+        }
+    }
+
+    #[tokio::test]
+    async fn a_file_messages_does_not_have_is_a_clear_error() {
+        let rig = rig();
+        rig.row("photo", DIRECT, "text = '\u{fffc}'");
+        // Not an id, and an id Messages does not know.
+        assert_eq!(rig.fetch("", 1024).await, refused("not a Messages file id"));
+        assert_eq!(rig.fetch(&"a".repeat(MAX_GUID_CHARS + 1), 1024).await, refused("not a Messages file id"));
+        assert_eq!(rig.fetch("at_0_NONE", 1024).await, refused(NO_SUCH_FILE));
+        assert_eq!(rig.fetch("' OR 1=1 --", 1024).await, refused(NO_SUCH_FILE));
+        // Known, and not downloaded: no path, an empty one, or a path with nothing at it.
+        rig.kept_at("at_0_AAAA", None, 2048);
+        rig.kept_at("at_0_BBBB", Some(""), 2048);
+        rig.attach("at_0_CCCC", "IMG_0001.HEIC", Some("image/heic"), 2048, false);
+        for guid in ["at_0_AAAA", "at_0_BBBB", "at_0_CCCC"] {
+            assert_eq!(rig.fetch(guid, 4096).await, refused(NOT_ON_THIS_MAC), "{guid}");
+        }
+        // A folder is not a file.
+        rig.store("at_0_DDDD", "inside", b"x");
+        rig.kept_at("at_0_DDDD", Some("~/Library/Messages/Attachments/ab/11/at_0_DDDD"), 1);
+        assert_eq!(rig.fetch("at_0_DDDD", 1024).await, refused(UNREADABLE));
+        // A database with no attachment table, and no database.
+        rig.database.execute_batch("DROP TABLE message_attachment_join; DROP TABLE attachment;").unwrap();
+        assert_eq!(rig.fetch("at_0_CCCC", 4096).await, refused(NO_SUCH_FILE));
+        let nowhere = IMessage::at(rig.messages().join("missing/chat.db"), PathBuf::from("/usr/bin/osascript"));
+        let file = Attachment { id: "at_0_CCCC".into(), ..Default::default() };
+        assert_eq!(nowhere.fetch("", &file, 1024).await, Err(ChannelError::Unauthorized));
+    }
+
+    #[tokio::test]
+    async fn only_a_file_inside_messages_attachments_is_opened() {
+        let rig = rig();
+        rig.store("at_0_AAAA", "in.txt", b"inside");
+        // Files that are there to be read, beside the folder and outside it.
+        std::fs::write(rig.messages().join("secret.txt"), b"outside").unwrap();
+        std::fs::create_dir_all(rig.messages().join("Attachments-old")).unwrap();
+        std::fs::write(rig.messages().join("Attachments-old/x"), b"outside").unwrap();
+        let outside = rig.messages().join("secret.txt");
+        let dotted = rig.messages().join("Attachments/../secret.txt");
+        let paths = [
+            "~/Library/Messages/secret.txt",
+            "~/Library/Messages/chat.db",
+            "~/Library/Messages/Attachments/../secret.txt",
+            "~/Library/Messages/Attachments/ab/11/at_0_AAAA/../../../../secret.txt",
+            "~/Library/Messages/Attachments-old/x",
+            "/etc/hosts",
+            "Attachments/ab/11/at_0_AAAA/in.txt",
+            "secret.txt",
+            "~other/Library/Messages/Attachments/ab/11/at_0_AAAA/in.txt",
+            "~/secret.txt",
+            outside.to_str().unwrap(),
+            dotted.to_str().unwrap(),
+        ];
+        for (n, path) in paths.iter().enumerate() {
+            let guid = format!("at_{n}_OUT");
+            rig.kept_at(&guid, Some(path), 7);
+            assert_eq!(rig.fetch(&guid, 1024).await, refused(ELSEWHERE), "{path}");
+        }
+        // A link inside the folder to a file outside it is followed before it is judged.
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink(&outside, rig.messages().join("Attachments/ab/11/at_0_AAAA/link.txt")).unwrap();
+            rig.kept_at("at_0_LINK", Some("~/Library/Messages/Attachments/ab/11/at_0_AAAA/link.txt"), 7);
+            assert_eq!(rig.fetch("at_0_LINK", 1024).await, refused(ELSEWHERE));
+            // And one that stays inside is read.
+            let inside = rig.messages().join("Attachments/ab/11/at_0_AAAA/in.txt");
+            std::os::unix::fs::symlink(inside, rig.messages().join("Attachments/ab/11/at_0_AAAA/same.txt")).unwrap();
+            rig.kept_at("at_0_SAME", Some("~/Library/Messages/Attachments/ab/11/at_0_AAAA/same.txt"), 6);
+            assert_eq!(rig.fetch("at_0_SAME", 1024).await.unwrap(), b"inside");
+        }
+        // The folder itself is inside, and is not a file.
+        rig.kept_at("at_0_ROOT", Some("~/Library/Messages/Attachments"), 7);
+        assert_eq!(rig.fetch("at_0_ROOT", 1024).await, refused(UNREADABLE));
+        // `..` that comes back inside is inside.
+        rig.kept_at("at_0_BACK", Some("~/Library/Messages/Attachments/ab/../ab/11/at_0_AAAA/in.txt"), 6);
+        assert_eq!(rig.fetch("at_0_BACK", 1024).await.unwrap(), b"inside");
+    }
+
+    #[tokio::test]
+    async fn no_fetch_error_says_where_a_file_is() {
+        let rig = rig();
+        rig.store("at_0_AAAA", "big.bin", &[0; 2048]);
+        rig.kept_at("at_0_AAAA", Some("~/Library/Messages/Attachments/ab/11/at_0_AAAA/big.bin"), 0);
+        rig.kept_at("at_0_BBBB", Some("~/Library/Messages/Attachments/ab/11/at_0_BBBB/gone.bin"), 0);
+        rig.kept_at("at_0_CCCC", Some("/etc/hosts"), 0);
+        rig.kept_at("at_0_DDDD", Some("~/Library/Messages/Attachments/ab"), 0);
+        let here = rig.messages().to_str().unwrap().to_owned();
+        for guid in ["at_0_AAAA", "at_0_BBBB", "at_0_CCCC", "at_0_DDDD", "at_0_NONE"] {
+            let error = rig.fetch(guid, 1024).await.unwrap_err();
+            for text in [error.to_string(), format!("{error:?}")] {
+                for place in [here.as_str(), "Library", "Attachments", "/etc", ".bin", "ab/11", guid] {
+                    assert!(!text.contains(place), "{place} in {text}");
+                }
+            }
+        }
     }
 
     #[tokio::test]
