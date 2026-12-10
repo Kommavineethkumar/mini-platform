@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import type { CapabilityRequest, ContextsTree, InstalledApp, Scope } from "@mini/types";
 import { Badge, Button, Checkbox, Dialog, ErrorNote, Icon, Pill, Radio, textPx } from "@mini/kit";
 import { api, HostError, type ExistingApp, type InstallReview, type ShellApp } from "../../api/client";
-import { capabilityInfo } from "../common/capabilities";
+import { capabilityInfo, capabilitySummary } from "../common/capabilities";
 import { useAction } from "../common/hooks";
 import { firstEnabled, installScopes, scopeLabel } from "../common/scopes";
 import { AppIcon } from "../common/ui";
@@ -246,6 +246,11 @@ export function ReviewDialog(props: {
         </div>
       </div>
       {diff.length > 0 && <p data-testid="update-diff" style={{ margin: 0, fontSize: textPx(12.5) }}>{diff.join(" ")}</p>}
+      {lines.length > 0 && (
+        <p data-testid="capability-summary" style={{ margin: 0, fontSize: textPx(12.5) }}>
+          {capabilitySummary(lines.map((l) => ({ ...(l.constraints as object), id: l.id, reason: l.reason ?? "" })))}
+        </p>
+      )}
       {lab ? <CapabilityMap lines={mapLines} appName={review.app.name} onToggle={stale ? undefined : toggle} busy={props.busy} /> : (
         <div>
           <div class="cap">Permissions</div>

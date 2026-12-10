@@ -69,6 +69,34 @@ export function capabilityInfo(id: string, c: Partial<CapabilityRequest> & { con
   }
 }
 
+/** Capabilities that keep to this Mac: nothing they do sends data over the network. Everything else (or any id this version does not know) is never called offline. */
+const STAYS_ON_THIS_MAC: ReadonlySet<string> = new Set([
+  "storage.kv", "storage.docs", "storage.person", "host.fs", "host.git", "notify", "shell.views", "activity.read", "browser.data",
+  "schedule", "shell.sidebar", "host.metrics", "system.read", "channels.read",
+]);
+/** Capabilities that can run programs, so "no terminal" is only said when none of them is asked for. */
+const RUNS_PROGRAMS: ReadonlySet<string> = new Set(["host.pty", "host.process", "host.service"]);
+
+/**
+ * One plain sentence for a whole request list, shown above the detailed lines in the install review: what it uses, then
+ * the two things people most want ruled out. Titles come from `capabilityInfo`, so it cannot disagree with the lines below it.
+ * A "no network" or "no terminal" claim is made only when every id is known to be free of it; an unknown id says nothing.
+ */
+export function capabilitySummary(requests: readonly { id: string; reason?: string; [constraint: string]: unknown }[]): string {
+  if (!requests.length) return "It asks for no permissions.";
+  const titles: string[] = [];
+  for (const r of requests) {
+    const t = capabilityInfo(r.id, r as Partial<CapabilityRequest>).title;
+    if (!titles.includes(t)) titles.push(t);
+  }
+  const known = requests.every((r) => (CAPABILITY_IDS as readonly string[]).includes(r.id));
+  const ruledOut: string[] = [];
+  if (requests.every((r) => STAYS_ON_THIS_MAC.has(r.id))) ruledOut.push("no network");
+  if (known && !requests.some((r) => RUNS_PROGRAMS.has(r.id))) ruledOut.push("no terminal or programs");
+  const out = `Uses ${join(titles, 4)}.`;
+  return ruledOut.length ? `${out} ${ruledOut[0]!.charAt(0).toUpperCase()}${ruledOut.join(", ").slice(1)}.` : out;
+}
+
 /** Strip a capability request down to its constraint fields (everything except id and reason). */
 export function constraintsOf(c: CapabilityRequest): Record<string, unknown> {
   const { id: _i, reason: _r, ...rest } = c;

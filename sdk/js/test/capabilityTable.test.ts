@@ -1,7 +1,7 @@
 // The one table of what each capability means to a person (sdk/types/capabilities.ts), shared by the shell and Builder.
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { CAPABILITY_IDS, capabilityInfo, constraintsOf } from "@mini/types";
+import { CAPABILITY_IDS, capabilityInfo, capabilitySummary, constraintsOf } from "@mini/types";
 
 const rust = readFileSync(new URL("../../../crates/mini-contract/src/lib.rs", import.meta.url), "utf8");
 const NOT_RECOGNISED = "Not recognised by this version of Mini, so it cannot say what this reaches";
@@ -66,5 +66,27 @@ describe("capabilityInfo", () => {
 describe("constraintsOf", () => {
   it("drops the id and the reason", () => {
     expect(constraintsOf({ id: "net.fetch", reason: "r", hosts: ["a.com"] })).toEqual({ hosts: ["a.com"] });
+  });
+});
+
+describe("capabilitySummary", () => {
+  it("says what an app uses and rules out network and programs when nothing reaches them", () => {
+    expect(capabilitySummary([{ id: "host.fs", reason: "r", mode: "r" }, { id: "notify", reason: "r" }]))
+      .toBe("Uses Files (read), Notifications. No network, no terminal or programs.");
+  });
+  it("does not rule out the network for an app that fetches, asks a model or runs a program", () => {
+    expect(capabilitySummary([{ id: "net.fetch", reason: "r", hosts: ["a.com"] }])).toBe("Uses Network. No terminal or programs.");
+    expect(capabilitySummary([{ id: "model", reason: "r" }])).not.toMatch(/no network/i);
+    const pty = capabilitySummary([{ id: "host.pty", reason: "r" }]);
+    expect(pty).not.toMatch(/no terminal/i);
+    expect(pty).not.toMatch(/no network/i);
+  });
+  it("makes no claim for an id this version does not know", () => {
+    const s = capabilitySummary([{ id: "host.fs", reason: "r" }, { id: "future.thing", reason: "r" }]);
+    expect(s).toBe("Uses Files (read), future.thing.");
+  });
+  it("says so when it asks for nothing, and names each title once", () => {
+    expect(capabilitySummary([])).toBe("It asks for no permissions.");
+    expect(capabilitySummary([{ id: "storage.kv", reason: "a" }, { id: "storage.kv", reason: "b" }])).toBe("Uses Its own storage. No network, no terminal or programs.");
   });
 });
