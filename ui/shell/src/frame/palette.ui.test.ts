@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { apps, paletteOpen } from "../state/store";
+import { clipboardHistory } from "../state/desktopBridge";
 import { Palette, optionId } from "./Palette";
 import { Launcher, launcherOptionId } from "./Launcher";
 
@@ -127,9 +128,11 @@ describe("palette", () => {
     expect(writeText).toHaveBeenCalledWith("😄");
   });
 
-  it("creates a snippet and expands the clipboard placeholder", async () => {
+  it("creates a snippet and expands the clipboard placeholder from the clipboard history Mini holds (never reading the system clipboard)", async () => {
     const writeText = vi.fn(async () => {});
-    vi.stubGlobal("navigator", { ...navigator, clipboard: { readText: async () => "world", writeText } });
+    const readText = vi.fn(async () => "not this");
+    vi.stubGlobal("navigator", { ...navigator, clipboard: { readText, writeText } });
+    clipboardHistory.value = [{ id: "c1", text: "older", copiedAt: 1, preview: "older", byteLen: 5 }, { id: "c2", text: "world", copiedAt: 2, preview: "world", byteLen: 5 }];
     const chip = [...root.querySelectorAll("button")].find((b) => b.textContent === "Snippets")!;
     act(() => chip.click());
     act(() => [...root.querySelectorAll("button")].find((b) => b.textContent === "New snippet")!.click());
@@ -144,6 +147,8 @@ describe("palette", () => {
     act(() => options().find((o) => o.textContent?.includes("Greeting"))!.click());
     await flush();
     expect(writeText).toHaveBeenCalledWith("Hello world");
+    expect(readText).not.toHaveBeenCalled();
+    clipboardHistory.value = [];
     localStorage.removeItem("mini.palette.snippets.v1");
   });
 

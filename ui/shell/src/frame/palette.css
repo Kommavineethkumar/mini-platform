@@ -41,10 +41,15 @@
 
 .pal-extra-actions {
   display: flex;
+  flex-wrap: wrap;
+  align-items: center;
   gap: var(--sp-2);
   padding: var(--sp-2) var(--sp-3);
   border-bottom: 1px solid var(--hair);
 }
+
+/* SRC-10: how many copies were left out of the history (a count only). */
+.pal-clip-held { display: inline-flex; align-items: center; gap: var(--sp-1); }
 
 .pal-snippet-editor {
   display: flex;
@@ -57,6 +62,59 @@
 .pal-snippet-editor textarea {
   min-height: 90px;
   resize: vertical;
+}
+
+/* A snippet's blanks (SRC-11, palette/SnippetFill.tsx): in place of the list. */
+.pal-fill {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+  padding: var(--sp-3);
+}
+
+.pal-fill-head {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-1);
+  font-size: var(--fs-sm);
+}
+
+.pal-fill-title {
+  font-size: var(--fs-title);
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.pal-fill-row {
+  display: grid;
+  grid-template-columns: minmax(80px, max-content) 1fr;
+  align-items: center;
+  gap: var(--sp-2);
+}
+
+.pal-fill-name {
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.pal-fill-preview {
+  padding: var(--sp-2);
+  border-radius: var(--r-sm);
+  background: var(--pill);
+}
+
+.pal-fill-text {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: 8lh;
+  overflow: auto;
+}
+
+.pal-fill-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--sp-2);
 }
 
 .pal-tile-preview {

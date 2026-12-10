@@ -17,6 +17,7 @@ import { GlanceSection } from "./PrivacyGlance";
 import { RecallSection } from "./PrivacyRecall";
 import { TapeSection } from "./PrivacyTape";
 import { JournalSection } from "./PrivacyJournal";
+import { ClipboardSection } from "./PrivacyClipboard";
 import { ReceiptSection } from "./PrivacyReceipt";
 import { TouchSection } from "./PrivacyTouch";
 import { CLEAR_RANGES, type ClearRange, clearSince, clearTitle, levelNote, unlockText } from "./privacyModel";
@@ -77,6 +78,7 @@ function Ready({ s, reload, navigate }: { s: DataProtectionStatus; reload: () =>
       <RecallSection />
       <TapeSection />
       <JournalSection />
+      <ClipboardSection />
       <SealedSection />
       <BackupSection />
       <ExportSection />

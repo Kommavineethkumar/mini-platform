@@ -429,6 +429,7 @@ export function crewRunOptions(member: CrewMember, base: CrewBase, allowed: read
     mode: stricterMode(base.mode, "read"),
     allowedActions: [...allowed],
     permissionRules: narrowRules(permissionRules),
+    rulesNarrowed: true,
     research: false,
     maxSteps: Math.max(1, Math.min(CREW_MAX_STEPS, base.maxSteps || CREW_MAX_STEPS)),
     tokenBudget: Math.max(1, Math.floor(tokenBudget)),

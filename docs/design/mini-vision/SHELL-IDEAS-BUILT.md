@@ -3464,3 +3464,156 @@ Same switch (`labs.baton`), still off by default; the Agent may do nothing new, 
   nothing extra and reads as New tab; making it open a blank tab too would change a fresh profile's first start, so it is
   left. The mock's New tab line ("A search field and the next few things you might do") belongs to ACC-23's start page,
   not built here. Not looked at in a running Mini window.
+
+## Flow SRC-10: Clipboard history, the safe parts (`command.html#flow=SRC-10`; on by default, no Labs entry)
+
+- Found on main: the desktop host keeps the last 50 text copies in memory (polled only while Mini is in front or the
+  palette is shown) and pushes them to the palette and the main window; the Clipboard scope lists them, Enter copies the
+  text again, and Clear Clipboard History (scope button, detail button, system command) clears the history and the
+  pasteboard. Nothing was ever left out, and there was no way to turn the history off.
+- Built, keep secrets out: every push goes through `parseClipboard`, which drops a copy the desktop marks as concealed or
+  transient (`concealed`, `transient`, or pasteboard `types` such as `org.nspasteboard.ConcealedType`) and a copy that a
+  conservative check reads as a secret: a one-time code (4 to 8 digits, or "123 456") in a short text beside a code cue
+  ("verification code", "OTP", "your code is", "PIN"), a private key block (PEM, OpenSSH, PGP, PuTTY), a token of a known
+  shape (GitHub, GitLab, Slack, AWS key id, Google API key, Stripe, Anthropic, OpenAI, npm, SendGrid, a signed JWT, a
+  Bearer header), a password or secret written as `name: value` / `NAME=value` with a digit in the value (or a long one),
+  and a web address carrying a password. Ordinary text, short numbers, sentences about passwords and type annotations
+  (`token: string`) are kept. Nothing filtered is logged or stored: only how many copies of the latest push were left out
+  is counted, in memory, and the Clipboard scope says "2 copies that looked like passwords, codes or keys were not kept."
+  The desktop sends no concealed mark today, so on this build the text check is what works; a password that looks like an
+  ordinary word is still kept, and Settings says so.
+- Built, Keep clipboard history: Settings › Privacy and data › Clipboard history (desktop app only) has the switch (on,
+  as Mini has always behaved) and Clear history. Off clears the history and what is copied now (the host's existing
+  `clipboard.clear`) and drops every later push, in the main window and the floating palette; on again saves the moment,
+  and copies made before it (which the host kept in memory while off) are never shown. The choice is the core setting
+  `clipboardHistory` (`{ keep, from }`); a window lists nothing until it has read it, so an Off never flashes copies. The
+  main window reads it at start and on `settings.changed`; the floating palette reads it afresh (past the settings cache)
+  each time it is shown. With it off the Clipboard scope says "Clipboard history is off" with Turn on, as the mock has it
+  (the mock's opt-in is kept as an on-by-default switch, per BUILD.md). Settings search finds "Keep clipboard history",
+  "Clear clipboard history", "Clipboard" and "Pasteboard".
+- On by default: what was built fully works in the shell, needs nothing from the Rust host (it uses the pushes and the
+  `clipboard.clear` message that were already there), sends nothing off the device and gives the agent nothing new; it
+  only shows less than before.
+- Code: ui/shell/src/state/clipKeep.ts (`secretReason`, `markedConcealed`, `keepable`, `parseClipKeep`, `heldLine`),
+  state/desktopBridge.ts (`parseClipboard`, `clipboardKeep`, `clipboardHeld`, `shownClipboard`, `applyClipboardKeep`),
+  state/clipKeepStore.ts (`loadClipKeep`, `wireClipKeep`, `setKeepClipboard`), frame/Frame.tsx (wire),
+  frame/Palette.tsx (the off banner, the left-out line), frame/palette.css (`.pal-clip-held`),
+  pages/settings/PrivacyClipboard.tsx, pages/settings/Privacy.tsx, pages/settings/search.ts.
+- Tests: ui/shell/src/state/clipKeep.test.ts (what is and is not a secret, the mark, the choice, the line),
+  state/clipKeepStore.test.ts (read, offline, fresh read, `settings.changed`, off clears and saves, on starts from now, a
+  failed save, a read in flight), state/desktopBridge.test.ts (left out and counted, nothing shown until read, off, on
+  again, Clear and lock), frame/palette.clipboard.ui.test.ts (rows and the left-out line, off with Turn on, read afresh on
+  show), pages/settings/privacyClipboard.ui.test.ts (desktop only, switch, off, Clear), pages/settings/search.test.ts.
+- Left: Enter still copies rather than pastes into the front app, and copies are watched only while Mini is in front;
+  both need the Rust host. The host itself still reads every copy and keeps the last 50 in its memory (cleared on lock and
+  Clear) even when they are filtered or the switch is off; the shell only never shows or keeps them. A host-side change
+  would read the pasteboard's concealed and transient types (and skip them before storing), stop polling while the switch
+  is off, and offer a clear that leaves what is copied now in place (today turning the switch off empties the pasteboard
+  too, as Clear does). Copies from Mini's own Vault go through the system clipboard with no mark the shell can see, so a
+  Vault password is kept unless it looks like a secret; the Vault telling the shell, or the host marking its copies, is
+  left. BUILD.md's row still says Partial (that file is generated). Not looked at in a running Mini window.
+
+## Flow SRC-11: Snippets, emoji and symbols (`command.html#flow=SRC-11`; on by default, no Labs entry)
+
+- Already on main: the palette's Snippets and Emoji scopes, three built-in snippets, a "New snippet" form kept on this device
+  (`mini.palette.snippets.v1`), `{date}`, `{time}`, `{datetime}` and `{clipboard}`, twelve symbols, and every pick copied.
+- Built, blanks: any other `{name}` in a snippet (a letter, then up to 31 letters, digits, spaces, `_` or `-`; at most 8 per
+  snippet; JSON braces and `{ x }` stay as written) is asked for before the snippet is used, in a small form in place of the
+  list: one field per blank, a live preview of the text as it will land, Back or Escape to the list, Return to use it.
+- Built, `{clipboard}` from the history only: it fills from the newest entry of the clipboard history the shell already holds
+  (`clipboardHistory`), never a read of the system clipboard. With nothing in the history it becomes one of the blanks.
+- Built, symbols: a static list in the repo of 352 entries (arrows, maths, currency, typography, keyboard and media keys,
+  the Greek alphabet with variant forms, and 30 emoji), each with a name, aliases people type ("->", "ne", "alt", "rupee"),
+  its group and its code point, all searchable ("greek small pi", "U+2192"). The Emoji scope lists them all; the All scope
+  shows at most five strong matches for two or more typed characters, so they never crowd out apps and actions. The row
+  reads "→ Right arrow" over "Arrows · U+2192". The twelve old names are kept.
+- Built, insert at the cursor: the palette notes where the keyboard was when it opened. A snippet or symbol picked then goes
+  in at that caret (replacing a selection there) when it was a text field of Mini: a field on one of the shell's own pages is
+  filled in place (its caret kept, since the palette's field takes the selection), and an app's pane is asked with
+  `command text.insert {text}` (CONTRACT § 5, "Inserting text at the cursor"), which the SDK answers by itself for every app.
+  Otherwise, or when the field would not take it (a password field, a read-only one, an older app), it is copied as before.
+  The toast says which: "Inserted → at the cursor." or "Copied →"; "Inserted “Meeting follow-up” at the cursor." or
+  "Copied “Meeting follow-up”.". The floating palette (its own window) still copies, quietly, as before.
+- On by default: the flow works end to end in the shell and the SDK, needs nothing from the Rust host, sends nothing off the
+  device (text goes into Mini's own field or the clipboard; `{clipboard}` now reads less than before) and gives the agent
+  nothing new: `text.insert` can be declared by no manifest, so the host never routes it, and the SDK refuses one that
+  carries an invocation, a task or an actor. No new Labs entry.
+- Code: ui/shell/src/frame/palette/content.ts (`snippetFields`, `expandSnippet`, `latestClipboard`, `snippetPlaceholders`),
+  frame/palette/symbols.ts (`SYMBOLS`, `symbolMatches`, `codePoint`), frame/palette/insert.ts (`caretSpot`, `putAtCaret`,
+  `deliverText`), frame/palette/SnippetFill.tsx, frame/Palette.tsx (`pickSnippet`, `finishSnippet`, `deliver`, `symbolItem`),
+  frame/palette.css (`.pal-fill`); sdk/types/textInsert.ts (`TEXT_INSERT`, `insertAtCaret`, `isTypingField`, shared),
+  sdk/js/src/textInsert.ts and sdk/js/src/mini.ts (the SDK's own answer); docs/CONTRACT.md.
+- Tests: frame/palette/content.test.ts (blanks, device placeholders, the clipboard history, the symbols list and its search),
+  frame/palette/insert.test.ts (where the caret was, a shell field, a pane's answer, copy and the toasts),
+  frame/palette.snippets.ui.test.ts (the Emoji scope, the All scope's few matches, a symbol inserted into a focused textarea,
+  copied with no field or a password field, a pane asked with no task or actor and copied when it says no, the blanks form
+  with preview, Insert and Copy, Escape and Back, `{clipboard}` asked or filled), frame/palette.ui.test.ts (the clipboard
+  placeholder reads the history, never the system clipboard), sdk/js/test/textInsert.test.ts (the check, caret and selection
+  handling, editable regions, password and read-only fields refused, a run's call refused, an app's own handler wins).
+- Left: typing a snippet or symbol into other apps on the computer (outside Mini) needs the Rust host to post keystrokes or
+  paste into the front app, and is not built; neither is the floating palette inserting into Mini's main window. Snippets
+  cannot be edited or deleted from the palette yet (only added), and there is no `{cursor}` placeholder. Web pages shown by
+  the Browser's native engine are not reached by `text.insert` (the SDK cannot see them), so a pick there is copied.
+  BUILD.md's SRC-11 row still says Partial. Not looked at in a running Mini window.
+
+## Flow AGT-02: Ask and watch a run, the live step and the run footer (`agent.html#flow=AGT-02`; on by default, no Labs entry)
+
+- Already on main: streaming, the step list with tool names, the island's live line (platform/common.ts `islandText`) and
+  a footer under a finished run with its time, tokens and model. Missing were the two parts below.
+- Built, the live row: the sidebar's row for a running run names the step it is on, the same title the step list shows and
+  the island carries, as one line of plain words shortened to 48 characters with an ellipsis ("Comparing 212 rows…").
+  Between steps, before the first one, or when the Agent has no copy of the run, it says "Working…" as before; waiting
+  and interrupted rows keep "Needs your approval" and "Interrupted". The title goes on the Agent's existing sidebar
+  channel (`mini.sidebar.set`), only for a run the person started (not a bot's trigger, webhook or handoff, not a
+  sub-agent) that may share what it does (`runMayShare`: not walled in a Room, a private tab or Incognito).
+- Built, the footer: under a finished run the existing footer now leads with "4 steps · 3.3 s · nothing changed on your
+  Mac", then the tokens and model as before. What changed comes only from the run's record: files written (`Run.files`,
+  each counted once), tabs opened (`browser.open`, `browser.tab.new`), messages sent (`send_publish` steps), actions on
+  pages (browser clicks and typing; moving or scrolling a page does not count), memories saved, and any other write that
+  took effect; sub-agent runs are counted when their records are loaded. Simulated, refused, failed and blocked steps are
+  left out. "Nothing changed" is said only when the record shows none and nothing in it is unknown; a local agent's own
+  work, a write whose effect is unknown (`unsettled`, cut off or stopped) or a sub-task whose record is not here makes it
+  "changes not known", or the counted changes plus "maybe more".
+- On by default: it lives entirely in the Agent app, needs nothing from the Rust host, sends nothing new off the device
+  (the step title already reaches the shell through the island), and gives the agent nothing new.
+- Code: apps/agent/src/ui/run/summary.ts (`liveStepTitle`, `liveRowTitle`, `runChanges`, `changesLine`,
+  `runSummaryLine`), ui/sidebar.ts (`chatEntries` takes the runs; `publishSidebar` passes them), ui/parts.tsx
+  (`RunFooter`).
+- Tests: apps/agent/test/run-summary.test.ts (the step title, shortening, plain words, the fallbacks, person-started and
+  shareable runs only, the sidebar row and its update through `publishSidebar`; each kind of change, what does not count,
+  the unknown cases, sub-agent runs; the footer line), apps/agent/test/run-footer.test.tsx (the footer in the thread, with
+  the time said once and none while the run is going).
+- Left: the mock's "Receipt ready" chip after the answer is not part of this. Not looked at in a running Mini window.
+
+## Flow AGT-09: Pause, cancel and take over a run, the Halted safely card (`agent.html#flow=AGT-09`; on by default, no Labs entry)
+
+- What was there on main (BUILD.md's "Partial" was right): Pause, Resume, Take over, Hand back and Stop as separate inline
+  buttons on a Tasks row and in the run page's header, and the composer's "Paused / You took this run over" note. A stopped
+  run said only "Stopped." (or "Stopped at the cost budget." / "Stopped at the token budget." / "Reached the step limit").
+- Built: (1) The Halted safely card under a stopped run in the thread, and on the run page in place of the old one-line
+  limit note. It says why it halted (the person's stop or which limit, from `Run.reason`), what it finished last ("It
+  finished “Move invoice-0912.pdf” and stopped before the next step."), and counts what was left from the run's own record:
+  an approved plan it carried out, else the model's checklist, else the last parallel batch of sub-agents ("5 of 11
+  checklist items are done; 6 are left.", the first three open items listed). Where nothing can be counted it names the step
+  it stopped at ("It finished step 3 of 4, … It was stopped during step 4, …"). "What went through" lists the changes that
+  did go through (`changesMade`, so reads, simulated and unsettled steps are not claimed). The title drops "safely" and a
+  warning line is added when a changing step was cut off half way, did not settle, or was stopped while it waited for an
+  approval someone may still give (that step's own error, from core/loop.ts, is quoted). The card keeps Retry, or Continue
+  on a step-limit stop, and adds "Look at where it stopped" (the trace in a pane). A paused or taken-over run shows the same
+  card while it holds ("… is holding before the next step"), with Resume or Hand back, and Stop, as the mock's last screen.
+  (2) A going run's Tasks row has one menu (Control, or "Resume…" / "Hand back…" while it holds) with Pause / Cancel pause /
+  Resume, Take over / Hand back and Stop, each with one help sentence under it; Stop also stays on the row, as the AGT-11
+  mock draws it. The menu is the kit `Popover` (arrow keys, Home, End, Escape, Tab out); every item calls the control the
+  row always had, and the palette's Stop (mod+.) and the sidebar's Stop run are unchanged. The run page header keeps its
+  inline buttons.
+- On by default: it fully works inside the Agent, needs nothing from the Rust host, sends nothing new off the device, and
+  gives the agent nothing new (the card only reads the run; the menu only regroups the existing controls).
+- Code: apps/agent/src/ui/halted.ts (`haltedSummary`, `haltedBatch`, `haltedWhy`), ui/HaltedCard.tsx, ui/parts.tsx
+  (`RunBody`, `PausedActions`), ui/RunView.tsx, ui/runControls.ts (`runControls`), ui/Tasks.tsx (`RunMenu`), ui/agent.css.
+  Tests: apps/agent/test/halted.test.ts (the words and the menu's controls), test/halted-ui.test.tsx (card in the thread and
+  on the run page, the row menu), test/ui-wave2.test.tsx (Retry and Continue now found in the card).
+- Left: the card cannot say "files" or "moved" as the mock does: it counts the plan, checklist or batch in their own words,
+  and changes by step title. A run that keeps no plan, checklist or batch has nothing to count as left, so the card names the
+  step it stopped at instead. A sub-agent's own steps are not looked into (a stopped delegate does not by itself drop
+  "safely"). The Tasks list's Recent rows have no card (a run summary does not carry the reason or steps); open the chat or
+  the trace. The run page header keeps inline buttons rather than the row menu. Not looked at in a running Mini window.

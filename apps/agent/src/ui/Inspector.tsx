@@ -1,4 +1,5 @@
 /// <reference types="vite/client" />
+import { FilesTree } from "./FilesTree";
 import { GraphHandoffOffer } from "./GraphHandoffOffer";
 import { costLabel } from "../core/pricing";
 import { runTrace } from "./trace-export";
@@ -348,6 +349,7 @@ const CTX_PARTS: [keyof ContextBreakdown, string, string][] = [
 function ContextTab({ c, s, conv }: { c: Controller; s: UiState; conv?: Conversation }) {
   const [pin, setPin] = useState("");
   const [pattern, setPattern] = useState("");
+  const [everywhere, setEverywhere] = useState(false);
   const [decision, setDecision] = useState<PermissionDecision>("ask");
   const m = c.contextMeter();
   const b = m?.breakdown;
@@ -361,9 +363,12 @@ function ContextTab({ c, s, conv }: { c: Controller; s: UiState; conv?: Conversa
     if (!text) return;
     void c.pinContext({ kind: "text", label: text.length > 40 ? `${text.slice(0, 39)}…` : text, content: text }).then(() => setPin(""), fail);
   };
+  const shared = s.workspaceRules ?? [];
+  useEffect(() => { void c.refreshWorkspaceRules().catch(fail); }, [c]);
   const addRule = () => {
     if (!pattern.trim()) return;
-    void c.addPermissionRule({ actionPattern: pattern.trim(), decision, scope: conv?.bot ? "bot" : "chat" }).then(() => setPattern(""), fail);
+    const added = everywhere ? c.addWorkspaceRule({ actionPattern: pattern.trim(), decision }) : c.addPermissionRule({ actionPattern: pattern.trim(), decision, scope: conv?.bot ? "bot" : "chat" });
+    void added.then(() => setPattern(""), fail);
   };
   return (
     <>
@@ -444,8 +449,26 @@ function ContextTab({ c, s, conv }: { c: Controller; s: UiState; conv?: Conversa
             ))}
           </ul>
         )}
+        {shared.length > 0 && (
+          <>
+            <div class="muted" style={{ fontSize: "var(--fs-meta)", margin: "0 0 var(--sp-05)" }}>Every chat in this workspace</div>
+            <ul class="ag-rule-list" aria-label="Workspace permission rules" style={{ listStyle: "none", margin: "0 0 var(--sp-15)", padding: 0 }}>
+              {shared.map((r) => (
+                <li key={r.id}>
+                  <Pill kind={r.decision === "allow" ? "ok" : r.decision === "deny" ? "danger" : "neutral"}>{r.decision}</Pill>
+                  <code style={{ flex: 1, minWidth: 0, overflowWrap: "anywhere", fontSize: "var(--fs-meta)" }}>{r.actionPattern}{r.inputPrefix ? ` (${r.inputPrefix}…)` : ""}{r.host ? ` @ ${r.host}` : ""}</code>
+                  <IconButton icon="x" size={12} label={`Remove workspace rule ${r.decision} ${r.actionPattern}`} disabled={locked} onClick={() => void c.removeWorkspaceRule(r.id).catch(fail)} />
+                </li>
+              ))}
+            </ul>
+          </>
+        )}
         {conv && (
           <form style={{ display: "flex", gap: "var(--sp-15)", flexWrap: "wrap" }} onSubmit={(e) => { e.preventDefault(); addRule(); }}>
+            <select class="inp" aria-label="Applies to" value={everywhere ? "workspace" : "here"} disabled={locked} onChange={(e) => setEverywhere(e.currentTarget.value === "workspace")}>
+              <option value="here">{conv.bot ? "This bot" : "This chat"}</option>
+              <option value="workspace">Every chat</option>
+            </select>
             <select class="inp" aria-label="Decision" value={decision} disabled={locked} onChange={(e) => setDecision(e.currentTarget.value as PermissionDecision)}>
               <option value="allow">Allow</option>
               <option value="ask">Ask</option>
@@ -551,7 +574,7 @@ export function Inspector({ c, s, sheet }: { c: Controller; s: UiState; sheet?: 
   const conv = s.conv;
   const runId = (s.session.conversationId === conv?.id ? s.session.runId : undefined) ?? conv?.lastRunId;
   const run = runId ? s.runs[runId] : undefined;
-  const tabs: { value: InspectorTab; label: string }[] = [{ value: "run", label: "Run" }, { value: "plan", label: "Plan" }, { value: "files", label: "Changes" }, { value: "timeline", label: "Timeline" }, { value: "context", label: "Context" }, ...(conv?.bot ? [{ value: "bot" as const, label: "Bot" }] : [])];
+  const tabs: { value: InspectorTab; label: string }[] = [{ value: "run", label: "Run" }, { value: "plan", label: "Plan" }, { value: "files", label: "Changes" }, { value: "tree", label: "Files" }, { value: "timeline", label: "Timeline" }, { value: "context", label: "Context" }, ...(conv?.bot ? [{ value: "bot" as const, label: "Bot" }] : [])];
   const tab = tabs.some((t) => t.value === s.inspectorTab) ? s.inspectorTab : "run";
   return (
     <>
@@ -570,7 +593,7 @@ export function Inspector({ c, s, sheet }: { c: Controller; s: UiState; sheet?: 
               {c.mini.git && <div class="ag-changes-sep" aria-hidden="true" />}
               <FilesTab c={c} s={s} run={run} conv={conv} />
             </>
-          ) : tab === "timeline" ? <TimelinePane c={c} s={s} /> : tab === "context" ? <ContextTab c={c} s={s} conv={conv} /> : conv ? <BotTab c={c} s={s} conv={conv} /> : null}
+          ) : tab === "tree" ? <FilesTree c={c} /> : tab === "timeline" ? <TimelinePane c={c} s={s} /> : tab === "context" ? <ContextTab c={c} s={s} conv={conv} /> : conv ? <BotTab c={c} s={s} conv={conv} /> : null}
         </div>
       </aside>
     </>
