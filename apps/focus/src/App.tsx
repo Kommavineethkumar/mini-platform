@@ -315,6 +315,13 @@ export function App() {
   const toggle = () => controlTimer(paused ? "resume" : "pause");
   const savingPreset = savingPresetAt === generation.current;
   const completed = !active && state?.session?.status === "completed";
+  const linkedHourId = completed ? state.session?.linkedHourId : undefined;
+  const completedGeneration = generation.current;
+  const closeOutHour = () => {
+    if (!linkedHourId || !alive.current || generation.current !== completedGeneration ||
+        draftWorkspace !== workspace.current || draftWorkspace !== mini.context?.workspace) return;
+    mini.ui.openView({ app: "dev.mini.capital", view: "main", params: { closeHourId: linkedHourId } });
+  };
   const today = state?.todayCount ?? 0;
 
   return <main class={`focus${shell ? " in-shell" : ""}`}>
@@ -367,7 +374,7 @@ export function App() {
         </div>}
       </details>
       {completed && <p class="done" role="status">{celebration || state?.lastDigest?.summary || "Block complete."} Take a breath.</p>}
-      {completed && state?.session?.linkedHourId && <button type="button" class="sec-btn" onClick={() => mini.ui.openView({ app: "dev.mini.capital", view: "main", params: { closeHourId: state?.session?.linkedHourId } })}><Icon name="chart" size={13} />Close out hour in Capital</button>}
+      {linkedHourId && <button type="button" class="sec-btn" onClick={closeOutHour}><Icon name="chart" size={13} />Close out hour in Capital</button>}
     </section>}
     <p class="stats" data-mini-region="stats" data-mini-region-label="Stats">
       <span class="stat"><b>{today}</b> {today === 1 ? "block" : "blocks"} completed today</span>
