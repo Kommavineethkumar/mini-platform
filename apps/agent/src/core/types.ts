@@ -821,6 +821,13 @@ export interface ReplayUndoRecord {
   runIds: string[];
   /** The files the rewind actually put back; absent until it has. */
   changed?: string[];
+  /**
+   * Steps of the set-aside turns the rewind took back through their own apps, in the order they ran (newest first), each
+   * with the app's own way back from that: Undo puts them back in the reverse order (core/replay-turn-apps.ts).
+   */
+  apps?: import("./replay-to-step-apps").AppTakeBackDone[];
+  /** Where taking steps back through their apps stopped (refused, or waiting for an OK in Requests); the toast says so. */
+  appsStopped?: import("./replay-to-step-apps").AppStop;
   /** How the toast names the message. */
   text: string;
   at: number;

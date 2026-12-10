@@ -18,8 +18,14 @@ export interface PointPartDef {
   label: string;
   /** The section of the app's settings page it maps to. `settings` is the app's own settings (manifest `settings`). */
   section: AppSettingsSection;
-  /** With `section: "settings"`: the manifest `settings` key of the one row that styles this part, lit when it opens. */
+  /** With `section: "settings"`: the manifest `settings` key of the row that styles this part most, lit when it opens. */
   row?: string;
+  /**
+   * With `section: "settings"` and `row`: the keys of further rows that also style this part, in the order the panel lists them after
+   * `row` (the Terminal's screen: font size, then font, cursor, colours). At most `POINT_PART_ROWS_MAX` rows in all, `row` included;
+   * a key that is not a settings key, repeats `row` or another entry, or comes past the limit is dropped. Older shells read only `row`.
+   */
+  rows?: string[];
 }
 
 /** App → shell: the part under the point the shell asked about. `rect` is in the frame's viewport, CSS pixels. */
@@ -30,6 +36,9 @@ export interface PointPart extends PointPartDef {
 }
 
 export const POINT_PART_LIMITS = { id: 64, label: 60, row: 80, coord: 100_000 } as const;
+
+/** The most settings rows one part may name, `row` included: a part's panel lists a few, never a whole settings page. */
+export const POINT_PART_ROWS_MAX = 5;
 
 const ID = /^[A-Za-z0-9][A-Za-z0-9._/-]{0,63}$/;
 const ROW = /^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$/;
@@ -48,13 +57,29 @@ export function cleanPointLabel(v: unknown): string | null {
   return s && s.length <= POINT_PART_LIMITS.label && !HIDDEN.test(s) ? s : null;
 }
 
-/** A part map entry, checked: null when the label or section is not valid. A row that is not a settings key is dropped. */
+const isRow = (r: unknown): r is string => typeof r === "string" && ROW.test(r);
+
+/**
+ * A part map entry, checked: null when the label or section is not valid. A row that is not a settings key is dropped, and so is any
+ * entry of `rows` that is not one, repeats an earlier row or comes past `POINT_PART_ROWS_MAX`. With `rows` but no valid `row`, the
+ * first valid entry of `rows` is the row.
+ */
 export function parsePointPartDef(v: unknown): PointPartDef | null {
   if (!isObj(v)) return null;
   const label = cleanPointLabel(v.label);
   if (!label || !isAppSettingsSection(v.section)) return null;
-  const row = v.section === "settings" && typeof v.row === "string" && ROW.test(v.row) ? v.row : undefined;
-  return { label, section: v.section, ...(row ? { row } : {}) };
+  if (v.section !== "settings") return { label, section: v.section };
+  const all: string[] = [];
+  const extra = Array.isArray(v.rows) ? v.rows.slice(0, POINT_PART_ROWS_MAX * 4) : [];
+  for (const r of [v.row, ...extra]) if (isRow(r) && !all.includes(r) && all.length < POINT_PART_ROWS_MAX) all.push(r);
+  const [row, ...rows] = all;
+  return { label, section: v.section, ...(row ? { row } : {}), ...(rows.length ? { rows } : {}) };
+}
+
+/** Every settings row a part names, `row` first, as the panel lists them. Empty for a part with no row. */
+export function pointPartRows(def: Pick<PointPartDef, "section" | "row" | "rows">): string[] {
+  if (def.section !== "settings" || !def.row) return [];
+  return [def.row, ...(def.rows ?? []).filter((r) => r !== def.row)].slice(0, POINT_PART_ROWS_MAX);
 }
 
 /** One reported part, checked. Null when anything in it is malformed; extra fields are dropped. */

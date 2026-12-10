@@ -7,6 +7,10 @@
  *
  *     mini.point.parts({ "note-list": { label: "Notes list", section: "settings", row: "sort" } });
  *
+ * A part that a few settings style names the rest after `row`, in the order its panel lists them (at most five in all):
+ *
+ *     mini.point.parts({ screen: { label: "Terminal screen", section: "settings", row: "fontSize", rows: ["fontFamily", "scheme"] } });
+ *
  * While pointing, the shell's layer covers the window, so the shell asks: `point.at {x, y, seq}` in this frame's viewport. The
  * SDK finds the element there, walks up to the nearest region the map names and answers `point.part {seq, part}` with its label,
  * section, row and rect, or `part: null`. For Tab and the arrow keys the shell asks `point.list {seq}` instead, and the SDK answers

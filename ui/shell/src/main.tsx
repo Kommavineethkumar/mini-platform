@@ -21,7 +21,7 @@ import "./frame/frames/tint/tint.css";
 import "./motion.css";
 import { App, preloadWindow } from "./App";
 import { previewPackId } from "./state/packPreview";
-import { focusView, init, isAuxiliaryWindow, isRuntimeWindow, openView, receivePopParams } from "./state/store";
+import { focusView, init, isAuxiliaryWindow, isRuntimeWindow, openView, receivePopParams, viewsCameBack } from "./state/store";
 import { receiveScreenShared } from "./state/glanceSafeStore";
 import { parsePopBack, receiveWindowResult, receiveWindows } from "./state/popWindows";
 import { receiveMagnet } from "./state/magnet";
@@ -86,7 +86,8 @@ function bootShell() {
     popBack(raw: unknown) {
       const v = parsePopBack(raw);
       if (!v) return false;
-      openView({ appId: v.appId, viewId: v.viewId, params: v.params });
+      const id = openView({ appId: v.appId, viewId: v.viewId, params: v.params });
+      if (id) viewsCameBack([id]);
       return true;
     },
     // Runtimes (docs/design/magnetic-layout-and-runtimes.md § 2.5, § 2.7): views crossing windows, and the magnetic offer.

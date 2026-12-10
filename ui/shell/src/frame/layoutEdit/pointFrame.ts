@@ -13,7 +13,7 @@
 // Only read: nothing here changes the app or its settings. point.ts drives it (and registers the `point.part` handler), so this
 // file needs nothing from the pointing state.
 import { signal } from "@preact/signals";
-import type { PointPart, PointPartMessage, PointPartsMessage } from "@mini/types/pointParts";
+import { pointPartRows, type PointPart, type PointPartMessage, type PointPartsMessage } from "@mini/types/pointParts";
 import { frameById, post, type FrameCtx } from "../bridge";
 import { appById } from "../../state/store";
 import { api } from "../../api/client";
@@ -223,6 +223,14 @@ export function appSettingsOf(appId: string): Promise<AppSettingInfo[]> {
 /** The setting a part's row names, when the app declares it (only `section: "settings"` has rows). */
 export function settingOfPart(defs: readonly AppSettingInfo[], part: Pick<PointPart, "section" | "row">): AppSettingInfo | undefined {
   return part.section === "settings" && part.row ? defs.find((d) => d.key === part.row) : undefined;
+}
+
+/**
+ * Every setting a part names that the app declares, its `row` first and then its further `rows` (at most five; `pointPartRows`), as
+ * the panel lists them. A key the manifest does not declare is left out, so the words always come from the app's own manifest.
+ */
+export function settingsOfPart(defs: readonly AppSettingInfo[], part: Pick<PointPart, "section" | "row" | "rows">): AppSettingInfo[] {
+  return pointPartRows(part).map((k) => defs.find((d) => d.key === k)).filter((d): d is AppSettingInfo => !!d);
 }
 
 /** How the app's settings page names each section. */

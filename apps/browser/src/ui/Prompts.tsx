@@ -7,6 +7,7 @@ import { ASK_GUARD_MS, embeddedAsker, originLabel, originParts, permissionKey, p
 import { askWhereOn, dropOnceAnswer, forgetTaskAnswer, noteOnceAnswer, noteTaskAnswer, onceAnswersOf, taskAnswersOf } from "../askWhere";
 import { ASK_ANCHOR_FRESH_MS, ASK_HELD_LINE, anchorLine, holdsPage, ringKeyOf, askFromOf, askedFromLine, anchorTip, cardAt, engineAnswered, locateScript, measureScript, permissionsOfKey, readAnchor, readMeasured, readRenewed, type AskAnchor, type AskFrom } from "../core/askAnchor";
 import { keepPageMark, keptPageMark, noteYes } from "../askPageMarks";
+import { earlyAnchorOf } from "../askEarly";
 import { ASK_WHERE_UNKNOWN, askCostCell, askUndoCell, askWhatCell } from "../core/askCells";
 import { authHost } from "../core/url";
 import { askedFromOf, grantFor, rememberAnswer, settlePrompt } from "../live";
@@ -100,19 +101,26 @@ export type PageAnchor = (a: AnchorArgs) => Promise<unknown>;
  * in the background; when the card comes back it measures that outline again rather than looking anew. `place` puts the card's
  * pointer above it. With no answer (an engine that can't run page scripts, a script asking on load, a page that hides it), the card
  * stays under the address as before.
+ * Round thirty-four: a card drawn after the control could be named (a request handed over from a run's tab, or one waiting behind
+ * another) finds again the control that was pressed as the request arrived (askEarly.ts), at that box and by its name, through the
+ * page script, and outlines it. When it can't (the page changed), the card still names it, without claiming an outline.
  */
 function usePageAnchor(ref: { current: HTMLElement | null }, prompt: PermissionPrompt, evalPage?: PageEval, anchorPage?: PageAnchor) {
   const [anchor, setAnchor] = useState<AskAnchor | null>(null);
   const [place, setPlace] = useState<{ left: number; tip: number } | null>(null);
+  // False when the anchor is only what was found as the request arrived, not outlined on the page now (round thirty-four).
+  const [outlined, setOutlined] = useState(true);
   // Round twenty-nine: on the person's own tab the outline also holds the page's pointer input while the request waits.
   const hold = holdsPage(prompt);
   useEffect(() => {
     if (!evalPage && !anchorPage) return;
     let live = true;
     const run = evalPage;
-    const show = (a: AskAnchor | null) => {
+    const show = (a: AskAnchor | null, drawn = true) => {
       if (!live) return;
       setAnchor(a);
+      setOutlined(drawn);
+      if (!drawn) return;
       const el = ref.current;
       const frame = el?.parentElement;
       const page = el?.closest(".br")?.querySelector(".br-page");
@@ -133,11 +141,20 @@ function usePageAnchor(ref: { current: HTMLElement | null }, prompt: PermissionP
       // A card drawn again with nothing found the first time looks only for an embedded frame: the gesture is past.
       const age = Date.now() - prompt.at;
       const gesture = !prior && age <= ASK_ANCHOR_FRESH_MS;
+      // Round thirty-four: past the gesture, what was pressed as the request arrived, if anything (askEarly.ts).
+      const early = gesture ? undefined : earlyAnchorOf(prompt.requestId);
       // The engine's page layer first, where it is armed: it knows the control the person pressed, read from trusted presses
       // in the page's isolated world. The page-script guess is the fallback.
       let by: "engine" | "page" | undefined;
       const key = ringKeyOf(prompt.requestId, hold);
       const find = async (): Promise<unknown> => {
+        // Found again by its box and name through the page script, which can draw at a given control; the engine's page layer
+        // only outlines what was pressed last, which may be something else by now.
+        const e = early ? await early : null;
+        if (e && run) {
+          const raw = await run(locateScript(prompt.origin, prompt.requestId, { gesture: false, draw: true, hold, at: e })).catch(() => null);
+          if (readAnchor(raw)) { by = "page"; return raw; }
+        }
         if (anchorPage) {
           try {
             const r = await anchorPage({ origin: prompt.origin, pressedWithin: gesture ? age + ASK_ANCHOR_FRESH_MS : 0, draw: true, key });
@@ -148,17 +165,20 @@ function usePageAnchor(ref: { current: HTMLElement | null }, prompt: PermissionP
         by = "page";
         return run(locateScript(prompt.origin, prompt.requestId, { gesture, draw: true, hold }));
       };
-      find().then((raw) => {
+      find().then(async (raw) => {
         const a = readAnchor(raw);
         keepPageMark(prompt.requestId, a, { ...(by ? { by } : {}), ...(run ? { run } : {}), ...(anchorPage ? { engine: anchorPage } : {}), origin: prompt.origin, ...(key !== prompt.requestId ? { key } : {}) });
-        show(a);
+        if (a) { show(a); return; }
+        // Nothing on the page now, but a control was pressed as the request arrived: named, not outlined, no pointer.
+        const e = early ? await early.catch(() => null) : null;
+        show(e, !e);
       }).catch(() => {});
     }
     // The outline is not cleared here: it goes with the request (askPageMarks.ts), not with the card, so a card hidden behind
     // another tab still has its button marked when the person comes back.
     return () => { live = false; };
   }, []);
-  return { anchor, place, held: hold && !!anchor };
+  return { anchor, place, outlined, held: hold && !!anchor && outlined };
 }
 
 /**
@@ -255,7 +275,7 @@ export function AskWhere({ prompt, extra, tab, privateTab = false, evalPage, anc
           <div class="ask-cell" data-cell="what"><dt>What</dt><dd>{askWhatCell(prompt, asker)}</dd></div>
           <div class="ask-cell" data-cell="where"><dt>Where</dt><dd>
             {framed && <div class="ask-frame"><Icon name="layers" size={13} /><span>Asked by an embedded frame from <b>{framed.frame}</b>, not by {framed.page} itself.{at.anchor?.kind === "frame" ? ` ${anchorLine(at.anchor, "you")}` : ""}</span></div>}
-            {fromShown && at.anchor && <div class="ask-from"><Icon name="cursor" size={13} /><span>{anchorLine(at.anchor, taskTab.agent ? "the agent" : "you")}</span></div>}
+            {fromShown && at.anchor && <div class="ask-from"><Icon name="cursor" size={13} /><span>{anchorLine(at.anchor, taskTab.agent ? "the agent" : "you", at.outlined)}</span></div>}
             {!framed && !fromShown && <span class="muted">{ASK_WHERE_UNKNOWN}</span>}
             {at.held && <div class="ask-held muted" data-held="">{ASK_HELD_LINE}</div>}
           </dd></div>
