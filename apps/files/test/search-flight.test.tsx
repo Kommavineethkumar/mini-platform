@@ -7,7 +7,7 @@ import { render } from "preact";
 import { act } from "preact/test-utils";
 import { App } from "../src/App";
 
-type Res = { results: { path: string; kind: string; size: number }[] };
+type Res = { results: { path: string; kind: string; size: number }[]; truncated?: boolean };
 const pending: { query: string; ok: (r: Res) => void; fail: (e: Error) => void }[] = [];
 const apiMocks = vi.hoisted(() => ({
   list: vi.fn(async () => ({ path: "", entries: [{ path: "README.md", name: "README.md", kind: "file", size: 11, mtime: 1, hidden: false, blocked: false }] })),
@@ -139,4 +139,25 @@ it("retries a failed Files search without changing the query", async () => {
   await act(async () => { pending[1]?.ok(hit("draft.md")); await vi.advanceTimersByTimeAsync(0); });
   expect(names()).toEqual(["draft.md"]);
   expect(peak).toBe(1);
+});
+
+it("says when a Files search stopped before checking all possible matches", async () => {
+  await type("limited-empty");
+  await wait(300);
+  await act(async () => { pending[0]?.ok({ results: [], truncated: true }); await vi.advanceTimersByTimeAsync(0); });
+  expect(host.textContent).toContain("No matches in the files checked");
+  expect(host.textContent).toContain("Search was incomplete. Try searching a smaller folder.");
+
+  await type("limited-with-results");
+  await wait(300);
+  await act(async () => { pending[1]?.ok({ ...hit("one-match.md"), truncated: true }); await vi.advanceTimersByTimeAsync(0); });
+  expect(names()).toEqual(["one-match.md"]);
+  expect(host.textContent).toContain("Search was incomplete. Try searching a smaller folder.");
+
+  await type("complete-empty");
+  await wait(300);
+  await act(async () => { pending[2]?.ok({ results: [], truncated: false }); await vi.advanceTimersByTimeAsync(0); });
+  expect(host.textContent).toContain("No matches");
+  expect(host.textContent).not.toContain("in the files checked");
+  expect(host.textContent).not.toContain("Search was incomplete");
 });

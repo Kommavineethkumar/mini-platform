@@ -105,7 +105,7 @@ export function App() {
   const seenLookup = useRef<{ workspace: string | undefined; seen: boolean }>();
   const noFolderLookup = useRef(0);
   const [query, setQuery] = useState("");
-  const [searchResult, setSearchResult] = useState<{ key: string; rows?: { path: string; kind: string; size: number; snippet?: string }[]; error?: string }>();
+  const [searchResult, setSearchResult] = useState<{ key: string; rows?: { path: string; kind: string; size: number; snippet?: string }[]; truncated?: boolean; error?: string }>();
   const [filter, setFilter] = useState<Filter>("all");
   const [recent, setRecent] = useState<string[]>([]);
   const [bookmarks, setBookmarks] = useState<string[]>([]);
@@ -330,7 +330,7 @@ export function App() {
     const flight = searchFlight.current;
     const run = () => {
       flight.running = true;
-      api.search(query, path).then((r) => live && setSearchResult({ key: searchKey, rows: r.results }))
+      api.search(query, path).then((r) => live && setSearchResult({ key: searchKey, rows: r.results, truncated: r.truncated }))
         .catch((e) => live && setSearchResult({ key: searchKey, error: explain(e) })).finally(() => {
         flight.running = false;
         const next = flight.next;
@@ -665,8 +665,9 @@ export function App() {
             </button>;
           })}
           {searching && !result && <p class="muted" role="status">Searching files…</p>}
-          {!shown.length && (!searching || result?.rows !== undefined) && <EmptyPanel size="compact" fill icon="folder" title={searching ? "No matches" : filter === "blocked" ? "No blocked paths here" : "Folder is empty"} body={searching ? "Try a shorter name or phrase." : "Files in this workspace directory will appear here."} />}
+          {!shown.length && (!searching || result?.rows !== undefined) && <EmptyPanel size="compact" fill icon="folder" title={searching ? (result?.truncated ? "No matches in the files checked" : "No matches") : filter === "blocked" ? "No blocked paths here" : "Folder is empty"} body={searching ? (result?.truncated ? undefined : "Try a shorter name or phrase.") : "Files in this workspace directory will appear here."} />}
         </div>}
+        {searching && result?.truncated && <p class="muted" role="status">Search was incomplete. Try searching a smaller folder.</p>}
         {searching && result?.error && <div class="error-note">
           <p role="alert">{result.error}</p>
           <Button size="sm" onClick={() => {
