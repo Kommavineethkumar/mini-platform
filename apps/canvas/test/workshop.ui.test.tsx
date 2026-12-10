@@ -1408,6 +1408,39 @@ describe("a facilitated workshop", () => {
     expect(board.tasks.map(task => task.title)).toEqual(["Write the checklist", "An onboarding checklist"]);
   });
 
+  it("can stop a slow receipt check and ignores its late result after checking again", async () => {
+    const net = relay();
+    const board = fakeBoard();
+    let writes = 0, checks = 0;
+    let failOld!: (reason: Error) => void;
+    const old = new Promise<never>((_, reject) => { failOld = reject; });
+    const request: PortalRequest = async <T,>(method: string, path: string, body?: unknown): Promise<T> => {
+      if (method === "POST" && path.endsWith("/workshop-publication")) { writes++; throw new Error("Fixture was never delivered"); }
+      if (method === "GET" && path.includes("/workshop-publication/") && ++checks === 1) return old;
+      return board.request<T>(method, path, body);
+    };
+    const { a, b } = await startWorkshop(net, { ...board, request });
+    await b.addIdea("An onboarding checklist");
+    await a.click("Open review and vote");
+    await vi.waitFor(() => expect(a.ideas()).toEqual(["An onboarding checklist"]));
+    await a.click("Close voting");
+    await a.type('input[aria-label="Follow-up 1 title"]', "Write the checklist");
+    await a.choose('select[aria-label="Follow-up 1 owner"]', ben.id);
+    await a.click("Publish decision and tasks");
+    await vi.waitFor(() => expect(a.text()).toContain("Fixture was never delivered"));
+
+    await a.click("Check publication");
+    await vi.waitFor(() => expect(checks).toBe(1));
+    await a.click("Stop checking");
+    await a.click("Check publication");
+    await vi.waitFor(() => expect(a.button("Review retry")).toBeTruthy());
+    await act(async () => { failOld(new Error("Old receipt reply")); await old.catch(() => {}); });
+    expect(a.text()).not.toContain("Old receipt reply");
+    expect(a.button("Review retry")).toBeTruthy();
+    expect(writes).toBe(1);
+    expect(board.tasks).toEqual([]);
+  });
+
   it("recovers the complete publication after a lost reply, without adding tasks", async () => {
     const net = relay();
     const board = fakeBoard(true);
