@@ -12,6 +12,8 @@ const dir = join(__dirname);
 const packs = readdirSync(dir, { withFileTypes: true }).filter((d) => d.isDirectory()).map((d) => d.name);
 const SURFACES = ["ground", "raised", "raised2", "desk", "side", "wash", "field"] as const;
 const INKS = ["ink", "ink2", "muted", "faint"] as const;
+/** A token the pack must carry: a missing one fails the test by name rather than reading as black. */
+const tok = (r: Record<string, string>, k: string): string => { const v = r[k]; if (v === undefined) throw new Error(`missing token ${k}`); return v; };
 const hex = (h: string) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
 
 /**
@@ -47,15 +49,15 @@ describe("text inks in every theme pack", () => {
       // real window measured that fill at rgb(42 44 48) in dark; this model gives the same within one level.
       if (id === "pearl") {
         const x = (parsed.pack[mode] as unknown as { x: Record<string, string> }).x;
-        const mixTo = (a: number[], b: number[], t: number) => a.map((v, i) => v + (b[i]! - v) * t);
-        const glass = mixTo(hex(x["x-back2"]!), hex(x["x-glass"]!), mode === "dark" ? 0.62 : 0.66);
-        p.well = "#" + mixTo(glass, hex(p.ink!), mode === "dark" ? 0.08 : 0.06).map((v) => Math.round(v).toString(16).padStart(2, "0")).join("");
+        const mixTo = (a: number[], b: number[], t: number) => a.map((v, i) => v + ((b[i] ?? v) - v) * t);
+        const glass = mixTo(hex(tok(x, "x-back2")), hex(tok(x, "x-glass")), mode === "dark" ? 0.62 : 0.66);
+        p.well = `#${mixTo(glass, hex(tok(p, "ink")), mode === "dark" ? 0.08 : 0.06).map((v) => Math.round(v).toString(16).padStart(2, "0")).join("")}`;
       }
       const low: string[] = [];
       for (const ink of INKS) for (const s of p.well ? [...SURFACES, "well"] : SURFACES) {
         const key = `${id} ${mode} ${ink} on ${s}`;
         if (key in CANNOT_OCCUR) continue;
-        const r = contrastRatio(p[ink]!, p[s]!);
+        const r = contrastRatio(tok(p, ink), tok(p, s));
         if (r < 4.5) low.push(`${ink} ${p[ink]} on ${s} ${p[s]}: ${r.toFixed(3)}:1`);
       }
       expect(low).toEqual([]);

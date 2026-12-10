@@ -1653,7 +1653,7 @@ CASES['island shelf keyboard reach'] = async (page, width) => {
     await page.waitForTimeout(60);
     const f = await page.evaluate(() => {
       const a = document.activeElement;
-      if (!a || !a.closest('.is-shelf')) return null;
+      if (!a?.closest('.is-shelf')) return null;
       const b = a.getBoundingClientRect(), box = (a.closest('ul') || document.querySelector('.is-rows')).getBoundingClientRect(), rows = document.querySelector('.is-rows').getBoundingClientRect();
       const cs = getComputedStyle(a), ring = cs.outlineStyle === 'none' ? 0 : Math.max(0, parseFloat(cs.outlineWidth) + parseFloat(cs.outlineOffset));
       return { ok: b.left >= box.left - 1 && b.right <= box.right + 1 && b.top - ring >= box.top - 1 && b.bottom + ring <= box.bottom + 1 && b.top >= rows.top - 1 && b.bottom <= rows.bottom + 1, name: a.getAttribute('aria-label') || a.textContent.trim() };

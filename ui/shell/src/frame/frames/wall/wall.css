@@ -308,6 +308,7 @@
    the lists and the footer (account, Inbox, palette) out of the window where nothing could reach them. A scroll box clips outlines,
    so it carries 6px of padding all round (a focus ring reaches 4px out) and takes the same back in negative margins: the cells stay
    where they were. The box shrinks no further than two cells and the lists keep two rows. */
+/* biome-ignore lint/style/noDescendingSpecificity: rule order is part of the shipped cascade; reordering was not shown cascade-neutral on this visual release */
 :root[data-frame="wall"] .wall-apps {
   --wall-apps-pad: var(--sp-15);
   flex: 0 1 auto; min-height: calc(var(--wall-row, 36px) * 2); overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none;

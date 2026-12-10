@@ -210,7 +210,7 @@ describe("stylesheet rules", () => {
     expect(css).toMatch(/\.mini-check::before, \.mini-radio::before \{[^}]*position: absolute[^}]*var\(--hit-sm\)/);
   });
   it("the picker icon has its own reserved strip, so it never sits over the last segment (the M of AM)", () => {
-    const rule = (sel: string) => css.match(new RegExp(sel.replace(/[[\]().*+?^${}|]/g, "\\$&") + "\\s*\\{([^}]*)\\}"))?.[1] ?? "";
+    const rule = (sel: string) => css.match(new RegExp(`${sel.replace(/[[\]().*+?^${}|]/g, "\\$&")}\\s*\\{([^}]*)\\}`))?.[1] ?? "";
     // the input pads its right side by the strip, and the strip is built from tokens
     expect(rule('.inp[type="date"], .inp[type="time"], .inp[type="datetime-local"], .inp[type="month"], .inp[type="week"]')).toMatch(/padding-right:\s*var\(--picker-room\)/);
     expect(css).toMatch(/--picker-room:\s*calc\(var\(--sp-25\) \+ var\(--picker-w\) \+ var\(--sp-2\)\)/);
