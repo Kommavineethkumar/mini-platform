@@ -20,6 +20,9 @@ export function readingRects(doc: Document = document): Rect[] {
   return [...doc.querySelectorAll(".pbody, .palette")].map(rectOf).filter((r) => r.width > 0 && r.height > 0);
 }
 
+/** Long enough for the sidebar's and the panes' own transitions to finish. */
+const SETTLE_MS = 320;
+
 export function FirstHintMount() {
   const hint = shownHint.value;
   if (!hint) return null;
@@ -47,8 +50,10 @@ function FirstHint({ hint }: { hint: ShownHint }) {
       hintPlaced(hint.line.id);
     };
     place();
+    // The sidebar and the panes it just moved may still be sliding: look again once they have settled.
+    const again = setTimeout(place, SETTLE_MS);
     window.addEventListener("resize", place);
-    return () => window.removeEventListener("resize", place);
+    return () => { clearTimeout(again); window.removeEventListener("resize", place); };
   }, [hint]);
   const { line } = hint;
   return (
