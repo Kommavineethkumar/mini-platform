@@ -121,3 +121,12 @@ export function sidebarEntries(list: SessionView[], activeId: string | null): Si
     state: { active: v.id === activeId },
   }));
 }
+
+/**
+ * Kin (CONTRACT § 3.8 `open.url`): the data for a link followed in session `id`. It names the session's sidebar row as
+ * `kinFrom` only while that row is listed (a live session), so the tab the Browser opens reads "Opened from" it. Who sent it
+ * is stamped by the host, never by the Terminal. Pure.
+ */
+export function linkData(url: string, id: string | null, list: readonly SessionView[]): { url: string; kinFrom?: string } {
+  return id && list.some((v) => v.id === id && !v.ended) ? { url, kinFrom: id } : { url };
+}

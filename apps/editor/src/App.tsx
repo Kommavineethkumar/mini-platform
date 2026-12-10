@@ -941,7 +941,8 @@ export function App() {
   };
 
   // ------------------------------------------------------------------ ask agent
-  const openLink = (url: string) => { void mini.intents.send({ intent: "open.url", data: { url } }).then((r) => { if (!r.ok && r.status === "error" && r.error) mini.ui.toastError(r.error.message); }).catch(() => {}); };
+  // Kin: a link followed in the preview of a pinned file names that file's row (`kinFrom`; the host stamps the Editor as sender).
+  const openLink = (url: string, row?: string) => { void mini.intents.send({ intent: "open.url", data: row ? { url, kinFrom: row } : { url } }).then((r) => { if (!r.ok && r.status === "error" && r.error) mini.ui.toastError(r.error.message); }).catch(() => {}); };
 
   /** Without an app that takes `ask.agent`: run the agent directly and show its answer here. */
   const askDirect = async (kind: AskKind, s: CodeSelection, why: string) => {
@@ -1331,7 +1332,7 @@ export function App() {
           {tab && shown === "preview" && (
             <div class="ed-pane">
               <div class="pane-body" role="region" aria-label={`Preview of ${tab.name}`} tabIndex={0}>
-                {bufferText.trim() ? <div class="md"><LazyMarkdown text={bufferText} onLink={openLink} /></div> : <div class="center"><Empty icon="doc" title="Nothing to preview" sub="This file is empty." /></div>}
+                {bufferText.trim() ? <div class="md"><LazyMarkdown text={bufferText} onLink={(url) => openLink(url, pinsRef.current.has(tab.path) ? tab.path : undefined)} /></div> : <div class="center"><Empty icon="doc" title="Nothing to preview" sub="This file is empty." /></div>}
               </div>
             </div>
           )}

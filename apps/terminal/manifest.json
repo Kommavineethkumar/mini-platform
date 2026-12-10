@@ -24,7 +24,8 @@
       } },
       "output": { "type": "object", "properties": { "sessionId": { "type": "string" } }, "required": ["sessionId"] },
       "sideEffect": "local",
-      "handler": "ui"
+      "handler": "ui",
+      "preview": { "kind": "text", "template": "Opens a new shell session in Terminal" }
     },
     {
       "id": "terminal.sessions.v1",
@@ -60,7 +61,8 @@
       "input": { "type": "object", "properties": {} },
       "output": { "type": "object", "properties": { "cleared": { "type": "boolean" } } },
       "sideEffect": "local",
-      "handler": "ui"
+      "handler": "ui",
+      "preview": { "kind": "text", "template": "Clears the active session's screen and scrollback; the shell keeps running" }
     },
     {
       "id": "terminal.input.v1",
@@ -82,7 +84,8 @@
         "required": ["ok", "sessionId", "bytes"]
       },
       "sideEffect": "local",
-      "handler": "worker"
+      "handler": "worker",
+      "preview": { "kind": "text", "template": "Types “{data}” into a terminal session" }
     }
   ],
   "topbar": {

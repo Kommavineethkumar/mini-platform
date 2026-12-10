@@ -30,6 +30,8 @@ import { IdentityChip } from "./IdentityChip";
 import { XraySection } from "./XraySection";
 import { historyFor, identityOf, labelOf, linkOfIntent, type LinkPlan } from "../core/identity";
 import { openIn, planFor, refreshProfiles } from "../profiles";
+import { openedByOf, type OpenedBy } from "../core/kinOpened";
+import { APP_ID } from "../widgets";
 import { heldTabs as profileHeld, newTabIdentity, profiles } from "../profileState";
 import { Omnibox, type OmniApi } from "./Omnibox";
 import type { ReaderPrefs } from "./Reader";
@@ -148,7 +150,7 @@ export function Main() {
   const [packetChecksOpen, setPacketChecksOpen] = useState(false);
   const packetRevision = incomingPacketRevision.value;
   // Prompt 33: add a project profile, clear one, or ask where a project link should open.
-  const [profileDialog, setProfileDialog] = useState<null | { kind: "add" } | { kind: "clear"; key: string } | { kind: "ask"; url: string; ask: Extract<LinkPlan, { ask: unknown }>["ask"] }>(null);
+  const [profileDialog, setProfileDialog] = useState<null | { kind: "add" } | { kind: "clear"; key: string } | { kind: "ask"; url: string; ask: Extract<LinkPlan, { ask: unknown }>["ask"]; openedBy?: OpenedBy }>(null);
   const [walkthroughOpen, setWalkthroughOpen] = useState(false);
   const [find, setFind] = useState<{ open: boolean; text: string; idx: number; count: number; pending?: boolean; composing?: boolean; msg?: string }>({ open: false, text: "", idx: 0, count: 0 });
   const [prefs, setPrefsState] = useState<ReaderPrefs>(DEFAULT_READER);
@@ -277,7 +279,9 @@ export function Main() {
     const offIntent = standalone ? () => {} : mini.on("intent", (i) => {
       const url = openUrlOf(i); if (!url) return;
       const plan = planFor(linkOfIntent((i as { data?: unknown }).data, url));
-      if ("open" in plan) void openIn(url, plan.open); else setProfileDialog({ kind: "ask", url, ask: plan.ask });
+      // Kin: the row in the sending app the link was followed from (host-stamped sender), kept on the new tab.
+      const openedBy = openedByOf(i, APP_ID);
+      if ("open" in plan) void (openedBy ? openIn(url, plan.open, { openedBy }) : openIn(url, plan.open)); else setProfileDialog({ kind: "ask", url, ask: plan.ask, ...(openedBy ? { openedBy } : {}) });
     });
     // Downloads in progress show as a status item in Mini's top band; clicking it opens the downloads list.
     let statusShown = false;
@@ -866,7 +870,7 @@ export function Main() {
 
       {profileDialog?.kind === "add" && <LazyAddProfileDialog onClose={() => setProfileDialog(null)} />}
       {profileDialog?.kind === "clear" && <LazyClearProfileDialog profileKey={profileDialog.key} onClose={() => setProfileDialog(null)} />}
-      {profileDialog?.kind === "ask" && <LazyLinkAskDialog ask={profileDialog.ask} url={profileDialog.url} onClose={() => setProfileDialog(null)} />}
+      {profileDialog?.kind === "ask" && <LazyLinkAskDialog ask={profileDialog.ask} url={profileDialog.url} openedBy={profileDialog.openedBy} onClose={() => setProfileDialog(null)} />}
       {packetChecksOpen && !packetOpen && !packetRevision && <LazyPacketSendChecks onClose={() => setPacketChecksOpen(false)} />}
       {bookmarkAsk && <BookmarkDialog title={bookmarkAsk.title} folders={bookmarks.value.folders} onSave={(c) => saveBookmark(bookmarkAsk, c)} onClose={() => setBookmarkAsk(null)} />}
       {(packetOpen || packetRevision) && <LazyPacketDialog key={packetRevision?.snapshotId ?? "new-packet"} revisionLink={packetRevision ?? undefined}

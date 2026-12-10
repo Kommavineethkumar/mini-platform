@@ -8,7 +8,7 @@ import { act } from "preact/test-utils";
 import { App } from "../src/App";
 import { checkEntryKin, stampKinSource } from "@mini/types";
 
-const mocks = vi.hoisted(() => ({ write: vi.fn(), stat: vi.fn(), read: vi.fn(), list: vi.fn() }));
+const mocks = vi.hoisted(() => ({ write: vi.fn(), stat: vi.fn(), read: vi.fn(), list: vi.fn(), send: vi.fn() }));
 const listeners = vi.hoisted(() => new Map<string, (data: unknown) => void>());
 const kvHost = vi.hoisted(() => {
   const data = new Map<string, unknown>();
@@ -26,7 +26,7 @@ const sidebar = vi.hoisted(() => ({
 const toasts = vi.hoisted(() => [] as string[]);
 vi.mock("../src/lang", () => ({ loadLang: async () => null }));
 vi.mock("@mini/sdk", () => ({ mini: {
-  settings: {}, fs: mocks, kv: kvHost, context: { workspace: "ws-a" }, view: {}, handle: () => () => {},
+  settings: {}, fs: mocks, kv: kvHost, intents: { send: mocks.send }, context: { workspace: "ws-a" }, view: {}, handle: () => () => {},
   ui: { setTitle: () => {}, toast: (t: string) => { toasts.push(t); } },
   sidebar: { set: sidebar.set, on: (cmd: string, fn: (args: { id: string }) => unknown) => { sidebar.handlers.set(cmd, fn); return () => { sidebar.handlers.delete(cmd); }; } },
   on: (event: string, cb: (data: unknown) => void) => { listeners.set(event, cb); return () => { listeners.delete(event); }; },
@@ -49,7 +49,8 @@ const lastRows = () => must(sidebar.set.mock.calls.at(-1))[0] as { id: string; s
 
 beforeEach(async () => {
   localStorage.clear(); listeners.clear(); sidebar.handlers.clear(); vi.clearAllMocks(); kvHost.data.clear(); toasts.length = 0;
-  disk = { "util.ts": CODE, "b.txt": "b\n" };
+  disk = { "util.ts": CODE, "b.txt": "b\n", "notes.md": "# Notes\n\nSee [the queue paper](https://queues.example/paper).\n" };
+  mocks.send.mockResolvedValue({ ok: true });
   mocks.list.mockImplementation(async () => Object.keys(disk).map((name) => ({ name, kind: "file" })));
   mocks.stat.mockImplementation(async (p: string) => {
     const f = disk[p.split("/").pop() ?? ""];
@@ -106,4 +107,21 @@ it("a workspace change forgets where files were opened from", async () => {
   await vi.waitFor(() => expect(root.querySelector(".cm-editor")).toBeTruthy());
   await click('button[aria-label="Pin this file"]');
   expect((lastRows()[0] as { from?: unknown }).from).toBeUndefined();
+});
+
+// The other way: a link followed in the Preview of a pinned file names the file's row, so the Browser's tab reads
+// "Opened from" it. An unpinned file has no row and names nothing.
+it("a link in a pinned file's Preview names its row in open.url", async () => {
+  const modeTab = (label: string) => [...root.querySelectorAll<HTMLElement>('[aria-label="View"] [role="tab"]')].find((b) => b.textContent === label);
+  await click('.trow[title="notes.md"]');
+  await vi.waitFor(() => expect(modeTab("Preview")).toBeTruthy());
+  await act(async () => { must(modeTab("Preview")).click(); }); await flush();
+  await vi.waitFor(() => expect(root.querySelector(".md a")).toBeTruthy());
+  await click(".md a");
+  expect(mocks.send).toHaveBeenLastCalledWith({ intent: "open.url", data: { url: "https://queues.example/paper" } });
+  await click('button[aria-label="Pin this file"]');
+  expect(must(lastRows()[0]).id).toBe("notes.md");
+  await vi.waitFor(() => expect(root.querySelector(".md a")).toBeTruthy());
+  await click(".md a");
+  expect(mocks.send).toHaveBeenLastCalledWith({ intent: "open.url", data: { url: "https://queues.example/paper", kinFrom: "notes.md" } });
 });

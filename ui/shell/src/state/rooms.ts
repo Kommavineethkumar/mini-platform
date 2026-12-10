@@ -627,6 +627,8 @@ export interface KinRelative {
   title: string | null;
   /** A private or redacted row: drawn as "A private tab", never with its title. */
   private: boolean;
+  /** Kin across apps: the relative is another app's row than the one at the other end of its link (a tab opened from a session). */
+  acrossApps?: boolean;
   /** The room it belongs to, or null in the hallway (or closed with no room). */
   room: Room | null;
   /** Steps from the entry whose kin is shown: 1 for a direct relative, more further along the thread (`thread` only). */
@@ -667,6 +669,9 @@ export interface KinGraph {
  * Every kin link the sidebar knows: the `from` of live rows (`kinEntries` already applied) and the copies rooms keep on
  * their refs, so a link outlives the row it sits on. Children are capped at 12 per entry, opener chains are not walked.
  */
+/** The app part of a `keyOf` key. */
+const appOfKey = (key: string): string => key.slice(0, Math.max(0, key.indexOf("\u001f")));
+
 export function kinGraph(entries: readonly SbEntry[], rooms: readonly Room[]): KinGraph {
   const byKey = new Map(entries.map((e) => [keyOf(e), e] as const));
   const refs = new Map<string, EntryRef>();
@@ -697,7 +702,9 @@ export function kinGraph(entries: readonly SbEntry[], rooms: readonly Room[]): K
   const rel = (k: string, edge: Edge, dir: KinDir): KinRelative => {
     const e = byKey.get(k);
     const priv = !!e && isPrivate(e);
-    return { key: k, rel: edge.rel, dir, entry: e ?? null, title: priv ? null : e?.title || refs.get(k)?.title || null, private: priv, room: roomOfKey(k, e) };
+    const other = dir === "from" ? edge.child : edge.parent;
+    const across = appOfKey(k) !== appOfKey(other);
+    return { key: k, rel: edge.rel, dir, entry: e ?? null, title: priv ? null : e?.title || refs.get(k)?.title || null, private: priv, room: roomOfKey(k, e), ...(across ? { acrossApps: true } : {}) };
   };
   const childrenOf = (key: string) => (down.get(key) ?? []).filter((x) => !privateKey(x.child)).sort((a, b) => b.at - a.at).slice(0, 12);
   return {
@@ -712,7 +719,7 @@ export function kinGraph(entries: readonly SbEntry[], rooms: readonly Room[]): K
       const seen = new Set([key]);
       const named = new Map<string, string>();
       const step = (r: KinRelative, depth: number, via: string): KinRelative => {
-        named.set(r.key, r.private ? "a private tab" : r.title ?? "a closed tab");
+        named.set(r.key, r.private ? "a private tab" : r.title ?? closedName(r));
         return depth > 1 ? { ...r, depth, viaName: named.get(via) } : { ...r, depth };
       };
       // Back: what it came from, and what that came from, layer by layer; drawn from where the thread started.
@@ -795,6 +802,13 @@ export function besideOrder<T>(row: T, rel: { entry: T | null; dir: KinDir }): [
 }
 
 /**
+ * What a relative is called when nothing names it (closed, never kept by a room): a Browser tab is "a closed tab", a row of
+ * another app (a Terminal session that ended, a file or PDF no longer pinned) "something now closed", since it was no tab.
+ */
+export const closedName = (r: Pick<KinRelative, "key" | "acrossApps">): string =>
+  !r.acrossApps || r.key.startsWith(`dev.mini.browser\u001f`) ? "a closed tab" : "something now closed";
+
+/**
  * The kin mark's words: "Opened from Ring buffers" when the opener is known; else, for a row an Agent run found or a note
  * that cites another, "Found by Ring buffers" or "Cites Durable queues" when that one is named here; for a row a note
  * cites (a page saved to Notes), "Cited in Queue notes"; else "3 related".
@@ -803,7 +817,7 @@ export function kinMarkLabel(list: readonly KinRelative[]): string {
   const more = list.length > 1 ? `, ${list.length} related` : "";
   const direct = (rel: KinRel) => list.find((r) => r.dir === "from" && r.rel === rel && (r.depth ?? 1) === 1);
   const opener = direct("opened");
-  if (opener) return `Opened from ${opener.private ? "a private tab" : opener.title ?? "a closed tab"}${more}`;
+  if (opener) return `Opened from ${opener.private ? "a private tab" : opener.title ?? closedName(opener)}${more}`;
   const finder = direct("found");
   if (finder && !finder.private && finder.title) return `Found by ${finder.title}${more}`;
   const cited = direct("cites");
