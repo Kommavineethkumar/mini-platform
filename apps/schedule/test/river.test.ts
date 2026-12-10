@@ -2,7 +2,8 @@ import { describe, expect, it } from "vitest";
 import { eventProblem, type ScheduleEvent } from "../src/model";
 import type { OverlayItem } from "../src/overlays";
 import {
-  DEFAULT_WINDOW, PLANNED_NOTE, aheadOf, durationWords, freeLabel, listWords, narrowLabel, nowOnDay, planSpan, planTarget, plannedFor,
+  BUOY_MINUTES, DEFAULT_WINDOW, LAYOUT_KEY, NARROW_PX, PLANNED_NOTE, aheadOf, buoyLabel, buoysOf, durationWords, freeLabel, isBuoy, islandsWords,
+  layoutFor, listWords, narrowLabel, nextIslands, nowOnDay, parseLayout, planSpan, planTarget, plannedFor,
   reachesOf, riverLab, riverTasks, riverWindow, stonesOf, taskBlock, type Stone,
 } from "../src/river";
 
@@ -197,5 +198,122 @@ describe("motion", () => {
     expect(css).toMatch(/:root\[data-motion="reduced"\] \.schedule-app \.river-water/);
     // The drift of now is only a transition where motion is welcome.
     expect(css).toMatch(/@media \(prefers-reduced-motion: no-preference\) \{ :root:not\(\[data-motion="reduced"\]\) \.schedule-app \.river-now \{ transition:/);
+  });
+});
+
+describe("check-ins as buoys", () => {
+  const e = (id: string, title: string, start: number, end: number) => ({ id, value: { title, start, end } });
+
+  it("takes Schedule's shortest events, five to ten minutes, as check-ins", () => {
+    expect(BUOY_MINUTES).toBe(10);
+    expect(isBuoy({ start: at(5, 12), end: at(5, 12, 5) })).toBe(true);
+    expect(isBuoy({ start: at(5, 12), end: at(5, 12, 10) })).toBe(true);
+    expect(isBuoy({ start: at(5, 12), end: at(5, 12, 15) })).toBe(false);
+  });
+
+  it("lists the check-ins that start on the day, soonest first, where they sit and how long they are", () => {
+    const events = [
+      e("late", "Wrap-up ping", at(5, 17), at(5, 17, 5)),
+      e("post", "Post check-in", at(5, 12, 30), at(5, 12, 40)),
+      e("meet", "Design review", at(5, 11), at(5, 12)),
+      e("prev", "Yesterday's ping", at(4, 12), at(4, 12, 5)),
+      e("edge", "Before midnight", at(4, 23, 55), at(5, 0, 5)),
+    ];
+    expect(buoysOf(events, midnight(5))).toEqual([
+      { id: "post", title: "Post check-in", at: h(12, 30), minutes: 10 },
+      { id: "late", title: "Wrap-up ping", at: h(17), minutes: 5 },
+    ]);
+    // A check-in belongs to the day it starts on, not the one it runs into.
+    expect(buoysOf(events, midnight(4)).map((b) => b.id)).toEqual(["prev", "edge"]);
+  });
+
+  it("gives each buoy its own name", () => {
+    expect(buoyLabel({ id: "p", title: "Post check-in", at: h(12, 30), minutes: 10 }, "12:30 PM")).toBe("Check-in: Post check-in at 12:30 PM, 10 minutes");
+  });
+
+  it("does not break open water: a buoy is not a stone", () => {
+    const events = [e("post", "Post check-in", at(5, 12, 30), at(5, 12, 40)), e("meet", "Design review", at(5, 11), at(5, 12))];
+    const islands = events.filter((x) => !isBuoy(x.value));
+    const { open, narrows } = reachesOf(stonesOf(islands, midnight(5)), DEFAULT_WINDOW);
+    expect(open).toEqual([{ from: h(8), to: h(11), after: "Design review" }, { from: h(12), to: h(18), before: "Design review" }]);
+    expect(narrows).toEqual([]);
+  });
+});
+
+describe("which way the river runs", () => {
+  it("remembers only a plain choice, and reads anything else as down the pane", () => {
+    expect(LAYOUT_KEY).toBe("schedule:riverLayout");
+    expect(parseLayout("horizontal")).toBe("horizontal");
+    expect(parseLayout("vertical")).toBe("vertical");
+    expect(parseLayout(undefined)).toBe("vertical");
+    expect(parseLayout("sideways")).toBe("vertical");
+    expect(parseLayout({ layout: "horizontal" })).toBe("vertical");
+  });
+
+  it("always runs down a narrow pane, whatever was chosen", () => {
+    expect(layoutFor("horizontal", 1024)).toBe("horizontal");
+    expect(layoutFor("vertical", 1024)).toBe("vertical");
+    expect(layoutFor("horizontal", NARROW_PX)).toBe("vertical");
+    expect(layoutFor("horizontal", 320)).toBe("vertical");
+    expect(layoutFor("horizontal", NARROW_PX + 1)).toBe("horizontal");
+  });
+});
+
+describe("the next two islands", () => {
+  const o = (title: string, start: number, end: number) => ({ id: title, value: { title, start, end } });
+  const day = [
+    o("Standup", at(5, 9), at(5, 9, 15)),
+    o("Post check-in", at(5, 9, 50), at(5, 10)),
+    o("Design review", at(5, 10, 15), at(5, 11)),
+    o("1:1 with Ama", at(5, 11, 30), at(5, 12)),
+    o("Release sync", at(5, 16), at(5, 17)),
+  ];
+
+  it("says the water before the next island and between the next two, and skips check-ins", () => {
+    const a = nextIslands(day, at(5, 9, 30));
+    expect(a.islands.map((x) => x.value.title)).toEqual(["Design review", "1:1 with Ama"]);
+    expect(a).toMatchObject({ inFirst: false, untilFirst: 45, gap: 30 });
+    expect(islandsWords(a, true)).toEqual({ now: "45 minutes free before Design review", gap: "30 minutes free between Design review and 1:1 with Ama" });
+    expect(islandsWords(a, false)).toEqual({ now: "45 minutes free before the next island", gap: "30 minutes free between them" });
+  });
+
+  it("counts the island running now as the first", () => {
+    const a = nextIslands(day, at(5, 10, 40));
+    expect(a.islands.map((x) => x.value.title)).toEqual(["Design review", "1:1 with Ama"]);
+    expect(a).toMatchObject({ inFirst: true, untilFirst: 20 });
+    expect(islandsWords(a, true).now).toBe("In Design review for 20 minutes more");
+    expect(islandsWords(a, false).now).toBe("In an island for 20 minutes more");
+  });
+
+  it("says when two islands touch or overlap", () => {
+    const touching = nextIslands([o("A", at(5, 10), at(5, 11)), o("B", at(5, 11), at(5, 12))], at(5, 9));
+    expect(islandsWords(touching, true).gap).toBe("B starts right after A");
+    expect(islandsWords(touching, false).gap).toBe("Back to back");
+    const overlapping = nextIslands([o("A", at(5, 10), at(5, 11)), o("B", at(5, 10, 45), at(5, 12))], at(5, 9));
+    expect(overlapping.gap).toBe(-15);
+    expect(islandsWords(overlapping, true).gap).toBe("A and B overlap for 15 minutes");
+    expect(islandsWords(overlapping, false).gap).toBe("They overlap for 15 minutes");
+  });
+
+  it("looks only at the rest of today", () => {
+    const tomorrow = [...day, o("Tomorrow's standup", at(6, 9), at(6, 9, 15))];
+    const last = nextIslands(tomorrow, at(5, 16, 30));
+    expect(last.islands.map((x) => x.value.title)).toEqual(["Release sync"]);
+    expect(last.gap).toBeNull();
+    expect(islandsWords(last, true).gap).toBe("Nothing after Release sync today");
+    const none = nextIslands(tomorrow, at(5, 17, 30));
+    expect(none).toEqual({ islands: [], inFirst: false, untilFirst: null, gap: null });
+    expect(islandsWords(none, true)).toEqual({ now: "No islands left today. The rest of the river is yours.", gap: null });
+  });
+});
+
+describe("motion across", () => {
+  it("stops the decorative flow across the pane too, and lets now drift sideways only where motion is welcome", async () => {
+    const { readFileSync } = await import("node:fs");
+    const css = readFileSync(new URL("../src/styles.css", import.meta.url), "utf8");
+    expect(css).toMatch(/@media \(prefers-reduced-motion: reduce\) \{ :root:not\(\[data-motion="full"\]\) \.schedule-app \.river-view\.across \.river-water \{ animation: none; \} \}/);
+    expect(css).toMatch(/:root\[data-motion="reduced"\] \.schedule-app \.river-view\.across \.river-water/);
+    expect(css).toMatch(/:root\[data-frame="hidden"\] \.schedule-app \.river-view\.across \.river-water/);
+    expect(css).toMatch(/@media \(prefers-reduced-motion: no-preference\) \{ :root:not\(\[data-motion="reduced"\]\) \.schedule-app \.river-now \{ transition: top [^}]*left /);
   });
 });

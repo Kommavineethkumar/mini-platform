@@ -118,7 +118,8 @@ export function islandsWidget(events: Stored[], now = Date.now()): ScheduleWidge
   const words = islandsWords(ahead, false);
   const title = "Next two islands";
   const open = { app: APP_ID, view: "main" };
-  if (!ahead.islands.length) return { kind: "empty", title, updatedAt: now, empty: { text: words.now }, glance: glanceOf(undefined, now) };
+  const first = ahead.islands[0];
+  if (!first) return { kind: "empty", title, updatedAt: now, empty: { text: words.now }, glance: glanceOf(undefined, now) };
   return {
     kind: "timeline", title, updatedAt: now,
     items: ahead.islands.map((o, i) => ({
@@ -127,6 +128,6 @@ export function islandsWidget(events: Stored[], now = Date.now()): ScheduleWidge
       time: o.value.start, icon: KIND_ICON[o.value.kind], private: o.private, open,
     })),
     footer: { text: ahead.islands.length === 1 ? words.gap ?? "Open Schedule" : "Open Schedule", open },
-    glance: glanceOf(ahead.islands[0]!.value, now),
+    glance: glanceOf(first.value, now),
   };
 }

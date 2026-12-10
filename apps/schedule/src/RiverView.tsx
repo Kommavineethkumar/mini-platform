@@ -154,7 +154,7 @@ export function River({ day, entries, today, layout = "vertical", onLayout, task
       {narrow && (
         <div class="river-compact">
           <NextIslands today={today ?? (isToday ? entries : [])} now={now} hour12={hour12} onOpen={onOpen} />
-          <Button size="sm" kind="ghost" aria-expanded={wholeDay} onClick={() => setWholeDay(!wholeDay)}>
+          <Button size="sm" kind="ghost" expanded={wholeDay} onClick={() => setWholeDay(!wholeDay)}>
             {wholeDay ? "Show only the next two islands" : "Show the whole day"}
           </Button>
         </div>
