@@ -1,13 +1,14 @@
 import { useEffect } from "preact/hooks";
 import { Button, EmptyPanel, Icon, IconButton } from "@mini/kit";
 import { canOpenInReader, inProgress, statusLine } from "../core/downloads";
-import { cancelDownload, openDownloadInReader, clearDownloads, downloads, downloadsUnseen, loadDownloads, removeDownload } from "../live";
+import { cancelDownload, cancellingDownloads, openDownloadInReader, clearDownloads, downloads, downloadsUnseen, loadDownloads, removeDownload } from "../live";
 import { copyAndToast } from "../tabActions";
 import { Popup } from "./common";
 import { downloadsLandOn, openShelf } from "../landing";
 
 export function DownloadsPopover({ x, y, onClose }: { x: number; y: number; onClose(): void }) {
   const list = downloads.value;
+  const cancelling = cancellingDownloads.value;
   useEffect(() => { downloadsUnseen.value = 0; void loadDownloads(); }, []);
   const now = Date.now();
   return (
@@ -28,7 +29,7 @@ export function DownloadsPopover({ x, y, onClose }: { x: number; y: number; onCl
             {d.state === "started" && <div class="dl-bar" aria-hidden="true"><span /></div>}
           </div>
           {d.path && d.state === "completed" && <IconButton icon="copy" label={`Copy the location of ${d.name}`} size={14} onClick={async () => await copyAndToast(d.path!, "Location copied", "Couldn't copy the location")} />}
-          {d.state === "started" && <Button size="sm" kind="ghost" onClick={() => void cancelDownload(d.id)}>Cancel</Button>}
+          {d.state === "started" && <Button size="sm" kind="ghost" disabled={cancelling.includes(d.id)} onClick={() => void cancelDownload(d.id)}>{cancelling.includes(d.id) ? "Cancelling…" : "Cancel"}</Button>}
           <IconButton icon="x" label={`Remove ${d.name} from the list`} size={13} onClick={() => removeDownload(d.id)} />
         </div>
       ))}

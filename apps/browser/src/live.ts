@@ -43,14 +43,28 @@ export const clearDownloads = () => {
   downloads.value = downloads.value.filter(d => d.state === "started");
   saveDismissedHistory();
 };
+export const cancellingDownloads = signal<string[]>([]);
+
 export async function cancelDownload(id: string) {
-  const d = downloads.value.find((d) => d.id === id);
-  if (!d || d.state !== "started") return;
-  downloads.value = downloads.value.map((row) => row.id === id ? { ...row, state: "cancelled", endedAt: Date.now() } : row);
-  if (d.wvId && d.downloadId) {
-    try { await wv.cancelDownload(d.wvId, d.downloadId); } catch { /* older hosts cannot cancel an individual download */ }
+  const d = downloads.value.find((row) => row.id === id);
+  if (!d || d.state !== "started" || cancellingDownloads.value.includes(id)) return;
+  if (!d.wvId || !d.downloadId) {
+    quietToast("This download can’t be cancelled individually.");
+    return;
   }
-  void mini.kv.set(KV.downloads, storable(downloads.value)).catch(() => {});
+  cancellingDownloads.value = [...cancellingDownloads.value, id];
+  let confirmed = false;
+  try { confirmed = (await wv.cancelDownload(d.wvId, d.downloadId)).ok === true; }
+  catch { /* Some hosts do not support cancelling an individual download. */ }
+  finally { cancellingDownloads.value = cancellingDownloads.value.filter(key => key !== id); }
+
+  if (!downloads.value.some(row => row.id === id && row.state === "started")) return;
+  if (!confirmed) {
+    quietToast("Couldn’t confirm download cancellation.");
+    return;
+  }
+  downloads.value = downloads.value.map(row => row.id === id ? { ...row, state: "cancelled", endedAt: Date.now() } : row);
+  if (!d.private) void mini.kv.set(KV.downloads, storable(downloads.value)).catch(() => {});
 }
 export const removeDownload = (id: string) => {
   void cancelDownload(id);
