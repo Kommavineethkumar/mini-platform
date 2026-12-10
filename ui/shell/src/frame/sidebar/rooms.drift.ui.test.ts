@@ -5,6 +5,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
+import { applyMotion } from "@mini/kit";
 import { AWAY_MS } from "../../state/drift";
 import { DRIFT_KEY, __resetDriftForTests, driftSort, driftSortPref } from "../../state/driftStore";
 import { labDrift } from "../../state/labs";
@@ -198,5 +199,104 @@ describe("Rooms that drift", () => {
     expect(driftSort.value).toBe("recent");
     sidebarLayout.value = was;
     labDrift.value = false;
+  });
+});
+
+describe("Rooms that drift: rows that move, move", () => {
+  const ROW = 56;
+  let frames: FrameRequestCallback[];
+  const row = (id: string) => must(root.querySelector<HTMLElement>(`[data-room-row="${id}"]`), id);
+  const runFrames = () => act(() => { for (const f of frames.splice(0)) f(0); });
+  beforeEach(() => {
+    frames = [];
+    vi.stubGlobal("requestAnimationFrame", (f: FrameRequestCallback) => frames.push(f));
+    vi.stubGlobal("cancelAnimationFrame", () => {});
+    // Layout stand-in: each room row is one 56 px row at its place in the list; everything else sits at the origin.
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+      const rows = this.classList.contains("rm-row") && this.parentElement ? [...this.parentElement.querySelectorAll(":scope > .rm-row")] : [];
+      const top = rows.indexOf(this) * ROW;
+      return { left: 0, top: Math.max(0, top), right: 200, bottom: Math.max(0, top) + ROW, width: 200, height: ROW, x: 0, y: Math.max(0, top), toJSON: () => ({}) } as DOMRect;
+    });
+  });
+  afterEach(() => {
+    document.documentElement.removeAttribute("data-motion");
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  it("picking Pull slides each moved row from its old place to its new one, briefly", () => {
+    labDrift.value = true;
+    pendingRequests.value = [ask("q1")];
+    draw();
+    expect(row("rm_mail0000").dataset.flipKey).toBe("rm_mail0000");
+    act(() => toggle("Pull").click());
+    expect(names()).toEqual(["Mail triage", "Docs and review", "Run and watch", "Planning"]);
+    // Mail went from the third row to the first: it starts two rows lower. Docs and Run each went down one row.
+    expect(row("rm_mail0000").style.transform).toBe(`translate(0px, ${2 * ROW}px)`);
+    expect(row("rm_docs0000").style.transform).toBe(`translate(0px, ${-ROW}px)`);
+    expect(row("rm_runn0000").style.transform).toBe(`translate(0px, ${-ROW}px)`);
+    expect(row("rm_plan0000").style.transform).toBe("");
+    runFrames();
+    expect(row("rm_mail0000").style.transform).toBe("");
+    expect(row("rm_mail0000").style.transition).toContain("--dur-layout");
+    act(() => { row("rm_mail0000").dispatchEvent(new Event("transitionend")); });
+    expect(row("rm_mail0000").style.transition).toBe("");
+  });
+
+  it("with Mini's own reduced motion, or the system's, the rows are simply in place", () => {
+    labDrift.value = true;
+    pendingRequests.value = [ask("q1")];
+    applyMotion("reduced");
+    draw();
+    act(() => toggle("Pull").click());
+    expect(names()[0]).toBe("Mail triage");
+    expect(root.querySelectorAll<HTMLElement>(".rm-row[style*=translate]")).toHaveLength(0);
+    expect(frames).toHaveLength(0);
+    act(() => toggle("Recency").click());
+
+    applyMotion("system");
+    vi.stubGlobal("matchMedia", (q: string) => ({ matches: q.includes("prefers-reduced-motion"), media: q, addEventListener() {}, removeEventListener() {} }));
+    act(() => toggle("Pull").click());
+    expect(names()[0]).toBe("Mail triage");
+    expect(root.querySelectorAll<HTMLElement>(".rm-row[style*=translate]")).toHaveLength(0);
+  });
+
+  it("with the lab off rows take no part and nothing slides", () => {
+    draw();
+    expect(row("rm_mail0000").hasAttribute("data-flip-key")).toBe(false);
+    // Alt+Up places a room in Recency order: it moves, without a slide.
+    act(() => { row("rm_mail0000").dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowUp", altKey: true, bubbles: true })); });
+    expect(names()).toEqual(["Docs and review", "Mail triage", "Run and watch", "Planning"]);
+    expect(root.querySelectorAll<HTMLElement>(".rm-row[style*=translate]")).toHaveLength(0);
+  });
+
+  it("the keyboard focus stays on the same room while it moves", () => {
+    labDrift.value = true;
+    driftSortPref.value = "pull";
+    pendingRequests.value = [ask("q1")];
+    draw();
+    expect(names()).toEqual(["Mail triage", "Docs and review", "Run and watch", "Planning"]);
+    const mailRow = row("rm_mail0000");
+    act(() => { mailRow.focus(); });
+    // Alt+Down twice: Mail triage steps below Docs, then below Run, sliding each time, and the focus never leaves it (no frame
+    // has run yet, so it is not the arrow key's own refocus that keeps it; moving a focused row in the page drops its focus).
+    act(() => { mailRow.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", altKey: true, bubbles: true })); });
+    expect(names()).toEqual(["Docs and review", "Mail triage", "Run and watch", "Planning"]);
+    expect(document.activeElement).toBe(mailRow);
+    expect(mailRow.style.transform).toBe(`translate(0px, ${-ROW}px)`);
+    act(() => { mailRow.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", altKey: true, bubbles: true })); });
+    expect(names()).toEqual(["Docs and review", "Run and watch", "Mail triage", "Planning"]);
+    expect(document.activeElement).toBe(mailRow);
+  });
+
+  it("the focus is not pulled back when it went somewhere else on purpose", () => {
+    labDrift.value = true;
+    pendingRequests.value = [ask("q1")];
+    draw();
+    act(() => { row("rm_runn0000").focus(); });
+    const pull = toggle("Pull");
+    act(() => { pull.focus(); pull.click(); });
+    expect(names()[0]).toBe("Mail triage");
+    expect(document.activeElement).toBe(pull);
   });
 });

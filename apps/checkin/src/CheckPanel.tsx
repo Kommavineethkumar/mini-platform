@@ -199,7 +199,7 @@ function ScopedCheckPanel({ project }: { project: string }) {
           void run(async () => {
             const result = await call<{ note?: string }>("checkin.check.save.v1", { ...review.input, previewHash: review.preview.scopeHash });
             if (active.current) setReview((current) => current === review ? null : current);
-            return result?.note ? "Check saved. " + result.note : "Scheduled. The first digest will wait for your approval.";
+            return result?.note ? `Check saved. ${result.note}` : "Scheduled. The first digest will wait for your approval.";
           });
         }}>Schedule</Button>
       </section> : null}

@@ -8,7 +8,7 @@ import { labTabletRooms } from "./labSignals";
 import { columnSlots } from "./layout";
 import { enterRoom, rooms, stepRoom } from "./roomsStore";
 import { appName } from "./sidebar";
-import { coarsePointer, dragging, focusView, focusedId, layout, swapItems, tabletMode } from "./store";
+import { coarsePointer, dragging, focusView, focusedId, layout, phoneMode, swapItems, tabletMode } from "./store";
 import { SIDE_BY_SIDE, classifySwipe, tabletSplit, type SwipeDir, type Track } from "./tabletRooms";
 
 /** The Rooms sheet (room cards) is up. */
@@ -23,8 +23,11 @@ export function slideView() {
   return slide === null ? null : columnSlots(l, l.mode)[slide] ?? null;
 }
 
+/** The Rooms sheet is how Rooms show here: the tablet mode, or the shell at phone widths (labs.phoneshell). */
+export const roomsSheetMode = (): boolean => tabletMode.value || phoneMode.value;
+
 export function openRoomsSheet(): boolean {
-  if (!tabletMode.peek()) return false;
+  if (!tabletMode.peek() && !phoneMode.peek()) return false;
   slideOpen.value = false;
   roomsSheetOpen.value = true;
   return true;
@@ -148,7 +151,8 @@ export function wireTabletRooms(win: Window | undefined = typeof window === "und
     const root = typeof document !== "undefined" ? document.documentElement : null;
     if (!on) {
       root?.removeAttribute("data-tablet-rooms");
-      roomsSheetOpen.value = false;
+      // The shell at phone widths (labs.phoneshell) shows the same sheet; it closes it itself when its mode goes.
+      if (!phoneMode.peek()) roomsSheetOpen.value = false;
       slideOpen.value = false;
       return;
     }

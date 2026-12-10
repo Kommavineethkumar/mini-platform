@@ -5,23 +5,25 @@
 // WAI-ARIA combobox + listbox (Z1).
 import { effect } from "@preact/signals";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { AppIcon, Banner, BotAvatar, Button, Checkbox, Icon, IconButton, Kbd, Pill, Segmented, Tile, formatShortcut, modKey, modPressed, platformKind, popups, useExit, useFocusScope, textPx, longTip } from "@mini/kit";
+import { AppIcon, Banner, BotAvatar, Button, Icon, IconButton, Kbd, Pill, Segmented, Tile, formatShortcut, modKey, modPressed, platformKind, popups, useExit, useFocusScope, textPx, longTip } from "@mini/kit";
 import type { ActionInfo } from "@mini/types";
-import { loadUsage, recordAction, usageInfo } from "../state/usage";
+import { loadUsage, usageInfo } from "../state/usage";
 import { api } from "../api/client";
 import { framesOf, post } from "./bridge";
 import { SCOPE_KINDS, groupByKind, pinCommandTitleMatch, rankItems, recentItems, scoreItem, usageCounts, type PaletteItem, type Scope } from "../state/rank";
-import { coerceInput, initialValues, isReady, schemaToFields, type Field, type FormValues } from "../state/schema";
+import { initialValues, schemaToFields, type Field, type FormValues } from "../state/schema";
 import { getPages } from "../state/pages";
-import { activeWorkspaceId, agentApp, appById, catalogVersion, contexts, focused, focusView, itemTitle, launchable, layout, navigate, openView, paletteOpen, paletteSeed, refreshRequests, reviewRequestId, resolvedTheme, failToast, toast, apps, winH, winW } from "../state/store";
+import { activeWorkspaceId, agentApp, appById, catalogVersion, contexts, focused, focusView, itemTitle, launchable, layout, navigate, openView, paletteOpen, paletteSeed,  resolvedTheme, failToast, toast, apps, winH, winW } from "../state/store";
 import { CORE } from "../state/layout";
 import { labBar, labBarAnswers, labCopyCall, labRecall, labReel, labSayIt } from "../state/labs";
 import { openSayIt } from "../state/sayItStore";
 import { voiceAvailable } from "./voice/start";
 import { barAnchorPane, paneAnchorRect } from "./Panes";
-import { BAR_OWN_CAP, OWN_GROUP_KEY, barPlacement, isOwnItem, leadWithApp, type BarPlacement, type PaletteGroup } from "./palette/bar";
-import { ANSWERS_GROUP_KEY, answerCopy, answerItems, answerOfItem, answersFor, barAnswers, forgetBarAnswer, recordBarAnswer, type BarAnswer } from "./palette/barAnswers";
-import { UNDO_GROUP_KEY, UNDO_PREFIX, barUndo, barUndoAsk, forgetBarUndo, isUndoKey, recordBarUndo, undoAction, undoItem, undoOfItem, type BarUndo } from "./palette/barUndo";
+import { OWN_GROUP_KEY, barPlacement, leadWithApp, type BarPlacement, type PaletteGroup } from "./palette/bar";
+import { confirmWhy, fullAction, ownCommands, planRun, runAction, runsAsLine } from "./paneRun";
+import { FieldInput } from "./PaneField";
+import { ANSWERS_GROUP_KEY, answerCopy, answerItems, answerOfItem, answersFor, barAnswers, forgetBarAnswer, type BarAnswer } from "./palette/barAnswers";
+import { UNDO_GROUP_KEY, UNDO_PREFIX, barUndo, barUndoAsk, forgetBarUndo, isUndoKey, undoAction, undoItem, undoOfItem } from "./palette/barUndo";
 import { barWholeWindow, dimBoxes, nextBarPane, readPaneBoxes, type PaneBox } from "./palette/barPanes";
 import { barPreview, readPreviewContext, rowCommand, type BarPreview } from "./palette/preview";
 import { callLine } from "./palette/call";
@@ -68,7 +70,6 @@ import {
 } from "../state/desktopBridge";
 import { shellAppActions } from "../state/nativeAppMenu";
 import { isDesktop } from "../state/popWindows";
-import { noteRecdoAction } from "../state/recdoStore";
 import "./palette.css";
 import "./palette/bar.css";
 import "./palette/call.css";
@@ -219,87 +220,6 @@ export function readBarSelection(focusedId: string | null | undefined): BarSelec
     }
   } catch { /* no selection API */ }
   return null;
-}
-
-/** Run `a` as the person. `undoId`: this run is the bar's undo of that change, which is then used up. Answers how it ended
- *  (the host's status), or undefined when the call failed. */
-async function runAction(a: ActionInfo, input: Record<string, unknown>, opts: { undoId?: string } = {}): Promise<string | undefined> {
-  const ws = activeWorkspaceId.peek(); // where it was asked: a slow action may answer after the person has changed workspace
-  if (opts.undoId) {
-    // Checked again on the press itself: the row or confirm step may have been up since before the 10 minutes ran out,
-    // the workspace changed, the lab went off or a newer change took the undo's place. A second press while the first
-    // is still on its way does nothing, so one undo never runs twice.
-    if (undoRunning === opts.undoId) return undefined;
-    const u = barUndo.peek();
-    if (!labBar.peek() || !u || u.id !== opts.undoId || !undoAction(u, [a], ws, Date.now())) {
-      toast("That can no longer be undone from here.", { icon: "warn" });
-      return undefined;
-    }
-    undoRunning = opts.undoId;
-  }
-  try {
-    const r = await api.invoke({ action: a.id, input });
-    // An undo the person pressed is used up once it ran or waits for approval: it is never offered twice.
-    if (opts.undoId && (r.status === "ok" || r.status === "pending")) forgetBarUndo(opts.undoId);
-    recordAction(a.appId, a.id); // AK10: a count on this device, nothing else
-    // Recipes by doing (labs.recdo): kept only while the person is recording, and never a password, card or code field.
-    void noteRecdoAction({ appId: a.appId, appName: a.appName, id: a.id, title: a.title, sideEffect: a.sideEffect, schema: a.input }, input, r.status);
-    if (r.status === "ok") {
-      // The bar keeps what it answered (labs.bar), in this window's memory only, to list over that app's pane.
-      if (labBar.peek() && labBarAnswers.peek()) recordBarAnswer(a, input, r.output, ws);
-      const msg = r.output && typeof r.output === "object" && typeof (r.output as any).message === "string" ? (r.output as any).message : `${a.title} done.`;
-      // One undo (labs.bar): a change the app can take back keeps its undo for 10 minutes, in this window's memory only,
-      // and the toast offers it. Only the person's press runs it.
-      const before = barUndo.peek();
-      if (labBar.peek()) recordBarUndo(a, r.output, ws);
-      const kept = barUndo.peek();
-      if (kept && kept !== before) toast(msg, { icon: "check", action: "Undo", undo: true, onAction: () => void undoFromToast(kept) });
-      else toast(msg, { icon: "check" });
-    } else if (r.status === "pending") {
-      void refreshRequests().catch(() => {});
-      toast(`${a.title} is waiting for approval.`, { icon: "shield", private: true, action: "Review", onAction: () => { reviewRequestId.value = r.request; } });
-    } else {
-      toast(r.error?.message ?? "That action was denied.", { icon: "warn" });
-    }
-    return r.status;
-  } catch (e) { failToast(e); return undefined; }
-  finally { if (opts.undoId && undoRunning === opts.undoId) undoRunning = null; }
-}
-/** The undo whose run has been sent and not yet answered (labs.bar), so a quick second press is not a second run. */
-let undoRunning: string | null = null;
-
-/** The toast's Undo: an undo that changes only Mini runs on this press; one that deletes opens the bar on its confirm step. */
-async function undoFromToast(u: BarUndo) {
-  try {
-    const a = undoAction(barUndo.peek()?.id === u.id ? u : null, await api.actions(), activeWorkspaceId.peek(), Date.now());
-    if (!a) { toast("That can no longer be undone from here.", { icon: "warn" }); return; }
-    if (isRisky(a)) { barUndoAsk.value = u.id; paletteOpen.value = true; return; }
-    await runAction(a, u.input, { undoId: u.id });
-  } catch (e) { failToast(e); }
-}
-
-function FieldInput({ f, value, error, onChange, onEnter, inputRef }: { f: Field; value: string | boolean; error?: string; onChange: (v: string | boolean) => void; onEnter: () => void; inputRef?: (el: HTMLElement | null) => void }) {
-  const id = `pf_${f.key}`;
-  return (
-    <div>
-      <label class="lbl" for={id}>{f.label}{f.required && <span aria-hidden="true" style={{ color: "var(--danger-ink)" }}> *</span>}</label>
-      {f.type === "boolean" ? (
-        <Checkbox id={id} inputRef={inputRef} checked={value === true} onChange={onChange} label={<span class="muted">{f.description ?? "Yes"}</span>} />
-      ) : f.type === "enum" ? (
-        <select id={id} ref={inputRef as any} class="inp" value={String(value)} onChange={(e) => onChange((e.target as HTMLSelectElement).value)} aria-invalid={!!error}>
-          {!f.required && <option value="">—</option>}
-          {f.options!.map((o) => <option value={o.value}>{o.label}</option>)}
-        </select>
-      ) : f.multiline || f.type === "json" ? (
-        <textarea id={id} ref={inputRef as any} class="inp" rows={3} value={String(value)} aria-invalid={!!error} onInput={(e) => onChange((e.target as HTMLTextAreaElement).value)}
-          style={{ height: "auto", padding: "var(--sp-2) var(--sp-25)", resize: "vertical", fontFamily: f.type === "json" ? "ui-monospace,Menlo,monospace" : undefined, fontSize: f.type === "json" ? "var(--fs-sm)" : undefined }} />
-      ) : (
-        <input id={id} ref={inputRef as any} class="inp" type={f.type === "number" || f.type === "integer" ? "number" : "text"} step={f.type === "integer" ? 1 : "any"} min={f.min} max={f.max}
-          value={String(value)} aria-invalid={!!error} onInput={(e) => onChange((e.target as HTMLInputElement).value)} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); onEnter(); } }} />
-      )}
-      {error ? <div class="hint" role="alert" style={{ color: "var(--danger-ink)" }}>{error}</div> : f.type !== "boolean" && f.description && <div class="hint">{f.description}</div>}
-    </div>
-  );
 }
 
 /** What stands beside a result: a bot's own avatar in the state it is in, the kind's tile for everything else. */
@@ -634,7 +554,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
     // per-kind cap below still leaves room for everyone else's.
     let own: PaletteItem[] | undefined;
     if (ownLead && !query) {
-      own = pool.filter((i) => isOwnItem(i, ownLead)).slice(0, BAR_OWN_CAP);
+      own = ownCommands(pool, ownLead);
       const ids = new Set(own.map((i) => i.id));
       pool = pool.filter((i) => !ids.has(i.id));
     }
@@ -968,22 +888,21 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
 
   /** Validate `values` against `fs` and run `a`; a missing required field keeps the palette open and marks it. */
   const runWith = (a: ActionInfo, fs: Field[], vals: FormValues, opts: { fromList?: boolean; pastedId?: string }) => {
-    const { input: payload, errors: errs } = coerceInput(fs, vals);
-    if (Object.keys(errs).length) { setErrors(errs); if (opts.fromList) firstField.current?.focus(); return; }
-    // A pasted line always waits for the confirm step's own press, even for an action that never asks.
-    if (opts.pastedId) { setConfirm({ itemId: opts.pastedId, action: a, input: payload }); return; }
-    // An action that sends data out or deletes (lab on) waits for the confirm step's own press.
-    if (barOn && isRisky(a)) { setConfirm({ itemId: `action:${a.id}`, action: a, input: payload }); return; }
+    // A pasted line always waits for the confirm step's own press, even for an action that never asks; an action that
+    // sends data out or deletes (lab on) waits for it too (paneRun.ts `planRun`).
+    const plan = planRun(a, fs, vals, { pasted: !!opts.pastedId, confirmRisky: barOn });
+    if (plan.kind === "errors") { setErrors(plan.errors); if (opts.fromList) firstField.current?.focus(); return; }
+    const payload = plan.input;
+    if (plan.kind === "confirm") { setConfirm({ itemId: opts.pastedId ?? `action:${a.id}`, action: a, input: payload }); return; }
     close();
     if (standalone) dispatchPalettePayload({ kind: "action", actionId: a.id, title: a.title, input: payload });
     else void runAction(a, payload);
   };
   /** A slim row (no input schema) was picked before the host's full list arrived: wait for that list, then run its full row. */
   const runOnceFull = async (a: ActionInfo, opts: { fromList?: boolean }) => {
-    let full: ActionInfo[];
-    try { full = await (fullList.current ?? api.actions()); } catch (e) { if (mounted.current) failToast(e); return; }
+    let row: ActionInfo | null;
+    try { row = await fullAction(a, fullList.current); } catch (e) { if (mounted.current) failToast(e); return; }
     if (!mounted.current) return;
-    const row = full.find((x) => x.appId === a.appId && x.id === a.id);
     if (!row) { toast("No app provides that action.", { icon: "warn" }); return; }
     const fs = schemaToFields(row.input);
     runWith(row, fs, initialValues(fs), opts);
@@ -1289,7 +1208,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
               {!fields.length && <div class="muted" style={{ fontSize: textPx(12.5) }}>This action takes no input.</div>}
               {confirm?.itemId === cur.id ? (
                 <div ref={keepConfirmBox} class="pal-confirm" role="group" aria-label={`Confirm ${a.title}`} aria-describedby="pal-confirm-why">
-                  <div id="pal-confirm-why" class="pal-confirm-why"><Icon name={a.sideEffect === "destructive" ? "danger" : "warn"} size={14} />{isPastedRow(confirm.itemId) ? `${isRisky(a) ? `${riskSentence(a)} ` : ""}This line came from outside Mini, so Mini asks before it runs.` : riskSentence(a)} Run it?</div>
+                  <div id="pal-confirm-why" class="pal-confirm-why"><Icon name={a.sideEffect === "destructive" ? "danger" : "warn"} size={14} />{confirmWhy(a, isPastedRow(confirm.itemId))} Run it?</div>
                   {pastedWhere && <div class="muted" style={{ fontSize: textPx(12.5) }} data-testid="pal-pasted-control">{controlSentence(pastedWhere.match)} Mini points to it once the line has run.</div>}
                   <div style={{ display: "flex", gap: "var(--sp-2)" }}>
                     <Button kind={a.sideEffect === "destructive" ? "danger" : "primary"} size="sm" onClick={runConfirmed}>Run {a.title}</Button>
@@ -1299,7 +1218,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
               ) : (
               <div style={{ display: "flex", gap: "var(--sp-2)", alignItems: "center" }}>
                 <Button type="submit" kind="primary" size="sm">Run</Button>
-                <span class="muted" style={{ fontSize: "var(--fs-sm)" }}>{pastedCur ? "Runs as you, after you confirm." : a.sideEffect === "none" ? "Runs as you." : barOn && isRisky(a) ? "Runs as you, after you confirm." : "Runs as you; the agent sees this action with the same limits."}</span>
+                <span class="muted" style={{ fontSize: "var(--fs-sm)" }}>{runsAsLine(a, { pasted: !!pastedCur, confirmRisky: barOn })}</span>
               </div>
               )}
             </form>
