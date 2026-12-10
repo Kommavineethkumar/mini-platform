@@ -63,6 +63,23 @@ it("stops a worktree's setup script before removing its folder", async () => {
   }
 });
 
+it("stops a worktree's setup script when its chat is deleted", async () => {
+  const script = "pnpm install --offline";
+  const file = config({ setup: script });
+  const host = seedHost({ files: { [`${REPO}/${CONFIG}`]: file, [`${WT}/${CONFIG}`]: file } });
+  const c = new Controller(host.mini as never, seedInit as never);
+  try {
+    await c.load();
+    const id = await c.newWorktreeThread({ title: "Fix login", seed: { share: [], copy: [], setupHash: setupHash(script) } });
+    expect(host.tasks.get("task-1")?.state).toBe("running");
+    await c.remove(id ?? "");
+    expect(host.order).toEqual(["worktreeAdd", "start task-1", "kill task-1"]);
+    expect(host.tasks.get("task-1")?.state).not.toBe("running");
+  } finally {
+    await c.dispose();
+  }
+});
+
 it("removes a worktree whose setup script the host has forgotten", async () => {
   const script = "pnpm install --offline";
   const file = config({ setup: script });

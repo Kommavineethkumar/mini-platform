@@ -76,6 +76,10 @@ export function parseWorktreeConfig(raw: string): WorktreeConfig {
   if (typeof file.setup !== "string") throw new Error("“setup” must be the text of a shell script");
   if (bytes(file.setup) > MAX_SETUP_BYTES) throw new Error("“setup” is larger than 16 KiB");
   if (file.setup.includes("\u0000")) throw new Error("“setup” holds a character a shell script cannot have");
+  // The dialog shows this text and the person approves what they read. Control characters (a carriage return, an
+  // escape), zero-width characters and the ones that reorder text would let a script read as something it is not.
+  // biome-ignore lint/suspicious/noControlCharactersInRegex: control characters are exactly what is refused here.
+  if (/[\u0001-\u0008\u000b-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2060-\u2069\ufeff]/.test(file.setup)) throw new Error("“setup” holds characters that cannot be shown as they are");
   const setup = file.setup.trim();
   return setup ? { version: 1, share, copy, setup } : { version: 1, share, copy };
 }

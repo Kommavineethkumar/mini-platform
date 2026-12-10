@@ -135,9 +135,21 @@ describe("Changes pane: worktree setup", () => {
     // Not `vi.waitFor`: under fake timers it would move the clock the polling tests count on.
     await act(async () => { render(<ChangesPane c={c} s={s} />, root); for (let turn = 0; turn < 10; turn++) await Promise.resolve(); });
     expect(button("Remove worktree…")).toBeDefined();
-    return { worktreeSetupStatus, worktreeSetupOutput, stopWorktreeSetup };
+    return { worktreeSetupStatus, worktreeSetupOutput, stopWorktreeSetup, c, s };
   }
   const setup = (extra: Record<string, unknown>) => ({ setup: { hash: "h", startedAt: 1, ...extra } });
+
+  it("does not show one chat's setup output under another chat", async () => {
+    const { c, s, worktreeSetupStatus } = await pane(setup({ taskId: "task-1" }), [{ state: "exited", exitCode: 0 }]);
+    await act(async () => { button("Show output").click(); for (let turn = 0; turn < 5; turn++) await Promise.resolve(); });
+    expect(root.querySelector('pre[aria-label="Setup output"]')).not.toBeNull();
+    const other = { ...s, conv: { ...s.conv, id: "other", worktree: { ...s.conv?.worktree, setup: { hash: "h", startedAt: 2, taskId: "task-2" } } } } as unknown as UiState;
+    await act(async () => { render(<ChangesPane c={c} s={other} />, root); for (let turn = 0; turn < 30; turn++) await Promise.resolve(); });
+    // Real timers here, so waiting for the pane to reload for the other chat is safe.
+    await vi.waitFor(() => expect(button("Show output")).toBeDefined());
+    expect(worktreeSetupStatus).toHaveBeenLastCalledWith("other");
+    expect(root.querySelector('pre[aria-label="Setup output"]')).toBeNull();
+  });
 
   it("shows nothing about setup for a worktree made without one", async () => {
     const { worktreeSetupStatus } = await pane({});

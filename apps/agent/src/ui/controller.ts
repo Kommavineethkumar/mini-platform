@@ -1742,6 +1742,9 @@ export class Controller {
     const gone = chat?.bot ? await forgetting : await forgetting.catch((): ChatForget => ({ forgotten: [], revived: 0, detached: 0 }));
     out.forgotten = gone.forgotten.length;
     const runIds = Object.values(this.state.runs).filter((r) => r.conversationId === id).map((r) => r.id);
+    // The chat is the only place its worktree's setup script can be seen or stopped: it does not outlive the chat.
+    const setupTask = chat?.worktree?.setup?.taskId;
+    if (setupTask) await this.platform.bgKill?.(setupTask).catch(() => {});
     await this.store.deleteConversation(id, { beforeUnlist: () => this.purgeChatUnsent(id) });
     this.forgetDeleted(id, runIds);
     if (this.state.memory.open) void this.loadMemory();
