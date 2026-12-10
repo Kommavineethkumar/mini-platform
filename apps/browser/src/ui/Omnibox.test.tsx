@@ -236,6 +236,34 @@ it("keeps address suggestions focused until focus actually leaves the address co
   } finally { vi.useRealTimers(); }
 });
 
+it("returns from a focused suggestion to the unsent address on Escape", async () => {
+  vi.useFakeTimers();
+  try {
+    const onGo = vi.fn();
+    const draft = "https://example.org/draft";
+    await show("https://example.com/current", onGo);
+    await act(() => { input().focus(); });
+    await type(draft);
+    await act(() => { vi.advanceTimersByTime(80); });
+    const row = root.querySelector<HTMLElement>('[role="option"]');
+    if (!row) throw new Error("Expected a suggestion");
+    await act(() => { row.focus(); });
+    expect(document.activeElement).toBe(row);
+    const esc = (repeat = false) => new KeyboardEvent("keydown", { key: "Escape", repeat, bubbles: true, cancelable: true });
+    await act(() => { row.dispatchEvent(esc()); });
+    expect(document.activeElement).toBe(input());
+    expect(input().value).toBe(draft);
+    expect(input().getAttribute("aria-expanded")).toBe("false");
+    await act(() => { input().dispatchEvent(esc(true)); });
+    expect(document.activeElement).toBe(input());
+    expect(onGo).not.toHaveBeenCalled();
+    await act(() => { input().dispatchEvent(esc()); });
+    await act(() => { vi.advanceTimersByTime(150); });
+    expect(document.activeElement).not.toBe(input());
+    expect(input().value).toBe("example.com");
+  } finally { vi.useRealTimers(); }
+});
+
 it.each(["field", "suggestion"] as const)("retires the in-pane address draft when its window blurs with focus on the %s", async (focus) => {
   const onGo = vi.fn();
   await show("https://example.com/current", onGo);
