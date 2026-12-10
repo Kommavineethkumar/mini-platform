@@ -2,7 +2,7 @@
 // sees exactly what the Agent will be handed, and sends it as a draft.
 import { useEffect, useRef, useState } from "preact/hooks";
 import { Button, Dialog, IconButton, TextArea } from "@mini/kit";
-import { DESIGN_LIMITS, designMarkdown, type DesignPart } from "../core/designPick";
+import { DESIGN_LIMITS, designAsk, type DesignPart } from "../core/designPick";
 import { designDraft, designPicking, discardDesignDraft, noteDesignPart, pointOutElement, removeDesignPart, sendDesignDraft, startDesignPick, type PointOutcome } from "../designPick";
 import { quietToast } from "../live";
 import { mini } from "../mini";
@@ -18,7 +18,7 @@ export function tellPointOutcome(outcome: PointOutcome): void {
   else if (outcome === "full") quietToast(`You can point out up to ${DESIGN_LIMITS.parts} parts at a time.`);
 }
 
-function PartRow(props: { part: DesignPart; busy: boolean; onNote: (note: string) => void; onRemove: () => void }) {
+function PartRow(props: { part: DesignPart; busy: boolean; dropped: boolean; onNote: (note: string) => void; onRemove: () => void }) {
   const { part } = props;
   const picture = part.picture;
   return (
@@ -29,6 +29,7 @@ function PartRow(props: { part: DesignPart; busy: boolean; onNote: (note: string
       </div>
       {/* biome-ignore lint/a11y/noRedundantAlt: the row's label names the part; this says the image is the captured picture of it */}
       {picture && <img alt={`Picture of part ${part.n}`} src={`data:${picture.mediaType};base64,${picture.data}`} style={{ maxHeight: 96, maxWidth: "100%", justifySelf: "start", borderRadius: "var(--r-sm)" }} />}
+      {props.dropped && <p role="status" style={{ margin: 0 }}>No picture for part {part.n} (too large to send)</p>}
       <TextArea label={`Note for part ${part.n}`} value={part.note} onInput={props.onNote} placeholder="What should change?" rows={2} maxLength={DESIGN_LIMITS.note} disabled={props.busy}
         hint={part.note.length > COUNT_FROM ? `${part.note.length} of ${DESIGN_LIMITS.note}` : undefined} />
     </li>
@@ -64,6 +65,11 @@ function DraftDialog(props: { tabId: string }) {
   }, [count]);
 
   if (!draft) return null;
+
+  // Exactly what would be handed over now: the block as the Agent gets it, and which pictures do not fit and stay behind.
+  const ask = designAsk({ url: draft.url, title: draft.title }, parts);
+  const first = ask.attachments[0];
+  const block = first?.kind === "text" ? first.text : "";
 
   // Notes are the person's writing: closing with any written asks once before throwing them away.
   const cancel = () => {
@@ -107,13 +113,13 @@ function DraftDialog(props: { tabId: string }) {
       <div ref={body} onKeyDown={onKey} style={{ display: "grid", gap: "var(--sp-3)" }}>
         <ul style={{ margin: 0, padding: 0, display: "grid", gap: "var(--sp-3)" }}>
           {parts.map((p) => (
-            <PartRow key={p.id} part={p} busy={busy} onNote={(note) => { setAsked(false); noteDesignPart(p.id, note); }} onRemove={() => removeDesignPart(p.id)} />
+            <PartRow key={p.id} part={p} busy={busy} dropped={ask.dropped.includes(p.n)} onNote={(note) => { setAsked(false); noteDesignPart(p.id, note); }} onRemove={() => removeDesignPart(p.id)} />
           ))}
         </ul>
         {asked && written && <p role="status" style={{ margin: 0 }}>Your notes will be discarded. Choose Discard notes to close, or keep writing.</p>}
         <details>
           <summary>What the Agent will get</summary>
-          <pre style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere", maxHeight: 240, overflow: "auto", margin: "var(--sp-2) 0 0" }}>{designMarkdown({ url: draft.url, title: draft.title }, parts)}</pre>
+          <pre style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere", maxHeight: 240, overflow: "auto", margin: "var(--sp-2) 0 0" }}>{block}</pre>
         </details>
       </div>
     </Dialog>

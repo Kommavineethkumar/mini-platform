@@ -147,6 +147,11 @@ describe("cleanUrl", () => {
 });
 
 describe("cleanHtml", () => {
+  it("drops a name and password written into a link address, and the query of an address written without quotes", () => {
+    expect(cleanHtml(`<a href="https://ada:hunter2@e.com/p?x=1">a</a><img src=https://e.com/i.png?sig=2>`)).toBe(`<a href="https://e.com/p">a</a><img src="https://e.com/i.png">`);
+    expect(cleanHtml(`<a href="mailto:ada@e.com">m</a><a href="/at/@ada">p</a>`)).toBe(`<a href="mailto:ada@e.com">m</a><a href="/at/@ada">p</a>`);
+  });
+
   it("removes typed values, in any quoting", () => {
     expect(cleanHtml(`<input type="text" value="secret"><input value='s2'><input value=s3 data-value="kept">`)).toBe(`<input type="text"><input><input data-value="kept">`);
   });

@@ -148,9 +148,11 @@ export function cleanUrl(u: string): string {
 export function cleanHtml(html: string): string {
   const cleaned = withoutControls(html.slice(0, RAW_MAX).replace(/\r\n?/g, "\n"), true)
     .replace(/\svalue\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, "")
-    .replace(/(\s(?:href|src|action)\s*=\s*)(?:"([^"]*)"|'([^']*)')/gi, (_all, lead: string, double?: string, single?: string) => {
-      const q = double === undefined ? "'" : '"';
-      return `${lead}${q}${redact((double ?? single ?? "").replace(/\?[\s\S]*$/, ""))}${q}`;
+    .replace(/(\s(?:href|src|action)\s*=\s*)(?:"([^"]*)"|'([^']*)'|([^\s>"']+))/gi, (_all, lead: string, double?: string, single?: string, bare?: string) => {
+      const q = single === undefined ? '"' : "'";
+      // The query goes, and so does a name and password written into the address itself.
+      const address = (double ?? single ?? bare ?? "").replace(/\?[\s\S]*$/, "").replace(/^(\s*[a-z][a-z0-9+.-]*:\/\/)[^/@]*@/i, "$1");
+      return `${lead}${q}${redact(address)}${q}`;
     })
     .trim();
   let body = cleaned.length > DESIGN_LIMITS.html ? cleaned.slice(0, DESIGN_LIMITS.html - CUT.length) : cleaned;

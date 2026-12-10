@@ -2,7 +2,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { signal } from "@preact/signals";
-import { designMarkdown, type DesignContext, type DesignPart } from "../core/designPick";
+import { designAsk, designMarkdown, type DesignContext, type DesignPart } from "../core/designPick";
 
 interface Draft { tabId: string; url: string; title: string; parts: DesignPart[] }
 
@@ -261,4 +261,24 @@ it("says why a pick added nothing, and nothing when it did or was cancelled", ()
   expect(toasts.error).toHaveBeenLastCalledWith("Mini couldn't read that part of the page.");
   tellPointOutcome("full");
   expect(toasts.quiet).toHaveBeenCalledWith("You can point out up to 5 parts at a time.");
+});
+
+it("says which parts go without their picture when the pictures are too large to send together, and shows the block as it will go", async () => {
+  const big = (n: number): DesignPart => ({ ...part(n), picture: { mediaType: "image/png", data: "A".repeat(1_400_000) } });
+  const parts = [big(1), big(2)];
+  const page = { url: "https://example.com/pricing", title: "Pricing" };
+  expect(designAsk(page, parts).dropped).toEqual([2]);
+  await show(draftOf(...parts));
+  const said = [...body().querySelectorAll("[role=status]")].map((p) => p.textContent);
+  expect(said).toEqual(["No picture for part 2 (too large to send)"]);
+  expect(body().querySelector('[data-part="2"] [role=status]')).not.toBeNull();
+  const pre = body().querySelector("details pre")?.textContent ?? "";
+  expect(pre).toBe(designAsk(page, parts).attachments[0]?.kind === "text" ? (designAsk(page, parts).attachments[0] as { text: string }).text : "never");
+  expect(pre).toContain('Picture: attached as "Part 1');
+  expect(pre).not.toContain('Picture: attached as "Part 2');
+});
+
+it("says nothing about pictures when they all fit", async () => {
+  await show(draftOf(part(1, "", true), part(2, "", true)));
+  expect(body().querySelector("[role=status]")).toBeNull();
 });

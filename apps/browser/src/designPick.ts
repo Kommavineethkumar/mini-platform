@@ -51,18 +51,25 @@ export function designContextScript(selector: string): string {
     var STYLES = ${JSON.stringify(STYLE_KEYS)};
     var cut = function(v, n){ return String(v == null ? "" : v).slice(0, n); };
     var tagOf = function(n){ return String(n.localName || "").toLowerCase(); };
-    var isField = function(n){ var t = tagOf(n); return t === "input" || t === "textarea" || t === "select"; };
+    // Never drawn as text: an engine answers a script's or a style's source for its innerText.
+    var NOT_SHOWN = /^(script|style|noscript|template|iframe|object|embed)$/;
+    var editable = function(n){ return String(n.getAttribute("contenteditable")).toLowerCase() !== "false"; };
+    // In an area the person writes in (a rich-text editor): what is there is theirs, like a typed value. The nearest marking decides.
+    var typedIn = function(n){ var e = n.closest ? n.closest("[contenteditable]") : null; return !!e && editable(e); };
+    var isField = function(n){ var t = tagOf(n); return t === "input" || t === "textarea" || t === "select" || typedIn(n); };
     var each = function(root, css, fn){ var list = root.querySelectorAll(css); for (var i = 0; i < list.length; i++) fn(list[i]); };
     var cleaned = function(n){
       var c = n.cloneNode(true);
       each(c, "script,style,noscript,iframe,object,embed,template,svg > *,input[type=password],input[type=hidden]", function(x){ if (x.parentNode) x.parentNode.removeChild(x); });
+      each(c, "[contenteditable]", function(x){ if (editable(x)) x.textContent = ""; });
+      if (typedIn(n)) c.textContent = "";
       return c;
     };
     var textOf = function(n, max){
-      if (isField(n)) return "";
+      if (isField(n) || NOT_SHOWN.test(tagOf(n))) return "";
       // What is drawn, where the engine can say. A draft in a text box is the person's, so a part holding one is read from a copy without it.
       var shown = n.innerText;
-      if (typeof shown === "string" && !n.querySelector("textarea")) return cut(shown, max);
+      if (typeof shown === "string" && !n.querySelector("textarea,[contenteditable]")) return cut(shown, max);
       var copy = cleaned(n);
       each(copy, "textarea", function(x){ x.textContent = ""; });
       return cut(copy.textContent, max);
@@ -198,6 +205,9 @@ export async function pointOutElement(tabId: string, deps: Partial<DesignDeps> =
   const d = { ...defaults, ...deps };
   const tab = designPickOn.peek() ? pointable(tabId) : undefined;
   if (!tab) return "unavailable";
+  // One thing at a time. A second press while the person is still choosing must not bring the dialog back over the page, and a
+  // part added to a draft that is on its way to the Agent would leave the sent draft behind as if it had not gone.
+  if (designPicking.peek() || (sending && draftFor(tabId, tab.url))) return "cancelled";
   // A draft is about one page: pointing at another one starts over.
   if (designDraft.peek() && !draftFor(tabId, tab.url)) discardDesignDraft();
   if ((designDraft.peek()?.parts.length ?? 0) >= DESIGN_LIMITS.parts) return "full";

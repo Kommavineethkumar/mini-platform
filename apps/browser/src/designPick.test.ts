@@ -424,3 +424,54 @@ describe("sendDesignDraft", () => {
     expect(D.designDraft.value).toMatchObject({ tabId: "t2" });
   });
 });
+
+describe("what the read script leaves on the page", () => {
+  it("does not read a script or style next to the part as nearby text", () => {
+    document.body.innerHTML = `<section><script>var csrfToken = "tok-in-script"</script><button id="cta">Buy</button><style>.rule-in-style{}</style></section>`;
+    const r = read("#cta");
+    expect(r.nearby).toEqual([]);
+    expect(JSON.stringify(r)).not.toContain("tok-in-script");
+    expect(JSON.stringify(r)).not.toContain("rule-in-style");
+  });
+
+  it("leaves out what the person typed into an editable area, picked directly, from inside, around it or beside it", () => {
+    document.body.innerHTML = `<div id="wrap"><h2>Compose</h2><div id="ed" contenteditable="true" class="editor"><p id="para">typed-letter</p></div><button id="send">Send</button></div>`;
+    for (const id of ["#ed", "#para", "#wrap", "#send"]) expect(JSON.stringify(read(id))).not.toContain("typed-letter");
+    expect(read("#ed").html).toContain(`class="editor"`);
+    expect(read("#wrap").html).toContain("<h2>Compose</h2>");
+    expect(read("#send").nearby).toEqual(["Compose"]);
+  });
+
+  it("still reads text the page marks as not editable", () => {
+    document.body.innerHTML = `<p id="p" contenteditable="false">Fixed words</p>`;
+    expect(read("#p").html).toContain("Fixed words");
+  });
+});
+
+describe("one thing at a time", () => {
+  it("a second press while the person is still choosing changes nothing and leaves the dialog aside", async () => {
+    let finish: (p: PickOutcome) => void = () => {};
+    deps.pick.mockImplementationOnce(() => new Promise<PickOutcome>((resolve) => { finish = resolve; }));
+    const first = D.pointOutElement("t1", deps);
+    expect(D.designPicking.value).toBe(true);
+    expect(await D.pointOutElement("t1", deps)).toBe("cancelled");
+    expect(D.designPicking.value).toBe(true);
+    expect(deps.pick).toHaveBeenCalledTimes(1);
+    finish(picked);
+    expect(await first).toBe("added");
+    expect(D.designPicking.value).toBe(false);
+  });
+
+  it("nothing is added while the draft is on its way to the Agent, so what was sent is what goes", async () => {
+    await D.pointOutElement("t1", deps);
+    let answer: (r: { ok: boolean; status: "opened" }) => void = () => {};
+    deps.send.mockImplementationOnce(() => new Promise((resolve) => { answer = resolve; }));
+    const sent = D.sendDesignDraft(deps);
+    deps.pick.mockClear();
+    expect(await D.pointOutElement("t1", deps)).toBe("cancelled");
+    expect(deps.pick).not.toHaveBeenCalled();
+    answer({ ok: true, status: "opened" });
+    expect(await sent).toBe("sent");
+    expect(D.designDraft.value).toBeNull();
+  });
+});
