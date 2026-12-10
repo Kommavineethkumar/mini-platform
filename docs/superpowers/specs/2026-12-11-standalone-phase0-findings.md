@@ -110,6 +110,51 @@ and use each sibling feature once) has not been run; it needs a person at the sc
   an absent provider with `not_found` at `dispatch.rs:933`. 'Consent required' is a second answer at the same
   place, for a provider that is installed at capability level but not yet allowed for this consumer."
 
+## 6. Does live collaboration work through a free tunnel to a Local Portal?
+
+- Method: `python3 tools/portal-drill/tunnel_collab.py "$(mktemp -d)" target/debug/mini <cloudflared>`, three
+  runs. Host A starts a Local Portal on `127.0.0.1:7429` and uses it by that address. A free quick tunnel
+  (`cloudflared tunnel --url`) gives it a public address, and host B joins by that address with A's invite. A
+  writes 20 entries to a `dev.mini.canvas` room one second apart; the connector is paused for 15 s during entries
+  11-15, then stopped and started again before a 21st. B re-reads the room every 0.25 s. From the second run on,
+  a listener on each host's shell socket (`/api/v1/events`) records what the host pushes unasked; host A, on
+  loopback, is the control.
+- Result, what works: all 20 entries reached B in every run. A re-read through the tunnel took a median of 270,
+  317 and 612 ms across the three runs. Sign-up by invite, room reads and room writes all pass through the tunnel.
+- Result, live updates do not arrive. The public address answers the event feed with `200` and
+  `text/event-stream` and then sends nothing: 0 bytes in 12 s, against 1480 bytes for the same request on
+  loopback. In the run with both listeners, host A pushed 44 `portal.collab.ops` and 22 `portal.event` to its
+  shell, one batch per write. Host B pushed none in either run that listened. The host only falls back to its
+  5-second poll when the feed is refused (`portal.rs:1352`, `:1535`, `:874`); a feed that is accepted and silent is
+  waited on with no time limit (`portal.rs:1509`). The room driver in the SDK updates on `portal.collab.ops`
+  (`sdk/js/src/collab.ts:885`). Its timers fire after the app's own writes (`:599`) and after errors (`:817`),
+  not on a schedule, so a joiner who only watches has nothing that would fetch the other person's edits.
+- Result, a dropped link: during the 15 s pause B's reads failed (time-outs, then Cloudflare `530`) and B saw
+  none of entries 11-15. They appeared 6.4 to 8.2 s after the connector resumed. Nothing was lost and A never
+  noticed, because A writes by loopback.
+- Result, a restarted connector: the public address changed every time, and B never got entry 21. B's account
+  still points at the old address, which answers `530`.
+- The three facts the plan asks for. Sync path: `sse=no`, and B did not fall back to polling either. Invite link:
+  the invite came back with a token and `url: None`; the link is built from the Portal's public address
+  (`mini-portal/src/service/orgs.rs:577`), and `local_portal.rs:171-180` starts the Portal without one.
+  Connector: not on this Mac's PATH or in the search paths (`relay/bootstrap.rs:48`). I downloaded the pinned
+  release 2026.11.0 by hand; its SHA-256 is the one pinned in `bootstrap.rs`. `ensure_cloudflared`
+  (`relay/bootstrap.rs:18`) does the same download, but only the relay gateway calls it (`relay/mod.rs:260`).
+- Not checked: Canvas on screen on host B. The absence of pushes is measured at the host's shell socket, and the
+  SDK reading is from source. A named tunnel was not tried.
+- Decision: go with change — a free tunnel carries sign-up, reads and writes, and loses nothing over a short
+  drop. It does not carry live updates, the invite has no link to share, and the address dies with the
+  connector. Sharing from a Local Portal needs four pieces of work before it can be offered.
+- Changes to the spec: in the phase 0 spike list, the bullet "Collaboration through the tunnel" is answered and
+  comes out. Section 7 "Canvas track", add: "Measured in phase 0 (findings, section 6): a quick tunnel carries
+  reads and writes but no live updates, and its address changes on every start. The Canvas track therefore
+  includes: (1) the host treats an event feed that stays silent after opening as unsupported and
+  polls; (2) starting a share passes the public address to the Local Portal so invites carry a link; (3) the
+  share action fetches the connector the way the relay gateway does; (4) the share screen says the link ends
+  when sharing stops, and a joiner whose link has died is told so rather than shown errors. With (1) a joiner
+  sees edits up to 5 s late at the default poll spacing. A named tunnel on a Cloudflare account is the later
+  option for a stable address and live updates; it was not tested."
+
 ## 7. What must be added so that launching a second product opens it in the running host?
 
 - Method: read the code path from a second process start to the running window, at this branch's commit. Nothing
