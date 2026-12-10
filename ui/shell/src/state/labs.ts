@@ -585,8 +585,8 @@ export const LABS: readonly Lab[] = [
   {
     id: "lens",
     name: "Engine as a lens",
-    sentence: "A colour ring around the address says which engine draws the tab: green Built-in, blue WebKit, orange Chromium. Open it to turn the tab to another engine this computer can run, with one plain sentence on what changes, and tick to remember the engine for the site.",
-    where: "Browser, the ring on the address",
+    sentence: "A colour ring around the address says which engine draws the tab, with its name beside it: green Built-in, blue WebKit, orange Chromium, in the Browser's own bar or the top band when it carries the address. Open it to turn the tab to another engine this computer can run, with one plain sentence on what changes, and tick to remember the engine for the site.",
+    where: "Browser, the ring on the address (also in the top band)",
     switch: { kind: "app", app: BROWSER_APP, key: "labsLens" },
   },
   // Browse hub: Co-pilot terminal (browse.html#copilot-terminal). Lives in the Terminal app (copilot.ts), so the switch is
