@@ -55,7 +55,7 @@ A new `Text` shape opens for typing straight away. Every other kind takes text o
 
 Text in a shape or on a connector is at most 4000 characters. Inspect refuses longer text with the message `Text is at most 4000 characters.`
 
-A canvas holds at most 2000 shapes, connectors included. At the limit, drawing, duplicating and quick-adding are refused with the message `This canvas is full: it holds 2000 shapes. Delete some to add more.`
+A canvas holds at most 1999 shapes and connectors, counted together. From 1799 a note under the toolbar says `This canvas holds {count} of 1999 shapes and connectors. Start another canvas for more.` At the limit, anything that would add to the board (drawing, pasting, duplicating, quick-adding, inserting a diagram, bringing shapes back from history, or an undo that restores deleted shapes) is refused whole with the message `This canvas is full: it holds 1999 shapes and connectors. Delete some to add more.` Nothing is half-added. Moving, editing and deleting still work on a full canvas.
 
 ### Selecting
 
@@ -452,7 +452,7 @@ A mind map is copied as a flowchart of boxes and connectors. It does not come ou
 | Warnings shown | 50. Further warnings are not kept. |
 | Shapes on the board | 2000 in total. |
 
-Each node becomes one shape, each connector becomes one shape and each subgraph becomes one frame. A diagram is added only if all of it fits. When it does not, the dialog says `This diagram needs {needed} shapes and the canvas has room for {free} (it holds 2000). Delete some shapes or import a smaller diagram.` and nothing is added. The same applies to a paste. A diagram with no nodes gives `There is nothing to add: the diagram has no nodes.` Because every mind map node needs a node shape and a connector, a mind map on an empty board can have at most 1000 nodes.
+Each node becomes one shape, each connector becomes one shape and each subgraph becomes one frame. A diagram is added only if all of it fits. When it does not, the dialog says `This diagram needs {needed} shapes and the canvas has room for {free} (it holds 1999). Delete some shapes or import a smaller diagram.` and nothing is added. The same applies to a paste. A diagram with no nodes gives `There is nothing to add: the diagram has no nodes.` Because every mind map node needs a node shape and a connector, a mind map on an empty board can have at most 1000 nodes.
 
 ### What is read, approximated or lost
 
@@ -590,7 +590,7 @@ If several nodes are selected and all of them are mind map nodes, the same key r
 
 ### Limits
 
-The board holds 2000 shapes and each node takes two (the box and its connector). When the board is full, adding a node shows `This canvas is full: it holds 2000 shapes. Delete some to add more.` Importing from Mermaid or an outline allows at most 2000 nodes, 100 levels of depth and 4000 characters for each label. Lines beyond what a mind map holds are reported as left out.
+The board holds 1999 shapes and connectors, and each node takes two (the box and its connector). When the board is full, adding a node shows `This canvas is full: it holds 1999 shapes and connectors. Delete some to add more.` Importing from Mermaid or an outline allows at most 2000 nodes, 100 levels of depth and 4000 characters for each label. Lines beyond what a mind map holds are reported as left out.
 
 ### Mind maps and Mermaid
 
@@ -755,7 +755,7 @@ The dialog tells you before you send: `Your words are sent to the model set in S
 - A description or instruction can be 2000 characters long.
 - The model's reply is capped at 4000 tokens. If it is cut off, the dialog says `The answer was cut off before it finished. Ask for a smaller diagram.`
 - The reply is read by the same Mermaid reader as the Mermaid import, so its caps apply: at most 2000 nodes, 4000 edges and 200 groups, labels up to 4000 characters, and 200,000 characters of source.
-- A board holds at most 2000 shapes, so a diagram that would pass that is refused with a message saying how many shapes it needs and how many are free.
+- A board holds at most 1999 shapes and connectors, so a diagram that would pass that is refused with a message saying how many shapes it needs and how many are free.
 - Refine accepts only the kind of diagram it sent: a flowchart for a flowchart, a mind map for a whole mind map. An answer of the other kind is sent back to the model once to be corrected, and refused if the second answer is still the wrong kind. Part of a mind map is refined as a flowchart, so its new nodes are ordinary boxes; select the whole map, or use `Suggest children`, to keep it a mind map.
 - `Generate` accepts a flowchart or a mind map. Only Mermaid flowcharts and mind maps are accepted; other Mermaid diagram types are not.
 

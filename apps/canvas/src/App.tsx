@@ -14,7 +14,7 @@ import { frameOf, pinTally, shapeName, threadsAt } from "./review";
 import { useReviewRoundSwitch } from "./useReview";
 import { byFrame, compareProposal, compareVersion, frameLabel, lineage, roundComments, roundOf, versionBrief, type Version } from "./nextVersion";
 import { placeVersion, useNextVersion, useVersionsRoom } from "./useVersions";
-import { CANVAS_ROOM, capacity, conversion, coordsOf, isAbsolute, liveDrag, liveOf, readRoom, roomOps, type CanvasRoom, type Coords, type LiveDrag } from "./collab";
+import { CANVAS_ROOM, ROOM_MAX, capacity, conversion, coordsOf, fullMessage, isAbsolute, liveDrag, liveOf, readRoom, roomOps, type CanvasRoom, type Coords, type LiveDrag } from "./collab";
 import {
   DEFAULT_FILL, KIND_NAME, center, edgePos, emptyHistory, frameAt, isBox, isConnector, moveOps, newClientId, record, removeOps, reorder, shifted, stepHistory, toLocal,
   topLevel, transact, validShape, type BoxKind, type DocOp, type Rect, type Shape, type ShapeId, type Tree,
@@ -437,13 +437,23 @@ export function App() {
     r.batch(ops).catch(() => { /* kept stale: the next writer to open converts it */ }).finally(() => { for (const id of ids) converting.current.delete(id); });
   };
   const syncHistory = () => setHistoryLen({ undo: history.current.undo.length, redo: history.current.redo.length });
+  /**
+   * Whether a change may be written: one that adds entries must leave the room within its cap. The portal refuses a
+   * request that does not, whole, so the app refuses first (paste, duplicate, an inserted diagram, an undo that brings
+   * shapes back) and writes none of it. A change that adds nothing always goes, even in a room a teammate overfilled.
+   */
+  const roomFor = (before: ReadonlyMap<ShapeId, Shape>, after: ReadonlyMap<ShapeId, Shape>): boolean => {
+    if (after.size <= before.size || after.size <= ROOM_MAX) return true;
+    setToast(fullMessage());
+    return false;
+  };
   /** `restore`: the ops may bring shapes back under ids that were deleted (board history), as an undo does. */
   const commit = (ops: DocOp[], extend = false, restore = false): boolean => {
     const r = roomRef.current;
     if (!r || r.readOnly || !ops.length) return false;
     const before = store.current.doc;
     const t = transact(before, ops);
-    if (!t.applied.length) return false;
+    if (!t.applied.length || !roomFor(before, t.doc)) return false;
     history.current = record(history.current, t.inverse, extend);
     write(before, t.doc, t.applied, restore);
     syncHistory();
@@ -454,7 +464,7 @@ export function App() {
     if (!r || r.readOnly || mode.current.kind !== "idle") return;
     const before = store.current.doc;
     const s = stepHistory(history.current, before, dir);
-    if (!s) return;
+    if (!s || !roomFor(before, s.doc)) return;
     history.current = s.history;
     write(before, s.doc, s.applied, true);
     setSelection(selRef.current.filter((id) => s.doc.has(id)));
@@ -463,7 +473,7 @@ export function App() {
 
   const create = (kind: BoxKind, rect: Rect) => {
     const layout = store.current, { doc, tree } = layout, cap = capacity(doc.size);
-    if (cap.state === "full") { setToast(`This canvas is full: it holds ${cap.max} shapes. Delete some to add more.`); return; }
+    if (cap.state === "full") { setToast(fullMessage(cap.max)); return; }
     const id = `${client.current.id}:${++client.current.n}` as ShapeId;
     const r = round(rect);
     const parent = frameAt(layout, center(r));
@@ -486,7 +496,7 @@ export function App() {
   /** Whether `more` new shapes still fit; says so when they do not. */
   const fits = (more: number) => {
     const size = store.current.doc.size, cap = capacity(size + more - 1);
-    if (cap.state === "full") setToast(`This canvas is full: it holds ${cap.max} shapes. Delete some to add more.`);
+    if (cap.state === "full") setToast(fullMessage(cap.max));
     return cap.state !== "full";
   };
   const connect = (e: Extract<Effect, { type: "connect" }>) => {
@@ -1299,7 +1309,7 @@ export function App() {
       )}
       {cap.state !== "ok" && (
         <p class="cap-note" role="status" data-mini-region="limit-note" data-mini-region-label="Limit note">
-          {cap.state === "full" ? `This canvas is full: it holds ${cap.max} shapes. Delete some to add more.` : `This canvas holds ${count} of ${cap.max} shapes. Start another canvas for more.`}
+          {cap.state === "full" ? fullMessage(cap.max) : `This canvas holds ${count} of ${cap.max} shapes and connectors. Start another canvas for more.`}
         </p>
       )}
       <div class="main">

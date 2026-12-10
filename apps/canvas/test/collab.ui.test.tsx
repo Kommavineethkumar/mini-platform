@@ -10,7 +10,7 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { guardedHostFixture } from "../../../tools/e2e/guarded-host-fixture";
 import { act } from "preact/test-utils";
-import { capabilitiesFor, collabScopeKey, personalCollabScope, type CollabRole, type CollabScope } from "@mini/types";
+import { COLLAB_LIMITS, capabilitiesFor, collabScopeKey, personalCollabScope, type CollabRole, type CollabScope } from "@mini/types";
 
 // `activeInterval` as the SDK's with `resume: "always"`: a timer only while `mocks.active`, and one run at once on show.
 type Ticker = { fn: () => void; ms: number; t: ReturnType<typeof setInterval> | undefined; runs: number };
@@ -356,6 +356,55 @@ describe("Canvas in a team workspace", () => {
     expect(host.querySelector(".toast-wrap")?.textContent).toContain("Asha changed this shape at the same time. Their change was kept.");
   });
 
+  it("counts connectors and the room's own key against the cap, and refuses a change that does not fit, whole", async () => {
+    // The portal counts live entries plus arrangement values, so with the canvas's `coords` key one fewer shape fits.
+    const max = COLLAB_LIMITS.roomEntries - 1;
+    const asha = await teammate();
+    const seed = Array.from({ length: max - 3 }, (_, i) => ({ op: "set" as const, id: `asha1:${i + 1}`, value: rect({ x: 2000 + (i % 50) * 120, y: 2000 + Math.floor(i / 50) * 120 }), ifSeq: 0 }));
+    for (let i = 0; i < seed.length; i += 50) await asha.batch(seed.slice(i, i + 50));
+    await asha.batch([{ op: "set", id: "asha1:900", value: { kind: "connector", parent: { id: "root", pos: "W" }, from: { shape: "asha1:1", side: "auto" }, to: { shape: "asha1:2", side: "auto" }, route: "elbow", fromHead: "none", toHead: "arrow", stroke: "neutral" } as unknown as Shape, ifSeq: 0 }]);
+    await mount(teamScope("member"));
+    await tick(200);
+    const size = () => asha.entries().length;
+    const note = () => host.querySelector(".cap-note")?.textContent;
+    const toast = () => host.querySelector(".toast-wrap")?.textContent ?? "";
+    const full = `This canvas is full: it holds ${max} shapes and connectors. Delete some to add more.`;
+    expect(size()).toBe(max - 2);
+    expect(note()).toBeUndefined();
+    // Two entries are free. One more shape takes the first.
+    await key("r");
+    await drag([10, 10], [60, 60]);
+    await tick(100);
+    expect(size()).toBe(max - 1);
+    expect(note()).toBe(`This canvas holds ${max - 1} of ${max} shapes and connectors. Start another canvas for more.`);
+    // One entry is free: a quick-add needs two (the shape and its line), so none of it is written.
+    await key("ArrowRight", { altKey: true });
+    await tick(100);
+    expect(size()).toBe(max - 1);
+    expect(toast()).toContain(full);
+    await key("r");
+    await drag([110, 110], [160, 160]);
+    await tick(100);
+    expect(size()).toBe(max);
+    expect(note()).toBe(full);
+    // Full: the portal would refuse entry number max + 1, so the app does not send it.
+    await key("r");
+    await drag([210, 210], [260, 260]);
+    await tick(100);
+    expect(size()).toBe(max);
+    // Deleting makes room, a teammate takes it, and the undo that would bring the shape back is refused, not sent.
+    await key("Backspace");
+    await tick(100);
+    expect(size()).toBe(max - 1);
+    await asha.batch([{ op: "set", id: "asha1:901", value: rect({ x: 9000 }), ifSeq: 0 }]);
+    await tick(100);
+    await key("z", { ctrlKey: true });
+    await tick(100);
+    expect(size()).toBe(max);
+    expect(asha.get("asha1:901")).toBeDefined();
+    expect(toast()).toContain(full);
+  }, 60_000);
+
   it("an arrow-key nudge moves a shape and never changes its frame; a drag still does", async () => {
     const asha = await teammate();
     await asha.batch([
@@ -442,21 +491,22 @@ describe("Canvas in a team workspace", () => {
 
   it("shows the room status, and warns near the room's entry cap", async () => {
     const asha = await teammate();
-    await asha.batch(Array.from({ length: 9 }, (_, i) => ({ op: "set" as const, id: `asha1:${i + 1}`, value: rect({ x: i * 120 }), ifSeq: 0 })));
+    // The mocked room takes 10 entries; the canvas's `coords` key is one, so it holds 9 shapes and connectors.
+    await asha.batch(Array.from({ length: 8 }, (_, i) => ({ op: "set" as const, id: `asha1:${i + 1}`, value: rect({ x: i * 120 }), ifSeq: 0 })));
     await mount(teamScope("member"));
-    expect(host.querySelector(".cap-note")?.textContent).toBe("This canvas holds 9 of 10 shapes. Start another canvas for more.");
+    expect(host.querySelector(".cap-note")?.textContent).toBe("This canvas holds 8 of 9 shapes and connectors. Start another canvas for more.");
     await act(async () => { net.status("offline"); });
     await tick();
     expect(host.querySelector(".bar")?.textContent).toContain("Offline");
     expect(host.querySelector('[aria-live="polite"].sr-only')?.textContent).toContain("Offline.");
     await act(async () => { net.status("live"); });
-    await asha.batch([{ op: "set", id: "asha1:10", value: rect({ y: 500 }), ifSeq: 0 }]);
+    await asha.batch([{ op: "set", id: "asha1:9", value: rect({ y: 500 }), ifSeq: 0 }]);
     await tick();
     expect(host.querySelector(".cap-note")?.textContent).toContain("This canvas is full");
     // a full room takes no new shapes
     await click(tab("Ellipse"));
     await drag([10, 700], [60, 760]);
-    expect(asha.entries()).toHaveLength(10);
+    expect(asha.entries()).toHaveLength(9);
     expect(host.querySelector(".toast-wrap")?.textContent).toContain("This canvas is full");
   });
 

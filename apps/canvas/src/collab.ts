@@ -117,8 +117,15 @@ export function liveOf(parts: { drag?: LiveDrag | null | undefined; present?: Pr
   return { ...(drag ? { drag } : {}), ...(present ? { present: { slide: present.slide, index: present.index } } : {}) };
 }
 
-/** How full the room is: a warning from 90 % of the portal's entry cap, and no new shapes at the cap. */
+/**
+ * Most shapes and connectors a canvas holds. Each is one room entry, and the portal counts arrangement values against
+ * the same cap: the `coords` marker every written canvas carries takes one.
+ */
+export const ROOM_MAX = COLLAB_LIMITS.roomEntries - 1;
+/** How full the room is, by its shapes and connectors: a warning from 90 % of what it holds, and nothing new at the cap. */
 export function capacity(count: number): { state: "ok" | "near" | "full"; max: number } {
-  const max = COLLAB_LIMITS.roomEntries;
-  return { state: count >= max ? "full" : count >= max * 0.9 ? "near" : "ok", max };
+  const max = ROOM_MAX;
+  return { state: count >= max ? "full" : count >= Math.floor(max * 0.9) ? "near" : "ok", max };
 }
+/** What the app says when a change would not fit. One wording, wherever the change came from. */
+export const fullMessage = (max: number = ROOM_MAX) => `This canvas is full: it holds ${max} shapes and connectors. Delete some to add more.`;
