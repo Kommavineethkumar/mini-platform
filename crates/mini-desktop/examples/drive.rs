@@ -12,17 +12,21 @@
 //!                                                              `move`, `down`, `up`, `wheel` (`dx`,`dy`), `key`
 //!                                                              (`"key":"Escape"` or one character; down and up) and
 //!                                                              `text`; `"mods":["meta","shift"]`
+//!   {"op":"oskey","key":"a","mods":["meta"]}                   one key through the OS (macOS), posted to this
+//!                                                              process: answers `{"sent":true}`, or `{"sent":false,
+//!                                                              "reason":"permission"|"unsupported","message":…}`
 //!   {"op":"capture","file":"/tmp/x.jpg"}                       a picture of the shell view as drawn
 //!   {"op":"frames"}  {"op":"windows"}  {"op":"wait","ms":300}  {"op":"quit"}
 //!
-//! Native keys go to the web view itself, as the automation of a native page sends them: the menu bar's key
-//! equivalents and the keys macOS keeps for itself are not on that path.
+//! Native keys (`input`) go to the web view itself, as the automation of a native page sends them: the menu bar's key
+//! equivalents and the keys macOS keeps for itself are not on that path. `oskey` is: the key arrives in the app's
+//! event queue as one from the keyboard does, and AppKit decides who gets it.
 //!
 //! Environment: `MINI_DRIVE_PROFILE` (default: a fresh temp dir, removed first), `MINI_SHELL_DIST`,
 //! `MINI_DRIVE_PACKAGES` (default `<repo>/packages`).
 
 use base64::Engine;
-use mini_desktop::automation::{key_for_char, key_named, Button, Mods, RawEvent};
+use mini_desktop::automation::{key_for_char, key_named, Button, Key, Mods, RawEvent};
 use mini_desktop::{DesktopOptions, Ready};
 use mini_host::HostBuilder;
 use serde_json::{json, Value};
@@ -137,6 +141,16 @@ fn mods(v: &Value) -> Mods {
     Mods { shift: has("shift"), ctrl: has("ctrl"), alt: has("alt"), meta: has("meta") }
 }
 
+/// The key a command names in `"key"`: one character, or a name such as `Escape`.
+fn key_of(v: &Value, m: Mods) -> Result<Key, String> {
+    let name = v["key"].as_str().ok_or("key: no key")?;
+    let mut chars = name.chars();
+    match (chars.next(), chars.next()) {
+        (Some(c), None) => Ok(key_for_char(c, m)),
+        _ => key_named(name, m).ok_or_else(|| format!("key: unknown key {name}")),
+    }
+}
+
 fn events(list: &[Value]) -> Result<Vec<RawEvent>, String> {
     let mut out = Vec::new();
     for e in list {
@@ -153,12 +167,7 @@ fn events(list: &[Value]) -> Result<Vec<RawEvent>, String> {
             "up" => out.push(RawEvent::MouseUp { x, y, button, count, mods: m }),
             "wheel" => out.push(RawEvent::Wheel { x, y, dx: e["dx"].as_f64().unwrap_or(0.0), dy: e["dy"].as_f64().unwrap_or(0.0), mods: m }),
             "key" => {
-                let name = e["key"].as_str().ok_or("key: no key")?;
-                let mut chars = name.chars();
-                let key = match (chars.next(), chars.next()) {
-                    (Some(c), None) => key_for_char(c, m),
-                    _ => key_named(name, m).ok_or_else(|| format!("key: unknown key {name}"))?,
-                };
+                let key = key_of(e, m)?;
                 out.push(RawEvent::KeyDown { key: key.clone(), mods: m });
                 out.push(RawEvent::KeyUp { key, mods: m });
             }
@@ -191,6 +200,14 @@ async fn run(ready: &Ready, cmd: &Value) -> Result<Value, String> {
                 tokio::time::sleep(Duration::from_millis(cmd["gap"].as_u64().unwrap_or(25))).await;
             }
             Ok(Value::Null)
+        }
+        "oskey" => {
+            let m = mods(cmd);
+            // A refusal is an answer, not a failure: a check that needs the OS route reads `sent` and skips.
+            Ok(match ready.os_key(&key_of(cmd, m)?, m) {
+                Ok(()) => json!({"sent": true}),
+                Err(why) => json!({"sent": false, "reason": why["reason"], "message": why["message"]}),
+            })
         }
         "capture" => {
             let file = cmd["file"].as_str().ok_or("capture: no file")?;
