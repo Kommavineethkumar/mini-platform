@@ -380,6 +380,9 @@ function entryFor(rec: WashRecord | undefined, key: string, stepId: string): Was
   return undefined;
 }
 
+/** Where a value came from, in words: its page's site, and the app it came back through when it did (./stain-carry.ts). */
+export const fromWords = (m: Pick<StainMatch, "origin" | "via">): string => (m.via ? `From ${m.origin}, by way of ${m.via}` : `From ${m.origin}`);
+
 /** What the card says about each stained value of a step, given the run's presses and what the person trusts. */
 export function viewStain(flag: StainFlag, rec: WashRecord | undefined, known: KnownRecipients, stepId: string): StainView {
   const items: StainItemView[] = stainItems(flag).map((m) => {
@@ -388,10 +391,10 @@ export function viewStain(flag: StainFlag, rec: WashRecord | undefined, known: K
     if (e?.how === "wash") return { ...m, key, state: "washed", source: e.source, at: e.at, line: `Washed by you: ${SOURCE_DONE[e.source ?? "typed"]}.` };
     if (e?.how === "vouch") return { ...m, key, state: "vouched", said: e.said, at: e.at, line: `You vouched for this send only: ${SAID_DONE[e.said ?? "checked"]}.` };
     const w = key ? washableBy(m.value, known) : undefined;
-    if (w) return { ...m, key, state: "washable", source: w.source, line: `From ${m.origin}, and ${w.label}.` };
+    if (w) return { ...m, key, state: "washable", source: w.source, line: `${fromWords(m)}, and ${w.label}.` };
     // In their message, but pasted or handed in there: say why there is no Wash, so it doesn't read as a fault.
-    if (key && pastedNotTyped(m.value, known)) return { ...m, key, state: "stained", pasted: true, line: `From ${m.origin}. It is in your message, but it was pasted or handed in there, not typed, so it can't be washed.` };
-    return { ...m, ...(key ? { key } : {}), state: "stained", line: `From ${m.origin}.` };
+    if (key && pastedNotTyped(m.value, known)) return { ...m, key, state: "stained", pasted: true, line: `${fromWords(m)}. It is in your message, but it was pasted or handed in there, not typed, so it can't be washed.` };
+    return { ...m, ...(key ? { key } : {}), state: "stained", line: `${fromWords(m)}.` };
   });
   const clean = items.length > 0 && items.every((i) => i.state === "washed" || i.state === "vouched");
   const line = clean

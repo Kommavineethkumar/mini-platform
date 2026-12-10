@@ -11,6 +11,10 @@
 //   replies and messages let in), per Room.
 // The things a run was kept from are the stops on its steps (`keptOut`), so the panel says what stayed at the border too.
 //
+// Round thirty-two: what a run reads as it goes is counted too (`carriedRead`, where the loop keeps a turn's tool results):
+// each tool result its own calls return is kept where the run writes (its Room, or no room in the hallway), so `read`
+// grows as it works. The chat shows the same record in one line beside the composer (`carryingSummary`).
+//
 // Counts only: never a note's text, a result or a reply, so the record says nothing a Room keeps. It is a picture of the
 // wall; it changes nothing a run reads, and nothing here widens what a run may see or do. A run with no Room (the lab off)
 // records nothing and shows as before. Pure; no I/O.
@@ -45,6 +49,8 @@ export interface Carrying {
   shared: CarriedCounts;
   /** Kept in another Room and let in by the person, per Room, in the order first met. */
   brought: CarriedFrom[];
+  /** What the run's own tool calls returned as it worked, kept where it writes: its Room, or no room in the hallway. */
+  read?: CarriedCounts;
 }
 
 /** Most other Rooms one record names; more are folded into the last. */
@@ -122,6 +128,21 @@ function foldRooms(list: CarriedFrom[]): CarriedFrom[] {
   return [...head, more];
 }
 
+/** Most tool results one record counts as read; past it the count stays put. */
+export const MAX_CARRIED_READ = 99_999;
+
+/**
+ * Count the tool results a run's own calls just returned (one turn's results, as the loop keeps them). Returns a new
+ * record; the one given is not changed. Only `tool_result` blocks count, whatever they hold. Counts only.
+ */
+export function carriedRead(c: Carrying, results: readonly { type: string }[]): Carrying {
+  const n = results.filter((b) => b?.type === "tool_result").length;
+  if (!n) return c;
+  const read = c.read ? { ...c.read } : NONE();
+  read.results = Math.min(read.results + n, MAX_CARRIED_READ);
+  return { ...c, read };
+}
+
 const count = (v: unknown): number => (typeof v === "number" && Number.isInteger(v) && v > 0 ? Math.min(v, 99_999) : 0);
 const counts = (raw: unknown): CarriedCounts => {
   const r = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
@@ -143,7 +164,8 @@ export function cleanCarrying(raw: unknown): Carrying | undefined {
   }
   // The hallway keeps nothing of its own, whatever a record says.
   const here = isHallway(room.id) ? NONE() : counts(r.here);
-  return { room: room.id, ...(room.name ? { roomName: room.name } : {}), here, shared: counts(r.shared), brought };
+  const read = counts(r.read);
+  return { room: room.id, ...(room.name ? { roomName: room.name } : {}), here, shared: counts(r.shared), brought, ...(total(read) ? { read } : {}) };
 }
 
 /**
@@ -185,7 +207,7 @@ const named = (r: { roomName?: string }): string => (r.roomName ? r.roomName.sli
 
 /** One line of the panel: what it says, and whether it names something that crossed (brought) or stayed out (kept). */
 export interface CarryingLine {
-  kind: "here" | "shared" | "brought" | "kept";
+  kind: "here" | "shared" | "brought" | "read" | "kept";
   text: string;
 }
 
@@ -207,6 +229,8 @@ export function carryingLines(c: Carrying, stops: readonly unknown[] = []): { le
     const w = carriedWords(b);
     if (w) lines.push({ kind: "brought", text: `You brought from ${named(b)}: ${w}.` });
   }
+  const read = c.read ? carriedWords(c.read) : "";
+  if (read) lines.push({ kind: "read", text: `Read as it worked: ${read}, kept in ${hall ? "no room" : where}.` });
   for (const k of keptOut(stops)) {
     const w = carriedWords(k);
     const one = total(k) === 1;
@@ -215,3 +239,22 @@ export function carryingLines(c: Carrying, stops: readonly unknown[] = []): { le
   if (!lines.length) lines.push({ kind: hall ? "shared" : "here", text: "Nothing from memory or earlier in this chat." });
   return { lead, lines };
 }
+
+/**
+ * The chat's one line beside the composer: where the run's things are kept, how many in all, and what stayed at the
+ * border. `ended`: the run is over, so the line speaks of it in the past. Counts and Room names only. For example "Carrying Client Atlas and no room: 2 notes and 3 tool results.
+ * 1 note stayed in Client Birch."
+ */
+export function carryingSummary(c: Carrying, stops: readonly unknown[] = [], ended = false): string {
+  const hall = isHallway(c.room);
+  const places = hall ? "only what belongs to no room" : c.brought.length ? `${named(c)}, no room and what you brought in` : `${named(c)} and no room`;
+  const all = NONE();
+  for (const part of [c.here, c.shared, ...c.brought, ...(c.read ? [c.read] : [])]) for (const k of ["notes", "results", "replies", "messages"] as const) all[k] = Math.min(all[k] + part[k], MAX_CARRIED_READ);
+  const held = carriedWords(all) || "nothing yet";
+  const kept = keptOut(stops);
+  const first = kept[0];
+  const border = !first ? "" : kept.length === 1 ? ` ${cap(carriedWords(first))} stayed in ${named(first)}.` : ` Things in ${kept.length} other rooms stayed there.`;
+  return `${ended ? "The last run carried" : "Carrying"} ${places}: ${held}.${border}`;
+}
+
+const cap = (s: string): string => (s ? s.charAt(0).toUpperCase() + s.slice(1) : s);
