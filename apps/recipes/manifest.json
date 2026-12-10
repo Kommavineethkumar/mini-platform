@@ -741,6 +741,11 @@
     {
       "id": "schedule",
       "reason": "Run your routines on time."
+    },
+    {
+      "id": "shell.sidebar",
+      "reason": "Show your running and recently run recipes in Mini's sidebar",
+      "privacy": "private"
     }
   ],
   "settings": [
