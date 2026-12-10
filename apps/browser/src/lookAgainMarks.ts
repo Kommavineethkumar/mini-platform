@@ -19,7 +19,7 @@ import { effect, signal } from "@preact/signals";
 import { clearMarksScript, markablePassages, marksScript, readMarksResult, stepIndex, unseenMarkIndex, type MarkPassage } from "./core/lookAgainMarks";
 import { mayKeep, normalisePageUrl } from "./core/lookAgain";
 import { changeIds } from "./core/lookAgainSeen";
-import { stopIndex, stopsOf, unseenStopIndex } from "./core/lookAgainGaps";
+import { hasStops, stopIndex, stopsOf, unseenStopIndex } from "./core/lookAgainGaps";
 import {
   changeNotes, dropMarks, evaluatorFor, lookAgainListeners, lookAgainOn, lookingAgain, markChangesSeen, neverHosts, pageMarks, type ChangeNote, type PageMarks,
 } from "./lookAgain";
@@ -67,8 +67,9 @@ async function run(next: Omit<PageMarks, "seq" | "busy">, send: MarkPassage[], i
   const r = readMarksResult(raw, send.length);
   if (!r) return fail("unsupported");
   const found = send.filter((_, i) => r.found[i]);
-  if (!found.length) return fail("not-found");
-  const index2 = gap ? Math.min(Math.max(0, next.index), found.length - 1) : r.index;
+  // A step to a removed paragraph needs no mark: on a page whose only changes are removals there is none to draw.
+  if (!found.length && !gap) return fail("not-found");
+  const index2 = gap ? Math.min(Math.max(0, next.index), Math.max(0, found.length - 1)) : r.index;
   pageMarks.value = {
     tabId: next.tabId, url: next.url, total: next.total, passages: found, index: index2, busy: false, seq: s, ...(quiet ? { quiet: true } : {}),
     ...gaps, ...(gap ? { gap: next.gap } : {}),
@@ -83,16 +84,18 @@ async function run(next: Omit<PageMarks, "seq" | "busy">, send: MarkPassage[], i
 
 /**
  * Mark a tab's changed passages in its page and make the first one current (scrolled into view); that one counts as seen.
- * Answers whether anything was marked.
+ * On a page whose only changes are removed paragraphs there is nothing to mark: the first removed one is the current stop instead,
+ * the page scrolled to where it stood, so stepping alone can settle that page too. Answers whether it did either.
  */
 export async function showMarks(tabId: string): Promise<boolean> {
   const tab = tabOf(tabId);
   const url = tab ? normalisePageUrl(tab.url) : null;
   const note = changeNotes.peek()[tabId];
-  if (!tab || !url || !note || note.url !== url || !lookAgainOn.peek()) return false;
+  if (!tab || !url || !note || note.url !== url || !lookAgainOn.peek() || !hasStops(note.entries, note.gaps)) return false;
   const passages = markablePassages(note.entries);
-  if (!passages.length) return false;
-  return run({ tabId, url, passages, index: 0, total: passages.length, ...(note.gaps?.length ? { gaps: note.gaps } : {}) }, passages, 0);
+  const gaps = note.gaps?.length ? { gaps: note.gaps } : {};
+  if (!passages.length) return run({ tabId, url, passages, index: 0, total: 0, ...gaps, gap: 0 }, passages, 0);
+  return run({ tabId, url, passages, index: 0, total: passages.length, ...gaps }, passages, 0);
 }
 
 /** Make the mark `to` (an index among the marked passages) current and scroll it into view. */
@@ -106,7 +109,7 @@ export async function goToMark(tabId: string, to: number): Promise<boolean> {
 /** Make the removed paragraph `gaps[to]` the current stop: the page scrolls to where it stood, and Mini says what it was. */
 export async function goToGap(tabId: string, to: number): Promise<boolean> {
   const m = pageMarks.peek();
-  if (!m || m.tabId !== tabId || !m.passages.length || !m.gaps?.[to]) return false;
+  if (!m || m.tabId !== tabId || !m.gaps?.[to]) return false;
   return run({ tabId, url: m.url, passages: m.passages, index: m.index, total: m.total, gaps: m.gaps, gap: to }, m.passages, 0);
 }
 
@@ -116,8 +119,9 @@ export async function goToGap(tabId: string, to: number): Promise<boolean> {
  */
 export function stepMarks(tabId: string, d: 1 | -1): Promise<boolean> {
   const m = pageMarks.peek();
-  if (!m || m.tabId !== tabId || !m.passages.length) return Promise.resolve(false);
+  if (!m || m.tabId !== tabId || m.problem) return Promise.resolve(false);
   const stops = stopsOf(m.passages, m.gaps);
+  if (!stops.length) return Promise.resolve(false);
   let to: number;
   if (m.quiet) {
     const note = changeNotes.peek()[tabId];
@@ -169,8 +173,9 @@ const unseenLeft = (n: ChangeNote) => !n.seen && (n.unseen ?? n.entries.length) 
 
 lookAgainListeners.add({
   marksLeft(m, note) {
-    // Only marks that were drawn, on the page the note is about, with changes still unseen.
-    if (m.problem || !note || note.url !== m.url || !unseenLeft(note) || !lookAgainOn.peek()) return;
+    // Only marks that were drawn, on the page the note is about, with changes still unseen. A page stepped through with no marks
+    // (only removals) has nothing to draw again quietly.
+    if (m.problem || !m.passages.length || !note || note.url !== m.url || !unseenLeft(note) || !lookAgainOn.peek()) return;
     const k = keyOf(m.url, note.profile);
     const next = [...keptMarks.peek()].filter((x) => x !== k);
     next.push(k);

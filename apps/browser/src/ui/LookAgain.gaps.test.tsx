@@ -181,4 +181,47 @@ describe("A step for removed paragraphs", () => {
     expect(strip()).toBeNull();
     expect(root.querySelector(".la-before-gap")).toBeNull();
   });
+
+  it("offers Show in page on a page whose only changes are removals, and settles it by stepping", async () => {
+    await visit("t1", P("Alpha"), P("Bravo"), P("Charlie"), P("Echo"));
+    t += DAY * 2;
+    await visit("t1", P("Alpha"), P("Charlie"));
+    const note = L.changeNotes.value.t1;
+    expect(note.entries.map((e) => e.kind)).toEqual(["removed", "removed"]);
+    expect(note.gaps?.length).toBe(2);
+    expect(button("Show changes in the page")).toBeUndefined();
+    await click(must(button("Show where text was removed")));
+    // The first removed paragraph is the current stop: the page scrolled to where it stood, nothing marked.
+    expect(count()).toBe("1 of 2");
+    expect(live()).toContain("Change 1 of 2, removed: Bravo");
+    expect(live()).toContain("It came after “Alpha");
+    expect(must(strip()).textContent).toContain("Bravo lorem ipsum");
+    const first = runs[runs.length - 1];
+    expect(first).toMatchObject({ passages: [], quiet: true, place: { t: P("Alpha").trim(), e: true } });
+    expect(L.changeNotes.value.t1.seen).toBe(false);
+    expect(root.querySelector(".la-steps-miss")).toBeNull();
+
+    await next();
+    expect(count()).toBe("2 of 2");
+    expect(live()).toContain("removed: Echo");
+    expect(live()).toContain("It came after “Charlie");
+    expect(L.changeNotes.value.t1.seen).toBe(true);
+    for (const r of runs) { expect(r.script).not.toContain("Bravo"); expect(r.script).not.toContain("Echo"); }
+  });
+
+  it("offers Show in page in the panel for removals only, and keeps no quiet marks for such a page", async () => {
+    await visit("t1", P("Alpha"), P("Bravo"), P("Charlie"), P("Echo"));
+    t += DAY * 2;
+    await visit("t1", P("Alpha"), P("Charlie"));
+    await click(must(root.querySelector<HTMLButtonElement>("button.la-chip")));
+    const show = must(root.querySelector<HTMLButtonElement>(".la-panel button.la-show"));
+    expect(show.title).toContain("what was removed");
+    await click(show);
+    expect(root.querySelector(".la-panel .la-before-gap")?.textContent).toContain("Removed here:");
+    expect(root.querySelector(".la-panel li.la-cur")?.classList.contains("la-removed")).toBe(true);
+    // Leaving with one still unseen keeps nothing to draw again: there are no marks on that page.
+    await act(async () => { tabs.value = { ...tabs.value, activeId: "t2", rev: 2 }; });
+    await act(async () => { L.dropMarks("t1", true, true); });
+    expect(M.keptMarks.value.size).toBe(0);
+  });
 });
