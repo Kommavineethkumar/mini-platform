@@ -221,3 +221,22 @@ it.each([
   expect(fx.sent[0]?.intent).toBe(intent);
   expect(JSON.stringify(fx.sent[0]?.data)).toContain("paper");
 });
+
+it.each(["Escape", "PDF switch"])("keeps the current PDF open after a stale Close action (%s)", async change => {
+  await open(`${WORKSPACE}/papers/paper.pdf`);
+  await more();
+  const old = must(item("Close PDF"));
+  if (change === "Escape") {
+    await act(() => {
+      window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+      old.click();
+    });
+  } else {
+    await open(`${WORKSPACE}/other.pdf`);
+    await act(() => old.click());
+  }
+  expect(host.querySelector(".reader")?.getAttribute("data-status")).toBe("ready");
+
+  await press("Close PDF");
+  expect(host.querySelector(".reader")?.getAttribute("data-status")).toBe("idle");
+});

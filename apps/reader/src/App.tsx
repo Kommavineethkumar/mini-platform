@@ -794,7 +794,10 @@ export function App() {
           <button type="button" role="menuitem" disabled={copy.preparing !== null} onClick={saveACopy}><Icon name="download" size={14} />{copy.preparing !== null ? "Preparing copy…" : "Save a copy"}</button>
           <button type="button" role="menuitem" aria-keyshortcuts={ariaKeys("shortcuts")} onClick={openShortcuts}><Icon name="keyboard" size={14} />Keyboard shortcuts</button>
           <button type="button" role="menuitem" onClick={() => { setPopover(""); setReviewOpen(true); }}><Icon name="send" size={14} />{activeReview ? "Review comments" : "Share for review…"}</button>
-          <button type="button" role="menuitem" onClick={() => { setPopover(""); setReview(null); session.close(); }}><Icon name="x" size={14} />Close PDF</button>
+          <button type="button" role="menuitem" onClick={() => {
+            if (menuVisit.current !== reviewedMenuVisit || s.generation !== session.state.generation) return;
+            setPopover(""); setReview(null); session.close();
+          }}><Icon name="x" size={14} />Close PDF</button>
         </Menu>
       )}
       {ready && !presenting && sidebar && (
