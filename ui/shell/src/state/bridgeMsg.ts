@@ -9,7 +9,7 @@ import { parseEngineAction } from "./engineActions";
 import { parseTabDrag } from "./tabDrop";
 import { parseMicMessage, type MicMessage } from "./mic";
 import { parseToolbarState, type ToolbarState } from "@mini/types/toolbar";
-import { isChromeAct, isGlideAct, isHyperCode, isShellKey, type ChromeAct, type GlideAct, type ShellKey } from "@mini/types/shellKeys";
+import { isChromeAct, isGlideAct, isHyperCode, isLabKey, isShellKey, type ChromeAct, type GlideAct, type LabKey, type ShellKey } from "@mini/types/shellKeys";
 import { LAYOUT_EDIT_APP_TYPES, LAYOUT_EDIT_KEYS, LIMITS as EDIT_LIMITS, isAutoRegion, isRegionId, sanitizeOverride, type LayoutEditFromApp, type RegionInfo, type Sides } from "@mini/types/layoutEdit";
 import { isSiteKey, type SiteLayoutFromBrowser } from "./layoutEditSites";
 import { parseSurfaceMessage, type SurfaceMessage } from "@mini/types/oneSurface";
@@ -47,6 +47,8 @@ export type AppMessage =
   // With "Mod+," an app that named its parts says whether the pointer points at it, and at which part (`@mini/types/pointParts`).
   | { type: "shell.key"; combo: ShellKey; point?: ShellKeyPoint }
   | { type: "shell.hyper"; code: string }
+  // A lab key (the cue sheet's ⌘⇧G, the Commons' ⌘⇧H) pressed in the frame while the shell keeps it there; the name only (@mini/types/shellKeys).
+  | { type: "shell.labkey"; combo: LabKey }
   // The Glide chord pressed in the frame while the lab is on (@mini/types/shellKeys): what happened, never the key event.
   | { type: "shell.glide"; act: GlideAct }
   // Chrome on demand (labs.chromeond): typing or reading in the frame, or a way back to the band pressed there; the kind only (@mini/types/shellKeys).
@@ -261,6 +263,8 @@ export function parseAppMessage(ev: RawEvent, expectedSource: unknown, hostOrigi
     }
     case "shell.hyper":
       return isHyperCode(d.code) ? { type: "shell.hyper", code: d.code } : null;
+    case "shell.labkey": // read only while the key's lab is on and the shell keeps it in that app (frame/labKeys.ts)
+      return isLabKey(d.combo) ? { type: "shell.labkey", combo: d.combo } : null;
     case "shell.glide":
       return isGlideAct(d.act) ? { type: "shell.glide", act: d.act } : null;
     case "shell.busy":
