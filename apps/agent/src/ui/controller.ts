@@ -5673,6 +5673,9 @@ export class Controller {
   clearBotState(convId: string) { return this.bots((b) => b.clearBotState(convId)); }
   getBotWakes(convId: string) { return this.bots((b) => b.getBotWakes(convId)); }
   cancelBotWake(convId: string, id: string) { return this.bots((b) => b.cancelBotWake(convId, id)); }
+  getBotPrechecks(convId: string) { return this.bots((b) => b.getBotPrechecks(convId)); }
+  setBotPrecheck(convId: string, triggerId: string, value: unknown) { return this.bots((b) => b.setBotPrecheck(convId, triggerId, value)); }
+  testBotPrecheck(convId: string, value: unknown) { return this.bots((b) => b.testBotPrecheck(convId, value)); }
   saveRecipe(...a: Parameters<BotActions["saveRecipe"]>) { return this.bots((b) => b.saveRecipe(...a)); }
 
   // ---------------------------------------------------------------- runs of other chats (H3)

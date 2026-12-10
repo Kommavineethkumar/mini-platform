@@ -7,6 +7,7 @@ import { type Drafted, type DraftedBot, type DraftModel, draftBotWith, draftInst
 import { type BotVersion, readBotHistory, recordBotVersion, restorePatch } from "../core/bot-history";
 import { BOT_LIMITS, BOT_NAME_MAX, isValidTimeZone, portableBotIdentity } from "../core/bot-limits";
 import { parseModelKey } from "../platform/common";
+import { parsePrecheck, prunePrechecks, readPrecheckLast, readPrechecks, runPrecheck, setPrecheck, type BotPrecheck, type PrecheckLast, type PrecheckResult } from "../core/bot-precheck";
 import { clearBotState, readBotState } from "../core/bot-state";
 import { cancelBotWake, pendingWakes, readBotWakes, type BotWake } from "../core/bot-wakes";
 import { readSettings } from "../core/settings";
@@ -129,6 +130,7 @@ export class BotActions {
     const was = await this.h.store.getConversation(id);
     const prior = extras && "triggers" in extras ? was?.botTriggers : undefined;
     await this.saveKept(id, was, { botRole: role.trim(), botInstructions: instructions.trim(), ...(extras ? botExtras(extras, true, prior) : {}) });
+    if (extras && "triggers" in extras) await this.dropOrphanChecks(id);
     this.h.announce();
   }
 
@@ -398,6 +400,7 @@ export class BotActions {
 
   async saveBotTriggers(convId: string, triggers: BotTrigger[]): Promise<void> {
     await this.h.patchConv(convId, botExtras({ triggers }, true, (await this.h.store.getConversation(convId))?.botTriggers));
+    await this.dropOrphanChecks(convId);
     const stored = await this.h.store.listSchedules();
     for (const schedule of stored.filter(s => s.chatId === convId && s.bot && s.id.startsWith("trg_"))) {
       if (!triggers.some(t => t.id === schedule.id)) await this.h.store.deleteSchedule(schedule.id);
@@ -525,6 +528,43 @@ export class BotActions {
     const removed = await cancelBotWake(this.h.kv, convId, id, Date.now());
     if (removed) await registerBotSchedules(this.h.mini);
     return removed;
+  }
+
+  // ---------------------------------------------------------------- a schedule's "check first" command (core/bot-precheck.ts)
+
+  /** The checks on a bot's schedules and each one's last result. */
+  async getBotPrechecks(convId: string): Promise<{ checks: Record<string, BotPrecheck>; last: Record<string, PrecheckLast> }> {
+    const [checks, last] = await Promise.all([readPrechecks(this.h.kv, convId), readPrecheckLast(this.h.kv, convId)]);
+    return { checks, last };
+  }
+
+  /**
+   * Set the check of one of a bot's saved schedules, or remove it (a blank command). Only this writes a check: it is the
+   * person's own act in Bot Studio. Throws with the reason when the check is not valid.
+   */
+  async setBotPrecheck(convId: string, triggerId: string, value: unknown): Promise<void> {
+    const parsed = parsePrecheck(value);
+    if (!parsed.ok) throw new Error(parsed.error);
+    const triggers = (await this.h.store.getConversation(convId))?.botTriggers ?? [];
+    if (!triggers.some((t) => t.id === triggerId && t.kind === "schedule")) throw new Error("Save the schedule first.");
+    await setPrecheck(this.h.kv, convId, triggerId, parsed.value, triggers.map((t) => t.id));
+  }
+
+  /** Run a check now, as the bot's schedule would (same command, time limit and rules). Nothing is recorded. */
+  async testBotPrecheck(convId: string, value: unknown): Promise<PrecheckResult> {
+    const parsed = parsePrecheck(value);
+    if (!parsed.ok) throw new Error(parsed.error);
+    if (!parsed.value) throw new Error("Enter a command to run.");
+    const conv = await this.h.store.getConversation(convId);
+    return runPrecheck((input) => this.h.mini.cap("host.process", "run", input), parsed.value, { rules: conv?.permissionRules });
+  }
+
+  /** After a bot's triggers were saved: forget the checks of those it no longer has. An orphan runs nothing, so best effort. */
+  private async dropOrphanChecks(convId: string): Promise<void> {
+    try {
+      const conv = await this.h.store.getConversation(convId);
+      if (conv) await prunePrechecks(this.h.kv, convId, (conv.botTriggers ?? []).map((t) => t.id));
+    } catch { /* inert until the next save prunes it */ }
   }
 
   // ---------------------------------------------------------------- responsibilities (Recipes routines)

@@ -1355,7 +1355,7 @@ export interface BotTriggerOutput {
   /** The run's answer is not returned: the bot's rules hold results of this caller's work for its owner (who reads it in the Agent). */
   resultsHeld?: boolean;
   triggered?: boolean;
-  /** Why it did not fire: `duplicate`, `disabled`, `filtered`, `circuit_open`, `rate_limited`, `not_found`, `idempotency_full` (too many keyed firings held within the last 24 hours; try again later), `admission_revoked` (its key was recovered before the run started; nothing ran). */
+  /** Why it did not fire: `duplicate`, `disabled`, `filtered`, `circuit_open`, `rate_limited`, `not_found`, `idempotency_full` (too many keyed firings held within the last 24 hours; try again later), `admission_revoked` (its key was recovered before the run started; nothing ran), `precheck_nothing` (the schedule's check said there was nothing to do) or `precheck_failed` (the check itself failed or timed out; `core/bot-precheck.ts`). */
   reason?: string;
   skippedReason?: string;
   duplicate?: boolean;
