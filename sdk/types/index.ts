@@ -700,6 +700,17 @@ export interface HostEventMap {
   "schedule.paused": { id: string; reason: string; failures: number };
   "service.exited": { appId: string; id: string; code: number | null; signal: string | null; expected: boolean };
   "pty.exit": { id: string; exitCode: number | null };
+  /** A terminal's coding agent started, changed status or ended (`agent: null`). Same shape as `info().agent`. */
+  "pty.agent": {
+    id: string;
+    agent: {
+      id: string; label: string;
+      status: "working" | "waiting" | "done" | "failed" | "cancelled";
+      reason: "permission" | "question" | "input" | null;
+      title: string | null; tool: string | null; detail: string | null; error: string | null;
+      rich: boolean; since: number; startedAt: number;
+    } | null;
+  };
   "mcp.changed": { server: string };
   "models.changed": { provider: string; deleted?: boolean };
   "rules.changed": { rule: string };

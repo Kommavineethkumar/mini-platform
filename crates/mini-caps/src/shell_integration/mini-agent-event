@@ -1,0 +1,49 @@
+#!/bin/sh
+# mini-agent-event: tell Mini's Terminal what the coding agent in this terminal is doing.
+#
+#   mini-agent-event <event> [--title T] [--tool T] [--detail T] [--error T] [--agent ID] [--session ID]
+#                            [--pending N] [--plugin V]
+#   events: start prompt tool permission question input stop fail idle end
+#
+# It writes one escape sequence to the terminal: OSC 7771 ; agent ; <base64 of a JSON object>.
+# Outside Mini (MINI_AGENT_PROTOCOL not set) it does nothing. It always exits 0, so a hook that calls it
+# can never fail because of it. See docs/terminal-agent-protocol.md.
+
+[ -n "${MINI_AGENT_PROTOCOL-}" ] || exit 0
+[ $# -ge 1 ] || exit 0
+event=$1
+shift
+
+# Text made safe inside a JSON string: line breaks and tabs become spaces, other control characters are
+# dropped, backslashes and quotes are escaped.
+esc() {
+  printf '%s' "$1" | LC_ALL=C tr '\n\r\t' '   ' | LC_ALL=C tr -d '\000-\037\177' | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g'
+}
+
+json="{\"v\":1,\"event\":\"$(esc "$event")\""
+while [ $# -ge 2 ]; do
+  case $1 in
+    --title|--tool|--detail|--error|--agent|--session|--plugin)
+      json="$json,\"${1#--}\":\"$(esc "$2")\"" ;;
+    --pending)
+      case $2 in ''|*[!0-9]*) ;; *) json="$json,\"pending\":$2" ;; esac ;;
+  esac
+  shift 2
+done
+json="$json}"
+
+# One line of base64 (macOS and GNU base64 wrap differently).
+data=$(printf '%s' "$json" | base64 | tr -d '\r\n')
+[ -n "$data" ] || exit 0
+
+# The terminal itself, not stdout: an agent's hook usually has its output captured.
+out=${MINI_AGENT_EVENT_OUT:-/dev/tty}
+{
+  if [ -n "${TMUX-}" ]; then
+    # Inside tmux: wrap it so tmux passes it through to Mini.
+    printf '\033Ptmux;\033\033]7771;agent;%s\007\033\\' "$data" > "$out"
+  else
+    printf '\033]7771;agent;%s\007' "$data" > "$out"
+  fi
+} 2>/dev/null
+exit 0
