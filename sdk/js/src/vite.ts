@@ -20,6 +20,7 @@ import { build, mergeConfig, type Plugin, transformWithEsbuild, type UserConfig 
 // (The version-range grammar of extends[].range is left to `mini app check` and the host.)
 import { kindProblems } from "@mini/types/kinds.ts";
 import { widgetProblems } from "@mini/types/widgets.ts";
+import { needsComputerProblem } from "@mini/types/needsComputer.ts";
 
 export interface MiniAppOptions {
   /** The app folder (the one holding manifest.json). Pass `import.meta.dirname` (or `import.meta.url`). */
@@ -189,6 +190,9 @@ export function checkManifest(m: any): string[] {
   }
   // Kinds (AK1) and packs (AK13): the same install errors the host reports, from the same fixture-tested rules.
   p.push(...kindProblems(m));
+  // Needs a computer (CONTRACT § 2): optional, a boolean when present.
+  const nc = needsComputerProblem(m);
+  if (nc) p.push(nc);
   return p;
 }
 

@@ -35,6 +35,7 @@ import { notifyLifecycle, setLifecycle } from "./lifecycle";
 import { installSelection } from "./selection";
 import { installChromeWatch, installDismissWatch, installGlideKeys, installShellKeys, installLabKeys } from "./shellKeys";
 import { isLabKey } from "@mini/types/shellKeys";
+import { installSwipeWatch } from "./swipes";
 import { installInk } from "./ink";
 import { installTail } from "./tail";
 import { installFaultReporter } from "./faults";
@@ -196,6 +197,7 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
   let stopDismissWatch: (() => void) | null = null;
   let stopChromeWatch: (() => void) | null = null;
   let stopLabKeys: (() => void) | null = null;
+  let stopSwipes: (() => void) | null = null;
   let stopInk: (() => void) | null = null;
   let stopTail: (() => void) | null = null;
   let stopFaults: (() => void) | null = null;
@@ -308,6 +310,18 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
     const doc = getEnv().document;
     if (m.watch !== true || !bridge || !doc?.defaultView) { stopChromeWatch?.(); stopChromeWatch = null; return; }
     stopChromeWatch ??= installChromeWatch(bridge, doc);
+  }
+
+  /**
+   * `shell.swipes`: the shell's phone or tablet shell (labs.phoneshell, labs.tabletrooms) is on at those widths and wants to hear
+   * of a pane or room swipe that starts over this page. `watch: true` starts following touches here (`installSwipeWatch`, which
+   * leaves alone any touch the app took for itself and says only the direction, `shell.swipe`); anything else stops it and takes
+   * the listeners off, so with both labs off, at other widths, or in a shell that never sends this, nothing here listens.
+   */
+  function applyShellSwipes(m: Envelope) {
+    const doc = getEnv().document;
+    if (m.watch !== true || !bridge || !doc?.defaultView) { stopSwipes?.(); stopSwipes = null; return; }
+    stopSwipes ??= installSwipeWatch(bridge, doc);
   }
 
   /**
@@ -689,6 +703,8 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
       bridge.on("shell.keys", applyShellKeys);
       // Chrome on demand (the shell's lab `labs.chromeond`): activity kinds told only while the shell asks.
       bridge.on("shell.chrome", applyShellChrome);
+      // Pane and room swipes over this page (labs.phoneshell, labs.tabletrooms): followed only while the shell asks, direction only.
+      bridge.on("shell.swipes", applyShellSwipes);
       // Circle it (the shell's lab `labs.circleit`): pen strokes forwarded, points only, only while the shell asks.
       bridge.on("ink.watch", applyInkWatch);
       // Pointer tail (the shell's lab `labs.pointertail`): where the pointer and the caret are, positions only, only while the shell asks.
@@ -748,7 +764,7 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
       return init;
     })();
     readyPromise = p;
-    p.catch(() => { readyPromise = null; layoutEdit?.dispose(); layoutEdit = null; stopSelection?.(); stopSelection = null; stopSeamLift?.(); stopSeamLift = null; stopSeamDrops?.(); stopSeamDrops = null; stopShellKeys?.(); stopShellKeys = null; stopGlideKeys?.(); stopGlideKeys = null; stopDismissWatch?.(); stopDismissWatch = null; stopLabKeys?.(); stopLabKeys = null; stopChromeWatch?.(); stopChromeWatch = null; stopInk?.(); stopInk = null; stopTail?.(); stopTail = null; stopFaults?.(); stopFaults = null; bridge?.dispose(); bridge = null; });
+    p.catch(() => { readyPromise = null; layoutEdit?.dispose(); layoutEdit = null; stopSelection?.(); stopSelection = null; stopSeamLift?.(); stopSeamLift = null; stopSeamDrops?.(); stopSeamDrops = null; stopShellKeys?.(); stopShellKeys = null; stopGlideKeys?.(); stopGlideKeys = null; stopDismissWatch?.(); stopDismissWatch = null; stopLabKeys?.(); stopLabKeys = null; stopChromeWatch?.(); stopChromeWatch = null; stopSwipes?.(); stopSwipes = null; stopInk?.(); stopInk = null; stopTail?.(); stopTail = null; stopFaults?.(); stopFaults = null; bridge?.dispose(); bridge = null; });
     return p;
   }
 

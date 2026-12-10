@@ -11,6 +11,7 @@
   "icon": "icon.svg",
   "category": "developer",
   "kind": "app",
+  "needsComputer": true,
   "entry": {
     "ui": "ui/index.html",
     "worker": "worker.js"

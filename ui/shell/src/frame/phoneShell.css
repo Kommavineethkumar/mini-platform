@@ -80,3 +80,10 @@ html[data-phone-shell] .mini-dialog.ac-phone-sheet .ac-cells { grid-template-col
   :root:not([data-motion="full"]) :is(.pf-stop, .pf-panel, .pf-scrim, .ph-home) { animation: none; }
   :root:not([data-motion="full"])[data-phone-shell] .mini-dialog.ac-phone-sheet { animation-name: mini-fade; }
 }
+
+/* Panes whose app needs a computer (the manifest's needsComputer) are left out of the steps; this line under the strip says
+   which, why and how to see them (frame/PhoneShell.tsx). It takes a row of its own, so the one pane starts under it. Two lines
+   at most are drawn; the whole line is its text for assistive tech and its tooltip. */
+html:root[data-phone-shell] { --ph-away-h: calc(var(--hit) - var(--sp-05)); }
+.ph-away { --ps-h: max(var(--pane-switch-h, 34px), calc(var(--hit) + 2 * var(--sp-05))); position: absolute; left: 0; right: 0; top: calc(var(--stage-strip, 0px) + var(--ps-h) + var(--sp-05)); height: var(--ph-away-h); box-sizing: border-box; margin: 0; padding: var(--sp-05) var(--sp-2); display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; font-size: var(--fs-sm); line-height: var(--lh-tight); color: var(--ink2); }
+.panes[data-phone][data-away] { top: calc(var(--stage-strip, 0px) + var(--ps-h) + var(--sp-1) + var(--ph-away-h)); }

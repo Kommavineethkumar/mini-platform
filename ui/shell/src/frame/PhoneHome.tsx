@@ -1,6 +1,6 @@
 // The shell at phone widths (Labs, `labs.phoneshell`; mobile.html#phone-shell "On a phone Mini opens to the Rooms
 // miniature"): the home screen. A card for each room, drawn as the screen it makes (the Rooms miniature), with its panes'
-// names in the order the strip steps through them and, while Cairn (labs.cairn) is on, the stones drafted or kept from
+// names in the order the strip steps through them (one whose app needs a computer marked "on a computer") and, while Cairn (labs.cairn) is on, the stones drafted or kept from
 // those panes. Pressing a card enters that room at its first pane; the strip's Rooms button, or Escape on a pane's name,
 // comes back here. Draws nothing unless `phoneMode` (store.ts) is on, which it never is with the lab off.
 //
@@ -20,8 +20,8 @@ import { currentRoomId, rooms, saveAsRoom } from "../state/roomsStore";
 import { appName } from "../state/sidebar";
 import { phoneMode, sidebarSheet } from "../state/store";
 import { stepCard } from "../state/tabletRooms";
-import { MAX_CARD_STONES, homeCardLabel, homeLine, homePaneLine, stonesInRoom, type HomePane } from "../state/phoneShell";
-import { enterFromHome, focusPhoneShown, leavePhoneHome, phoneHome, phonePanes } from "../state/phoneShellStore";
+import { MAX_CARD_STONES, awayName, homeCardLabel, homeLine, homePaneLine, stonesInRoom, type HomePane } from "../state/phoneShell";
+import { enterFromHome, focusPhoneShown, leavePhoneHome, needsComputerItem, phoneHome, phonePanes } from "../state/phoneShellStore";
 import { Miniature } from "./sidebar/Miniature";
 import "./sidebar/rooms.css";
 import "./phoneShell.css";
@@ -38,6 +38,9 @@ export function roomPanes(room: Room): HomePane[] {
     return { appId: cell.appId, viewId: cell.viewId, name: nameOf(cell), urls };
   });
 }
+
+/** A card's names for its panes: one left out here (its app needs a computer, `needsComputerItem`) says so after its name. */
+export const cardNames = (panes: readonly HomePane[]): string[] => panes.map((p) => (needsComputerItem(p) ? awayName(p.name) : p.name));
 
 /** Mounted with the other overlays (frame/FrameOverlays.tsx): only in the phone mode, in the shell's own layout. */
 export function PhoneHomeMount() {
@@ -109,7 +112,7 @@ function PhoneHome() {
 
 function HomeCard({ room, current, stones: all }: { room: Room; current: boolean; stones: readonly Stone[] }) {
   const panes = roomPanes(room);
-  const names = panes.map((p) => p.name);
+  const names = cardNames(panes);
   const mine = stonesInRoom(panes, all);
   const drafts = mine.filter((s) => s.state === "draft").length;
   const label = homeCardLabel({ name: room.name, panes: names, current, stones: mine.length, drafts });

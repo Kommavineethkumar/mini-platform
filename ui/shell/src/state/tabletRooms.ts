@@ -73,38 +73,6 @@ export function stepCard(at: number, count: number, cols: number, key: string): 
 
 // ---------------------------------------------------------------- swipes
 
-/** One finger's path: where it went down and where it is now (client px). */
-export interface Track { x0: number; y0: number; x1: number; y1: number }
-
-/** How far a swipe must travel along its axis, px. */
-export const SWIPE_MIN = 80;
-/** An edge swipe starts this close to the bottom of the window, px (the band where iPadOS switches apps). */
-export const EDGE = 24;
-/** Horizontal travel must be at least this many times the vertical, so a scroll is never a swipe. */
-export const STRAIGHT = 2;
-
-/** "next" (fingers moved left, as turning a page), "prev" (moved right), or null when this was not a room swipe. */
-export type SwipeDir = "next" | "prev";
-
-const dx = (t: Track) => t.x1 - t.x0;
-const dy = (t: Track) => t.y1 - t.y0;
-const level = (t: Track) => Math.abs(dx(t)) >= SWIPE_MIN && Math.abs(dx(t)) >= STRAIGHT * Math.abs(dy(t));
-
-/**
- * What a finished touch was. Two fingers that both travelled level and the same way are a room swipe anywhere; one finger
- * is a room swipe only when it went down within EDGE of the bottom of a window `height` px tall. Three or more fingers,
- * a pinch (fingers apart) or a diagonal are nothing.
- */
-export function classifySwipe(tracks: readonly Track[], height: number): SwipeDir | null {
-  if (tracks.length === 2) {
-    const [a, b] = tracks as [Track, Track];
-    if (!level(a) || !level(b) || Math.sign(dx(a)) !== Math.sign(dx(b))) return null;
-    return dx(a) + dx(b) < 0 ? "next" : "prev";
-  }
-  const t = tracks[0];
-  if (tracks.length === 1 && t) {
-    if (height - t.y0 > EDGE || !level(t)) return null;
-    return dx(t) < 0 ? "next" : "prev";
-  }
-  return null;
-}
+// The rule for what a finished touch was lives in @mini/types/swipes, so an app frame's SDK runtime classifies touches on the
+// app's page exactly as the shell classifies touches on its own surfaces (frame/frameSwipes.ts).
+export { EDGE, STRAIGHT, SWIPE_MIN, classifySwipe, type SwipeDir, type Track } from "@mini/types/swipes";
