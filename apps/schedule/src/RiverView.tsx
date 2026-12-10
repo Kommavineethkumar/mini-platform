@@ -1,6 +1,6 @@
 // The day as a river (Labs, Schedule's `labsRiver`): one day as a river that runs down the pane, or left to right when the
 // person chooses (remembered on this device; a narrow pane always runs down). Events are stones, check-ins (Schedule's
-// shortest events) are buoys floating on the water, free time is open water labelled in plain words, overlaps narrow the
+// shortest events) are buoys floating on the water, Team board tasks due that day stand on the bank as flags, free time is open water labelled in plain words, overlaps narrow the
 // river and say so, and "now" drifts along it. A Team board task can be dragged into open water, or picked and placed with
 // "Plan here" from the keyboard, to plan it as an Only me block. In a narrow pane the next two islands and the water between
 // them come first, with the whole day a press away.
@@ -9,7 +9,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/ho
 import { Button, Icon, Segmented } from "@mini/kit";
 import { KIND_ICON, KIND_LABEL, atMinute, clock, dayFromKey, layoutDay, rangeLabel, startOfDay, statusOf, type Occurrence } from "./model";
 import {
-  NARROW_PX, aheadOf, buoyLabel, buoysOf, freeLabel, isBuoy, islandsWords, layoutFor, narrowLabel, nextIslands, nowOnDay, planSpan, plannedFor,
+  NARROW_PX, aheadOf, buoyLabel, buoysOf, flagLabel, flagReach, flagsOf, freeLabel, isBuoy, islandsWords, layoutFor, narrowLabel, nextIslands, nowOnDay, planSpan, plannedFor,
   reachesOf, riverWindow, stonesOf,
   type Reach, type RiverLayout, type RiverTask, type Stretch,
 } from "./river";
@@ -69,8 +69,8 @@ export interface RiverProps {
 
 const dueFmt = new Intl.DateTimeFormat(undefined, { weekday: "short", month: "short", day: "numeric" });
 
-function dueWords(t: RiverTask): string {
-  if (t.when === "due") return "Due this day";
+function dueWords(t: RiverTask, day: number, hour12: boolean): string {
+  if (t.when === "due") return t.at !== undefined ? `Due at ${clock(atMinute(day, t.at), hour12)}` : "Due this day";
   const at = dayFromKey(t.due);
   const said = at === null ? t.due : dueFmt.format(at);
   return t.when === "overdue" ? `Overdue since ${said}` : `Due ${said}`;
@@ -92,9 +92,14 @@ export function River({ day, entries, today, layout = "vertical", onLayout, task
   // Check-ins are buoys: they float on the water, so they neither break open water nor narrow the river.
   const islands = useMemo(() => entries.filter((o) => !isBuoy(o.value)), [entries]);
   const buoys = useMemo(() => buoysOf(entries, day), [entries, day]);
+  // Tasks due this day are flags on the bank: at their time, or at the end of the river for a date alone.
+  const flags = useMemo(() => flagsOf(tasks), [tasks]);
   const byId = useMemo(() => new Map(entries.map((o) => [o.id, o])), [entries]);
   const stones = useMemo(() => stonesOf(islands, day), [islands, day]);
-  const win = useMemo(() => riverWindow([...stones, ...buoys.map((b) => ({ from: b.at, to: b.at + b.minutes }))], nowMinute), [stones, buoys, nowMinute]);
+  const win = useMemo(
+    () => riverWindow([...stones, ...buoys.map((b) => ({ from: b.at, to: b.at + b.minutes })), ...flags.flatMap((f) => flagReach(f) ?? [])], nowMinute),
+    [stones, buoys, flags, nowMinute],
+  );
   const { open, narrows } = useMemo(() => reachesOf(stones, win), [stones, win]);
   // Lanes side by side where events overlap, as in the day view; the occurrence rides along to be opened.
   const blocks = useMemo(() => layoutDay(islands.map((o) => ({ id: o.id, value: { start: o.value.start, end: o.value.end, occ: o } })), day, 15), [islands, day]);
@@ -194,7 +199,7 @@ export function River({ day, entries, today, layout = "vertical", onLayout, task
                       >
                         <Icon name="kanban" size={12} />
                         <span class="t">{t.title}</span>
-                        <span class="river-due">{done ? `Planned ${rangeLabel(done.value.start, done.value.end, hour12)}` : dueWords(t)}</span>
+                        <span class="river-due">{done ? `Planned ${rangeLabel(done.value.start, done.value.end, hour12)}` : dueWords(t, day, hour12)}</span>
                       </button>
                       <button type="button" class="river-task-open" title="Open in Team board" aria-label={`Open ${t.title} in Team board`} onClick={() => onOpenTask(t)}>
                         <Icon name="popout" size={12} />
@@ -323,6 +328,27 @@ export function River({ day, entries, today, layout = "vertical", onLayout, task
                   >
                     <Icon name={o?.private ? "lock" : "bell"} size={11} />
                     <span class="t">{b.title}</span>
+                  </button>
+                );
+              })}
+              {flags.map((f) => {
+                const label = flagLabel(f, f.at === null ? null : clock(atMinute(day, f.at), hour12));
+                const on = picked === f.id;
+                // Read-only on the river: a flag only picks its task for Plan here, as the list does.
+                return (
+                  <button
+                    key={`f${f.id}`}
+                    type="button"
+                    class={`river-flag${f.at === null ? " eod" : ""}`}
+                    style={point(f.at ?? win.to)}
+                    aria-label={label}
+                    aria-pressed={on}
+                    aria-disabled={canPlan ? undefined : "true"}
+                    title={canPlan ? `${label}. Pick it, then choose Plan here.` : label}
+                    onClick={() => { if (canPlan) setPicked(on ? null : f.id); }}
+                  >
+                    <Icon name="flag" size={11} />
+                    <span class="t">{f.title}</span>
                   </button>
                 );
               })}

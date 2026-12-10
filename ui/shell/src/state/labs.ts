@@ -615,7 +615,7 @@ export const LABS: readonly Lab[] = [
   {
     id: "river",
     name: "The day as a river",
-    sentence: "Schedule shows a day as one river, running down or across as you choose: events are stones, short check-ins float on it as buoys, free time is open water labelled in plain words such as \"45 minutes free before Design review\", overlaps show as a narrowing, a narrow pane and the Up next widget show the next two islands and the water between them, and you can drop a Team board task into open water to plan it as a block that stays on this device (an Only me block where the schedule is shared), with an undo.",
+    sentence: "Schedule shows a day as one river, running down or across as you choose: events are stones, short check-ins float on it as buoys, Team board tasks due that day stand on the bank as flags at their due time, free time is open water labelled in plain words such as \"45 minutes free before Design review\", overlaps show as a narrowing, a narrow pane and the Up next widget (and its preview in the Widget Gallery) show the next two islands and the water between them, and you can drop a Team board task into open water to plan it as a block that stays on this device (an Only me block where the schedule is shared), with an undo.",
     where: "Schedule, the River view",
     switch: { kind: "app", app: SCHEDULE_APP, key: "labsRiver" },
   },

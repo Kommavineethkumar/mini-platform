@@ -195,6 +195,8 @@ export interface RiverTask {
   due: string;
   /** Measured from the day the river shows. */
   when: "overdue" | "due" | "soon";
+  /** The minute of its day the task is due at, when the board gave a time; left out for a date alone. */
+  at?: number;
   open: OpenTarget;
 }
 
@@ -205,7 +207,7 @@ export function riverTasks(items: OverlayItem[], dayStart: number, aheadDays = 7
   const rank = { due: 0, overdue: 1, soon: 2 } as const;
   return items
     .filter((i) => i.source === "board" && !isTimed(i) && dayFromKey(i.day) !== null && i.day <= last)
-    .map((i): RiverTask => ({ id: i.id, title: i.title, due: i.day, when: i.day === today ? "due" : i.day < today ? "overdue" : "soon", open: i.open }))
+    .map((i): RiverTask => ({ id: i.id, title: i.title, due: i.day, when: i.day === today ? "due" : i.day < today ? "overdue" : "soon", ...(i.dueMinute !== undefined ? { at: i.dueMinute } : {}), open: i.open }))
     .sort((a, b) => rank[a.when] - rank[b.when] || (a.due < b.due ? -1 : a.due > b.due ? 1 : a.title < b.title ? -1 : a.title > b.title ? 1 : 0))
     .slice(0, limit);
 }
@@ -247,6 +249,32 @@ export function buoysOf(events: { id: string; value: { title: string; start: num
 export function buoyLabel(b: Buoy, at: string): string {
   return `Check-in: ${b.title} at ${at}, ${durationWords(b.minutes)}`;
 }
+
+// ------------------------------------------------------------------ due dates as flags
+// The sketch's second marker row. A Team board task due on the river's day (the same tasks the side list already offers,
+// from the same read Schedule makes for "Tasks due") stands on the bank as a flag: at the time it is due, or at the end of
+// the river when the board gave only a date. Like a buoy it is a point, not a stretch: it never breaks open water, never
+// narrows the river and is not an island. The river never changes a task; pressing a flag only picks that task for
+// "Plan here", the same as picking it in the list.
+
+/** A task due on the river's day: where its flag stands. `at` is the minute it is due, or null for a date alone. */
+export interface Flag { id: string; title: string; at: number | null }
+
+/** The flags of the river's day, from its task list: the tasks due that day, those with a time first by time, then by title. */
+export function flagsOf(tasks: RiverTask[]): Flag[] {
+  return tasks
+    .filter((t) => t.when === "due")
+    .map((t): Flag => ({ id: t.id, title: t.title, at: t.at ?? null }))
+    .sort((a, b) => (a.at ?? DAY_MINUTES) - (b.at ?? DAY_MINUTES) || (a.title < b.title ? -1 : a.title > b.title ? 1 : a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+}
+
+/** A flag's own name: "Due: Write the release notes at 3 PM", or "… by the end of the day" for a date alone. */
+export function flagLabel(f: Flag, at: string | null): string {
+  return f.at !== null && at ? `Due: ${f.title} at ${at}` : `Due: ${f.title} by the end of the day`;
+}
+
+/** The reach a flag with a time asks the window to show; a flag at the end of the day asks for nothing. */
+export const flagReach = (f: Flag): Reach | null => (f.at === null ? null : { from: f.at, to: Math.min(DAY_MINUTES, f.at + 1) });
 
 // ------------------------------------------------------------------ vertical or horizontal
 
