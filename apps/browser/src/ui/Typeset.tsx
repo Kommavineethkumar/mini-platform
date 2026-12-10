@@ -287,7 +287,7 @@ export function TypesetView({ article, prefs, page, gathered, onOpenPage, pageZo
     const box = inEl.current;
     if (!g || !box) return;
     const frags = fragments(box, g);
-    const n = Math.max(pageCount(box.scrollWidth, g), frags.length ? frags[frags.length - 1]!.page + 1 : 1);
+    const n = Math.max(pageCount(box.scrollWidth, g), (frags.at(-1)?.page ?? 0) + 1);
     setCount(n);
     countRef.current = n;
     const p = anchor.current ? pageOfAnchor(frags, anchor.current) : null;

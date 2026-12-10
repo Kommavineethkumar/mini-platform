@@ -5,6 +5,7 @@ import { typeScale } from "./typeset";
 import { anchorAt, findMatches, jumpPage, keyTurn, lastView, nextMatch, pageAtX, pageCount, pageGeom, pageLabel, pageOfAnchor, viewStart, PAGER_H, SPREAD_GAP, type Fragment } from "./typesetPages";
 
 const s19 = typeScale(19);
+const geom = (w: number, h: number, s = s19) => { const g = pageGeom(w, h, s); if (!g) throw new Error("no pages"); return g; };
 
 describe("pageGeom: the page split", () => {
   it("waits until the pane is measured", () => {
@@ -14,7 +15,7 @@ describe("pageGeom: the page split", () => {
   });
 
   it("shows one page in a narrow pane, with its notes under their paragraph", () => {
-    const g = pageGeom(600, 700, s19)!;
+    const g = geom(600, 700, s19);
     expect(g.perView).toBe(1);
     expect(g.margin).toBe(false);
     expect(g.pageW).toBe(552);
@@ -23,41 +24,41 @@ describe("pageGeom: the page split", () => {
   });
 
   it("keeps a margin for the notes on a page wide enough, and never lets a line run past the measure", () => {
-    const g = pageGeom(800, 700, s19)!;
+    const g = geom(800, 700, s19);
     expect(g.perView).toBe(1);
     expect(g.margin).toBe(true);
     expect(g.pageW).toBe(752);
     // 66 characters of text (about 627 px at 19 px) and the margin with its gutter (14 body sizes): no wider than that.
-    const huge = pageGeom(1000, 700, s19)!;
+    const huge = geom(1000, 700, s19);
     expect(huge.perView).toBe(1);
     expect(huge.pageW).toBe(Math.floor(66 * 0.5 * 19 + 14 * 19));
   });
 
   it("opens a two-page spread once each page keeps a comfortable line, and turns back to one page when narrow", () => {
-    const spread = pageGeom(1100, 700, s19)!;
+    const spread = geom(1100, 700, s19);
     expect(spread.perView).toBe(2);
     expect(spread.gap).toBe(SPREAD_GAP);
     expect(spread.viewW).toBe(spread.pageW * 2 + spread.gap);
     expect(spread.pageW).toBeGreaterThanOrEqual(50 * 0.5 * 19);
     expect(spread.margin).toBe(false);
     // Just under the width two pages need: one page.
-    expect(pageGeom(1040, 700, s19)!.perView).toBe(1);
+    expect(geom(1040, 700, s19).perView).toBe(1);
     // Wide enough that each page of the spread keeps its margin too.
-    const book = pageGeom(1600, 700, s19)!;
+    const book = geom(1600, 700, s19);
     expect(book.perView).toBe(2);
     expect(book.margin).toBe(true);
   });
 
   it("needs a wider pane for a spread when the text is larger (zoomed in)", () => {
-    expect(pageGeom(1100, 700, typeScale(19))!.perView).toBe(2);
-    expect(pageGeom(1100, 700, typeScale(28))!.perView).toBe(1);
+    expect(geom(1100, 700, typeScale(19)).perView).toBe(2);
+    expect(geom(1100, 700, typeScale(28)).perView).toBe(1);
   });
 
   it("makes every page a whole number of lines tall, under the page bar, and never fewer than four", () => {
-    const g = pageGeom(800, 700, s19)!;
+    const g = geom(800, 700, s19);
     expect(g.lines).toBe(Math.floor((700 - PAGER_H - 2 * s19.unit) / s19.unit));
     expect(g.height).toBeCloseTo(g.lines * s19.unit, 5);
-    expect(pageGeom(800, 120, s19)!.lines).toBe(4);
+    expect(geom(800, 120, s19).lines).toBe(4);
   });
 });
 
@@ -157,7 +158,8 @@ describe("keeping the place on a resize", () => {
   });
 
   it("finds the same text after the pages are laid out again, not the same page number", () => {
-    const a = anchorAt(before, 1)!;
+    const a = anchorAt(before, 1);
+    if (!a) throw new Error("no anchor");
     // Wider pages: block 1 now starts on page 0 and runs to page 1; a quarter of the way in is still on page 0.
     const wider: Fragment[] = [{ block: 0, page: 0, h: 80 }, { block: 1, page: 0, h: 300 }, { block: 1, page: 1, h: 340 }, { block: 2, page: 1, h: 80 }];
     expect(pageOfAnchor(wider, a)).toBe(0);

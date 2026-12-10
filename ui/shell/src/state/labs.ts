@@ -491,7 +491,7 @@ export const LABS: readonly Lab[] = [
   {
     id: "typeset",
     name: "Typeset Reader",
-    sentence: "Reader sets an article as a typeset page: a comfortable measure, one rhythm, a real type scale, the article's footnotes moved into the margin beside the passage, its figures kept, and your highlights and margin notes beside the text, kept on this device.",
+    sentence: "Reader sets an article as a typeset page: a comfortable measure, one rhythm, a real type scale, the article's footnotes moved into the margin beside the passage, its figures kept, and your highlights and margin notes beside the text, kept on this device. Read it as one scroll or, if you choose, as numbered pages, two side by side like a book in a wide pane.",
     where: "Browser, in Reader",
     switch: { kind: "app", app: BROWSER_APP, key: "labsTypeset" },
   },

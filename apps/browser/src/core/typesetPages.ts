@@ -117,8 +117,8 @@ export interface Anchor { block: number; frac: number }
  * its block came before it. Null when nothing has been laid out.
  */
 export function anchorAt(frags: readonly Fragment[], page: number): Anchor | null {
-  if (!frags.length) return null;
-  const on = frags.find((f) => f.page >= page) ?? frags[frags.length - 1]!;
+  const on = frags.find((f) => f.page >= page) ?? frags.at(-1);
+  if (!on) return null;
   const mine = frags.filter((f) => f.block === on.block);
   const total = mine.reduce((n, f) => n + f.h, 0);
   const before = mine.filter((f) => f.page < on.page).reduce((n, f) => n + f.h, 0);
@@ -130,20 +130,20 @@ export function anchorAt(frags: readonly Fragment[], page: number): Anchor | nul
  * been read. A block that is gone (shortened away) leaves the page to the nearest block still there.
  */
 export function pageOfAnchor(frags: readonly Fragment[], a: Anchor): number | null {
-  if (!frags.length) return null;
+  const last = frags.at(-1);
+  if (!last) return null;
   let mine = frags.filter((f) => f.block === a.block);
-  if (!mine.length) {
-    const after = frags.find((f) => f.block > a.block);
-    mine = after ? [after] : [frags[frags.length - 1]!];
-  }
+  if (!mine.length) mine = [frags.find((f) => f.block > a.block) ?? last];
   const total = mine.reduce((n, f) => n + f.h, 0);
   const want = a.frac * total;
   let seen = 0;
+  let page = last.page;
   for (const f of mine) {
-    if (seen + f.h > want + 0.5) return f.page;
+    page = f.page;
+    if (seen + f.h > want + 0.5) return page;
     seen += f.h;
   }
-  return mine[mine.length - 1]!.page;
+  return page;
 }
 
 /** A match for find in page: a block and where in its text. */
@@ -171,7 +171,7 @@ export function nextMatch(count: number, current: number, backwards: boolean, fr
   if (count <= 0) return -1;
   if (fresh || current < 0 || current >= count) {
     const i = matches.findIndex((m) => m.block >= fromBlock);
-    const first = i < 0 ? 0 : i;
+    const first = Math.max(0, i);
     return backwards ? (first - 1 + count) % count : first;
   }
   return backwards ? (current - 1 + count) % count : (current + 1) % count;

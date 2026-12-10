@@ -395,16 +395,41 @@ shell test suite.
   with the other highlights, never from a private tab (a private tab is typeset but nothing is marked). Hovering or focusing a
   margin note lights the passage it speaks about; pressing it edits it. Highlights now work with either Gathered highlights or
   Typeset Reader on. With Gathered highlights on too, the rail (copy, Notes, All reading, the Agent) opens from the page's corner.
-- Not built: the hub's agent summary in the margin (it would ask the Agent; nothing here does), page numbers and a two-page book
-  spread (the page scrolls), the same typesetting in the Reader app's PDF Reading view (APP-READER-05 has its own document model
+- Pages and a book spread (follow-up): Reader settings › Layout offers Scroll (still the default) or Pages, kept with the other
+  Reader settings in the Browser's storage on this device, so each device remembers its own. With Pages the article is laid out
+  in CSS columns, one column a page, a whole number of lines tall so every page ends on the rhythm (`pageGeom`). A pane wide
+  enough for two pages of at least 50 characters a line shows a two-page spread that turns two pages at a time; a narrower one
+  shows one page. A page wide enough keeps its own margin for the notes (each piece of text leaves it free and the notes float
+  into it); a narrower page puts them under their paragraph. The bar under the pages reads "Page 3 of 11" (or "Pages 3–4 of
+  11"), with previous and next, a "Go to page" box, the length switch (with Pinch to shorten on) and the highlights rail button
+  (with Gathered highlights on), so they can be reached from any page. Keys on the focused page: Right, Down, Page Down and
+  Space turn forward, Left, Up, Page Up and Shift+Space turn back, Home and End go to the ends; a wheel or swipe turns one view
+  at a time. The view remembers the place in the text (a block and how far into it the page starts, `anchorAt`), not the page
+  number: a resize, the tab's zoom, the text size, the length switch or a margin note being written lays the pages out again and
+  turns to the page that now holds the same text (`pageOfAnchor`); switching between Scroll and Pages keeps the block too.
+  Focus moving onto another page (Tab, a note's reference) and a highlight opened from the rail turn to it. The pages are
+  clipped, never scrolled, so nothing can leave them half-turned. A turn the reader asks for slides (`--dur-slow`); a relayout
+  never moves, and with reduced motion (the system setting or Mini's own) no turn moves either. Find in page: while the typeset
+  page is shown, the Browser's find bar searches the article you are reading (`typesetFind.ts`, case ignored, starting at your
+  place) instead of the web page behind Reader, marks the match with the CSS Custom Highlight API where the engine has it, and
+  turns to its page (or scrolls to it). Highlights, margin notes, zoom and the length switch work as on the scrolling page.
+- Not built: the hub's agent summary in the margin (it would ask the Agent; nothing here does), the same typesetting in the Reader app's PDF Reading view (APP-READER-05 has its own document model
   in apps/reader/src/reading; sharing would mean moving the scale and CSS into ui/kit), pictures from other sites that refuse a
   canvas, and per-language hyphenation tuning beyond the browser's own `hyphens: auto`. The plain Reader still ignores the tab's
   zoom (only Typeset was in scope); the narrow-pane ragged-right rule is still a container query in root ems. Shortened text (Short,
   One line) has no notes, since the passages they belong to are gone until Full. Not yet looked at in a running Mini.
+- Not built for pages: page breaks are the engine's column breaks (headings kept with what follows, figures and code kept whole),
+  so there is no widow and orphan tuning beyond CSS, no running heads or folios on the page itself (the number is in the bar),
+  and no page-turn gesture beyond the wheel and keys. Pages and the spread have only been checked with a stand-in layout in tests
+  (jsdom lays nothing out), not yet in a running Mini; a long note floated into a page's margin near the foot of a page may be
+  pushed to the next page by the engine. Find in the plain Reader still searches the page behind it.
 - Code: apps/browser/src/core/reader.ts (`TYPESET_FETCH_SCRIPT`, `takeNotes`, `placeNotes`, figures), core/typeset.ts (scale,
-  `zoomedScale`, `marginFits`, justify rule, pieces, note placement), ui/Typeset.tsx (`pageZoom`, `zoom`), the `.reader.typeset` rules in ui/styles.css, pages.ts `fetchArticle`,
-  highlights.ts `typesetOn`; Labs entry in ui/shell/src/state/labs.ts. Tests: core/reader.typeset.test.ts, core/typeset.test.ts,
-  ui/Typeset.test.tsx, ui/Main.typeset.test.ts, settings.typeset.test.ts, pages.test.ts.
+  `zoomedScale`, `marginFits`, justify rule, pieces, note placement), core/typesetPages.ts (`pageGeom`, `pageCount`, `pageAtX`,
+  `keyTurn`, `pageLabel`, `jumpPage`, `anchorAt`, `pageOfAnchor`, `findMatches`, `nextMatch`), ui/Typeset.tsx (`pageZoom`, `zoom`,
+  pages, keys, find), typesetFind.ts (the find bar's hook, used in ui/Main.tsx `runFind`), ui/Reader.tsx (`paged`, Layout), the
+  `.reader.typeset` rules in ui/styles.css, pages.ts `fetchArticle`, highlights.ts `typesetOn`; Labs entry in
+  ui/shell/src/state/labs.ts. Tests: core/reader.typeset.test.ts, core/typeset.test.ts, core/typesetPages.test.ts,
+  ui/Typeset.test.tsx, ui/TypesetPages.test.tsx, ui/Main.typeset.test.ts, settings.typeset.test.ts, pages.test.ts.
 
 ## Fifteen seconds (`start.html#fifteen`; CRITIQUE row: mad-libs onboarding forms, Arc's first-run)
 - Switch: Settings › Labs › Fifteen seconds (`labs.fifteen`), off by default. With it off, setup's Welcome is unchanged.

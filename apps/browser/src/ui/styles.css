@@ -586,15 +586,15 @@ input[type="range"].rng { flex: 1; accent-color: var(--ink); }
 .reader.typeset.paged:focus { outline: none; }
 .reader.typeset.paged:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .reader.typeset .ts-page.ts-pages { flex: 1 1 auto; min-height: 0; overflow: clip; display: flex; justify-content: center; padding: var(--ts-lh) var(--sp-6); box-sizing: border-box; }
-.reader.typeset .ts-pages .ts-view { flex: none; width: var(--ts-view-w); height: var(--ts-page-h); overflow: clip; }
-.reader.typeset .ts-pages .ts-in { box-sizing: border-box; max-width: none; width: var(--ts-view-w); height: var(--ts-page-h); margin: 0; padding: 0;
+.reader.typeset .ts-page.ts-pages .ts-view { flex: none; width: var(--ts-view-w); height: var(--ts-page-h); overflow: clip; }
+.reader.typeset .ts-page.ts-pages .ts-in { box-sizing: border-box; max-width: none; width: var(--ts-view-w); height: var(--ts-page-h); margin: 0; padding: 0;
   column-count: var(--ts-cols); column-gap: var(--ts-gap); column-fill: auto; transform: translateX(var(--ts-shift)); }
-.reader.typeset .ts-pages .ts-in[data-turn="move"] { transition: transform var(--dur-slow) var(--ease); }
-:root[data-motion="reduced"] .reader.typeset .ts-pages .ts-in { transition: none; }
-@media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .reader.typeset .ts-pages .ts-in { transition: none; } }
-.reader.typeset .ts-pages .ts-head, .reader.typeset .ts-pages .ts-fig, .reader.typeset .ts-pages pre { break-inside: avoid; }
-.reader.typeset .ts-pages .ts-in h2, .reader.typeset .ts-pages .ts-in h3, .reader.typeset .ts-pages .ts-in h4 { break-after: avoid; }
-.reader.typeset .ts-pages .ts-fig img { width: auto; max-height: calc(var(--ts-page-h) - var(--ts-lh) * 3); }
+.reader.typeset .ts-page.ts-pages .ts-in[data-turn="move"] { transition: transform var(--dur-slow) var(--ease); }
+:root[data-motion="reduced"] .reader.typeset .ts-page.ts-pages .ts-in { transition: none; }
+@media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .reader.typeset .ts-page.ts-pages .ts-in { transition: none; } }
+.reader.typeset .ts-page.ts-pages .ts-head, .reader.typeset .ts-page.ts-pages .ts-fig, .reader.typeset .ts-page.ts-pages pre { break-inside: avoid; }
+.reader.typeset .ts-page.ts-pages .ts-in h2, .reader.typeset .ts-page.ts-pages .ts-in h3, .reader.typeset .ts-page.ts-pages .ts-in h4 { break-after: avoid; }
+.reader.typeset .ts-page.ts-pages .ts-fig img { width: auto; max-height: calc(var(--ts-page-h) - var(--ts-lh) * 3); }
 /* A page wide enough keeps its own margin for the notes: every piece of text leaves the margin free, and notes float into it. */
 .reader.typeset .ts-page.ts-pmargin .ts-in > * { margin-right: calc(var(--ts-margin) + var(--ts-gutter)); }
 .reader.typeset .ts-page.ts-pmargin .ts-blk { display: block; }
