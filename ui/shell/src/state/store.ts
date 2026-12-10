@@ -1667,11 +1667,13 @@ export function switchContext(target: Context | ((tree: ContextsTree) => Context
     switchingContext = true;
     const timer = startSwitchTimer();
     let ok = false;
+    let reached = false; // only a switch that asked the host to change is worth a measure; a no-op must not erase a slow one
     try {
       const c = typeof target === "function" ? target(await api.contexts()) : target;
       timer.phase("resolve");
       if (!c) return;
       flushSave();
+      reached = true;
       await api.setActive(c);
       timer.phase("activate");
       await refreshContexts();
@@ -1681,7 +1683,7 @@ export function switchContext(target: Context | ((tree: ContextsTree) => Context
       failToast(e);
     } finally {
       switchingContext = false;
-      timer.finish(ok);
+      if (reached) timer.finish(ok);
     }
   });
   return contextSwitch;
