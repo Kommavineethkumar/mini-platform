@@ -126,8 +126,9 @@ export function joinHarness(mocks: JoinMocks) {
     if (!(action in SCHEMAS)) return { status: "ok", output: { id: "n_1" }, invocation: "i" };
     const sent = wire(action, "input", input);
     const fn = mocks.handlers.get(action);
-    // No Canvas view is open to take the call: the host answers a `handler: ui` action with `applied: false` itself.
-    if (!fn) throw Object.assign(new Error(`no app handles ${action}`), { code: "not_found" });
+    // No Canvas view is open to take the call. The real host waits 30 s for a view and then fails with `timeout`
+    // (crates/mini-host/src/dispatch.rs, Handler::Ui); it never answers `applied: false` itself. Not waited out here.
+    if (!fn) throw Object.assign(new Error("Canvas did not answer within 30 s. Is its view open?"), { code: "timeout" });
     let out: unknown;
     await act(async () => { out = await fn(sent); });
     const output = wire(action, "output", out);
