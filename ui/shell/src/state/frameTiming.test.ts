@@ -29,6 +29,16 @@ describe("frame open timing", () => {
     expect(frameOpens.value[0]!.shownToReadyMs).toBeNull();
   });
 
+  it("a warm frame that is shown after it was ready records 0, not nothing", () => {
+    const t = startFrameTimer("notes", "i3", true);
+    t.finish(true);
+    expect(frameOpens.value[0]!.shownToReadyMs).toBeNull();
+    t.shown();
+    t.shown();
+    expect(frameOpens.value).toHaveLength(1);
+    expect(frameOpens.value[0]!.shownToReadyMs).toBe(0);
+  });
+
   it("keeps only the latest opens and reports JSON", () => {
     for (let i = 0; i < FRAME_OPENS_KEPT + 5; i++) startFrameTimer("a", `i${i}`, false).finish(true);
     expect(frameOpens.value).toHaveLength(FRAME_OPENS_KEPT);

@@ -27,7 +27,7 @@ export interface FrameOpen {
 export const frameOpens = signal<readonly FrameOpen[]>([]);
 
 export interface FrameTimer {
-  /** The frame is on screen now. Only the first call counts. */
+  /** The frame is on screen now. Only the first call counts; after the open ended it fills in a missing shown-to-ready time as 0. */
   shown(): void;
   /** The frame's document fired `load`. Only the first call counts. */
   loaded(): void;
@@ -43,8 +43,19 @@ export function startFrameTimer(app: string, instance: string, hidden: boolean):
   let shownAt: number | null = hidden ? null : begin;
   let loadAt: number | null = null;
   let done = false;
+  let recorded: FrameOpen | null = null;
   return {
-    shown() { if (shownAt === null) shownAt = now(); },
+    shown() {
+      if (shownAt !== null) return;
+      shownAt = now();
+      // A frame kept warm can be ready before anyone sees it. The first show after that is the open the person feels: the
+      // frame was already ready, so it took no time. Fill that in on the record that is already kept.
+      if (done && recorded && recorded.shownToReadyMs === null) {
+        const filled = { ...recorded, shownToReadyMs: 0 };
+        frameOpens.value = frameOpens.value.map((o) => (o === recorded ? filled : o));
+        recorded = filled;
+      }
+    },
     loaded() { if (loadAt === null) loadAt = now(); },
     finish(ok) {
       if (done) return;
@@ -58,6 +69,7 @@ export function startFrameTimer(app: string, instance: string, hidden: boolean):
       };
       performance.clearMeasures(FRAME_MEASURE);
       performance.measure(FRAME_MEASURE, { start: begin, end, detail: open });
+      recorded = open;
       frameOpens.value = [...frameOpens.value, open].slice(-FRAME_OPENS_KEPT);
     },
   };

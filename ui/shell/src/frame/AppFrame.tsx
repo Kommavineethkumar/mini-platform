@@ -188,8 +188,9 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
     let opened = !viaGrant;
     const onLoad = () => {
       clearTimeout(loadTimer);
+      // The document's load counts even when its handshake beat it here.
+      if (opened) timer.loaded();
       if (!opened || reg.ctx.ready) return;
-      timer.loaded();
       loadTimer = setTimeout(() => setLoaded(true), 1500);
     };
     iframe.addEventListener("load", onLoad);
@@ -570,6 +571,7 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
     const stop = layered ? () => {} : effect(() => { layout.value; sidebarWidth.value; sidebarMode.value; sidebarSheet.value; dragging.value; follow(); });
     return () => {
       gone = true; clearTimeout(renewTimer);
+      timer.finish(false); // an open still unfinished here never got ready: leave it on the record (a no-op after ready)
       clearTimeout(loadTimer); iframe.removeEventListener("load", onLoad);
       if (tabDrag.value?.sourceInstance === item.id) setTabDrag(null);
       micBridge.release(micFrameOf(reg.ctx), "drop"); // the frame is gone: nobody to give audio to
