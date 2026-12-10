@@ -459,7 +459,11 @@ export class Controller {
     // Customs (labs), round twenty-six: the shell tells this frame a Room or the hallway exactly while the lab is on. Record
     // that in the Agent's own storage, so a run no Agent window starts (a schedule, a bot, another app's ask) keeps to the
     // hallway while the lab is on (core/customs-lab.ts). Only the shell's `room` message sets it, never an action's input.
-    const labHeard = (raw: unknown) => { void noteCustomsLab(platform.store, !!roomFromShell(raw)).catch(() => undefined); };
+    const labHeard = (raw: unknown) => {
+      const on = !!roomFromShell(raw);
+      if (!this.disposed && on !== !!this.state.customsLab) this.set({ customsLab: on });
+      void noteCustomsLab(platform.store, on).catch(() => undefined);
+    };
     try {
       labHeard((mini as { room?: unknown }).room);
       mini.on("room", labHeard);
