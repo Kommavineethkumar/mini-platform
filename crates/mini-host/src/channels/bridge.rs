@@ -845,6 +845,10 @@ mod tests {
         ended: AtomicUsize,
         /// The channel is a person's own account: strangers are never answered.
         quiet: bool,
+        /// The adapter keeps something outside this computer (shown as a webhook) until `forget` succeeds.
+        keeps_elsewhere: std::sync::atomic::AtomicBool,
+        /// When set, `forget` fails: what it keeps elsewhere cannot be reached.
+        out_of_reach: std::sync::atomic::AtomicBool,
     }
 
     const ONE: &[CredentialField] = &[CredentialField { key: "token", label: "Bot token", help: "" }];
@@ -889,6 +893,19 @@ mod tests {
         }
         fn session_ended(&self) {
             self.ended.fetch_add(1, Ordering::SeqCst);
+        }
+        fn webhook(&self) -> Option<super::super::adapter::Webhook> {
+            let kept = self.keeps_elsewhere.load(Ordering::SeqCst);
+            kept.then(|| super::super::adapter::Webhook { url: "https://portal.example/hook".into(), verify_token: "whv_fake".into() })
+        }
+        fn forget(&self) -> BoxFut<'_, ()> {
+            Box::pin(async {
+                if self.out_of_reach.load(Ordering::SeqCst) {
+                    return Err(ChannelError::Transient("out of reach".into()));
+                }
+                self.keeps_elsewhere.store(false, Ordering::SeqCst);
+                Ok(())
+            })
         }
         fn identify<'a>(&'a self, token: &'a str) -> BoxFut<'a, Identity> {
             Box::pin(async move {
@@ -1643,6 +1660,25 @@ mod tests {
         let settings = serde_json::to_string(&rig.store.settings_all().unwrap()).unwrap();
         assert!(!settings.contains("AAH-secret"), "{settings}");
         assert!(settings.contains("channels.fake.state"), "{settings}");
+    }
+
+    #[tokio::test]
+    async fn a_forget_the_adapter_could_not_finish_says_what_is_left_and_finishes_when_asked_again() {
+        let rig = rig().await;
+        pair(&rig, "owner").await;
+        rig.adapter.keeps_elsewhere.store(true, Ordering::SeqCst);
+        rig.adapter.out_of_reach.store(true, Ordering::SeqCst);
+        let error = rig.channels.forget("fake").await.unwrap_err();
+        assert_eq!(error.code, ErrorCode::UpstreamError);
+        // Everything on this computer is gone, and the listing still says there is something to remove.
+        let snapshot = rig.channels.snapshot().remove(0);
+        assert_eq!((snapshot.has_token, snapshot.enabled, snapshot.accounts.len()), (false, false, 0));
+        assert!(snapshot.webhook.is_some(), "nothing tells the owner the removal is unfinished");
+        assert!(rig.keys.is_empty());
+        // Asked again with no token left, it calls the adapter again.
+        rig.adapter.out_of_reach.store(false, Ordering::SeqCst);
+        rig.channels.forget("fake").await.unwrap();
+        assert_eq!(rig.channels.snapshot().remove(0).webhook, None);
     }
 
     #[tokio::test]
