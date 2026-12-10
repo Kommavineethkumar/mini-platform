@@ -2001,3 +2001,38 @@ the open note; the person's first keystroke takes the pen back.
   (`.rc-*`); ui/shell/src/state/runCard.ts (model), runCardStore.ts (store), remoteSync.ts and remoteSyncModel.ts (wire, publish),
   labs.ts, labSignals.ts, pages/settings/search.ts. Tests: apps/agent/test/run-card.test.ts and lane-f5.test.ts;
   apps/remote/test/runcard.test.tsx; ui/shell/src/state/runCardStore.ui.test.ts, remoteSync.test.ts, labs.ui.test.ts.
+
+## A street, not a store (`portal.html`, "A street, not a store")
+- Switch: Settings › Labs › A street, not a store (`labs.street`, signal `labStreet`), off by default. Core, not the Portal's own
+  app setting: the Library it changes is the shell's page (ui/shell/src/pages/library), not a Portal section, so the Portal app
+  could not draw it; Apps that grow is built the same way. With it off Library › Apps is the usual grid.
+- Library › Apps gets Walk the street | Plain list (the street first; the choice kept on this device in localStorage
+  `mini.street.view`). Plain list is the usual card grid, so it is always one press away. Updates and Installed are unchanged.
+- The layout is worked out from the catalogue the Library already loads (`api.catalogWithStatus`), after the Library's own search,
+  scope and kind filters. The high street is every listing from a connected portal scoped to one of your organisations, workspaces
+  or projects, sorted by name, under a sky band named after the organisation ("Halcyon Works high street"). Each shop has an awning
+  in its own hue (the grid's `appHue`) and a brass plaque: "Approved by Halcyon Works", "Approved for Design", "Required by …".
+  Everything else stands in its maker's lane, grouped by publisher and by where it comes from (Comes with Mini, Listed on a
+  connected portal, Listed for you only), so a portal listing whose publisher says "Mini" never joins Mini's built-in lane.
+- A boarded-up shop is a version the portal operator blocked (`blocked` on the catalogue entry): planks over the front, a red lamp,
+  and a door that says "Version 1.0.0 was blocked by your portal's operator on …", that an installed copy keeps working, and that
+  the portal doesn't say why, so ask an admin. That is all the Portal sends (who blocked it and why are never sent), so nothing more
+  is claimed. A copy the organisation rolled back is "Closed for now" and says which version it stays on.
+- Press a shop, or walk to it with the arrow keys (one Tab stop; arrows step in walking order, Home and End go to the ends) and
+  press Enter, to walk up to its door: name and maker, where it stands, the listing's summary, what it can touch (the listing's
+  capabilities as plain sentences, sensitive ones marked; when the listing doesn't say, it says the install review lists them
+  first), and Add…, Update…, Settings and More about it. Esc (or Back to the street) steps back to the same shop. Add… is the
+  Library's own Get, which opens the usual install review (who is it for, then what it may reach); Update… is the Library's
+  Update; More about it opens the usual detail sheet. Nothing is approved, requested, installed or sent from the street, and
+  apps the catalogue does not list stay out of reach as today.
+- In a half-width pane (a container query at 560px) the high street and the lanes fold to a single column. With reduced motion
+  (system or Mini's own setting) the door does not "walk up" and shops do not animate. Every colour and size comes from the kit's
+  tokens; the illustration is CSS shapes (gradients for the sky, awnings, planks and the road), with no images.
+- Not built: the hub's "Ask … to add it" request button for apps the organisation has not approved (no new request path; the
+  install review and the Portal decide as they do today); reading why a version was blocked (the Portal does not send it);
+  per-version block checks for apps not installed here (the detail sheet still does that on open); curated lane order or lane
+  art beyond the maker's name. Not yet looked at in a running Mini against a real portal.
+- Code: ui/shell/src/pages/library/streetModel.ts (pure: places, plaques, lanes, boarded and closed reasons, walking order, the
+  remembered view), Street.tsx (`StreetView`, the door), the `.street` / `.st-*` rules in library.css, the switch in index.tsx;
+  Labs entry in ui/shell/src/state/labs.ts and labSignals.ts, search words in pages/settings/search.ts. Tests:
+  pages/library/streetModel.test.ts, pages/tests/library.street.ui.test.ts, state/labs.ui.test.ts.
