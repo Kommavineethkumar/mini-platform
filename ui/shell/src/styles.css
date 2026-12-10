@@ -651,10 +651,11 @@ body { overscroll-behavior: none; }
 .resume-off:focus-visible, .first-run-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .first-run { position: absolute; inset: 0; z-index: 3; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--sp-25); text-align: center; padding: var(--sp-6); }
 .first-run h2 { margin: 0; font-size: var(--fs-title, 18px); color: var(--ink); }
-.first-run-hint { margin: 0; color: var(--muted); }
-.first-run-choices { display: flex; gap: var(--sp-25); flex-wrap: wrap; justify-content: center; margin-top: var(--sp-2); }
-.first-run-btn { min-width: 120px; min-height: var(--hit, 36px); padding: var(--sp-2) 18px; border-radius: var(--r-lg); border: 1px solid var(--hair2); background: var(--ground); color: var(--ink); font: inherit; cursor: default; }
+.first-run-hint { margin: var(--sp-2) 0 0; color: var(--muted); }
+.first-run-choices { list-style: none; margin: var(--sp-2) 0 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-1); align-items: stretch; min-width: 220px; }
+.first-run-btn { display: flex; align-items: baseline; gap: var(--sp-3); width: 100%; min-height: var(--hit, 36px); padding: var(--sp-1) var(--sp-3); border-radius: var(--r-lg); border: 0; background: transparent; color: var(--ink); font: inherit; font-size: var(--fs-title, 18px); text-align: left; cursor: default; }
 .first-run-btn:hover { background: var(--sel); }
+.first-run-name { flex: 1; }
 
 /* Toasts clear each frame's own controls (kit .mini-toasts reads --toast-right / --toast-bottom / --toast-width).
    Defaults measured from where each frame keeps controls along the bottom edge; a frame may override them in its folder. */

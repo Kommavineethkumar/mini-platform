@@ -1,5 +1,7 @@
-// The true first run: instead of silently opening whichever app sorts first, offer Browser, Editor or Agent. Three real
-// buttons, the first focused, each launching through the normal open path (`openView`).
+// The true first run: instead of silently opening whichever app sorts first, offer Browser, Editor or Agent as numbered
+// rows. Real buttons, the first focused; a row launches by click, Enter or its number, through the normal open path
+// (`openView`). The rows come from `firstRunOffer`, so whatever is installed is what is listed.
+import { Kbd, formatShortcut } from "@mini/kit";
 import { useEffect, useRef } from "preact/hooks";
 import { finishFirstRunChoice, firstRunOffer, firstRunShown, layout, openView } from "../state/store";
 import { focusFrontView } from "./focusReturn";
@@ -11,18 +13,38 @@ export function FirstRunChoice() {
   useEffect(() => { if (empty) first.current?.focus(); }, [empty]);
   // Something else opened (palette, launcher): the choice has been made for them.
   useEffect(() => { if (!empty) finishFirstRunChoice(); }, [empty]);
+  const pick = (appId: string) => { finishFirstRunChoice(); openView({ appId }); focusFrontView(); };
+  // A bare number picks that row. Typing in a field, or a chord with a modifier, is never a pick.
+  useEffect(() => {
+    if (!firstRunShown.value) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.metaKey || e.ctrlKey || e.altKey || e.shiftKey || e.defaultPrevented || !/^[1-9]$/.test(e.key)) return;
+      const t = e.target;
+      if (t instanceof HTMLElement && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) return;
+      const c = firstRunOffer.value[Number(e.key) - 1];
+      if (!c) return;
+      e.preventDefault();
+      pick(c.appId);
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [firstRunShown.value]);
   // On screen it stands in for the empty pane (Panes.tsx reads the same signal and draws none).
   if (!firstRunShown.value) return null;
-  const pick = (appId: string) => { finishFirstRunChoice(); openView({ appId }); focusFrontView(); };
+  const range = choices.length > 1 ? `1 to ${choices.length}` : "1";
   return (
     <section class="first-run" aria-labelledby="first-run-title">
       <h2 id="first-run-title">What would you like to start with?</h2>
-      <p class="first-run-hint">You can open anything else from the sidebar or with ⌘K.</p>
-      <div class="first-run-choices">
+      <ol class="first-run-choices">
         {choices.map((c, i) => (
-          <button key={c.appId} type="button" class="first-run-btn" ref={i === 0 ? first : undefined} aria-label={`Start with ${c.name}`} onClick={() => pick(c.appId)}>{c.name}</button>
+          <li key={c.appId}>
+            <button type="button" class="first-run-btn" ref={i === 0 ? first : undefined} aria-label={`Start with ${c.name}`} aria-keyshortcuts={String(i + 1)} onClick={() => pick(c.appId)}>
+              <Kbd>{i + 1}</Kbd><span class="first-run-name">{c.name}</span>
+            </button>
+          </li>
         ))}
-      </div>
+      </ol>
+      <p class="first-run-hint">Press {range} to choose, or <Kbd>{formatShortcut("Mod+K")}</Kbd> to search everything.</p>
     </section>
   );
 }
