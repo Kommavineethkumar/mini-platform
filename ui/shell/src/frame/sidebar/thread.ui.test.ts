@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 // The Thread layout (Thread.tsx): the lens control and its per-app memory, the app header, the pane map, pane marks and the
 // dimming of apps that are not on screen. Model: state/threadModel.test.ts.
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { apps, focusedId, layout, paletteOpen, sidebarSheet } from "../../state/store";
@@ -165,4 +165,151 @@ it("filters the Tabs lens by typing, keeping recency order and counting the matc
   expect(rowOf("Mail")).toBeUndefined();
   expect(rowOf("Docs")).toBeDefined();
   expect(root.querySelector('[role="status"]')?.textContent).toMatch(/^\d+ of \d+ tabs match$/);
+});
+
+// ---------------------------------------------------------------- TAB-14: filter by typing (state/tabFilter.ts)
+
+describe("the Tabs lens filter (TAB-14)", () => {
+  const must = <T,>(x: T | null | undefined, what: string): T => { if (x == null) throw new Error(`${what} is not there`); return x; };
+  const field = () => must(root.querySelector<HTMLInputElement>('input[aria-label="Filter tabs"]'), "The filter field");
+  const type = (v: string) => act(() => { const i = field(); i.value = v; i.dispatchEvent(new Event("input", { bubbles: true })); });
+  const key = (el: Element, k: string, extra: KeyboardEventInit = {}) => act(() => { el.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true, ...extra })); });
+  const status = () => root.querySelector<HTMLElement>('.sb-filter + [role="status"]');
+  const shown = () => [...root.querySelectorAll<HTMLElement>(".sb-item[data-entry] .sb-r .t")].map((el) => el.textContent);
+  const button = (title: string) => must(rowOf(title)?.querySelector<HTMLElement>(".sb-r"), title);
+
+  beforeEach(() => {
+    lensByApp.value = { browser: "tabs" };
+    sidebarEntries.value = [
+      tab("Docs", { url: "https://docs.example.com/a", group: { id: "g", title: "Project" }, state: { active: true } }),
+      tab("Pull requests", { url: "https://www.github.com/mini/pulls" }),
+      tab("Mail", { url: "https://mail.example.com" }),
+      tab("Café notes", { url: "https://notes.example.org", lastActiveAt: at(9, 0) }),
+    ];
+  });
+
+  it("finds rows by title or site, ignoring case and accents, and keeps their order", () => {
+    act(() => render(h(Both, {}), root));
+    expect(shown()).toEqual(["Docs", "Pull requests", "Mail"]);
+    type("EXAMPLE.COM");
+    expect(shown()).toEqual(["Docs", "Mail"]);
+    type("github");
+    expect(shown()).toEqual(["Pull requests"]);
+    // An older row folded into Earlier is searched too, and the Earlier fold steps aside while filtering.
+    type("cafe");
+    expect(shown()).toEqual(["Café notes"]);
+    expect(rowOf("Café notes")?.classList.contains("dim")).toBe(true);
+    expect(root.querySelector('[aria-label^="Earlier"]')).toBeNull();
+    expect(status()?.textContent).toBe("1 of 4 tabs match");
+  });
+
+  it("says the count politely, and says plainly when nothing matches", () => {
+    act(() => render(h(Both, {}), root));
+    // The live region is there before any typing (so the first count is heard), empty and unseen.
+    expect(status()?.getAttribute("aria-live")).toBe("polite");
+    expect(status()?.getAttribute("aria-atomic")).toBe("true");
+    expect(status()?.textContent).toBe("");
+    expect(status()?.classList.contains("sr-only")).toBe(true);
+    type("mail");
+    expect(status()?.textContent).toBe("1 of 4 tabs match");
+    expect(status()?.classList.contains("sr-only")).toBe(false);
+    type("nothing like this");
+    expect(shown()).toEqual([]);
+    expect(status()?.textContent).toBe("No tabs match");
+    expect(root.querySelector(".sb-empty")).toBeNull();
+  });
+
+  it("Escape clears the field first, then leaves it for the row in front", () => {
+    act(() => render(h(Both, {}), root));
+    // The field keeps its Escapes: nothing further up (a sheet, the layout editor) takes them too.
+    const outside = vi.fn();
+    document.addEventListener("keydown", outside);
+    field().focus();
+    type("mail");
+    key(field(), "Escape");
+    expect(field().value).toBe("");
+    expect(shown()).toEqual(["Docs", "Pull requests", "Mail"]);
+    expect(document.activeElement).toBe(field());
+    key(field(), "Escape");
+    expect(document.activeElement).toBe(button("Docs"));
+    document.removeEventListener("keydown", outside);
+    expect(outside).not.toHaveBeenCalled();
+  });
+
+  it("clears when the person leaves the Tabs lens", () => {
+    act(() => render(h(Both, {}), root));
+    type("mail");
+    act(() => radio("Day")?.click());
+    expect(root.querySelector('input[aria-label="Filter tabs"]')).toBeNull();
+    act(() => radio("Tabs")?.click());
+    expect(field().value).toBe("");
+    expect(shown()).toEqual(["Docs", "Pull requests", "Mail"]);
+  });
+
+  it("the clear button empties the field and keeps the keyboard there", () => {
+    act(() => render(h(Both, {}), root));
+    expect(root.querySelector('[aria-label="Clear filter"]')).toBeNull();
+    type("doc");
+    act(() => must(root.querySelector<HTMLButtonElement>('[aria-label="Clear filter"]'), "Clear filter").click());
+    expect(field().value).toBe("");
+    expect(document.activeElement).toBe(field());
+    expect(root.querySelector('[aria-label="Clear filter"]')).toBeNull();
+  });
+
+  it("arrow keys move from the field into the matches and back, and Escape on a match returns to the field", () => {
+    act(() => render(h(Both, {}), root));
+    field().focus();
+    type("example.com");
+    key(field(), "ArrowDown");
+    expect(document.activeElement).toBe(button("Docs"));
+    key(button("Docs"), "ArrowDown");
+    expect(document.activeElement).toBe(button("Mail"));
+    key(button("Mail"), "ArrowDown");
+    expect(document.activeElement).toBe(button("Mail"));
+    key(button("Mail"), "ArrowUp");
+    expect(document.activeElement).toBe(button("Docs"));
+    key(button("Docs"), "ArrowUp");
+    expect(document.activeElement).toBe(field());
+    key(field(), "ArrowDown");
+    key(button("Docs"), "Escape");
+    expect(document.activeElement).toBe(field());
+    expect(field().value).toBe("example.com");
+  });
+
+  it("Enter in the field opens the first match; Enter on a match opens that one", async () => {
+    const { sidebarCommand } = await import("./commands");
+    act(() => render(h(Both, {}), root));
+    field().focus();
+    type("example");
+    key(field(), "Enter");
+    expect(sidebarCommand).toHaveBeenCalledWith(expect.objectContaining({ id: "Docs" }), "activate");
+    vi.mocked(sidebarCommand).mockClear();
+    // With nothing matching, Enter does nothing.
+    type("zzz");
+    key(field(), "Enter");
+    expect(sidebarCommand).not.toHaveBeenCalled();
+    // A match is a button: Enter presses it, which opens the tab.
+    type("mail");
+    act(() => button("Mail").click());
+    expect(sidebarCommand).toHaveBeenCalledWith(expect.objectContaining({ id: "Mail" }), "activate");
+  });
+
+  it("only the Tabs lens has the field, and typing in it leaves the search pill and palette alone (TAB-28)", () => {
+    vi.stubGlobal("fetch", vi.fn(() => new Promise(() => {})));
+    try {
+      lensByApp.value = { browser: "day" };
+      act(() => render(h(Sidebar, { sheet: true }), root));
+      act(() => { sidebarLayout.value = "thread"; paletteOpen.value = false; sidebarSheet.value = true; });
+      expect(root.querySelector('input[aria-label="Filter tabs"]')).toBeNull();
+      act(() => { lensByApp.value = { browser: "tabs" }; });
+      type("mail");
+      key(field(), "m");
+      expect(paletteOpen.value).toBe(false);
+      // The pill still opens the palette, as before.
+      act(() => must(root.querySelector<HTMLButtonElement>(".search-pill"), "The search pill").click());
+      expect(paletteOpen.value).toBe(true);
+    } finally {
+      sidebarLayout.value = DEFAULT_LAYOUT; paletteOpen.value = false; sidebarSheet.value = false; vi.unstubAllGlobals();
+    }
+  });
 });
