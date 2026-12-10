@@ -1,5 +1,6 @@
 // The chat's timeline as data: every message, run, step that needed you, failure, checkpoint, branch and fork, in time
 // order, so a long chat can be read (and jumped through) at a glance. Pure.
+import { visibleMarks } from "../core/checkpoints";
 import type { Conversation, Run } from "../core/types";
 
 export type TimelineKind = "message" | "run" | "approval" | "question" | "error" | "checkpoint" | "branch" | "fork" | "worktree" | "note";
@@ -61,6 +62,8 @@ export function chatTimeline(conv: Conversation, runs: Record<string, Run | unde
     const item = conv.items.find((i) => i.kind === "run" && i.runId === cp.runId);
     out.push({ id: cp.id, kind: "checkpoint", at: cp.createdAt, label: `Checkpoint: ${clip(cp.label, 60)}`, detail: `${cp.files.length} file${cp.files.length === 1 ? "" : "s"}`, ...(item ? { itemId: item.id } : {}), runId: cp.runId });
   }
+  // AGT-22: the checkpoints the person named, where they are in the thread shown now.
+  for (const m of visibleMarks(conv)) out.push({ id: m.id, kind: "checkpoint", at: m.at, label: `Checkpoint: ${clip(m.label, 60)}`, detail: "Added by you", itemId: m.afterItemId });
   for (const b of conv.branches ?? []) {
     if (!b.forkedAtItemId) continue;
     out.push({ id: `br-${b.id}`, kind: "branch", at: b.createdAt, label: `Branch “${clip(b.label, 50)}”`, itemId: b.forkedAtItemId });

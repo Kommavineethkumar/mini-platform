@@ -519,7 +519,7 @@ export interface Conversation {
   /** Branches of this chat. The active one's state is the chat's own `items` and `history`; the others are kept here. */
   branches?: BranchInfo[];
   activeBranchId?: string;
-  /** Replay (labs): the last "Rewind to here", kept with the chat so "Undo rewind" still works after a reload. */
+  /** The last "Rewind to here" (the checkpoint picker, or Replay in labs), kept so "Undo rewind" works after a reload. */
   replayUndo?: ReplayUndoRecord;
   /** Context that stays in front of the model across compactions. */
   pinnedContext?: PinnedContextItem[];
@@ -527,6 +527,8 @@ export interface Conversation {
   permissionRules?: PermissionRule[];
   /** Points the chat can be rolled back to, newest last. */
   checkpoints?: RunCheckpoint[];
+  /** Checkpoints the person added by name ("Add a checkpoint"), oldest first: each marks a point in the thread. */
+  marks?: ChatMark[];
   /** Cached workspace instruction files (`AGENTS.md`, `.mini/AGENT.md`) discovered for this chat. */
   projectContext?: ProjectContextInfo;
   botPersona?: BotPersonaPreset;
@@ -803,10 +805,24 @@ export interface RunCheckpoint {
   files: FileSnapshot[];
 }
 
+/**
+ * A checkpoint the person named ("Add a checkpoint", core/checkpoints.ts): the point in the thread right after item
+ * `afterItemId`. It holds no files of its own; rewinding to it goes through the kept run checkpoints of the later turns.
+ * A mark whose item is not in the shown thread (another branch) is hidden, never dropped.
+ */
+export interface ChatMark {
+  id: string;
+  label: string;
+  /** The last item of the thread when it was added. */
+  afterItemId: string;
+  at: number;
+}
+
 /** A branch of a chat: its own thread and model history from the item it forked at. Nothing is deleted to make one. */
 /**
- * Replay (labs): what "Undo rewind" needs to take a chat's last rewind back. Kept on the chat itself; dropped when Undo
- * runs, when a branch it names is dropped, and when the person dismisses the note that it can no longer be undone.
+ * What "Undo rewind" needs to take a chat's last rewind back (the checkpoint picker's, or Replay's in labs). Kept on the
+ * chat itself; dropped when Undo runs, when a branch it names is dropped, and when the person dismisses the note that it
+ * can no longer be undone.
  */
 export interface ReplayUndoRecord {
   /** The person's message the chat was rewound to just before. */
@@ -832,6 +848,11 @@ export interface ReplayUndoRecord {
   /** How the toast names the message. */
   text: string;
   at: number;
+  /**
+   * "picker": made by the checkpoint picker (AGT-22, on, files only), so Undo is offered whether or not the Replay lab
+   * is on. Absent: made by Replay, whose Undo shows only while the lab is on.
+   */
+  via?: "picker";
 }
 
 export interface BranchInfo {

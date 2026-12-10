@@ -999,6 +999,20 @@ button.todo-strip:hover { background: var(--hover); }
 .ag-rewind li .mini-check, .ag-replay-side li .mini-check { flex: 1; min-width: 0; align-items: center; }
 .ag-rewind li .mini-check > span:last-child, .ag-replay-side li .mini-check > span:last-child { flex: 1; min-width: 0; }
 .ag-rewind-conflict { display: flex; align-items: flex-start; gap: var(--sp-15); padding: var(--sp-15) var(--sp-2); border-radius: var(--r-md); background: var(--danger-wash); color: var(--danger-ink); }
+/* AGT-22: the checkpoint picker under the header (ui/Checkpoints.tsx). */
+.ag-cp { display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-2) var(--sp-4); border-bottom: var(--bw) solid var(--hair); font-size: var(--fs-sm); max-height: 60vh; overflow: auto; }
+.ag-cp-head, .ag-cp-name, .ag-cp-undo, .ag-cp-row, .ag-cp-mark { display: flex; align-items: center; gap: var(--sp-15); min-width: 0; }
+.ag-cp-name .inp { flex: 1; min-width: 0; }
+.ag-cp-undo { padding: var(--sp-15) var(--sp-2); border-radius: var(--r-md); background: var(--agent-wash); }
+.ag-cp-undo-text { flex: 1; min-width: 0; }
+.ag-cp-turns, .ag-cp-marks { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-1); }
+.ag-cp-turn { display: flex; flex-direction: column; gap: var(--sp-05); padding: var(--sp-15) var(--sp-2); border-radius: var(--r-md); border: var(--bw) solid var(--hair); }
+.ag-cp-turn[data-picked] { border-color: var(--agent-line); background: var(--agent-wash); }
+.ag-cp-turn[data-later], .ag-cp-mark[data-later] { opacity: var(--op-soft); }
+.ag-cp-n { flex: none; font-weight: var(--fw-semibold); }
+.ag-cp-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ag-cp-files { font-size: var(--fs-meta); }
+.ag-cp-mark { padding-left: var(--sp-2); color: var(--agent-ink); }
 .ag-ctx-file { display: flex; align-items: center; gap: var(--sp-15); min-width: 0; font-size: var(--fs-sm); }
 .explore-head:focus-visible, .out-match:focus-visible, .turn-branch button:focus-visible, button.todo-strip:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
 
