@@ -57,25 +57,27 @@ export async function startRealHost(binary, packageDir = resolve(here, "../../pa
     if (exited()) return;
     const gone = new Promise((r) => proc.once("exit", r));
     proc.kill("SIGTERM");
-    await Promise.race([gone, new Promise((r) => setTimeout(r, STOP_WAIT_MS))]);
+    let timeout;
+    try { await Promise.race([gone, new Promise((r) => { timeout = setTimeout(r, STOP_WAIT_MS); })]); }
+    finally { clearTimeout(timeout); }
     if (!exited()) throw new Error(`mini serve (pid ${proc.pid}) still running ${STOP_WAIT_MS} ms after SIGTERM; it did not quit cleanly:\n${out.slice(-2000)}`);
   };
-  let token;
-  try {
-    token = await launch();
-  } catch (error) {
-    if (proc?.pid && !exited()) await end();
-    rmSync(dir, { recursive: true, force: true });
-    throw error;
-  }
+  let token, ws;
   const call = async (method, path, body) => {
     const r = await fetch(url + path, { method, headers: { Authorization: `Bearer ${token}`, "content-type": "application/json" }, body: body ? JSON.stringify(body) : undefined });
     const text = await r.text(); let json; try { json = JSON.parse(text); } catch { json = text; }
     if (!r.ok) throw new Error(`${method} ${path}: ${r.status} ${text.slice(0, 300)}`);
     return json;
   };
-  const ws = await call("POST", "/api/v1/local/workspaces", { name: "e2e", folder: workspace });
-  await call("PUT", "/api/v1/contexts/active", { workspace: ws.id });
+  try {
+    token = await launch();
+    ws = await call("POST", "/api/v1/local/workspaces", { name: "e2e", folder: workspace });
+    await call("PUT", "/api/v1/contexts/active", { workspace: ws.id });
+  } catch (error) {
+    if (proc?.pid && !exited()) await end();
+    rmSync(dir, { recursive: true, force: true });
+    throw error;
+  }
   const installed = new Set();
   const install = async (appId) => {
     if (installed.has(appId)) return; installed.add(appId);
