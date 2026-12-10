@@ -27,6 +27,7 @@ import { MagnetOverlay } from "./MagnetOverlay";
 import { Panes } from "./Panes";
 import { RuntimeSwitcher, openRuntimeSwitcher, toggleRuntimeSwitcher } from "./RuntimeSwitcher";
 import { Sidebar } from "./Sidebar";
+import { WindowCaption } from "./WindowCaption";
 import { detachedSidebarScope, runtimeSidebarOpen, setDetachedSidebarScope, toggleRuntimeSidebar } from "../state/sidebar";
 import { wireLayoutEdit } from "../state/layoutEdit";
 import { isQuickStyleKey, toggleQuickStyle } from "../state/quickStyle";
@@ -151,6 +152,7 @@ export function RuntimeWindow() {
             <MenuItem icon="x" shortcut={formatShortcut("Mod+W")} onClick={pick(closeRuntimeWindow)}>Close window</MenuItem>
           </Popover>
         )}
+        <WindowCaption />
       </div>
       <main id="main" class="rt-main" role="main"><Panes /></main>
       <FrameLayer />
@@ -220,6 +222,7 @@ export function PopWindow({ appId, viewId }: { appId: string; viewId: string }) 
             <MenuItem icon="x" shortcut={formatShortcut("Mod+W")} onClick={() => { setMenu(null); closeThisWindow(); }}>Close window</MenuItem>
           </Popover>
         )}
+        <WindowCaption />
       </div>
       <div class="pbody" id="main" role="main">
         {isCore ? <CorePage pageId={viewId} params={params} /> : gone ? <div class="frame-note"><Icon name="warn" size={20} /><div>{name} is not available any more. This window will close.</div></div> : <AppFrame item={item} app={app!} slotOverride="window" handoff={handoff} />}

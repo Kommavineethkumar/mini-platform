@@ -191,6 +191,12 @@ define_class!(
             self.post(UserEvent::Screen { activated: false });
         }
 
+        /// Reduce Transparency, Increase Contrast or another accessibility display option changed in System Settings.
+        #[unsafe(method(miniDisplayOptionsChanged:))]
+        fn display_options_changed(&self, _note: Option<&AnyObject>) {
+            self.post(UserEvent::DisplayOptions);
+        }
+
         /// Mini became the active app: the clipboard is looked at once (something may have been copied elsewhere).
         #[unsafe(method(miniAppActivated:))]
         fn app_activated(&self, _note: Option<&AnyObject>) {
@@ -313,9 +319,11 @@ fn submenu(mtm: MainThreadMarker, title: &str, items: &[Retained<NSMenuItem>]) -
 
 /// Install the menu bar. The returned controller must stay alive as long as the menu is in use.
 pub fn install(mtm: MainThreadMarker, proxy: EventLoopProxy<UserEvent>, app_name: &str, dev: bool) -> MenuController {
+    observe_power_state(proxy.clone());
     let target = MenuTarget::new(mtm, proxy);
     observe(&target, sel!(miniOcclusionChanged:), "NSWindowDidChangeOcclusionStateNotification");
     observe(&target, sel!(miniAppActivated:), "NSApplicationDidBecomeActiveNotification");
+    observe_workspace(&target, sel!(miniDisplayOptionsChanged:), "NSWorkspaceAccessibilityDisplayOptionsDidChangeNotification");
     // Menu items hold their target weakly; `Retained<MenuTarget>` derefs to NSObject.
     let t: &AnyObject = &target;
     let cmd = NSEventModifierFlags::Command;
@@ -325,7 +333,10 @@ pub fn install(mtm: MainThreadMarker, proxy: EventLoopProxy<UserEvent>, app_name
     let none = NSEventModifierFlags::empty();
     let sep = || NSMenuItem::separatorItem(mtm);
 
-    // Mini
+    // Mini. Services sits where every Mac app has it, above Hide; AppKit fills it (`setServicesMenu` below) with what
+    // other apps offer for the current selection, and it keeps its own item enabling.
+    let (services_top, services_menu) = submenu(mtm, "Services", &[]);
+    services_menu.setAutoenablesItems(true);
     let mini_items = [
         item(mtm, &format!("About {app_name}"), Some(sel!(orderFrontStandardAboutPanel:)), "", none, None),
         sep(),
@@ -334,6 +345,8 @@ pub fn install(mtm: MainThreadMarker, proxy: EventLoopProxy<UserEvent>, app_name
         item(mtm, "Diagnostics", Some(sel!(miniDiagnostics:)), "", none, Some(t)),
         sep(),
         item(mtm, &format!("Lock {app_name}"), Some(sel!(miniLock:)), "l", cmd | ctrl, Some(t)),
+        sep(),
+        services_top,
         sep(),
         item(mtm, &format!("Hide {app_name}"), Some(sel!(hide:)), "h", cmd, None),
         item(mtm, "Hide Others", Some(sel!(hideOtherApplications:)), "h", cmd | opt, None),
@@ -421,6 +434,7 @@ pub fn install(mtm: MainThreadMarker, proxy: EventLoopProxy<UserEvent>, app_name
     let app = NSApplication::sharedApplication(mtm);
     app.setMainMenu(Some(&bar));
     app.setWindowsMenu(Some(&window_menu));
+    app.setServicesMenu(Some(&services_menu));
     MenuController { target, app_menu_top, app_submenu }
 }
 
@@ -565,7 +579,7 @@ use objc2_app_kit::{
     NSVisualEffectView, NSWindow, NSWindowButton, NSWindowOcclusionState, NSWindowOrderingMode, NSWindowStyleMask,
 };
 use objc2_foundation::{NSDictionary, NSError, NSPoint, NSRect, NSSize};
-use objc2_foundation::NSNumber;
+use objc2_foundation::{NSNumber, NSUserDefaults};
 use objc2_web_kit::{WKContentMode, WKSnapshotConfiguration, WKWebView};
 use tao::platform::macos::WindowExtMacOS;
 use tao::window::Window;
@@ -588,6 +602,34 @@ fn observe(target: &MenuTarget, action: Sel, name: &str) {
         let center: *mut AnyObject = msg_send![objc2::class!(NSNotificationCenter), defaultCenter];
         if let Some(center) = center.as_ref() {
             let _: () = msg_send![center, addObserver: target, selector: action, name: &*name, object: none];
+        }
+    }
+}
+
+/// [`observe`] for a notification that `NSWorkspace` posts to its own center instead of the default one.
+fn observe_workspace(target: &MenuTarget, action: Sel, name: &str) {
+    let name = NSString::from_str(name);
+    let none: Option<&AnyObject> = None;
+    let center = objc2_app_kit::NSWorkspace::sharedWorkspace().notificationCenter();
+    unsafe {
+        let _: () = msg_send![&*center, addObserver: target, selector: action, name: &*name, object: none];
+    }
+}
+
+/// Post [`UserEvent::DisplayOptions`] whenever Low Power Mode goes on or off. Foundation posts that notification on
+/// whichever thread noticed, so the observer is a block on the main queue rather than a selector on the main-thread-only
+/// [`MenuTarget`]. The notification center keeps the observer (and the block) for the life of the app.
+fn observe_power_state(proxy: EventLoopProxy<UserEvent>) {
+    let block = block2::RcBlock::new(move |_note: std::ptr::NonNull<AnyObject>| {
+        let _ = proxy.send_event(UserEvent::DisplayOptions);
+    });
+    let name = NSString::from_str("NSProcessInfoPowerStateDidChangeNotification");
+    let none: Option<&AnyObject> = None;
+    unsafe {
+        let center: *mut AnyObject = msg_send![objc2::class!(NSNotificationCenter), defaultCenter];
+        let queue: *mut AnyObject = msg_send![objc2::class!(NSOperationQueue), mainQueue];
+        if let (Some(center), Some(queue)) = (center.as_ref(), queue.as_ref()) {
+            let _observer: *mut AnyObject = msg_send![center, addObserverForName: &*name, object: none, queue: queue, usingBlock: &*block];
         }
     }
 }
@@ -623,11 +665,12 @@ pub fn focus_window(window: &Window) {
     }
 }
 
-/// The window as glass: an `NSVisualEffectView` (`Popover` material, behind-window blending, active state following
-/// the window's appearance) under the transparent shell webview. `Popover` gives airy behind-window vibrancy in both
-/// light and dark modes (much clearer than `UnderWindowBackground` or `Sidebar`'s heavier fill), and `Active` keeps
-/// the glass live when another window has focus; System Reduce Transparency is still honoured by AppKit. Tagged with
-/// [`VIBRANCY_ID`], so native Liquid Glass can find it with [`vibrancy_view`] and hide it while it is on.
+/// The window as glass: an `NSVisualEffectView` (`Popover` material, behind-window blending, always in the active
+/// state) under the transparent shell webview. `Popover` gives airy behind-window vibrancy in both light and dark
+/// modes (much clearer than `UnderWindowBackground` or `Sidebar`'s heavier fill), and `Active` keeps the glass live
+/// when another window has focus; System Reduce Transparency is still honoured by AppKit, and Low Power Mode hides
+/// the view for a solid window ([`set_forced_glass`]). Tagged with [`VIBRANCY_ID`], so native Liquid Glass can find
+/// it with [`vibrancy_view`] and hide it while it is on.
 pub fn install_vibrancy(window: &Window) {
     let (Some(mtm), Some(win)) = (MainThreadMarker::new(), ns_window(window)) else { return };
     let Some(content) = win.contentView() else { return };
@@ -637,8 +680,80 @@ pub fn install_vibrancy(window: &Window) {
     effect.setState(NSVisualEffectState::Active);
     effect.setAutoresizingMask(NSAutoresizingMaskOptions::ViewWidthSizable | NSAutoresizingMaskOptions::ViewHeightSizable);
     effect.setIdentifier(Some(ns_string!(VIBRANCY_ID)));
+    // A window opened under Low Power Mode starts solid, with no blur to pay for before its shell first reports in.
+    effect.setHidden(crate::engine_warmup::low_power_mode());
     // Below every other subview (the shell webview and the pages).
     content.addSubview_positioned_relativeTo(&effect, NSWindowOrderingMode::Below, None);
+    match_backing_to_shadow(win);
+}
+
+/// Alpha of a transparent window's background: all but clear while it casts a system shadow, fully clear otherwise.
+const fn backing_alpha(has_shadow: bool) -> f64 {
+    if has_shadow { 0.01 } else { 0.0 }
+}
+
+/// Give a transparent window a background that is not quite clear while it has a system shadow: with a fully clear
+/// one AppKit can leave a visible gap between the shadow and the content. Windows without a shadow (the notch island,
+/// a window under Liquid Glass) stay fully clear. Under Low Power Mode a glass window (one with a vibrancy view) gets
+/// the system's solid window colour instead: nothing behind it is blurred then, and nothing should show through. Call
+/// again whenever the window's shadow is turned on or off, and when Low Power Mode changes.
+pub fn match_backing_to_shadow(win: &NSWindow) {
+    if win.isOpaque() {
+        return;
+    }
+    let solid = crate::engine_warmup::low_power_mode() && win.contentView().is_some_and(|c| vibrancy_view(&c).is_some());
+    let colour = if solid { NSColor::windowBackgroundColor() } else { NSColor::clearColor().colorWithAlphaComponent(backing_alpha(win.hasShadow())) };
+    win.setBackgroundColor(Some(&colour));
+}
+
+/// How far the window server blurs what is behind a forced-glass window, in points.
+const FORCED_BLUR_RADIUS: i32 = 30;
+
+/// Keep `window`'s glass while System Reduce Transparency is on (`on`: Settings › Appearance › Reduce transparency is
+/// "Off"), or go back to what AppKit does. AppKit swaps the `NSVisualEffectView` material for a solid fill under that
+/// system setting, so the view is hidden and the window server blurs behind the window instead ([`set_window_blur`]);
+/// the shell's own tint is all that is painted over it. With the system setting off there is nothing to override: the
+/// material is the glass. `glass_on`: native Liquid Glass has the vibrancy view hidden for its own reasons, so it stays
+/// hidden. Low Power Mode outranks all of it: a live blur behind the window is paid for on every frame, so there is
+/// neither material nor forced blur then and the window's background turns solid ([`match_backing_to_shadow`]). The
+/// caller asks again when the system's display options or Low Power Mode change and when the window becomes key.
+pub fn set_forced_glass(window: &Window, on: bool, glass_on: bool) {
+    let Some(win) = ns_window(window) else { return };
+    let Some(view) = win.contentView().and_then(|c| vibrancy_view(&c)) else { return };
+    let low_power = crate::engine_warmup::low_power_mode();
+    // Increase Contrast wins over "Off": it asks for solid surfaces, and macOS turns Reduce Transparency on with it.
+    let workspace = objc2_app_kit::NSWorkspace::sharedWorkspace();
+    let force = on
+        && !low_power
+        && workspace.accessibilityDisplayShouldReduceTransparency()
+        && !workspace.accessibilityDisplayShouldIncreaseContrast();
+    // Only hide the material once the blur is really on, so a miss leaves the solid fallback and not a bare window.
+    let blurred = set_window_blur(win, if force { FORCED_BLUR_RADIUS } else { 0 });
+    let hidden = glass_on || low_power || (force && blurred);
+    if view.isHidden() != hidden {
+        view.setHidden(hidden);
+        win.invalidateShadow();
+    }
+    match_backing_to_shadow(win);
+}
+
+/// Ask the window server to blur what is behind `win`. `CGSSetWindowBackgroundBlurRadius` is private API, so both
+/// symbols are looked up at run time; false when either is missing or the call fails, and nothing has changed then.
+fn set_window_blur(win: &NSWindow, radius: i32) -> bool {
+    type Connection = unsafe extern "C" fn() -> i32;
+    type SetBlur = unsafe extern "C" fn(i32, i32, i32) -> i32;
+    // SAFETY: the names are NUL-terminated literals; each pointer is checked before it is called, with the signatures
+    // these two functions have had since macOS 10.5 (connection id, window number, radius; a `CGError` back).
+    unsafe {
+        let connection = libc::dlsym(libc::RTLD_DEFAULT, c"CGSDefaultConnectionForThread".as_ptr());
+        let set_blur = libc::dlsym(libc::RTLD_DEFAULT, c"CGSSetWindowBackgroundBlurRadius".as_ptr());
+        if connection.is_null() || set_blur.is_null() {
+            return false;
+        }
+        let connection = std::mem::transmute::<*mut libc::c_void, Connection>(connection);
+        let set_blur = std::mem::transmute::<*mut libc::c_void, SetBlur>(set_blur);
+        set_blur(connection(), win.windowNumber() as i32, radius) == 0
+    }
 }
 
 /// The identifier [`install_vibrancy`] gives its view.
@@ -653,6 +768,48 @@ pub fn vibrancy_view(content: &NSView) -> Option<Retained<NSView>> {
 /// reaches the top edge).
 pub fn is_full_screen(window: &Window) -> bool {
     ns_window(window).is_some_and(|win| win.styleMask().contains(NSWindowStyleMask::FullScreen))
+}
+
+/// What a double click on a title bar does, per System Settings → Desktop & Dock → "Double-click a window's title
+/// bar to".
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TitleDoubleClick {
+    Zoom,
+    Minimize,
+    Nothing,
+}
+
+/// The action for the global default `AppleActionOnDoubleClick` (`"Maximize"`, `"Minimize"` or `"None"`), falling
+/// back to the older boolean `AppleMiniaturizeOnDoubleClick`, then to AppKit's own default: zoom.
+fn title_double_click_from(action: Option<&str>, miniaturize: bool) -> TitleDoubleClick {
+    match action {
+        Some("Minimize") => TitleDoubleClick::Minimize,
+        Some("None") => TitleDoubleClick::Nothing,
+        Some(_) => TitleDoubleClick::Zoom,
+        None if miniaturize => TitleDoubleClick::Minimize,
+        None => TitleDoubleClick::Zoom,
+    }
+}
+
+/// The user's title-bar double-click setting, read fresh on every double click (it can change while Mini runs).
+pub fn title_double_click() -> TitleDoubleClick {
+    let defaults = NSUserDefaults::standardUserDefaults();
+    let action = defaults.stringForKey(&NSString::from_str("AppleActionOnDoubleClick")).map(|s| s.to_string());
+    let miniaturize = defaults.boolForKey(&NSString::from_str("AppleMiniaturizeOnDoubleClick"));
+    title_double_click_from(action.as_deref(), miniaturize)
+}
+
+/// Turn off AppKit's autofill heuristic controller for this app, which other apps with custom text input report
+/// makes typing lag on macOS 26. Registered (not set), so a value the user or an admin sets explicitly still wins
+/// and nothing is written to disk. Call before the event loop runs, so it is in place before launch finishes.
+pub fn register_launch_defaults() {
+    // Unmeasured for WKWebView: Mini has no reproduction of the lag; this follows the reports from native text views.
+    let key = NSString::from_str("NSAutoFillHeuristicControllerEnabled");
+    let off = NSNumber::new_bool(false);
+    let value: &AnyObject = &off;
+    let defaults = NSDictionary::from_slices(&[&*key], &[value]);
+    // SAFETY: every value is an NSNumber, a property-list type, which is all `registerDefaults:` accepts.
+    unsafe { NSUserDefaults::standardUserDefaults().registerDefaults(&defaults) };
 }
 
 /// Put the traffic lights on the sidebar's first row (`pop`: on a pop-out's slim title bar): grow the title bar
@@ -1202,6 +1359,21 @@ pub fn switch_off_script_clipboard(view: &wry::WebView) -> EngineClipboard {
 mod tests {
     use super::*;
     use objc2::AnyThread as _;
+
+    #[test]
+    fn title_double_click_follows_the_user_default() {
+        assert_eq!(title_double_click_from(Some("Minimize"), false), TitleDoubleClick::Minimize);
+        assert_eq!(title_double_click_from(Some("Maximize"), true), TitleDoubleClick::Zoom);
+        assert_eq!(title_double_click_from(Some("None"), true), TitleDoubleClick::Nothing);
+        assert_eq!(title_double_click_from(None, true), TitleDoubleClick::Minimize);
+        assert_eq!(title_double_click_from(None, false), TitleDoubleClick::Zoom);
+    }
+
+    #[test]
+    fn only_a_shadowed_window_gets_a_near_clear_backing() {
+        assert_eq!(backing_alpha(true), 0.01);
+        assert_eq!(backing_alpha(false), 0.0);
+    }
 
     /// A 1×1 8-bit grey uncompressed TIFF (little-endian), as WebKit's image would hand over.
     fn tiny_tiff() -> Vec<u8> {

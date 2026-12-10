@@ -216,6 +216,13 @@ mq?.addEventListener?.("change", (e) => { systemDark.value = e.matches; });
 /** The system's own mode now: what "System" shows. */
 export const systemTheme = (): "light" | "dark" => (systemDark.peek() ? "dark" : "light");
 export const resolvedTheme = computed<"light" | "dark">(() => (themePref.value === "system" ? (systemDark.value ? "dark" : "light") : themePref.value));
+/**
+ * The appearance the desktop window is told (`{type:"window", op:"appearance"}`). On Linux "System" is sent as such: the
+ * host then follows the desktop's own light/dark preference, and WebKitGTK's `prefers-color-scheme` follows the GTK
+ * setting the host writes, so sending the resolved mode would pin the window to it and "System" could never change again.
+ */
+export const desktopAppearance = computed<ThemePref>(() =>
+  themePref.value === "system" && (window as Window & { __MINI__?: { platform?: string } }).__MINI__?.platform === "linux" ? "system" : resolvedTheme.value);
 
 export function setTheme(pref: ThemePref) {
   crossfade(() => { themePref.value = pref; }); // light to dark is a fade of the whole window, not a flash (state/crossfade.ts)

@@ -34,6 +34,7 @@ describe("parseTextScale, parseDensity, parseTransparency", () => {
     expect(parseDensity(null)).toBeNull();
     for (const bad of ["comfortable", "COMPACT", "", 1, undefined]) expect(parseDensity(bad), String(bad)).toBeUndefined();
     expect(parseTransparency("reduced")).toBe("reduced");
+    expect(parseTransparency("full")).toBe("full");
     expect(parseTransparency(null)).toBeNull();
     for (const bad of ["system", "on", "", 1, undefined]) expect(parseTransparency(bad), String(bad)).toBeUndefined();
   });

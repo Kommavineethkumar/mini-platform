@@ -1113,9 +1113,10 @@ button.todo-strip:hover { background: var(--hover); }
 }
 /* Where transparency is reduced or cannot be drawn, the glass is the solid surface the kit's own glass becomes. */
 :root[data-transparency="reduced"] .ag-hero { --hero-glass: var(--sheet); --hero-glass-filter: none; --hero-chip: var(--raised); }
+/* Mini's Reduce transparency "Off" (data-transparency="full") cancels the system's request; the zero-specificity :where() guard leaves the cascade as it was. */
 @media (prefers-reduced-transparency: reduce) {
-  :root.dark:not([data-transparency="reduced"]) .ag-hero { --hero-glass: rgba(12,14,10,.74); --hero-glass-filter: none; --hero-chip: rgba(14,17,12,.72); }
-  :root:not(.dark) .ag-hero { --hero-glass: var(--sheet); --hero-glass-filter: none; --hero-chip: var(--raised); }
+  :root.dark:not([data-transparency="reduced"]):where(:not([data-transparency="full"])) .ag-hero { --hero-glass: rgba(12,14,10,.74); --hero-glass-filter: none; --hero-chip: rgba(14,17,12,.72); }
+  :root:not(.dark):where(:not([data-transparency="full"])) .ag-hero { --hero-glass: var(--sheet); --hero-glass-filter: none; --hero-chip: var(--raised); }
 }
 @media (prefers-contrast: more), (forced-colors: active) {
   :root .ag-hero { --hero-glass: var(--sheet); --hero-glass-filter: none; --hero-chip: var(--raised); }
@@ -1130,7 +1131,11 @@ button.todo-strip:hover { background: var(--hover); }
 
 /* Thread cushions turn solid wherever the hero's glass does. */
 :root[data-transparency="reduced"] .ag-art-thread { --cushion: var(--ground); --cushion-raised: var(--raised); --cushion-filter: none; }
-@media (prefers-reduced-transparency: reduce), (prefers-contrast: more), (forced-colors: active) {
+/* Two blocks with the same declarations: only the system's Reduce Transparency yields to Mini's "Off". Keep them in step. */
+@media (prefers-reduced-transparency: reduce) {
+  :root:where(:not([data-transparency="full"])) .ag-art-thread { --cushion: var(--ground); --cushion-raised: var(--raised); --cushion-filter: none; }
+}
+@media (prefers-contrast: more), (forced-colors: active) {
   :root .ag-art-thread { --cushion: var(--ground); --cushion-raised: var(--raised); --cushion-filter: none; }
 }
 @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {

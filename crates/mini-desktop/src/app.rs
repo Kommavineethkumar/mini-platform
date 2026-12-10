@@ -33,6 +33,10 @@ const TICK: Duration = Duration::from_millis(500);
 /// always waited for). Every window is already off screen by then.
 const HOST_STOP_WAIT: Duration = Duration::from_secs(3);
 const RUNTIME_STOP_WAIT: Duration = Duration::from_secs(1);
+/// The longest a quit may take, from its first step: past it the process ends with whatever teardown is left. Above
+/// the bounded waits (the 2 s state flush, [`HOST_STOP_WAIT`], [`RUNTIME_STOP_WAIT`]); it catches only an unbounded
+/// step (a view or window that never closes), so an exit can never hang.
+const QUIT_DEADLINE: Duration = Duration::from_secs(10);
 /// How often the host is asked, with no event, whether apps that own pages are still allowed to. A fallback: the janitor
 /// checks at once after `apps.changed`, a revoked grant or a policy change (`cap::janitor_wakes`), and a page of such an
 /// app can do nothing through the host meanwhile anyway.
@@ -258,6 +262,10 @@ pub(crate) enum UserEvent {
     /// it re-decides its timers; an activation also looks at the clipboard.
     #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     Screen { activated: bool },
+    /// macOS: an accessibility display option (Reduce Transparency, Increase Contrast) changed in System Settings, or
+    /// Low Power Mode went on or off.
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+    DisplayOptions,
     Quit,
 }
 
@@ -430,6 +438,14 @@ fn run_inner(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnce(R
         }
     }
 
+    #[cfg(target_os = "macos")]
+    crate::macos::register_launch_defaults();
+    // Linux: Wayland or X11 for this start, chosen before GTK reads GDK_BACKEND (two Wayland starts in a row that
+    // never got a window up fall back to XWayland). The profile path is kept for the "start worked" call below.
+    #[cfg(target_os = "linux")]
+    let linux_profile = profile.clone();
+    #[cfg(target_os = "linux")]
+    let _ = crate::linux_display::prepare(&linux_profile);
     // The event loop first: on Linux it initialises GTK, which the web contexts need.
     let mut event_loop: EventLoop<UserEvent> = EventLoopBuilder::<UserEvent>::with_user_event().build();
     #[cfg(target_os = "macos")]
@@ -499,9 +515,10 @@ fn run_inner(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnce(R
         wb = wb.with_transparent(true);
     }
     // Windows: the native title bar and frame stay (opaque, dark when the shell is). A Mica or Acrylic backdrop
-    // is opt-in (`MINI_WINDOWS_BACKDROP=mica|acrylic`) and needs a transparent window.
+    // is opt-in (Settings › Appearance, saved for this start; `MINI_WINDOWS_BACKDROP=none|mica|acrylic` overrides it)
+    // and needs a window created transparent, so a change waits for the next start.
     #[cfg(windows)]
-    let wanted_backdrop = crate::win::Backdrop::from_env();
+    let wanted_backdrop = crate::win::wanted_backdrop(&profile);
     #[cfg(windows)]
     if wanted_backdrop != crate::win::Backdrop::None {
         wb = wb.with_transparent(true);
@@ -590,6 +607,18 @@ fn run_inner(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnce(R
                             w.set_maximized(!w.is_maximized());
                         }
                     }
+                    InCallback::TitleDoubleClick => {
+                        if let Some(w) = window.upgrade() {
+                            #[cfg(target_os = "macos")]
+                            match crate::macos::title_double_click() {
+                                crate::macos::TitleDoubleClick::Zoom => w.set_maximized(!w.is_maximized()),
+                                crate::macos::TitleDoubleClick::Minimize => w.set_minimized(true),
+                                crate::macos::TitleDoubleClick::Nothing => {}
+                            }
+                            #[cfg(not(target_os = "macos"))]
+                            w.set_maximized(!w.is_maximized());
+                        }
+                    }
                     InCallback::StartDrag => {
                         if let Some(w) = window.upgrade() {
                             let _ = w.drag_window();
@@ -651,6 +680,8 @@ fn run_inner(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnce(R
             ground: crate::window_state::Ground::load(&profile),
             #[cfg(windows)]
             backdrop,
+            #[cfg(windows)]
+            backdrop_wanted: wanted_backdrop,
         },
         registry.clone(),
         sink_dyn,
@@ -662,6 +693,10 @@ fn run_inner(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnce(R
         window.set_visible(true);
         since("window shown");
     }
+    // GTK, the window and the shell view all came up, so this start counts as one that worked. A background launch
+    // shows no window but got just as far, and must not count towards the XWayland fall back.
+    #[cfg(target_os = "linux")]
+    crate::linux_display::window_up(&linux_profile);
 
     {
         let shell_token = running.shell_token.clone();
@@ -823,12 +858,14 @@ fn run_inner(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnce(R
                         ShellIpc::Viewport { w, h } => native.set_viewport(&win, w, h),
                         ShellIpc::Glass(g) => native.glass(&win, g),
                         ShellIpc::Window(WindowOp::Appearance(a)) => native.set_appearance(&win, a),
+                        ShellIpc::Window(WindowOp::ForceGlass(on)) => native.set_forced_glass(on),
                         // Only the main window's ground is the next start's first frame.
                         ShellIpc::Window(WindowOp::Ground { rgb, dark }) => {
                             if win == crate::registry::MAIN_WINDOW {
                                 crate::window_state::Ground { rgb, dark }.save_with(&profile, native.saver());
                             }
                         }
+                        ShellIpc::Window(WindowOp::Backdrop(choice)) => native.backdrop(&win, choice, &profile),
                         // A pop-out closes alone, with its view and its pages (the main window's close is handled where the message arrives).
                         ShellIpc::Window(WindowOp::Close) => {
                             if native.is_aux(&win) {
@@ -1276,6 +1313,7 @@ fn run_inner(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnce(R
                     tracing::debug!(timer_wakes = n, secs = over.as_secs(), "main-thread timer wake-ups");
                 }
             }
+            Event::UserEvent(UserEvent::DisplayOptions) => native.display_options_changed(),
             Event::UserEvent(UserEvent::Screen { activated }) => {
                 if activated {
                     native.poll_clipboard_now();
@@ -1450,6 +1488,13 @@ impl Finisher {
         self.done = true;
         let start = Instant::now();
         self.quit_at = Some(start);
+        // The safety net: if teardown stalls, the process still ends. The window-state files were flushed (or given
+        // up on) well before the deadline.
+        let _ = std::thread::Builder::new().name("mini-quit-deadline".into()).spawn(|| {
+            std::thread::sleep(QUIT_DEADLINE);
+            tracing::warn!(secs = QUIT_DEADLINE.as_secs(), "quit: teardown overran its deadline; exiting now");
+            std::process::exit(0);
+        });
         // Off screen first: what follows (closing views, the state flush, the host stop) can take seconds.
         native.hide_for_quit();
         tracing::info!(ms = start.elapsed().as_millis() as u64, "quit: windows hidden");

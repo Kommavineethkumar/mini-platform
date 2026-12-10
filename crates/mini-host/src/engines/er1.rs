@@ -184,8 +184,7 @@ fn run_powershell(publisher: &str, exe: &Path) -> std::io::Result<CheckOut> {
 /// this platform) passes; a pin that does not match is an error with a sentence for the person. Checked once per
 /// program per run.
 pub fn verify_signer(team_id: Option<&str>, publisher: Option<&str>, exe: &Path) -> Result<(), String> {
-    let os = if cfg!(target_os = "macos") { super::launchcheck::Os::Mac } else if cfg!(windows) { super::launchcheck::Os::Windows } else { super::launchcheck::Os::Linux };
-    verify_signer_with(os, team_id, publisher, exe, &|tool, args| match tool {
+    verify_signer_with(crate::os::Os::current(), team_id, publisher, exe, &|tool, args| match tool {
         "codesign" => run_codesign(args),
         _ => run_powershell(publisher.unwrap_or_default(), exe),
     })

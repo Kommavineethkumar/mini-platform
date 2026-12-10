@@ -25,6 +25,7 @@ pub mod glance;
 pub mod island;
 pub mod glass;
 pub mod ipc;
+pub mod linux_display; // Linux: Wayland or X11 for this start, and the fall back to XWayland after failed Wayland starts
 pub mod login;
 pub mod magnet;
 pub mod memory_pressure;
@@ -57,6 +58,8 @@ mod auto_gtk;
 mod lift_gtk;
 #[cfg(target_os = "linux")]
 mod gtk_cookies;
+#[cfg(target_os = "linux")]
+mod gtk_appearance;
 #[cfg(windows)]
 mod auto_win;
 #[cfg(windows)]

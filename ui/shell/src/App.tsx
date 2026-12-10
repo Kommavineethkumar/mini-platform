@@ -1,10 +1,11 @@
 import { useEffect } from "preact/hooks";
 import { Button, Icon } from "@mini/kit";
 import { lazyComponent } from "./frame/lazy";
-import { boot, firstRun, init, isAuxiliaryWindow, isIslandWindow, isMenubarWindow, isPaletteWindow, isRuntimeWindow, resolvedTheme } from "./state/store";
+import { boot, firstRun, init, isAuxiliaryWindow, isIslandWindow, isMenubarWindow, isPaletteWindow, isRuntimeWindow, desktopAppearance, resolvedTheme } from "./state/store";
 import { useLockScreen } from "./frame/LockScreen";
 import { postDesktop } from "./state/popWindows";
 import { themePackPref } from "./state/themePack";
+import { transparencyPref } from "./state/appearance";
 import { groundHex } from "./state/ground";
 import { PREVIEW } from "./state/packPreview";
 import { loadWindowModule, windowModule, windowModuleError } from "./windowModule";
@@ -63,8 +64,12 @@ export function App() {
   }, []);
   const b = boot.value;
   useEffect(() => {
-    if (isAuxiliaryWindow) postDesktop({ type: "window", op: "appearance", value: resolvedTheme.value });
-  }, [resolvedTheme.value]);
+    if (isAuxiliaryWindow) postDesktop({ type: "window", op: "appearance", value: desktopAppearance.value });
+  }, [desktopAppearance.value]);
+  // Reduce transparency "Off": the desktop keeps the window's glass under the system's own Reduce Transparency. Every
+  // window says so (the choice is one per profile), so a window opened later is covered by its own shell.
+  const forceGlass = transparencyPref.value === "full";
+  useEffect(() => { postDesktop({ type: "window", op: "forceGlass", value: forceGlass }); }, [forceGlass]);
   // The main window tells the desktop app the stage's ground (the pack's, in this scheme), which it keeps for the next
   // start: the window and its web view are that colour before the page loads (crates/mini-desktop window_state::Ground).
   useEffect(() => {

@@ -5,6 +5,11 @@ name: ci
 # runs them, plus the tests of the repository's own tools (`pnpm test:tools`). They run one by one so each shows its
 # own result, and every check runs even after another fails.
 #
+# The window crate (mini-desktop) has code that exists on one platform only (AppKit, GTK and WebKitGTK, Win32 and
+# WebView2), and it cannot be cross-checked from one machine: third-party build scripts stop a cross-target
+# `cargo check` first. So it is also compiled, linted and unit-tested on a macOS and a Windows runner; the Linux
+# runner above already does the same for Linux.
+#
 # The full build on macOS, Linux and Windows, the macOS merge gate with end-to-end scripts and the Portal drills are
 # in build.yml, started by hand: they cost hours of runner time per run.
 on:
@@ -98,9 +103,77 @@ jobs:
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: pnpm lint
 
+      # The ratchet's clippy run compiles this too; on its own it shows the Linux (GTK, WebKitGTK) result whatever
+      # the Biome counts did, beside the macOS and Windows results of the job below.
+      - name: Window crate compiles
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: cargo check -p mini-desktop --all-targets --locked
+
       - name: Rust tests (every crate but the window)
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: cargo test --workspace --locked --exclude mini-desktop
+
+      # The window crate's unit tests need no display: cookie conversion, the IPC nonce, URL policy, geometry.
+      - name: Window crate unit tests
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: cargo test -p mini-desktop --lib --locked
+
+  # The window crate on the two platforms the Linux runner cannot compile for. Only that crate and what it depends on:
+  # no JavaScript tests, no other crate's tests, no release build, no window on screen (those stay in build.yml).
+  desktop:
+    name: Window crate (${{ matrix.name }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: macOS
+            os: macos-15
+          - name: Windows
+            os: windows-2022
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Disable Windows Defender
+        if: runner.os == 'Windows'
+        run: powershell -Command "Set-MpPreference -DisableRealtimeMonitoring \$true -ExclusionPath 'C:\', 'D:\'" || true
+
+      # pnpm's version comes from "packageManager" in package.json.
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      # The Rust version pinned in rust-toolchain.toml, with clippy and rustfmt.
+      - uses: ./.github/actions/rust-toolchain
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: JavaScript dependencies
+        id: deps
+        run: pnpm install --frozen-lockfile
+
+      # The window crate depends on mini-host, whose build script embeds the built shell and apps.
+      - name: Build the UI, SDK and apps
+        id: build
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: pnpm build
+
+      - name: Window crate compiles
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: cargo check -p mini-desktop --all-targets --locked
+
+      # As the lint ratchet treats clippy off its baseline: it must build and exit 0, and warnings are not errors
+      # (the per-lint counts in tools/lint-baseline.json cover the whole workspace and are compared by `pnpm lint`).
+      - name: Window crate clippy
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: cargo clippy -p mini-desktop --all-targets --no-deps --locked
 
       # The window crate's unit tests need no display: cookie conversion, the IPC nonce, URL policy, geometry.
       - name: Window crate unit tests

@@ -824,9 +824,10 @@ export type BridgeMessage =
   // `init` when "more" and on every change; the SDK sets or removes `data-contrast="more"` on the root. Older shells never send it.
   | { mini: 1; type: "contrast"; contrast: "more" | null }
   // shell → app frames (never native pages): Text size as a multiplier (0.75-1.6, null for the design size), Compact density
-  // and Reduce transparency (null for comfortable and for following the system). Sent after `init` when any is not the
+  // and Reduce transparency (null for comfortable and for following the system; "full" keeps translucency even when the
+  // system asks for less, and SDKs from before it ignore that value). Sent after `init` when any is not the
   // default and on every change; the SDK writes `--text-scale`, `data-density` and `data-transparency` on the root.
-  | { mini: 1; type: "appearance"; textScale: number | null; density: "compact" | null; transparency: "reduced" | null }
+  | { mini: 1; type: "appearance"; textScale: number | null; density: "compact" | null; transparency: "reduced" | "full" | null }
   // shell → app frames (never native pages): the tokens of the theme pack chosen in Mini, for the current theme, or null for
   // Mini's own colours. Sent after `init` when a pack is on and on every change; each message replaces the last. The SDK keeps
   // only kit surface, text and radius names and a pack's own `x-` names, with plain colours and px lengths. Older shells never send it.
