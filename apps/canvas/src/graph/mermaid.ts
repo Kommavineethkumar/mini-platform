@@ -613,8 +613,9 @@ const MIND_SHAPES: [string, string, NodeShape][] = [
 
 /**
  * Read a Mermaid mind map: one node a line, nested by indentation. Ids are given
- * afresh (m1, m2, … in order), since a mind map's own ids are optional. Icons and
- * classes are skipped. A second top-level line hangs from the root.
+ * afresh (m1, m2, … in order), since a mind map's own ids are optional. Icons are
+ * skipped; a `:::class` line sets the colour of the node above it when one of its
+ * names is a theme colour, and any other class is skipped. A second top-level line hangs from the root.
  */
 export function parseMindmap(src: string): MermaidResult<TreeNode> {
   if (typeof src !== "string") return { ok: false, error: "not text", line: 0 };
@@ -627,10 +628,18 @@ export function parseMindmap(src: string): MermaidResult<TreeNode> {
   const warn = (line: number, message: string) => { if (warnings.length < MAX_WARNINGS) warnings.push({ line, message }); };
   const path: { indent: number; node: TreeNode }[] = [];
   let count = 0;
+  let last: TreeNode | undefined;
   for (let i = head.index + 1; i < ls.length; i++) {
     const raw = ls[i];
     const text = raw.trim();
-    if (!text || text.startsWith("%%") || text.startsWith("::")) continue;
+    if (!text || text.startsWith("%%")) continue;
+    if (text.startsWith(":::")) {
+      // A class line decorates the node above it; the first name that is a theme colour is its colour.
+      const color = text.slice(3).split(/\s+/).find((c): c is GraphColor => (GRAPH_COLORS as readonly string[]).includes(c));
+      if (last && color) last.color = color;
+      continue;
+    }
+    if (text.startsWith("::")) continue;
     let indent = 0;
     while (indent < raw.length && SPACE.test(raw[indent])) indent++;
 
@@ -647,6 +656,7 @@ export function parseMindmap(src: string): MermaidResult<TreeNode> {
     if (++count > MAX_NODES) return { ok: false, error: "too many nodes", line: i + 1 };
     const node: TreeNode = { id: `m${count}`, label: decodeLabel(label), children: [] };
     if (shape) node.shape = shape;
+    last = node;
 
     if (!path.length) { path.push({ indent, node }); continue; }
     while (path.length > 1 && path[path.length - 1].indent >= indent) path.pop();
@@ -669,9 +679,11 @@ const MIND_TEXT: Partial<Record<NodeShape, [string, string]>> = {
 const PLAIN = /^[\p{L}\p{N}][\p{L}\p{N} .,'!?-]*$/u;
 
 /**
- * Write a tree as a Mermaid mind map. Ids, colours, sizes, sides and collapse are
- * not part of the format and are dropped; a diamond or cylinder is written as a
- * box, and a node with no shape whose label needs quoting becomes a box too.
+ * Write a tree as a Mermaid mind map. A colour is a `:::name` line under its node, the theme colour's own name: the
+ * format has no `classDef`, so a renderer that does not know the class draws the node as it would without it, and
+ * `parseMindmap` reads the name back. Ids, sizes, sides and collapse are not part of the format and are dropped, and
+ * so are a diamond's and a cylinder's outlines (written as a box): `mindmapLosses` counts all of it. A node with no
+ * shape whose label needs quoting becomes a box too.
  */
 export function serializeMindmap(tree: TreeNode): string {
   const out = ["mindmap"];
@@ -683,7 +695,44 @@ export function serializeMindmap(tree: TreeNode): string {
     const plain = !shape && PLAIN.test(n.label) && n.label === n.label.trim();
     const [open, close] = MIND_TEXT[shape ?? "rect"] ?? ["[", "]"];
     out.push(plain ? pad + n.label : `${pad}${open}${quote(n.label || " ")}${close}`);
+    if (n.color && (GRAPH_COLORS as readonly string[]).includes(n.color)) out.push(`${pad}:::${n.color}`);
     for (let i = n.children.length - 1; i >= 0; i--) stack.push([n.children[i], depth + 1]);
   }
   return `${out.join("\n")}\n`;
+}
+
+/** What `serializeMindmap` leaves out of a tree, each a count of nodes. */
+export interface MindmapLosses {
+  /** A diamond or cylinder, written as a box. */
+  shapes: number;
+  /** Nodes with a size of their own. */
+  sizes: number;
+  /** Collapsed nodes: their children are written, the fold is not. */
+  folded: number;
+  /** Nodes placed on a side of the root. */
+  sides: number;
+}
+
+export function mindmapLosses(tree: TreeNode): MindmapLosses {
+  const l: MindmapLosses = { shapes: 0, sizes: 0, folded: 0, sides: 0 };
+  const stack = [tree];
+  for (let n = stack.pop(); n; n = stack.pop()) {
+    if (n.shape === "diamond" || n.shape === "cylinder") l.shapes++;
+    if (n.size) l.sizes++;
+    if (n.collapsed) l.folded++;
+    if (n.side) l.sides++;
+    stack.push(...n.children);
+  }
+  return l;
+}
+
+/** The words for `mindmapLosses` ("2 sizes not kept, 1 folded branch not kept"), or "" when nothing was lost. */
+export function mindmapLossWords(l: MindmapLosses): string {
+  const n = (count: number, one: string, many: string) => (count ? [`${count} ${count === 1 ? one : many}`] : []);
+  return [
+    ...n(l.shapes, "shape written as a box", "shapes written as boxes"),
+    ...n(l.sizes, "size not kept", "sizes not kept"),
+    ...n(l.folded, "folded branch not kept", "folded branches not kept"),
+    ...n(l.sides, "branch side not kept", "branch sides not kept"),
+  ].join(", ");
 }

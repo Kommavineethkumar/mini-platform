@@ -4,7 +4,7 @@
 import { graphCost, graphToBoard, treeCost, treeToBoard, boardToGraph, type BoardTarget, type PlaceResult, type Skipped } from "./graphBoard";
 import { mermaidKind, parseFlowchart, parseMindmap, serializeFlowchart, type MermaidWarning } from "./graph/mermaid";
 import type { Graph, TreeNode } from "./graph/types";
-import type { Doc, ShapeId, Tree } from "./model";
+import { isBox, type Doc, type ShapeId, type Tree } from "./model";
 
 /** What a diagram adds to the board. */
 export interface Cost { nodes: number; groups: number; edges: number; total: number }
@@ -53,12 +53,17 @@ export interface MermaidCopy {
   /** Shapes written as nodes. */
   nodes: number;
   skipped: Skipped;
+  /** What a flowchart cannot say of the shapes written, each a count: mind map branches that were folded (written open). */
+  lost: { folded: number };
 }
 
 /** These shapes as a Mermaid flowchart; the whole board when `selection` is empty. */
 export function boardMermaid(doc: Doc, tree: Tree, selection: readonly ShapeId[]): MermaidCopy {
-  const { graph, skipped } = boardToGraph(doc, tree, selection.length ? selection : tree.order);
-  return { text: graph.nodes.length ? serializeFlowchart(graph) : null, nodes: graph.nodes.length, skipped };
+  const { graph, ids, skipped } = boardToGraph(doc, tree, selection.length ? selection : tree.order);
+  const nodes = new Set(graph.nodes.map((n) => n.id));
+  let folded = 0;
+  for (const [id, name] of ids) { const s = doc.get(id); if (nodes.has(name) && isBox(s) && s.mind?.folded === true) folded++; }
+  return { text: graph.nodes.length ? serializeFlowchart(graph) : null, nodes: graph.nodes.length, skipped, lost: { folded } };
 }
 
 /** What a copy says once it is done: how much was copied, and what was left out. */
@@ -68,5 +73,6 @@ export function copyWords(copy: MermaidCopy): string {
     ...(copy.skipped.text ? [count(copy.skipped.text, "text shape", "text shapes")] : []),
   ];
   const out = left.length ? ` ${count(copy.skipped.total, "shape was", "shapes were")} left out: ${left.join(" and ")}.` : "";
-  return `Copied ${count(copy.nodes, "shape", "shapes")} as Mermaid.${out}`;
+  const open = copy.lost.folded ? ` ${count(copy.lost.folded, "folded branch was", "folded branches were")} written open.` : "";
+  return `Copied ${count(copy.nodes, "shape", "shapes")} as Mermaid.${out}${open}`;
 }
