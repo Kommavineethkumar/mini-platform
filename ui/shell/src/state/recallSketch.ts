@@ -9,8 +9,8 @@
 // Nothing new is recorded and nothing leaves the device: a result only opens that one view again, beside the pane you are
 // in (state/layoutRecallStore.ts `openRecalledThing`, with Undo). Pure: the sketch form (frame/RecallSketch.tsx) calls it.
 import { whenWindow, type RecallEntry, type RecallRecord, type RecallView, type RecallWhenChip } from "./layoutRecall";
-import { SIDE_WORDS, WANT_WORDS, readBeside, sideFit, sideOf, thingLabel, type BesideSide } from "./recallBeside";
-import { FUZZY_MIN, bestFacet, clueWords, describeWhen, readSureness, readTime, timeFit, viewFacets, viewsOf, wordFit, type TimeSpec } from "./recallMatch";
+import { SIDE_WORDS, WANT_WORDS, readBesideQuery, sideFit, sideOf, thingLabel, type BesideSide } from "./recallBeside";
+import { FUZZY_MIN, bestFacet, describeWhen, timeFit, viewFacets, viewsOf, wordFit, type TimeSpec } from "./recallMatch";
 
 type AppName = (appId: string, recorded: string) => string;
 const keepName: AppName = (_a, r) => r;
@@ -287,17 +287,24 @@ export function weakestSketchClue(r: RecallRecord, s: Sketch, now: number, o: { 
 /**
  * Start a sketch from a typed "beside" clue ("the pdf left of notes yesterday"): the thing on one side, the neighbour on
  * the other (under: the thing in the dock), what it was from the thing's words, and the time. Null when the words name
- * no neighbour that is in the record. How-sure words are read out and set nothing: the sketch starts with maybes.
+ * no neighbour that is in the record. How-sure words typed beside a clue ("the pdf definitely left of notes", "I think
+ * yesterday") seed its level as if S had been pressed: what it was, the neighbour and the time each start sure when typed
+ * so, else as maybes. A neighbour typed only as "beside" stays a maybe, because a sure app in the sketch must stand on the
+ * side drawn and "beside" names no side.
  */
 export function sketchFromQuery(query: string, apps: readonly { id: string; name: string }[], now: number): Sketch | null {
-  const { words: all } = readSureness(clueWords(query));
-  const { time, rest } = readTime(all, now);
-  const clue = readBeside(rest);
-  if (!clue) return null;
+  const read = readBesideQuery(query, now);
+  if (!read) return null;
+  const { clue, time, levels } = read;
   const app = apps.map((x) => ({ x, fit: Math.max(0, ...clue.near.map((w) => Math.max(...x.name.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean).map((n) => wordFit(w, n)), 0))) }))
     .filter((y) => y.fit >= 0.75).sort((p, q) => q.fit - p.fit)[0]?.x;
   if (!app) return null;
   const [thing, cell]: [SketchCell, SketchCell] = clue.side === "right" ? [1, 0] : clue.side === "below" ? [SKETCH_DOCK, 0] : clue.side === "above" ? [0, SKETCH_DOCK] : [0, 1];
   const kind = SKETCH_KINDS.find((k) => clue.thing.some((w) => k.words.includes(w)))?.id;
-  return { thing, near: [{ cell, appId: app.id }], ...(kind ? { kind } : {}), ...(time ? { when: { ...time } } : {}) };
+  const sure = [
+    ...(kind && levels.get("thing") === "sure" ? [sketchKey.kind] : []),
+    ...(clue.side !== "beside" && levels.get("near") === "sure" ? [sketchKey.near(cell)] : []),
+    ...(time && levels.get("time") === "sure" ? [sketchKey.when] : []),
+  ];
+  return { thing, near: [{ cell, appId: app.id }], ...(kind ? { kind } : {}), ...(time ? { when: { ...time } } : {}), ...(sure.length ? { sure } : {}) };
 }

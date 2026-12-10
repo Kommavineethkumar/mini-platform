@@ -1,0 +1,245 @@
+// Stain (Labs, off by default; design hub moonshots.html#stain, "What it needs" 2: the stain travels with the value).
+//
+// A run's stain table ends with its chat. So a page's address the agent wrote into a note, a file or a draft came back clean
+// in a later chat that read that note: the stain was washed by a detour through one of Mini's own apps, with no press. Now
+// the Agent remembers, on this device, each stained value it wrote into Mini (a call that changes something but does not
+// leave Mini), with the page's site and the app it went into. A later run that reads the value back from anywhere in Mini
+// marks it again with the same site, and the card says how it came: "From harbourferries.example, by way of Notes."
+//
+// It only marks more: nothing here makes a value washable, changes a call or loosens what the host asks. Only the value is
+// kept, never the text around it, so a value that came back this way has no page source and offers no Vouch (wash and
+// Swap for… still work). Kept in the Agent's own host storage (`platform.store`: this device only, never synced), per
+// workspace, for 7 days, at most 300 values, oldest first out.
+import { updateKv } from "./store";
+import { MAX_HISTORY_CHARS, MIN_ADDRESS, normalizeStain, sendsOut, toolResultTexts, type StainTable } from "./stain";
+import { amountOf, amountsIn, sameAmount } from "./stain-amount";
+import type { KvStore, ModelMessage, RiskClass } from "./types";
+
+/** The key of the carried values in the Agent's own host storage. */
+export const STAIN_CARRY_KEY = "mini.agent.stainCarried.v1";
+/** The most carried values kept, across workspaces; the oldest goes first. */
+export const MAX_CARRIED = 300;
+/** How long a carried value is remembered after the agent last wrote it into Mini. */
+export const CARRY_KEEP_MS = 7 * 24 * 60 * 60 * 1000;
+/** The longest value kept (the table's values are at most 80 characters on a flag). */
+const MAX_VALUE = 200;
+
+export interface CarriedStain {
+  /** The value as the agent wrote it, normalised. */
+  value: string;
+  /** The site of the page it came from. */
+  origin: string;
+  /** The app it went into ("Notes"). */
+  via: string;
+  /** The workspace the write ran in: a value comes back marked only in its own workspace. */
+  workspace: string;
+  /** When the agent last wrote it into Mini. */
+  at: number;
+}
+
+const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
+const ORIGIN = /^[a-z0-9.-]{1,253}$/;
+const VIA = /^[A-Za-z][A-Za-z0-9 -]{0,39}$/;
+const keyOf = (e: Pick<CarriedStain, "workspace" | "value" | "origin">) => `${e.workspace}\n${e.value.includes("@") ? e.value.toLowerCase() : e.value}\n${e.origin}`;
+
+/** A value worth carrying: not cut short on a card, long enough to mean something, or an amount. */
+function carryable(raw: unknown): string | undefined {
+  // A value cut short on a card ends in "…" (which NFKC would turn into "...").
+  if (typeof raw !== "string" || raw.trimEnd().endsWith("…")) return undefined;
+  const v = normalizeStain(raw);
+  if (!v || v.length > MAX_VALUE) return undefined;
+  return v.length >= MIN_ADDRESS || amountOf(v)?.cur ? v : undefined;
+}
+
+/** Keep only well-formed, unexpired entries, one per value, origin and workspace (the newest), newest last, capped. */
+export function cleanCarried(raw: unknown, now: number): CarriedStain[] {
+  const by = new Map<string, CarriedStain>();
+  for (const e of Array.isArray(raw) ? raw : []) {
+    if (!isRecord(e)) continue;
+    const value = carryable(e.value);
+    const origin = typeof e.origin === "string" ? e.origin : "";
+    const via = typeof e.via === "string" ? e.via : "";
+    const workspace = typeof e.workspace === "string" ? e.workspace : "";
+    const at = typeof e.at === "number" && Number.isFinite(e.at) ? e.at : Number.NaN;
+    if (!value || !ORIGIN.test(origin) || !VIA.test(via) || workspace.length > 200) continue;
+    // Ended, or dated in the future (an edited entry must not last longer than a write could make it).
+    if (!(at <= now + 60_000) || now - at > CARRY_KEEP_MS) continue;
+    const entry = { value, origin, via, workspace, at };
+    const had = by.get(keyOf(entry));
+    if (!had || had.at <= at) by.set(keyOf(entry), entry);
+  }
+  return [...by.values()].sort((a, b) => a.at - b.at).slice(-MAX_CARRIED);
+}
+
+/** The app a call writes into, in words: `notes.create.v1` is "Notes". */
+export function appLabel(actionId: string): string {
+  const app = (actionId.split(".")[0] ?? "").replace(/[^A-Za-z0-9-]/g, "");
+  return app ? app.charAt(0).toUpperCase() + app.slice(1, 40) : "Mini";
+}
+
+/** Whether a call writes what it carries somewhere inside Mini: it changes something, and it does not leave Mini. */
+export function writesIntoMini(actionId: string, input: unknown, risk: RiskClass | undefined, sideEffect: string | undefined): boolean {
+  const writes = sideEffect ? sideEffect !== "none" : risk !== undefined && risk !== "read";
+  return writes && sideEffect !== "external" && !sendsOut(actionId, risk, input);
+}
+
+/** The stained values a call would write into Mini, each with its page's site; none for a call that is not such a write. */
+export function carriedBy(table: StainTable, actionId: string, input: unknown, risk: RiskClass | undefined, sideEffect: string | undefined): { value: string; origin: string }[] {
+  if (!writesIntoMini(actionId, input, risk, sideEffect)) return [];
+  const out = new Map<string, { value: string; origin: string }>();
+  for (const m of table.find(input)) {
+    const value = carryable(m.value);
+    if (value && ORIGIN.test(m.origin)) out.set(`${value}\n${m.origin}`, { value, origin: m.origin });
+  }
+  return [...out.values()];
+}
+
+/**
+ * Add the values a write carried into Mini (`via`, the app). Returns the new list, or undefined when nothing changed (a value
+ * already kept is written again only when its entry is more than a day old, so a run's every write does not touch storage).
+ */
+export function rememberCarried(list: readonly CarriedStain[], items: readonly { value: string; origin: string }[], via: string, workspace: string, now: number): CarriedStain[] | undefined {
+  if (!items.length || !VIA.test(via)) return undefined;
+  const have = new Map(list.map((e) => [keyOf(e), e] as const));
+  const fresh = items
+    .map((i) => ({ value: carryable(i.value), origin: i.origin }))
+    .filter((i): i is { value: string; origin: string } => !!i.value && ORIGIN.test(i.origin))
+    .map((i) => ({ ...i, via, workspace, at: now }))
+    .filter((e) => {
+      const had = have.get(keyOf(e));
+      return !had || had.via !== via || now - had.at > 24 * 60 * 60 * 1000;
+    });
+  return fresh.length ? cleanCarried([...list, ...fresh], now) : undefined;
+}
+
+const WORD = /[\p{L}\p{N}]/u;
+const ADDRESS_PART = /[\p{L}\p{N}._%+-]/u;
+
+/** Whether normalised text holds a value as a whole word (an address case-blind; an amount by what it says). */
+export function holdsValue(text: string, value: string): boolean {
+  const money = amountOf(value);
+  if (money?.cur && amountsIn(text).some((a) => sameAmount(a, money))) return true;
+  const blind = value.includes("@");
+  const hay = blind ? text.toLowerCase() : text;
+  const want = blind ? value.toLowerCase() : value;
+  // Lower-casing can change a string's length; then only an exact-case hit counts.
+  const [h, w] = blind && hay.length !== text.length ? [text, value] : [hay, want];
+  for (let at = h.indexOf(w); at >= 0; at = h.indexOf(w, at + 1)) {
+    const before = h[at - 1] ?? "";
+    const after = h[at + w.length] ?? "";
+    const startsWord = WORD.test(w[0] ?? "");
+    const endsWord = WORD.test(w[w.length - 1] ?? "");
+    if (startsWord && (blind ? ADDRESS_PART.test(before) : WORD.test(before))) continue;
+    if (endsWord && WORD.test(after)) continue;
+    return true;
+  }
+  return false;
+}
+
+/** Every string in a value, bounded in depth, count and length (a tool's output, as the model reads it). */
+function stringsOf(v: unknown, out: string[], depth = 0, budget = { chars: 400_000 }): void {
+  if (out.length >= 2_000 || depth > 8 || budget.chars <= 0) return;
+  if (typeof v === "string") {
+    const s = v.length > budget.chars ? v.slice(0, budget.chars) : v;
+    budget.chars -= s.length;
+    out.push(normalizeStain(s));
+  } else if (Array.isArray(v)) for (const x of v.slice(0, 500)) stringsOf(x, out, depth + 1, budget);
+  else if (isRecord(v)) for (const x of Object.values(v)) stringsOf(x, out, depth + 1, budget);
+}
+
+/** The carried values of a workspace that a tool's output holds. */
+export function carriedIn(list: readonly CarriedStain[], workspace: string, content: unknown): CarriedStain[] {
+  const mine = list.filter((e) => e.workspace === workspace);
+  if (!mine.length) return [];
+  const texts: string[] = [];
+  stringsOf(content, texts);
+  const filled = texts.filter(Boolean);
+  if (!filled.length) return [];
+  return mine.filter((e) => filled.some((t) => holdsValue(t, e.value)));
+}
+
+/**
+ * One task's view of the carried values: read once when the task starts, written through when the task writes a stained
+ * value into Mini. Shared by a task's sub-agents (they share its stain table). Storage trouble keeps what this task learned
+ * in memory for the task.
+ */
+export class CarryBook {
+  private list: CarriedStain[] = [];
+
+  constructor(
+    private readonly table: StainTable,
+    private readonly kv: KvStore | undefined,
+    private readonly workspace: string,
+    private readonly now: () => number = Date.now,
+  ) {}
+
+  /** The values kept now, newest last. */
+  get entries(): readonly CarriedStain[] {
+    return this.list;
+  }
+
+  /** Read the stored list. A failed read leaves it empty: values written in this task are still carried. */
+  async load(): Promise<void> {
+    if (!this.kv) return;
+    try {
+      this.list = cleanCarried(await this.kv.get(STAIN_CARRY_KEY), this.now());
+    } catch {
+      /* nothing kept can be read: carry on with what this task writes */
+    }
+  }
+
+  /** Mark again, in the task's table, every carried value a tool's output holds. Returns how many it found. */
+  markIn(content: unknown): number {
+    const found = carriedIn(this.list, this.workspace, content);
+    for (const e of found) this.table.recordCarried(e.origin, e.value, e.via);
+    return found.length;
+  }
+
+  /**
+   * Mark again the carried values in what the model can still read of the chat (its tool results, newest first up to the
+   * history bound), so a value an earlier turn read back from a note is marked in this turn too.
+   */
+  markHistory(history: readonly ModelMessage[]): number {
+    const texts = toolResultTexts(history);
+    const picked: string[] = [];
+    let chars = 0;
+    for (let i = texts.length - 1; i >= 0 && chars < MAX_HISTORY_CHARS; i--) {
+      const t = texts[i];
+      if (t === undefined) continue;
+      picked.push(t);
+      chars += t.length;
+    }
+    return picked.length ? this.markIn(picked) : 0;
+  }
+
+  /** A call is about to write into Mini: remember the stained values it carries, with the app it writes into. */
+  noteWrite(actionId: string, input: unknown, risk: RiskClass | undefined, sideEffect: string | undefined): number {
+    const items = carriedBy(this.table, actionId, input, risk, sideEffect);
+    if (!items.length) return 0;
+    const via = appLabel(actionId);
+    const now = this.now();
+    const next = rememberCarried(this.list, items, via, this.workspace, now);
+    if (!next) return 0;
+    this.list = next;
+    const kv = this.kv;
+    if (kv) {
+      void updateKv<unknown>(kv, STAIN_CARRY_KEY, (cur) => rememberCarried(cleanCarried(cur, now), items, via, this.workspace, now)).catch(() => {
+        /* kept in memory for this task; the next write tries again */
+      });
+    }
+    return items.length;
+  }
+}
+
+const BOOKS = new WeakMap<StainTable, Promise<CarryBook>>();
+
+/** The task's carry book, read once per stain table (a sub-agent gets its lead run's). */
+export function carryBookFor(table: StainTable, kv: KvStore | undefined, workspace: string | undefined, now?: () => number): Promise<CarryBook> {
+  let book = BOOKS.get(table);
+  if (!book) {
+    const b = new CarryBook(table, kv, workspace ?? "", now);
+    book = b.load().then(() => b);
+    BOOKS.set(table, book);
+  }
+  return book;
+}

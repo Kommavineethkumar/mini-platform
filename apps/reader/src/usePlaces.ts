@@ -253,6 +253,8 @@ export function usePlaces(d: PlacesDeps) {
     canPin: !!pdf,
     /** The open PDF is pinned. */
     pinned: !!pdf && pins.has(pdf.path),
+    /** Kin: the sidebar row id of the PDF open now, read at the moment of asking, only while it is pinned (a row). */
+    rowNow: (): string | undefined => { const p = openPdf(); return p && pinsRef.current.has(p.path) ? p.path : undefined; },
     togglePin,
     rememberSpot,
     openedFrom,

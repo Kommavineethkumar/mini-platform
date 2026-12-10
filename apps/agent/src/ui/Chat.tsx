@@ -12,6 +12,7 @@ import { BotWorking } from "./bots/Working";
 import { BotTurn, BotWelcome, botActor, botName } from "./bots/Thread";
 import { inShell } from "./common";
 import { IMODE_INFO, type HeroStarter } from "./Composer";
+import { CustomsCarryingLine } from "./CustomsCarrying";
 import { DeleteConfirm } from "./DeleteConfirm";
 import { DitherBackdrop } from "./DitherBackdrop";
 import { imageSrc } from "./images";
@@ -615,6 +616,7 @@ export function Chat({ c }: { c: Controller }) {
   const conv = s.conv;
   const currentRun = conv?.lastRunId ? s.runs[conv.lastRunId] : undefined;
   const liveRun = s.session.running && s.session.conversationId === conv?.id ? s.runs[s.session.runId ?? ""] : undefined;
+  const carryingRun = liveRun ?? currentRun;
   const tick = conv ? `${conv.items.length}:${Object.values(s.runs).map((r) => r.segments.length + ":" + (r.segments[r.segments.length - 1] as { text?: string })?.text?.length + r.status).join(",")}` : "";
   const scroll = useStickToBottom(tick);
   // Pinch to shorten (labs, `labsZoom`): a pinch on the conversation shortens the finished replies and folds the steps.
@@ -781,6 +783,7 @@ export function Chat({ c }: { c: Controller }) {
           )}
         </div>
         {conv?.bot && <LazyQuietChecks conv={conv} />}
+        {s.customsLab && page === "chat" && carryingRun && <CustomsCarryingLine run={carryingRun} onOpen={() => openRun(c, carryingRun.id)} />}
         <Composer key={convId ?? `new-${s.newChatKey}`} c={c} s={s} to={conv?.bot ? botName(conv) : undefined} onTasks={() => setPage("tasks")} hero={hero ? { tagline: heroTagline(s), starters: heroStarters(s), below: <HeroBots c={c} s={s} onOpen={(id) => void c.open(id).catch(fail)} onAll={() => setPage("bots")} /> } : undefined} />
         </>}
         {s.memory.open && <LazyMemorySheet c={c} s={s} />}

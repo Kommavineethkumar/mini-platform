@@ -1408,6 +1408,76 @@ describe("a facilitated workshop", () => {
     expect(board.tasks.map(task => task.title)).toEqual(["Write the checklist", "An onboarding checklist"]);
   });
 
+  it("can stop a slow receipt check and ignores its late result after checking again", async () => {
+    const net = relay();
+    const board = fakeBoard();
+    let writes = 0, checks = 0;
+    let failOld!: (reason: Error) => void;
+    const old = new Promise<never>((_, reject) => { failOld = reject; });
+    const request: PortalRequest = async <T,>(method: string, path: string, body?: unknown): Promise<T> => {
+      if (method === "POST" && path.endsWith("/workshop-publication")) { writes++; throw new Error("Fixture was never delivered"); }
+      if (method === "GET" && path.includes("/workshop-publication/") && ++checks === 1) return old;
+      return board.request<T>(method, path, body);
+    };
+    const { a, b } = await startWorkshop(net, { ...board, request });
+    await b.addIdea("An onboarding checklist");
+    await a.click("Open review and vote");
+    await vi.waitFor(() => expect(a.ideas()).toEqual(["An onboarding checklist"]));
+    await a.click("Close voting");
+    await a.type('input[aria-label="Follow-up 1 title"]', "Write the checklist");
+    await a.choose('select[aria-label="Follow-up 1 owner"]', ben.id);
+    await a.click("Publish decision and tasks");
+    await vi.waitFor(() => expect(a.text()).toContain("Fixture was never delivered"));
+
+    await a.click("Check publication");
+    await vi.waitFor(() => expect(checks).toBe(1));
+    await a.click("Stop checking");
+    await a.click("Check publication");
+    await vi.waitFor(() => expect(a.button("Review retry")).toBeTruthy());
+    await act(async () => { failOld(new Error("Old receipt reply")); await old.catch(() => {}); });
+    expect(a.text()).not.toContain("Old receipt reply");
+    expect(a.button("Review retry")).toBeTruthy();
+    expect(writes).toBe(1);
+    expect(board.tasks).toEqual([]);
+  });
+
+  it("skips the receipt lookup if the facilitator stops while checking their Portal account", async () => {
+    const net = relay();
+    const board = fakeBoard();
+    let holdAccount = false, started = false, receipts = 0, writes = 0;
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => { release = resolve; });
+    const request: PortalRequest = async <T,>(method: string, path: string, body?: unknown): Promise<T> => {
+      if (method === "POST" && path.endsWith("/workshop-publication")) { writes++; throw new Error("Fixture was never delivered"); }
+      if (method === "GET" && path === "/me" && holdAccount) {
+        holdAccount = false; started = true; await held;
+      }
+      if (method === "GET" && path.includes("/workshop-publication/")) receipts++;
+      return board.request<T>(method, path, body);
+    };
+    const { a, b } = await startWorkshop(net, { ...board, request });
+    await b.addIdea("An onboarding checklist");
+    await a.click("Open review and vote");
+    await vi.waitFor(() => expect(a.ideas()).toEqual(["An onboarding checklist"]));
+    await a.click("Close voting");
+    await a.type('input[aria-label="Follow-up 1 title"]', "Write the checklist");
+    await a.choose('select[aria-label="Follow-up 1 owner"]', ben.id);
+    await a.click("Publish decision and tasks");
+    await vi.waitFor(() => expect(a.text()).toContain("Fixture was never delivered"));
+    holdAccount = true;
+    await a.click("Check publication");
+    await vi.waitFor(() => expect(started).toBe(true));
+    await a.click("Stop checking");
+    release();
+    await tick(50);
+    expect(receipts).toBe(0);
+    await a.click("Check publication");
+    await vi.waitFor(() => expect(a.button("Review retry")).toBeTruthy());
+    expect(receipts).toBe(1);
+    expect(writes).toBe(1);
+    expect(board.tasks).toEqual([]);
+  });
+
   it("recovers the complete publication after a lost reply, without adding tasks", async () => {
     const net = relay();
     const board = fakeBoard(true);
@@ -1457,6 +1527,9 @@ if (portalUrl) it("recovers one committed Canvas workshop through two sessions o
   let upstream = url;
   const editDuringCheck = process.env.MINI_P375_EDIT_DURING_CHECK === "1";
   const cancelRetry = process.env.MINI_P499_CANCEL_RETRY === "1";
+  const stopReceiptCheck = process.env.MINI_P712_STOP_RECEIPT_CHECK === "1";
+  let receiptHeld = false, resumeReceipt!: () => void;
+  const heldReceipt = new Promise<void>((resolve) => { resumeReceipt = resolve; });
   let reached = false;
   let release!: () => void;
   const held = new Promise<void>((resolve) => { release = resolve; });
@@ -1510,7 +1583,11 @@ if (portalUrl) it("recovers one committed Canvas workshop through two sessions o
     if (method === "GET" && path.startsWith(`/workspaces/${workspace}/workshop-publication/`)) {
       expect(body).toBeUndefined();
       checks.push(path);
-      return call<T>(facilitator, method, path, body, upstream);
+      const firstHeldCheck = stopReceiptCheck && checks.length === 1;
+      try { return await call<T>(facilitator, method, path, body, upstream); }
+      finally {
+        if (firstHeldCheck) { receiptHeld = true; await heldReceipt; }
+      }
     }
     expect(method).toBe("POST");
     expect(path).toBe(`/workspaces/${workspace}/workshop-publication`);
@@ -1553,6 +1630,21 @@ if (portalUrl) it("recovers one committed Canvas workshop through two sessions o
   if (cancelRetry) {
     await vi.waitFor(() => expect(a.text()).toContain("Fixture withheld the first publication"));
     await a.click("Check publication");
+    if (stopReceiptCheck) {
+      try {
+        await vi.waitFor(() => expect(receiptHeld).toBe(true));
+        await a.click("Stop checking");
+        expect(a.button("Review retry")).toBeNull();
+        expect((await call<{ tasks: unknown[] }>(reviewer, "GET", boardPath)).tasks).toEqual([]);
+        await a.click("Check publication");
+        await vi.waitFor(() => expect(a.button("Review retry")).toBeTruthy());
+        expect(checks).toEqual([checks[0], checks[0]]);
+        expect(sent).toHaveLength(1);
+      } finally {
+        resumeReceipt();
+        await tick(40);
+      }
+    }
     await a.click("Review retry");
     const obsolete = must(a.button("Confirm retry"), "review confirm");
     await act(() => { must(a.button("Cancel retry"), "review cancel").click(); obsolete.click(); });

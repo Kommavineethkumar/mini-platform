@@ -384,6 +384,10 @@ export class RunGuard {
   get stainOn(): boolean {
     return !!this.s.stains;
   }
+  /** Labs (Stain): the task's table, for the values it carries into Mini's own apps (./stain-carry.ts). */
+  get stainTable(): StainTable | undefined {
+    return this.s.stains;
+  }
 
   /** Labs (Stain): remember the text of a web result and the site it came from. Does nothing with the switch off. */
   recordStain(source: string, content: unknown): number {

@@ -21,8 +21,9 @@ import { addFile, fileRecord, writePath } from "./files";
 import { RunGuard, inspectResult, isBlockedByDialog, stricterMode, withoutEnvelope, wrapUntrusted } from "./guard";
 import { stainForHost } from "./stain";
 import { washedForHost } from "./stain-wash";
+import { carryBookFor, type CarryBook } from "./stain-carry";
 import { type GoalProof, completeGoal, goalPrompt, shouldContinue, updateGoal } from "./goal";
-import { carriedSet } from "./customs-carried";
+import { carriedRead, carriedSet } from "./customs-carried";
 import { DEFAULT_MEMORY_CONFIG, MemoryEngine, customsAsk, customsNote, isHallway, roomFields, roomOfContext, runDream, stopKey, type CustomsStop, type MemoryContext } from "./memory";
 import { movedWords, resultsStop, tagMessage, tagReply, tagResults, walledHistory } from "./customs-results";
 import { simulateDryRunTool } from "./permissions";
@@ -893,6 +894,11 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, stageInitialRun?
     // sub-agent shares its lead run's table, which has read them already.
     if (!parent) guard.seedStain(conv.history);
   }
+  // Labs (Stain): a page's value the agent wrote into Mini earlier (a note, a file) stays marked when a later run reads it
+  // back from there (./stain-carry.ts); the values it writes into Mini now are remembered on this device.
+  const stainTable = guard.stainTable;
+  const carry: CarryBook | undefined = stainTable ? await carryBookFor(stainTable, p.store, opts.context?.workspace) : undefined;
+  if (carry && !parent) carry.markHistory(conv.history);
   // What the run's writes replaced, for its checkpoint; a sub-agent's go to the run that started it.
   const recorder: SnapshotRecorder = (parent ? SNAPSHOT_SINKS.get(parent.guard) : undefined) ?? new SnapshotRecorder(p.store, runId, () => syncCheckpoint());
   const startCounts = { items: conv.items.length, history: conv.history.length };
@@ -2753,6 +2759,12 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, stageInitialRun?
           step.customs = stop;
         }
       }
+      // Labs (Stain): a value copied from a page into Mini earlier, read back from Mini now, is marked again; and a write into
+      // Mini that carries marked values is remembered, so they come back marked in a later run.
+      if (carry && !simulated) {
+        if (!web.web) carry.markIn(cleanOutput.output);
+        carry.noteWrite(action.id, input, risk, action.sideEffect);
+      }
       if (web.web) {
         guard.recordStain(web.source, cleanOutput.output);
         content = wrapUntrusted(action.id, web, content);
@@ -3375,6 +3387,8 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, stageInitialRun?
       }
       // Customs (labs): each result is kept with the Room the run is in, so a run in another Room does not read it.
       appendUser(conv.history, tagResults(results, runRoom));
+      // Customs (labs): and the run's "It carries" record counts what it just read (counts only; it changes nothing read).
+      if (run.carrying) run.carrying = carriedRead(run.carrying, results);
       // The parent has now taken in its sub-agents' reports.
       if (run.deliveries?.some((d) => d.state === "delivered")) run.deliveries = run.deliveries.map((d) => (d.state === "delivered" ? { ...d, state: "acknowledged" } : d));
       if (signal?.aborted) return await finish("stopped", "stopped");

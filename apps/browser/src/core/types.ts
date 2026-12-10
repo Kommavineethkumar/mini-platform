@@ -29,6 +29,11 @@ export interface Tab {
   openedAt?: number;
   /** The tab that opened this one (link, pop-up, agent follow-up), so the sidebar can nest it. */
   parentId?: string | null;
+  /**
+   * Kin: the row in another app this tab was opened from (a link followed in a Terminal session, a pinned PDF or a pinned
+   * file, handed over as `open.url` with the host-stamped sender; core/kinOpened.ts). Never on a private or agent tab.
+   */
+  openedBy?: { appId: string; id: string };
   /** Hidden from every list until this time (ms); the tab then comes back. */
   snoozedUntil?: number | null;
   /**

@@ -13,6 +13,7 @@ const mock = vi.hoisted(() => ({
   room: vi.fn(),
   call: vi.fn(),
   openView: vi.fn(),
+  cap: vi.fn(async (..._args: unknown[]): Promise<unknown> => ({})),
   shared: [] as { id: string; value: unknown; seq: number }[],
   mine: [] as { id: string; value: unknown; seq: number }[],
 }));
@@ -25,7 +26,7 @@ vi.mock("@mini/sdk", async (load) => ({
     collab: { room: mock.room, onScope: () => () => {} },
     ui: { setTitle: vi.fn(), openView: mock.openView },
     activeInterval: (fn: () => void, _ms: number, o?: { immediate?: boolean }) => { if (o?.immediate) fn(); return () => {}; },
-    cap: async () => ({}),
+    cap: mock.cap,
     call: mock.call,
     request: async () => [{ id: "dev.mini.teamboard" }],
   },
@@ -41,7 +42,18 @@ vi.mock("@mini/kit", async (load) => ({
 import { App } from "../src/App";
 import { River } from "../src/RiverView";
 import { PRIVATE_ROOM } from "../src/model";
-import { PLANNED_NOTE } from "../src/river";
+import { LAYOUT_KEY, PLANNED_NOTE } from "../src/river";
+
+/** Draw the app as if in a pane this wide, for the rest of one test. */
+function frameWidth(px: number): () => void {
+  const was = Object.getOwnPropertyDescriptor(window, "innerWidth");
+  Object.defineProperty(window, "innerWidth", { configurable: true, get: () => px });
+  window.dispatchEvent(new Event("resize"));
+  return () => {
+    if (was) Object.defineProperty(window, "innerWidth", was); else delete (window as { innerWidth?: number }).innerWidth;
+    window.dispatchEvent(new Event("resize"));
+  };
+}
 
 const need = <T,>(v: T | null | undefined, what: string): T => {
   if (v == null) throw new Error(`Missing ${what}`);
@@ -65,6 +77,8 @@ afterEach(async () => {
   mock.room.mockReset();
   mock.call.mockReset();
   mock.openView.mockReset();
+  mock.cap.mockReset();
+  mock.cap.mockImplementation(async () => ({}));
   mock.settings = { labsRiver: true };
 });
 
@@ -210,6 +224,122 @@ describe("the River in Schedule", () => {
   });
 });
 
+describe("buoys, the river across and the next two islands", () => {
+  const sharedUpdate = vi.fn(async () => ({ seq: 1 }));
+  const mineUpdate = vi.fn(async (id: string, value: unknown) => { mock.mine.push({ id, value, seq: 7 }); return { id, value, seq: 7 }; });
+  const mineRemove = vi.fn(async () => {});
+  const mineGet = vi.fn((id: string) => mock.mine.find((e) => e.id === id));
+  let restoreWidth: (() => void) | null = null;
+
+  beforeEach(() => {
+    mock.shared = [
+      { id: "standup", seq: 1, value: ev({ title: "Standup", start: at(9), end: at(9, 15) }) },
+      { id: "review", seq: 1, value: ev({ title: "Design review", kind: "review", start: at(10, 15), end: at(11), attendees: [{ id: "u2", name: "Ama" }] }) },
+      { id: "oneone", seq: 1, value: ev({ title: "1:1 with Ama", start: at(10, 30), end: at(11, 15), attendees: [{ id: "u2", name: "Ama" }] }) },
+      { id: "ping", seq: 1, value: ev({ title: "Post check-in", start: at(12, 30), end: at(12, 40) }) },
+    ];
+    mock.mine = [];
+    for (const f of [sharedUpdate, mineUpdate, mineRemove, mineGet]) f.mockClear();
+    mock.room.mockImplementation(async (name: string) => name === PRIVATE_ROOM
+      ? { scope: { key: "private", label: { workspace: "Me" }, kind: "personal" }, status: "connected", close: vi.fn(), update: mineUpdate, remove: mineRemove, get: mineGet }
+      : { scope: { key: "team", label: { workspace: "Team" }, kind: "workspace", self: host }, status: "connected", close: vi.fn(), update: sharedUpdate, remove: vi.fn(), get: (id: string) => mock.shared.find((e) => e.id === id) });
+    mock.call.mockImplementation(async (action: string) => action === "teamboard.tasks.list.v1"
+      ? { board: { columns: [{ id: "todo", name: "To do" }, { id: "done", name: "Done" }] }, tasks: [{ id: "t1", title: "Write the release notes", due: "2024-02-05", columnId: "todo" }] }
+      : Promise.reject(new Error("not here")));
+  });
+  afterEach(() => { restoreWidth?.(); restoreWidth = null; });
+  /** The title in the event dialog, when it is open. */
+  const dialogTitle = () => document.querySelector<HTMLInputElement>('[placeholder="What is it?"]')?.value;
+  const closeDialog = () => act(() => need([...document.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.trim() === "Cancel"), "Cancel").click());
+
+  const openRiver = async () => {
+    await act(async () => render(<App />, root));
+    await vi.waitFor(() => expect(button("River")).toBeTruthy());
+    await act(() => need(button("River"), "River").click());
+    await vi.waitFor(() => expect(root.textContent).toContain("Write the release notes"));
+  };
+
+  it("floats a check-in on the water as a buoy with its own name, without breaking the open water around it", async () => {
+    await openRiver();
+    const buoy = need(root.querySelector<HTMLButtonElement>(".river-buoy"), "buoy");
+    expect(buoy.tagName).toBe("BUTTON");
+    expect(buoy.getAttribute("aria-label")).toMatch(/^Check-in: Post check-in at 12:30\s?PM, 10 minutes$/);
+    expect([...root.querySelectorAll(".river-stone")].map((x) => x.textContent)).not.toContainEqual(expect.stringContaining("Post check-in"));
+    // The water after 1:1 with Ama still reads as one stretch, past the buoy.
+    expect(root.textContent).toContain("6 hours 45 minutes free after 1:1 with Ama");
+    expect(root.querySelector(".river-checkins")?.textContent).toContain("Post check-in");
+    // Read-only on the river: pressing it opens the usual dialog and writes nothing.
+    await act(() => buoy.click());
+    await vi.waitFor(() => expect(dialogTitle()).toBe("Post check-in"));
+    await closeDialog();
+    expect(sharedUpdate).not.toHaveBeenCalled();
+  });
+
+  it("runs across when chosen, remembers that on this device, and still plans and undoes there", async () => {
+    await openRiver();
+    expect(root.querySelector(".river-view.across")).toBeNull();
+    const across = need([...root.querySelectorAll<HTMLButtonElement>(".river-direction [role=tab]")].find((b) => b.textContent === "Across"), "Across");
+    await act(() => across.click());
+    expect(root.querySelector(".river-view.across")).toBeTruthy();
+    expect(mock.cap).toHaveBeenCalledWith("storage.kv", "set", { key: LAYOUT_KEY, value: "horizontal" });
+
+    // Pools are laid out left to right.
+    const pool = need([...root.querySelectorAll<HTMLElement>(".river-pool")].find((p) => p.getAttribute("aria-label")?.startsWith("45 minutes free before Design review")), "pool");
+    expect(pool.style.left).not.toBe("");
+    expect(pool.style.top).toBe("");
+
+    await act(() => need(buttonStarting("Write the release notes"), "task").click());
+    await act(async () => { need([...pool.querySelectorAll("button")].find((b) => b.textContent?.startsWith("Plan here")), "Plan here").click(); });
+    expect(mineUpdate).toHaveBeenCalledTimes(1);
+    expect(sharedUpdate).not.toHaveBeenCalled();
+    await vi.waitFor(() => expect(button("Undo")).toBeTruthy());
+    await act(async () => { need(button("Undo"), "Undo").click(); });
+    expect(mineRemove).toHaveBeenCalledExactlyOnceWith(need(mineUpdate.mock.calls[0], "update")[0], { ifSeq: 7 });
+  });
+
+  it("opens across when this device remembers it", async () => {
+    mock.cap.mockImplementation(async (...args: unknown[]) => ((args[2] as { key?: string })?.key === LAYOUT_KEY ? { value: "horizontal" } : {}));
+    await openRiver();
+    await vi.waitFor(() => expect(root.querySelector(".river-view.across")).toBeTruthy());
+    expect(mock.cap).toHaveBeenCalledWith("storage.kv", "get", { key: LAYOUT_KEY });
+  });
+
+  it("in a narrow pane, shows just now and the next two islands first, runs down whatever was chosen, and plans from the whole day", async () => {
+    mock.cap.mockImplementation(async (...args: unknown[]) => ((args[2] as { key?: string })?.key === LAYOUT_KEY ? { value: "horizontal" } : {}));
+    restoreWidth = frameWidth(400);
+    await act(async () => render(<App />, root));
+    await vi.waitFor(() => expect(button("River")).toBeTruthy());
+    await act(() => need(button("River"), "River").click());
+    const islands = need(root.querySelector(".river-islands"), "next two islands");
+    expect(islands.getAttribute("aria-label")).toBe("Next two islands");
+    expect(islands.textContent).toContain("Now");
+    expect(islands.textContent).toContain("45 minutes free before Design review");
+    expect(islands.textContent).toContain("Design review and 1:1 with Ama overlap for 30 minutes");
+    // Check-ins are not islands.
+    expect(islands.textContent).not.toContain("Post check-in");
+    expect(root.querySelector(".river-side")).toBeNull();
+    expect(root.querySelector(".river-scroll")).toBeNull();
+
+    // An island opens the usual dialog.
+    await act(() => need([...islands.querySelectorAll("button")].find((b) => b.textContent?.includes("Design review")), "island").click());
+    await vi.waitFor(() => expect(dialogTitle()).toBe("Design review"));
+    await closeDialog();
+
+    const whole = need(button("Show the whole day"), "Show the whole day");
+    expect(whole.getAttribute("aria-expanded")).toBe("false");
+    await act(() => whole.click());
+    expect(button("Show only the next two islands")?.getAttribute("aria-expanded")).toBe("true");
+    await vi.waitFor(() => expect(root.textContent).toContain("Write the release notes"));
+    // Down the pane, and no direction to choose here.
+    expect(root.querySelector(".river-view.across")).toBeNull();
+    expect(root.querySelector(".river-direction")).toBeNull();
+    await act(() => need(buttonStarting("Write the release notes"), "task").click());
+    await act(async () => { need(buttonStarting("Plan here"), "Plan here").click(); });
+    expect(mineUpdate).toHaveBeenCalledTimes(1);
+    await vi.waitFor(() => expect(button("Undo")).toBeTruthy());
+  });
+});
+
 describe("the River on its own", () => {
   const occ = (id: string, value: ScheduleEvent): Occurrence => ({ id, eventId: id, value, day: "2024-02-05", repeating: false, private: false, readOnly: false });
   const task = { id: "board:t1", title: "Write the release notes", due: "2024-02-05", when: "due" as const, open: { app: "dev.mini.teamboard", view: "main" } };
@@ -257,5 +387,43 @@ describe("the River on its own", () => {
     await act(async () => render(<River {...props({ entries: [], tasks: [], tasksNote: "Team board is not installed here, so there are no tasks to plan." })} />, root));
     expect(root.textContent).toContain("Team board is not installed here");
     expect(root.textContent).toContain("8 hours 30 minutes free, nothing planned");
+  });
+
+  it("across, plans where a task is dropped from the left of the pool", async () => {
+    const p = props({ layout: "horizontal", onLayout: vi.fn() });
+    await act(async () => render(<River {...p} />, root));
+    expect(root.querySelector(".river-view.across")).toBeTruthy();
+    const pick = need(buttonStarting("Write the release notes"), "task");
+    await act(() => { pick.dispatchEvent(new Event(evName(pick, "DragStart"), { bubbles: true })); });
+    const pool = need([...root.querySelectorAll<HTMLElement>(".river-pool")].find((x) => x.getAttribute("aria-label")?.includes("before Design review")), "pool");
+    const drop = new Event(evName(pool, "Drop"), { bubbles: true, cancelable: true });
+    // Across, an hour is 120px: a drop 3 hours 40 minutes along is 11:40, so the block starts at 11:30.
+    Object.defineProperty(drop, "clientX", { value: (3 * 60 + 40) * 2 });
+    Object.defineProperty(drop, "clientY", { value: 0 });
+    await act(() => { pool.dispatchEvent(drop); });
+    expect(p.onPlan).toHaveBeenCalledExactlyOnceWith(task, { from: 11 * 60 + 30, to: 12 * 60 + 30 });
+  });
+
+  it("chooses the direction from the keyboard", async () => {
+    const onLayout = vi.fn();
+    await act(async () => render(<River {...props({ onLayout })} />, root));
+    const list = need(root.querySelector<HTMLElement>(".river-direction [role=tablist]"), "direction");
+    expect(list.getAttribute("aria-label")).toBe("Which way the river runs");
+    const down = need(list.querySelector<HTMLButtonElement>("[aria-selected=true]"), "selected");
+    expect(down.textContent).toBe("Down");
+    await act(() => { down.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true })); });
+    expect(onLayout).toHaveBeenCalledWith("horizontal");
+  });
+
+  it("opens a check-in from its buoy and keeps it out of the stones", async () => {
+    const ping = occ("ping", ev({ title: "Post check-in", start: at(12, 30), end: at(12, 35) }));
+    const p = props({ entries: [...props().entries, ping] });
+    await act(async () => render(<River {...p} />, root));
+    expect(root.querySelectorAll(".river-stone")).toHaveLength(1);
+    const buoy = need(root.querySelector<HTMLButtonElement>(".river-buoy"), "buoy");
+    expect(buoy.getAttribute("aria-label")).toContain("Check-in: Post check-in at 12:30");
+    expect(buoy.getAttribute("aria-label")).toContain("5 minutes");
+    await act(() => buoy.click());
+    expect(p.onOpen).toHaveBeenCalledExactlyOnceWith(ping);
   });
 });

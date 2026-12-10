@@ -104,6 +104,11 @@ function ChangesChip({ view }: { view: BandView }) {
 /** Which engine draws the page, when the band should ring the address for it: a web page whose app says so. */
 export const lensOf = (s: BandView["state"]) => (s.web ? s.lens : undefined);
 
+/** The mark's accessible name and tooltip: the app's sentence, led by the engine's name when the sentence leaves it out, so the name
+ *  is always said (an app's sentence is its own words; the name is what the colour means). */
+export const lensSentence = (l: Pick<NonNullable<BandView["state"]["lens"]>, "name" | "label">): string =>
+  l.label.toLowerCase().includes(l.name.trim().toLowerCase()) ? l.label : `Engine lens: ${l.name.trim()}. ${l.label}`;
+
 /**
  * The Browser's engine lens mark, drawn in the pill because the address field that wears it stepped aside for the band. The pill
  * takes the ring in the engine's colour; the mark is a dot in that colour with the engine's name beside it (the name stays while
@@ -113,8 +118,9 @@ export const lensOf = (s: BandView["state"]) => (s.web ? s.lens : undefined);
 function LensMark({ view, named }: { view: BandView; named: boolean }) {
   const l = lensOf(view.state);
   if (!l) return null;
+  const said = lensSentence(l);
   return (
-    <button type="button" class="bb-lens" aria-label={l.label} title={l.label} aria-haspopup="dialog" data-testid="band-lens"
+    <button type="button" class="bb-lens" aria-label={said} title={said} aria-haspopup="dialog" data-testid="band-lens"
       onClick={(e) => press(view, l.id, e.currentTarget as Element)}>
       <i class="bb-lens-dot" aria-hidden="true" />
       {named && <span>{l.name}</span>}

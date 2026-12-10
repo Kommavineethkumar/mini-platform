@@ -1,25 +1,61 @@
+import { Segmented } from "@mini/kit";
 import { useEffect, useRef, useState } from "preact/hooks";
 import type { Weekly } from "./core";
 import { PlainSentences } from "./PlainSentences";
-import type { Sentence } from "./sentences";
+import { sentenceRows, type Sentence } from "./sentences";
+import { NARROW_MAX_PX, NARROW_QUERY, readWordsView, saveWordsView, WORDS_VIEWS, wordsLayout, type WordsView } from "./wordsView";
+
+/** Whether the pane is narrow (Capital's frame is the pane, so its viewport is the pane's width); followed live. */
+function useNarrow(): boolean {
+  const now = () => {
+    if (typeof window === "undefined") return false;
+    try { if (typeof window.matchMedia === "function") return window.matchMedia(NARROW_QUERY).matches; } catch { /* fall back to the width */ }
+    return window.innerWidth <= NARROW_MAX_PX;
+  };
+  const [narrow, setNarrow] = useState(now);
+  useEffect(() => {
+    const on = () => setNarrow(now());
+    on();
+    let mql: MediaQueryList | null = null;
+    try { mql = typeof window.matchMedia === "function" ? window.matchMedia(NARROW_QUERY) : null; } catch { mql = null; }
+    mql?.addEventListener?.("change", on);
+    window.addEventListener("resize", on);
+    return () => { mql?.removeEventListener?.("change", on); window.removeEventListener("resize", on); };
+  }, []);
+  return narrow;
+}
 
 export function PatternsView({weekly, sentences}: {weekly: Weekly; sentences?: Sentence[] | null}) {
   const max = Math.max(weekly.count, 1);
   const dayMax = Math.max(1, ...weekly.days.map((d) => d.hours));
-  // Capital in plain sentences: the row a tapped number came from, lit until another is tapped.
-  const [lit, setLit] = useState<string | null>(null);
+  // Capital in plain sentences: the rows lit by a pressed number (one) or a selected sentence (all it was built from).
+  const [lit, setLit] = useState<string[]>([]);
+  const [selected, setSelected] = useState<string | null>(null);
+  // The Sentences / Numbers switch (remembered on this device) and the narrow pane, where the numbers fold away.
+  const [view, setViewState] = useState<WordsView>(() => readWordsView());
+  const narrow = useNarrow();
+  const [unfolded, setUnfolded] = useState(false);
+  const words = !!sentences;
+  const layout = words ? wordsLayout(view, narrow) : { sentences: false, numbers: "shown" as const, rowsReachable: true };
   const root = useRef<HTMLElement>(null);
+  const setView = (v: WordsView) => { setViewState(v); saveWordsView(v); };
+  const show = (refs: string[]) => { setLit(refs); if (refs.length && layout.numbers === "folded") setUnfolded(true); };
+  const onShow = (r: string | null) => { setSelected(null); show(r ? [r] : []); };
+  const onSelect = (id: string | null) => {
+    const s = id ? sentences?.find((x) => x.id === id) : undefined;
+    setSelected(s ? s.id : null);
+    show(s ? sentenceRows(s).map((r) => r.ref) : []);
+  };
   useEffect(() => {
-    if (!lit) return;
-    const el = [...(root.current?.querySelectorAll<HTMLElement>("[data-ref]") ?? [])].find((e) => e.dataset.ref === lit);
+    if (!lit.length) return;
+    const el = [...(root.current?.querySelectorAll<HTMLElement>("[data-ref]") ?? [])].find((e) => e.dataset.ref === lit[0]);
     el?.scrollIntoView?.({ block: "nearest" });
-  }, [lit]);
-  const ref = (r: string) => ({ "data-ref": r, class: lit === r ? "cw-lit" : undefined });
+  }, [lit, unfolded]);
+  const on = (r: string) => lit.includes(r);
+  const ref = (r: string) => ({ "data-ref": r, class: on(r) ? "cw-lit" : undefined });
   const split = (label: string, value: number, r: string) => <li {...ref(r)}>{label} <b>{value}</b></li>;
-  const kpi = (r: string) => `kpi${lit === r ? " cw-lit" : ""}`;
-  return <section class="patterns" ref={root}>
-    <h2>7-Day Patterns</h2>
-    {sentences && <PlainSentences sentences={sentences} onShow={setLit} />}
+  const kpi = (r: string) => `kpi${on(r) ? " cw-lit" : ""}`;
+  const numbers = <>
     <p>{weekly.recommendation}</p>
     <dl class="kpis" aria-label="This week">
       <div class={kpi("closed")} data-ref="closed"><dt class="kpi-l">Closed hours</dt><dd class="kpi-v" style={{ margin: 0 }}>{weekly.count}</dd></div>
@@ -35,10 +71,23 @@ export function PatternsView({weekly, sentences}: {weekly: Weekly; sentences?: S
       })}
     </ul>
     <h3>Categories</h3>
-    {Object.entries(weekly.categoryCounts).map(([k, v]) => <p key={k} data-ref={`cat:${k}`} class={`cat${lit === `cat:${k}` ? " cw-lit" : ""}`}><span>{k}</span><span class="cat-n">{v}</span><progress max={max} value={v} aria-label={`${k}: ${v} of ${weekly.count} closed hours`} /></p>)}
+    {Object.entries(weekly.categoryCounts).map(([k, v]) => <p key={k} data-ref={`cat:${k}`} class={`cat${on(`cat:${k}`) ? " cw-lit" : ""}`}><span>{k}</span><span class="cat-n">{v}</span><progress max={max} value={v} aria-label={`${k}: ${v} of ${weekly.count} closed hours`} /></p>)}
     <h3>Work modes</h3>
     <ul class="splits">{split("Human", weekly.modes.human, "mode:human")}{split("Agent", weekly.modes.agent, "mode:agent")}{split("Oversight", weekly.modes.oversight, "mode:oversight")}</ul>
     <h3>Time of day</h3>
     <ul class="splits">{split("Morning", weekly.timeBands.morning, "band:morning")}{split("Afternoon", weekly.timeBands.afternoon, "band:afternoon")}{split("Evening", weekly.timeBands.evening, "band:evening")}</ul>
+  </>;
+  return <section class={`patterns${words && narrow ? " cw-narrow" : ""}`} ref={root}>
+    {words
+      ? <div class="cw-top"><h2>7-Day Patterns</h2><div class="cw-view"><Segmented<WordsView> label="Show" items={WORDS_VIEWS} value={view} onChange={setView} /></div></div>
+      : <h2>7-Day Patterns</h2>}
+    {words && sentences && layout.sentences && <PlainSentences sentences={sentences} onShow={onShow}
+      selected={selected} onSelect={layout.rowsReachable ? onSelect : undefined} />}
+    {layout.numbers === "shown" && numbers}
+    {layout.numbers === "folded" && <details class="cw-fold" open={unfolded}
+      onToggle={(e) => setUnfolded((e.currentTarget as HTMLDetailsElement).open)}>
+      <summary>{unfolded ? "Hide the numbers" : "Show the numbers"}</summary>
+      {numbers}
+    </details>}
   </section>;
 }

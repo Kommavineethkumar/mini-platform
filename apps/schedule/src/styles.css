@@ -184,9 +184,54 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .schedule-app .river-now { position: absolute; left: 0; right: 0; height: 0; border-top: 2px solid var(--danger); pointer-events: none; }
 .schedule-app .river-now span { position: absolute; right: var(--sp-1); transform: translateY(-50%); padding: 0 var(--sp-1); border-radius: var(--r-pill); background: var(--danger); color: var(--on-accent); font-size: var(--fs-micro); font-variant-numeric: tabular-nums; }
 /* "Now" drifts down the day rather than jumping, unless motion is reduced. */
-@media (prefers-reduced-motion: no-preference) { :root:not([data-motion="reduced"]) .schedule-app .river-now { transition: top var(--dur-slow) var(--ease); } }
+@media (prefers-reduced-motion: no-preference) { :root:not([data-motion="reduced"]) .schedule-app .river-now { transition: top var(--dur-slow) var(--ease), left var(--dur-slow) var(--ease); } }
 
 .schedule-app .river-planned { display: flex; align-items: center; gap: var(--sp-15); padding: var(--sp-15) var(--sp-25); border-top: 1px solid var(--hair); background: var(--raised); font-size: var(--fs-sm); }
+
+/* Which way the river runs: a small choice at the top of the side list. */
+.schedule-app .river-direction { display: flex; align-items: center; gap: var(--sp-15); margin: var(--sp-1) 0 var(--sp-15); }
+.schedule-app .river-direction .lbl { color: var(--muted); font-size: var(--fs-sm); }
+
+/* Check-ins are buoys: a small round marker floating on the water at its time, beside the stones rather than in their lane. */
+.schedule-app .river-buoy { position: absolute; right: var(--sp-1); transform: translateY(-50%); display: inline-flex; align-items: center; gap: var(--sp-05); max-width: var(--bank); min-width: 0; padding: var(--sp-05) var(--sp-15); border: 1px solid var(--progress); border-radius: var(--r-pill); background: var(--raised); color: var(--progress-ink); font: inherit; font-size: var(--fs-micro); font-weight: var(--fw-semibold); cursor: pointer; box-shadow: var(--card-shadow); }
+.schedule-app .river-buoy .t { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.schedule-app .river-buoy.past { border-style: dashed; color: var(--ink2); }
+.schedule-app .river-buoy:focus-visible, .schedule-app .river-isle:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+.schedule-app .river-checkins li { border-left-color: var(--progress-ink); }
+
+/* The river across the pane: time runs left to right, the hours sit above it, and lanes of overlapping stones stack. */
+.schedule-app .river-view.across .river-scroll { overflow: auto hidden; padding: var(--sp-25) var(--sp-35) var(--sp-35); }
+.schedule-app .river-view.across .river-body { flex-direction: column; min-width: 100%; }
+.schedule-app .river-view.across .river-gutter { width: auto; height: var(--sp-5); }
+.schedule-app .river-view.across .hour { right: auto; top: 0; transform: translateX(-50%); }
+.schedule-app .river-view.across .river-channel { flex: none; height: 220px; /* style-ok: the height of the river across, as in the hub sketch */ }
+.schedule-app .river-view.across .river-water { background-image: repeating-linear-gradient(90deg, transparent 0 22px, color-mix(in srgb, var(--progress) 14%, transparent) 22px 24px); animation-name: river-flow-across; }
+@keyframes river-flow-across { from { background-position: 0 0; } to { background-position: 48px 0; } }
+/* Across, the flow stops just the same (these outrank the rule above that names the flow across). */
+@media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .schedule-app .river-view.across .river-water { animation: none; } }
+:root[data-motion="reduced"] .schedule-app .river-view.across .river-water, :root[data-frame="hidden"] .schedule-app .river-view.across .river-water { animation: none; }
+.schedule-app .river-view.across .river-pool { left: auto; right: auto; top: 0; bottom: 0; border-top: 0; border-left: 1px dashed color-mix(in srgb, var(--progress) 30%, transparent); }
+.schedule-app .river-view.across .river-narrow { left: auto; right: auto; top: 0; bottom: 0; }
+.schedule-app .river-view.across .river-narrow .bank { top: auto; bottom: auto; left: 0; right: 0; width: auto; height: var(--bank); }
+.schedule-app .river-view.across .river-narrow .bank.l { top: 0; border-right: 0; border-bottom: 2px solid var(--warn-ink); border-radius: 0 0 var(--r-md) var(--r-md); }
+.schedule-app .river-view.across .river-narrow .bank.r { bottom: 0; border-left: 0; border-top: 2px solid var(--warn-ink); border-radius: var(--r-md) var(--r-md) 0 0; }
+.schedule-app .river-view.across .river-narrow-say { top: var(--sp-05); right: auto; max-width: none; transform: none; text-align: left; white-space: nowrap; }
+.schedule-app .river-view.across .river-stones { top: var(--bank); bottom: var(--bank); left: 0; right: 0; }
+.schedule-app .river-view.across .river-buoy { right: auto; bottom: var(--sp-1); max-width: 160px; /* style-ok: a buoy's label never runs over the next hour */ transform: translateX(-50%); }
+.schedule-app .river-view.across .river-now { top: 0; bottom: 0; left: auto; right: auto; height: auto; width: 0; border-top: 0; border-left: 2px solid var(--danger); }
+.schedule-app .river-view.across .river-now span { right: auto; top: var(--sp-05); left: var(--sp-1); transform: none; white-space: nowrap; }
+
+/* The compact form for a narrow pane: just now, the next two islands and the water between them. */
+.schedule-app .river-compact { display: flex; flex-direction: column; gap: var(--sp-15); padding: var(--sp-2) var(--sp-25); border-bottom: 1px solid var(--hair); background: var(--side); }
+.schedule-app .river-compact > .btn { align-self: flex-start; }
+.schedule-app .river-islands { display: flex; flex-direction: column; gap: var(--sp-1); }
+.schedule-app .river-islands-say { margin: 0; padding-left: var(--sp-15); border-left: 3px solid var(--progress); font-size: var(--fs-sm); }
+.schedule-app .river-islands-now { color: var(--danger); font-weight: var(--fw-semibold); font-variant-numeric: tabular-nums; }
+.schedule-app .river-isle { display: flex; flex-direction: column; gap: 1px; min-width: 0; padding: var(--sp-1) var(--sp-15); border: 1px solid var(--k); border-radius: var(--r-md); background: var(--k-wash); color: var(--k-ink); font: inherit; font-size: var(--fs-sm); text-align: left; cursor: pointer; }
+.schedule-app .river-isle.past { border-style: dashed; color: var(--ink2); }
+.schedule-app .river-isle.live { border-width: 2px; }
+.schedule-app .river-view.narrow { grid-template-columns: 1fr; grid-template-rows: auto auto 1fr auto; }
+.schedule-app .river-view.compact { grid-template-rows: auto auto; align-content: start; }
 
 /* A pane or a narrow window: the search gives way first, then the agenda rows stack. */
 @media (max-width: 560px) {
