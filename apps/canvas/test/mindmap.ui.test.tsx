@@ -282,3 +282,49 @@ describe("outlines and dragging", () => {
     expect(await lines()).toBe(1);
   });
 });
+
+// Escape in the text field finishes the edit and keeps what was typed, the same way for every kind of text the board
+// has. It is one field (App.tsx), left by blurring it, so nothing typed is ever thrown away by a key; undo takes it back.
+describe("Escape in the text field keeps the text", () => {
+  const dbl = async (wx: number, wy: number) => {
+    await act(async () => { canvas().dispatchEvent(new MouseEvent("dblclick", { clientX: wx + 40, clientY: wy + 40, bubbles: true })); });
+    await tick();
+  };
+
+  it("keeps a shape's text, and undo puts the old text back", async () => {
+    await dbl(650, 490);
+    expect(typing().value).toBe("plain");
+    await type("plain, then more", "Escape");
+    expect(field()).toBeNull();
+    expect((await boxOf("plain, then more")).kind).toBe("rect");
+    await key("z", { ctrlKey: true });
+    expect((await boxOf("plain")).kind).toBe("rect");
+  });
+
+  it("keeps a mind map node's text and adds no node", async () => {
+    await plan();
+    await key("F2");
+    await type("B2", "Escape");
+    expect(field()).toBeNull();
+    expect(await maps()).toEqual(["Plan(A,B2)"]);
+  });
+
+  it("keeps a connector's label", async () => {
+    await click("New mind map");
+    await type("Plan", "Tab");
+    await type("A", "Enter");
+    const from = await boxOf("Plan"), to = await boxOf("A");
+    await dbl((from.x + from.w + to.x) / 2, mid(from)[1]);
+    expect(typing().value).toBe("");
+    await type("leads to", "Escape");
+    expect(field()).toBeNull();
+    expect([...(await stored()).values()].filter(isConnector).map((c) => c.text)).toEqual(["leads to"]);
+  });
+
+  it("a frame has no text to type: double-clicking one opens no field", async () => {
+    await key("f");
+    await drag([0, 0], [200, 150]);
+    expect([...(await stored()).values()].some((v) => v.kind === "frame")).toBe(true);
+    for (const at of [[100, 0], [100, 75], [4, -8]] as const) { await dbl(...at); expect(field()).toBeNull(); }
+  });
+});
