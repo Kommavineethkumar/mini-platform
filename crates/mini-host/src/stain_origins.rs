@@ -21,6 +21,7 @@
 //! matched while the lab is off, and turning it off drops the index.
 
 use crate::state::HostState;
+use mini_contract::card::MoneyHint;
 use mini_contract::Actor;
 use serde_json::Value;
 use std::collections::{HashMap, HashSet};
@@ -141,12 +142,18 @@ impl Wanted {
         self.more || !self.amounts.is_empty() || !self.bare.is_empty()
     }
 
+    /// An amount the call gives, with each of its currency readings (none: any currency). A value finer than a cent is
+    /// also kept at the cents either side of it: `1250.0000001` and `1249.999` are charged as 1250.00.
     fn add_amount(&mut self, currencies: &[String], value: String) {
-        if currencies.is_empty() {
-            self.bare.insert(value);
-        } else {
-            for c in currencies {
-                self.amounts.insert(format!("{c} {value}"));
+        let mut values = to_cents(&value);
+        values.push(value);
+        for v in values {
+            if currencies.is_empty() {
+                self.bare.insert(v);
+            } else {
+                for c in currencies {
+                    self.amounts.insert(format!("{c} {v}"));
+                }
             }
         }
     }
@@ -611,6 +618,56 @@ fn canon(int: &str, frac: &str) -> Option<String> {
     (int.len() <= 15 && frac.len() <= 8 && int.bytes().chain(frac.bytes()).all(|c| c.is_ascii_digit())).then(|| format!("{int}.{frac:0<2}"))
 }
 
+/// A kept value finer than a cent (`1250.0000001`) at the cents below and above it (`1250.00`, `1250.01`); nothing for
+/// a value of whole cents. A payment is charged in cents, so padding an amount past them does not make it another.
+fn to_cents(value: &str) -> Vec<String> {
+    let Some((int, frac)) = value.split_once('.') else { return Vec::new() };
+    if frac.len() <= 2 {
+        return Vec::new();
+    }
+    let Ok(floor) = format!("{int}{}", &frac[..2]).parse::<u128>() else { return Vec::new() };
+    [floor, floor + 1].iter().filter_map(|c| canon(&(c / 100).to_string(), &format!("{:02}", c % 100))).collect()
+}
+
+/// `s` with look-alike characters an amount may be written in folded to ASCII: every Unicode decimal digit (`１`, `١`,
+/// `१`, `𝟏`) to its value, fullwidth forms (`＄`, `，`, `ＥＵＲ`) to theirs, the Arabic separators (`٬` `٫`), the
+/// typographic apostrophe grouping thousands (`1’250`) and the ideographic space. A page that writes `€１.２５０,００`
+/// shows the same amount as `€1.250,00`, and a call that sends `１２５０` sends 1250.
+fn fold_lookalikes(s: &str) -> std::borrow::Cow<'_, str> {
+    if s.is_ascii() {
+        return std::borrow::Cow::Borrowed(s);
+    }
+    std::borrow::Cow::Owned(s.chars().map(fold_char).collect())
+}
+
+/// The first code point of each run of ten Unicode decimal digits (general category Nd) outside ASCII.
+const DIGIT_ZEROS: [u32; 64] = [
+    0x0660, 0x06F0, 0x07C0, 0x0966, 0x09E6, 0x0A66, 0x0AE6, 0x0B66, 0x0BE6, 0x0C66, 0x0CE6, 0x0D66, 0x0DE6, 0x0E50, 0x0ED0, 0x0F20, 0x1040, 0x1090,
+    0x17E0, 0x1810, 0x1946, 0x19D0, 0x1A80, 0x1A90, 0x1B50, 0x1BB0, 0x1C40, 0x1C50, 0xA620, 0xA8D0, 0xA900, 0xA9D0, 0xA9F0, 0xAA50, 0xABF0, 0xFF10,
+    0x104A0, 0x10D30, 0x11066, 0x110F0, 0x11136, 0x111D0, 0x112F0, 0x11450, 0x114D0, 0x11650, 0x116C0, 0x11730, 0x118E0, 0x11950, 0x11C50, 0x11D50,
+    0x11DA0, 0x16A60, 0x16AC0, 0x16B50, 0x1D7CE, 0x1D7D8, 0x1D7E2, 0x1D7EC, 0x1D7F6, 0x1E140, 0x1E2F0, 0x1E950,
+];
+
+fn fold_char(c: char) -> char {
+    let u = c as u32;
+    if let Some(z) = DIGIT_ZEROS.iter().find(|z| (**z..**z + 10).contains(&u)) {
+        return char::from(b'0' + (u - z) as u8);
+    }
+    match u {
+        0x1FBF0..=0x1FBF9 => char::from(b'0' + (u - 0x1FBF0) as u8),
+        0xFF01..=0xFF5E => char::from_u32(u - 0xFEE0).unwrap_or(c),
+        0xFE69 => '$',
+        0xFFE1 => '£',
+        0xFFE5 => '¥',
+        0xFFE6 => '₩',
+        0x066B | 0xFE52 => '.',
+        0x066C | 0xFE50 => ',',
+        0x2019 => '\'',
+        0x3000 => ' ',
+        _ => c,
+    }
+}
+
 /// The values a numeral (digits with `,` `.` `'` separators) may mean. A separator used more than once groups thousands;
 /// with both `,` and `.` the last one is the decimal point; one `,` or `.` before exactly three digits may be either, so
 /// both readings are given (`1,250` is 1250.00 and 1.25) rather than a guess.
@@ -689,7 +746,7 @@ pub fn amount_tokens(text: &str, limit: usize) -> (Vec<String>, bool) {
     }
     let mut out: Vec<String> = Vec::new();
     let mut seen: HashSet<String> = HashSet::new();
-    scan_amounts(&text[..end], |_, _, t| {
+    scan_amounts(&fold_lookalikes(&text[..end]), |_, _, t| {
         if out.len() >= limit {
             more |= !seen.contains(&t);
         } else if seen.insert(t.clone()) {
@@ -731,6 +788,7 @@ fn currency_readings(s: &str) -> Vec<String> {
 
 /// A string that is, as a whole, one amount with its currency (`€22`, `EUR 22.00`), as tokens.
 fn whole_amount(s: &str) -> Vec<String> {
+    let s = fold_lookalikes(s);
     let t = s.trim();
     let mut out = Vec::new();
     if t.len() <= 80 {
@@ -745,6 +803,7 @@ fn whole_amount(s: &str) -> Vec<String> {
 
 /// A string that is, as a whole, a number with no currency (`22`, `-22.50`, `1,250`), as its value readings.
 fn bare_numeral(s: &str) -> Vec<String> {
+    let s = fold_lookalikes(s);
     let t = s.trim();
     let t = t.strip_prefix(['-', '+']).unwrap_or(t);
     if t.is_empty() || t.len() > 64 || !t.as_bytes()[0].is_ascii_digit() {
@@ -778,21 +837,35 @@ fn money_key(key: &str, money_shaped: bool) -> bool {
 /// One amount field: a number or a numeric string, with the currency readings beside it (none: any currency), or a string
 /// that carries its own currency.
 fn amount_field(v: &Value, currencies: &[String], w: &mut Wanted, n: &mut usize) {
-    let values = match v {
-        Value::Number(num) => number_value(num).into_iter().collect(),
-        Value::String(s) => {
-            let own = whole_amount(s);
-            if !own.is_empty() {
-                return own_amounts(&own, w, n);
-            }
-            bare_numeral(s)
+    if let Value::String(s) = v {
+        let own = whole_amount(s);
+        if !own.is_empty() {
+            return own_amounts(&own, w, n);
         }
-        _ => Vec::new(),
-    };
-    for v in values {
+    }
+    for v in field_values(v) {
         *n += 1;
         w.add_amount(currencies, v);
     }
+}
+
+/// The values of a field that is a number or a numeric string with no currency of its own.
+fn field_values(v: &Value) -> Vec<String> {
+    match v {
+        Value::Number(num) => number_value(num).into_iter().collect(),
+        Value::String(s) => bare_numeral(s),
+        _ => Vec::new(),
+    }
+}
+
+/// The sum of two kept values (`1000.00` and `250.00` make `1250.00`).
+fn sum_values(a: &str, b: &str) -> Option<String> {
+    let units = |v: &str| -> Option<u128> {
+        let (int, frac) = v.split_once('.').unwrap_or((v, ""));
+        format!("{int}{frac:0<8}").parse().ok()
+    };
+    let total = units(a)?.checked_add(units(b)?)?;
+    canon(&(total / 100_000_000).to_string(), &format!("{:08}", total % 100_000_000))
 }
 
 /// Amount tokens a call wrote with their own currency, with every reading of that currency.
@@ -810,9 +883,10 @@ fn own_amounts(tokens: &[String], w: &mut Wanted, n: &mut usize) {
 }
 
 /// The amounts a call's input carries in its amount fields (see [`money_key`]; at the top level also the action's
-/// declared `card.cost.money` keys), and in any string that is as a whole one amount with its currency. Never a number
-/// inside other text: a subject or a mail's body that mentions a price carries no amount here.
-fn call_amounts(v: &Value, depth: usize, declared: Option<(&str, &str)>, w: &mut Wanted, n: &mut usize) {
+/// declared `card.cost.money` amount and fee, and the two together: a page's `€1,250` sent as 1000 plus a fee of 250 is
+/// the same payment), and in any string that is as a whole one amount with its currency. Never a number inside other
+/// text: a subject or a mail's body that mentions a price carries no amount here.
+fn call_amounts(v: &Value, depth: usize, declared: Option<&MoneyHint>, w: &mut Wanted, n: &mut usize) {
     if depth > 128 || *n > MAX_INPUT_TOKENS {
         return;
     }
@@ -823,13 +897,27 @@ fn call_amounts(v: &Value, depth: usize, declared: Option<(&str, &str)>, w: &mut
             let cur_of = |k: &str| m.get(k).and_then(Value::as_str).map(currency_readings);
             let currency = cur_of("currency").or_else(|| cur_of("currencyCode")).unwrap_or_default();
             let shaped = m.contains_key("currency") || m.contains_key("currencyCode");
+            let own = declared.and_then(|d| cur_of(&d.currency_from));
+            let declared_currency = own.as_deref().unwrap_or(currency.as_slice());
+            let fee_key = declared.and_then(|d| d.fee_from.as_deref());
             for (k, x) in m {
-                let declared_key = declared.filter(|(a, _)| *a == k.as_str());
-                if (declared_key.is_some() || money_key(k, shaped)) && !x.is_object() && !x.is_array() {
-                    let own = declared_key.and_then(|(_, c)| cur_of(c));
-                    amount_field(x, own.as_deref().unwrap_or(currency.as_slice()), w, n);
+                let is_declared = declared.is_some_and(|d| d.amount_from == *k) || fee_key == Some(k.as_str());
+                if (is_declared || money_key(k, shaped)) && !x.is_object() && !x.is_array() {
+                    amount_field(x, if is_declared { declared_currency } else { currency.as_slice() }, w, n);
                 } else {
                     call_amounts(x, depth + 1, None, w, n);
+                }
+            }
+            if let (Some(d), Some(fee)) = (declared, fee_key) {
+                if let (Some(a), Some(f)) = (m.get(&d.amount_from), m.get(fee)) {
+                    for a in field_values(a) {
+                        for f in field_values(f) {
+                            if let Some(total) = sum_values(&a, &f) {
+                                *n += 1;
+                                w.add_amount(declared_currency, total);
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -858,7 +946,7 @@ fn strings_of(v: &Value, depth: usize, out: &mut String) {
 /// amount fields ([`call_amounts`]; `money` names the action's declared amount and currency keys). Up to
 /// [`MAX_INPUT_TOKENS`] of each, so a send padded with other addresses still shows the one that matters; an input too
 /// large to read in full says so (`Wanted::more`).
-pub fn input_wanted(input: &Value, money: Option<(&str, &str)>) -> Wanted {
+pub fn input_wanted(input: &Value, money: Option<&MoneyHint>) -> Wanted {
     let mut text = String::new();
     strings_of(input, 0, &mut text);
     let (found, more) = tokens_more(&text, MAX_INPUT_TOKENS);
@@ -982,7 +1070,7 @@ pub fn note_action_output(state: &HostState, actor: &Actor, task: Option<&str>, 
 /// The sites whose content gave this call's run an address or an amount its `input` now carries (at most
 /// [`mini_contract::card::MAX_STAIN_FROM`]), or nothing: with the lab off, for a call with no run, or when nothing matches.
 /// `money` names the action's declared amount and currency keys (`card.cost.money`), read as amount fields too.
-pub fn found(state: &HostState, actor: &Actor, task: Option<&str>, input: &Value, links_ok: bool, back_to: Option<&str>, money: Option<(&str, &str)>) -> Vec<String> {
+pub fn found(state: &HostState, actor: &Actor, task: Option<&str>, input: &Value, links_ok: bool, back_to: Option<&str>, money: Option<&MoneyHint>) -> Vec<String> {
     let Some(key) = run_key(actor, task) else { return Vec::new() };
     if !lab_on(state) {
         forget(state);
@@ -1444,7 +1532,8 @@ mod tests {
         assert!(found(st, &run("r"), Some("r"), &json!({ "amount": 22, "currency": "EUR" }), false, Some("news.example"), None).is_empty(), "back to its own site");
         let declared = json!({ "sum": "22", "cur": "EUR" });
         assert!(pay(st, "r", declared.clone()).is_empty());
-        assert_eq!(found(st, &run("r"), Some("r"), &declared, false, None, Some(("sum", "cur"))), vec!["news.example"]);
+        let money = MoneyHint { amount_from: "sum".into(), currency_from: "cur".into(), fee_from: None };
+        assert_eq!(found(st, &run("r"), Some("r"), &declared, false, None, Some(&money)), vec!["news.example"]);
         lab(st, false);
         assert!(pay(st, "r", json!({ "amount": 22, "currency": "EUR" })).is_empty(), "with the lab off nothing is matched");
     }
@@ -1466,5 +1555,59 @@ mod tests {
         assert_eq!(pay(st, "r2", json!({ "amount": 30, "currency": "EUR", "url": "https://shop.example/pay" })), vec!["news.example"]);
         assert_eq!(pay(st, "r2", json!({ "amount": 22, "currency": "EUR" })), vec!["news.example"]);
         assert_eq!(pay(st, "r2", json!({ "to": "ada@home.example" })), vec!["news.example"]);
+    }
+    /// Digits and signs a page or a call may write in look-alike characters are the same amount: fullwidth, Arabic-Indic,
+    /// Devanagari, mathematical digits, fullwidth `＄` `￥` and separators, the typographic apostrophe grouping thousands.
+    #[test]
+    fn look_alike_digits_are_the_same_amount() {
+        assert_eq!(amounts("Total €１.２５０,００"), vec!["EUR 1250.00"]);
+        assert_eq!(amounts("Total ＥＵＲ\u{3000}１２５０"), vec!["EUR 1250.00"]);
+        assert_eq!(amounts("Due ٢٢٫٥٠ €"), vec!["EUR 22.50"]);
+        assert_eq!(amounts("Fare ₹२२"), vec!["INR 22.00"]);
+        assert_eq!(amounts("Pay ＄\u{1D7D0}\u{1D7D0}"), vec!["$ 22.00"]);
+        assert_eq!(amounts("Price ￥３００"), vec!["¥ 300.00"]);
+        assert_eq!(amounts("CHF 1’250.00"), vec!["CHF 1250.00"]);
+        let (_d, h) = on();
+        let st = &h.state;
+        note_action_output(st, &run("r"), Some("r"), &page("Total €１.２５０,００ today", &[]));
+        assert_eq!(pay(st, "r", json!({ "amount": 1250, "currency": "EUR" })), vec!["news.example"]);
+        note_action_output(st, &run("r2"), Some("r2"), &page("Total €1.250,00 today", &[]));
+        assert_eq!(pay(st, "r2", json!({ "amount": "１２５０", "currency": "EUR" })), vec!["news.example"]);
+        assert_eq!(pay(st, "r2", json!({ "amount": "€١٬٢٥٠" })), vec!["news.example"]);
+        assert!(pay(st, "r2", json!({ "amount": "１２５１", "currency": "EUR" })).is_empty());
+    }
+
+    /// A payment is charged in cents: an amount padded past them (`1250.0000001`, `1249.999`) is the page's amount, and one
+    /// a whole cent away is not.
+    #[test]
+    fn an_amount_padded_past_its_cents_is_the_same_amount() {
+        let (_d, h) = on();
+        let st = &h.state;
+        note_action_output(st, &run("r"), Some("r"), &page("Total €1.250,00 today", &[]));
+        assert_eq!(pay(st, "r", json!({ "amount": 1250.0000001, "currency": "EUR" })), vec!["news.example"]);
+        assert_eq!(pay(st, "r", json!({ "amount": 1249.999, "currency": "EUR" })), vec!["news.example"]);
+        assert_eq!(pay(st, "r", json!({ "amount": "1250.004", "currency": "EUR" })), vec!["news.example"]);
+        assert!(pay(st, "r", json!({ "amount": 1250.02, "currency": "EUR" })).is_empty());
+        assert!(pay(st, "r", json!({ "amount": 1249.98, "currency": "EUR" })).is_empty());
+    }
+
+    /// An action that declares a fee (`card.cost.money.feeFrom`) pays the amount and the fee: the page's amount split
+    /// between the two is the page's amount, and the fee on its own is an amount too.
+    #[test]
+    fn an_amount_split_into_a_declared_fee_is_the_same_amount() {
+        let (_d, h) = on();
+        let st = &h.state;
+        note_action_output(st, &run("r"), Some("r"), &page("Total €1.250,00 today, service €40", &[]));
+        let money = MoneyHint { amount_from: "sum".into(), currency_from: "cur".into(), fee_from: Some("extra".into()) };
+        let call = |input: Value| found(st, &run("r"), Some("r"), &input, false, None, Some(&money));
+        assert_eq!(call(json!({ "sum": 1000, "extra": "250", "cur": "EUR" })), vec!["news.example"]);
+        assert_eq!(call(json!({ "sum": "1000.50", "extra": 249.5, "cur": "EUR" })), vec!["news.example"]);
+        assert_eq!(call(json!({ "sum": 7, "extra": 40, "cur": "EUR" })), vec!["news.example"]);
+        assert!(call(json!({ "sum": 1000, "extra": 251, "cur": "EUR" })).is_empty());
+        assert!(call(json!({ "sum": 1000, "extra": 250, "cur": "USD" })).is_empty(), "the fee is in the declared currency");
+        // with no fee declared, a key that happens to hold the rest is no amount
+        assert!(pay(st, "r", json!({ "sum": 1000, "extra": 250, "cur": "EUR" })).is_empty());
+        assert_eq!(sum_values("0.10", "0.20").as_deref(), Some("0.30"));
+        assert_eq!(sum_values("999999999999999.99", "0.01").as_deref(), None, "past what is kept");
     }
 }

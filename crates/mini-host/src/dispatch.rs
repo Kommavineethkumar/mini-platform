@@ -1689,7 +1689,7 @@ async fn invoke_inner(state: &S, actor: Actor, req: InvokeRequest, mode: Option<
         // as the Agent's own check has it (`stainFlag` in apps/agent/src/core/stain.ts).
         let site = site_for_action(&def, &req.input);
         // Its declared amount (`card.cost.money`) is read as an amount field, beside `amount` and `price`.
-        let money = def.card.as_ref().and_then(|c| c.cost.as_ref()).and_then(|c| c.money.as_ref()).map(|m| (m.amount_from.as_str(), m.currency_from.as_str()));
+        let money = def.card.as_ref().and_then(|c| c.cost.as_ref()).and_then(|c| c.money.as_ref());
         let found = crate::stain_origins::found(state, &actor, task, &req.input, def.id.starts_with("browser.navigate."), site.as_deref(), money);
         if !found.is_empty() {
             match stain.as_mut() {
