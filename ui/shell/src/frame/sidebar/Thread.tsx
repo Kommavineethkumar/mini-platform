@@ -570,7 +570,8 @@ export function ThreadList({ onMenu }: { onMenu: (m: MenuAt) => void }) {
   /** The list's row buttons in order (not those of a kin thread, which has its own keys). */
   const rowButtons = () => [...(root.current?.querySelectorAll<HTMLElement>(".sb-item > .sb-r") ?? [])].filter((b) => !b.closest(".rm-kin"));
   /** In the Tabs lens, ↑ and ↓ step through the rows; ↑ on the first row, or Escape on a row while filtering, goes back to the
-   * field. Alt+↑ / Alt+↓ still move a row (rows.tsx), and Enter or Space on a row opens it, as anywhere. */
+   * field. Alt+↑ / Alt+↓ still move a row (rows.tsx), and Enter on a row opens it, as anywhere; Space lifts it (TAB-31), and while it
+   * is lifted the arrows are its own (they come here already taken). */
   const fieldKeys = useRef<(ev: KeyboardEvent) => void>(() => {});
   const listKey = (ev: KeyboardEvent) => {
     if (lens !== "tabs" || ev.defaultPrevented || ev.isComposing || ev.ctrlKey || ev.metaKey || ev.altKey || ev.shiftKey) return;

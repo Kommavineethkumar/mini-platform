@@ -229,8 +229,9 @@ export function liftTo(l: KeyLift, at: number): KeyLift {
 
 /** Where the placeholder shows: the hairline before or after the row now at `at`; null while it is where it started. */
 export function liftDrop(l: KeyLift): { key: string; pos: "before" | "after" } | null {
-  if (l.at === l.from) return null;
-  return { key: l.list[l.at]!, pos: l.at < l.from ? "before" : "after" };
+  const key = l.list[l.at];
+  if (l.at === l.from || key === undefined) return null;
+  return { key, pos: l.at < l.from ? "before" : "after" };
 }
 
 /** What dropping sends (the same `MoveArgs` a pointer drop there would), or null when nothing changes. */

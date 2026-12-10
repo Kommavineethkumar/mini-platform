@@ -3617,3 +3617,38 @@ Same switch (`labs.baton`), still off by default; the Agent may do nothing new, 
   step it stopped at instead. A sub-agent's own steps are not looked into (a stopped delegate does not by itself drop
   "safely"). The Tasks list's Recent rows have no card (a run summary does not carry the reason or steps); open the chat or
   the trace. The run page header keeps inline buttons rather than the row menu. Not looked at in a running Mini window.
+
+## Flow TAB-31: Keyboard reorder in the sidebar, lifted state and Escape to cancel (`sidebar.html#flow=TAB-31`; on by default, no Labs entry)
+
+- What was there on main (BUILD.md's "Partial" was right): `keyMove` in frame/sidebar/dnd.ts, Alt+↑/↓ on a row's button
+  moves it past its neighbour in the same list (`data-sibs`) and announces "Moved X above Y" or "X is already first/last".
+  Each press is sent to the app at once (`sidebar.move`), so there was no lifted state and no Escape to cancel. Space on a
+  row opened it, as Enter does.
+- Built: Space on a row lifts it (the mock draws no move handle, so the row itself is the handle): the row is ringed in the
+  accent (`.kb-lifted`) and "Picked up X, position 2 of 4. Use the up and down arrows to move it, Space or Enter to drop it,
+  Escape to cancel." is said politely. ↑/↓ (and Home/End; Alt with an arrow does the same while lifted) move a placeholder,
+  the same drop hairline a pointer drag shows, among the rows a drag could also place it among (same app and kind, not
+  redacted), each step said as "X, moved to position 1 of 4" ("back at", "already first/last" at the ends). Space or Enter
+  drops it and only then sends one `sidebar.move`, with the same `{order, groupId?}` a pointer drop there sends
+  ("Dropped X at position 1 of 4, above Y."); dropping where it started sends nothing. Escape puts it back and sends nothing
+  ("Move cancelled. X is back at position 2 of 4."), and the Escape goes no further (Commons, the Tabs lens filter and Kin
+  do not also take it). Tabbing or clicking away from the lifted row, starting a pointer drag, or the row going away cancels
+  the lift. Space's keyup is eaten so the lift never also opens the row; Enter on a row that is not lifted still opens it.
+  Alt+↑/↓ stays the one-step quick move. Focus stays on the moved row: after a keyboard move (lifted or quick) the row takes
+  focus back for a moment if the app's reorder moved its node and focus fell to the page. Pointer drag is unchanged.
+- On by default: a core flow that fully works in the shell, needs nothing from the Rust host (it sends the same
+  `sidebar.move` the existing drag and Alt+arrow moves send), sends nothing off the device and gives the agent nothing.
+- Code: ui/shell/src/frame/sidebar/dnd.ts (keyboard section: `sbKeyLift`, `liftList`, `liftRow`, `liftTo`, `liftDrop`,
+  `liftArgs`, `keyLift`, `keyLiftUp`, `keyLiftBlur`, `cancelKeyLift`, `keepFocusOn`, `restoreRowFocus`; `startDrag` cancels a
+  lift), frame/sidebar/rows.tsx (`EntryRow`: the keys, the hairline from either drag, focus kept, `aria-keyshortcuts` adds
+  Space), sidebar.css (`.sb-item.kb-lifted`), frame/sidebar/Thread.tsx (comment only: the Tabs lens already leaves keys that
+  come taken).
+- Tests: frame/sidebar/dnd.ui.test.ts ("keyboard lift (TAB-31)": the list a row is lifted among, the placeholder and its
+  ends, the args a drop sends; on rendered rows: Space, arrows, the hairline, one move on Space, the words said, Enter drops
+  without opening, Home/End and Alt+arrows while lifted, Escape sends nothing and stops there, dropping in place, blur and
+  pointer drag cancel, a row alone, focus given back after the app's reorder); frame/sidebar/thread.ui.test.ts (a lifted row
+  in the Tabs lens keeps the arrows and Escape from the lens's own keys).
+- Left: the placeholder is the hairline, not a gap the rows open up for it (the rows only move once the app republishes after
+  the drop). A row is lifted within its own list only: not into a folder or another app's list (the pointer drag and its
+  folder drop still do that). Lanes' chips (Rooms) keep their own keys. Not looked at in a running Mini window or with a real
+  screen reader; BUILD.md's TAB-31 row still says Partial.

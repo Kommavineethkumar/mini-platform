@@ -52,6 +52,8 @@ describe("planMove", () => {
   });
 });
 
+const must = <T,>(x: T | null | undefined): T => { if (x == null) throw new Error("missing in the test"); return x; };
+
 describe("keyboard lift (TAB-31)", () => {
   const a = tab("A", 0), b = tab("B", 1), c = tab("C", 2);
   const byKey = new Map([a, b, c].map((x) => [`${x.appId}\u001f${x.id}`, x]));
@@ -63,7 +65,7 @@ describe("keyboard lift (TAB-31)", () => {
     expect(liftRow([a, { ...b, redacted: true }], { ...b, redacted: true })).toBeNull();
   });
   it("moves the placeholder within the list and shows it as the drop hairline", () => {
-    const l = liftRow([a, b, c], b)!;
+    const l = must(liftRow([a, b, c], b));
     expect(liftDrop(l)).toBeNull();
     const up = liftTo(l, 0);
     expect(liftDrop(up)).toEqual({ key: "browser\u001fA", pos: "before" });
@@ -73,10 +75,10 @@ describe("keyboard lift (TAB-31)", () => {
     expect(liftTo(down, 5)).toBe(down);
   });
   it("drops to the same move a pointer drop there would send, and nothing where it started", () => {
-    const l = liftRow([a, b, c], a)!;
+    const l = must(liftRow([a, b, c], a));
     expect(liftArgs(l, byKey)).toBeNull();
     expect(liftArgs(liftTo(l, 2), byKey)).toMatchObject({ target: c, pos: "after", args: { order: 2 } });
-    expect(liftArgs(liftTo(liftRow([a, b, c], c)!, 0), byKey)).toMatchObject({ target: a, pos: "before", args: { order: 0 } });
+    expect(liftArgs(liftTo(must(liftRow([a, b, c], c)), 0), byKey)).toMatchObject({ target: a, pos: "before", args: { order: 0 } });
   });
 });
 
@@ -153,10 +155,11 @@ describe("sidebar rows", () => {
     act(() => { el.dispatchEvent(ev); });
     return ev;
   };
+  const rowBtn = (id: string) => must(row(id).querySelector<HTMLButtonElement>(".sb-r"));
   const said = async () => { await Promise.resolve(); return sbAnnounce.value; };
 
   it("lifts with Space, carries a placeholder with the arrows and sends one move on Space", async () => {
-    const btn = row("A").querySelector<HTMLButtonElement>(".sb-r")!;
+    const btn = rowBtn("A");
     btn.focus();
     expect(btn.getAttribute("aria-keyshortcuts")).toContain("Space");
     expect(key(btn, " ").defaultPrevented).toBe(true);
@@ -185,7 +188,7 @@ describe("sidebar rows", () => {
   });
 
   it("drops with Enter without opening the row; Home and End jump; Alt+arrows only move the placeholder while lifted", async () => {
-    const btn = row("C").querySelector<HTMLButtonElement>(".sb-r")!;
+    const btn = rowBtn("C");
     btn.focus();
     key(btn, " ");
     key(btn, "ArrowUp", { altKey: true });
@@ -202,7 +205,7 @@ describe("sidebar rows", () => {
   });
 
   it("Escape puts the row back and sends nothing, and the Escape goes no further", async () => {
-    const btn = row("B").querySelector<HTMLButtonElement>(".sb-r")!;
+    const btn = rowBtn("B");
     btn.focus();
     const seen = vi.fn();
     window.addEventListener("keydown", seen);
@@ -224,7 +227,7 @@ describe("sidebar rows", () => {
   });
 
   it("dropping where it started sends nothing; leaving the row or starting a drag cancels", async () => {
-    const btn = row("A").querySelector<HTMLButtonElement>(".sb-r")!;
+    const btn = rowBtn("A");
     btn.focus();
     key(btn, " ");
     key(btn, "ArrowDown");
@@ -244,14 +247,14 @@ describe("sidebar rows", () => {
   });
 
   it("a row alone in its list says it cannot move", async () => {
-    const btn = row("D").querySelector<HTMLButtonElement>(".sb-r")!;
+    const btn = rowBtn("D");
     key(btn, " ");
     expect(sbKeyLift.value).toBeNull();
     expect(await said()).toBe("D has nothing beside it to move past.");
   });
 
   it("gives focus back to the moved row when the app's reorder drops it", () => {
-    const btn = row("B").querySelector<HTMLButtonElement>(".sb-r")!;
+    const btn = rowBtn("B");
     btn.focus();
     key(btn, "ArrowUp", { altKey: true });
     act(() => { btn.blur(); });
