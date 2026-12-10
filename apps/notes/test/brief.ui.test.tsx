@@ -286,6 +286,25 @@ describe("brief screen", () => {
     expect(portal.log.length).toBe(before);
   });
 
+  it("keeps a shared Notes section when deletion was cancelled", async () => {
+    const { portal, ada, ben } = await team();
+    const a = await mount(ada);
+    const b = await mount(ben);
+    const before = portal.log.length;
+    const dialog = () => must(a.host.querySelector<HTMLElement>('[role="alertdialog"]'), "delete review");
+    await act(() => button(a.host, "Delete Goal").click());
+    const confirm = button(dialog(), "Delete section");
+    await act(() => { button(dialog(), "Cancel").click(); confirm.click(); });
+    await settle();
+    expect(orderedSections(b.room()).map(section => section.heading)).toEqual(["Goal", "Risks"]);
+    expect(portal.log).toHaveLength(before);
+    await act(() => button(a.host, "Delete Goal").click());
+    await act(() => { const fresh = button(dialog(), "Delete section"); fresh.click(); fresh.click(); });
+    await settle();
+    expect(orderedSections(b.room()).map(section => section.heading)).toEqual(["Risks"]);
+    expect(portal.log.slice(before).map(op => op.op)).toEqual(["del"]);
+  });
+
   it("requires a fresh delete confirmation after a teammate edits the section", async () => {
     const { portal, ada, ben } = await team();
     const a = await mount(ada);
