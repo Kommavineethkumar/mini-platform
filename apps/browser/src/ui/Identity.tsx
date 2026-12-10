@@ -203,7 +203,11 @@ function ClearProfileReview({ profileKey, onClose }: { profileKey: string; onClo
     live.current = true;
     return () => { live.current = false; };
   }, []);
-  const close = () => { if (!pending.current) onClose(); };
+  const close = () => {
+    if (pending.current || !live.current) return;
+    live.current = false;
+    onClose();
+  };
   const go = async () => {
     if (!live.current || pending.current || l.missing) return;
     pending.current = true;
