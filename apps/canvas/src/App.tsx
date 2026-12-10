@@ -37,6 +37,8 @@ import { COLLAB_LIMITS } from "@mini/types";
 import { boardOf as copyBoardOf, makeCanvasDuplicate, type DuplicateDeps } from "./duplicate";
 import { placeSeams, seamShape } from "./seams";
 import { useMermaid } from "./mermaid";
+import { useDiagram } from "./diagram";
+import { diagramOn } from "./diagramAsk";
 import { useNavigation } from "./navigation";
 
 import { afterSteps, alsoOnLine, surfaceOf, surfaceSteps, surfaceTargets, type SurfaceState, type SurfaceView } from "@mini/types/oneSurface";
@@ -159,7 +161,9 @@ export function App() {
   const [historyLen, setHistoryLen] = useState({ undo: 0, redo: 0 });
   // Comments to the Agent (Labs): the Canvas's own `labsAnnotate` setting, followed live; off, nothing of it shows.
   const [annotateOn, setAnnotateOn] = useState(() => { try { return annotateLab(mini.settings); } catch { return false; /* not hosted yet */ } });
-  useEffect(() => mini.on("settings", (s) => setAnnotateOn(annotateLab(s))), []);
+  // Describe a diagram (Labs): the Canvas's own `labsDiagram` setting, off by default, heard on the same listener.
+  const [diagramLab, setDiagramLab] = useState(() => { try { return diagramOn(mini.settings); } catch { return false; /* not hosted yet */ } });
+  useEffect(() => mini.on("settings", (s) => { setAnnotateOn(annotateLab(s)); setDiagramLab(diagramOn(s)); }), []);
   // Doorway (Labs): the Canvas's own `labsDoorway` setting, followed live. On, teammates arrive and leave with motion,
   // their pointers fly out of their chips and glide between updates; off, the stack and pointers are as before.
   const [doorwayOn, setDoorwayOn] = useState(() => { try { return doorwayLab(mini.settings); } catch { return false; /* not hosted yet */ } });
@@ -949,6 +953,12 @@ export function App() {
     viewport: () => vpRef.current, nextId, commit: (ops) => commit(ops), setSelection,
     font: () => (palette.current ?? (stageRef.current ? readPalette(stageRef.current) : null))?.font ?? null, say: sayDone,
   });
+  // Describe a diagram (diagram.tsx, Labs): ask Mini's agent for a diagram, preview it, insert or refine in place.
+  const diagram = useDiagram({
+    on: diagramLab, ready: !!room && rs.status !== "loading", readOnly, selection, layout: () => store.current, nextId,
+    commit: (ops) => commit(ops), setSelection, say: sayDone, call: (action, input) => mini.call(action, input), place: mermaid.place,
+    font: () => (palette.current ?? (stageRef.current ? readPalette(stageRef.current) : null))?.font ?? null,
+  });
   const canComment = !!feedback.room && !fs.readOnly;
   const commentOnFrame = () => { setFeedbackOpen(true); setComposeRequest((n) => n + 1); };
   const canAnnotate = annotateOn && !readOnly;
@@ -1183,6 +1193,7 @@ export function App() {
     <div class="canvas-app mini-root" data-tool={tool} data-readonly={readOnly ? "" : undefined} data-annotating={annotating.current.picking ? "" : undefined} data-presenting={nav.presenting ? "" : undefined}>
       <header class="bar" data-mini-region="toolbar" data-mini-region-label="Toolbar">
         {!readOnly && <Segmented label="Tool" items={TOOLS.map((t) => ({ value: t.value, label: t.label }))} value={tool} onChange={(t) => setTool(t)} />}
+        {diagram.shown && <IconButton icon="wand" label="Describe a diagram" title="Describe a diagram for Mini's agent to draw" onClick={diagram.open} />}
         {canAnnotate && <IconButton icon="agent" label="Comment for the Agent" title="Comment for the Agent (C on a selected shape)" pressed={commenting}
           onClick={() => { setCommenting(!commenting); setComposeFor(null); }} />}
         <span class="group">
@@ -1337,6 +1348,7 @@ export function App() {
       <div class="sr-only" role="status" aria-live="polite">{said}</div>
       {nav.overlay}
       {mermaid.overlay}
+      {diagram.overlay}
     </div>
   );
 }
