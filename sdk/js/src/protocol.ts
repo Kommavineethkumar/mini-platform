@@ -1,5 +1,6 @@
 import type { CollabScope, Context, Slot } from "@mini/types";
 import { parseCollabScope } from "@mini/types";
+import { LOOK_PROPS } from "./themeLook";
 
 /** Everything crossing window.postMessage carries `mini: 1`. */
 export const PROTOCOL = 1;
@@ -25,6 +26,8 @@ export interface InitBundle {
   /** The `pack` message's `tokens` and `layout`. `packLayout` is read only beside `packTokens`. */
   packTokens?: Record<string, string> | null;
   packLayout?: { field?: string };
+  /** The `pack` message's `look`, raw: `applyPack` validates it with `parseLook`. Read only beside `packTokens`. */
+  packLook?: unknown;
   /** The `sidebar` message's `visible`. */
   sidebarVisible?: boolean;
   /** The `audience` message's `audience`. */
@@ -173,6 +176,53 @@ export function parsePackTokens(v: unknown): Record<string, string> | null | und
     n++;
   }
   return out;
+}
+
+/** What a theme's look compiles to for an app: `c` maps a `--c-` variable name (without the prefix) to a value, `m` lists marks. */
+export interface WireLook { c: Record<string, string>; m: string[] }
+
+const LOOK_NAMES: ReadonlySet<string> = new Set(LOOK_PROPS.map((p) => p.slice("--c-".length)));
+const LOOK_MARK = /^[a-z][a-z0-9-]{0,20}$/;
+const LOOK_LAYER = /^(?:inset )?-?\d{1,2}px -?\d{1,2}px \d{1,3}px -?\d{1,2}px #[0-9a-f]{6}(?:[0-9a-f]{2})?$/;
+const LOOK_C_MAX = 64;
+const LOOK_M_MAX = 12;
+const LOOK_SH_MAX = 79;
+
+/** True when `value` is acceptable for the variable `name`, by the suffix of the name (spec 4.2). */
+function lookValueOk(name: string, value: string): boolean {
+  if (name.endsWith("-c")) return /^#[0-9a-f]{6}$/.test(value);
+  if (name.endsWith("-r")) return /^(?:(?:[0-9]|[1-3][0-9]|40)px|999px|50%)$/.test(value);
+  if (name.endsWith("-wt")) return /^(?:400|450|500|550|600|650|700)$/.test(value);
+  if (name.endsWith("-sh")) {
+    if (value === "none") return true;
+    if (value.length > LOOK_SH_MAX) return false;
+    const layers = value.split(", ");
+    return layers.length <= 3 && layers.every((l) => LOOK_LAYER.test(l));
+  }
+  return false;
+}
+
+/**
+ * The shell's compiled look (the `pack` message's `look`): an object with `c` an object and `m` an array, else null. Entries are
+ * checked one by one and a bad one is dropped alone; a name outside `LOOK_PROPS` is dropped however well formed it is. Nothing kept
+ * can contain `url(`, `var(`, `(`, `;`, `}` or a quote. Null when nothing survives.
+ */
+export function parseLook(raw: unknown): WireLook | null {
+  if (!isRecord(raw) || !isRecord(raw.c) || !Array.isArray(raw.m)) return null;
+  const c: Record<string, string> = {};
+  let n = 0;
+  for (const [k, v] of Object.entries(raw.c)) {
+    if (n >= LOOK_C_MAX) break;
+    if (!LOOK_NAMES.has(k) || typeof v !== "string" || !lookValueOk(k, v)) continue;
+    c[k] = v;
+    n++;
+  }
+  const m: string[] = [];
+  for (const mark of raw.m) {
+    if (m.length >= LOOK_M_MAX) break;
+    if (typeof mark === "string" && LOOK_MARK.test(mark) && !m.includes(mark)) m.push(mark);
+  }
+  return n === 0 && m.length === 0 ? null : { c, m };
 }
 
 export const isRecord = (x: unknown): x is Record<string, unknown> => typeof x === "object" && x !== null && !Array.isArray(x);
