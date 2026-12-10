@@ -189,12 +189,14 @@ describe("toggle what you did this week", () => {
     expect(setAside(input({ hints: [sched()] }))).toBe(0);
   });
 
-  it("turns off movement on the switches and on the rewritten because line under reduced motion", () => {
+  it("keeps the switches and the rewritten because line still under reduced motion", () => {
     const css = readFileSync(new URL("../src/styles.css", import.meta.url), "utf8");
     expect(css).toContain(':root[data-motion="reduced"] .dw-because.dw-changed { animation: none; }');
-    expect(css).toContain(':root[data-motion="reduced"] .dw-line .mini-switch, :root[data-motion="reduced"] .dw-line .mini-switch > span { transition: none !important; }');
-    // The app-wide rule covers the system setting too.
-    expect(css).toMatch(/@media \(prefers-reduced-motion: reduce\) \{\s*\*, \*::before, \*::after \{ animation-duration: 0\.01ms !important;[^}]*transition-duration: 0\.01ms !important;/);
+    expect(css).toContain('@media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .dw-because.dw-changed { animation: none; } }');
+    // The switches are the kit's Toggle: the kit stops their knobs under either form of reduced motion.
+    const kit = readFileSync(new URL("../../../ui/kit/src/tokens.css", import.meta.url), "utf8");
+    expect(kit).toContain(':root[data-motion="reduced"] .mini-switch, :root[data-motion="reduced"] .mini-switch > span,');
+    expect(kit).toContain(':root:not([data-motion="full"]) .mini-switch, :root:not([data-motion="full"]) .mini-switch > span,');
   });
 
   describe("a widget's removal offer counts only the days left on", () => {

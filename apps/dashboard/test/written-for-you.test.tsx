@@ -201,7 +201,7 @@ describe("toggle what you did this week", () => {
     expect(document.getElementById(list.getAttribute("aria-labelledby") ?? "")?.textContent).toBe("What you did this week");
     expect(document.getElementById(list.getAttribute("aria-describedby") ?? "")?.textContent).toMatch(/worked out again from the lines left on/);
     // The words beside a switch are for the eye; the switch carries the name.
-    expect(list.querySelector(".dw-line label > span")?.getAttribute("aria-hidden")).toBe("true");
+    expect(list.querySelector(".dw-line > span")?.getAttribute("aria-hidden")).toBe("true");
     expect(btn("Count everything again")).toBeUndefined();
   });
 

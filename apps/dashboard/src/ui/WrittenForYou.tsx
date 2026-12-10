@@ -38,10 +38,8 @@ function Lines({ writer, p }: { writer: DashWriter; p: Proposal }) {
       <ul class={`dw-lines${p.kind === "remove" ? " dw-days" : ""}`} aria-labelledby={head} aria-describedby={note}>
         {p.lines.map((l) => (
           <li key={l.id} class={`dw-line${l.on ? "" : " off"}`}>
-            <label>
-              <Toggle on={l.on} label={l.text} onChange={(v) => change(l, v)} />
-              <span aria-hidden="true">{l.text}</span>
-            </label>
+            <Toggle on={l.on} label={l.text} onChange={(v) => change(l, v)} />
+            <span aria-hidden="true">{l.text}</span>
           </li>
         ))}
       </ul>
