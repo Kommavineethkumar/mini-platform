@@ -280,6 +280,30 @@ async function startWorkshop(net: Relay, board = fakeBoard()) {
   return { a, b, board };
 }
 
+it("sends one voting transition while review is opening", async () => {
+  const net = relay();
+  const { a, b } = await startWorkshop(net);
+  await b.addIdea("A teammate's private idea");
+  const original = a.room.update.bind(a.room);
+  let release!: () => void;
+  const held = new Promise<void>(resolve => { release = resolve; });
+  const update = vi.spyOn(a.room, "update").mockImplementationOnce(async (...args) => {
+    await held;
+    return original(...args);
+  });
+  try {
+    const open = must(a.button("Open review and vote"), "open review");
+    await act(() => { open.click(); open.click(); });
+    expect(update).toHaveBeenCalledTimes(1);
+    expect(sessionIn(net)?.stage).toBe("collect");
+    expect(b.ideas()).toEqual([]);
+  } finally {
+    release();
+  }
+  await vi.waitFor(() => expect(b.ideas()).toEqual(["A teammate's private idea"]));
+  expect(sessionIn(net)?.stage).toBe("vote");
+});
+
 it("recovers only the author's private drafts after the facilitator starts another workshop", async () => {
   const net = relay();
   const { a, b, board } = await startWorkshop(net);
