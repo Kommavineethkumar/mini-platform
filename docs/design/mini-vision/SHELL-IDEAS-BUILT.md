@@ -1269,6 +1269,19 @@ admin and one team (tools/e2e/labs-app-misc.e2e.mjs): off shows Numbers only; on
   board" with "Open in Notes" and "Open on Personal board"; a linked card shows "Also on: Notes, Launch canvas" on its face, and
   its sheet shows the same line with "Open in Notes" and "Open on Launch canvas". "Make a separate copy" in any place takes
   that place out and keeps every text as it is; the other two stay linked to each other.
+- Follow-up (same switch): the Team board's Table view shows "Also on: Notes, Launch canvas" under a linked card's title, and
+  the Timeline view shows a link mark on a linked bar or unscheduled chip (its label and tooltip say where else it lives) and
+  the line under the task in the narrow dated list, as the Board view's cards already did. From the note's own side, an
+  "Also on…" button beside History opens a menu of the places the shell offers (`surfaceTargets` in the shared types): "Open
+  on Launch canvas" where it already is, "Put on a canvas" / "Put on a board" where it is not, each greyed with the reason
+  when the note cannot take part. From the other side, a selected sticky shows "Put in Notes" (beside "Also on" when it is
+  linked only to a card), and so does a card's sheet; Notes takes it as a new note on this device, the same object, and says
+  so ("Launch plan is in Notes now…"). Notes refuses in words when its open notes are a team's or view only, so nothing
+  reaches a team; a team board offers no "Put in Notes" at all. Undo of deleting a linked sticky on the canvas brings it back
+  linked: the shell holds the place a delete left for 30 minutes (`HOLD_MS`), the canvas sends `surface.restore` for that
+  very sticky, and it rejoins at the revision it last showed, so a note typed in meanwhile reaches it next. While held, the
+  note shows nothing linked (and offers both places again); an Undo after the hold ran out, or of anything else, brings the
+  sticky back unlinked and says so. The delete's words now end "Undo puts it back, linked as before."
 - Deleting never deletes elsewhere, and says so first: Notes' delete dialog says "It stays on Launch canvas and Personal board,
   which no longer follow this note."; the card's delete dialog says "It is removed from this board only. Notes and Launch canvas
   keep it, and no longer follow this card." and the toast "Task deleted. Still in Notes and Launch canvas."; deleting a linked
@@ -1295,22 +1308,25 @@ admin and one team (tools/e2e/labs-app-misc.e2e.mjs): off shows Numbers only; on
   a bot assigned that card waits for its owner to start it (no new agent power). Only the app that has an item in an object can
   change, open from or leave it, and the shell takes the app from the sending frame, never from the message. Turning the lab
   off forgets every link.
-- Bridge: app → shell `surface.hello / put / edit / seen / unlink / open`, shell → app commands `surface.state` and
+- Bridge: app → shell `surface.hello / put / edit / seen / unlink / restore / open`, shell → app commands `surface.state` and
   `surface.take` (CONTRACT § 5 "One surface").
 - Missing: a card whose column follows a status (skipped: it needs a status rule on notes and stickies that does not exist),
-  organisation boards and team workspaces (refused on purpose: nothing reaches a team), the Table and Timeline views showing
-  "Also on" (only the Board view's cards and the sheet do), picking among several boards (Team board keeps one board on this
-  device, the local workspace's personal board, so the person picks it by the Team board they open and picks the column),
-  putting a sticky or a card into Notes from their side, dragging a note across panes to place it, keeping the link through an
-  Undo of a delete on the canvas, links that survive turning the lab off, an agent edit reaching the other places before the
+  organisation boards and team workspaces (refused on purpose: nothing reaches a team), picking among several boards (Team
+  board keeps one board on this device, the local workspace's personal board, so the person picks it by the Team board they
+  open and picks the column), dragging a note across panes to place it, keeping the link through a restore of a deleted note
+  from Trash or an undone card delete (only the canvas's Undo asks to rejoin; a note or card brought back is unlinked and can be put
+  again), a sticky and a card put on each other directly (each goes by way of Notes, or the note's "Also on…"), links that
+  survive turning the lab off, an agent edit reaching the other places before the
   app it edited is next open (an agent's edit to a linked card does reach the note and sticky once the board reads it, as an
   agent's edit to a linked note already reached the canvas), and a look in a running Mini.
-- Code: sdk/types/oneSurface.ts; sdk/js/src/oneSurface.ts (`mini.surface`); ui/shell/src/state/oneSurface.ts (pure),
-  state/oneSurfaceStore.ts (wired in frame/Frame.tsx), state/bridgeMsg.ts; apps/notes/src/surface.ts and App.tsx;
-  apps/canvas/src/surface.ts and App.tsx; apps/teamboard/src/surface.ts (pure), BoardSurface.tsx (`useBoardSurface`, the column
-  question and the sheet's strip), Board.tsx, TaskSheet.tsx, styles.css. Tests: sdk/js/test/oneSurface.test.ts,
-  state/oneSurface.test.ts, state/oneSurfaceStore.ui.test.ts, apps/notes/test/surface*.ts(x), apps/canvas/test/surface*.ts(x),
-  apps/teamboard/test/surface.test.ts and surface.ui.test.tsx.
+- Code: sdk/types/oneSurface.ts (`surfaceTargets`, `SURFACE_PUT_WORDS`); sdk/js/src/oneSurface.ts (`mini.surface`);
+  ui/shell/src/state/oneSurface.ts (pure: `leave` with a held delete, `restored`, `expire`), state/oneSurfaceStore.ts (wired in
+  frame/Frame.tsx), state/bridgeMsg.ts; apps/notes/src/surface.ts (`takeRefusal`) and App.tsx (the "Also on…" menu, taking a
+  sticky or card); apps/canvas/src/surface.ts and App.tsx ("Put in Notes", the Undo's restore); apps/teamboard/src/surface.ts
+  (pure), BoardSurface.tsx (`useBoardSurface`, the column question, the sheet's strip and "Put in Notes"), Board.tsx,
+  TableView.tsx, TimelineView.tsx, TaskSheet.tsx, styles.css. Tests: sdk/js/test/oneSurface.test.ts, state/oneSurface.test.ts,
+  state/oneSurfaceStore.ui.test.ts, apps/notes/test/surface*.ts(x), apps/canvas/test/surface*.ts(x),
+  apps/teamboard/test/surface.test.ts, surface.ui.test.tsx and surface-views.ui.test.tsx.
 
 ## Moldable by talking (apps hub, Labs `moldtalk`, Moldable's own `labsMoldTalk`, off by default)
 
