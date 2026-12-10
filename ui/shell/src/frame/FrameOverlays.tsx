@@ -22,6 +22,7 @@ import { SayItMount } from "./SayItBar";
 import { RecdoMount } from "./Recdo";
 import { DeskTabMount } from "./DeskTab";
 import { RoomsSheetMount } from "./TabletRooms";
+import { CueSheetMount } from "./CueSheet";
 
 const IncomingReview = lazyComponent(() => import("./IncomingReview").then((m) => m.IncomingReview));
 const UpdateReview = lazyComponent(() => import("./UpdateReview").then((m) => m.UpdateReview));
@@ -67,6 +68,7 @@ export function Overlays() {
       <RewindDeskMount />
       <ZoomDeskMount />
       <RoomsSheetMount />
+      <CueSheetMount />
       {confirmDlg.value && <ConfirmDialog />}
       <RoomAskCardMount />
       <BuilderDialog />

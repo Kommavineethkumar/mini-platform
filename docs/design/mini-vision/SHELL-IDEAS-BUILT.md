@@ -1805,3 +1805,38 @@ the open note; the person's first keystroke takes the pen back.
   AppFrame.tsx (`tail.watch` at init), state/bridgeMsg.ts, labs.ts, labSignals.ts, pages/settings/search.ts.
 - Tests: sdk/js/test/tail.test.ts; ui/shell/src/state/pointerTail.test.ts, frame/pointerTail.ui.test.ts,
   state/labs.ui.test.ts, frame/bridgeTypes.test.ts, frame/popups.audit.test.ts (the Steer box registered in FIXED).
+
+## Cue sheet (`apps.html#cue-sheet`; core Labs `cuesheet`, off by default)
+- Switch: Settings › Labs › Cue sheet (`labs.cuesheet`, signal `labCueSheet`), off by default. Shell only: no Rust, no network
+  of its own, nothing shared. It shows only inside a Room, with the lab on and Mini unlocked: a group at the foot of the sidebar
+  (Previous, "Cue 2/5 · title", Next) and a sheet that opens from it. Palette: "Open the cue sheet", "Next cue", "Previous
+  cue", "Add a cue from this desk", "Close the cue sheet", "Put my desk back" (listed only while the lab is on and you are in a
+  Room).
+- A cue is an arrangement: the desk (a bundle `SavedLayout`, captured with `captureLayout` as Mise en place does), the app
+  objects it brings up (a Team board card, a Canvas sticky, a note, Check-ins) and what the Agent is told for that cue (a
+  brief). "Add a cue from this desk" keeps the panes as they are now and the objects their views show; "Use the desk as it is
+  now" re-takes a cue's desk; a search over Team board cards and notes (the read-only cross search) adds more objects.
+- Running it: Next cue / Previous cue apply the cue's desk with `bundleLayout` + `replaceLayout` (one undo step, as Mise en
+  place) and then hand each object to a view of its app that the cue's desk already has (Team board `taskId`, Canvas
+  `surfaceShape`, Notes `noteId`); an object never opens a pane the cue did not keep. The desk before the first cue is kept,
+  and Close offers "Put my desk back". The Room's own layout autosaves as usual while a meeting runs.
+- Scrub: a slider over the cues reached in this meeting shows a replay (the cue as it was then, "As briefed then: …", and the
+  minutes written under it); the desk itself does not move while scrubbing, and Next/Previous wait until "Back to live".
+- Minutes: a plain list written per cue. Each line can name its source (one of the cue's objects); pressing the line opens the
+  source (re-targeting the app's view already on the desk, otherwise opening it beside). Lines can be edited and dropped.
+- The Agent: "Hand the brief to the Agent" opens the Agent panel with the brief in its message box and does not send it.
+  "Draft minutes with the Agent" is the only call, made only on that press: `agent.ask.v1` in read mode, review, dry run, with a
+  prompt that says to only read. Its answer becomes at most five draft lines under the cue, each with Keep, Edit or Drop; only
+  Keep puts a line in the minutes (marked as kept from the Agent's draft). Lasso already calls the same action on a press. The
+  cue's text goes to whatever model the person's Agent uses, as with any Agent question; nothing else leaves the device.
+- Kept on this device: `mini.cuesheet.v1.<workspace>`, one sheet per Room (at most 60 sheets, 24 cues, 200 minutes).
+- Follow the host: not built. The Team board does have a live path (org boards' presence room and the portal's change feed),
+  but sending cues over it would put this sheet on other people's Minis, which needs the owner's yes; the sheet stays the
+  person's own.
+- Missing: Follow the host (above); Check-ins has no deep link to one check-in and holds no votes (votes live in Canvas's
+  workshop), so a Check-ins object opens the app itself and "a Check-ins vote" is a Canvas sticky for now; scrubbing replays the
+  sheet, not the real desk; no keyboard shortcut of its own (palette only). Not yet looked at in a running Mini.
+- Code: ui/shell/src/state/cueSheet.ts (pure), state/cueSheetStore.ts, frame/CueSheet.tsx, frame/cueSheet.css,
+  frame/cueSheetCommands.ts; wired in frame/Sidebar.tsx, frame/FrameOverlays.tsx, frame/Frame.tsx, frame/commands.ts; Labs entry
+  in state/labs.ts, signal in state/labSignals.ts, search words in pages/settings/search.ts. Tests: state/cueSheet.test.ts,
+  frame/cueSheet.ui.test.ts, state/labs.ui.test.ts, frame/popups.audit.test.ts.

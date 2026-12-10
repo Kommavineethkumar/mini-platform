@@ -1,0 +1,311 @@
+// @vitest-environment happy-dom
+// Cue sheet (Labs), end to end in the shell: with the switch off, or outside a Room, nothing shows and the palette names do
+// nothing. On, in a Room: a cue is added from the desk (its panes and the card it shows); Next cue sets the desk to a cue in
+// one undo step and shows its objects; the scrub replays an earlier cue without moving the live desk; minutes point at their
+// sources and open them; the brief goes to the Agent only as a draft; the Agent's minutes are asked for in read mode, on a
+// press, and wait as drafts until kept. Kept per Room on this device.
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { h, render } from "preact";
+import { act } from "preact/test-utils";
+import { CANVAS_APP, CHECKIN_APP, NOTES_APP, TEAMBOARD_APP, bookKey, parseBook } from "../state/cueSheet";
+import {
+  AGENT_APP, AGENT_ASK, __resetCueSheetForTests, addCueFromDesk, closeCueSheet, cueBook, cueOpen, cueScrub, cueSheet, draftWithAgent, goToCue, handBrief,
+  nextCue, prevCue, putDeskBack, scrubTo, setCueBrief, setCueDepsForTest, wireCueSheet, writeMinute,
+} from "../state/cueSheetStore";
+import { labCueSheet } from "../state/labs";
+import { columns, type ShellLayout } from "../state/layout";
+import { emptyHistory } from "../state/layoutHistory";
+import { emptyRooms, type Room } from "../state/rooms";
+import { __resetRoomsForTests, currentRoomId, roomsState } from "../state/roomsStore";
+import { apps, layout, layoutHistory, toasts, winW } from "../state/store";
+import { protection } from "../state/lock";
+import { CUE_NEXT, CUE_OPEN, CUESHEET_PALETTE_COMMANDS } from "./cueSheetCommands";
+import { runCommand } from "./commands";
+import { CueSheetChip, CueSheetMount, liveWords } from "./CueSheet";
+
+const BROWSER = "dev.mini.browser";
+const app = (id: string, name: string, views = [{ id: "main", title: name, slots: ["pane", "dock"] }]) =>
+  ({ id, enabled: true, scope: { kind: "local" }, manifest: { name, category: "productivity", capabilities: [], entry: { ui: "index.html" }, views } }) as never;
+const ROOM: Room = {
+  id: "rm_atlas", name: "Atlas review", tabs: {}, members: [], focus: "c0", zoom: null, origin: "save", pinned: false, visitedAt: 0, visits: [], createdAt: 0, updatedAt: 0,
+  layout: { id: "rm_atlas", name: "Atlas review", kind: "bundle", pinned: false, mode: 1, weights: [1], panes: [{ col: 0, appId: BROWSER, viewId: "main" }], createdAt: 0, updatedAt: 0 },
+};
+const before: ShellLayout = { mode: 1, items: [{ id: "b1", appId: BROWSER, viewId: "main", slot: "pane" }] };
+const round: ShellLayout = { mode: 2, items: [{ id: "k1", appId: CHECKIN_APP, viewId: "main", slot: "pane" }, { id: "n1", appId: NOTES_APP, viewId: "main", slot: "pane" }] };
+const vote: ShellLayout = { mode: 2, items: [{ id: "v1", appId: CANVAS_APP, viewId: "main", slot: "pane", params: { surfaceShape: "abc:12" } }, { id: "t1", appId: TEAMBOARD_APP, viewId: "main", slot: "pane" }] };
+
+let root: HTMLElement;
+let now = 1_000;
+function must<T>(v: T | null | undefined): T {
+  if (v === null || v === undefined) throw new Error("expected a value");
+  return v;
+}
+const byText = (text: string) => [...document.querySelectorAll<HTMLElement>("button")].find((e) => e.textContent?.trim() === text);
+const click = (el: Element | null | undefined) => act(() => { (el as HTMLElement).click(); });
+const apps3 = (l: ShellLayout) => columns(l).map((i) => i.appId);
+
+/** Two cues made from the desk: a round of check-ins, then a vote on the canvas beside the board. */
+function makeTwoCues() {
+  layout.value = round;
+  addCueFromDesk("Round: where is everyone?");
+  layout.value = vote;
+  addCueFromDesk("Vote on plan names");
+  layout.value = before;
+  layoutHistory.value = emptyHistory;
+}
+
+beforeEach(() => {
+  // App icons in the miniatures would load from the host; there is none here.
+  vi.stubGlobal("fetch", vi.fn(() => new Promise(() => {})));
+  localStorage.clear();
+  __resetRoomsForTests("");
+  __resetCueSheetForTests("");
+  now = 1_000;
+  let n = 0;
+  setCueDepsForTest({ now: () => now, makeId: () => `id${++n}` });
+  labCueSheet.value = false;
+  toasts.value = [];
+  winW.value = 1600;
+  apps.value = [
+    app(BROWSER, "Browser"), app(NOTES_APP, "Notes"), app(CHECKIN_APP, "Check-ins"), app(CANVAS_APP, "Canvas"), app(TEAMBOARD_APP, "Team board"),
+    app(AGENT_APP, "Agent", [{ id: "main", title: "Agent", slots: ["pane"] }, { id: "panel", title: "Agent", slots: ["sidebar-panel"] }]),
+  ];
+  layout.value = before;
+  layoutHistory.value = emptyHistory;
+  roomsState.value = { ...emptyRooms(), rooms: [ROOM] };
+  currentRoomId.value = ROOM.id;
+  root = document.createElement("div");
+  document.body.append(root);
+});
+afterEach(() => {
+  act(() => render(null, root));
+  root.remove();
+  __resetCueSheetForTests("");
+  __resetRoomsForTests("");
+  labCueSheet.value = false;
+  apps.value = [];
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
+
+describe("with the lab off", () => {
+  it("shows nothing, lists nothing, and the palette names do nothing", () => {
+    act(() => render(h("div", {}, h(CueSheetChip, { rail: false }), h(CueSheetMount, {})), root));
+    expect(root.querySelector(".cs-group")).toBeNull();
+    expect(CUESHEET_PALETTE_COMMANDS.filter((c) => c.available())).toEqual([]);
+    expect(runCommand(CUE_OPEN)).toBe(true); // a known name, but it does nothing
+    expect(cueOpen.value).toBe(false);
+    expect(addCueFromDesk()).toBeNull();
+    expect(localStorage.getItem(bookKey(""))).toBeNull();
+  });
+});
+
+describe("with the lab on", () => {
+  beforeEach(() => { labCueSheet.value = true; wireCueSheet(); });
+
+  it("belongs to a Room: outside one there is no group, and nothing to keep", () => {
+    currentRoomId.value = null;
+    act(() => render(h(CueSheetChip, { rail: false }), root));
+    expect(root.querySelector(".cs-group")).toBeNull();
+    expect(addCueFromDesk()).toBeNull();
+    currentRoomId.value = ROOM.id;
+    act(() => render(h(CueSheetChip, { rail: false }), root));
+    expect(root.querySelector("[data-cuesheet-chip]")?.textContent).toContain("Cue sheet");
+  });
+
+  it("adds a cue from the desk: its panes and the sticky the canvas shows", () => {
+    layout.value = vote;
+    const c = must(addCueFromDesk("Vote on plan names"));
+    expect(c.title).toBe("Vote on plan names");
+    expect(c.desk.kind).toBe("bundle");
+    expect(c.desk.panes?.map((p) => p.appId)).toEqual([CANVAS_APP, TEAMBOARD_APP]);
+    expect(c.objects.map((o) => `${o.kind}:${o.ref}`)).toEqual(["sticky:abc:12"]);
+    // Kept on this device, under this Room.
+    expect(parseBook(localStorage.getItem(bookKey("")))[ROOM.id]?.cues).toHaveLength(1);
+  });
+
+  it("refuses a cue from an empty desk", () => {
+    layout.value = { mode: 1, items: [] };
+    expect(addCueFromDesk()).toBeNull();
+    expect(toasts.value.at(-1)?.text).toMatch(/Open the panes this cue needs first/);
+  });
+
+  it("Next cue sets the desk to each cue in one undo step; Previous goes back; Close offers the desk from before", () => {
+    makeTwoCues();
+    expect(nextCue()).toBe(true);
+    expect(apps3(layout.value)).toEqual([CHECKIN_APP, NOTES_APP]);
+    expect(layoutHistory.value.past).toHaveLength(1);
+    expect(cueSheet.value?.live).toBe(0);
+    now = 2_000;
+    expect(nextCue()).toBe(true);
+    expect(apps3(layout.value)).toEqual([CANVAS_APP, TEAMBOARD_APP]);
+    expect(must(columns(layout.value)[0]).params).toEqual({ surfaceShape: "abc:12" });
+    expect(layoutHistory.value.past).toHaveLength(2);
+    expect(prevCue()).toBe(true);
+    expect(apps3(layout.value)).toEqual([CHECKIN_APP, NOTES_APP]);
+    expect(cueSheet.value?.stops.map((s) => s.title)).toEqual(["Round: where is everyone?", "Vote on plan names", "Round: where is everyone?"]);
+    expect(nextCue()).toBe(true);
+    // After the last cue, Next closes the sheet.
+    expect(nextCue()).toBe(true);
+    expect(cueSheet.value?.live).toBeNull();
+    const t = must(toasts.value.at(-1));
+    expect(t.action).toBe("Put my desk back");
+    act(() => { t.onAction?.(); });
+    expect(apps3(layout.value)).toEqual([BROWSER]);
+    expect(cueSheet.value?.before).toBeUndefined();
+    expect(putDeskBack()).toBe(false);
+  });
+
+  it("hands a cue's card to the board on the desk when the board does not show it yet", () => {
+    makeTwoCues();
+    const s = must(cueSheet.value);
+    cueBook.value = { ...cueBook.value, [ROOM.id]: { ...s, cues: s.cues.map((c, i) => (i === 1 ? { ...c, objects: [...c.objects, { kind: "card" as const, app: TEAMBOARD_APP, ref: "t_42", label: "Pricing copy" }] } : c)) } };
+    goToCue(1);
+    const board = must(layout.value.items.find((i) => i.appId === TEAMBOARD_APP));
+    expect(board.params).toEqual({ task: "t_42", taskId: "t_42" });
+    expect(apps3(layout.value)).toEqual([CANVAS_APP, TEAMBOARD_APP]);
+  });
+
+  it("the scrub shows an earlier cue's desk and brief, and never moves the live desk", () => {
+    makeTwoCues();
+    setCueBrief(must(cueSheet.value?.cues[0]).id, "Read the three check-ins. Read-only everywhere else.");
+    nextCue();
+    now = 2_000;
+    nextCue();
+    setCueBrief(must(cueSheet.value?.cues[0]).id, "A later brief");
+    const live = layout.value;
+    const history = layoutHistory.value;
+    cueOpen.value = true;
+    act(() => render(h("div", {}, h(CueSheetChip, { rail: false }), h(CueSheetMount, {})), root));
+    const slider = must(document.querySelector<HTMLInputElement>("#cs-scrub"));
+    expect(slider.max).toBe("1");
+    act(() => { slider.value = "0"; slider.dispatchEvent(new Event("input", { bubbles: true })); });
+    expect(cueScrub.value).toBe(0);
+    expect(layout.value).toBe(live);
+    expect(layoutHistory.value).toBe(history);
+    const replay = must(document.querySelector(".cs-detail[data-replay]"));
+    expect(replay.textContent).toContain("Replay of cue 1");
+    expect(replay.textContent).toContain("As briefed then: Read the three check-ins. Read-only everywhere else.");
+    expect(replay.textContent).not.toContain("A later brief");
+    // Next and Previous wait while a replay shows.
+    expect(nextCue()).toBe(false);
+    expect(document.querySelector(".cs-panel .cs-go")?.hasAttribute("disabled")).toBe(true);
+    click(byText("Back to live"));
+    expect(cueScrub.value).toBeNull();
+    expect(document.querySelector(".cs-detail[data-replay]")).toBeNull();
+    scrubTo(1); // the last stop is the live cue
+    expect(cueScrub.value).toBeNull();
+  });
+
+  it("minutes point at their source, and opening one opens it beside what you have", () => {
+    makeTwoCues();
+    nextCue();
+    nextCue();
+    const c = must(cueSheet.value?.cues[1]);
+    expect(writeMinute(c.id, "Gold leads the vote 4 to 2.", c.objects[0])).toBe(true);
+    expect(writeMinute(c.id, "   ")).toBe(false);
+    // The canvas on the desk already shows that sticky; open it from a desk that has no canvas.
+    layout.value = round;
+    cueOpen.value = true;
+    cueScrub.value = null;
+    act(() => render(h(CueSheetMount, {}), root));
+    const row = must([...document.querySelectorAll<HTMLElement>(".cs-min .cs-src")].find((b) => b.textContent?.startsWith("Gold leads")));
+    expect(row.textContent).toContain("from Canvas sticky");
+    click(row);
+    const canvas = must(layout.value.items.find((i) => i.appId === CANVAS_APP));
+    expect(canvas.params).toEqual({ surfaceShape: "abc:12" });
+    expect(apps3(layout.value)).toContain(CHECKIN_APP);
+  });
+
+  it("hands the brief to the Agent only as a draft in its message box", () => {
+    makeTwoCues();
+    const c = must(cueSheet.value?.cues[1]);
+    setCueBrief(c.id, "Tally votes as they arrive. Do not move or edit any sticky.");
+    expect(handBrief(c.id)).toBe(true);
+    const panel = must(layout.value.items.find((i) => i.appId === AGENT_APP));
+    expect(panel.slot).toBe("sidebar-panel");
+    const p = panel.params as { prompt: string; send: boolean; source: string };
+    expect(p.send).toBe(false);
+    expect(p.source).toBe("cuesheet");
+    expect(p.prompt).toContain("Tally votes as they arrive.");
+  });
+
+  it("asks the Agent for minutes only on a press, in read mode with nothing changed, and keeps its lines as drafts", async () => {
+    makeTwoCues();
+    const invoke = vi.fn().mockResolvedValue({ status: "ok", output: { text: "- Gold leads the vote 4 to 2. [1]\n- Six of six votes are in.", status: "done" } });
+    setCueDepsForTest({ invoke, now: () => now, makeId: (() => { let n = 100; return () => `d${++n}`; })() });
+    const c = must(cueSheet.value?.cues[1]);
+    expect(invoke).not.toHaveBeenCalled();
+    await act(async () => { await draftWithAgent(c.id); });
+    expect(invoke).toHaveBeenCalledTimes(1);
+    const req = must(invoke.mock.calls[0])[0] as { action: string; input: Record<string, unknown> };
+    expect(req.action).toBe(AGENT_ASK);
+    expect(req.input).toMatchObject({ mode: "read", interactionMode: "review", dryRun: true });
+    expect(req.input.prompt).toContain("Only read. Do not create, change, send or post anything.");
+    const s = must(cueSheet.value);
+    expect(s.minutes).toEqual([]);
+    expect(s.drafts.map((d) => [d.text, d.source?.ref ?? null])).toEqual([["Gold leads the vote 4 to 2.", "abc:12"], ["Six of six votes are in.", null]]);
+    cueOpen.value = true;
+    act(() => render(h(CueSheetMount, {}), root));
+    expect(document.querySelector(".cs-drafts")?.textContent).toContain("Six of six votes are in.");
+    const keep = [...document.querySelectorAll<HTMLElement>(".cs-drafts li")].map((li) => [...li.querySelectorAll("button")].find((b) => b.textContent === "Keep"));
+    click(keep[0]);
+    expect(must(cueSheet.value).minutes.map((m) => [m.text, m.agent])).toContainEqual(["Gold leads the vote 4 to 2.", true]);
+  });
+
+  it("says so when the Agent waits for approval, gives nothing, or is not installed, and keeps no minutes", async () => {
+    makeTwoCues();
+    const c = must(cueSheet.value?.cues[0]);
+    setCueDepsForTest({ invoke: vi.fn().mockResolvedValue({ status: "pending" }), now: () => now });
+    await act(async () => { await draftWithAgent(c.id); });
+    expect(must(cueSheet.value).drafts).toEqual([]);
+    setCueDepsForTest({ invoke: vi.fn().mockResolvedValue({ status: "ok", output: { text: "   " } }), now: () => now });
+    await act(async () => { await draftWithAgent(c.id); });
+    expect(must(cueSheet.value).drafts).toEqual([]);
+    apps.value = apps.value.filter((a) => (a as { id: string }).id !== AGENT_APP);
+    const invoke = vi.fn();
+    setCueDepsForTest({ invoke, now: () => now });
+    expect(await draftWithAgent(c.id)).toBe(false);
+    expect(handBrief(c.id)).toBe(false);
+    expect(invoke).not.toHaveBeenCalled();
+  });
+
+  it("runs from the group in the sidebar and the palette", () => {
+    makeTwoCues();
+    act(() => render(h(CueSheetChip, { rail: false }), root));
+    expect(liveWords(cueSheet.value)).toBe("Cue sheet, 2 cues");
+    click(document.querySelector("[aria-label='Start at cue 1']"));
+    expect(cueSheet.value?.live).toBe(0);
+    expect(root.querySelector("[data-cuesheet-chip]")?.textContent).toContain("Cue 1/2");
+    expect(CUESHEET_PALETTE_COMMANDS.find((x) => x.name === CUE_NEXT)?.available()).toBe(true);
+    act(() => { expect(runCommand(CUE_NEXT)).toBe(true); });
+    expect(cueSheet.value?.live).toBe(1);
+    click(document.querySelector("[aria-label='Previous cue']"));
+    expect(cueSheet.value?.live).toBe(0);
+    click(root.querySelector("[data-cuesheet-chip]"));
+    expect(cueOpen.value).toBe(true);
+    expect(closeCueSheet()).toBe(true);
+  });
+
+  it("keeps each Room's sheet apart, and hides while Mini is locked", () => {
+    makeTwoCues();
+    const other: Room = { ...ROOM, id: "rm_other", name: "Other" };
+    roomsState.value = { ...emptyRooms(), rooms: [ROOM, other] };
+    currentRoomId.value = other.id;
+    expect(cueSheet.value).toBeNull();
+    currentRoomId.value = ROOM.id;
+    expect(cueSheet.value?.cues).toHaveLength(2);
+    protection.value = { state: "locked" } as never;
+    expect(cueSheet.value).toBeNull();
+    protection.value = null;
+    expect(cueSheet.value?.cues).toHaveLength(2);
+  });
+
+  it("the sheet opens empty with one way in, and closes on Escape", () => {
+    cueOpen.value = true;
+    act(() => render(h(CueSheetMount, {}), root));
+    expect(document.querySelector(".cs-empty")?.textContent).toContain("Add a cue from this desk");
+    act(() => { document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); });
+    expect(cueOpen.value).toBe(false);
+  });
+});
