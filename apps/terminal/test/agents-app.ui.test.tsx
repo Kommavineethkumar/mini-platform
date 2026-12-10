@@ -12,6 +12,7 @@ const fixture = vi.hoisted(() => ({
   settings: {} as Record<string, unknown>,
   kv: {} as Record<string, unknown>,
   agentCommandsRead: undefined as Promise<unknown> | undefined,
+  agentCommandsWrite: vi.fn(async (_value: unknown) => {}),
   on: new Map<string, (payload: never) => void>(),
   panes: new Set<string>(),
   list: vi.fn(),
@@ -30,7 +31,7 @@ vi.mock("@mini/sdk", () => ({
     handle: () => () => {},
     onActive: (notify: (value: boolean) => void) => { notify(true); return () => {}; },
     pty: { snapshot: vi.fn(), rename: vi.fn(), spawn: fixture.spawn, list: fixture.list, kill: vi.fn(), update: fixture.update },
-    kv: { get: async (key: string) => key === "agent-commands/v1" && fixture.agentCommandsRead ? fixture.agentCommandsRead : fixture.kv[key], set: async () => {}, delete: async () => {} },
+    kv: { get: async (key: string) => key === "agent-commands/v1" && fixture.agentCommandsRead ? fixture.agentCommandsRead : fixture.kv[key], set: async (key: string, value: unknown) => { if (key === "agent-commands/v1") await fixture.agentCommandsWrite(value); }, delete: async () => {} },
     actions: { list: async () => [] }, ui: { setTitle: () => {}, toast: fixture.toast, toastError: vi.fn() },
     activities: { trigger: fixture.trigger },
     sidebar: { set: fixture.sidebar, on: () => () => {} },
@@ -77,6 +78,7 @@ afterEach(async () => {
   fixture.settings = {};
   fixture.kv = {};
   fixture.agentCommandsRead = undefined;
+  fixture.agentCommandsWrite.mockReset();
   for (const f of [fixture.list, fixture.spawn, fixture.update, fixture.trigger, fixture.sidebar, fixture.toast]) f.mockClear();
 });
 
@@ -285,7 +287,7 @@ it("waits for the saved agent commands before showing an editable list", async (
   expect(document.querySelector(".prow")?.textContent).toContain("existing");
   await act(() => { input.value = "new-agent"; input.dispatchEvent(new Event("input", { bubbles: true })); });
   await act(() => { labelled("Add").click(); labelled("Save").click(); });
-  expect(fixture.update).toHaveBeenCalledExactlyOnceWith("one", { agentPatterns: [{ pattern: "existing", agent: "codex" }, { pattern: "new-agent", agent: null }] });
+  await vi.waitFor(() => expect(fixture.update).toHaveBeenCalledExactlyOnceWith("one", { agentPatterns: [{ pattern: "existing", agent: "codex" }, { pattern: "new-agent", agent: null }] }));
 });
 
 it("retries an unreadable agent command list without changing existing commands", async () => {
@@ -301,4 +303,28 @@ it("retries an unreadable agent command list without changing existing commands"
   await act(async () => { labelled("Retry").click(); });
   await vi.waitFor(() => expect(document.querySelector(".prow")?.textContent ?? "").toContain("restore-me"));
   expect(fixture.update).not.toHaveBeenCalled();
+});
+
+it("keeps an unconfirmed agent command save open and applies it only after a successful retry", async () => {
+  let refuse!: (error: Error) => void;
+  const pending = new Promise<void>((_ok, reject) => { refuse = reject; });
+  fixture.agentCommandsWrite.mockImplementationOnce(() => pending);
+  await start([shell("one")]);
+  await act(async () => { labelled("New tab from a profile").click(); });
+  await act(async () => { labelled("Agent commands…").click(); });
+  const input = must(document.querySelector<HTMLInputElement>('input[placeholder="my-agent"]'), "the pattern field");
+  await act(() => { input.value = "new-agent"; input.dispatchEvent(new Event("input", { bubbles: true })); });
+  await act(() => { labelled("Add").click(); });
+  const save = labelled("Save");
+  await act(() => { save.click(); save.click(); labelled("Cancel").click(); });
+  expect(fixture.agentCommandsWrite).toHaveBeenCalledExactlyOnceWith([{ pattern: "new-agent", agent: null }]);
+  expect(fixture.update).not.toHaveBeenCalled();
+  expect(document.querySelector(".prow")?.textContent).toContain("new-agent");
+  await act(async () => { refuse(new Error("Fixture storage unavailable")); await pending.catch(() => {}); });
+  expect(document.body.textContent).toContain("Mini couldn’t confirm the save. Your edits are still here.");
+  expect(document.querySelector(".prow")?.textContent).toContain("new-agent");
+  await act(async () => { labelled("Save").click(); });
+  expect(fixture.agentCommandsWrite).toHaveBeenCalledTimes(2);
+  expect(fixture.update).toHaveBeenCalledExactlyOnceWith("one", { agentPatterns: [{ pattern: "new-agent", agent: null }] });
+  await vi.waitFor(() => expect(document.querySelector('input[placeholder="my-agent"]')).toBeNull());
 });

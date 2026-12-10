@@ -243,11 +243,11 @@ export function App() {
     }, () => { if (active) setPatternsState("unavailable"); });
     return () => { active = false; };
   }, [patternsRead]);
-  const savePatterns = (next: AgentPattern[]) => {
+  const savePatterns = async (next: AgentPattern[]) => {
     const list = readPatterns(next);
+    await mini.kv.set(AGENT_COMMANDS_KEY, list);
     patternsRef.current = list;
     setPatterns(list);
-    void kvSet(AGENT_COMMANDS_KEY, list);
     // Sessions that are already open learn the new list too; an older host that cannot take it is left alone.
     for (const s of sessionsRef.current) if (!s.ended) void mini.pty.update(s.id, { agentPatterns: list }).catch(() => {});
   };
