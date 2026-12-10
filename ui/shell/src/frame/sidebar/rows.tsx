@@ -1,6 +1,6 @@
 // Shared pieces of the core sidebar: entry icons, entry rows (with lineage), section headers and menus.
 import type { ComponentChildren } from "preact";
-import { useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { AppIcon, Chip, Icon, MenuItem, MenuSep, Popover, Spinner } from "@mini/kit";
 import { api, hostUrl } from "../../api/client";
 import { folded, now, toggleFold } from "../../state/sidebar";
@@ -9,7 +9,7 @@ import type { PaneName } from "../../state/threadModel";
 import { sidebarCommand } from "./commands";
 import { runRowAction } from "./placeUndo";
 import { Spark } from "./Spark";
-import { dropOnRow, endDrag, frontTab, keyMove, leave, overRow, pairTabs, pairTabWithAgent, sbDrag, sbDrop, startDrag, tabOf } from "./dnd";
+import { cancelKeyLift, dropOnRow, endDrag, frontTab, keyLift, keyLiftBlur, keyLiftUp, keyMove, leave, liftDrop, overRow, pairTabs, pairTabWithAgent, restoreRowFocus, sbDrag, sbDrop, sbKeyLift, startDrag, tabOf } from "./dnd";
 import { labPair } from "../../state/labSignals";
 import { canPair, tapPairTab } from "../../state/pair";
 import { AGENT_APP, BROWSER_APP } from "../../state/labs";
@@ -90,7 +90,7 @@ export interface MenuAt {
 }
 
 /** An entry row: a button (activate), hover buttons (snooze, close) and its children (lineage). */
-export function EntryRow({ node, level = 0, onMenu, snooze, meta, metaLabel, dim, back, pane, sibs = "root" }: { node: Node; level?: number; onMenu: (m: MenuAt) => void; snooze?: boolean; meta?: ComponentChildren; metaLabel?: string; dim?: boolean; /** Thread: the row's app is not open or on screen, so it steps back (`data-back`: lower contrast, never hidden). */ back?: boolean; /** Thread: the pane that holds this row, when two or more panes are open. */ pane?: PaneName | null; /** The list this row reorders within (Alt+↑ / Alt+↓). */ sibs?: string }) {
+export function EntryRow({ node, level = 0, onMenu, snooze, meta, metaLabel, dim, back, pane, sibs = "root" }: { node: Node; level?: number; onMenu: (m: MenuAt) => void; snooze?: boolean; meta?: ComponentChildren; metaLabel?: string; dim?: boolean; /** Thread: the row's app is not open or on screen, so it steps back (`data-back`: lower contrast, never hidden). */ back?: boolean; /** Thread: the pane that holds this row, when two or more panes are open. */ pane?: PaneName | null; /** The list this row reorders within (Alt+↑ / Alt+↓, or lifted with Space). */ sibs?: string }) {
   const e = node.entry;
   const key = keyOf(e);
   const [open, setOpen] = useState(true);
@@ -98,11 +98,21 @@ export function EntryRow({ node, level = 0, onMenu, snooze, meta, metaLabel, dim
   const closable = e.kind === "tab" || e.kind === "session";
   const sub = e.kind === "tab" ? domainOf(e.url) : e.subtitle;
   const ask = askingOf(e);
+  const btn = useRef<HTMLButtonElement>(null);
+  // Keyboard reorder (TAB-31): this row lifted, or the row the lifted one's placeholder sits beside.
+  const lift = sbKeyLift.value;
+  const lifted = lift?.key === key;
+  const kdrop = lift ? liftDrop(lift) : null;
+  const drop = sbDrop.value?.key === key ? sbDrop.value.pos : kdrop?.key === key ? kdrop.pos : undefined;
+  // A keyboard move keeps focus on the row, even when the app's reorder moved its node.
+  useLayoutEffect(() => restoreRowFocus(key, btn.current));
+  // A lifted row that goes away is put back (its list changed under it).
+  useEffect(() => () => { if (sbKeyLift.peek()?.key === key) cancelKeyLift(); }, [key]);
   const label = [e.title, sub, e.badge, ask && !e.selected ? ask : "", e.state?.agent ? "agent" : "", e.state?.audible ? "playing audio" : "", e.state?.loading ? "loading" : "", e.state?.unread ? "unread" : "", e.state?.badge && !ask ? `badge ${e.state.badge}` : "", pane ? PANE_LABEL[pane].toLowerCase() : "", metaLabel].filter(Boolean).join(", ");
   return (
     <>
-      <div class={`sb-item${e.selected ? " sel" : ""}${dim ? " dim" : ""}${e.redacted ? " redacted" : ""}${sbDrag.value && keyOf(sbDrag.value) === key ? " lifting" : ""}`} style={{ "--l": level }} data-entry={key} data-sibs={sibs} data-redacted={e.redacted ? "true" : undefined} data-back={back ? "" : undefined} data-flip-key={key}
-        data-drop={sbDrop.value?.key === key ? sbDrop.value.pos : undefined} draggable={!e.redacted}
+      <div class={`sb-item${e.selected ? " sel" : ""}${dim ? " dim" : ""}${e.redacted ? " redacted" : ""}${sbDrag.value && keyOf(sbDrag.value) === key ? " lifting" : ""}${lifted ? " kb-lifted" : ""}`} style={{ "--l": level }} data-entry={key} data-sibs={sibs} data-redacted={e.redacted ? "true" : undefined} data-back={back ? "" : undefined} data-flip-key={key}
+        data-drop={drop} draggable={!e.redacted}
         onDragStart={(ev) => { ev.stopPropagation(); startDrag(e, ev); }} onDragEnd={endDrag}
         onDragOver={(ev) => overRow(e, ev, ev.currentTarget as HTMLElement)} onDragLeave={(ev) => leave(key, ev)} onDrop={(ev) => dropOnRow(e, ev, ev.currentTarget as HTMLElement)}
         onContextMenu={(ev) => { ev.preventDefault(); onMenu({ e, x: ev.clientX, y: ev.clientY }); }}>
@@ -111,9 +121,10 @@ export function EntryRow({ node, level = 0, onMenu, snooze, meta, metaLabel, dim
             <Icon name="right" size={10} stroke={2} style={{ transform: open ? "rotate(90deg)" : undefined }} />
           </button>
         )}
-        <button type="button" class="sb-r" aria-current={e.selected ? "true" : undefined} aria-label={label} title={sub ? `${e.title}\n${sub}` : e.title}
-          aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown"
-          onKeyDown={(ev) => { if (keyMove(e, ev)) return; if (ev.key === "ContextMenu" || (ev.shiftKey && ev.key === "F10")) { ev.preventDefault(); const r = ev.currentTarget.getBoundingClientRect(); onMenu({ e, x: r.left, y: r.bottom }); } }}
+        <button ref={btn} type="button" class="sb-r" aria-current={e.selected ? "true" : undefined} aria-label={label} title={sub ? `${e.title}\n${sub}` : e.title}
+          aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown Space"
+          onKeyDown={(ev) => { if (keyLift(e, ev) || keyMove(e, ev)) return; if (ev.key === "ContextMenu" || (ev.shiftKey && ev.key === "F10")) { ev.preventDefault(); const r = ev.currentTarget.getBoundingClientRect(); onMenu({ e, x: r.left, y: r.bottom }); } }}
+          onKeyUp={keyLiftUp} onBlur={() => keyLiftBlur(e)}
           onClick={() => { if (!labPair.value || tapPairTab(e) !== "handled") void sidebarCommand(e, "activate"); }}>
           <EntryIcon e={e} />
           <span class="t">{e.title}</span>

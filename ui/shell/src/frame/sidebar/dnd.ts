@@ -1,5 +1,6 @@
 // Sidebar direct manipulation (B2): drag a row before or after another row of the same app and kind, or onto a
-// folder to group it; Alt+↑ / Alt+↓ does the same from the keyboard. The move goes to the app as `sidebar.move`
+// folder to group it; from the keyboard Alt+↑ / Alt+↓ moves a row one step at once, and Space lifts it to be carried
+// with the arrows and dropped (Space or Enter) or put back (Escape), flow TAB-31. The move goes to the app as `sidebar.move`
 // `{id, groupId?, order?}` (CONTRACT § 3.4), `order` being the row's position in the app's list after the move (the
 // browser publishes `order` as that index). While a row is lifted `dragging` holds `sidebar:<key>` so app iframes stop
 // taking pointer events (`.shell.is-dragging iframe`). Screen readers hear each move through `sbAnnounce`.
@@ -80,6 +81,7 @@ async function send(src: SbEntry, args: MoveArgs, text: string) {
 
 export function startDrag(e: SbEntry, ev: DragEvent) {
   if (e.redacted) { ev.preventDefault(); return; }
+  cancelKeyLift(true);
   sbDrag.value = e;
   dragging.value = `${SIDEBAR_DRAG}${keyOf(e)}`;
   if (e.kind === "tab" && e.appId === "dev.mini.browser") {
@@ -173,21 +175,150 @@ function indexPair(src: SbEntry, target: SbEntry) {
 }
 
 // ---------------------------------------------------------------- keyboard
+//
+// Two ways (flow TAB-31). Alt+↑ / Alt+↓ is the quick move: one step past the neighbour, sent at once. Space lifts the row
+// instead: ↑ / ↓ (Home / End) move a placeholder (the drop hairline) within the row's list, each step said politely;
+// Space or Enter drops it and only then sends one `sidebar.move`; Escape puts it back and sends nothing. Nothing reaches the
+// app while the row is lifted, and focus stays on the row throughout (and is given back if the app's reorder drops it).
+
+/** The row's siblings (same `data-sibs` list), in screen order. */
+function siblingsOf(e: SbEntry, el: HTMLElement | null): SbEntry[] {
+  const row = el?.closest<HTMLElement>("[data-entry]");
+  const scope = row?.closest("nav, .sb-scroll, [data-sb-list]") ?? row?.parentElement;
+  const sibs = row?.dataset.sibs;
+  const byKey = new Map(entries.value.map((x) => [keyOf(x), x]));
+  const list = [...(scope?.querySelectorAll<HTMLElement>(`[data-entry][data-sibs="${CSS.escape(sibs ?? "")}"]`) ?? [])]
+    .map((x) => byKey.get(x.dataset.entry ?? "")).filter((x): x is SbEntry => !!x);
+  return list.length ? list : [e];
+}
 
 /** Alt+↑ / Alt+↓ on a row's button: move it past its neighbour in the same list (`data-sibs`). */
 export function keyMove(e: SbEntry, ev: KeyboardEvent): boolean {
   if (!ev.altKey || ev.metaKey || ev.ctrlKey || (ev.key !== "ArrowUp" && ev.key !== "ArrowDown")) return false;
   ev.preventDefault();
-  const row = (ev.currentTarget as HTMLElement).closest<HTMLElement>("[data-entry]");
-  const scope = row?.closest("nav, .sb-scroll, [data-sb-list]") ?? row?.parentElement;
-  const sibs = row?.dataset.sibs;
-  const byKey = new Map(entries.value.map((x) => [keyOf(x), x]));
-  const list = [...(scope?.querySelectorAll<HTMLElement>(`[data-entry][data-sibs="${CSS.escape(sibs ?? "")}"]`) ?? [])]
-    .map((el) => byKey.get(el.dataset.entry ?? "")).filter((x): x is SbEntry => !!x);
-  const step = stepMove(list.length ? list : [e], e, ev.key === "ArrowUp" ? -1 : 1);
+  const step = stepMove(siblingsOf(e, ev.currentTarget as HTMLElement), e, ev.key === "ArrowUp" ? -1 : 1);
   if (!step) { say(ev.key === "ArrowUp" ? `${e.title} is already first.` : `${e.title} is already last.`); return true; }
+  keepFocusOn(keyOf(e));
   void send(e, step.args, `Moved ${e.title} ${step.pos === "before" ? "above" : "below"} ${step.target.title}.`);
   return true;
+}
+
+/** A row lifted from the keyboard: its list when it was lifted (keys, screen order), where it started and where it would land. */
+export interface KeyLift { key: string; title: string; list: readonly string[]; from: number; at: number }
+export const sbKeyLift = signal<KeyLift | null>(null);
+
+/** Rows a lifted `src` can be placed among: those of its list that a drag could also reorder it with (same app and kind). */
+export function liftList(list: readonly SbEntry[], src: SbEntry): SbEntry[] {
+  return list.filter((x) => keyOf(x) === keyOf(src) || (x.appId === src.appId && x.kind === src.kind && !x.redacted));
+}
+
+/** Lift `src` out of `list`; null when it cannot move (hidden, or nothing beside it to move past). */
+export function liftRow(list: readonly SbEntry[], src: SbEntry): KeyLift | null {
+  if (src.redacted) return null;
+  const keys = liftList(list, src).map(keyOf);
+  const from = keys.indexOf(keyOf(src));
+  if (from < 0 || keys.length < 2) return null;
+  return { key: keyOf(src), title: src.title, list: keys, from, at: from };
+}
+
+/** The placeholder moved to `at` (clamped to the list); the same object when it cannot go further. */
+export function liftTo(l: KeyLift, at: number): KeyLift {
+  const n = Math.min(Math.max(at, 0), l.list.length - 1);
+  return n === l.at ? l : { ...l, at: n };
+}
+
+/** Where the placeholder shows: the hairline before or after the row now at `at`; null while it is where it started. */
+export function liftDrop(l: KeyLift): { key: string; pos: "before" | "after" } | null {
+  if (l.at === l.from) return null;
+  return { key: l.list[l.at]!, pos: l.at < l.from ? "before" : "after" };
+}
+
+/** What dropping sends (the same `MoveArgs` a pointer drop there would), or null when nothing changes. */
+export function liftArgs(l: KeyLift, byKey: ReadonlyMap<string, SbEntry>): { src: SbEntry; target: SbEntry; pos: "before" | "after"; args: MoveArgs } | null {
+  const d = liftDrop(l);
+  const src = byKey.get(l.key), target = d ? byKey.get(d.key) : undefined;
+  if (!d || !src || !target) return null;
+  const args = planMove(src, target, d.pos, { src: l.from, target: l.at });
+  return args ? { src, target, pos: d.pos, args } : null;
+}
+
+const at = (l: KeyLift, i = l.at) => `position ${i + 1} of ${l.list.length}`;
+
+/** Put the lifted row back where it started; nothing is sent. */
+export function cancelKeyLift(quiet = false) {
+  const l = sbKeyLift.peek();
+  if (!l) return;
+  sbKeyLift.value = null;
+  if (!quiet) say(`Move cancelled. ${l.title} is back at ${at(l, l.from)}.`);
+}
+
+function dropKeyLift() {
+  const l = sbKeyLift.peek();
+  if (!l) return;
+  sbKeyLift.value = null;
+  const plan = liftArgs(l, new Map(entries.value.map((x) => [keyOf(x), x])));
+  if (!plan) { say(`Dropped ${l.title}. It stays at ${at(l, l.from)}.`); return; }
+  keepFocusOn(l.key);
+  void send(plan.src, plan.args, `Dropped ${l.title} at ${at(l)}, ${plan.pos === "before" ? "above" : "below"} ${plan.target.title}.`);
+}
+
+/**
+ * The lifted move on a row's button. Space lifts (and, lifted, drops), Enter drops, ↑ / ↓ / Home / End move the placeholder
+ * (Alt with an arrow too, while lifted), Escape cancels. Returns true when it took the key.
+ */
+export function keyLift(e: SbEntry, ev: KeyboardEvent): boolean {
+  if (ev.metaKey || ev.ctrlKey || ev.isComposing) return false;
+  const key = keyOf(e);
+  const l = sbKeyLift.peek();
+  const mine = l?.key === key ? l : null;
+  if (!mine) {
+    if (ev.key !== " " || ev.altKey || ev.shiftKey) return false;
+    ev.preventDefault();
+    if (ev.repeat) return true;
+    if (l) cancelKeyLift(true);
+    const lift = liftRow(siblingsOf(e, ev.currentTarget as HTMLElement), e);
+    if (!lift) { say(e.redacted ? `${e.title} is hidden and cannot be moved.` : `${e.title} has nothing beside it to move past.`); return true; }
+    sbKeyLift.value = lift;
+    say(`Picked up ${e.title}, ${at(lift)}. Use the up and down arrows to move it, Space or Enter to drop it, Escape to cancel.`);
+    return true;
+  }
+  if (ev.key === "Escape") { ev.preventDefault(); ev.stopPropagation(); cancelKeyLift(); return true; }
+  if (ev.key === " " || ev.key === "Enter") { ev.preventDefault(); if (!ev.repeat) dropKeyLift(); return true; }
+  const to = ev.key === "ArrowUp" ? mine.at - 1 : ev.key === "ArrowDown" ? mine.at + 1 : ev.key === "Home" ? 0 : ev.key === "End" ? mine.list.length - 1 : null;
+  if (to === null) return false;
+  ev.preventDefault();
+  const next = liftTo(mine, to);
+  if (next === mine) { say(to < mine.at || ev.key === "Home" ? `${e.title} is already first.` : `${e.title} is already last.`); return true; }
+  sbKeyLift.value = next;
+  say(next.at === next.from ? `${e.title}, back at ${at(next)}.` : `${e.title}, moved to ${at(next)}.`);
+  return true;
+}
+
+/** Space's keyup would click the button (open the row): not when Space lifted or dropped it. */
+export function keyLiftUp(ev: KeyboardEvent) {
+  if (ev.key === " " && !ev.altKey && !ev.metaKey && !ev.ctrlKey && !ev.shiftKey) ev.preventDefault();
+}
+
+/** Leaving the lifted row (Tab, a click elsewhere) puts it back. */
+export function keyLiftBlur(e: SbEntry) {
+  if (sbKeyLift.peek()?.key === keyOf(e)) cancelKeyLift();
+}
+
+/**
+ * After a keyboard move the app republishes its list and the row's node may be moved in the document, which drops its
+ * focus. For a short while the row takes it back, unless focus went somewhere else on purpose.
+ */
+let refocus: { key: string; until: number } | null = null;
+export const KEEP_FOCUS_MS = 1500;
+export function keepFocusOn(key: string) { refocus = { key, until: Date.now() + KEEP_FOCUS_MS }; }
+/** Called as a row renders: give `btn` focus back when it was this row's and fell to the page. */
+export function restoreRowFocus(key: string, btn: HTMLElement | null) {
+  if (!refocus || refocus.key !== key || !btn) return;
+  if (Date.now() > refocus.until) { refocus = null; return; }
+  const a = document.activeElement;
+  if (a === btn) return;
+  if (a && a !== document.body) { refocus = null; return; }
+  btn.focus({ preventScroll: true });
 }
 
 // ---------------------------------------------------------------- out of the sidebar, onto the panes
