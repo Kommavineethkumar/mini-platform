@@ -5,6 +5,9 @@
 //
 //   node tools/e2e/collab.e2e.mjs [--binary target/debug/mini] [--out DIR] [--only latency,converge-props]
 //                                 [--app dev.mini.notes] [--room e2e] [--latency-writes 200] [--converge-ms 90000]
+// Opt-in load matrix: --only portal-load --load-rows 20,500,2000 --load-writers 2,10,25,50 --load-writes 10
+// Each writer is a sequential request stream. They share two accounts. --load-writes counts requests per stream.
+// Add --measure-recovery to --only rollout-rehearsal for cold restore phase durations in metrics.json.
 // Optional upgrade evidence: --only rollout-rehearsal --provider-discovery-disabled
 //                             --upgrade-from OLD_MINI --upgrade-from-sha256 DIGEST. Stops after the upgrade checks.
 // Add --reopen-writer-after-upgrade to quit and reopen the same writer profile with an offline edit queued.
@@ -28,6 +31,7 @@
 // Artifacts in --out: metrics.json, checks.json, summary.txt, portal-*.log, host-*.log, *.file.log (scrubbed). Credentials (setup code,
 // passwords, invite, shell, app and portal tokens) are never printed or written: redact() scrubs every value the harness saw,
 // and a last check greps --out for each one.
+import { measurePortalLoad, portalLoadPlan } from "./collab-load.mjs";
 import { execFileSync, spawn } from "node:child_process";
 import { createHash, createPrivateKey, generateKeyPairSync, randomBytes, sign as cryptoSign } from "node:crypto";
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
@@ -44,6 +48,11 @@ const val = (name, fallback) => { const i = process.argv.indexOf(name); return i
 const binary = resolve(val("--binary", process.env.MINI_E2E_BINARY ?? join(root, "target/debug/mini")));
 const out = resolve(val("--out", join(tmpdir(), `mini-collab-e2e/run-${new Date().toISOString().replace(/[:.]/g, "-")}`)));
 const only = new Set((val("--only", "") || "").split(",").map((s) => s.trim()).filter(Boolean));
+const loadPlan = portalLoadPlan(process.argv.slice(2), only);
+const measureRecovery = process.argv.includes("--measure-recovery");
+if (measureRecovery && (!only.has("rollout-rehearsal") || process.argv.includes("--upgrade-from"))) {
+  throw new Error("--measure-recovery requires --only rollout-rehearsal without --upgrade-from.");
+}
 const restoreProof = process.argv.includes("--verify-restore-proof");
 const restoreUi = process.argv.includes("--verify-restore-ui");
 const upgradeFrom = val("--upgrade-from", "");
@@ -64,6 +73,9 @@ const APP = val("--app", "dev.mini.notes");
 const ROOM = val("--room", "e2e");
 const LATENCY_WRITES = Number(val("--latency-writes", 200));
 const CONVERGE_MS = Number(val("--converge-ms", 90000));
+if ((loadPlan || measureRecovery) && (!Number.isFinite(CONVERGE_MS) || CONVERGE_MS <= 0)) {
+  throw new Error("--converge-ms must be a positive finite duration.");
+}
 const REPLAY_BUFFER = 1024; // crates/mini-portal/src/events.rs: replay events kept per org
 const HOST_POLL_MS = 5000; // crates/mini-host/src/portal.rs DEFAULT_POLL_MS (the JSON fallback when SSE is refused)
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -377,6 +389,50 @@ async function latency() {
   must(head === sent.at(-1).seq && sent.at(-1).seq - sent[0].seq === LATENCY_WRITES - 1, `portal head ${head} does not match ${LATENCY_WRITES} consecutive writes`);
   m.portalHeadAfter = head;
   return { p50: m.postStartToVisibleOnB.p50, p95: m.postStartToVisibleOnB.p95, max: m.postStartToVisibleOnB.max, writesPerSec: m.writesPerSec };
+}
+
+// The first host writes even streams and the second writes odd streams. Measure the opposite host's
+// app feed, so a sender echo cannot count as delivery. Preload and verification are outside throughput.
+async function portalLoad() {
+  const m = metrics.scenarios["portal-load"] = { accounts: 2, cells: [] };
+  const hosts = [A, B];
+  for (const cell of loadPlan) {
+    const room = roomName(`load-${cell.rows}-${cell.writers}`);
+    must(room.endsWith(`-${run}`), "--room is too long to give each load cell a distinct room.");
+    const cursor = hosts.map((h) => h.rec.frames.length);
+    const result = await measurePortalLoad(cell, {
+      post: (writer, ops) => {
+        const h = hosts[writer % 2];
+        return h.app("POST", roomPath(h, room, "/ops"), { session: `load_${writer}`, ops }, { allow: ["*"] });
+      },
+      snapshots: () => Promise.all(hosts.map((h) => getRoom(h, room))),
+      async receive(receipts) {
+        const waiting = new Map(receipts.map((r) => [r.seq, 1 - r.value.writer % 2]));
+        const seen = new Map(), deadline = now() + CONVERGE_MS;
+        while (waiting.size) {
+          for (const [reader, h] of hosts.entries()) {
+            const frames = h.rec.frames;
+            while (cursor[reader] < frames.length) {
+              const frame = frames[cursor[reader]++];
+              for (const op of roomOps(frame.ev, room)) {
+                if (waiting.get(op.seq) !== reader) continue;
+                seen.set(op.seq, { op, at: frame.at });
+                waiting.delete(op.seq);
+              }
+            }
+          }
+          if (!waiting.size || now() >= deadline) break;
+          await sleep(25);
+        }
+        return seen;
+      },
+    });
+    m.cells.push(result);
+    say(`portal-load ${cell.rows} rows, ${cell.writers} streams, ${result.acknowledged} acknowledgements, ${result.rejected} failures`);
+  }
+  const failed = m.cells.filter((c) => !c.ok);
+  must(!failed.length, `${failed.length} load cells failed. See statuses, sequences, peer deliveries and final state in metrics.json.`);
+  return { cells: m.cells.length };
 }
 
 async function convergeProps() {
@@ -796,25 +852,43 @@ async function rolloutRehearsal() {
       m.restoreProof = { rehearsalBackup: identity.backupId, pointInTimeBeforeReconnect: true };
     }
     const epochBefore = await portalEpoch();
+    // Keep observed recovery milestones separate from the harness's own verification and stability waits.
+    const timing = measureRecovery ? (m.recovery = { phasesMs: {} }) : null;
+    const restoreStart = now();
+    let phaseStart = restoreStart;
+    const finish = (name) => {
+      if (!timing) return;
+      const t = now();
+      timing.phasesMs[name] = r1(t - phaseStart);
+      phaseStart = t;
+    };
     mark("restore: portal stopped");
     await stop(portal.p);
+    finish("stop");
     rmSync(portal.data, { recursive: true, force: true });
     cpSync(backup, portal.data, { recursive: true });
     if (identity) writeFileSync(join(portal.data, "backup-report.json"), JSON.stringify(identity));
+    finish("replaceDataFromBackup");
     await startPortal();
+    finish("startPortal");
     mark("restore: portal started");
     m.epochChangedOnRestore = (await portalEpoch()) !== epochBefore;
+    finish("readEpoch");
     await bothOnline([A, RITA, SAM]);
+    finish("reconnectHosts");
     m.restored = await verify("after restore", title, auditBefore);
     m.queuedOpsAfterRestore = await queuedOps();
     must(m.queuedOpsAfterRestore.length === 1, `the queued write is in the restored portal ${m.queuedOpsAfterRestore.length}×: ${JSON.stringify(m.queuedOpsAfterRestore)}`);
     // The backup predates Sam's post-backup room write: his host saw the epoch change and re-sends it (docs/PORTAL_API.md,
     // "Restore and resend"). It must land once: a second landing would renumber its row, and the writes the backup
     // already held must not be sent again at all.
+    finish("verifyRestoredData");
     const resent = async () => { const e = (await getRoom(A, room)).entries?.afterBackup; return e?.value?.v === "post-backup" ? e.seq : null; };
     let backAt;
     try {
       backAt = await until("Sam's post-backup write to be re-sent into the restored portal", resent, CONVERGE_MS, 200);
+      finish("waitForReplay");
+      if (timing) timing.stopToObservedReplayMs = r1(phaseStart - restoreStart);
     } catch (e) {
       // What a user would see: is the write still on Sam's side, and does it come back by itself or on his next edit?
       mark("re-send missing at the deadline");
@@ -841,6 +915,7 @@ async function rolloutRehearsal() {
     must(rows.afterBackup?.seq === backAt, `the post-backup write landed again after its re-send (seq ${backAt} → ${rows.afterBackup?.seq})`);
     must(JSON.stringify(await queuedOps()) === JSON.stringify(m.queuedOpsAfterRestore), `a write the backup held was re-sent: ${JSON.stringify(await queuedOps())} vs ${JSON.stringify(m.queuedOpsAfterRestore)}`);
     must(rows.before?.value?.v === "online" && rows.before.seq <= head0, `a write the backup held was re-sent: before is ${JSON.stringify(rows.before)}`);
+    finish("stabilityWaitAndChecks");
     // both teammates see it once: Sam's own room, and a fresh room on A's host
     const aRoom = await sdkRoom(A, room);
     try {
@@ -849,9 +924,12 @@ async function rolloutRehearsal() {
       await until("A's room to show the re-sent write", async () => once(aRoom.room) === 1, CONVERGE_MS, 100);
       m.afterBackupSeenBy = { sam: once(ss.room), a: once(aRoom.room) };
     } finally { aRoom.close(); }
+    finish("verifyBothSdkViews");
     // and the team can keep working: a new write from Sam reaches A
     const fresh = await until("a post-restore write to be numbered", async () => { const r = await ss.room.update("afterRestore", { v: "works" }); return r.pending ? null : r; }, 30000, 500);
     await until("A to see the post-restore write", async () => (await getRoom(A, room)).entries?.afterRestore?.seq === fresh.seq, CONVERGE_MS, 100);
+    finish("writeAndConfirm");
+    if (timing) timing.stopToVerifiedNewWriteMs = r1(phaseStart - restoreStart);
     // the audience after the restore: the guest still reads but may not write (docs/PORTAL_API.md: 403 for guests), Sam still writes
     m.guestCommentStatus = (await RITA.call("POST", `/api/v1/portal/${RITA.acct}/tasks/${enc(task.id)}/comments`, { body: "Reopened." }, { allow: ["*"] })).status;
     must(m.guestCommentStatus === 403, `the guest's comment after the restore answered ${m.guestCommentStatus}, not 403`);
@@ -3274,6 +3352,7 @@ const SCENARIOS = [
   { name: "board-review-settings", run: () => boardReviewWorkflow({ settingsOnly: true }) },
   // latency first: it must not run on a portal that was just restarted (cold caches, reconnecting hosts)
   { name: "latency", run: latency },
+  ...(loadPlan ? [{ name: "portal-load", run: portalLoad }] : []),
   { name: "converge-props", run: convergeProps },
   { name: "delete-vs-late-write", run: deleteVsLateWrite },
   { name: "sdk-live-peer-write", run: sdkLivePeerWrite },
@@ -3412,6 +3491,11 @@ const L = metrics.scenarios.latency;
 const lines = [`binary ${binary}  app ${APP}  (${new Date().toISOString()})`, ""];
 for (const c of checks) lines.push(`${c.status === "ok" ? "ok  " : c.status === "fail" ? "FAIL" : "INCONCLUSIVE"} ${c.name}${c.status === "ok" ? "" : ` — ${c.message ?? c.error}`}`);
 if (metrics.meta.feedLiveAfterJoinMs != null) lines.push(`(after joining, a host's first look at the org feed is a baseline that emits nothing; both feeds carried each other's writes after ${metrics.meta.feedLiveAfterJoinMs} ms)`);
+for (const c of metrics.scenarios["portal-load"]?.cells ?? []) {
+  lines.push(`portal-load ${c.rows} rows, ${c.writers} streams on two hosts, ${c.writesPerSecond} writes/s, HTTP p95 ${c.writerRoundTripMs.p95} ms, peer p95 ${c.postToPeerEventMs.p95} ms, ${c.rejected} failed, ${c.missingOrMismatchedEvents} missing or wrong peer events, ${c.ok ? "verified" : "failed"}`);
+}
+const recovery = metrics.scenarios["rollout-rehearsal"]?.recovery;
+if (recovery) lines.push(`Cold restore from stop to observed replay ${recovery.stopToObservedReplayMs ?? "incomplete"} ms, verified new write ${recovery.stopToVerifiedNewWriteMs ?? "incomplete"} ms including rehearsal checks and the two-second stability wait.`);
 if (L?.postStartToVisibleOnB) {
   const s = L.postStartToVisibleOnB, k = L.ackToVisibleOnB, w = L.writerRoundTrip, rb = L.replayBuffer;
   lines.push("", `latency (${L.writes} writes, ${L.writer}, ${L.build} build, ${L.transport}):`,
