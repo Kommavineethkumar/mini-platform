@@ -70,7 +70,7 @@ Standard output carries only the result: the answer, a table, or with `--json` o
 | --- | --- |
 | 0 | Done |
 | 1 | Error; the message is on standard error as `mini: ...` |
-| 2 | Waiting for the person's approval in Mini; the request id is on standard error as `waiting for approval: request <id>` |
+| 2 | Waiting for the person's approval in Mini; the request id is on standard error as `waiting for approval: request <id>`. With `--json`, standard output also carries `{"status":"pending","request":"<id>"}`, so a script reads the id from where it reads everything else |
 
 `mini ask` and the browser shortcuts (`mini open`, `tabs`, `snapshot`, `click`, `text`) used to print the pending answer and exit 0. They now exit 2, as `mini call` always has. A script that treated a held call as success sees a failure now. In `mini repl` a held call does not end an interactive session; a scripted one (input that is not a terminal) stops there and exits 2.
 
