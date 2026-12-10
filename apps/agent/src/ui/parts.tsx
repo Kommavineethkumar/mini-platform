@@ -413,9 +413,11 @@ function CustomsStopRow({ step, c }: { step: Step; c?: Controller }) {
   const background = hallway && !!runId && c?.state.runs[runId]?.origin === "worker";
   // Round thirty-five: notes in Notes a run wrote in another Room are never brought across (they are Notes', not the
   // Agent's); the one way is to ask in that Room.
-  const notes = stop.kind === "notes";
+  // Round thirty-eight: workspace files a run wrote in another Room are the workspace's, so they are not brought across either.
+  const files = stop.kind === "files";
+  const notes = stop.kind === "notes" || files;
   return (
-    <div class="step-customs" role="group" aria-label={results ? "Customs: tool results kept in another room" : notes ? "Customs: notes in Notes kept in another room" : "Customs: kept in another room"}
+    <div class="step-customs" role="group" aria-label={results ? "Customs: tool results kept in another room" : files ? "Customs: workspace files kept in another room" : notes ? "Customs: notes in Notes kept in another room" : "Customs: kept in another room"}
       style={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: "var(--sp-15)", margin: "var(--sp-05) 0 var(--sp-15) 26px" /* style-ok: lines up with the step row's indent above */, fontSize: "var(--fs-meta)" }}>
       <Pill kind="warn" icon="lock">Customs</Pill>
       <span class="muted">{customsChipText(stop)}</span>
