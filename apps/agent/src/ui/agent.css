@@ -24,9 +24,7 @@ body { background: var(--ground); overflow: hidden; }
 .ag-scroll { flex: 1; min-height: 0; overflow: auto; }
 .ag-thread { max-width: 760px; margin: 0 auto; padding: 22px var(--sp-6) 28px; display: flex; flex-direction: column; gap: var(--sp-35); }
 .ag-panel .ag-thread { padding: var(--sp-35) var(--sp-3) 18px; gap: var(--sp-3); }
-/* Old turns skip layout and paint while off screen. The newest eight rows and any row holding focus (an open menu
-   or a text field) stay fully rendered; `auto` keeps the measured height once a row has been seen. */
-.ag-thread > [data-item]:nth-last-child(n+9):not(:focus-within) { content-visibility: auto; contain-intrinsic-size: auto 160px; }
+/* No content-visibility on thread rows: Chat.tsx already mounts only the latest turns, and a guessed height for unseen rows would drift the spot restore and scroll-to-item offsets, which measure real row boxes. */
 
 .msg-user { align-self: flex-end; max-width: 80%; background: var(--fill2); border-radius: var(--r-2xl); padding: 9px var(--sp-35); font-size: var(--fs-title); line-height: 1.45; white-space: pre-wrap; overflow-wrap: anywhere; }
 .msg-user .att { display: flex; gap: 5px; flex-wrap: wrap; margin-bottom: var(--sp-15); }
@@ -1070,6 +1068,8 @@ button.todo-strip:hover { background: var(--hover); }
 /* biome-ignore lint/complexity/noImportantStyles: !important here overrides inline or higher-specificity styles; this release keeps the shipped cascade and removing it was not shown visually neutral */
 .ag-art-thread .run-failed > [role="alert"] { background: transparent !important; }
 .ag-art-thread .run-stopped { align-self: flex-start; }
+/* The halted card lost its blur with the rest, so it gets the same denser fill as a failed run. */
+.ag-art-thread .halted-card { background: linear-gradient(var(--warn-wash), var(--warn-wash)), var(--cushion-msg); }
 .ag-art-thread :is(.bot-welcome-id, .bot-turn, .run-working) { background: var(--cushion); box-shadow: 0 0 0 1px var(--cushion-rim); }
 .ag-art-thread .bot-welcome-id { align-self: center; border-radius: var(--r-xl); padding: var(--sp-4) 22px; }
 .ag-art-thread :is(.bot-turn, .run-working) { align-self: flex-start; border-radius: var(--r-pill); padding: 3px var(--sp-25) 3px var(--sp-1); }
@@ -1451,7 +1451,7 @@ button.todo-strip:hover { background: var(--hover); }
 .stain-pick.exact { color: var(--ok-ink); }
 /* Labs: Pinch to shorten (labsZoom): the region adds no box of its own, and the length control rides at the top of the thread. */
 .ag-zoom { display: contents; }
-.ag-zoom-bar { position: sticky; top: 0; z-index: 2; /* style-ok: above the thread's messages only, like .bs-tabs */ display: flex; justify-content: center; padding: var(--sp-1) 0; }
+.ag-zoom-bar { position: sticky; top: var(--scroll-fade, 0px); z-index: 2; /* style-ok: above the thread's messages only, like .bs-tabs */ display: flex; justify-content: center; padding: var(--sp-1) 0; }
 .ag-zoom-bar .zoom-control { background: var(--pop); border-radius: var(--r-md); box-shadow: var(--pop-shadow); }
 .msg-agent .zoom-text { margin: 0; line-height: 1.6; }
 /* Shades, round two: a question's choices on the line, the crew out on a split, and how the run ended. */

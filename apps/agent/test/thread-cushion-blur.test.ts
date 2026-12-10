@@ -24,4 +24,24 @@ describe("agent thread cushions", () => {
     const noBlur = thread.slice(thread.indexOf("@supports not ((backdrop-filter"));
     expect(noBlur).toContain("--cushion-msg: var(--ground)");
   });
+
+  it("gives the halted card a denser fill, since it lost its blur", () => {
+    const rule = thread.match(/\.ag-art-thread \.halted-card \{([^}]*)\}/)?.[1] ?? "";
+    expect(rule).toContain("var(--warn-wash)");
+    expect(rule).toContain("var(--cushion-msg)");
+  });
+
+  it("uses no backdrop blur in the thread section except the top bar", () => {
+    const all = [...thread.replace(/\/\*[\s\S]*?\*\//g, "").matchAll(/([^{}]+)\{[^}]*(?<!-webkit-)backdrop-filter:/g)].map((m) => m[1].trim());
+    // The composer and the hero card are fixed chrome, not per-message surfaces.
+    const perMessage = all.filter((sel) => !/composer|hero/.test(sel));
+    expect(perMessage).toEqual([".ag-art-thread .ag-head"]);
+  });
+
+  it("keeps the sticky zoom bar below the top fade, and the thread wired to it", () => {
+    expect(css).toMatch(/\.ag-zoom-bar \{ position: sticky; top: var\(--scroll-fade/);
+    const chat = readFileSync(new URL("../src/ui/Chat.tsx", import.meta.url), "utf8");
+    expect(chat).toContain("mini-scroll-fade-top");
+    expect(chat).toContain("useScrollEdges");
+  });
 });
