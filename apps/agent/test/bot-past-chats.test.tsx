@@ -334,3 +334,39 @@ it("retries a failed archived Bot chat read once even with two rapid clicks", as
   expect(reader()?.querySelector(".msg-agent")?.textContent).toBe(ANSWER);
   expect(reader()?.querySelector('[role="alert"]')).toBeNull();
 });
+
+it("keeps the current Bot chat on Cancel, then files exactly one copy on a fresh double-click", async () => {
+  const { c, id } = await setup();
+  await chatted(c, id);
+  const start = vi.spyOn(c, "startBotFresh");
+  await header(c);
+  await openMenu();
+  await click(item("Start fresh"));
+  const dialog = () => document.querySelector<HTMLElement>('[role="alertdialog"]');
+  const canceledConfirm = button("Start fresh", dialog() ?? undefined);
+  const cancel = button("Cancel", dialog() ?? undefined);
+  if (!canceledConfirm || !cancel) throw new Error("Missing initial review buttons");
+  await act(() => {
+    cancel.click();
+    canceledConfirm.click();
+  });
+  expect(start).not.toHaveBeenCalled();
+  expect(c.state.conv?.items).toHaveLength(2);
+  expect(await c.store.listBotPastChats(id)).toEqual([]);
+
+  await openMenu();
+  await click(item("Start fresh"));
+  const confirmed = button("Start fresh", dialog() ?? undefined);
+  if (!confirmed) throw new Error("Missing fresh review button");
+  await act(() => { confirmed.click(); confirmed.click(); });
+  await vi.waitFor(() => expect(dialog()).toBeNull());
+  expect(start.mock.calls).toEqual([[id]]);
+  expect(c.state.conv?.items).toEqual([]);
+  const archived = await c.store.listBotPastChats(id);
+  expect(archived.map(chat => chat.title)).toEqual([QUESTION]);
+  const archivedId = archived[0]?.id;
+  if (!archivedId) throw new Error("Missing archived chat");
+  const record = await c.readBotPastChat(id, archivedId);
+  expect(record?.chat.items.map(it => it.kind)).toEqual(["user", "run"]);
+  expect(Object.keys(record?.runs ?? {})).toEqual(["r1"]);
+});
