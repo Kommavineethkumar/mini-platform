@@ -94,7 +94,7 @@ pub mod widgetrt;
 pub mod widgets;
 mod ws;
 
-pub use backends::{PtyApi, PtyAttachment, PtyFlow, PtyInput, VaultApi};
+pub use backends::{PtyApi, PtyAttachment, PtyAttachmentFrom, PtyFlow, PtyInput, PtyResume, VaultApi};
 #[cfg(feature = "caps")]
 pub use caps_adapters::default_capabilities;
 /// The capabilities crate, for callers that need its types (e.g. `mini_host::caps_crate::pty::PtyManager`).
