@@ -18,6 +18,8 @@ import { blockLine } from "./blockLine";
 import { BlockWords } from "./BlockWords";
 import { entryByline, entryStatus, insideApp, kindLabel, sourceFrom, worksWith, type RichEntry } from "./logic";
 import { AddOnWarningNote } from "./AddOnLoad";
+import { AddOnRequirements } from "./AddOnCompatibility";
+import { dataLinks } from "./extensionMatches";
 
 interface VersionRow { version: string; createdAt?: number; sha256?: string; blockedAt?: number }
 
@@ -36,6 +38,7 @@ function useVersions(e: RichEntry) {
 }
 
 export function AppDetail(props: {
+  onRelated?: (entry: RichEntry) => void;
   entry: RichEntry; all?: RichEntry[]; tree: ContextsTree | undefined; onClose: () => void; onGet: () => void; onUpdate: () => void; onSettings: () => void;
   /** Add-on performance warning (labs.addonperf): open System Monitor on this app's add-ons, and say an add-on was turned off. */
   openApp?: (appId: string, viewId?: string, params?: unknown) => void; onChanged?: () => void; toast?: (t: string) => void;
@@ -53,8 +56,10 @@ export function AppDetail(props: {
   const block = labLibBlocked.value && installedCopy?.source !== "dev" ? blockLine(e, installedCopy) : undefined;
   const blockWords = block && !(blockedHere && e.blocked) ? block : undefined;
   const caps = e.capabilities ?? [];
-  const rel = worksWith(e, props.all ?? []);
-  const manifest = (e as { manifest?: Parameters<typeof insideApp>[0] }).manifest;
+  const manifest = e.manifest;
+  const links = dataLinks(manifest);
+  const rel = worksWith({ packageId: e.packageId, extends: (e.extends ?? manifest?.extends ?? [])
+    .filter((r) => !links.some((l) => l.app === r.app && l.point === r.point)) }, props.all ?? []);
   const inside = manifest ? insideApp(manifest) : [];
   // The host's catalogue gives what a listing asks for inside its manifest (an entry of its own `capabilities` is a
   // Portal's); without reading it there, the map would never be drawn for any app in a running Mini.
@@ -106,6 +111,8 @@ export function AppDetail(props: {
         ["From", e.source === "local" ? "Built into Mini" : "A connected portal"],
         ["Where", e.availability === "required" ? "Required here" : e.scopeKind === "public" ? "Everyone" : e.scopeKind],
       ]} />
+      {manifest && links.length > 0 && <AddOnRequirements manifest={manifest} all={props.all} onRelated={props.onRelated}
+        heading={e.updateAvailable ? `Add-on requirements for ${e.version}` : undefined} />}
       {(rel.needs.length > 0 || rel.addOns.length > 0) && (
         <div data-testid="works-with">
           <Cap>Works with</Cap>

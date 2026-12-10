@@ -49,6 +49,13 @@ export function LibraryPage(props: PageProps) {
   const [kind, setKind] = useState<KindFilter>("all");
   const [query, setQuery] = useState("");
   const [selected, setSelected] = useState<string | undefined>();
+  // A Labs link always goes through this Library's current catalogue and normal install review.
+  useEffect(() => {
+    if (typeof p.offerKey === "string") {
+      setTab("apps");
+      setSelected(p.offerKey);
+    }
+  }, [p.offerKey, p.at]);
   const [flow, setFlow] = useState<InstallTarget | undefined>();
   const [fileDlg, setFileDlg] = useState(false);
   const [publishDlg, setPublishDlg] = useState(false);
@@ -88,12 +95,12 @@ export function LibraryPage(props: PageProps) {
       openApp={(id, view, params) => props.openApp(id, view, params)} onGone={() => { refresh(); props.navigate("library", { tab: "installed" }); }} />;
   }
 
-  const get = (e: RichEntry) => setFlow({ source: installSource(e), name: e.name, icon: e.icon, category: e.category, appId: e.installed ? e.packageId : undefined });
+  const get = (e: RichEntry) => setFlow({ entry: e, source: installSource(e), name: e.name, icon: e.icon, category: e.category, appId: e.installed ? e.packageId : undefined });
   const update = (e: RichEntry) => {
     if (catalog.error) return;
     const cur = apps.data?.find((a) => a.id === e.packageId);
     if (!cur) { props.toast("Mini couldn’t verify the installed copy. Check for updates again.", undefined, "error"); return; }
-    setFlow({ source: installSource(e), name: e.name, icon: e.icon, category: e.category, appId: e.packageId, updating: cur,
+    setFlow({ entry: e, source: installSource(e), name: e.name, icon: e.icon, category: e.category, appId: e.packageId, updating: cur,
       updateOffer: { version: e.version, expectedSource: e.source, expectedSha256: e.sha256 } });
   };
   const openSettings = (id: string) => { setSelected(undefined); props.navigate("library", { appId: id }); };
@@ -215,7 +222,7 @@ export function LibraryPage(props: PageProps) {
         {body()}
       </Body>
 
-      {entry && <AppDetail entry={entry} all={entries} tree={tree.data} onClose={() => setSelected(undefined)} onGet={() => { setSelected(undefined); get(entry); }} onUpdate={() => { setSelected(undefined); update(entry); }} onSettings={() => openSettings(entry.packageId)}
+      {entry && <AppDetail onRelated={(e) => setSelected(catalogKey(e))} entry={entry} all={entries} tree={tree.data} onClose={() => setSelected(undefined)} onGet={() => { setSelected(undefined); get(entry); }} onUpdate={() => { setSelected(undefined); update(entry); }} onSettings={() => openSettings(entry.packageId)}
         openApp={(id, view, params) => props.openApp(id, view, params)} onChanged={refresh} toast={props.toast} />}
       {flow && <InstallFlow target={flow} tree={tree.data} toast={props.toast} onClose={() => setFlow(undefined)} onCheckUpdates={() => { setFlow(undefined); refresh(); }} onDone={() => { setFlow(undefined); refresh(); }} />}
       {fileDlg && <FileDialog onClose={() => setFileDlg(false)} onInstall={(path) => { setFileDlg(false); setFlow({ source: { kind: "file", path }, name: path.split(/[\\/]/).pop()?.replace(/\.minipkg$/i, "") || "package" }); }} />}

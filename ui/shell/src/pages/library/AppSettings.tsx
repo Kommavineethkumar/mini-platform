@@ -21,6 +21,8 @@ import { POLICY_OPTIONS, historyText, policyText, policyValue, type HistoryRow }
 import { refreshUpdates } from "../../state/updates";
 import { insideApp, kindLabel, type Screenshot } from "./logic";
 import { HostAddOns } from "./AddOnLoad";
+import { CompatibilityRows, HostConnections, useAddOnInstalls } from "./AddOnCompatibility";
+import { dataLinks } from "./extensionMatches";
 import { agentAccess, buildSettings, grantUntil, initialValues, settingsChanged, sideEffectText, slotsOf, uninstallSub } from "./logic";
 
 export function AppSettings(props: {
@@ -45,6 +47,8 @@ export function AppSettings(props: {
   const updatePolicy = useAction();
 
   const a = app.data;
+  const isAddOn = !!dataLinks(a?.manifest).length;
+  const installs = useAddOnInstalls(!!a && (isAddOn || !!a.manifest.extensionPoints?.length || appsSignal.value.some((row) => row.kind === "plugin")));
   // What it can touch: press a lit tile to revoke, with Undo where the host can put that very grant back.
   const mapRevoke = useMapRevoke({ api, grants: a?.grants ?? [], appName: a?.manifest.name ?? props.appId, notify, reload: () => { void app.reload(); } });
   // "Last used" on lit tiles: the host logs capability calls made by an agent only (kind capability.call), so that is
@@ -105,6 +109,15 @@ export function AppSettings(props: {
   const history = rich.updateHistory ?? [];
   const defaultView = m.views.find((v) => v.default) ?? m.views[0];
   const slots = slotsOf(a);
+  // /apps/{id} includes installs from other workspaces. Offer switches only
+  // for the copies visible in this context, and name the exact scope on writes.
+  const scoped = isAddOn || !!m.extensionPoints?.length;
+  const otherInstalls = scoped ? (appsSignal.value.find((row) => row.id === a.id)?.installs ?? [])
+    .filter((row) => scopeParam(row.scope) !== scopeParam(a.scope)) : [];
+  const enable = async (on: boolean, scope?: string) => {
+    const ok = await toggle.run(() => scope ? api.enable(a.id, on, scope) : api.enable(a.id, on));
+    if (ok !== undefined) void app.reload();
+  };
 
   const doSave = async () => {
     const { payload, errors: errs } = buildSettings(defs, values);
@@ -148,6 +161,8 @@ export function AppSettings(props: {
         </div>
         {!a.required && !app.loading && !installKey && <div class="muted">This Host did not provide a removal review. Refresh app settings or update Mini before uninstalling.</div>}
         {m.description && <div class="muted" style={{ fontSize: "var(--fs-body)", marginTop: -6 }}>{m.description}</div>}
+        {isAddOn ? <CompatibilityRows manifest={m} enabled={a.enabled} installs={installs} />
+          : <HostConnections host={a} installs={installs} />}
 
         {shots.length > 0 && <Section title="Screenshots"><Screenshots shots={shots} /></Section>}
         {(m.widgets?.length ?? 0) > 0 && <div data-app-section="widgets"><Section title="Widgets" sub="Small live views of this app. Add them to the top bar, the sidebar or the Dashboard."><AppWidgets appId={a.id} tree={props.tree} /></Section></div>}
@@ -227,8 +242,13 @@ export function AppSettings(props: {
           <div class="card" style={{ padding: "var(--sp-05) var(--sp-4)" }}>
             <SettingRow first title="Stored on this Mac" sub={a.storageBytes === undefined ? "Size not reported" : `${bytes(a.storageBytes)} in its own space`} />
             <SettingRow title="Installed for" sub={`${scopeLabel(a.scope, props.tree)} · ${a.source === "local" ? "built in" : a.source === "dev" ? "linked dev folder" : a.source === "file" ? "from a file" : "from a portal"}`} />
-            <SettingRow title="Enabled" sub={a.enabled ? "Its views and actions are available." : "Turned off. Its data stays."}
-              control={a.required ? <Locked text="Managed" /> : <Toggle label={`Enable ${m.name}`} on={a.enabled} disabled={toggle.busy} onChange={async (on) => { const ok = await toggle.run(() => api.enable(a.id, on)); if (ok !== undefined) void app.reload(); }} />} />
+            <SettingRow title={scoped ? `Enabled for ${scopeLabel(a.scope, props.tree)}` : "Enabled"} sub={!a.enabled ? "Turned off. Its data stays." : isAddOn ? "Available to compatible apps with the required permissions." : "Its views and actions are available."}
+              control={a.required ? <Locked text="Managed" /> : <Toggle label={`Enable ${m.name}`} on={a.enabled} disabled={toggle.busy} onChange={(on) => void enable(on, scoped ? scopeParam(a.scope) : undefined)} />} />
+            {otherInstalls.map((row) => {
+              const where = scopeLabel(row.scope, props.tree);
+              return <SettingRow key={scopeParam(row.scope)} title={`Enabled for ${where}`} sub={`Version ${row.version}`}
+                control={row.required ? <Locked text="Managed" /> : <Toggle label={`Enable ${m.name} for ${where}`} on={row.enabled} disabled={toggle.busy} onChange={(on) => void enable(on, scopeParam(row.scope))} />} />;
+            })}
           </div>
           <ErrorNote error={toggle.error} />
         </Section></div>
@@ -238,6 +258,7 @@ export function AppSettings(props: {
       {reviewedInstall && reviewedInstall === installKey && (
         <ConfirmDialog title={`Uninstall ${m.name}?`} sub={uninstallSub(a, props.tree)} confirm="Uninstall" danger busy={uninstall.busy} disabled={uninstallNeedsCheck} error={uninstall.error}
           onConfirm={doUninstall} onClose={() => { if (!uninstalling.current) setReviewedInstall(null); }}>
+          {!isAddOn && <HostConnections host={a} installs={installs} removing />}
           <fieldset disabled={uninstall.busy || uninstallNeedsCheck} style={{ display: "flex", flexDirection: "column", gap: "var(--sp-25)", margin: 0, padding: 0, border: 0 }}>
             <Radio name="purge" checked={!purge} onChange={() => { if (!uninstalling.current) setPurge(false); }} label={<b style={{ fontWeight: "var(--fw-semibold)" }}>Keep my data</b>} sub="It stays on this Mac for 30 days, so reinstalling brings it back." />
             <Radio name="purge" checked={purge} onChange={() => { if (!uninstalling.current) setPurge(true); }} label={<b style={{ fontWeight: "var(--fw-semibold)" }}>Delete my data now</b>} sub="Notes, settings and storage are erased. This cannot be undone." />

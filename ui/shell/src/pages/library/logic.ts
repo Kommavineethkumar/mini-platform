@@ -9,6 +9,7 @@ export type LibTab = "apps" | "installed" | "updates";
 
 /** Catalog entries may carry extra manifest facts; they are optional until the host provides them (see CHANGE_REQUESTS). */
 export type RichEntry = CatalogEntry & {
+  manifest?: Partial<Manifest>;
   slots?: Slot[]; sha256?: string; size?: number;
   /** AK5: what the host adds to a catalogue entry (all optional; an older host sends none of them). */
   extends?: Extends[] | null;
@@ -62,7 +63,7 @@ export function worksWith(entry: Pick<RichEntry, "packageId" | "extends">, all: 
 }
 
 /** "Inside this app": what the package contains, in plain words, from its manifest. */
-export function insideApp(m: Pick<Manifest, "views" | "actions"> & Partial<Manifest>): string[] {
+export function insideApp(m: Partial<Manifest>): string[] {
   const out: string[] = [];
   const views = m.views ?? [];
   if (views.length) out.push(`${views.length} ${views.length === 1 ? "screen" : "screens"}: ${views.map((v) => v.title).join(", ")}`);

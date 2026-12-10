@@ -10,11 +10,14 @@ import { AppIcon } from "../common/ui";
 import { CapabilityMap } from "../common/CapabilityMap";
 import { AUTO_GRANTED, diffSentences, keepCurrentText, reachSentence, updateDiff, withDropped, type TouchLine } from "../common/touchMap";
 import { labTouch } from "../../state/labs";
-import { appById } from "../../state/store";
+import { appById, apps } from "../../state/store";
 import { openApp } from "../../state/launcher";
-import { REPLACE_LOSSES, acceptedIds, existingText, reviewLines, takenBy, type ReviewLine } from "./logic";
+import { REPLACE_LOSSES, acceptedIds, existingText, reviewLines, takenBy, type ReviewLine, type RichEntry } from "./logic";
+import { affectedAddOns, dataLinks } from "./extensionMatches";
+import { AddOnRequirements } from "./AddOnCompatibility";
 
 export interface InstallTarget {
+  entry?: RichEntry;
   source: Record<string, unknown>;
   name: string;
   icon?: string;
@@ -32,6 +35,7 @@ export function InstallFlow(props: {
   const { target, tree } = props;
   const opts = installScopes(tree);
   const fixed: Scope | undefined = target.updating?.scope;
+  const [impact, setImpact] = useState<string>();
   const [pick, setPick] = useState(firstEnabled(opts)?.value ?? "user");
   const [review, setReview] = useState<{ r: InstallReview; lines: ReviewLine[] } | undefined>();
   /** Set when the host refused because the package's app id belongs to an app from someone else (SEC1). */
@@ -42,7 +46,7 @@ export function InstallFlow(props: {
 
   const finish = (app: InstalledApp, reach?: string[]) => {
     props.toast(target.updating ? `${target.name} updated` : `${target.name} installed`);
-    if (labTouch.value && !target.updating) { setReady({ app, reach: reach ?? autoReach(app) }); return; }
+    if (!target.updating && (labTouch.value || dataLinks(app?.manifest).length)) { setReady({ app, reach: reach ?? autoReach(app) }); return; }
     props.onDone(app);
   };
 
@@ -62,8 +66,32 @@ export function InstallFlow(props: {
     props.onClose();
   };
 
-  // Updates keep their scope, so go straight to the permission review.
-  useEffect(() => { if (fixed) void start(); }, []);
+  // An update without new permissions can install immediately. Check for lost
+  // connections before asking the host to update, including from a grid card.
+  useEffect(() => {
+    if (!fixed) return;
+    const entry = target.entry;
+    if (!entry?.manifest || entry.kind === "plugin" || !apps.value.some((a) => a.kind === "plugin")) {
+      void start();
+      return;
+    }
+    let cancelled = false;
+    void api.apps().then((installed) => {
+      if (cancelled) return;
+      const names = affectedAddOns(entry, installed);
+      if (names.length) setImpact(`${names.join(", ")} will lose features in ${target.name}. Affected add-ons stay installed and need compatible versions to resume.`);
+      else void start();
+    }).catch(() => { if (!cancelled) setImpact("Mini could not check whether installed add-ons will work with this version."); });
+    return () => { cancelled = true; };
+  }, []);
+
+  if (impact) return (
+    <Dialog title={`Update ${target.name}?`} sub={impact} width={480} onClose={keep}
+      footer={<>
+        <Button onClick={keep}>Keep current version</Button>
+        <Button kind="primary" onClick={() => { setImpact(undefined); void start(); }}>Continue update</Button>
+      </>} />
+  );
 
   if (ready) return <ReadyDialog app={ready.app} reach={ready.reach} name={target.name} tree={tree} onDone={() => props.onDone(ready.app)} />;
 
@@ -95,6 +123,7 @@ export function InstallFlow(props: {
           : <Button kind="primary" onClick={() => start()} disabled={act.busy}>{act.busy ? "Checking..." : "Continue"}</Button>}
       </>}>
       {fixed && !act.error && <div class="muted" style={{ fontSize: "var(--fs-body)" }}>Checking what changed in this version...</div>}
+      {!fixed && target.entry?.manifest && <AddOnRequirements manifest={target.entry.manifest} />}
       {!fixed && (
         <div role="radiogroup" aria-label="Install for" style={{ display: "flex", flexDirection: "column", gap: "var(--sp-25)" }}>
           {opts.map((o) => (
@@ -246,6 +275,7 @@ export function ReviewDialog(props: {
         </div>
       </div>
       {diff.length > 0 && <p data-testid="update-diff" style={{ margin: 0, fontSize: textPx(12.5) }}>{diff.join(" ")}</p>}
+      {target.entry?.manifest && target.entry.version === review.app.version && <AddOnRequirements manifest={target.entry.manifest} />}
       {lab ? <CapabilityMap lines={mapLines} appName={review.app.name} onToggle={stale ? undefined : toggle} busy={props.busy} /> : (
         <div>
           <div class="cap">Permissions</div>
@@ -281,7 +311,7 @@ export function ReadyDialog(props: { app: InstalledApp; reach: readonly string[]
   useEffect(() => { doneRef.current?.querySelector("button")?.focus(); }, []);
   const scope = app?.scope ? scopeLabel(app.scope, props.tree) : undefined;
   return (
-    <Dialog title={`${name} is ready`} sub={scope ? `Installed for ${scope}.` : "Installed."} width={460} onClose={props.onDone}
+    <Dialog title={dataLinks(app?.manifest).length ? `${name} installed` : `${name} is ready`} sub={scope ? `Installed for ${scope}.` : "Installed."} width={460} onClose={props.onDone}
       footer={<>
         <span ref={doneRef}><Button kind={openable ? undefined : "primary"} onClick={props.onDone}>Done</Button></span>
         {openable && shell && <Button kind="primary" onClick={() => { openApp(shell); props.onDone(); }}>Open {name}</Button>}
@@ -293,6 +323,7 @@ export function ReadyDialog(props: { app: InstalledApp; reach: readonly string[]
           <span class="muted">{openable ? "Open it here or from the launcher. " : ""}You can take any of it back on its Library page.</span>
         </div>
       </div>
+      {app?.manifest && <AddOnRequirements manifest={app.manifest} enabled={app.enabled} />}
     </Dialog>
   );
 }

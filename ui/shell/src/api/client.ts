@@ -443,7 +443,7 @@ export type SlimCapability = { id: CapabilityId; [constraint: string]: unknown }
  */
 export type SlimManifest = Pick<
   Manifest,
-  "id" | "name" | "version" | "publisher" | "description" | "icon" | "category" | "audience" | "entry" | "views" | "widgets" | "intents" | "provides" | "consumes" | "kind" | "pack" | "surfaces" | "topbar" | "intro"
+  "id" | "name" | "version" | "publisher" | "description" | "icon" | "category" | "releaseChannel" | "audience" | "entry" | "views" | "widgets" | "intents" | "provides" | "consumes" | "kind" | "pack" | "surfaces" | "topbar" | "intro"
 > & { actions: SlimAction[]; capabilities: SlimCapability[] };
 /** An app in the shell's `apps` list: an installed app row with a slim manifest. */
 export type ShellApp = Omit<InstalledApp, "manifest"> & { manifest: SlimManifest; manifestView?: "slim" };
@@ -574,7 +574,7 @@ export const api = {
   stopApp: (id: string) => req<{ id: string; stopped: { workerCalls: number; terminals: number; uiInvocations: number; tokens: number } }>("POST", `/api/v1/apps/${id}/stop`),
   /** Running sessions (terminals) of the apps in the active context (CR F4). */
   sessions: () => req<SessionInfo[]>("GET", "/api/v1/sessions?context=current"),
-  enable: (id: string, on: boolean) => req("POST", `/api/v1/apps/${id}/${on ? "enable" : "disable"}`),
+  enable: (id: string, on: boolean, scope?: string) => req("POST", `/api/v1/apps/${id}/${on ? "enable" : "disable"}${q({ scope })}`),
   settings: (id: string) => req<Record<string, unknown>>("GET", `/api/v1/apps/${id}/settings`),
   saveSettings: (id: string, s: Record<string, unknown>) => req("PUT", `/api/v1/apps/${id}/settings`, s),
   /**

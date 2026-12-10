@@ -11,6 +11,7 @@ import type { PageProps } from "../common/shell";
 import { saveSetting } from "./core";
 import { SeamsThisSession } from "./LabSeams";
 import { CablesNow } from "./LabCables";
+import { PackageLabs } from "./PackageLabs";
 import { StainHealth } from "./LabStain";
 import { Setting, SettingGroup } from "./SettingsUi";
 
@@ -69,6 +70,7 @@ export function Labs(props: PageProps) {
 
   return (
     <Section title="Labs" sub="Try experimental features. You can turn them off here at any time.">
+      <PackageLabs {...props} />
       <SettingGroup id="labs">
         {LABS.map((lab) => {
           const value = load.data?.[lab.id];
