@@ -13,7 +13,7 @@ vi.mock("../pages", () => ({ pages, evalIn: vi.fn(), control: vi.fn(), inspectTa
 vi.mock("../state", () => ({ tabs }));
 vi.mock("../webview", () => ({ wv: { hitTest } }));
 vi.mock("../engines/offscreen", () => ({ attachCanvas: vi.fn(), bindInput, focusSurface: vi.fn(), surfaceOf: () => surface }));
-vi.mock("./common", () => ({ titleOf: (tab: any) => tab.title, Popup: ({ children }: { children: unknown }) => children }));
+vi.mock("./common", () => ({ titleOf: (tab: any) => tab.title, Popup: ({ children, onClose }: { children: preact.ComponentChildren; onClose(): void }) => h("div", { onKeyDown: (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); } }, children) }));
 vi.mock("../mini", () => ({ mini: { context: scope, intents: { send } } }));
 vi.mock("../live", () => ({ quietToast }));
 vi.mock("../tabActions", () => ({ copyText, openTab, splitTab: vi.fn() }));
@@ -184,4 +184,31 @@ it.each(["same-address reload", "workspace change", "tab change"])("refuses a st
   await show("fresh");
   await act(async () => ask().click());
   expect(send).toHaveBeenCalledTimes(1);
+});
+
+it.each(["Open Link in New Tab", "Ask Agent about Selection"])("retires %s as soon as the popover requests dismissal", async action => {
+  const menu = vi.fn(), close = vi.fn();
+  hitTest.mockResolvedValue({ linkUrl: "https://link.example/", selectionText: "Reviewed selection" });
+  await act(async () => render(h(OffscreenPages, { shownId: "a", onContextMenu: menu }), root));
+  await act(async () => dispatchMenu(root));
+  await vi.waitFor(() => expect(menu).toHaveBeenCalledOnce());
+  const first = menu.mock.calls[0][0];
+  const item = (text: string) => {
+    const found = [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === text);
+    if (!found) throw new Error(`Missing ${text} action`);
+    return found;
+  };
+  await act(async () => render(h(PageContextMenu, { menu: first, onClose: close }), root));
+  await act(async () => {
+    const old = item(action);
+    old.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    old.click();
+  });
+  expect(openTab).not.toHaveBeenCalled();
+  expect(send).not.toHaveBeenCalled();
+  expect(close).toHaveBeenCalledOnce();
+  await act(async () => render(h(PageContextMenu, { menu: { ...first }, onClose: close }), root));
+  await act(async () => item("Copy Link Address").click());
+  expect(copyText).toHaveBeenCalledExactlyOnceWith("https://link.example/");
+  expect(close).toHaveBeenCalledTimes(2);
 });
