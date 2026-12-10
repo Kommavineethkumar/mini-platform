@@ -605,9 +605,10 @@ function Decide(p: { room: WorkshopRoom; session: Session; me: Person; people: r
   const [rows, setRows] = useState<FollowUpRow[]>(saved ? saved.followUps.map((f) => ({ title: f.title, assignee: f.assignee.id, due: f.due ?? "" })) : [blankRow()]);
   const [busy, setBusy] = useState(false);
   const [checkingReceipt, setCheckingReceipt] = useState(false);
-  const receiptCheck = useRef<{ cancellable: boolean }>();
+  const receiptCheck = useRef<{ cancellable: boolean; controller: AbortController }>();
   const stopChecking = () => {
     if (!receiptCheck.current?.cancellable) return;
+    receiptCheck.current.controller.abort();
     receiptCheck.current = undefined; sending.current = false;
     setCheckingReceipt(false); setBusy(false);
   };
@@ -662,7 +663,7 @@ function Decide(p: { room: WorkshopRoom; session: Session; me: Person; people: r
   };
   const check = async () => {
     if (sending.current || !base || !p.request || !pending || !saved) return;
-    const ticket = { cancellable: true };
+    const ticket = { cancellable: true, controller: new AbortController() };
     receiptCheck.current = ticket; setCheckingReceipt(true);
     p.onProblem(null); sending.current = true; setBusy(true); setRetryReady(undefined); clearRetryReview();
     try {
@@ -671,7 +672,7 @@ function Decide(p: { room: WorkshopRoom; session: Session; me: Person; people: r
           !start.session.decision || reviewKey(start.session.decision) !== reviewKey(saved)) {
         throw new Error("Reconnect to the exact workshop before checking publication.");
       }
-      const out = await checkPublication(p.request, base, start.session, start.session.decision);
+      const out = await checkPublication(p.request, base, start.session, start.session.decision, ticket.controller.signal);
       if (receiptCheck.current !== ticket) return;
       ticket.cancellable = false; setCheckingReceipt(false);
       if (out) await reconcile(start.entry.seq, out);
