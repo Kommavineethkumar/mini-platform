@@ -132,6 +132,8 @@ The direct beta uses the same self-signed identity and bundle ID (`dev.mini.Mini
    | `MACOS_NOTARY_KEY_ID` | the key ID |
    | `MACOS_NOTARY_ISSUER` | the issuer ID (a UUID) |
 
+   Set all six or none. A release with some of them missing fails in the first minute (`scripts/macos-signing-preflight.sh`) instead of shipping an unnotarized build. After stapling, the script runs `spctl --assess` on the app and stops the build if Gatekeeper rejects it.
+
 5. Locally, the script takes the same values from the environment (`MINI_SIGN_IDENTITY`, `MINI_NOTARY_KEY_FILE`, `MINI_NOTARY_KEY_ID`, `MINI_NOTARY_ISSUER`; or `MINI_NOTARY_PROFILE` from `xcrun notarytool store-credentials`; or an Apple ID with an app-specific password). Without `MINI_SIGN_IDENTITY` it signs **ad hoc** and skips notarization.
 
 What the script does: build (or `lipo` two builds into a universal binary), assemble `Mini Platform.app` (`packaging/macos/Info.plist.in`, the icon), `codesign --options runtime --timestamp --entitlements packaging/macos/Mini.entitlements`, zip, `xcrun notarytool submit --wait` (fails with Apple's log unless the result is *Accepted*), `xcrun stapler staple`, build the DMG (background, Applications link), sign it, notarize it, staple it.
