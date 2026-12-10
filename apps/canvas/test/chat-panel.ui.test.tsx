@@ -114,3 +114,38 @@ it.each(["new query before Enter", "stale pointer option"] as const)("keeps Canv
   await act(() => enter());
   expect(send).toHaveBeenCalledExactlyOnceWith(encodeMentions("Ready for @Tester ", [{ address: "user:usr_tester", name: "Tester" }]).trim(), undefined);
 });
+
+it.each(["edited", "unchanged"] as const)("discards the saved Canvas chat copy while keeping an %s composer correctly", async (mode) => {
+  const saved = { v: 1 as const, id: "fixture-draft", text: "Saved wording", picked: [] };
+  const send = vi.fn(async () => undefined);
+  const chat: CanvasChat = {
+    identity: "fixture", status: "ready", error: null, conversation: null, canWrite: true,
+    items: [], failed: {}, refusals: [], dismissRefusal: async () => true, me: "user:usr_me",
+    names: {}, unread: 0, send,
+    async readSendReceipt() { return undefined; }, markRead() {},
+  };
+  const remove = vi.fn(async () => true);
+  const kv: import("@mini/sdk").Kv = {
+    async get<T>(key: string) { return key === "draft" ? saved as T : undefined; },
+    set: vi.fn(async () => {}), delete: vi.fn(async () => {}), list: async () => [], compareExchange: remove,
+  };
+  document.body.append(root);
+  await act(() => render(<ChatPanel chat={chat} peers={[]} onClose={() => {}}
+    draftStorage={{ kv, key: "draft", workspace: "fixture-workspace" }} />, root));
+  const input = root.querySelector<HTMLTextAreaElement>('[aria-label="Message"]');
+  if (!input) throw new Error("Missing Canvas chat composer");
+  await vi.waitFor(() => expect(input.value).toBe(saved.text));
+  const discard = [...root.querySelectorAll("button")].find(button => button.textContent === "Discard saved draft");
+  if (!discard) throw new Error("Missing saved draft control");
+  await act(async () => {
+    if (mode === "edited") {
+      input.value = "New private wording";
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    }
+    discard.click();
+  });
+  expect(remove).toHaveBeenCalledExactlyOnceWith("draft", saved, undefined, "fixture-workspace");
+  await vi.waitFor(() => expect([...root.querySelectorAll("button")].some(button => button.textContent === "Discard saved draft")).toBe(false));
+  expect(input.value).toBe(mode === "edited" ? "New private wording" : "");
+  expect(send).not.toHaveBeenCalled();
+});
