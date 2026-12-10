@@ -793,7 +793,7 @@ export function Main() {
 
       {askAccess[0] && <AccessBar key={askAccess[0].id} request={askAccess[0]} extra={askAccess.length - 1} />}
       {perm && perm.kind === "permission" && <PermissionBar key={perm.requestId} prompt={perm} extra={waiting.length - 1} privateTab={!!tab?.private} profile={tab?.profile} canRemember={!tab?.private && !tab?.agent} tab={tab ?? undefined} evalPage={tab ? (script) => evalIn(tab.id, script) : undefined} anchorPage={tab ? (a) => anchorIn(tab.id, a) : undefined} />}
-      {fileAsk && fileAsk.kind === "file" && <FileBar key={fileAsk.requestId} prompt={fileAsk} host={tabHost} />}
+      {fileAsk && fileAsk.kind === "file" && <FileBar key={fileAsk.requestId} prompt={fileAsk} host={tabHost} anchored={!perm} tab={tab ?? undefined} evalPage={tab ? (script) => evalIn(tab.id, script) : undefined} anchorPage={tab ? (a) => anchorIn(tab.id, a) : undefined} />}
 
       <div class={`br-card ${mode.value === "native" ? "native" : ""} ${agentDriving ? "agent" : tab?.agent ? "agent-held" : ""}`} data-mini-region="off">
         <ActiveLoadBar web={web} />
