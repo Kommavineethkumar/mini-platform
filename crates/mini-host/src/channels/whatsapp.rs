@@ -59,9 +59,9 @@ const MAX_DETAIL_CHARS: usize = 200;
 const MAX_CAPTION_CHARS: usize = 1024;
 /// The longest file name sent with an upload; a longer one keeps its start and its ending.
 const MAX_FILE_NAME_CHARS: usize = 200;
-/// Where Meta serves media from: these domains and the hosts under them. The access token is sent to no
-/// other. The Cloud API's own addresses are on `lookaside.fbsbx.com`.
-const FILE_HOSTS: &[&str] = &["fbsbx.com", "facebook.com", "fbcdn.net", "whatsapp.net"];
+/// The one host the Cloud API gives media addresses on. The access token is sent to no other: not to
+/// another of Meta's hosts, and not to a host under this one.
+const FILE_HOST: &str = "lookaside.fbsbx.com";
 /// Sent with a download: Meta's media hosts have been seen to refuse a request that names no client.
 const USER_AGENT: &str = concat!("Mini/", env!("CARGO_PKG_VERSION"));
 
@@ -165,7 +165,7 @@ pub struct WhatsApp {
     http: Option<reqwest::Client>,
     graph: String,
     /// One more origin (`http://127.0.0.1:<port>`) a file may be downloaded from (tests). Otherwise only
-    /// [`FILE_HOSTS`], over `https`.
+    /// [`FILE_HOST`], over `https`.
     files_at: Option<String>,
     home: Arc<dyn Home>,
     held: Arc<Mutex<Held>>,
@@ -519,9 +519,8 @@ fn callable(url: &str) -> bool {
     }
 }
 
-/// The address to download a file from, if `url` is one Meta serves media at: `https`, one of
-/// [`FILE_HOSTS`] or a host under one, the default port, and no user or password. `also` is one more
-/// origin allowed (tests).
+/// The address to download a file from, if `url` is one Meta serves media at: `https`, [`FILE_HOST`], the
+/// default port, and no user or password. `also` is one more origin allowed (tests).
 fn file_url(url: &str, also: Option<&str>) -> Option<reqwest::Url> {
     if url.len() > URL_MAX {
         return None;
@@ -530,8 +529,7 @@ fn file_url(url: &str, also: Option<&str>) -> Option<reqwest::Url> {
     if !url.username().is_empty() || url.password().is_some() {
         return None;
     }
-    let under = |host: &str, domain: &str| host.strip_suffix(domain).is_some_and(|rest| rest.is_empty() || rest.ends_with('.'));
-    let metas = url.scheme() == "https" && url.port().is_none() && url.host_str().is_some_and(|host| FILE_HOSTS.iter().any(|domain| under(host, domain)));
+    let metas = url.scheme() == "https" && url.port().is_none() && url.host_str() == Some(FILE_HOST);
     (metas || also.is_some_and(|origin| url.origin().ascii_serialization() == origin)).then_some(url)
 }
 
@@ -2056,17 +2054,38 @@ mod tests {
         }
         assert_eq!(rig.downloads(), 0);
         // Meta's own are taken, and the adapter Mini ships takes nothing else.
-        for url in [
-            "https://lookaside.fbsbx.com/whatsapp_business/attachments/?mid=1&ext=2&hash=AT",
-            "https://scontent.xx.fbcdn.net/v/t1/file.ogg",
-            "https://graph.facebook.com/v25.0/1/media",
-            "https://mmg.whatsapp.net/d/f/file.enc",
-            "https://fbsbx.com/x",
-        ] {
-            assert_eq!(file_url(url, None).map(String::from).as_deref(), Some(url));
-        }
+        let lookaside = "https://lookaside.fbsbx.com/whatsapp_business/attachments/?mid=1&ext=2&hash=AT";
+        assert_eq!(file_url(lookaside, None).map(String::from).as_deref(), Some(lookaside));
         assert!(file_url(&format!("{}{SIGNED}", rig.origin), None).is_none());
         assert!(WhatsApp::with(&rig.origin, rig.home.clone(), 150, NEVER).files_at.is_none());
+    }
+
+    /// Meta has many hosts. The Cloud API gives media addresses on one, and the access token goes to no other:
+    /// the address is refused when it is read, before anything is asked of it.
+    #[tokio::test]
+    async fn the_access_token_is_not_sent_to_metas_other_hosts() {
+        let rig = rig().await;
+        rig.answers(Download::Whole(b"x".to_vec()));
+        for url in [
+            "https://fbsbx.com/whatsapp_business/attachments/?mid=1",
+            "https://attachment.fbsbx.com/whatsapp_business/attachments/?mid=1",
+            "https://cdn.lookaside.fbsbx.com/whatsapp_business/attachments/?mid=1",
+            "https://facebook.com/whatsapp_business/attachments/?mid=1",
+            "https://www.facebook.com/whatsapp_business/attachments/?mid=1",
+            "https://graph.facebook.com/v25.0/1/media",
+            "https://fbcdn.net/v/t1/file.ogg",
+            "https://scontent.xx.fbcdn.net/v/t1/file.ogg",
+            "https://whatsapp.net/d/f/file.enc",
+            "https://mmg.whatsapp.net/d/f/file.enc",
+        ] {
+            assert!(file_url(url, None).is_none(), "{url}");
+            rig.has_media(url, json!(1));
+            let calls = rig.graph.calls();
+            let error = rig.whatsapp.fetch(&creds(), &voice(MEDIA), 1024).await.unwrap_err();
+            assert_eq!(error, ChannelError::Transient("WhatsApp gave an unusable address for the file".into()), "{url}");
+            // The lookup, and nothing after it.
+            assert_eq!((rig.graph.calls(), rig.downloads()), (calls + 1, 0), "{url}");
+        }
     }
 
     #[tokio::test]
