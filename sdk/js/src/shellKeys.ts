@@ -6,7 +6,7 @@
 // The app keeps first claim: the listener is on the window in the bubble phase, so the app's own element and document
 // listeners run first, and a key the app took (`defaultPrevented`) is left alone, as the native menu leaves it alone in
 // the macOS window. A forwarded key is `preventDefault`ed, which also keeps the native menu from running it a second time.
-import { ALT_TAP_MS, CHROME_TICK_MS, chromeActOfKey, hyperCodeOf, isGlideChord, shellKeyOf } from "@mini/types/shellKeys";
+import { ALT_TAP_MS, CHROME_TICK_MS, chromeActOfKey, hyperCodeOf, isGlideChord, labKeyOf, shellKeyOf, type LabKey } from "@mini/types/shellKeys";
 import type { ShellKeyPoint } from "@mini/types/pointParts";
 
 export interface ShellKeysTransport { post(type: string, payload: Record<string, unknown>): void }
@@ -41,6 +41,32 @@ export function installShellKeys(t: ShellKeysTransport, doc: Document, opts: { m
       t.post("shell.key", point ? { combo, point } : { combo });
     }
     else t.post("shell.hyper", { code: hyper });
+  };
+  win.addEventListener("keydown", onKey);
+  return () => win.removeEventListener("keydown", onKey);
+}
+
+/**
+ * The shell's lab keys (@mini/types/shellKeys `LAB_KEYS`: ⌘⇧G for the cue sheet, ⌘⇧H for the Commons), only `keys`, the ones the
+ * shell said it keeps in this frame (`shell.keys`). Installed only while that list has something in it and replaced when it
+ * changes, so with every such lab off, or in an app that keeps the key for itself, nothing here listens for it.
+ *
+ * The app keeps first claim, as with the reserved combos: the listener is on the window in the bubble phase, and a key the app
+ * took (`defaultPrevented`) is left alone. Only the key's name leaves the frame: `shell.labkey {combo}`.
+ */
+export function installLabKeys(t: ShellKeysTransport, doc: Document, keys: readonly LabKey[], opts: { mac?: boolean } = {}): () => void {
+  const win = doc.defaultView;
+  if (!win || !keys.length) return () => {};
+  const mac = opts.mac ?? isMacPlatform(doc);
+  const kept = new Set<LabKey>(keys);
+  const onKey = (e: KeyboardEvent) => {
+    if (!e.isTrusted || e.defaultPrevented || e.isComposing) return;
+    const combo = labKeyOf(e, mac);
+    if (!combo || !kept.has(combo)) return;
+    e.preventDefault();
+    // A held key repeats: one press, one action.
+    if (e.repeat) return;
+    t.post("shell.labkey", { combo });
   };
   win.addEventListener("keydown", onKey);
   return () => win.removeEventListener("keydown", onKey);

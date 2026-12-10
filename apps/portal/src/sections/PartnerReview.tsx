@@ -5,11 +5,11 @@ import type { ComponentChildren } from "preact";
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Button, Dialog, Field, KV, Pill, Section, TextArea, Toggle, ago } from "@mini/kit";
 import * as api from "../portal";
-import { Async, EmptyState, ErrorState, Note, confirmDialog, run, toast, useBusy, useResource } from "../kitx";
+import { Async, EmptyState, ErrorState, Note, confirmDialog, toast, useBusy, useResource } from "../kitx";
 import { useSession } from "../session";
 import { fmtBytes, snapshotLabel, type SnapshotView } from "../collab";
 import { fmtTime } from "../util";
-import type { PortalError } from "../host";
+import { toPortalError, type PortalError } from "../host";
 import type { SnapshotMeta } from "../types";
 import { STATE_LABEL, contentView, deliveryLabel, findReference, openErrorText, type OpenedShare, type SharePreview, type ShareRecord } from "../partnerShare";
 
@@ -29,6 +29,8 @@ export function ShareWithPartner({ snap, onClose }: { snap: SnapshotMeta; onClos
   const [recipient, setRecipient] = useState("");
   const [note, setNote] = useState("");
   const [preview, setPreview] = useState<{ for: string; p: SharePreview } | null>(null);
+  const [unconfirmed, setUnconfirmed] = useState<{ for: string; recipient: string }>();
+  const [checkNote, setCheckNote] = useState("");
   const [busy, wrap] = useBusy();
   const live = useRef(false);
   const working = useRef(false);
@@ -41,7 +43,9 @@ export function ShareWithPartner({ snap, onClose }: { snap: SnapshotMeta; onClos
     live.current = true;
     return () => { live.current = false; confirmation.current?.abort(); };
   }, [scope]);
-  const edit = () => { revision.current++; setPreview(null); confirmation.current?.abort(); };
+  const edit = () => {
+    revision.current++; setPreview(null); setUnconfirmed(undefined); setCheckNote(""); confirmation.current?.abort();
+  };
   const close = () => { live.current = false; confirmation.current?.abort(); onClose(); };
   const request = { snapshotId: snap.id, recipient: recipient.trim(), ...(note.trim() ? { note: note.trim() } : {}) };
   const key = JSON.stringify([scope, request]);
@@ -58,9 +62,27 @@ export function ShareWithPartner({ snap, onClose }: { snap: SnapshotMeta; onClos
   const look = () => one(async () => {
     try {
       const p = await api.previewPartnerShare(s.org.id, request);
-      if (isCurrent()) setPreview({ for: key, p });
+      if (isCurrent()) { setPreview({ for: key, p }); setUnconfirmed(undefined); setCheckNote(""); }
     } catch (e) {
       if (isCurrent()) { setPreview(null); toast((e as Error).message, "error"); }
+    }
+  });
+  const pendingCheck = unconfirmed?.for === key ? unconfirmed : undefined;
+  const check = () => one(async () => {
+    if (!pendingCheck) return;
+    setCheckNote("");
+    try {
+      const list = await api.partnerShares(s.org.id, s.account);
+      if (!isCurrent()) return;
+      if (!list) { setCheckNote("The sharing record could not be checked."); return; }
+      const matches = list.shares.filter(row => row.id && row.snapshotId === request.snapshotId &&
+        row.recipient === pendingCheck.recipient && row.createdBy.id === s.me.user.id && row.state === "live");
+      const [match] = matches;
+      if (matches.length === 1 && match) setCheckNote(`Matching share found. Delivery: ${deliveryLabel(match.delivery).label}.`);
+      else if (matches.length > 1) setCheckNote("More than one matching share is visible. Open the sharing record to review them.");
+      else setCheckNote("No matching live share is visible. This does not prove that the request failed.");
+    } catch {
+      if (isCurrent()) setCheckNote("The sharing record could not be checked. Nothing was sent again.");
     }
   });
   const share = () => one(async () => {
@@ -70,8 +92,26 @@ export function ShareWithPartner({ snap, onClose }: { snap: SnapshotMeta; onClos
     try {
       const ok = await confirmDialog({ title: `Share with ${current.recipient.address}?`, body: current.cannotRecall, confirmLabel: "Share read-only", signal: controller.signal });
       if (!ok || controller.signal.aborted || !isCurrent()) return;
-      if (await run({ done: "Shared. The reference is on its way." }, () => api.createPartnerShare(s.org.id, request))) {
-        if (isCurrent()) close();
+      try {
+        const result = await api.createPartnerShare(s.org.id, request);
+        if (!isCurrent()) return;
+        if (!result?.id || result.snapshotId !== request.snapshotId ||
+            result.recipient !== current.recipient.address || result.state !== "live") {
+          setPreview(null);
+          setUnconfirmed({ for: key, recipient: current.recipient.address });
+          setCheckNote("");
+          toast("Portal did not confirm this share. Check the sharing record before trying again.", "error");
+          return;
+        }
+        toast("Share recorded. Check delivery in the sharing record.", "ok");
+        close();
+      } catch (error) {
+        if (isCurrent()) {
+          setPreview(null);
+          setUnconfirmed({ for: key, recipient: current.recipient.address });
+          setCheckNote("");
+          toast(toPortalError(error).message, "error");
+        }
       }
     } finally {
       if (confirmation.current === controller) confirmation.current = undefined;
@@ -89,7 +129,11 @@ export function ShareWithPartner({ snap, onClose }: { snap: SnapshotMeta; onClos
       <Field label="Partner" value={recipient} onInput={value => { edit(); setRecipient(value); }} mono placeholder="user:usr_…@partner.example.com"
         hint="Their address on their own portal. Only this person can open it, and only read-only." />
       <TextArea label="Note" value={note} onInput={value => { edit(); setNote(value); }} rows={2} maxLength={1000} placeholder="Optional, for example which section to look at" />
-      {!current ? <Note icon="eye">Preview first: you see the recipient and exactly what leaves before anything is sent.</Note> : <PreviewBody p={current} />}
+      {pendingCheck ? <>
+        <Note icon="eye">Check whether a matching share is recorded. This does not send again.</Note>
+        <Button disabled={busy} onClick={check}>Check sharing record</Button>
+        {checkNote && <p role="status">{checkNote}</p>}
+      </> : !current ? <Note icon="eye">Preview first: you see the recipient and exactly what leaves before anything is sent.</Note> : <PreviewBody p={current} />}
     </Dialog>
   );
 }
@@ -150,6 +194,19 @@ function ScopedPartnerShares({ account, orgId }: { account: string; orgId: strin
       row.title === item.title && row.recipient === item.recipient && row.state === item.state && item.state !== "revoked");
   if (res.data === null) return <Note icon="info">This portal version does not run partner review yet. Ask your operator to update it.</Note>;
 
+  async function applyReviewedChange<T>(request: () => Promise<T>, matches: (reply: T) => boolean, done: string, unconfirmed: string) {
+    try {
+      const reply = await request();
+      if (!current()) return;
+      if (matches(reply)) toast(done, "ok");
+      else toast(unconfirmed, "error");
+    } catch (error) {
+      if (current()) toast(toPortalError(error).message, "error");
+    } finally {
+      if (current()) await res.reload();
+    }
+  }
+
   const pilot = async (enabled: boolean) => {
     const matches = () => latest.current?.pilot.canEdit === true && latest.current.pilot.enabled !== enabled;
     if (reviewing.current || !current() || !matches()) return;
@@ -164,8 +221,11 @@ function ScopedPartnerShares({ account, orgId }: { account: string; orgId: strin
           danger: !enabled, signal: controller.signal,
         });
         if (!ok || controller.signal.aborted || !current() || !matches()) return;
-        await run({ done: enabled ? "Partner review is on" : "Partner review is off; every share stops opening" },
-          () => api.setPartnerPilot(orgId, enabled), () => { if (current()) return res.reload(); });
+        await applyReviewedChange(() => api.setPartnerPilot(orgId, enabled), result => {
+          const saved = result && typeof result === "object" && "pilot" in result ? result.pilot : undefined;
+          return !!saved && typeof saved === "object" && "enabled" in saved && saved.enabled === enabled;
+        }, enabled ? "Partner review is on" : "Partner review is off; every share stops opening",
+        "Portal did not confirm the partner access change. Checking the current setting without trying again.");
       });
     } finally {
       if (reviewing.current === controller) reviewing.current = undefined;
@@ -179,7 +239,11 @@ function ScopedPartnerShares({ account, orgId }: { account: string; orgId: strin
       await wrap(async () => {
         const ok = await confirmDialog({ title: `Stop ${row.recipient} opening “${row.title}”?`, body: recall, confirmLabel: "Revoke", danger: true, signal: controller.signal });
         if (!ok || !current() || controller.signal.aborted || !stillListed(row, recall)) return;
-        await run({ done: "Revoked. The next open is refused." }, () => api.revokePartnerShare(orgId, row.id), () => { if (current()) return res.reload(); });
+        await applyReviewedChange(() => api.revokePartnerShare(orgId, row.id), result => {
+          const saved = result?.share;
+          return saved?.id === row.id && saved.snapshotId === row.snapshotId && saved.recipient === row.recipient && saved.state === "revoked";
+        }, "Revoked. The next open is refused.",
+        "Portal did not confirm that share was revoked. Checking the sharing record without trying again.");
       });
     } finally {
       if (reviewing.current === controller) reviewing.current = undefined;

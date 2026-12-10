@@ -44,7 +44,7 @@ export * from "./bot";
 import type { CollabRole, CollabScope, WireLocal } from "./collab";
 import type { LayoutEditFromApp, LayoutEditToApp, SiteLayoutFromBrowser, SiteLayoutToBrowser } from "./layoutEdit";
 export * from "./shellKeys"; // the shell's reserved global shortcuts, forwarded by an app frame as `shell.key`
-import type { ChromeAct, DismissBy, GlideAct, ShellKey } from "./shellKeys";
+import type { ChromeAct, DismissBy, GlideAct, ShellKey, LabKey } from "./shellKeys";
 export * as layoutEdit from "./layoutEdit"; // the layout editor's model (docs/design/layout-editor/DESIGN.md); a namespace because the names are generic
 export * as layoutBundle from "./layoutBundle"; // shareable layouts: the bundle, its codec and the message lane (docs/superpowers/specs/2026-11-21-shareable-layouts-design.md)
 export * as topbarActivities from "./topbarActivities"; // proactive top-bar activities (AK18); a namespace because the names are generic
@@ -757,6 +757,11 @@ export type BridgeMessage =
   // Copy as call (labs.copycall), the Dashboard → shell: the show-calls chord or Escape pressed with the keyboard in its frame, so
   // the window's one show-calls toggle follows (`show` is the state asked for). Read from the Dashboard only, with the lab on.
   | { mini: 1; type: "calls.show"; show: boolean }
+  // Shell → app: which lab keys (./shellKeys `LAB_KEYS`) the shell keeps in this frame right now: those whose lab is on, less any
+  // this app uses for itself. Sent with `init` when there are any, and again whenever the list changes (an empty list: none).
+  | { mini: 1; type: "shell.keys"; keys: LabKey[] }
+  // One of those lab keys (./shellKeys `labKeyOf`) pressed while this frame had keyboard focus and not taken by the app: its name only.
+  | { mini: 1; type: "shell.labkey"; combo: LabKey }
   // The Glide chord (./shellKeys `isGlideChord`) while this frame had keyboard focus: a Tab, a Shift+Tab, or Control let go.
   | { mini: 1; type: "shell.glide"; act: GlideAct }
   // Shell → app: Chrome on demand (the lab `labs.chromeond`) wants to hear when the person types or reads in this frame;

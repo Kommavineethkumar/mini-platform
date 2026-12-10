@@ -64,6 +64,7 @@ const shareFixture = vi.hoisted(() => ({
   list: vi.fn(),
   revoke: vi.fn(async () => ({})),
   setPilot: vi.fn(async () => ({})),
+  toast: vi.fn(),
   open: vi.fn(),
   create: vi.fn(async () => ({})),
   preview: vi.fn(async (_org: string, input: { recipient: string }) => ({
@@ -73,12 +74,18 @@ const shareFixture = vi.hoisted(() => ({
     staysHome: [], cannotRecall: "Already copied text cannot be recalled.",
   })),
 }));
-vi.mock("./session", () => ({ useSession: () => ({ account: shareFixture.account, org: { id: "org" } }) }));
+vi.mock("./session", () => ({ useSession: () => ({ account: shareFixture.account, me: { user: { id: "owner" } }, org: { id: "org" } }) }));
 vi.mock("./portal", async original => ({ ...(await original<object>()), getAccount: () => shareFixture.account, previewPartnerShare: shareFixture.preview, createPartnerShare: shareFixture.create, openPartnerShare: shareFixture.open, partnerShares: shareFixture.list, revokePartnerShare: shareFixture.revoke, setPartnerPilot: shareFixture.setPilot }));
-vi.mock("./kitx", async original => ({ ...(await original<object>()), confirmDialog: shareFixture.confirm, toast: vi.fn() }));
+vi.mock("./kitx", async original => ({ ...(await original<object>()), confirmDialog: shareFixture.confirm, toast: shareFixture.toast }));
 
-it.each(["edit", "cancel", "confirm"] as const)("checks the exact partner share review after %s", async (action) => {
-  shareFixture.preview.mockClear(); shareFixture.create.mockClear(); shareFixture.confirm.mockReset();
+it.each(["edit", "cancel", "confirm", "wrong receipt", "missing receipt"] as const)("checks the exact partner share review after %s", async (action) => {
+  shareFixture.preview.mockClear(); shareFixture.create.mockReset(); shareFixture.confirm.mockReset();
+  shareFixture.toast.mockClear();
+  shareFixture.create.mockResolvedValue(action === "missing receipt" ? {} : normRecord({
+    id: "psh_fixture", state: "live", snapshotId: "snapshot",
+    recipient: action === "wrong receipt" ? "user:usr_other@partner.test" : "user:usr_fixture@partner.test",
+    delivery: { state: "pending" },
+  }));
   let answer!: (choice: boolean) => void;
   const held = new Promise<boolean>(resolve => { answer = resolve; });
   shareFixture.confirm.mockReturnValue(held);
@@ -107,11 +114,36 @@ it.each(["edit", "cancel", "confirm"] as const)("checks the exact partner share 
       answer(true);
       await held;
     });
-    if (action === "confirm") {
+    if (action === "edit" || action === "cancel") {
+      expect(shareFixture.create).not.toHaveBeenCalled();
+    } else {
       expect(shareFixture.confirm).toHaveBeenCalledTimes(1);
       expect(shareFixture.create).toHaveBeenCalledExactlyOnceWith("org", { snapshotId: "snapshot", recipient: "user:usr_fixture@partner.test", note: "Reviewed note" });
-    } else {
-      expect(shareFixture.create).not.toHaveBeenCalled();
+      await vi.waitFor(() => expect(shareFixture.toast).toHaveBeenCalled());
+      if (action === "confirm") {
+        expect(close).toHaveBeenCalledTimes(1);
+        expect(shareFixture.toast).toHaveBeenCalledWith("Share recorded. Check delivery in the sharing record.", "ok");
+      } else {
+        expect(close).not.toHaveBeenCalled();
+        expect(note.value).toBe("Reviewed note");
+        expect(shareFixture.toast).toHaveBeenCalledWith("Portal did not confirm this share. Check the sharing record before trying again.", "error");
+        expect(button("Share").disabled).toBe(true);
+        if (action === "missing receipt") {
+          const match = { id: "psh_mine", snapshotId: "snapshot", recipient: "user:usr_fixture@partner.test", createdBy: { id: "owner" }, state: "live", delivery: { state: "pending" } };
+          shareFixture.list.mockReset()
+            .mockResolvedValueOnce(normList({ shares: [{ ...match, id: "psh_other", createdBy: { id: "different" } }] }))
+            .mockResolvedValueOnce(normList({ shares: [match] }));
+          await act(() => button("Check sharing record").click());
+          await vi.waitFor(() => expect(document.body.textContent).toContain("No matching live share is visible"));
+          await act(() => { const check = button("Check sharing record"); check.click(); check.click(); });
+          await vi.waitFor(() => expect(document.body.textContent).toContain("Matching share found"));
+          expect(document.body.textContent).toContain("Waiting to send");
+          expect(shareFixture.list.mock.calls).toEqual([["org", "account"], ["org", "account"]]);
+          expect(shareFixture.create).toHaveBeenCalledTimes(1);
+          expect(note.value).toBe("Reviewed note");
+          expect(close).not.toHaveBeenCalled();
+        }
+      }
     }
   } finally {
     answer(false);
@@ -203,6 +235,75 @@ it.each(["cancel", "confirm", "switch"] as const)("reviews disabling organisatio
   } finally {
     shareFixture.account = "account";
     answer(false);
+    await act(() => render(null, root));
+    root.remove();
+  }
+});
+
+it.each(["matching", "opposite", "missing"] as const)("reports a %s partner-access reply truthfully and reloads without writing again", async mode => {
+  shareFixture.account = "account";
+  shareFixture.confirm.mockReset().mockResolvedValue(true);
+  shareFixture.setPilot.mockReset().mockResolvedValue(mode === "missing" ? {} : { pilot: { enabled: mode === "opposite" } });
+  shareFixture.toast.mockClear();
+  const kit = await import("./kitx");
+  const run = vi.spyOn(kit, "run").mockImplementationOnce(async (what, task, after) => {
+    const result = await task();
+    shareFixture.toast(typeof what.done === "function" ? what.done(result) : what.done, "ok");
+    await after?.();
+    return true;
+  });
+  shareFixture.list.mockReset().mockResolvedValue(normList({ pilot: { enabled: true, canEdit: true }, shares: [] }));
+  const root = document.body.appendChild(document.createElement("div"));
+  const toggle = () => root.querySelector<HTMLButtonElement>('[role="switch"]');
+  try {
+    await act(() => render(h(PartnerShares, {}), root));
+    await vi.waitFor(() => expect(toggle()?.disabled).toBe(false));
+    await act(() => toggle()?.click());
+    await vi.waitFor(() => expect(shareFixture.list).toHaveBeenCalledTimes(2));
+    expect(shareFixture.setPilot).toHaveBeenCalledExactlyOnceWith("org", false);
+    if (mode === "matching") expect(shareFixture.toast).toHaveBeenCalledWith(expect.stringContaining("Partner review is off"), "ok");
+    else {
+      expect(shareFixture.toast).toHaveBeenCalledWith("Portal did not confirm the partner access change. Checking the current setting without trying again.", "error");
+      expect(shareFixture.toast.mock.calls.some(call => call[1] === "ok")).toBe(false);
+    }
+  } finally {
+    run.mockRestore();
+    shareFixture.setPilot.mockReset().mockResolvedValue({});
+    await act(() => render(null, root));
+    root.remove();
+  }
+});
+
+it.each(["exact", "different", "still live"] as const)("reports a revocation only when the receipt is %s", async mode => {
+  shareFixture.account = "account";
+  const row = { id: "psh_fixture", snapshotId: "snapshot", recipient: "user:usr_fixture@partner.test", title: "Fixture", state: "live" };
+  shareFixture.confirm.mockReset().mockResolvedValue(true);
+  shareFixture.list.mockReset().mockResolvedValue(normList({ pilot: { enabled: true }, shares: [row] }));
+  shareFixture.revoke.mockReset().mockResolvedValue({ share: { ...row, id: mode === "different" ? "psh_other" : row.id, state: mode === "still live" ? "live" : "revoked" } });
+  shareFixture.toast.mockClear();
+  const kit = await import("./kitx");
+  const run = vi.spyOn(kit, "run").mockImplementationOnce(async (what, task, after) => {
+    const result = await task();
+    shareFixture.toast(typeof what.done === "function" ? what.done(result) : what.done, "ok");
+    await after?.();
+    return true;
+  });
+  const root = document.body.appendChild(document.createElement("div"));
+  const revoke = () => [...root.querySelectorAll("button")].find(button => button.textContent === "Revoke");
+  try {
+    await act(() => render(h(PartnerShares, {}), root));
+    await vi.waitFor(() => expect(revoke()).toBeTruthy());
+    await act(() => revoke()?.click());
+    await vi.waitFor(() => expect(shareFixture.list).toHaveBeenCalledTimes(2));
+    expect(shareFixture.revoke).toHaveBeenCalledExactlyOnceWith("org", row.id);
+    if (mode === "exact") expect(shareFixture.toast).toHaveBeenCalledWith("Revoked. The next open is refused.", "ok");
+    else {
+      expect(shareFixture.toast).toHaveBeenCalledWith("Portal did not confirm that share was revoked. Checking the sharing record without trying again.", "error");
+      expect(shareFixture.toast.mock.calls.some(call => call[1] === "ok")).toBe(false);
+    }
+  } finally {
+    run.mockRestore();
+    shareFixture.revoke.mockReset().mockResolvedValue({});
     await act(() => render(null, root));
     root.remove();
   }

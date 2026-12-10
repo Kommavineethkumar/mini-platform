@@ -468,20 +468,22 @@ export function handlePaletteDispatch(payload: Record<string, unknown>): void {
   if (kind === "action" && typeof payload.actionId === "string") {
     const input = payload.input && typeof payload.input === "object" && !Array.isArray(payload.input) ? (payload.input as Record<string, unknown>) : {};
     const title = typeof payload.title === "string" ? payload.title : payload.actionId;
-    void runDispatchedAction(payload.actionId, input, title);
+    // `asked`: the standalone bar's confirm step ran it (its second press). It can only make a recorded step ask more, never less.
+    void runDispatchedAction(payload.actionId, input, title, { asked: payload.asked === true });
   }
 }
 
 /**
  * Run an app action the way a palette dispatch does: through the host's ordinary path (its rules and approvals apply), told to
  * Recipes by doing, with the usual toasts. Resolves with the host's answer, or null when the call failed. Say it, see it runs its
- * Focus block and other plain actions through this too, so it can keep the answer's undo (frame/sayItRun.ts).
+ * Focus block and other plain actions through this too, so it can keep the answer's undo (frame/sayItRun.ts). `asked`: the bar's
+ * confirm step ran it, so Recipes by doing keeps it as a step that asks again.
  */
-export async function runDispatchedAction(actionId: string, input: Record<string, unknown>, title: string): Promise<InvokeResponse | null> {
+export async function runDispatchedAction(actionId: string, input: Record<string, unknown>, title: string, opts: { asked?: boolean } = {}): Promise<InvokeResponse | null> {
   let r: InvokeResponse;
   try { r = await api.invoke({ action: actionId, input }); } catch (e) { failToast(e); return null; }
   // Recipes by doing (labs.recdo): kept only while the person is recording (state/recdoStore.ts looks the action up).
-  void noteRecdoAction({ id: actionId, title }, input, r.status);
+  void noteRecdoAction({ id: actionId, title }, input, r.status, !!opts.asked);
   if (r.status === "ok") {
     const msg = r.output && typeof r.output === "object" && typeof (r.output as { message?: unknown }).message === "string"
       ? (r.output as { message: string }).message

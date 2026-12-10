@@ -8,8 +8,9 @@ import { PASSWORD_NOTE, QUESTION_TEXT_MAX, buildAnswer, looksSecret, questionOf 
 import { appMenu, finishAppMenu } from "../state/appMenu";
 import { getPages } from "../state/pages";
 import {
-  appById, confirmDlg, contexts, createWorkspace, dismissedRequests, dismissToast, layout, moveDialogFor, moveToWorkspace, navigate, newWorkspaceOpen, pendingRequests, refreshRequests, reviewRequestId, shortcutsOpen, toastTimedOut, toasts, failToast, toast,
+  appById, confirmDlg, contexts, createWorkspace, dismissedRequests, dismissToast, layout, moveDialogFor, moveToWorkspace, navigate, newWorkspaceOpen, pendingRequests, phoneMode, refreshRequests, reviewRequestId, shortcutsOpen, toastTimedOut, toasts, failToast, toast,
 } from "../state/store";
+import { phoneFocusBack } from "../state/phoneShellStore";
 import { findItem } from "../state/layout";
 import { occlude, snapshotSrc, snapshots } from "../state/occlusion";
 import { intersects, toWindowRect } from "./rect";
@@ -379,8 +380,16 @@ const placeOf = (r: ApprovalRequest): string | undefined => {
 /**
  * Every request but a question, as one approval card (TRUST-SPEC.md 5): the four cells, the preview, and the buttons the
  * matrix allows for the action's kind and risk. Esc closes without deciding; the request keeps waiting.
+ *
+ * The shell at phone widths (labs.phoneshell): the same dialog, card, buttons and rules, placed as a sheet over the pane
+ * (`ac-phone-sheet`, frame/phoneShell.css). When it goes, the focus goes back where it was; if that is gone (a toast's
+ * Review button), to the pane on screen or the home screen's card (`phoneFocusBack`).
  */
 function ActionReview({ r, close }: { r: ApprovalRequest; close: () => void }) {
+  const phone = phoneMode.value;
+  // What had the focus as the card came up (read while rendering, before the dialog moves the focus into itself).
+  const opener = useRef<Element | null>(typeof document === "undefined" ? null : document.activeElement);
+  useEffect(() => () => phoneFocusBack(opener.current), []);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
   const [sheet, setSheet] = useState<Offer | undefined>();
@@ -424,7 +433,7 @@ function ActionReview({ r, close }: { r: ApprovalRequest; close: () => void }) {
   const raw = r.detail && (typeof r.detail === "string" ? r.detail : JSON.stringify(redactSecrets(r.detail), null, 2));
   const hasPage = getPages().some((p) => p.id === "requests");
   return (
-    <Dialog title={card.title} sub={`${KIND_TITLE[card.kind]} · asked by ${actorName(r.actor)}`} label={`Review: ${card.title}`} width={600} onClose={close}
+    <Dialog title={card.title} sub={`${KIND_TITLE[card.kind]} · asked by ${actorName(r.actor)}`} label={`Review: ${card.title}`} width={600} onClose={close} class={phone ? "ac-phone-sheet" : undefined}
       footer={<>
         {hasPage && <Button kind="ghost" size="sm" onClick={() => { close(); navigate("requests"); }}>All requests</Button>}
         <span style={{ flex: 1 }} />

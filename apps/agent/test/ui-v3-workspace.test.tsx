@@ -73,6 +73,10 @@ const key = async (el: Element | Document, k: string, o: KeyboardEventInit = {})
 const click = async (el: Element | null | undefined) => { expect(el).toBeTruthy(); await act(async () => { (el as HTMLElement).click(); await Promise.resolve(); }); };
 const btn = (text: string, within: ParentNode = document) => [...within.querySelectorAll("button")].find((b) => b.textContent?.trim() === text);
 const byLabel = <T extends Element = HTMLElement>(label: string, within: ParentNode = document) => within.querySelector<T>(`[aria-label="${label}"]`);
+const need = <T,>(value: T | null | undefined, what: string): T => {
+  if (value == null) throw new Error(`missing ${what}`);
+  return value;
+};
 const input = () => root.querySelector<HTMLTextAreaElement>("#ag-input")!;
 const options = (label: string) => [...root.querySelectorAll(`[role="listbox"][aria-label="${label}"] [role="option"]`)].map((o) => o.querySelector(".l")!.textContent!.trim());
 
@@ -646,8 +650,7 @@ it("distinguishes a failed output search from no matches and ignores an older qu
   };
   await act(() => render(<OutputViewer store={store} outputRef="out:fixture:search" title="Search output" onClose={() => {}} />, root));
   const sheet = () => byLabel("Full output of Search output");
-  const sheetEl = () => sheet() as HTMLElement;
-  const search = () => byLabel<HTMLInputElement>("Search the full output", sheetEl()) as HTMLInputElement;
+  const search = () => byLabel<HTMLInputElement>("Search the full output", sheet() as ParentNode) as HTMLInputElement;
   await vi.waitFor(() => expect(sheet()?.querySelector(".out-text")?.textContent).toBe(output));
 
   await type(search(), "needle");
@@ -684,8 +687,7 @@ it("retries the same failed output search without retyping or running anything",
   };
   await act(() => render(<OutputViewer store={store} outputRef="out:fixture:retry" title="Retry search" onClose={() => {}} />, root));
   const sheet = () => byLabel("Full output of Retry search");
-  const sheetEl = () => sheet() as HTMLElement;
-  const search = () => byLabel<HTMLInputElement>("Search the full output", sheetEl()) as HTMLInputElement;
+  const search = () => byLabel<HTMLInputElement>("Search the full output", sheet() as ParentNode) as HTMLInputElement;
   await vi.waitFor(() => expect(sheet()?.querySelector(".out-text")?.textContent).toBe(output));
   await type(search(), "needle");
   await vi.waitFor(() => expect(sheet()?.textContent).toContain("Search failed."));
@@ -835,9 +837,8 @@ it("counts each rapid Agent output match navigation and leaves composition keys 
   const log = "match A\nmatch B\nmatch C\nmatch D";
   const store = { get: async <T,>() => log as T, set: vi.fn(async () => {}) };
   await act(() => render(<OutputViewer store={store} outputRef="out:fixture:keys" title="Match navigation" onClose={() => {}} />, root));
-  const sheet = () => byLabel("Full output of Match navigation");
-  const sheetEl = () => sheet() as HTMLElement;
-  const search = () => byLabel<HTMLInputElement>("Search the full output", sheetEl()) as HTMLInputElement;
+  const sheet = () => need(byLabel("Full output of Match navigation"), "the Match navigation sheet");
+  const search = () => need(byLabel<HTMLInputElement>("Search the full output", sheet()), "the search field");
   const current = () => sheet()?.querySelector('.out-match[aria-current="true"] .t')?.textContent;
   const key = (init: KeyboardEventInit = {}) => search().dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true, ...init }));
   await type(search(), "match");
@@ -846,7 +847,7 @@ it("counts each rapid Agent output match navigation and leaves composition keys 
   expect(current()).toBe("match A");
   await act(() => {
     key();
-    (byLabel<HTMLButtonElement>("Next match", sheetEl()) as HTMLButtonElement).click();
+    need(byLabel<HTMLButtonElement>("Next match", sheet()), "Next match").click();
     key();
   });
   expect(current()).toBe("match D");

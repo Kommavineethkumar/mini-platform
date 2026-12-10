@@ -28,6 +28,14 @@ describe("bridge message validation", () => {
     expect(ok({ mini: 1, type: "shell.dismiss", by: "key" })).toBeNull();
     expect(ok({ mini: 1, type: "shell.dismiss" })).toBeNull();
   });
+  it("accepts a forwarded lab key only by its name (the cue sheet's and the Commons' keys)", () => {
+    expect(ok({ mini: 1, type: "shell.labkey", combo: "Mod+Shift+G" })).toEqual({ type: "shell.labkey", combo: "Mod+Shift+G" });
+    expect(ok({ mini: 1, type: "shell.labkey", combo: "Mod+Shift+H", key: "h", code: "KeyH" })).toEqual({ type: "shell.labkey", combo: "Mod+Shift+H" });
+    // A reserved combo is not a lab key, and a lab key is not a reserved combo.
+    expect(ok({ mini: 1, type: "shell.labkey", combo: "Mod+K" })).toBeNull();
+    expect(ok({ mini: 1, type: "shell.key", combo: "Mod+Shift+G" })).toBeNull();
+    expect(ok({ mini: 1, type: "shell.labkey" })).toBeNull();
+  });
   it("accepts Chrome on demand's activity by its kind alone (labs.chromeond)", () => {
     for (const act of ["type", "read", "f6", "alt"]) expect(ok({ mini: 1, type: "shell.busy", act })).toEqual({ type: "shell.busy", act });
     // Anything else the frame sends along is dropped: the kind is all the shell keeps.
