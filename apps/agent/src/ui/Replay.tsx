@@ -8,7 +8,7 @@
 // listed too, each with its own ticked box and the app's own words: the ticked ones go back through their apps after the
 // files, newest first, and "Undo rewind" puts them back, also after a reload. Unticked, a step stays as it is.
 import { Button, Checkbox, Icon, IconButton, Pill, Popover, ToastStack } from "@mini/kit";
-import { useEffect, useState } from "preact/hooks";
+import { useEffect, useRef, useState } from "preact/hooks";
 import type { AppTakeBackDone, AppStop } from "../core/replay-to-step-apps";
 import type { Controller } from "./controller";
 import { inverseLine } from "./ReplayInverse";
@@ -39,12 +39,18 @@ export function ReplayPanel({ c, itemId, locked, onDone }: { c: Controller; item
   const [p, setP] = useState<ReplayPreview | undefined>(undefined);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  /** Files the person unticked: kept as they are now. */
-  const [keep, setKeep] = useState<ReadonlySet<string>>(() => new Set());
-  const toggle = (path: string, back: boolean) => setKeep((k) => { const n = new Set(k); if (back) n.delete(path); else n.add(path); return n; });
-  /** Steps the person unticked: their apps leave them as they are. */
-  const [leave, setLeave] = useState<ReadonlySet<string>>(() => new Set());
-  const pickStep = (id: string, on: boolean) => setLeave((k) => { const n = new Set(k); if (on) n.delete(id); else n.add(id); return n; });
+  const working = useRef(false);
+  const keptNow = useRef(new Set<string>());
+  const leftNow = useRef(new Set<string>());
+  const [keep, setKeep] = useState<ReadonlySet<string>>(keptNow.current);
+  const [leave, setLeave] = useState<ReadonlySet<string>>(leftNow.current);
+  const choose = (choices: typeof keptNow, id: string, takeBack: boolean, render: (next: ReadonlySet<string>) => void) => {
+    if (working.current) return;
+    const next = new Set(choices.current);
+    if (takeBack) next.delete(id); else next.add(id);
+    choices.current = next;
+    render(next);
+  };
   useEffect(() => {
     let live = true;
     void c.previewRewind(itemId).then((r) => { if (live) setP(r); }, (e: unknown) => { if (live) setP({ error: e instanceof Error ? e.message : String(e) }); });
@@ -61,12 +67,16 @@ export function ReplayPanel({ c, itemId, locked, onDone }: { c: Controller; item
   const refused = p?.apps?.refused ?? [];
   const chosen = ready.filter((a) => !leave.has(a.id)).map((a) => a.id);
   const go = async () => {
+    if (working.current || !scope || locked) return;
+    working.current = true;
     setBusy(true);
     setError("");
-    const r = await c.rewindToMessage(itemId, { keep: kept.map((s) => s.path), ...(chosen.length ? { apps: chosen } : {}) }).catch((e: unknown) => ({ ok: false as const, error: e instanceof Error ? e.message : String(e) }));
-    setBusy(false);
+    const r = await c.rewindToMessage(itemId, {
+      keep: doable.filter((s) => keptNow.current.has(s.path)).map((s) => s.path),
+      apps: ready.filter((a) => !leftNow.current.has(a.id)).map((a) => a.id),
+    }).catch((e: unknown) => ({ ok: false as const, error: e instanceof Error ? e.message : String(e) }));
     if (r.ok) onDone();
-    else setError(r.error);
+    else { working.current = false; setBusy(false); setError(r.error); }
   };
   return (
     <div class="ag-rewind ag-replay" role="group" aria-label="Rewind to here">
@@ -87,7 +97,7 @@ export function ReplayPanel({ c, itemId, locked, onDone }: { c: Controller; item
                 if (st.op === "skip") return <li key={st.path} title={st.reason}>{row}{st.reason && <span class="muted">{st.reason}</span>}</li>;
                 return (
                   <li key={st.path} title={keeping ? "Kept as it is now. Tick to put it back." : "Put back. Untick to keep it as it is now."}>
-                    <Checkbox checked={!keeping} disabled={busy} onChange={(on) => toggle(st.path, on)} label={row} />
+                    <Checkbox checked={!keeping} disabled={busy} onChange={(on) => choose(keptNow, st.path, on, setKeep)} label={row} />
                   </li>
                 );
               })}
@@ -106,7 +116,7 @@ export function ReplayPanel({ c, itemId, locked, onDone }: { c: Controller; item
               <ul aria-label="Steps their apps take back" style={{ listStyle: "none", paddingLeft: 0, margin: 0, display: "flex", flexDirection: "column", gap: "var(--sp-05)" }}>
                 {ready.map((a) => (
                   <li key={a.id}>
-                    <Checkbox checked={!leave.has(a.id)} disabled={busy} onChange={(on) => pickStep(a.id, on)}
+                    <Checkbox checked={!leave.has(a.id)} disabled={busy} onChange={(on) => choose(leftNow, a.id, on, setLeave)}
                       label={<span>“{a.title}” in turn {a.turn}</span>}
                       sub={`${inverseLine(a.scope)}${a.scope.destructive ? ` It removes or overwrites something in ${a.scope.appName}.` : ""}`} />
                   </li>

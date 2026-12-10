@@ -5,7 +5,7 @@
 // back and moves the note to Trash through Notes. "Undo rewind" brings the note back through Notes, also after a reload.
 import { render } from "preact";
 import { act } from "preact/test-utils";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { replayScope } from "../src/core/replay";
 import { checkTurnApps, turnInverseIds } from "../src/core/replay-turn-apps";
 import type { Conversation, ConvItem, ModelMessage, Run, Step } from "../src/core/types";
@@ -265,4 +265,21 @@ describe("Replay: rewind to here through the apps", () => {
     expect(await s.c.rewindToMessage("m2", { apps: ["r2:n1"] })).toEqual({ ok: false, error: "Replay is off." });
     expect(s.writes).toEqual([]);
   });
+});
+
+it("honors the latest Rewind exclusions and applies one action on a rapid confirm", async () => {
+  const s = await setup();
+  const label = "Rewind, restore 1 file, take back 1 step";
+  await openPanel(s.c, label);
+  const rewind = vi.spyOn(s.c, "rewindToMessage");
+  const confirm = must(inPanel(label), "confirm");
+  const files = must(panel()?.querySelector<HTMLInputElement>('ul[aria-label="Files this takes back"] input[type="checkbox"]'), "file");
+  const note = must(panel()?.querySelector<HTMLInputElement>('ul[aria-label="Steps their apps take back"] input[type="checkbox"]'), "note");
+  await act(() => { files.click(); note.click(); confirm.click(); confirm.click(); });
+  await settleUntil(() => !!btn("Undo rewind"));
+  expect(rewind).toHaveBeenCalledExactlyOnceWith("m2", { keep: ["src/a.ts"], apps: [] });
+  expect(s.files.get("src/a.ts")).toBe("v3");
+  expect(s.notes.get("n_plan")).toBe("live");
+  expect(s.writes).toEqual([]);
+  expect(ids(s.c)).toEqual(["m1", "i1"]);
 });
