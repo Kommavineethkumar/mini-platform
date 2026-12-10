@@ -122,7 +122,7 @@ export function Appearance(props: PageProps) {
           control={<Segmented<SidebarLayout> label="Sidebar layout" value={sidebarLayout.value} onChange={(v) => setSidebarLayout(v, "default")} items={LAYOUTS.map((l) => ({ value: l.id, label: l.label }))} />} />}
         {can("collapse") && <Setting id="sidebar" title="Sidebar" sub="Collapse it to a rail for more room."
           control={<Segmented<"full" | "rail"> label="Sidebar" value={collapsed || sidebarHidden.value ? "rail" : "full"} onChange={(v) => { sidebarHidden.value = false; sidebarCollapsed.value = v === "rail"; }} items={[{ value: "full", label: "Expanded" }, { value: "rail", label: "Collapsed" }]} />} />}
-        {can("hoverReveal") && <Setting id="sidebar-hover" title="Sidebar hover reveal" sub="Show it when the pointer rests at the edge."
+        {can("hoverReveal") && <Setting id="sidebar-hover" title="Sidebar hover reveal" sub="Show it when the pointer rests at the edge. Off while presenting, locked or in Glance-safe."
           control={<Segmented<"on" | "off"> label="Sidebar hover reveal" value={sidebarHoverReveal.value ? "on" : "off"} onChange={(v) => { sidebarHoverReveal.value = v === "on"; }} items={[{ value: "on", label: "On" }, { value: "off", label: "Off" }]} />} />}
         {can("colour") && <Setting id="sidebar-color" title="Sidebar color" sub="Tint the glass."
           control={<Select ariaLabel="Sidebar color" width={180} value={sidebarTint.value} onChange={setSidebarTint} options={[{ value: "clear", label: "Clear" }, { value: "orange", label: "Orange" }, { value: "green", label: "Green" }, { value: "blue", label: "Blue" }]} />} />}

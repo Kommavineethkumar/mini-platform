@@ -1,4 +1,5 @@
-// General: where Mini opens, how it lays out, quicklinks, running in the background, first-run tips, the welcome tour. (Look and feel: Appearance.)
+// General: where Mini opens, how it lays out, the window (start in the strip), quicklinks, running in the background, first-run
+// tips, the welcome tour. (Look and feel: Appearance.)
 import { ErrorNote, Locked, Select, Toggle, formatShortcut, Button } from "@mini/kit";
 import { apps as installedApps, launchable } from "../../state";
 import { startOptions } from "../../state/startPage";
@@ -15,6 +16,7 @@ import { labMoving, labSeasons } from "../../state/labSignals";
 import { seasonWhyNow } from "../../state/seasonsStore";
 import { setTipsOff, tipsOff } from "../../state/firstHints";
 import { hasSavedEdits, revertToOriginal, saved as layoutEditSaved, setLayoutEnabled, startEdit } from "../../state/layoutEdit";
+import { START_IN_STRIP_KEY, STRIP_WIDTH } from "../../state/stageModeModel";
 
 export function General(props: PageProps) {
   const cs = useCoreSettings();
@@ -65,6 +67,15 @@ export function General(props: PageProps) {
           <Setting id="tips" title="Don't show tips" sub="The first time you use the sidebar, a split or search, a one-line tip shows its key, once on this device."
             control={<Toggle label="Don't show tips" on={tipsOff.value} onChange={setTipsOff} />} />
           <Setting id="welcome-tour" title="Welcome tour" sub="Run first-time setup again." control={<Button onClick={() => props.navigate("onboarding")}>Replay</Button>} />
+        </SettingGroup>
+      )}
+      {!loading && (
+        // Flow SHL-25: the core setting the stage reads once, when the window starts (state/stageMode.ts), so the row says so.
+        <SettingGroup title="Window">
+          <Setting id="start-in-strip" title="Start in the launcher strip" sub={`Open Mini as a ${STRIP_WIDTH} px strip when it has no panes to restore. From the next start.`}
+            help="Only the sidebar shows; pick an app and the stage attaches to its right. A window that restores panes opens in full. Setting: shell.startInStrip."
+            control={<Toggle label="Start in the launcher strip" on={cs.get<unknown>(START_IN_STRIP_KEY, false) === true} disabled={act.busy}
+              onChange={(on) => void act.run(() => cs.save(START_IN_STRIP_KEY, on))} />} />
         </SettingGroup>
       )}
       {!loading && (
