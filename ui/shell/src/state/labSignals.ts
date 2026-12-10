@@ -142,3 +142,6 @@ export const labCueSheet = signal(false);
 
 /** Rooms that drift (labs.drift): the Room list can be ordered by Pull, rooms that need you or that you keep coming back to first, each moved row saying why. */
 export const labDrift = signal(false);
+
+/** A street, not a store (labs.street): Library › Apps as a street of shopfronts, approved apps on the high street (pages/library/Street.tsx). */
+export const labStreet = signal(false);

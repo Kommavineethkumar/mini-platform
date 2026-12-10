@@ -14,11 +14,13 @@ import { dedupeCatalog } from "../../state/appList";
 import { dedupedApps } from "../../state/appListStore";
 import { UpdateButton } from "../../frame/UpdateButton";
 import { offerFromEntry } from "../../state/updatesModel";
-import { labGrow } from "../../state/labs";
+import { labGrow, labStreet } from "../../state/labs";
 import { forgetGrow, growTiles, snoozeGrowNudge } from "../../state/growStore";
 import { loadUsage, usageInfo } from "../../state/usage";
 import "./library.css";
 import { Garden } from "./Garden";
+import { StreetView } from "./Street";
+import { readStreetView, saveStreetView, type StreetView as StreetMode } from "./streetModel";
 import { AppDetail } from "./AppDetail";
 import { AppSettings } from "./AppSettings";
 import { FileDialog } from "./FileDialog";
@@ -53,6 +55,10 @@ export function LibraryPage(props: PageProps) {
   const growOn = labGrow.value;
   const [growView, setGrowViewState] = useState<GrowView>(readGrowView);
   const setGrowView = (v: GrowView) => { setGrowViewState(v); try { localStorage.setItem(GROW_VIEW_KEY, v); } catch { /* kept for this visit */ } };
+  // A street, not a store (labs.street): Library › Apps as a street, with Plain list (the usual grid) one press away, remembered here.
+  const streetOn = labStreet.value;
+  const [streetMode, setStreetModeState] = useState<StreetMode>(readStreetView);
+  const setStreetMode = (v: StreetMode) => { setStreetModeState(v); saveStreetView(v); };
   // Apps that grow reads the host's own app counters too (opens in its last few days), to size a tile it has not seen opened yet.
   useEffect(() => { if (growOn && tab === "installed") void loadUsage(); }, [growOn, tab]);
 
@@ -144,6 +150,9 @@ export function LibraryPage(props: PageProps) {
       return <Empty icon="search" title={query || scope !== "all" || kind !== "all" ? "Nothing matches" : "The catalog is empty"} sub={query || scope !== "all" || kind !== "all" ? "Try another search, scope or kind." : "No apps are available in this context yet."}
             action={(query || scope !== "all" || kind !== "all") ? <Button onClick={() => { setQuery(""); setScope("all"); setKind("all"); }}>Clear filters</Button> : undefined} />;
     }
+    if (streetOn && tab === "apps" && streetMode === "street") {
+      return <StreetView entries={shown} tree={tree.data} onGet={get} onUpdate={update} onDetails={(e) => setSelected(catalogKey(e))} onSettings={openSettings} />;
+    }
     return <CatalogGrid entries={shown} tree={tree.data} apps={apps.data} selected={selected} onOpen={(e) => setSelected(catalogKey(e))} onGet={get} onUpdate={update} />;
   };
 
@@ -178,6 +187,10 @@ export function LibraryPage(props: PageProps) {
           <span style={{ flex: 1 }} />
           <Button size="sm" onClick={() => openSettings(a.id)}>Open</Button>
         </div>))}
+        {streetOn && tab === "apps" && <fieldset class="street-view"><legend class="sr-only">Show the apps as</legend>
+          <Button size="sm" kind={streetMode === "street" ? "" : "ghost"} pressed={streetMode === "street"} onClick={() => setStreetMode("street")}>Walk the street</Button>
+          <Button size="sm" kind={streetMode === "list" ? "" : "ghost"} pressed={streetMode === "list"} onClick={() => setStreetMode("list")}>Plain list</Button>
+        </fieldset>}
         {tab === "apps" && <OfflineNote />}
         {tab === "apps" && updates.length > 0 && (
           <div role="status" style={{ display: "flex", alignItems: "center", gap: "var(--sp-25)", padding: "var(--sp-25) var(--sp-35)", borderRadius: "var(--r-lg)", background: "var(--progress-wash)", color: "var(--ink)", fontSize: "var(--fs-body)" }}>
