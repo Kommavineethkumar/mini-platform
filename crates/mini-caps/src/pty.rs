@@ -23,7 +23,15 @@ use std::time::{Duration, Instant};
 use tokio::sync::{broadcast, mpsc};
 
 /// Output kept per session for reattach replay. 1 MiB holds roughly a long
-/// build log, so a shell reopened after the window closed still shows it.
+/// build log, so a window that reattaches to a shell still running in this
+/// process (a closed and reopened window) shows it.
+///
+/// What this is not: shells still end when Mini quits (shutdown kills every
+/// session), so this does not make a shell survive quitting. And the terminal
+/// app's view keeps only its own `scrollback` lines (5000 by default, about
+/// 400 KiB at 80 columns), so at the default setting part of a full replay is
+/// dropped by the view. The worst case held is `MAX_RUNNING` sessions of this
+/// size, sent to a client as one snapshot message on attach.
 pub const SCROLLBACK_BYTES: usize = 1024 * 1024;
 pub const MAX_FINISHED: usize = 8;
 pub(crate) const MAX_RUNNING: usize = 32;

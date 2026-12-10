@@ -225,7 +225,8 @@ async fn scrollback_is_capped_and_finished_sessions_are_pruned() {
         snap.len()
     );
     assert!(snap.len() > SCROLLBACK_BYTES - 4096);
-    assert_eq!(SCROLLBACK_BYTES, 1024 * 1024);
+    // More than the earlier 256 KiB limit reaches a reattaching client, whatever the constant is now.
+    assert!(snap.len() > 256 * 1024, "only {} bytes replayed", snap.len());
 
     let mgr = PtyManager::new();
     let env = FakeEnv::temp();
