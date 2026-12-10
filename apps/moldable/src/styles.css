@@ -109,6 +109,11 @@
 .mo-group-head th { padding: var(--sp-1) var(--sp-2); background: var(--fill); text-align: left; font-size: var(--fs-meta); font-weight: var(--fw-semibold); }
 .mo-group-name { color: var(--ink); }
 .mo-group-count { margin-left: var(--sp-2); color: var(--muted); font-weight: var(--fw-regular); }
+.mo-cellbar { display: inline-flex; align-items: center; gap: var(--sp-15); }
+.mo-cellbar-track { flex: none; inline-size: var(--sp-12); block-size: var(--sp-15); border-radius: var(--r-pill); background: var(--fill); overflow: hidden; }
+.mo-cellbar-fill { display: block; block-size: 100%; background: var(--accent); }
+.mo-cellbar-n { font-variant-numeric: tabular-nums; }
+@media (forced-colors: active) { .mo-cellbar-track { border: var(--bw) solid CanvasText; } .mo-cellbar-fill { background: CanvasText; } }
 .mo-sort { all: unset; text-transform: inherit; letter-spacing: inherit; min-height: 28px; display: inline-flex; align-items: center; }
 .mo-sort:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
 th[aria-sort="ascending"] .mo-sort::after { content: " \25B2"; }

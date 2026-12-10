@@ -200,7 +200,8 @@ export function removeDraftStep(id: string): void {
 
 /**
  * Where an action the person ran came from: the command bar (`bar`) or a top-bar action button (`topbar`). `asked`: the press
- * waited for the person's own yes in a confirm step first, so it is not one to repeat without that step.
+ * waited for the person's own yes in a confirm step first (the bar's second press, the strip's confirm), so it is not one to
+ * repeat without that step.
  */
 export interface ActionHow { from: "bar" | "topbar"; asked?: boolean }
 /** Something else that reads the actions the person runs from the command bar, as this store sees them (Tab for the desk). */
@@ -219,8 +220,10 @@ export function tapActionsSeen(tap: ActionTap): () => void {
 /**
  * An app action the person ran (from the command bar), with its result. Recorded only while recording, and only when it ran or
  * waits for the person's approval; one that was denied or failed is said to be left out. Taps (tapActionsSeen) hear it either way.
+ * `asked`: the run went through the bar's own confirm step first (its second press, for an action that sends out or deletes, or
+ * a pasted line), so it is recorded as a step that asks again at every run of the recipe, as a confirmed top-bar press is.
  */
-export async function noteRecdoAction(a: ActionSeen, input: Record<string, unknown>, status: InvokeResponse["status"] | "error"): Promise<void> {
+export async function noteRecdoAction(a: ActionSeen, input: Record<string, unknown>, status: InvokeResponse["status"] | "error", asked = false): Promise<void> {
   if (!recdoRecording.peek() && !actionTaps.size) return;
   const at = deps.now();
   let seen = a;
@@ -231,8 +234,8 @@ export async function noteRecdoAction(a: ActionSeen, input: Record<string, unkno
       if (info) seen = seenFrom(info);
     } catch { /* the lookup failed: the key names still keep secrets out */ }
   }
-  tellTaps(seen, input, status, at, { from: "bar" });
-  recordAction(seen, input, status, at, false);
+  tellTaps(seen, input, status, at, { from: "bar", ...(asked ? { asked: true } : {}) });
+  recordAction(seen, input, status, at, asked);
 }
 
 const seenFrom = (info: ActionInfo): ActionSeen => ({ appId: info.appId, appName: info.appName, id: info.id, title: info.title, sideEffect: info.sideEffect, schema: info.input });

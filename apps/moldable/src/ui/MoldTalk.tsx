@@ -8,7 +8,7 @@ import { Button, Field } from "@mini/kit";
 import { groupRuns, groupSize, hunkPreview, nextChangeId, propose, suggestions, understands, type Change, type NotUnderstood, type Still } from "../core/molds";
 import type { Session, Tool } from "../core/session";
 import type { Tone, ViewSpec } from "../core/views";
-import { GroupHead, RowNote } from "./BasicViews";
+import { Cell, GroupHead, RowNote } from "./BasicViews";
 import { ChartView } from "./ChartViews";
 
 type Table = Extract<ViewSpec, { kind: "table" }>;
@@ -21,7 +21,7 @@ const nothing = () => {};
 function StillTable({ spec, caption }: { spec: Table; caption: string }) {
   const line = (row: TableRow) => (
     <tr class={toneClass(row.tone)}>
-      {row.cells.map((cell, k) => <td>{k === 0 && row.note && <RowNote tone={row.tone} note={row.note} />}{cell}</td>)}
+      {row.cells.map((cell, k) => <td>{k === 0 && row.note && <RowNote tone={row.tone} note={row.note} />}<Cell table={spec} column={spec.columns[k] ?? ""} cell={cell} /></td>)}
     </tr>
   );
   const groupBy = spec.groupBy;

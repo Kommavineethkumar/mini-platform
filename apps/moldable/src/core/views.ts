@@ -4,6 +4,9 @@
 /** How a change made by talking (core/molds.ts) marks a row, item, bar or node; the `note` word always goes with the colour. */
 export type Tone = "danger" | "warn" | "ok";
 
+/** How a grouped table orders its groups: by the group's value (A to Z, or Z to A) or by how many rows it holds. */
+export interface GroupOrder { by: "name" | "size"; dir: "asc" | "desc" }
+
 export interface Row { label: string; detail?: string; value: unknown; tone?: Tone; note?: string }
 /** `detail` is the muted second column (a value preview) so renderers never parse `label`. */
 export interface TreeNode { label: string; detail?: string; value: unknown; children?: () => TreeNode[]; tone?: Tone; note?: string }
@@ -17,11 +20,14 @@ export type ViewSpec =
   /**
    * `tone` and `note`: a row marked by a change made by talking (core/molds.ts); the note is the word shown with the colour.
    * `groupBy` and a row's `group`: rows grouped by a change made by talking, drawn under a header per group; `groups` holds
-   * each group's size in the whole view, so a header counts right even when fewer rows are shown.
+   * each group's size in the whole view, so a header counts right even when fewer rows are shown. `groupOrder`: how the groups
+   * follow one another (by their value A to Z, the default, or by their size).
+   * `bars`: number columns drawn as a small bar in each cell beside the number, scaled to `max` (the largest in the whole view).
    */
   | {
     kind: "table"; columns: string[]; rows: { cells: string[]; value: unknown; tone?: Tone; note?: string; group?: string }[];
-    groupBy?: string; groups?: { key: string; size: number }[];
+    groupBy?: string; groups?: { key: string; size: number }[]; groupOrder?: GroupOrder;
+    bars?: { column: string; max: number }[];
   }
   /** `open`: how many levels are open when the tree is first shown (a change made by talking); none when missing. */
   | { kind: "tree"; roots: TreeNode[]; open?: number }

@@ -239,10 +239,16 @@ fn ollama_streams() {
                 json!({"type": "done", "stopReason": "end_turn", "usage": {"inputTokens": 11, "outputTokens": 4}}),
             ]
         );
+        // The fixture's call has no id, so one is made up: never the same twice, or the first call of every turn
+        // would share an id and a result could be matched to the wrong call.
+        let (first, second) = (run_ollama(OLLAMA_TOOL, step), run_ollama(OLLAMA_TOOL, step));
+        let id = first[0]["id"].as_str().unwrap().to_string();
+        assert!(id.starts_with("call_mini_"), "{id}");
+        assert_ne!(first[0]["id"], second[0]["id"]);
         assert_eq!(
-            run_ollama(OLLAMA_TOOL, step),
+            first,
             vec![
-                json!({"type": "tool_use", "id": "call_0", "name": "get_time", "input": {"tz": "UTC"}}),
+                json!({"type": "tool_use", "id": id, "name": "get_time", "input": {"tz": "UTC"}}),
                 json!({"type": "done", "stopReason": "tool_use", "usage": {"inputTokens": 30, "outputTokens": 8}}),
             ]
         );
@@ -257,6 +263,34 @@ fn ollama_streams() {
             .unwrap()["type"],
         "error"
     );
+}
+
+/// What one Ollama tool call with these raw `arguments` (JSON text) comes out as.
+fn ollama_call_input(arguments: &str) -> Value {
+    let line = format!(
+        "{{\"message\":{{\"content\":\"\",\"tool_calls\":[{{\"function\":{{\"name\":\"save\",\"arguments\":{arguments}}}}}]}},\"done\":false}}\n"
+    );
+    let chunks = run_ollama(&line, 100_000);
+    assert_eq!(chunks[0]["type"], "tool_use", "{chunks:?}");
+    assert_eq!(chunks[0]["name"], "save");
+    chunks[0]["input"].clone()
+}
+
+#[test]
+fn ollama_tool_arguments_that_are_not_an_object_are_handed_back_unparsed() {
+    // Decoded, or a string holding an object: the arguments as given.
+    assert_eq!(ollama_call_input("{\"text\":\"hi\"}"), json!({"text": "hi"}));
+    assert_eq!(ollama_call_input("\"{\\\"text\\\":\\\"hi\\\"}\""), json!({"text": "hi"}));
+    // None at all: a call with no arguments.
+    assert_eq!(ollama_call_input("null"), json!({}));
+    assert_eq!(ollama_call_input("\"\""), json!({}));
+    // Cut off, or not an object: never an empty call, which would run the tool on input the model
+    // did not give. The text sent is kept so the caller can say the arguments were not valid.
+    assert_eq!(ollama_call_input("\"{\\\"text\\\":\\\"hi\""), json!({"_unparsed": "{\"text\":\"hi"}));
+    assert_eq!(ollama_call_input("\"hi\""), json!({"_unparsed": "hi"}));
+    assert_eq!(ollama_call_input("\"[1,2]\""), json!({"_unparsed": "[1,2]"}));
+    assert_eq!(ollama_call_input("[1,2]"), json!({"_unparsed": "[1,2]"}));
+    assert_eq!(ollama_call_input("7"), json!({"_unparsed": "7"}));
 }
 
 #[test]
@@ -1493,6 +1527,41 @@ async fn models_op_reports_context_window() {
     let r = call_cap(&env, &ModelCap::default(), Some("dev.agent"), "w", "models", json!({}), json!({})).await.unwrap();
     assert_eq!(r["models"][0]["contextWindow"], 1_000_000);
     assert_eq!(r["models"][1]["contextWindow"], Value::Null);
+}
+
+#[tokio::test]
+async fn models_op_reports_the_window_an_ollama_server_loaded() {
+    let ps = json!({"models": [
+        {"name": "qwen4:35b-a3b", "model": "qwen4:35b-a3b", "context_length": 65536},
+        {"name": "pinned:latest", "model": "pinned:latest", "context_length": 4096},
+    ]});
+    let (port, seen) = mock("200 OK", "application/json", ps.to_string(), false);
+    let env = env_with(json!([{
+        "id": "o", "kind": "ollama", "baseUrl": format!("http://127.0.0.1:{port}"),
+        "models": ["qwen4:35b-a3b", "pinned", "cold"], "contextWindows": {"pinned": 32768},
+    }]));
+    let cap = ModelCap::default();
+    let r = call_cap(&env, &cap, Some("dev.agent"), "w", "models", json!({}), json!({})).await.unwrap();
+    assert_eq!(r["models"][0]["contextWindow"], 65536, "what the server loaded the model with");
+    assert_eq!(r["models"][1]["contextWindow"], 32768, "the provider list wins over the server");
+    assert_eq!(r["models"][2]["contextWindow"], Value::Null, "a model that is not loaded has no known window");
+    let asked = seen.lock().unwrap().clone();
+    assert_eq!(asked.len(), 1);
+    assert!(asked[0].starts_with("GET /api/ps "), "{}", asked[0]);
+
+    // The mock answers once: the second listing is served from what was seen, without another request.
+    let again = call_cap(&env, &cap, Some("dev.agent"), "w", "models", json!({}), json!({})).await.unwrap();
+    assert_eq!(again["models"][0]["contextWindow"], 65536);
+    assert_eq!(seen.lock().unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn models_op_asks_no_server_when_every_ollama_window_is_configured() {
+    let (port, seen) = mock("200 OK", "application/json", "{}".into(), false);
+    let env = env_with(json!([{"id": "o", "kind": "ollama", "baseUrl": format!("http://127.0.0.1:{port}"), "models": ["a"], "contextWindow": 8192}]));
+    let r = call_cap(&env, &ModelCap::default(), Some("dev.agent"), "w", "models", json!({}), json!({})).await.unwrap();
+    assert_eq!(r["models"][0]["contextWindow"], 8192);
+    assert!(seen.lock().unwrap().is_empty());
 }
 
 // ---- PAR8: retries ----

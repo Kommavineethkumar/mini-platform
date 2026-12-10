@@ -140,6 +140,76 @@ describe("the garden", () => {
   });
 });
 
+describe("weeks from now", () => {
+  const entry = (a: InstalledApp): AppEntry => ({ id: a.id, app: a as never, installs: [] });
+  const tile = (appId: string, size: GrowTile["size"], stage: GrowTile["stage"], sentence: string, nudge = false): GrowTile =>
+    ({ appId, size, stage, weeks: stage === "wilted" ? 7 : 0, sentence, nudge });
+  const slider = () => root.querySelector<HTMLInputElement>('input[type="range"]');
+  const slide = (to: number) => act(() => {
+    const r = slider();
+    if (!r) throw new Error("missing the Weeks from now slider");
+    r.value = String(to);
+    r.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+
+  it("previews the garden ahead, says plainly that it is a preview, keeps tiles in place and offers no removal", () => {
+    const a = installed("a", "Alpha"); const b = installed("b", "Beta");
+    const live = new Map([["a", tile("a", 3, "growing", "Large now.")], ["b", tile("b", 1, "wilted", "Small and wilted now.", true)]]);
+    const ahead = new Map([["a", tile("a", 1, "wilted", "Would be small and wilted in 3 weeks.")], ["b", tile("b", 4, "growing", "Would be very large in 3 weeks.")]]);
+    const asked: number[] = [];
+    const preview = (w: number) => { asked.push(w); return ahead; };
+    act(() => render(h(Garden, { list: [entry(a), entry(b)], tiles: live, preview, counting: true, onOpen() {}, onRemove() {}, onNotNow() {}, onStartOver() {} }), root));
+    expect(slider()?.labels?.[0]?.textContent).toBe("Weeks from now");
+    expect(slider()?.max).toBe("8");
+    expect(root.querySelector("output")?.textContent).toBe("Now");
+    expect(root.textContent).toContain("Remove it?");
+    expect(root.querySelector<HTMLElement>(".grow-preview-note")?.hidden).toBe(true);
+    expect(asked).toEqual([]);
+
+    slide(3);
+    expect(asked.at(-1)).toBe(3);
+    expect(root.querySelector("output")?.textContent).toBe("3 weeks");
+    expect(slider()?.getAttribute("aria-valuetext")).toBe("3 weeks");
+    const note = root.querySelector<HTMLElement>(".grow-preview-note");
+    expect(note?.hidden).toBe(false);
+    expect(note?.textContent).toBe("Preview: the garden in 3 weeks if you keep using your apps as you do now, worked out from what Mini has noted. Nothing is changed or removed.");
+    expect(root.querySelector(".grow-garden")?.getAttribute("aria-label")).toBe("Installed apps as they would look in 3 weeks (preview)");
+    const tiles = [...root.querySelectorAll<HTMLElement>(".grow-tile")];
+    // The live order (Alpha first), the previewed sizes and sentences, and no nudge.
+    expect(tiles.map((t) => t.querySelector(".grow-name")?.textContent)).toEqual(["Alpha", "Beta"]);
+    expect(tiles.map((t) => `${t.dataset.size} ${t.dataset.stage}`)).toEqual(["1 wilted", "4 growing"]);
+    expect(tiles[0]?.textContent).toContain("Would be small and wilted in 3 weeks.");
+    expect(root.textContent).not.toContain("Remove it?");
+    expect(root.querySelector('[aria-label="Remove Alpha…"]')).toBeNull();
+
+    act(() => { button("Back to now")?.click(); });
+    expect(root.querySelector("output")?.textContent).toBe("Now");
+    expect(root.querySelector<HTMLElement>(".grow-preview-note")?.hidden).toBe(true);
+    expect(root.textContent).toContain("Small and wilted now.");
+    expect(root.textContent).toContain("Remove it?");
+    expect(button("Back to now")).toBeUndefined();
+  });
+
+  it("in Library, moving the slider stores nothing and the live garden comes back", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(NOW);
+    labGrow.value = true;
+    apps.value = [NOTES, PAINT] as never;
+    wireGrow();
+    vi.spyOn(api, "catalogWithStatus").mockResolvedValue({ entries: [], uncheckedUpdates: [] });
+    vi.spyOn(api, "usage").mockResolvedValue({ enabled: true, proactive: true, windowDays: 7, apps: [] });
+    await act(async () => render(h(LibraryPage, { params: { tab: "installed" }, navigate: vi.fn(), openApp: vi.fn(), toast: vi.fn() }), root));
+    const before = localStorage.getItem(GROW_KEY);
+    slide(8);
+    const paint = [...root.querySelectorAll<HTMLElement>(".grow-tile")].find((t) => t.textContent?.includes("Paint"));
+    expect(paint?.dataset.stage).toBe("wilted");
+    expect(paint?.textContent).toContain("Would be small and wilted in 8 weeks if it stays unopened: unused for 8 weeks by then.");
+    expect(localStorage.getItem(GROW_KEY)).toBe(before);
+    slide(0);
+    expect(root.querySelector<HTMLElement>('.grow-tile[data-stage="wilted"]')).toBeNull();
+  });
+});
+
 describe("Remove… opens the usual confirmation", () => {
   const fixture = (id: string, name: string, required = false) => ({
     id, version: "1.0.0", scope: { kind: "workspace", id: "w" }, source: "local", sha256: "1", installedAt: 1, enabled: true, required, settings: {}, grants: [],

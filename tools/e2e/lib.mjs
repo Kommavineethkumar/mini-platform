@@ -89,7 +89,7 @@ export async function startRealHost(binary, packageDir = resolve(here, "../../pa
 
 /** The dev host's shell page, pointed at the real workspace, or given a whole `context` (account, org, workspace) when one is passed.
  *  `settings`: the app's saved settings the shell hands the app in `init`, as Mini's shell does (the fake shell otherwise sends `{}`). */
-function shellPage(context, workspaceId, settings) {
+export function shellPage(context, workspaceId, settings) {
   let html = readFileSync(join(here, "../dev-host/shell.html"), "utf8");
   // Each swap must find its marker exactly once: a shell.html edit that moves one must fail here, not run the app unpointed.
   const swap = (marker, value) => {

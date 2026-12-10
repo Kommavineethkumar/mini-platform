@@ -11,7 +11,7 @@ import { Chat } from "../src/ui/Chat";
 import { SHORTCUTS, paletteCommands, shortcutFor } from "../src/ui/CommandPalette";
 import { Controller } from "../src/ui/controller";
 import { exportFileName } from "../src/ui/export";
-import { DiffView, ExploreBatch, Queue, StepList, StepRow, TodoList, chatMarkdown, exploreCounts, groupSegments, groupSteps, openInEditor, runMarkdown, truncationLabel, unknownSlash } from "../src/ui/parts";
+import { DiffView, ExploreBatch, OutputNote, Queue, StepList, StepRow, TodoList, chatMarkdown, exploreCounts, groupSegments, groupSteps, openInEditor, runMarkdown, truncationLabel, unknownSlash } from "../src/ui/parts";
 import { turnBranches } from "../src/ui/run/branches";
 
 function stub() {
@@ -268,6 +268,30 @@ describe("3 · Full output viewer", () => {
     await key(document, "Escape");
     expect(viewer()).toBeNull();
     expect(document.activeElement).toBe(open);
+  });
+
+  it("does not auto-open another Agent step when the viewer module arrives late", async () => {
+    let arrive!: () => void;
+    const fetching = new Promise<void>(resolve => { arrive = resolve; });
+    vi.doMock(VIEWER, async () => { await fetching; return vi.importActual(VIEWER); });
+    const { c } = await setup();
+    const old = tool("one", "terminal.run.v1", { title: "Old step", outputRef: "out:r1:one" });
+    const next = tool("two", "terminal.run.v1", { title: "New step", outputRef: "out:r1:two" });
+    await c.store.kv.set("out:r1:two", "new output");
+    const show = (step: Step) => act(() => render(<OutputNote step={step} shown={0} c={c} />, root));
+    const open = () => root.querySelector<HTMLButtonElement>('button[aria-haspopup="dialog"]');
+    try {
+      await show(old);
+      await click(open());
+      expect(open()?.textContent).toBe("Opening…");
+      await show(next);
+      await act(async () => { arrive(); await import("../src/ui/run/OutputViewer"); });
+      expect(byLabel("Full output of New step")).toBeNull();
+      expect(open()?.textContent).toBe("View full output");
+      await click(open());
+      const sheet = await until(() => byLabel("Full output of New step"));
+      expect((await until(() => sheet.querySelector(".out-text"))).textContent).toBe("new output");
+    } finally { arrive(); }
   });
 
   it("says when the viewer could not be fetched, and the same button tries again", async () => {
@@ -626,7 +650,7 @@ it("distinguishes a failed output search from no matches and ignores an older qu
   };
   await act(() => render(<OutputViewer store={store} outputRef="out:fixture:search" title="Search output" onClose={() => {}} />, root));
   const sheet = () => byLabel("Full output of Search output");
-  const search = () => byLabel<HTMLInputElement>("Search the full output", sheet()!)!;
+  const search = () => byLabel<HTMLInputElement>("Search the full output", sheet() as ParentNode) as HTMLInputElement;
   await vi.waitFor(() => expect(sheet()?.querySelector(".out-text")?.textContent).toBe(output));
 
   await type(search(), "needle");
@@ -663,7 +687,7 @@ it("retries the same failed output search without retyping or running anything",
   };
   await act(() => render(<OutputViewer store={store} outputRef="out:fixture:retry" title="Retry search" onClose={() => {}} />, root));
   const sheet = () => byLabel("Full output of Retry search");
-  const search = () => byLabel<HTMLInputElement>("Search the full output", sheet()!)!;
+  const search = () => byLabel<HTMLInputElement>("Search the full output", sheet() as ParentNode) as HTMLInputElement;
   await vi.waitFor(() => expect(sheet()?.querySelector(".out-text")?.textContent).toBe(output));
   await type(search(), "needle");
   await vi.waitFor(() => expect(sheet()?.textContent).toContain("Search failed."));
@@ -798,7 +822,7 @@ it("never mixes two Agent outputs when the selected step changes during a page r
   try {
     await show("out:fixture:old", "Old");
     await vi.waitFor(() => expect(visible("Old")).toBe(oldText.slice(0, 20_000)));
-    await click([...need(byLabel("Full output of Old"), "the Old sheet").querySelectorAll("button")].find(b => b.textContent?.includes("Load more")));
+    await click([...(byLabel("Full output of Old")?.querySelectorAll("button") ?? [])].find(b => b.textContent?.includes("Load more")));
     await vi.waitFor(() => expect(readsOld).toBe(2));
     await show("out:fixture:new", "New");
     await vi.waitFor(() => expect(visible("New")).toBe("new output"));

@@ -3,13 +3,36 @@
 // you say "do it", press Return or the button; an action that would send, delete or spend opens its review instead, and words for
 // the Agent go to its message box as a draft. It wears the command bar's own shape (.palette) so it reads as the same bar.
 // The Done line: for 10 minutes after a spoken plan ran, the bar says what it did and offers Undo for the steps that have a known
-// reverse (state/sayItUndo.ts), naming the ones that can't be undone; saying "undo that" does the same.
-import { useRef } from "preact/hooks";
-import { Button, Icon, Kbd, formatShortcut, useFocusScope } from "@mini/kit";
+// reverse (state/sayItUndo.ts), naming the ones that can't be undone; saying "undo that" does the same, and so does ⌘Z (Ctrl+Z
+// elsewhere) while that Undo shows, under Tab for the desk's key rule: never in an editable field (the bar's own chips included),
+// the command bar, another dialog or menu, or an app frame, where ⌘Z is theirs.
+import { useEffect, useRef } from "preact/hooks";
+import { Button, Icon, Kbd, formatShortcut, isApplePlatform, useFocusScope } from "@mini/kit";
 import { confirmLabel, gateLine, type SayPlan, type SaySlot } from "../state/sayIt";
-import { changeSlot, closeSayIt, confirmSayIt, sayDone, sayFinal, sayNote, sayNow, sayOpen, sayPlan, sayUndo, sayUndoBusy, sayVoice, sayWords, talkAgain, undoSayIt } from "../state/sayItStore";
+import { changeSlot, closeSayIt, confirmSayIt, sayDone, sayFinal, sayNote, sayNow, sayOpen, sayPlan, sayUndo, sayUndoBusy, sayUndoReady, sayVoice, sayWords, talkAgain, undoSayIt } from "../state/sayItStore";
 import { minutesLeft, sayUndoWords } from "../state/sayItUndo";
+import { paletteOpen } from "../state/store";
+import { deskTabUndoKey } from "./DeskTab";
 import "./sayIt.css";
+
+/** Something open that owns ⌘Z while it is up: a dialog or a menu. The spoken bar is one too, but the Done line lives in it. */
+const OPEN_OVER = ".mini-dialog, [aria-modal='true'], [role='dialog']:not([inert]), [role='menu']:not([inert]), .mini-menu:not([inert])";
+
+/**
+ * Whether ⌘Z belongs to something else now: the command bar is open, another dialog or menu is up over the spoken bar, or the
+ * keyboard is in an app frame or in an editable field (a chip of the bar's own included, where ⌘Z undoes typing).
+ */
+export function sayUndoBlocked(): boolean {
+  if (paletteOpen.peek()) return true;
+  if (typeof document === "undefined") return true;
+  if ([...document.querySelectorAll(OPEN_OVER)].some((el) => !el.matches(".palette.si"))) return true;
+  const a = document.activeElement as HTMLElement | null;
+  if (!a) return false;
+  if (a.closest("[contenteditable]:not([contenteditable='false'])")) return true;
+  return a.tagName === "IFRAME" || a.tagName === "INPUT" || a.tagName === "TEXTAREA" || a.tagName === "SELECT" || a.isContentEditable;
+}
+
+const MAC = isApplePlatform();
 
 const SLOT_NAME: Record<SaySlot["key"], string> = { app: "App", beside: "Where", minutes: "Length", command: "Command", action: "Action", text: "Words for the Agent" };
 
@@ -49,6 +72,19 @@ function DoneLine() {
   const done = sayDone.value;
   const offer = sayUndo.value;
   const busy = sayUndoBusy.value;
+  const offered = !!offer?.ok;
+  // ⌘Z while Undo shows (Tab for the desk's rule, frame/DeskTab.tsx `deskTabUndoKey`): one press, one Undo; then it is used up.
+  useEffect(() => {
+    if (!offered) return;
+    const down = (e: KeyboardEvent) => {
+      if (!deskTabUndoKey(e, MAC, sayUndoReady(), sayUndoBlocked())) return;
+      e.preventDefault();
+      e.stopPropagation();
+      void undoSayIt();
+    };
+    window.addEventListener("keydown", down, true);
+    return () => window.removeEventListener("keydown", down, true);
+  }, [offered]);
   if (!done || !offer) return null;
   const left = minutesLeft(done, sayNow());
   return (
@@ -57,7 +93,7 @@ function DoneLine() {
       {offer.ok ? (
         <div class="si-done-undo">
           <Button size="sm" icon="history" disabled={busy} describedBy="si-undo-what" onClick={() => void undoSayIt()}>{busy ? "Undoing…" : "Undo"}</Button>
-          <span class="si-note" id="si-undo-what">{sayUndoWords(offer)}. Say “undo that”, for {left} more minute{left === 1 ? "" : "s"}.</span>
+          <span class="si-note" id="si-undo-what">{sayUndoWords(offer)}. Say “undo that” or press <Kbd>{formatShortcut("Mod+Z")}</Kbd>, for {left} more minute{left === 1 ? "" : "s"}.</span>
         </div>
       ) : null}
       {(offer.ok ? offer.cant : [offer.why]).map((line) => <p key={line} class="si-note">{line}.</p>)}

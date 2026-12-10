@@ -374,6 +374,60 @@ async fn symlinks_cannot_escape() {
 }
 
 #[tokio::test]
+async fn a_granted_folder_can_be_described_but_not_removed() {
+    let f = fx();
+    std::fs::write(f.ws.join("keep.txt"), "keep").unwrap();
+
+    // The folder's parent is outside the roots; the folder itself is not.
+    for path in ["${workspace}".to_string(), s(&f.ws)] {
+        let st = f.call("stat", json!({"path": path})).await.unwrap();
+        assert_eq!(st["exists"], true, "{path}");
+        assert_eq!(st["kind"], "dir", "{path}");
+        assert_eq!(st["name"], "ws", "{path}");
+    }
+
+    let e = f
+        .call("remove", json!({"path": "${workspace}", "recursive": true}))
+        .await
+        .unwrap_err();
+    assert_eq!(e.code, ErrorCode::Forbidden);
+    assert!(e.message.contains("cannot be removed"), "{e:?}");
+    assert!(f.ws.join("keep.txt").exists());
+
+    // Its parent and its siblings stay out of reach.
+    for path in [s(f.ws.parent().unwrap()), s(&f.outside)] {
+        let e = f.call("stat", json!({"path": path})).await.unwrap_err();
+        assert_eq!(e.code, ErrorCode::Forbidden, "{path}");
+    }
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn a_link_to_a_granted_folder_is_not_the_folder() {
+    use std::os::unix::fs::symlink;
+    let f = fx();
+    std::fs::write(f.ws.join("keep.txt"), "keep").unwrap();
+    symlink(&f.ws, f.outside.join("alias")).unwrap();
+    symlink(&f.ws, f.ws.join("self")).unwrap();
+
+    // A link that lives outside the roots is outside, wherever it points.
+    for op in ["stat", "remove"] {
+        let e = f
+            .call(op, json!({"path": s(&f.outside.join("alias"))}))
+            .await
+            .unwrap_err();
+        assert_eq!(e.code, ErrorCode::Forbidden, "{op}");
+    }
+    assert!(f.outside.join("alias").exists());
+
+    // One inside the roots is described and removed as a link.
+    let st = f.call("stat", json!({"path": "self"})).await.unwrap();
+    assert_eq!(st["kind"], "symlink");
+    f.call("remove", json!({"path": "self"})).await.unwrap();
+    assert!(f.ws.join("keep.txt").exists());
+}
+
+#[tokio::test]
 async fn modes_roots_and_limits() {
     let f = fx();
     let ro = json!({"roots": ["${workspace}"], "mode": "r"});

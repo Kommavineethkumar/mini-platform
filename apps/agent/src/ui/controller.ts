@@ -862,6 +862,35 @@ export class Controller {
     }
   }
 
+  private windowsLearning = false;
+
+  /**
+   * Fills in context windows the host could not give when the list was loaded. A local server only knows a model's
+   * window once it has loaded it, which a run makes it do. Nothing else of the list or the composer's choice changes,
+   * and a host that cannot answer leaves the list as it was.
+   */
+  private async learnWindows() {
+    if (this.windowsLearning || this.modelsLoading || !this.state.models.some((m) => m.contextWindow === undefined)) return;
+    this.windowsLearning = true;
+    try {
+      const fresh = asModels(await this.mini.model.models());
+      if (this.disposed || this.modelsLoading) return;
+      let learned = false;
+      const models = this.state.models.map((m) => {
+        if (m.contextWindow !== undefined) return m;
+        const contextWindow = fresh.find((f) => f.id === m.id && f.provider === m.provider)?.contextWindow;
+        if (contextWindow === undefined) return m;
+        learned = true;
+        return { ...m, contextWindow };
+      });
+      if (learned) this.set({ models });
+    } catch {
+      // The list stays as it was; the next run that ends asks again.
+    } finally {
+      this.windowsLearning = false;
+    }
+  }
+
   private composerSkillContext(conv?: Conversation): RunContext {
     const view = this.mini.context;
     return conv?.projectId
@@ -5863,6 +5892,9 @@ export class Controller {
     if (wasRunning !== st.running) {
       this.announce();
       this.schedulePoll(true);
+      // A local server only knows a model's window once it has loaded it, which the run that just ended made it do:
+      // ask again, so the next run in this chat knows when to compact.
+      if (!st.running && this.state.modelsLoaded && this.runOptions(id).contextWindow === undefined) void this.learnWindows();
     }
     // (Last: what this change settled above, `settlePending` and `settleUnbound`, is done before a waiter looks.)
     for (const wake of this.sessionWaiters.splice(0)) wake();

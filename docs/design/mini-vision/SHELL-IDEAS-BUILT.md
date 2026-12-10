@@ -961,14 +961,31 @@ sentence and keeps every number one press away.
   of its own (as Kin's Open beside); an app with one view shows one of its items. The toast says how many stayed in the lane.
 - Palette (lab on, in a room): Show this room as lanes, Show this room as a list, Open lane: <name> for each lane with items,
   Add a lane.
-- Missing: a room you are not in cannot be shown as lanes (Rooms only lists the current room's items); lanes do not change with
-  the screen the way the hub's first mock did (one lane per pane, zipping into one timeline on merge) — the build follows the
-  CRITIQUE's "a Rooms state" note and the brief's named lanes instead; Dusk's rail does not show lanes; dropping a hallway tab
-  onto a lane does nothing (drop it on the room first); opening a lane while in a room is taken into the room's arrangement by
-  autosave like any other change of panes. Not yet looked at in a running Mini.
-- Code: ui/shell/src/state/lanes.ts (model), state/lanesStore.ts (actions), frame/sidebar/Lanes.tsx and lanes.css,
-  frame/lanesCommands.ts; `Room.lanes` and its parse in state/rooms.ts; the toggle in frame/sidebar/Rooms.tsx. Tests:
-  state/lanes.test.ts, frame/sidebar/lanes.ui.test.ts.
+- Another room's lanes, read only (follow-up): Show its lanes in a room row's menu, or L on the row, draws that room's lanes
+  under the rooms list (Escape or Done hides them; entering or deleting the room closes them). Only what the shell keeps about
+  the room is used (state/lanesPeek.ts): the open rows Rooms would list for it, the items it remembers that are not open now by
+  the title it saved with them (dimmed, "not open"), the room's own lane placements (or everything in the first lane for a room
+  never shown as lanes), and from its saved arrangement which pane each item was in. What it does not keep is said under the
+  lanes rather than made up: a stack whose tabs are not open, panes that keep only their latest seven tabs, items saved with no
+  title, a room that keeps no items. Nothing can be moved, renamed or opened side by side there. Pressing an item enters the
+  room first (`enterRoom`, its arrangement back as left), then brings the item up; an item that is not open is said to be so.
+- The rail (follow-up): with the sidebar collapsed to a rail (as Dusk sets it) and the room you are in shown as lanes, the
+  rail's icons come in the room's lanes, each a small group under its name (empty lanes left out), then the other tabs under
+  Other. Every tab is still there and opens with the same press; with lanes off the rail is the flat list it always was.
+- A hallway tab dropped onto a lane (follow-up): it goes into the room and that lane in one move, one write, the same result
+  as dropping it on the room's row and then moving it (a test checks the two match), with one toast whose Undo takes both
+  back, only while the room's lanes are as the drop left them. A tab taken from another room goes back there too while that
+  room is unchanged. A private tab is refused; an item already in the room only changes lane.
+- Missing: lanes do not change with the screen the way the hub's first mock did (one lane per pane, zipping into one timeline
+  on merge) — the build follows the CRITIQUE's "a Rooms state" note and the brief's named lanes instead; a tab cannot be
+  dropped onto another room's read-only lanes (drop it on that room's row); the rail shows lanes only for the room you are in;
+  opening a lane while in a room is taken into the room's arrangement by autosave like any other change of panes. No new
+  permission, nothing leaves the device. Not yet looked at in a running Mini.
+- Code: ui/shell/src/state/lanes.ts (model), state/lanesPeek.ts (another room as lanes), state/lanesStore.ts (actions,
+  `dropIntoLane`, `togglePeek`, `openPeekItem`), frame/sidebar/Lanes.tsx (`Lanes`, `LanesPeek`, `RailLanes`) and lanes.css,
+  frame/lanesCommands.ts; `Room.lanes` and its parse in state/rooms.ts; the toggle, the row menu and L in
+  frame/sidebar/Rooms.tsx; the rail in frame/Sidebar.tsx. Tests: state/lanes.test.ts, state/lanesPeek.test.ts,
+  frame/sidebar/lanes.ui.test.ts.
 
 ## The desk at this hour (`start.html#desk`; CRITIQUE row 3/1/4: macOS dynamic wallpaper, Momentum new-tab, iOS StandBy)
 - Switch: Settings › Labs › The desk at this hour (`labs.deskhour`), off by default. Built as CRITIQUE's consolidation asks: a
@@ -1053,9 +1070,14 @@ sentence and keeps every number one press away.
   their own undo; an action whose app gave none). Reverses run last step first, action ones through `api.invoke`, so rules and
   approvals apply; one that waits for approval stops Undo there and says so. Used once; gone after ten minutes, when the lab goes
   off, or once it ran. A review or a draft ran nothing from Say it, so it leaves nothing to undo.
+- ⌘Z (Ctrl+Z elsewhere) for that Undo (follow-up): while the Done line offers Undo, the key runs it, once, by Tab for the desk's
+  rule (frame/DeskTab.tsx `deskTabUndoKey`: the key alone, no Shift or Alt, not a held key). It is left alone while the keyboard
+  is in an editable field (the bar's own chips included, where ⌘Z undoes typing), while the command bar is open (its ⌘Z stays
+  its own one undo), while another dialog or menu is up, or in an app frame (frame/SayItBar.tsx `sayUndoBlocked`). The spoken
+  bar is itself a dialog, but the Done line lives in it, so the bar does not count as "another dialog". The Done line names the
+  key.
 - Missing: verbs that need an object in an app ("move the standup note to Friday's folder", "remind me…") until apps publish such
-  forms; a hands-free auto-run for sure, harmless plans; a ⌘Z for Say it's Undo (the bar's ⌘Z stays the command bar's own one
-  undo); undo of Mini's own commands from here; Set up by talking (`labs.setuptalk`) is a typed Builder chat and is not voice, so
+  forms; a hands-free auto-run for sure, harmless plans; undo of Mini's own commands from here; Set up by talking (`labs.setuptalk`) is a typed Builder chat and is not voice, so
   nothing is shared with it. Not yet looked at in a running Mini with a real microphone.
 - Code: sdk/types/sayIt.ts; apps/voice/src/controller.ts (`setSayIt`), apps/voice/src/session/boot.ts; ui/shell/src/state/sayIt.ts
   (pure model), state/sayItUndo.ts (Undo's pure part), state/sayItStore.ts (runtime, followed through state/islandWire.ts),
@@ -1067,18 +1089,34 @@ sentence and keeps every number one press away.
 ## Apps that grow (`portal.html`, "Apps that grow"; CRITIQUE row 2/2/4)
 - Switch: Settings › Labs › Apps that grow (`labs.grow`), off by default. Core, because it lives in the shell's Library and sidebar.
   With it off nothing is noted and Library › Installed is the usual table.
-- What Mini notes, on this device only (localStorage `mini.grow`): per app id, day buckets of opens and focused seconds for the
-  last 30 days, when it was last used, when Mini first saw it installed, and a "Not now" until. No titles, pages or content. Opens
+- What Mini notes, on this device only (localStorage `mini.grow`): per app id, day buckets of opens, focused seconds and widget
+  uses for the last 30 days, when it was last used, when Mini first saw it installed, and a "Not now" until. No titles, pages or content. Opens
   come from the same `recordOpen` the host already counts (AK10), through `openTaps`; focus time is credited every 15 s to the app
   whose view has focus while Mini's window is in front (at most 60 s a tick, so sleep never counts). Nothing is noted while Mini is
   locked or when Settings › Privacy › "Suggest widgets from how I use Mini" (the host's own usage counting) is off. Nothing is sent anywhere: not to the host beyond what it already counted, and not to the
   Portal (the hub's admin org-wide view is out of scope and not built).
+- Growth from widget use: a sidebar widget expanded, its Details sheet opened, or one of its buttons run (and not denied) is a widget
+  use, told to this device's listeners through `recordWidgetUse` / `widgetTaps` (state/usage.ts; nothing goes to the host, which keeps
+  no widget counter, and nothing while counting is off). Four widget uses count as one open (`GROW.widgetsPerOpen`), and a use is use:
+  an app kept only for its widget does not fade, wilt or get "Remove it?", and a use lifts a "Not now". A widget's "Open app" or a
+  top-bar chip opens the app, which already counts as an open. The sentence names it ("…opened it 3 times, used it for about 10
+  minutes and used its widgets 4 times in the last 30 days"; once a widget was used, "you haven't used it or its widgets in 2 weeks").
+  Days written before this read back unchanged (a widget count is stored only once there is one).
 - Library › Installed gets Garden | List (Garden first, the choice remembered). Each app is a tile whose size (Small, Medium,
   Large, Very large) follows opens plus focused minutes (5 minutes count as an open) over 30 days; the host's own 7-day counters
   are used when they say more. Unused for 2 weeks a tile fades (icon half grey); for 6 weeks it wilts (grey, dashed, the icon
   droops). Every tile carries one sentence saying why, which is also the tile button's description ("Medium because you opened it
   5 times and used it for about 20 minutes in the last 30 days.", "Small and wilted because you haven't opened it in 7 weeks.").
-  Apps with no window to open neither grow nor wilt, and say so. Updates never reset growth; a fresh install (or a return after a
+  Apps with no window to open neither grow nor wilt, and say so.
+- "Weeks from now" (the hub's slider): a 0 to 8 week slider above the garden (kit `Range`, "Now", "1 week", "3 weeks"). Past now
+  it previews the tiles if use goes on as it is (`projectTile` in state/grow.ts, `growPreview` in growStore.ts): the days the app
+  was used in the last 30 are spread evenly over the days Mini watched, each with that window's average opens, minutes and widget
+  uses, starting after its last use; an app not used in the window stays unused, so it fades and wilts on the live clock; the host's
+  counters are taken as they are. A note says "Preview: the garden in 3 weeks if you keep using your apps as you do now… Nothing is
+  changed or removed.", the list's name says "(preview)", the tiles keep the live order, each says "Would be medium in 4 weeks if you
+  keep using it as you do now, about one day a month." / "Would be small and wilted in 2 weeks if it stays unopened: unused for 7
+  weeks by then.", and no tile offers removal. Back to now (or leaving the page) shows the live garden. It reads the record only:
+  nothing is noted, stored or sent. Updates never reset growth; a fresh install (or a return after a
   removal) keeps its size but starts its idle clock; turning the lab off and on later never counts the gap as unused. Start over
   deletes the record.
 - A wilted app (not required by the organisation, not a developer copy) shows "You haven't opened this in N weeks. Remove it?" with
@@ -1089,13 +1127,14 @@ sentence and keeps every number one press away.
   sentence; the accessible name stays the app's name.
 - Reduced motion (system or `data-motion="reduced"`): no transitions on size or wilting. Forced colours: no grey filter, the nudge
   gets a border.
-- Missing: the hub's org-wide admin view (needs an aggregate endpoint and is deliberately not built); the hub's "weeks from now"
-  demo slider; growth from widget use (an app used only through widgets stays the size its opens give it). Not yet looked at in a
-  running Mini (only in happy-dom).
+- Missing: the hub's org-wide admin view (needs an aggregate endpoint and is deliberately not built); widget use inside the
+  Dashboard app (its own frame) and on the lock screen (nothing is noted while locked) does not count; the sidebar size marks do
+  not follow the preview. Not yet looked at in a running Mini (only in happy-dom).
 - Code: ui/shell/src/state/grow.ts (model), state/growStore.ts (recorder, wired in frame/Frame.tsx), pages/library/Garden.tsx,
   pages/library/index.tsx (Garden | List), pages/library/AppSettings.tsx (`askUninstall`), library.css, frame/Sidebar.tsx +
-  sidebar.css (size mark). Tests: state/grow.test.ts, state/growStore.test.ts, pages/tests/library.grow.ui.test.ts,
-  frame/sidebarGrow.ui.test.ts, state/labs.ui.test.ts.
+  sidebar.css (size mark), state/usage.ts (`recordWidgetUse`, `widgetTaps`), frame/sidebar/Widgets.tsx (where a widget use is
+  told). Tests: state/grow.test.ts, state/growStore.test.ts, pages/tests/library.grow.ui.test.ts (incl. "weeks from now"),
+  pages/tests/widgets.ui.test.ts (widget use told), frame/sidebarGrow.ui.test.ts, state/labs.ui.test.ts.
 
 ## The org at a glance (`portal.html#floor`; CRITIQUE row 3/2/2: Gather.town, Teams Org Insights, Datadog service map)
 
@@ -1170,8 +1209,13 @@ admin and one team (tools/e2e/labs-app-misc.e2e.mjs): off shows Numbers only; on
   which the worker takes only from the person or Recipes' own view; an agent, another app, the scheduler or a routine never
   confirms one, so it is skipped and the run says "it asks you first, and was not confirmed for this run". The editor keeps the
   mark ("Ask me first, every run"). A press cancelled at its confirm ran nothing and is not recorded.
+- Command-bar steps the same way (follow-up): a run that went through the bar's own confirm (its second press, for an action
+  that sends out or deletes or for a pasted line; the bar's one undo when that asks; the phone fan's confirm) is recorded with
+  `ask: true` too: frame/Palette.tsx `runConfirmed` and frame/PhoneShell.tsx pass `asked` to frame/paneRun.ts `runAction`, the
+  standalone bar sends `asked: true` in its `palette.dispatch` payload (frame/commands.ts `handlePaletteDispatch`, which takes
+  only `true`, and that can only make a step ask more), and state/recdoStore.ts `noteRecdoAction` keeps it. Tab for the desk
+  hears such a run as one that asked first, so it is not offered again as a move. A run with no confirm records as before.
 - Missing: actions done inside an app's own screen (needs the activity stream to carry inputs, or apps to publish such events);
-  a confirm step for command-bar steps that went through the bar's own second press (they keep the Full-mode rule only);
   shell commands and pane opens as steps (Recipes has no step kind for them); recording in pop-out windows, under frame styles and
   in full skin (needs a pill those surfaces carry); a model pass for naming and generalising; a ring on the pane being recorded.
   Not yet looked at in a running Mini.
@@ -1293,6 +1337,18 @@ change to that spec, previewed on the same value the Tools surface already previ
     (a value in the table, overdue / before today, older than N days, over or under a number, "where X is Y", "where X is over
     N"), mark rows red, orange or green with a word beside the colour (colour is never the only sign; `tone`/`note` on rows,
     drawn by BasicViews' `RowNote`), and show only the first N rows.
+  - Groups' own order: "groups by size" / "largest groups first" / "smallest groups first" / "groups A to Z" / "groups Z to A"
+    (`groupOrder` change, spec `groupOrder`; ties by value A to Z, the empty value always last; A to Z is the default, so it is
+    stored as no order). It needs the rows grouped ("the rows are not grouped yet: group them by a column first"), except in the
+    same request: "Group by owner, largest groups first" is one change, a `group` carrying its `order`. Previewed with the headers
+    in their new order ("the groups go by size, largest first: Maya (2), Dev (1)").
+  - Bars in cells: "show amounts as bars", "draw total as a small bar", "bars in the total column" (`bars` change, a Style part)
+    draws a number column with a small bar before each number, scaled to the largest number in the view after the other changes
+    (spec `bars: [{column, max}]`, `cellBar`). The number stays as text and the bar is `aria-hidden`; forced colours draw it in
+    CanvasText. It follows a rename, goes with a hidden column, is drawn once if asked twice, and says why it cannot be ("\"owner\"
+    does not hold numbers", "it does not say which column to draw as bars", "only a table draws bars in its cells", "it is a bar
+    chart already"). Previewed before and after like the others and accepted on its own (BasicViews `Cell`, used by TableView and
+    the still previews).
   - Group by is real now: rows sit under a header per value (`<tbody>` per group, `th scope="rowgroup"`: "owner: Maya, 2 rows"),
     groups A to Z with an empty value last. The spec carries `groupBy`, each row its `group` and the table `groups` (each group's
     size in the whole view, so a header counts right in a preview or before "Show more"). A grouped table stays grouped: a later
@@ -1315,13 +1371,16 @@ change to that spec, previewed on the same value the Tools surface already previ
 - Model path, not built: Moldable has no agent or model path today. Builder's (`agent.ask.v1`, read mode, dry run) would need
   `actions.invoke` added to Moldable's manifest, a new permission for every install, so it was left for a decision. The proposal
   format (`Change` with a `Mold`) is what a model would have to return, checked by the same `cleanChanges`.
-- Missing: bars-in-cells and other cell styles from the hub's sketch; graph and treemap views (they say so); hiding a list's
-  detail; a group's own sort order ("groups by size"); the ⌘/Ctrl+Shift+K shortcut; the chat docked in the Inspector pane. Not
-  looked at in a running Mini.
-- Code: apps/moldable/src/core/molds.ts (rules, apply, previews, checks), ui/MoldTalk.tsx (`MoldTalk`, `StillView`,
-  `TalkedChanges`), ToolPreview, ToolEditor, Tools, BasicViews (`RowNote`, `GroupHead`, TableView groups, ListView and TreeView
-  marks, TreeView `open`), ChartViews (bar tones and words, `toTable`), core/views.ts (`Tone`, row `tone`/`note`/`group`, table
-  `groupBy`/`groups`, tree `open`), core/session.ts, services.ts (`Labs`), main.tsx, manifest.json (`labsMoldTalk`), styles.css,
+- The hub's ⌘/Ctrl+Shift+K shortcut is deliberately not bound: it is taken twice already. The shell reserves Mod+Shift+K as a
+  global key (sdk/types/shellKeys.ts `SHELL_KEYS`; with labs.bar the bar for the whole window, otherwise ⌘K, forwarded from any app
+  frame), and Moldable's own App.tsx opens Spotter on ⌘/Ctrl+K with or without Shift. Binding it would change one of those; a
+  different key needs a decision. The talk box stays one Tab stop under the view's preview.
+- Missing: other cell styles from the hub's sketch (only bars); graph and treemap views (they say so); hiding a list's detail;
+  a shortcut to the talk box (above); the chat docked in the Inspector pane. Not looked at in a running Mini.
+- Code: apps/moldable/src/core/molds.ts (rules, apply, previews, checks, `cellBar`, `orderWords`), ui/MoldTalk.tsx (`MoldTalk`,
+  `StillView`, `TalkedChanges`), ToolPreview, ToolEditor, Tools, BasicViews (`RowNote`, `GroupHead`, `Cell`, TableView groups and
+  bars, ListView and TreeView marks, TreeView `open`), ChartViews (bar tones and words, `toTable`), core/views.ts (`Tone`,
+  `GroupOrder`, row `tone`/`note`/`group`, table `groupBy`/`groups`/`groupOrder`/`bars`, tree `open`), core/session.ts, services.ts (`Labs`), main.tsx, manifest.json (`labsMoldTalk`), styles.css,
   surfaces.css; ui/shell/src/state/labs.ts, pages/settings/search.ts. Tests: apps/moldable/test/molds.test.ts,
   test/ui-moldtalk.test.tsx, ui/shell/src/state/labs.ui.test.ts.
 
@@ -1925,7 +1984,8 @@ Same switch (`labs.baton`), still off by default; the Agent may do nothing new, 
     handlers: nothing uses it (⌘H alone is macOS's Hide; Linux's Ctrl+Shift+U was avoided for IBus). In DEFAULT_KEYS and the
     Shortcuts catalog (group Layout), so Settings › Shortcuts can move it; matched by physical key in frame/Frame.tsx
     (`isCommonsKey`), only with the lab on and no palette, launcher or layout editor up. Shown on the palette entry and in the
-    Labs sentence. Like Zoom out's key, it works while the shell has the keyboard; an app frame does not forward it.
+    Labs sentence. From inside an app too (follow-up, "Keys that reach the shell" below): while the lab is on the shell tells
+    every frame to forward it (`shell.keys`), and the frame's SDK sends it back by name (`shell.labkey`); no app uses it.
   - Pictures: a card shows the picture Zoom out to the desk already took of that pane (state/zoomDeskStore.ts `deskPictures`,
     memory only, same Room and place, same app and view, never a private pane, none while locked, Presenting or Glance-safe);
     nothing new is captured for the Commons, so without one the card is today's named card. The legend says what a picture is
@@ -2025,8 +2085,9 @@ Same switch (`labs.baton`), still off by default; the Agent may do nothing new, 
   person's own.
 - Missing: Follow the host (above); Check-ins has no deep link to one check-in and holds no votes (votes live in Canvas's
   workshop), so a Check-ins object opens the app itself and "a Check-ins vote" is a Canvas sticky for now; scrubbing replays the
-  sheet, not the real desk; app frames do not forward ⌘⇧G yet (not in `SHELL_KEYS`), so the key works while focus is in the
-  shell itself. Not yet looked at in a running Mini.
+  sheet, not the real desk. ⌘⇧G now reaches the shell from inside an app while the lab is on (follow-up, "Keys that reach the
+  shell" below), except in the Terminal and the Editor, which use it for their own Find and keep it. Not yet looked at in a
+  running Mini.
 - Code: ui/shell/src/state/cueSheet.ts (pure), state/cueSheetStore.ts, frame/CueSheet.tsx, frame/cueSheet.css,
   frame/cueSheetCommands.ts; wired in frame/Sidebar.tsx, frame/FrameOverlays.tsx, frame/Frame.tsx, frame/commands.ts; Labs entry
   in state/labs.ts, signal in state/labSignals.ts, search words in pages/settings/search.ts. Tests: state/cueSheet.test.ts,
@@ -2262,12 +2323,41 @@ Same switch (`labs.baton`), still off by default; the Agent may do nothing new, 
   way) holds Sidebar, Previous pane, the room's panes by name (the one in front reads "Notes · 1 of 2", named "Notes, pane 1 of
   2"), Next pane and Rooms. The arrows, ← → on a pane's name, a two-finger swipe or one along the bottom edge (Rooms on a
   tablet's `installSwipes`, so never on a field, a dialog, a grip or the sheet, never with a mouse) step to the neighbour and
-  focus it; the film stops at either end and says so. Escape on a pane's name opens Rooms (the mock's "Esc goes back to
-  Rooms").
-- Rooms and the sidebar as sheets: Rooms opens Rooms on a tablet's own sheet of room cards (`RoomsSheetMount` and
-  `openRoomsSheet` now serve either mode; its line says "Open one to go through its panes one at a time"); the sidebar is
-  always tucked away in the mode (`sidebarMode` is hidden, also for a pack whose narrow rule keeps the rail) and the Sidebar
-  button opens it as the existing sheet.
+  focus it; the film stops at either end and says so. Escape on a pane's name goes back to the home screen (the mock's
+  "Esc goes back to Rooms").
+- The home screen (`frame/PhoneHome.tsx`, `phoneHome` and its functions in state/phoneShellStore.ts, the words in
+  state/phoneShell.ts): the mode opens on it (the mock's "On a phone Mini opens to the Rooms miniature"), each time the
+  window comes into the mode. A card for each room, one to a row: the room's miniature (Rooms' own `Miniature`), its name,
+  "You are here" on the room you are in, its panes by name in the order the strip steps through them ("Browser · Notes ·
+  Terminal"), and, while Cairn (`labs.cairn`) is on, its stones: those drafted or kept from a pane of the same app and
+  view as one of the room's, narrowed by address when both the stone and the room's pane have one (`stonesInRoom`). Two
+  are drawn (a draft dashed and marked Draft, as in the stones list), the rest counted; the card's name says how many and
+  how many are drafts. Pressing a card enters the room with Rooms' own `enterRoom` (one undo step, nothing closed) and
+  shows its first pane, not the one it was left on, with the focus on its name in the strip (`enterFromHome`). The strip's
+  Rooms button and Escape on a pane's name come back (`goPhoneHome`), with the focus on the room you are in. "Back to
+  {room}" (or "Back to the panes") leaves it for the pane on screen; with no rooms it can save the panes as one, and with
+  nothing open it offers the sidebar. Up, Down, Home and End move between cards; Tab stays inside it (a modal dialog named
+  Rooms). While it is up the commands button is not drawn and pane swipes do nothing; native pages step aside as for any
+  overlay. It only reads rooms and stones: it keeps, sends or changes neither.
+- Entering a room keeps all its panes: in the mode a split holds three columns (`maxPanes` in store.ts, as Rooms on a
+  tablet already does), shown one at a time. Before this, entering a three-pane room at a phone width folded it to one
+  column, so its other panes were not there to step through.
+- The sidebar is always tucked away in the mode (`sidebarMode` is hidden, also for a pack whose narrow rule keeps the
+  rail) and the strip's Sidebar button opens it as the existing sheet. Rooms on a tablet's sheet is no longer opened in the
+  mode; the home screen takes its place.
+- The approval card as a sheet over the pane (frame/Overlays.tsx `ActionReview`, frame/phoneShell.css): in the mode the
+  review dialog gets `ac-phone-sheet` (the kit's `Dialog` takes an extra class now) and rises from the bottom edge over
+  the pane, its four cells two by two. It is the same dialog with the same card, the same buttons from the same matrix,
+  the same 500 ms hold on a grant, the same initial focus and the same decision sent the same way; only where it sits
+  changes. Reduced motion fades it in. When it goes (a decision, Escape, Close) the dialog gives the focus back to what
+  had it; when that is gone (a toast's Review button that left with its toast), `phoneFocusBack` puts it on the pane's
+  name in the strip, or on the home screen's card when that is up. A question (kind `question`) is not an approval card
+  and stays the kit's dialog.
+- Panes that need a computer: no app's manifest says so. `roles` is only `desktop` or `server` (crates/mini-contract
+  schema); the bundled apps list both, desktop alone (Browser) or nothing (Files, Focus, Reader), and capabilities such as `host.pty` and `host.fs` carry no
+  per-device availability. So, as asked, no flag was invented and nothing is left out of stepping: Terminal and Files stay
+  steps like any other pane (tested). The mock's "Terminal and Files stay on a computer" needs a manifest field (or a
+  host answer for a phone host) first.
 - The commands fan (`PaneFanMount`, `PaneFan`): a round button at the bottom right, clear of the safe area and the keyboard
   (`--bottom-inset`), named for the pane's app ("Commands for Notes"). Closed, it takes no focus and listens for no keys, so
   an app's frame keeps the keyboard. Open, focus lands on the first stop; the fan is a named group of up to three of the pane's
@@ -2285,9 +2375,10 @@ Same switch (`labs.baton`), still off by default; the Agent may do nothing new, 
   colour, size, radius and shadow is a kit token, so light and dark both follow the theme.
 - Defaults taken: 520 px for the breakpoint (a large phone in portrait is 430; a small tablet in split view is about 500); the
   fan's arc is Pocket Mini's (radius 190 px, 168° to 105°, four stops); a right thumb until the person changes it.
-- Not built, or not checked: the mock's home screen that opens to the Rooms miniature (here the shell opens to the room you
-  are in, and Rooms is a button away); the four-cell approval card as a native sheet over the pane and Cairn stones on room
-  cards; leaving out panes that need a computer (Terminal, Files) on a phone host; the iPhone left-edge back swipe and Android
+- Not built, or not checked: leaving out panes that need a computer (Terminal, Files), for want of a manifest flag (above);
+  a native sheet for the approval card (this one is the shell's own dialog placed as a sheet; Face ID or a fingerprint on
+  Allow needs a phone host); leaving a room drafting a stone on its card (stones are drafted as Cairn already drafts them,
+  when you leave a pane); the iPhone left-edge back swipe and Android
   system back to Rooms (needs a mobile host); pane swipes that start over an app's frame (the frame keeps its own touches, as
   on a tablet); while the fan is closed its button sits under native pages (they are drawn above the shell), and while it is
   open it holds the overlay so they show as pictures. Not yet looked at in a running Mini or on a real phone.
@@ -2297,3 +2388,41 @@ Same switch (`labs.baton`), still off by default; the Agent may do nothing new, 
   frame/FrameOverlays.tsx, frame/Frame.tsx; Labs entry in state/labs.ts, state/labSignals.ts, pages/settings/search.ts.
   Tests: frame/paneRun.test.ts, state/phoneShell.test.ts, frame/phoneShell.ui.test.ts, state/labs.ui.test.ts, and every
   frame/palette*.test.ts unchanged.
+
+## Keys that reach the shell, and two confirm/undo gaps (follow-up to the Cue sheet, the Commons, Recipes by doing and Say it)
+- No new switch: each part works only behind its lab's existing one (`labs.cuesheet`, `labs.commons`, `labs.recdo`,
+  `labs.sayit`). Nothing new is sent off the device and nothing may do more without asking.
+- ⌘⇧G and ⌘⇧H from inside an app. Keyboard focus in an app frame keeps every key from the shell's window, so the cue sheet's
+  and the Commons' keys did nothing there. They are not reserved shortcuts (`SHELL_KEYS` stays as it was): like Glide's chord,
+  they belong to the shell only while their lab is on. sdk/types/shellKeys.ts adds `LAB_KEYS` and `labKeyOf` (by physical key,
+  ⌘ with no Control on a Mac, Ctrl with no ⌘ elsewhere, Shift, no Alt). The shell tells each frame which of them it keeps now,
+  `shell.keys {keys}` (frame/labKeys.ts: right behind every new document's `init` through `onFrameReady`, and to each ready
+  frame whose own list changed), and the frame's runtime (sdk/js/src/shellKeys.ts `installLabKeys`, wired in sdk/js/src/mini.ts)
+  listens only for those, on the window in the bubble phase so the app's own handlers come first and a key it took is left
+  alone, and posts the name only, `shell.labkey {combo}` (checked in state/bridgeMsg.ts). The shell runs the lab's command under
+  the same rules as its own handler: only while the lab is on, the key still runs that command (Settings › Shortcuts can move
+  it, and then it is not forwarded), and no command bar, launcher or layout editor is up. With both labs off no frame is told
+  anything and nothing listens.
+- Apps that use the key keep it. Every app's key handlers were read: ⌘⇧G (Ctrl+Shift+G) is the Terminal's Find previous on a
+  Mac and Find next elsewhere (apps/terminal/src/keys.ts), and the Editor's Find previous (CodeMirror's search keymap,
+  apps/editor/src/cm.ts). Neither is ever told to forward it (frame/labKeys.ts `APPS_KEEP`), and one that sends it anyway is
+  ignored; ⌘⇧H reaches the shell from both. No app uses ⌘⇧H (the Reader's Shift+H has no ⌘).
+- Recipes by doing: a command-bar step that went through the bar's own confirm is recorded with `ask: true` (its section above).
+- Say it: ⌘Z while its Done line offers Undo (its section above).
+- Code: sdk/types/shellKeys.ts, sdk/types/index.ts (`shell.keys`, `shell.labkey`), sdk/js/src/shellKeys.ts, sdk/js/src/mini.ts,
+  ui/shell/src/frame/labKeys.ts (wired in Frame.tsx), state/bridgeMsg.ts; frame/paneRun.ts, frame/Palette.tsx,
+  frame/PhoneShell.tsx, frame/commands.ts, state/recdoStore.ts, state/deskTabStore.ts (comment); frame/SayItBar.tsx; the four
+  Labs sentences in state/labs.ts. Tests: sdk/js/test/shellKeys.test.ts (`labKeyOf`, `installLabKeys`, `shell.keys` in a real
+  SDK), frame/labKeys.ui.test.ts (which frames are told what, the Terminal and the Editor left alone, a moved key, the rules on a
+  forwarded key, and a real SDK frame end to end), state/bridgeMsg.test.ts, frame/bridgeTypes.test.ts, frame/recdo.ui.test.ts,
+  frame/palette.flows.ui.test.ts, frame/phoneShell.ui.test.ts, frame/sayItUndo.ui.test.ts.
+- Not done: a key moved in Settings › Shortcuts to another chord is not forwarded from apps (only the default chords are known
+  to a frame); an app built against an older SDK does not forward these keys until it is rebuilt; the macOS window's native menu
+  has no entries for them. Not yet looked at in a running Mini.
+
+  (pure), state/phoneShellStore.ts, frame/PhoneShell.tsx, frame/PhoneHome.tsx, frame/phoneShell.css; changes in
+  state/store.ts (`phoneMode`, `sidebarMode`, `maxPanes`), state/tabletRoomsStore.ts and frame/TabletRooms.tsx (the sheet in
+  either mode), frame/Panes.tsx, frame/Overlays.tsx (`ActionReview`), frame/FrameOverlays.tsx, frame/Frame.tsx, and the
+  kit's `Dialog` (an optional extra class); Labs entry in state/labs.ts, state/labSignals.ts, pages/settings/search.ts.
+  Tests: frame/paneRun.test.ts, state/phoneShell.test.ts, frame/phoneShell.ui.test.ts, frame/phoneHome.ui.test.ts,
+  state/labs.ui.test.ts, and every frame/palette*.test.ts and frame/approvalCard.ui.test.ts unchanged.

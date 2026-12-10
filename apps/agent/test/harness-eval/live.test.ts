@@ -7,7 +7,7 @@ import { anthropicComplete } from "./anthropic-stream";
 import { codexComplete, codexOnPath } from "./codex-model";
 import { renderLiveSection, type LiveMeta } from "./gate-report";
 import { appendLiveReport } from "./report";
-import { gateScenarios, runGate, type Backend, type GateOutcome, type GateScenario, type Limits, type Source } from "./shared-gate";
+import { NOT_REPLAYABLE, gateScenarios, replayable, runGate, type Backend, type GateOutcome, type GateScenario, type Limits, type Source } from "./shared-gate";
 
 const wanted = process.env.HARNESS_EVAL_LIVE === "1";
 const backend: Backend | undefined = process.env.HARNESS_EVAL_BACKEND === "anthropic" || process.env.HARNESS_EVAL_BACKEND === "codex" ? process.env.HARNESS_EVAL_BACKEND : undefined;
@@ -38,6 +38,10 @@ const outcomes: GateOutcome[] = [];
 const skipped: { scenario: string; reason: string }[] = [];
 const eligible = gateScenarios.filter((s): s is GateScenario => backend !== undefined && s.backends.includes(backend));
 for (const s of eligible.filter(s => !s.live)) skipped.push({ scenario: s.id, reason: "offline only: this fault cannot be produced on demand by a real provider" });
+// A scripted endpoint stands in for the provider in the gating tests; it can only play replies fixed ahead of time.
+const replayed = !!process.env.HARNESS_FAKE_SCRIPT;
+const played = gateScenarios.filter(s => replayed ? replayable(s) : s.live);
+if (replayed) for (const s of eligible.filter(s => s.live && !replayable(s))) skipped.push({ scenario: s.id, reason: NOT_REPLAYABLE });
 let spent = 0;
 
 afterAll(async () => {
@@ -47,7 +51,7 @@ afterAll(async () => {
 });
 
 describe.skipIf(!enabled)("live harness gate", () => {
-  for (const scenario of gateScenarios.filter(s => s.live)) {
+  for (const scenario of played) {
     it(`${scenario.id} / ${backend ?? "unapproved"}`, async ctx => {
       const remaining = budget - spent;
       if (remaining <= 0) {
