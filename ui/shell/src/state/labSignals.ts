@@ -151,3 +151,6 @@ export const labRunCard = signal(false);
 
 /** A street, not a store (labs.street): Library › Apps as a street of shopfronts, approved apps on the high street (pages/library/Street.tsx). */
 export const labStreet = signal(false);
+
+/** The shell at phone widths (labs.phoneshell): under 520 px one pane at a time, Rooms and the sidebar as sheets, and a one-thumb fan of the focused pane's commands (state/phoneShell.ts). */
+export const labPhoneShell = signal(false);

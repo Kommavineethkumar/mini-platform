@@ -1492,10 +1492,10 @@ Companion's own command bar, so it lives in Remote's phone view (apps/remote, `M
   at the ends, Home and End jump; Escape closes and returns focus to the button. Reduced motion drops the fan's animation.
 - Defaults taken: three commands plus search (four stops, as in the hub); arc radius 168 px from 168° to 100°; a right thumb,
   floating, until the person changes it.
-- Not built: the shell at phone widths. "The bar knows the pane" computes the pane's own commands inside `Palette.tsx` and runs
-  them through that component's own state (its input forms, the risky-action second press, verb rows), so a fan in the shell
-  would need that run path lifted out of the palette first; it was not reusable cleanly as it stands, so no core lab was added.
-  Also not built: live-run controls (Pause/Stop) on the fan (they stay on the strip), ranking by what the person actually used,
+- The shell at phone widths, since built as its own core lab (`phoneshell`, see "The shell at phone widths" below): the run
+  path was lifted out of `Palette.tsx` into `frame/paneRun.ts`, and the shell now has its own fan of the focused pane's
+  commands, which runs through it. This Remote fan is unchanged and still follows the desktop from the phone.
+  Not built here: live-run controls (Pause/Stop) on the fan (they stay on the strip), ranking by what the person actually used,
   and a native host (Companion app) placement above the home indicator and Android three-button navigation. Not looked at on a
   real phone or in a running Mini.
 - Code: apps/remote/src/pocket.ts (commands, fan, arc points, arrow keys, search match, prefs), src/ui/Pocket.tsx (`Pocket`,
@@ -2152,3 +2152,62 @@ Same switch (`labs.baton`), still off by default; the Agent may do nothing new, 
   remembered view), Street.tsx (`StreetView`, the door), the `.street` / `.st-*` rules in library.css, the switch in index.tsx;
   Labs entry in ui/shell/src/state/labs.ts and labSignals.ts, search words in pages/settings/search.ts. Tests:
   pages/library/streetModel.test.ts, pages/tests/library.street.ui.test.ts, state/labs.ui.test.ts.
+
+## The shell at phone widths (`mobile.html#phone-shell`, "Phone-sized shell: a Room is the unit", with Pocket Mini's fan in the shell; core Labs `phoneshell`, off by default)
+
+- Switch: core `labs.phoneshell` (Settings › Labs › The shell at phone widths), off by default. Shell only: no Rust, no native
+  code, no new app, permission or action; the one thing kept is which hand, on this device (`localStorage`
+  `mini.phoneshell.hand`). With it off `phoneMode` is false at every width, so the panes, the pane switcher, the sidebar rule
+  and the overlays are exactly as before (tested at 390 px with it off, and at 520, 800 and 1366 px with it on).
+- The run path, lifted (`frame/paneRun.ts`, `frame/PaneField.tsx`): `runAction` (the run as the person through the host, and
+  what the toast says: done with the action's own message, waiting for approval with Review, the host's refusal, a failed call;
+  the bar's one undo and recent answers ride on it as before), `undoFromToast`, `planRun` (marks missing required fields,
+  waits for the second press for a pasted line and, when asked, for an action that sends data out or deletes, else runs),
+  `ownCommands` (the pane's own commands as the bar leads with them), `paneActions` (the same for a surface that is not the
+  palette: pins first, then most used, then catalog order, capped at the bar's 8), `fullAction` (the host's full row for a slim
+  one), and the confirm step's words (`confirmWhy`, `runsAsLine`). The form field is `FieldInput`, moved as it was. The palette
+  uses all of these with no change in behaviour: its test files (frame/palette*, 33 files, 313 tests) pass unchanged.
+- The mode (`state/phoneShell.ts` `phoneModeFor`, `phoneMode` in store.ts): the lab is on and the window is narrower than
+  `PHONE_BREAKPOINT`, 520 px. Rooms on a tablet starts at 640, so the two never meet; between them the shell is as it always
+  was. While it is on, `html[data-phone-shell]` lifts the kit's hit-target tokens to 44 px, as the tablet mode does.
+- One pane at a time (`frame/Panes.tsx`): always one pane, full width and height, in the room's order: its columns left to
+  right, then its dock, which in this mode is a step of its own and drawn alone when it is in front. Nothing is written back.
+  The strip above it (`PhoneStrip` in `frame/PhoneShell.tsx`, in the pane switcher's place and look, so frames skin it the same
+  way) holds Sidebar, Previous pane, the room's panes by name (the one in front reads "Notes · 1 of 2", named "Notes, pane 1 of
+  2"), Next pane and Rooms. The arrows, ← → on a pane's name, a two-finger swipe or one along the bottom edge (Rooms on a
+  tablet's `installSwipes`, so never on a field, a dialog, a grip or the sheet, never with a mouse) step to the neighbour and
+  focus it; the film stops at either end and says so. Escape on a pane's name opens Rooms (the mock's "Esc goes back to
+  Rooms").
+- Rooms and the sidebar as sheets: Rooms opens Rooms on a tablet's own sheet of room cards (`RoomsSheetMount` and
+  `openRoomsSheet` now serve either mode; its line says "Open one to go through its panes one at a time"); the sidebar is
+  always tucked away in the mode (`sidebarMode` is hidden, also for a pack whose narrow rule keeps the rail) and the Sidebar
+  button opens it as the existing sheet.
+- The commands fan (`PaneFanMount`, `PaneFan`): a round button at the bottom right, clear of the safe area and the keyboard
+  (`--bottom-inset`), named for the pane's app ("Commands for Notes"). Closed, it takes no focus and listens for no keys, so
+  an app's frame keeps the keyboard. Open, focus lands on the first stop; the fan is a named group of up to three of the pane's
+  own commands (`paneActions`) and then "All commands for Notes", which opens the bar (the palette, anchored over the pane when
+  the bar's lab is on) and puts the fan away. Each stop says what pressing it does ("Runs at once", "Asks once before it runs",
+  "Asks for details first"). Arrow keys go round the arc the way it bends, wrapping, Home and End jump; Escape backs out of a
+  form or confirm step, then closes and gives the button the focus. A command with a required field opens its form first (the
+  palette's fields); one that sends data out or deletes always waits for a second press on its own Run button, named as in the
+  palette ("Share the note sends data out of Mini through Notes. Run it?"); every run goes through `runAction`, so the host
+  decides and its answer is said. If the pane changes while it is open, it closes rather than change under the thumb. "Left
+  hand" in the fan moves the button to the bottom left and mirrors the arc. On Mini's own pages it offers only the bar.
+- Nothing new is allowed: the fan lists only actions the catalog lists for the pane's app, runs them as the palette does, and
+  asks for the second press on every risky action (the palette asks only with the bar's lab on), so it never skips a confirm.
+- Reduced motion: the stops, the panel and the scrim appear in place (`data-motion="reduced"` and the system setting). Every
+  colour, size, radius and shadow is a kit token, so light and dark both follow the theme.
+- Defaults taken: 520 px for the breakpoint (a large phone in portrait is 430; a small tablet in split view is about 500); the
+  fan's arc is Pocket Mini's (radius 190 px, 168° to 105°, four stops); a right thumb until the person changes it.
+- Not built, or not checked: the mock's home screen that opens to the Rooms miniature (here the shell opens to the room you
+  are in, and Rooms is a button away); the four-cell approval card as a native sheet over the pane and Cairn stones on room
+  cards; leaving out panes that need a computer (Terminal, Files) on a phone host; the iPhone left-edge back swipe and Android
+  system back to Rooms (needs a mobile host); pane swipes that start over an app's frame (the frame keeps its own touches, as
+  on a tablet); while the fan is closed its button sits under native pages (they are drawn above the shell), and while it is
+  open it holds the overlay so they show as pictures. Not yet looked at in a running Mini or on a real phone.
+- Code: ui/shell/src/frame/paneRun.ts and frame/PaneField.tsx (the lifted path, used by frame/Palette.tsx), state/phoneShell.ts
+  (pure), state/phoneShellStore.ts, frame/PhoneShell.tsx, frame/phoneShell.css; changes in state/store.ts (`phoneMode`,
+  `sidebarMode`), state/tabletRoomsStore.ts and frame/TabletRooms.tsx (the sheet in either mode), frame/Panes.tsx,
+  frame/FrameOverlays.tsx, frame/Frame.tsx; Labs entry in state/labs.ts, state/labSignals.ts, pages/settings/search.ts.
+  Tests: frame/paneRun.test.ts, state/phoneShell.test.ts, frame/phoneShell.ui.test.ts, state/labs.ui.test.ts, and every
+  frame/palette*.test.ts unchanged.
