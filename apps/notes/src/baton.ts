@@ -1,11 +1,16 @@
 // Baton (labs, core setting `labs.baton`; design hub moonshots.html, the grounded set): a note has one writer at a time,
 // and the person holds the baton while they type. An edit the Agent makes to the note open here while the person holds it
-// is held, not put under their cursor: Notes keeps it in this pane's memory, puts the person's text back in the note
+// is held, not put under their cursor: Notes keeps it beside the note on this device, puts the person's text back in the note
 // (the Agent's version stays in the note's History), and says how many are waiting. When the person stops typing for a
 // moment, or presses the marker, the held edits are rebased onto what they wrote since: the ones that still apply cleanly
 // are listed to take one by one or all at once, and the ones that now touch lines the person changed are shown as clashes
 // with both versions, never merged on their own. Handing the baton to the Agent is an explicit press; the Agent's edits
 // then go straight into the open note, and the person's first keystroke takes the baton back.
+//
+// The review is by lines, then by words: a held edit that shares a line with the person's change is laid in word by word
+// (a deterministic word diff, no model) when the two changed different words, and is a clash with both versions only when
+// both changed the same words. The held list is kept on this device beside the note (`held:<noteId>`, written only by the
+// open pane) until each edit is taken or dropped, so it survives a reload; History names the Agent's text it came from.
 //
 // Nothing here lets the Agent do anything it could not already do: it already writes notes through `notes.update.v1`.
 // Baton only holds and orders what it wrote. Pure logic only; App.tsx keeps the state and BatonPanel.tsx draws it.
@@ -33,11 +38,16 @@ export interface HeldEdit {
   start: number;
   end: number;
   lines: string[];
+  /** The Agent's whole text this change came from (what History keeps of it). */
+  after?: string;
 }
 
-/** One change as it stands against what the person wrote since: still clean (it can be taken as it is) or a clash. */
+/**
+ * One change as it stands against what the person wrote since: still clean (it can be taken as it is) or a clash. A clean
+ * change with `words` shares lines with the person's change: `insert` is those lines with both their words and the Agent's.
+ */
 export type Rebased =
-  | { kind: "clean"; id: string; at: number; remove: string[]; insert: string[] }
+  | { kind: "clean"; id: string; at: number; remove: string[]; insert: string[]; words?: true }
   | { kind: "clash"; id: string; at: number; mine: string[]; theirs: string[]; was: string[] };
 
 /** A change between two texts, by lines: base lines `[start, end)` became `lines`. */
@@ -47,17 +57,17 @@ export const linesOf = (text: string): string[] => text.split("\n");
 const sameLines = (a: readonly string[], b: readonly string[]): boolean => a.length === b.length && a.every((l, i) => l === b[i]);
 
 /**
- * The line changes that turn `before` into `after`, smallest first found by a longest-common-subsequence walk over the
- * lines both do not share at their start and end. Hunks never touch: at least one unchanged line sits between two.
+ * The changes that turn the items `a` into `b` (lines, or the words of a line), smallest first found by a
+ * longest-common-subsequence walk over the items both do not share at their start and end. Hunks never touch: at least
+ * one unchanged item sits between two.
  */
-export function lineHunks(before: string, after: string): Hunk[] {
-  if (before === after) return [];
-  const a = linesOf(before), b = linesOf(after);
+export function diffHunks(a: readonly string[], b: readonly string[]): Hunk[] {
   let p = 0;
   while (p < a.length && p < b.length && a[p] === b[p]) p++;
   let q = 0;
   while (q < a.length - p && q < b.length - p && a[a.length - 1 - q] === b[b.length - 1 - q]) q++;
   const am = a.slice(p, a.length - q), bm = b.slice(p, b.length - q);
+  if (!am.length && !bm.length) return [];
   if (!am.length || !bm.length || am.length * bm.length > DIFF_CELLS) return [{ start: p, end: p + am.length, lines: bm }];
   // lcs[i][j]: the longest common run of am[i..] and bm[j..], in one flat array.
   const w = bm.length + 1;
@@ -81,6 +91,11 @@ export function lineHunks(before: string, after: string): Hunk[] {
   return out;
 }
 
+/** The line changes that turn `before` into `after`. */
+export function lineHunks(before: string, after: string): Hunk[] {
+  return before === after ? [] : diffHunks(linesOf(before), linesOf(after));
+}
+
 /** How many lines a change touches: a rough size, to tell which base the Agent most likely wrote from. */
 const changeSize = (before: string, after: string): number => lineHunks(before, after).reduce((n, h) => n + (h.end - h.start) + h.lines.length, 0);
 
@@ -100,7 +115,7 @@ export function likelyBase(candidates: readonly string[], after: string): string
 
 /** The Agent's write of `after` over `before`, as held edits with ids from `nextId`. */
 export function heldFrom(before: string, after: string, nextId: () => string): HeldEdit[] {
-  return lineHunks(before, after).map((h) => ({ id: nextId(), before, ...h }));
+  return lineHunks(before, after).map((h) => ({ id: nextId(), before, ...h, after }));
 }
 
 /**
@@ -113,10 +128,54 @@ function meets(a: { start: number; end: number }, b: { start: number; end: numbe
   return a.start < b.end && b.start < a.end;
 }
 
+const sameHunk = (a: Hunk, b: Hunk): boolean => a.start === b.start && a.end === b.end && sameLines(a.lines, b.lines);
+
+/** A line's words, the spaces between them and each other mark, in order: joined, they are the line again. */
+const WORD = /\s+|[\p{L}\p{N}_]+(?:['’-][\p{L}\p{N}_]+)*|[^\s\p{L}\p{N}_]/gu;
+export const wordsOf = (line: string): string[] => line.match(WORD) ?? [];
+
+/**
+ * One line changed by both: the person's words and the Agent's laid together, word by word, or null when both changed
+ * the same words (or one added words right beside the other's change, where which comes first is the person's call).
+ * The same change made by both counts once.
+ */
+export function mergeLine(was: string, mine: string, theirs: string): string | null {
+  if (mine === theirs || was === theirs) return mine;
+  if (was === mine) return theirs;
+  const base = wordsOf(was);
+  const m = diffHunks(base, wordsOf(mine));
+  const all = [...m];
+  for (const t of diffHunks(base, wordsOf(theirs))) {
+    if (m.some((x) => sameHunk(x, t))) continue;
+    if (m.some((x) => meets(x, t))) return null;
+    all.push(t);
+  }
+  all.sort((x, y) => x.start - y.start || x.end - y.end);
+  let out = "", i = 0;
+  for (const h of all) { out += base.slice(i, h.start).join("") + h.lines.join(""); i = h.end; }
+  return out + base.slice(i).join("");
+}
+
+/**
+ * A stretch both changed, laid together line by line with `mergeLine`: only when neither added or removed a line there,
+ * so each line of the person's stands for the same line of the Agent's. Null when they cannot be laid together.
+ */
+export function mergeLines(was: readonly string[], mine: readonly string[], theirs: readonly string[]): string[] | null {
+  if (!was.length || mine.length !== was.length || theirs.length !== was.length) return null;
+  const out: string[] = [];
+  for (let k = 0; k < was.length; k++) {
+    const line = mergeLine(was[k] ?? "", mine[k] ?? "", theirs[k] ?? "");
+    if (line === null) return null;
+    out.push(line);
+  }
+  return out;
+}
+
 /**
  * Each held edit as it stands against `draft`, the person's latest text. An edit whose lines the person left alone is
- * clean, placed where those lines are now. One that meets a line the person changed is a clash, with the person's lines
- * and the Agent's for the same stretch. One that the note already says (the person wrote the same) is listed in `already`.
+ * clean, placed where those lines are now. One that meets a line the person changed is laid in word by word when the two
+ * changed different words of the same lines (clean, with `words`), and otherwise is a clash, with the person's lines and
+ * the Agent's for the same stretch. One that the note already says (the person wrote the same) is listed in `already`.
  */
 export function rebase(held: readonly HeldEdit[], draft: string): { items: Rebased[]; already: string[] } {
   const now = linesOf(draft);
@@ -147,7 +206,12 @@ export function rebase(held: readonly HeldEdit[], draft: string): { items: Rebas
     const mineLines = now.slice(at, at + (ce - cs) + grown);
     const theirs = [...base.slice(cs, h.start), ...h.lines, ...base.slice(h.end, ce)];
     if (sameLines(mineLines, theirs)) { already.push(h.id); continue; }
-    items.push({ kind: "clash", id: h.id, at, mine: mineLines, theirs, was: base.slice(cs, ce) });
+    const was = base.slice(cs, ce);
+    // The same lines, but maybe not the same words: laid in word by word when the two changed different words.
+    const merged = mergeLines(was, mineLines, theirs);
+    if (merged && sameLines(merged, mineLines)) { already.push(h.id); continue; }
+    if (merged) { items.push({ kind: "clean", id: h.id, at, remove: mineLines, insert: merged, words: true }); continue; }
+    items.push({ kind: "clash", id: h.id, at, mine: mineLines, theirs, was });
   }
   return { items, already };
 }
@@ -185,6 +249,64 @@ export const withoutIds = (held: readonly HeldEdit[], ids: readonly string[]): H
 /** Add a write's edits to what is held, keeping at most `cap` (the oldest go first). */
 export const holdMore = (held: readonly HeldEdit[], more: readonly HeldEdit[], cap = HELD_KEPT): HeldEdit[] => [...held, ...more].slice(-cap);
 
+// ---------------------------------------------------------------- the held list, kept on this device beside the note
+
+/** One key per note in Notes' own storage on this device, written only by the open pane; no action reads or writes it. */
+export const HELD_PREFIX = "held:";
+export const heldKey = (noteId: string): string => `${HELD_PREFIX}${noteId}`;
+/** The most a note's kept list may take in storage; past it the oldest edits are left out (History still has them). */
+export const HELD_STORED_BYTES = 512 * 1024;
+
+/** The held list as stored: each text once (`texts`), and each edit pointing into it. */
+export interface HeldStored {
+  v: 1;
+  texts: string[];
+  edits: { id: string; b: number; a?: number; start: number; end: number; lines: string[] }[];
+  /** The Agent's last write seen here, so the next one is measured from the right text after a reload. */
+  agentLast?: number;
+  at: number;
+}
+
+const byteSize = (v: unknown): number => new TextEncoder().encode(JSON.stringify(v)).length;
+
+/**
+ * The held list ready to keep, or null when there is nothing to keep (the key is then removed). The oldest edits are
+ * left out while it would be over `maxBytes`.
+ */
+export function packHeld(held: readonly HeldEdit[], agentLast: string | null, at = Date.now(), maxBytes = HELD_STORED_BYTES): HeldStored | null {
+  for (let from = Math.max(0, held.length - HELD_KEPT); from < held.length; from++) {
+    const texts: string[] = [];
+    const ix = (t: string): number => { const k = texts.indexOf(t); return k >= 0 ? k : texts.push(t) - 1; };
+    const edits = held.slice(from).map((h) => ({ id: h.id, b: ix(h.before), ...(h.after !== undefined ? { a: ix(h.after) } : {}), start: h.start, end: h.end, lines: [...h.lines] }));
+    const out: HeldStored = { v: 1, texts, edits, ...(agentLast !== null ? { agentLast: ix(agentLast) } : {}), at };
+    if (byteSize(out) <= maxBytes) return out;
+  }
+  return null;
+}
+
+const isIndex = (v: unknown, n: number): v is number => Number.isSafeInteger(v) && (v as number) >= 0 && (v as number) < n;
+const isLines = (v: unknown): v is string[] => Array.isArray(v) && v.every((l) => typeof l === "string");
+
+/** The held list read back from storage, or null when the value is not one. Edits that do not fit their text are left out. */
+export function unpackHeld(v: unknown): { held: HeldEdit[]; agentLast: string | null } | null {
+  const r = v as Partial<HeldStored> | null | undefined;
+  if (!r || typeof r !== "object" || r.v !== 1 || !isLines(r.texts) || !Array.isArray(r.edits)) return null;
+  const texts = r.texts;
+  const held: HeldEdit[] = [];
+  for (const e of r.edits.slice(-HELD_KEPT)) {
+    if (!e || typeof e !== "object" || typeof e.id !== "string" || !/^[\w-]{1,64}$/.test(e.id) || !isIndex(e.b, texts.length)) continue;
+    if (e.a !== undefined && !isIndex(e.a, texts.length)) continue;
+    const before = texts[e.b] ?? "";
+    if (!Number.isSafeInteger(e.start) || !Number.isSafeInteger(e.end) || e.start < 0 || e.start > e.end || e.end > linesOf(before).length || !isLines(e.lines)) continue;
+    if (held.some((h) => h.id === e.id)) continue;
+    held.push({ id: e.id, before, start: e.start, end: e.end, lines: [...e.lines], ...(e.a !== undefined ? { after: texts[e.a] ?? "" } : {}) });
+  }
+  return { held, agentLast: isIndex(r.agentLast, texts.length) ? texts[r.agentLast] ?? null : null };
+}
+
+/** The Agent's whole texts that still have an edit held: History names these "held, from the Agent". */
+export const heldTexts = (held: readonly HeldEdit[]): Set<string> => new Set(held.flatMap((h) => (h.after !== undefined ? [h.after] : [])));
+
 /** The lab's switch from the shell's `baton.state` command, or null when the input is not one. */
 export function batonSwitch(args: unknown): boolean | null {
   const on = (args as { on?: unknown } | null | undefined)?.on;
@@ -194,9 +316,9 @@ export function batonSwitch(args: unknown): boolean | null {
 /** What the marker says: how many of the Agent's edits wait. */
 export const markerWords = (n: number): string => `${n} Agent ${n === 1 ? "edit" : "edits"} waiting`;
 
-/** What the person is told when waiting edits stop waiting without their press (another note opened, or the lab turned off). */
+/** What the person is told when waiting edits leave the pane without their press (another note opened, or the lab turned off). */
 export const setAsideWords = (n: number): string =>
-  `${n} Agent ${n === 1 ? "edit was" : "edits were"} set aside, not put in. ${n === 1 ? "It is" : "They are"} in that note's History.`;
+  `${n} Agent ${n === 1 ? "edit was" : "edits were"} set aside, not put in. ${n === 1 ? "It waits" : "They wait"} with that note on this device, and ${n === 1 ? "is" : "are"} in its History.`;
 
 /** What the review says above its list, in plain words. */
 export function reviewWords(items: readonly Rebased[]): string {

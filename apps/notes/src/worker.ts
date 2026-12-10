@@ -4,6 +4,7 @@ import { defineWorker, indexedDocumentList, indexedSearchKeys } from "@mini/sdk/
 import type { DocumentOrder, WorkerCtx } from "@mini/sdk/worker";
 import { APP_ID, KEY_PREFIX, byAgent, stampWriter, type NoteSource, type NotesActions, type Note, REV_PREFIX, type Revision, type SearchHit, captureText, clampLimit, isTrashed, liveNotes, noteOrder, trashOrder, trashedNotes, pinnedWidget, recentWidget, newId, recordRevision, requireId, requireRevisionId, requireText, revisionView, searchNotes, searchRanker, sidebarEntries, sortNotes, titleOf, view, words, CHANGED_SINCE, undoCreate, undoRestore, undoText, undoTrash } from "./core";
 import { placeStateOf, spotKey } from "./place";
+import { heldKey } from "./baton";
 import { KIN_SOURCE_FIELD, kinSourceOf } from "@mini/types";
 
 /** Keys per `getMany`. A note holds up to 200k characters, so a batch stays a few MB at worst. */
@@ -351,6 +352,11 @@ async function forgetSpot(ctx: WorkerCtx, id: string) {
   try { await ctx.cap("storage.kv", "delete", { key: spotKey(id) }); } catch (e) { ctx.log("spot not removed", String((e as Error)?.message ?? e)); }
 }
 
+/** Baton (labs): a note deleted for good takes the Agent's edits its pane was holding with it. */
+async function forgetHeld(ctx: WorkerCtx, id: string) {
+  try { await ctx.cap("storage.kv", "delete", { key: heldKey(id) }); } catch (e) { ctx.log("held edits not removed", String((e as Error)?.message ?? e)); }
+}
+
 /** Keep Mini's sidebar showing the pinned notes. Never fails the action: the sidebar is a view, not the data. */
 async function publishPinned(ctx: WorkerCtx) {
   try {
@@ -478,7 +484,7 @@ export default defineWorker<NotesActions>({
         if (unsupported(e)) throw new Error("Update Mini before permanently deleting a reviewed note.");
         throw e;
       });
-      if (result?.swapped === true) await forgetSpot(ctx, id);
+      if (result?.swapped === true) { await forgetSpot(ctx, id); await forgetHeld(ctx, id); }
       return { deleted: result?.swapped === true };
     }
     if (input.permanent !== true) {
@@ -493,6 +499,7 @@ export default defineWorker<NotesActions>({
     try { await ctx.cap("storage.kv", input.expectedWorkspace === undefined ? "delete" : "deleteGuarded", { key: REV_PREFIX + id, expectedWorkspace: input.expectedWorkspace }); }
     catch (e) { ctx.log("revisions not removed", String((e as Error)?.message ?? e)); }
     await forgetSpot(ctx, id);
+    await forgetHeld(ctx, id);
     ctx.log("deleted", id);
     if (cur.pinned && !isTrashed(cur)) await publishPinned(ctx);
     return { deleted: true };

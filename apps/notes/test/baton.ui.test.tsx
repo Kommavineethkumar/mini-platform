@@ -12,7 +12,7 @@ const apiMocks = vi.hoisted(() => ({
   remove: vi.fn(), restore: vi.fn(), trash: vi.fn(async () => [] as unknown[]), revisions: vi.fn(async () => [] as unknown[]), restoreRevision: vi.fn(),
 }));
 vi.mock("../src/api", () => ({ api: apiMocks, explain: (e: unknown) => String((e as Error)?.message ?? e) }));
-const sdk = vi.hoisted(() => ({ listeners: new Map<string, Set<(e: unknown) => void>>(), stored: { value: undefined as unknown } }));
+const sdk = vi.hoisted(() => ({ listeners: new Map<string, Set<(e: unknown) => void>>(), stored: { value: undefined as unknown }, kept: new Map<string, unknown>() }));
 vi.mock("@mini/sdk", () => ({
   mini: {
     context: { workspace: "local:ws_1" }, settings: {}, view: { params: { noteId: "n_1" }, slot: "pane" },
@@ -23,7 +23,12 @@ vi.mock("@mini/sdk", () => ({
       return () => { set.delete(cb); };
     },
     handle: () => () => {}, sidebar: { on: () => () => {} }, ui: { setTitle: vi.fn(), toast: vi.fn(), openView: vi.fn() },
-    kv: { get: vi.fn(async () => sdk.stored.value), set: vi.fn(async () => {}), delete: vi.fn(async () => {}) },
+    // The note itself is `stored.value`; any other key (Baton's kept list, `held:<id>`) lives in `kept`.
+    kv: {
+      get: vi.fn(async (key: string) => (key.startsWith("note:") ? sdk.stored.value : sdk.kept.get(key))),
+      set: vi.fn(async (key: string, value: unknown) => { if (!key.startsWith("note:")) sdk.kept.set(key, value); }),
+      delete: vi.fn(async (key: string) => { sdk.kept.delete(key); }),
+    },
   },
 }));
 import { App } from "../src/App";
@@ -58,6 +63,7 @@ describe("Baton in Notes", () => {
     apiMocks.list.mockResolvedValue([PLAN]);
     apiMocks.update.mockClear();
     sdk.stored.value = undefined;
+    sdk.kept.clear();
     batonLab.set(true);
     await act(async () => { render(<App />, host); });
     await tick();
@@ -189,7 +195,7 @@ describe("Baton in Notes", () => {
     toast.mockClear();
     await act(async () => { batonLab.set(false); });
     await tick();
-    expect(toast).toHaveBeenCalledWith("1 Agent edit was set aside, not put in. It is in that note's History.");
+    expect(toast).toHaveBeenCalledWith("1 Agent edit was set aside, not put in. It waits with that note on this device, and is in its History.");
     expect(textarea().value).toBe(PLAN.text);
     expect(host.querySelector("[data-testid=baton-marker]")).toBeNull();
     expect(host.querySelector("[data-testid=baton-review]")).toBeNull();

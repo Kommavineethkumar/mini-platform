@@ -21,7 +21,7 @@ import { createLandings, createSources, landedEdit, landSeams, placeSeams, SEAM_
 import { SEAM_TAKE_MAX } from "@mini/types/seam";
 import type { BriefArrangement, BriefRoom, Section } from "./brief";
 import type { BriefEdit } from "./BriefPanel";
-import { BATON_PAUSE_MS, createBaton, heldFrom, holdMore, likelyBase, markerWords, rebase as batonRebase, setAsideWords, takeAllClean, takeItem, withoutIds, type HeldEdit, type Holder, type Rebased } from "./baton";
+import { BATON_PAUSE_MS, createBaton, heldFrom, heldKey, heldTexts, holdMore, likelyBase, markerWords, packHeld, rebase as batonRebase, setAsideWords, takeAllClean, takeItem, unpackHeld, withoutIds, type HeldEdit, type Holder, type Rebased } from "./baton";
 import { batonLab } from "./batonLab";
 import { BatonReview, BatonStrip } from "./BatonPanel";
 
@@ -528,7 +528,9 @@ export function App() {
     clearConflict();
     if (roomRef.current) rebase(id, n.text);
     batonBase.current = { id, saved: n.text, agentLast: null }; batonClear();
-    setDraft(n.text); const s: Sel = { kind: "note", id }; selRef.current = s; setSel(s); return true;
+    setDraft(n.text); const s: Sel = { kind: "note", id }; selRef.current = s; setSel(s);
+    void batonActs.current.load();
+    return true;
   }, [flush, upsert]);
 
   const renderedWorkspace = workspace.current;
@@ -1027,16 +1029,32 @@ export function App() {
   const [holder, setHolder] = useState<Holder>("you");
   const [held, paintHeld] = useState<HeldEdit[]>([]);
   const heldRef = useRef(held);
-  const setHeld = (next: HeldEdit[]) => { heldRef.current = next; paintHeld(next); };
+  /** The note whose kept list this pane has read back (or tried to): until then it writes none, so it cannot overwrite it. */
+  const batonLoaded = useRef<string | null>(null);
+  const batonKeeping = useRef<Promise<void>>(Promise.resolve());
+  /** Keep the held list beside the open note on this device, or remove it once nothing waits. Writes go one after another. */
+  const batonKeep = (next: readonly HeldEdit[]) => {
+    const id = batonBase.current?.id;
+    if (!id || batonLoaded.current !== id || store.current !== api || team) return;
+    const ws = workspace.current;
+    const kept = packHeld(next, batonBase.current?.agentLast ?? null);
+    batonKeeping.current = batonKeeping.current.then(async () => {
+      try { if (kept) await mini.kv.set(heldKey(id), kept, ws); else await mini.kv.delete(heldKey(id), ws); }
+      catch { /* not kept for a reload; the Agent's text is still in History */ }
+    });
+  };
+  const setHeld = (next: HeldEdit[]) => { heldRef.current = next; paintHeld(next); batonKeep(next); };
   const [batonReview, setBatonReview] = useState(false);
   /** The last take, for one Undo while the note still reads as it left it. */
   const [batonUndo, setBatonUndo] = useState<{ before: string; after: string; edits: HeldEdit[] } | null>(null);
   const batonPause = useRef<number>();
   const batonIds = useRef(0);
+  /** Ids stay unique across reloads: a kept list's ids came from an earlier pane. */
+  const batonTag = useRef(Date.now().toString(36));
   function batonClear() {
     // Edits that were waiting are not taken and not lost (History has the Agent's text), and the person hears so.
     if (heldRef.current.length) { const said = setAsideWords(heldRef.current.length); mini.ui.toast(said); announce(said); }
-    heldRef.current = []; paintHeld([]); setBatonReview(false); setBatonUndo(null);
+    heldRef.current = []; paintHeld([]); setBatonReview(false); setBatonUndo(null); batonLoaded.current = null;
     baton.current.reset(); setHolder("you");
     window.clearTimeout(batonPause.current);
   }
@@ -1057,7 +1075,27 @@ export function App() {
     window.clearTimeout(batonPause.current);
     batonPause.current = window.setTimeout(() => { if (heldRef.current.length && !baton.current.typing()) setBatonReview(true); }, BATON_PAUSE_MS);
   };
-  const batonActs = useRef({ check: async () => {} });
+  const batonActs = useRef({ check: async () => {}, load: async () => {} });
+  /** Read back what this pane held for the open note before a reload (or before the note was left), and show it. */
+  batonActs.current.load = async () => {
+    const open = selRef.current;
+    if (!batonHere() || open.kind !== "note" || batonLoaded.current === open.id) return;
+    const ws = workspace.current, id = open.id;
+    let v: unknown = null;
+    try { v = await mini.kv.get(heldKey(id), ws); } catch { v = null; }
+    const now = selRef.current;
+    if (ws !== workspace.current || now.kind !== "note" || now.id !== id || !batonHere() || batonLoaded.current === id) return;
+    if (batonBase.current?.id !== id) batonBase.current = { id, saved: draftRef.current, agentLast: null };
+    batonLoaded.current = id;
+    const got = unpackHeld(v);
+    if (!got?.held.length) { if (heldRef.current.length) batonKeep(heldRef.current); return; }
+    if (batonBase.current.agentLast === null) batonBase.current.agentLast = got.agentLast;
+    // An Agent write held while this was being read joins the kept ones, newest last.
+    const fresh = heldRef.current.filter((h) => !got.held.some((k) => k.id === h.id));
+    setHeld(holdMore(got.held, fresh));
+    announce(`${markerWords(heldRef.current.length)}.`);
+    if (!baton.current.typing()) setBatonReview(true); else batonAfterPause();
+  };
   batonActs.current.check = async () => {
     if (!batonHere()) return;
     const open = selRef.current;
@@ -1086,7 +1124,7 @@ export function App() {
       announce("The Agent changed this note.");
       return;
     }
-    setHeld(holdMore(heldRef.current, heldFrom(before, text, () => `b${++batonIds.current}`)));
+    setHeld(holdMore(heldRef.current, heldFrom(before, text, () => `b${batonTag.current}_${++batonIds.current}`)));
     // Held, not applied: the person's text goes back into the note now. The Agent's version is kept in History by the worker.
     pending.current = draftRef.current; window.clearTimeout(timer.current); void runSave();
     announce(`${markerWords(heldRef.current.length)}.`);
@@ -1104,6 +1142,8 @@ export function App() {
     void batonActs.current.check();
     return () => { off(); window.removeEventListener("focus", onFocus); window.clearTimeout(batonPause.current); };
   }, [batonOn]);
+  const batonNote = sel.kind === "note" ? sel.id : null;
+  useEffect(() => { if (batonOn && batonNote) void batonActs.current.load(); }, [batonOn, batonNote]);
   const batonItems = useMemo<Rebased[]>(() => {
     if (!batonOn || !held.length || !batonReview) return [];
     return batonRebase(held, draft).items;
@@ -1459,7 +1499,9 @@ export function App() {
     } catch (e) { if (sameNote()) setError(explain(e)); }
     finally { restoringRevision.current = false; setRestoring(false); }
   };
-  const timeline = useMemo(() => revisionTimeline(revisions ?? [], { text: draft, updatedAt: current?.updatedAt ?? Date.now() }), [revisions, draft, current?.updatedAt]);
+  // Baton (labs): a version that is an Agent's write still held here says so ("held, from the Agent").
+  const heldNamed = useMemo(() => (batonOn ? heldTexts(held) : undefined), [batonOn, held]);
+  const timeline = useMemo(() => revisionTimeline(revisions ?? [], { text: draft, updatedAt: current?.updatedAt ?? Date.now() }, heldNamed), [revisions, draft, current?.updatedAt, heldNamed]);
   const previewing = historyOpen ? revisions?.find((r) => r.id === revSel) : undefined;
 
   const keyActs = useRef({ startNew, flush, setMode });
