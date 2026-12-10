@@ -1,6 +1,6 @@
 //! Slack over Socket Mode: direct messages with the bot, no public URL.
 //!
-//! Web API calls (`auth.test`, `apps.connections.open`, `chat.postMessage`) carry their token in the
+//! Web API calls (`auth.test`, `apps.connections.open`, `chat.postMessage`, `reactions.add`) carry their token in the
 //! `Authorization` header. The socket's address carries a one-use ticket, so no error built here repeats an
 //! address, and nothing Slack said is repeated unless it is shaped like one of its error codes.
 //!
@@ -15,7 +15,8 @@
 //! get to is sent again, and its `message_id` is the same each time, so the engine drops the repeat.
 //! Every other envelope is acknowledged at once.
 use super::adapter::{
-    credential, Batch, BoxFut, ChannelAdapter, ChannelError, CredentialField, Identity, Inbound, Sender, MAX_RETRY_AFTER,
+    credential, Attachment, AttachmentKind, Batch, BoxFut, ChannelAdapter, ChannelError, CredentialField, Identity, Inbound, Sender,
+    MAX_RETRY_AFTER,
 };
 use futures_util::{SinkExt, StreamExt};
 use serde_json::{json, Value};
@@ -35,6 +36,9 @@ const BASE: &str = "https://slack.com/api";
 const AUTH_TEST: &str = "auth.test";
 const OPEN: &str = "apps.connections.open";
 const POST_MESSAGE: &str = "chat.postMessage";
+const ADD_REACTION: &str = "reactions.add";
+/// Slack's name for [`super::adapter::RECEIVED_EMOJI`]: it takes names, not the character.
+const RECEIVED_REACTION: &str = "eyes";
 
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(10);
 /// Everything a poll does before it starts waiting: who the bot is, the socket's address, the socket.
@@ -50,6 +54,8 @@ const MAX_WAITING: usize = 256;
 /// Envelopes are small; nothing Slack sends for a direct message comes near this.
 const MAX_FRAME_BYTES: usize = 1 << 20;
 const MAX_ERROR_CODE_CHARS: usize = 64;
+/// The longest file id taken from an event. Slack's are about a dozen characters.
+const MAX_FILE_ID_CHARS: usize = 64;
 
 const SOCKET_CLOSED: &str = "the Slack Socket Mode connection closed";
 const SOCKET_OFF: &str = "Socket Mode is switched off for the Slack app";
@@ -70,7 +76,7 @@ const FIELDS: &[CredentialField] = &[
 const SETUP_HELP: &str = "\
 Create an app at api.slack.com/apps (From scratch).
 Socket Mode: turn it on, and create the app-level token it offers with the connections:write scope.
-OAuth & Permissions: add the bot scopes im:history and chat:write.
+OAuth & Permissions: add the bot scopes im:history, chat:write and reactions:write.
 Event Subscriptions: turn on, and under bot events subscribe to message.im.
 App Home: turn on the Messages tab and allow people to send messages from it.
 Install the app to your workspace, then copy the Bot User OAuth Token.
@@ -243,7 +249,7 @@ impl Slack {
             ) => ChannelError::Unauthorized,
             Some("ratelimited" | "rate_limited") => limited(),
             // Only what is shaped like one of Slack's codes is repeated: nothing else could hold a token.
-            Some(code) if is_error_code(code) => ChannelError::Transient(format!("Slack {method} failed: {code}")),
+            Some(code) if is_error_code(code) => refused(method, code),
             _ => ChannelError::Transient(format!("Slack {method} failed")),
         })
     }
@@ -416,13 +422,27 @@ fn read_frame(text: &str, me: &Me) -> Frame {
     }
 }
 
-/// A new text message a person sent the bot directly; anything else is skipped.
+/// A new message a person sent the bot directly, with text or with files; anything else is skipped.
+///
+/// A message that shares files has the subtype `file_share`, and is the one subtype admitted: every other
+/// (an edit, a deletion, a bot's, someone joining) is not a new message from a person. Its text is the
+/// files' caption and may be empty; a message without files must have text.
 fn inbound(event: &Value, me: &Me) -> Option<Inbound> {
     let text = |key: &str| event[key].as_str().filter(|value| !value.is_empty());
-    let new_message = event["type"] == "message" && event["channel_type"] == "im" && event["subtype"].is_null();
+    let shares_files = event["subtype"] == "file_share";
+    let new_message = event["type"] == "message" && event["channel_type"] == "im" && (event["subtype"].is_null() || shares_files);
     if !new_message || !event["bot_id"].is_null() {
         return None;
     }
+    let attachments = files(&event["files"])?;
+    if shares_files && attachments.is_empty() {
+        return None;
+    }
+    let said = match text("text") {
+        Some(said) => unescape(said),
+        None if attachments.is_empty() => return None,
+        None => String::new(),
+    };
     let (user, channel, ts) = (text("user")?, text("channel")?, text("ts")?);
     if user == me.user {
         return None;
@@ -437,10 +457,41 @@ fn inbound(event: &Value, me: &Me) -> Option<Inbound> {
         chat_id: channel.to_owned(),
         private: true,
         sender: Sender { id, ..Default::default() },
-        text: unescape(text("text")?),
+        text: said,
         sent_at_ms: sent_at_ms(ts),
-        ..Default::default()
+        attachments,
     })
+}
+
+/// The files of a message event, or `None` when it has some that cannot be named.
+///
+/// What is kept of a file is Slack's id for it (`F0RDC39U1`), never an address: `files.info` with the bot
+/// token (scope `files:read`) turns the id into `url_private_download`, which is fetched with the same
+/// token in the `Authorization` header. A file from another workspace comes with its id and nothing else.
+fn files(listed: &Value) -> Option<Vec<Attachment>> {
+    if listed.is_null() {
+        return Some(Vec::new());
+    }
+    let text = |file: &Value, key: &str| file[key].as_str().filter(|value| !value.is_empty()).map(str::to_owned);
+    listed
+        .as_array()?
+        .iter()
+        .map(|file| {
+            let id = text(file, "id").filter(|id| is_file_id(id))?;
+            let mime = text(file, "mimetype");
+            Some(Attachment {
+                kind: mime.as_deref().map_or(AttachmentKind::File, AttachmentKind::from_mime),
+                name: text(file, "name"),
+                mime,
+                size: file["size"].as_u64(),
+                id,
+            })
+        })
+        .collect()
+}
+
+fn is_file_id(id: &str) -> bool {
+    id.len() <= MAX_FILE_ID_CHARS && id.bytes().all(|byte| byte.is_ascii_uppercase() || byte.is_ascii_digit())
 }
 
 /// A Slack `ts` (`seconds.microseconds`) as epoch milliseconds.
@@ -467,6 +518,11 @@ fn unescape(text: &str) -> String {
 fn is_error_code(code: &str) -> bool {
     let plain = |byte: u8| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'_';
     !code.is_empty() && code.len() <= MAX_ERROR_CODE_CHARS && code.bytes().all(plain)
+}
+
+/// Slack answered `ok: false` with `code`, which [`is_error_code`] has passed.
+fn refused(method: &str, code: &str) -> ChannelError {
+    ChannelError::Transient(format!("Slack {method} failed: {code}"))
 }
 
 fn unexpected(method: &str) -> ChannelError {
@@ -574,6 +630,26 @@ impl ChannelAdapter for Slack {
         })
     }
 
+    /// The `eyes` reaction on the message, which needs the bot scope `reactions:write`. An app installed
+    /// without it (before Mini asked for it) is refused with `missing_scope`: that is not an error worth
+    /// anyone's attention, and neither is a reaction that is already there.
+    fn received<'a>(&'a self, token: &'a str, chat_id: &'a str, message_id: &'a str) -> BoxFut<'a, ()> {
+        Box::pin(async move {
+            let keys = Keys::read(token)?;
+            // `inbound` made the id as `<channel>:<ts>`; one of another chat is not reacted to.
+            let ts = message_id
+                .strip_prefix(chat_id)
+                .and_then(|rest| rest.strip_prefix(':'))
+                .filter(|ts| sent_at_ms(ts).is_some())
+                .ok_or_else(|| ChannelError::Transient("not a Slack message id".into()))?;
+            let body = json!({ "channel": chat_id, "timestamp": ts, "name": RECEIVED_REACTION });
+            match self.call(ADD_REACTION, &keys.bot, Some(body)).await {
+                Err(quiet) if quiet == refused(ADD_REACTION, "missing_scope") || quiet == refused(ADD_REACTION, "already_reacted") => Ok(()),
+                other => other.map(drop),
+            }
+        })
+    }
+
     /// Slack has no "is typing" for an app over the Web API.
     fn typing<'a>(&'a self, _token: &'a str, _chat_id: &'a str) -> BoxFut<'a, ()> {
         Box::pin(async { Ok(()) })
@@ -612,6 +688,7 @@ mod tests {
     const OPEN: &str = "apps.connections.open";
     const AUTH: &str = "auth.test";
     const POST: &str = "chat.postMessage";
+    const REACT: &str = "reactions.add";
 
     fn token() -> String {
         json!({ "appToken": APP, "botToken": BOT }).to_string()
@@ -889,7 +966,7 @@ mod tests {
         assert!(fields[0].help.contains("xapp-") && fields[0].help.contains("connections:write"));
         assert!(fields[1].help.contains("xoxb-"));
         let help = slack.setup_help();
-        for needed in ["api.slack.com/apps", "Socket Mode", "connections:write", "im:history", "chat:write", "message.im", "Messages"] {
+        for needed in ["api.slack.com/apps", "Socket Mode", "connections:write", "im:history", "chat:write", "reactions:write", "message.im", "Messages"] {
             assert!(help.contains(needed), "{needed} missing from the setup help");
         }
         // Only the scopes the code needs.
@@ -1023,6 +1100,20 @@ mod tests {
             with("bot_id", json!("B2")),
             with("subtype", json!("message_changed")),
             with("subtype", json!("bot_message")),
+            with("subtype", json!("channel_join")),
+            with("subtype", json!("thread_broadcast")),
+            // Said to share a file, and has none Mini can name.
+            with("subtype", json!("file_share")),
+            {
+                let mut event = with("subtype", json!("file_share"));
+                event["files"] = json!([{ "id": "../files.info", "name": "x" }]);
+                event
+            },
+            {
+                let mut event = with("subtype", json!("file_share"));
+                event["files"] = json!("F1");
+                event
+            },
             // The bot's own.
             im("UBOT", "no", ts),
             // Not readable as a message.
@@ -1286,6 +1377,97 @@ mod tests {
         );
         // Sending opens no socket and needs no session.
         assert!(fake.calls(OPEN).is_empty());
+    }
+
+    #[tokio::test]
+    async fn received_adds_the_eyes_reaction_to_the_message() {
+        let fake = Fake::new();
+        fake.reply(REACT, json!({ "ok": true }));
+        let slack = fake.serve().await;
+        // The bridge hands back the `message_id` the adapter made: `<channel>:<ts>`.
+        assert_eq!(slack.received(&token(), "D1", "D1:1700000000.000100").await, Ok(()));
+        assert_eq!(fake.calls(REACT), vec![(format!("Bearer {BOT}"), json!({ "channel": "D1", "timestamp": "1700000000.000100", "name": "eyes" }))]);
+        assert!(fake.calls(OPEN).is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_reaction_without_the_scope_or_already_there_fails_quietly() {
+        let fake = Fake::new();
+        let slack = fake.serve().await;
+        // An app installed before `reactions:write` was asked for: the mark is simply not shown.
+        for code in ["missing_scope", "already_reacted"] {
+            fake.reply(REACT, json!({ "ok": false, "error": code, "needed": "reactions:write", "provided": "im:history,chat:write" }));
+            assert_eq!(slack.received(&token(), "D1", "D1:1700000000.000100").await, Ok(()), "{code}");
+        }
+        // Anything else is an error for the bridge to drop, and names no token.
+        fake.fail(REACT, "message_not_found");
+        let error = slack.received(&token(), "D1", "D1:1700000000.000100").await.unwrap_err();
+        assert_eq!(error, ChannelError::Transient("Slack reactions.add failed: message_not_found".into()));
+        fake.fail(REACT, BOT);
+        assert_no_secret(&slack.received(&token(), "D1", "D1:1700000000.000100").await.unwrap_err());
+    }
+
+    #[tokio::test]
+    async fn received_asks_nothing_for_an_id_that_is_not_one_of_the_chats() {
+        let fake = Fake::new();
+        let slack = fake.serve().await;
+        for id in ["1700000000.000100", "D2:1700000000.000100", "D1:", "D1:yesterday", "D1:17.5/../x", ""] {
+            assert!(matches!(slack.received(&token(), "D1", id).await, Err(ChannelError::Transient(_))), "{id}");
+        }
+        assert!(fake.calls.lock().unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_shared_file_is_one_message_with_its_attachments_and_its_caption() {
+        let fake = Fake::new();
+        let slack = fake.serve().await;
+        let private = "https://files.slack.com/files-pri/THOME-F0RDC39U1/cat.png";
+        let mut shared = im("UADA", "what is this &amp; why?", "1700000000.000100");
+        shared["subtype"] = json!("file_share");
+        shared["upload"] = json!(true);
+        shared["files"] = json!([
+            { "id": "F0RDC39U1", "name": "cat.png", "title": "cat", "mimetype": "image/png", "filetype": "png", "size": 2048, "url_private": private, "url_private_download": private },
+            { "id": "F0RDC39U2", "name": "memo.m4a", "mimetype": "audio/mp4", "size": 512, "url_private": private },
+            { "id": "F0RDC39U3", "name": "clip.mp4", "mimetype": "video/mp4", "size": 9000 },
+            { "id": "F0RDC39U4", "name": "notes.pdf", "mimetype": "application/pdf", "size": 12 },
+            // A file from another workspace: Slack says only that it exists.
+            { "id": "F0RDC39U5", "file_access": "check_file_info" },
+        ]);
+        // A file with nothing said about it.
+        let mut bare = im("UADA", "", "1700000001.000100");
+        bare["subtype"] = json!("file_share");
+        bare["files"] = json!([{ "id": "F0RDC39U6", "name": "a.txt", "mimetype": "text/plain", "size": 7 }]);
+        let (batch, _peer) = poll_while(&slack, &fake, |peer| {
+            peer.say(envelope("file-1", shared));
+            peer.say(envelope("file-2", bare));
+        })
+        .await;
+        let mut messages = batch.unwrap().messages;
+        while messages.len() < 2 {
+            messages.extend(poll(&slack, &token()).await.unwrap().messages);
+        }
+        let file = |kind, name: &str, mime: &str, size, id: &str| Attachment {
+            kind,
+            name: Some(name.into()),
+            mime: Some(mime.into()),
+            size: Some(size),
+            id: id.into(),
+        };
+        assert_eq!(messages[0], Inbound {
+            text: "what is this & why?".into(),
+            attachments: vec![
+                file(AttachmentKind::Image, "cat.png", "image/png", 2048, "F0RDC39U1"),
+                file(AttachmentKind::Audio, "memo.m4a", "audio/mp4", 512, "F0RDC39U2"),
+                file(AttachmentKind::Video, "clip.mp4", "video/mp4", 9000, "F0RDC39U3"),
+                file(AttachmentKind::File, "notes.pdf", "application/pdf", 12, "F0RDC39U4"),
+                Attachment { id: "F0RDC39U5".into(), ..Default::default() },
+            ],
+            ..hi()
+        });
+        assert_eq!((messages[1].message_id.as_str(), messages[1].text.as_str()), ("D1:1700000001.000100", ""));
+        assert_eq!(messages[1].attachments, [file(AttachmentKind::File, "a.txt", "text/plain", 7, "F0RDC39U6")]);
+        // The address a file is served from is kept nowhere: only Slack's id for it is.
+        assert!(!format!("{messages:?}").contains("files.slack.com"));
     }
 
     #[tokio::test]
