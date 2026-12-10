@@ -93,3 +93,48 @@ server.listen(port, "127.0.0.1", () => console.log("Mini host running"));
     await rm(root, { recursive: true, force: true });
   }
 });
+
+test("an unconfirmed fixture restart stops only that child and keeps the profile available for retry", { skip: process.platform === "win32", timeout: 8000 }, async () => {
+  const root = await mkdtemp(join(tmpdir(), "mini-runner-restart-test-"));
+  const originalTmp = process.env.TMPDIR;
+  const originalShots = process.env.MINI_SHOTS;
+  let host;
+  try {
+    process.env.TMPDIR = root;
+    process.env.MINI_SHOTS = join(root, "shots");
+    const { startRealHost } = await import("./lib.mjs");
+    const fixture = join(root, "restart-token.mjs");
+    await writeFile(fixture, `#!/usr/bin/env node
+import { readFileSync, writeFileSync } from "node:fs";
+import { createServer } from "node:http";
+import { join } from "node:path";
+const arg = (name) => process.argv[process.argv.indexOf(name) + 1];
+const profileMarker = join(arg("--profile"), "fixture-restart-count");
+let count = 1;
+try { count += Number(readFileSync(profileMarker, "utf8")); } catch {}
+writeFileSync(profileMarker, String(count));
+createServer((req, res) => {
+  res.setHeader("content-type", "application/json");
+  if (req.url === "/api/v1/dev/shell-token") return res.end(JSON.stringify(count === 2 ? {} : { token: "fixture-" + count }));
+  res.end(JSON.stringify({ id: "workspace" }));
+}).listen(Number(arg("--port")), "127.0.0.1", () => console.log("Mini host running"));
+`, { mode: 0o700 });
+    host = await startRealHost(fixture, root);
+    const retained = join(host.workspace, "keep.txt");
+    await writeFile(retained, "fixture workspace");
+    assert.equal(host.shellToken, "fixture-1");
+    await assert.rejects(host.restart(), /did not return a valid test token/);
+    await assert.rejects(fetch(host.url, { signal: AbortSignal.timeout(500) }));
+    assert.equal(await readFile(retained, "utf8"), "fixture workspace");
+    assert.equal(host.shellToken, undefined);
+    assert.equal((await host.restart()).shellToken, "fixture-3");
+    assert.equal(await readFile(retained, "utf8"), "fixture workspace");
+  } finally {
+    try { if (host) { await host.stop(); await host.close(); } }
+    finally {
+      if (originalTmp === undefined) delete process.env.TMPDIR; else process.env.TMPDIR = originalTmp;
+      if (originalShots === undefined) delete process.env.MINI_SHOTS; else process.env.MINI_SHOTS = originalShots;
+      await rm(root, { recursive: true, force: true });
+    }
+  }
+});

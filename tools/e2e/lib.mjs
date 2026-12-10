@@ -106,7 +106,16 @@ export async function startRealHost(binary, packageDir = resolve(here, "../../pa
     restart: async () => {
       await end();
       if (!exited()) throw new Error(`restart refused: the previous mini serve (pid ${proc.pid}) is still running`);
-      token = await launch(); host.shellToken = token; return host;
+      token = host.shellToken = undefined;
+      try {
+        token = await launch();
+        host.shellToken = token;
+        return host;
+      } catch (error) {
+        // The disposable profile is still useful, but this child never finished restarting.
+        if (proc?.pid && !exited()) await end();
+        throw error;
+      }
     },
   };
   return host;
