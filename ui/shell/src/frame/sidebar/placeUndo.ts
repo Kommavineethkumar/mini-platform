@@ -45,6 +45,8 @@ export function offerPlaceUndo(e: SbEntry, action: string, answer: unknown, name
   toast(words, {
     action: "Undo", ttl: PLACE_GIVEN_UNDO_MS, icon: "history", undo: true,
     onAction: () => {
+      // Switched off since the toast came up: the lab sends nothing more, so the place stays given up.
+      if (!labGravity.peek()) return;
       void sidebarCommand(e, "action", { action: undo }).then((res) => {
         if (res !== null) announce(`${quote(name ?? placeAway(e)?.place ?? e.title)} is a place again.`);
       });

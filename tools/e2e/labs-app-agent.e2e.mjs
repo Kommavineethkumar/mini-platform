@@ -440,8 +440,9 @@ try {
     }
   });
   const t = { planned, assert, AGENT, host, model, browser, page, agent, frameSel, api, agentSettings, until, delay, trace, text, check: pictured, snap, watch, quiet, openShell, openAgent, openLabs, labSwitch, setLab, labReads, say, newChat, idle };
-  for (const lab of ["zoom", "replay", "stain", "stream", "notebook", "wakelater"]) {
-    if (!wanted(lab)) continue;
+  // "stainamount" (Stain's money amounts) configures the same two test servers as "stain", so it runs only when asked for.
+  for (const lab of ["zoom", "replay", "stain", "stream", "notebook", "wakelater", "stainamount"]) {
+    if (lab === "stainamount" ? !only?.includes(lab) : !wanted(lab)) continue;
     const mod = await import(`./labs-app-agent/${lab}.mjs`);
     await mod.default(t);
   }

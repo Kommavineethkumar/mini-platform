@@ -46,13 +46,32 @@ export function placeName(t: Tab): string {
   return cut(h.title.trim() || hostOf(h.url) || h.url, 60);
 }
 
+/**
+ * The place a title would be if it is an address rather than a name: an engine names a page that is still loading by its
+ * address ("example.com/fares"), and may say so before it says the tab has moved there. Undefined for a title in words.
+ */
+function addressTitle(title: string): string | undefined {
+  const raw = title.trim();
+  if (!raw || /\s/.test(raw)) return undefined;
+  const schemed = /^https?:\/\//i.test(raw);
+  if (!schemed && !/^[a-z0-9.-]+(:\d+)?(\/|$)/.test(raw)) return undefined;
+  try {
+    const u = new URL(schemed ? raw : `http://${raw}`);
+    if (!u.port && !u.hostname.includes(".") && u.hostname !== "localhost") return undefined;
+    return placeKey(u.href);
+  } catch {
+    return undefined;
+  }
+}
+
 /** The place for a tab that is on the page it should keep. */
 const here = (t: Tab): NonNullable<Tab["home"]> => ({ url: t.url, title: cut(t.title, MAX_TITLE) });
 
 /**
  * Keep one tab's place true to its pin: a pinned tab without one takes the page it is on (just pinned, reopened pinned,
  * dragged among the pinned, or saved before places existed); an unpinned, private or agent tab keeps none; and while the
- * tab is at its place, the place takes the page's title once it has one (pinned while the page was still loading).
+ * tab is at its place, the place takes the page's title once it has one (pinned while the page was still loading), though
+ * never the address of another page.
  */
 export function settleHome(t: Tab): Tab {
   if (!placeable(t)) {
@@ -63,8 +82,11 @@ export function settleHome(t: Tab): Tab {
   }
   if (!t.home) return { ...t, home: here(t) };
   const title = cut(t.title, MAX_TITLE);
-  if (title && title !== t.home.title && samePlace(t.url, t.home.url)) return { ...t, home: { ...t.home, title } };
-  return t;
+  if (!title || title === t.home.title || !samePlace(t.url, t.home.url)) return t;
+  // Another page's address as the title is the next page loading, not this place's name.
+  const address = addressTitle(t.title);
+  if (address !== undefined && address !== placeKey(t.home.url)) return t;
+  return { ...t, home: { ...t.home, title } };
 }
 
 /** `settleHome` over every tab; the same state object back when nothing changed. */
