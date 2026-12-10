@@ -3617,3 +3617,41 @@ Same switch (`labs.baton`), still off by default; the Agent may do nothing new, 
   step it stopped at instead. A sub-agent's own steps are not looked into (a stopped delegate does not by itself drop
   "safely"). The Tasks list's Recent rows have no card (a run summary does not carry the reason or steps); open the chat or
   the trace. The run page header keeps inline buttons rather than the row menu. Not looked at in a running Mini window.
+
+## Flows ONB-15 and SHL-22: Replay the welcome tour, and Restore default layout with a confirm (`start.html#flow=ONB-15`, `shell.html#flow=SHL-22`; on by default, no Labs entry)
+
+- What was there on main: Settings › General › Welcome tour had a "Replay" button that opened first-time setup again (the
+  onboarding page, with its questions); there was no tour of its own. "Restore default layout" and "Undo layout change"
+  were palette commands; Restore acted at once and its toast's Undo was the only way back.
+- Built: (1) Replay tour. The row now reads "A short walk through the sidebar, palette and agent, in first run's steps.
+  Nothing is changed or reinstalled." with a "Replay tour" button, and the palette lists "Replay tour". Both start a tour
+  over the shell as it is: one card per step of a first run on the personal path (welcome, workspace, team, engine, apps,
+  model, taken from `FLOWS.me` so the two cannot drift apart), each saying what that step set and where it lives now, with
+  a ring round the part of the shell it is about when that part is on screen (the command bar's button, the workspace
+  name, the sidebar's apps, the agent's button). "Tour · 2 of 6", Close, Back, Next and Done; Escape or Close ends it at
+  any step. It asks none of first run's questions, has no fields, saves nothing (no setting, no first-run progress, no
+  onboarded flag, no layout change, nothing installed), and ends where it began, with focus back on what had it.
+  First-time setup itself is still in the palette as "Welcome to Mini". (2) In the palette, "Restore default layout" now
+  asks one line first: "Put the panes back to the default? Undo stays in the toast.", with Restore and Back (Escape backs
+  out of the line, as for every confirm step in the bar). Restore runs the same restore as before, toast and Undo
+  included. With the panes already the default there is nothing to ask and it says so as before; a palette in its own
+  window, which cannot see the main window's panes, always asks. "Undo layout change" runs at once, as before. The
+  window menu's command by name is unchanged (it acts at once, the toast's Undo still the way back).
+- On by default: both parts fully work in the shell, need nothing from the Rust host, send nothing off the device and give
+  the agent nothing new (the tour only shows cards; the confirm only adds a question in front of an existing command).
+- Code: ui/shell/src/state/welcomeTour.ts (`TOUR_CARDS`, `TOUR_STEPS`, `moveTour`, `startTour`, `stepTour`),
+  frame/WelcomeTour.tsx + welcomeTour.css (the card and ring, held over native pages), frame/tourCommands.ts (palette
+  "Replay tour", registered in commands.ts), frame/FrameOverlays.tsx (mount), pages/settings/General.tsx (the row);
+  frame/paneCommands.ts (`COMMAND_QUESTIONS`, `commandQuestion`), state/store.ts (`layoutIsDefault`), frame/Palette.tsx
+  (the ask step takes a command's own question and button, with no "Run it?").
+- Tests: state/welcomeTour.test.ts (steps equal first run's, no questions, moves, nothing stored, focus back),
+  frame/welcomeTour.ui.test.ts (the Settings row starts it in place with no navigation and no save, Next/Back through every
+  step, Done, Escape and Close at any step, the ring, the palette command), frame/restoreAsk.ui.test.ts (the line, Restore
+  and the toast's Undo, Back, Escape, Undo layout change at once, nothing to ask at the default; bar lab on and off),
+  frame/paneCommands.ui.test.ts (`commandQuestion`), frame/palette.preview.ui.test.ts (Return now asks, Restore commits),
+  frame/popups.audit.test.ts (the tour's card registered for occlusion).
+- Left: the mock's toast "Starting the tour. Nothing will be reinstalled." is said on the card instead ("Nothing is changed
+  or reinstalled by this tour."). The org and portal paths' extra first-run steps (account, managed, portal) are not
+  toured; the tour follows the personal path. The card sits at the foot of the window rather than beside what it points
+  at. The mock's layout-history list (last 4 changes) and Redo in the toast are not part of this. Not looked at in a
+  running Mini window.

@@ -50,6 +50,7 @@ import { isPinned, launcherApps, togglePin } from "../state/launcher";
 import { occlude } from "../state/occlusion";
 import { useFittingPlaceholder, useScrollCue, useVScrollCue } from "./paletteFit";
 import { paletteCommands, runCommand } from "./commands";
+import { commandQuestion } from "./paneCommands";
 import { focusFrontView, focusOrigin, returnFocus } from "./focusReturn";
 import { calculate, type CalcResult } from "../state/calc";
 import { matchQuicklinks, parseQuicklinks, QUICKLINKS_KEY, type Quicklink, type QuicklinkMatch } from "../state/quicklinks";
@@ -479,7 +480,9 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
   // A row that is not an action's form but still asks once before it runs (SRC-06): a command of Mini's own or a system
   // command the shell marks as throwing something away, a quick verb or a hit's own Run whose action sends data out or
   // deletes. `go` is exactly what the first press would have done; only the confirm step's own press calls it.
-  const [ask, setAsk] = useState<{ itemId: string; sentence: string; label: string; danger: boolean; go: () => void } | null>(null);
+  // `question`: the sentence is already the question (flow SHL-22's "Put the panes back to the default? …"), so no "Run it?";
+  // `name` is the row's title, for the step's accessible name, when the button says something shorter.
+  const [ask, setAsk] = useState<{ itemId: string; sentence: string; label: string; danger: boolean; go: () => void; question?: boolean; name?: string } | null>(null);
   const confirmBox = useRef<HTMLElement | null>(null);
   /** One stable ref callback for both confirm steps: a div in the run row, a fieldset under the bar's undo. */
   const keepConfirmBox = useRef((el: HTMLElement | null) => { confirmBox.current = el; }).current;
@@ -1049,6 +1052,13 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
 
   const run = (item: PaletteItem | undefined, opts: { fromList?: boolean; asked?: boolean } = {}) => {
     if (!item) return;
+    // A command with its own question asks it first, in its own words (SHL-22: "Put the panes back to the default?"), with
+    // its own button and Back; the confirm step's own press runs it.
+    const own = !opts.asked && item.kind === "view" ? commandQuestion((item.data as { command?: string } | undefined)?.command, { always: standalone }) : null;
+    if (own) {
+      setAsk({ itemId: item.id, sentence: own.line, label: own.button, name: item.title, danger: false, question: true, go: () => run(item, { ...opts, asked: true }) });
+      return;
+    }
     // A command the shell marks as throwing something away asks once first (SRC-06); the confirm step's own press runs it.
     if (!opts.asked && commandAsks(item)) {
       setAsk({ itemId: item.id, sentence: commandAskSentence(item), label: item.title, danger: true, go: () => run(item, { ...opts, asked: true }) });
@@ -1380,8 +1390,8 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
         </>
       )}
       {ask?.itemId === cur.id && (
-        <fieldset ref={keepConfirmBox} class="pal-confirm" aria-label={`Confirm ${ask.label}`} aria-describedby="pal-ask-why">
-          <div id="pal-ask-why" class="pal-confirm-why"><Icon name={ask.danger ? "danger" : "warn"} size={14} />{ask.sentence} Run it?</div>
+        <fieldset ref={keepConfirmBox} class="pal-confirm" aria-label={`Confirm ${ask.name ?? ask.label}`} aria-describedby="pal-ask-why">
+          <div id="pal-ask-why" class="pal-confirm-why"><Icon name={ask.danger ? "danger" : ask.question ? "refresh" : "warn"} size={14} />{ask.sentence}{ask.question ? "" : " Run it?"}</div>
           <div style={{ display: "flex", gap: "var(--sp-2)" }}>
             <Button kind={ask.danger ? "danger" : "primary"} size="sm" onClick={() => { const go = ask.go; setAsk(null); go(); }}>{ask.label}</Button>
             <Button size="sm" onClick={() => { setAsk(null); input.current?.focus(); }}>Back</Button>
