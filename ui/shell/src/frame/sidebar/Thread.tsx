@@ -300,6 +300,8 @@ export function ThreadList({ onMenu }: { onMenu: (m: MenuAt) => void }) {
   const sel = selected ? keyOf(selected) : "";
   const [pick, setPick] = useState<{ sel: string; id: string } | null>(null);
   const [tabQuery, setTabQuery] = useState("");
+  // The filter belongs to the Tabs lens: leaving it (another lens, or an app remembered with another lens) clears it.
+  useEffect(() => { if (lens !== "tabs") setTabQuery(""); }, [lens]);
   const chosen = pick && pick.sel === sel ? pick.id : undefined;
 
   const t = now.value;

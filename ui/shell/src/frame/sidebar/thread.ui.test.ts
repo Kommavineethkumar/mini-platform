@@ -230,6 +230,16 @@ describe("the Tabs lens filter (TAB-14)", () => {
     expect(document.activeElement).toBe(button("Docs"));
   });
 
+  it("clears when the person leaves the Tabs lens", () => {
+    act(() => render(h(Both, {}), root));
+    type("mail");
+    act(() => radio("Day")?.click());
+    expect(root.querySelector('input[aria-label="Filter tabs"]')).toBeNull();
+    act(() => radio("Tabs")?.click());
+    expect(field().value).toBe("");
+    expect(shown()).toEqual(["Docs", "Pull requests", "Mail"]);
+  });
+
   it("the clear button empties the field and keeps the keyboard there", () => {
     act(() => render(h(Both, {}), root));
     expect(root.querySelector('[aria-label="Clear filter"]')).toBeNull();

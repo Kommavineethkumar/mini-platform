@@ -3045,7 +3045,7 @@ Same switch (`labs.baton`), still off by default; the Agent may do nothing new, 
   own search cancel mark is hidden so there is one). Alt+↑/↓ still move a row, and a kin thread keeps its own keys. Typing
   anywhere else, the search pill and ⌘K are unchanged (TAB-28): the field takes no global keys.
 - On by default: it fully works in the shell, needs nothing from the Rust host, keeps nothing (the query lives in the list's
-  own state and is gone when the lens closes), sends nothing anywhere and gives the agent nothing.
+  own state and clears when the person leaves the Tabs lens), sends nothing anywhere and gives the agent nothing.
 - Code: ui/shell/src/state/tabFilter.ts (pure: `foldText`, `queryWords`, `haystackOf`, `tabMatches`, `filterLens`,
   `filterLine`), frame/sidebar/Thread.tsx (`tabsView`: the field, the count line, Earlier hits; `listKey`, `filterKey`,
   `openFirst`, `clearFilter`), frame/sidebar/thread.css (`.sb-filter-x`, `.sb-filter-n`).
@@ -3054,6 +3054,5 @@ Same switch (`labs.baton`), still off by default; the Agent may do nothing new, 
   count and "No tabs match", Escape twice, the clear button, arrow keys in and out, Enter in the field and on a row, the field
   only in the Tabs lens and the pill and palette left alone). frame/sidebar/gravity.ui.test.ts now counts the Earlier row in
   "2 of 4 tabs match" and tells the Gravity announcement apart from the count line.
-- Left: the Day and Stacks lenses have no filter (the flow is the Tabs lens only); snoozed rows under Later are not searched;
-  the query is not kept when the person switches lens or app; BUILD.md's TAB-14 row still says Partial. Not looked at in a
-  running Mini window.
+- Left: the Day and Stacks lenses have no filter (the flow is the Tabs lens only); snoozed rows under Later are not
+  searched; BUILD.md's TAB-14 row still says Partial. Not looked at in a running Mini window.
