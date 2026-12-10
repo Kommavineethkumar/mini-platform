@@ -489,10 +489,16 @@ it("P126 opens only the current revised result and ignores a delayed same-title 
   expect(topic()).toContain("Launch packet");
   expect(topic()).not.toContain(exactBytes);
   expect(button("Open attached artifact")).toBeUndefined();
-  await click("Open revised artifact");
+  const open = button("Open revised artifact");
+  if (!open || open.disabled) throw new Error("Missing available revised result");
+  await act(() => { open.click(); open.click(); });
   await vi.waitFor(() => expect(topic()).toContain(exactBytes));
+  expect(topic()).toContain("Read-only revised artifact");
+  expect(topic()).toContain("This revision has not been approved.");
   const opens = request.mock.calls.filter(([, , p]) => p.endsWith("/result-version-open"));
-  expect(opens.map(c => c[3])).toEqual([{ conversationId, messageId, version: 2, resultDigest: revisedDigest }]);
+  expect(opens.map(([a, m, , body]) => [a, m, body])).toEqual([
+    ["recipient", "POST", { conversationId, messageId, version: 2, resultDigest: revisedDigest }],
+  ]);
   if (!base) {
     await act(async () => { release({ messageId, agreement, resultDigest, readOnly: true, resultAccepted: false,
       workStarted: false, artifact: { ...artifact, content: "Original same-title artifact must not return" } }); });
