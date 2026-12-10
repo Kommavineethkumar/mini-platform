@@ -880,3 +880,27 @@ it("searches saved Agent output only after text composition finishes", async () 
   expect(read).toHaveBeenCalledTimes(2);
   expect(store.set).not.toHaveBeenCalled();
 });
+
+it("ignores an old saved-output match after the search text changes before repaint", async () => {
+  const { OutputViewer } = await import("../src/ui/run/OutputViewer");
+  const output = "old target line\nnew target line";
+  const store = { get: async <T,>() => output as T, set: vi.fn(async () => {}) };
+  await act(() => render(<OutputViewer store={store} outputRef="out:fixture:stale-click" title="Current output search" onClose={() => {}} />, root));
+  const sheet = () => need(byLabel("Full output of Current output search"), "the output sheet");
+  const search = () => need(byLabel<HTMLInputElement>("Search the full output", sheet()), "the search field");
+  await vi.waitFor(() => expect(sheet().querySelector(".out-text")?.textContent).toBe(output));
+  await type(search(), "old target");
+  await vi.waitFor(() => expect(sheet().querySelector(".out-match .t")?.textContent).toBe("old target line"));
+  const old = need(sheet().querySelector<HTMLElement>(".out-match"), "old match");
+  await act(() => {
+    search().value = "new target";
+    search().dispatchEvent(new Event("input", { bubbles: true }));
+    old.click();
+  });
+  expect(search().value).toBe("new target");
+  expect(sheet().querySelector(".out-focus")).toBeNull();
+  await vi.waitFor(() => expect(sheet().querySelector(".out-match .t")?.textContent).toBe("new target line"));
+  await act(() => { need(sheet().querySelector<HTMLElement>(".out-match"), "new match").click(); });
+  expect(sheet().querySelector(".out-focus")?.textContent).toBe("new target line");
+  expect(store.set).not.toHaveBeenCalled();
+});
