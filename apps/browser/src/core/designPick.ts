@@ -142,22 +142,84 @@ export function cleanUrl(u: string): string {
   return p && /^https?:$/.test(p.protocol) ? `${p.protocol}//${p.host}${p.pathname}` : "";
 }
 
+/** An inline style longer than this is left out of the snippet, as the in-page reader leaves it out. */
+const STYLE_ATTR_MAX = 200;
+const TAG_START = /^<[a-z][^\s/<>]*/i;
+const SPACE = /\s/;
+
+/** A link address as the snippet shows it: no query, no name and password, and `[removed]` when it is shaped like a secret. */
+const snippetAddress = (v: string): string => redact(v.replace(/\?[\s\S]*$/, "").replace(/^(\s*[a-z][a-z0-9+.-]*:\/\/)[^/@]*@/i, "$1"));
+
 /**
- * Second pass over the snippet the in-page reader already cleaned (defence in depth, by pattern only): typed values go, link
- * addresses lose their query and anything secret-shaped, and the result is at most `DESIGN_LIMITS.html` long. Safe to run twice.
+ * What one attribute of a snippet tag may say, or null to leave it out. The names are the ones `attrs` may carry
+ * (`SAFE_ATTRS` and `aria-*`), so `value`, `data-*`, `srcset`, `formaction`, `poster`, `ping` and every event handler go: a
+ * page keeps signed addresses and form tokens there. A short inline style stays unless it could hold an address.
+ */
+function snippetAttr(name: string, value: string): string | null {
+  if (name === "style") return value.length <= STYLE_ATTR_MAX && !/[?@\\]|url|\/\//i.test(value) && !SECRET.test(value) ? value : null;
+  if (!SAFE_ATTRS.includes(name) && !ARIA.test(name)) return null;
+  return URL_ATTRS.includes(name) ? snippetAddress(value) : redact(value);
+}
+
+/**
+ * Every opening tag of `html` with only the attributes `snippetAttr` keeps; text, closing tags and comments are untouched.
+ * One pass, by position: a tag that never closes comes out as its bare name (at the end, for the caller to drop).
+ */
+function cleanTags(html: string): string {
+  let out = "", i = 0;
+  const n = html.length;
+  while (i < n) {
+    const lt = html.indexOf("<", i);
+    if (lt < 0) { out += html.slice(i); break; }
+    out += html.slice(i, lt);
+    const start = TAG_START.exec(html.slice(lt, lt + 60));
+    if (!start) { out += "<"; i = lt + 1; continue; }
+    let tag = start[0], j = lt + tag.length, closed = false, slash = false;
+    while (j < n) {
+      const c = html[j]!;
+      if (c === ">") { closed = true; j++; break; }
+      // A new tag begins before this one closed: it was never one (a bare `<` in text), and the next is read from here.
+      if (c === "<") break;
+      if (SPACE.test(c) || c === "/") { slash = c === "/"; j++; continue; }
+      slash = false;
+      let k = j + 1;
+      while (k < n && !SPACE.test(html[k]!) && html[k] !== "=" && html[k] !== ">" && html[k] !== "/") k++;
+      const name = html.slice(j, k).toLowerCase();
+      let v = k;
+      while (v < n && SPACE.test(html[v]!)) v++;
+      if (html[v] !== "=") { if (snippetAttr(name, "") !== null) tag += ` ${name}`; j = k; continue; }
+      v++;
+      while (v < n && SPACE.test(html[v]!)) v++;
+      const q = html[v] === '"' || html[v] === "'" ? html[v]! : "";
+      let end: number;
+      if (q) {
+        end = html.indexOf(q, v + 1);
+        if (end < 0) { j = n; break; }
+      } else {
+        end = v;
+        while (end < n && !SPACE.test(html[end]!) && html[end] !== ">") end++;
+        if (end >= n) { j = n; break; }
+      }
+      const kept = snippetAttr(name, html.slice(q ? v + 1 : v, end));
+      // Written back in the quotes it came in, or in double quotes when it had none.
+      if (kept !== null) tag += ` ${name}=${q || '"'}${q ? kept : kept.replace(/"/g, "")}${q || '"'}`;
+      j = q ? end + 1 : end;
+    }
+    out += closed ? `${tag}${slash ? "/" : ""}>` : start[0];
+    i = j;
+  }
+  return out;
+}
+
+/**
+ * Second pass over the snippet the in-page reader already cleaned (defence in depth, by pattern only): each tag keeps only the
+ * attributes the part's own list may carry, so typed values, `data-*` and the other places a page keeps an address are gone;
+ * link addresses lose their query and anything secret-shaped; and the result is at most `DESIGN_LIMITS.html` long. Safe to run twice.
  */
 export function cleanHtml(html: string): string {
-  const cleaned = withoutControls(html.slice(0, RAW_MAX).replace(/\r\n?/g, "\n"), true)
-    .replace(/\svalue\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, "")
-    .replace(/(\s(?:href|src|action)\s*=\s*)(?:"([^"]*)"|'([^']*)'|([^\s>"']+))/gi, (_all, lead: string, double?: string, single?: string, bare?: string) => {
-      const q = single === undefined ? '"' : "'";
-      // The query goes, and so does a name and password written into the address itself.
-      const address = (double ?? single ?? bare ?? "").replace(/\?[\s\S]*$/, "").replace(/^(\s*[a-z][a-z0-9+.-]*:\/\/)[^/@]*@/i, "$1");
-      return `${lead}${q}${redact(address)}${q}`;
-    })
-    .trim();
+  const cleaned = cleanTags(withoutControls(html.slice(0, RAW_MAX).replace(/\r\n?/g, "\n"), true)).trim();
   let body = cleaned.length > DESIGN_LIMITS.html ? cleaned.slice(0, DESIGN_LIMITS.html - CUT.length) : cleaned;
-  // A snippet cut inside a tag (here, or by the reader's own limit) ends with half an attribute no pattern above could match: drop it.
+  // A snippet cut inside a tag (here, or by the reader's own limit) ends with half a tag: drop it.
   const open = body.lastIndexOf("<");
   if (open > body.lastIndexOf(">")) body = body.slice(0, open);
   return body.length < cleaned.length ? body.trimEnd() + CUT : body;

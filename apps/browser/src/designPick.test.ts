@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { signal } from "@preact/signals";
 import type { PickOutcome } from "./elementPop";
 import type { DesignDeps } from "./designPick";
+import { cleanHtml } from "./core/designPick";
 
 type TestTab = { id: string; url: string; title?: string; private?: boolean; agent?: boolean; sleeping?: boolean; zoom?: number };
 const TABS: TestTab[] = [
@@ -121,6 +122,20 @@ describe("the read script", () => {
     for (const gone of ["<script", "token", "<style", "<iframe", "framed", "<object", "<path", "onclick", "onmouseover", "steal", "color:red;color:red;"]) expect(html).not.toContain(gone);
     expect(html).toContain(`<b style="color:red">kept</b>`);
     expect(html).toContain("<svg></svg>");
+  });
+
+  it("keeps on the HTML's tags only the attributes the part's list may carry: a signed address or a form token kept elsewhere stays on the page", () => {
+    document.body.innerHTML = `<div id="d" data-state="tok-data"><img class="lazy" alt="Team" src="/p.jpg" data-src="https://cdn.e.com/p.jpg?X-Amz-Signature=sig-data"
+      srcset="https://cdn.e.com/p.jpg?X-Amz-Signature=sig-set 2x"><a href="/posts/1" data-method="delete" data-csrf="tok-csrf" ping="https://t.e.com/?u=tok-ping">Delete</a>
+      <form action="/pay" method="post"><button type="submit" formaction="/go?access_token=tok-form" aria-label="Pay" disabled>Pay</button></form>
+      <video poster="https://e.com/p.png?sig=tok-poster"></video></div>`;
+    const html = read("#d").html;
+    for (const gone of ["tok-", "sig-", "data-", "srcset", "formaction", "poster", "ping=", "disabled"]) expect(html).not.toContain(gone);
+    expect(html).toContain(`<img class="lazy" alt="Team" src="/p.jpg">`);
+    expect(html).toContain(`<a href="/posts/1">Delete</a>`);
+    expect(html).toContain(`<form action="/pay" method="post"><button type="submit" aria-label="Pay">Pay</button></form>`);
+    // The app's own pass has nothing left to take out of it.
+    expect(cleanHtml(html)).toBe(html.trim());
   });
 
   it("takes text from the cleaned copy when the page has no innerText, so script text does not leak", () => {

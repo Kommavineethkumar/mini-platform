@@ -10,7 +10,7 @@
 // Loaded on first use (ui/Main.tsx), so none of this is in the first paint.
 import { computed, effect, signal } from "@preact/signals";
 import {
-  DESIGN_LIMITS, STYLE_KEYS, addPart, designAsk, parseDesignContext, pictureOf, removePart, setNote, type DesignAttachment, type DesignPart,
+  DESIGN_LIMITS, SAFE_ATTRS, STYLE_KEYS, addPart, designAsk, parseDesignContext, pictureOf, removePart, setNote, type DesignAttachment, type DesignPart,
 } from "./core/designPick";
 import { isWebUrl } from "./core/url";
 import { pickElement } from "./elementPop";
@@ -102,12 +102,15 @@ export function designContextScript(selector: string): string {
     var styles = {}, cs = getComputedStyle(el);
     for (var s = 0; s < STYLES.length; s++) styles[STYLES[s]] = cut(cs.getPropertyValue(STYLES[s]), 200);
     var clone = cleaned(el);
+    // Only the attributes the part's own list may carry stay on a tag of the snippet, and a short inline style. A page keeps
+    // signed addresses and form tokens in the rest (data-*, srcset, formaction, poster, ping); typed values go with them.
+    var SAFE = ${JSON.stringify(SAFE_ATTRS)};
     var strip = function(x){
-      if (isField(x) || tagOf(x) === "option") { x.removeAttribute("value"); x.removeAttribute("checked"); x.removeAttribute("selected"); }
       if (tagOf(x) === "textarea") x.textContent = "";
       for (var j = x.attributes.length - 1; j >= 0; j--) {
         var name = String(x.attributes[j].name).toLowerCase();
-        if (name.indexOf("on") === 0 || (name === "style" && x.attributes[j].value.length > 200)) x.removeAttribute(x.attributes[j].name);
+        var kept = name === "style" ? x.attributes[j].value.length <= 200 : SAFE.indexOf(name) >= 0 || /^aria-[a-z]{1,40}$/.test(name);
+        if (!kept) x.removeAttribute(x.attributes[j].name);
       }
     };
     var html = "";

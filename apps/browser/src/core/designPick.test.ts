@@ -153,7 +153,34 @@ describe("cleanHtml", () => {
   });
 
   it("removes typed values, in any quoting", () => {
-    expect(cleanHtml(`<input type="text" value="secret"><input value='s2'><input value=s3 data-value="kept">`)).toBe(`<input type="text"><input><input data-value="kept">`);
+    expect(cleanHtml(`<input type="text" value="secret"><input value='s2'><input value=s3 name=q>`)).toBe(`<input type="text"><input><input name="q">`);
+  });
+  it("keeps on a tag only the attributes the part's own list may carry, so an address or a token kept elsewhere does not leave", () => {
+    // A lazy-loaded picture with a signed address, and a form with its token: the shapes real pages have.
+    expect(cleanHtml(`<img src="https://cdn.e.com/p.jpg?X-Amz-Signature=abc" data-src="https://cdn.e.com/p.jpg?X-Amz-Signature=abc" srcset="https://cdn.e.com/p.jpg?X-Amz-Signature=abc 2x" alt="Team">`))
+      .toBe(`<img src="https://cdn.e.com/p.jpg" alt="Team">`);
+    expect(cleanHtml(`<a href="/posts/1?x=1" data-method="delete" data-csrf="Q29ubFRva2VuU" ping="https://t.e.com/p?u=7">x</a>`)).toBe(`<a href="/posts/1">x</a>`);
+    expect(cleanHtml(`<form action="/pay?step=2" method="post"><button formaction="/go?access_token=tok123" type=submit disabled>Pay</button></form>`))
+      .toBe(`<form action="/pay" method="post"><button type="submit">Pay</button></form>`);
+    expect(cleanHtml(`<video poster='https://e.com/p.png?sig=9' aria-label='Demo' onplay="x()"></video>`)).toBe(`<video aria-label='Demo'></video>`);
+    const all = cleanHtml(`<div ${["data-a", "srcset", "formaction", "poster", "ping", "value", "onclick", "background", "content", "integrity"].map((n) => `${n}="https://e.com/?k=LEAK"`).join(" ")}>t</div>`);
+    expect(all).toBe("<div>t</div>");
+    for (const name of SAFE_ATTRS) expect(cleanHtml(`<i ${name}="v">t</i>`)).toBe(`<i ${name}="v">t</i>`);
+  });
+  it("keeps a short inline style, and none that could hold an address", () => {
+    expect(cleanHtml(`<b style="color: red; margin: 0 auto">x</b>`)).toBe(`<b style="color: red; margin: 0 auto">x</b>`);
+    expect(cleanHtml(`<b style="background: url(/i.png?sig=1)">x</b><b style='background: image-set("//e.com/i" 1x)'>y</b><b style="${"a:b;".repeat(60)}">z</b>`)).toBe("<b>x</b><b>y</b><b>z</b>");
+  });
+  it("removes a secret-shaped value from an attribute it keeps, and reads a `>` inside a value as part of it", () => {
+    expect(cleanHtml(`<a title="a > b" data-x="1 > 0" class="c">x</a>`)).toBe(`<a title="a > b" class="c">x</a>`);
+    expect(cleanHtml(`<i id="session_id=abc" class="c">x</i>`)).toBe(`<i id="[removed]" class="c">x</i>`);
+    expect(cleanHtml(`<br/><p>1 < 2 and a<b</p>`)).toBe(`<br/><p>1 < 2 and a<b</p>`);
+  });
+  it("is the same on a second pass, whatever the quoting", () => {
+    for (const html of [`<a href='/x?q=1' title='say "hi"' data-k=v>x</a>`, `<a title=a"b href=/x>x</a>`, `<img src="https://u:p@e.com/i.png?s=1" srcset="a 1x">`]) {
+      const once = cleanHtml(html);
+      expect(cleanHtml(once)).toBe(once);
+    }
   });
   it("strips the query from link addresses and removes unsafe ones", () => {
     expect(cleanHtml(`<a href="/a?t=1#f">a</a><img src='https://e.com/i.png?sig=2'><form action="javascript:x()">`)).toBe(`<a href="/a">a</a><img src='https://e.com/i.png'><form action="[removed]">`);
@@ -169,6 +196,9 @@ describe("cleanHtml", () => {
     const out = cleanHtml(`<p>hi</p><a class="c" href="/x?token=abc`);
     expect(out).toBe("<p>hi</p>\n<!-- cut -->");
     expect(cleanHtml(out)).toBe(out);
+    // Cut in an attribute this pass would leave out, after one whose value holds a `>`: still nothing of the tag is left.
+    expect(cleanHtml(`<p>hi</p><img title="a > b" data-src="https://e.com/i.png?sig=abc`)).toBe("<p>hi</p>\n<!-- cut -->");
+    expect(cleanHtml(`<p>hi</p><img data-src`)).toBe("<p>hi</p>\n<!-- cut -->");
   });
   it("keeps line breaks and removes control characters", () => {
     expect(cleanHtml("<ul>\r\n  <li>a\u0000‮</li>\n</ul>")).toBe("<ul>\n  <li>a</li>\n</ul>");
