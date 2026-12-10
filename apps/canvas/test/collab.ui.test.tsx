@@ -1479,12 +1479,58 @@ describe("Canvas chat", () => {
     await click(button("Check send"));
     await waitFor(() => expect(host.textContent).toContain("Portal has not confirmed this send"));
     await act(async () => { chat.store(conversation, "usr_me", saved.text, attemptId); });
+    const clear = vi.spyOn(device, "compareExchange").mockResolvedValueOnce(false);
     await click(button("Check send"));
+    await waitFor(() => expect(host.textContent).toContain("Portal confirmed this send, but Mini couldn’t clear it"));
+    expect(host.textContent).not.toContain("This send is not confirmed");
+    expect(host.querySelector<HTMLTextAreaElement>('textarea[aria-label="Confirmed chat send"]')?.value).toBe("Private until confirmed");
+    expect(device.store.has(`${key}:sending`)).toBe(true);
+    expect(chat.posts).toEqual([]);
+    expect(composer()?.value).toBe("Keep a newer draft");
+    const receiptReads = () => chat.routes.filter(route => route.method === "GET" && route.path.endsWith(`/receipts/${attemptId}`)).length;
+    const readsBeforeCleanup = receiptReads();
+    expect(readsBeforeCleanup).toBeGreaterThan(0);
+    await click(button("Retry cleanup"));
+    await waitFor(() => expect(host.querySelector('textarea[aria-label="Confirmed chat send"]')).toBeNull());
+    expect(receiptReads()).toBe(readsBeforeCleanup);
     await waitFor(() => expect(held()).toBeNull());
+    clear.mockRestore();
     expect(composer()?.value).toBe("Keep a newer draft");
     expect(device.store.get(key)).toMatchObject({ text: "Keep a newer draft" });
     expect(device.store.get(`${key}:sending`)).toBeUndefined();
     expect(chat.posts).toEqual([]);
+  });
+
+  it("keeps an acknowledged Canvas send confirmed when local cleanup first fails", async () => {
+    const chat = chatNet(), device = fakeKv();
+    mocks.messages = chat.api("usr_me");
+    mocks.kv = device;
+    await mount(teamScope("member"));
+    await click(chatButton());
+    await waitFor(() => expect(composer()?.disabled).toBe(false));
+    await typeIn("One acknowledged message");
+    await click(button("Save draft on this device"));
+    await waitFor(() => expect(host.textContent).toContain("Draft saved on this device"));
+    const key = need([...device.store.keys()].find(k => k.includes("chat")), "stored chat draft");
+    const compare = device.compareExchange.bind(device);
+    let failClear = true;
+    const mock = vi.spyOn(device, "compareExchange").mockImplementation(async (k, expected, replacement) => {
+      if (k === `${key}:sending` && replacement === undefined && failClear) { failClear = false; return false; }
+      return compare(k, expected, replacement);
+    });
+    try {
+      await click(button("Send"));
+      await waitFor(() => expect(button("Retry cleanup")).not.toBeNull());
+      expect(host.textContent).toContain("Portal confirmed delivery");
+      expect(host.textContent).not.toContain("This send is not confirmed");
+      expect(chat.posts).toHaveLength(1);
+      expect(chat.messages).toHaveLength(1);
+      await click(button("Retry cleanup"));
+      await waitFor(() => expect(button("Retry cleanup")).toBeNull());
+      expect(device.store.has(`${key}:sending`)).toBe(false);
+      expect(chat.posts).toHaveLength(1);
+      expect(chat.routes.filter(route => route.path.includes("/receipts/"))).toEqual([]);
+    } finally { mock.mockRestore(); }
   });
 
   it("does not clear a newer private draft when an older message is confirmed", async () => {

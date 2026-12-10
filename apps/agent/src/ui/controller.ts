@@ -827,8 +827,10 @@ export class Controller {
     if (this.disposed || this.selWorkspace !== old) return;
     this.selWorkspace = next;
     this.enterNewChat(false);
-    this.set({ conv: undefined, runs: {}, convs: [], error: undefined });
+    this.set({ conv: undefined, runs: {}, convs: [], error: undefined,
+      tasks: { loaded: false, runs: [], queued: [], days: [], totals: { runs: 0, input: 0, output: 0 }, pausing: [] } });
     await this.refreshList().catch(() => undefined);
+    this.tasksChanged();
     const id = await this.restoredConv(this.state.convs);
     if (id && !this.disposed && this.selWorkspace === next) await this.open(id);
   }
@@ -5854,7 +5856,14 @@ export class Controller {
 
   /** The Tasks view: every run (running ones first), those waiting for a slot, and the last seven days' usage. */
   async loadTasks() {
-    const [runs, queuedRaw] = await Promise.all([this.store.listRuns().catch((): RunSummary[] => []), this.mini.kv.get<QueuedTask[]>(K.queued).catch(() => undefined)]);
+    const workspace = this.selWorkspace;
+    const active = () => !this.disposed && this.selWorkspace === workspace;
+    const [runs, queuedRaw] = await Promise.all([this.store.listRuns().catch(() => undefined), this.mini.kv.get<QueuedTask[]>(K.queued).catch(() => undefined)]);
+    if (!active()) return;
+    if (!runs) {
+      this.set({ tasks: { ...this.state.tasks, readError: true } });
+      return;
+    }
     const now = Date.now();
     const queued = (Array.isArray(queuedRaw) ? queuedRaw : []).filter((q) => now - q.at < QUEUED_FRESH_MS);
     const top = runs.filter((r) => !r.parentRunId);
@@ -5864,9 +5873,14 @@ export class Controller {
     const older = await Promise.all(this.state.convs.filter(c => c.lastStatus === "interrupted" && c.lastRunId && !listed.has(c.lastRunId))
       .slice(0, 100).map(async chat => {
         if (!chat.lastRunId) return undefined;
-        const run = await this.store.getRun(chat.lastRunId).catch(() => undefined);
+        const run = await this.store.getRun(chat.lastRunId);
         return run?.status === "interrupted" && run.resume && run.conversationId === chat.id && !run.parentRunId ? runSummary(run) : undefined;
-      }));
+      })).catch(() => undefined);
+    if (!active()) return;
+    if (!older) {
+      this.set({ tasks: { ...this.state.tasks, readError: true } });
+      return;
+    }
     const order = (r: RunSummary) => r.status === "running" || r.status === "waiting" ? 0 : r.status === "interrupted" ? 1 : 2;
     const sorted = [...top, ...older.filter(r => r !== undefined)].sort((a, b) => order(a) - order(b) || b.startedAt - a.startedAt).slice(0, 100);
     // A pause that was asked for stays "pausing" until the run's record says it holds; a run that ended is no longer pausing.
@@ -5909,7 +5923,7 @@ export class Controller {
   }
 
   /** One load at a time; a change that arrives meanwhile loads once more. */
-  private refreshTasks(): Promise<void> {
+  refreshTasks(): Promise<void> {
     if (this.tasksLoading) {
       this.tasksAgain = true;
       return this.tasksLoading;

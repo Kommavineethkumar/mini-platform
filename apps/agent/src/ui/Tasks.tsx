@@ -167,8 +167,14 @@ export function Tasks({ c, onOpenChat }: { c: Controller; onOpenChat: () => void
           <span style={{ flex: 1 }} />
           <Button size="sm" icon="plus" onClick={() => { c.newChat(); onOpenChat(); }}>New chat</Button>
         </div>
+        {t.readError && (
+          <div class="trow">
+            <span role="status">Couldn’t load tasks.{t.loaded ? " Showing the last loaded list." : ""}</span>
+            <Button size="sm" onClick={() => void c.refreshTasks()}>Retry</Button>
+          </div>
+        )}
         {!t.loaded ? (
-          <><Skeleton width="70%" /><Skeleton width="50%" /></>
+          !t.readError && <><Skeleton width="70%" /><Skeleton width="50%" /></>
         ) : (
           <>
             <Group title="In progress" label="tasks-in-progress" sub={`up to ${limit} at once`}>
