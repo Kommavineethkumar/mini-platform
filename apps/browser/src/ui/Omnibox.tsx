@@ -33,12 +33,18 @@ function useThrottled<T>(value: T, ms: number): T {
   return s.v;
 }
 
-export function Omnibox({ tab, engineBadge, lens, onLens, apiRef, onGo, onBeside, onAsk, onSwitch, onSite }: {
+interface OmniboxProps {
   tab: Tab | null; /** Name of the engine when it is not Built-in. */ engineBadge?: string; apiRef?: { current: OmniApi | null };
   /** Labs, Engine as a lens: the ring for this tab's engine (only while the switch is on and the tab shows a web page). */ lens?: LensView; onLens?(el: HTMLElement): void;
   /** `atChange`: Labs, Look again: the row wore "2 changes since Tue", so open the page at the change. */
   onGo(url: string, atChange?: boolean): void; onBeside(url: string): void; onAsk(query: string): void; onSwitch(tabId: string, atChange?: boolean): void; onSite(el: HTMLElement): void;
-}) {
+}
+
+export function Omnibox(props: OmniboxProps) {
+  return <TabOmnibox key={props.tab?.id ?? null} {...props} />;
+}
+
+function TabOmnibox({ tab, engineBadge, lens, onLens, apiRef, onGo, onBeside, onAsk, onSwitch, onSite }: OmniboxProps) {
   const input = useRef<HTMLInputElement>(null);
   const box = useRef<HTMLDivElement>(null);
   const [focused, setFocused] = useState(false);

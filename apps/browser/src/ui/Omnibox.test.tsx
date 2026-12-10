@@ -26,8 +26,8 @@ const input = () => {
   return el;
 };
 const noop = () => {};
-const show = async (url: string, onGo: (url: string) => void = noop) => {
-  await act(async () => render(h(Omnibox, { tab: { id: "a", url, title: "A", lastActive: 1 } as unknown as Tab, onGo, onBeside: noop, onAsk: noop, onSwitch: noop, onSite: noop }), root));
+const show = async (url: string, onGo: (url: string) => void = noop, id = "a") => {
+  await act(async () => render(h(Omnibox, { tab: { id, url, title: "A", lastActive: 1 } as unknown as Tab, onGo, onBeside: noop, onAsk: noop, onSwitch: noop, onSite: noop }), root));
 };
 const type = async (text: string) => { await act(async () => { input().value = text; input().dispatchEvent(new Event("input", { bubbles: true })); }); };
 const shownRows = () => [...root.querySelectorAll('[role="option"] .mini-lr-title > span:first-child')].map((e) => e.textContent);
@@ -231,4 +231,24 @@ it.each(["field", "suggestion"] as const)("retires the in-pane address draft whe
   await type("https://new.example.test/chosen");
   await act(() => { input().dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); });
   expect(onGo).toHaveBeenCalledExactlyOnceWith("https://new.example.test/chosen");
+});
+
+it("does not carry an in-pane address draft to another tab with the same URL", async () => {
+  const url = "https://example.com/current";
+  const onGo = vi.fn();
+  await show(url, onGo);
+  await act(() => { input().focus(); });
+  await type("https://example.org/abandoned");
+  const old = root.querySelector<HTMLElement>('[role="option"]');
+  if (!old) throw new Error("Expected a suggestion before switching tabs");
+  await show(url, onGo, "b");
+  expect(input().value).toBe("example.com");
+  expect(input().getAttribute("aria-expanded")).toBe("false");
+  expect(document.activeElement).not.toBe(input());
+  await act(() => { old.click(); });
+  expect(onGo).not.toHaveBeenCalled();
+  await act(() => { input().focus(); });
+  await type("https://example.org/chosen");
+  await act(() => { input().dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); });
+  expect(onGo).toHaveBeenCalledExactlyOnceWith("https://example.org/chosen");
 });
