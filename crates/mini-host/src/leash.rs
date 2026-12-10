@@ -1394,7 +1394,7 @@ mod tests {
 
     #[test]
     fn answers_come_only_from_the_main_window_or_settings() {
-        for via in ["island", "menubar", "phone", "portal", "dashboard", "lock", "run", ""] {
+        for via in ["island", "menubar", "phone", "portal", "dashboard", "lock", "channel", "run", ""] {
             let err = check_surface(Some(via)).unwrap_err();
             assert_eq!((err.code, err.detail.unwrap()["reason"].as_str()), (ErrorCode::Forbidden, Some("surface_not_allowed")), "{via}");
         }

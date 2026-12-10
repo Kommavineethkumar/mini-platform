@@ -208,7 +208,7 @@
 /* ---------------------------------------------------------------- type: the system font, the rendering recipe, a tight scale */
 :root {
   /* --sans is the one text face; --font and --font-display are the older names for it and stay for the code that uses them. */
-  --sans: "Google Sans", "Product Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+  --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
   --font: var(--sans);
   --font-display: var(--sans);
   --mono: "Google Sans Code", ui-monospace, "SF Mono", "Cascadia Mono", Menlo, Consolas, monospace;
@@ -301,6 +301,8 @@ button, input, textarea, select {
   --bw: 1px; --bw-md: 1.5px; --bw-strong: 2px; --bw-heavy: 3px;
   /* Opacity scale, 4 dimming steps (0 and 1 stay literal): disabled, dim, soft, strong. No hard-coded dimming outside this file. */
   --op-disabled: 0.4; --op-dim: 0.55; --op-soft: 0.7; --op-strong: 0.9;
+  /* The window is not key (macOS, state/windowKey.ts): chrome icons and titles fade to this, the sidebar's selection fill keeps this share of itself. */
+  --inactive-chrome: var(--op-dim); --inactive-chrome-text: var(--op-soft); --inactive-sel: 55%;
 }
 
 /* ---------------------------------------------------------------- motion tokens
@@ -499,8 +501,10 @@ select.inp { cursor: default; }
   :focus-visible, .inp:focus { outline: 2px solid Highlight !important; }
   .mi:focus-visible { outline-offset: -2px; }
 }
-html { scrollbar-width: thin; scrollbar-color: var(--hair3) transparent; }
-* { scrollbar-width: thin; }
+/* Scrollbars: macOS keeps the system's overlay scrollbars (any scrollbar-width or scrollbar-color in WebKit swaps them
+   for always-drawn custom ones), so the thin themed bar is for the other platforms and the browser dev host only. */
+:root:not([data-platform="mac"]) { scrollbar-width: thin; scrollbar-color: var(--hair3) transparent; }
+:root:not([data-platform="mac"]) * { scrollbar-width: thin; }
 input[type="checkbox"], input[type="radio"], input[type="range"], progress { accent-color: var(--sys-accent); }
 
 /* Controls: arrow cursor, no text selection, the system's quick press without overshoot. */
@@ -902,7 +906,7 @@ button, [role="button"], [role="tab"], [role="switch"], [role="menuitem"], .btn,
 [data-peer-hue="5"] { --peer: var(--peer-5); }
 [data-peer-hue="6"] { --peer: var(--peer-6); }
 [data-peer-hue="7"] { --peer: var(--peer-7); }
-.collab-pill { display: inline-flex; align-items: center; gap: 6px; box-sizing: border-box; min-height: var(--hit); min-width: var(--hit); max-width: 100%; padding: 0 10px; border: 1px solid var(--faint); border-radius: 999px; background: var(--pill); color: var(--ink); font: inherit; font-size: var(--fs-meta); white-space: nowrap; cursor: pointer; -webkit-app-region: no-drag; transition: background var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease); }
+.collab-pill { display: inline-flex; align-items: center; gap: 6px; box-sizing: border-box; min-height: var(--hit); min-width: var(--hit); max-width: 100%; padding: 0 10px; border: 1px solid var(--faint); border-radius: 999px; background: var(--pill); color: var(--ink); font: inherit; font-size: var(--fs-meta); white-space: nowrap; cursor: default; -webkit-app-region: no-drag; transition: background var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease); }
 .collab-pill:hover { background: var(--raised2); }
 .collab-pill[aria-expanded="true"] { border-color: var(--ink); }
 .collab-pill[data-readonly] { border-style: dashed; }
@@ -927,7 +931,7 @@ button, [role="button"], [role="tab"], [role="switch"], [role="menuitem"], .btn,
 .presence-stack > li { display: inline-flex; margin-left: -4px; }
 .peer-chip { display: inline-flex; align-items: center; justify-content: center; gap: 2px; box-sizing: border-box; min-width: 24px; height: 24px; padding: 0 5px; border-radius: 999px; background: var(--peer, var(--muted)); color: var(--on-peer); font-size: var(--fs-micro); font-weight: 600; line-height: 1; box-shadow: 0 0 0 1.5px var(--ground); cursor: default; }
 .peer-glyph { font-size: .8em; line-height: 1; flex: none; }
-.presence-more { display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box; min-width: var(--hit); min-height: var(--hit); margin-left: 6px; padding: 0 6px; border: 1px solid var(--faint); border-radius: 999px; background: var(--pill); color: var(--ink); font: inherit; font-size: var(--fs-meta); cursor: pointer; }
+.presence-more { display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box; min-width: var(--hit); min-height: var(--hit); margin-left: 6px; padding: 0 6px; border: 1px solid var(--faint); border-radius: 999px; background: var(--pill); color: var(--ink); font: inherit; font-size: var(--fs-meta); cursor: default; }
 /* Dotted, and further out than the focus ring (solid, 1 px off the item), so the two never read alike or overlap. */
 .peer-outline { position: relative; display: inline-block; border-radius: var(--r-sm); outline: 2px dotted var(--peer, var(--muted)); outline-offset: 4px; transition: outline-color var(--dur-fast) var(--ease); }
 .peer-outline[data-block] { display: block; }
@@ -954,7 +958,7 @@ button, [role="button"], [role="tab"], [role="switch"], [role="menuitem"], .btn,
 .live-timer[data-done="true"] { background: var(--warn-wash); color: var(--warn-ink); }
 .live-hands { display: inline-flex; align-items: center; gap: 4px; color: var(--warn-ink); font-size: var(--fs-meta); font-weight: 600; font-variant-numeric: tabular-nums; }
 .live-hand[aria-pressed="true"] { background: var(--warn-wash); color: var(--warn-ink); border-color: currentColor; }
-.live-react { display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box; min-width: var(--hit-sm); min-height: var(--hit-sm); padding: 0 4px; border: 1px solid transparent; border-radius: var(--r-sm); background: transparent; color: inherit; font: inherit; font-size: var(--fs-lead); line-height: 1; cursor: pointer; }
+.live-react { display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box; min-width: var(--hit-sm); min-height: var(--hit-sm); padding: 0 4px; border: 1px solid transparent; border-radius: var(--r-sm); background: transparent; color: inherit; font: inherit; font-size: var(--fs-lead); line-height: 1; cursor: default; }
 .live-react:hover { background: var(--hover); }
 .live-react:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 .live-bursts { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px; margin: 0; padding: 0; list-style: none; }

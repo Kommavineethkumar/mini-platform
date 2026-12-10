@@ -10,7 +10,7 @@
 .lp-foot { display: flex; align-items: center; flex-wrap: wrap; gap: var(--sp-2); }
 .lp-note { flex: 1; min-width: 0; font-size: var(--fs-meta); color: var(--muted); }
 /* The leash glyph in a pane header (frame/PaneLeash.tsx): the beads, and the end date on hover and focus. */
-.pl-glyph { display: inline-flex; align-items: center; gap: var(--sp-1); padding: var(--sp-05) var(--sp-1); border: 0; border-radius: var(--r-sm); background: none; color: var(--muted); font-size: var(--fs-meta); cursor: pointer; }
+.pl-glyph { display: inline-flex; align-items: center; gap: var(--sp-1); padding: var(--sp-05) var(--sp-1); border: 0; border-radius: var(--r-sm); background: none; color: var(--muted); font-size: var(--fs-meta); cursor: default; }
 .pl-glyph:hover, .pl-glyph:focus-visible { background: var(--agent-wash); color: var(--agent-ink); }
 .pl-glyph .pl-end { display: none; white-space: nowrap; }
 .pl-glyph:hover .pl-end, .pl-glyph:focus-visible .pl-end { display: inline; }

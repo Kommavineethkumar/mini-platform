@@ -29,7 +29,7 @@
   padding: 0;
   border: 0;
   background: none;
-  cursor: pointer;
+  cursor: default;
 }
 
 /* ───────────── the page ───────────── */
@@ -48,7 +48,7 @@
   overflow: hidden;
   background: var(--desk);
   color: var(--ink);
-  font: 400 calc(15px * var(--text-scale))/1.5 "Google Sans", system-ui, sans-serif;
+  font: 400 calc(15px * var(--text-scale))/1.5 var(--sans);
   -webkit-font-smoothing: antialiased;
 }
 :root.dark .th-desk {
@@ -59,7 +59,7 @@
   --btn: #f3f3f4;
   --on-btn: #111113;
 }
-:where(.th-desk) button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; }
+:where(.th-desk) button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: default; }
 .th-desk :focus-visible { outline: 2px solid var(--ink); outline-offset: 3px; }
 
 /* The row: the windows start under the header; the middle one is centred. */

@@ -633,6 +633,8 @@ pub const CAPABILITIES: &[&str] = &[
     "host.metrics",
     "system.read",
     "collab.messages",
+    "channels.read",
+    "channels.send",
 ];
 
 /// Capabilities granted without a review prompt. (`shell.views` is not here: an app may always open

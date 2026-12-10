@@ -198,6 +198,8 @@ Each capability has an id, optional constraints, and ops. Apps call `POST /api/v
 | `host.service` | `commands` allowlist (names on `PATH`, absolute paths, or `${dataDir}/…`) | start, stop, status, probe (§ 3.5); loopback proxy `/api/v1/service/{appId}/{id}/…` | install review |
 | `host.metrics` | `manage: true` (optional; allows `reveal` and `clearCache`) | snapshot, history, disk, reveal, clearCache (§ 3.13). Mini's own processes and folders only | install review |
 | `system.read` | `fields` (required; a list from `cpu`, `mem`, `disk`, `net`, `procs`) | read (§ 3.14). The whole computer, read only | install review |
+| `channels.read` | — | no `cap` op: lets the app call `GET /api/v1/channels` to see which chat channels are connected (never the bot token, the bot's handle, a pairing code or who is connected). Refused in a relay session | install review |
+| `channels.send` | — | no `cap` op: lets the app call `POST /api/v1/channels/send {text, channel?}` to send the owner a message through their connected chat channels (text at most 4,000 characters, 10 per app per minute; every chat message it makes starts with `From the app <name>:`). Refused in a relay session. It reaches the owner's own connected accounts only and cannot read what they write back | install review |
 
 **`vault/fill` for an HTTP-auth prompt** (Wave 7; the Browser's `authRequest` event, § 3.1.1). `vault/fill {webviewId, itemId, requestId, host}` (the same `vault` capability and per-use `credential` request as a normal fill; `host` is the `authRequest.host`) makes the host read the login, check that `host` is the login's site or a subdomain of it (else `forbidden`), and call `host.webview/answerAuth {id: webviewId, requestId, username, password}` itself as `Actor::System`. The page's app must own `webviewId`; the app gets `{ok: true}` and never sees the username or password, and nothing is logged beyond "filled item X for host Y". If the prompt is gone (answered or timed out) the engine's error comes back unchanged. Without `requestId`, `vault/fill` is the form fill described in § 3.
 
@@ -1609,6 +1611,7 @@ Server → client JSON: `{ "type": "...", "at": ms, ...payload }`.
 | `webview.frame` | `{id, seq, mime, data, width, height, scale}` | app-scoped, off-screen engine pages (§ 3.6) |
 | `engine.progress` | `{id, phase, received, total, error?}` | engine artifact downloads (§ 3.6) |
 | `engine.changed` | `{from, to}` | `browser.engine` switched (§ 3.6) |
+| `channels.changed` | `{id}` | a chat channel changed (configured, forgotten, pairing code minted, an account pending, connected, removed or lapsed, or its run state): refetch `GET /api/v1/channels` (HOST_API.md § Channels). Carries the channel id only. Not app-scoped: the shell and the CLI as the person only |
 
 Not emitted by the host today: `view.move`, `view.close`, `run.updated`.
 
@@ -1616,7 +1619,7 @@ Visibility: the shell and CLI tokens get every event; an app token (or agent run
 
 ## 8. Errors
 
-`{ "error": { "code": "...", "message": "...", "detail"?: {} } }` with codes: `unauthenticated`, `forbidden`, `not_found`, `invalid_input`, `capability_not_declared`, `capability_not_granted`, `denied_by_rule`, `request_expired`, `request_denied`, `conflict`, `unsupported_role`, `worker_error`, `timeout`, `upstream_error`, `internal`.
+`{ "error": { "code": "...", "message": "...", "detail"?: {} } }` with codes: `unauthenticated`, `forbidden`, `not_found`, `invalid_input`, `capability_not_declared`, `capability_not_granted`, `denied_by_rule`, `request_expired`, `request_denied`, `conflict`, `unsupported_role`, `worker_error`, `timeout`, `upstream_error`, `rate_limited` (HTTP 429, with `detail.retryAfterMs`), `internal`.
 
 ## Data forward-compatibility (one version)
 

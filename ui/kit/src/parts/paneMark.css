@@ -40,7 +40,7 @@
 }
 
 /* A mark that opens something is a button, and a button is a hit target. */
-button.mini-pane-mark { min-height: var(--seg-h); cursor: pointer; }
+button.mini-pane-mark { min-height: var(--seg-h); cursor: default; }
 button.mini-pane-mark:hover { box-shadow: 0 0 0 var(--bw) var(--hair2), var(--hover-shadow); }
 
 /* The position glyph (PanePositionMark): a window outline with the occupied slot filled; the focused pane's is accent. */

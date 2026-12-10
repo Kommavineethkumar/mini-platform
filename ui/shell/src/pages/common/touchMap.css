@@ -29,7 +29,7 @@
   text-align: left; font: inherit; font-size: var(--fs-sm);
   transition: background-color var(--dur-base) var(--ease), box-shadow var(--dur-base) var(--ease);
 }
-button.cmap-tile { cursor: pointer; }
+button.cmap-tile { cursor: default; }
 button.cmap-tile[aria-disabled="true"] { cursor: default; }
 .cmap-top { display: flex; align-items: center; gap: var(--sp-1); width: 100%; min-width: 0; }
 .cmap-name { flex: 1; min-width: 0; font-weight: var(--fw-medium); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -57,7 +57,7 @@ button.cmap-tile[aria-disabled="true"] { cursor: default; }
 .cmap-last { font-size: var(--fs-meta); color: var(--muted); }
 /* A tile revoked a moment ago: "Revoked · Undo" under it while the undo window lasts. */
 .cmap-undo { font-size: var(--fs-meta); color: var(--muted); padding: 0 var(--sp-05); overflow-wrap: anywhere; }
-.cmap-undo-btn { border: 0; padding: 0; background: none; font: inherit; font-weight: var(--fw-semibold); color: var(--sys-accent); cursor: pointer; text-decoration: underline; text-underline-offset: 2px; }
+.cmap-undo-btn { border: 0; padding: 0; background: none; font: inherit; font-weight: var(--fw-semibold); color: var(--sys-accent); cursor: default; text-decoration: underline; text-underline-offset: 2px; }
 .cmap-undo-btn[aria-disabled="true"] { cursor: default; color: var(--muted); }
 .cmap-undo-btn:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; border-radius: var(--r-sm); }
 /* Focus wins over the new and off outlines. */
