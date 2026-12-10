@@ -9,7 +9,7 @@ import { PILL_ICON_ONLY, fitBand, parseSuggestions, type Fit, type Placement, ty
 import { addressRequest, placedFor, hasToolbarItemChoices, moveToolbarItem, multipane, placeToolbarItem, resetToolbarItems, setMultipane, toolbarAppName, toolbarCall, type BandView } from "../state/toolbar";
 import { entries } from "../state/sidebar";
 import { occlude } from "../state/occlusion";
-import { onNativeFocus } from "../state/menusCore";
+import { onNativeFocus, onNativePagePress } from "../state/menusCore";
 import { frameById } from "./bridge";
 import { PaneMenu } from "./ViewActions";
 import { popOut, openBeside } from "../state/store";
@@ -300,7 +300,9 @@ function AddressPanel({ view, pill, onClose }: { view: BandView; pill: RefObject
     document.addEventListener("pointerdown", down, true);
     window.addEventListener("blur", blur);
     const stopNativeFocus = onNativeFocus(blur);
+    const stopPagePress = onNativePagePress(blur);
     return () => {
+      stopPagePress();
       stopNativeFocus();
       document.removeEventListener("pointerdown", down, true);
       window.removeEventListener("blur", blur);

@@ -47,6 +47,18 @@ export function paletteClosedOnly(prev: string, next: string): boolean {
 
 export interface ShellHooks { nativeClick?: () => void; windowBlur?: () => void }
 
+// A page press always reaches the shell. The separate menu/blur hook is rate-limited.
+const nativePagePressListeners = new Set<() => void>();
+export function onNativePagePress(fn: () => void): () => void {
+  nativePagePressListeners.add(fn);
+  return () => nativePagePressListeners.delete(fn);
+}
+
+export function handleNativePageFocus(focus: (instance: string) => void, instance: string): void {
+  focus(instance);
+  for (const fn of [...nativePagePressListeners]) fn();
+}
+
 const nativeFocusListeners = new Set<(why: "native-click" | "blur") => void>();
 /**
  * Hear the desktop's `nativeClick()` and `windowBlur()` too (the person went into a native page, or the window lost the

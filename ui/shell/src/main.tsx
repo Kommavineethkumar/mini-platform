@@ -1,4 +1,5 @@
 import { receiveGlance, receiveGlanceResult, receiveIslandShape } from "./state/glancePresenter";
+import { handleNativePageFocus } from "./state/menusCore";
 import { receiveFullScreen } from "./state/fullScreen";
 import { render } from "preact";
 import { installAssetRecovery } from "./state/assetRecovery";
@@ -77,7 +78,7 @@ function bootShell() {
     };
   }).__MINI_SHELL__ = {
     command: runCommandSoon, // before the command list has loaded: taken (true), and run once it has
-    nativePageFocus: focusView,
+    nativePageFocus: (instance) => handleNativePageFocus(focusView, instance),
     // Windows (CONTRACT § 5): the desktop's answer to a `window.open` request, and a pop-out asking to move back here.
     windowResult: receiveWindowResult,
     windows: receiveWindows,

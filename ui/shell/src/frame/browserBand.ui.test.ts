@@ -7,7 +7,7 @@ import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { Frame } from "./Frame";
 import { BandLeft } from "./BrowserBand";
-import { bindShellHooks } from "../state/menusCore";
+import { bindShellHooks, handleNativePageFocus } from "../state/menusCore";
 import { apps, focusedId, layout, sidebarCollapsed, winW } from "../state/store";
 import { emptyLayout, type ShellLayout, type ViewItem } from "../state/layout";
 import { addressRequest, multipane, storedItems, toolbarStates } from "../state/toolbar";
@@ -542,4 +542,21 @@ it("discards a hosted address draft when another tab with the same URL becomes a
   expect(calls("toolbar.commit")).toEqual([{ item: "b1", name: "toolbar.commit", args: {
     text: "new draft", row: null, alt: false, meta: false, tabId: "tab-two",
   } }]);
+});
+
+
+it("closes the hosted address panel on a native page press even when the menu hook is debounced", async () => {
+  show({ mode: 1, items: [web] });
+  publish("b1");
+  act(() => must(q<HTMLButtonElement>(".bb-text")).click());
+  const input = must(q<HTMLInputElement>('[data-testid="band-address"] input'));
+  expect(document.activeElement).toBe(input);
+  await tick();
+  const focus = vi.fn();
+  // Desktop still sends page focus when it omits the rate-limited nativeClick hook.
+  act(() => handleNativePageFocus(focus, "b1"));
+  expect(focus).toHaveBeenCalledExactlyOnceWith("b1");
+  expect(q('[data-testid="band-address"]')).toBeNull();
+  expect(calls("toolbar.commit")).toHaveLength(0);
+  expect(calls("toolbar.item")).toHaveLength(0);
 });
