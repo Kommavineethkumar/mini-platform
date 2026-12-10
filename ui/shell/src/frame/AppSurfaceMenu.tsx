@@ -5,8 +5,9 @@
 import { useEffect } from "preact/hooks";
 import { MenuItem, MenuSep, Popover } from "@mini/kit";
 import { type ShellApp } from "../api/client";
-import { openApp } from "../state/launcher";
-import { openCore, failToast, toast } from "../state/store";
+import { arrangeApp, arrangeOptionsFor, openApp } from "../state/launcher";
+import { columns } from "../state/layout";
+import { layout, openCore, failToast, toast } from "../state/store";
 import { labPair } from "../state/labSignals";
 import { fillWithPair, pairApps, pairChoices, pairMenuFor, restorePair } from "../state/pair";
 import { menuRows, setSurface, surfaces, wireSurfaces } from "../state/surfaces";
@@ -15,6 +16,8 @@ export function AppSurfaceMenu({ a, x, y, onClose }: { a: ShellApp; x: number; y
   useEffect(() => { wireSurfaces(); }, []);
   const rows = menuRows(surfaces.value.find((s) => s.appId === a.id));
   const flip = (id: string, on: boolean) => { onClose(); void setSurface(a.id, id, { on: !on }).catch((e) => failToast(e)); };
+  // With nothing open "beside" would be plain "Open"; with the window full it replaces the focused pane, and says so.
+  const besideOpt = columns(layout.value).length > 0 ? arrangeOptionsFor(a).find((o) => o.id === "attach-right") : undefined;
   const pairOn = labPair.value;
   const beside = pairOn ? pairChoices(a.id) : [];
   const member = pairOn ? pairMenuFor(a.id) : null;
@@ -22,6 +25,7 @@ export function AppSurfaceMenu({ a, x, y, onClose }: { a: ShellApp; x: number; y
     <Popover x={x} y={y} width={240} onClose={onClose} label={`${a.manifest.name} menu`}>
       <MenuItem icon="grid" onClick={() => { onClose(); openApp(a); }}>Open {a.manifest.name}</MenuItem>
       <MenuItem icon="gear" onClick={() => { onClose(); openCore("library", "", { appId: a.id }); }}>Settings and permissions</MenuItem>
+      {besideOpt && <MenuItem icon="columns" shortcut="Alt-click" onClick={() => { onClose(); arrangeApp(a, "attach-right"); }}>{besideOpt.label === "Attach Right" ? "Open beside" : "Open in the focused pane"}</MenuItem>}
       {member === "fill" && <MenuItem icon="lay1" onClick={() => { onClose(); fillWithPair(a.id); }}>Fill the window</MenuItem>}
       {member === "restore" && <MenuItem icon="columns" onClick={() => { onClose(); restorePair(); }}>Restore Pair split</MenuItem>}
       {beside.length > 0 && <MenuSep />}
