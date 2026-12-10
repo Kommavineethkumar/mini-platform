@@ -456,6 +456,13 @@ export interface WorktreeInfo {
   /** The main checkout it belongs to. */
   repo: string;
   createdAt: number;
+  /**
+   * The setup script of `.mini/worktree.json` the person approved for this worktree (Labs: Worktree setup file): the hash
+   * they approved, the host task running it, or why it was not run.
+   */
+  setup?: { hash: string; taskId?: string; startedAt: number; skipped?: "changed" | "unavailable" | "blocked" };
+  /** What the host linked and copied from the main checkout when the worktree was made, and what it left out. */
+  seeded?: import("@mini/types").GitWorktreeSeeded[];
 }
 
 export interface Conversation {
@@ -1639,6 +1646,8 @@ export interface RunOptions {
 }
 export interface AgentPlatform {
   statPath?(path: string): Promise<{ kind?: string }>;
+  /** Read a text file under the workspace (`host.fs read`). Rejects with code `not_found` when there is no such file. */
+  readPath?(path: string): Promise<{ content?: string }>;
   asyncChildren?: boolean;
   /** Host invocation deadline. Leave time for cancellation and durable saves before it. */
   deadlineAt?: number;

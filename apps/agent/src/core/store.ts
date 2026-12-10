@@ -7,6 +7,7 @@ import { ensureDeadLetter, fenceDeletedBotDeadLetters, noteTriggerFired, recordT
 import { botMemoryKey, botStateKey } from "./bot-state";
 import { deleteRefs, snapshotRefs } from "./snapshots";
 import { PRUNED_IMAGE } from "./vision";
+import { readWorktreeTrust, type WorktreeTrust } from "./worktree-config";
 import type { BotPastChat, BotPastChatSummary, BotRunAdmission, BotTriggerOutput, BranchInfo, Conversation, ConversationSummary, ConvItem, DeadLetterEntry, FileRecord, KvStore, ModelMessage, Recipe, Run, RunCheckpoint, RunStatus, RunSummary, StartFreshRefusal, StartFreshResult } from "./types";
 
 const MEM_CHAT_KEY = MEM_KEY.chat;
@@ -245,6 +246,8 @@ export const K = {
   runIndex: "runs",
   run: (id: string) => `run:${id}`,
   recipes: "recipes",
+  /** Setup scripts of `.mini/worktree.json` the person approved, by main checkout (`WorktreeTrust`, core/worktree-config.ts). */
+  worktreeTrust: "worktree-trust",
   /** Set by anyone to ask the view that owns the run to stop it (the UI polls it). */
   stop: (runId: string) => `stop:${runId}`,
   /** Pause or resume a run from another view (the Tasks view): `{cmd: "pause" | "resume", at}`; the owner polls it. */
@@ -2600,6 +2603,19 @@ export class AgentStore {
         // Best effort: a record left behind costs space, never correctness.
       }
     }
+  }
+
+  /** The setup scripts the person approved for worktree threads, by main checkout. */
+  async worktreeTrust(): Promise<WorktreeTrust> {
+    return readWorktreeTrust(await this.kv.get<unknown>(K.worktreeTrust));
+  }
+  /** Change the approved setup scripts. `change` gets the stored list; returning it unchanged writes nothing. */
+  async saveWorktreeTrust(change: (trust: WorktreeTrust) => WorktreeTrust): Promise<void> {
+    await this.serial(K.worktreeTrust, async () => {
+      const trust = await this.worktreeTrust();
+      const next = change(trust);
+      if (next !== trust) await this.kv.set(K.worktreeTrust, next);
+    });
   }
 
   async listRecipes(): Promise<Recipe[]> {
