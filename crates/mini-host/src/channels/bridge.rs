@@ -3,18 +3,23 @@
 //!
 //! The security boundary is [`route`]: a connected account runs the agent as the owner (`Actor::User`), so
 //! the allowlist there, checked again in [`answer`] just before the run, is the only barrier. Text from
-//! anyone else never reaches a [`Runner`].
+//! anyone else never reaches a [`Runner`], and a file from anyone else is never fetched.
+//!
+//! Files in: a connected sender's attachments are checked in [`route`] against what the agent takes, on what
+//! the platform declares, then fetched in [`answer`] under the same caps and handed to the agent with the
+//! caption as the prompt. The bytes are held in memory for that one call and nowhere else.
 //!
 //! Approvals in chat: only a request the bridge's own `agent.ask.v1` call was handed back
 //! (`InvokeResponse::Pending`) is offered, because only that one is tied to the chat's message by the host
 //! itself. See [`HostRunner`] for why requests raised inside a run are not.
-use super::adapter::{Batch, BoxFut, ChannelAdapter, ChannelError, Inbound, MAX_RETRY_AFTER};
+use super::adapter::{Attachment, AttachmentKind, Batch, BoxFut, ChannelAdapter, ChannelError, Inbound, MAX_RETRY_AFTER};
 use super::pairing::Redeem;
 use super::state::MAX_ACCOUNTS;
 use super::text::{self, MAX_INBOUND_CHARS};
 use super::{lock, rejected, Core, Inner, RunState, Slot, PENDING_TTL_MS};
 use crate::dispatch;
 use crate::state::S;
+use base64::Engine as _;
 use mini_contract::{now_ms, Actor, Decision, ErrorCode, Event, InvokeRequest, InvokeResponse, MiniError, RequestKind, Risk};
 use serde_json::{json, Value};
 use std::{collections::VecDeque, future::Future, pin::Pin, sync::Arc, time::Duration};
@@ -27,7 +32,11 @@ const PRIVATE: &str = "This bot is private. Its owner can connect you from Mini'
 const LOCKED_OUT: &str = "Too many wrong codes. Try again in an hour.";
 const QUEUE_FULL: &str = "Still working on your earlier messages. Send this again in a moment.";
 const TOO_LONG: &str = "That message is too long for me to take in one go.";
-const NO_FILES: &str = "I can't take files or photos here yet. Send it as text.";
+const FILE_UNSUPPORTED: &str = "I can take images (PNG, JPEG, WebP, GIF) and plain text files here. That is another kind of file, so nothing was run.";
+const FILE_TOO_LARGE: &str = "That is too large for me: an image can be up to 4 MB and a text file up to 256 KB, 6 MB in one message. Nothing was run.";
+const TOO_MANY_FILES: &str = "That is too many files for one message: I can take 6. Nothing was run.";
+/// The prompt for a file sent with no caption.
+const NO_CAPTION: &str = "Here is a file.";
 const OFFER: &str = "Reply YES to allow once or NO to deny.";
 const OPEN_MINI: &str = "Mini needs your approval. Open Mini to approve.";
 const HELP: &str = "Send a message and Mini's agent answers it. /new starts a fresh conversation. /stop drops the messages that are waiting.";
@@ -68,6 +77,29 @@ const AVAILABLE_AGAIN_EVERY: Duration = if cfg!(test) { Duration::from_millis(50
 /// Longest wait before the one retry of a rate-limited send.
 const MAX_SEND_WAIT: Duration = Duration::from_secs(30);
 
+/// What `agent.ask.v1` takes as `attachments` (`ASK_FILE_LIMITS` in apps/agent/src/core/ask-files.ts, D63). The
+/// agent checks them again; they are checked here first so that nothing it would refuse is fetched.
+const MAX_FILES_IN: usize = 6;
+/// One image, decoded.
+const MAX_IMAGE_BYTES: u64 = 4 * 1024 * 1024;
+/// One text document, decoded.
+const MAX_TEXT_BYTES: u64 = 256 * 1024;
+/// All the files of one message together, decoded.
+const MAX_FILES_IN_BYTES: u64 = 6 * 1024 * 1024;
+/// The longest the files of one message may take to fetch, all together.
+const FETCH_LIMIT: Duration = Duration::from_secs(60);
+/// Types beside `text/*` the agent takes as plain text (`TEXT_TYPES`, same file).
+const TEXT_TYPES: [&str; 8] = [
+    "application/json",
+    "application/x-ndjson",
+    "application/xml",
+    "application/yaml",
+    "application/x-yaml",
+    "application/toml",
+    "application/csv",
+    "application/javascript",
+];
+
 const ASK_ACTION: &str = "agent.ask.v1";
 /// How a chat's calls and decisions are marked in the dispatcher (`release.rs`, `DECIDE_SURFACES`).
 const VIA: &str = "channel";
@@ -81,7 +113,41 @@ fn code_accepted(account_label: &str, sender_id: &str) -> String {
     format!("Almost there. Open Mini and press Connect to finish. Your {account_label} is {sender_id}: check it matches what Mini shows.")
 }
 
+/// What a sender is told when their file could not be fetched. The platform's error is not repeated to the
+/// chat: it goes to the log, where a `ChannelError` never carries a credential.
+fn not_fetched(platform: &str) -> String {
+    format!("I couldn't get that file from {platform}, so nothing was run.")
+}
+
 pub type RunFut<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
+
+/// One file that came with a chat message, fetched: what `agent.ask.v1` takes as an attachment.
+#[derive(Clone, PartialEq, Eq)]
+pub struct FileIn {
+    /// As the sender's app named it, if it did. The agent keeps it as a label only.
+    pub name: Option<String>,
+    /// `image/png`, `image/jpeg`, `image/webp` or `image/gif`, as the bytes say; or the text type the
+    /// platform declared, without its parameters.
+    pub mime: String,
+    pub bytes: Vec<u8>,
+}
+
+impl std::fmt::Debug for FileIn {
+    /// Without the bytes: they are a sender's file and have no place in a log line.
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "FileIn({:?}, {}, {} bytes)", self.name, self.mime, self.bytes.len())
+    }
+}
+
+/// One chat message as the agent is asked it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Ask {
+    pub prompt: String,
+    /// A new conversation when `None`.
+    pub conversation_id: Option<String>,
+    /// The files that came with the message, within the agent's caps.
+    pub files: Vec<FileIn>,
+}
 
 /// What became of one chat message given to the agent.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -96,8 +162,8 @@ pub enum AskResult {
 
 /// The agent, as the bridge sees it. Tests use a fake; the host's is [`HostRunner`].
 pub trait Runner: Send + Sync {
-    /// Run the agent on `prompt` in `conversation_id` (a new conversation when `None`) for channel `channel`.
-    fn ask<'a>(&'a self, prompt: String, conversation_id: Option<String>, channel: &'a str) -> RunFut<'a, AskResult>;
+    /// Run the agent on `ask` for channel `channel`.
+    fn ask<'a>(&'a self, ask: Ask, channel: &'a str) -> RunFut<'a, AskResult>;
     /// Decide a request an `ask` returned as `Pending { offer: true }`: allow once, or deny.
     fn decide(&self, request: &str, allow: bool) -> Result<(), String>;
 }
@@ -147,13 +213,15 @@ impl HostRunner {
 }
 
 impl Runner for HostRunner {
-    fn ask<'a>(&'a self, prompt: String, conversation_id: Option<String>, channel: &'a str) -> RunFut<'a, AskResult> {
+    fn ask<'a>(&'a self, ask: Ask, channel: &'a str) -> RunFut<'a, AskResult> {
         Box::pin(async move {
             let context = match self.state.current_context() {
                 Ok(context) => context,
                 Err(e) => return failed(&e),
             };
-            let input = ask_input(&prompt, conversation_id.as_deref(), channel);
+            let input = ask_input(&ask, channel);
+            // The files are in `input` now, and go with it when the call is over.
+            let Ask { conversation_id, .. } = ask;
             // `wait_ms: 0`: a call that needs the person's yes comes straight back as `Pending`, so the chat
             // can be told; the run itself is awaited however long it takes (the dispatcher's 600 s cap).
             let request =
@@ -195,12 +263,124 @@ const RAN_TOO_LONG: &str = "it ran for 10 minutes, the longest Mini lets a run t
 /// "stricter only" (apps/agent/src/worker.ts, `effectiveMode`), so it tightens `full` to `ask` and leaves
 /// `read` as it is. It goes in the input, which is what sets the run's mode; the `mode` argument of
 /// `dispatch::invoke_via` caps how this one call is judged and does nothing for a call made as the owner.
-fn ask_input(prompt: &str, conversation_id: Option<&str>, channel: &str) -> Value {
-    let mut input = json!({ "prompt": prompt, "triggerSource": format!("channel:{channel}"), "mode": "ask" });
-    if let Some(conversation) = conversation_id {
+///
+/// `attachments` (D63): each file as `{name, mimeType, data}` with `data` its bytes as padded base64, the one
+/// form the agent takes. It is absent when the message had no file, so such an ask is what it always was.
+fn ask_input(ask: &Ask, channel: &str) -> Value {
+    let mut input = json!({ "prompt": ask.prompt, "triggerSource": format!("channel:{channel}"), "mode": "ask" });
+    if let Some(conversation) = &ask.conversation_id {
         input["conversationId"] = json!(conversation);
     }
+    if !ask.files.is_empty() {
+        let attachment = |file: &FileIn| {
+            let mut entry = json!({ "mimeType": file.mime, "data": base64::engine::general_purpose::STANDARD.encode(&file.bytes) });
+            if let Some(name) = &file.name {
+                entry["name"] = json!(name);
+            }
+            entry
+        };
+        input["attachments"] = ask.files.iter().map(attachment).collect();
+    }
     input
+}
+
+/// How the agent takes a file, going by what the platform declares of it. `None`: it takes no such file.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Taken {
+    /// One of the four image types; which one is read from the bytes ([`image_type`]).
+    Image,
+    /// Plain text, with the type to give the agent.
+    Text(String),
+}
+
+impl Taken {
+    fn cap(&self) -> u64 {
+        match self {
+            Taken::Image => MAX_IMAGE_BYTES,
+            Taken::Text(_) => MAX_TEXT_BYTES,
+        }
+    }
+}
+
+/// A declared type decides: an image of the four kinds, or plain text (`text/*` and [`TEXT_TYPES`]). With no
+/// type declared, what the platform called a photo is an image if its bytes turn out to be one, and anything
+/// else is not taken. A PDF, audio, video, an archive: none of them.
+fn taken(attachment: &Attachment) -> Option<Taken> {
+    let Some(mime) = &attachment.mime else {
+        return (attachment.kind == AttachmentKind::Image).then_some(Taken::Image);
+    };
+    let mime = mime.split(';').next().unwrap_or("").trim().to_ascii_lowercase();
+    match mime.as_str() {
+        "image/png" | "image/jpeg" | "image/webp" | "image/gif" => Some(Taken::Image),
+        text if text.starts_with("text/") || TEXT_TYPES.contains(&text) => Some(Taken::Text(mime)),
+        _ => None,
+    }
+}
+
+/// Which of the four image types `bytes` begin as, by the same first bytes the agent checks (`isImageOf`).
+fn image_type(bytes: &[u8]) -> Option<&'static str> {
+    if bytes.starts_with(&[0x89, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a]) {
+        Some("image/png")
+    } else if bytes.starts_with(&[0xff, 0xd8, 0xff]) {
+        Some("image/jpeg")
+    } else if bytes.starts_with(b"GIF8") {
+        Some("image/gif")
+    } else if bytes.starts_with(b"RIFF") && bytes.get(8..12) == Some(b"WEBP".as_slice()) {
+        Some("image/webp")
+    } else {
+        None
+    }
+}
+
+/// Why the files of a message cannot go to the agent, going by what the platform declares and before any of
+/// them is fetched; `None` when they can. A size nobody declared is found out as the file is fetched.
+fn files_refused(attachments: &[Attachment]) -> Option<&'static str> {
+    if attachments.len() > MAX_FILES_IN {
+        return Some(TOO_MANY_FILES);
+    }
+    let mut total: u64 = 0;
+    for attachment in attachments {
+        let Some(taken) = taken(attachment) else {
+            return Some(FILE_UNSUPPORTED);
+        };
+        let size = attachment.size.unwrap_or(0);
+        total = total.saturating_add(size);
+        if size > taken.cap() || total > MAX_FILES_IN_BYTES {
+            return Some(FILE_TOO_LARGE);
+        }
+    }
+    None
+}
+
+/// Fetch the files of a connected sender's message, each under its own cap and all of them under the cap for
+/// one message. `Err` is what the chat is told; nothing is run then.
+///
+/// Called only from [`answer`], after the allowlist: nobody else's file is ever asked for.
+async fn fetch_files(adapter: &dyn ChannelAdapter, token: &str, attachments: &[Attachment]) -> Result<Vec<FileIn>, String> {
+    let mut files = Vec::with_capacity(attachments.len());
+    let mut room = MAX_FILES_IN_BYTES;
+    for attachment in attachments {
+        let Some(taken) = taken(attachment) else {
+            return Err(FILE_UNSUPPORTED.to_owned());
+        };
+        let cap = taken.cap().min(room);
+        let bytes = match adapter.fetch(token, attachment, cap).await {
+            // An adapter is not trusted to have kept to the cap, and the agent takes no empty file.
+            Ok(bytes) if !bytes.is_empty() && bytes.len() as u64 <= cap => bytes,
+            Ok(_) => return Err(not_fetched(adapter.name())),
+            Err(e) => {
+                tracing::debug!(channel = adapter.id(), "could not fetch a file: {e}");
+                return Err(not_fetched(adapter.name()));
+            }
+        };
+        room = room.saturating_sub(bytes.len() as u64);
+        let mime = match taken {
+            Taken::Image => image_type(&bytes).ok_or_else(|| FILE_UNSUPPORTED.to_owned())?.to_owned(),
+            Taken::Text(mime) => mime,
+        };
+        files.push(FileIn { name: attachment.name.clone(), mime, bytes });
+    }
+    Ok(files)
 }
 
 fn failed(error: &MiniError) -> AskResult {
@@ -375,6 +555,21 @@ impl Link {
         }
     }
 
+    /// The files of one message, fetched within [`FETCH_LIMIT`], or what the chat is told instead.
+    async fn fetch(&self, attachments: &[Attachment]) -> Result<Vec<FileIn>, String> {
+        let adapter = self.slot.adapter.as_ref();
+        let Ok(Some(token)) = self.core.token(&self.slot).await else {
+            return Err(not_fetched(adapter.name()));
+        };
+        match tokio::time::timeout(FETCH_LIMIT, fetch_files(adapter, &token, attachments)).await {
+            Ok(fetched) => fetched,
+            Err(_) => {
+                tracing::debug!(channel = adapter.id(), "fetching a message's files took too long");
+                Err(not_fetched(adapter.name()))
+            }
+        }
+    }
+
     /// Show the chat that an answer is being written. Only a courtesy, so it is never waited for: it runs
     /// on its own and is dropped if the platform has not answered in `TYPING_TIMEOUT`.
     fn typing(&self, chat_id: &str) {
@@ -445,15 +640,19 @@ fn route(inner: &mut Inner, message: Inbound, now: i64, quiet: bool) -> Step {
     if inner.state.connected(&message.sender.id).is_none() {
         return stranger(inner, &message, now, quiet);
     }
-    // The agent takes a prompt and nothing else (DECISIONS.md D62), so a file is refused in words. Its
-    // caption is not run without it, and is not a YES or NO: like anything
-    // else said in the chat, it moves the conversation on from what was offered.
-    if !message.attachments.is_empty() {
-        withdraw_offer(inner, &message.chat_id);
-        return Step::Reply(NO_FILES);
+    // A message with a file is its file and a caption. The caption is the prompt and nothing else: never a
+    // YES or NO and never a command. Like anything else said in the chat, it moves the conversation on from
+    // what was offered. A file the agent would not take (DECISIONS.md D63) is refused in words here, on what
+    // the platform declares of it, so it is never fetched and its caption is not run without it.
+    let with_files = !message.attachments.is_empty();
+    if with_files {
+        if let Some(refusal) = files_refused(&message.attachments) {
+            withdraw_offer(inner, &message.chat_id);
+            return Step::Reply(refusal);
+        }
     }
     // Anything said in the chat that is not a YES or NO moves the conversation on from what was offered.
-    let decision = yes_or_no(&message.text);
+    let decision = if with_files { None } else { yes_or_no(&message.text) };
     if decision.is_none() {
         withdraw_offer(inner, &message.chat_id);
     }
@@ -462,7 +661,7 @@ fn route(inner: &mut Inner, message: Inbound, now: i64, quiet: bool) -> Step {
     }
     let text = message.text.trim();
     // Telegram sends a command as `/new`, `/new@the_bot`, or `/start <payload>`.
-    let command = text.split_whitespace().next().and_then(|word| word.split('@').next()).unwrap_or("");
+    let command = if with_files { "" } else { text.split_whitespace().next().and_then(|word| word.split('@').next()).unwrap_or("") };
     match command {
         "/start" | "/help" => return Step::Reply(HELP),
         "/new" => {
@@ -683,8 +882,33 @@ async fn answer(link: &Link, chat_id: &str, job: Job, stop: &mut watch::Receiver
         }
         conversation.unwrap_or_else(|| inner.state.conversations.get(chat_id).cloned())
     };
+    let files = if message.attachments.is_empty() {
+        Vec::new()
+    } else {
+        link.typing(chat_id);
+        let fetching = link.fetch(&message.attachments);
+        let fetched = tokio::select! {
+            biased;
+            _ = stop.changed() => return None,
+            fetched = fetching => fetched,
+        };
+        match fetched {
+            Ok(files) => files,
+            Err(reply) => return still_connected(link, &message).then_some(reply),
+        }
+    };
+    // The allowlist once more when files were fetched, which took time: the bytes go to the agent for an
+    // account that is connected now, on a channel that is on now.
+    if !files.is_empty() && !still_connected(link, &message) {
+        return None;
+    }
+    let prompt = match message.text.trim() {
+        "" if !files.is_empty() => NO_CAPTION.to_owned(),
+        _ if !files.is_empty() => message.text.trim().to_owned(),
+        _ => message.text.clone(),
+    };
     let result = {
-        let asking = link.runner.ask(message.text.clone(), conversation.clone(), link.slot.adapter.id());
+        let asking = link.runner.ask(Ask { prompt, conversation_id: conversation.clone(), files }, link.slot.adapter.id());
         tokio::pin!(asking);
         let mut typing = tokio::time::interval(TYPING_EVERY);
         loop {
@@ -733,6 +957,12 @@ async fn answer(link: &Link, chat_id: &str, job: Job, stop: &mut watch::Receiver
         link.core.persist(&link.slot).await;
     }
     Some(reply)
+}
+
+/// Whether the account that sent `message` is connected and its channel on, now.
+fn still_connected(link: &Link, message: &Inbound) -> bool {
+    let inner = lock(&link.slot.inner);
+    inner.state.enabled && inner.state.connected(&message.sender.id).is_some()
 }
 
 fn stopping(stop: &watch::Receiver<bool>) -> bool {
@@ -960,6 +1190,10 @@ mod tests {
         keeps_elsewhere: std::sync::atomic::AtomicBool,
         /// When set, `forget` fails: what it keeps elsewhere cannot be reached.
         out_of_reach: std::sync::atomic::AtomicBool,
+        /// The bytes `fetch` hands over for an attachment id. An id that is not here cannot be fetched.
+        files: Mutex<std::collections::HashMap<String, Vec<u8>>>,
+        /// Every attachment `fetch` was asked for, with the cap it was given.
+        fetched: Mutex<Vec<(String, u64)>>,
     }
 
     const ONE: &[CredentialField] = &[CredentialField { key: "token", label: "Bot token", help: "" }];
@@ -1060,11 +1294,24 @@ mod tests {
                 Ok(())
             })
         }
+        fn fetch<'a>(&'a self, _token: &'a str, attachment: &'a Attachment, max_bytes: u64) -> BoxFut<'a, Vec<u8>> {
+            Box::pin(async move {
+                lock(&self.fetched).push((attachment.id.clone(), max_bytes));
+                let bytes = lock(&self.files).get(&attachment.id).cloned();
+                match bytes {
+                    Some(bytes) if bytes.len() as u64 <= max_bytes => Ok(bytes),
+                    Some(_) => Err(ChannelError::Transient(format!("the Fake file is larger than {max_bytes} bytes"))),
+                    None => Err(ChannelError::Transient("Fake files cannot be fetched: not supported".into())),
+                }
+            })
+        }
     }
 
     #[derive(Default)]
     struct FakeRunner {
         asks: Mutex<Vec<(String, Option<String>)>>,
+        /// The files each `ask` came with.
+        files: Mutex<Vec<Vec<FileIn>>>,
         /// What each `ask` returns, in order; after the last, an echo in conversation `conv-1`.
         answers: Mutex<VecDeque<AskResult>>,
         /// When set, every `ask` waits here for a permit.
@@ -1079,9 +1326,11 @@ mod tests {
     }
 
     impl Runner for FakeRunner {
-        fn ask<'a>(&'a self, prompt: String, conversation_id: Option<String>, _channel: &'a str) -> RunFut<'a, AskResult> {
+        fn ask<'a>(&'a self, ask: Ask, _channel: &'a str) -> RunFut<'a, AskResult> {
             Box::pin(async move {
+                let Ask { prompt, conversation_id, files } = ask;
                 lock(&self.asks).push((prompt.clone(), conversation_id.clone()));
+                lock(&self.files).push(files);
                 if let Some(gate) = &self.gate {
                     gate.acquire().await.unwrap().forget();
                 }
@@ -1243,10 +1492,31 @@ mod tests {
         }
     }
 
-    /// [`message`] with one file on it; `text` is its caption.
+    /// The first bytes of a JPEG, and enough after them to be a file.
+    const JPEG: &[u8] = &[0xff, 0xd8, 0xff, 0xe0, 0, 16, b'J', b'F', b'I', b'F', 0, 1];
+
+    /// [`message`] with one photo on it; `text` is its caption. The platform hands it over once [`has_file`] says so.
     fn file(id: &str, sender: &str, text: &str) -> Inbound {
         let photo = Attachment { kind: AttachmentKind::Image, name: Some("cat.jpg".into()), size: Some(2048), id: "file-1".into(), ..Default::default() };
-        Inbound { attachments: vec![photo], ..message(id, sender, text) }
+        with_files(message(id, sender, text), [photo])
+    }
+
+    fn with_files<const N: usize>(message: Inbound, attachments: [Attachment; N]) -> Inbound {
+        Inbound { attachments: attachments.into(), ..message }
+    }
+
+    /// A document as a platform reports one: `mime` and `size` are what it declares.
+    fn document(id: &str, name: &str, mime: &str, size: Option<u64>) -> Attachment {
+        Attachment { kind: AttachmentKind::from_mime(mime), name: Some(name.into()), mime: Some(mime.into()), size, id: id.into() }
+    }
+
+    /// The platform can hand over attachment `id`, and these are its bytes.
+    fn has_file(rig: &Rig, id: &str, bytes: &[u8]) {
+        lock(&rig.adapter.files).insert(id.into(), bytes.to_vec());
+    }
+
+    fn fetched(rig: &Rig) -> Vec<(String, u64)> {
+        lock(&rig.adapter.fetched).clone()
     }
 
     fn batch<const N: usize>(messages: [Inbound; N]) -> Batch {
@@ -1292,50 +1562,198 @@ mod tests {
         assert!(rig.channels.snapshot()[0].accounts.is_empty());
     }
 
-    /// The agent takes no files (`agent.ask.v1` has a prompt and nothing else), so a file is said to be
-    /// unsupported, where an adapter used to drop it without a word. Its caption is not run without it.
+    /// A connected sender's photo is fetched under the agent's cap and handed to the agent with its caption
+    /// as the prompt, or a neutral one when there is none.
     #[tokio::test]
-    async fn a_connected_senders_file_is_refused_plainly_and_is_not_run() {
+    async fn a_connected_senders_photo_reaches_the_agent_with_its_caption() {
         let rig = rig().await;
         pair(&rig, "owner").await;
-        let sent = rig.adapter.sent().len();
-        accept(&rig.link, batch([file("1", "owner", ""), file("2", "owner", "what is in this picture?")])).await;
+        has_file(&rig, "file-1", JPEG);
+        accept(&rig.link, batch([file("1", "owner", ""), file("2", "owner", " what is in this picture? ")])).await;
         idle(&rig).await;
-        assert_eq!(rig.adapter.sent()[sent..], [NO_FILES.to_owned(), NO_FILES.to_owned()]);
-        assert!(rig.runner.asked().is_empty(), "a caption was run without its file");
-        // The chat goes on as before.
+        assert_eq!(prompts(&rig), vec![NO_CAPTION, "what is in this picture?"]);
+        let photo = FileIn { name: Some("cat.jpg".into()), mime: "image/jpeg".into(), bytes: JPEG.to_vec() };
+        assert_eq!(*lock(&rig.runner.files), vec![vec![photo.clone()], vec![photo]]);
+        assert_eq!(fetched(&rig), vec![("file-1".to_owned(), MAX_IMAGE_BYTES); 2], "fetched under the cap for an image");
+        assert_eq!(rig.adapter.sent().last().map(String::as_str), Some("re: what is in this picture?"));
+        // A message without a file carries none.
         accept(&rig.link, batch([message("3", "owner", "hello")])).await;
         idle(&rig).await;
-        assert_eq!(prompts(&rig), vec!["hello"]);
+        assert_eq!(lock(&rig.runner.files).last(), Some(&Vec::new()));
     }
 
+    /// A text document goes with the type the platform declared (without its parameters), under the cap for text.
     #[tokio::test]
-    async fn an_unconnected_senders_file_is_refused_like_any_other_message() {
+    async fn a_text_document_is_fetched_under_the_cap_for_text() {
         let rig = rig().await;
+        pair(&rig, "owner").await;
+        has_file(&rig, "doc-1", b"a,b\n1,2\n");
+        has_file(&rig, "doc-2", b"{}");
+        let files = [document("doc-1", "sums.csv", "Text/CSV; charset=utf-8", Some(8)), document("doc-2", "x.json", "application/json", None)];
+        accept(&rig.link, batch([with_files(message("1", "owner", "add these up"), files)])).await;
+        idle(&rig).await;
+        assert_eq!(prompts(&rig), vec!["add these up"]);
+        let got = lock(&rig.runner.files)[0].clone();
+        assert_eq!(got.iter().map(|file| (file.name.as_deref(), file.mime.as_str())).collect::<Vec<_>>(), [(Some("sums.csv"), "text/csv"), (Some("x.json"), "application/json")]);
+        assert_eq!(fetched(&rig), vec![("doc-1".to_owned(), MAX_TEXT_BYTES), ("doc-2".to_owned(), MAX_TEXT_BYTES)]);
+    }
+
+    /// The allowlist comes first: a file from anyone who is not connected, or in a group, is never fetched.
+    #[tokio::test]
+    async fn an_unconnected_senders_file_is_never_fetched_and_is_refused_like_any_other_message() {
+        let rig = rig().await;
+        has_file(&rig, "file-1", JPEG);
         accept(&rig.link, batch([file("1", "eve", ""), file("2", "eve", "look at this")])).await;
+        // A sender who typed the code and was not yet connected by the owner.
+        let code = rig.channels.mint_code("fake").unwrap().display;
+        accept(&rig.link, batch([message("p1", "pending", &code), file("p2", "pending", "look at this")])).await;
         // A group is refused before anything is looked at, a connected account's file included.
         pair(&rig, "owner").await;
         let mut group = file("3", "owner", "");
         group.private = false;
         accept(&rig.link, batch([group])).await;
         idle(&rig).await;
-        assert_eq!(rig.adapter.count(PRIVATE), 1, "one refusal an hour, and no word about files");
-        assert_eq!(rig.adapter.count(NO_FILES), 0);
+        tokio::time::sleep(Duration::from_millis(30)).await;
+        assert_eq!(fetched(&rig), [], "a file was fetched for someone who is not connected");
+        assert_eq!(rig.adapter.count(PRIVATE), 2, "one refusal an hour each, and no word about files");
         assert!(rig.runner.asked().is_empty());
+        assert_eq!(*lock(&rig.runner.files), Vec::<Vec<FileIn>>::new());
+    }
+
+    /// What the agent would refuse is refused here, on what the platform declares, before anything is fetched.
+    #[tokio::test]
+    async fn a_pdf_an_oversized_file_and_too_many_files_are_refused_with_nothing_fetched_or_run() {
+        const MIB: u64 = 1024 * 1024;
+        let rig = rig().await;
+        pair(&rig, "owner").await;
+        let sent = rig.adapter.sent().len();
+        let photo = |id: &str, size: u64| Attachment { kind: AttachmentKind::Image, size: Some(size), id: id.into(), ..Default::default() };
+        let said = [
+            (with_files(message("1", "owner", "read this"), [document("d1", "scan.pdf", "application/pdf", Some(900))]), FILE_UNSUPPORTED),
+            (with_files(message("2", "owner", ""), [document("d2", "song.ogg", "audio/ogg", Some(900))]), FILE_UNSUPPORTED),
+            // A file that says nothing about what it is.
+            (with_files(message("3", "owner", ""), [Attachment { id: "d3".into(), ..Default::default() }]), FILE_UNSUPPORTED),
+            (with_files(message("4", "owner", ""), [photo("p1", 4 * MIB + 1)]), FILE_TOO_LARGE),
+            (with_files(message("5", "owner", ""), [document("d4", "log.txt", "text/plain", Some(256 * 1024 + 1))]), FILE_TOO_LARGE),
+            // Each within its own cap, together past the cap for one message.
+            (with_files(message("6", "owner", ""), [photo("p2", 4 * MIB), photo("p3", 2 * MIB + 1)]), FILE_TOO_LARGE),
+            (with_files(message("7", "owner", "yes"), [(); 7].map(|()| photo("p4", 10))), TOO_MANY_FILES),
+        ];
+        for (message, line) in said {
+            let id = message.message_id.clone();
+            accept(&rig.link, batch([message])).await;
+            assert_eq!(rig.adapter.sent().last().map(String::as_str), Some(line), "message {id}");
+        }
+        idle(&rig).await;
+        assert_eq!(rig.adapter.sent().len(), sent + 7, "one plain reply each");
+        assert_eq!(fetched(&rig), [], "a refused file was fetched");
+        assert!(rig.runner.asked().is_empty(), "a caption was run without its file");
+        assert_eq!(marked(&rig), [], "a refused message is not marked as received");
+        // The chat goes on as before.
+        accept(&rig.link, batch([message("8", "owner", "hello")])).await;
+        idle(&rig).await;
+        assert_eq!(prompts(&rig), vec!["hello"]);
+    }
+
+    /// A platform whose files cannot be fetched, a file that turns out larger than it said, and bytes that are
+    /// not the image they were called: each is said once, and the caption is not run without its file.
+    #[tokio::test]
+    async fn a_file_that_cannot_be_had_is_said_plainly_and_nothing_is_run() {
+        let rig = rig().await;
+        pair(&rig, "owner").await;
+        let sent = rig.adapter.sent().len();
+        accept(&rig.link, batch([file("1", "owner", "what is this?")])).await;
+        idle(&rig).await;
+        // No size declared, and more bytes than an image may have.
+        has_file(&rig, "big", &vec![0xff; MAX_IMAGE_BYTES as usize + 1]);
+        let big = Attachment { kind: AttachmentKind::Image, id: "big".into(), ..Default::default() };
+        accept(&rig.link, batch([with_files(message("2", "owner", "and this?"), [big])])).await;
+        idle(&rig).await;
+        has_file(&rig, "file-1", b"<html>not a picture</html>");
+        accept(&rig.link, batch([file("3", "owner", "and this?")])).await;
+        idle(&rig).await;
+        let could_not = "I couldn't get that file from Fake, so nothing was run.";
+        assert_eq!(rig.adapter.sent()[sent..], [could_not.to_owned(), could_not.to_owned(), FILE_UNSUPPORTED.to_owned()]);
+        assert!(rig.runner.asked().is_empty(), "a caption was run without its file");
+        assert!(!rig.adapter.sent().iter().any(|text| text.contains(TOKEN) || text.contains("AAH-secret")));
     }
 
     /// A file is not a decision, whatever its caption says, and like any other message it ends the offer.
     #[tokio::test]
     async fn a_file_captioned_yes_decides_nothing_and_withdraws_the_offer() {
         let rig = offered(None).await;
+        has_file(&rig, "file-1", JPEG);
         accept(&rig.link, batch([file("2", "owner", "yes")])).await;
         idle(&rig).await;
         assert!(lock(&rig.runner.decisions).is_empty(), "a file's caption allowed a request");
-        assert_eq!(rig.adapter.count(NO_FILES), 1);
         accept(&rig.link, batch([message("3", "owner", "yes")])).await;
         idle(&rig).await;
         assert!(lock(&rig.runner.decisions).is_empty(), "a yes after a file allowed the old request");
-        assert_eq!(prompts(&rig), vec!["send the invoice", "yes"]);
+        assert_eq!(prompts(&rig), vec!["send the invoice", "yes", "yes"]);
+        assert_eq!(lock(&rig.runner.files).iter().map(Vec::len).collect::<Vec<_>>(), [0, 1, 0], "the caption ran with its file");
+    }
+
+    /// A command is typed, not captioned: a file's caption is the prompt, whatever it says.
+    #[tokio::test]
+    async fn a_files_caption_is_never_a_command() {
+        let rig = rig().await;
+        pair(&rig, "owner").await;
+        has_file(&rig, "file-1", JPEG);
+        accept(&rig.link, batch([file("1", "owner", "/new")])).await;
+        idle(&rig).await;
+        assert_eq!(prompts(&rig), vec!["/new"]);
+        assert_eq!(rig.adapter.count(NEW_CONVERSATION), 0);
+    }
+
+    /// A caption too long to take is refused before its file is fetched.
+    #[tokio::test]
+    async fn an_over_long_caption_is_refused_before_its_file_is_fetched() {
+        let rig = rig().await;
+        pair(&rig, "owner").await;
+        has_file(&rig, "file-1", JPEG);
+        accept(&rig.link, batch([file("1", "owner", &"x".repeat(MAX_INBOUND_CHARS + 1))])).await;
+        idle(&rig).await;
+        assert_eq!(rig.adapter.sent().last().map(String::as_str), Some(TOO_LONG));
+        assert_eq!(fetched(&rig), []);
+        assert!(rig.runner.asked().is_empty());
+    }
+
+    /// The account was removed while its file waited behind another message: the file is not fetched.
+    #[tokio::test]
+    async fn a_file_queued_by_an_account_that_is_then_removed_is_not_fetched() {
+        let (runner, gate) = gated();
+        let rig = rig_with(runner).await;
+        pair(&rig, "owner").await;
+        has_file(&rig, "file-1", JPEG);
+        accept(&rig.link, batch([message("1", "owner", "one"), file("2", "owner", "two")])).await;
+        until("the first ask", || rig.runner.asked().len() == 1).await;
+        rig.channels.remove_account("fake", "owner").unwrap();
+        gate.add_permits(10);
+        idle(&rig).await;
+        assert_eq!(fetched(&rig), [], "a file was fetched for an account that is no longer connected");
+        assert_eq!(prompts(&rig), vec!["one"]);
+    }
+
+    #[test]
+    fn a_file_is_typed_by_what_its_bytes_are_and_what_the_platform_declares() {
+        let image = |mime: Option<&str>| Attachment { kind: AttachmentKind::Image, mime: mime.map(str::to_owned), ..Default::default() };
+        assert_eq!(taken(&image(None)), Some(Taken::Image));
+        assert_eq!(taken(&image(Some("image/PNG"))), Some(Taken::Image));
+        assert_eq!(taken(&image(Some("image/heic"))), None);
+        assert_eq!(taken(&image(Some("image/svg+xml"))), None);
+        assert_eq!(taken(&document("d", "a.md", "text/markdown; charset=utf-8", None)), Some(Taken::Text("text/markdown".into())));
+        assert_eq!(taken(&document("d", "a.toml", "application/toml", None)), Some(Taken::Text("application/toml".into())));
+        assert_eq!(taken(&document("d", "a.pdf", "application/pdf", None)), None);
+        assert_eq!(taken(&document("d", "a.zip", "application/zip", None)), None);
+        assert_eq!(taken(&Attachment { kind: AttachmentKind::Video, ..Default::default() }), None);
+
+        assert_eq!(image_type(JPEG), Some("image/jpeg"));
+        assert_eq!(image_type(b"\x89PNG\r\n\x1a\n...."), Some("image/png"));
+        assert_eq!(image_type(b"GIF89a...."), Some("image/gif"));
+        assert_eq!(image_type(b"RIFF\0\0\0\0WEBPVP8 "), Some("image/webp"));
+        assert_eq!(image_type(b"RIFF\0\0\0\0WAVEfmt "), None);
+        assert_eq!(image_type(b"%PDF-1.7"), None);
+        assert_eq!(image_type(b""), None);
     }
 
     #[tokio::test]
@@ -1742,7 +2160,7 @@ mod tests {
                 message("c1", "owner", "/help"),
                 message("c2", "owner", "/new"),
                 message("c3", "owner", "/stop"),
-                file("f1", "owner", "what is this?"),
+                with_files(message("f1", "owner", "what is this?"), [document("d1", "scan.pdf", "application/pdf", Some(900))]),
                 message("l1", "owner", &long),
             ]),
         )
@@ -2192,9 +2610,27 @@ mod tests {
     /// Whatever agent mode the owner has set, a run a chat message started asks before anything with a side effect.
     #[test]
     fn a_chat_started_run_is_asked_for_in_ask_mode() {
-        let input = ask_input("pay the invoice", Some("c9"), "fake");
+        let ask = |prompt: &str, conversation: Option<&str>, files| Ask { prompt: prompt.into(), conversation_id: conversation.map(str::to_owned), files };
+        let input = ask_input(&ask("pay the invoice", Some("c9"), Vec::new()), "fake");
         assert_eq!(input, json!({ "prompt": "pay the invoice", "conversationId": "c9", "triggerSource": "channel:fake", "mode": "ask" }));
-        assert_eq!(ask_input("hello", None, "fake"), json!({ "prompt": "hello", "triggerSource": "channel:fake", "mode": "ask" }));
+        assert_eq!(ask_input(&ask("hello", None, Vec::new()), "fake"), json!({ "prompt": "hello", "triggerSource": "channel:fake", "mode": "ask" }));
+    }
+
+    /// Files go in the input as the agent takes them (D63): name, type and the bytes as padded base64, nothing else.
+    #[test]
+    fn files_go_to_the_agent_as_base64_in_the_ask_input() {
+        let files = vec![
+            FileIn { name: Some("cat.jpg".into()), mime: "image/jpeg".into(), bytes: vec![0xff, 0xd8, 0xff, 0xe0] },
+            FileIn { name: None, mime: "text/plain".into(), bytes: b"hi".to_vec() },
+        ];
+        let input = ask_input(&Ask { prompt: "look".into(), conversation_id: None, files }, "fake");
+        assert_eq!(
+            input["attachments"],
+            json!([{ "name": "cat.jpg", "mimeType": "image/jpeg", "data": "/9j/4A==" }, { "mimeType": "text/plain", "data": "aGk=" }])
+        );
+        // Bytes are not for a log line.
+        let shown = format!("{:?}", FileIn { name: None, mime: "text/plain".into(), bytes: b"secret words".to_vec() });
+        assert!(shown.contains("12 bytes") && !shown.contains("115"), "{shown}");
     }
 
     #[test]
