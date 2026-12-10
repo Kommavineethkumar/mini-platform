@@ -230,6 +230,66 @@ impl Ground {
     }
 }
 
+/// What sits behind a Windows window's content: the person's choice in Settings › Appearance (`appearance.backdrop`),
+/// kept in `<profile>/backdrop.json` because the main window must be created transparent for Mica or Acrylic and cannot
+/// be made so afterwards: a change takes effect at the next start. `MINI_WINDOWS_BACKDROP` overrides it for one launch.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Backdrop {
+    /// Opaque window (the default): the shell paints its own background.
+    #[default]
+    None,
+    /// Windows 11 Mica: the sidebar shows the desktop's colour, like the macOS glass.
+    Mica,
+    /// Acrylic blur (Windows 10 1809 and later; it lags while the window is dragged or resized).
+    Acrylic,
+}
+
+impl Backdrop {
+    /// `none`, `mica` or `acrylic`, any case and spacing; anything else is not a backdrop.
+    pub fn parse(value: &str) -> Option<Backdrop> {
+        match value.trim().to_ascii_lowercase().as_str() {
+            "none" => Some(Backdrop::None),
+            "mica" => Some(Backdrop::Mica),
+            "acrylic" => Some(Backdrop::Acrylic),
+            _ => None,
+        }
+    }
+    pub fn name(self) -> &'static str {
+        match self {
+            Backdrop::None => "none",
+            Backdrop::Mica => "mica",
+            Backdrop::Acrylic => "acrylic",
+        }
+    }
+    /// `MINI_WINDOWS_BACKDROP`, when it is set to a backdrop: it wins over the saved choice for this launch.
+    pub fn env_override() -> Option<Backdrop> {
+        std::env::var("MINI_WINDOWS_BACKDROP").ok().as_deref().and_then(Backdrop::parse)
+    }
+    pub fn path(profile: &Path) -> PathBuf {
+        profile.join("backdrop.json")
+    }
+    /// The saved choice; nothing saved (or unreadable) is [`Backdrop::None`].
+    pub fn load(profile: &Path) -> Backdrop {
+        std::fs::read(Self::path(profile)).ok().and_then(|b| serde_json::from_slice::<Backdrop>(&b).ok()).unwrap_or_default()
+    }
+    pub fn save_with(self, profile: &Path, saver: &Saver) {
+        saver.save(Self::path(profile), &self, "the window backdrop");
+    }
+    /// The backdrop state, to the shell that asked: `window.__MINI_SHELL__.backdrop({saved, wanted, active, override})`.
+    /// `saved` is the Settings choice (for the next start), `wanted` what this start asked for, `active` what the window
+    /// really shows (`none` when the system could not draw `wanted`), `override` the `MINI_WINDOWS_BACKDROP` value or null.
+    pub fn state_script(saved: Backdrop, wanted: Backdrop, active: Backdrop, env: Option<Backdrop>) -> String {
+        let env = env.map_or_else(|| "null".to_string(), |b| format!("\"{}\"", b.name()));
+        format!(
+            "window.__MINI_SHELL__ && window.__MINI_SHELL__.backdrop && window.__MINI_SHELL__.backdrop({{\"saved\":\"{}\",\"wanted\":\"{}\",\"active\":\"{}\",\"override\":{env}}})",
+            saved.name(),
+            wanted.name(),
+            active.name()
+        )
+    }
+}
+
 impl WindowState {
     pub fn path(profile: &Path) -> PathBuf {
         profile.join("window.json")
@@ -590,6 +650,35 @@ mod tests {
         for bad in ["131314", "#13131", "#13131g", "rgb(1,2,3)", "#1313141"] {
             assert_eq!(Ground::parse_hex(bad), None, "{bad}");
         }
+    }
+
+    #[test]
+    fn the_backdrop_is_opt_in_and_round_trips() {
+        let dir = tempfile::tempdir().unwrap();
+        assert_eq!(Backdrop::load(dir.path()), Backdrop::None);
+        Backdrop::Mica.save_with(dir.path(), &Saver::inline());
+        assert_eq!(Backdrop::load(dir.path()), Backdrop::Mica);
+        assert_eq!(std::fs::read_to_string(Backdrop::path(dir.path())).unwrap(), "\"mica\"");
+        std::fs::write(Backdrop::path(dir.path()), "\"sparkles\"").unwrap();
+        assert_eq!(Backdrop::load(dir.path()), Backdrop::None);
+        assert_eq!(Backdrop::parse("none"), Some(Backdrop::None));
+        assert_eq!(Backdrop::parse(" Mica "), Some(Backdrop::Mica));
+        assert_eq!(Backdrop::parse("ACRYLIC"), Some(Backdrop::Acrylic));
+        for bad in ["", "sparkles", "tabbed"] {
+            assert_eq!(Backdrop::parse(bad), None, "{bad}");
+        }
+        for b in [Backdrop::None, Backdrop::Mica, Backdrop::Acrylic] {
+            assert_eq!(Backdrop::parse(b.name()), Some(b));
+        }
+    }
+
+    #[test]
+    fn the_backdrop_state_script_names_every_part() {
+        assert_eq!(
+            Backdrop::state_script(Backdrop::Mica, Backdrop::Mica, Backdrop::None, None),
+            r#"window.__MINI_SHELL__ && window.__MINI_SHELL__.backdrop && window.__MINI_SHELL__.backdrop({"saved":"mica","wanted":"mica","active":"none","override":null})"#
+        );
+        assert!(Backdrop::state_script(Backdrop::None, Backdrop::Acrylic, Backdrop::Acrylic, Some(Backdrop::Acrylic)).ends_with(r#"{"saved":"none","wanted":"acrylic","active":"acrylic","override":"acrylic"})"#));
     }
 
     const SCREEN: MonitorRect = (0.0, 0.0, 1920.0, 1080.0);

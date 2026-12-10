@@ -193,7 +193,13 @@ button.wv-foot:hover { color: var(--wv-ink); }
    The presets' fills are the kit materials, which already turn opaque here; these make sure a card never stays see-through. */
 :root[data-transparency="reduced"] .wg, :root[data-contrast="more"] .wg { background-color: var(--ground-solid); background-image: linear-gradient(var(--wg-fill-solid), var(--wg-fill-solid)); -webkit-backdrop-filter: none; backdrop-filter: none; }
 :root[data-transparency="reduced"] .wg-glass, :root[data-contrast="more"] .wg-glass { background: var(--fill); }
-@media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
+/* The system's Reduce Transparency has its own block so Mini's "Off" (html[data-transparency="full"]) cancels it alone;
+   the :where() guard adds no specificity. */
+@media (prefers-reduced-transparency: reduce) {
+  :root .wg:where(:not(:root[data-transparency="full"] *)) { background-color: var(--ground-solid); background-image: linear-gradient(var(--wg-fill-solid), var(--wg-fill-solid)); -webkit-backdrop-filter: none; backdrop-filter: none; }
+  :root .wg-glass:where(:not(:root[data-transparency="full"] *)) { background: var(--fill); }
+}
+@media (prefers-contrast: more) {
   :root .wg { background-color: var(--ground-solid); background-image: linear-gradient(var(--wg-fill-solid), var(--wg-fill-solid)); -webkit-backdrop-filter: none; backdrop-filter: none; }
   :root .wg-glass { background: var(--fill); }
 }

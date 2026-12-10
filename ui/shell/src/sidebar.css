@@ -367,8 +367,9 @@
 .sidebar .sb-sites-heading { align-items: center; padding: var(--sp-2) var(--sp-25) var(--sp-15) var(--sp-4); font-size: calc(13px * var(--text-scale, 1)); }
 .sidebar .sb-sites-heading span { font-size: calc(11.5px * var(--text-scale, 1)); font-variant-numeric: tabular-nums; }
 
+/* Mini's "Off" (html[data-transparency="full"]) cancels the system's Reduce Transparency; the :where() guard adds no specificity. */
 @media (prefers-reduced-transparency: reduce) {
-  .sidebar.sheet {
+  .sidebar.sheet:where(:not(:root[data-transparency="full"] *)) {
     background: linear-gradient(var(--sb-tint, transparent), var(--sb-tint, transparent)), var(--sb-ring);
     -webkit-backdrop-filter: none; backdrop-filter: none;
   }

@@ -11,7 +11,9 @@
 .sw[data-wtint] { background-image: var(--wg-specular), linear-gradient(150deg, color-mix(in srgb, var(--wg-tint) 24%, transparent), color-mix(in srgb, var(--wg-tint) 8%, transparent)); }
 .sw .wv { --wv-ink: var(--wg-ink); --wv-ink-2: var(--wg-ink-3); }
 :root[data-transparency="reduced"] .sw, :root[data-contrast="more"] .sw { background-color: var(--ground-solid); background-image: linear-gradient(var(--wg-fill-solid), var(--wg-fill-solid)); -webkit-backdrop-filter: none; backdrop-filter: none; }
-@media (prefers-reduced-transparency: reduce), (prefers-contrast: more) { :root .sw { background-color: var(--ground-solid); background-image: linear-gradient(var(--wg-fill-solid), var(--wg-fill-solid)); -webkit-backdrop-filter: none; backdrop-filter: none; } }
+/* Mini's "Off" (html[data-transparency="full"]) cancels the system's Reduce Transparency only; the :where() guard adds no specificity. */
+@media (prefers-reduced-transparency: reduce) { :root .sw:where(:not(:root[data-transparency="full"] *)) { background-color: var(--ground-solid); background-image: linear-gradient(var(--wg-fill-solid), var(--wg-fill-solid)); -webkit-backdrop-filter: none; backdrop-filter: none; } }
+@media (prefers-contrast: more) { :root .sw { background-color: var(--ground-solid); background-image: linear-gradient(var(--wg-fill-solid), var(--wg-fill-solid)); -webkit-backdrop-filter: none; backdrop-filter: none; } }
 @media (forced-colors: active) { :root .sw, :root[data-transparency="reduced"] .sw, :root[data-contrast="more"] .sw { background: Canvas; color: CanvasText; border: 1px solid CanvasText; } }
 .sw-add { display: flex; align-items: center; gap: var(--sp-2); min-height: 28px; padding: 0 var(--sp-2); border: 0; border-radius: 9px; background: transparent; color: var(--sb-label2, var(--muted)); font: inherit; font-size: calc(12.5px * var(--text-scale)); text-align: left; flex: none; }
 .sw-add:hover { background: var(--sb-fill2, var(--hover)); color: var(--sb-label, var(--ink)); }

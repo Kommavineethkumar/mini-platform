@@ -12,8 +12,9 @@ export function windowDrag(event: MouseEvent, region = event.currentTarget) {
   const title = target.closest(".tb-title");
   const popBar = region instanceof Element && region.matches(".pop-bar") && target.closest(".pop-bar") === region;
   if (!popBar && title?.parentElement !== chrome && target !== region && target !== chrome && !target.matches(".window-drag-space")) return;
-  // A double click on the bar zooms (maximize toggle) like macOS apps; a single press starts the drag.
-  const op = event.detail === 2 ? "zoom" : "startDrag";
+  // A double click on the bar does what the user's OS setting says (macOS: zoom, minimize or nothing; the desktop
+  // reads it); a single press starts the drag.
+  const op = event.detail === 2 ? "titleDoubleClick" : "startDrag";
   w.ipc.postMessage(JSON.stringify({ type: "window", op }));
 }
 

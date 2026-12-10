@@ -57,6 +57,8 @@ mod auto_gtk;
 mod lift_gtk;
 #[cfg(target_os = "linux")]
 mod gtk_cookies;
+#[cfg(target_os = "linux")]
+mod gtk_appearance;
 #[cfg(windows)]
 mod auto_win;
 #[cfg(windows)]

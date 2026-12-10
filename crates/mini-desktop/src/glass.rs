@@ -752,6 +752,7 @@ mod mac {
         let Some(window) = view.window() else { return false };
         let was = window.hasShadow();
         window.setHasShadow(on);
+        crate::macos::match_backing_to_shadow(&window);
         window.invalidateShadow();
         was
     }

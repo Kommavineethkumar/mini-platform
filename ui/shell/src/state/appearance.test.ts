@@ -32,6 +32,8 @@ describe("reading the core settings", () => {
     expect(densityFromSettings({ "appearance.density": "compact" })).toBe("compact");
     expect(densityFromSettings({ "appearance.density": "tiny" })).toBeNull();
     expect(transparencyFromSettings({ "appearance.transparency": "reduced" })).toBe("reduced");
+    expect(transparencyFromSettings({ "appearance.transparency": "full" })).toBe("full");
+    expect(transparencyFromSettings({ "appearance.transparency": "off" })).toBeNull();
     expect(transparencyFromSettings({ "appearance.transparency": true })).toBeNull();
     expect(contrastFromSettings({ "appearance.contrast": "more" })).toBe("more");
     expect(contrastFromSettings({ appearance: { contrast: "more" } })).toBe("more");

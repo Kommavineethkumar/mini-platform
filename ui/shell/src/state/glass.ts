@@ -127,8 +127,11 @@ const reduceMedia = typeof window === "undefined" ? undefined : window.matchMedi
 export const reduceTransparency = signal(!!reduceMedia?.matches);
 reduceMedia?.addEventListener?.("change", (e) => { reduceTransparency.value = e.matches; });
 
-/** Reduce transparency from either place: the OS, or Mini's own setting (Settings › Appearance). Either one wins over glass. */
-export const transparencyReduced = computed(() => reduceTransparency.value || transparencyPref.value === "reduced");
+/**
+ * Reduce transparency from either place: the OS, or Mini's own setting (Settings › Appearance). Either one wins over glass,
+ * unless the person chose "full" there, which keeps the glass whatever the OS asks.
+ */
+export const transparencyReduced = computed(() => transparencyPref.value === "reduced" || (transparencyPref.value !== "full" && reduceTransparency.value));
 /**
  * Battery saver as far as this machine tells the web view (glassCapability.ts sets it): real blur costs battery, so glass
  * turns to a tinted solid and says so.

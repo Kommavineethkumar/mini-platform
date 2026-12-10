@@ -6,7 +6,8 @@
 //
 // Applied as attributes on <html> (`data-accent`, `data-density`); styles.css turns them into the kit's tokens (`--sys-accent`,
 // `--focus-ring`, the density tokens). "system" and "comfortable" remove the attribute, so the kit's own defaults stand.
-// Reduce transparency (`appearance.transparency`: "system" | "reduced") writes the kit's own `html[data-transparency]`, and
+// Reduce transparency (`appearance.transparency`: "system" | "reduced" | "full") writes the kit's own `html[data-transparency]`
+// ("full" keeps the glass even when the system asks to reduce it), and
 // Increase contrast (`appearance.contrast`: "system" | "more") the kit's `html[data-contrast]`; "system" leaves the kit's
 // media queries (`prefers-reduced-transparency`, `prefers-contrast`) to decide.
 // The person's Looks (`appearance.looks`, named bundles; state/looks.ts applies them) are kept here too, validated on read.
@@ -41,11 +42,17 @@ export const DENSITY_KEY = "appearance.density";
 /** The device's copies, read by index.html before the first paint. */
 export const ACCENT_LS = "mini.accent";
 export const DENSITY_LS = "mini.density";
-export type Transparency = "system" | "reduced";
+/** "system" follows the OS, "reduced" always turns glass solid, "full" keeps it even when the OS asks to reduce it. */
+export type Transparency = "system" | "reduced" | "full";
 export const TRANSPARENCY_KEY = "appearance.transparency";
 export const TRANSPARENCY_LS = "mini.transparency";
 export const LOOKS_LS = "mini.looks";
-export const isTransparency = (v: unknown): v is Transparency => v === "system" || v === "reduced";
+export const isTransparency = (v: unknown): v is Transparency => v === "system" || v === "reduced" || v === "full";
+/** What sits behind a Windows window (`appearance.backdrop`): the desktop keeps a copy and uses it at the next start. */
+export type WindowBackdrop = "none" | "mica" | "acrylic";
+export const BACKDROP_KEY = "appearance.backdrop";
+export const BACKDROP_LS = "mini.backdrop";
+export const isWindowBackdrop = (v: unknown): v is WindowBackdrop => v === "none" || v === "mica" || v === "acrylic";
 export type Contrast = "system" | "more";
 export const CONTRAST_KEY = "appearance.contrast";
 export const CONTRAST_LS = "mini.contrast";
@@ -89,6 +96,7 @@ export const accentFromSettings = (s: unknown): Accent | null => fromSettings(s,
 export const densityFromSettings = (s: unknown): Density | null => fromSettings(s, DENSITY_KEY, isDensity);
 export const transparencyFromSettings = (s: unknown): Transparency | null => fromSettings(s, TRANSPARENCY_KEY, isTransparency);
 export const contrastFromSettings = (s: unknown): Contrast | null => fromSettings(s, CONTRAST_KEY, isContrast);
+export const backdropFromSettings = (s: unknown): WindowBackdrop | null => fromSettings(s, BACKDROP_KEY, isWindowBackdrop);
 export const targetsFromSettings = (s: unknown): Targets | null => fromSettings(s, TARGETS_KEY, isTargets);
 export const colorFilterFromSettings = (s: unknown): ColorFilter | null => fromSettings(s, COLOR_FILTER_KEY, isColorFilter);
 
@@ -100,6 +108,7 @@ function writeLocal(key: string, v: unknown) { try { localStorage.setItem(key, J
 export const accentPref = signal<Accent>(readLocal(ACCENT_LS, isAccent, "system"));
 export const densityPref = signal<Density>(readLocal(DENSITY_LS, isDensity, "comfortable"));
 export const transparencyPref = signal<Transparency>(readLocal(TRANSPARENCY_LS, isTransparency, "system"));
+export const backdropPref = signal<WindowBackdrop>(readLocal(BACKDROP_LS, isWindowBackdrop, "none"));
 export const contrastPref = signal<Contrast>(readLocal(CONTRAST_LS, isContrast, "system"));
 export const targetsPref = signal<Targets>(readLocal(TARGETS_LS, isTargets, "default"));
 export const colorFilterPref = signal<ColorFilter>(readLocal(COLOR_FILTER_LS, isColorFilter, "none"));
@@ -170,6 +179,12 @@ export function setTransparency(t: Transparency): void {
   applyAll();
   choose(TRANSPARENCY_KEY, TRANSPARENCY_LS, t);
 }
+/** No attribute to apply: the window's backdrop is the desktop's (state/windowBackdrop.ts tells it). */
+export function setWindowBackdrop(b: WindowBackdrop): void {
+  if (!isWindowBackdrop(b)) return;
+  backdropPref.value = b;
+  choose(BACKDROP_KEY, BACKDROP_LS, b);
+}
 export function setContrast(c: Contrast): void {
   if (!isContrast(c)) return;
   contrastPref.value = c;
@@ -197,6 +212,8 @@ export function syncAppearance(settings: unknown): void {
   if (d && d !== densityPref.peek() && !fresh(DENSITY_KEY)) { densityPref.value = d; writeLocal(DENSITY_LS, d); }
   const t = transparencyFromSettings(settings);
   if (t && t !== transparencyPref.peek() && !fresh(TRANSPARENCY_KEY)) { transparencyPref.value = t; writeLocal(TRANSPARENCY_LS, t); }
+  const b = backdropFromSettings(settings);
+  if (b && b !== backdropPref.peek() && !fresh(BACKDROP_KEY)) { backdropPref.value = b; writeLocal(BACKDROP_LS, b); }
   const c = contrastFromSettings(settings);
   if (c && c !== contrastPref.peek() && !fresh(CONTRAST_KEY)) { contrastPref.value = c; writeLocal(CONTRAST_LS, c); }
   const tg = targetsFromSettings(settings);

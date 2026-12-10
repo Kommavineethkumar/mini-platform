@@ -565,7 +565,7 @@ use objc2_app_kit::{
     NSVisualEffectView, NSWindow, NSWindowButton, NSWindowOcclusionState, NSWindowOrderingMode, NSWindowStyleMask,
 };
 use objc2_foundation::{NSDictionary, NSError, NSPoint, NSRect, NSSize};
-use objc2_foundation::NSNumber;
+use objc2_foundation::{NSNumber, NSUserDefaults};
 use objc2_web_kit::{WKContentMode, WKSnapshotConfiguration, WKWebView};
 use tao::platform::macos::WindowExtMacOS;
 use tao::window::Window;
@@ -639,6 +639,64 @@ pub fn install_vibrancy(window: &Window) {
     effect.setIdentifier(Some(ns_string!(VIBRANCY_ID)));
     // Below every other subview (the shell webview and the pages).
     content.addSubview_positioned_relativeTo(&effect, NSWindowOrderingMode::Below, None);
+    match_backing_to_shadow(win);
+}
+
+/// Alpha of a transparent window's background: all but clear while it casts a system shadow, fully clear otherwise.
+const fn backing_alpha(has_shadow: bool) -> f64 {
+    if has_shadow { 0.01 } else { 0.0 }
+}
+
+/// Give a transparent window a background that is not quite clear while it has a system shadow: with a fully clear
+/// one AppKit can leave a visible gap between the shadow and the content. Windows without a shadow (the notch island,
+/// a window under Liquid Glass) stay fully clear. Call again whenever the window's shadow is turned on or off.
+pub fn match_backing_to_shadow(win: &NSWindow) {
+    if win.isOpaque() {
+        return;
+    }
+    let colour = NSColor::clearColor().colorWithAlphaComponent(backing_alpha(win.hasShadow()));
+    win.setBackgroundColor(Some(&colour));
+}
+
+/// How far the window server blurs what is behind a forced-glass window, in points.
+const FORCED_BLUR_RADIUS: i32 = 30;
+
+/// Keep `window`'s glass while System Reduce Transparency is on (`on`: Settings › Appearance › Reduce transparency is
+/// "Off"), or go back to what AppKit does. AppKit swaps the `NSVisualEffectView` material for a solid fill under that
+/// system setting, so the view is hidden and the window server blurs behind the window instead ([`set_window_blur`]);
+/// the shell's own tint is all that is painted over it. With the system setting off there is nothing to override: the
+/// material is the glass. `glass_on`: native Liquid Glass has the vibrancy view hidden for its own reasons, so it stays
+/// hidden. There is no observer for the system setting; the caller asks again when the window becomes key.
+pub fn set_forced_glass(window: &Window, on: bool, glass_on: bool) {
+    let Some(win) = ns_window(window) else { return };
+    let Some(view) = win.contentView().and_then(|c| vibrancy_view(&c)) else { return };
+    let force = on && objc2_app_kit::NSWorkspace::sharedWorkspace().accessibilityDisplayShouldReduceTransparency();
+    // Only hide the material once the blur is really on, so a miss leaves the solid fallback and not a bare window.
+    let blurred = set_window_blur(win, if force { FORCED_BLUR_RADIUS } else { 0 });
+    let hidden = glass_on || (force && blurred);
+    if view.isHidden() != hidden {
+        view.setHidden(hidden);
+        win.invalidateShadow();
+    }
+}
+
+/// Ask the window server to blur what is behind `win`. `CGSSetWindowBackgroundBlurRadius` is private API, so both
+/// symbols are looked up at run time; false when either is missing or the call fails, and nothing has changed then.
+fn set_window_blur(win: &NSWindow, radius: i32) -> bool {
+    type Connection = unsafe extern "C" fn() -> i32;
+    type SetBlur = unsafe extern "C" fn(i32, i32, i32) -> i32;
+    // SAFETY: the names are NUL-terminated literals; each pointer is checked before it is called, with the signatures
+    // these two functions have had since macOS 10.5 (connection id, window number, radius; a `CGError` back).
+    unsafe {
+        let connection = libc::dlsym(libc::RTLD_DEFAULT, c"CGSDefaultConnectionForThread".as_ptr());
+        let set_blur = libc::dlsym(libc::RTLD_DEFAULT, c"CGSSetWindowBackgroundBlurRadius".as_ptr());
+        if connection.is_null() || set_blur.is_null() {
+            return false;
+        }
+        let connection = std::mem::transmute::<*mut libc::c_void, Connection>(connection);
+        let set_blur = std::mem::transmute::<*mut libc::c_void, SetBlur>(set_blur);
+        set_blur(connection(), win.windowNumber() as i32, radius) == 0
+    }
 }
 
 /// The identifier [`install_vibrancy`] gives its view.
@@ -653,6 +711,48 @@ pub fn vibrancy_view(content: &NSView) -> Option<Retained<NSView>> {
 /// reaches the top edge).
 pub fn is_full_screen(window: &Window) -> bool {
     ns_window(window).is_some_and(|win| win.styleMask().contains(NSWindowStyleMask::FullScreen))
+}
+
+/// What a double click on a title bar does, per System Settings → Desktop & Dock → "Double-click a window's title
+/// bar to".
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TitleDoubleClick {
+    Zoom,
+    Minimize,
+    Nothing,
+}
+
+/// The action for the global default `AppleActionOnDoubleClick` (`"Maximize"`, `"Minimize"` or `"None"`), falling
+/// back to the older boolean `AppleMiniaturizeOnDoubleClick`, then to AppKit's own default: zoom.
+fn title_double_click_from(action: Option<&str>, miniaturize: bool) -> TitleDoubleClick {
+    match action {
+        Some("Minimize") => TitleDoubleClick::Minimize,
+        Some("None") => TitleDoubleClick::Nothing,
+        Some(_) => TitleDoubleClick::Zoom,
+        None if miniaturize => TitleDoubleClick::Minimize,
+        None => TitleDoubleClick::Zoom,
+    }
+}
+
+/// The user's title-bar double-click setting, read fresh on every double click (it can change while Mini runs).
+pub fn title_double_click() -> TitleDoubleClick {
+    let defaults = NSUserDefaults::standardUserDefaults();
+    let action = defaults.stringForKey(&NSString::from_str("AppleActionOnDoubleClick")).map(|s| s.to_string());
+    let miniaturize = defaults.boolForKey(&NSString::from_str("AppleMiniaturizeOnDoubleClick"));
+    title_double_click_from(action.as_deref(), miniaturize)
+}
+
+/// Turn off AppKit's autofill heuristic controller for this app, which other apps with custom text input report
+/// makes typing lag on macOS 26. Registered (not set), so a value the user or an admin sets explicitly still wins
+/// and nothing is written to disk. Call before the event loop runs, so it is in place before launch finishes.
+pub fn register_launch_defaults() {
+    // Unmeasured for WKWebView: Mini has no reproduction of the lag; this follows the reports from native text views.
+    let key = NSString::from_str("NSAutoFillHeuristicControllerEnabled");
+    let off = NSNumber::new_bool(false);
+    let value: &AnyObject = &off;
+    let defaults = NSDictionary::from_slices(&[&*key], &[value]);
+    // SAFETY: every value is an NSNumber, a property-list type, which is all `registerDefaults:` accepts.
+    unsafe { NSUserDefaults::standardUserDefaults().registerDefaults(&defaults) };
 }
 
 /// Put the traffic lights on the sidebar's first row (`pop`: on a pop-out's slim title bar): grow the title bar
@@ -1202,6 +1302,21 @@ pub fn switch_off_script_clipboard(view: &wry::WebView) -> EngineClipboard {
 mod tests {
     use super::*;
     use objc2::AnyThread as _;
+
+    #[test]
+    fn title_double_click_follows_the_user_default() {
+        assert_eq!(title_double_click_from(Some("Minimize"), false), TitleDoubleClick::Minimize);
+        assert_eq!(title_double_click_from(Some("Maximize"), true), TitleDoubleClick::Zoom);
+        assert_eq!(title_double_click_from(Some("None"), true), TitleDoubleClick::Nothing);
+        assert_eq!(title_double_click_from(None, true), TitleDoubleClick::Minimize);
+        assert_eq!(title_double_click_from(None, false), TitleDoubleClick::Zoom);
+    }
+
+    #[test]
+    fn only_a_shadowed_window_gets_a_near_clear_backing() {
+        assert_eq!(backing_alpha(true), 0.01);
+        assert_eq!(backing_alpha(false), 0.0);
+    }
 
     /// A 1×1 8-bit grey uncompressed TIFF (little-endian), as WebKit's image would hand over.
     fn tiny_tiff() -> Vec<u8> {

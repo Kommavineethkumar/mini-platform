@@ -225,18 +225,28 @@ describe("materials (NU9)", () => {
   it("turns opaque, unblurred and rimless when transparency is reduced, contrast raised, colours forced or blur missing", () => {
     const opaque: Record<(typeof LEVELS)[number], string> = { "--mat-thin": "var(--pop)", "--mat-regular": "var(--sheet)", "--mat-chrome": "var(--raised)" };
     const attr = declarations(block(':root[data-transparency="reduced"], :root[data-transparency="reduced"] :is(.mini, .dark), :root[data-contrast="more"], :root[data-contrast="more"] :is(.mini, .dark)'));
-    const media = declarations(block("@media (prefers-reduced-transparency: reduce), (prefers-contrast: more), (forced-colors: active)"));
+    const reduceBody = block("@media (prefers-reduced-transparency: reduce)");
+    const contrastBody = block("@media (prefers-contrast: more), (forced-colors: active)");
+    const reduce = declarations(reduceBody);
+    const contrast = declarations(contrastBody);
     const noBlur = declarations(block("@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px)))"));
-    for (const [name, d] of [["data-transparency", attr], ["media", media], ["no backdrop-filter", noBlur]] as const) {
+    for (const [name, d] of [["data-transparency", attr], ["reduce media", reduce], ["contrast media", contrast], ["no backdrop-filter", noBlur]] as const) {
       for (const level of LEVELS) expect(d.get(level), `${name} ${level}`).toBe(opaque[level]);
       expect(d.get("--mat-rim"), `${name} rim`).toBe("0 0 #0000");
     }
-    for (const d of [attr, media]) {
+    for (const d of [attr, reduce, contrast]) {
       for (const level of LEVELS) expect(d.get(`${level}-filter`)).toBe("none");
       expect(d.get("--blur")).toBe("none");
     }
-    // The media block reaches nested theme containers too; the attribute rule reaches them through :is().
-    expect(block("@media (prefers-reduced-transparency: reduce), (prefers-contrast: more), (forced-colors: active)")).toContain(":root, .mini, .dark, .mini.dark {");
+    // The media blocks reach nested theme containers too; the attribute rule reaches them through :is().
+    expect(contrastBody).toContain(":root, .mini, .dark, .mini.dark {");
+    // Mini's "Off" (data-transparency="full") cancels only the system's Reduce Transparency, with a guard that adds no
+    // specificity on every selector; Increase Contrast and forced colours are never cancelled.
+    const guard = ':where(:not(:root[data-transparency="full"], :root[data-transparency="full"] *))';
+    const reduceSelectors = reduceBody.slice(0, reduceBody.indexOf("{")).split(",\n").map((s) => s.trim());
+    expect(reduceSelectors).toEqual([":root", ".mini", ".dark", ".mini.dark"].map((s) => `${s}${guard}`));
+    expect(contrastBody).not.toContain("data-transparency");
+    expect(code).not.toMatch(/@media[^{]*prefers-reduced-transparency[^{]*,/);
     // The surfaces they fall back to are opaque in both themes.
     for (const theme of ["light", "dark"] as const) for (const t of ["--pop", "--sheet", "--raised"]) expect(() => solid(theme, t)).not.toThrow();
     // They come after the themes, so they win over them.
