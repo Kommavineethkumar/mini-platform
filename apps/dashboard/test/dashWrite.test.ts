@@ -1,9 +1,10 @@
 // Dashboard that writes itself, the Dashboard's rules (core/dashWrite.ts): which widgets are proposed and why, when a tile is offered
 // for removal, Not now, and the tally. Nothing here changes a layout.
 import { describe, expect, it } from "vitest";
-import type { DashWriteHint } from "@mini/types";
+import type { DashWriteHint, DashWritePart } from "@mini/types";
 import {
-  DISMISSALS_TO_DROP, IDLE_DAYS, MAX_ADDS, NOT_NOW_DAYS, SEEN_DAYS, addId, dayOf, emptyLedger, forget, notNow, noteDay, notePress, parseHints, parseLedger, propose, removeId, syncTiles,
+  DISMISSALS_TO_DROP, IDLE_DAYS, MAX_ADDS, NOT_NOW_DAYS, SEEN_DAYS, addId, countAgain, dayLineId, dayOf, emptyLedger, forget, notNow, noteDay, notePress, parseHints, parseLedger, propose,
+  removeId, rework, setAside, setLines, syncTiles,
   type DwLedger, type ProposeInput,
 } from "../src/core/dashWrite";
 import { MAX_ITEMS } from "../src/core/doc";
@@ -105,6 +106,109 @@ describe("remove proposals", () => {
   });
 });
 
+describe("toggle what you did this week", () => {
+  const opens: DashWritePart = {
+    signal: "opens", because: "You open Schedule most mornings", score: 40,
+    partial: { one: "You opened Schedule on 1 day that still counts", many: "You opened Schedule on {n} days that still count" },
+    lines: [{ id: "opens:s:1", text: "Opened yesterday at 9:04" }, { id: "opens:s:2", text: "Opened Monday at 8:58" }, { id: "opens:s:3", text: "Opened Sunday at 9:15" }, { id: "opens:s:4", text: "Opened Friday at 9:00" }],
+  };
+  const events: DashWritePart = {
+    signal: "schedule", because: "You have 2 events on Schedule today", score: 16,
+    partial: { one: "You have 1 event on Schedule that still counts", many: "You have {n} events on Schedule that still count" },
+    lines: [{ id: "event:s:1", text: "An event today at 14:00" }, { id: "event:s:2", text: "An event today at 16:00" }],
+  };
+  const sched = (over: Partial<DashWriteHint> = {}): DashWriteHint => hint(SCHED.appId, "You open Schedule most mornings", 56, { evidence: [...opens.lines, ...events.lines].map((l) => l.text), signals: ["opens", "schedule"], parts: [opens, events], ...over });
+  const off = (...ids: string[]) => setLines(emptyLedger(), ids, false, NOW);
+
+  it("reads the parts leniently: bad lines, repeated ids and parts with no line are dropped, six lines in all", () => {
+    const [h] = parseHints([{
+      app: "a", appName: "A", because: "B", evidence: [], signals: ["opens"], score: 1,
+      parts: [
+        { signal: "opens", because: "B", partial: { one: "o", many: "{n} m" }, score: 5, lines: [{ id: "x", text: "One" }, { id: "x", text: "Again" }, { id: 3, text: "No id" }, { id: "y", text: "" }, ...Array.from({ length: 8 }, (_, i) => ({ id: `l${i}`, text: `Line ${i}` }))] },
+        { signal: "spying", because: "B", partial: { one: "o", many: "m" }, score: 5, lines: [{ id: "z", text: "Z" }] },
+        { signal: "room", because: "B", partial: { one: "o" }, score: 5, lines: [{ id: "r", text: "R" }] },
+        { signal: "schedule", because: "B", partial: { one: "o", many: "m" }, score: 5, lines: [] },
+      ],
+    }]);
+    const parts = must(must(h, "hint").parts, "parts");
+    expect(parts).toHaveLength(1);
+    expect(parts[0]?.lines.map((l) => l.id)).toEqual(["x", "l0", "l1", "l2", "l3", "l4"]);
+    expect(parseHints([{ app: "a", appName: "A", because: "B", parts: "no" }])[0]).not.toHaveProperty("parts");
+  });
+
+  it("a hint with every line on, or with no parts, is as the shell sent it", () => {
+    expect(rework(sched(), emptyLedger())).toEqual(sched());
+    const plain = hint(SCHED.appId, "S");
+    expect(rework(plain, off("opens:s:1"))).toBe(plain);
+  });
+
+  it("works a hint out again from the lines left on: fewer lines, weaker, and a because line that says how many still count", () => {
+    const r = must(rework(sched(), off("opens:s:1", "opens:s:2")), "reworked hint");
+    expect(r.because).toBe("You opened Schedule on 2 days that still count");
+    expect(r.score).toBe(40 / 2 + 16);
+    expect(r.evidence).toEqual(["Opened Sunday at 9:15", "Opened Friday at 9:00", "An event today at 14:00", "An event today at 16:00"]);
+    // The events rule is stronger now and keeps its own words, since all its lines are on.
+    expect(must(rework(sched(), off("opens:s:1", "opens:s:2", "opens:s:3")), "hint").because).toBe("You have 2 events on Schedule today");
+    expect(must(rework(sched(), off("event:s:1")), "hint").because).toBe("You open Schedule most mornings");
+    expect(must(rework(sched(), off("opens:s:1", "opens:s:2", "opens:s:3", "opens:s:4", "event:s:2")), "hint").because).toBe("You have 1 event on Schedule that still counts");
+  });
+
+  it("withdraws a hint when every line behind it is off", () => {
+    const all = [...opens.lines, ...events.lines].map((l) => l.id);
+    expect(rework(sched(), off(...all))).toBeNull();
+    expect(propose(input({ hints: [sched()], ledger: off(...all) }))).toEqual([]);
+  });
+
+  it("shows every line as a switch, and re-ranks proposals by what still counts", () => {
+    const notes = hint(NOTES.appId, "You open Notes most days", 30, { parts: [{ ...opens, because: "You open Notes most days", score: 30, lines: [{ id: "opens:n:1", text: "Opened today at 9:00" }] }] });
+    const [first] = propose(input({ hints: [sched(), notes], ledger: off("opens:s:1") }));
+    expect(first?.kind === "add" && first.lines.map((l) => [l.id, l.on])).toEqual([["opens:s:1", false], ["opens:s:2", true], ["opens:s:3", true], ["opens:s:4", true], ["event:s:1", true], ["event:s:2", true]]);
+    const ranked = propose(input({ hints: [sched(), notes], ledger: off("opens:s:1", "opens:s:2", "opens:s:3", "event:s:1") }));
+    expect(ranked.map((p) => p.id)).toEqual([addId(NOTES.appId, "pinned"), addId(SCHED.appId, "next")]);
+  });
+
+  it("remembers switches per line, Count everything again puts them back, and old notes are dropped", () => {
+    let l = setLines(emptyLedger(), ["a", "b"], false, NOW);
+    expect(l.off).toEqual({ a: NOW, b: NOW });
+    expect(setLines(l, ["a"], false, NOW + 1)).toBe(l);
+    l = setLines(l, ["a"], true, NOW);
+    expect(l.off).toEqual({ b: NOW });
+    expect(setLines(l, ["c"], false, NOW + 61 * DAY).off).toEqual({ c: NOW + 61 * DAY });
+    expect(countAgain({ ...l, off: { a: 1, b: 2 } }, ["a"]).off).toEqual({ b: 2 });
+    expect(countAgain({ ...l, off: { a: 1, b: 2 } }).off).toEqual({});
+    const none = emptyLedger();
+    expect(countAgain(none)).toBe(none);
+    expect(parseLedger(setLines(emptyLedger(), ["opens:s:1"], false, NOW)).off).toEqual({ "opens:s:1": NOW });
+  });
+
+  it("counts what the switches set aside", () => {
+    const all = [...opens.lines, ...events.lines].map((l) => l.id);
+    expect(setAside(input({ hints: [sched()], ledger: off(...all) }))).toBe(1);
+    expect(setAside(input({ hints: [sched()], ledger: off("opens:s:1") }))).toBe(0);
+    expect(setAside(input({ hints: [sched()] }))).toBe(0);
+  });
+
+  describe("a widget's removal offer counts only the days left on", () => {
+    const old = NOW - (IDLE_DAYS + 2) * DAY;
+    const pinned = inst("p", { t: "app", app: NOTES.appId, widget: "pinned" });
+    const ledger = (n: number, over: Partial<DwLedger> = {}): DwLedger => ({ ...emptyLedger(), tiles: { p: { since: old } }, days: days(n), ...over });
+    it("lists each day as a switch, newest first", () => {
+      const [p] = propose(input({ doc: doc(pinned), ledger: ledger(SEEN_DAYS) }));
+      expect(p?.lines.map((l) => l.id)).toEqual(days(SEEN_DAYS).reverse().map(dayLineId));
+      expect(p?.lines[0]?.text).toMatch(/^Dashboard open /);
+      expect(p?.lines.every((l) => l.on)).toBe(true);
+    });
+    it("says how many days still count, and withdraws the offer below five", () => {
+      const seven = days(SEEN_DAYS + 2);
+      const [p] = propose(input({ doc: doc(pinned), ledger: setLines(ledger(SEEN_DAYS + 2), [dayLineId(must(seven[0], "day"))], false, NOW) }));
+      expect(p?.because).toBe(`Not pressed in 3 weeks, on ${SEEN_DAYS + 1} days you had the Dashboard open`);
+      expect(p?.lines.filter((l) => !l.on).map((l) => l.id)).toEqual([dayLineId(must(seven[0], "day"))]);
+      expect(propose(input({ doc: doc(pinned), ledger: setLines(ledger(SEEN_DAYS), [dayLineId(must(days(SEEN_DAYS)[0], "day"))], false, NOW) }))).toEqual([]);
+      expect(setAside(input({ doc: doc(pinned), ledger: setLines(ledger(SEEN_DAYS), [dayLineId(must(days(SEEN_DAYS)[0], "day"))], false, NOW) }))).toBe(1);
+    });
+  });
+});
+
 describe("the tally", () => {
   it("notes each day once", () => {
     const l = noteDay(emptyLedger(), NOW);
@@ -121,13 +225,13 @@ describe("the tally", () => {
     expect(syncTiles(l, doc(inst("kept", { t: "builtin", id: "clock" }), inst("new", { t: "builtin", id: "clock" })), NOW + 1)).toBe(l);
     expect(syncTiles(l, null, NOW)).toBe(l);
   });
-  it("forgets the tally but keeps the person's answers", () => {
-    const l = forget({ notNow: { x: NOW + 1 }, dismissed: { x: 1 }, tiles: { a: { since: 1 } }, days: ["2026-12-01"] });
-    expect(l).toEqual({ notNow: { x: NOW + 1 }, dismissed: { x: 1 }, tiles: {}, days: [] });
+  it("forgets the tally, and the switched-off lines (each names a moment), but keeps the person's Not now answers", () => {
+    const l = forget({ notNow: { x: NOW + 1 }, dismissed: { x: 1 }, tiles: { a: { since: 1 } }, days: ["2026-12-01"], off: { "day:2026-12-01": NOW } });
+    expect(l).toEqual({ notNow: { x: NOW + 1 }, dismissed: { x: 1 }, tiles: {}, days: [], off: {} });
   });
   it("reads a saved ledger leniently", () => {
     expect(parseLedger(null)).toEqual(emptyLedger());
-    expect(parseLedger({ notNow: { a: 1, b: "x" }, dismissed: [], tiles: { t: { since: 3, press: "no" }, u: { press: 1 } }, days: ["2026-12-01", "bad", 4] }))
-      .toEqual({ notNow: { a: 1 }, dismissed: {}, tiles: { t: { since: 3 } }, days: ["2026-12-01"] });
+    expect(parseLedger({ notNow: { a: 1, b: "x" }, dismissed: [], tiles: { t: { since: 3, press: "no" }, u: { press: 1 } }, days: ["2026-12-01", "bad", 4], off: { "opens:a:1": 5, bad: "x" } }))
+      .toEqual({ notNow: { a: 1 }, dismissed: {}, tiles: { t: { since: 3 } }, days: ["2026-12-01"], off: { "opens:a:1": 5 } });
   });
 });
