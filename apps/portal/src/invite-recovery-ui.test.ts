@@ -108,6 +108,21 @@ it("checks an uncertain create without guessing after a 404 from an older Portal
   expect(codes()).toEqual([]);
 });
 
+it("does not create an invitation from a dismissed Portal composer", async () => {
+  fx.request.mockImplementation(async (_account: string, method: string, route: string) =>
+    method === "POST" ? { invite: invite("fixture", "one@acme.test") } : fallback(route));
+  await act(() => render(el(), root));
+  await fill("one@acme.test");
+  await act(async () => {
+    need(button("Cancel"), "cancel invitations").click();
+    need(button("Create invite"), "stale Create invite").click();
+    await Promise.resolve();
+  });
+  expect(fx.request.mock.calls.filter(([, , route]) => route === "/me")).toEqual([]);
+  expect(posts()).toEqual([]);
+  expect(fx.saved.size).toBe(0);
+});
+
 it("locks the reviewed invitation fields while creation is pending", async () => {
   let reply!: (value: unknown) => void;
   fx.request.mockImplementation(async (_account: string, method: string, route: string) => {
