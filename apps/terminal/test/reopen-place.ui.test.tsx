@@ -37,7 +37,6 @@ vi.mock("../src/live", async (actual) => {
     ended = false;
     resumeAt: number | null = null;
     focus = vi.fn();
-    constructor(_: HTMLElement, _o: unknown) {}
     bind(id: string) { this.id = id; fixture.bound.push(id); }
     term = { getSelection: () => "", cols: 80, rows: 24 };
     fullText() { return ""; }
