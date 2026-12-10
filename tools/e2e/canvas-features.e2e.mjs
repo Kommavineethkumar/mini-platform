@@ -17,9 +17,14 @@ const APP = "dev.mini.canvas";
 const MOD = process.platform === "darwin" ? "Meta" : "Control";
 const DIAGRAM = "flowchart TD\n  A[Plan] --> B{Ready?}\n  B -->|yes| C[Ship]\n  B -->|no| A\n";
 
-/** A model that answers every chat completion with DIAGRAM, streamed a line at a time. `asked` is what it was sent. */
+/**
+ * A model that answers every chat completion with DIAGRAM, streamed a line at a time. `asked` is what it was sent.
+ * With `stall.on` set it sends the first line and then nothing, keeping the connection open; `stall.closed` resolves
+ * when the host closes that connection.
+ */
 async function startMockModel() {
   const asked = [];
+  const stall = { on: false, closed: null };
   const server = createServer((req, res) => {
     if (req.method === "GET") { res.writeHead(200, { "content-type": "application/json" }); res.end(JSON.stringify({ data: [{ id: "mock-1" }] })); return; }
     let raw = "";
@@ -34,13 +39,19 @@ async function startMockModel() {
         return;
       }
       res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-cache" });
+      if (stall.on) {
+        stall.closed = new Promise((ok) => res.on("close", () => ok(performance.now())));
+        res.write(`data: ${JSON.stringify(chunk({ content: "flowchart TD\n" }))}\n\n`);
+        return;
+      }
       for (const line of DIAGRAM.split(/(?<=\n)/)) res.write(`data: ${JSON.stringify(chunk({ content: line }))}\n\n`);
       res.write(`data: ${JSON.stringify({ ...chunk({}, "stop"), usage: { prompt_tokens: 5, completion_tokens: 5 } })}\n\n`);
       res.end("data: [DONE]\n\n");
     });
   });
   await new Promise((ok) => server.listen(0, "127.0.0.1", ok));
-  return { asked, url: `http://127.0.0.1:${server.address().port}/v1`, close: () => new Promise((ok) => server.close(ok)) };
+  const close = () => new Promise((ok) => { server.close(ok); server.closeAllConnections(); });
+  return { asked, stall, url: `http://127.0.0.1:${server.address().port}/v1`, close };
 }
 
 const t = await setup();
@@ -422,6 +433,37 @@ try {
     await waitLabel(/with 6 shapes/);
     const svg = await svgOf();
     for (const word of ["Plan", "Ready?", "Ship"]) assert.ok(svg.includes(word), `"${word}" is on the board`);
+  });
+
+  await check("describe a diagram (Labs): Cancel hangs up on a model that has gone silent mid-answer", async () => {
+    await clear();
+    model.asked.length = 0;
+    model.stall.on = true;
+    try {
+      await frame.getByRole("button", { name: "Describe a diagram", exact: true }).click();
+      const dialog = frame.getByRole("dialog", { name: "Describe a diagram" });
+      await dialog.getByRole("textbox", { name: "Describe the diagram" }).fill("A model that stops answering");
+      await dialog.getByRole("button", { name: "Generate", exact: true }).click();
+      await dialog.getByText("Asking the model…").waitFor({ timeout: 15000 });
+      const until = Date.now() + 15000;
+      while (!model.stall.closed && Date.now() < until) await new Promise((ok) => setTimeout(ok, 20));
+      assert.ok(model.stall.closed, "the model was asked and its answer stalled");
+      // Let the one chunk reach Canvas, so the host is waiting on a silent connection when Cancel is pressed.
+      await new Promise((ok) => setTimeout(ok, 500));
+      const closed = model.stall.closed;
+      const t0 = performance.now();
+      await dialog.getByRole("button", { name: "Cancel", exact: true }).click();
+      const took = await Promise.race([closed.then((at) => at - t0), new Promise((ok) => setTimeout(() => ok(null), 5000))]);
+      assert.ok(took !== null, "the connection to the model is still open 5 s after Cancel");
+      assert.ok(took < 1000, `the connection to the model closed ${Math.round(took)} ms after Cancel`);
+      await dialog.getByRole("textbox", { name: "Describe the diagram" }).waitFor({ timeout: 5000 });
+      assert.equal(model.asked.length, 1, "cancelling asks nothing more of the model");
+      assert.match(await label(), /^Canvas with 0 shapes$/, "nothing reached the board");
+      await page.keyboard.press("Escape");
+      await dialog.waitFor({ state: "detached", timeout: 5000 });
+    } finally {
+      model.stall.on = false;
+    }
   });
 
   await check("deep link: a copied link, pasted into Mini's palette, opens Canvas at that shape; a link asking for more opens nothing", async () => {
