@@ -1559,6 +1559,7 @@ if (portalUrl) it("recovers one committed Canvas workshop through two sessions o
   const editDuringCheck = process.env.MINI_P375_EDIT_DURING_CHECK === "1";
   const cancelRetry = process.env.MINI_P499_CANCEL_RETRY === "1";
   const stopReceiptCheck = process.env.MINI_P712_STOP_RECEIPT_CHECK === "1";
+  const checkComposition = process.env.MINI_P717_COMPOSITION === "1";
   let receiptHeld = false, resumeReceipt!: () => void;
   const heldReceipt = new Promise<void>((resolve) => { resumeReceipt = resolve; });
   let reached = false;
@@ -1645,6 +1646,21 @@ if (portalUrl) it("recovers one committed Canvas workshop through two sessions o
   await a.type('input[aria-label="Follow-up 1 title"]', "Write the checklist");
   await a.choose('select[aria-label="Follow-up 1 owner"]', bPerson.id);
   expect((await call<{ tasks: unknown[] }>(reviewer, "GET", boardPath)).tasks).toHaveLength(0);
+  if (checkComposition) {
+    const selector = 'input[aria-label="Follow-up 1 title"]';
+    await a.type(selector, "Unfinished private follow-up");
+    const field = must(a.host.querySelector<HTMLInputElement>(selector), "follow-up title");
+    const form = must(field.form, "publication form");
+    await act(() => {
+      field.dispatchEvent(new Event("compositionstart", { bubbles: true }));
+      form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+    });
+    await tick(40);
+    expect(sent).toHaveLength(0);
+    expect((await call<{ tasks: unknown[] }>(reviewer, "GET", boardPath)).tasks).toEqual([]);
+    await a.type(selector, followTitle);
+    await act(() => { field.dispatchEvent(new Event("compositionend", { bubbles: true })); });
+  }
   await a.click("Publish decision and tasks");
   if (editDuringCheck) {
     try {
