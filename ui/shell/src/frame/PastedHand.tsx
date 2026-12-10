@@ -3,8 +3,12 @@
 // run from the palette's confirm step (its own press, as before), Mini points at the control on screen that runs the same action:
 // a ring on the top-bar button (or on More when the action sits under it) or a sidebar widget's button, and a small note under it
 // that says whether that control sends the same call or the same action with its own values. Nothing here presses a control or
-// runs anything; the ring goes after a few seconds, on Escape, on "Got it" or on any press elsewhere. A press on the ringed
-// control is the person's own press of their own control, as at any other time.
+// runs anything; the ring goes after a few seconds, on "Got it", and on Escape or a press elsewhere that Mini's own frame
+// hears. A press on the ringed control is the person's own press of their own control, as at any other time.
+//
+// Not heard: once the line has run the palette hands the keyboard back to the app's page, which is a frame of its own. Escape
+// typed there, and a press inside that page, never reach this window (an app forwards only the shell's reserved shortcuts,
+// sdk/js shellKeys.ts), so the ring then stays until "Got it" or its few seconds are up (tools/e2e/labs-round25-b.e2e.mjs).
 //
 // The matching is pure (palette/pastedControl.ts); finding the control in the page is here, so the palette's confirm step can
 // name it before the press with the same answer.
