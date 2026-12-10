@@ -324,10 +324,11 @@ impl Channels {
         for adapter in adapters {
             let id = adapter.id();
             let saved = store.setting_get(&state_key(id)).map_err(|e| anyhow::anyhow!(e.message))?;
-            let mut state: ChannelState = saved.and_then(|value| serde_json::from_value(value).ok()).unwrap_or_default();
-            // A platform that cannot run here stays off, whatever was saved (a profile moved from another
-            // computer). Its accounts are kept for the day it can.
-            state.enabled &= adapter.unavailable().is_none();
+            let state: ChannelState = saved.and_then(|value| serde_json::from_value(value).ok()).unwrap_or_default();
+            // A platform that cannot run here does not run, whatever was saved (a profile moved from another
+            // computer, a permission not yet given). What was saved is kept as it is, `enabled` and the
+            // accounts with it, for when it can: the poll loop looks again (`bridge::run`).
+            let runs = state.enabled && adapter.unavailable().is_none();
             // The reference `Secrets` keeps in settings (never the secret): present means one is saved.
             let saved = store
                 .setting_get(&format!("channels.{id}.credential"))
@@ -337,7 +338,7 @@ impl Channels {
             slots.push(Arc::new(Slot {
                 adapter,
                 inner: Mutex::new(Inner {
-                    run: if state.enabled && has_token { RunState::Connecting } else { RunState::Off },
+                    run: if runs && has_token { RunState::Connecting } else { RunState::Off },
                     state,
                     pairing: Pairing::default(),
                     error: None,
@@ -540,6 +541,9 @@ impl Channels {
     /// Mint the channel's one live pairing code, replacing any earlier one. Its text exists only in the result.
     pub fn mint_code(&self, id: &str) -> MiniResult<Minted> {
         let slot = self.slot(id)?;
+        if let Some(reason) = slot.adapter.unavailable() {
+            return Err(MiniError::invalid(format!("{} is not available on this computer: {reason}", slot.adapter.name())));
+        }
         let minted = {
             let mut inner = lock(&slot.inner);
             if !(inner.state.enabled && inner.has_token) {
@@ -627,6 +631,10 @@ impl Channels {
         };
         let (mut sent, mut failure) = (0, None);
         for slot in &slots {
+            // On, and its platform cannot run here now: nothing is sent, as for a channel that is off.
+            if slot.adapter.unavailable().is_some() {
+                continue;
+            }
             let chats: Vec<String> = {
                 let inner = lock(&slot.inner);
                 let connected = inner.state.accounts.iter().filter(|account| account.state == AccountState::Connected);

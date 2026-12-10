@@ -60,6 +60,8 @@ const BACKOFF_FIRST: Duration = Duration::from_secs(2);
 /// portal) that answers an empty poll at once, instead of waiting for news, is not asked in a spin.
 const EMPTY_POLL_EVERY: Duration = Duration::from_secs(1);
 const BACKOFF_MAX: Duration = Duration::from_secs(60);
+/// How often a channel that is on, and whose platform cannot run here now, looks whether it can.
+const AVAILABLE_AGAIN_EVERY: Duration = if cfg!(test) { Duration::from_millis(50) } else { Duration::from_secs(30) };
 /// Longest wait before the one retry of a rate-limited send.
 const MAX_SEND_WAIT: Duration = Duration::from_secs(30);
 
@@ -704,6 +706,8 @@ enum Ended {
     Interrupted,
     /// Off, or in error: nothing to do until the channel is reconfigured.
     Idle,
+    /// On, and the platform cannot run on this computer now: nothing to do until it can.
+    Unavailable,
 }
 
 /// `None` when the host is stopping or the channel was reconfigured: `work` is dropped where it stands, so
@@ -735,7 +739,8 @@ impl Drop for Session<'_> {
 }
 
 /// One channel's poll loop, for the life of the host. Idle while the channel is off, has no token or is
-/// in error; `configure` and `forget` wake it.
+/// in error; `configure` and `forget` wake it. A channel that is on while its platform is unavailable is
+/// looked at again every [`AVAILABLE_AGAIN_EVERY`], so it starts by itself once the platform can run.
 pub(crate) async fn run(link: Link) {
     let mut stop = link.stop.clone();
     let mut reload = link.slot.reload.subscribe();
@@ -744,12 +749,19 @@ pub(crate) async fn run(link: Link) {
             return;
         }
         reload.borrow_and_update();
-        if session(&link, &mut stop, &mut reload).await == Ended::Idle {
-            tokio::select! {
+        match session(&link, &mut stop, &mut reload).await {
+            Ended::Interrupted => {}
+            Ended::Idle => tokio::select! {
                 biased;
                 _ = stop.changed() => return,
                 changed = reload.changed() => if changed.is_err() { return },
-            }
+            },
+            Ended::Unavailable => tokio::select! {
+                biased;
+                _ = stop.changed() => return,
+                changed = reload.changed() => if changed.is_err() { return },
+                () = tokio::time::sleep(AVAILABLE_AGAIN_EVERY) => {}
+            },
         }
     }
 }
@@ -760,6 +772,10 @@ async fn session(link: &Link, stop: &mut watch::Receiver<bool>, reload: &mut wat
     if !lock(&slot.inner).state.enabled {
         core.set_run(slot, RunState::Off, None, None);
         return Ended::Idle;
+    }
+    if slot.adapter.unavailable().is_some() {
+        core.set_run(slot, RunState::Off, None, None);
+        return Ended::Unavailable;
     }
     let token = match core.token(slot).await {
         Ok(Some(token)) => token,
@@ -794,6 +810,12 @@ async fn session(link: &Link, stop: &mut watch::Receiver<bool>, reload: &mut wat
     core.set_run(slot, RunState::On, None, Some(handle));
     backoff = BACKOFF_FIRST;
     loop {
+        // Availability comes and goes (a permission withdrawn, a portal signed out of): asked before every
+        // poll, so a channel whose platform stopped being able to run stops with it, and says why.
+        if slot.adapter.unavailable().is_some() {
+            core.set_run(slot, RunState::Off, None, None);
+            return Ended::Unavailable;
+        }
         let cursor = lock(&slot.inner).state.cursor.clone();
         let began = tokio::time::Instant::now();
         let poll = poll_within(POLL_LIMIT, slot.adapter.poll(&token, cursor.as_deref()));
@@ -882,7 +904,7 @@ mod tests {
         /// The credential fields, when not the one bot token every platform has unless it says otherwise.
         fields: Option<&'static [CredentialField]>,
         /// Why it cannot run here, if it cannot.
-        unavailable: Option<&'static str>,
+        unavailable: Mutex<Option<&'static str>>,
         /// What `identify` was handed, call by call.
         identified: Mutex<Vec<String>>,
         /// How many sessions the engine has said are over.
@@ -927,7 +949,7 @@ mod tests {
             self.fields.unwrap_or(ONE)
         }
         fn unavailable(&self) -> Option<String> {
-            self.unavailable.map(str::to_owned)
+            lock(&self.unavailable).map(str::to_owned)
         }
         fn setup_help(&self) -> &'static str {
             "1. Make a bot.\n2. Paste its token here."
@@ -2131,7 +2153,7 @@ mod tests {
 
     #[tokio::test]
     async fn an_unavailable_platform_is_listed_stays_off_and_says_why_it_cannot_be_turned_on() {
-        let rig = rig_of(Fake { unavailable: Some("Needs macOS"), ..Fake::default() }, FakeRunner::default());
+        let rig = rig_of(Fake { unavailable: Mutex::new(Some("Needs macOS")), ..Fake::default() }, FakeRunner::default());
         let listed = rig.channels.snapshot().remove(0);
         assert_eq!((listed.unavailable.as_deref(), listed.enabled, listed.state), (Some("Needs macOS"), false, RunState::Off));
         for (token, enabled) in [(None, Some(true)), (Some(TOKEN.to_owned()), Some(true)), (Some(TOKEN.to_owned()), None)] {
@@ -2146,22 +2168,60 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_channel_saved_as_on_stays_off_where_its_platform_cannot_run() {
+    async fn a_channel_saved_as_on_does_not_run_where_its_platform_cannot_and_is_still_on_when_it_can() {
         let rig = rig().await;
         pair(&rig, "owner").await;
-        // The same profile, opened where the platform is unavailable.
-        let adapter = Arc::new(Fake { unavailable: Some("Needs macOS"), ..Fake::default() });
+        // The same profile, opened where (or while) the platform is unavailable.
+        let adapter = Arc::new(Fake { unavailable: Mutex::new(Some("Needs macOS")), ..Fake::default() });
         let moved = Channels::with_adapters(rig.dir.path(), &rig.store, Arc::new(rig.keys.clone()), vec![adapter.clone()]).unwrap();
         let listed = moved.snapshot().remove(0);
-        assert_eq!((listed.enabled, listed.state, listed.has_token), (false, RunState::Off, true));
+        assert_eq!((listed.state, listed.unavailable.as_deref(), listed.has_token), (RunState::Off, Some("Needs macOS"), true));
+        assert!(listed.enabled, "what the owner chose is not what the platform can do today");
         assert_eq!(listed.accounts.len(), 1, "its accounts are kept for the day it can run");
-        // Its poll loop has nothing to do, and an app's message reaches nobody.
+        // Its poll loop has nothing to do, nobody can be paired, and an app's message reaches nobody.
         let (_stop, stopped) = watch::channel(false);
-        let task = tokio::spawn(run(moved.link("fake", rig.runner.clone(), stopped)));
-        tokio::time::sleep(Duration::from_millis(50)).await;
+        let link = moved.link("fake", rig.runner.clone(), stopped);
+        let task = tokio::spawn(run(link.clone()));
+        tokio::time::sleep(Duration::from_millis(120)).await;
         assert!(adapter.identified.lock().unwrap().is_empty() && !task.is_finished());
+        assert_eq!(moved.snapshot()[0].state, RunState::Off);
         assert_eq!(moved.send_to_owner(None, "", "hello").await.unwrap(), 0);
+        assert!(moved.mint_code("fake").is_err());
         task.abort();
+
+        // Whatever is saved meanwhile, the choice is saved with it: the next launch that can run it, does.
+        link.core.persist(&link.slot).await;
+        assert_eq!(rig.store.setting_get("channels.fake.state").unwrap().unwrap()["enabled"], true);
+        let adapter = Arc::new(Fake::default());
+        let back = Channels::with_adapters(rig.dir.path(), &rig.store, Arc::new(rig.keys.clone()), vec![adapter.clone()]).unwrap();
+        assert!(back.snapshot()[0].enabled);
+        let (_stop, stopped) = watch::channel(false);
+        let task = tokio::spawn(run(back.link("fake", rig.runner.clone(), stopped)));
+        until("the channel to run again", || back.snapshot()[0].state == RunState::On).await;
+        assert_eq!(back.snapshot()[0].accounts.len(), 1);
+        task.abort();
+    }
+
+    #[tokio::test]
+    async fn a_platform_that_stops_being_available_stops_the_channel_until_it_is_available_again() {
+        let rig = rig().await;
+        lock(&rig.adapter.polls).push_back(Ok(Batch::default()));
+        let task = tokio::spawn(run(rig.link.clone()));
+        until("the first poll", || rig.adapter.polled.load(Ordering::SeqCst) == 1).await;
+        *lock(&rig.adapter.unavailable) = Some("Full Disk Access is off");
+        until("the channel to stop", || rig.channels.snapshot()[0].state == RunState::Off).await;
+        let listed = rig.channels.snapshot().remove(0);
+        assert_eq!((listed.enabled, listed.unavailable.as_deref(), listed.error), (true, Some("Full Disk Access is off"), None));
+        assert_eq!(rig.adapter.polled.load(Ordering::SeqCst), 1, "a platform that cannot run was polled");
+        assert_eq!(ended(&rig), 1, "the adapter was not told its session is over");
+        assert_eq!(rig.store.setting_get("channels.fake.state").unwrap().unwrap()["enabled"], true);
+
+        // Nobody touches anything: it comes back by itself.
+        *lock(&rig.adapter.unavailable) = None;
+        until("the channel to run again", || rig.channels.snapshot()[0].state == RunState::On).await;
+        until("polling to resume", || rig.adapter.polled.load(Ordering::SeqCst) == 2).await;
+        rig.stop.send(true).unwrap();
+        tokio::time::timeout(Duration::from_secs(2), task).await.expect("the poll loop ends at stop").unwrap();
     }
 
     #[tokio::test]

@@ -136,9 +136,9 @@ pub trait ChannelAdapter: Send + Sync {
     }
 
     /// `None` when the platform can run on this computer. Otherwise a short plain reason the owner reads,
-    /// with no full stop, e.g. `"Needs macOS"`: the channel is listed, stays off and cannot be turned on.
+    /// with no full stop, e.g. `"Needs macOS"`: the channel is listed, does not run and cannot be turned on.
     ///
-    /// Called on every listing, so it must be cheap and must not block.
+    /// Called on every listing and before every poll, so it must be cheap and must not block.
     fn unavailable(&self) -> Option<String> {
         None
     }
