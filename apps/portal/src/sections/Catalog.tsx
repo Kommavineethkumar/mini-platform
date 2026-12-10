@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Button, Dialog, Field, FilePicker, ListRow, Pill, Section, Segmented, Select, Sheet, Table, Tabs, TextArea, Tile, Who, ago } from "@mini/kit";
 import * as api from "../portal";
 import { mini, publishPackage, toPortalError, type PortalError, uploadPackage } from "../host";
-import { Async, EmptyState, ErrorState, Note, Page, StatusPill, confirmDialog, toast, useBusy, useResource, PageHead } from "../kitx";
+import { Async, EmptyState, ErrorState, Note, Page, StatusPill, confirmDialog, toast, useResource, PageHead } from "../kitx";
 import { can, mayTry } from "../perms";
 import { useSession } from "../session";
 import { bare, fmtDate, plural } from "../util";
@@ -205,7 +205,14 @@ function PublishDialog({ onClose, onDone }: { onClose: () => void; onDone: () =>
   const [kind, setKind] = useState<"user" | "project" | "workspace" | "org">("user");
   const [target, setTarget] = useState("");
   const [availability, setAvailability] = useState<"available" | "required">("available");
-  const [busy, wrap] = useBusy();
+  const [busy, setBusy] = useState(false);
+  const phase = useRef<"open" | "publishing" | "closed">("open");
+  useLayoutEffect(() => () => { phase.current = "closed"; }, []);
+  const dismiss = () => {
+    if (phase.current !== "open") return;
+    phase.current = "closed";
+    onClose();
+  };
   const [err, setErr] = useState("");
   const wsList = useResource(() => api.workspaces(org), [org]);
   const projects = s.org.workspaces.flatMap((w) => w.projects.map((p) => ({ id: bare(p.id), name: `${w.name} › ${p.name}` })));
@@ -213,11 +220,15 @@ function PublishDialog({ onClose, onDone }: { onClose: () => void; onDone: () =>
   useEffect(() => { setTarget(targets[0]?.id ?? ""); }, [kind, wsList.data]);
   const canRequire = kind === "org" || kind === "workspace";
 
-  const submit = () => wrap(async () => {
+  const submit = async () => {
+    if (phase.current !== "open") return;
     setErr("");
     if ((kind === "workspace" || kind === "project") && !target) { setErr(`Choose a ${kind}.`); return; }
     const scopeId = kind === "org" ? org : kind === "user" ? undefined : target;
     const avail = canRequire ? availability : undefined;
+    phase.current = "publishing";
+    setBusy(true);
+    const publishing = () => phase.current === "publishing";
     try {
       let r: any;
       if (mode === "file") {
@@ -230,15 +241,22 @@ function PublishDialog({ onClose, onDone }: { onClose: () => void; onDone: () =>
         if (!/\.minipkg$/i.test(p)) { setErr("The file must end in .minipkg."); return; }
         r = await publishPackage({ path: p, account: s.account, scope: { kind, id: scopeId }, availability: avail });
       }
+      if (!publishing()) return;
       const st = String(r?.listing?.status ?? r?.status ?? "");
       toast(kind === "user" ? "Published for you only" : st === "approved" ? "Published and approved" : "Sent for review. An approver will decide.");
       await onDone();
+      if (!publishing()) return;
+      phase.current = "closed";
       onClose();
-    } catch (e) { setErr((e as Error).message); }
-  });
+    } catch (e) {
+      if (publishing()) setErr((e as Error).message);
+    } finally {
+      if (publishing()) { phase.current = "open"; setBusy(false); }
+    }
+  };
 
   return (
-    <Dialog title="Publish an app" sub="Upload a packaged app to the portal." width={540} onClose={onClose} footer={<><Button onClick={onClose}>Cancel</Button><Button kind="primary" disabled={busy} onClick={submit}>{busy ? "Publishing…" : "Publish"}</Button></>}>
+    <Dialog title="Publish an app" sub="Upload a packaged app to the portal." width={540} onClose={dismiss} footer={<><Button disabled={busy} onClick={dismiss}>Cancel</Button><Button kind="primary" disabled={busy} onClick={submit}>{busy ? "Publishing…" : "Publish"}</Button></>}>
       <Segmented label="How to pick the file" value={mode} onChange={setMode} items={[{ value: "file", label: "Choose a file" }, { value: "path", label: "Use a file path" }]} />
       {mode === "file" ? (
         <div>
