@@ -176,3 +176,21 @@ Work this adds: a `browserChromeMode()` model with tests (width, maxPanes, point
 - **Pop-ups drawn by the shell.** Site information, downloads, reader settings and engine options still open inside the app's frame, under the button. If one ever needs to float over the island or the sidebar, it would have to move into the shell.
 
 **Checks.** Shell 1716 tests, Browser 896 tests, both typecheck; new tests: `state/toolbarModel.test.ts` (contract, choices, tiers, fitting, ownership), `frame/browserBand.ui.test.ts` (band behaviour with the real frame), Browser `core/toolbar.test.ts` and `ui/Main.toolbar.test.ts`. The Chrome script above is not part of `pnpm test`, like `density.browser.mjs`.
+
+### Native click-away smoke test
+
+Use a known matching Mini build and an isolated Browser profile. Do not close or
+replace a running Mini. From the source checkout, serve the fixture only on
+loopback: `python3 -m http.server 8765 --bind 127.0.0.1 --directory tools/e2e/fixtures`.
+Open `http://127.0.0.1:8765/native-address-focus.html` in that test instance.
+
+1. With the test Mini window already active, identify the address field being
+   tested (hosted top bar or Browser pane). Open it and type a draft; do not submit.
+2. Click **Page input** once outside the address panel and type `k` once, without
+   activating a different app between the click and the key.
+3. The address panel loses focus, the page reports **Page received one click,
+   then k.**, the field contains `k`, and the URL stays on the fixture.
+   Record the build, address field, and result. Reload before testing the other bar.
+
+An inactive-window click is a separate case. A hidden desktop window, scripted
+DOM event, or external browser run is not evidence for this native journey.
