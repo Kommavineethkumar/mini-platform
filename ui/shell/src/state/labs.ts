@@ -705,8 +705,8 @@ export const LABS: readonly Lab[] = [
   {
     id: "sayit",
     name: "Say it, see it",
-    sentence: "Speak a command to the command bar: your words appear as you talk, and the bar shows what Mini understood as one action (\"Open Notes beside Browser\", \"Start a 25-minute focus block\"), the parts it filled in highlighted and yours to change. Nothing runs until you say \"do it\" or press Return, and anything that would send, delete, spend or have the Agent send something only opens its review or a draft. Words are matched on this device against Mini's own commands, using the speech recognition Voice already uses.",
-    where: "The command bar's microphone, or the command bar: \"Say a command\" (needs the Voice app)",
+    sentence: "Speak a command to the command bar: your words appear as you talk, and the bar shows what Mini understood as one action (\"Open Notes beside Browser\", \"Start a 25-minute focus block\"), the parts it filled in highlighted and yours to change. Nothing runs until you say \"do it\" or press Return, and anything that would send, delete, spend or have the Agent send something only opens its review or a draft. Words are matched on this device against Mini's own commands, using the speech recognition Voice already uses. For 10 minutes after a plan runs you can undo it, from the bar, the command bar (\"Undo what I said\") or by saying \"undo that\": a pane it opened is closed and an app's change is taken back by the app's own undo, and Mini says which steps can't be undone.",
+    where: "The command bar's microphone, or the command bar: \"Say a command\" and \"Undo what I said\" (needs the Voice app)",
     switch: { kind: "core", key: "labs.sayit" },
   },
   // Portal hub: Apps that grow (portal.html "Apps that grow"; CRITIQUE row 2/2/4). Library › Installed shows each app as a tile
@@ -737,7 +737,7 @@ export const LABS: readonly Lab[] = [
   {
     id: "recdo",
     name: "Recipes by doing",
-    sentence: "Press Record, do a task once in Mini as usual, and press Stop: Mini shows what it understood as a draft recipe, one card per step, with the values it thinks should change each time highlighted. Tap a value to make it fixed or an input, take out a card you don't want, and save it as an ordinary recipe. A red Recording pill shows the whole time. It records the app actions you run from the command bar, the pages you open in Browser and the apps you open, never a private tab, a password, card or code field; nothing is sent anywhere, and nothing runs until you run the saved recipe from Recipes.",
+    sentence: "Press Record, do a task once in Mini as usual, and press Stop: Mini shows what it understood as a draft recipe, one card per step, with the values it thinks should change each time highlighted. Tap a value to make it fixed or an input, take out a card you don't want, and save it as an ordinary recipe. A red Recording pill shows the whole time. It records the app actions you run from the command bar or the top bar's action buttons, the pages you open in Browser and the apps you open, never a private tab, a password, card or code field; a step you confirmed when you did it asks you again each time the recipe runs. Nothing is sent anywhere, and nothing runs until you run the saved recipe from Recipes.",
     where: "Command bar: \"Record a recipe\" (needs the Recipes app and the classic top bar)",
     switch: { kind: "core", key: "labs.recdo" },
   },

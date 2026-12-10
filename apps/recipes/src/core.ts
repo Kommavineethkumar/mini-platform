@@ -24,6 +24,11 @@ export interface RecipeStep {
   action: string;
   input?: Record<string, unknown>;
   label?: string;
+  /**
+   * Asks first: the person's own yes before this step, at every run (a step recorded from a press that went through a confirm,
+   * or one the person marked). A run that can't ask (a routine, an agent's call) skips it and says so.
+   */
+  ask?: boolean;
 }
 
 export interface ScheduleForm {
@@ -424,7 +429,7 @@ export function validateRecipe(raw: unknown): Recipe {
       steps.push({ action: s.action, input: { ...ref }, ...(typeof s.label === "string" && s.label ? { label: s.label.slice(0, 60) } : {}) });
       continue;
     }
-    steps.push({ action: s.action, ...(s.input ? { input: s.input as Record<string, unknown> } : {}), ...(typeof s.label === "string" && s.label ? { label: s.label.slice(0, 60) } : {}) });
+    steps.push({ action: s.action, ...(s.input ? { input: s.input as Record<string, unknown> } : {}), ...(typeof s.label === "string" && s.label ? { label: s.label.slice(0, 60) } : {}), ...(s.ask === true ? { ask: true } : {}) });
   }
   if (steps.length > 10) throw new Error("A recipe can have at most 10 steps.");
   const prompt = str("prompt", 8000);
@@ -525,6 +530,12 @@ export function modeNeeded(side: SideEffect | undefined): string {
   const s = side ?? "external";
   return s === "none" ? "Read, Ask or Full" : s === "local" ? "Ask or Full" : "Full";
 }
+
+/** Why a step that asks first did not run: nobody said yes to it for this run. */
+export const ASK_SKIPPED = "it asks you first, and was not confirmed for this run";
+
+/** The indexes of a recipe's steps that ask first. */
+export const askSteps = (recipe: Pick<Recipe, "steps">): number[] => recipe.steps.flatMap((s, i) => (s.ask ? [i] : []));
 
 /** Why the recipe's mode keeps a step from running, in plain words ("external steps need Full mode"). */
 export function gateReason(side: SideEffect | undefined): string {
@@ -902,6 +913,11 @@ export interface RunInput {
   /** Also run the agent part headless (agent.ask.v1) instead of returning a hand-off. */
   headless?: boolean;
   tzOffsetMinutes?: number;
+  /**
+   * The steps (by index) that ask first and that the person said yes to for this run, in Recipes' own view. Taken only from the
+   * person or from Recipes itself; from anyone else it is ignored, so those steps are skipped.
+   */
+  confirmed?: number[];
 }
 export interface RunOutput extends RunRecord {
   handoff?: { app: string; view: string; params: Record<string, unknown> };
