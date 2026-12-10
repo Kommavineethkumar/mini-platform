@@ -2749,3 +2749,42 @@ Same switch (`labs.baton`), still off by default; the Agent may do nothing new, 
   developer/manifest.md (the field's row). Tests: sdk/js/test/swipes.test.ts (the rule, the watch, the app's claim, a real
   SDK, the field and the build check), ui/shell/src/frame/computerOnly.ui.test.ts, frame/frameSwipes.ui.test.ts (with a real
   SDK frame), state/phoneShell.test.ts, state/bridgeMsg.test.ts, frame/bridgeTypes.test.ts.
+
+## App blocked by an admin or yanked (`portal.html`, flow LIB-23; core Labs `libblocked`, off by default)
+
+- Switch: Settings › Labs › Blocked or yanked, in words (`labs.libblocked`, signal `labLibBlocked`), off by default. Core, not
+  the Portal app's own setting: the card it changes is the shell's Library (pages/library). With it off the Library is exactly
+  as before (the operator's block is a bare Blocked pill on the card and a notice in the detail sheet).
+- What was already on main: the host marks an installed copy whose version the portal operator blocked everywhere
+  (`blocked: {version, blockedAt}`, `updates::blocked_installed`, from the Portal catalogue's `blockedVersions`); the card had a
+  Blocked pill and no Get; the detail sheet says so from the versions list; the Installed tab says it keeps working; the street
+  boards the shop up; an organisation's rollback says which version it stays on. The Portal app's Catalog lets an admin block a
+  listing and the operator block or unblock a version.
+- Built: with the lab on, a blocked or yanked app's card says Blocked or Yanked, then one line in words: who did it and when
+  ("Blocked by your portal’s operator on 3 Dec 2026."), the admin's note when one is sent, and in place of Get what that means
+  for a copy here ("Your copy (1.0.0) keeps working, but it can’t be installed again. The portal doesn’t say why: ask your
+  admin."). Update stays when a newer version moves the copy off the blocked one, and the line says so. The line is read with the
+  card's name (`aria-describedby`). The detail sheet shows the same words and offers no Install; the Installed tab's line under
+  the app carries them. A development copy is never the blocked package and says nothing.
+- Three sources, read in this order, and nothing shows without one: (1) the host's `blocked` (sent today; the Portal never sends
+  who blocked a version or why, so the words say "your portal's operator" and ask you to ask an admin); (2) `listingBlock`
+  `{decidedBy:{name}, decidedAt, note, scopeName}`, an organisation, workspace or project admin's block of a listing, in the
+  shape a Portal listing already has (PORTAL_API.md, `decide {decision: "block"}`); (3) `withdrawn` `{version, status:
+  "yanked"|"blocked", by, at, reason}`, a version the app index marks yanked or blocked (app-distribution.md § 5.4, D35). (2) and
+  (3) are documented but not sent by today's host, so they are guarded: absent or malformed fields show nothing.
+- Enforcement: none on the client. Today's host keeps a blocked copy running and only refuses to install it again (the Portal
+  answers 403 to its download), so the words say exactly that and never claim a copy was stopped or rolled back.
+- Why off by default: only the operator's version block reaches the shell today. An organisation's listing block never does
+  (`GET /catalog` lists approved listings only, so a blocked listing simply disappears), and a yanked version needs the CDN index
+  (design only, D34/D35). The flow's "installed copy stops or rolls back" is not done by the host for any of the three.
+- Left (host or Portal, crates were out of bounds): the catalogue (`GET /catalog`, mini-portal `service/packages.rs`) would need
+  to include the caller's blocked listings with `decidedBy` name, `decidedAt` and `note` (or a `listingBlock` on the entry of
+  the same package), and the host to pass it through `updates::decorate`; the app index's per-version `status` and `minSafe`
+  (DIST7) and a `withdrawn` on the entry; who blocked a version everywhere is in the audit log but never sent, so the card cannot
+  name the operator; the host does not disable an installed copy on `status: "blocked"` or `minSafe` as app-distribution.md
+  § 5.4 designs, nor roll it back, so the card does not say so. The street (labs.street) still uses its own boarded-up words
+  for the operator's block and does not read (2) or (3). Not looked at in a running Mini against a real portal.
+- Code: ui/shell/src/pages/library/blockLine.ts (pure: the three sources, who and when, the line, the Installed tab's note),
+  BlockWords.tsx, index.tsx (`CatalogCard`, the Installed tab's `noteOf`), AppDetail.tsx, library.css (`.lib-block`);
+  state/labs.ts and labSignals.ts, pages/settings/search.ts. Tests: pages/library/blockLine.test.ts,
+  pages/tests/library.libblocked.ui.test.ts, state/labs.ui.test.ts.
