@@ -69,11 +69,16 @@ function MilestoneForm({ milestone, tasks, doneColumn, api, canWrite, onBack, on
   };
   const { title, description, due, status } = draft;
   const [saving, setSaving] = useState(false);
-  const [confirmDelete, setConfirmDelete] = useState<symbol>();
+  const [confirmDelete, setConfirmDelete] = useState<{ token: symbol; review: string; title: string }>();
   const operation = useRef<symbol | "write">();
-  const openDelete = () => { if (!operation.current) { operation.current = Symbol(); setConfirmDelete(operation.current); } };
+  const deleteReview = (m: Milestone) => JSON.stringify([m.id, m.title, m.description ?? "", m.dueDate ?? null, m.status]);
+  const openDelete = () => {
+    if (!milestone || operation.current) return;
+    operation.current = Symbol();
+    setConfirmDelete({ token: operation.current, review: deleteReview(milestone), title: milestone.title });
+  };
   const cancelDelete = () => {
-    if (!confirmDelete || operation.current !== confirmDelete) return;
+    if (!confirmDelete || operation.current !== confirmDelete.token) return;
     operation.current = undefined;
     setConfirmDelete(undefined);
   };
@@ -126,7 +131,12 @@ function MilestoneForm({ milestone, tasks, doneColumn, api, canWrite, onBack, on
     } catch (e) { setError(explain(e)); } finally { end(); }
   };
   const remove = async () => {
-    if (!canWrite || !milestone || !confirmDelete || operation.current !== confirmDelete) return;
+    if (!canWrite || !milestone || !confirmDelete || operation.current !== confirmDelete.token) return;
+    if (deleteReview(milestone) !== confirmDelete.review) {
+      cancelDelete();
+      setError("Milestone changed. Review it again before deleting.");
+      return;
+    }
     begin();
     setConfirmDelete(undefined);
     try { await api.deleteMilestone(milestone.id); onChanged(); onBack(); }
@@ -183,7 +193,7 @@ function MilestoneForm({ milestone, tasks, doneColumn, api, canWrite, onBack, on
         </div>
       </Sheet>
       {confirmDelete && milestone && (
-        <Dialog title="Delete this milestone?" sub={milestone.title} width={380} onClose={cancelDelete}
+        <Dialog title="Delete this milestone?" sub={confirmDelete.title} width={380} onClose={cancelDelete}
           footer={<><Button onClick={cancelDelete}>Cancel</Button><Button kind="danger" icon="trash" onClick={() => void remove()}>Delete</Button></>}>
           <span class="muted">Its tasks stay on the board and simply lose the milestone.</span>
         </Dialog>

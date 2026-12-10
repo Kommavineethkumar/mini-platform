@@ -138,3 +138,31 @@ it("keeps the milestone draft when a teammate already changed the same field", a
     root.remove();
   }
 });
+
+it("requires a fresh delete review after a teammate changes the milestone", async () => {
+  const root = document.body.appendChild(document.createElement("div"));
+  let latest: Milestone = { id: "one", title: "Original milestone", description: "Original notes", dueDate: null, status: "open" };
+  const remove = vi.fn<BoardApi["deleteMilestone"]>(async () => {});
+  const api = { ...boardApi({ request: vi.fn() }, { account: "acct", workspace: "work", project: "proj" }), deleteMilestone: remove };
+  const show = () => act(() => render(<MilestoneManager milestones={[latest]} tasks={[]} doneColumn={undefined} api={api} canWrite focus="one"
+    onClose={() => {}} onChanged={() => {}} onOpenTask={() => {}} />, root));
+  const dialog = () => root.querySelector('[aria-label="Delete this milestone?"]')!;
+  const removeButton = (where: ParentNode) => [...where.querySelectorAll("button")].find(b => b.textContent?.trim() === "Delete")!;
+  try {
+    await show();
+    await act(() => removeButton(root.querySelector(".mini-sheet")!).click());
+    expect(dialog().textContent).toContain("Original milestone");
+    latest = { ...latest, title: "Teammate’s milestone" };
+    await show();
+    await act(() => removeButton(dialog()).click());
+    expect(remove).not.toHaveBeenCalled();
+    expect(root.textContent).toContain("Milestone changed. Review it again before deleting.");
+    await act(() => removeButton(root.querySelector(".mini-sheet")!).click());
+    expect(dialog().textContent).toContain("Teammate’s milestone");
+    await act(async () => { removeButton(dialog()).click(); });
+    expect(remove).toHaveBeenCalledExactlyOnceWith("one");
+  } finally {
+    await act(() => render(null, root));
+    root.remove();
+  }
+});
