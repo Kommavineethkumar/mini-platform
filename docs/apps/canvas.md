@@ -159,7 +159,7 @@ While you drag a selection or drag a resize handle, the shape being moved snaps 
 1. Neighbours. When an edge or the centre of the selection comes within 6 screen pixels of the edge or centre of a neighbouring shape, it jumps onto it, and a guide line is drawn along the match. Left, centre and right edges snap horizontally, and top, centre and bottom edges snap vertically, each direction on its own. The neighbours are the other shapes in the same place as the selection (the same frame, or the board itself), and a frame's own edges and centre count for shapes inside it. Connectors are not neighbours.
 2. The grid. When no neighbour is near, the left and top edge of the selection (for a resize, the edge you are dragging) land on a grid of 8 canvas units, measured in the units of the frame the shapes are in.
 
-A selection spread over more than one frame snaps to the grid of the board only. Pointer-driven drawing of a new shape, the arrow-key nudge, Inspect's number fields and align and distribute do not snap.
+A selection spread over more than one frame snaps in board coordinates: to the shapes in every frame it touches and to those frames themselves, then to the grid of the board. A neighbour that is rotated, or that sits in a frame turned by anything other than a quarter turn, is left out, because its edges do not lie along the board's axes. Pointer-driven drawing of a new shape, the arrow-key nudge, Inspect's number fields and align and distribute do not snap.
 
 ### Keys that change snapping
 
@@ -195,7 +195,7 @@ These work on the bounding box of each shape as drawn (a rotated shape by its ro
 
 ### Limits
 
-- Resizing a rotated shape, or a shape inside a rotated frame, does not snap: the resize follows the pointer.
+- Resizing a shape that is itself rotated does not snap: the resize follows the pointer. A shape that is not rotated snaps when resized even inside a rotated frame, to its neighbours in that frame.
 - Guides are not shown to teammates.
 - Moving by the arrow keys does not snap.
 
@@ -237,8 +237,8 @@ File name and where it goes. The file is named `canvas-board.png`, `canvas-selec
 
 ### Limits
 
-- A frame export is not cropped to the frame. The picture contains the frame, its name above the top-left corner, and every shape that belongs to it, each drawn whole. Frames do not clip their contents on the canvas, so a shape that sticks out past the frame's edge is in the picture in full and the picture grows to include it. In the other direction, a shape that only lies on top of the frame without being inside it (it is not nested in the frame in the Layers panel) is not in the picture, even though it is visible over the frame on the board. Cropping an export to the frame's edge is not available.
-- An SVG does not embed a font. Text is written as real text in the font the theme uses, with its lines wrapped by the same rule the canvas uses. A viewer that does not have that font substitutes another, so the text can look different or run over its box. A PNG has the text drawn into it and does not have this problem.
+- A frame export is cropped to the frame. The picture is the frame and its name above the top-left corner, with 16 canvas units of padding around them. Shapes that belong to the frame are drawn, and one that sticks out past the frame's edge shows in the padding and is cut off at the edge of the picture, which is what presenting the frame shows. A rotated frame is cropped to the upright box that holds it. A shape that only lies on top of the frame without being inside it (it is not nested in the frame in the Layers panel) is not in the picture, even though it is visible over the frame on the board. `Selection` and `Board` exports are not cropped: every shape is drawn whole and the picture grows to hold it.
+- An SVG does not embed a font. Text is written as real text in the font the theme uses, followed by a list of common fonts to fall back on (`system-ui`, `Segoe UI`, `Roboto`, `Helvetica Neue`, `Arial`, `sans-serif`) unless the theme's own list already ends in a generic family. The lines are wrapped by the same rule the canvas uses, measured in the theme's font, so in a fallback font a line can come out a little wider or narrower; text inside a box is cut off at the box's edge and does not run over it. A PNG has the text drawn into it and does not have this problem.
 - Only shapes are exported. Cursors, selections, handles, comment pins and any other interface drawing are dropped. In an SVG, a shape kind that this version of the Canvas does not know (for example one made by a teammate on a newer version) is skipped.
 - `Copy as PNG` needs clipboard access for images. Where the app is not allowed to write images to the clipboard, you get the `Could not copy the picture here. Download the PNG instead.` message.
 
@@ -309,20 +309,38 @@ The toolbar, panels and other editing controls are hidden and only the board and
 | --- | --- |
 | `Previous slide`, `Next slide` | Go back or forward. Each is greyed out at its end of the deck. |
 | A count such as `2 of 5`, then the frame's name | Where you are. A frame with no name is shown as `Frame 1`, `Frame 2` and so on, by its number among the frames. |
-| `Slides` (tooltip "Choose which frames to show") | Opens a list of all the slides with a check box `Show <name>` for each. Clear a box to skip that frame; it is tagged `Skipped`. |
-| `Full screen` / `Leave full screen` | Appears only where the app is allowed to use full screen; it is not available everywhere. |
+| `Slides` (tooltip "Choose which frames to show") | Opens a list of all the slides with a check box `Show <name>` for each. Clear a box to skip that frame; it is tagged `Skipped`. See Skipping slides below. |
+| `Full screen` / `Leave full screen` | Shown only when the frame the Canvas runs in is allowed to use full screen. The frame the shell gives an app does not allow it (`ui/shell/src/frame/AppFrame.tsx`), so there the button is not shown and the presentation fills the Canvas view instead. Leaving full screen with the system's own key does not end the presentation. |
 | `Exit` | Leaves the presentation. |
 
 Clicking on the board also goes to the next slide. A deck with no slides left shows `Every frame is skipped. Turn one back on to show it.`, and a board with no top-level frame shows `This board has no top-level frames to present.`
 
 Presenting keys are listed under Keys, in the Presenting table.
 
+### Skipping slides
+
+Which frames are skipped is part of the board, not of your presentation. Clearing a box in the `Slides` list marks that frame as skipped for everyone: every person who presents the board gets the same deck, and the choice is still there after you leave the presentation and after the board is closed and opened again. Skipping or showing a frame is one undo step, like any other change to the board.
+
+Someone who can only view the board sees the list with the boxes greyed out and the line `Which frames are shown is set on the board. You can view it but not change it.`
+
+### Following a presenter
+
+While someone presents, the other people on the board see a notice beside the board, one line per presenter: `<name> is presenting`, with a `Follow` button and a button to dismiss the notice. A dismissed notice comes back the next time that person starts presenting. The notice is not shown while you are presenting or following yourself.
+
+`Follow` puts you in the presentation view on the presenter's slide, and moves you whenever they move. The bar reads `Following <name>`, then the count and the frame's name, the full screen button where it is offered, and `Stop following`. While you follow:
+
+- `Next`, `Previous`, clicking the board and the slide keys do nothing: the presenter leads. `Escape` or `Stop following` leaves, and the view goes back to where it was.
+- There is no `Slides` list.
+- If the presenter is on a frame your copy of the board does not have yet, you stay on the slide you were on and, with none to stay on, see `Waiting for the frame <name> is showing to arrive on this board.` If the presenter's deck is empty you see `<name> has no slide to show.`
+- When the presenter stops or leaves the board, you leave the presentation too and the app says `<name> stopped presenting.`
+- If you were presenting when you pressed `Follow`, your own presentation ends.
+
+Which slide a presenter is on travels with their presence on the board (the same channel as their cursor), not with the board itself. Following writes nothing to the board, and a presenter who leaves takes their presentation with them.
+
 ### What others see, and limits
 
-- Presenting is local. Nothing is written to the board, and the other people on it do not see your slide. They keep editing and you see their changes as they happen. If a teammate moves or resizes the frame you are on, the slide follows it.
-- Teammates do not follow the presenter: there is no way to take other people along to the slide you are showing.
-- Skipped slides are not remembered. The choices in the `Slides` list last until you leave the presentation, and every frame is shown again the next time you start.
-- While presenting you cannot draw, move or change anything; the board only responds to the keys and buttons above.
+- Apart from skipped frames, presenting writes nothing to the board. People who do not follow keep editing and you see their changes as they happen. If a teammate moves or resizes the frame you are on, the slide follows it.
+- While presenting or following you cannot draw, move or change anything; the board only responds to the keys and buttons above.
 
 ## Links to a board, frame or shapes
 
@@ -347,7 +365,7 @@ Open Mini's palette (`Mod+K`) and paste the link into its search field. A row ap
 
 When the Canvas has loaded the board it moves the view to the linked shapes, zooms to fit them (never closer than 100%), and selects them. If the Canvas is already open, the link is shown in that open view, on the board it is showing; the `board` part of a link is only used when the Canvas is opened by the link.
 
-The palette is the only place a link can be opened from on this branch. Clicking a `mini://` link in a chat, an email, a browser or any other app outside Mini does not open it: nothing registers the `mini://` scheme with the operating system.
+A link can also be clicked outside Mini, in a chat, an email or a web page. The desktop app is registered for `mini://` links, so the click brings Mini to the front (starting it if it is not running) and the link opens the way a pasted one does, with the same rules and the same refusal messages. If Mini is locked, the link waits until you unlock it; a link that has waited more than 10 minutes is dropped and nothing opens. Only the newest clicked link is kept. This was tried in a built app on macOS only; the Linux and Windows registrations are written but were not run.
 
 ### What a link may carry
 
@@ -698,6 +716,10 @@ Select the shapes of a diagram (boxes, connectors, frames) and run `Refine diagr
 
 The model is shown the selection written as a flowchart and writes the whole flowchart back with your change made. Mini then compares the two. Shapes that stay keep their position, size and comments, and only a changed label or look is rewritten. New nodes are placed beside the kept node they are nearest to. Nodes the answer leaves out are deleted together with the connectors on them. The preview line reads `Applying:` followed by a count of what would change, or `The answer changes nothing.`. Press `Apply` to write it as one undoable change.
 
+A mind map is refined as a mind map. This applies when the selection is exactly one whole mind map: every node of it that is in view is selected (a folded branch comes with it), and nothing else is. The model is shown the map written as a Mermaid mind map and writes the whole map back. A node of the answer is matched to a node of the map by its text, among the children of a node that was matched; nodes left over on both sides are matched in order, as a rename. A matched node keeps its shape, its colour, whether it is folded and its connector. The rest of the old map is deleted and the rest of the new one is made by the mind map's own edits, so the new nodes are real mind map nodes. If a teammate changed the map while the request was out, nothing is written and the dialog says `This mind map was changed on the board while the request was out, so nothing was replaced. Ask again to refine the mind map as it is now.`
+
+Any other selection that includes mind map nodes (one branch of a map, two maps, a map and a sticky note, a frame) is refined as a flowchart, as described above.
+
 If a teammate changed or removed one of the selected shapes while you were waiting, nothing is written and you are told. Moving or resizing a shape does not count as such a change.
 
 ### Suggesting children
@@ -715,7 +737,7 @@ Only the words and shape text listed here, plus fixed instructions written by th
 | Action | What is sent |
 |---|---|
 | `Generate` | The text you typed (at most 2000 characters, quoted as data), the kind you chose, and the Canvas's fixed instructions and Mermaid syntax rules. |
-| `Refine` | Your instruction (quoted as data) and the selection written as a Mermaid flowchart. That text holds each node's label, its shape, its theme colour, the arrows between nodes with their labels and line style, and the titles of frames. Shapes are renamed `n1`, `n2` and so on and frames `g1`, `g2`: the board's own shape ids, the positions and sizes of shapes, and everything outside the selection are not sent. |
+| `Refine` | Your instruction (quoted as data) and the selection written as a Mermaid flowchart, or as a Mermaid mind map (the text of each node and how the nodes nest) when the selection is one whole mind map. For a flowchart: That text holds each node's label, its shape, its theme colour, the arrows between nodes with their labels and line style, and the titles of frames. Shapes are renamed `n1`, `n2` and so on and frames `g1`, `g2`: the board's own shape ids, the positions and sizes of shapes, and everything outside the selection are not sent. |
 | `Suggest children` | The text of the one selected shape. |
 
 If the first answer cannot be read, Mini asks once more. The second request includes the same prompt again, the unreadable reply (cut to its first 4000 characters) and the parser's error message. There are never more than two requests for one ask.
@@ -734,7 +756,7 @@ The dialog tells you before you send: `Your words are sent to the model set in S
 - The model's reply is capped at 4000 tokens. If it is cut off, the dialog says `The answer was cut off before it finished. Ask for a smaller diagram.`
 - The reply is read by the same Mermaid reader as the Mermaid import, so its caps apply: at most 2000 nodes, 4000 edges and 200 groups, labels up to 4000 characters, and 200,000 characters of source.
 - A board holds at most 2000 shapes, so a diagram that would pass that is refused with a message saying how many shapes it needs and how many are free.
-- Refine does not know about mind maps. It always reads the selection as a flowchart and accepts only a flowchart as the answer, so mind map shapes are sent as ordinary boxes and arrows and a mind map answer is refused. Use `Suggest children` to extend a mind map.
+- Refine accepts only the kind of diagram it sent: a flowchart for a flowchart, a mind map for a whole mind map. An answer of the other kind is sent back to the model once to be corrected, and refused if the second answer is still the wrong kind. Part of a mind map is refined as a flowchart, so its new nodes are ordinary boxes; select the whole map, or use `Suggest children`, to keep it a mind map.
 - `Generate` accepts a flowchart or a mind map. Only Mermaid flowcharts and mind maps are accepted; other Mermaid diagram types are not.
 
 ### When it fails
@@ -932,9 +954,9 @@ While Board history is open, the history view listens for keys before the board 
 | `Right` | Next moment | Pauses playback. Does nothing on the newest moment. |
 | `Home` | Oldest moment | Pauses playback. |
 | `End` | Newest moment | Pauses playback. |
-| `Mod+J` | Not swallowed | Passes on to the rest of the Canvas (the shortcut for the command menu). |
+| `Mod+J`, `/` | Open or close the command menu | The history view does not take these keys: the menu's own listener still sees them. `/` does nothing while a text field has focus. |
 | Any other `Mod` or `Alt` chord (for example `Mod+Z`, `Mod+A`, `Mod+D`) | Nothing | Swallowed so it cannot edit the board underneath. The browser's own action is also blocked unless a button, field, select or link has focus. |
-| Any other key (tool letters, `Delete`, `/`, arrows with a field focused, and so on) | Nothing | Swallowed: it does not reach the board's shortcuts. |
+| Any other key (tool letters, `Delete`, arrows with a field focused, and so on) | Nothing | Swallowed: it does not reach the board's shortcuts. |
 
 When the slider has focus, `Left`, `Right`, `Home` and `End` move the slider itself, which has the same effect as above (and pauses playback). The history view ignores keys pressed inside a dialog (the restore confirmation) and keys pressed while an input method is composing text.
 
@@ -1040,12 +1062,10 @@ The dialog opens with the cursor in the `Mermaid text` box. `Enter` in that box 
 
 These things are not built on this branch.
 
-- Opening a `mini://` link outside Mini. The desktop app does not register the scheme with the operating system, so clicking such a link in another program does nothing.
-- Following a presenter. Teammates do not see the slide you are on.
-- Remembering skipped slides. The choice of which slides to skip is forgotten when you leave the presentation.
-- Cropping an export to a frame. Exporting a frame gives the area around it, not an image cut to its edges.
+- Snapping while resizing a shape that is itself rotated. The resize follows the pointer.
+- Line styles through Mermaid. A connector has no dashed or thick style, so a dashed or thick Mermaid line comes in as a plain one.
 - Showing snapping guides to teammates. Guides are drawn only for the person dragging.
-- Snapping while resizing a rotated shape.
+- Linux and Windows handling of a `mini://` link clicked outside Mini is written but was not run; only macOS was tried in a built app.
 
 ## Where this lives in the code
 
