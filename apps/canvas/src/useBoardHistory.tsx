@@ -15,7 +15,7 @@ import type { CanvasRoom } from "./collab";
 import { commands } from "./commands";
 import { COPY_PREFIX } from "./duplicate";
 import {
-  HISTORY_COPY_PREFIX, HISTORY_ENTRY_MAX, HISTORY_LIMITS, HISTORY_ROOM, copyOps, hasRoom, leads, momentBytes, momentId, readTimeline, recordDue, recordEntries, restoreOps, thinStep, twinOf, validMoment,
+  HISTORY_COPY_PREFIX, HISTORY_ENTRY_MAX, HISTORY_LIMITS, HISTORY_ROOM, copyOps, hasRoom, leads, momentBytes, momentId, readTimeline, recordDue, recordEntries, restoreOps, storedMoment, thinStep, twinOf, validMoment,
   type HistoryLimits, type Moment, type MomentId, type MomentNote,
 } from "./history";
 import { HistoryMode } from "./HistoryMode";
@@ -153,7 +153,8 @@ export function useBoardHistory(host: BoardHistoryHost): BoardHistory {
     const collab = live.current.collab;
     if (!wanted || !collab || name === null) return;
     let here = true, opened: HistoryRoom | null = null;
-    collab.room<Moment, never>(name, { validate: validMoment, presenceMs: 0, maxEntryBytes: HISTORY_ENTRY_MAX, ...(live.current.board ? { scope: "personal" as const } : {}) }).then(
+    // `storedMoment`, not `validMoment`: the room must show what a newer build wrote, so that this one leaves it alone.
+    collab.room<Moment, never>(name, { validate: storedMoment, presenceMs: 0, maxEntryBytes: HISTORY_ENTRY_MAX, ...(live.current.board ? { scope: "personal" as const } : {}) }).then(
       (r) => { if (here) { opened = r; setRoom(r); } else r.close(); },
       (e) => { if (here) setProblem(`This board's history could not be opened: ${explain(e)}`); },
     );

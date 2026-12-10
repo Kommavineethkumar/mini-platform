@@ -90,8 +90,11 @@ export function momentId(at: number, client: string, n: number): MomentId {
   return `m${Math.max(0, Math.floor(at)).toString(36).padStart(9, "0").slice(-9)}-${who}`;
 }
 
-/** The history room's `validate`: a malformed entry is refused on the way in and skipped on the way out. */
-export function validMoment(id: string, value: unknown): string | null {
+/**
+ * Whether this build can read a moment, given how it reads a shape. One it cannot read is not a broken one: a newer
+ * build wrote it (a shape with a field this build does not know), so it is left where it is, see `readTimeline`.
+ */
+export const momentCheck = (shape: (id: string, value: unknown) => string | null) => (id: string, value: unknown): string | null => {
   if (!MOMENT_ID.test(id)) return "a moment's id is m<time>-<writer>";
   if (typeof value !== "object" || value === null || Array.isArray(value)) return "a moment is an object";
   const m = value as Record<string, unknown>;
@@ -103,13 +106,27 @@ export function validMoment(id: string, value: unknown): string | null {
   if (m.hidden !== undefined && !isTime(m.hidden)) return "hidden is a time";
   if (m.note !== undefined && m.note !== "before-restore") return "unknown note";
   if (typeof m.set !== "object" || m.set === null || Array.isArray(m.set)) return "set is a map of shapes";
-  for (const [sid, shape] of Object.entries(m.set as Record<string, unknown>)) {
-    const problem = validShape(sid, shape);
+  for (const [sid, shape_] of Object.entries(m.set as Record<string, unknown>)) {
+    const problem = shape(sid, shape_);
     if (problem) return `shape ${sid}: ${problem}`;
   }
   if (!Array.isArray(m.del) || !m.del.every(isId)) return "del is a list of shape ids";
   if (new Set(m.del).size !== m.del.length) return "del names a shape twice";
   if (m.del.some((sid) => sid in (m.set as object))) return "a shape is both set and deleted";
+  return null;
+};
+
+/** Whether this build can read a moment. What it writes always passes. */
+export const validMoment = momentCheck(validShape);
+
+/**
+ * The history room's `validate`. It refuses only what no build could have written as a moment, and lets through what
+ * this build cannot read: the room has to show those entries, because an entry the room hides looks deleted, and what
+ * is built on a deleted entry is thrown away.
+ */
+export function storedMoment(id: string, value: unknown): string | null {
+  if (!MOMENT_ID.test(id)) return "a moment's id is m<time>-<writer>";
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return "a moment is an object";
   return null;
 }
 
@@ -185,34 +202,63 @@ export interface Timeline {
   dependents: ReadonlyMap<MomentId, readonly MomentId[]>;
   /** Entries whose base is missing somewhere up the chain, or whose chain loops. */
   broken: readonly MomentId[];
+  /**
+   * Entries this build cannot read (a newer build's), with the entry each says it is built on when that much can be
+   * read. They are never shown, rewritten or deleted, and they count as dependents of their base.
+   */
+  unread: ReadonlyMap<MomentId, { base: MomentId | null | undefined; bytes: number }>;
+  /** Entries this build can read whose chain runs through one it cannot. Not broken: left alone, like `unread`. */
+  held: readonly MomentId[];
+  /** What the entries this build can read cost. */
   bytes: number;
+  /** What the room costs, `unread` included. */
+  stored: { bytes: number; entries: number };
 }
 
 const DOCS_KEPT = 24;
 
-/** Read the room. Entries that fail `validMoment` are left out, as are those that cannot be traced to a root. */
-export function readTimeline(raw: readonly { id: string; value: unknown; seq?: number }[]): Timeline {
-  const entries = new Map<MomentId, HistoryEntry>();
-  for (const e of raw) if (validMoment(e.id, e.value) === null) entries.set(e.id, { id: e.id, value: e.value as Moment, seq: e.seq ?? 0 });
-  const dependents = new Map<MomentId, MomentId[]>();
-  for (const e of entries.values()) if (e.value.base !== null) dependents.set(e.value.base, [...(dependents.get(e.value.base) ?? []), e.id]);
+/** What the history view says when the room holds moments this build cannot read; "" when it holds none. */
+export const unreadWords = (t: Pick<Timeline, "unread">): string =>
+  t.unread.size === 0 ? "" : "Part of this board's history was recorded by a newer version of Canvas. It is kept, but not shown here. Update Canvas to see it.";
 
-  // Whether each entry reaches a root: walked once, every entry on a walked path settled together.
-  const sound = new Map<MomentId, boolean>();
+/**
+ * Read the room. A moment is shown when this build can read it and every entry under it. An entry that fails `valid`
+ * is kept apart as `unread`, and whatever is built on one is `held`; only a chain that ends at an entry that is not in
+ * the room at all (or that loops) is `broken`.
+ */
+export function readTimeline(raw: readonly { id: string; value: unknown; seq?: number }[], valid: (id: string, value: unknown) => string | null = validMoment): Timeline {
+  const entries = new Map<MomentId, HistoryEntry>();
+  const unread = new Map<MomentId, { base: MomentId | null | undefined; bytes: number }>();
+  const dependents = new Map<MomentId, MomentId[]>();
+  const builtOn = (base: MomentId, id: MomentId) => dependents.set(base, [...(dependents.get(base) ?? []), id]);
+  for (const e of raw) {
+    if (valid(e.id, e.value) === null) { entries.set(e.id, { id: e.id, value: e.value as Moment, seq: e.seq ?? 0 }); continue; }
+    const said = e.value && typeof e.value === "object" ? (e.value as Record<string, unknown>).base : undefined;
+    const base = said === null ? null : typeof said === "string" && MOMENT_ID.test(said) && said !== e.id ? said : undefined;
+    unread.set(e.id, { base, bytes: byteLength(JSON.stringify(e.value) ?? "") + ENTRY_OVERHEAD });
+    if (base) builtOn(base, e.id);
+  }
+  for (const e of entries.values()) if (e.value.base !== null) builtOn(e.value.base, e.id);
+
+  // Where each entry's chain ends: at a root, at an entry this build cannot read, or nowhere. Walked once, every entry
+  // on a walked path settled together.
+  const ends = new Map<MomentId, "root" | "unread" | "nowhere">();
   for (const start of entries.keys()) {
     const path: MomentId[] = [];
-    let at: MomentId | null = start, ok = true;
+    let at: MomentId | null = start, end: "root" | "unread" | "nowhere" = "root";
     while (at !== null) {
-      const known = sound.get(at);
-      if (known !== undefined) { ok = known; break; }
+      const known = ends.get(at);
+      if (known !== undefined) { end = known; break; }
       const e = entries.get(at);
-      if (!e || path.includes(at)) { ok = false; break; }
+      if (!e || path.includes(at)) { end = !e && unread.has(at) ? "unread" : "nowhere"; break; }
       path.push(at);
       at = e.value.base;
     }
-    for (const id of path) sound.set(id, ok);
+    for (const id of path) ends.set(id, end);
   }
-  const broken = [...entries.keys()].filter((id) => !sound.get(id)).sort();
+  const sound = { get: (id: MomentId) => ends.get(id) === "root" };
+  const broken = [...entries.keys()].filter((id) => ends.get(id) === "nowhere").sort();
+  const held = [...entries.keys()].filter((id) => ends.get(id) === "unread").sort();
   const moments: MomentInfo[] = [...entries.values()]
     .filter((e) => sound.get(e.id) && e.value.hidden === undefined)
     .sort((a, b) => a.value.at - b.value.at || (a.id < b.id ? -1 : 1))
@@ -240,7 +286,9 @@ export function readTimeline(raw: readonly { id: string; value: unknown; seq?: n
   };
   let bytes = 0;
   for (const e of entries.values()) bytes += momentBytes(e.value);
-  return { moments, docAt, entries, dependents, broken, bytes };
+  let more = 0;
+  for (const u of unread.values()) more += u.bytes;
+  return { moments, docAt, entries, dependents, broken, unread, held, bytes, stored: { bytes: bytes + more, entries: entries.size + unread.size } };
 }
 
 /** What changed between two boards, for the view to say and to mark. */
@@ -326,6 +374,10 @@ export type ThinStep =
 /**
  * The next step that brings the room toward its limits, or null when there is none to take. Each step leaves every
  * moment's board as it was, and is safe to lose halfway: what it leaves behind is hidden entries a later `drop` takes.
+ *
+ * It only ever touches what this build can read down to a root. An entry it cannot read, and an entry built on one,
+ * is never deleted, rewritten or counted toward the limits, however old: a newer build wrote it and can read it, and
+ * the room is that build's to thin. An entry something unread is built on is not deleted either (`dependents`).
  */
 export function thinStep(t: Timeline, now: number, l: HistoryLimits, id: (n: number) => MomentId): ThinStep | null {
   const deps = (m: MomentId) => t.dependents.get(m) ?? [];
@@ -341,7 +393,7 @@ export function thinStep(t: Timeline, now: number, l: HistoryLimits, id: (n: num
   // 2. A hidden entry with one dependent folds into it, when the two fit in one entry.
   for (const e of t.entries.values()) {
     const [only, ...more] = deps(e.id);
-    if (e.value.hidden === undefined || !only || more.length || t.broken.includes(e.id)) continue;
+    if (e.value.hidden === undefined || !only || more.length || t.broken.includes(e.id) || t.held.includes(e.id)) continue;
     const child = t.entries.get(only);
     if (!child) continue;
     const value: Moment = { ...child.value, base: e.value.base, ...compose(e.value, child.value) };
@@ -371,7 +423,7 @@ export function thinStep(t: Timeline, now: number, l: HistoryLimits, id: (n: num
   //    Entries already waiting out their grace are not counted: they go by themselves, and counting them would take
   //    moments that need not go.
   let bytes = t.bytes, entries = t.entries.size;
-  for (const w of t.entries.values()) if (w.value.hidden !== undefined && deps(w.id).length === 0) { bytes -= momentBytes(w.value); entries--; }
+  for (const w of t.entries.values()) if (t.held.includes(w.id) || (w.value.hidden !== undefined && deps(w.id).length === 0)) { bytes -= momentBytes(w.value); entries--; }
   if (bytes <= l.bytes && entries <= l.entries) return null;
   const oldest = ms[0];
   if (!oldest) return null;
@@ -395,7 +447,7 @@ export function thinStep(t: Timeline, now: number, l: HistoryLimits, id: (n: num
 
 /** Whether another moment of `more` bytes may be written: never past the portal's own caps. */
 export function hasRoom(t: Timeline, more: number, entries: number, caps: { bytes: number; entries: number }): boolean {
-  return t.bytes + more <= caps.bytes && t.entries.size + entries <= caps.entries;
+  return t.stored.bytes + more <= caps.bytes && t.stored.entries + entries <= caps.entries;
 }
 
 // ---- restore and copy ----

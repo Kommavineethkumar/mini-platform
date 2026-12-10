@@ -7,7 +7,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Button, Dialog, IconButton } from "@mini/kit";
 import { boundsOfAll, fitViewport } from "./fit";
-import { diffDocs, diffText, type MomentId, type MomentInfo, type Timeline } from "./history";
+import { diffDocs, diffText, type MomentId, type MomentInfo, type Timeline, unreadWords } from "./history";
 import type { Doc, ShapeId } from "./model";
 import { draw, readPalette } from "./render";
 import { Layout, hitTest } from "./spatial";
@@ -178,6 +178,7 @@ export function HistoryMode({ timeline, state, problem, live, readOnly, paused, 
   const position = moment ? `Moment ${index + 1} of ${moments.length}` : "";
   const label = moment ? momentLabel(moment) : "";
   const changes = moment ? (index === 0 ? `${doc.size} ${doc.size === 1 ? "shape" : "shapes"}` : diffText(diff)) : "";
+  const newer = unreadWords(timeline);
   const cannot = readOnly ? "You can view this board but not change it." : undefined;
   return (
     <section class="canvas-history" ref={root} tabIndex={-1} aria-label="Board history">
@@ -200,6 +201,7 @@ export function HistoryMode({ timeline, state, problem, live, readOnly, paused, 
         )}
         <IconButton icon="x" label="Close history" onClick={onExit} />
       </div>
+      {newer && <p class="canvas-history-newer" role="note">{newer}</p>}
       <div class="canvas-history-stage" ref={stage}>
         <canvas ref={canvas} aria-label={moment ? `The board at ${label}: ${doc.size} ${doc.size === 1 ? "shape" : "shapes"}${chosen.length ? `, ${chosen.length} picked` : ""}` : "No moment to show"}
           onWheel={onWheel} onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerLeave={() => { drag.current = null; }} />

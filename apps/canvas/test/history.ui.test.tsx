@@ -272,9 +272,9 @@ describe("the view by itself", () => {
     });
     return readTimeline(raw);
   };
-  const show = async (o: { readOnly?: boolean; playMs?: number; live?: Doc; onRestore?: () => void; onCopy?: () => void; paused?: boolean } = {}) => {
+  const show = async (o: { readOnly?: boolean; playMs?: number; live?: Doc; onRestore?: () => void; onCopy?: () => void; paused?: boolean; timeline?: Timeline } = {}) => {
     await act(async () => {
-      render(<HistoryMode timeline={timelineOf([ONE, TWO, THREE])} state="ready" live={o.live ?? new Map()} readOnly={o.readOnly ?? false} paused={o.paused ?? false}
+      render(<HistoryMode timeline={o.timeline ?? timelineOf([ONE, TWO, THREE])} state="ready" live={o.live ?? new Map()} readOnly={o.readOnly ?? false} paused={o.paused ?? false}
         viewport={{ x: -40, y: -40, zoom: 1 }} zoom={{ min: 0.1, max: 8 }} playMs={o.playMs ?? 20} onRestore={o.onRestore ?? (() => {})} onCopy={o.onCopy ?? (() => {})} onExit={() => {}} />, el);
     });
     await tick(10);
@@ -324,6 +324,17 @@ describe("the view by itself", () => {
     expect(onRestore).not.toHaveBeenCalled();
     expect(onCopy).not.toHaveBeenCalled();
   });
+  it("says when part of the history is from a newer version, and says nothing when none is", async () => {
+    await show();
+    expect(el.querySelector(".canvas-history-newer")).toBeNull();
+    const base = timelineOf([ONE]).moments[0]?.id ?? null;
+    const newer = { id: momentId(2_000_000, "t", 9), value: { v: 2, at: 2_000_000, by: ["Bo"], base, set: {}, del: [] } as unknown as Moment, seq: 1 };
+    const mine = [...timelineOf([ONE]).entries.values()];
+    await show({ timeline: readTimeline([...mine, newer]) });
+    expect(el.querySelector(".canvas-history-newer")?.textContent).toContain("recorded by a newer version of Canvas");
+    expect(el.textContent).toContain("Moment 1 of 1");
+  });
+
   it("says when the history is full", async () => {
     await show({ paused: true });
     expect(view()?.textContent).toContain("history is full");
