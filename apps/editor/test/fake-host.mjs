@@ -1,6 +1,7 @@
 // The parts of the host's HTTP API the editor's browser tests answer by hand, shaped as the real host answers them.
 // Route: `POST /api/v1/cap/{capability}/{op}` (crates/mini-host/src/api.rs, `cap_call`), whose body is the capability's
 // JSON reply as is; an error is `{ error: { code, message } }` with the code's HTTP status (crates/mini-host/src/error.rs).
+import { isDeepStrictEqual } from "node:util";
 
 /** `{ capability, op }` of a `/api/v1/cap/{capability}/{op}` request; throws, naming the URL, for any other route. */
 export function capRoute(url) {
@@ -10,6 +11,11 @@ export function capRoute(url) {
 }
 
 const invalid = (message) => ({ status: 400, body: { error: { code: "invalid_input", message } } });
+
+// Session writes are guarded. File drafts additionally compare their prior revision.
+export const editorStorageOp = (op, args) => typeof args.expectedWorkspace === "string" &&
+  (["getGuarded", "setGuarded", "deleteGuarded"].includes(op) ||
+    (op === "compareExchange" && args.key?.startsWith("mini.editor.fileDraft.v2:")));
 
 /**
  * `storage.kv` for one app in `workspace`, as crates/mini-caps/src/kv.rs answers it: the guarded ops need
@@ -31,6 +37,16 @@ export function fakeKv(workspace) {
         case "get": case "getGuarded": return { status: 200, body: { value: store.has(key()) ? store.get(key()) : null } };
         case "set": case "setGuarded": store.set(key(), args.value ?? null); return { status: 200, body: { ok: true } };
         case "delete": case "deleteGuarded": store.delete(key()); return { status: 200, body: { ok: true } };
+        case "compareExchange": {
+          const k = key(), { expected, replacement } = args;
+          if (typeof expected?.present !== "boolean" || typeof replacement?.present !== "boolean") return invalid("missing revision");
+          const swapped = expected.present === store.has(k) && (!expected.present || isDeepStrictEqual(expected.value, store.get(k)));
+          if (swapped) {
+            if (replacement.present) store.set(k, replacement.value);
+            else store.delete(k);
+          }
+          return { status: 200, body: { swapped } };
+        }
         case "list": case "listGuarded": {
           const prefix = typeof args.prefix === "string" ? args.prefix : "";
           return { status: 200, body: { keys: [...store.keys()].filter((k) => k.startsWith(prefix)).sort() } };

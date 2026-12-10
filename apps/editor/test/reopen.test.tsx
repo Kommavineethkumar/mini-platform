@@ -7,7 +7,8 @@ import { EditorView } from "@codemirror/view";
 import { App } from "../src/App";
 import { sessionKey } from "../src/session";
 
-const mocks = vi.hoisted(() => ({ write: vi.fn(), stat: vi.fn(), read: vi.fn(), list: vi.fn() }));
+const mocks = vi.hoisted(() => ({ write: vi.fn(), stat: vi.fn(), read: vi.fn(), list: vi.fn(), cap: vi.fn() }));
+const handlers = vi.hoisted(() => new Map<string, () => Promise<{ saved: boolean }>>());
 const ctx = vi.hoisted(() => ({ workspace: "ws-a" }));
 const settings = vi.hoisted(() => ({} as Record<string, boolean>));
 const listeners = vi.hoisted(() => new Map<string, (data: unknown) => void>());
@@ -24,7 +25,8 @@ const kvHost = vi.hoisted(() => {
 });
 vi.mock("../src/lang", () => ({ loadLang: async () => null }));
 vi.mock("@mini/sdk", () => ({ mini: {
-  settings, fs: mocks, kv: kvHost, context: ctx, view: {}, ui: { setTitle: () => {}, toast: () => {} }, handle: () => () => {},
+  settings, fs: mocks, cap: mocks.cap, kv: kvHost, context: ctx, view: {}, ui: { setTitle: () => {}, toast: () => {} },
+  handle: (name: string, cb: () => Promise<{ saved: boolean }>) => { handlers.set(name, cb); return () => { handlers.delete(name); }; },
   on: (event: string, cb: (data: unknown) => void) => { listeners.set(event, cb); return () => { listeners.delete(event); }; },
 } }));
 
@@ -207,4 +209,96 @@ it.each([1, 2])("offers comparison when disk changed during eviction at mtime %i
   expect(root.textContent).toContain("Compare versions");
   expect(root.textContent).toContain("Save a copy");
   expect(mocks.write).not.toHaveBeenCalled();
+});
+
+const checkpoint = async () => {
+  const check = handlers.get("view.checkpoint.v1");
+  if (!check) throw new Error("Missing Editor checkpoint handler");
+  return check();
+};
+const replaceText = (text: string) => {
+  act(() => { const v = view(); v.dispatch({ changes: { from: 0, to: v.state.doc.length, insert: text } }); });
+};
+const pressSave = async (label: string) => {
+  const button = [...root.querySelectorAll<HTMLButtonElement>(".phead button")].find((b) => b.textContent === label);
+  if (!button) throw new Error(`Missing ${label} button`);
+  await act(async () => { button.click(); });
+};
+
+it.each(["missing", "absent", "directory", "binary", "oversized", "read error"])(
+  "keeps the draft discoverable across repeated eviction when the original is %s", async (state) => {
+    await click('.trow[title="a.txt"]');
+    replaceText("unsaved");
+    expect(await checkpoint()).toEqual({ saved: true });
+    unmount(); localStorage.clear();
+    if (state === "missing") delete disk["a.txt"];
+    if (state === "absent") mocks.stat.mockResolvedValue({ exists: false });
+    if (state === "directory") mocks.stat.mockResolvedValue({ kind: "dir" });
+    if (state === "binary") disk["a.txt"] = "not\0text";
+    if (state === "oversized") mocks.stat.mockResolvedValue({ kind: "file", mtime: 2, size: 100_000_000 });
+    if (state === "read error") mocks.read.mockRejectedValue(new Error("disk unavailable"));
+    await mount();
+    await vi.waitFor(() => expect(view().state.doc.toString()).toBe("unsaved"));
+    expect(root.textContent).toContain("Save a copy");
+    expect(root.textContent).not.toContain("Compare versions");
+    replaceText(""); // clearing the document is still an edit with no readable baseline
+    expect(await checkpoint()).toEqual({ saved: true });
+    unmount(); localStorage.clear();
+    await mount();
+    await vi.waitFor(() => expect(view().state.doc.toString()).toBe(""));
+    expect(root.querySelector('[aria-label="Unsaved changes"]')).toBeTruthy();
+    expect(mocks.write).not.toHaveBeenCalled();
+    expect(mocks.cap).not.toHaveBeenCalled();
+  },
+);
+
+it("routes Save to a new copy when the original is missing, even if the path comes back", async () => {
+  await click('.trow[title="a.txt"]');
+  replaceText("unsaved");
+  expect(await checkpoint()).toEqual({ saved: true });
+  unmount(); delete disk["a.txt"];
+  await mount();
+  disk["a.txt"] = "replacement";
+  await pressSave("Save a copy");
+  const input = document.querySelector<HTMLInputElement>('input[placeholder="notes.md or src/snippet.ts"]');
+  if (!input) throw new Error("Missing copy name field");
+  await act(async () => { input.value = "copy.txt"; input.dispatchEvent(new Event("input", { bubbles: true })); });
+  const create = [...document.querySelectorAll("button")].find((b) => b.textContent === "Create copy");
+  if (!create) throw new Error("Missing Create copy button");
+  await act(async () => { create.click(); });
+  await vi.waitFor(() => expect(mocks.cap).toHaveBeenCalledWith("host.fs", "create", expect.objectContaining({
+    path: expect.stringMatching(/copy\.txt$/), content: "unsaved",
+  })));
+  expect(mocks.write).not.toHaveBeenCalled();
+});
+
+it("keeps a dirty frame when automatic reopening is disabled", async () => {
+  await click('.trow[title="a.txt"]');
+  settings["general.reopenWindowsAndTabs"] = false;
+  expect(await checkpoint()).toEqual({ saved: true });
+  replaceText("keep this view");
+  expect(await checkpoint()).toEqual({ saved: false });
+});
+
+it("keeps an undo made during a slow save and checkpoints against the new disk version", async () => {
+  await click('.trow[title="a.txt"]');
+  const original = disk["a.txt"];
+  let finish!: () => void;
+  mocks.write.mockImplementationOnce((_path: string, text: string) => new Promise<void>((resolve) => {
+    finish = () => { disk["a.txt"] = text; resolve(); };
+  }));
+  replaceText("saving this");
+  await pressSave("Save");
+  await vi.waitFor(() => expect(mocks.write).toHaveBeenCalledTimes(1));
+  replaceText(original);
+  expect(await checkpoint()).toEqual({ saved: false });
+  await act(async () => { finish(); });
+  await vi.waitFor(() => expect(root.querySelector('[aria-label="Unsaved changes"]')).toBeTruthy());
+  expect(await checkpoint()).toEqual({ saved: true });
+  unmount(); localStorage.clear();
+  await mount();
+  await vi.waitFor(() => expect(view().state.doc.toString()).toBe(original));
+  expect(root.textContent).toContain("Restored unsaved draft");
+  expect(root.textContent).not.toContain("Compare versions");
+  expect(disk["a.txt"]).toBe("saving this");
 });
