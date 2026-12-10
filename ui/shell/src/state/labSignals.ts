@@ -142,3 +142,6 @@ export const labCueSheet = signal(false);
 
 /** Rooms that drift (labs.drift): the Room list can be ordered by Pull, rooms that need you or that you keep coming back to first, each moved row saying why. */
 export const labDrift = signal(false);
+
+/** The run on the phone (labs.runcard): the Mac publishes a card for each running Agent run to the paired phone, with Stop and Steer chips (state/runCardStore.ts). */
+export const labRunCard = signal(false);
