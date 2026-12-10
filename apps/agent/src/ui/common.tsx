@@ -21,7 +21,7 @@ export function useCtl(c: Controller): UiState {
 /** Whether this view runs in a frame of Mini's shell. The shell then shows the app's name, the view's title and the chats itself. */
 export { inShell } from "@mini/kit";
 
-export function openView(c: Controller, spec: { app?: string; view: string; params?: unknown; slot?: "pane" | "full-page" }) {
+export function openView(c: Controller, spec: { app?: string; view: string; params?: unknown; slot?: "pane" | "full-page"; undoName?: string }) {
   try {
     c.mini.ui.openView(spec as never);
   } catch {
@@ -40,6 +40,11 @@ export function toastError(c: Pick<Controller, "mini">, text: string) {
 }
 
 export const openRun = (c: Controller, runId: string) => openView(c, { view: "run", params: { runId }, slot: "pane" });
+/**
+ * Open a task's run in a pane from the Tasks page (AGT-11). `undoName` asks the shell to say "Opened “name” in a pane",
+ * with Undo while the panes are as that open left them (CONTRACT § 5 `openView`); an older shell ignores it.
+ */
+export const openRunInPane = (c: Controller, runId: string, name: string) => openView(c, { view: "run", params: { runId }, slot: "pane", undoName: name });
 export const openRequests = (c: Controller, id?: string) => openView(c, { app: "core", view: "requests", params: id ? { id } : undefined });
 export const openModelSettings = (c: Controller) => openView(c, { app: "core", view: "settings", params: { section: "models" } });
 
