@@ -120,6 +120,47 @@ describe("Policies editor with the lab on", () => {
     ]);
   });
 
+  it("shows text from web pages in its longer form with who approves and the SLA, and saves the plain word for the defaults", async () => {
+    const was = state.agentPublished;
+    state.agentPublished = { stain: { decision: "admin", routeTo: "admins", slaMinutes: 15 } };
+    try {
+      render(h(Harness, {}), root);
+      await vi.waitFor(() => expect(panel()).toBeTruthy());
+      await flush();
+      const decision = root.querySelector<HTMLSelectElement>('select[aria-label="Text from web pages"]');
+      if (!decision) throw new Error("Missing the Text from web pages select");
+      const route = () => root.querySelector<HTMLSelectElement>('select[aria-label="Goes to"]');
+      const need = <T,>(el: T | null | undefined): T => { if (!el) throw new Error("Missing a control"); return el; };
+      const sla = () => root.querySelector<HTMLInputElement>('input[aria-label="SLA in minutes"]');
+      expect(decision.value).toBe("admin");
+      expect(route()?.value).toBe("admins");
+      expect(sla()?.value).toBe("15");
+      expect(root.textContent).not.toContain("[object Object]");
+      expect(line("agent.stain")?.textContent).toContain("an admin must approve it first");
+      expect(line("agent.stain")?.textContent).toContain("aim to answer within 15 minutes");
+
+      const type = async (v: string) => { const el = need(sla()); await act(() => { el.value = v; el.dispatchEvent(new Event("input", { bubbles: true })); }); };
+      const save = () => need([...root.querySelectorAll("button")].find((el) => el.textContent?.trim() === "Save draft"));
+      await type("0");
+      await act(() => { save().click(); });
+      await flush();
+      expect(root.textContent).toContain("The SLA must be between 1 minute and 7 days.");
+      expect(state.writes).toEqual([]);
+
+      await type("30");
+      await act(() => { const el = need(route()); el.value = "approvers"; el.dispatchEvent(new Event("change", { bubbles: true })); });
+      expect(line("agent.stain")?.getAttribute("data-change")).toBe("changed");
+      await act(() => { save().click(); });
+      await flush();
+      expect(state.writes).toHaveLength(1);
+      expect((state.writes[0].body as { json: Record<string, unknown> }).json.stain).toBe("admin");
+
+      await act(() => { decision.value = "member"; decision.dispatchEvent(new Event("change", { bubbles: true })); });
+      expect(route()).toBeNull();
+      expect(sla()).toBeNull();
+    } finally { state.agentPublished = was; }
+  });
+
   it("is absent with the lab off, and appears when the Portal's setting turns on", async () => {
     state.settings = {};
     render(h(Harness, {}), root);

@@ -41,13 +41,43 @@ describe("policy form <-> json", () => {
   });
 
   it("reads text from web pages as member, admin or blocked, member by default", () => {
-    expect(defaultValues("agent").stain).toBe("member");
-    expect(jsonToForm("agent", { stain: "blocked" }).values.stain).toBe("blocked");
+    const member = { decision: "member", routeTo: "approvers", slaMinutes: 30 };
+    expect(defaultValues("agent").stain).toEqual(member);
+    expect(jsonToForm("agent", { stain: "blocked" }).values.stain).toEqual({ ...member, decision: "blocked" });
     const odd = jsonToForm("agent", { stain: "sometimes" });
-    expect(odd.values.stain).toBe("member");
+    expect(odd.values.stain).toEqual(member);
     expect(odd.warnings).toHaveLength(1);
     expect(formToJson("agent", { ...defaultValues("agent"), stain: "admin" }).stain).toBe("admin");
     expect(enforcerOf("agent", "stain")).toBe("host");
+  });
+
+  it("reads the longer form of text from web pages the way the host does", () => {
+    const stain = (v: unknown) => jsonToForm("agent", { stain: v });
+    expect(stain({ decision: "admin", routeTo: "admins", slaMinutes: 15 }).values.stain).toEqual({ decision: "admin", routeTo: "admins", slaMinutes: 15 });
+    expect(stain({ decision: "admin" }).values.stain).toEqual({ decision: "admin", routeTo: "approvers", slaMinutes: 30 });
+    // stain_rule: an unknown route goes to the approvers, an SLA that is not a whole number above 0 is 30, the word is trimmed and folded
+    const loose = stain({ decision: " Admin ", routeTo: "elsewhere", slaMinutes: -4 });
+    expect(loose.values.stain).toEqual({ decision: "admin", routeTo: "approvers", slaMinutes: 30 });
+    expect(loose.warnings).toEqual([]);
+    expect(stain({ decision: "admin", slaMinutes: "15" }).values.stain).toMatchObject({ slaMinutes: 30 });
+    expect(stain({ decision: "blocked", routeTo: "admins" }).values.stain).toMatchObject({ decision: "blocked" });
+    const noDecision = stain({ routeTo: "admins" });
+    expect(noDecision.values.stain).toMatchObject({ decision: "member" });
+    expect(noDecision.warnings).toHaveLength(1);
+    expect(stain(3).values.stain).toMatchObject({ decision: "member" });
+  });
+
+  it("saves text from web pages as the plain word unless Admin approves goes elsewhere or slower", () => {
+    const save = (stain: unknown) => formToJson("agent", { ...defaultValues("agent"), stain: stain as never }).stain;
+    expect(save({ decision: "admin", routeTo: "approvers", slaMinutes: 30 })).toBe("admin");
+    expect(save({ decision: "member", routeTo: "admins", slaMinutes: 5 })).toBe("member");
+    expect(save({ decision: "blocked", routeTo: "admins", slaMinutes: 5 })).toBe("blocked");
+    expect(save({ decision: "admin", routeTo: "admins", slaMinutes: 30 })).toEqual({ decision: "admin", routeTo: "admins", slaMinutes: 30 });
+    expect(save({ decision: "admin", routeTo: "approvers", slaMinutes: 120 })).toEqual({ decision: "admin", routeTo: "approvers", slaMinutes: 120 });
+    // a stored string round-trips untouched, so existing orgs see no change
+    expect(formToJson("agent", jsonToForm("agent", { stain: "admin" }).values).stain).toBe("admin");
+    expect(diffPolicy("agent", { stain: "admin" }, { stain: { decision: "admin", routeTo: "approvers", slaMinutes: 30 } })).toEqual([]);
+    expect(diffPolicy("agent", { stain: "admin" }, { stain: { decision: "admin", routeTo: "admins", slaMinutes: 15 } })).toEqual(["~ Text from web pages: Admin approves (approvers, 30 min SLA) → Admin approves (admins, 15 min SLA)"]);
   });
 });
 
@@ -71,6 +101,16 @@ describe("validate", () => {
     const r = { action: "a", appliesTo: "Everyone", decision: "admin" as const, routeTo: "approvers" as const, slaMinutes: 30 };
     expect(validate("agent", { ...defaultValues("agent"), highRisk: [r, r] }).highRisk).toMatch(/twice/);
     expect(validate("agent", { ...defaultValues("agent"), highRisk: [{ ...r, action: " " }] }).highRisk).toBeTruthy();
+  });
+  it("refuses an SLA for text from web pages outside 1 minute to 7 days, only when an admin approves", () => {
+    const err = (slaMinutes: number, decision = "admin") => validate("agent", { ...defaultValues("agent"), stain: { decision: decision as "admin", routeTo: "admins", slaMinutes } }).stain;
+    expect(err(0)).toBe("The SLA must be between 1 minute and 7 days.");
+    expect(err(10_081)).toBe("The SLA must be between 1 minute and 7 days.");
+    expect(err(Number.NaN)).toBeTruthy();
+    expect(err(1.5)).toBeTruthy();
+    expect(err(1)).toBeUndefined();
+    expect(err(10_080)).toBeUndefined();
+    expect(err(0, "member")).toBeUndefined();
   });
 });
 
