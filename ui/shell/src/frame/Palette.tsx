@@ -390,6 +390,9 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
 
   // Other apps' things (P6), a moment after typing stops, from the workspace in front only (P8). Disabled while Mini is locked.
   const ws = activeWorkspaceId.value;
+  // Follow a selected row across pin changes and arriving result groups.
+  const follow = useRef<string | null>(null);
+  const searchSelection = useRef<string | null>(null);
   const [cross, setCross] = useState<CrossResult & { q: string; source?: ReelSource }>({ q: "", workspace: ws, hits: [], failed: [] });
   // Reel: on only in the "All" scope and while Mini is unlocked; a stop whose app has gone reads as Everywhere.
   const reelOn = labReel.value && scope === "all" && !locked;
@@ -406,7 +409,13 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
     // An answer for a workspace the person has since left is dropped (here and in `currentHits` below).
     // On a Reel stop, only that place's apps are asked.
     const kinds = source !== "everywhere" ? reelKinds(stops, source) : undefined;
-    const t = setTimeout(() => { void searchWorkspace(query, actions, api.invoke, contexts.value?.active, kinds).then((r) => { if (live && r.workspace === activeWorkspaceId.value) setCross({ ...r, q: query, source }); }); }, 180);
+    const accept = (r: CrossResult) => {
+      if (!live || r.workspace !== activeWorkspaceId.value) return;
+      // A new result group can move the row selected with the arrow keys.
+      if (!follow.current) follow.current = searchSelection.current;
+      setCross({ ...r, q: query, source });
+    };
+    const t = setTimeout(() => { void searchWorkspace(query, actions, api.invoke, contexts.value?.active, kinds, accept).then(accept); }, 180);
     return () => { live = false; clearTimeout(t); };
   }, [q, scope, actions, locked, ws, source, stops]);
   // Bots' own pictures, once their rows are shown. They are kept while the palette is open (a picture is asked for once, not
@@ -458,8 +467,6 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
   const keepConfirmBox = useRef((el: HTMLElement | null) => { confirmBox.current = el; }).current;
   // What the bar last did that the list does not show by itself (a pin), for screen readers.
   const [said, setSaid] = useState("");
-  /** A row that moved (pinned or unpinned): the selection follows it to its new place. */
-  const follow = useRef<string | null>(null);
 
   // Focus before the first paint so keys typed right after ⌘K / ⇧⌘K are not lost. What had focus first gets it back when
   // the palette closes (Escape, ⌘K again, or a command that opens nothing); a result that opens a view moves focus into
@@ -696,6 +703,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
   }, [barOn, locked, clue, wholeWindow, pane?.id, place, wW, wH, lay]);
   const flat = groups.flatMap((g) => g.items);
   const cur = flat[Math.min(sel, flat.length - 1)];
+  searchSelection.current = sel > 0 ? cur?.id ?? null : null;
   // Why the selected row is where it is (lab on, the window's bar): read from what the bar ranked with, never stored.
   const whyGroup = barOn && !locked && !reelFocus && cur ? groups.find((g) => g.items.includes(cur)) : undefined;
   const why = whyGroup && cur ? whyHere(cur, { query: q, groupKey: whyGroup.key, groupTitle: whyGroup.title, paneApp: barApp ? paneApp : null, usage: usage.get(cur.id), first: flat[0] === cur }) : [];
