@@ -210,7 +210,17 @@ impl Core {
 
     /// Write the channel's state. Blocking.
     fn save(&self, slot: &Slot) -> MiniResult<()> {
+        self.save_from(slot, None)
+    }
+
+    /// [`save`](Self::save), unless `generation` is given and is no longer the channel's: the caller's work
+    /// began before a `configure` or `forget` that has reset the channel since, and what that one saves or
+    /// erases (after it moved the generation on, and under the same `saving` lock) is not written over.
+    fn save_from(&self, slot: &Slot, generation: Option<u64>) -> MiniResult<()> {
         let _order = lock(&slot.saving);
+        if generation.is_some_and(|generation| *slot.reload.borrow() != generation) {
+            return Ok(());
+        }
         #[cfg(test)]
         if self.fail_saves.load(Ordering::Relaxed) {
             return Err(MiniError::internal("the disk is full"));
@@ -232,9 +242,19 @@ impl Core {
     /// Save the channel's state off the async threads. A failure is logged: the state in memory stays
     /// the truth for this run of the host.
     pub(crate) async fn persist(self: &Arc<Self>, slot: &Arc<Slot>) {
+        self.persist_as(slot, None).await;
+    }
+
+    /// [`persist`](Self::persist) for work begun under `generation` of the channel: nothing is written if it
+    /// was reconfigured or forgotten since ([`save_from`](Self::save_from)).
+    pub(crate) async fn persist_from(self: &Arc<Self>, slot: &Arc<Slot>, generation: u64) {
+        self.persist_as(slot, Some(generation)).await;
+    }
+
+    async fn persist_as(self: &Arc<Self>, slot: &Arc<Slot>, generation: Option<u64>) {
         let (core, slot) = (self.clone(), slot.clone());
         let id = slot.adapter.id();
-        match tokio::task::spawn_blocking(move || core.save(&slot)).await {
+        match tokio::task::spawn_blocking(move || core.save_from(&slot, generation)).await {
             Ok(Ok(())) => {}
             Ok(Err(e)) => tracing::warn!(channel = id, "could not save channel state: {}", e.message),
             Err(_) => tracing::warn!(channel = id, "could not save channel state"),
@@ -458,9 +478,11 @@ impl Channels {
                 inner.state.enabled = on;
                 inner.error = None;
                 inner.run = if on { RunState::Connecting } else { RunState::Off };
+                // Under the lock, with the change itself: whoever looks at the channel next sees both or
+                // neither, so a batch polled before this is never taken for one polled after.
+                slot.reload.send_modify(|generation| *generation += 1);
             }
             core.persist(slot).await;
-            slot.reload.send_modify(|generation| *generation += 1);
             core.note(slot);
             Ok(())
         })
@@ -492,8 +514,9 @@ impl Channels {
                 (inner.has_token, inner.token) = nothing_saved(slot.adapter.as_ref());
                 inner.refused.clear();
                 bridge::drop_chats(&mut inner);
+                // Under the lock, as in `configure`.
+                slot.reload.send_modify(|generation| *generation += 1);
             }
-            slot.reload.send_modify(|generation| *generation += 1);
             core.note(&slot);
             let (keys, channel) = (core.clone(), slot.adapter.id());
             let token = tokio::task::spawn_blocking(move || keys.secrets.save(&keys.store, channel, None))

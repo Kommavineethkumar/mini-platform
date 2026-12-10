@@ -53,7 +53,7 @@ const TYPING_EVERY: Duration = Duration::from_secs(4);
 const TYPING_TIMEOUT: Duration = Duration::from_secs(3);
 /// The longest one `poll` may take. An adapter is asked to come back within 30 seconds (Telegram's long poll
 /// is 25, its request timeout 40); one that has not by now is dropped and counts as having no news, so the
-/// tick every poll gives the bridge (`accept`) cannot be held up by a platform that never answers.
+/// tick every poll gives the bridge (`accept_from`) cannot be held up by a platform that never answers.
 const POLL_LIMIT: Duration = Duration::from_secs(60);
 const BACKOFF_FIRST: Duration = Duration::from_secs(2);
 /// A poll that brought nothing is not followed by the next sooner than this after it began: a platform (or a
@@ -496,25 +496,36 @@ fn stranger(inner: &mut Inner, message: &Inbound, now: i64, quiet: bool) -> Step
 ///
 /// The ids are saved as seen *before* anything is done with the messages, and the cursor after. So a
 /// crash in between re-delivers the batch and the de-dup window drops it: a message is never run twice.
-pub(crate) async fn accept(link: &Link, batch: Batch) {
+///
+/// The batch was polled under `generation` of the channel (`Slot::reload`). `configure` and `forget` move
+/// the generation on in the same step as they reset the channel, so a batch that came back as one of them
+/// ran is another bot's, or nobody's: it is dropped whole, from wherever it had got to. Its ids and cursor
+/// are not recorded, its messages are not acted on, and nothing of it is saved.
+async fn accept_from(link: &Link, generation: u64, batch: Batch) {
     let (fresh, lapsed): (Vec<Inbound>, bool) = {
         let mut inner = lock(&link.slot.inner);
+        if stale(link, generation) {
+            return;
+        }
         // Every poll that comes back, with news or without, is also the tick that drops pending accounts the
         // owner did not connect in time.
         let lapsed = inner.state.expire_pending(link.core.now(), PENDING_TTL_MS);
         (batch.messages.into_iter().filter(|message| inner.state.first_sight(&message.message_id)).collect(), lapsed)
     };
     if lapsed || !fresh.is_empty() {
-        link.core.persist(&link.slot).await;
+        link.core.persist_from(&link.slot, generation).await;
     }
     if lapsed {
         link.core.note(&link.slot);
     }
     for message in fresh {
-        inbound(link, message).await;
+        inbound(link, generation, message).await;
     }
     let moved = {
         let mut inner = lock(&link.slot.inner);
+        if stale(link, generation) {
+            return;
+        }
         match batch.cursor {
             Some(cursor) if inner.state.cursor.as_deref() != Some(cursor.as_str()) => {
                 inner.state.cursor = Some(cursor);
@@ -524,23 +535,42 @@ pub(crate) async fn accept(link: &Link, batch: Batch) {
         }
     };
     if moved {
-        link.core.persist(&link.slot).await;
+        link.core.persist_from(&link.slot, generation).await;
     }
 }
 
-async fn inbound(link: &Link, message: Inbound) {
+/// [`accept_from`] for a batch polled just now.
+#[cfg(test)]
+pub(crate) async fn accept(link: &Link, batch: Batch) {
+    let generation = *link.slot.reload.borrow();
+    accept_from(link, generation, batch).await;
+}
+
+/// Whether the channel was reconfigured or forgotten since `generation`. Asked with `inner` locked, it is
+/// answered for as long as the lock is held: both of those move the generation on under that lock.
+fn stale(link: &Link, generation: u64) -> bool {
+    *link.slot.reload.borrow() != generation
+}
+
+async fn inbound(link: &Link, generation: u64, message: Inbound) {
     let (chat_id, sender_id) = (message.chat_id.clone(), message.sender.id.clone());
-    let step = route(&mut lock(&link.slot.inner), message, link.core.now(), link.slot.adapter.silent_to_strangers());
+    let step = {
+        let mut inner = lock(&link.slot.inner);
+        if stale(link, generation) {
+            return;
+        }
+        route(&mut inner, message, link.core.now(), link.slot.adapter.silent_to_strangers())
+    };
     match step {
         Step::Ignore => {}
         Step::Reply(text) => link.reply(&chat_id, text).await,
         Step::Paired => {
-            link.core.persist(&link.slot).await;
+            link.core.persist_from(&link.slot, generation).await;
             link.core.note(&link.slot);
             link.reply(&chat_id, &code_accepted(&link.slot.adapter.account_label(), &sender_id)).await;
         }
         Step::Saved(text) => {
-            link.core.persist(&link.slot).await;
+            link.core.persist_from(&link.slot, generation).await;
             link.reply(&chat_id, text).await;
         }
         Step::Queued { start } => {
@@ -744,6 +774,9 @@ async fn session(link: &Link, stop: &mut watch::Receiver<bool>, reload: &mut wat
     };
     core.set_run(slot, RunState::Connecting, None, None);
     let _session = Session(slot.adapter.as_ref());
+    // The generation this session's token was read under. `stop` and `reload` end the session at its next
+    // wait; until then, a batch it polled is checked against this before anything is done with it.
+    let generation = *reload.borrow();
     let mut backoff = BACKOFF_FIRST;
     let handle = loop {
         let Some(result) = unless_interrupted(stop, reload, slot.adapter.identify(&token)).await else {
@@ -771,7 +804,7 @@ async fn session(link: &Link, stop: &mut watch::Receiver<bool>, reload: &mut wat
             Ok(batch) => {
                 backoff = BACKOFF_FIRST;
                 let nothing = batch.messages.is_empty();
-                accept(link, batch).await;
+                accept_from(link, generation, batch).await;
                 // A long poll that waited is already past this, and a batch with messages never waits.
                 let early = EMPTY_POLL_EVERY.saturating_sub(began.elapsed());
                 if nothing && !early.is_zero() && unless_interrupted(stop, reload, tokio::time::sleep(early)).await.is_none() {
@@ -1728,6 +1761,39 @@ mod tests {
         rig.adapter.out_of_reach.store(false, Ordering::SeqCst);
         rig.channels.forget("fake").await.unwrap();
         assert_eq!(rig.channels.snapshot().remove(0).webhook, None);
+    }
+
+    #[tokio::test]
+    async fn a_batch_polled_before_the_credential_changed_is_dropped_whole() {
+        let rig = rig().await;
+        pair(&rig, "owner").await;
+        let polled_under = *rig.link.slot.reload.borrow();
+        let sent = lock(&rig.adapter.sent).len();
+        rig.channels.configure("fake", Some("987:another_token".into()), None).await.unwrap();
+
+        // The poll came back with the old bot's messages and cursor just as the new one was saved.
+        let stale = Batch { messages: vec![message("9", "owner", "hello")], cursor: Some("41".into()) };
+        accept_from(&rig.link, polled_under, stale).await;
+        idle(&rig).await;
+        assert_eq!(lock(&rig.link.slot.inner).state.cursor, None, "the new bot starts from the old bot's cursor");
+        let saved = rig.store.setting_get("channels.fake.state").unwrap().unwrap();
+        assert!(saved.get("cursor").is_none_or(Value::is_null), "{saved}");
+        assert_eq!(lock(&rig.adapter.sent).len(), sent, "an old bot's message was answered through the new one");
+        assert!(rig.runner.asked().is_empty());
+        assert!(lock(&rig.link.slot.inner).state.first_sight("9"), "the old bot's message id was recorded for the new one");
+    }
+
+    #[tokio::test]
+    async fn a_batch_polled_before_a_forget_does_not_bring_the_saved_state_back() {
+        let rig = rig().await;
+        pair(&rig, "owner").await;
+        let polled_under = *rig.link.slot.reload.borrow();
+        rig.channels.forget("fake").await.unwrap();
+        let stale = Batch { messages: vec![message("9", "owner", "hello")], cursor: Some("41".into()) };
+        accept_from(&rig.link, polled_under, stale).await;
+        idle(&rig).await;
+        assert_eq!(rig.store.setting_get("channels.fake.state").unwrap(), None, "the erased state was written again");
+        assert_eq!(lock(&rig.link.slot.inner).state.cursor, None);
     }
 
     #[tokio::test]
