@@ -31,6 +31,7 @@ import { RunSlots } from "../core/control";
 import { createGoal } from "../core/goal";
 import { discardInterruptedRun, findInterruptedRuns } from "../core/resume";
 import { MAIN_BRANCH_ID, branchFromItem, forkConversation, switchBranch } from "../core/branch";
+import { type BranchCompare, type CompareChoice, compareChoices, loadBranchCompare } from "./run/compare";
 import { rewindFiles, type RewindFilesOptions } from "../core/rewind-files";
 import type { NightCrewHost } from "./nightCrewDesk";
 import { AgentSession, errMessage, loadEngine, type Admit, type FollowUp, type Queued, type SessionState } from "../core/session";
@@ -4479,6 +4480,23 @@ export class Controller {
   cycleInteractionMode() {
     const at = INTERACTION_MODES.indexOf(this.state.interactionMode ?? "act");
     this.setInteractionMode(INTERACTION_MODES[(at + 1) % INTERACTION_MODES.length]!);
+  }
+
+  /** What the open thread can be compared with (Compare branches): other branches, its source chat, chats forked from it. */
+  branchCompareChoices(): CompareChoice[] {
+    const conv = this.state.conv;
+    return conv ? compareChoices(conv, this.state.convs) : [];
+  }
+
+  /** Read the open thread and the one `key` names, split where they part, for Compare branches. Changes nothing. */
+  async loadBranchCompare(key: string): Promise<BranchCompare | { error: string }> {
+    const conv = this.state.conv;
+    if (!conv) return { error: "Open a chat first." };
+    try {
+      return await loadBranchCompare(this.store, conv, this.state.convs, key, this.state.runs);
+    } catch (e) {
+      return { error: `Could not read that thread: ${errMessage(e)}` };
+    }
   }
 
   /** Copy the open chat (whole, or up to an item) into a new chat and open it. Returns the new chat's id. */

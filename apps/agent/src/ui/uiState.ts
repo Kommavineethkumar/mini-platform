@@ -375,6 +375,8 @@ export interface UiState {
   inspectorTab: InspectorTab;
   /** Ask the chat view to open the "New worktree thread" dialog (the palette and its shortcut set it). */
   worktreeDialog?: boolean;
+  /** Ask the chat view to open Compare branches for the open chat (the palette sets it). */
+  branchCompare?: boolean;
   studioOpen: boolean;
   /** The bot Bot Studio shows (absent: a new bot). */
   studioBotId?: string;
