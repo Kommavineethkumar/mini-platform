@@ -18,10 +18,10 @@ type Level = 0 | 1 | 2 | 3;
 
 /** Pure: the stage for work that has run `elapsedMs`. Negative or NaN counts as 0. Never returns "idle". */
 export function pendingStage(elapsedMs: number, at: { quiet: number; spin: number; stage: number } = FEEDBACK_MS): PendingStage {
-  const ms = elapsedMs > 0 ? elapsedMs : 0;
-  if (ms < at.quiet) return "quiet";
-  if (ms < at.spin) return "hold";
-  if (ms < at.stage) return "spin";
+  // Written as "not yet reached", so NaN (which is never >= anything) lands in "quiet" with the negatives.
+  if (!(elapsedMs >= at.quiet)) return "quiet";
+  if (elapsedMs < at.spin) return "hold";
+  if (elapsedMs < at.stage) return "spin";
   return "stage";
 }
 
@@ -34,7 +34,7 @@ export function usePending(busy: boolean, at?: { quiet?: number; spin?: number; 
   useEffect(() => {
     if (!busy) return;
     // A level only rises within a run, whatever order the caller's thresholds are in.
-    const reach = (to: Level) => setLevel((now) => (to > now ? to : now));
+    const reach = (to: Level) => setLevel((now) => Math.max(now, to) as Level);
     const timers = [setTimeout(() => reach(1), quiet), setTimeout(() => reach(2), spin), setTimeout(() => reach(3), stage)];
     return () => {
       for (const t of timers) clearTimeout(t);

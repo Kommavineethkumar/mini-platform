@@ -22,7 +22,11 @@ afterEach(() => {
 });
 
 const wait = (ms: number) => act(() => { vi.advanceTimersByTime(ms); });
-const button = () => root.querySelector<HTMLButtonElement>("button")!;
+const must = <T,>(value: T | null | undefined): T => {
+  if (value === null || value === undefined) throw new Error("expected a value");
+  return value;
+};
+const button = () => must(root.querySelector<HTMLButtonElement>("button"));
 const press = () => {
   const e = new MouseEvent("click", { bubbles: true, cancelable: true });
   act(() => { button().dispatchEvent(e); });
@@ -264,8 +268,9 @@ describe("BusyButton", () => {
     expect(button().querySelectorAll("svg").length).toBe(1);
     wait(1);
     expect(spinners().length).toBe(1);
-    expect(spinners()[0]!.parentElement!.getAttribute("aria-hidden")).toBe("true");
-    expect(button().firstElementChild).toBe(spinners()[0]!.parentElement);
+    const wrapper = must(must(spinners()[0]).parentElement);
+    expect(wrapper.getAttribute("aria-hidden")).toBe("true");
+    expect(button().firstElementChild).toBe(wrapper);
     expect(button().textContent).toBe("Install");
     expect(button().querySelectorAll("svg").length).toBe(0);
   });
@@ -289,16 +294,18 @@ describe("BusyButton", () => {
     wait(2999);
     expect(button().textContent).toBe("Install");
     wait(1);
-    const slot = button().querySelector<HTMLElement>("span[style*='inline-grid']")!;
-    const [was, now] = Array.from(slot.children) as HTMLElement[];
-    expect(slot.children.length).toBe(2);
-    expect(was!.textContent).toBe("Install");
-    expect(was!.getAttribute("aria-hidden")).toBe("true");
-    expect(was!.style.visibility).toBe("hidden");
-    expect(now!.textContent).toBe("Installing…");
-    expect(now!.hasAttribute("aria-hidden")).toBe(false);
-    expect(now!.style.visibility).toBe("");
-    expect(was!.style.gridArea).toBe(now!.style.gridArea);
+    const slot = must(button().querySelector<HTMLElement>("span[style*='inline-grid']"));
+    const cells = Array.from(slot.children) as HTMLElement[];
+    expect(cells.length).toBe(2);
+    const was = must(cells[0]);
+    const now = must(cells[1]);
+    expect(was.textContent).toBe("Install");
+    expect(was.getAttribute("aria-hidden")).toBe("true");
+    expect(was.style.visibility).toBe("hidden");
+    expect(now.textContent).toBe("Installing…");
+    expect(now.hasAttribute("aria-hidden")).toBe(false);
+    expect(now.style.visibility).toBe("");
+    expect(was.style.gridArea).toBe(now.style.gridArea);
     expect(spinners().length).toBe(1);
   });
 
