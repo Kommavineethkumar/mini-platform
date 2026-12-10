@@ -4,6 +4,7 @@ import { type PtySession, mini } from "@mini/sdk";
 import { Button, Checkbox, Dialog, EmptyPanel, ErrorNote, Icon, Kbd, IconButton, MenuItem, MenuSep, Popover, Spinner } from "@mini/kit";
 import type { FindState } from "./FindBar";
 import { CommandHistory, HISTORY_KEY } from "./history";
+import { CALL_TYPE_COMMAND, plainCallLine, typeRefusal, type PaneNow } from "./callType";
 import { watchDpr } from "./dpr";
 import { fontsReady } from "./fonts";
 import { shortcutFor, shortcutLabel, type Shortcut } from "./keys";
@@ -923,6 +924,22 @@ export function App() {
       if (!id || !s) throw new Error(id ? `Session ${id} is not open in this view` : "No terminal session is open");
       return { sessionId: id, title: sessionsRef.current.find((x) => x.id === id)?.title ?? id, text: s.text(Math.min(2000, Math.max(1, input?.lines ?? 200))) };
     });
+    // Copy as call (callType.ts): the shell's "Type in Terminal" types one `mini call` line at the prompt of the session with
+    // the keyboard, never followed by Enter. Only the person's own press in Mini sends it, and an agent's call is refused.
+    const offType = mini.handle(CALL_TYPE_COMMAND, async (input: { line?: unknown } | undefined, ctx) => {
+      if (ctx?.task || (ctx?.actor && ctx.actor.kind !== "user")) return { typed: false, reason: "line" };
+      const line = plainCallLine(input?.line);
+      if (!line) return { typed: false, reason: "line" };
+      const id = activeRef.current;
+      const s = id ? live.current.get(id) : undefined;
+      const view = id ? sessionsRef.current.find((x) => x.id === id) : undefined;
+      const now: PaneNow = s && !s.ended ? s.callTypeNow(Boolean(view?.agent)) : { exists: Boolean(s), accepting: false, fullscreen: false, running: false, agent: false, secret: false, typed: false };
+      const reason = typeRefusal(lookingRef.current, now);
+      if (reason || !s) return { typed: false, reason: reason ?? "none" };
+      if (!(await s.pasteText(line))) return { typed: false, reason: "closed" };
+      if (id && live.current.get(id) === s) s.focus();
+      return { typed: true };
+    });
     const key = (e: KeyboardEvent) => {
       if (e.defaultPrevented) return;
       const sc = shortcutFor(e, OS, false);
@@ -930,7 +947,7 @@ export function App() {
     };
     window.addEventListener("keydown", key);
     return () => {
-      dead = true; offTheme(); packWatch?.disconnect(); offSettings(); offAgent(); offParams(); offDpr(); saveFont.flush(); saveLayout.flush(); saveHistory.flush(); offVis(); offStart(); offClear(); offOut();
+      dead = true; offTheme(); packWatch?.disconnect(); offSettings(); offAgent(); offParams(); offDpr(); saveFont.flush(); saveLayout.flush(); saveHistory.flush(); offVis(); offStart(); offClear(); offOut(); offType();
       clearInterval(poll); ro.disconnect(); window.removeEventListener("keydown", key);
       for (const session of new Set([...live.current.values(), ...opening.current])) session.dispose();
       live.current.clear();

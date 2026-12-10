@@ -124,12 +124,27 @@ export function topbarCallLine(manifest: Pick<Manifest, "actions"> | undefined, 
   return controlCallLine(def.id, schemaToFields(def.input), a.input);
 }
 
-/** Copy a line, saying so (the palette's words). */
+/**
+ * Typing a line into a Terminal on screen (callTerminal.ts, set by its wiring so this module stays a leaf). `onScreen` says
+ * whether to offer "Type in Terminal"; `type` runs on the person's press of it and types the line without pressing Enter.
+ */
+export interface CallTyper { onScreen(): boolean; type(line: string): void }
+let typer: CallTyper | null = null;
+/** Set (or clear) the Terminal typer. */
+export function setCallTyper(t: CallTyper | null): void { typer = t; }
+/** The typer, when a Terminal is on screen to take a line now; else null. */
+export const terminalTyper = (): CallTyper | null => (labCopyCall.peek() && typer?.onScreen() ? typer : null);
+
+/** Copy a line, saying so (the palette's words). With a Terminal on screen the note offers to type it there too. */
 export function copyCallLine(line: string): void {
   const failed = () => toast("Mini could not copy that. Select the line and copy it.", { icon: "warn" });
+  const copied = () => {
+    const t = terminalTyper();
+    toast("Copied the call line.", t ? { icon: "copy", action: "Type in Terminal", onAction: () => t.type(line) } : { icon: "copy" });
+  };
   try {
     // A refusal rejects; a window with no clipboard at all (no secure context) throws before there is a promise.
-    void navigator.clipboard.writeText(line).then(() => toast("Copied the call line.", { icon: "copy" }), failed);
+    void navigator.clipboard.writeText(line).then(copied, failed);
   } catch {
     failed();
   }
@@ -139,12 +154,14 @@ export function copyCallLine(line: string): void {
 const CHIP_MAX = 420;
 
 /**
- * The chip under a control: "Run it from a terminal", the line, and Copy. A press on the chip keeps focus where it was, so the
+ * The chip under a control: "Run it from a terminal", the line, Copy, and "Type in Terminal" while a Terminal is on screen. A press on the chip keeps focus where it was, so the
  * control stays the focused one. Drawn in the overlay root, holding occlusion like a menu so a native page never covers it.
  */
 export function CallChip({ line, anchor, id, title }: { line: string; anchor: DOMRect; id: string; title: string }) {
   // Shown by the toggle (not a held key): say how a press behaves now and how to stop.
   const toggled = callsToggled.value && !callHeld.value;
+  // A Terminal on screen takes the line at its prompt, never run (callTerminal.ts).
+  const term = terminalTyper();
   useOverlayHold("menu");
   const ready = useOverlayReady();
   const max = Math.min(CHIP_MAX, window.innerWidth - 16);
@@ -162,6 +179,7 @@ export function CallChip({ line, anchor, id, title }: { line: string; anchor: DO
         <div class="call-chip-row">
           <code id={id} class="call-chip-line">{line}</code>
           <Button size="sm" icon="copy" tabIndex={-1} label={`Copy the call line for ${title}`} onClick={() => copyCallLine(line)}>Copy</Button>
+          {term && <Button size="sm" icon="term" tabIndex={-1} label={`Type the call line for ${title} in the Terminal, without running it`} onClick={() => term.type(line)} class="call-chip-type">Type in Terminal</Button>}
         </div>
         {toggled && <div class="lbl" data-testid="call-chip-hint">A press copies this line. Esc stops showing calls.</div>}
       </div>

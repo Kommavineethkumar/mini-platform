@@ -16,6 +16,7 @@ import { labCopyCall } from "../state/labSignals";
 import { broadcast, handleCentrally, onFrameReady, post } from "./bridge";
 import { callsToggled } from "./callView";
 import { openCallLine, wireCallOpen } from "./callOpen";
+import { wireCallTerminal } from "./callTerminal";
 
 /** The Agent app (the same id as `AGENT_APP` in state/labs.ts, kept here so this module stays small). */
 const AGENT = "dev.mini.agent";
@@ -64,5 +65,7 @@ export function wireCallAgent(): void {
   });
   // A line the Agent shows, opened in the bar on the person's press there. Refused quietly: nothing runs either way.
   wireCallOpen();
+  // "Type in Terminal" beside Copy, while a Terminal is on screen: the line typed at its prompt, never run (callTerminal.ts).
+  wireCallTerminal();
   handleCentrally("calls.open", (ctx, msg) => { openCallLine(ctx, msg.line); });
 }
