@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
-import { DEFAULT_LOOK, LOOK_ACCENTS, LOOK_BACKDROPS, LOOK_COLUMNS, LOOK_DENSITIES, LOOK_MESSAGES, LOOK_SIDES, LOOK_WIDTHS, clampColumn, readLook } from "../src/core/look";
+import { DEFAULT_LOOK, LOOK_ACCENTS, LOOK_BACKDROPS, LOOK_COLUMNS, LOOK_DENSITIES, LOOK_MESSAGES, LOOK_SIDES, LOOK_STEPS, LOOK_WIDTHS, clampColumn, readLook } from "../src/core/look";
 
 const manifest = JSON.parse(readFileSync(new URL("../manifest.json", import.meta.url), "utf8")) as { settings: { key: string; options?: string[]; default?: unknown }[] };
 const css = readFileSync(new URL("../src/ui/look.css", import.meta.url), "utf8");
@@ -13,8 +13,8 @@ describe("the Agent's look", () => {
   });
 
   it("takes each choice from its setting", () => {
-    expect(readLook({ lookBackdrop: "forest", lookAccent: "violet", lookWidth: "wide", lookDensity: "compact", lookMessages: "flat", lookSide: "right", lookListWidth: 300, lookInspectorWidth: 400 }))
-      .toEqual({ backdrop: "forest", accent: "violet", width: "wide", density: "compact", messages: "flat", side: "right", listWidth: 300, inspectorWidth: 400 });
+    expect(readLook({ lookBackdrop: "forest", lookAccent: "violet", lookWidth: "wide", lookDensity: "compact", lookMessages: "flat", lookSide: "right", lookSteps: "folded", lookListWidth: 300, lookInspectorWidth: 400 }))
+      .toEqual({ backdrop: "forest", accent: "violet", width: "wide", density: "compact", messages: "flat", side: "right", steps: "folded", listWidth: 300, inspectorWidth: 400 });
   });
 
   it("offers in Settings exactly the choices the app understands, with the same defaults", () => {
@@ -22,6 +22,7 @@ describe("the Agent's look", () => {
       ["lookBackdrop", LOOK_BACKDROPS, DEFAULT_LOOK.backdrop], ["lookAccent", LOOK_ACCENTS, DEFAULT_LOOK.accent],
       ["lookWidth", LOOK_WIDTHS, DEFAULT_LOOK.width], ["lookDensity", LOOK_DENSITIES, DEFAULT_LOOK.density],
       ["lookMessages", LOOK_MESSAGES, DEFAULT_LOOK.messages], ["lookSide", LOOK_SIDES, DEFAULT_LOOK.side],
+      ["lookSteps", LOOK_STEPS, DEFAULT_LOOK.steps],
     ];
     for (const [key, all, d] of pairs) {
       expect(setting(key)?.options, key).toEqual([...all]);

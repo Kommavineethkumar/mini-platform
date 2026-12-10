@@ -7,6 +7,7 @@ import { replyForZoom } from "./zoomModel";
 import { BotFaceOf } from "./BotFace";
 import type { ComponentChildren, JSX } from "preact";
 import { useEffect, useMemo, useReducer, useState } from "preact/hooks";
+import { useLook } from "./look";
 import type { FanoutChild, Mode, Run, Source, Step } from "../core/types";
 import { AskCard, RequestCard, RiskPill } from "./AskCard";
 import { pieceState, starterLive, type StartedState } from "./bots/startedWork";
@@ -557,7 +558,9 @@ export function StepsBlock({ steps, groups, run, c, compact }: { steps: Step[]; 
   // Pinch to shorten (labs): a shortened chat folds its steps; your own click wins until the next pinch.
   const zoomLevel = useZoomLevel();
   useEffect(() => setChosen(undefined), [zoomLevel]);
-  const open = compact || (chosen ?? zoomLevel === "full");
+  // Folded by choice (the look's Tool steps): a step that waits on the person still opens the block, so a request is never hidden.
+  const folded = useLook().steps === "folded" && !steps.some((s) => s.status === "waiting");
+  const open = compact || (chosen ?? (zoomLevel === "full" && !folded));
   const families = familySummary(steps);
   const live = steps.some((s) => s.status === "running" || s.status === "waiting");
   const marks = useTrustMarks(c.mini?.activity, run.id, steps);
