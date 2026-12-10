@@ -339,6 +339,40 @@ describe("Channels settings", () => {
     expect(field("Bot token").type).toBe("password");
   });
 
+  it("lets a channel that can no longer run here be turned off, emptied and removed, and never turned on", async () => {
+    const since = new Date().toISOString();
+    channels = [messages({ available: false, unavailableReason: "Full Disk Access was withdrawn", enabled: true, state: "error", accounts: [
+      { id: "+15550100", name: "Vinny", state: "connected", since },
+      { id: "+15550111", state: "pending", since },
+    ] })];
+    await mount();
+    const card = found(root.querySelector('[data-setting="channel-imessage"]'), "the iMessage card");
+    expect(found(card.querySelector('[role="note"]'), "the notice").textContent).toBe("Not available on this computer: Full Disk Access was withdrawn");
+    // Nothing that would grant anything: no pairing, no Connect, no setup steps.
+    expect([...card.querySelectorAll("button")].map((b) => b.textContent || b.getAttribute("aria-label"))).toEqual(["iMessage", "Remove", "Don't connect", "Disconnect"]);
+    expect(card.textContent).not.toContain("Allow Mini to read Messages");
+
+    await click("Disconnect");
+    expect(api.disconnectChannelAccount).toHaveBeenLastCalledWith("imessage", "+15550100");
+    await click("Don't connect");
+    expect(api.disconnectChannelAccount).toHaveBeenLastCalledWith("imessage", "+15550111");
+    await click("iMessage");
+    expect(api.setChannel).toHaveBeenLastCalledWith("imessage", { enabled: false });
+    // Nothing is left on it now: the bare notice again, with no switch to turn it back on.
+    expect(found(root.querySelector('[data-setting="channel-imessage"]'), "the iMessage card").querySelectorAll("button, input").length).toBe(0);
+  });
+
+  it("offers Remove for an unavailable channel that still holds a credential", async () => {
+    channels = [ready({ available: false, unavailableReason: "Sign in to a portal first", enabled: false, state: "off" })];
+    await mount();
+    expect(root.textContent).toContain("Not available on this computer: Sign in to a portal first");
+    expect((button("Telegram") as HTMLButtonElement).disabled).toBe(true);
+    expect(root.querySelectorAll("input").length).toBe(0);
+    await click("Remove");
+    await click("Remove Telegram", dialog());
+    expect(api.removeChannel).toHaveBeenCalledWith("telegram");
+  });
+
   it("names an account's id as its platform does", async () => {
     channels = [messages({ enabled: true, state: "on", accounts: [
       { id: "+15550100", name: "Vinny", state: "pending", since: new Date().toISOString() },

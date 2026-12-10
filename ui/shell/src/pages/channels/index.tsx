@@ -94,15 +94,16 @@ function ChannelCard({ channel, reload, blocked }: { channel: Channel; reload: (
     <div style={side}><Button kind="primary" disabled={disabled || !filled} onClick={() => void save()}>Save</Button></div>
   </>;
 
-  if (!channel.available) {
-    return <SettingGroup id={`channel-${channel.id}`} title={channel.name}>
-      <div class="set-row muted" style={{ fontSize: "var(--fs-sm)" }} role="note">
-        Not available on this computer{channel.unavailableReason ? `: ${channel.unavailableReason}` : ""}
-      </div>
-    </SettingGroup>;
-  }
+  const usable = channel.available;
+  const notice = !usable && <div class="set-row muted" style={{ fontSize: "var(--fs-sm)" }} role="note">
+    Not available on this computer{channel.unavailableReason ? `: ${channel.unavailableReason}` : ""}
+  </div>;
+  // A platform can stop being available after it was set up (a permission withdrawn, a portal signed out of).
+  // What it still holds can be taken away from here; nothing can be turned on, saved or connected.
+  const kept = channel.enabled || (fields.length > 0 && channel.hasToken) || !!channel.webhook || channel.accounts.length > 0;
+  if (!usable && !kept) return <SettingGroup id={`channel-${channel.id}`} title={channel.name}>{notice}</SettingGroup>;
 
-  if (!channel.hasToken) {
+  if (usable && !channel.hasToken) {
     return <SettingGroup id={`channel-${channel.id}`} title={channel.name}>
       <div class="set-row" style={stacked}>
         {credentialFields}
@@ -115,11 +116,12 @@ function ChannelCard({ channel, reload, blocked }: { channel: Channel; reload: (
   const left = pair ? pair.until - Math.max(now, Date.now()) : 0;
   const minutes = Math.ceil(left / 60_000);
   return <SettingGroup id={`channel-${channel.id}`} title={channel.name}>
+    {notice}
     <Setting id={`channel-${channel.id}-on`} title={channel.bot ? at(channel.bot.handle) : `${channel.name} bot`}
-      sub={channel.enabled ? "Messages from connected accounts reach Mini’s agent." : "Off: the bot does not answer anyone."}
+      sub={!usable ? "It can be turned off or removed, not turned on." : channel.enabled ? "Messages from connected accounts reach Mini’s agent." : "Off: the bot does not answer anyone."}
       control={<div style={side}>
         <span role="status" aria-live="polite"><Pill dot kind={state.kind}>{state.label}</Pill></span>
-        <Toggle label={channel.name} on={channel.enabled} disabled={disabled} onChange={(on) => void run(() => api.setChannel(channel.id, { enabled: on }))} />
+        <Toggle label={channel.name} on={channel.enabled} disabled={disabled || (!usable && !channel.enabled)} onChange={(on) => void run(() => api.setChannel(channel.id, { enabled: on }))} />
         <Button disabled={disabled} onClick={() => setAsking(true)}>Remove</Button>
       </div>} />
     {(act.error || channel.error) && <div class="set-row" style={stacked}>
@@ -127,18 +129,18 @@ function ChannelCard({ channel, reload, blocked }: { channel: Channel; reload: (
       <ErrorNote error={act.error} />
     </div>}
     {/* The error says to paste a new one: this is where. A platform with nothing to paste shows its setup steps until it runs. */}
-    {fields.length > 0 && channel.state === "error" && <div class="set-row" style={stacked}>{credentialFields}</div>}
-    {fields.length === 0 && channel.state !== "on" && setupHelp && <div class="set-row" style={stacked}>{setupHelp}</div>}
+    {usable && fields.length > 0 && channel.state === "error" && <div class="set-row" style={stacked}>{credentialFields}</div>}
+    {usable && fields.length === 0 && channel.state !== "on" && setupHelp && <div class="set-row" style={stacked}>{setupHelp}</div>}
     {/* A platform that delivers by webhook: what the owner pastes into the platform's own settings. */}
-    {channel.webhook && <div class="set-row" style={stacked}>
+    {usable && channel.webhook && <div class="set-row" style={stacked}>
       <div class="hint">Give {channel.name} this callback URL and verify token, so messages can reach Mini. Keep both private.</div>
       <Code copy>{channel.webhook.url}</Code>
       <Code copy>{channel.webhook.verifyToken}</Code>
     </div>}
-    <Setting id={`channel-${channel.id}-pair`} title="Connect your account"
+    {usable && <Setting id={`channel-${channel.id}-pair`} title="Connect your account"
       sub={channel.enabled ? "Make a one-time code, then send it to your bot from the account you want to connect." : `Turn ${channel.name} on to pair an account.`}
-      control={<Button disabled={disabled || !channel.enabled} onClick={() => void pairUp()}>Pair an account</Button>} />
-    {pair && left > 0 && <div class="set-row" style={stacked}>
+      control={<Button disabled={disabled || !channel.enabled} onClick={() => void pairUp()}>Pair an account</Button>} />}
+    {usable && pair && left > 0 && <div class="set-row" style={stacked}>
       <div role="status">Send this code to your bot in {channel.name}. It works once, for 9 minutes.</div>
       <Code>{pair.code}</Code>
       <div class="hint">Expires in {minutes} {minutes === 1 ? "minute" : "minutes"}.</div>
@@ -147,7 +149,7 @@ function ChannelCard({ channel, reload, blocked }: { channel: Channel; reload: (
       <Setting key={account.id} title={<>{who(account)} <Pill kind="warn">Waiting for you</Pill></>}
         sub={<>{identity(channel, account)} · Sent your code {when(account.since)}<br />Connect it only if this account is yours: its {channel.accountLabel} must match the one your bot sent you in the chat.</>}
         control={<div style={side}>
-          <Button kind="primary" disabled={disabled} onClick={() => void run(() => api.connectChannelAccount(channel.id, account.id))}>Connect</Button>
+          {usable && <Button kind="primary" disabled={disabled} onClick={() => void run(() => api.connectChannelAccount(channel.id, account.id))}>Connect</Button>}
           <Button disabled={disabled} onClick={() => void run(() => api.disconnectChannelAccount(channel.id, account.id))}>Don't connect</Button>
         </div>} />
     ))}
