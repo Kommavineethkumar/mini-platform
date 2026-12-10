@@ -2,7 +2,7 @@
 //!
 //! Bot API URLs carry the token (`/bot<token>/<method>`), so every error built here drops the request
 //! URL and redacts the token from anything the server said.
-use super::adapter::{Batch, BoxFut, ChannelAdapter, ChannelError, Identity, Inbound, Sender};
+use super::adapter::{Batch, BoxFut, ChannelAdapter, ChannelError, Identity, Inbound, Sender, MAX_RETRY_AFTER};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::time::Duration;
@@ -68,7 +68,7 @@ impl Telegram {
         Err(match code {
             401 | 404 => ChannelError::Unauthorized,
             429 => ChannelError::RateLimited {
-                retry_after: reply.parameters.retry_after.map_or(DEFAULT_RETRY, Duration::from_secs),
+                retry_after: reply.parameters.retry_after.map_or(DEFAULT_RETRY, Duration::from_secs).min(MAX_RETRY_AFTER),
             },
             _ => {
                 let description: String =
@@ -110,12 +110,18 @@ impl ChannelAdapter for Telegram {
             if let Some(offset) = cursor.and_then(|c| c.parse::<i64>().ok()) {
                 body["offset"] = json!(offset);
             }
-            let updates: Vec<Update> = decode(self.call(token, "getUpdates", body).await?, "getUpdates")?;
-            let next = updates.iter().map(|update| update.update_id).max().map(|id| id.saturating_add(1).to_string());
+            // Each update is read on its own: one Mini cannot read is skipped, where failing the batch would
+            // bring the same batch back on every poll and the cursor would never move.
+            let updates: Vec<Value> = decode(self.call(token, "getUpdates", body).await?, "getUpdates")?;
+            let next = updates
+                .iter()
+                .filter_map(|update| update.get("update_id").and_then(Value::as_i64))
+                .max()
+                .map(|id| id.saturating_add(1).to_string());
             // An update that is not a readable text message is skipped; the cursor still moves past it.
             let messages = updates
                 .into_iter()
-                .filter_map(|update| serde_json::from_value::<Message>(update.message).ok())
+                .filter_map(|mut update| serde_json::from_value::<Message>(update.get_mut("message")?.take()).ok())
                 .filter_map(inbound)
                 .collect();
             Ok(Batch { messages, cursor: next.or_else(|| cursor.map(str::to_owned)) })
@@ -163,6 +169,7 @@ fn inbound(message: Message) -> Option<Inbound> {
         private: message.chat.kind == "private",
         sender: Sender { id: from.id.to_string(), handle: from.username, name: (!name.is_empty()).then_some(name) },
         text,
+        sent_at_ms: message.date.and_then(|seconds| seconds.checked_mul(1000)),
     })
 }
 
@@ -189,15 +196,11 @@ struct Me {
 }
 
 #[derive(Deserialize)]
-struct Update {
-    update_id: i64,
-    #[serde(default)]
-    message: Value,
-}
-
-#[derive(Deserialize)]
 struct Message {
     message_id: i64,
+    /// Unix seconds.
+    #[serde(default)]
+    date: Option<i64>,
     chat: Chat,
     from: Option<User>,
     text: Option<String>,
@@ -367,6 +370,7 @@ mod tests {
                     private: true,
                     sender: Sender { id: "77".into(), handle: Some("ada".into()), name: Some("Ada Byron".into()) },
                     text: "hello".into(),
+                    sent_at_ms: Some(1_000),
                 },
                 Inbound {
                     message_id: "-900:4".into(),
@@ -374,9 +378,53 @@ mod tests {
                     private: false,
                     sender: Sender { id: "77".into(), handle: Some("ada".into()), name: Some("Ada Byron".into()) },
                     text: "group chatter".into(),
+                    sent_at_ms: Some(1_000),
                 },
             ]
         );
+    }
+
+    #[tokio::test]
+    async fn an_unreadable_update_is_skipped_and_the_cursor_moves_past_it() {
+        let fake = Fake::default();
+        fake.reply(
+            "getUpdates",
+            200,
+            ok(json!([
+                text_update(20, 500, "private", 3, "before"),
+                // Not an update Mini can read: no id, an id of the wrong type, not an object. With an id, the cursor passes it.
+                { "message": { "message_id": 9 } },
+                { "update_id": "21" },
+                "nonsense",
+                { "update_id": 23, "message": "nonsense" },
+                text_update(22, 500, "private", 4, "after"),
+            ])),
+        );
+        let telegram = fake.serve().await;
+        let batch = telegram.poll(TOKEN, Some("20")).await.expect("one unreadable update must not fail the batch");
+        assert_eq!(batch.messages.iter().map(|message| message.text.as_str()).collect::<Vec<_>>(), vec!["before", "after"]);
+        assert_eq!(batch.cursor.as_deref(), Some("24"));
+    }
+
+    #[tokio::test]
+    async fn a_message_carries_the_time_it_was_sent_when_telegram_gives_one() {
+        let fake = Fake::default();
+        let mut dated = text_update(1, 500, "private", 3, "dated");
+        dated["message"]["date"] = json!(1_796_895_005);
+        let mut undated = text_update(2, 500, "private", 4, "undated");
+        undated["message"].as_object_mut().unwrap().remove("date");
+        fake.reply("getUpdates", 200, ok(json!([dated, undated])));
+        let telegram = fake.serve().await;
+        let batch = telegram.poll(TOKEN, None).await.unwrap();
+        assert_eq!(batch.messages.iter().map(|message| message.sent_at_ms).collect::<Vec<_>>(), vec![Some(1_796_895_005_000), None]);
+    }
+
+    #[tokio::test]
+    async fn a_retry_after_is_at_most_five_minutes() {
+        let fake = Fake::default();
+        fake.reply("sendMessage", 429, json!({ "ok": false, "error_code": 429, "parameters": { "retry_after": 86_400 } }));
+        let telegram = fake.serve().await;
+        assert_eq!(telegram.send(TOKEN, "500", "hi").await, Err(ChannelError::RateLimited { retry_after: Duration::from_secs(300) }));
     }
 
     #[tokio::test]

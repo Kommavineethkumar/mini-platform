@@ -1,6 +1,10 @@
 //! The adapter trait every messaging platform implements, and the message types shared with the bridge.
 use std::{future::Future, pin::Pin, time::Duration};
 
+/// The longest a platform's "retry after" is honoured: a platform (or whoever answers in its place) cannot
+/// park a channel for longer by asking.
+pub const MAX_RETRY_AFTER: Duration = Duration::from_secs(5 * 60);
+
 /// Who sent an inbound message, as the platform names them.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Sender {
@@ -19,6 +23,8 @@ pub struct Inbound {
     pub private: bool,
     pub sender: Sender,
     pub text: String,
+    /// When the platform says the message was sent (epoch milliseconds), if it says.
+    pub sent_at_ms: Option<i64>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -40,6 +46,7 @@ pub enum ChannelError {
     /// The platform rejected the token: stop and show an error.
     #[error("the platform rejected the bot token")]
     Unauthorized,
+    /// `retry_after` is at most [`MAX_RETRY_AFTER`].
     #[error("rate limited; retry in {}s", retry_after.as_secs())]
     RateLimited { retry_after: Duration },
     /// Back off and retry.

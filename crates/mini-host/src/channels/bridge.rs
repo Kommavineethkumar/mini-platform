@@ -8,7 +8,7 @@
 //! Approvals in chat: only a request the bridge's own `agent.ask.v1` call was handed back
 //! (`InvokeResponse::Pending`) is offered, because only that one is tied to the chat's message by the host
 //! itself. See [`HostRunner`] for why requests raised inside a run are not.
-use super::adapter::{Batch, ChannelAdapter, ChannelError, Inbound};
+use super::adapter::{Batch, ChannelAdapter, ChannelError, Inbound, MAX_RETRY_AFTER};
 use super::pairing::Redeem;
 use super::state::MAX_ACCOUNTS;
 use super::text::{self, MAX_INBOUND_CHARS};
@@ -44,7 +44,12 @@ const MAX_REFUSED: usize = 1024;
 /// Longer than any pairing code as typed; longer text is not tried as one.
 const MAX_CODE_TEXT: usize = 64;
 const MAX_REASON_CHARS: usize = 200;
+/// A message the platform says was sent longer ago than this when it arrives is not acted on. Turning a
+/// channel on can deliver a day of backlog; what was asked then is not what the owner wants done now.
+const MAX_AGE_MS: i64 = 10 * 60 * 1000;
 const TYPING_EVERY: Duration = Duration::from_secs(4);
+/// A typing call still unanswered after this is dropped. Shorter than `TYPING_EVERY`: at most one per chat is in flight.
+const TYPING_TIMEOUT: Duration = Duration::from_secs(3);
 const BACKOFF_FIRST: Duration = Duration::from_secs(2);
 const BACKOFF_MAX: Duration = Duration::from_secs(60);
 /// Longest wait before the one retry of a rate-limited send.
@@ -356,11 +361,18 @@ impl Link {
         }
     }
 
-    async fn typing(&self, chat_id: &str) {
-        if let Ok(Some(token)) = self.core.token(&self.slot).await {
-            // Only a courtesy: a failure changes nothing.
-            let _ = self.slot.adapter.typing(&token, chat_id).await;
-        }
+    /// Show the chat that an answer is being written. Only a courtesy, so it is never waited for: it runs
+    /// on its own and is dropped if the platform has not answered in `TYPING_TIMEOUT`.
+    fn typing(&self, chat_id: &str) {
+        let (link, chat_id) = (self.clone(), chat_id.to_owned());
+        tokio::spawn(async move {
+            let _ = tokio::time::timeout(TYPING_TIMEOUT, async {
+                if let Ok(Some(token)) = link.core.token(&link.slot).await {
+                    let _ = link.slot.adapter.typing(&token, &chat_id).await;
+                }
+            })
+            .await;
+        });
     }
 }
 
@@ -382,6 +394,9 @@ enum Step {
 /// message ever leaves here as `Queued` or `Decide`.
 fn route(inner: &mut Inner, message: Inbound, now: i64) -> Step {
     if !message.private {
+        return Step::Ignore;
+    }
+    if message.sent_at_ms.is_some_and(|sent| now.saturating_sub(sent) > MAX_AGE_MS) {
         return Step::Ignore;
     }
     if inner.state.connected(&message.sender.id).is_none() {
@@ -583,7 +598,7 @@ async fn answer(link: &Link, chat_id: &str, job: Job, stop: &mut watch::Receiver
                 biased;
                 _ = stop.changed() => return None,
                 result = &mut asking => break result,
-                _ = typing.tick() => link.typing(chat_id).await,
+                _ = typing.tick() => link.typing(chat_id),
             }
         }
     };
@@ -720,7 +735,8 @@ async fn session(link: &Link, stop: &mut watch::Receiver<bool>, reload: &mut wat
 }
 
 /// What a failed platform call means for the session. `Some` ends it: a rejected token stops the channel
-/// until it is reconfigured; anything else waits (2 s doubling to 60 s, or as long as the platform says).
+/// until it is reconfigured; anything else waits (2 s doubling to 60 s, or as long as the platform says, up
+/// to `MAX_RETRY_AFTER`).
 async fn setback(
     link: &Link,
     stop: &mut watch::Receiver<bool>,
@@ -728,22 +744,29 @@ async fn setback(
     error: ChannelError,
     backoff: &mut Duration,
 ) -> Option<Ended> {
-    let wait = match error {
-        ChannelError::Unauthorized => {
-            link.core.set_run(&link.slot, RunState::Error, Some(rejected(link.slot.adapter.name())), None);
-            return Some(Ended::Idle);
-        }
-        ChannelError::RateLimited { retry_after } => retry_after,
-        ChannelError::Transient(reason) => {
-            tracing::debug!(channel = link.slot.adapter.id(), "channel call failed, retrying: {reason}");
-            let wait = *backoff;
-            *backoff = (wait * 2).min(BACKOFF_MAX);
-            wait
-        }
+    let Some(wait) = wait_after(&error, backoff) else {
+        link.core.set_run(&link.slot, RunState::Error, Some(rejected(link.slot.adapter.name())), None);
+        return Some(Ended::Idle);
     };
+    if let ChannelError::Transient(reason) = &error {
+        tracing::debug!(channel = link.slot.adapter.id(), "channel call failed, retrying: {reason}");
+    }
     match unless_interrupted(stop, reload, tokio::time::sleep(wait)).await {
         Some(()) => None,
         None => Some(Ended::Interrupted),
+    }
+}
+
+/// How long to wait before trying again after `error`; `None` when trying again is pointless (a rejected token).
+fn wait_after(error: &ChannelError, backoff: &mut Duration) -> Option<Duration> {
+    match error {
+        ChannelError::Unauthorized => None,
+        ChannelError::RateLimited { retry_after } => Some((*retry_after).min(MAX_RETRY_AFTER)),
+        ChannelError::Transient(_) => {
+            let wait = *backoff;
+            *backoff = (wait * 2).min(BACKOFF_MAX);
+            Some(wait)
+        }
     }
 }
 
@@ -767,6 +790,8 @@ mod tests {
         polls: Mutex<VecDeque<Result<Batch, ChannelError>>>,
         polled: AtomicUsize,
         sent: Mutex<Vec<(String, String)>>,
+        /// When set, a `typing` call never comes back: the platform is down.
+        typing_hangs: std::sync::atomic::AtomicBool,
     }
 
     impl Fake {
@@ -809,7 +834,12 @@ mod tests {
             })
         }
         fn typing<'a>(&'a self, _token: &'a str, _chat_id: &'a str) -> BoxFut<'a, ()> {
-            Box::pin(async { Ok(()) })
+            Box::pin(async move {
+                if self.typing_hangs.load(Ordering::SeqCst) {
+                    std::future::pending::<()>().await;
+                }
+                Ok(())
+            })
         }
     }
 
@@ -891,6 +921,7 @@ mod tests {
             private: true,
             sender: Sender { id: sender.into(), handle: Some(format!("{sender}_h")), name: None },
             text: text.into(),
+            sent_at_ms: None,
         }
     }
 
@@ -1185,6 +1216,53 @@ mod tests {
         accept(&rig.link, batch([message("3", "owner", "three")])).await;
         idle(&rig).await;
         assert_eq!(rig.runner.asked().len(), 1);
+    }
+
+    /// Turning a channel on can bring a day of backlog with it: what was sent long ago is not acted on now.
+    #[tokio::test]
+    async fn a_message_sent_more_than_ten_minutes_before_it_arrives_is_ignored() {
+        let rig = rig().await;
+        pair(&rig, "owner").await;
+        let sent = rig.adapter.sent().len();
+        let now = rig.link.core.now();
+        let aged = |id: &str, text: &str, minutes: i64| Inbound { sent_at_ms: Some(now - minutes * 60_000), ..message(id, "owner", text) };
+        let code = rig.channels.mint_code("fake").unwrap().display;
+        let late_code = Inbound { sent_at_ms: Some(now - 11 * 60_000), ..message("5", "eve", &code) };
+        accept(&rig.link, batch([aged("1", "delete the old backups", 24 * 60), aged("2", "/new", 11), aged("3", "still fresh", 9), message("4", "owner", "undated"), late_code])).await;
+        idle(&rig).await;
+        assert_eq!(prompts(&rig), vec!["still fresh", "undated"]);
+        assert_eq!(rig.adapter.sent().split_off(sent), vec!["re: still fresh", "re: undated"], "an old message is not answered either");
+        assert_eq!(rig.channels.snapshot()[0].accounts.len(), 1, "an old message redeemed the code");
+        // Seen all the same: it does not run when the platform delivers it again.
+        accept(&rig.link, batch([aged("1", "delete the old backups", 0)])).await;
+        idle(&rig).await;
+        assert_eq!(prompts(&rig).len(), 2);
+    }
+
+    #[tokio::test]
+    async fn a_typing_call_that_never_returns_does_not_hold_up_the_answer() {
+        let (runner, gate) = gated();
+        let rig = rig_with(runner).await;
+        pair(&rig, "owner").await;
+        rig.adapter.typing_hangs.store(true, Ordering::SeqCst);
+        accept(&rig.link, batch([message("1", "owner", "are you there?")])).await;
+        until("the ask", || rig.runner.asked().len() == 1).await;
+        tokio::time::sleep(Duration::from_millis(30)).await;
+        gate.add_permits(1);
+        until("the answer", || rig.adapter.sent().last().map(String::as_str) == Some("re: are you there?")).await;
+        idle(&rig).await;
+    }
+
+    #[test]
+    fn the_wait_after_a_failed_call_is_bounded() {
+        let mut backoff = BACKOFF_FIRST;
+        let day = ChannelError::RateLimited { retry_after: Duration::from_secs(86_400) };
+        assert_eq!(wait_after(&day, &mut backoff), Some(Duration::from_secs(300)), "a platform cannot park the channel for a day");
+        assert_eq!(wait_after(&ChannelError::RateLimited { retry_after: Duration::from_secs(7) }, &mut backoff), Some(Duration::from_secs(7)));
+        assert_eq!(backoff, BACKOFF_FIRST, "a rate limit is not a failure to back off from");
+        let waits: Vec<u64> = (0..7).filter_map(|_| wait_after(&ChannelError::Transient("down".into()), &mut backoff)).map(|wait| wait.as_secs()).collect();
+        assert_eq!(waits, vec![2, 4, 8, 16, 32, 60, 60]);
+        assert_eq!(wait_after(&ChannelError::Unauthorized, &mut backoff), None);
     }
 
     #[tokio::test]
