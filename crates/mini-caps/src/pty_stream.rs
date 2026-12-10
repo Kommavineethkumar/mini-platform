@@ -14,7 +14,10 @@
 //!   [`FLOW_HIGH`] bytes un-acknowledged. A client that never acks (every client before flow control existed) is
 //!   never waited for, and a flow-controlled client that stops acking for [`FLOW_STALL`] is dropped from the gate
 //!   so a hidden or frozen view cannot freeze the shell forever.
-use std::collections::HashMap;
+//! * **Positions.** A session's output is one byte stream, and position `p` means "`p` bytes were produced since
+//!   spawn". The [`Scrollback`] keeps the tail of the stream and counts everything that came before it, so a client
+//!   that names the position it reached can be sent only what followed ([`Scrollback::replay`]).
+use std::collections::{HashMap, VecDeque};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
@@ -206,6 +209,84 @@ impl Pipe {
     /// Bytes waiting to be flushed (for tests and diagnostics).
     pub fn pending(&self) -> usize {
         lock(&self.m).co.len()
+    }
+}
+
+// ------------------------------------------------------------------ scrollback
+
+/// The tail of a session's output and how many bytes came before it.
+#[derive(Default)]
+pub struct Scrollback {
+    buf: VecDeque<u8>,
+    /// Bytes produced since spawn. The buffer holds positions `[total - len, total)`.
+    total: u64,
+}
+
+/// What a newly attached client is sent first.
+#[derive(Debug, PartialEq)]
+pub struct Replay {
+    pub bytes: Vec<u8>,
+    /// Stream position of `bytes[0]` (equals the session total when `bytes` is empty).
+    pub start: u64,
+    /// `true`: `bytes` continues exactly from the position the client named. `false`: a snapshot; the client
+    /// must drop what it shows.
+    pub delta: bool,
+}
+
+impl Scrollback {
+    /// Append `chunk` and keep only the last `cap` bytes. Every byte counts towards [`Scrollback::total`].
+    pub fn push(&mut self, chunk: &[u8], cap: usize) {
+        self.buf.extend(chunk);
+        self.total += chunk.len() as u64;
+        if self.buf.len() > cap {
+            let extra = self.buf.len() - cap;
+            self.buf.drain(..extra);
+        }
+    }
+
+    /// Bytes held.
+    pub fn len(&self) -> usize {
+        self.buf.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.buf.is_empty()
+    }
+
+    /// Bytes produced since spawn, held or not.
+    pub fn total(&self) -> u64 {
+        self.total
+    }
+
+    /// Everything held, oldest first.
+    pub fn snapshot(&self) -> Vec<u8> {
+        self.tail(0)
+    }
+
+    /// What to send a client that reached position `after`. Only a position the buffer still covers (its start to
+    /// the stream's end, inclusive) gets a delta; no position, one already trimmed away and one ahead of the
+    /// stream all get a snapshot.
+    pub fn replay(&self, after: Option<u64>) -> Replay {
+        let first = self.total - self.buf.len() as u64;
+        match after {
+            Some(p) if (first..=self.total).contains(&p) => {
+                Replay { bytes: self.tail((p - first) as usize), start: p, delta: true }
+            }
+            _ => Replay { bytes: self.snapshot(), start: first, delta: false },
+        }
+    }
+
+    /// The held bytes from buffer offset `skip` on.
+    fn tail(&self, skip: usize) -> Vec<u8> {
+        let (a, b) = self.buf.as_slices();
+        let mut v = Vec::with_capacity(self.buf.len() - skip);
+        if skip < a.len() {
+            v.extend_from_slice(&a[skip..]);
+            v.extend_from_slice(b);
+        } else {
+            v.extend_from_slice(&b[skip - a.len()..]);
+        }
+        v
     }
 }
 
@@ -533,6 +614,65 @@ mod tests {
         let t = Instant::now();
         gate.wait(FLOW_HIGH, FLOW_LOW, Duration::from_secs(30), &abort);
         assert!(t.elapsed() < Duration::from_millis(500));
+    }
+
+    /// A scrollback capped at 8 bytes that has seen `0..n` as bytes (so the byte at position `p` is `p as u8`).
+    fn counted(n: u8) -> Scrollback {
+        let mut sb = Scrollback::default();
+        for chunk in (0..n).collect::<Vec<u8>>().chunks(3) {
+            sb.push(chunk, 8);
+        }
+        sb
+    }
+
+    #[test]
+    fn scrollback_counts_every_byte_and_keeps_only_the_tail() {
+        let mut sb = Scrollback::default();
+        assert!(sb.is_empty());
+        assert_eq!((sb.total(), sb.len()), (0, 0));
+        sb.push(b"abcde", 8);
+        sb.push(b"fghij", 8);
+        sb.push(b"klmno", 8);
+        assert_eq!(sb.total(), 15);
+        assert_eq!(sb.len(), 8);
+        assert!(!sb.is_empty());
+        assert_eq!(sb.snapshot(), b"hijklmno");
+        // One chunk larger than the cap keeps its own tail.
+        sb.push(b"0123456789", 8);
+        assert_eq!((sb.total(), sb.snapshot()), (25, b"23456789".to_vec()));
+    }
+
+    #[test]
+    fn replay_without_a_position_is_a_snapshot() {
+        let sb = counted(20);
+        assert_eq!(sb.replay(None), Replay { bytes: (12..20).collect(), start: 12, delta: false });
+        let empty = Scrollback::default();
+        assert_eq!(empty.replay(None), Replay { bytes: Vec::new(), start: 0, delta: false });
+    }
+
+    #[test]
+    fn replay_from_a_held_position_is_exactly_the_rest() {
+        let sb = counted(20);
+        for p in 12..=20u64 {
+            assert_eq!(sb.replay(Some(p)), Replay { bytes: (p as u8..20).collect(), start: p, delta: true }, "from {p}");
+        }
+        assert!(sb.replay(Some(20)).bytes.is_empty());
+        // Nothing produced yet: position 0 is the whole (empty) stream.
+        assert_eq!(Scrollback::default().replay(Some(0)), Replay { bytes: Vec::new(), start: 0, delta: true });
+    }
+
+    #[test]
+    fn replay_from_a_trimmed_position_is_a_snapshot() {
+        let sb = counted(20);
+        assert_eq!(sb.replay(Some(11)), sb.replay(None));
+        assert_eq!(sb.replay(Some(0)), sb.replay(None));
+    }
+
+    #[test]
+    fn replay_from_beyond_the_stream_is_a_snapshot() {
+        let sb = counted(20);
+        assert_eq!(sb.replay(Some(21)), sb.replay(None));
+        assert_eq!(sb.replay(Some(u64::MAX)), sb.replay(None));
     }
 
     #[test]

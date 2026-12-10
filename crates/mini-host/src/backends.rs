@@ -49,6 +49,18 @@ pub trait PtyFlow: Send + Sync {
     fn ack(&self, bytes: u64);
 }
 
+/// Where a replay starts in the session's output and whether it continues what the client already has.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PtyResume {
+    /// Stream position of the replay's first byte: how many bytes the session produced before it.
+    pub start: u64,
+    /// `true`: the replay continues exactly from the position the client named. `false`: a snapshot.
+    pub delta: bool,
+}
+
+/// What [`PtyApi::attach_from`] returns: the attachment, the flow-control handle and where the replay starts.
+pub type PtyAttachmentFrom = (PtyAttachment, Option<Box<dyn PtyFlow>>, Option<PtyResume>);
+
 /// Attach to a running PTY session (spawned through the `host.pty` capability).
 pub trait PtyApi: Send + Sync {
     fn attach(&self, id: &str) -> Option<PtyAttachment>;
@@ -57,6 +69,12 @@ pub trait PtyApi: Send + Sync {
     /// and clients are then never asked to acknowledge).
     fn attach_flow(&self, id: &str) -> Option<(PtyAttachment, Option<Box<dyn PtyFlow>>)> {
         self.attach(id).map(|a| (a, None))
+    }
+
+    /// [`PtyApi::attach_flow`] for a client that may name the position it reached. Backends without positions
+    /// return `None` for the third value, and the client is then never told it can resume.
+    fn attach_from(&self, id: &str, _after: Option<u64>) -> Option<PtyAttachmentFrom> {
+        self.attach_flow(id).map(|(a, f)| (a, f, None))
     }
 
     /// `Some(code)` once the session has ended (`Some(None)`: no code known); `None` while it runs or is unknown.
