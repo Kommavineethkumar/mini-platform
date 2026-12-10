@@ -1,9 +1,11 @@
 //! Discord bot, direct messages only: REST v10 over `reqwest` (`/users/@me`, `/gateway/bot`,
-//! `/channels/{id}/messages`, `/channels/{id}/typing`, a message's `reactions`) and the Gateway v10 WebSocket (JSON) over
-//! `tokio-tungstenite` for what arrives.
+//! `/channels/{id}/messages`, `/channels/{id}/typing`, a message's `reactions`, one message for its files) and
+//! the Gateway v10 WebSocket (JSON) over `tokio-tungstenite` for what arrives.
 //!
 //! The token goes in the `Authorization` header and in the gateway's Identify and Resume payloads, never in
 //! a URL. Every error built here drops the request URL and redacts the token from anything the server said.
+//! A file is downloaded from Discord's CDN at a signed address, which is a key to the file: it is asked for
+//! afresh for each download, sent without the token, and kept out of every error.
 //!
 //! # The socket and `poll`
 //!
@@ -66,6 +68,8 @@ const MAX_BUFFERED: usize = 1000;
 const DISCORD_EPOCH_MS: i64 = 1_420_070_400_000;
 /// The channel type of a direct message between two users.
 const CHANNEL_DM: i64 = 1;
+/// The hosts Discord serves attachments from. A file is downloaded from nowhere else.
+const FILE_HOSTS: &[&str] = &["cdn.discordapp.com", "media.discordapp.net"];
 
 /// The waits, so tests can shorten them.
 #[derive(Clone, Copy)]
@@ -80,6 +84,9 @@ pub struct Discord {
     /// from the cursor must be Discord's.
     any_gateway: bool,
     timing: Timing,
+    /// One more origin (`http://127.0.0.1:<port>`) a file may be downloaded from (tests). Otherwise only
+    /// [`FILE_HOSTS`], over `https`.
+    files_at: Option<String>,
     /// The gateway connection of the session in progress, and the token it signed in with.
     gateway: Mutex<Option<Gateway>>,
 }
@@ -112,6 +119,7 @@ impl Discord {
             rest: Rest { http, base: base.trim_end_matches('/').to_owned() },
             any_gateway,
             timing: Timing { poll_wait: POLL_WAIT, handshake: HANDSHAKE },
+            files_at: None,
             gateway: Mutex::new(None),
         }
     }
@@ -238,6 +246,39 @@ impl ChannelAdapter for Discord {
         })
     }
 
+    /// Reads the message again for a fresh signed address of the file, then downloads it from Discord's CDN.
+    /// The size is checked against `max_bytes` three times: as it came with the message, as Discord declares
+    /// it now, and as the bytes arrive.
+    fn fetch<'a>(&'a self, token: &'a str, attachment: &'a Attachment, max_bytes: u64) -> BoxFut<'a, Vec<u8>> {
+        Box::pin(async move {
+            if attachment.size.is_some_and(|size| size > max_bytes) {
+                return Err(too_large(max_bytes));
+            }
+            // `<channel>:<message>:<attachment>`, as `inbound` wrote it.
+            let not_an_id = || ChannelError::Transient("not a Discord file id".into());
+            let mut ids = attachment.id.split(':').map(|id| channel(id).map_err(|_| not_an_id()));
+            let (Some(channel_id), Some(message_id), Some(file_id), None) = (ids.next(), ids.next(), ids.next(), ids.next()) else {
+                return Err(not_an_id());
+            };
+            let (channel_id, message_id, file_id) = (channel_id?, message_id?, file_id?);
+            let path = ["channels", channel_id, "messages", message_id];
+            let stored: Stored = decode(self.rest.call(token, "file lookup", reqwest::Method::GET, &path, None).await?, "file lookup")?;
+            let file = stored
+                .attachments
+                .into_iter()
+                .find(|file| file.id == file_id)
+                .ok_or_else(|| ChannelError::Transient("the Discord message has no such file".into()))?;
+            if file.size.is_some_and(|size| size > max_bytes) {
+                return Err(too_large(max_bytes));
+            }
+            let url = file
+                .url
+                .and_then(|url| file_url(&url, self.files_at.as_deref()))
+                .ok_or_else(|| ChannelError::Transient("Discord gave an unusable address for the file".into()))?;
+            self.rest.download(url, max_bytes).await
+        })
+    }
+
     /// Aborts the gateway task, which drops the socket. Nothing here waits.
     fn session_ended(&self) {
         drop(lock(&self.gateway).take());
@@ -251,6 +292,21 @@ fn channel(chat_id: &str) -> Result<&str, ChannelError> {
     } else {
         Err(ChannelError::Transient("not a Discord channel id".into()))
     }
+}
+
+fn too_large(max_bytes: u64) -> ChannelError {
+    ChannelError::Transient(format!("the Discord file is larger than {max_bytes} bytes"))
+}
+
+/// The address to download a file from, if `url` is one Discord serves files at: `https`, a host in
+/// [`FILE_HOSTS`], the default port, and no user or password. `also` is one more origin allowed (tests).
+fn file_url(url: &str, also: Option<&str>) -> Option<reqwest::Url> {
+    let url = reqwest::Url::parse(url).ok()?;
+    if !url.username().is_empty() || url.password().is_some() {
+        return None;
+    }
+    let discords = url.scheme() == "https" && url.port().is_none() && url.host_str().is_some_and(|host| FILE_HOSTS.contains(&host));
+    (discords || also.is_some_and(|origin| url.origin().ascii_serialization() == origin)).then_some(url)
 }
 
 fn redact(text: &str, token: &str) -> String {
@@ -316,6 +372,33 @@ impl Rest {
                 ChannelError::Transient(redact(&format!("Discord {what} failed (HTTP {code}): {detail}"), token))
             }
         })
+    }
+
+    /// Download `url`, which [`file_url`] has passed, refusing a body longer than `max_bytes`: on its
+    /// declared length before any of it is read, and again as it is read.
+    ///
+    /// The address is signed and the signature is what lets it be read, so the bot token is not sent, a
+    /// redirect is not followed, and every error here is made without the address and without anything
+    /// the server answered.
+    async fn download(&self, url: reqwest::Url, max_bytes: u64) -> Result<Vec<u8>, ChannelError> {
+        let http = self.http.as_ref().ok_or_else(|| ChannelError::Transient("HTTP client unavailable".into()))?;
+        let failed = |error: reqwest::Error| ChannelError::Transient(format!("Discord file download failed: {}", error.without_url()));
+        let mut response = http.get(url).send().await.map_err(failed)?;
+        let status = response.status();
+        if !status.is_success() {
+            return Err(ChannelError::Transient(format!("Discord file download failed (HTTP {})", status.as_u16())));
+        }
+        if response.content_length().is_some_and(|length| length > max_bytes) {
+            return Err(too_large(max_bytes));
+        }
+        let mut bytes = Vec::new();
+        while let Some(chunk) = response.chunk().await.map_err(failed)? {
+            if (bytes.len() as u64).saturating_add(chunk.len() as u64) > max_bytes {
+                return Err(too_large(max_bytes));
+            }
+            bytes.extend_from_slice(&chunk);
+        }
+        Ok(bytes)
     }
 }
 
@@ -745,6 +828,21 @@ struct File {
     size: Option<u64>,
 }
 
+/// A message read back for one of its files.
+#[derive(Deserialize)]
+struct Stored {
+    #[serde(default)]
+    attachments: Vec<StoredFile>,
+}
+
+/// An attachment of a message read back: which it is, how long, and where it can be downloaded for now.
+#[derive(Deserialize)]
+struct StoredFile {
+    id: String,
+    size: Option<u64>,
+    url: Option<String>,
+}
+
 #[derive(Deserialize)]
 struct Author {
     id: String,
@@ -759,7 +857,7 @@ mod tests {
     use super::super::adapter::{AttachmentKind, CredentialField};
     use super::*;
     use axum::{
-        body::Bytes,
+        body::{Body, Bytes},
         extract::State,
         http::{HeaderMap, Method, StatusCode, Uri},
         response::{IntoResponse, Response},
@@ -787,11 +885,30 @@ mod tests {
     /// The route, the `Authorization` header and the body.
     type Call = (String, Option<String>, Value);
 
-    /// A stand-in REST API: a canned reply per `"METHOD /path"`, and a record of every call.
+    /// A stand-in REST API: a canned reply per `"METHOD /path"`, and a record of every call. It is the
+    /// stand-in CDN too: anything under `/attachments/` is a file.
     #[derive(Clone, Default)]
     struct Api {
         replies: Arc<Mutex<HashMap<String, Canned>>>,
         calls: Arc<Mutex<Vec<Call>>>,
+        /// What a download answers, and the address and `Authorization` header of every download asked for.
+        download: Arc<Mutex<Download>>,
+        downloads: Arc<Mutex<Vec<(String, Option<String>)>>>,
+    }
+
+    /// What `GET /attachments/...` answers.
+    #[derive(Clone, Default)]
+    enum Download {
+        #[default]
+        Missing,
+        /// The bytes, with their length declared.
+        Whole(Vec<u8>),
+        /// No length declared, and no end: the same chunk for as long as anyone reads.
+        Endless,
+        /// A failure whose body repeats the address it was asked for, signature and all.
+        Failing,
+        /// A redirect to this address.
+        Elsewhere(String),
     }
 
     impl Api {
@@ -824,6 +941,22 @@ mod tests {
             assert!(!uri.to_string().contains(TOKEN), "the token is in a URL");
             let route = format!("{method} {}", uri.path().trim_start_matches("/api/v10"));
             let authorization = headers.get("authorization").and_then(|v| v.to_str().ok()).map(str::to_owned);
+            if uri.path().starts_with("/attachments/") {
+                api.downloads.lock().unwrap().push((uri.to_string(), authorization));
+                let answer = api.download.lock().unwrap().clone();
+                let response = Response::builder();
+                let (response, body) = match answer {
+                    Download::Missing => (response.status(404), Body::empty()),
+                    Download::Whole(bytes) => (response.status(200), Body::from(bytes)),
+                    Download::Endless => {
+                        let chunk = Ok::<_, std::convert::Infallible>(Bytes::from(vec![7u8; 64 * 1024]));
+                        (response.status(200), Body::from_stream(futures_util::stream::repeat(chunk)))
+                    }
+                    Download::Failing => (response.status(500), Body::from(format!("cannot serve {uri}"))),
+                    Download::Elsewhere(to) => (response.status(302).header("location", to), Body::empty()),
+                };
+                return response.body(body).unwrap();
+            }
             let sent = serde_json::from_slice(&body).unwrap_or(Value::Null);
             api.calls.lock().unwrap().push((route.clone(), authorization, sent));
             let (status, reply, retry_after) =
@@ -981,6 +1114,8 @@ mod tests {
         discord: Discord,
         /// Stop the gateway answering heartbeats.
         quiet: Arc<AtomicBool>,
+        /// Where the stand-in API listens, which is the one place the adapter may download files from.
+        origin: String,
     }
 
     impl Fake {
@@ -1000,11 +1135,12 @@ mod tests {
             api.reply("GET /gateway/bot", 200, json!({ "url": ws, "shards": 1 }));
             let app = Router::new().fallback(Api::handle).with_state(api.clone());
             let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-            let base = format!("http://{}/api/v10", listener.local_addr().unwrap());
+            let origin = format!("http://{}", listener.local_addr().unwrap());
             tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
-            let mut discord = Discord::with_base(&base);
+            let mut discord = Discord::with_base(&format!("{origin}/api/v10"));
             discord.timing.poll_wait = Duration::from_millis(50);
-            Fake { api, sockets: Sockets { found, ws }, discord, quiet }
+            discord.files_at = Some(origin.clone());
+            Fake { api, sockets: Sockets { found, ws }, discord, quiet, origin }
         }
     }
 
@@ -1537,6 +1673,186 @@ mod tests {
         let batch = until(&discord, TOKEN, None).await;
         assert_eq!(ids(&batch), ["933"]);
         assert!(batch.messages[0].attachments.is_empty());
+    }
+
+    /// Reading the message a file came with.
+    const LOOKUP: &str = "GET /channels/500/messages/920";
+    /// What follows the origin in the signed address of the file `1001`.
+    const SIGNED: &str = "/attachments/500/1001/cat.png?ex=66&is=65&hm=abcdef";
+    const TOO_LARGE: &str = "the Discord file is larger than 1024 bytes";
+
+    fn image(id: &str, size: Option<u64>) -> Attachment {
+        Attachment { kind: AttachmentKind::Image, size, id: id.into(), ..Default::default() }
+    }
+
+    /// The message `920` as Discord returns it: two files, the second being `1001`, at `url`.
+    fn stored(url: &str, size: Option<u64>) -> Value {
+        let other = "https://cdn.discordapp.com/attachments/500/1000/notes.txt?ex=1&is=2&hm=3";
+        json!({ "id": "920", "channel_id": "500", "content": "what is this?", "attachments": [
+            { "id": "1000", "filename": "notes.txt", "size": 1, "url": other, "proxy_url": other },
+            { "id": "1001", "filename": "cat.png", "content_type": "image/png", "size": size, "url": url, "proxy_url": url },
+        ] })
+    }
+
+    /// Neither the token nor any part of a file's signed address.
+    fn secret_free(error: &ChannelError) {
+        for rendered in [error.to_string(), format!("{error:?}")] {
+            assert!(!rendered.contains(TOKEN) && !rendered.contains("Gh-secret"), "{rendered}");
+            assert!(!rendered.contains("attachments") && !rendered.contains("hm=") && !rendered.contains("127.0.0.1"), "{rendered}");
+        }
+    }
+
+    #[tokio::test]
+    async fn fetch_reads_the_message_again_and_downloads_the_file_of_that_id() {
+        let fake = Fake::start().await;
+        fake.api.reply(LOOKUP, 200, stored(&format!("{}{SIGNED}", fake.origin), Some(5)));
+        *fake.api.download.lock().unwrap() = Download::Whole(b"hello".to_vec());
+        assert_eq!(fake.discord.fetch(TOKEN, &image("500:920:1001", Some(5)), 5).await.unwrap(), b"hello");
+        // The message is read with the bot token; the file is read with its signed address and no token.
+        assert_eq!(fake.api.body(LOOKUP), Value::Null);
+        assert_eq!(*fake.api.downloads.lock().unwrap(), [(SIGNED.to_owned(), None)]);
+    }
+
+    #[tokio::test]
+    async fn a_file_declared_larger_than_the_cap_is_refused_before_anything_is_asked() {
+        let fake = Fake::start().await;
+        let error = fake.discord.fetch(TOKEN, &image("500:920:1001", Some(1025)), 1024).await.unwrap_err();
+        assert_eq!(error, ChannelError::Transient(TOO_LARGE.into()));
+        assert!(fake.api.calls.lock().unwrap().is_empty() && fake.api.downloads.lock().unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_file_discord_says_is_larger_than_the_cap_is_not_downloaded() {
+        let fake = Fake::start().await;
+        fake.api.reply(LOOKUP, 200, stored(&format!("{}{SIGNED}", fake.origin), Some(1025)));
+        *fake.api.download.lock().unwrap() = Download::Whole(vec![0; 1025]);
+        // What came with the message said nothing about the size, or said less than the truth.
+        for said in [None, Some(10)] {
+            let error = fake.discord.fetch(TOKEN, &image("500:920:1001", said), 1024).await.unwrap_err();
+            assert_eq!(error, ChannelError::Transient(TOO_LARGE.into()));
+        }
+        assert!(fake.api.downloads.lock().unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_download_longer_than_the_cap_is_refused_without_reading_it_all() {
+        let fake = Fake::start().await;
+        // Discord declares five bytes, or nothing; the file is longer.
+        for declared in [Some(5), None] {
+            fake.api.reply(LOOKUP, 200, stored(&format!("{}{SIGNED}", fake.origin), declared));
+            // The length is in the headers, and is over the cap: refused on the headers.
+            *fake.api.download.lock().unwrap() = Download::Whole(vec![0; 1025]);
+            let error = fake.discord.fetch(TOKEN, &image("500:920:1001", declared), 1024).await.unwrap_err();
+            assert_eq!(error, ChannelError::Transient(TOO_LARGE.into()));
+            // No length in the headers and the body never ends: reading stops once it passes the cap.
+            *fake.api.download.lock().unwrap() = Download::Endless;
+            let error = timeout(LONG, fake.discord.fetch(TOKEN, &image("500:920:1001", declared), 100_000)).await.unwrap().unwrap_err();
+            assert_eq!(error, ChannelError::Transient("the Discord file is larger than 100000 bytes".into()));
+        }
+        // Exactly the cap is allowed.
+        *fake.api.download.lock().unwrap() = Download::Whole(vec![1; 1024]);
+        assert_eq!(fake.discord.fetch(TOKEN, &image("500:920:1001", None), 1024).await.unwrap().len(), 1024);
+    }
+
+    #[tokio::test]
+    async fn a_file_is_downloaded_only_over_https_from_discords_own_hosts() {
+        let fake = Fake::start().await;
+        *fake.api.download.lock().unwrap() = Download::Whole(b"x".to_vec());
+        let other_port = format!("http://127.0.0.1:1{SIGNED}");
+        let other_scheme = fake.origin.replace("http://", "https://") + SIGNED;
+        for url in [
+            "https://evil.example/attachments/500/1001/cat.png",
+            "http://cdn.discordapp.com/attachments/500/1001/cat.png",
+            "https://cdn.discordapp.com.evil.example/attachments/500/1001/cat.png",
+            "https://evil.example/cdn.discordapp.com/cat.png",
+            "https://user:pw@cdn.discordapp.com/attachments/500/1001/cat.png",
+            "https://cdn.discordapp.com:8443/attachments/500/1001/cat.png",
+            "ftp://cdn.discordapp.com/attachments/500/1001/cat.png",
+            "file:///etc/passwd",
+            "/attachments/500/1001/cat.png",
+            "not a url",
+            "",
+            other_port.as_str(),
+            other_scheme.as_str(),
+        ] {
+            fake.api.reply(LOOKUP, 200, stored(url, None));
+            let error = fake.discord.fetch(TOKEN, &image("500:920:1001", None), 1024).await.unwrap_err();
+            assert_eq!(error, ChannelError::Transient("Discord gave an unusable address for the file".into()), "{url}");
+        }
+        // No address at all.
+        fake.api.reply(LOOKUP, 200, json!({ "id": "920", "attachments": [{ "id": "1001", "filename": "cat.png" }] }));
+        assert!(fake.discord.fetch(TOKEN, &image("500:920:1001", None), 1024).await.is_err());
+        assert!(fake.api.downloads.lock().unwrap().is_empty());
+        // Discord's own are taken, and the adapter Mini ships takes nothing else.
+        for url in ["https://cdn.discordapp.com/attachments/500/1001/cat.png?ex=66&is=65&hm=abcdef", "https://media.discordapp.net/attachments/500/1001/cat.png"] {
+            assert_eq!(file_url(url, None).map(String::from).as_deref(), Some(url));
+        }
+        assert!(Discord::new().files_at.is_none());
+        assert!(file_url(&format!("{}{SIGNED}", fake.origin), None).is_none());
+    }
+
+    #[tokio::test]
+    async fn a_download_that_redirects_is_not_followed() {
+        let fake = Fake::start().await;
+        fake.api.reply(LOOKUP, 200, stored(&format!("{}{SIGNED}", fake.origin), None));
+        *fake.api.download.lock().unwrap() = Download::Elsewhere(format!("{}/attachments/elsewhere", fake.origin));
+        let error = fake.discord.fetch(TOKEN, &image("500:920:1001", None), 1024).await.unwrap_err();
+        assert_eq!(error, ChannelError::Transient("Discord file download failed (HTTP 302)".into()));
+        assert_eq!(fake.api.downloads.lock().unwrap().len(), 1);
+    }
+
+    #[tokio::test]
+    async fn a_file_that_is_not_there_is_a_clear_error() {
+        let fake = Fake::start().await;
+        // Not the id of a file: nothing is asked.
+        for id in ["", "1001", "500:920", "500:920:1001:1", "500:920:x", "../../users/@me:920:1001", "500::1001", "500:920:", "500/920/1001"] {
+            let error = fake.discord.fetch(TOKEN, &image(id, None), 1024).await.unwrap_err();
+            assert_eq!(error, ChannelError::Transient("not a Discord file id".into()), "{id}");
+        }
+        assert!(fake.api.calls.lock().unwrap().is_empty());
+        // The message is gone.
+        fake.api.reply(LOOKUP, 404, json!({ "message": "Unknown Message", "code": 10008 }));
+        let error = fake.discord.fetch(TOKEN, &image("500:920:1001", None), 1024).await.unwrap_err();
+        assert_eq!(error, ChannelError::Transient("Discord file lookup failed (HTTP 404): Unknown Message".into()));
+        // The message is there and the file is not one of its files.
+        fake.api.reply(LOOKUP, 200, stored(&format!("{}{SIGNED}", fake.origin), None));
+        let error = fake.discord.fetch(TOKEN, &image("500:920:7777", None), 1024).await.unwrap_err();
+        assert_eq!(error, ChannelError::Transient("the Discord message has no such file".into()));
+        // Not a message at all.
+        fake.api.reply(LOOKUP, 200, json!({ "attachments": "none" }));
+        let error = fake.discord.fetch(TOKEN, &image("500:920:1001", None), 1024).await.unwrap_err();
+        assert_eq!(error, ChannelError::Transient("Discord file lookup returned an unexpected result".into()));
+        assert!(fake.api.downloads.lock().unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn neither_the_token_nor_a_signed_address_is_in_a_fetch_error() {
+        let mut fake = Fake::start().await;
+        let file = image("500:920:1001", None);
+        // A refused lookup that repeats the token; and a refused token.
+        fake.api.reply(LOOKUP, 403, json!({ "message": format!("Missing Access for Bot {TOKEN}"), "code": 50001 }));
+        let error = fake.discord.fetch(TOKEN, &file, 1024).await.unwrap_err();
+        assert_eq!(error, ChannelError::Transient("Discord file lookup failed (HTTP 403): Missing Access for Bot [token]".into()));
+        fake.api.reply(LOOKUP, 401, json!({ "message": "401: Unauthorized", "code": 0 }));
+        assert_eq!(fake.discord.fetch(TOKEN, &file, 1024).await, Err(ChannelError::Unauthorized));
+        // A download that fails, with a body that repeats the address; one that is not there; one too large.
+        fake.api.reply(LOOKUP, 200, stored(&format!("{}{SIGNED}", fake.origin), None));
+        for (answer, cap) in [(Download::Failing, 1024), (Download::Missing, 1024), (Download::Endless, 10)] {
+            *fake.api.download.lock().unwrap() = answer;
+            let error = fake.discord.fetch(TOKEN, &file, cap).await.unwrap_err();
+            assert!(matches!(error, ChannelError::Transient(_)), "{error:?}");
+            secret_free(&error);
+        }
+        // Nothing listening where the file is: the error `reqwest` makes names the address, which is dropped.
+        let port = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+        let nowhere = format!("http://127.0.0.1:{port}");
+        fake.api.reply(LOOKUP, 200, stored(&format!("{nowhere}{SIGNED}"), None));
+        fake.discord.files_at = Some(nowhere.clone());
+        let before = fake.api.downloads.lock().unwrap().len();
+        secret_free(&fake.discord.fetch(TOKEN, &file, 1024).await.unwrap_err());
+        assert_eq!(fake.api.downloads.lock().unwrap().len(), before);
+        // Nothing listening at all.
+        secret_free(&Discord::with_base(&format!("{nowhere}/api/v10")).fetch(TOKEN, &file, 1024).await.unwrap_err());
     }
 
     #[tokio::test]
