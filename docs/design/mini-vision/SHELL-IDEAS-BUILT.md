@@ -3464,3 +3464,51 @@ Same switch (`labs.baton`), still off by default; the Agent may do nothing new, 
   nothing extra and reads as New tab; making it open a blank tab too would change a fresh profile's first start, so it is
   left. The mock's New tab line ("A search field and the next few things you might do") belongs to ACC-23's start page,
   not built here. Not looked at in a running Mini window.
+
+## Flow SRC-10: Clipboard history, the safe parts (`command.html#flow=SRC-10`; on by default, no Labs entry)
+
+- Found on main: the desktop host keeps the last 50 text copies in memory (polled only while Mini is in front or the
+  palette is shown) and pushes them to the palette and the main window; the Clipboard scope lists them, Enter copies the
+  text again, and Clear Clipboard History (scope button, detail button, system command) clears the history and the
+  pasteboard. Nothing was ever left out, and there was no way to turn the history off.
+- Built, keep secrets out: every push goes through `parseClipboard`, which drops a copy the desktop marks as concealed or
+  transient (`concealed`, `transient`, or pasteboard `types` such as `org.nspasteboard.ConcealedType`) and a copy that a
+  conservative check reads as a secret: a one-time code (4 to 8 digits, or "123 456") in a short text beside a code cue
+  ("verification code", "OTP", "your code is", "PIN"), a private key block (PEM, OpenSSH, PGP, PuTTY), a token of a known
+  shape (GitHub, GitLab, Slack, AWS key id, Google API key, Stripe, Anthropic, OpenAI, npm, SendGrid, a signed JWT, a
+  Bearer header), a password or secret written as `name: value` / `NAME=value` with a digit in the value (or a long one),
+  and a web address carrying a password. Ordinary text, short numbers, sentences about passwords and type annotations
+  (`token: string`) are kept. Nothing filtered is logged or stored: only how many copies of the latest push were left out
+  is counted, in memory, and the Clipboard scope says "2 copies that looked like passwords, codes or keys were not kept."
+  The desktop sends no concealed mark today, so on this build the text check is what works; a password that looks like an
+  ordinary word is still kept, and Settings says so.
+- Built, Keep clipboard history: Settings › Privacy and data › Clipboard history (desktop app only) has the switch (on,
+  as Mini has always behaved) and Clear history. Off clears the history and what is copied now (the host's existing
+  `clipboard.clear`) and drops every later push, in the main window and the floating palette; on again saves the moment,
+  and copies made before it (which the host kept in memory while off) are never shown. The choice is the core setting
+  `clipboardHistory` (`{ keep, from }`); a window lists nothing until it has read it, so an Off never flashes copies. The
+  main window reads it at start and on `settings.changed`; the floating palette reads it afresh (past the settings cache)
+  each time it is shown. With it off the Clipboard scope says "Clipboard history is off" with Turn on, as the mock has it
+  (the mock's opt-in is kept as an on-by-default switch, per BUILD.md). Settings search finds "Keep clipboard history",
+  "Clear clipboard history", "Clipboard" and "Pasteboard".
+- On by default: what was built fully works in the shell, needs nothing from the Rust host (it uses the pushes and the
+  `clipboard.clear` message that were already there), sends nothing off the device and gives the agent nothing new; it
+  only shows less than before.
+- Code: ui/shell/src/state/clipKeep.ts (`secretReason`, `markedConcealed`, `keepable`, `parseClipKeep`, `heldLine`),
+  state/desktopBridge.ts (`parseClipboard`, `clipboardKeep`, `clipboardHeld`, `shownClipboard`, `applyClipboardKeep`),
+  state/clipKeepStore.ts (`loadClipKeep`, `wireClipKeep`, `setKeepClipboard`), frame/Frame.tsx (wire),
+  frame/Palette.tsx (the off banner, the left-out line), frame/palette.css (`.pal-clip-held`),
+  pages/settings/PrivacyClipboard.tsx, pages/settings/Privacy.tsx, pages/settings/search.ts.
+- Tests: ui/shell/src/state/clipKeep.test.ts (what is and is not a secret, the mark, the choice, the line),
+  state/clipKeepStore.test.ts (read, offline, fresh read, `settings.changed`, off clears and saves, on starts from now, a
+  failed save, a read in flight), state/desktopBridge.test.ts (left out and counted, nothing shown until read, off, on
+  again, Clear and lock), frame/palette.clipboard.ui.test.ts (rows and the left-out line, off with Turn on, read afresh on
+  show), pages/settings/privacyClipboard.ui.test.ts (desktop only, switch, off, Clear), pages/settings/search.test.ts.
+- Left: Enter still copies rather than pastes into the front app, and copies are watched only while Mini is in front;
+  both need the Rust host. The host itself still reads every copy and keeps the last 50 in its memory (cleared on lock and
+  Clear) even when they are filtered or the switch is off; the shell only never shows or keeps them. A host-side change
+  would read the pasteboard's concealed and transient types (and skip them before storing), stop polling while the switch
+  is off, and offer a clear that leaves what is copied now in place (today turning the switch off empties the pasteboard
+  too, as Clear does). Copies from Mini's own Vault go through the system clipboard with no mark the shell can see, so a
+  Vault password is kept unless it looks like a secret; the Vault telling the shell, or the host marking its copies, is
+  left. BUILD.md's row still says Partial (that file is generated). Not looked at in a running Mini window.
