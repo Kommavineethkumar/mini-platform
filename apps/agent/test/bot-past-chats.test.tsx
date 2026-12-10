@@ -325,7 +325,7 @@ it("retries a failed archived Bot chat read once even with two rapid clicks", as
   await click(labelled(`Read ${QUESTION}`));
   const reader = () => document.querySelector<HTMLElement>(`[role="dialog"][aria-label="Past chat: ${QUESTION}"]`);
   await vi.waitFor(() => expect(reader()?.querySelector('[role="alert"]')?.textContent).toContain("storage offline"));
-  const retry = button("Retry", reader() ?? undefined)!;
+  const retry = button("Retry", reader() ?? undefined) as HTMLElement;
   await act(() => { retry.click(); retry.click(); });
   expect(reader()?.textContent).toContain("Loading…");
   await act(async () => { finish(); await pending; });
