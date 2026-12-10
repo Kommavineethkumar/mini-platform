@@ -303,7 +303,7 @@ describe("a top-bar action button's press, while recording", () => {
     expect(root.textContent).toMatch(/asks you again before this step every time it runs/);
     invoked = [];
     expect(await saveDraft()).toBe(true);
-    const saved = validateRecipe((invoked[0]?.input as { recipe: unknown }).recipe);
+    const saved = validateRecipe((invoked[0]?.input as { recipe: unknown } | undefined)?.recipe);
     expect(saved.steps).toEqual([{ label: "Tidy the list", action: "notes.tidy.v1", input: { list: "Groceries" }, ask: true }]);
   });
 });

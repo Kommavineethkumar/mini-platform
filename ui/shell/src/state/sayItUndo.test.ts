@@ -10,14 +10,14 @@ import {
 } from "./sayItUndo";
 
 const NOTES = { appId: "dev.mini.notes", appName: "Notes" };
+const CREATE = { ...NOTES, id: "notes.create.v1", title: "Create a note", sideEffect: "local" as const };
 const CATALOG = [
-  { ...NOTES, id: "notes.create.v1", title: "Create a note", sideEffect: "local" as const },
+  CREATE,
   { ...NOTES, id: "notes.revisions.restore.v1", title: "Restore an earlier version", sideEffect: "local" as const },
   { ...NOTES, id: "notes.trash.v1", title: "Move a note to Trash", sideEffect: "local" as const },
   { ...NOTES, id: "notes.purge.v1", title: "Purge", sideEffect: "destructive" as const },
   { appId: "dev.mini.mail", appName: "Mail", id: "mail.restore.v1", title: "Restore", sideEffect: "local" as const },
 ];
-const CREATE = CATALOG[0]!;
 const T0 = Date.UTC(2026, 11, 10, 9, 0);
 
 describe("what a step Say it ran can be taken back by", () => {

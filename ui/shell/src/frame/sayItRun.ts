@@ -66,7 +66,7 @@ const deskIds = (): string[] => layout.peek().items.map((i) => i.id);
  * Run one step. For a step that ran, what it left behind for Undo (a promise, since an action's answer comes later); nothing for a
  * review or a draft, where nothing ran from Say it.
  */
-export function runStep(step: SayStep): void | Promise<readonly SayRan[] | null> {
+export function runStep(step: SayStep): Promise<readonly SayRan[] | null> | undefined {
   switch (step.kind) {
     case "command": {
       const title = commandList?.paletteCommands().find((c) => c.name === step.name)?.title ?? step.name;

@@ -57,13 +57,13 @@ export interface SayDeps {
    * Run the step. What it ran, each with its reverse or why it has none, once known (nothing for a step that only opened a review
    * or a draft, or that did not run): kept for Undo.
    */
-  run(step: SayStep): void | Promise<readonly SayRan[] | null>;
+  run(step: SayStep): Promise<readonly SayRan[] | null> | undefined;
   /** Run one reverse (the host's ordinary path for an action). Null when it was done, else why it stopped. */
   undo?(r: SayReverse): Promise<string | null>;
   announce(text: string): void;
   now?(): number;
 }
-const noDeps: SayDeps = { catalog: () => ({ apps: [], panes: [], commands: [], actions: [], focus: false, agent: false }), tellVoice: () => false, run: () => {}, announce: () => {} };
+const noDeps: SayDeps = { catalog: () => ({ apps: [], panes: [], commands: [], actions: [], focus: false, agent: false }), tellVoice: () => false, run: () => undefined, announce: () => {} };
 const now = () => (deps.now ? deps.now() : Date.now());
 /** The clock Say it's Undo is judged by (the bar's "for N more minutes"). */
 export const sayNow = (): number => now();

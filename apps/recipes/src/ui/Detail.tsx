@@ -65,7 +65,7 @@ export function Detail({ recipe, presetInputs, installed, onClose, onEdit, onRou
     running.current = true;
     setBusy(true);
     try {
-      const out = await api.run(recipe.id, reviewed, backgroundChoice.current, confirmed ?? []);
+      const out = confirmed?.length ? await api.run(recipe.id, reviewed, backgroundChoice.current, confirmed) : await api.run(recipe.id, reviewed, backgroundChoice.current);
       setResult(out);
       if (out.handoff) { handOff(out); mini.ui.toast("Sent to the agent"); }
       else if (out.status === "ok") mini.ui.toast(`${recipe.title}: ${out.summary}`);
@@ -119,8 +119,8 @@ export function Detail({ recipe, presetInputs, installed, onClose, onEdit, onRou
       )}
 
       {askOpen && (
-        <div class="rc-ask" role="group" aria-labelledby="rc-ask-h">
-          <div class="lbl" id="rc-ask-h">{asking.length === 1 ? "This step asks you first" : "These steps ask you first"}</div>
+        <fieldset class="rc-ask">
+          <legend class="lbl">{asking.length === 1 ? "This step asks you first" : "These steps ask you first"}</legend>
           <ul>{asking.map((i) => <li key={i}>Step {i + 1}: {recipe.steps[i]?.label ?? recipe.steps[i]?.action}</li>)}</ul>
           <div class="rc-sub">You confirmed {asking.length === 1 ? "it" : "them"} when you did {asking.length === 1 ? "it" : "them"}, so the recipe asks again each run. Run without {asking.length === 1 ? "it" : "them"} and {asking.length === 1 ? "it is" : "they are"} skipped.</div>
           <div style={{ display: "flex", gap: "var(--sp-2)", flexWrap: "wrap" }}>
@@ -128,7 +128,7 @@ export function Detail({ recipe, presetInputs, installed, onClose, onEdit, onRou
             <Button onClick={() => void run([])}>{asking.length === 1 ? "Run without it" : "Run without them"}</Button>
             <Button kind="ghost" onClick={() => setAskOpen(false)}>Cancel</Button>
           </div>
-        </div>
+        </fieldset>
       )}
       {error && <div class="rc-err" role="alert">{error}</div>}
       {result && <RunResult run={result} />}

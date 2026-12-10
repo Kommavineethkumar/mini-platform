@@ -1025,14 +1025,27 @@ sentence and keeps every number one press away.
 - Matching is a few word rules on this device (state/sayIt.ts): number words and "half an hour", "open/launch/show <app> [beside/
   next to <pane>]", focus phrases, then Mini's command list and the apps' actions scored by how much of what was said their names
   explain. Talk and point (`labs.talkpoint`) is unchanged; marks made during a spoken command are dropped, not sent.
-- Missing: the hub's "Undo for 10 minutes" (commands keep their own undo, such as Undo layout change); verbs that need an object in an
-  app ("move the standup note to Friday's folder", "remind me…") until apps publish such forms; a hands-free auto-run for sure,
-  harmless plans; Set up by talking (`labs.setuptalk`) is a typed Builder chat and is not voice, so nothing is shared with it. Not
-  yet looked at in a running Mini with a real microphone.
+- Undo for 10 minutes (follow-up): what a confirmed plan ran is kept in this window's memory for ten minutes. Its steps with a known
+  reverse, by Tab for the desk's rules (state/deskTabUndo.ts), can be taken back from the bar's Done line (reopen the bar: "Done:
+  Open Notes." with Undo and the minutes left), the command bar ("Undo what I said", listed only while there is something to undo)
+  or by saying "undo that" / "take that back" in the bar. The reverses: an action whose answer carried the app's own `undo` hint,
+  one of the same app's actions that passes Tab's `refusal` (so an undo that sends, deletes, archives, posts or approves is
+  refused, both when it is kept and again against the catalog just before it runs); and a pane Say it opened that was not on the
+  desk and took no other pane's place, closed while it is still that pane and not made private (Tab's "a page it opened in a tab
+  of its own", for the panes Say it opens). Everything else is named as a step that can't be undone (Mini's own commands keep
+  their own undo; an action whose app gave none). Reverses run last step first, action ones through `api.invoke`, so rules and
+  approvals apply; one that waits for approval stops Undo there and says so. Used once; gone after ten minutes, when the lab goes
+  off, or once it ran. A review or a draft ran nothing from Say it, so it leaves nothing to undo.
+- Missing: verbs that need an object in an app ("move the standup note to Friday's folder", "remind me…") until apps publish such
+  forms; a hands-free auto-run for sure, harmless plans; a ⌘Z for Say it's Undo (the bar's ⌘Z stays the command bar's own one
+  undo); undo of Mini's own commands from here; Set up by talking (`labs.setuptalk`) is a typed Builder chat and is not voice, so
+  nothing is shared with it. Not yet looked at in a running Mini with a real microphone.
 - Code: sdk/types/sayIt.ts; apps/voice/src/controller.ts (`setSayIt`), apps/voice/src/session/boot.ts; ui/shell/src/state/sayIt.ts
-  (pure model), state/sayItStore.ts (runtime, followed through state/islandWire.ts), frame/SayItBar.tsx + sayIt.css,
-  frame/sayItRun.ts (real catalog and steps, wired in Frame.tsx), frame/sayItCommands.ts, the microphone in frame/Palette.tsx.
-  Tests: apps/voice/test/sayit.test.ts, state/sayIt.test.ts, frame/sayIt.ui.test.ts, state/labs.ui.test.ts.
+  (pure model), state/sayItUndo.ts (Undo's pure part), state/sayItStore.ts (runtime, followed through state/islandWire.ts),
+  frame/SayItBar.tsx + sayIt.css, frame/sayItRun.ts (real catalog, steps and reverses, wired in Frame.tsx; plain actions run
+  through commands.ts `runDispatchedAction`), frame/sayItCommands.ts, the microphone in frame/Palette.tsx. Tests:
+  apps/voice/test/sayit.test.ts, state/sayIt.test.ts, state/sayItUndo.test.ts, frame/sayIt.ui.test.ts, frame/sayItUndo.ui.test.ts,
+  state/labs.ui.test.ts.
 
 ## Apps that grow (`portal.html`, "Apps that grow"; CRITIQUE row 2/2/4)
 - Switch: Settings › Labs › Apps that grow (`labs.grow`), off by default. Core, because it lives in the shell's Library and sidebar.
@@ -1115,7 +1128,8 @@ admin and one team (tools/e2e/labs-app-misc.e2e.mjs): off shows Numbers only; on
   style, full skin or the launcher strip hides that bar, so Record is not offered there, and a recording on when the bar goes is
   stopped (as is one on when Mini locks; turning the lab off throws it away).
 - What is recorded, only between Record and Stop and only in memory: app actions the person runs from the command bar (the window's
-  bar and the standalone bar), with what they typed, and only if the host ran them or queued them for approval; pages opened in
+  bar and the standalone bar) or presses on the top bar's action buttons (follow-up: state/topbarActions.ts → `noteTopbarAction`,
+  the same rules), with what they typed, and only if the host ran them or queued them for approval; pages opened in
   Browser (address bar, link, sidebar), one step per pane with redirects merged; panes and apps opened. That is the honest subset:
   the host's activity rows carry no inputs, so actions done inside an app's own screen are not seen, and shell commands are not
   recorded. Never recorded: a private tab or view, Mini's own pages, Recipes' own actions, any field that is or looks like a
@@ -1132,14 +1146,23 @@ admin and one team (tools/e2e/labs-app-misc.e2e.mjs): off shows Numbers only; on
 - Save sends the ordinary recipe to Recipes' own `recipes.save.v1` through the host's action path (rules and approvals apply): a new
   id each time, Ask mode, recorded on that date. Nothing runs; it runs later from Recipes through `recipes.run.v1`, unchanged, where
   Ask mode skips steps that send out or delete unless the person sets the recipe to Full.
+- A top-bar press that went through the strip's confirm step (a `destructive` or `external` action, or one that declares
+  `confirm`) is kept as a step that asks again: its card says so, and the recipe saves it with Recipes' new step mark `ask: true`.
+  Recipes (apps/recipes) runs such a step only with the person's yes for that run: Run in its own view lists the steps that ask
+  first and offers "Run it too", "Run without it" or Cancel, and passes the confirmed step indexes (`recipes.run.v1` `confirmed`),
+  which the worker takes only from the person or Recipes' own view; an agent, another app, the scheduler or a routine never
+  confirms one, so it is skipped and the run says "it asks you first, and was not confirmed for this run". The editor keeps the
+  mark ("Ask me first, every run"). A press cancelled at its confirm ran nothing and is not recorded.
 - Missing: actions done inside an app's own screen (needs the activity stream to carry inputs, or apps to publish such events);
+  a confirm step for command-bar steps that went through the bar's own second press (they keep the Full-mode rule only);
   shell commands and pane opens as steps (Recipes has no step kind for them); recording in pop-out windows, under frame styles and
   in full skin (needs a pill those surfaces carry); a model pass for naming and generalising; a ring on the pane being recorded.
   Not yet looked at in a running Mini.
 - Code: ui/shell/src/state/recdo.ts (pure model), state/recdoStore.ts (recording, desk watching, save, wiring in Frame.tsx),
   frame/Recdo.tsx + recdo.css (pill in TopBand.tsx, review mounted in FrameOverlays.tsx), frame/recdoCommands.ts, the hooks in
   frame/Palette.tsx and frame/commands.ts. Tests: state/recdo.test.ts, frame/recdo.ui.test.ts, state/labs.ui.test.ts,
-  apps/recipes/test/recorded-by-doing.test.ts (a recorded recipe saved and run through the real worker).
+  apps/recipes/test/recorded-by-doing.test.ts (a recorded recipe saved and run through the real worker, an asked step only on the
+  person's yes), apps/recipes/test/ask-step.test.tsx (Run asks about it first).
 
 ## From sentence to app (`portal.html#sentence`; CRITIQUE row 2/4/3: Replit Agent, Lovable, GPT builder, Shortcuts "describe")
 

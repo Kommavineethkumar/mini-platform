@@ -60,7 +60,8 @@ export function actionStepOf(info: ActionLook & { appId: string; appName: string
 export function reverseOfInvoke(title: string, info: (ActionLook & { appId: string; appName: string }) | undefined, input: Record<string, unknown>, output: unknown, catalog: readonly ActionLook[]): SayReverse | string {
   if (!info) return `Mini could not look up “${title}”, so it can't tell how to take it back`;
   const own = catalog.filter((a) => a.appId === undefined || a.appId === info.appId);
-  return reverseOfAction(actionStepOf(info, input), output, own);
+  const r = reverseOfAction(actionStepOf(info, input), output, own);
+  return typeof r === "string" || r.kind === "action" ? r : `Mini can't tell how to take back “${title}”`;
 }
 
 /** Why one of Mini's own commands has no reverse here. */

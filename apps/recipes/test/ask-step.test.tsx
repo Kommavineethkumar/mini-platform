@@ -19,9 +19,9 @@ const RECIPE: Recipe = {
 const OUT: RunOutput = { id: "run1", recipeId: "tidy", at: 0, durationMs: 0, via: "manual", status: "ok", summary: "2/2 steps done", steps: [] };
 
 let root: HTMLElement;
-let oldUi: PropertyDescriptor;
+let oldUi: PropertyDescriptor | undefined;
 beforeEach(() => {
-  oldUi = Object.getOwnPropertyDescriptor(mini, "ui")!;
+  oldUi = Object.getOwnPropertyDescriptor(mini, "ui");
   Object.defineProperty(mini, "ui", { configurable: true, value: { setTitle() {}, toast() {} } });
   root = document.createElement("div");
   document.body.append(root);
@@ -29,7 +29,7 @@ beforeEach(() => {
 afterEach(async () => {
   await act(() => render(null, root));
   root.remove();
-  Object.defineProperty(mini, "ui", oldUi);
+  if (oldUi) Object.defineProperty(mini, "ui", oldUi);
   vi.restoreAllMocks();
 });
 const byText = (t: string) => [...document.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.trim() === t);
@@ -49,7 +49,7 @@ it("Run asks about the step first; only a yes here confirms it, and Run without 
   await act(async () => { byText("Run")?.click(); });
   expect(run).toHaveBeenCalledTimes(1);
   await act(async () => { byText("Run without it")?.click(); });
-  expect(run).toHaveBeenLastCalledWith("tidy", {}, false, []);
+  expect(run).toHaveBeenLastCalledWith("tidy", {}, false);
   await act(async () => { byText("Run")?.click(); });
   await act(async () => { byText("Cancel")?.click(); });
   expect(run).toHaveBeenCalledTimes(2);
@@ -60,7 +60,7 @@ it("a recipe with no such step runs on the first press, as before", async () => 
   const plain = { ...RECIPE, steps: RECIPE.steps.map(({ ask: _a, ...s }) => s) };
   await act(() => render(<Detail recipe={plain} installed={new Set()} onClose={() => {}} onEdit={() => {}} onRoutine={() => {}} />, root));
   await act(async () => { byText("Run")?.click(); });
-  expect(run).toHaveBeenLastCalledWith("tidy", {}, false, []);
+  expect(run).toHaveBeenLastCalledWith("tidy", {}, false);
 });
 
 it("the steps list marks the one that asks first", async () => {
@@ -72,7 +72,8 @@ it("the steps list marks the one that asks first", async () => {
 
 it("a saved recipe keeps the mark only as true, and lists which steps ask first", async () => {
   const { askSteps, validateRecipe } = await import("../src/core");
-  const r = validateRecipe({ ...RECIPE, steps: [{ ...RECIPE.steps[0]!, ask: true }, { ...RECIPE.steps[1]!, ask: "yes" as never }] });
+  const [first, second] = RECIPE.steps;
+  const r = validateRecipe({ ...RECIPE, steps: [{ ...first, ask: true }, { ...second, ask: "yes" as never }] });
   expect(r.steps.map((s) => s.ask)).toEqual([true, undefined]);
   expect(askSteps(r)).toEqual([0]);
 });
