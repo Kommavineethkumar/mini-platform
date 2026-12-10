@@ -262,7 +262,7 @@ export function splitBlocks(text: string): string[] {
   let from = 0;
   let fenced = false;
   for (let i = 0; i < lines.length; i++) {
-    if (FENCE.test(lines[i].trim())) fenced = !fenced;
+    if (FENCE.test(lines[i])) fenced = !fenced;
     if (fenced || lines[i].trim()) continue;
     let j = i + 1;
     while (j < lines.length && !lines[j].trim()) j++;

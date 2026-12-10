@@ -14,6 +14,9 @@ describe("splitBlocks", () => {
     expect(splitBlocks("```ts\na\n\nb\n```\n\nafter")).toEqual(["```ts\na\n\nb\n```", "after"]);
     expect(splitBlocks("before\n\n```ts\na\n\nb")).toEqual(["before", "```ts\na\n\nb"]);
   });
+  it("does not treat an indented ``` as a fence, so later blocks still split", () => {
+    expect(splitBlocks("para\n  ```\n\nnext\n\nlast")).toEqual(["para\n  ```", "next", "last"]);
+  });
   it("keeps a list together when blank lines sit between its items or before an indented line", () => {
     expect(splitBlocks("1. a\n\n2. b\n\n   more of b\n\nend")).toEqual(["1. a\n\n2. b\n\n   more of b", "end"]);
   });
