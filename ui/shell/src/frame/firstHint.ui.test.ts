@@ -21,12 +21,14 @@ vi.mock("../api/client", async (orig) => {
   return { ...m, api: { ...m.api, saveCoreSettings: vi.fn(async () => ({})), coreSettings: vi.fn(async () => ({})) } };
 });
 
+/** A value the test needs to be there (fails the test when it is not). */
+const need = <T,>(v: T | null | undefined): T => { if (v === null || v === undefined) throw new Error("expected a value"); return v; };
 let root: HTMLDivElement;
 let control: HTMLButtonElement;
 const flush = () => act(async () => { await Promise.resolve(); await Promise.resolve(); });
 const chip = () => root.querySelector<HTMLElement>(".first-hint");
 const mount = () => act(() => { render(h(FirstHintMount, {}), root); });
-const lineFor = (id: HintId) => hintLine(id, keyFor({ sidebar: "toggleSidebar", split: "layoutColumns.2", palette: "togglePalette" }[id])!, shortcutOs);
+const lineFor = (id: HintId) => hintLine(id, need(keyFor({ sidebar: "toggleSidebar", split: "layoutColumns.2", palette: "togglePalette" }[id])), shortcutOs);
 
 beforeEach(() => {
   localStorage.clear();
@@ -52,7 +54,7 @@ describe("the first slow use", () => {
     control.focus();
     act(() => { slowUse("sidebar", anchorOf(control)); });
     await flush();
-    const el = chip()!;
+    const el = need(chip());
     expect(el).toBeTruthy();
     expect(el.getAttribute("role")).toBe("note");
     expect(el.hasAttribute("data-placed")).toBe(true);
@@ -64,7 +66,7 @@ describe("the first slow use", () => {
     expect(politeText.value).toBe(lineFor("sidebar").spoken);
     expect(el.closest("[aria-live]")).toBeNull();
     expect(hintMemory.value.seen).toEqual(["sidebar"]);
-    expect(JSON.parse(localStorage.getItem(HINTS_KEY)!)).toEqual({ seen: ["sidebar"], off: false });
+    expect(JSON.parse(need(localStorage.getItem(HINTS_KEY)))).toEqual({ seen: ["sidebar"], off: false });
   });
 
   it("never shows again on this device once it has shown", async () => {
@@ -90,7 +92,7 @@ describe("the first slow use", () => {
     expect(hintMemory.value.seen).toEqual([]); // not shown, so it can still show once a key is back
     act(() => { slowUse("palette", anchorOf(control)); });
     await flush();
-    expect(chip()!.textContent).toContain(hintLine("palette", "Mod+Shift+P", shortcutOs).keys.join(""));
+    expect(need(chip()).textContent).toContain(hintLine("palette", "Mod+Shift+P", shortcutOs).keys.join(""));
   });
 
   it("does not count as shown when its control left the screen before it could stand by it", async () => {
@@ -133,7 +135,7 @@ describe("it goes away", () => {
     control.focus();
     act(() => { slowUse("sidebar", anchorOf(control)); });
     await flush();
-    const close = chip()!.querySelector<HTMLButtonElement>("button")!;
+    const close = need(need(chip()).querySelector<HTMLButtonElement>("button"));
     expect(close.getAttribute("aria-label")).toBe("Close tip");
     act(() => { close.click(); });
     expect(chip()).toBeNull();
@@ -162,10 +164,10 @@ describe("one at a time", () => {
     act(() => { slowUse("sidebar", anchorOf(control)); });
     await flush();
     act(() => { slowUse("palette", anchorOf(control)); slowUse("palette", anchorOf(control)); });
-    expect(chip()!.getAttribute("data-hint")).toBe("sidebar");
+    expect(need(chip()).getAttribute("data-hint")).toBe("sidebar");
     act(() => { dismissHint(); });
     await flush();
-    expect(chip()!.getAttribute("data-hint")).toBe("palette");
+    expect(need(chip()).getAttribute("data-hint")).toBe("palette");
     act(() => { dismissHint(); });
     expect(chip()).toBeNull();
   });
@@ -214,7 +216,7 @@ describe("when nothing shows", () => {
     expect(tipsOff.value).toBe(true);
     act(() => { slowUse("palette", anchorOf(control)); });
     expect(shownHint.value).toBeNull();
-    expect(JSON.parse(localStorage.getItem(HINTS_KEY)!).off).toBe(true);
+    expect(JSON.parse(need(localStorage.getItem(HINTS_KEY))).off).toBe(true);
     act(() => { setTipsOff(false); });
     act(() => { slowUse("palette", anchorOf(control)); });
     expect(shownHint.value).not.toBeNull();
@@ -245,8 +247,8 @@ describe("placement", () => {
     mount();
     act(() => { slowUse("sidebar", anchorOf(control)); });
     await flush();
-    expect(chip()!.getAttribute("data-side")).toBe("right");
-    const left = Number.parseFloat(chip()!.style.left), top = Number.parseFloat(chip()!.style.top);
+    expect(need(chip()).getAttribute("data-side")).toBe("right");
+    const left = Number.parseFloat(need(chip()).style.left), top = Number.parseFloat(need(chip()).style.top);
     expect(left).toBeGreaterThanOrEqual(528);
     expect(top + 30).toBeLessThanOrEqual(44);
     pane.remove();

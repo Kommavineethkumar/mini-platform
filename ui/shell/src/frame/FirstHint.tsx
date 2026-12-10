@@ -7,7 +7,7 @@
 // or focus on it holds it past its time. Reduced motion: it appears without the slide (firstHint.css).
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Icon, Kbd } from "@mini/kit";
-import { dismissHint, hintLost, hintPlaced, holdHint, shownHint } from "../state/firstHints";
+import { dismissHint, hintLost, hintPlaced, holdHint, shownHint, type ShownHint } from "../state/firstHints";
 import { placeHint, type Placement, type Rect } from "../state/firstHintsModel";
 import "./firstHint.css";
 
@@ -21,11 +21,10 @@ export function readingRects(doc: Document = document): Rect[] {
 export function FirstHintMount() {
   const hint = shownHint.value;
   if (!hint) return null;
-  return <FirstHint key={hint.line.id} />;
+  return <FirstHint key={hint.line.id} hint={hint} />;
 }
 
-function FirstHint() {
-  const hint = shownHint.value!;
+function FirstHint({ hint }: { hint: ShownHint }) {
   const ref = useRef<HTMLDivElement>(null);
   const [at, setAt] = useState<Placement | null>(null);
   useLayoutEffect(() => {

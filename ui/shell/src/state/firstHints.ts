@@ -23,7 +23,7 @@ export const AFTER_HOLD_MS = 3_000;
 export type Anchor = () => Rect | null;
 /** The anchor for an element: its box while it is in the document. */
 export const anchorOf = (el: Element | null | undefined): Anchor => () => {
-  if (!el || !el.isConnected) return null;
+  if (!el?.isConnected) return null;
   const r = el.getBoundingClientRect();
   return { left: r.left, top: r.top, width: r.width, height: r.height };
 };
@@ -66,8 +66,9 @@ export function hintVerdict(id: HintId): HintVerdict {
 }
 
 function show(id: HintId, anchor: Anchor): boolean {
-  if (hintVerdict(id) !== "show" || !anchor()) return false;
-  const line = hintLine(id, keyFor(HINTS[id].cmd)!, shortcutOs);
+  const chord = keyFor(HINTS[id].cmd);
+  if (!chord || hintVerdict(id) !== "show" || !anchor()) return false;
+  const line = hintLine(id, chord, shortcutOs);
   shownHint.value = { line, anchor };
   held = false;
   startTimer(SHOW_MS);

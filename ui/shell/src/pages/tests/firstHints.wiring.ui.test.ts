@@ -24,10 +24,12 @@ beforeAll(async () => {
   await bootstrap();
 });
 
+/** A value the test needs to be there (fails the test when it is not). */
+const need = <T,>(v: T | null | undefined): T => { if (v === null || v === undefined) throw new Error("expected a value"); return v; };
 let root: HTMLDivElement;
 const settle = async () => { for (let i = 0; i < 4; i++) await act(async () => { await new Promise((r) => setTimeout(r, 5)); }); };
 const chip = () => root.querySelector<HTMLElement>(".first-hint");
-const byLabel = (label: string) => root.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`)!;
+const byLabel = (label: string) => need(root.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`));
 
 beforeEach(() => {
   vi.stubGlobal("fetch", async () => new Response("{}", { status: 200, headers: { "content-type": "application/json" } }));
@@ -52,14 +54,14 @@ const bar = async () => { await act(async () => { render(h("div", {}, h(TopBand,
 describe("the top bar", () => {
   it("the sidebar button shows the sidebar's key once, by the button", async () => {
     await bar();
-    const btn = root.querySelector<HTMLButtonElement>('.topband button[aria-label$="sidebar"]')!;
+    const btn = need(root.querySelector<HTMLButtonElement>('.topband button[aria-label$="sidebar"]'));
     await act(async () => { btn.click(); });
     await settle();
     expect(chip()?.getAttribute("data-hint")).toBe("sidebar");
     expect(document.activeElement).not.toBe(chip()?.querySelector("button"));
     expect(hintMemory.value.seen).toEqual(["sidebar"]);
-    await act(async () => { chip()!.querySelector("button")!.click(); });
-    await act(async () => { root.querySelector<HTMLButtonElement>('.topband button[aria-label$="sidebar"]')!.click(); });
+    await act(async () => { need(need(chip()).querySelector("button")).click(); });
+    await act(async () => { need(root.querySelector<HTMLButtonElement>('.topband button[aria-label$="sidebar"]')).click(); });
     await settle();
     expect(chip()).toBeNull();
   });
@@ -74,7 +76,7 @@ describe("the top bar", () => {
     await settle();
     expect(layout.value.mode).toBe(2);
     expect(chip()?.getAttribute("data-hint")).toBe("split");
-    expect(chip()!.textContent).toContain("Split into two panes with");
+    expect(need(chip()).textContent).toContain("Split into two panes with");
   });
 
   it("shows nothing while presenting", async () => {
@@ -89,12 +91,12 @@ describe("the top bar", () => {
 describe("a frame's own buttons", () => {
   it("a frame's split button and search button are the slow way too", async () => {
     let split: ReturnType<typeof useSplit> = null;
-    const Probe = () => { split = useSplit(); return h("button", { type: "button", "aria-label": "probe", onClick: (e: MouseEvent) => split!.press(e) }); };
+    const Probe = () => { split = useSplit(); return h("button", { type: "button", "aria-label": "probe", onClick: (e: MouseEvent) => need(split).press(e) }); };
     await act(async () => { render(h("div", {}, h(Probe, {}), h(FirstHintMount, {})), root); });
     await act(async () => { byLabel("probe").click(); });
     await settle();
     expect(chip()?.getAttribute("data-hint")).toBe("split");
-    await act(async () => { chip()!.querySelector("button")!.click(); });
+    await act(async () => { need(need(chip()).querySelector("button")).click(); });
     await act(async () => { openPalette({ currentTarget: byLabel("probe") }); });
     await settle();
     expect(chip()?.getAttribute("data-hint")).toBe("palette");
@@ -105,11 +107,11 @@ describe("Settings › General", () => {
   it("Don't show tips is one switch that turns every hint off", async () => {
     await act(async () => { render(h(General as never, { navigate: vi.fn(), openApp: vi.fn(), toast: vi.fn() } as never), root); });
     await settle();
-    const sw = root.querySelector<HTMLButtonElement>('[data-setting="tips"] button[role="switch"], button[role="switch"][aria-label="Don\'t show tips"]')!;
-    expect(sw).toBeTruthy();
+    const tipsSwitch = () => need(root.querySelector<HTMLButtonElement>('button[role="switch"][aria-label="Don\'t show tips"]'));
+    const sw = tipsSwitch();
     expect(sw.getAttribute("aria-checked")).toBe("false");
     await act(async () => { sw.click(); });
     expect(tipsOff.value).toBe(true);
-    expect(root.querySelector<HTMLButtonElement>('button[role="switch"][aria-label="Don\'t show tips"]')!.getAttribute("aria-checked")).toBe("true");
+    expect(tipsSwitch().getAttribute("aria-checked")).toBe("true");
   });
 });
