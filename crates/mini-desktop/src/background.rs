@@ -11,6 +11,7 @@
 
 use crate::login::LoginStatus;
 use mini_host::background::{Prefs, Snapshot, COUNT_CAP};
+use mini_host::os::Os;
 use serde_json::{json, Value};
 
 /// The icon's tooltip. A constant, so no item text can reach it.
@@ -186,12 +187,11 @@ pub fn menu_text(entries: &[MenuEntry]) -> Vec<&str> {
 /// `tray`: `{available, name, reason?}`; `login`: `{status, backend, note?}`; `dock`: `true` on macOS (the Dock icon hides while no
 /// window is open, which Settings says in its help text).
 pub fn platform_report(tray: &Result<(), String>, login: Option<(&str, &LoginStatus)>) -> Value {
-    let name = if cfg!(target_os = "macos") {
-        "menu bar"
-    } else if cfg!(windows) {
-        "notification area"
-    } else {
-        "system tray"
+    let os = Os::current();
+    let name = match os {
+        Os::Mac => "menu bar",
+        Os::Windows => "notification area",
+        Os::Linux => "system tray",
     };
     let tray = match tray {
         Ok(()) => json!({ "available": true, "name": name }),
@@ -201,7 +201,7 @@ pub fn platform_report(tray: &Result<(), String>, login: Option<(&str, &LoginSta
         Some((backend, st)) => json!({ "supported": !matches!(st, LoginStatus::Unavailable(_)), "status": st.code(), "backend": backend, "note": st.note() }),
         None => json!({ "supported": false, "status": "unavailable", "note": "Mini could not find a way to start at login on this computer." }),
     };
-    json!({ "os": std::env::consts::OS, "tray": tray, "login": login, "dock": cfg!(target_os = "macos") })
+    json!({ "os": std::env::consts::OS, "tray": tray, "login": login, "dock": os.is_mac() })
 }
 
 /// The sentence shown when a Linux desktop has no tray host (GNOME without the AppIndicator extension, a bare window manager).

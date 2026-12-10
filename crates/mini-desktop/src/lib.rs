@@ -103,7 +103,7 @@ impl Default for DesktopOptions {
 /// Is there a display to open a window on? Linux needs `DISPLAY` or `WAYLAND_DISPLAY`; macOS and Windows
 /// always have one (a Windows session without a desktop cannot run a window at all, and says so itself).
 pub fn display_available_with(get: impl Fn(&str) -> Option<String>) -> bool {
-    if cfg!(any(target_os = "macos", windows)) {
+    if !mini_host::os::Os::current().is_linux() {
         return true;
     }
     ["DISPLAY", "WAYLAND_DISPLAY"].iter().any(|k| get(k).is_some_and(|v| !v.is_empty()))
@@ -123,7 +123,7 @@ mod tests {
         let x11 = |k: &str| (k == "DISPLAY").then(|| ":0".to_string());
         let wayland = |k: &str| (k == "WAYLAND_DISPLAY").then(|| "wayland-0".to_string());
         let empty = |_: &str| Some(String::new());
-        if cfg!(any(target_os = "macos", windows)) {
+        if !mini_host::os::Os::current().is_linux() {
             assert!(display_available_with(none));
         } else {
             assert!(!display_available_with(none));

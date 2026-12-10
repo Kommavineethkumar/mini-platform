@@ -11,7 +11,7 @@ use std::time::Instant;
 
 /// Whether this engine reports every request with method and status (`network` result `complete`): WebKitGTK
 /// (resource-load signals) and WebView2 (CDP `Network.*`) do; WKWebView only has resource timing.
-pub const NETWORK_COMPLETE: bool = cfg!(any(target_os = "linux", windows));
+pub const NETWORK_COMPLETE: bool = !mini_host::os::Os::current().is_mac();
 
 /// Entries kept per page and per log.
 pub const RING: usize = 500;

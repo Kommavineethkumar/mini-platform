@@ -23,6 +23,7 @@ use crate::memory_pressure::PressureLevel;
 use crate::registry::{WindowInfo, MAIN_WINDOW};
 use crate::binding::{notice_request, rebind_steps, restore_may_switch, settle, Binding, NoticeClick, RebindStep, Environments, Generation, OpenFor, Remembered, Settle, SwitchReply, Ticket};
 use mini_host::environments::BindError;
+use mini_host::os::Os;
 use crate::window_state::{full_stage_width, grown_width, place_pop, plan_restore, pop_key, strip_width, EnvironmentId, MonitorRect, OpenPop, OpenPops, PopStates, POP_WORKSPACE, WindowState, MAX_POP_WINDOWS, MIN_HEIGHT, MIN_WIDTH, POP_MIN_HEIGHT, POP_MIN_WIDTH, STRIP_MIN_WIDTH};
 use crate::geometry::{self, Viewport};
 use crate::occlusion::{Effect, Mode, Occlusion, Shot};
@@ -707,7 +708,7 @@ const MENUBAR_H: f64 = 380.0;
 const AUX_KEEP_HIDDEN: std::time::Duration = std::time::Duration::from_secs(60);
 /// Hidden auxiliary webviews are let go only on macOS (the one platform where an auxiliary window is already dropped
 /// mid-session, the island).
-const RELEASE_HIDDEN_AUX: bool = cfg!(target_os = "macos");
+const RELEASE_HIDDEN_AUX: bool = Os::current().is_mac();
 
 /// When a hidden palette or menu bar popover is let go: [`AUX_KEEP_HIDDEN`] after it was hidden (at once if memory was
 /// already tight), never while shown.
@@ -896,12 +897,8 @@ struct ShellSpec {
     notify: Notify,
 }
 
-#[cfg(target_os = "macos")]
-const PLATFORM: &str = "macos";
-#[cfg(windows)]
-const PLATFORM: &str = "windows";
-#[cfg(target_os = "linux")]
-const PLATFORM: &str = "linux";
+/// The platform as the shell names it (`window.__MINI__.platform`).
+const PLATFORM: &str = Os::current().id();
 
 /// The geometry of a window while it is normal; when it is maximized, full screen or minimized, the last
 /// normal geometry (with the maximized flag). The environment is carried over from `last`: geometry never changes it.
@@ -2973,7 +2970,7 @@ impl Native {
     /// turns on, destroy it when it turns off, and in between show, hide and place it. Cheap enough to call on every
     /// glance model, snapshot and main-window move. Only macOS draws an island; elsewhere this does nothing.
     pub fn sync_island(&mut self, target: &EventLoopWindowTarget<UserEvent>) {
-        if !cfg!(target_os = "macos") || !self.island_on {
+        if !Os::current().is_mac() || !self.island_on {
             if let Some(i) = self.island.take() {
                 self.by_tao.remove(&i.window.id());
                 i.window.set_visible(false);
@@ -3201,7 +3198,7 @@ impl Native {
     fn clipboard_watched(&self) -> bool {
         if !self.desktop_services { return false; }
         clipboard_watch_needed(
-            cfg!(target_os = "macos") && !self.locked,
+            Os::current().is_mac() && !self.locked,
             self.palette.as_ref().is_some_and(|p| p.shown),
             app_active(),
             self.windows.values().any(|w| on_screen(&w.window)),
@@ -3588,7 +3585,7 @@ impl Native {
                 Ok(c) => {
                     let slot = slot.clone();
                     native_input(c, &events, ticket, Box::new(move |r| reply_with(&slot, r.map(|()| {
-                        if cfg!(target_os = "macos") { json!({ "delivered": true, "trusted": false }) } else { json!({ "trusted": true }) }
+                        if Os::current().is_mac() { json!({ "delivered": true, "trusted": false }) } else { json!({ "trusted": true }) }
                     }))));
                 }
                 Err(e) => answer(&slot, Err(e)),
@@ -4091,7 +4088,7 @@ impl Native {
         // Console (and, where the engine has no network feed of its own, network) hooks, at document start in
         // every frame; they report through wry's IPC with a nonce only they know.
         let nonce = crate::ipc::new_nonce();
-        let hooks = automation::hooks_script(&nonce, !cfg!(windows), !crate::autostate::NETWORK_COMPLETE);
+        let hooks = automation::hooks_script(&nonce, !Os::current().is_windows(), !crate::autostate::NETWORK_COMPLETE);
         let on_hook = {
             let (page, notify, registry) = (id.to_string(), self.notify.clone(), reg.clone());
             let shared = shared.clone();
@@ -4237,7 +4234,7 @@ impl ShellSetup {
     /// and the init scripts (installed by the build) still run before its first script. Otherwise (a local
     /// window, or Linux/Windows where the engine layer is a builder setting) wry loads as part of the build.
     fn build_steps(&self) -> &'static [ShellStep] {
-        if self.engine_clipboard_off && cfg!(target_os = "macos") {
+        if self.engine_clipboard_off && Os::current().is_mac() {
             &[ShellStep::Build { load: false }, ShellStep::SwitchClipboardOff, ShellStep::Load]
         } else {
             &[ShellStep::Build { load: true }]
@@ -4517,7 +4514,7 @@ fn with_download_hooks<'a>(
     active: &ActiveMap,
 ) -> WebViewBuilder<'a> {
     // Who gets the event: this page, or (shared Linux context) whichever page of the store was active last.
-    let shared = cfg!(target_os = "linux") && store != Store::Private;
+    let shared = Os::current().is_linux() && store != Store::Private;
     if shared && !registered.insert(store) {
         return builder;
     }
