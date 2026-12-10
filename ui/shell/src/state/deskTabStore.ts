@@ -16,14 +16,18 @@ import { FRESH_MS, emptyLog, findMove, logStep, moveWords, refusal, type DeskLog
 import { labDeskTab } from "./labs";
 import type { ShellLayout } from "./layout";
 import { isPrivateView } from "./layoutRecall";
+import { reverseOfAction, reverseOfPage, tabToClose, undoOffer, undoWords, type Reverse, type UndoOffer } from "./deskTabUndo";
 import { captureAction } from "./recdo";
 import { createDeskWatch, noteRecdoAction, tapActionsSeen, type ActionTap } from "./recdoStore";
 import { entries } from "./sidebar";
 import type { SbEntry } from "./sidebarModel";
+import { sidebarCommand } from "../frame/sidebar/commands";
 import { appById, focusedId, isRuntimeWindow, layout, openView, reviewRequestId, toast, type OpenRequest } from "./store";
 
 /** How long "Done" shows where the ghost was before the next one may appear: each move is its own press, never a run. */
 export const DONE_MS = 2_500;
+/** How long "Done" shows when it offers Undo: long enough to read it and press Undo (or ⌘Z), still one move per press. */
+export const UNDO_MS = 8_000;
 /** How long a press that stopped short says why, where the ghost was (or until the person's next step). */
 export const PROBLEM_MS = 8_000;
 
@@ -37,12 +41,18 @@ export const deskTabBusy = signal(false);
 export const deskTabDone = signal<string | null>(null);
 /** Why the last press stopped short, in plain words. */
 export const deskTabProblem = signal<string | null>(null);
+/** What the Done line offers for the move just finished: Undo (every step has a known reverse), or why it can't be undone. */
+export const deskTabUndo = signal<UndoOffer | null>(null);
+/** The Done line is about an Undo that ran ("Undone: …"), not a move. */
+export const deskTabUndone = signal(false);
 /** The clock the log is judged against ("just done"); moved on whenever the log changes, and once more when it goes stale. */
 export const deskTabClock = signal(Date.now());
 
 interface Deps {
   invoke: (r: InvokeRequest) => Promise<InvokeResponse>;
   open: (r: OpenRequest) => string | null;
+  /** Close a tab Tab opened, by its sidebar row (the app's own Close tab). Resolves once the app was asked. */
+  closeTab: (e: SbEntry) => Promise<unknown>;
   /** Tell the shell's record what ran (Recipes by doing and this store both hear it through the same tap). */
   noteAction: typeof noteRecdoAction;
   announce: (text: string) => void;
@@ -52,6 +62,7 @@ interface Deps {
 const defaults: Deps = {
   invoke: (r) => api.invoke(r),
   open: (r) => openView(r),
+  closeTab: (e) => sidebarCommand(e, "close"),
   noteAction: (a, i, s) => noteRecdoAction(a, i, s),
   announce: (t) => announce(t),
   toast: (t, o) => toast(t, o),
@@ -142,16 +153,18 @@ function showProblem(why: string): void {
 export function forgetDeskTab(): void {
   setLog(emptyLog());
   deskTabIgnored.value = null;
-  if (doneTimer) clearTimeout(doneTimer);
-  doneTimer = undefined;
-  deskTabDone.value = null;
+  endDone();
   clearProblem();
 }
 
 /** An action the person ran, as the shell's record hands it over. A step that did not run, or that held a secret, breaks the move. */
-export const onActionSeen: ActionTap = (a, input, status, at) => {
+export const onActionSeen: ActionTap = (a, input, status, at, how) => {
   if (!wanted.peek()) return;
-  if (status !== "ok") { setLog(emptyLog()); return; }
+  // Undo is for the move just finished: once the person runs something else, it has gone, and so has its Done line (Tab's own
+  // steps, and an Undo's, are heard while busy).
+  if (!deskTabBusy.peek() && deskTabUndo.peek()?.ok) endDone();
+  // A top-bar press that asked first (its confirm step) is not one Tab may repeat without that step: it breaks the move.
+  if (status !== "ok" || how?.asked) { setLog(emptyLog()); return; }
   const r = captureAction(a, input, at);
   if ("left" in r) { setLog(emptyLog()); return; }
   setLog(logStep(deskTabLog.peek(), r.event));
@@ -169,39 +182,73 @@ export function observeDeskTab(l: ShellLayout, rows: readonly SbEntry[], now = d
 // ------------------------------------------------------------------ the press
 
 let doneTimer: ReturnType<typeof setTimeout> | undefined;
-function showDone(words: string): void {
-  deskTabDone.value = words;
+function endDone(): void {
   if (doneTimer) clearTimeout(doneTimer);
-  doneTimer = setTimeout(() => { deskTabDone.value = null; }, DONE_MS);
+  doneTimer = undefined;
+  deskTabDone.value = null;
+  deskTabUndo.value = null;
+  deskTabUndone.value = false;
+}
+function showDone(words: string, undo: UndoOffer | null, undone = false): void {
+  deskTabDone.value = words;
+  deskTabUndo.value = undo;
+  deskTabUndone.value = undone;
+  if (doneTimer) clearTimeout(doneTimer);
+  doneTimer = setTimeout(endDone, undo?.ok ? UNDO_MS : DONE_MS);
 }
 
-/** Run one step. Returns null when it was done, else why it stopped. */
-async function runStep(s: DeskStep): Promise<string | null> {
+/** What a step that ran left behind: its reverse, or why it has none. */
+type Ran = { ok: true; reverse: Reverse | string } | { ok: false; why: string };
+
+/** Run one step. Returns what it left behind when it was done, else why it stopped. */
+async function runStep(s: DeskStep): Promise<Ran> {
   const no = refusal(s);
-  if (no) return `Mini does not repeat that step: ${no}.`;
+  if (no) return { ok: false, why: `Mini does not repeat that step: ${no}.` };
   if (s.kind === "navigate") {
     const pane = shownPanes(layout.peek()).find((i) => i.id === s.pane && i.appId === s.appId);
-    if (!pane || isPrivateView(pane)) return "The pane it went into is no longer on the desk.";
+    if (!pane || isPrivateView(pane)) return { ok: false, why: "The pane it went into is no longer on the desk." };
+    // Which of the app's tabs were there before, so Undo closes only the one this step opens (none, when one already showed it).
+    const mine = entries.peek().filter((e) => e.appId === s.appId);
+    const before = mine.some((e) => e.url === s.url) ? null : mine.map((e) => e.id);
     const id = deps.open({ appId: s.appId, viewId: pane.viewId, instance: pane.id, params: { url: s.url } });
-    if (!id) return `${s.appName} could not open the page.`;
+    if (!id) return { ok: false, why: `${s.appName} could not open the page.` };
     // Logged now, in order; the desk watcher is told so it does not log the same page again when the Browser reports it.
     watch.expect(pane.id, s.url);
     setLog(logStep(deskTabLog.peek(), { ...s, at: deps.now() }));
-    return null;
+    return { ok: true, reverse: reverseOfPage(s, before) };
   }
-  if (!shownPanes(layout.peek()).some((i) => i.appId === s.appId)) return `${s.appName} is no longer on the desk.`;
+  // Inline rather than through runAction, so a move takes no more turns of the event loop than it did before Undo.
+  if (!shownPanes(layout.peek()).some((i) => i.appId === s.appId)) return { ok: false, why: `${s.appName} is no longer on the desk.` };
   let r: InvokeResponse;
   try { r = await deps.invoke({ action: s.action, input: s.input }); }
-  catch (e) { await deps.noteAction({ appId: s.appId, appName: s.appName, id: s.action, title: s.title, sideEffect: s.sideEffect }, s.input, "error"); return (e as { message?: string })?.message ?? `${s.title} did not run.`; }
+  catch (e) { await deps.noteAction(seenOf(s), s.input, "error"); return { ok: false, why: (e as { message?: string })?.message ?? `${s.title} did not run.` }; }
   // The shell's record hears it the way it hears a run from the command bar; this store's own tap logs it from there.
-  await deps.noteAction({ appId: s.appId, appName: s.appName, id: s.action, title: s.title, sideEffect: s.sideEffect }, s.input, r.status);
-  if (r.status === "ok") return null;
+  await deps.noteAction(seenOf(s), s.input, r.status);
+  const out = answerOf(s, r);
+  return out.ok ? { ok: true, reverse: reverseOfAction(s, out.output, appById.peek().get(s.appId)?.manifest.actions) } : out;
+}
+
+const seenOf = (s: Extract<DeskStep, { kind: "action" }>) => ({ appId: s.appId, appName: s.appName, id: s.action, title: s.title, sideEffect: s.sideEffect });
+
+/** What an action's answer means for the press: it ran (with its output), or why it stopped (an approval waits: Review). */
+function answerOf(s: Extract<DeskStep, { kind: "action" }>, r: InvokeResponse): { ok: true; output: unknown } | { ok: false; why: string } {
+  if (r.status === "ok") return { ok: true, output: r.output };
   if (r.status === "pending") {
     const request = r.request;
     deps.toast(`${s.title} is waiting for your approval.`, { icon: "shield", private: true, action: "Review", onAction: () => { reviewRequestId.value = request; } });
-    return `${s.title} waits for your approval, so Mini stopped there.`;
+    return { ok: false, why: `${s.title} waits for your approval, so Mini stopped there.` };
   }
-  return r.error?.message ?? `${s.title} was denied.`;
+  return { ok: false, why: r.error?.message ?? `${s.title} was denied.` };
+}
+
+/** Run an app action through the host's ordinary path, and tell the shell's record. Its answer when it ran, else why not. */
+async function runAction(s: Extract<DeskStep, { kind: "action" }>): Promise<{ ok: true; output: unknown } | { ok: false; why: string }> {
+  if (!shownPanes(layout.peek()).some((i) => i.appId === s.appId)) return { ok: false, why: `${s.appName} is no longer on the desk.` };
+  let r: InvokeResponse;
+  try { r = await deps.invoke({ action: s.action, input: s.input }); }
+  catch (e) { await deps.noteAction(seenOf(s), s.input, "error"); return { ok: false, why: (e as { message?: string })?.message ?? `${s.title} did not run.` }; }
+  await deps.noteAction(seenOf(s), s.input, r.status);
+  return answerOf(s, r);
 }
 
 /**
@@ -218,24 +265,79 @@ export async function finishDeskTab(): Promise<boolean> {
   deskTabBusy.value = true;
   clearProblem();
   try {
+    const reverses: (Reverse | string)[] = [];
     for (const s of sg.steps) {
       // The lab went off, Mini locked or presenting began while a step ran: stop there, and say nothing more.
       if (!wanted.peek()) return false;
-      const why = await runStep(s);
+      const r = await runStep(s);
       if (!wanted.peek()) return false;
-      if (why) {
-        showProblem(why);
-        deps.announce(why);
+      if (!r.ok) {
+        showProblem(r.why);
+        deps.announce(r.why);
         return false;
       }
+      reverses.push(r.reverse);
     }
     const words = moveWords(sg);
-    showDone(words);
-    deps.announce(`Done: ${words}. Tab for the desk stopped there.`);
+    const undo = undoOffer(reverses);
+    showDone(words, undo);
+    deps.announce(`Done: ${words}. Tab for the desk stopped there. ${undo.ok ? `Undo is on screen: ${undoWords(undo)}.` : `It can't be undone: ${undo.why}.`}`);
     return true;
   } finally {
     deskTabBusy.value = false;
   }
+}
+
+/**
+ * The person's Undo (the Done line's button, ⌘Z while it shows, or the command bar): take the move just finished back, step by
+ * step from the last, and stop. Only while the Done line offers it; each reverse is checked again just before it runs, and an
+ * action's goes through the host's ordinary path, so rules and approvals apply. Returns whether all of it was taken back.
+ */
+export async function undoDeskTab(): Promise<boolean> {
+  const offer = deskTabUndo.peek();
+  if (deskTabBusy.peek() || !deskTabDone.peek() || deskTabUndone.peek() || !offer?.ok) return false;
+  deskTabBusy.value = true;
+  deskTabUndo.value = null;
+  if (doneTimer) clearTimeout(doneTimer);
+  doneTimer = undefined;
+  clearProblem();
+  const words = undoWords(offer);
+  try {
+    for (const r of offer.reverses) {
+      if (!wanted.peek()) return false;
+      const why = await runReverse(r);
+      if (!wanted.peek()) return false;
+      if (why) {
+        deskTabDone.value = null;
+        showProblem(`${why} Undo stopped there.`);
+        deps.announce(`${why} Undo stopped there.`);
+        return false;
+      }
+    }
+    // The move was not wanted: start the log afresh, so the same move is not offered again from the steps just taken back.
+    setLog(emptyLog());
+    showDone(words, null, true);
+    deps.announce(`Undone: ${words}.`);
+    return true;
+  } finally {
+    deskTabBusy.value = false;
+  }
+}
+
+/** Run one reverse. Null when it was done, else why it stopped. */
+async function runReverse(r: Reverse): Promise<string | null> {
+  if (r.kind === "action") {
+    const no = refusal(r.step);
+    if (no) return `Mini does not run that undo: ${no}.`;
+    const ran = await runAction(r.step);
+    return ran.ok ? null : ran.why;
+  }
+  const pane = shownPanes(layout.peek()).find((i) => i.id === r.pane && i.appId === r.appId);
+  if (!pane) return "The pane the page opened in is no longer on the desk.";
+  const tab = tabToClose(r, entries.peek());
+  if (!tab || rowIsPrivate(sidebarRowsPrivate(appById.peek().get(r.appId)?.manifest), tab)) return `Mini could not find the tab it opened for ${r.url}, so it left it open.`;
+  try { await deps.closeTab(tab); } catch (e) { return (e as { message?: string })?.message ?? `${r.appName} did not close the tab.`; }
+  return null;
 }
 
 /** Esc: not this one. It is not offered again; the next new move is. */
@@ -299,6 +401,8 @@ export function resetDeskTabForTests(): void {
   deskTabIgnored.value = null;
   deskTabBusy.value = false;
   deskTabDone.value = null;
+  deskTabUndo.value = null;
+  deskTabUndone.value = false;
   deskTabProblem.value = null;
   deps = defaults;
   deskTabClock.value = Date.now();
