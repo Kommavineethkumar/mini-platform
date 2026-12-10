@@ -166,6 +166,21 @@ describe("One island as a controller", () => {
     expect(q(".island-wrap")?.getAttribute("data-cc-press")).toBeNull();
   });
 
+  it("the hint showing on press moves the island under a still pointer: the press holds on, and a short one is still a click", () => {
+    lab(true);
+    const b = must(island(), "island");
+    const captured: number[] = [];
+    b.setPointerCapture = (id: number) => { captured.push(id); };
+    down(b);
+    expect(captured).toEqual([1]);
+    // Seen live: the hint's appearance re-centres the wrap, and the browser reports the pointer as having left the button.
+    fire(b, "pointerleave", { pointerId: 1 });
+    expect(q(".island-wrap")?.getAttribute("data-cc-press")).toBe("pressing");
+    up(b); click(b);
+    expect(card()).not.toBeNull();
+    expect(cc()).toBeNull();
+  });
+
   it("moving away while pressing is not a hold, and not a click either", () => {
     lab(true);
     const b = must(island(), "island");

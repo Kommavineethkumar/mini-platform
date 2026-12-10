@@ -169,11 +169,16 @@ export function IslandView() {
   const bare = !ccUp && (byApp || (tail && !voice && !mic));
   const swallow = useRef(false);
   const holdProps: JSX.HTMLAttributes<HTMLButtonElement> = cc ? {
-    onPointerDown: (ev) => { if (ev.button === 0) pressStart({ x: ev.clientX, y: ev.clientY }); },
+    // The press keeps the pointer: the hint appearing re-centres the wrap and moves the island under a still pointer, so
+    // "the pointer left" says nothing; moving away is the slop (pressMove), which capture keeps reporting here.
+    onPointerDown: (ev) => {
+      if (ev.button !== 0) return;
+      try { ev.currentTarget.setPointerCapture(ev.pointerId); } catch { /* a synthetic pointer: nothing to capture */ }
+      pressStart({ x: ev.clientX, y: ev.clientY });
+    },
     onPointerMove: (ev) => { pressMove({ x: ev.clientX, y: ev.clientY }); },
     onPointerUp: () => { const r = pressEnd(); swallow.current = r === "held" || r === "cancelled"; },
     onPointerCancel: () => { pressCancel(); },
-    onPointerLeave: () => { pressCancel(); },
     // A long press on touch would open the system menu.
     onContextMenu: (ev) => { if (ccPress.peek() !== "idle" || ccOpen.peek()) ev.preventDefault(); },
     // Focus left while Enter (or the pointer) was still down: the release will not come back here, so it is not a hold.
