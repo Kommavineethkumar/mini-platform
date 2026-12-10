@@ -829,7 +829,7 @@ export const LABS: readonly Lab[] = [
   {
     id: "pocket",
     name: "Pocket Mini",
-    sentence: "On a phone, one button under your thumb fans out the commands you most likely want next for the app Remote follows, on an arc; the last stop searches every command the bar offers. It mirrors for a left hand and can dock to the bar.",
+    sentence: "On a phone, one button under your thumb fans out the commands you most likely want next for the app Remote follows, on an arc, after your pins in the order you use them on this phone; while a run is live its Pause and Stop come first, and the last stop searches every command the bar offers. It mirrors for a left hand and can dock to the bar.",
     where: "Remote on a phone",
     switch: { kind: "app", app: REMOTE_APP, key: "labsPocket" },
   },

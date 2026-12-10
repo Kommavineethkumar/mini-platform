@@ -174,10 +174,10 @@ export function recordPocketUse(use: PocketUse, appId: string, key: string): Poc
     counts = Object.fromEntries(Object.entries(counts).map(([k, n]) => [k, Math.floor(n / 2)] as const).filter(([, n]) => n > 0));
   }
   const others = Object.entries(counts).filter(([k]) => k !== key).sort((a, b) => a[1] - b[1]);
-  while (Object.keys(counts).length > USE_MAX_KEYS && others.length) delete counts[others.shift()![0]];
+  for (const [k] of others.slice(0, Math.max(0, Object.keys(counts).length - USE_MAX_KEYS))) delete counts[k];
   const next: PocketUse = { ...use, [appId]: counts };
   const apps = Object.keys(next).filter((id) => id !== appId).sort((a, b) => total(next[a] ?? {}) - total(next[b] ?? {}));
-  while (Object.keys(next).length > USE_MAX_APPS && apps.length) delete next[apps.shift()!];
+  for (const id of apps.slice(0, Math.max(0, Object.keys(next).length - USE_MAX_APPS))) delete next[id];
   return next;
 }
 

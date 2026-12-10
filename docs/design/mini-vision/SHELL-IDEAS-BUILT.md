@@ -1761,9 +1761,35 @@ Companion's own command bar, so it lives in Remote's phone view (apps/remote, `M
 - The shell at phone widths, since built as its own core lab (`phoneshell`, see "The shell at phone widths" below): the run
   path was lifted out of `Palette.tsx` into `frame/paneRun.ts`, and the shell now has its own fan of the focused pane's
   commands, which runs through it. This Remote fan is unchanged and still follows the desktop from the phone.
-  Not built here: live-run controls (Pause/Stop) on the fan (they stay on the strip), ranking by what the person actually used,
-  and a native host (Companion app) placement above the home indicator and Android three-button navigation. Not looked at on a
-  real phone or in a running Mini.
+  Not built here: a native host (Companion app) placement above the home indicator and Android three-button navigation. Not
+  looked at on a real phone or in a running Mini. (Ranking by use and the run's Pause/Stop on the fan came in the follow-up
+  below.)
+- Follow-up, ranking by use (src/pocket.ts `rankCommands`, `recordPocketUse`, `normalizePocketUse`; src/ui/pocketUse.ts): pins
+  always lead, in the person's order; after them the fan's stops (and the search sheet's rows) go by how often this person
+  pressed each command for that app from the fan, its search sheet or the bar's own buttons, most first, ties and uncounted
+  ones in the order above, so with no counts nothing moves. Counted only while `labsPocket` is on, on this device only
+  (`localStorage` `mini.remote.pocket.use`): per app, the bar's own key (`tb:<id>`, `act:<id>`) and a number, nothing else (no
+  inputs, no times; anything else in storage is dropped when read). Capped: 24 apps, 48 commands per app, a count of 500 (at the
+  top every count for that app halves, so the order holds and old habits fade); past a cap the least used goes. "Forget what I
+  use" at the foot of the search sheet clears every count, says so to a screen reader, and the fan is back in its usual order.
+  Use never promotes into the first place a command that asks first (destructive, external, or the app's own confirm) or whose
+  action the app didn't describe: if use alone would put one there, the most used of the others (or the one that was first
+  anyway) takes it; a pin the person put first stays first. Every command keeps its own ask wherever it lands, through the bar's
+  `launch` as before.
+- Follow-up, the run's Pause and Stop on the fan (`runStops`, `runStopKey`, `arcRadius`): while a run is live for the followed
+  app (the same `liveStatus(...).run` the strip reads), the fan's first stops are "Pause run" and "Stop run", calling the strip's
+  own `pauseRun`/`stopRun` with its feedback keys (`run:<id>:pause`, `run:<id>:stop`), so the spinner and check are shared. The
+  strip's Stop is one press with no confirm step, so the fan's is too (the hub mock's "asks once before stopping" was not
+  added, to keep exactly the strip's rule). They only narrow: once the run is paused the fan offers Stop alone, since the strip's
+  Pause turns into Resume and the fan never resumes or approves; the strip keeps its own controls. With run stops the fan has
+  five stops (two commands beside Pause and Stop, three beside Stop alone, then search), and the arc widens to 254 px so each
+  stop still rises a pill's height above the last and the short run pills stay on a 390 px screen. They are stops like the
+  others: roving focus, arrow keys, a description ("Pauses the agent's run. Runs at once; Resume stays on the bar"), reduced
+  motion drops their animation. Run stops are not counted towards the order. If the run ends while the fan is open its stops
+  go and the keyboard stays on a stop.
+  Tests: apps/remote/test/pocket.test.ts (ranking, the destructive rule, counts and caps, run stops, the wider arc) and
+  test/pocket.ui.test.tsx (order from fan, sheet and bar presses, nothing counted with the switch off, the forget control, a
+  destructive action held back and still asking, Pause and Stop by press and keyboard, no Resume when paused, the run ending).
 - Code: apps/remote/src/pocket.ts (commands, fan, arc points, arrow keys, search match, prefs), src/ui/Pocket.tsx (`Pocket`,
   `PocketSheet`, `usePocketPrefs`, `useBackCloses`), src/ui/Mobile.tsx (placement in the strip), the `.pocket*` rules in
   src/styles.css, src/ui/state.ts (`labsPocket`), manifest.json; ui/shell/src/state/labs.ts, pages/settings/search.ts.

@@ -72,7 +72,7 @@ export function Pocket({ ctl, prefs, setPrefs }: PocketProps) {
   // The live run of the followed app, as the strip finds it: its Pause and Stop lead the fan.
   const run = liveStatus(ctl.snapshot, app, ctl.target.source)?.run ?? null;
   const runKey = run ? `${run.id}|${run.paused || run.status === "paused" ? "p" : "r"}` : "";
-  // biome-ignore lint/correctness/useExhaustiveDependencies: keyed on the run's id and paused state, not each snapshot's new object
+  // Keyed on the run's id and paused state, not on each snapshot's new object.
   const live = useMemo(() => runStops(run), [runKey]);
   const stops = useMemo(() => pocketFan(commands, POCKET_STOPS, live), [commands, live]);
   const radius = arcRadius(stops.length);
