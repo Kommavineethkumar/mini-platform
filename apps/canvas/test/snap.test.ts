@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { BoxShape, ShapeId } from "../src/model";
+import { applyLinear } from "../src/transform";
 import { GRID, beginMove, beginResize, collectTargets, createSnapper, snapModeFor, snapMove, snapResize, type Guide } from "../src/snap";
 import { Layout } from "../src/spatial";
 import { step, type Ctx, type Mode } from "../src/tools";
@@ -139,9 +140,22 @@ describe("snapping a resize", () => {
 
   it("leaves a rotated shape, or one in a rotated frame, to follow the pointer", () => {
     expect(beginResize(board({ "a:1": { rot: 0.3 } }), "a:1")).toBeNull();
-    const l = board({ "f:1": { kind: "frame", w: 200, h: 200, rot: Math.PI / 2 }, "c:1": { w: 40, h: 40, parent: { id: "f:1", pos: "V" } } });
-    expect(beginResize(l, "c:1")).toBeNull();
-    expect(beginResize(l, "gone:1")).toBeNull();
+    expect(beginResize(board({}), "gone:1")).toBeNull();
+  });
+
+  it("snaps in a rotated frame's own space, as a move does", () => {
+    const l = board({
+      "f:1": { kind: "frame", w: 200, h: 200, rot: Math.PI / 2 },
+      "c:1": { x: 0, y: 0, w: 40, h: 40, parent: { id: "f:1", pos: "V" } },
+      "c:2": { x: 100, y: 0, w: 40, h: 40, parent: { id: "f:1", pos: "W" } },
+    });
+    const s = need(beginResize(l, "c:1"));
+    const raw = applyLinear(s.space, { x: 58, y: 0 }); // the local edge 98, 2 short of c:2's left edge
+    const r = snapResize(s, "e", raw.x, raw.y, 1);
+    const want = applyLinear(s.space, { x: 60, y: 0 });
+    expect(r.dx).toBeCloseTo(want.x);
+    expect(r.dy).toBeCloseTo(want.y);
+    expect(r.guides.length).toBe(1);
   });
 });
 

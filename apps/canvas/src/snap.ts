@@ -6,7 +6,7 @@
 import { boxOf, topLevel, type ParentId, type Rect, type ShapeId } from "./model";
 import type { Layout } from "./spatial";
 import type { Ctx, Handle } from "./tools";
-import { apply, applyLinear, boxBounds, invert, isTranslation, localMatrix, type Mat } from "./transform";
+import { apply, applyLinear, boxBounds, invert, localMatrix, type Mat } from "./transform";
 
 /** Grid pitch, in the units of the frame the selection lives in (canvas units at the root). */
 export const GRID = 8;
@@ -103,14 +103,15 @@ export function beginMove(layout: Layout, ids: readonly ShapeId[], grid = GRID):
 }
 
 /**
- * Start snapping a resize of `id`. Null when its edges are not axis-aligned in its parent (the shape is
- * rotated, or sits in a rotated frame): there is no edge to line up, so the resize follows the pointer.
+ * Start snapping a resize of `id`, in its parent's space (so a shape in a rotated frame snaps to its
+ * siblings there, as a move does). Null when the shape itself is rotated: its edges are not axis-aligned
+ * in the parent, so there is no edge to line up with a neighbour's line and the resize follows the pointer.
  */
 export function beginResize(layout: Layout, id: ShapeId, grid = GRID): ResizeSnap | null {
   const s = boxOf(layout.doc, id);
+  // Not well defined for a rotated shape (decision point): its box is not axis-aligned in the parent.
   if (!s || s.rot) return null;
   const parent = layout.tree.parents.get(id) ?? "root";
-  if (!isTranslation(layout.space(parent))) return null;
   return { ...collectTargets(layout, parent, new Set([id]), grid), rect: { x: s.x, y: s.y, w: s.w, h: s.h } };
 }
 
@@ -190,16 +191,25 @@ export function snapResize(s: ResizeSnap, handle: Handle, dx: number, dy: number
   if (mode === "off") return { dx, dy, guides: [] };
   const reach = SNAP_PX / zoom;
   const r = s.rect;
+  // Work in the parent's space, as snapMove does: the pointer's canvas offset becomes an offset in the frame.
+  const raw = { dx, dy };
+  const p = applyLinear(invert(s.space), { x: dx, y: dy });
+  dx = p.x; dy = p.y;
   const west = handle.includes("w"), east = handle.includes("e"), north = handle.includes("n"), south = handle.includes("s");
   const ex = west ? r.x + dx : r.x + r.w + dx, ey = north ? r.y + dy : r.y + r.h + dy;
   const sx = west || east ? dx + shiftFor([ex], s.xs, reach, s.grid, mode) : dx;
   const sy = north || south ? dy + shiftFor([ey], s.ys, reach, s.grid, mode) : dy;
-  if (mode !== "all") return { dx: sx, dy: sy, guides: [] };
+  const back = (guides: Guide[]): Snapped => {
+    if (Math.abs(sx - p.x) < EPS && Math.abs(sy - p.y) < EPS) return { ...raw, guides };
+    const d = applyLinear(s.space, { x: sx, y: sy });
+    return { dx: d.x, dy: d.y, guides };
+  };
+  if (mode !== "all") return back([]);
   const xa = west ? r.x + sx : r.x, xb = east ? r.x + r.w + sx : r.x + r.w;
   const ya = north ? r.y + sy : r.y, yb = south ? r.y + r.h + sy : r.y + r.h;
   const box = { x: Math.min(xa, xb), y: Math.min(ya, yb), w: Math.abs(xb - xa), h: Math.abs(yb - ya) };
   const guides = guidesFor(s, box, west ? [xa] : east ? [xb] : [], north ? [ya] : south ? [yb] : []);
-  return { dx: sx, dy: sy, guides };
+  return back(guides);
 }
 
 /** Which snapping the held keys ask for: backtick turns it off, Cmd/Ctrl keeps the grid only. */
