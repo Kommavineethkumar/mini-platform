@@ -379,6 +379,84 @@ describe("refining a diagram on the board", () => {
   });
 });
 
+describe("refining a mind map on the board", () => {
+  const MAP = "mindmap\n  Launch\n    Pricing\n    Press";
+  /** A mind map made and inserted, left selected. */
+  const seededMap = async () => {
+    call.mockReturnValueOnce(answer(MAP));
+    await mount();
+    await describe_("Our launch");
+    await click(button("Insert", need(panel(), "the panel")));
+    call.mockClear();
+  };
+
+  it("sends it as a mind map and puts the answer back as one: marked boxes, connected, the root where it was, one undo step", async () => {
+    await seededMap();
+    const before = await boxes();
+    expect(before.every((s) => s.mind)).toBe(true);
+    const root = need(before.find((s) => s.text === "Launch"), "the root");
+    expect(await command("Refine diagram")).toBe(true);
+    await typeInto(field("What to change"), "Add a Docs branch and ideas under Press");
+    let sent = "";
+    call.mockImplementationOnce((req: Req) => {
+      sent = req.messages[0]?.content ?? "";
+      return answer("mindmap\n  Launch\n    Pricing\n    Press\n      Embargo\n    Docs");
+    });
+    await click(button("Refine", need(panel(), "the panel")));
+    expect(shown(sent).startsWith("mindmap\n")).toBe(true);
+    expect(sent).toContain("Mind map syntax");
+    expect(sent).not.toContain("Flowchart syntax");
+    expect(status()).toContain("Applying:");
+    expect((await boxes()).map((s) => s.text).sort()).toEqual(["Launch", "Press", "Pricing"]);
+
+    await click(button("Apply", need(panel(), "the panel")));
+    expect(panel()).toBeNull();
+    const now = await boxes(), all = await lines();
+    expect(now.map((s) => s.text).sort()).toEqual(["Docs", "Embargo", "Launch", "Press", "Pricing"]);
+    expect(now.every((s) => s.mind)).toBe(true);
+    expect(all).toHaveLength(4);
+    expect(need(now.find((s) => s.text === "Launch"), "the root")).toMatchObject({ x: root.x, y: root.y });
+    await key("z", { ctrlKey: true });
+    await tick(40);
+    expect((await boxes()).map((s) => s.text).sort()).toEqual(["Launch", "Press", "Pricing"]);
+    expect(await lines()).toHaveLength(2);
+  });
+
+  it("refuses a flowchart for an answer after asking once more, and changes nothing", async () => {
+    await seededMap();
+    await command("Refine diagram");
+    await typeInto(field("What to change"), "Add a step");
+    call.mockReturnValueOnce(answer(FLOW)).mockReturnValueOnce(answer(FLOW));
+    await click(button("Refine", need(panel(), "the panel")));
+    expect(call).toHaveBeenCalledTimes(2);
+    expect(prompts()[1]).toMatch(/This is a flowchart, and a mind map/);
+    expect(alertText()).toMatch(/mind map \(first line "mindmap"\) was asked for/);
+    expect((await boxes()).map((s) => s.text).sort()).toEqual(["Launch", "Press", "Pricing"]);
+  });
+
+  it("suggests children for a mind-map node as marked, connected children", async () => {
+    const r = await room("canvas");
+    await r.batch([{ op: "set", id: "me1:1", value: rect({ text: "Launch", x: 300, y: 200, w: 120, h: 60, mind: {} }) }]);
+    await tick(20);
+    r.close();
+    await mount();
+    await key("a", { ctrlKey: true });
+    call.mockReturnValueOnce(answer("mindmap\n  Launch\n    Pricing\n    Press\n    Docs"));
+    expect(await command("Suggest children")).toBe(true);
+    await tick(40);
+    await click(button("Apply", need(panel(), "the panel")));
+    const now = await boxes(), root = need(now.find((s) => s.text === "Launch"), "the node");
+    expect(now.map((s) => s.text).sort()).toEqual(["Docs", "Launch", "Press", "Pricing"]);
+    expect(now.every((s) => s.mind)).toBe(true);
+    expect(root).toMatchObject({ x: 300, y: 200 });
+    const entries = (await room("canvas")).entries();
+    const rootId = need(entries.find((e) => (e.value as unknown as Shape).text === "Launch"), "the node").id;
+    const ls = await lines();
+    expect(ls).toHaveLength(3);
+    for (const l of ls) expect(l.from).toMatchObject({ shape: rootId });
+  });
+});
+
 describe("on a board the person can only view", () => {
   it("offers no way to ask, and never calls the agent", async () => {
     scope = VIEWER;

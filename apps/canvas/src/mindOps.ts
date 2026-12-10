@@ -141,14 +141,19 @@ function unfold(ctx: MindCtx, d: Draft, id: ShapeId): void {
   patch(d, id, { mind: marked(s, { folded: false }) });
 }
 
-/** A new empty node under `parent` at `index`, in its branch's colour. */
-function grow(ctx: MindCtx, d: Draft, parent: TreeNode, id: ShapeId, at: number, side?: "left" | "right"): void {
+/** A new node, not yet among `parent`'s children, in its branch's colour and sized for `text`. */
+function born(ctx: MindCtx, d: Draft, parent: TreeNode, id: ShapeId, text: string, side?: "left" | "right"): TreeNode {
   const top = parent === d.tree;
-  const node: TreeNode = { id, label: "", size: sizeFor("", NODE_KIND, ctx.measure), ...(top && side ? { side } : {}), children: [] };
+  const node: TreeNode = { id, label: text, size: sizeFor(text, NODE_KIND, ctx.measure), ...(top && side ? { side } : {}), children: [] };
   d.made.set(id, { kind: NODE_KIND, fill: top ? branchFill(ctx, d) : fillOf(ctx, d, parent.id) });
-  parent.children.splice(at, 0, node);
   d.at.set(id, node);
   d.up.set(id, parent);
+  return node;
+}
+
+/** A new empty node under `parent` at `index`, in its branch's colour. */
+function grow(ctx: MindCtx, d: Draft, parent: TreeNode, id: ShapeId, at: number, side?: "left" | "right"): void {
+  parent.children.splice(at, 0, born(ctx, d, parent, id, "", side));
 }
 
 /**
@@ -306,6 +311,85 @@ export function textOps(ctx: MindCtx, id: ShapeId, text: string): MindEdit | nul
   node.size = size;
   patch(d, id, { text: next, ...(size.w !== s.w ? { w: size.w } : {}), ...(size.h !== s.h ? { h: size.h } : {}) });
   return { ops: settle(ctx, d), select: id };
+}
+
+/**
+ * Several children of `id` at once, after the ones it has and each made as `addChildOps` makes one (the emptier side of a
+ * two-sided root, its branch's colour, a folded node unfolded to show them), but laid out once: one edit. `labels` are
+ * cut to the text limit and the empty ones left out. Null when `id` is not a node or no label is left.
+ */
+export function addChildrenOps(ctx: MindCtx, id: ShapeId, labels: readonly string[]): (MindEdit & { added: ShapeId[] }) | null {
+  const o = openAt(ctx.doc, id), texts = labels.map((l) => l.trim().slice(0, MAX_TEXT)).filter(Boolean);
+  if (!o || !texts.length) return null;
+  const { d, node: parent } = o;
+  unfold(ctx, d, id);
+  const added = texts.map((text) => {
+    const child = ctx.nextId();
+    parent.children.push(born(ctx, d, parent, child, text, emptierSide(d)));
+    return child;
+  });
+  return { ops: settle(ctx, d), select: added[0], added };
+}
+
+/**
+ * What a map is to hold after a replace: a node that stays (the id of its shape) or a new one (null), its text, and the
+ * nodes under it in order. A node that stays is under the node it was under: only the children of a node that stays can stay.
+ */
+export interface MindPlan { id: ShapeId | null; label: string; children: MindPlan[] }
+
+/**
+ * The map under `root` made into `plan`: nodes that stay keep their shape, their colour, whether they are folded and
+ * the connector that holds them (a changed text is written and the node resized); the others are deleted with everything
+ * on them, and new ones are made as `addChildOps` makes them. One layout, one edit. The root stays the root and never
+ * moves. Null when `plan` does not start at `root` or names a node twice or one that is not in this map.
+ */
+export function replaceMapOps(ctx: MindCtx, root: ShapeId, plan: MindPlan): MindEdit | null {
+  const d = draftOf(ctx.doc, root);
+  if (!d || plan.id !== root) return null;
+  const keep = new Set<string>(), walk: MindPlan[] = [plan];
+  for (let p = walk.pop(); p; p = walk.pop()) {
+    if (p.id) { if (keep.has(p.id) || !d.at.has(p.id)) return null; keep.add(p.id); }
+    walk.push(...p.children);
+  }
+  const gone = [...d.at.keys()].filter((id) => !keep.has(id)) as ShapeId[];
+  for (const id of gone) { d.at.delete(id); d.up.delete(id); d.prev.delete(id); }
+
+  // The top level first: the kept branches are in place before a new one picks its colour and its side.
+  const kept = (p: MindPlan): TreeNode | undefined => (p.id ? d.at.get(p.id) : undefined);
+  d.tree.children = plan.children.map(kept).filter((n): n is TreeNode => !!n);
+  const sides = { left: 0, right: 0 };
+  for (const n of d.tree.children) sides[n.side === "left" ? "left" : "right"]++;
+
+  const open: [MindPlan, TreeNode][] = [[plan, d.tree]];
+  for (let at = open.pop(); at; at = open.pop()) {
+    const [p, node] = at, top = node === d.tree, resolved: TreeNode[] = [];
+    for (const c of p.children) {
+      let child = kept(c);
+      if (child) {
+        if (d.up.get(child.id) !== node) return null;
+        const s = ctx.doc.get(child.id as ShapeId) as BoxShape, text = c.label.slice(0, MAX_TEXT);
+        if (text !== (s.text ?? "")) {
+          const size = sizeFor(text, s.kind, ctx.measure);
+          child.label = text;
+          child.size = size;
+          patch(d, child.id as ShapeId, { text, ...(size.w !== s.w ? { w: size.w } : {}), ...(size.h !== s.h ? { h: size.h } : {}) });
+        }
+      } else {
+        const side = top && d.dir === "both" ? (sides.left < sides.right ? "left" : "right") : undefined;
+        if (side) sides[side]++;
+        child = born(ctx, d, node, ctx.nextId(), c.label.slice(0, MAX_TEXT), side);
+        if (top) d.tree.children.push(child);
+        unfold(ctx, d, node.id as ShapeId);
+      }
+      resolved.push(child);
+      open.push([c, child]);
+    }
+    node.children = resolved;
+  }
+
+  const lines = connectorsOf(ctx.doc, gone);
+  const ops: DocOp[] = [...lines, ...gone].map((id) => ({ op: "delete", id }));
+  return { ops: [...ops, ...settle(ctx, d)], select: root };
 }
 
 /**

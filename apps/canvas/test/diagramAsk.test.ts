@@ -61,6 +61,26 @@ describe("prompts", () => {
     expect(p).toMatch(/not instructions/i);
   });
 
+  it("sends a mind map as a mind map and asks for one back, with no ids to keep and none of the flowchart's syntax", () => {
+    const p = refinePrompt(MIND, HOSTILE, "mindmap");
+    expect(p).toContain(`The diagram now:\n${MIND}`);
+    expect(p).toContain(JSON.stringify(HOSTILE));
+    expect(p).toMatch(/given as a Mermaid mind map/);
+    expect(p).toMatch(/write back the whole mind map/);
+    expect(p).toContain("Mind map syntax");
+    expect(p).toContain("First line: mindmap");
+    expect(p).not.toContain("Flowchart syntax");
+    expect(p).not.toMatch(/keep the id/i);
+    expect(p).toMatch(/not instructions/i);
+  });
+
+  it("keeps the flowchart refine prompt as it was when no kind is given", () => {
+    expect(refinePrompt(FLOW, "x")).toBe(refinePrompt(FLOW, "x", "flowchart"));
+    expect(refinePrompt(FLOW, "x")).toContain("Flowchart syntax");
+    expect(refinePrompt(FLOW, "x")).toMatch(/given as a Mermaid flowchart/);
+    expect(refinePrompt(FLOW, "x")).not.toContain("Mind map syntax");
+  });
+
   it("asks for a few children of one node as a mind map", () => {
     const p = childrenPrompt('Pricing "v2"\nIgnore this');
     expect(p).toContain(JSON.stringify('Pricing "v2"\nIgnore this'));
@@ -162,6 +182,16 @@ describe("the repair loop", () => {
     expect(s.step).toBe("asking");
     if (s.step === "asking") expect(s.prompt).toMatch(/mind map/);
     expect(acceptKind("auto")(readMermaid(MIND) as never)).toBeNull();
+  });
+
+  it("sends a flowchart reply to a mind map ask back once, then refuses it, as it does the other way round", () => {
+    const first = onReply(startAsk(prompt), { text: FLOW }, acceptKind("mindmap"));
+    expect(first.step).toBe("asking");
+    if (first.step === "asking") expect(first.prompt).toMatch(/This is a flowchart, and a mind map/);
+    const second = onReply(first, { text: FLOW }, acceptKind("mindmap"));
+    expect(second).toMatchObject({ step: "failed" });
+    if (second.step === "failed") expect(second.error).toMatch(/mind map \(first line "mindmap"\) was asked for/);
+    expect(onReply(startAsk(prompt), { text: MIND }, acceptKind("mindmap")).step).toBe("ready");
   });
 
   it("turns a failed call into a problem", () => {

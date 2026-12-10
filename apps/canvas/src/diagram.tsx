@@ -5,8 +5,9 @@
 // conversation is left behind in the Agent app.
 //
 //   new       a flowchart or mind map from a description, placed mid-view
-//   refine    the selected shapes sent as a flowchart with an instruction; the answer is diffed in (diagramRefine.ts)
-//   children  one selected shape: a few ideas, added under it
+//   refine    the selected shapes sent as a flowchart with an instruction; the answer is diffed in (diagramRefine.ts).
+//             A selection that is one whole mind map goes as a mind map and comes back as one (mindRefine.ts)
+//   children  one selected shape: a few ideas, added under it; under a mind-map node they are mind-map children
 //
 // Cancel, Back, closing the dialog, a new ask and leaving the board all abort the request: the connection is dropped
 // and the host stops the provider call. While the answer streams the dialog counts its lines. App.tsx calls
@@ -23,6 +24,7 @@ import type { Graph } from "./graph/types";
 import type { Measure } from "./graph/measure";
 import { TEXT_SIZE } from "./graph/measure";
 import { refusalFor } from "./graphBoard";
+import { mindBase, mindChildrenOps, mindNodeOf, mindRefineOps, mindSelection, type MindBase } from "./mindRefine";
 import { isBox, type DocOp, type ShapeId, type World } from "./model";
 
 export interface DiagramHost {
@@ -52,7 +54,8 @@ export interface DiagramFeature {
   shown: boolean;
 }
 
-interface Open { mode: DiagramMode; base: RefineBase | null; subject: string }
+/** `mind` is the map a refine is of when the selection is one (and `base` is then null); `node` the mind-map node children are for. */
+interface Open { mode: DiagramMode; base: RefineBase | null; mind: MindBase | null; node: ShapeId | null; subject: string }
 
 const count = (n: number): string => `${n} ${n === 1 ? "shape" : "shapes"}`;
 
@@ -87,8 +90,11 @@ export function useDiagram(host: DiagramHost): DiagramFeature {
       );
     };
     const label = at.base?.graph.nodes[0]?.label ?? "";
-    const prompt = at.mode === "new" ? generatePrompt(text, kind) : at.mode === "refine" ? refinePrompt(at.base?.text ?? "", text) : childrenPrompt(label);
-    const accept = acceptKind(at.mode === "new" ? kind : at.mode === "refine" ? "flowchart" : "mindmap");
+    const prompt = at.mode === "new" ? generatePrompt(text, kind)
+      : at.mode === "refine" ? (at.mind ? refinePrompt(at.mind.text, text, "mindmap") : refinePrompt(at.base?.text ?? "", text))
+      : childrenPrompt(label);
+    // A reply of the wrong kind is sent back once with the parser's words, then refused: a flowchart is never read as a mind map.
+    const accept = acceptKind(at.mode === "new" ? kind : at.mode === "refine" && !at.mind ? "flowchart" : "mindmap");
     void runAsk(send, prompt, { accept, live: () => run.current === mine, watch: setState });
   }, [drop]);
 
@@ -99,12 +105,15 @@ export function useDiagram(host: DiagramHost): DiagramFeature {
     drop();
     setState(null);
     setAsk("");
-    if (mode === "new") { setOpen({ mode, base: null, subject: "" }); return; }
-    const world = h.layout(), base = refineBase(world.doc, world.tree, h.selection);
+    if (mode === "new") { setOpen({ mode, base: null, mind: null, node: null, subject: "" }); return; }
+    const world = h.layout();
+    const root = mode === "refine" ? mindSelection(world.doc, h.selection) : null, mind = root ? mindBase(world.doc, root) : null;
+    if (mind) { setOpen({ mode, base: null, mind, node: null, subject: count(mind.nodes) }); return; }
+    const base = refineBase(world.doc, world.tree, h.selection);
     if (!base) { h.say("Nothing in the selection can be read as a diagram.", false); return; }
     if (mode === "children" && base.graph.nodes.length !== 1) { h.say("Select one shape to suggest children for.", false); return; }
     const label = base.graph.nodes[0]?.label.trim();
-    const at: Open = { mode, base, subject: mode === "children" ? (label ? `“${label}”` : "this shape") : count(base.graph.nodes.length) };
+    const at: Open = { mode, base, mind: null, node: mode === "children" ? mindNodeOf(world.doc, h.selection) : null, subject: mode === "children" ? (label ? `“${label}”` : "this shape") : count(base.graph.nodes.length) };
     setOpen(at);
     if (mode === "children") start(at, "", "mindmap");
   }, [start, drop]);
@@ -114,10 +123,17 @@ export function useDiagram(host: DiagramHost): DiagramFeature {
     !at.base ? null : at.mode === "children" ? (read.kind === "mindmap" ? childrenGraph(at.base, read.tree, MAX_CHILDREN) : null) : read.kind === "flowchart" ? read.graph : null;
 
   const refine = (at: Open, read: Diagram, nextId: () => ShapeId): RefineResult => {
-    const h = live.current, world = h.layout(), next = wanted(at, read), font = h.font();
-    if (!at.base || !next) return { ok: false, reason: "invalid", message: "The answer holds nothing to add." };
+    const h = live.current, world = h.layout(), font = h.font();
     let measure: Measure | undefined;
     if (font) { const m = canvasTextMeasure(font); measure = (text) => m.width(text, TEXT_SIZE); }
+    if (at.mind || at.node) {
+      const ctx = { doc: world.doc, tree: world.tree, nextId, ...(measure ? { measure } : {}) };
+      if (read.kind !== "mindmap") return { ok: false, reason: "invalid", message: "The answer holds nothing to add." };
+      if (at.mind) return mindRefineOps(at.mind, read.tree, ctx);
+      if (at.node) return mindChildrenOps(at.node, read.tree, MAX_CHILDREN, ctx);
+    }
+    const next = wanted(at, read);
+    if (!at.base || !next) return { ok: false, reason: "invalid", message: "The answer holds nothing to add." };
     return refineOps(at.base, next, { doc: world.doc, tree: world.tree, nextId, ...(measure ? { measure } : {}) });
   };
 

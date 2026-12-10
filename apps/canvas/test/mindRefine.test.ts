@@ -1,0 +1,336 @@
+// Refining a mind map as a mind map (mindRefine.ts, with replaceMapOps and addChildrenOps of mindOps.ts): the selection
+// that counts as one, the Mermaid it is sent as, how the answer is paired with the map, and what comes back on the board:
+// boxes that mindTree.ts reads as the one map with the root, direction and folds it had, which Tab, Enter and the other
+// mind-map keys still work on, written as one edit that one undo takes back.
+import { describe, expect, it } from "vitest";
+import { parseMindmap } from "../src/graph/mermaid";
+import type { TreeNode } from "../src/graph/types";
+import { treeToBoard } from "../src/graphBoard";
+import { addChildOps, addChildrenOps, addSiblingOps, arrowTarget, foldOps, removeNodeOps, replaceMapOps, textOps, type MindCtx } from "../src/mindOps";
+import { mindBase, mindChildrenOps, mindNodeOf, mindRefineOps, mindSelection, planOf } from "../src/mindRefine";
+import { isMindNode, mindForest, subtreeOf } from "../src/mindTree";
+import { buildTree, isBox, isConnector, transact, validShape, type BoxShape, type Doc, type DocOp, type MindDir, type Shape, type ShapeId } from "../src/model";
+
+const must = <T>(v: T | null | undefined): T => {
+  if (v === null || v === undefined) throw new Error("expected a value");
+  return v;
+};
+const t = (label: string, ...children: TreeNode[]): TreeNode => ({ id: label, label, children });
+/** Launch with three branches, one of them with two ideas under it. */
+const launch = (): TreeNode => t("Launch", t("Pricing", t("Tiers"), t("Discounts")), t("Press"), t("Docs"));
+
+/** A board of one person: ids count up, every op is checked the way the room checks it, and what each edit undoes is kept. */
+class Board {
+  doc: Doc = new Map();
+  undo: DocOp[][] = [];
+  private n = 0;
+  constructor(tree?: TreeNode, dir: MindDir = "both") { if (tree) this.put(tree, dir); }
+  nextId = (): ShapeId => `1:${++this.n}` as ShapeId;
+  get ctx(): MindCtx { return { doc: this.doc, tree: buildTree(this.doc), nextId: this.nextId }; }
+  put(tree: TreeNode, dir: MindDir, at = { x: 0, y: 0 }): void {
+    const placed = treeToBoard(tree, { doc: this.doc, tree: buildTree(this.doc), parent: "root", anchor: at, nextId: this.nextId }, { direction: dir });
+    if (!placed.ok) throw new Error(placed.message);
+    this.apply(placed.ops);
+  }
+  apply(ops: DocOp[]): void {
+    for (const op of ops) if (op.op === "create") expect(validShape(op.id, op.shape), `create ${op.id}`).toBeNull();
+    const done = transact(this.doc, ops);
+    for (const op of done.applied) if (op.op !== "delete") expect(validShape(op.id, done.doc.get(op.id)), `${op.op} ${op.id}`).toBeNull();
+    this.doc = done.doc;
+    this.undo.push(done.inverse);
+  }
+  back(): void { this.doc = transact(this.doc, must(this.undo.pop())).doc; }
+  id(text: string): ShapeId {
+    return must([...this.doc].find(([, s]) => isBox(s) && s.text === text)?.[0]);
+  }
+  box(text: string): BoxShape { return this.doc.get(this.id(text)) as BoxShape; }
+  /** Everything on the board, as the room would hold it. */
+  get all(): ShapeId[] { return [...this.doc.keys()]; }
+  get texts(): string[] { return [...this.doc.values()].filter(isBox).map((s) => s.text ?? "").sort(); }
+}
+
+/** The map as the forest reads it: "Parent > Child, Child" lines, sorted. */
+const outline = (doc: Doc): string[] => {
+  const forest = mindForest(doc), text = (id: ShapeId) => (doc.get(id) as BoxShape).text ?? "";
+  return [...forest.nodes.values()].filter((n) => n.children.length).map((n) => `${text(n.id)} > ${n.children.map(text).join(", ")}`).sort();
+};
+
+describe("what counts as a mind map selection", () => {
+  it("is every node of one map in view and the connectors between them, folded branches coming with it", () => {
+    const b = new Board(launch());
+    expect(mindSelection(b.doc, b.all)).toBe(b.id("Launch"));
+    expect(mindSelection(b.doc, b.all.filter((id) => isBox(b.doc.get(id))))).toBe(b.id("Launch"));
+    // Folded: the nodes under it are out of view and need not be selected.
+    b.apply(must(foldOps(b.ctx, b.id("Pricing"))).ops);
+    const hidden = mindForest(b.doc).hidden;
+    expect(hidden.size).toBeGreaterThan(0);
+    expect(mindSelection(b.doc, b.all.filter((id) => !hidden.has(id)))).toBe(b.id("Launch"));
+  });
+
+  it("is not one for a branch, an empty selection, a map with a note, two maps, or a connector that leaves the map", () => {
+    const b = new Board(launch());
+    expect(mindSelection(b.doc, [])).toBeNull();
+    expect(mindSelection(b.doc, [b.id("Pricing"), b.id("Tiers"), b.id("Discounts")])).toBeNull();
+    expect(mindSelection(b.doc, [b.id("Launch")])).toBeNull();
+    const note = "n:1" as ShapeId;
+    const withNote = new Map(b.doc).set(note, { kind: "rect", parent: { id: "root", pos: "Z" }, x: 900, y: 0, w: 80, h: 40, rot: 0, fill: "accent", stroke: "accent", text: "note" });
+    expect(mindSelection(withNote, [...b.all, note])).toBeNull();
+
+    const two = new Board(launch());
+    two.put(t("Hiring", t("Roles")), "both", { x: 0, y: 900 });
+    expect(mindSelection(two.doc, two.all)).toBeNull();
+
+    const loose = new Map(b.doc).set("c:1" as ShapeId, { kind: "connector", parent: { id: "root", pos: "Z" }, from: { shape: b.id("Docs"), side: "right" }, to: { shape: note, side: "left" }, route: "elbow", fromHead: "none", toHead: "arrow", stroke: "accent" });
+    loose.set(note, withNote.get(note) as Shape);
+    expect(mindSelection(loose, [...b.all, "c:1" as ShapeId])).toBeNull();
+  });
+
+  it("leaves a flowchart's boxes alone, and finds the one node suggest-children is for", () => {
+    const b = new Board(launch());
+    const flow: Doc = new Map([["f:1" as ShapeId, { kind: "rect", parent: { id: "root", pos: "A" }, x: 0, y: 0, w: 80, h: 40, rot: 0, fill: "accent", stroke: "accent", text: "Start" } as Shape]]);
+    expect(mindSelection(flow, ["f:1" as ShapeId])).toBeNull();
+    expect(mindNodeOf(flow, ["f:1" as ShapeId])).toBeNull();
+    expect(mindNodeOf(b.doc, [b.id("Press")])).toBe(b.id("Press"));
+    expect(mindNodeOf(b.doc, [b.id("Press"), b.id("Docs")])).toBeNull();
+  });
+});
+
+describe("the map as it is sent", () => {
+  it("is a Mermaid mind map that reads back as the same tree, folded branches included, with the shape ids kept for pairing", () => {
+    const b = new Board(launch());
+    b.apply(must(foldOps(b.ctx, b.id("Pricing"))).ops);
+    const base = must(mindBase(b.doc, b.id("Launch")));
+    expect(base.text.startsWith("mindmap\n")).toBe(true);
+    const back = must(parseMindmap(base.text).ok ? parseMindmap(base.text) : null);
+    expect(back.ok && back.value.children.map((c) => c.label)).toEqual(["Pricing", "Press", "Docs"]);
+    expect(base.text).toContain("Tiers");
+    expect(base.nodes).toBe(6);
+    expect(base.seen.id).toBe(b.id("Launch"));
+    expect(base.seen.children[0]?.children.map((c) => c.id)).toEqual([b.id("Tiers"), b.id("Discounts")]);
+  });
+});
+
+describe("pairing the answer with the map", () => {
+  it("matches by text under a matched parent, then in order as a rename, and keeps the text the board has when the answer did not change it", () => {
+    const b = new Board(t("Say \"hi\"", t("Plain"), t("Old name"), t("Gone")));
+    const base = must(mindBase(b.doc, b.id("Say \"hi\"")));
+    const root = base.seen;
+    const plan = planOf(base, t("Say \"hi\"", t("plain"), t("New name"), t("Extra", t("Deeper"))));
+    expect(plan.id).toBe(root.id);
+    expect(plan.label).toBe("Say \"hi\"");
+    expect(plan.children.map((c) => [c.id, c.label])).toEqual([[root.children[0]?.id, "plain"], [root.children[1]?.id, "New name"], [root.children[2]?.id, "Extra"]]);
+    expect(plan.children[2]?.children).toEqual([{ id: null, label: "Deeper", children: [] }]);
+  });
+
+  it("never pairs a node with a node of another parent", () => {
+    const b = new Board(launch());
+    const base = must(mindBase(b.doc, b.id("Launch")));
+    // Tiers moved up under Launch, and Press and Docs went under Pricing: nothing under another parent is matched.
+    const plan = planOf(base, t("Launch", t("Pricing", t("Press"), t("Docs")), t("Tiers")));
+    const ids = (p: typeof plan): (string | null)[] => [p.id, ...p.children.flatMap(ids)];
+    expect(plan.children[0]?.children.map((c) => c.id)).toEqual([b.id("Tiers"), b.id("Discounts")]);
+    expect(plan.children[1]?.id).toBe(b.id("Press"));
+    expect(new Set(ids(plan).filter(Boolean)).size).toBe(ids(plan).filter(Boolean).length);
+  });
+});
+
+/** The answer's tree, as the parser reads it from the Mermaid the model wrote. */
+const answered = (src: string): TreeNode => {
+  const r = parseMindmap(src);
+  if (!r.ok) throw new Error(r.error);
+  return r.value;
+};
+
+describe("replacing a map with the answer", () => {
+  it("adds and removes nodes, renames in place, and leaves one map with the same root, the same direction and the same folds", () => {
+    const b = new Board(launch(), "down");
+    b.apply(must(foldOps(b.ctx, b.id("Pricing"))).ops);
+    const rootBefore = b.box("Launch"), pricing = b.id("Pricing"), press = b.id("Press"), docs = b.id("Docs");
+    const base = must(mindBase(b.doc, b.id("Launch")));
+    const next = answered("mindmap\n  Launch\n    Pricing\n      Tiers\n      Discounts\n    Media\n      Interviews\n    Docs\n      Guides\n");
+    const out = mindRefineOps(base, next, b.ctx);
+    expect(out.ok).toBe(true);
+    if (!out.ok) return;
+    b.apply(out.ops);
+
+    const forest = mindForest(b.doc);
+    expect(forest.roots).toEqual([b.id("Launch")]);
+    expect([...forest.nodes.values()].every((n) => n.root === b.id("Launch"))).toBe(true);
+    expect(outline(b.doc)).toEqual(["Docs > Guides", "Launch > Pricing, Media, Docs", "Media > Interviews", "Pricing > Tiers, Discounts"].sort());
+    // The root did not move and still grows down; the folded node is still folded, its branch still hidden.
+    expect(b.box("Launch")).toMatchObject({ x: rootBefore.x, y: rootBefore.y, mind: { dir: "down" } });
+    expect(b.box("Pricing").mind).toEqual({ folded: true });
+    expect(forest.hidden.has(b.id("Tiers"))).toBe(true);
+    // Press became Media in the same shape; Docs stayed; Press's text is gone.
+    expect(b.id("Media")).toBe(press);
+    expect(b.id("Docs")).toBe(docs);
+    expect(b.id("Pricing")).toBe(pricing);
+    expect(b.texts).not.toContain("Press");
+    // New nodes are marked and hang from their parent by a connector; the rest of the shapes are all in the map.
+    for (const text of ["Interviews", "Guides"]) {
+      const id = b.id(text), s = b.box(text);
+      expect(isMindNode(s)).toBe(true);
+      expect(s.mind).toEqual({});
+      expect(forest.nodes.get(id)?.line).not.toBeNull();
+    }
+    const lines = [...b.doc.values()].filter(isConnector);
+    expect(lines).toHaveLength(forest.nodes.size - 1);
+    expect(out.select).toHaveLength(forest.nodes.size);
+    expect(out.changes).toMatchObject({ added: 2, removed: 0, relabelled: 1, linesAdded: 2, linesRemoved: 0 });
+  });
+
+  it("deletes the nodes left out with their connectors and what is under them, and is one undo step", () => {
+    const b = new Board(launch());
+    const before = new Map(b.doc);
+    const base = must(mindBase(b.doc, b.id("Launch")));
+    const out = mindRefineOps(base, answered("mindmap\n  Launch\n    Press\n    Docs\n"), b.ctx);
+    expect(out.ok).toBe(true);
+    if (!out.ok) return;
+    b.apply(out.ops);
+    expect(b.texts).toEqual(["Docs", "Launch", "Press"]);
+    expect([...b.doc.values()].filter(isConnector)).toHaveLength(2);
+    expect(out.changes).toMatchObject({ removed: 3, linesRemoved: 3, added: 0 });
+    b.back();
+    expect(b.doc).toEqual(before);
+  });
+
+  it("writes nothing for an answer that changes nothing", () => {
+    const b = new Board(launch());
+    const base = must(mindBase(b.doc, b.id("Launch")));
+    const out = mindRefineOps(base, answered(base.text), b.ctx);
+    expect(out.ok && out.ops).toEqual([]);
+  });
+
+  it("splits new top-level branches over the two sides of a two-sided root and gives each its own colour", () => {
+    const b = new Board(launch());
+    const base = must(mindBase(b.doc, b.id("Launch")));
+    const out = mindRefineOps(base, answered("mindmap\n  Launch\n    Pricing\n    Press\n    Docs\n    A\n    B\n    C\n"), b.ctx);
+    expect(out.ok).toBe(true);
+    if (!out.ok) return;
+    b.apply(out.ops);
+    const sides = [...mindForest(b.doc).nodes.values()].filter((n) => n.parent === b.id("Launch")).map((n) => n.side);
+    expect(sides.filter((s) => s === "left").length).toBeGreaterThanOrEqual(2);
+    expect(sides.filter((s) => s === "right").length).toBeGreaterThanOrEqual(2);
+    const fills = ["A", "B", "C"].map((x) => b.box(x).fill);
+    expect(new Set(fills).size).toBe(3);
+    for (const x of ["Pricing", "Press", "Docs"]) expect(fills).not.toContain(b.box(x).fill);
+  });
+
+  it("unfolds a folded node that gets a new child, so the child is seen", () => {
+    const b = new Board(launch());
+    b.apply(must(foldOps(b.ctx, b.id("Pricing"))).ops);
+    const base = must(mindBase(b.doc, b.id("Launch")));
+    const out = mindRefineOps(base, answered("mindmap\n  Launch\n    Pricing\n      Tiers\n      Discounts\n      Trials\n    Press\n    Docs\n"), b.ctx);
+    expect(out.ok).toBe(true);
+    if (!out.ok) return;
+    b.apply(out.ops);
+    expect(b.box("Pricing").mind).toEqual({});
+    expect(mindForest(b.doc).hidden.size).toBe(0);
+  });
+
+  it("refuses an answer that is not a tree, and one that arrives after a teammate changed the map", () => {
+    const b = new Board(launch());
+    const base = must(mindBase(b.doc, b.id("Launch")));
+    const wide = t("Launch", { id: "x", label: 5 as unknown as string, children: [] });
+    const bad = mindRefineOps(base, wide, b.ctx);
+    expect(bad).toMatchObject({ ok: false, reason: "invalid" });
+
+    const edited = new Board();
+    edited.doc = new Map(b.doc).set(b.id("Press"), { ...b.box("Press"), text: "Press kit" });
+    const late = mindRefineOps(base, answered("mindmap\n  Launch\n    Pricing\n"), { ...b.ctx, doc: edited.doc, tree: buildTree(edited.doc) });
+    expect(late).toMatchObject({ ok: false, reason: "changed" });
+    expect(late.ok ? "" : late.message).toMatch(/changed on the board while the request was out/);
+    const gone = mindRefineOps(base, answered(base.text), { ...b.ctx, doc: new Map(), tree: buildTree(new Map()) });
+    expect(gone).toMatchObject({ ok: false, reason: "changed" });
+  });
+
+  it("refuses a plan that moves a node to another parent or names one twice", () => {
+    const b = new Board(launch());
+    const [root, pricing, press] = [b.id("Launch"), b.id("Pricing"), b.id("Press")];
+    const kid = (id: ShapeId | null, label: string) => ({ id, label, children: [] });
+    expect(replaceMapOps(b.ctx, root, { id: root, label: "Launch", children: [kid(pricing, "Pricing"), kid(pricing, "Pricing")] })).toBeNull();
+    expect(replaceMapOps(b.ctx, root, { id: root, label: "Launch", children: [{ id: pricing, label: "Pricing", children: [{ id: press, label: "Press", children: [] }] }] })).toBeNull();
+    expect(replaceMapOps(b.ctx, root, { id: pricing, label: "x", children: [] })).toBeNull();
+  });
+
+  it("leaves a map that Tab, Enter, the arrows, fold, delete and text edits still work on", () => {
+    const b = new Board(launch());
+    const base = must(mindBase(b.doc, b.id("Launch")));
+    const out = mindRefineOps(base, answered("mindmap\n  Launch\n    Pricing\n      Tiers\n    Press\n    Docs\n    Hiring\n      Roles\n"), b.ctx);
+    expect(out.ok).toBe(true);
+    if (!out.ok) return;
+    b.apply(out.ops);
+    // Tab: a child of a new node.
+    const roles = b.id("Roles");
+    const child = must(addChildOps(b.ctx, roles));
+    b.apply(child.ops);
+    expect(mindForest(b.doc).nodes.get(must(child.select))?.parent).toBe(roles);
+    // Enter: a sibling of a kept node.
+    const sib = must(addSiblingOps(b.ctx, b.id("Press"), "after"));
+    b.apply(sib.ops);
+    expect(mindForest(b.doc).nodes.get(must(sib.select))?.parent).toBe(b.id("Launch"));
+    // Arrows from the root reach a child, and from a child lead back.
+    const down = must(arrowTarget(b.doc, b.id("Launch"), "right") ?? arrowTarget(b.doc, b.id("Launch"), "left"));
+    expect(mindForest(b.doc).nodes.get(down)?.parent).toBe(b.id("Launch"));
+    // Fold and unfold the new branch, rename a node, and delete a branch.
+    b.apply(must(foldOps(b.ctx, b.id("Hiring"))).ops);
+    expect(b.box("Hiring").mind).toMatchObject({ folded: true });
+    b.apply(must(foldOps(b.ctx, b.id("Hiring"))).ops);
+    b.apply(must(textOps(b.ctx, b.id("Roles"), "Open roles")).ops);
+    expect(b.texts).toContain("Open roles");
+    b.apply(must(removeNodeOps(b.ctx, [b.id("Hiring")])).ops);
+    expect(b.texts).not.toContain("Open roles");
+    // Nothing is left that is not in the one map, and every connector joins two nodes of it.
+    const forest = mindForest(b.doc);
+    expect(forest.roots).toHaveLength(1);
+    for (const s of b.doc.values()) if (isConnector(s)) expect(subtreeOf(forest, b.id("Launch"))).toContain((s.to as { shape: ShapeId }).shape);
+  });
+});
+
+describe("children of a mind-map node", () => {
+  it("are marked, connected to the node and laid out as addChildOps lays one out", () => {
+    const b = new Board(launch());
+    const one = new Board(launch());
+    const press = b.id("Press");
+    const out = mindChildrenOps(press, t("Press", t("Embargo"), t("  Kit  "), t(""), t("Briefing")), 8, b.ctx);
+    expect(out.ok).toBe(true);
+    if (!out.ok) return;
+    b.apply(out.ops);
+    const forest = mindForest(b.doc);
+    const kids = forest.nodes.get(press)?.children.map((id) => (b.doc.get(id) as BoxShape).text);
+    expect(kids?.sort()).toEqual(["Briefing", "Embargo", "Kit"]);
+    for (const id of must(forest.nodes.get(press)).children) {
+      expect(forest.nodes.get(id)).toMatchObject({ parent: press, root: b.id("Launch") });
+      expect((b.doc.get(id) as BoxShape).mind).toEqual({});
+      // The same colour and kind a child made with Tab has.
+      const made = must(addChildOps(one.ctx, one.id("Press")));
+      one.apply(made.ops);
+      expect((b.doc.get(id) as BoxShape).fill).toBe((one.doc.get(must(made.select)) as BoxShape).fill);
+      expect((b.doc.get(id) as BoxShape).kind).toBe((one.doc.get(must(made.select)) as BoxShape).kind);
+    }
+    expect([...b.doc.values()].filter(isConnector)).toHaveLength(forest.nodes.size - 1);
+    expect(out.select[0]).toBe(press);
+    expect(out.changes).toMatchObject({ added: 3, linesAdded: 3 });
+  });
+
+  it("are capped, never rename the node, unfold it, and never overlap what is there", () => {
+    const b = new Board(launch());
+    b.apply(must(foldOps(b.ctx, b.id("Pricing"))).ops);
+    const out = mindChildrenOps(b.id("Pricing"), t("Something else", ...Array.from({ length: 12 }, (_, i) => t(`Idea ${i}`))), 8, b.ctx);
+    expect(out.ok).toBe(true);
+    if (!out.ok) return;
+    b.apply(out.ops);
+    expect(b.box("Pricing").text).toBe("Pricing");
+    expect(b.box("Pricing").mind).toEqual({});
+    expect(b.texts.filter((x) => x.startsWith("Idea"))).toHaveLength(8);
+    const boxes = [...b.doc.values()].filter(isBox);
+    for (const [i, a] of boxes.entries()) for (const c of boxes.slice(i + 1)) expect(a.x < c.x + c.w && c.x < a.x + a.w && a.y < c.y + c.h && c.y < a.y + a.h, `${a.text} on ${c.text}`).toBe(false);
+  });
+
+  it("add nothing for an answer with no idea, or for a node that is gone", () => {
+    const b = new Board(launch());
+    expect(mindChildrenOps(b.id("Press"), t("Press", t(" ")), 8, b.ctx)).toMatchObject({ ok: false });
+    expect(mindChildrenOps(b.id("Press"), t("Press", t("x")), 8, { ...b.ctx, doc: new Map(), tree: buildTree(new Map()) })).toMatchObject({ ok: false, reason: "changed" });
+    expect(addChildrenOps(b.ctx, b.id("Press"), [])).toBeNull();
+  });
+});
