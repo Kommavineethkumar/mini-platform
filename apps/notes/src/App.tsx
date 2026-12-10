@@ -21,7 +21,7 @@ import { createLandings, createSources, landedEdit, landSeams, placeSeams, SEAM_
 import { SEAM_TAKE_MAX } from "@mini/types/seam";
 import type { BriefArrangement, BriefRoom, Section } from "./brief";
 import type { BriefEdit } from "./BriefPanel";
-import { BATON_PAUSE_MS, createBaton, heldFrom, holdMore, likelyBase, markerWords, rebase as batonRebase, takeAllClean, takeItem, withoutIds, type HeldEdit, type Holder, type Rebased } from "./baton";
+import { BATON_PAUSE_MS, createBaton, heldFrom, holdMore, likelyBase, markerWords, rebase as batonRebase, setAsideWords, takeAllClean, takeItem, withoutIds, type HeldEdit, type Holder, type Rebased } from "./baton";
 import { batonLab } from "./batonLab";
 import { BatonReview, BatonStrip } from "./BatonPanel";
 
@@ -1019,7 +1019,9 @@ export function App() {
   // or press the marker, the held edits are rebased onto what they wrote and listed to take or drop. Only notes on this
   // device: a team note settles a second writer through the room's conflict notice instead.
   const [batonOn, setBatonOn] = useState(batonLab.on);
-  useEffect(() => batonLab.subscribe(setBatonOn), []);
+  // The shell's switch arrives right after `init`, which can be between the first render and this effect: read it again
+  // on subscribing, or a note opened (or reloaded) with the lab on would never hold anything.
+  useEffect(() => { setBatonOn(batonLab.on); return batonLab.subscribe(setBatonOn); }, []);
   const batonOnRef = useRef(batonOn); batonOnRef.current = batonOn;
   const baton = useRef(createBaton());
   const [holder, setHolder] = useState<Holder>("you");
@@ -1032,6 +1034,8 @@ export function App() {
   const batonPause = useRef<number>();
   const batonIds = useRef(0);
   function batonClear() {
+    // Edits that were waiting are not taken and not lost (History has the Agent's text), and the person hears so.
+    if (heldRef.current.length) { const said = setAsideWords(heldRef.current.length); mini.ui.toast(said); announce(said); }
     heldRef.current = []; paintHeld([]); setBatonReview(false); setBatonUndo(null);
     baton.current.reset(); setHolder("you");
     window.clearTimeout(batonPause.current);

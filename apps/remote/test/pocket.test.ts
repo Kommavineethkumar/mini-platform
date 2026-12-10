@@ -1,7 +1,7 @@
 // Pocket Mini (Labs: labsPocket): which commands the fan offers, where its stops sit, how the arrow keys move round it.
 import { describe, expect, it } from "vitest";
 import { categorizeActions } from "../src/model";
-import { ARC_RADIUS, arcPoints, arcStep, matchCommands, normalizePocketPrefs, optionsPoint, pocketCommands, pocketFan, stopHint } from "../src/pocket";
+import { ARC_RADIUS, ARC_RISE, arcPoints, arcStep, matchCommands, normalizePocketPrefs, optionsPoint, pocketCommands, pocketFan, stopHint } from "../src/pocket";
 import { readSettings } from "../src/ui/state";
 import { AGENT, NOTES, TERMINAL, app } from "./fixtures";
 
@@ -91,6 +91,13 @@ describe("the arc", () => {
     // The first stop is the lowest and furthest out, the last (search) the highest and nearest the button's side.
     expect(pts.map((p) => p.dy)).toEqual([...pts.map((p) => p.dy)].sort((a, b) => b - a));
     expect(pts.map((p) => p.dx)).toEqual([...pts.map((p) => p.dx)].sort((a, b) => a - b));
+  });
+
+  it("lifts each stop of a full fan clear of the one before, and keeps the search stop's widest pill on a 390 px screen", () => {
+    const pts = arcPoints(4, "right");
+    for (let i = 1; i < pts.length; i++) expect((pts[i - 1]?.dy ?? 0) - (pts[i]?.dy ?? 0)).toBeGreaterThanOrEqual(ARC_RISE - 1);
+    // The floating button's centre is 38 px from the edge; the widest pill is 168 px, half of it past the stop's centre.
+    expect(pts.at(-1)?.dx).toBeLessThanOrEqual(-(84 - 38));
   });
 
   it("mirrors for a left thumb", () => {

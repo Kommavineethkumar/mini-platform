@@ -306,6 +306,29 @@ fn resolve_command_target_relay(
     }
 }
 
+/// The `remote.command` event for `focus_app` and `open_view`. What the command did not name is left out, never sent
+/// as null: the shell reads each field strictly and drops the whole command on a null, so a phone's command with no
+/// slot (a remote hand move, a Say it capture, Focus on Desktop) would never arrive.
+fn view_command_payload(
+    op: &str,
+    app_id: &str,
+    view_id: Option<&str>,
+    slot: Option<&str>,
+    params: Option<Value>,
+) -> Value {
+    let mut out = json!({ "op": op, "appId": app_id });
+    if let Some(v) = view_id {
+        out["viewId"] = json!(v);
+    }
+    if let Some(v) = slot {
+        out["slot"] = json!(v);
+    }
+    if let Some(v) = params.filter(|v| !v.is_null()) {
+        out["params"] = v;
+    }
+    out
+}
+
 pub async fn execute_remote_command(
     state: &S,
     cmd: Value,
@@ -542,16 +565,15 @@ pub async fn execute_remote_command_for(
                     }
                 }
             }
-            let mut ev_payload = json!({
-                "op": "focus_app",
-                "appId": app_id,
-                "viewId": view_id,
-                "slot": slot,
-                "params": params,
-                "openIfClosed": open_if_closed,
-            });
+            let mut ev_payload = view_command_payload("focus_app", app_id, view_id, slot, params);
+            ev_payload["openIfClosed"] = json!(open_if_closed);
             if let Some(ref sid) = target_relay {
                 ev_payload["targetRelaySession"] = json!(sid);
+            }
+            // Who sent it, said by the host and never taken from the command: the shell lets only a paired phone drive the
+            // second cursor (Labs, Phone as a remote hand), not the Remote pane on this Mac.
+            if via_paired {
+                ev_payload["via"] = json!("paired");
             }
             state.emit(Event::new("remote.command", ev_payload));
             broadcast_remote_update(state, "shell");
@@ -580,13 +602,7 @@ pub async fn execute_remote_command_for(
                 &Actor::User,
                 target_relay.as_deref(),
             )?;
-            let mut ev_payload = json!({
-                "op": "open_view",
-                "appId": app_id,
-                "viewId": view_id,
-                "slot": slot,
-                "params": params,
-            });
+            let mut ev_payload = view_command_payload("open_view", app_id, view_id, slot, params);
             if let Some(ref sid) = target_relay {
                 ev_payload["targetRelaySession"] = json!(sid);
             }
@@ -625,14 +641,18 @@ pub async fn execute_remote_command_for(
                 .unwrap_or_else(|e| e.into_inner())
                 .as_ref()
                 .and_then(|m| m.active_app_id.clone());
+            let mut follow = json!({
+                "op": "set_relay_follow",
+                "relaySession": sid,
+                "enabled": enabled,
+            });
+            // Left out when no app is active: the shell drops a command that carries a null.
+            if let Some(active) = host_active {
+                follow["activeAppId"] = json!(active);
+            }
             state.emit(Event::new(
                 "remote.command",
-                json!({
-                    "op": "set_relay_follow",
-                    "relaySession": sid,
-                    "enabled": enabled,
-                    "activeAppId": host_active,
-                }),
+                follow,
             ));
             broadcast_remote_update(state, "shell");
             Ok(
@@ -1568,21 +1588,13 @@ async fn close_pairing(p: ActivePairing) {
     }
 }
 
-// Only token-protected phone routes are exposed on the LAN; shell and management APIs remain loopback-only.
-async fn start_direct_listener(state: S, mut stop: watch::Receiver<bool>) -> Result<u16, ApiError> {
-    let listener = tokio::net::TcpListener::bind(("0.0.0.0", 0))
-        .await
-        .map_err(|e| {
-            err(
-                ErrorCode::Internal,
-                format!("Could not open the direct pairing listener: {e}"),
-            )
-        })?;
-    let port = listener
-        .local_addr()
-        .map_err(|e| err(ErrorCode::Internal, e.to_string()))?
-        .port();
-    let app = Router::new()
+/// What a phone on a direct link may ask for: its own session's routes (each checks the session and its token) and
+/// the kit's shared stylesheet and fonts, which Remote's page links by absolute path (`/shared/v1/kit.css`) like every
+/// app page. Those are the same public, static files for everyone; without them the phone's page has no styles.
+fn direct_router(state: S) -> Router {
+    Router::new()
+        .route("/shared/v1/fonts/{name}", get(crate::assets::shared_font))
+        .route(crate::assets::SHARED_KIT_CSS, get(crate::assets::shared_kit_stylesheet))
         .route(
             "/api/v1/remote/client/{session}/pair",
             post(http_direct_pair),
@@ -1602,7 +1614,24 @@ async fn start_direct_listener(state: S, mut stop: watch::Receiver<bool>) -> Res
         .route("/remote/{session}", get(http_direct_ui_index))
         .route("/remote/{session}/", get(http_direct_ui_index))
         .route("/remote/{session}/{*path}", get(http_direct_ui_path))
-        .with_state(state);
+        .with_state(state)
+}
+
+// Only token-protected phone routes are exposed on the LAN; shell and management APIs remain loopback-only.
+async fn start_direct_listener(state: S, mut stop: watch::Receiver<bool>) -> Result<u16, ApiError> {
+    let listener = tokio::net::TcpListener::bind(("0.0.0.0", 0))
+        .await
+        .map_err(|e| {
+            err(
+                ErrorCode::Internal,
+                format!("Could not open the direct pairing listener: {e}"),
+            )
+        })?;
+    let port = listener
+        .local_addr()
+        .map_err(|e| err(ErrorCode::Internal, e.to_string()))?
+        .port();
+    let app = direct_router(state);
     tokio::spawn(async move {
         let result = axum::serve(listener, app)
             .with_graceful_shutdown(async move {
@@ -1895,6 +1924,7 @@ async fn http_revoke_device(
             .zip(p.relay_host_secret.clone())
     };
     let _ = s.remote.sse_tx.send(format!("__revoke__:{device_id}"));
+    s.emit(hand_ended_event());
 
     if let Some(((rurl, rsid), rsec)) = relay_info {
         let dev = device_id.clone();
@@ -1942,6 +1972,7 @@ async fn http_stop_pairing(State(s): State<S>, c: Caller) -> ApiResult<Json<Valu
     require_remote_caller(&s, &c)?;
     let _ = s.remote.sse_tx.send("__close__".into());
     stop_existing_pairing(&s).await;
+    s.emit(hand_ended_event());
     broadcast_remote_update(&s, "pairing");
     Ok(Json(build_pairing_status(&s).await))
 }
@@ -2357,6 +2388,21 @@ fn notify_agent_remote_prompt(
     );
 }
 
+/// The paired phone is gone (a device revoked, or sharing stopped): the desktop shell takes its second cursor away at once
+/// (Labs, Phone as a remote hand). It carries no params and opens nothing; the shell ignores it with the lab off.
+pub(crate) fn hand_ended_event() -> Event {
+    Event::new(
+        "remote.command",
+        json!({
+            "op": "focus_app",
+            "appId": "core",
+            "viewId": "remotehand",
+            "openIfClosed": false,
+            "via": "host",
+        }),
+    )
+}
+
 /// `remote.state`: the hint the Remote app refetches on, scoped to it (the shell and Remote's own tokens see it).
 pub(crate) fn remote_state_event(reason: &str) -> Event {
     Event::new("remote.state", json!({ "reason": reason, "at": now_ms() })).for_app(REMOTE_APP_ID)
@@ -2415,6 +2461,9 @@ pub fn spawn(state: S, mut stop_rx: watch::Receiver<bool>) {
                         | "apps.changed"
                         | "context.changed"
                         | "settings.changed"
+                        // An app's own settings ride in the snapshot (the phone reads Remote's Labs switches from
+                        // there), so a change reaches a paired phone now, not at its next resync.
+                        | "app.settings"
                         | "running.changed"
                         | "schedule.fired"
                         | "schedule.paused"
@@ -2519,6 +2568,49 @@ mod tests {
         .unwrap();
         std::fs::write(app.join("index.html"), "fixture").unwrap();
         crate::apps::dev_link(state, &app).unwrap();
+    }
+
+    /// The phone's page links the kit's stylesheet by absolute path, so the direct listener has to answer it (and
+    /// its fonts), and still nothing of the shell or the management API.
+    #[tokio::test]
+    async fn the_direct_listener_serves_the_shared_kit_and_nothing_of_the_shell() {
+        use tower::ServiceExt;
+        let dir = tempfile::tempdir().unwrap();
+        let host = crate::HostBuilder::new(dir.path().join("host"))
+            .memory_keystore()
+            .write_runtime_file(false)
+            .dev(true)
+            .port(0)
+            .capabilities(crate::default_capabilities())
+            .build()
+            .unwrap()
+            .serve()
+            .await
+            .unwrap();
+        let state = host.state.clone();
+        let get = |path: String| {
+            let app = direct_router(state.clone());
+            async move {
+                app.oneshot(axum::http::Request::get(path).body(Body::empty()).unwrap())
+                    .await
+                    .unwrap()
+            }
+        };
+        let css = get("/shared/v1/kit.css".into()).await;
+        assert_eq!(css.status(), StatusCode::OK);
+        assert!(css.headers()[header::CONTENT_TYPE].to_str().unwrap().starts_with("text/css"));
+        let bytes = axum::body::to_bytes(css.into_body(), usize::MAX).await.unwrap();
+        let text = String::from_utf8_lossy(&bytes);
+        let font = text
+            .split("url(\"/shared/v1/fonts/")
+            .nth(1)
+            .and_then(|rest| rest.split('"').next())
+            .expect("the kit names a shared font");
+        assert_eq!(get(format!("/shared/v1/fonts/{font}")).await.status(), StatusCode::OK);
+        for closed in ["/", "/index.html", "/api/v1/apps", "/api/v1/settings/core", "/shared/v1/other.css"] {
+            assert_eq!(get(closed.into()).await.status(), StatusCode::NOT_FOUND, "{closed}");
+        }
+        host.stop().await.unwrap();
     }
 
     #[tokio::test]
@@ -2629,6 +2721,116 @@ mod tests {
         .err()
         .unwrap();
         assert_eq!(expired.0.code, ErrorCode::RequestExpired);
+        host.stop().await.unwrap();
+    }
+
+    /// Labs, Phone as a remote hand: the shell moves the second cursor only on the host's own word that a paired phone
+    /// sent the command, so that word must never be taken from the sender, and ending the pairing must say so at once.
+    #[tokio::test]
+    async fn only_the_host_says_a_command_came_from_a_paired_phone_and_when_pairing_ends() {
+        let dir = tempfile::tempdir().unwrap();
+        let host = crate::HostBuilder::new(dir.path().join("host"))
+            .memory_keystore()
+            .write_runtime_file(false)
+            .dev(true)
+            .port(0)
+            .capabilities(crate::default_capabilities())
+            .build()
+            .unwrap()
+            .serve()
+            .await
+            .unwrap();
+        let caller = || {
+            crate::auth::resolve(&host.state, &host.shell_token)
+                .unwrap_or_else(|e| panic!("{}", e.0.message))
+        };
+        let _ = http_start_pairing(
+            State(host.state.clone()),
+            caller(),
+            JsonBody(StartPairingBody {
+                mode: Some("direct".into()),
+                scope: Some("full".into()),
+                public_host_url: Some("http://phone-test.example".into()),
+                device_ttl_minutes: Some(5),
+                ..Default::default()
+            }),
+        )
+        .await
+        .unwrap_or_else(|e| panic!("{}", e.0.message));
+        let mut events_rx = host.state.events.subscribe();
+        let hand = |via: Option<&str>| {
+            let mut cmd = json!({
+                "op": "focus_app", "appId": "core", "viewId": "remotehand", "openIfClosed": false,
+                "params": { "hand": 1, "kind": "move", "pad": "p1", "seq": 1, "x": 0.5, "y": 0.5 },
+            });
+            if let Some(v) = via {
+                cmd["via"] = json!(v);
+            }
+            cmd
+        };
+        let vias = |rx: &mut tokio::sync::broadcast::Receiver<std::sync::Arc<Event>>| {
+            let mut out = Vec::new();
+            while let Ok(ev) = rx.try_recv() {
+                if ev.kind == "remote.command"
+                    && ev.payload.get("viewId") == Some(&json!("remotehand"))
+                {
+                    out.push(ev.payload.get("via").cloned());
+                }
+            }
+            out
+        };
+
+        // The Remote pane on this Mac (not a paired phone), even claiming to be one: no word from the host.
+        execute_remote_command(&host.state, hand(Some("paired")), false)
+            .await
+            .unwrap_or_else(|e| panic!("{}", e.0.message));
+        execute_remote_command(&host.state, hand(Some("host")), false)
+            .await
+            .unwrap_or_else(|e| panic!("{}", e.0.message));
+        assert_eq!(vias(&mut events_rx), vec![None, None]);
+
+        // A paired phone: the host says so, whatever the phone wrote there.
+        execute_remote_command(&host.state, hand(None), true)
+            .await
+            .unwrap_or_else(|e| panic!("{}", e.0.message));
+        execute_remote_command(&host.state, hand(Some("host")), true)
+            .await
+            .unwrap_or_else(|e| panic!("{}", e.0.message));
+        assert_eq!(
+            vias(&mut events_rx),
+            vec![Some(json!("paired")), Some(json!("paired"))]
+        );
+
+        // What the command did not name is absent from the event, not null (the shell drops a command with a null).
+        execute_remote_command(&host.state, hand(None), true)
+            .await
+            .unwrap_or_else(|e| panic!("{}", e.0.message));
+        let mut seen = 0;
+        while let Ok(ev) = events_rx.try_recv() {
+            if ev.kind == "remote.command" {
+                seen += 1;
+                let fields = &ev.payload;
+                assert!(fields.values().all(|v| !v.is_null()), "{fields:?}");
+                assert!(!fields.contains_key("slot"));
+            }
+        }
+        assert_eq!(seen, 1);
+
+        // Sharing stopped: the shell is told at once, with nothing to open and no move to read.
+        let _ = http_stop_pairing(State(host.state.clone()), caller())
+            .await
+            .unwrap_or_else(|e| panic!("{}", e.0.message));
+        let mut ended = Vec::new();
+        while let Ok(ev) = events_rx.try_recv() {
+            if ev.kind == "remote.command" && ev.payload.get("viewId") == Some(&json!("remotehand"))
+            {
+                ended.push(ev.payload.clone());
+            }
+        }
+        assert_eq!(ended.len(), 1);
+        assert_eq!(ended[0].get("via"), Some(&json!("host")));
+        assert_eq!(ended[0].get("openIfClosed"), Some(&json!(false)));
+        assert!(ended[0].get("params").is_none());
         host.stop().await.unwrap();
     }
 

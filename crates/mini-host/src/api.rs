@@ -2104,6 +2104,9 @@ struct DecideBody {
     answer: Option<Value>,
     /// Where the person decided, when not in the main window: `menubar` or `island`.
     via: Option<String>,
+    /// How many Stain swaps the surface showed on this request (`detail.stainSwaps`); an allow of a swapped request needs it.
+    #[serde(rename = "seenSwaps")]
+    seen_swaps: Option<u64>,
 }
 
 async fn decide_request(State(s): State<S>, c: Caller, Path(id): Path<String>, JsonBody(b): JsonBody<DecideBody>) -> ApiResult<Json<Value>> {
@@ -2111,7 +2114,7 @@ async fn decide_request(State(s): State<S>, c: Caller, Path(id): Path<String>, J
     if c.relay_session.is_some() && dispatch::get_request(&s, &id)?.kind == RequestKind::AgentConnect {
         return Err(err(ErrorCode::Forbidden, "Authorize persistent agent access from the local Mini shell."));
     }
-    ok(to_value(&dispatch::decide_from(&s, &id, b.decision, b.limits, b.note, b.answer, "user", b.via.as_deref())?))
+    ok(to_value(&dispatch::decide_from_seen(&s, &id, b.decision, b.limits, b.note, b.answer, "user", b.via.as_deref(), b.seen_swaps)?))
 }
 
 // ---------------------------------------------------------------- activity

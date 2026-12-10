@@ -107,7 +107,7 @@ export async function landCapture(c: CaptureWire): Promise<boolean> {
       toast(`A line from your phone did not land: ${r.reason}`, { icon: "warn" });
       return false;
     }
-    s = withLanded(s, { id: c.id, to: c.to, line: c.line, roomName: c.roomName });
+    s = withLanded(s, { id: c.id, to: c.to, line: c.line, roomName: c.roomName, room: currentRoomId.peek() });
     commit(withResult(s, resultOf(c, "landed")));
     glow(r.itemId);
     const where = c.room ? ` in ${c.roomName}` : "";
@@ -134,7 +134,11 @@ export async function undoCapture(id: string): Promise<boolean> {
   const l = s.landed.find((x) => x.id === id);
   const res = s.results.find((x) => x.id === id);
   if (!l || res?.state !== "landed") return false;
-  const r = await tell(l.to, "cable.undo", l.line);
+  // The line is in the Room it landed in. From another Room, Undo would search (or open) the wrong pane: say so instead.
+  const there = l.room === undefined || l.room === currentRoomId.peek();
+  const r = there
+    ? await tell(l.to, "cable.undo", l.line)
+    : { ok: false as const, reason: `open ${l.roomName || "the Room it landed in"} on the Mac first.` };
   const now = sayState.peek();
   if (!r.ok) {
     commit(withResult(now, { ...res, reason: `Could not take it back: ${r.reason}` }));

@@ -617,6 +617,28 @@ describe("organisation board", () => {
     expect(sdk.mini.ui.toast).toHaveBeenCalledWith(expect.stringContaining("Shared with members of Engineering · Mini 1.4"));
   });
 
+  it("does not share a board snapshot after Cancel even before the dialog repaints", async () => {
+    await mount();
+    await act(() => { button("Share snapshot", host).click(); });
+    const dialog = must(document.querySelector('[role="dialog"]'));
+    await act(async () => {
+      const priorShare = button("Share snapshot", dialog);
+      button("Cancel", dialog).click();
+      priorShare.click();
+    });
+    await flush();
+    const writes = () => sdk.mini.portal.request.mock.calls.filter(([, method, path]) => method === "POST" && path.endsWith("/snapshots"));
+    expect(writes()).toEqual([]);
+    expect(sdk.mini.ui.toast).not.toHaveBeenCalled();
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+
+    await act(() => { button("Share snapshot", host).click(); });
+    const reopened = must(document.querySelector('[role="dialog"]'));
+    await act(async () => { const share = button("Share snapshot", reopened); share.click(); share.click(); });
+    await flush();
+    expect(writes()).toHaveLength(1);
+  });
+
   it("shares the settled title and notes choice once before the dialog repaints", async () => {
     must(tasks[0], "fixture task").notes = "PRIVATE-FIXTURE-NOTE";
     await mount();

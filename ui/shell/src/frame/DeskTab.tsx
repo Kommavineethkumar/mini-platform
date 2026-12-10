@@ -31,13 +31,19 @@ export function deskTabKey(
 /** Where the keyboard is: in a pane (an app frame has it, so Tab and Esc go to the app), or in the shell. */
 const keyboardInPane = (): boolean => typeof document !== "undefined" && document.activeElement?.tagName === "IFRAME";
 
-/** The command bar, a dialog, or a text field has the keyboard: Tab and Esc are theirs. */
-function keysBlocked(): boolean {
+/** Something open over the desk that owns Tab and Esc while it is up: a dialog, a menu. */
+const OPEN_OVER = ".mini-dialog, [aria-modal='true'], [role='dialog']:not([inert]), [role='menu']:not([inert]), .mini-menu:not([inert])";
+/**
+ * The command bar, a dialog, a menu or a text field has the keyboard: Tab and Esc are theirs. On the ghost's own buttons Tab moves
+ * between Finish and Ignore as it does between any two buttons (Enter presses the one it is on); Esc still ignores from there.
+ */
+export function keysBlocked(key: string): boolean {
   if (paletteOpen.peek()) return true;
   if (typeof document === "undefined") return true;
-  if (document.querySelector(".mini-dialog, [aria-modal='true']")) return true;
+  if (document.querySelector(OPEN_OVER)) return true;
   const a = document.activeElement as HTMLElement | null;
-  if (!a || a.closest(".desktab")) return false;
+  if (!a) return false;
+  if (a.closest(".desktab")) return key === "Tab";
   return a.tagName === "IFRAME" || a.tagName === "INPUT" || a.tagName === "TEXTAREA" || a.tagName === "SELECT" || a.isContentEditable;
 }
 
@@ -75,8 +81,9 @@ export function DeskTabMount() {
   if (isRuntimeWindow) return null;
   const next = deskTabNext.value;
   const done = deskTabDone.value;
+  const problem = deskTabProblem.value;
   if (next) lastPane = next.pane;
-  if (!next && !done) return null;
+  if (!next && !done && !problem) return null;
   return <DeskTabGhost />;
 }
 
@@ -109,8 +116,16 @@ function DeskTabGhost() {
   useEffect(() => {
     let armed = true;
     const down = (e: KeyboardEvent) => {
+      const blocked = keysBlocked(e.key);
+      // A Tab still held from the press that finished, or pressed while the move runs, is that same press: it runs nothing more
+      // and does not walk the focus away either.
+      if (e.key === "Tab" && !blocked && !(e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) && ((e.repeat && !armed) || deskTabBusy.peek())) {
+        e.preventDefault();
+        e.stopPropagation();
+        return;
+      }
       if (!deskTabNext.peek() || deskTabBusy.peek()) return;
-      const act = deskTabKey(e, armed, keysBlocked());
+      const act = deskTabKey(e, armed, blocked);
       if (!act) return;
       e.preventDefault();
       e.stopPropagation();
@@ -152,10 +167,11 @@ function DeskTabGhost() {
   const cls = `desktab${box ? "" : " desktab-float"}`;
 
   if (!next) {
+    // The store says both aloud itself (state/deskTabStore.ts), so neither is a live region here.
     return (
-      <div class={cls} style={style} data-done="" ref={ref as never}>
+      <div class={cls} style={style} data-done={done ? "" : undefined} data-stopped={done ? undefined : ""} ref={ref as never}>
         <p class="desktab-label">Tab for the desk</p>
-        <p class="desktab-done">Done: {done}</p>
+        {done ? <p class="desktab-done">Done: {done}</p> : <p class="desktab-problem">{problem}</p>}
       </div>
     );
   }
@@ -171,7 +187,7 @@ function DeskTabGhost() {
       <p class="desktab-hint" id="desktab-hint">
         {busy ? "Finishing…" : inPane ? "Finish or Ignore: the pane has the keyboard, so Tab and Esc stay with it." : "Tab to finish, Esc to ignore"}
       </p>
-      {problem && <p class="desktab-problem" role="status">{problem}</p>}
+      {problem && <p class="desktab-problem">{problem}</p>}
       <div class="desktab-acts">
         <Button size="sm" kind="primary" disabled={busy} onClick={() => { void finishDeskTab(); }}>Finish</Button>
         <Button size="sm" kind="ghost" disabled={busy} onClick={() => { ignoreDeskTab(); }}>Ignore</Button>

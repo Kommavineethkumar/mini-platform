@@ -28,6 +28,7 @@ import { routeEnv } from "./routeEnv";
 import { fullScreen } from "../../state/fullScreen";
 import { checkMigration } from "./migration";
 import { escapeTalkMark } from "../../state/talkPointLive";
+import { tailShown } from "../../state/pointerTailStore";
 
 /** The geometry's `desktop` (outside full screen, where they are hidden): the native window draws traffic lights over the top left, which only macOS does. */
 const desktop = !!(window as any).__MINI__?.token && (window as any).__MINI__?.platform === "macos";
@@ -137,7 +138,9 @@ export function IslandHost() {
       const w = wrapRef.current;
       if (!w || !ctrl || ctrl.busy || ctrl.settled !== "rest" || ctrl.target !== "rest") return;
       if (islandId !== ISLAND_ID) { w.dataset.box = "none"; return; } // the retired Voice Island has no dock
-      if (!docked()) {
+      // Pointer tail (labs.pointertail): while the tail is the status (focused window, not touch), the docked pill steps aside
+      // like the built-in one; an open card stays. It is laid out unseen, as before it is shown, so it can still measure itself.
+      if (!docked() || (tailShown.peek() && dock.value.h <= 48)) {
         // Not shown yet (or nothing to show): the frame still gets laid out in the window, invisible, so it can measure itself and say what size it wants.
         w.dataset.box = "probe";
         w.style.clipPath = "";
@@ -197,7 +200,7 @@ export function IslandHost() {
       ctrl.relayout();
       if (!ctrl.busy && ctrl.settled !== "rest") ctrl.sync();
     });
-    const stopDock = effect(() => { void [dock.value, presenter.value, winW.value, sidebarMode.value, sidebarWidth.value, takeover.value]; requestAnimationFrame(placeDock); });
+    const stopDock = effect(() => { void [dock.value, presenter.value, winW.value, sidebarMode.value, sidebarWidth.value, takeover.value, tailShown.value]; requestAnimationFrame(placeDock); });
 
     // ---- the shortcut, read from Voice's settings (validated: see shortcut.ts), and registered system-wide when the desktop can
     let alive = true;
@@ -318,6 +321,8 @@ export function IslandHost() {
   const mic = micActive.value;
   const micHere = !!mic && (mic.appId === VOICE_ID || mic.appId === VOICE_ISLAND_ID) && takeover.value !== "rest";
   const card = !!app && presenter.value === "app" && takeover.value === "rest" && dock.value.h > 48;
+  // The Island app's pill while the Pointer tail stands in for it (labs.pointertail): unseen, so out of the tab order and the reading order too.
+  const tailed = !!app && presenter.value === "app" && takeover.value === "rest" && dock.value.h <= 48 && tailShown.value;
   return (
     <>
       {voice && (
@@ -329,7 +334,8 @@ export function IslandHost() {
       )}
       {card && <div class="vi-scrim" data-testid="island-scrim" aria-hidden="true" onClick={() => { const c = frameById(ISLAND_ITEM_ID); if (c?.ready) post(c, { type: "command", name: "island.collapse", args: {} }); }} />}
       {app && (
-        <div ref={wrapRef} class="vi-host" data-box="none" data-mode={takeover.value} role="region" aria-label={app.id === ISLAND_ID ? "Island" : "Voice"} aria-hidden={takeover.value === "rest" && !(presenter.value === "app" && dock.value.w > 0 && app.id === ISLAND_ID) ? "true" : undefined}>
+        <div ref={wrapRef} class="vi-host" data-box="none" data-mode={takeover.value} role="region" aria-label={app.id === ISLAND_ID ? "Island" : "Voice"} aria-hidden={tailed || (takeover.value === "rest" && !(presenter.value === "app" && dock.value.w > 0 && app.id === ISLAND_ID)) ? "true" : undefined}
+          {...(tailed ? { inert: true } : {})}>
           <AppFrame item={{ id: ISLAND_ITEM_ID, appId: app.id, viewId: "bar", slot: "pane" }} app={app} slotOverride="topbar-island" />
           {micHere && (
             <button type="button" class="vi-mic" data-testid="vi-mic-live" aria-label={`Microphone in use by ${appById.value.get(mic!.appId)?.manifest.name ?? "Voice"}. Stop listening`} title="Your microphone is in use. Click to stop." onClick={() => micBridge.stopByUser()}>

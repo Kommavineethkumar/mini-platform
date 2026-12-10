@@ -16,6 +16,7 @@ import { parseSeamChanged, parseSeamCrossed, parseSeamLifted, type SeamCrossedKi
 import { parsePointPartMessage, parsePointPartsMessage, parseShellKeyPoint, type PointPartMessage, type PointPartsMessage, type ShellKeyPoint } from "@mini/types/pointParts";
 import { parseHandDoneMessage, parseHandTargetMessage, type HandDoneMessage, type HandTargetMessage } from "@mini/types/remoteHand";
 import { parseInkStroke, type InkStrokeMessage } from "@mini/types/ink";
+import { parseTailAt, type TailAtMessage } from "@mini/types/tail";
 
 export interface FrameCommandReply {
   output?: unknown;
@@ -51,6 +52,8 @@ export type AppMessage =
   | { type: "shell.busy"; act: ChromeAct }
   /** Circle it (labs.circleit): part of a pen stroke in the frame, points in its viewport only (`@mini/types/ink`, CONTRACT § 5 "Ink"). */
   | InkStrokeMessage
+  /** Pointer tail (labs.pointertail): where the pointer or the caret is in the frame, or that it left, or Shift+Escape there; positions only (`@mini/types/tail`). */
+  | TailAtMessage
   | { type: "requestRect"; id?: string }
   | { type: "occlude"; on: boolean }
   /** Living seams: something was pasted or dropped into the app from outside it, kinds only (`@mini/types/seam`, CONTRACT § 5). */
@@ -261,6 +264,8 @@ export function parseAppMessage(ev: RawEvent, expectedSource: unknown, hostOrigi
       return isChromeAct(d.act) ? { type: "shell.busy", act: d.act } : null;
     case "ink.stroke": // Circle it (labs): a pen stroke's points, checked here, read only with the lab on (state/circleitStore.ts)
       return parseInkStroke(d);
+    case "tail.at": // Pointer tail (labs): a position, a caret box, out or unfurl, checked here, read only with the lab on (state/pointerTailStore.ts)
+      return parseTailAt(d);
     case "requestRect":
       return { type: "requestRect", id };
     case "occlude": // pop-up room over the app's native pages (CONTRACT § 5)

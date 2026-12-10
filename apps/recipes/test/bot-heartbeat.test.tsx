@@ -41,7 +41,7 @@ it.each([
   });
   const root = document.createElement("div"); document.body.append(root);
   await act(() => render(<HeartbeatSheet onClose={() => {}} onSaved={() => {}} />, root));
-  const picker = chatSelect(root)!;
+  const picker = chatSelect(root) as HTMLSelectElement;
   await act(() => { picker.value = "+create"; picker.dispatchEvent(new Event("change", { bubbles: true })); });
   const title = [...root.querySelectorAll("input")][1] as HTMLInputElement;
   await act(() => { title.value = "Scout"; title.dispatchEvent(new Event("input", { bubbles: true })); });

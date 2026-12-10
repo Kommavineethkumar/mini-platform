@@ -13,7 +13,7 @@ import { VOUCH_ARM_MS, WASH_UNDO_MS, sourceWords, stainOn, tickedText, viewStain
 import type { Step } from "../core/types";
 import type { Controller } from "./controller";
 
-type StainCtl = Pick<Controller, "stainKnown" | "stainRecord" | "washStain" | "vouchStain" | "unwashStain">;
+type StainCtl = Pick<Controller, "stainKnown" | "stainRecord" | "washStain" | "vouchStain" | "unwashStain" | "stainSwapChoices" | "stainSwapsOf" | "swapStain">;
 
 const hasStainCtl = (c: unknown): c is StainCtl => typeof (c as Partial<StainCtl>)?.washStain === "function" && typeof (c as Partial<StainCtl>)?.stainRecord === "function";
 
@@ -119,8 +119,30 @@ function VouchPanel({ item, onVouch, onCancel }: { item: StainItemView; onVouch:
   );
 }
 
-function ItemRow({ item, c, runId, stepId }: { item: StainItemView; c: StainCtl; runId: string; stepId: string }) {
+/**
+ * Swap for…: the person's clean addresses nearest the marked one (at most three), each a press that asks the host to put it
+ * in the marked address's place in the waiting call. The host still asks, Allow once or Don't allow.
+ */
+function SwapMenu({ item, choices, onPick, onCancel }: { item: StainItemView; choices: string[]; onPick: (to: string) => void; onCancel: () => void }) {
+  return (
+    // biome-ignore lint/a11y/useSemanticElements: a panel of the card, not a form; a fieldset brings a form's box and disabled semantics
+    <div class="stain-swap" role="group" aria-label={`Swap ${item.value} for one of your addresses`}>
+      <span>Send to one of yours instead of <code class="stain-val">{item.value}</code>:</span>
+      <div class="stain-acts">
+        {choices.map((to) => <Button key={to} size="sm" label={`Swap for ${to}`} onClick={() => onPick(to)}>{to}</Button>)}
+        <Button size="sm" kind="ghost" onClick={onCancel}>Cancel</Button>
+      </div>
+      <span class="muted">The call then goes to the address you pick. Mini still asks you to allow it.</span>
+    </div>
+  );
+}
+
+function ItemRow({ item, c, runId, stepId, request }: { item: StainItemView; c: StainCtl; runId: string; stepId: string; request?: string }) {
   const [vouching, setVouching] = useState(false);
+  const [swapping, setSwapping] = useState(false);
+  const key = item.key;
+  const swappedTo = request && key ? c.stainSwapsOf(request).find((s) => s.from === key)?.to : undefined;
+  const choices = item.state === "stained" && key && !swappedTo ? c.stainSwapChoices(runId, stepId, key) : [];
   const undoUntil = item.at ? item.at + WASH_UNDO_MS : undefined;
   useUntil(undoUntil);
   const clean = item.state === "washed" || item.state === "vouched";
@@ -130,14 +152,19 @@ function ItemRow({ item, c, runId, stepId }: { item: StainItemView; c: StainCtl;
       <span class={`stain-mark${clean ? " clean" : ""}`} aria-hidden="true" />
       <span class="stain-body">
         <code class="stain-val" title={item.value}>{item.value}</code>
-        <span class="stain-line">{item.line}</span>
+        <span class="stain-line">{swappedTo ? `Swapped for ${swappedTo} on this send. Mini still asks you to allow it.` : item.line}</span>
       </span>
       {item.key && (
         <span class="stain-acts">
           {item.state === "washable" && <Button size="sm" label={`Wash ${item.value}`} onClick={() => c.washStain(runId, stepId, item.key!)}>Wash</Button>}
-          {item.state === "stained" && <Button size="sm" kind="ghost" expanded={vouching} onClick={() => setVouching(!vouching)}>Vouch…</Button>}
+          {item.state === "stained" && !swappedTo && <Button size="sm" kind="ghost" expanded={vouching} onClick={() => { setSwapping(false); setVouching(!vouching); }}>Vouch…</Button>}
+          {choices.length > 0 && <Button size="sm" kind="ghost" expanded={swapping} onClick={() => { setVouching(false); setSwapping(!swapping); }}>Swap for…</Button>}
           {canUndo && <Button size="sm" kind="ghost" label={`Undo: mark ${item.value} again`} onClick={() => c.unwashStain(runId, stepId, item.key!)}>Undo</Button>}
         </span>
+      )}
+      {swapping && key && choices.length > 0 && (
+        <SwapMenu item={item} choices={choices} onCancel={() => setSwapping(false)}
+          onPick={(to) => { setSwapping(false); void c.swapStain(runId, stepId, key, to); }} />
       )}
       {vouching && item.state === "stained" && item.key && (
         <VouchPanel item={item} onCancel={() => setVouching(false)}
@@ -158,7 +185,7 @@ export function StainValues({ step, c, runId: given }: { step: Step; c: Controll
   if (!view.items.length) return null;
   return (
     <div class="stain-values" role="group" aria-label="Text from other sites">
-      <ul class="stain-list">{view.items.map((i) => <ItemRow key={`${i.field}\n${i.value}`} item={i} c={c} runId={runId} stepId={step.id} />)}</ul>
+      <ul class="stain-list">{view.items.map((i) => <ItemRow key={`${i.field}\n${i.value}`} item={i} c={c} runId={runId} stepId={step.id} request={step.status === "waiting" ? step.request : undefined} />)}</ul>
       <div class={`stain-note${view.clean ? " clean" : ""}`} role="status">{view.line}</div>
     </div>
   );

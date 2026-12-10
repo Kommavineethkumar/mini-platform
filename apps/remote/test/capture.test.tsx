@@ -25,7 +25,9 @@ let root: HTMLElement;
 let sent: SayWire[];
 let say: ReturnType<typeof vi.fn>;
 let reply: RemoteCommandResult;
-const send = async (p: SayWire) => { sent.push(p); return reply; };
+/** When set, a capture is not answered until it is let go: the Mac is slow. */
+let hold: Promise<void> | null = null;
+const send = async (p: SayWire) => { sent.push(p); if (hold && p.kind === "capture") await hold; return reply; };
 
 function Harness({ d, online, speech = {} }: { d: SayDigest | null; online: boolean; speech?: unknown }) {
   const land = useSayLand({ sessionId: "rs_test", digest: d, online, send, say, now: () => NOW.getTime() });
@@ -51,6 +53,7 @@ beforeEach(() => {
   say = vi.fn();
   reply = { ok: true, status: "ok" };
   localStorage.clear();
+  hold = null;
 });
 afterEach(() => { render(null, root); root.remove(); });
 
@@ -84,6 +87,25 @@ describe("Capture on the phone", () => {
     expect(q(".sl-item")?.textContent).toContain("In the Agent in Ferry research, as a draft. Nothing was sent.");
     // Undo asks the Mac to take it back.
     await press(button("Undo"));
+    expect(sent[1]).toEqual({ sayland: 1, kind: "undo", id });
+  });
+
+  it("Undo while the capture is still on its way stays undone, and the Mac is told to take it back", async () => {
+    let letGo: () => void = () => {};
+    hold = new Promise<void>((r) => { letGo = r; });
+    await show({ d: digest(), online: true });
+    await type("Weekly plan: review the Dusk contrast on Friday");
+    await press(q(".sl-send"));
+    expect(sent).toHaveLength(1);
+    const id = sent[0]?.id ?? "";
+    expect(readQueue("rs_test").map((x) => x.state)).toEqual(["waiting"]);
+    await press(button("Undo"));
+    expect(readQueue("rs_test").map((x) => x.state)).toEqual(["undone"]);
+    letGo();
+    await flush();
+    await flush();
+    // The Mac's late "ok" does not bring it back as sent.
+    expect(readQueue("rs_test").map((x) => x.state)).toEqual(["undone"]);
     expect(sent[1]).toEqual({ sayland: 1, kind: "undo", id });
   });
 

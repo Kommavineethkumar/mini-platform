@@ -846,6 +846,8 @@ export function readerTitle(ready: boolean, title: string, page: number, pages: 
 /** The open-a-PDF screen. Hosted in Mini's shell, which already shows the Reader's icon and name, it drops that banner. */
 export function Empty({ recent, notice, onPick, onOpen, onShortcuts }: { recent: DocRecord[]; notice: string; onPick: () => void; onOpen: (path: string) => void; onShortcuts?: () => void }) {
   const [path, setPath] = useState("");
+  const pathField = useRef<HTMLInputElement>(null);
+  const composingPath = useRef(false);
   const shell = inShell();
   return (
     <div class={`empty-state${shell ? " in-shell" : ""}`}>
@@ -855,9 +857,16 @@ export function Empty({ recent, notice, onPick, onOpen, onShortcuts }: { recent:
       <p class="lead">Read, search, and cite PDFs in page or reflow view.</p>
       <div class="open-row">
         <button type="button" class="open-primary" onClick={onPick}><Icon name="folder" size={14} />Open a PDF…</button>
-        <form class="path-field" onSubmit={(e) => { e.preventDefault(); if (path.trim()) onOpen(path.trim()); }}>
+        <form class="path-field" onSubmit={(e) => {
+          e.preventDefault();
+          if (composingPath.current) return;
+          const current = pathField.current?.value.trim();
+          if (current) onOpen(current);
+        }}>
           <Icon name="search" size={14} />
-          <input class="inp" value={path} onInput={(e) => setPath((e.currentTarget as HTMLInputElement).value)} placeholder="Workspace path, e.g. notes/a.pdf" aria-label="Workspace PDF path" spellcheck={false} />
+          <input ref={pathField} class="inp" value={path} onInput={(e) => setPath(e.currentTarget.value)}
+            onCompositionStart={() => { composingPath.current = true; }} onCompositionEnd={() => { composingPath.current = false; }}
+            placeholder="Workspace path, e.g. notes/a.pdf" aria-label="Workspace PDF path" spellcheck={false} />
         </form>
       </div>
       {notice && <p class="err-line" role="alert">{notice}</p>}

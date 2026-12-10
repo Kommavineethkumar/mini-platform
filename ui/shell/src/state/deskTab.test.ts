@@ -148,6 +148,40 @@ describe("never suggested", () => {
   });
 });
 
+describe("never suggested, in every form the word takes", () => {
+  it("refuses the other forms of a final word, in a title or an id, and a title joined with a slash or a dash", () => {
+    for (const title of ["Deleting notes", "Deleted items", "Deletion", "Removal of a row", "Removing a row", "Unsubscribed", "Resend the invite", "Unshare", "Emptying the bin",
+      "Kill the session", "Overwrite the file", "Cancel the order", "Terminate", "Sending", "Posted", "Archived", "Signing", "Replied", "Paid", "Merged", "Send/Delete", "Save-and-send"]) {
+      expect(refusal(act(T0, {}, { title })), title).not.toBeNull();
+    }
+    for (const action of ["notes.deletingAll.v1", "files.rm.v1", "term.killSession.v1", "files.overwrite.v1", "mail.resendDraft.v1", "x.item_removal.v1"]) {
+      expect(refusal(act(T0, {}, { action })), action).not.toBeNull();
+    }
+  });
+
+  it("still offers ordinary words that only look like one", () => {
+    for (const title of ["Add a line", "Open the signal page", "Postpone", "Design a card", "Show the orderly list", "Payload", "Formal note", "Next row", "Dropdown value"]) {
+      expect(refusal(act(T0, {}, { title })), title).toBeNull();
+    }
+  });
+
+  it("refuses an action whose app did not say it stays on this device", () => {
+    expect(refusal(act(T0, {}, { sideEffect: undefined }))).toMatch(/cannot tell/);
+    expect(refusal(act(T0, {}, { sideEffect: "something-new" }))).toMatch(/cannot tell/);
+    expect(refusal(act(T0, {}, { sideEffect: "local" }))).toBeNull();
+    expect(refusal(act(T0, {}, { sideEffect: "none" }))).toBeNull();
+  });
+});
+
+describe("a number with a decimal point", () => {
+  it("moves on by the same step without the float's tail", () => {
+    expect(nextValue(0.1, 0.2)).toBe(0.3);
+    expect(nextValue(1.5, 2)).toBe(2.5);
+    expect(nextValue(1.25, 1.5)).toBe(1.75);
+    expect(nextValue(10, 20)).toBe(30);
+  });
+});
+
 describe("words", () => {
   it("names a page by host and path, and an action by its title and the values that move on", () => {
     expect(pageWords("https://www.ex.com/issues/43?tab=files")).toBe("ex.com/issues/43?tab=files");

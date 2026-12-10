@@ -112,6 +112,17 @@ describe("a capture from the phone", () => {
     expect(bridge.calls).toEqual([{ item: "n1", name: "cable.in", args: { text: "Note fares", from: "your phone" } }]);
     expect(sayState.value.inbox).toEqual([]);
     expect(sayState.value.results.map((r) => [r.id, r.state])).toEqual([["sl_two", "undone"], ["sl_ferry", "landed"]]);
+    // Undo from another Room does not go looking in whatever Notes is open there: it says where to go.
+    currentRoomId.value = "rm_plan0001";
+    await flush();
+    const before = bridge.calls.length;
+    expect(await undoCapture("sl_ferry")).toBe(false);
+    expect(bridge.calls.length).toBe(before);
+    expect(sayState.value.results.find((r) => r.id === "sl_ferry")).toMatchObject({ state: "landed", reason: "Could not take it back: open Ferry research on the Mac first." });
+    currentRoomId.value = "rm_ferry001";
+    await flush();
+    expect(await undoCapture("sl_ferry")).toBe(true);
+    expect(bridge.calls.at(-1)).toEqual({ item: "n1", name: "cable.undo", args: { text: "Note fares", from: "your phone" } });
   });
 
   it("that Notes refuses is held with Notes' own reason, for the phone to show", async () => {
