@@ -1060,6 +1060,28 @@ describe("a facilitated workshop", () => {
 
   });
 
+  it("cannot vote from a retained control after closing the workshop", async () => {
+    const net = relay();
+    const { a, b } = await startWorkshop(net);
+    await a.addIdea("Keep release notes short");
+    await a.click("Open review and vote");
+    const label = "Vote for: Keep release notes short";
+    await vi.waitFor(() => expect(b.button(label)).not.toBeNull());
+    const retained = must(b.button(label), "vote button");
+    const workshop = net.room(WORKSHOP_ROOM);
+    const id = ballotId(must(sessionIn(net)).id, ben.id);
+
+    await act(() => { must(b.button("Close workshop")).click(); retained.click(); });
+    expect(workshop.log.filter(op => op.op === "set" && op.id === id)).toHaveLength(0);
+    expect(a.text()).toContain("0 teammates voted so far");
+
+    await act(() => render(null, b.host));
+    const reopened = await mountWorkshop(b.room, b.kv, ben);
+    await reopened.click(label);
+    await vi.waitFor(() => expect(a.text()).toContain("1 teammate voted so far"));
+    expect(workshop.log.filter(op => op.op === "set" && op.id === id)).toHaveLength(1);
+  });
+
   it("keeps two rapid votes and does not toggle off a repeated Add vote click", async () => {
     const net = relay();
     const { a, b } = await startWorkshop(net);

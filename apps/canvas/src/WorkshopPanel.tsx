@@ -124,7 +124,7 @@ function WorkshopPane(p: WorkshopProps) {
               {localDraftKey && room.capabilities.canRead && p.kv && p.storageWorkspace &&
                 <EarlierDrafts key={JSON.stringify([p.storageWorkspace, localDraftKey])} kv={p.kv} workspace={p.storageWorkspace}
                   scope={room.scope.key} author={me.id} session={session.id} entries={state.entries} />}
-              {session.stage === "vote" && <Vote room={room} state={state} session={session} me={me} readOnly={readOnly} onProblem={setProblem} />}
+              {session.stage === "vote" && <Vote isOpen={() => !closed.current} room={room} state={state} session={session} me={me} readOnly={readOnly} onProblem={setProblem} />}
               {(session.stage === "decide" || session.stage === "published") && <>
                 <Results session={session} />
                 {room.scope.self?.id === me.id && room.capabilities.canRead &&
@@ -475,7 +475,7 @@ function EarlierDrafts(p: { kv: Kv; workspace: string; scope: string; author: st
   </section>;
 }
 
-function Vote(p: { room: WorkshopRoom; state: WorkshopState; session: Session; me: Person; readOnly: boolean; onProblem(s: string | null): void }) {
+function Vote(p: { isOpen(): boolean; room: WorkshopRoom; state: WorkshopState; session: Session; me: Person; readOnly: boolean; onProblem(s: string | null): void }) {
   const { session: s, me } = p;
   const ideas = visibleIdeas(p.state.entries, s);
   const all = ballots(p.state.entries, s, ideas);
@@ -492,7 +492,7 @@ function Vote(p: { room: WorkshopRoom; state: WorkshopState; session: Session; m
     : p.state.status !== "live" ? "Reconnect to see the current voting totals."
     : "Waiting for Portal to confirm pending workshop ideas.";
   const vote = async (idea: string, select: boolean) => {
-    if (p.readOnly || p.room.readOnly) return;
+    if (!p.isOpen() || p.readOnly || p.room.readOnly) return;
     const entries = p.room.entries();
     const session = readSession(entries);
     if (session?.id !== s.id || session.stage !== "vote") return;
@@ -504,7 +504,7 @@ function Vote(p: { room: WorkshopRoom; state: WorkshopState; session: Session; m
     if (!next) { p.onProblem(`You have used your ${LIMITS.votes} votes. Take one back to vote for this.`); return; }
     p.onProblem(null);
     try { await p.room.update(ballotId(s.id, me.id), { kind: "ballot", session: s.id, ideas: next }); }
-    catch (e) { p.onProblem(isCollabPermissionError(e) ? "Your role here is view-only, so you cannot vote." : `Your vote was not saved: ${explain(e)}`); }
+    catch (e) { if (p.isOpen()) p.onProblem(isCollabPermissionError(e) ? "Your role here is view-only, so you cannot vote." : `Your vote was not saved: ${explain(e)}`); }
   };
   return (
     <section class="wk-section" aria-labelledby="wk-ideas">
