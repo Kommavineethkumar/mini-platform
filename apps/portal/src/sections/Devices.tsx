@@ -1,4 +1,4 @@
-import { useRef, useState } from "preact/hooks";
+import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Button, Card, Icon, Segmented, Table, ago } from "@mini/kit";
 import * as api from "../portal";
 import { Async, EmptyState, Note, Page, StatusPill, confirmDialog, run, useResource, PageHead } from "../kitx";
@@ -9,7 +9,13 @@ import type { Device } from "../types";
 
 export function Devices() {
   const s = useSession();
+  return <ScopedDevices key={JSON.stringify([s.account, s.me.user.id, s.org.id, s.role])} s={s} />;
+}
+
+function ScopedDevices({ s }: { s: ReturnType<typeof useSession> }) {
   const org = bare(s.org.id);
+  const [scope] = useState(() => new AbortController());
+  useLayoutEffect(() => () => scope.abort(), [scope]);
   const res = useResource(() => api.devices(org), [org]);
   const [f, setF] = useState<"all" | "pending" | "revoked">("all");
   const approvalLock = useRef(new Set<string>());
@@ -22,15 +28,16 @@ export function Devices() {
   const owner = (d: Device) => d.ownerName || s.nameOf(d.userId);
 
   const approve = async (d: Device) => {
-    if (!manage || approvalLock.current.has(d.id)) return;
+    if (scope.signal.aborted || !manage || approvalLock.current.has(d.id)) return;
     approvalLock.current.add(d.id);
     setApproving([...approvalLock.current]);
     try { await run({ done: `${d.name} approved` }, () => api.approveDevice(org, d.id), refresh); }
     finally { approvalLock.current.delete(d.id); setApproving([...approvalLock.current]); }
   };
   const revoke = async (d: Device) => {
-    if (approvalLock.current.has(d.id)) return;
-    if (!(await confirmDialog({ title: `Revoke ${d.name}?`, body: `${owner(d)} is signed out of ${s.org.name} on this device. Their other devices are not affected.`, confirmLabel: "Revoke device" }))) return;
+    if (scope.signal.aborted || !manage || approvalLock.current.has(d.id)) return;
+    if (!(await confirmDialog({ title: `Revoke ${d.name}?`, body: `${owner(d)} is signed out of ${s.org.name} on this device. Their other devices are not affected.`, confirmLabel: "Revoke device", signal: scope.signal }))) return;
+    if (scope.signal.aborted || approvalLock.current.has(d.id)) return;
     await run({ done: `${d.name} revoked` }, () => api.revokeDevice(org, d.id), refresh);
   };
 

@@ -2,12 +2,13 @@
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { expect, it, vi } from "vitest";
+import { ConfirmHost } from "./kitx";
 import { setAccount } from "./portal";
 import { Devices } from "./sections/Devices";
 
-const { request, refreshBadges } = vi.hoisted(() => ({ request: vi.fn(), refreshBadges: vi.fn(async () => {}) }));
+const { request, refreshBadges, scope } = vi.hoisted(() => ({ request: vi.fn(), refreshBadges: vi.fn(async () => {}), scope: { account: "fixture", org: "org", user: "admin" } }));
 vi.mock("./session", () => ({ useSession: () => ({
-  account: "fixture", org: { id: "org", name: "Fixture Portal" }, role: "admin", refreshBadges, nameOf: () => "Teammate",
+  account: scope.account, me: { user: { id: scope.user } }, org: { id: scope.org, name: "Fixture Portal" }, role: "admin", refreshBadges, nameOf: () => "Teammate",
 }) }));
 vi.mock("./host", async original => ({ ...await original<typeof import("./host")>(), mini: { portal: { request } } }));
 
@@ -44,6 +45,47 @@ it("approves a Portal device once across the table and waiting card", async () =
     release();
     await act(() => render(null, root));
     root.remove();
+    setAccount("");
+    request.mockReset();
+  }
+});
+
+it("drops a confirmed revocation when the Portal scope changes before it sends", async () => {
+  const root = document.body.appendChild(document.createElement("div"));
+  const row = { id: "same-id", name: "Test laptop", ownerName: "Teammate", userId: "member", os: "macOS", miniVersion: "1", status: "approved" };
+  request.mockImplementation(async (_account, method) => method === "GET" ? { devices: [row] } : {});
+  const show = () => render(<><Devices /><ConfirmHost /></>, root);
+  const button = (label: string) => [...document.body.querySelectorAll<HTMLButtonElement>("button")].find(b => b.textContent?.trim() === label);
+  const click = (label: string) => act(() => button(label)!.click());
+  const posts = () => request.mock.calls.filter(([, method]) => method === "POST");
+  setAccount("fixture");
+  try {
+    await act(show);
+    await vi.waitFor(() => expect(button("Revoke")).toBeTruthy());
+    await click("Revoke");
+    const old = await vi.waitFor(() => {
+      const confirm = button("Revoke device");
+      expect(confirm).toBeTruthy();
+      return confirm!;
+    });
+    await act(async () => {
+      old.click();
+      scope.account = "other-account";
+      scope.org = "other-org";
+      scope.user = "other-admin";
+      setAccount(scope.account);
+      show();
+      await Promise.resolve();
+    });
+    expect(posts()).toEqual([]);
+    await vi.waitFor(() => expect(button("Revoke")).toBeTruthy());
+    await click("Revoke");
+    await click("Revoke device");
+    expect(posts()).toEqual([["other-account", "POST", "/orgs/other-org/devices/same-id/revoke", undefined]]);
+  } finally {
+    await act(() => render(null, root));
+    root.remove();
+    scope.account = "fixture"; scope.org = "org"; scope.user = "admin";
     setAccount("");
     request.mockReset();
   }
