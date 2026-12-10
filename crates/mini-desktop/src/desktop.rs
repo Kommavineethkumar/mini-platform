@@ -503,12 +503,16 @@ impl Inner {
         let snapshot = &cache.items[cache.position(id, owner)?];
         self.check_app(&snapshot.app.bundle_id, constraints)?;
         let element = snapshot.element(args)?;
+        // How long the snapshot can still be acted on. Whoever asks a person about this control must not wait longer:
+        // an answer that comes after this cannot be carried out.
+        let left = SNAPSHOT_TTL.saturating_sub((self.clock)().saturating_duration_since(snapshot.taken));
         Ok(json!({
             "app": { "name": snapshot.app.name, "bundleId": snapshot.app.bundle_id },
             "window": snapshot.window,
             "role": role_name(&element.seen.role),
             "label": clean(&element.seen.label, LABEL_MAX),
             "actions": element.actions(),
+            "expiresInMs": u64::try_from(left.as_millis()).unwrap_or(u64::MAX),
         }))
     }
 
@@ -1000,7 +1004,13 @@ mod tests {
         let d = Desk::new(form());
         let id = d.snap();
         let out = d.call("describe", json!({ "snapshot": id, "element": 1 })).unwrap();
-        assert_eq!(out, json!({ "app": { "name": "Notes", "bundleId": NOTES }, "window": "Notes window", "role": "Button", "label": "Save", "actions": ["press"] }));
+        assert_eq!(
+            out,
+            json!({ "app": { "name": "Notes", "bundleId": NOTES }, "window": "Notes window", "role": "Button", "label": "Save", "actions": ["press"], "expiresInMs": 120_000 })
+        );
+        // The time left counts down with the snapshot, so a caller can tell how long an answer may take.
+        d.pass(Duration::from_secs(45));
+        assert_eq!(d.call("describe", json!({ "snapshot": id, "element": 1 })).unwrap()["expiresInMs"], json!(75_000));
         assert_eq!(d.call("describe", json!({ "snapshot": id, "element": 2 })).unwrap()["actions"], json!(["setValue"]));
         assert_eq!(d.call("describe", json!({ "snapshot": id, "element": 3 })).unwrap()["actions"], json!([]), "a password field offers nothing");
         let e = d.call("describe", json!({ "snapshot": id, "element": 6 })).unwrap_err();

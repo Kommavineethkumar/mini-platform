@@ -102,6 +102,25 @@ pub fn desktop_control_allowed(eff: &Effective) -> bool {
     eff.flag("devices", "allowDesktopControl") != Some(false)
 }
 
+/// [`desktop_control_allowed`] for this computer. `host.desktop` reads whole windows of other programs whatever
+/// workspace the call runs in, so the switch is a `devices` one in the full sense: an explicit `false` published by
+/// any organisation an account on this profile belongs to turns it off everywhere, a personal workspace included.
+pub fn desktop_control_allowed_on_device(state: &HostState, ctx: &Context) -> mini_contract::MiniResult<bool> {
+    if !desktop_control_allowed(&effective(state, ctx)) {
+        return Ok(false);
+    }
+    for account in state.cached_accounts()?.iter() {
+        let orgs = account.me["orgs"].as_array().into_iter().flatten().filter_map(|o| o["id"].as_str());
+        for org in orgs {
+            let there = Context { account: Some(account.id.clone()), org: Some(org.into()), ..Default::default() };
+            if !desktop_control_allowed(&effective(state, &there)) {
+                return Ok(false);
+            }
+        }
+    }
+    Ok(true)
+}
+
 /// `apps.autoUpdate` (AK6): how apps in this org update. `person` (or no key) leaves it to each person; `click`, `auto-safe` and
 /// `off` decide for every app (D28: click-to-update is the default, auto-safe never installs new permissions).
 pub fn apps_auto_update(eff: &Effective) -> Option<String> {

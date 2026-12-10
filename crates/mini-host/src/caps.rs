@@ -150,11 +150,13 @@ pub(crate) async fn call_in(
     if per_use_vault {
         vault_check(state, &actor, &app, op, &args, &ctx).await?;
     }
-    // `host.desktop` reaches other programs: off until its Labs switch is on, off where the organisation says so, and
-    // asked per use for every caller, not only the agent. A host without the provider answers below as for any other.
+    // `host.desktop` reaches other programs: off until its Labs switch is on, off on this computer once any organisation
+    // the person belongs to says so (not only the one the call runs in: a window of another program is the same window
+    // from a personal workspace), and asked per use for every caller, not only the agent. A host without the provider
+    // answers below as for any other.
     let per_use_desktop = cap == desktop_gate::CAPABILITY && state.caps.contains_key(cap);
     if per_use_desktop {
-        let allowed_by_org = crate::policy::desktop_control_allowed(&crate::policy::effective(state, &ctx));
+        let allowed_by_org = crate::policy::desktop_control_allowed_on_device(state, &ctx)?;
         if let Some(e) = desktop_gate::refusal(op, desktop_gate::lab_on(state), allowed_by_org) {
             return Err(e);
         }
@@ -380,6 +382,9 @@ async fn desktop_check(state: &S, actor: &Actor, app: &InstalledApp, op: &str, a
     }
     // The card names the control as the other program shows it now. A snapshot that is gone, or was taken by someone
     // else, is refused here, before the person is asked about something that could not happen.
+    // `snapshot_left`: how long that snapshot can still be acted on. A yes that comes later could not be carried out,
+    // and would be spent on a refusal, so the person is not asked for longer than that.
+    let mut snapshot_left: Option<u64> = None;
     let target = if acts {
         let provider = state.caps.get(cap).ok_or_else(|| MiniError::new(ErrorCode::UnsupportedRole, format!("The {cap} capability is not available in this host.")))?;
         let describe = CapCall {
@@ -392,7 +397,10 @@ async fn desktop_check(state: &S, actor: &Actor, app: &InstalledApp, op: &str, a
             env: crate::env::host_env(state),
         };
         match provider.call(describe).await? {
-            CapOutput::Json(described) => Some(desktop_gate::Target::of(&described)),
+            CapOutput::Json(described) => {
+                snapshot_left = described.get("expiresInMs").and_then(Value::as_u64);
+                Some(desktop_gate::Target::of(&described))
+            }
             CapOutput::Stream(_) => return Err(MiniError::internal("host.desktop described a control as a stream.")),
         }
     } else {
@@ -417,13 +425,22 @@ async fn desktop_check(state: &S, actor: &Actor, app: &InstalledApp, op: &str, a
         desktop_gate::shape_card(&mut card, &req);
         req.detail["card"] = serde_json::to_value(card).map_err(|e| MiniError::internal(e.to_string()))?;
     }
+    let wait_ms = desktop_wait_ms(snapshot_left);
+    req.expires_at = req.expires_at.min(req.created_at.saturating_add(i64::try_from(wait_ms).unwrap_or(i64::MAX)));
     let req = dispatch::create_request_bound(state, req, Some(&hash))?;
-    let decided = dispatch::wait_request(state, &req.id, CAP_WAIT_MS).await?;
+    let decided = dispatch::wait_request(state, &req.id, wait_ms).await?;
     match decided.status {
         RequestStatus::Allowed => dispatch::use_decided(state, &decided),
         RequestStatus::Denied => Err(MiniError::new(ErrorCode::RequestDenied, "The request was denied.").with_detail(json!({ "request": decided.id }))),
         _ => Err(MiniError::new(ErrorCode::RequestExpired, "Nobody answered the request in time.").with_detail(json!({ "request": decided.id }))),
     }
+}
+
+/// How long a `host.desktop` request waits for its answer: the usual wait, or less when the snapshot it is about runs out
+/// sooner. A second is left for the answer to travel, so a yes given at the last moment still finds the snapshot there.
+fn desktop_wait_ms(snapshot_left: Option<u64>) -> u64 {
+    const MARGIN_MS: u64 = 1000;
+    snapshot_left.map_or(CAP_WAIT_MS, |left| left.saturating_sub(MARGIN_MS).min(CAP_WAIT_MS))
 }
 
 fn task_of(actor: &Actor) -> Option<&str> {
@@ -495,6 +512,16 @@ async fn ask_for_capability(
     }
 }
 
+/// The `idempotencyKey` of an `actions.invoke/invoke` call. A key that is there but is not text is refused, as the HTTP
+/// route refuses it: dropping it would run a retry twice while the caller believes the call is protected.
+fn invoke_key_arg(args: &Value) -> MiniResult<Option<String>> {
+    match args.get("idempotencyKey") {
+        None | Some(Value::Null) => Ok(None),
+        Some(Value::String(key)) => Ok(Some(key.clone())),
+        Some(_) => Err(MiniError::invalid("idempotencyKey must be 1 to 200 printable characters")),
+    }
+}
+
 async fn actions_invoke(state: &S, app: &InstalledApp, call: CapCall) -> MiniResult<CapOutput> {
     match call.op.as_str() {
         "invoke" => {
@@ -503,6 +530,7 @@ async fn actions_invoke(state: &S, app: &InstalledApp, call: CapCall) -> MiniRes
                 Actor::Agent { run_id, .. } => Some(run_id.clone()),
                 _ => None,
             });
+            let idempotency_key = invoke_key_arg(&call.args)?;
             let req = InvokeRequest {
                 action: action.into(),
                 input: call.args.get("input").cloned().unwrap_or(json!({})),
@@ -512,7 +540,7 @@ async fn actions_invoke(state: &S, app: &InstalledApp, call: CapCall) -> MiniRes
                 // Trust (TRUST-HOST.md Part 2): checked by the dispatcher; a stained call is never covered by a rule or a task yes.
                 stain: call.args.get("stain").filter(|v| !v.is_null()).cloned(),
                 claim: None,
-                idempotency_key: call.args.get("idempotencyKey").and_then(|v| v.as_str()).map(String::from),
+                idempotency_key,
             };
             // External agents acting through the app keep their identity; otherwise the calling app.
             let actor = match &call.actor {
@@ -1328,5 +1356,116 @@ mod tests {
         h.state.store.rule_insert(&rule).unwrap();
         let err = vault_check(&h.state, &as_app(&vault), &vault, "list", &json!({}), &here()).await.unwrap_err();
         assert_eq!(err.code, ErrorCode::DeniedByRule);
+    }
+
+    #[test]
+    fn a_desktop_request_waits_no_longer_than_its_snapshot_lasts() {
+        // No age given (an older provider): the usual wait.
+        assert_eq!(desktop_wait_ms(None), CAP_WAIT_MS);
+        // A fresh snapshot outlives the wait; an older one cuts it short, with a second left for the answer to arrive.
+        assert_eq!(desktop_wait_ms(Some(10 * CAP_WAIT_MS)), CAP_WAIT_MS);
+        assert_eq!(desktop_wait_ms(Some(CAP_WAIT_MS)), CAP_WAIT_MS - 1000);
+        assert_eq!(desktop_wait_ms(Some(30_000)), 29_000);
+        assert_eq!(desktop_wait_ms(Some(1000)), 0);
+        assert_eq!(desktop_wait_ms(Some(0)), 0);
+    }
+
+    #[test]
+    fn an_idempotency_key_that_is_not_text_is_refused_not_dropped() {
+        assert_eq!(invoke_key_arg(&json!({})).unwrap(), None);
+        assert_eq!(invoke_key_arg(&json!({ "idempotencyKey": null })).unwrap(), None);
+        assert_eq!(invoke_key_arg(&json!({ "idempotencyKey": "step-1" })).unwrap(), Some("step-1".into()));
+        for bad in [json!(1042), json!(true), json!(["step-1"]), json!({ "key": "step-1" })] {
+            let e = invoke_key_arg(&json!({ "idempotencyKey": bad })).unwrap_err();
+            assert_eq!(e.code, ErrorCode::InvalidInput, "{bad}");
+            assert!(e.message.contains("idempotencyKey"), "{}", e.message);
+        }
+    }
+
+    /// A `host.desktop` provider that reaches nothing.
+    struct QuietDesktop;
+    impl mini_contract::Capability for QuietDesktop {
+        fn id(&self) -> &'static str {
+            desktop_gate::CAPABILITY
+        }
+        fn ops(&self) -> &'static [&'static str] {
+            &["status", "windows"]
+        }
+        fn op_side_effect(&self, _op: &str) -> SideEffect {
+            SideEffect::External
+        }
+        fn call(&self, _call: CapCall) -> mini_contract::BoxFuture<'static, MiniResult<CapOutput>> {
+            Box::pin(async { Ok(CapOutput::Json(json!({ "ok": true }))) })
+        }
+    }
+
+    /// The profile of [`host`] (a personal workspace, and an account in `org_b`) with the provider, the Labs switch on
+    /// and an app that was granted `host.desktop`.
+    fn desk_host() -> (tempfile::TempDir, crate::Host) {
+        let dir = tempfile::tempdir().unwrap();
+        let host = HostBuilder::new(dir.path().join("profile")).memory_keystore().port(0).ui_dir(None).capability(std::sync::Arc::new(QuietDesktop)).build().unwrap();
+        let st = &host.state;
+        st.store.workspace_insert(&mini_store::LocalWorkspace { id: "local:ws_home".into(), name: "Home".into(), folder: None, created_at: 1 }).unwrap();
+        st.store
+            .account_upsert(&mini_store::AccountRow {
+                id: "acct_1".into(),
+                portal_url: "https://portal.example".into(),
+                user: json!({ "id": "u_1", "email": "a@example.com", "name": "A" }),
+                me: json!({ "orgs": [{ "id": "org_b", "name": "B", "role": "member", "workspaces": [{ "id": "ws_b", "name": "Team B", "role": "member", "projects": [] }] }] }),
+                status: "online".into(),
+                token_item: None,
+                created_at: 1,
+                updated_at: 1,
+            })
+            .unwrap();
+        let mut manifest = dispatch::blank_manifest();
+        manifest.id = "test.desk".into();
+        manifest.name = "Desk".into();
+        manifest.capabilities.push(serde_json::from_value(json!({ "id": "host.desktop", "apps": ["com.apple.Notes"], "reason": "File a note" })).unwrap());
+        let scope = mini_contract::Scope { kind: mini_contract::ScopeKind::User, id: None };
+        st.store
+            .app_upsert(&InstalledApp {
+                id: manifest.id.clone(), manifest, version: "1.0.0".into(), scope: scope.clone(),
+                enabled: true, required: false, source: "local".into(), sha256: String::new(), installed_at: 0, dir: Default::default(),
+            })
+            .unwrap();
+        st.store
+            .grant_insert(&mini_contract::Grant {
+                id: "grant_desk".into(), app_id: "test.desk".into(), capability: "host.desktop".into(), constraints: json!({ "apps": ["com.apple.Notes"] }),
+                scope, decision: mini_contract::RuleDecision::Allow, granted_by: "install".into(), created_at: 1, expires_at: None,
+            })
+            .unwrap();
+        st.store.setting_set(desktop_gate::SETTING, &json!(true)).unwrap();
+        (dir, host)
+    }
+
+    async fn desk_windows(h: &crate::Host, ctx: Context) -> MiniResult<CapOutput> {
+        call(&h.state, Actor::User, "test.desk".into(), Some(ctx), desktop_gate::CAPABILITY, "windows", json!({})).await
+    }
+
+    fn publish_devices(h: &crate::Host, devices: Value) {
+        let policies = json!({ "devices": { "version": 1, "json": devices } });
+        crate::orgdata::put(&h.state, "acct_1", "org_b", crate::orgdata::OrgEntry { policies: policies.as_object().unwrap().clone(), ..Default::default() });
+    }
+
+    #[tokio::test]
+    async fn an_org_that_turns_desktop_control_off_turns_it_off_in_a_personal_workspace_too() {
+        let (_d, h) = desk_host();
+        let in_org = || Context { account: Some("acct_1".into()), org: Some("org_b".into()), workspace: "acct_1/ws_b".into(), ..Default::default() };
+        // Nothing published, then an explicit yes: allowed in both places.
+        assert!(desk_windows(&h, here()).await.is_ok());
+        publish_devices(&h, json!({ "allowDesktopControl": true }));
+        for ctx in [here(), in_org()] {
+            assert!(desk_windows(&h, ctx.clone()).await.is_ok(), "{ctx:?}");
+        }
+        // The same profile after the organisation says no: refused in the org's workspace and in the personal one.
+        publish_devices(&h, json!({ "allowDesktopControl": false }));
+        for ctx in [in_org(), here()] {
+            let Err(e) = desk_windows(&h, ctx.clone()).await else { panic!("allowed in {ctx:?}") };
+            assert_eq!(e.code, ErrorCode::DeniedByRule, "{ctx:?}");
+            assert_eq!(e.detail.as_ref().and_then(|d| d["reason"].as_str()), Some("org_policy"), "{ctx:?}");
+        }
+        // `status` still says what is missing.
+        assert!(call(&h.state, Actor::User, "test.desk".into(), Some(here()), desktop_gate::CAPABILITY, "status", json!({})).await.is_ok());
     }
 }

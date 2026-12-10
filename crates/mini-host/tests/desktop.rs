@@ -34,6 +34,10 @@ impl Capability for StubDesktop {
         Box::pin(async move {
             Ok(CapOutput::Json(match call.op.as_str() {
                 "status" => json!({ "platform": "macos", "accessibility": "granted", "locked": false }),
+                // `snap_old` is a snapshot with a second and a half left; the others say nothing about their age.
+                "describe" if call.args["snapshot"] == "snap_old" => {
+                    json!({ "app": { "name": "Notes", "bundleId": "com.apple.Notes" }, "window": "Receipts", "role": "Button", "label": "Save", "actions": ["press"], "expiresInMs": 1500 })
+                }
                 "describe" => json!({ "app": { "name": "Notes", "bundleId": "com.apple.Notes" }, "window": "Receipts", "role": "Button", "label": "Save", "actions": ["press"] }),
                 op => {
                     seen.lock().unwrap().push(op.to_string());
@@ -260,6 +264,25 @@ async fn an_approved_press_reaches_the_provider_exactly_once() {
     assert_eq!(t.sent(), vec!["press"]);
     t.decide(&asked_again, "deny").await;
     again.await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_press_is_not_asked_about_for_longer_than_its_snapshot_lasts() {
+    let t = T::ready().await;
+    let started = std::time::Instant::now();
+    let call = t.app_calls("press", json!({ "snapshot": "snap_old", "element": 3 }));
+    let asked = t.asked().await;
+    // The card goes away when the snapshot does, not two minutes (the wait) or ten (a request's life) later.
+    let life = asked["expiresAt"].as_i64().unwrap() - asked["createdAt"].as_i64().unwrap();
+    assert!((1..=1500).contains(&life), "{asked}");
+    let (st, r) = call.await.unwrap();
+    assert_eq!((st, r["error"]["code"].as_str()), (408, Some("request_expired")), "{r}");
+    assert!(started.elapsed() < Duration::from_secs(20), "the caller was told when the snapshot ran out");
+    // A yes now has nothing to act on: it is refused, and nothing is left behind for a later press to spend.
+    let (st, r) = t.decide(&asked, "allow_once").await;
+    assert_ne!(st, 200, "{r}");
+    assert!(t.pending().await.is_empty());
+    assert!(t.sent().is_empty());
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
