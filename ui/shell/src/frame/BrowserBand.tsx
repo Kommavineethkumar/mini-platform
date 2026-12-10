@@ -159,7 +159,11 @@ export function navInMenu(fit: BandFit | null): ("forward" | "reload")[] {
   return [...(fit && !fit.forward ? ["forward" as const] : []), ...(fit && fit.reload === false ? ["reload" as const] : [])];
 }
 
-export function BandLeft({ view, fit, hidden, variant = "filled", part = "all" }: { view: BandView; fit: BandFit | null; hidden: boolean; variant?: BandVariant; part?: BandPart }) {
+type BandLeftProps = { view: BandView; fit: BandFit | null; hidden: boolean; variant?: BandVariant; part?: BandPart };
+export function BandLeft(props: BandLeftProps) {
+  return <BandLeftForView key={props.view.itemId} {...props} />;
+}
+function BandLeftForView({ view, fit, hidden, variant = "filled", part = "all" }: BandLeftProps) {
   const s = view.state;
   const [open, setOpen] = useState(false);
   const pillRef = useRef<HTMLDivElement>(null);
@@ -274,7 +278,10 @@ function AddressPanel({ view, pill, onClose }: { view: BandView; pill: RefObject
     setText(value);
     setEdited(true);
   };
-  useLayoutEffect(() => occlude("address"), []);
+  useLayoutEffect(() => {
+    const release = occlude("address");
+    return () => { closed.current = true; release(); };
+  }, []);
   useEffect(() => { input.current?.focus(); input.current?.select(); }, []);
   useEffect(() => {
     if (!edited || !text.trim()) { seq.current++; setRows([]); return; }

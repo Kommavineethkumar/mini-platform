@@ -27,7 +27,7 @@ import { dismissedRequests, pendingRequests, toasts } from "../state/store";
 import { clearSnoozes } from "../state/requestSnooze";
 import { CLICK_GUARD_MS, type ApprovalCard } from "../state/trustModel";
 import { Toasts } from "./Overlays";
-import { clearShown, guardArmed, noteShown, toastLine } from "./tideCells";
+import { clearShown, guardArmed, guardEnds, noteShown, toastLine } from "./tideCells";
 
 function must<T>(v: T | null | undefined, what = "value"): T { if (v == null) throw new Error(`missing ${what}`); return v; }
 
@@ -51,7 +51,7 @@ const ask = (id: string, c: ApprovalCard | null = card()): ApprovalRequest => ({
   detail: c ? { card: c } : null, risk: "low", status: "pending", limits: null, createdAt: Date.now(), expiresAt: Date.now() + 3_600_000, routedTo: "user",
 } as ApprovalRequest);
 
-interface Item { id: string | number; text: string; detail?: VNode; dismissible?: boolean; actions?: { label: string; kind?: string; run: () => unknown }[] }
+interface Item { id: string | number; text: string; detail?: VNode; dismissible?: boolean; actions?: { label: string; kind?: string; disabled?: boolean; run: () => unknown }[] }
 let root: HTMLElement;
 let cells: HTMLElement;
 const items = () => must(stack.props.at(-1), "toast stack props").items as Item[];
@@ -109,9 +109,36 @@ describe("a request's four cells in its toast, under Tide", () => {
     press("a", "Approve");
     expect(decide).not.toHaveBeenCalled();
     act(() => { vi.advanceTimersByTime(CLICK_GUARD_MS); });
-    draw();
     press("a", "Approve");
     expect(decide).toHaveBeenCalledWith("a", "allow_once", undefined);
+  });
+
+  // A press the guard drops looks like a press that worked: the request stays pending and whoever pressed waits on it.
+  it("draws the guarded Approve disabled, and enables it by itself when the guard ends", () => {
+    labTide.value = true;
+    pendingRequests.value = [ask("a")];
+    draw();
+    const approve = () => must(req("a").actions?.find((a) => a.label === "Approve"), "Approve");
+    expect(approve().disabled).toBe(true);
+    expect(must(req("a").actions?.find((a) => a.label === "Deny"), "Deny").disabled).toBeFalsy();
+    act(() => { vi.advanceTimersByTime(CLICK_GUARD_MS - 1); });
+    expect(approve().disabled).toBe(true);
+    act(() => { vi.advanceTimersByTime(1); }); // no draw() here: the stack draws itself again
+    expect(approve().disabled).toBe(false);
+  });
+
+  it("disables Approve again when another request slides into its place", () => {
+    labTide.value = true;
+    pendingRequests.value = [ask("a"), ask("b")];
+    draw();
+    act(() => { vi.advanceTimersByTime(CLICK_GUARD_MS); });
+    const approve = () => must(req("a").actions?.find((a) => a.label === "Approve"), "Approve");
+    expect(approve().disabled).toBe(false);
+    pendingRequests.value = [ask("a")];
+    draw();
+    expect(approve().disabled).toBe(true);
+    act(() => { vi.advanceTimersByTime(CLICK_GUARD_MS); });
+    expect(approve().disabled).toBe(false);
   });
 
   it("Deny is never guarded", () => {
@@ -202,6 +229,17 @@ describe("the guard and the line", () => {
     expect(guardArmed("x", 6000 + CLICK_GUARD_MS - 1)).toBe(false);
     noteShown([], 7000);
     expect(guardArmed("x", 99_000)).toBe(false);
+  });
+
+  it("says when the next running guard ends, and 0 once every toast may act", () => {
+    const c = card();
+    expect(guardEnds(1000)).toBe(0);
+    noteShown([["x", c, 0]], 1000);
+    noteShown([["x", c, 0], ["y", c, 1]], 1200);
+    expect(guardEnds(1200)).toBe(1000 + CLICK_GUARD_MS);
+    expect(guardEnds(1000 + CLICK_GUARD_MS)).toBe(1200 + CLICK_GUARD_MS);
+    expect(guardEnds(1200 + CLICK_GUARD_MS - 1)).toBe(1200 + CLICK_GUARD_MS);
+    expect(guardEnds(1200 + CLICK_GUARD_MS)).toBe(0);
   });
 
   it("has no line without a card", () => {
