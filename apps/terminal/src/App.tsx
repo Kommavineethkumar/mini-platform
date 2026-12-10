@@ -122,6 +122,8 @@ export function App() {
   const [agent, setAgent] = useState<boolean | null>(null);
   const agentRef = useRef(agent);
   agentRef.current = agent;
+  // The pill next to a selection depends on the Agent being there; show or hide it when the probe answers.
+  useEffect(() => { for (const s of live.current.values()) s.refreshAskPill(); }, [agent]);
   const [width, setWidth] = useState(9999);
   const [find, setFind] = useState<FindState>(FIND_CLOSED);
   const [findTick, setFindTick] = useState(0);
@@ -1219,7 +1221,7 @@ export function App() {
         </Dialog>
       )}
 
-      {profilesOpen && <ProfileDialog profiles={profiles} onSave={saveProfiles} onClose={() => setProfilesOpen(false)} />}
+      {profilesOpen && <ProfileDialog profiles={profiles} os={OS} onSave={saveProfiles} onClose={() => setProfilesOpen(false)} />}
       {agentsOpen && (patternsState === "ready"
         ? <AgentCommandsDialog patterns={patterns} onSave={savePatterns} onClose={() => setAgentsOpen(false)} />
         : <Dialog title="Agent commands" width={420} onClose={() => setAgentsOpen(false)}

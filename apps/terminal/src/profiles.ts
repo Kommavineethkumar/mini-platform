@@ -52,24 +52,25 @@ export function readProfiles(raw: unknown): Profile[] {
   return out;
 }
 
-/** Options every SSH profile carries: tabs to one host share a single connection (the first signs in, the rest open instantly) and a dead link is noticed in under a minute instead of hanging. The socket lives in ~/.ssh, which OpenSSH keeps private, under a hashed name so the path stays short. */
-const SSH_OPTIONS = [
-  "-o", "ControlMaster=auto", "-o", "ControlPath=~/.ssh/mini-%C", "-o", "ControlPersist=10m",
-  "-o", "ServerAliveInterval=15", "-o", "ServerAliveCountMax=3", "-o", "ConnectTimeout=10",
-];
+/** Options every SSH profile carries: a dead link is noticed in under a minute instead of hanging. */
+const SSH_ALIVE = ["-o", "ServerAliveInterval=15", "-o", "ServerAliveCountMax=3", "-o", "ConnectTimeout=10"];
+/** Tabs to one host share a single connection (the first signs in, the rest open instantly). The socket lives in ~/.ssh, which OpenSSH keeps private, under a hashed name so the path stays short. It needs that folder to exist; without it ssh warns and each tab connects on its own. Windows OpenSSH has no connection sharing, so Windows profiles leave these out. */
+const SSH_SHARE = ["-o", "ControlMaster=auto", "-o", "ControlPath=~/.ssh/mini-%C", "-o", "ControlPersist=10m"];
 /** Where a person can reach: `host` or `user@host`, a name from their ssh config included. A leading dash or a space would turn it into an ssh option, so neither is allowed. */
-const SSH_HOST = /^[A-Za-z0-9_][A-Za-z0-9._@:%\[\]-]{0,252}$/;
+const SSH_HOST = /^[A-Za-z0-9_][A-Za-z0-9._@:%[\]-]{0,252}$/;
 export const isSshHost = (host: string) => SSH_HOST.test(host);
 /** The ssh command line for one host. Interactive on purpose: passwords, passphrases and the first-time host-key question all show in the terminal. */
-export function sshArgs(host: string): string[] {
-  return [...SSH_OPTIONS, "--", host];
+export function sshArgs(host: string, os?: string): string[] {
+  return [...(os === "win" ? [] : SSH_SHARE), ...SSH_ALIVE, "--", host];
 }
 /** The host a profile connects to, when it was made as an SSH profile; null for anything else. */
 export function sshHost(p: Pick<Profile, "shell" | "args">): string | null {
-  if (p.shell !== "ssh" || p.args.length !== SSH_OPTIONS.length + 2) return null;
-  const host = p.args[p.args.length - 1]!;
-  const expected = sshArgs(host);
-  return isSshHost(host) && expected.every((a, i) => a === p.args[i]) ? host : null;
+  if (p.shell !== "ssh" || p.args.length < 2) return null;
+  const host = p.args.at(-1);
+  if (host === undefined) return null;
+  // Made on this machine's platform or another one (a profile can be synced): both option sets are ours.
+  const ours = [sshArgs(host), sshArgs(host, "win")].some((expected) => expected.length === p.args.length && expected.every((a, i) => a === p.args[i]));
+  return isSshHost(host) && ours ? host : null;
 }
 
 /** Split a typed argument line (`-l -c "npm run dev"`) into arguments, honouring simple quotes. */

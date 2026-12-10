@@ -37,9 +37,22 @@ describe("ssh profiles", () => {
     expect(args.slice(-2)).toEqual(["--", "deploy@build.example.com"]);
     expect(args).not.toContain("BatchMode=yes");
   });
+  it("leaves out connection sharing on Windows, whose OpenSSH has none, and still recognises those profiles", () => {
+    const args = sshArgs("build", "win");
+    expect(args.some((a) => a.startsWith("Control"))).toBe(false);
+    expect(args).toEqual(expect.arrayContaining(["ServerAliveInterval=15", "ConnectTimeout=10"]));
+    expect(sshHost({ shell: "ssh", args })).toBe("build");
+    expect(sshHost({ shell: "ssh", args: [...args.slice(0, -1), "-oProxyCommand=x"] })).toBeNull();
+  });
+  it("hands the pty host the ssh program and its arguments, as for any profile", () => {
+    const p = readProfiles([{ id: "s", name: "Build", shell: "ssh", args: sshArgs("build") }]).at(1);
+    if (!p) throw new Error("the ssh profile was dropped");
+    expect(spawnArgs(p, { cols: 80, rows: 24 })).toMatchObject({ shell: "ssh", args: sshArgs("build"), name: "Build" });
+  });
   it("recognises its own profiles and nothing else", () => {
-    const [, p] = readProfiles([{ id: "s", name: "Build", shell: "ssh", args: sshArgs("build") }]);
-    expect(sshHost(p!)).toBe("build");
+    const p = readProfiles([{ id: "s", name: "Build", shell: "ssh", args: sshArgs("build") }]).at(1);
+    if (!p) throw new Error("the ssh profile was dropped");
+    expect(sshHost(p)).toBe("build");
     expect(sshHost({ shell: "ssh", args: ["build"] })).toBeNull();
     expect(sshHost({ shell: "fish", args: sshArgs("build") })).toBeNull();
     expect(sshHost({ shell: "ssh", args: sshArgs("-oProxyCommand=x") })).toBeNull();

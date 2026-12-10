@@ -136,10 +136,14 @@ export function agentPrompt(selection: string, title: string): string {
  * attachment (context for the model, shown as a chip) and the prompt is prefilled, not sent.
  */
 export function explainIntent(selection: string, title: string, cwd?: string) {
+  // The folder (OSC 7) and the title are set by whatever runs in the terminal: no control characters, and a bounded length.
+  const clean = (v: string, max: number) => v.replace(/\p{Cc}+/gu, " ").trim().slice(0, max);
+  const folder = cwd ? clean(cwd, 200) : "";
+  title = clean(title, 80);
   return {
     intent: "ask.agent" as const,
     data: {
-      prompt: `Explain this output from my terminal (${title}${cwd ? `, in ${cwd}` : ""}) and tell me what to do next.`,
+      prompt: `Explain this output from my terminal (${title}${folder ? `, in ${folder}` : ""}) and tell me what to do next.`,
       attachments: [{ kind: "terminal", title, text: selection.replace(/\n+$/, "").slice(0, 40_000) }],
     },
   };

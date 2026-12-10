@@ -292,6 +292,8 @@ export class LiveSession {
   private copilotUi: CopilotOverlay;
   private askPill: AskPill;
   private dragging = false;
+  /** The document is listening for the end of a drag. */
+  private upHeard = false;
   /** Labs, Drop files to paste paths: the cue shown while something is dragged over the pane. */
   private dropCue: HTMLDivElement | null = null;
 
@@ -327,15 +329,14 @@ export class LiveSession {
     this.offs.push(() => input.dispose(), () => binary.dispose());
     const sel = this.term.onSelectionChange(() => { o.hooks.onSelection(this.term.getSelection()); this.refreshAskPill(); });
     const pillOffs = [this.term.onScroll(() => this.refreshAskPill()), this.term.onResize(() => this.refreshAskPill())];
-    this.offs.push(() => sel.dispose(), () => pillOffs.forEach((d) => d.dispose()));
+    this.offs.push(() => sel.dispose(), () => pillOffs.forEach((d) => { d.dispose(); }));
     // The co-pilot follows the screen: the shell's echo (a parsed write), the cursor, scrolling and resizing.
     const cp = () => this.refreshCopilot();
     const cpOffs = [this.term.onWriteParsed(cp), this.term.onCursorMove(cp), this.term.onScroll(cp), this.term.onResize(cp)];
-    this.offs.push(() => cpOffs.forEach((d) => d.dispose()));
+    this.offs.push(() => cpOffs.forEach((d) => { d.dispose(); }));
     this.scheduleFit = debounce(() => this.safeFit(), 60, 250);
     this.el.addEventListener("contextmenu", this.ctx);
     this.el.addEventListener("paste", this.onPaste, true);
-    this.el.addEventListener("mouseup", this.onMouseUp);
     this.el.addEventListener("mousedown", this.onDown);
     // Capture, so xterm's hidden textarea never takes a dropped text as typed input.
     this.el.addEventListener("dragenter", this.onDragOver, true);
@@ -346,10 +347,18 @@ export class LiveSession {
     this.el.classList.add("hidden");
   }
 
-  private onDown = () => { this.dragging = true; if (this.id) this.o.hooks.onFocus?.(this.id); };
+  private onDown = (e: MouseEvent) => {
+    // Only a left press starts a selection drag; the release may land outside the pane, so it is heard on the document.
+    if (e.button === 0) {
+      this.dragging = true;
+      this.upHeard = true;
+      document.addEventListener("mouseup", this.onMouseUp, true);
+    }
+    if (this.id) this.o.hooks.onFocus?.(this.id);
+  };
 
   /** The "Ask the agent" pill follows the selection, and waits for the drag to end before it appears. */
-  private refreshAskPill(): void {
+  refreshAskPill(): void {
     const g = this.cellGeometry();
     const show = !this.dragging && !this.disposed && this.visible && g && this.term.hasSelection() && (this.o.hooks.askAvailable?.() ?? true);
     const sel = show ? this.term.getSelectionPosition() : undefined;
@@ -445,7 +454,14 @@ export class LiveSession {
 
   private ctx = (e: MouseEvent) => { e.preventDefault(); this.o.hooks.onContextMenu(e.clientX, e.clientY); };
 
+  private stopListeningForUp(): void {
+    if (!this.upHeard) return;
+    this.upHeard = false;
+    document.removeEventListener("mouseup", this.onMouseUp, true);
+  }
+
   private onMouseUp = () => {
+    this.stopListeningForUp();
     this.dragging = false;
     this.refreshAskPill();
     if (this.settings.copyOnSelect && this.term.hasSelection()) void this.copy(true);
@@ -879,8 +895,8 @@ export class LiveSession {
     this.visible = false;
     this.el.removeEventListener("contextmenu", this.ctx);
     this.el.removeEventListener("paste", this.onPaste, true);
-    this.el.removeEventListener("mouseup", this.onMouseUp);
     this.el.removeEventListener("mousedown", this.onDown);
+    this.stopListeningForUp();
     this.askPill?.clear();
     this.el.removeEventListener("dragenter", this.onDragOver, true);
     this.el.removeEventListener("dragover", this.onDragOver, true);

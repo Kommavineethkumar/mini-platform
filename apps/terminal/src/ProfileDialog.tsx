@@ -10,7 +10,7 @@ const parseEnv = (t: string) => Object.fromEntries(t.split("\n").map((l) => l.tr
 interface Draft { id: string; name: string; shell: string; args: string; cwd: string; env: string; scheme: string; host: string | null }
 const toDraft = (p: Profile): Draft => ({ id: p.id, name: p.name, shell: p.shell, args: p.args.map((a) => (/\s/.test(a) ? `"${a.replace(/"/g, '\\"')}"` : a)).join(" "), cwd: p.cwd, env: envText(p.env), scheme: p.scheme, host: sshHost(p) });
 
-export function ProfileDialog(props: { profiles: Profile[]; onSave(next: Profile[]): void; onClose(): void }) {
+export function ProfileDialog(props: { profiles: Profile[]; os?: string; onSave(next: Profile[]): void; onClose(): void }) {
   const custom = props.profiles.filter((p) => p.id !== DEFAULT_PROFILE.id);
   const [list, showList] = useState<Profile[]>(custom);
   const currentList = useRef(list);
@@ -48,7 +48,7 @@ export function ProfileDialog(props: { profiles: Profile[]; onSave(next: Profile
     const reviewed = draft.current;
     if (!reviewed) return;
     const { host } = reviewed;
-    const target = host === null ? { shell: reviewed.shell, args: splitArgs(reviewed.args), cwd: reviewed.cwd } : { shell: "ssh", args: sshArgs(host.trim()), cwd: "" };
+    const target = host === null ? { shell: reviewed.shell, args: splitArgs(reviewed.args), cwd: reviewed.cwd } : { shell: "ssh", args: sshArgs(host.trim(), props.os), cwd: "" };
     const p = readProfile({ ...reviewed, ...target, id: reviewed.id || `p${Date.now().toString(36)}`, env: parseEnv(reviewed.env) });
     if (!p) return;
     setList((l) => (l.some((x) => x.id === p.id) ? l.map((x) => (x.id === p.id ? p : x)) : [...l, p]));

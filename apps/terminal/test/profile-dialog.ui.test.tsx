@@ -118,9 +118,9 @@ it("saves an SSH host as a profile that shares one connection", async () => {
     await act(() => type("deploy@build.example.com, or a name from your ssh config", "deploy@build.example.com"));
     await act(() => button("Keep").click());
     await act(() => button("Save").click());
-    const [saved] = onSave.mock.calls[0]![0];
+    const saved = onSave.mock.calls[0]?.[0]?.[0];
     expect(saved).toMatchObject({ name: "Build box", shell: "ssh", cwd: "" });
-    expect(saved.args).toContain("ControlMaster=auto");
+    expect(saved?.args).toContain("ControlMaster=auto");
     expect(saved.args.at(-1)).toBe("deploy@build.example.com");
   } finally {
     render(null, root);
