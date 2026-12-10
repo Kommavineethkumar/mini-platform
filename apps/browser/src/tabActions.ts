@@ -1,6 +1,6 @@
 // Tab operations shared by the main view and the sidebar commands.
 import { signal } from "@preact/signals";
-import { closedEntry, popClosed, pushClosed, readClosed, type ClosedTab } from "./core/closed";
+import { closedEntry, popClosed, pushClosed, readClosed, takeClosed, type ClosedTab } from "./core/closed";
 import type { TabAction } from "./core/tabs";
 import { KV, type Tab } from "./core/types";
 import { INTERNAL_SCHEME, isInternal } from "./core/url";
@@ -39,11 +39,17 @@ export async function activate(id: string) {
 
 /** How many closed tabs can be brought back; the menu item and Shift+Cmd+T follow it. */
 export const closedCount = signal(0);
+/**
+ * The ring as this view last read or wrote it, newest first. The sidebar publisher lists today's part of it in the core
+ * sidebar (flows TAB-33, TAB-11); other views' closes reach it through `loadClosed`.
+ */
+export const closedList = signal<readonly ClosedTab[]>([]);
 let closedQueue: Promise<unknown> = Promise.resolve();
 const closedSerial = <T>(fn: () => Promise<T>): Promise<T> => { const p = closedQueue.then(fn, fn); closedQueue = p.catch(() => {}); return p; };
 const readStored = async () => readClosed(await mini.kv.get(KV.closed).catch(() => undefined));
+const keepClosed = (list: ClosedTab[]) => { closedList.value = list; closedCount.value = list.length; };
 
-export async function loadClosed() { closedCount.value = (await readStored()).length; }
+export async function loadClosed() { await closedSerial(async () => keepClosed(await readStored())); }
 
 /** What to keep of a tab that is about to close, scroll position included. Null for tabs that are never kept. */
 async function closing(t: Tab): Promise<ClosedTab | null> {
@@ -61,34 +67,53 @@ export async function closeTab(id: string) {
   if (entry) void closedSerial(async () => {
     const next = pushClosed(await readStored(), entry);
     await mini.kv.set(KV.closed, next);
-    closedCount.value = next.length;
+    keepClosed(next);
   }).catch(() => {});
   await dispatch({ type: "close", id });
   await closePage(id);
 }
 
+/**
+ * Open closed tabs again, each in its group (made again when it is gone) and scrolled back once it has loaded, and take
+ * them out of the ring. `ids` are the sidebar's `closed:` ids (the Earlier fold, a past hour of the ribbon); without them
+ * the tab closed last comes back, as Shift+Cmd+T does. The last one opened is the one in front. Returns each new tab's id
+ * with the record it came from, newest record first.
+ */
+export async function reopenClosed(ids?: readonly string[]): Promise<{ id: string; entry: ClosedTab }[]> {
+  const taken = await closedSerial(async () => {
+    const list = await readStored();
+    const pick = ids ? takeClosed(list, ids) : (() => { const { entry, rest } = popClosed(list); return { taken: entry ? [entry] : [], rest }; })();
+    if (!pick.taken.length) { keepClosed(list); return []; }
+    await mini.kv.set(KV.closed, pick.rest);
+    keepClosed(pick.rest);
+    return pick.taken;
+  });
+  if (!taken.length) return [];
+  const acts: TabAction[] = [];
+  const made = new Map<string, string>();
+  const opened: { id: string; entry: ClosedTab }[] = [];
+  // Oldest first, so the most recently closed ends up in front.
+  for (const entry of [...taken].reverse()) {
+    let group: string | null = null;
+    if (entry.group && !entry.pinned) {
+      const g = tabs.value.groups.find((x) => x.id === entry.group!.id) ?? tabs.value.groups.find((x) => x.name === entry.group!.name);
+      const again = made.get(entry.group.id);
+      if (g) group = g.id;
+      else if (again) group = again;
+      else { group = entry.group.id; made.set(group, group); acts.push({ type: "createGroup", id: group, name: entry.group.name, color: entry.group.color }); }
+    }
+    const id = uid("t");
+    acts.push({ type: "open", id, url: entry.url, title: entry.title, group, pinned: !!entry.pinned, activate: true, now: Date.now(), ...(entry.profile ? { profile: entry.profile } : {}) });
+    opened.push({ id, entry });
+  }
+  await dispatch(...acts);
+  for (const o of opened) if (o.entry.scroll) restoreScrollOnLoad(o.id, o.entry.scroll);
+  return opened.reverse();
+}
+
 /** Shift+Cmd+T: open the tab that was closed last, in its group, and scroll it back when it has loaded. Null when there is none. */
 export async function reopenClosedTab(): Promise<ClosedTab | null> {
-  const entry = await closedSerial(async () => {
-    const { entry: e, rest } = popClosed(await readStored());
-    if (!e) return null;
-    await mini.kv.set(KV.closed, rest);
-    closedCount.value = rest.length;
-    return e;
-  });
-  if (!entry) return null;
-  const acts: TabAction[] = [];
-  let group: string | null = null;
-  if (entry.group && !entry.pinned) {
-    const g = tabs.value.groups.find((x) => x.id === entry.group!.id) ?? tabs.value.groups.find((x) => x.name === entry.group!.name);
-    if (g) group = g.id;
-    else { group = entry.group.id; acts.push({ type: "createGroup", id: group, name: entry.group.name, color: entry.group.color }); }
-  }
-  const id = uid("t");
-  acts.push({ type: "open", id, url: entry.url, title: entry.title, group, pinned: !!entry.pinned, activate: true, now: Date.now(), ...(entry.profile ? { profile: entry.profile } : {}) });
-  await dispatch(...acts);
-  if (entry.scroll) restoreScrollOnLoad(id, entry.scroll);
-  return entry;
+  return (await reopenClosed())[0]?.entry ?? null;
 }
 
 export async function duplicateTab(id: string) {

@@ -317,3 +317,79 @@ describe("Labs, Ask from where it asked: a waiting permission card on the tab's 
     }
   });
 });
+
+describe("today's closed tabs in the sidebar (TAB-33, TAB-11)", () => {
+  const lastEntries = () => { const c = sidebarCalls().at(-1); return (c?.op === "set" ? c.args.entries : []) as any[]; };
+  const publishAll = async () => { B.resetPublished(); await B.publishNow(); return lastEntries(); };
+
+  it("publishes a tab closed today as a closed: entry after the live ones; a private tab closed leaves nothing", async () => {
+    await open("a"); await open("b"); await open("p", { private: true });
+    await cmd("sidebar.close", { id: "a" });
+    await cmd("sidebar.close", { id: "p" });
+    const entries = await publishAll();
+    expect(entries.map((e) => e.id).filter((id: string) => !id.startsWith("closed:"))).toEqual(["b"]);
+    const closed = entries.filter((e) => e.id.startsWith("closed:"));
+    expect(closed).toHaveLength(1);
+    expect(closed[0]).toMatchObject({ kind: "tab", title: "Title a", subtitle: "Closed", url: "https://a.example/", actions: [{ id: "reopen", label: "Reopen tab" }] });
+    expect(JSON.stringify(entries)).not.toContain("p.example");
+  });
+
+  it("leaves out what closed on an earlier day", async () => {
+    store.set("browser.closed", [{ url: "https://old.example/", title: "Old", closedAt: Date.now() - 2 * 86_400_000 }]);
+    expect((await publishAll()).some((e) => e.id.startsWith("closed:"))).toBe(false);
+  });
+
+  it("activate on a closed entry reopens it the Shift+Cmd+T way, shows the Browser and takes it out of the list", async () => {
+    const { mini } = await import("./mini");
+    await open("keep");
+    store.set("browser.closed", [{ url: "https://gone.example/", title: "Gone", closedAt: Date.now() - 60_000, openedAt: Date.now() - 600_000 }]);
+    const [entry] = (await publishAll()).filter((e) => e.id.startsWith("closed:"));
+    const res = await cmd("sidebar.activate", { id: entry.id });
+    const back = S.tabs.value.tabs.find((t) => t.url === "https://gone.example/");
+    expect(res).toEqual({ ok: true, ids: [back?.id] });
+    expect(S.tabs.value.activeId).toBe(back?.id);
+    expect(mini.ui.focus).toHaveBeenCalled();
+    expect(store.get("browser.closed")).toEqual([]);
+    expect((await publishAll()).some((e) => e.id.startsWith("closed:"))).toBe(false);
+    // Pressed again (a stale row): nothing opens twice, and the shell is told why.
+    await expect(cmd("sidebar.activate", { id: entry.id })).rejects.toMatchObject({ code: "conflict" });
+    expect(S.tabs.value.tabs.filter((t) => t.url === "https://gone.example/")).toHaveLength(1);
+  });
+
+  it("reopens a whole hour in one command, and the Reopen action reopens one", async () => {
+    const t0 = Date.now() - 3_600_000;
+    store.set("browser.closed", [
+      { url: "https://one.example/", title: "One", closedAt: t0 + 3 },
+      { url: "https://two.example/", title: "Two", closedAt: t0 + 2 },
+      { url: "https://three.example/", title: "Three", closedAt: t0 + 1 },
+    ]);
+    const ids = (await publishAll()).filter((e) => e.id.startsWith("closed:")).map((e) => e.id);
+    expect(ids).toHaveLength(3);
+    const res = await cmd("sidebar.activate", { id: ids[0], ids: [ids[0], ids[2], "t_live", 5] });
+    expect(res.ids).toHaveLength(2);
+    expect(S.tabs.value.tabs.map((t) => t.title).sort()).toEqual(["One", "Three"]);
+    expect(await cmd("sidebar.action", { id: ids[1], action: "reopen" })).toMatchObject({ ok: true });
+    expect(S.tabs.value.tabs.map((t) => t.title).sort()).toEqual(["One", "Three", "Two"]);
+    expect(store.get("browser.closed")).toEqual([]);
+  });
+
+  it("a closed tab cannot be closed, snoozed, moved or given another action", async () => {
+    store.set("browser.closed", [{ url: "https://c.example/", title: "C", closedAt: Date.now() - 1000 }]);
+    const [e] = (await publishAll()).filter((x) => x.id.startsWith("closed:"));
+    for (const [name, args] of [["sidebar.close", {}], ["sidebar.snooze", { until: Date.now() + 3_600_000 }], ["sidebar.move", { order: 0 }], ["sidebar.action", { action: "pin" }]] as const) {
+      await expect(cmd(name, { id: e.id, ...args })).rejects.toMatchObject({ code: "conflict" });
+    }
+    expect((store.get("browser.closed") as any[])).toHaveLength(1);
+  });
+
+  it("picks up a tab another Browser view closed once the tab list changes", async () => {
+    await open("a"); await open("b");
+    await B.publishNow();
+    // Another view closed "a": it wrote the ring and the tab list.
+    store.set("browser.closed", [{ url: "https://a.example/", title: "Title a", closedAt: Date.now() - 10 }]);
+    await S.dispatch({ type: "close", id: "a" });
+    await B.publishNow();
+    const up = sidebarCalls().filter((c) => c.op === "upsert").flatMap((c) => c.args.entries);
+    expect(up.some((e: any) => e.id.startsWith("closed:") && e.title === "Title a")).toBe(true);
+  });
+});

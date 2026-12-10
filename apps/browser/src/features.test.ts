@@ -41,6 +41,7 @@ const Live = await import("./live");
 const { profiles } = await import("./profileState");
 const Reg = await import("./engines/registry");
 const { KV } = await import("./core/types");
+const { closedIds } = await import("./core/closed");
 
 const open = (id: string, url: string, extra: Record<string, unknown> = {}) => S.dispatch({ type: "open", id, url, now: Date.now(), ...extra } as any);
 let wid = "wv1";
@@ -200,6 +201,41 @@ describe("Reopen closed tab", () => {
     T.closedCount.value = 0;
     await T.loadClosed();
     expect(T.closedCount.value).toBe(20);
+  });
+});
+
+describe("Reopen from the core sidebar (TAB-33, TAB-11)", () => {
+  it("keeps when a closed tab was opened, so the sidebar can say it was open at an hour", async () => {
+    stop = P.startPageEffects();
+    await open("a", "https://a.example/", { now: 1_000 });
+    await T.closeTab("a");
+    await vi.waitFor(() => expect(T.closedList.value).toHaveLength(1));
+    expect(T.closedList.value[0]).toMatchObject({ url: "https://a.example/", openedAt: 1_000 });
+    expect(store.get(KV.closed)).toEqual([expect.objectContaining({ openedAt: 1_000 })]);
+  });
+
+  it("reopens the records asked for, through the same path as Shift+Cmd+T, and leaves the others in the ring", async () => {
+    stop = P.startPageEffects();
+    store.set(KV.closed, [
+      { url: "https://c.example/", title: "C", closedAt: 30, group: { id: "gone", name: "Trip", color: "#112233" } },
+      { url: "https://b.example/", title: "B", closedAt: 20 },
+      { url: "https://a.example/", title: "A", closedAt: 10, group: { id: "gone", name: "Trip", color: "#112233" } },
+    ]);
+    await T.loadClosed();
+    const ids = closedIds(T.closedList.value);
+    const back = await T.reopenClosed([ids[0] ?? "", ids[2] ?? ""]);
+    expect(back.map((b) => b.entry.title)).toEqual(["C", "A"]);
+    // One group made again for both, the most recently closed in front, and only B left to bring back.
+    expect(S.tabs.value.groups.map((g) => g.name)).toEqual(["Trip"]);
+    expect(S.tabs.value.tabs.map((t) => [t.title, t.group])).toEqual(expect.arrayContaining([["C", "gone"], ["A", "gone"]]));
+    expect(S.tabs.value.activeId).toBe(back[0]?.id);
+    expect((store.get(KV.closed) as any[]).map((e) => e.title)).toEqual(["B"]);
+    expect(T.closedCount.value).toBe(1);
+    // The same press again finds nothing: nothing opens twice.
+    expect(await T.reopenClosed([ids[0] ?? ""])).toEqual([]);
+    expect(S.tabs.value.tabs).toHaveLength(2);
+    // Shift+Cmd+T still takes the newest that is left.
+    expect((await T.reopenClosedTab())?.title).toBe("B");
   });
 });
 

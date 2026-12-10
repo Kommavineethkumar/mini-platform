@@ -10,6 +10,7 @@ import { hostOf, pageTitle } from "./url";
 import { UNDO_PLACE, atPlace, canAddPlace, canRestorePlace, canTakeBackPlace, hasSpot, isAway, isMoved, morePlaceNames, morePlaces, placeName, type Spot } from "./place";
 import { ASKING_BADGE } from "./askPulse";
 import { foundLinkOf } from "./kinFound";
+import { closedToday, type ClosedTab } from "./closed";
 import { openedByLinkOf } from "./kinOpened";
 
 export interface SidebarAction { id: string; label: string; destructive?: boolean }
@@ -248,6 +249,41 @@ export function buildEntries(s: TabsState, env: EntryEnv): SidebarEntry[] {
     e.thumbnail = th;
   }
   return entries;
+}
+
+// ---------------------------------------------------------------- today's closed tabs (flows TAB-33, TAB-11)
+
+/** The words a closed tab's entry carries; also what an older shell, which does not know `closed:` entries, shows under it. */
+export const CLOSED_SUBTITLE = "Closed";
+/** The one action on a closed tab's entry: open it again, the way Shift+Cmd+T does. */
+export const REOPEN_ACTION = "reopen";
+const groupColor = (c: string) => (/^#[0-9a-f]{3}([0-9a-f]{3}([0-9a-f]{2})?)?$/i.test(c) || /^[a-z]{3,7}$/i.test(c) ? c : undefined);
+
+/**
+ * Today's closed tabs as sidebar entries (`closed:` ids), newest first, so the shell can list them in its Earlier fold and
+ * say what was open at an hour of the day. Built from the closed ring only, which never holds a private tab, an agent tab or
+ * a blank page; at most `room` of them, so live tabs and closed ones together stay within the host's limit.
+ */
+export function closedEntries(list: readonly ClosedTab[], env: { now: number; icons?: Readonly<Record<string, string>>; room?: number }): SidebarEntry[] {
+  const room = Math.max(0, env.room ?? MAX_ENTRIES);
+  return closedToday(list, env.now).slice(0, room).map(({ id, tab }) => {
+    const host = hostOf(tab.url);
+    const real = host ? env.icons?.[host] : undefined;
+    const color = tab.group ? groupColor(tab.group.color) : undefined;
+    const e: SidebarEntry = {
+      id,
+      kind: "tab",
+      title: cut(pageTitle(tab), 200),
+      subtitle: CLOSED_SUBTITLE,
+      url: cut(tab.url, 2000),
+      icon: validIcon(real) ? real : fallbackIcon(tab.url, { title: tab.title }),
+      openedAt: tab.openedAt ?? tab.closedAt,
+      lastActiveAt: tab.closedAt,
+      actions: [{ id: REOPEN_ACTION, label: "Reopen tab" }],
+    };
+    if (tab.group) e.group = { id: tab.group.id, title: cut(tab.group.name, 80), ...(color ? { color } : {}) };
+    return e;
+  });
 }
 
 /**
