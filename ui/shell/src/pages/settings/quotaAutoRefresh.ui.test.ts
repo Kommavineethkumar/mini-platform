@@ -140,9 +140,9 @@ describe("automatic quota refresh", () => {
     // The first is still out: neither a look nor a list that arrives meanwhile starts the second.
     await pass(3 * MIN);
     expect(checkAcp).toHaveBeenCalledOnce();
-    await act(async () => { finish[0]!(); await vi.advanceTimersByTimeAsync(0); });
+    await act(async () => { finish[0]?.(); await vi.advanceTimersByTimeAsync(0); });
     expect(checkAcp.mock.calls.map(([id]) => id)).toEqual(["acp_1", "acp_2"]);
-    await act(async () => { finish[1]!(); await vi.advanceTimersByTimeAsync(0); });
+    await act(async () => { finish[1]?.(); await vi.advanceTimersByTimeAsync(0); });
     await pass(4 * MIN);
     expect(checkAcp).toHaveBeenCalledTimes(2);
     expect(most).toBe(1);

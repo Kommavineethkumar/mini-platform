@@ -49,7 +49,7 @@ describe("QuotaMeters", () => {
     expect(rows[0]).toContain("12% used · 88% left");
     expect(rows[1]).toContain("91% used · 9% left");
     expect(rows[2]).toContain("100% used · 0% left");
-    expect(root.querySelector('[role="group"]')?.getAttribute("aria-label")).toBe("Claude Code quota");
+    expect(root.querySelector("section")?.getAttribute("aria-label")).toBe("Claude Code quota");
   });
 
   it("draws nothing when there is no reading", () => {

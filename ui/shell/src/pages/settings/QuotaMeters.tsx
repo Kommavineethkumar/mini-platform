@@ -15,7 +15,7 @@ export function QuotaMeters({ row, refreshing }: { row: AcpRegistration; refresh
   const reading = quotaReading(row, now);
   if (!reading) return null;
   const failed = !!row.checkError && row.checkError.at > reading.at;
-  return <div role="group" aria-label={`${row.name} quota`} data-quota={row.id}
+  return <section aria-label={`${row.name} quota`} data-quota={row.id}
     style={{ display: "grid", gap: "var(--sp-2)", margin: "0 0 var(--sp-3)" }}>
     {reading.windows.map((window, index) => {
       const view = meterView(window, now);
@@ -32,5 +32,5 @@ export function QuotaMeters({ row, refreshing }: { row: AcpRegistration; refresh
       </div>;
     })}
     <div style={NOTE}>Read {ageText(reading.at, now)}{reading.stale && " · may be out of date"}{failed && " · last refresh failed"}</div>
-  </div>;
+  </section>;
 }
