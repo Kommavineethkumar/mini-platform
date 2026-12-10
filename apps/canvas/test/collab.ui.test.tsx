@@ -2177,6 +2177,56 @@ describe("Comments on frames", () => {
     await reply("First review"); expect(field("Reply to Asha")?.value).toBe("Private first reply");
   });
 
+  it("keeps a reply private when its editor is closed and reopened during the local reservation", async () => {
+    const asha = await teammate();
+    await twoFrames(asha);
+    const notes = await notesOf();
+    const thread = noteId("t") as ThreadId;
+    await notes.update(thread, newThread("asha1:1", ASHA, "Review this", 1));
+    const local = fakeKv();
+    let release!: () => void;
+    const held = new Promise<void>(resolve => { release = resolve; });
+    let claimed = false;
+    const exchange = local.compareExchange;
+    local.compareExchange = async (...args) => {
+      if ((args[2] as { sending?: string } | undefined)?.sending) { claimed = true; await held; }
+      return exchange(...args);
+    };
+    mocks.kv = local;
+    await mount(teamScope("member"));
+    await tick(40);
+    await pickFrame(1);
+    await click(commentButton());
+    await tick(40);
+    const openReply = () => [...(shownThreads().find(el => el.textContent?.includes("Review this"))?.querySelectorAll("button") ?? [])].find(b => b.textContent?.trim() === "Reply") ?? null;
+    await waitFor(() => expect(openReply()).toBeTruthy());
+    await click(openReply());
+    await tick(40);
+    await waitFor(() => expect(field("Reply to Asha")?.readOnly).toBe(false));
+    const editor = must(field("Reply to Asha"), "reply");
+    await act(() => {
+      editor.value = "Keep this reply private";
+      editor.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await waitFor(() => expect(host.textContent).toContain("Draft saved on this device only."));
+    const key = must([...local.store.keys()].find(key => key.includes(thread)), "reply key");
+    const submit = () => must(field("Reply to Asha"), "reply").closest("form")?.querySelector('button[type="submit"]') ?? null;
+    await click(submit());
+    try {
+      await waitFor(() => expect(claimed).toBe(true));
+      await click(button("Close reply"));
+      await click(openReply());
+    } finally { release(); }
+    await tick(60);
+    const replies = () => notes.entries().filter(e => e.value.kind === "reply");
+    expect(replies()).toEqual([]);
+    expect(local.store.get(key)).toEqual({ text: "Keep this reply private" });
+    expect(field("Reply to Asha")?.value).toBe("Keep this reply private");
+    await click(submit());
+    await waitFor(() => expect(replies()).toHaveLength(1));
+    expect(replies()[0]?.value).toMatchObject({ thread, text: "Keep this reply private" });
+  });
+
   it("keeps an open saved reply copyable when a teammate resolves the thread", async () => {
     const asha = await teammate();
     await twoFrames(asha);

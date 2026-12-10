@@ -92,6 +92,32 @@ describe("choosing a pack file that cannot be read", () => {
 describe("Work", () => {
   const run: ScheduledRun = { id: "r1", botId: "b1", label: "Morning check", source: "schedule", scheduledAt: Date.now() - 1000 } as unknown as ScheduledRun;
 
+  it("retires scheduled-run actions as soon as a fresh queue check starts", async () => {
+    let finish!: (next: ScheduledRun[]) => void;
+    const checking = new Promise<ScheduledRun[]>((resolve) => { finish = resolve; });
+    const fresh = { ...run, id: "r2", label: "Afternoon check" };
+    const scheduledRuns = vi.fn().mockResolvedValue([]).mockResolvedValueOnce([run]).mockReturnValueOnce(checking);
+    const startScheduledRun = vi.fn().mockResolvedValue(true);
+    const dismissScheduledRun = vi.fn().mockResolvedValue(true);
+    const c = { scheduledRuns, startScheduledRun, dismissScheduledRun, state: { convs: [bot] } } as unknown as Controller;
+    mount(<ScheduledRunsList c={c} bots={1} />);
+    await tick();
+    const oldStart = byText("Start");
+    const oldDismiss = byText("Dismiss");
+    act(() => {
+      byText("Check scheduled runs")?.click();
+      oldStart?.click();
+      oldDismiss?.click();
+    });
+    expect(scheduledRuns).toHaveBeenCalledTimes(2);
+    expect(startScheduledRun).not.toHaveBeenCalled();
+    expect(dismissScheduledRun).not.toHaveBeenCalled();
+    await act(async () => { finish([fresh]); });
+    expect(document.body.textContent).toContain(fresh.label);
+    await click(byText("Start"));
+    expect(startScheduledRun).toHaveBeenCalledExactlyOnceWith(fresh.botId, fresh.id);
+  });
+
   it("a scheduled run that fails to start says so next to it", async () => {
     const c = { scheduledRuns: async () => [run], startScheduledRun: vi.fn().mockRejectedValue(new Error("Scout is busy.")), dismissScheduledRun: vi.fn(), state: { convs: [bot] } } as unknown as Controller;
     mount(<ScheduledRunsList c={c} bots={1} />);
