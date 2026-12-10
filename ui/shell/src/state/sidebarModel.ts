@@ -120,15 +120,24 @@ export function dateLabel(t: number): string {
 const clock = (t: number) => { const d = new Date(t); return `${d.getHours()}:${String(d.getMinutes()).padStart(2, "0")}`; };
 const ampm = (t: number) => { const d = new Date(t); const h = d.getHours() % 12 === 0 ? 12 : d.getHours() % 12; return `${h}:${String(d.getMinutes()).padStart(2, "0")} ${d.getHours() < 12 ? "AM" : "PM"}`; };
 
-/** When a snoozed entry comes back, in the words of Day's "Later" list: Tonight, Tomorrow, `Mon 9:00`, `Nov 12`. */
+/**
+ * When a snoozed entry comes back, in the words of Day's "Later" list: Tonight, Tomorrow, `Mon 9:00`, `Nov 12`. The bare
+ * words stand for the menu's own times (Tonight 8 PM, a morning at 9:00); a time picked with "Pick a time…" (flow TAB-08)
+ * says its clock too: `Tonight 18:30`, `Tomorrow 14:15`, `Nov 12 16:00`.
+ */
 export function snoozeLabel(until: number, now: number): string {
   const today = startOfDay(now);
   const day = startOfDay(until);
   const days = Math.round((day - today) / (24 * HOUR));
-  if (days <= 0) return new Date(until).getHours() >= 17 ? "Tonight" : `Today ${clock(until)}`;
-  if (days === 1) return "Tomorrow";
+  const d = new Date(until);
+  const morning = d.getHours() === 9 && d.getMinutes() === 0;
+  if (days <= 0) {
+    if (d.getHours() < 17) return `Today ${clock(until)}`;
+    return d.getMinutes() === 0 && (d.getHours() === 20 || d.getHours() === 22) ? "Tonight" : `Tonight ${clock(until)}`;
+  }
+  if (days === 1) return morning ? "Tomorrow" : `Tomorrow ${clock(until)}`;
   if (days < 7) return `${dayShort(until)} ${clock(until)}`;
-  return `${monthShort(until)} ${new Date(until).getDate()}`;
+  return `${monthShort(until)} ${d.getDate()}${morning ? "" : ` ${clock(until)}`}`;
 }
 
 export interface SnoozeChoice { id: "tonight" | "tomorrow" | "weekend" | "nextweek"; label: string; hint: string; icon: string; until: number }

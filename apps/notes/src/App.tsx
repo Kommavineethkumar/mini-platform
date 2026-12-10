@@ -460,7 +460,7 @@ export function App() {
       if (name === "view.params") applyParams(args);
       else if (name === "toast.action" && (args as { action?: unknown } | undefined)?.action === UNDO) void acts.current.undoDelete();
     });
-    // Pinned notes in Mini's sidebar: clicking one opens it here; "Unpin" from its menu unpins it.
+    // Pinned and recent notes in Mini's sidebar: clicking one opens it here; "Unpin" from a pinned one's menu unpins it.
     const offSbOpen = mini.sidebar?.on("activate", async ({ id }) => ({ opened: await openNote(id) })) ?? (() => {});
     const offSbAct = mini.sidebar?.on("action", async ({ id, action }) => {
       if (action === "place" || action === "spot" || action === "forgetSpot" || action === "addPlace" || /^(place|movedPlace|forgetPlace|restorePlace):[a-z0-9]{1,40}$/i.test(action)) return placeActs.current(id, action);

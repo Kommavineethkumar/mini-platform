@@ -104,6 +104,11 @@ export function menuCtx(effective: (tabId: string) => string | undefined): Engin
 export { engineAction };
 export const engineBusy = (engine?: EngineInfo) => !!engine?.download && ["downloading", "unpacking", "extracting", "warming", "starting", "verifying"].includes(engine.download.phase);
 
+/** A `storage.changed` event about this app's own site rules in this workspace (another view, or Settings, wrote them). */
+export function rulesChangedElsewhere(e: { appId?: string; workspace?: string; key?: string } | null | undefined, appId: string, workspace: string | undefined): boolean {
+  return !!e && e.key === KV.siteEngines && (e.appId === undefined || e.appId === appId) && (e.workspace === undefined || workspace === undefined || e.workspace === workspace);
+}
+
 let eventsStarted = false;
 export function startEngineEvents() {
   if (eventsStarted) return;
@@ -118,6 +123,11 @@ export function startEngineEvents() {
       ...(event.phase === "ready" ? { downloaded: true, installed: true, startError: undefined } : {}),
     });
     if (!engines.value.some((e) => e.id === id)) void loadEngines();
+  });
+  // Settings › Browser engine lists these rules and removes them in this same store (ENG-07): pick that up at once.
+  mini.on("storage.changed", (raw) => {
+    const e = raw as unknown as { appId?: string; workspace?: string; key?: string };
+    if (rulesChangedElsewhere(e, mini.app.id, mini.context.workspace)) void loadRules();
   });
   mini.on("engine.changed", (raw) => {
     const e = raw as unknown as { to?: string; engineId?: string; state?: { current?: string } };

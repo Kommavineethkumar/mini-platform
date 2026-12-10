@@ -264,6 +264,36 @@ it("returns from a focused suggestion to the unsent address on Escape", async ()
   } finally { vi.useRealTimers(); }
 });
 
+it.each(["field", "suggestion"] as const)("blocks a stale address suggestion immediately after Escape from the %s", async (from) => {
+  vi.useFakeTimers();
+  try {
+    const onGo = vi.fn();
+    await show("https://example.com/current", onGo);
+    await act(() => { input().focus(); });
+    await type("https://example.org/draft");
+    await act(() => { vi.advanceTimersByTime(80); });
+    const row = root.querySelector<HTMLElement>('[role="option"]');
+    if (!row) throw new Error("Expected a suggestion");
+    await act(() => { if (from === "suggestion") row.focus(); });
+    const key = (el: HTMLElement, key: string) => el.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }));
+    await act(() => {
+      key(from === "suggestion" ? row : input(), "Escape");
+      row.click();
+    });
+    expect(onGo).not.toHaveBeenCalled();
+    expect(input().value).toBe("https://example.org/draft");
+    expect(document.activeElement).toBe(input());
+    expect(input().getAttribute("aria-expanded")).toBe("false");
+
+    await type("https://example.org/fresh");
+    await act(() => { vi.advanceTimersByTime(80); });
+    const fresh = root.querySelector<HTMLElement>('[role="option"]');
+    if (!fresh) throw new Error("Expected a fresh suggestion");
+    await act(() => { fresh.click(); });
+    expect(onGo).toHaveBeenCalledExactlyOnceWith("https://example.org/fresh");
+  } finally { vi.useRealTimers(); }
+});
+
 it.each(["field", "suggestion"] as const)("retires the in-pane address draft when its window blurs with focus on the %s", async (focus) => {
   const onGo = vi.fn();
   await show("https://example.com/current", onGo);
