@@ -423,6 +423,12 @@ pub fn glance_watch_script(open: bool, resend: bool) -> String {
     format!("window.__MINI_SHELL__ && window.__MINI_SHELL__.glanceWatch && window.__MINI_SHELL__.glanceWatch({})", js_json(&msg))
 }
 
+/// The window became key (`true`) or resigned key (`false`): `window.__MINI_SHELL__.windowKey(on)` dims or restores the
+/// shell's chrome (ui/shell/src/state/windowKey.ts).
+pub fn window_key_script(on: bool) -> String {
+    format!("window.__MINI_SHELL__ && window.__MINI_SHELL__.windowKey && window.__MINI_SHELL__.windowKey({on})")
+}
+
 /// The window entered (`true`) or left full screen: `window.__MINI_SHELL__.fullScreen(on)`.
 pub fn full_screen_script(on: bool) -> String {
     format!("window.__MINI_SHELL__ && window.__MINI_SHELL__.fullScreen && window.__MINI_SHELL__.fullScreen({on})")
@@ -886,6 +892,8 @@ console.log(JSON.stringify({ src: swept(() => { f.src = "about:blank"; }), srcdo
     #[test]
     fn full_screen_is_a_guarded_call_with_a_boolean() {
         assert_eq!(full_screen_script(true), "window.__MINI_SHELL__ && window.__MINI_SHELL__.fullScreen && window.__MINI_SHELL__.fullScreen(true)");
+        assert_eq!(window_key_script(true), "window.__MINI_SHELL__ && window.__MINI_SHELL__.windowKey && window.__MINI_SHELL__.windowKey(true)");
+        assert_eq!(window_key_script(false), "window.__MINI_SHELL__ && window.__MINI_SHELL__.windowKey && window.__MINI_SHELL__.windowKey(false)");
         assert_eq!(full_screen_script(false), "window.__MINI_SHELL__ && window.__MINI_SHELL__.fullScreen && window.__MINI_SHELL__.fullScreen(false)");
     }
 

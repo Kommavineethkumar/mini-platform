@@ -1892,6 +1892,28 @@ impl Native {
         let _ = w.main.evaluate_script(&scripts::full_screen_script(on));
     }
 
+    /// Tell window `id`'s shell whether the window is key (`key`), so it dims its chrome while the window is not. macOS
+    /// only: the shells of other platforms are never told, and keep their chrome as it is. Windows without a shell of
+    /// their own (palette, menu bar popover, island) are not in the table and are skipped.
+    pub fn push_window_key(&self, id: &str, key: bool) {
+        #[cfg(target_os = "macos")]
+        if let Some(w) = self.windows.get(id) {
+            let _ = w.main.evaluate_script(&scripts::window_key_script(key));
+        }
+        #[cfg(not(target_os = "macos"))]
+        let _ = (id, key);
+    }
+
+    /// The same, with the window's state as it is now: for a shell that has just loaded, which missed the events.
+    pub fn push_window_key_now(&self, id: &str) {
+        #[cfg(target_os = "macos")]
+        if let Some(w) = self.windows.get(id) {
+            self.push_window_key(id, crate::macos::is_key_window(&w.window));
+        }
+        #[cfg(not(target_os = "macos"))]
+        let _ = id;
+    }
+
     pub fn resize_main(&mut self) {
         self.resize_window(MAIN_WINDOW);
     }

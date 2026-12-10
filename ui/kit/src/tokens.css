@@ -301,6 +301,8 @@ button, input, textarea, select {
   --bw: 1px; --bw-md: 1.5px; --bw-strong: 2px; --bw-heavy: 3px;
   /* Opacity scale, 4 dimming steps (0 and 1 stay literal): disabled, dim, soft, strong. No hard-coded dimming outside this file. */
   --op-disabled: 0.4; --op-dim: 0.55; --op-soft: 0.7; --op-strong: 0.9;
+  /* The window is not key (macOS, state/windowKey.ts): chrome icons and titles fade to this, the sidebar's selection fill keeps this share of itself. */
+  --inactive-chrome: var(--op-dim); --inactive-chrome-text: var(--op-soft); --inactive-sel: 55%;
 }
 
 /* ---------------------------------------------------------------- motion tokens

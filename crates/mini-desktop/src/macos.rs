@@ -701,7 +701,7 @@ pub fn configure_floating_panel(window: &Window, corner_radius: f64) {
             }
         }
     }
-    install_vibrancy(window);
+    install_vibrancy_in(window, NSVisualEffectState::Active);
 }
 
 /// Style the quick-entry palette like a Spotlight panel: the floating glass look of [`configure_floating_panel`], plus
@@ -922,19 +922,30 @@ pub fn focus_window(window: &Window) {
     }
 }
 
-/// The window as glass: an `NSVisualEffectView` (`Popover` material, behind-window blending, always in the active
-/// state) under the transparent shell webview. `Popover` gives airy behind-window vibrancy in both light and dark
-/// modes (much clearer than `UnderWindowBackground` or `Sidebar`'s heavier fill), and `Active` keeps the glass live
-/// when another window has focus; System Reduce Transparency is still honoured by AppKit, and Low Power Mode hides
-/// the view for a solid window ([`set_forced_glass`]). Tagged with [`VIBRANCY_ID`], so native Liquid Glass can find
+/// Whether `window` is the key window now (false when it has no NSWindow yet).
+pub fn is_key_window(window: &Window) -> bool {
+    ns_window(window).is_some_and(|win| win.isKeyWindow())
+}
+
+/// The window as glass: an `NSVisualEffectView` (`Popover` material, behind-window blending, following the window's
+/// active state) under the transparent shell webview. `Popover` gives airy behind-window vibrancy in both light and dark
+/// modes (much clearer than `UnderWindowBackground` or `Sidebar`'s heavier fill), and following the window means the
+/// glass settles to its inactive look when another window has focus, as a native sidebar does. System Reduce
+/// Transparency is still honoured by AppKit, and Low Power Mode hides the view for a solid window ([`set_forced_glass`]). Tagged with [`VIBRANCY_ID`], so native Liquid Glass can find
 /// it with [`vibrancy_view`] and hide it while it is on.
 pub fn install_vibrancy(window: &Window) {
+    install_vibrancy_in(window, NSVisualEffectState::FollowsWindowActiveState);
+}
+
+/// [`install_vibrancy`] with the view's own `state`: the floating panels (palette, menu bar popover) stay `Active`,
+/// since they are shown without being the window the user last worked in.
+fn install_vibrancy_in(window: &Window, state: NSVisualEffectState) {
     let (Some(mtm), Some(win)) = (MainThreadMarker::new(), ns_window(window)) else { return };
     let Some(content) = win.contentView() else { return };
     let effect = NSVisualEffectView::initWithFrame(NSVisualEffectView::alloc(mtm), content.bounds());
     effect.setMaterial(NSVisualEffectMaterial::Popover);
     effect.setBlendingMode(NSVisualEffectBlendingMode::BehindWindow);
-    effect.setState(NSVisualEffectState::Active);
+    effect.setState(state);
     effect.setAutoresizingMask(NSAutoresizingMaskOptions::ViewWidthSizable | NSAutoresizingMaskOptions::ViewHeightSizable);
     effect.setIdentifier(Some(ns_string!(VIBRANCY_ID)));
     // A window opened under Low Power Mode starts solid, with no blur to pay for before its shell first reports in.
