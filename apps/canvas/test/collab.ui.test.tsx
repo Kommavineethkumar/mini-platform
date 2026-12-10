@@ -356,6 +356,52 @@ describe("Canvas in a team workspace", () => {
     expect(host.querySelector(".toast-wrap")?.textContent).toContain("Asha changed this shape at the same time. Their change was kept.");
   });
 
+  it("an arrow-key nudge moves a shape and never changes its frame; a drag still does", async () => {
+    const asha = await teammate();
+    await asha.batch([
+      { op: "arr", key: "coords", value: { relativeAfter: 0 } },
+      { op: "set", id: "asha1:1", value: rect({ kind: "frame", x: 100, y: 100, w: 300, h: 200 }), ifSeq: 0 },
+      { op: "set", id: "asha1:2", value: rect({ x: 45, y: 150, w: 50, h: 50, parent: { id: "root", pos: "b" } }), ifSeq: 0 },
+      { op: "set", id: "asha1:3", value: rect({ x: 5, y: 20, w: 50, h: 50, parent: { id: "asha1:1", pos: "V" } }), ifSeq: 0 },
+    ]);
+    await mount(teamScope("member"));
+    const at = (id: string) => need(asha.get(id), id).value as Shape & { x: number; y: number };
+    const press = async (x: number, y: number) => { await pointer("pointerdown", x, y); await pointer("pointerup", x, y); await tick(); };
+
+    // Outside, nudged until its centre is well inside the frame: it stays on the board.
+    await press(70, 175);
+    for (let i = 0; i < 4; i++) await key("ArrowRight", { shiftKey: true });
+    await tick(150);
+    expect(at("asha1:2")).toMatchObject({ parent: { id: "root" }, x: 85, y: 150 });
+
+    // Inside, nudged until it is wholly outside the frame's box: it stays in the frame, at the frame's coordinates.
+    await press(110, 130);
+    for (let i = 0; i < 6; i++) await key("ArrowLeft", { shiftKey: true });
+    await tick(150);
+    expect(at("asha1:3")).toMatchObject({ parent: { id: "asha1:1" }, x: -55, y: 20 });
+
+    // Asha moves the frame while my nudge of the shape inside it is in flight: both land, and the shape is still hers.
+    net.hold("usr_me");
+    await asha.batch([{ op: "set", id: "asha1:1", value: { ...at("asha1:1"), x: 140 }, base: at("asha1:1") }]);
+    await key("ArrowDown");
+    net.release("usr_me");
+    await tick(150);
+    expect(at("asha1:1")).toMatchObject({ x: 140, y: 100 });
+    expect(at("asha1:3")).toMatchObject({ parent: { id: "asha1:1" }, x: -55, y: 21 });
+
+    // A nudged frame carries what it holds: only the frame is written.
+    await press(300, 290);
+    await key("ArrowDown", { shiftKey: true });
+    await tick(150);
+    expect(at("asha1:1")).toMatchObject({ x: 140, y: 110 });
+    expect(at("asha1:3")).toMatchObject({ parent: { id: "asha1:1" }, x: -55, y: 21 });
+
+    // Letting go of a drag still puts the shape in the frame under its centre.
+    await drag([110, 195], [300, 220]);
+    await tick(150);
+    expect(at("asha1:2").parent.id).toBe("asha1:1");
+  });
+
   it("deletes with the keyboard, and undo brings the shape back with its props", async () => {
     const asha = await teammate();
     await asha.batch([{ op: "set", id: "asha1:1", value: rect({ fill: "ok", x: 7 }), ifSeq: 0 }]);

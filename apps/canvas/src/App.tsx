@@ -509,7 +509,8 @@ export function App() {
   };
   const removeSelection = () => { const { doc, tree } = store.current; if (commit(removeOps(doc, tree, topLevel(tree, selRef.current)))) setSelection([]); };
   const reorderSelection = (side: "front" | "back") => { const { doc, tree } = store.current; commit(reorder(doc, tree, topLevel(tree, selRef.current), side)); };
-  const nudge = (dx: number, dy: number) => { if (selRef.current.length) moveBy(selRef.current, dx, dy, true); };
+  // A nudge moves and nothing else: only letting go of a drag puts a shape in the frame under it or takes it out.
+  const nudge = (dx: number, dy: number) => { if (selRef.current.length) commit(moveOps(store.current, selRef.current, dx, dy, false)); };
   // Align and distribute (align.ts): one commit each, so one undo step.
   const tidy = (a: TidyAction) => {
     if (mode.current.kind !== "idle") return;

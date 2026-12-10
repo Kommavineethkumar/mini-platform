@@ -81,7 +81,7 @@ New shapes go in front. `Bring to front` (`]`) and `Send to back` (`[`) move the
 
 A frame carries its contents. Moving a frame moves everything inside it, and so does nudging it. Duplicating copies them, and deleting removes them. Shapes keep their position relative to the frame's top-left corner, so dragging a frame's left or top edge to resize it carries the contents with that corner, while dragging the right or bottom edge leaves them where they are.
 
-A shape joins a frame when you let go of it with its centre inside the frame, and it leaves the frame when you let go of it with its centre outside every frame. The same check runs when you nudge with the arrow keys. A shape dropped on overlapping frames goes into the frontmost one. A new frame does not capture shapes already under it: drag those shapes in. Frames may be nested. Dragging a shape inside a frame does not change which frame it belongs to until you let go.
+A shape joins a frame when you let go of it with its centre inside the frame, and it leaves the frame when you let go of it with its centre outside every frame. Only letting go of a drag does this. The arrow keys move a shape and never change its frame: a shape nudged over a frame stays on the board, and a shape nudged past its frame's edge still belongs to that frame, moves with it and exports with it. Drag it to move it in or out. A shape dropped on overlapping frames goes into the frontmost one. A new frame does not capture shapes already under it: drag those shapes in. Frames may be nested. Dragging a shape inside a frame does not change which frame it belongs to until you let go.
 
 ### Sticky notes
 
@@ -804,7 +804,7 @@ Board keys act when the focus is on the canvas, on the page background, or in th
 | `Mod+A` | Select every shape and connector. Works on a view-only canvas. |
 | `Mod+D` | Duplicate the selection. Does nothing on a view-only canvas. |
 | `Alt+Arrow` | With exactly one shape selected (not a frame or a connector): add a copy of it in that direction and join the two with a connector. |
-| `Arrow` | Move the selection by 1 canvas unit. Each press is one undo step. |
+| `Arrow` | Move the selection by 1 canvas unit. Each press is one undo step. A nudge never moves a shape into or out of a frame. |
 | `Shift+Arrow` | Move the selection by 10 canvas units. |
 | `Delete` or `Backspace` | Delete the selection. |
 | `]` | Bring the selection to the front. |
@@ -1065,6 +1065,7 @@ These things are not built on this branch.
 - Snapping while resizing a shape that is itself rotated. The resize follows the pointer.
 - Line styles through Mermaid. A connector has no dashed or thick style, so a dashed or thick Mermaid line comes in as a plain one.
 - Showing snapping guides to teammates. Guides are drawn only for the person dragging.
+- Moving a shape into or out of a frame from the keyboard. The arrow keys never change a shape's frame, so this needs a drag.
 - Linux and Windows handling of a `mini://` link clicked outside Mini is written but was not run; only macOS was tried in a built app.
 
 ## Where this lives in the code
