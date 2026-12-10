@@ -20,6 +20,7 @@ export interface DoorConnect {
   go: () => void | Promise<void>;
   busy: boolean;
   editVersion?: { current: number };
+  composing?: { current: boolean };
   error?: string;
   /** Counts the joins the person stopped while they were still waiting (Cancel, or Escape). */
   stopped?: number;
@@ -47,6 +48,7 @@ export function useDoorGate(c: DoorConnect, opts: { fetcher?: typeof fetch } = {
   useEffect(() => () => { live.current = false; abort.current?.abort(); }, []);
 
   const ask = async () => {
+    if (c.composing?.current) return;
     accepted.current = false;
     if (!doorApplies(c.f) || Object.keys(validateConnect(c.f)).length) { await c.go(); return; }
     const inv = parseInvite(c.f.invite)!;

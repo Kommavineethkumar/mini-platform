@@ -158,3 +158,33 @@ it("can deliberately accept the same reviewed invite again after stopping a join
   expect(connect).toHaveBeenCalledTimes(2);
   expect(previews()).toHaveLength(1);
 });
+
+it.each([false, true])("waits for name composition before continuing onboarding (preview: %s)", async (withPreview) => {
+  mockHost();
+  labDoor.value = withPreview;
+  const connect = vi.spyOn(api, "connectAccount").mockImplementation(() => new Promise(() => {}));
+  await openJoin();
+  await fillAll();
+  const name = input("name");
+  const next = withPreview ? "Continue" : "Join and register";
+  await act(() => { name.dispatchEvent(new Event("compositionstart", { bubbles: true })); });
+  await fill("name", "Interim name");
+  await key(name, "Enter");
+  expect(connect).not.toHaveBeenCalled();
+  expect(previews()).toHaveLength(0);
+  await click(button(next));
+  expect(previews()).toHaveLength(0);
+  expect(connect).not.toHaveBeenCalled();
+
+  await fill("name", "Completed name");
+  await act(() => { name.dispatchEvent(new Event("compositionend", { bubbles: true })); });
+  await click(button(next));
+  if (withPreview) {
+    await settle();
+    expect(previews()).toHaveLength(1);
+    expect(connect).not.toHaveBeenCalled();
+    await click(button("Accept and step inside"));
+  }
+  expect(connect).toHaveBeenCalledTimes(1);
+  expect(connect.mock.calls[0]?.[0]).toMatchObject({ name: "Completed name" });
+});
