@@ -2572,6 +2572,7 @@ dependencies = [
  "objc2-quartz-core",
  "objc2-user-notifications",
  "objc2-web-kit",
+ "rand 0.9.5",
  "serde",
  "serde_json",
  "soup3",
