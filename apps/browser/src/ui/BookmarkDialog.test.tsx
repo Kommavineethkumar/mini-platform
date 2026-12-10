@@ -5,6 +5,11 @@ import { act } from "preact/test-utils";
 vi.mock("../tabActions", () => ({ useOcclusion: vi.fn() }));
 
 const { BookmarkDialog, bookmarkedToast } = await import("./BookmarkDialog");
+/** `v`, or a failed test when it is missing. */
+const must = <T,>(v: T | undefined | null, what = "value"): T => {
+  if (v == null) throw new Error(`missing ${what}`);
+  return v;
+};
 
 let root: HTMLElement;
 beforeEach(() => { root = document.createElement("div"); document.body.appendChild(root); });
@@ -146,7 +151,7 @@ it("does not save from a retired bookmark dialog after Cancel", async () => {
 it("cannot save from a removed bookmark dialog after a new dialog opens", async () => {
   const oldSave = vi.fn(), newSave = vi.fn();
   const oldClose = vi.fn();
-  const save = () => [...root.querySelectorAll<HTMLButtonElement>("button")].find(b => b.textContent?.trim() === "Save")!;
+  const save = () => must([...root.querySelectorAll<HTMLButtonElement>("button")].find(b => b.textContent?.trim() === "Save"), "Save");
   await act(() => render(h(BookmarkDialog, { key: "old", title: "Old tab", folders, onSave: oldSave, onClose: oldClose }), root));
   const retired = save();
   await act(() => render(h(BookmarkDialog, { key: "new", title: "New tab", folders, onSave: newSave, onClose: vi.fn() }), root));
