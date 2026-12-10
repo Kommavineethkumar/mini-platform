@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Button, Empty, Section, Select, Spinner, TextArea } from "@mini/kit";
 import type { Mini } from "@mini/sdk";
 import { activeHandoffScope } from "./handoffScope";
@@ -120,7 +120,7 @@ export async function runHandoffText(mini: Pick<Mini, "context" | "portal" | "mo
   return result;
 }
 
-export function HandoffPreview({ mini, params }: { mini: Pick<Mini, "context" | "portal" | "on" | "model">; params: unknown }) {
+export function HandoffPreview({ mini, params: rawParams }: { mini: Pick<Mini, "context" | "portal" | "on" | "model">; params: unknown }) {
   const [state, setState] = useState<{ data?: Received; error?: string }>({});
   const [instruction, showInstruction] = useState("");
   const instructionRef = useRef("");
@@ -148,7 +148,10 @@ export function HandoffPreview({ mini, params }: { mini: Pick<Mini, "context" | 
   const operating = useRef(false);
   const viewIsCurrent = useRef<() => boolean>(() => false);
   const [attempt, setAttempt] = useState(0);
-  const handoffKey = JSON.stringify(readRef(params));
+  const { account, org, project, handoffId } = readRef(rawParams) ?? {};
+  const params = useMemo(() => account && org && project && handoffId ? { account, org, project, handoffId } : null,
+    [account, org, project, handoffId]);
+  const handoffKey = JSON.stringify(params);
   const previousHandoffKey = useRef(handoffKey);
   useEffect(() => {
     let live = true;
