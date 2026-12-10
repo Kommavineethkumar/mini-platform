@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { api } from "../../api/client";
-import { mcpTick, modelsTick, rulesTick, vaultLocked, vaultTick } from "../../state";
+import { apps, contexts, mcpTick, modelsTick, rulesTick, vaultLocked, vaultTick } from "../../state";
 import { Models } from "../settings/Models";
 import { McpServers } from "../settings/McpServers";
 import { Vault } from "../settings/Vault";
@@ -89,12 +89,55 @@ describe("General: the start page", () => {
     const core = vi.spyOn(api, "coreSettings").mockResolvedValue({ "general.startPage": "library" });
     await mount(General);
     expect(root.querySelector("select, [role=combobox], button[aria-haspopup]")).not.toBeNull();
-    expect(text()).not.toContain("Set by your organization");
+    expect(text()).not.toContain("Set by your organisation");
     core.mockResolvedValue({ "general.startPage": "app:dev.mini.dashboard", "general.startPageLocked": true });
     await act(() => { render(null, root); });
     await mount(General);
-    expect(text()).toContain("Set by your organization");
-    expect(text()).toContain("Your organization decides what Mini shows when it opens");
+    // Flow ACC-22's locked copy, as start.html has it.
+    expect(text()).toContain("Set by your organisation");
+    expect(text()).toContain("Your admin chose this. You can still open a new tab any time.");
+    const row = root.querySelector('[data-setting="start-page"]');
+    expect(row?.querySelector("select, [role=combobox], button[aria-haspopup]")).toBeNull();
+  });
+});
+
+describe("General: the start page, flow ACC-22", () => {
+  const app = (id: string, name: string) => ({ id, enabled: true, scope: { kind: "local" }, manifest: { name, category: "productivity", capabilities: [], entry: { ui: "index.html" }, views: [{ id: "main", title: name, slots: ["pane"] }] } }) as never;
+  afterEach(() => { apps.value = []; contexts.value = null; });
+
+  it("offers New tab when the Browser is installed; choosing it saves newtab and says so", async () => {
+    apps.value = [app("dev.mini.browser", "Browser"), app("dev.mini.dashboard", "Dashboard")];
+    vi.spyOn(api, "coreSettings").mockResolvedValue({ "general.startPage": "app:dev.mini.dashboard" });
+    const save = vi.spyOn(api, "saveCoreSettings").mockResolvedValue({} as never);
+    const toast = vi.fn();
+    await act(() => { render(h(General as never, { ...props, toast } as never), root); });
+    await settle();
+    const select = root.querySelector('[data-setting="start-page"] select') as HTMLSelectElement;
+    expect([...select.options].map((o) => o.textContent)).toEqual(["Where I left off", "Library", "Dashboard", "New tab", "Browser"]);
+    await act(async () => { select.value = "newtab"; select.dispatchEvent(new Event("change", { bubbles: true })); });
+    await settle();
+    expect(save).toHaveBeenCalledWith({ "general.startPage": "newtab" });
+    expect(toast).toHaveBeenCalledWith("Saved. Mini opens there next time.");
+  });
+
+  it("has no New tab without the Browser", async () => {
+    apps.value = [app("dev.mini.notes", "Notes")];
+    vi.spyOn(api, "coreSettings").mockResolvedValue({ "general.startPage": "restore" });
+    await mount(General);
+    const select = root.querySelector('[data-setting="start-page"] select') as HTMLSelectElement;
+    expect([...select.options].map((o) => o.textContent)).not.toContain("New tab");
+  });
+
+  it("locked: names the organisation and what it chose, as the mock has it", async () => {
+    apps.value = [app("dev.mini.browser", "Browser"), app("dev.mini.dashboard", "Dashboard")];
+    contexts.value = { local: [], accounts: [{ id: "a1", user: { id: "u", email: "ana@fieldwork.test" }, orgs: [{ id: "o1", name: "Fieldwork Studio", role: "member", workspaces: [] }] }], active: { account: "a1", org: "o1", workspace: "w1" } } as never;
+    vi.spyOn(api, "coreSettings").mockResolvedValue({ "general.startPage": "app:dev.mini.dashboard", "general.startPageLocked": true });
+    await mount(General);
+    const row = root.querySelector('[data-setting="start-page"]')!;
+    expect(row.textContent).toContain("Set by your organisation");
+    expect(row.textContent).toContain("Fieldwork Studio · Dashboard");
+    expect(row.textContent).toContain("Your admin chose this. You can still open a new tab any time.");
+    expect(row.textContent).not.toContain("Your organization decides");
   });
 });
 
