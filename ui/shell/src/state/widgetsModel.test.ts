@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { redactWidgetOutput, type CatalogEntry, type InstalledApp, type WidgetInfo } from "@mini/types";
+import { redactWidgetOutput, type CatalogEntry, type InstalledApp, type WidgetData, type WidgetInfo } from "@mini/types";
 import {
   addSidebarWidget, buttonAllowed, filterGallery, galleryWidgets, instanceKey, moveSidebarWidget, parseSidebarWidgets, prerequisite, removeSidebarWidget, SIDEBAR_WIDGETS_MAX,
   addTopbarWidget, parseTopbarWidgets, setSidebarWidgetStyle, statusLine, targetsFor, teamLayoutRef, TOPBAR_WIDGETS_MAX, topbarChip, widgetsOfApp,
@@ -28,7 +28,7 @@ describe("gallery", () => {
 });
 
 describe("a lab that changes what a widget shows", () => {
-  const upNext = { kind: "timeline", title: "Up next", items: [{ title: "Design review", subtitle: "Review" }] } as const;
+  const upNext: WidgetData = { kind: "timeline", title: "Up next", items: [{ title: "Design review", subtitle: "Review" }] };
   const schedule = gw({ key: RIVER_WIDGET_KEY, appId: "dev.mini.schedule", widget: "next", title: "Up next", preview: upNext });
   const other = gw({ preview: { kind: "metric", value: "1" } });
 
