@@ -171,6 +171,42 @@ describe("sync", () => {
     room.close();
   });
 
+  it("never applies a late write receipt to a replacement room or its offline cache", async () => {
+    const portal = fakePortal();
+    portal.set("shape", { title: "before" });
+    let release!: () => void;
+    const delayed = new Promise<void>((resolve) => { release = resolve; });
+    const h = fakeCollabHost(teamScope(), { request: async (method, path, body) => {
+      const result = await portal.request(method, path, body);
+      if (method === "POST" && path.includes("/ops")) await delayed;
+      return result;
+    } });
+    const open = () => createCollabRoom<Card>(h.host, "board", { presenceMs: 0 });
+    const room = await open();
+    let replacements = 0;
+    room.subscribe("replaced", () => { replacements++; });
+    try {
+      const pending = room.update("shape", { title: "mine" });
+      await vi.waitFor(() => expect(portal.head).toBe(2));
+      portal.drop();
+      portal.set("shape", { title: "replacement" });
+      h.hostEmit("portal.collab.ops", { room: "board", scopeKey: TEAM_KEY,
+        data: { session: "peer", head: 1, roomGeneration: portal.roomGeneration } });
+      await vi.waitFor(() => expect(replacements).toBe(1));
+      expect(room.get("shape")?.value.title).toBe("replacement");
+      release();
+      await expect(pending).rejects.toThrow("deleted or replaced");
+      expect(room.get("shape")?.value.title).toBe("replacement");
+      expect(room.unsent()).toMatchObject([{ id: "shape", code: "room_changed", value: { title: "mine" } }]);
+      await tick();
+      expect(replacements).toBe(1);
+    } finally { release(); room.close(); }
+    portal.up = false;
+    const offline = await open();
+    try { expect(offline.get("shape")?.value.title).toBe("replacement"); }
+    finally { offline.close(); }
+  });
+
   it("keeps a stale queue record until the private copy is durable", async () => {
     const portal = fakePortal();
     const h = fakeCollabHost(teamScope(), { request: portal.request });

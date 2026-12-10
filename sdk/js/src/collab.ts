@@ -50,6 +50,8 @@ export type CollabStatus = "loading" | "live" | "offline" | "access-removed" | "
 export type CollabChangeOrigin = "local" | "remote" | "window";
 
 export interface CollabEvents<T, A> {
+  /** A replacement room can reuse entry IDs and revisions. Discard history and in-progress gestures. */
+  replaced: void;
   change: { entries: CollabEntry<T>[]; removed: string[]; origin: CollabChangeOrigin; by?: CollabPeer };
   arrange: { patch: Record<string, A | null>; origin: CollabChangeOrigin; by?: CollabPeer };
   presence: { peers: CollabPeer[]; joined: CollabPeer[]; left: CollabPeer[] };
@@ -815,8 +817,14 @@ export function teamDriver(host: CollabHost, ctx: CollabDriverContext): CollabDr
       const expected = drafts ? drafts[i].stored.roomGeneration : pinned.get(ops[i]) ?? roomGeneration;
       return { ...o, roomGeneration: expected ?? initialGeneration };
     }) };
+    const sentFrom = roomGeneration ?? initialGeneration;
     const r = await request<Record<string, unknown>>("POST", `${base}/ops${qs()}`, body);
     refusals = 0;
+    // The POST may have succeeded just before a deletion, with its answer arriving after
+    // we loaded the replacement. Neither its numbered rows nor its conflict rows belong here.
+    if (sentFrom !== (roomGeneration ?? initialGeneration) && (r?.roomGeneration ?? sentFrom) === sentFrom) {
+      return { head, applied: [], rejected: ops.map((_, i) => ({ i, code: "room_changed" })) };
+    }
     const applied = (Array.isArray(r?.applied) ? r.applied : []).filter((a): a is { i: number; seq: number; value?: unknown } => isRecord(a) && num(a.i) && num(a.seq));
     const rejected = (Array.isArray(r?.rejected) ? r.rejected : []).filter((a): a is { i: number; code: string; current?: unknown } => isRecord(a) && num(a.i)).map((a) => ({ ...a, code: String(a.code ?? "invalid") }));
     return { head: num(r?.head) ? r.head : head, applied, rejected,
@@ -1148,7 +1156,9 @@ export function teamDriver(host: CollabHost, ctx: CollabDriverContext): CollabDr
         const a = receipt.applied.find((value) => isRecord(value) && value.i === i && num(value.seq));
         const r = receipt.rejected.find((value) => isRecord(value) && value.i === i && typeof value.code === "string");
         if (!a && !r) continue;
-        const result: CollabSendResult = { head: num(receipt.head) ? receipt.head : head,
+        const result: CollabSendResult = differentGeneration(receipt)
+          ? { head, applied: [], rejected: [{ i: 0, code: "room_changed" }] }
+          : { head: num(receipt.head) ? receipt.head : head,
           applied: a ? [{ ...a, i: 0 }] : [], rejected: r ? [{ ...r, i: 0 }] : [],
         };
         if (writing) writing.result = result;
@@ -1663,6 +1673,12 @@ export async function createCollabRoom<T = unknown, A = unknown>(host: CollabHos
     if (num(r.head) && r.head > doc.head) doc.head = r.head;
     if (r.origin) origin = r.origin;
     const touched: string[] = [];
+    if (r.generationChanged) {
+      // Old optimistic rows must stop masking the replacement, even before their POST settles.
+      touched.push(...pending.keys());
+      pending.clear();
+      acked.clear();
+    }
     if (r.queued) {
       const queued = new Set(r.queued);
       for (const [key, op] of pending) {
@@ -1674,6 +1690,7 @@ export async function createCollabRoom<T = unknown, A = unknown>(host: CollabHos
         if (!pending.has(key)) { pending.set(key, op); touched.push(key); }
       }
     }
+    if (announce && r.generationChanged) emit("replaced", undefined);
     if (regainingAccess) {
       setStatus("live");
       announceAccess();

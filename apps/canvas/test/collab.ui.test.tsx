@@ -87,6 +87,7 @@ type Stored = { value?: unknown; seq: number; by: string; tomb?: true };
 interface OtherRoom { log: WireOp[]; entries: Map<string, Stored>; driver: (ctx: CollabDriverContext) => CollabDriver; pause(): void; resume(): void; refuseAfter(n: number): void; hold(user: string): void; release(user: string): void; status(status: "live" | "offline"): void; readonly waiting: number }
 function relay(name = "canvas") {
   let head = 0, paused = false, allowed = Infinity;
+  let generation = 0;
   const rooms = new Map<string, OtherRoom>();
   const other = (room: string): OtherRoom => { let r = rooms.get(room); if (!r) rooms.set(room, (r = relay(room))); return r; };
   const entries = new Map<string, Stored>();
@@ -102,6 +103,8 @@ function relay(name = "canvas") {
     hold(user: string) { for (const m of members) if (m.user === user) m.held = []; },
     release(user: string) { for (const m of members) if (m.user === user && m.held) { const q = m.held; m.held = null; q.forEach(m.deliver); } },
     status(status: "live" | "offline") { for (const m of members) m.deliver({ k: "status", status }); },
+    // A replacement with identical entries and sequence numbers still invalidates undo history.
+    replace() { generation++; for (const m of members) m.deliver({ k: "resync" }); },
     /** `user` leaves the room: everyone else hears their goodbye, as the portal sends one. */
     leave(user: string) { for (const m of [...members]) if (m.user === user) { members.delete(m); for (const x of members) x.deliver({ k: "bye", session: m.session } as CollabDriverEvent); } },
     /** Requests wait at the portal's door: `step` lets the oldest one in, `resume` all of them. */
@@ -113,6 +116,7 @@ function relay(name = "canvas") {
     refuseAfter(n: number) { allowed = n; },
     driver: (ctx: CollabDriverContext): CollabDriver => {
       if (ctx.room !== name) return other(ctx.room).driver(ctx);
+      let seen = generation;
       const listeners = new Set<(m: CollabDriverEvent) => void>();
       const me = { user: ctx.scope.self?.id ?? "", session: ctx.session, deliver: (m: CollabDriverEvent) => [...listeners].forEach((cb) => cb(copy(m))), held: null as CollabDriverEvent[] | null };
       members.add(me);
@@ -121,7 +125,9 @@ function relay(name = "canvas") {
         async load() {
           const doc = Object.fromEntries([...entries].map(([id, e]): [string, CollabDocEntry<unknown>] => [id, e.tomb ? { tomb: true, seq: e.seq, by: e.by, at: 1 } : { value: copy(e.value), seq: e.seq, by: e.by, at: 1 }]));
           const arr = Object.fromEntries([...arrangement].map(([k, a]): [string, CollabDocArrangement<unknown>] => [k, a.tomb ? { tomb: true, seq: a.seq, by: a.by } : { value: copy(a.value), seq: a.seq, by: a.by }]));
-          return { doc: { v: 1, room: ctx.room, head, entries: doc, arrangement: arr }, head };
+          const replaced = seen !== generation;
+          seen = generation;
+          return { doc: { v: 1, room: ctx.room, head, entries: doc, arrangement: arr }, head, ...(replaced ? { generationChanged: true as const } : {}) };
         },
         async send(ops) {
           if (paused) await new Promise<void>((go) => waiting.push(go));
@@ -246,6 +252,19 @@ const rectsDrawn = () => drawn.filter((d) => d[0] === "rect").map((d) => d.slice
 const peerOf = (room: CanvasRoom, id: string) => room.presence().find((p) => p.id === id);
 
 describe("Canvas in a team workspace", () => {
+  it("discards the old selection and undo stack when an identical canvas replaces this one", async () => {
+    await mount(teamScope("member"));
+    await click(tab("Rectangle"));
+    await drag([10, 20], [130, 100]);
+    await waitFor(() => expect(button("Undo")?.disabled).toBe(false));
+    expect(canvas().getAttribute("aria-label")).toContain("1 selected");
+    const count = net.log.length;
+    net.replace();
+    await waitFor(() => expect(button("Undo")?.disabled).toBe(true));
+    expect(canvas().getAttribute("aria-label")).toBe("Canvas with 1 shape");
+    expect(net.log.length).toBe(count);
+  });
+
   it("a drawn rectangle reaches a teammate, and theirs shows up here", async () => {
     const asha = await teammate();
     await asha.batch([{ op: "set", id: "asha1:1", value: rect({ x: 300, y: 0 }), ifSeq: 0 }]);

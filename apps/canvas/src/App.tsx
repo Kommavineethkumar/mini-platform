@@ -598,6 +598,14 @@ export function App() {
           current: () => openGen.current === gen && roomRef.current === r && r.status !== "closed",
           changed: (undo, redo) => setHistoryLen({ undo, redo }),
           failed, incomplete: setIncomplete,
+          replaced() {
+            mode.current = { kind: "idle" }; gesture.current = false;
+            setEditing(null); setSelection([]); setIncomplete(null);
+            r.setPresence({ editing: null, live: null });
+            store.current = new Layout(reread(r));
+            setToast("This canvas was replaced. Selection and undo history were cleared.");
+            invalidate();
+          },
         });
         mode.current = { kind: "idle" }; gesture.current = false;
         selRef.current = []; setSelectionState([]); setEditing(null);

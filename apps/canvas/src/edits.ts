@@ -10,6 +10,7 @@ interface Board {
   changed(undo: number, redo: number): void;
   failed(error: unknown): void;
   incomplete(edit: IncompleteEdit): void;
+  replaced?(): void;
 }
 
 /** Children must be confirmed gone before removing their frame. Restore parents before children.
@@ -38,6 +39,18 @@ export function boardEdits(room: CanvasRoom, board: Board) {
   const expected = new WeakMap<DocOp[], Map<ShapeId, Shape>>();
   const changed = () => board.changed(history.undo.length, history.redo.length);
   const writable = () => board.current() && !room.readOnly;
+  let generation = 0;
+  // This controller lives as long as the open room. A replacement at the same address
+  // may reuse every shape and sequence number, so no previous inverse is still safe.
+  room.subscribe("replaced", () => {
+    generation++;
+    history = emptyHistory();
+    pending = 0;
+    staged = extendable = false;
+    requested.length = 0;
+    acknowledged.clear();
+    if (board.current()) { changed(); board.replaced?.(); }
+  });
 
   function remember(inverse: DocOp[], after: Doc, dir: Direction | undefined, extend: boolean, confirmed: Set<ShapeId>) {
     const previous = extend ? history.undo.at(-1) : undefined;
@@ -82,6 +95,7 @@ export function boardEdits(room: CanvasRoom, board: Board) {
       return false;
     }
     const parts = stages(writes, before, t.doc);
+    const started = generation;
     pending++;
     if (parts.length > 1) staged = true;
 
@@ -90,7 +104,7 @@ export function boardEdits(room: CanvasRoom, board: Board) {
       let error: unknown;
       try {
         for (const part of parts) {
-          if (!writable()) break;
+          if (started !== generation || !writable()) break;
           // The room may have received another child while we were waiting for a previous stage.
           if (part.some((op) => op.op === "del" && before.get(op.id)?.kind === "frame")) {
             const tree = buildTree(board.doc());
@@ -102,6 +116,7 @@ export function boardEdits(room: CanvasRoom, board: Board) {
             return !parent || parent.pending || parent.value.kind !== "frame";
           })) throw new Error("The original frame changed. Review it before bringing back its contents.");
           await room.batch(part, { onApplied: (i, seq) => {
+            if (started !== generation) return;
             const op = part[i]!;
             confirmed.add(op.id);
             if (op.op === "del") acknowledged.delete(op.id);
@@ -110,7 +125,7 @@ export function boardEdits(room: CanvasRoom, board: Board) {
           if (part.some((op) => !confirmed.has(op.id))) break;
         }
       } catch (e) { error = e; }
-      if (!board.current()) return;
+      if (started !== generation || !board.current()) return;
       pending--;
       if (parts.length > 1) staged = false;
       const complete = confirmed.size === writes.length;
