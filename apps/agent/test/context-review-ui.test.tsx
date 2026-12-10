@@ -254,6 +254,36 @@ describe("controller review steps (Prompt 35)", () => {
     expect(h.state.contextReview?.text).toBe("New review with different text");
   });
 
+  it("Cancel closes this context review without deleting another view's newer saved draft", async () => {
+    const p = agentsHost({ current: "ALPHA-RULES" });
+    const { h, sent } = fakeHost(p, conv);
+    const { h: other } = fakeHost(p, conv);
+    await reviews.openReview(h, "Earlier private draft");
+    await reviews.openReview(other, "Newer private draft");
+    await reviews.discardReview(h);
+    expect(h.state.contextReview).toBeUndefined();
+    expect(sent).toHaveLength(0);
+    await reviews.restoreReview(h, "c1");
+    expect(h.state.contextReview?.text).toBe("Newer private draft");
+    await reviews.discardReview(h);
+    other.set({ contextReview: undefined });
+    await reviews.restoreReview(other, "c1");
+    expect(other.state.contextReview).toBeUndefined();
+  });
+
+  it("Cancel still forgets the exact saved review after its recheck fails", async () => {
+    const p = agentsHost({ current: "ALPHA-RULES" });
+    const { h } = fakeHost(p, conv);
+    await reviews.openReview(h, "Private draft to forget");
+    h.set({ contextReview: undefined });
+    vi.spyOn(h, "runOptions").mockImplementationOnce(() => { throw new Error("Fixture recheck refused"); });
+    await reviews.restoreReview(h, "c1");
+    expect(h.state.contextReview?.error).toContain("Fixture recheck refused");
+    await reviews.discardReview(h);
+    await reviews.restoreReview(h, "c1");
+    expect(h.state.contextReview).toBeUndefined();
+  });
+
   it("does not delete a newer review saved by another view while Launch is pending", async () => {
     const p = agentsHost({ current: "ALPHA-RULES" });
     const { h } = fakeHost(p, conv);

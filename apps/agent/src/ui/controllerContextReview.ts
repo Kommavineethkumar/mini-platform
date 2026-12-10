@@ -1,7 +1,7 @@
 // The composer's context review (Prompt 35): preview what a run will read, remove items, launch; drafts are saved per
 // chat and re-checked against the current state when the chat is opened again. Nothing here refreshes or substitutes an
 // item: a draft that no longer matches has to be reviewed again before it can launch.
-import { clearContextDraft, draftKey, loadContextDraft, previewContext, recheckDraft, reviewFrom, saveContextDraft, type ContextDraft } from "../core/context-preview";
+import { draftKey, loadContextDraft, previewContext, recheckDraft, reviewFrom, saveContextDraft, type ContextDraft } from "../core/context-preview";
 import type { ContextReview } from "../core/context-review";
 import type { AgentPlatform, ContextAttachment, Conversation, Run, RunOptions } from "../core/types";
 import type { ContextReviewState, UiState } from "./uiState";
@@ -109,7 +109,9 @@ export async function discardReview(h: ContextReviewHost): Promise<void> {
   opening.delete(h.platform);
   const r = h.state.contextReview;
   h.set({ contextReview: undefined });
-  if (r) await clearContextDraft(h.platform, r.convId).catch(() => undefined);
+  const draft = r && persisted.get(r);
+  // Another view may have saved a replacement under this chat's key.
+  if (r && draft) await h.platform.store.compareExchange?.(draftKey(r.convId), draft, undefined).catch(() => undefined);
 }
 
 /**
@@ -132,7 +134,9 @@ export async function restoreReview(h: ContextReviewHost, convId: string | undef
   } catch (e) {
     // A check that failed for a chat since left says nothing about the one now shown.
     if (gone()) return;
-    h.set({ contextReview: { convId, text: draft.text, attachments: draft.attachments, preview: draft.preview, removed: draft.removed, error: `Could not check the saved review: ${errText(e)}` } });
+    const failed = { convId, text: draft.text, attachments: draft.attachments, preview: draft.preview, removed: draft.removed, error: `Could not check the saved review: ${errText(e)}` };
+    persisted.set(failed, draft);
+    h.set({ contextReview: failed });
   }
 }
 
