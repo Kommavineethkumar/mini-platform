@@ -93,8 +93,8 @@ const click = async (text: string) => {
 };
 const type = async (value: string) => {
   const input = row()?.querySelector<HTMLInputElement>('input[aria-label="Check command: Hourly"]');
-  expect(input).toBeTruthy();
-  await act(async () => { input!.value = value; input!.dispatchEvent(new Event("input", { bubbles: true })); });
+  if (!input) throw new Error("the check's command field is not shown");
+  await act(async () => { input.value = value; input.dispatchEvent(new Event("input", { bubbles: true })); });
 };
 
 describe("check first, in Bot Studio", () => {
