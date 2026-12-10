@@ -398,9 +398,16 @@ it.skipIf(!process.env.MINI_P69_RESULT_VISIT)("recipient reads exact result stat
   }
   expect(request.mock.calls.filter(([, , p]) => p.endsWith("/result-open"))).toHaveLength(0);
   if (mode === "available-v2") {
-    await click("Open attached artifact");
+    const open = button("Open attached artifact");
+    if (!open || open.disabled) throw new Error("Missing available result");
+    await act(() => { open.click(); open.click(); });
     await vi.waitFor(() => expect(topic()).toContain("Only the approved fixture result"));
     expect(topic()).toContain("Read-only attached artifact");
+    expect(topic()).toContain("This result has not been accepted.");
+    const opens = request.mock.calls.filter(([, , p]) => p.endsWith("/result-open"));
+    expect(opens.map(([a, m, , body]) => [a, m, body])).toEqual([
+      ["recipient", "POST", { conversationId, messageId, resultDigest: expect.stringMatching(/^[a-f0-9]{64}$/) }],
+    ]);
   }
   expect(topic()).toContain("Review the same release");
   expect(request.mock.calls.filter(([, , p]) => p.endsWith("/result-status")).map(([a,m,,b]) => [a,m,b])).toEqual([
