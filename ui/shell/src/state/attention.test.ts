@@ -5,6 +5,7 @@ import {
   attentionOf, canSee, holdAttention, isWorkingRow, liftGroups, liftLens, liftRows, lookupOf, needsRow, parseLedger, requestRowKeys,
   serializeLedger, stepLedger, withUnseen, type Attention, type AttentionLedger, type AttentionLookup, type AttentionRequest,
 } from "./attention";
+import { agentSidebarState, parseAgent } from "../../../../apps/terminal/src/agents";
 import { keyOf, type SbEntry } from "./sidebarModel";
 
 const AGENT = "dev.mini.agent", BROWSER = "dev.mini.browser";
@@ -61,29 +62,46 @@ describe("classes", () => {
     expect(cls(e("dev.mini.notes", "n1", { kind: "item", state: { loading: true } }))).toBe("idle");
     expect(cls(chat("c2"))).toBe("idle");
   });
-  it("ranks a terminal session by what its agent does now, never by an agent merely being there (Labs: Agent status)", () => {
+  it("ranks a terminal session by what its agent does now, never by an agent merely being there", () => {
     const TERM = "dev.mini.terminal";
-    const session = (id: string, state: SbEntry["state"]) => e(TERM, id, { kind: "session", badge: "Claude", state });
-    // Terminal's three shapes: at work, asking the person, and everything else (idle, finished, failed, quiet, out of date).
-    const working = session("s1", { active: false, agent: true, loading: true, unread: false });
-    const asking = session("s2", { active: false, agent: true, loading: false, unread: true });
-    const resting = session("s3", { active: false });
+    // The rows Terminal publishes (apps/terminal/src/sessions.ts `sidebarEntries`): its own flags, not a model of them.
+    const session = (id: string, status: string | null, unseen = false) => {
+      const agent = status ? parseAgent({ id: "claude", status, since: 1 }) : null;
+      return e(TERM, id, { kind: "session", state: { active: false, ...(agent ? agentSidebarState(agent, unseen) : {}) } });
+    };
+    const working = session("s1", "working"), asking = session("s1", "waiting"), plain = session("s1", null);
     expect(cls(working)).toBe("working");
     expect(isWorkingRow(working)).toBe(true);
     expect(cls(asking)).toBe("needs");
     expect(needsRow(asking, NONE)).toBe(true);
     expect(isWorkingRow(asking)).toBe(false);
-    expect(cls(resting)).toBe("idle");
-    expect(isWorkingRow(resting)).toBe(false);
+    expect(cls(plain)).toBe("idle");
+    // `agent` stays on the row for as long as the agent is in the session. Looked at and not at work, it is idle, never
+    // "working": finished, failed, stopped, or in a state this build does not know.
+    for (const status of ["done", "failed", "cancelled", "later"]) {
+      const resting = session("s1", status);
+      expect(resting.state).toEqual({ active: false, agent: true });
+      expect([status, cls(resting), isWorkingRow(resting)]).toEqual([status, "idle", false]);
+      expect([status, cls(resting, steps([resting], [resting]))]).toEqual([status, "idle"]);
+    }
+    // A turn that ended with nobody looking carries the flags of one that asks: it waits for a look, and is not at work.
+    for (const status of ["done", "failed"]) {
+      const ended = session("s1", status, true);
+      expect([status, cls(ended), isWorkingRow(ended)]).toEqual([status, "needs", false]);
+      // Looked at in Terminal, the mark goes and so does the row's place: nothing is left behind, a day later either.
+      const looked = steps([working], [ended], [session("s1", status)]);
+      expect(looked).toEqual(EMPTY_LEDGER);
+      expect([status, cls(session("s1", status), stepLedger(looked, [session("s1", status)], NONE, NONE, T0 + 30 * 60 * MIN))]).toEqual([status, "idle"]);
+    }
     // A row that waits is not latched as unread on top of that, and a hidden one never waits.
     expect(stepLedger(EMPTY_LEDGER, [asking], NONE, NONE, T0)).toBe(EMPTY_LEDGER);
     expect(needsRow({ ...asking, private: true }, NONE)).toBe(false);
-    // The agent finishes: the row worked, now rests, and is marked unseen until the person looks.
-    const done = steps([working], [{ ...resting, id: "s1" }]);
-    expect(cls({ ...resting, id: "s1" }, done)).toBe("unseen");
+    // The agent finishes in the tab Terminal shows: the row worked, now rests, and is marked unseen until the person looks.
+    const done = steps([working], [session("s1", "done")]);
+    expect(cls(session("s1", "done"), done)).toBe("unseen");
     expect(Object.keys(done.working)).toEqual([]);
     // It asks, the person answers, it works again: needs, then working, with nothing left behind.
-    const answered = steps([working], [{ ...asking, id: "s1" }], [working]);
+    const answered = steps([working], [asking], [working]);
     expect(Object.keys(answered.unseen)).toEqual([]);
     expect(cls(working, answered)).toBe("working");
   });

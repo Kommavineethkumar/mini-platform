@@ -1,8 +1,8 @@
 // What needs you, first (labs.attention), the pure model. No signals, no DOM, no storage: unit-tested.
 //
 // Every sidebar row is in one of four classes, most demanding first:
-//   needs    it waits on the person: a run that asks for approval, a terminal agent that asks, a tab whose permission card
-//            waits, or the row above one
+//   needs    it waits on the person: a run that asks for approval, a terminal agent that asks or has finished a turn nobody
+//            looked at, a tab whose permission card waits, or the row above one
 //   unseen   it finished or was replied to and the person has not looked at it since (the shell's own latch, below)
 //   working  an agent is at work in it, or a run, chat, session or task is loading
 //   idle     everything else, in the order the list already had
@@ -51,11 +51,15 @@ const isHidden = (e: SbEntry) => !!(e.private || e.redacted);
 /** `isWaitingRun` of state/drift.ts, restated: importing drift.ts would pull the Rooms and Mise models into this leaf. */
 const isWaitingRun = (e: SbEntry) => e.kind === "run" && !!e.state?.agent && !e.state.loading;
 /**
- * A terminal session whose agent asks the person something (Labs: Agent status): Terminal publishes `agent` with `unread`
- * and no `loading` for exactly that, the session's form of a waiting run. `agent` alone is not enough: it must also say
- * the person has something to answer.
+ * A terminal session whose agent has something for the person. Terminal keeps `agent` on a session for as long as an agent
+ * is in it, whatever the agent is doing (`agentSidebarState` in apps/terminal/src/agents.ts): with `loading` while it
+ * works, with `unread` while it asks or after a turn that ended with nobody looking, and alone once that was looked at.
+ * So `agent` alone says nothing here, and `unread` without `loading` is the session's form of a waiting run. The row does
+ * not say which of the two it is (docs/CHANGE_REQUESTS.md, "orca-attention-session"), so both count as waiting.
  */
 const isWaitingSession = (e: SbEntry) => e.kind === "session" && !!e.state?.agent && !!e.state.unread && !e.state.loading;
+/** `agent` means "at work" everywhere but in a terminal session, where it only says an agent is there: that one works while it loads. */
+const agentAtWork = (e: SbEntry) => e.state?.agent === true && e.kind !== "session";
 const waitsItself = (e: SbEntry) => isWaitingRun(e) || isWaitingSession(e) || askingOf(e) !== null;
 /** A stored time that can be trusted: one bad value must not pin a row to the top. */
 const stored = (map: Readonly<Record<string, number>>, k: string): number | undefined => {
@@ -66,7 +70,7 @@ const attention = (cls: AttentionClass, at: number): Attention => ({ cls, rank: 
 
 /** An agent is at work in the row, or a run, chat, session or task is loading. A plain tab loading a page is not working. */
 export const isWorkingRow = (e: SbEntry): boolean =>
-  !waitsItself(e) && (e.state?.agent === true || (!!e.state?.loading && LOADING_KINDS.has(e.kind)));
+  !waitsItself(e) && (agentAtWork(e) || (!!e.state?.loading && LOADING_KINDS.has(e.kind)));
 
 export type AttentionRequest = Pick<ApprovalRequest, "id" | "status" | "actor" | "expiresAt">;
 /** Keys of the run rows a pending, unexpired approval names (`run:<runId>`, else `<runId>`). */
