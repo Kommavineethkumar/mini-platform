@@ -33,6 +33,23 @@ describe("undo from the bar", () => {
     const back = await runUndo(gone, ctx);
     expect(back).toMatchObject({ restored: true });
     expect((store.get(`note:${made.id}`) as Note).trashedAt).toBeUndefined();
+
+    // Taking it out of Trash can be taken back too: it goes back to Trash, while it is as it came out.
+    expect(back.undo).toEqual({ action: "notes.delete.v1", input: { id: made.id, expectedUpdatedAt: 1_000_000 }, title: "Move “Standup” back to Trash" });
+    vi.setSystemTime(1_000_900);
+    expect(await runUndo(back, ctx)).toMatchObject({ deleted: true });
+    expect((store.get(`note:${made.id}`) as Note).trashedAt).toBe(1_000_900);
+  });
+
+  it("leaves a note taken out of Trash alone once it was edited after", async () => {
+    const { ctx, store } = fakeCtx();
+    const made = await run("notes.create.v1", { text: "Standup" }, ctx);
+    const gone = await runUndo(made, ctx);
+    const back = await runUndo(gone, ctx);
+    vi.setSystemTime(1_000_500);
+    await run("notes.update.v1", { id: made.id, text: "Standup and more" }, ctx);
+    await expect(runUndo(back, ctx)).rejects.toThrow(CHANGED_SINCE);
+    expect((store.get(`note:${made.id}`) as Note).trashedAt).toBeUndefined();
   });
 
   it("leaves a new note alone once it was edited after it was made", async () => {
