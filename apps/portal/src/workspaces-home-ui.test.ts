@@ -336,12 +336,12 @@ it("says why a withdrawal failed and rereads both lists when the request was alr
   mount();
   await findText("Pending with Priya Nair");
   const reads = (path: string) => state.requests.filter((r) => r === `GET ${path}`).length;
-  const before = [reads("/orgs/acme/workspace-access"), reads("/orgs/acme/workspaces")];
+  const [accessBefore, listBefore] = [reads("/orgs/acme/workspace-access"), reads("/orgs/acme/workspaces")];
   click("Withdraw");
   await findText("Withdraw your request to join Platform?");
   click("Withdraw request");
   await findText("This request was already approved.");
-  await vi.waitFor(() => expect([reads("/orgs/acme/workspace-access"), reads("/orgs/acme/workspaces")]).toEqual([before[0]! + 1, before[1]! + 1]));
+  await vi.waitFor(() => expect([reads("/orgs/acme/workspace-access"), reads("/orgs/acme/workspaces")]).toEqual([accessBefore + 1, listBefore + 1]));
   // The fixture Portal still holds the request, so the reread keeps it pending; Withdraw was sent once.
   expect(withdrawWrites()).toHaveLength(1);
   expect(root.textContent).toContain("Pending with Priya Nair");

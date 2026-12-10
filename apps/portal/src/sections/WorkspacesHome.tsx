@@ -168,14 +168,15 @@ function MemberWorkspaces() {
   const askParts = (o: AccessOption, facts: string) => {
     const st = askState(o, sent, withdrawn);
     const busy = busyIds.includes(o.workspaceId);
+    const requestId = st.asked ? st.requestId : undefined;
     const words = st.asked ? pendingWords(st.approvers) : approverWords(o.approvers);
     return {
       sub: [facts, words].filter(Boolean).join(" · "),
       trail: <Chip tone={st.asked ? "warn" : "neutral"}>{st.asked ? "Pending" : "Needs access"}</Chip>,
       actions: !st.asked
         ? <LinkButton label={`Request access to ${o.name}`} disabled={busy} busy={busy} onClick={() => void request(o)}>Request access</LinkButton>
-        : st.requestId
-          ? <LinkButton label={`Withdraw your request to join ${o.name}`} disabled={busy} busy={busy} onClick={() => void withdraw(o, st.requestId!)}>Withdraw</LinkButton>
+        : requestId
+          ? <LinkButton label={`Withdraw your request to join ${o.name}`} disabled={busy} busy={busy} onClick={() => void withdraw(o, requestId)}>Withdraw</LinkButton>
           : undefined,
     };
   };

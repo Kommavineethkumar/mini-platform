@@ -135,7 +135,7 @@ it("words a pending request and keeps the request id Withdraw needs", () => {
   expect(available.map((a) => [a.workspaceId, a.requested, a.requestId])).toEqual([
     ["platform", true, "war_1"], ["finance", true, undefined], ["ops", false, undefined], ["legal", false, undefined],
   ]);
-  expect("requestId" in available[3]!).toBe(false);
+  expect(available.map((a) => "requestId" in a)).toEqual([true, false, false, false]);
 });
 
 it("offers approval-list recovery without recording a decision", async () => {
