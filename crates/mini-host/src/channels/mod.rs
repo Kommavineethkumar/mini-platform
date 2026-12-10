@@ -3,5 +3,7 @@
 
 pub mod adapter;
 pub mod pairing;
+pub mod secret;
 pub mod state;
+pub mod telegram;
 pub mod text;
