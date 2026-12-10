@@ -65,6 +65,8 @@ export function ReplayScrubber({ c, s, conv, locked, onPreview, onClose, focus }
   const total = turns.length;
   const [turn, setTurn] = useState(focus?.turn ?? total);
   const [busy, setBusy] = useState(false);
+  const action = useRef<"ready" | "rewinding" | "closed">("ready");
+  useLayoutEffect(() => () => { action.current = "closed"; }, []);
   const [error, setError] = useState("");
   /** Files the person unticked: kept as they are now by "Rewind to here", at whichever turn. */
   const [keep, setKeep] = useState<ReadonlySet<string>>(() => new Set());
@@ -137,16 +139,24 @@ export function ReplayScrubber({ c, s, conv, locked, onPreview, onClose, focus }
   const onPointerMove = (e: PointerEvent) => { const d = drag.current; if (d && d.id === e.pointerId) fromPointer(e, d.el); };
   const onPointerUp = (e: PointerEvent) => { if (drag.current?.id === e.pointerId) drag.current = null; };
 
+  const close = () => {
+    if (action.current !== "ready") return;
+    action.current = "closed";
+    onClose();
+  };
   const rewind = async () => {
     const id = point?.rewindItemId;
-    if (!id || busy) return;
+    if (!id || action.current !== "ready") return;
     if (locked) { setError("Wait for the run to finish first."); return; }
+    action.current = "rewinding";
     setBusy(true);
     setError("");
     const kept = (point?.files ?? []).filter((f) => f.changedIn !== undefined && keep.has(f.label)).map((f) => f.label);
     const r = await c.rewindToMessage(id, { keep: kept }).catch((e: unknown) => ({ ok: false as const, error: e instanceof Error ? e.message : String(e) }));
+    if (action.current !== "rewinding") return;
+    action.current = "ready";
     setBusy(false);
-    if (r.ok) onClose();
+    if (r.ok) close();
     else setError(r.error);
   };
 
@@ -154,14 +164,14 @@ export function ReplayScrubber({ c, s, conv, locked, onPreview, onClose, focus }
     if (e.key !== "Escape") return;
     e.preventDefault();
     e.stopPropagation();
-    onClose();
+    close();
   };
 
   if (!total || !point) {
     return (
       <div class="ag-replay-scrub" role="region" aria-label="Replay this chat" onKeyDown={onKeyDown} style={{ padding: "var(--sp-2) var(--sp-4)" }}>
         <span class="muted">Nothing to replay yet: send a message first.</span>
-        <Button size="sm" kind="ghost" onClick={onClose}>Close</Button>
+        <Button size="sm" kind="ghost" onClick={close}>Close</Button>
       </div>
     );
   }
@@ -181,7 +191,7 @@ export function ReplayScrubber({ c, s, conv, locked, onPreview, onClose, focus }
         <div role="status" class="muted" style={{ fontSize: "var(--fs-sm)" }}>{status}</div>
         {error && <div role="alert" style={{ color: "var(--danger-ink)", fontSize: "var(--fs-sm)" }}>{error}</div>}
         <div style={{ display: "flex", justifyContent: "flex-end" }}>
-          <Button size="sm" kind="ghost" onClick={onClose} title="Close the replay (Escape); nothing was changed">Close</Button>
+          <Button size="sm" kind="ghost" disabled={busy} onClick={close} title="Close the replay (Escape); nothing was changed">Close</Button>
         </div>
       </div>
       <aside class="ag-replay-side" aria-label={`At turn ${k}`} style={{ display: "flex", flexDirection: "column", gap: "var(--sp-15)", fontSize: "var(--fs-sm)", minWidth: 0 }}>

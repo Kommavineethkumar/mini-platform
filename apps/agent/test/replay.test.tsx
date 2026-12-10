@@ -316,6 +316,39 @@ describe("Replay: the scrubber", () => {
     expect(btn("Replay")).toBeUndefined();
   });
 
+  it.each(["Close", "Escape"] as const)("scrubber %s retires old Rewind, and a fresh double-click runs once", async (via) => {
+    const required = <T,>(value: T | null | undefined, name: string): T => {
+      if (value == null) throw new Error(`Missing ${name}`);
+      return value;
+    };
+    const { c, files, writes } = await setup();
+    const rewind = c.rewindToMessage.bind(c);
+    const calls: string[] = [];
+    c.rewindToMessage = (id, choice) => { calls.push(id); return rewind(id, choice); };
+    await show(c);
+    await openScrubber();
+    const sl = required(slider(), "slider");
+    await key(sl, "ArrowLeft");
+    const region = required(root.querySelector(".ag-replay-scrub"), "scrubber");
+    const close = required([...region.querySelectorAll("button")].find(b => b.textContent?.trim() === "Close"), "close");
+    const old = required(btn("Rewind to here"), "rewind");
+    await act(() => {
+      if (via === "Close") close.click();
+      else sl.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+      old.click();
+    });
+    expect(calls).toEqual([]);
+    expect(writes).toEqual([]);
+    expect(files.get("src/a.ts")).toBe("v2");
+
+    await openScrubber();
+    await key(required(slider(), "fresh slider"), "ArrowLeft");
+    const current = required(btn("Rewind to here"), "fresh rewind");
+    await act(() => { current.click(); current.click(); });
+    await settleUntil(() => !!btn("Undo rewind"));
+    expect(calls).toEqual(["m2"]);
+  });
+
   it("previews a turn read only: later items dimmed, files as they were, nothing changed; Escape closes", async () => {
     const { c, files, writes } = await setup();
     const rewind = c.rewindToMessage.bind(c);
