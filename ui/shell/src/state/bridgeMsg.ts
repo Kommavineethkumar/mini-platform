@@ -305,7 +305,7 @@ export function parseAppMessage(ev: RawEvent, expectedSource: unknown, hostOrigi
       const c = parseSeamChanged(d);
       return c ? { type: "seam.changed", ...c } : null;
     }
-    case "surface.hello": case "surface.put": case "surface.edit": case "surface.seen": case "surface.unlink": case "surface.open":
+    case "surface.hello": case "surface.put": case "surface.edit": case "surface.seen": case "surface.unlink": case "surface.open": case "surface.restore":
       return parseSurfaceMessage(d); // One surface (labs): checked here, acted on only with the lab on (state/oneSurfaceStore.ts)
     case "point.part": // the named part under a `point.at` (CONTRACT § 5, "Pointing at an app's parts"); only read while pointing
       return parsePointPartMessage(d);

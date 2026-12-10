@@ -749,14 +749,15 @@ export const LABS: readonly Lab[] = [
     where: "Builder: \"From a sentence\"",
     switch: { kind: "app", app: BUILDER_LAB_APP, key: "labsSentenceApp" },
   },
-  // Apps hub: One surface (apps.html "One surface"; CRITIQUE row 3/5/2). A note in Notes and a sticky on a Canvas board are one
-  // object shown two ways: the shell keeps which items are the same object, on this device (state/surface.ts,
-  // surfaceStore.ts), and each app shows where else it lives. Team board cards are not built yet.
+  // Apps hub: One surface (apps.html "One surface"; CRITIQUE row 3/5/2). A note in Notes, a sticky on a Canvas board and a card
+  // on the Team board's personal board are one object shown up to three ways: the shell keeps which items are the same object,
+  // on this device (state/oneSurface.ts, oneSurfaceStore.ts), each app shows where else it lives, and any of them can be put in
+  // the others from its own side.
   {
     id: "surface",
     name: "One surface",
-    sentence: "Put a note on a canvas or on your personal Team board and it is the same note, not a copy: edit the note, the sticky or the card and the others follow, each says where else it lives (\"Also on: Notes, Launch canvas\") with a press to open it there, and \"Make a separate copy\" breaks the link. Deleting in one place says what happens to the others and never deletes anything elsewhere. Only notes and boards on this device are linked (a team's board is refused, so nothing reaches a team), the links are kept on this device and nothing is sent anywhere; turning this off forgets the links and leaves every note, sticky and card as it is.",
-    where: "Notes: \"Put on a canvas\", \"Put on a board\" and \"Also on\" above a note; Canvas: \"Also on\" on a selected sticky; Team board: \"Also on\" on a card and in its sheet",
+    sentence: "Put a note on a canvas or on your personal Team board and it is the same note, not a copy: edit the note, the sticky or the card and the others follow, each says where else it lives (\"Also on: Notes, Launch canvas\") with a press to open it there, and \"Make a separate copy\" breaks the link. A sticky or a card can be put in Notes from its own side too. Deleting in one place says what happens to the others and never deletes anything elsewhere, and an Undo of deleting a sticky brings it back linked. Only notes and boards on this device are linked (a team's board is refused, so nothing reaches a team), the links are kept on this device and nothing is sent anywhere; turning this off forgets the links and leaves every note, sticky and card as it is.",
+    where: "Notes: \"Put on a canvas\", \"Put on a board\", \"Also on\" above a note and the \"Also on…\" menu; Canvas: \"Also on\" and \"Put in Notes\" on a selected sticky; Team board: \"Also on\" on a card, in the Table and Timeline views and in its sheet, with \"Put in Notes\"",
     switch: { kind: "core", key: "labs.surface" },
   },
   // Apps hub: Moldable by talking (apps.html, CRITIQUE row 3/4/2). Lives entirely in Moldable (core/molds.ts, ui/MoldTalk.tsx),
