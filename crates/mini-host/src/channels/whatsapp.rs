@@ -1,5 +1,6 @@
 //! WhatsApp Business Cloud API (Meta's Graph API): `GET /{phoneNumberId}`, `POST /{phoneNumberId}/messages`
-//! (a reply, or a read receipt), and inbound messages by way of a webhook inbox on the portal.
+//! (a reply, or a read receipt), `GET /{mediaId}` and the download it points at, and inbound messages by way
+//! of a webhook inbox on the portal.
 //!
 //! WhatsApp delivers inbound messages only by calling a public HTTPS address, and a desktop has none. So the
 //! channel keeps one webhook inbox on the portal this Mini is signed in to (docs/PORTAL_API.md § Webhook
@@ -7,8 +8,10 @@
 //! drains them. The portal holds no secret of WhatsApp's; every delivery's `x-hub-signature-256` is checked
 //! here against the app secret before a byte of it is believed.
 //!
-//! The access token travels only in the `Authorization` header, never in a URL. Every error built here is
-//! made of fixed words, a status and a code; what Meta said is added only with the secrets taken out.
+//! The access token travels only in the `Authorization` header, never in a URL, and only to the Graph API
+//! and, for a file, to an `https` address on one of Meta's hosts. Every error built here is made of fixed
+//! words, a status and a code; what Meta said is added only with the secrets taken out, and the address of
+//! a file never.
 use super::adapter::{
     credential, Attachment, AttachmentKind, Batch, BoxFut, ChannelAdapter, ChannelError, CredentialField, Identity, Inbound, Sender, Webhook,
     MAX_RETRY_AFTER,
@@ -52,6 +55,11 @@ const LABEL: &str = "Mini WhatsApp";
 /// lapses soon after, so the owner can try again once the portal has an address.
 const NO_ADDRESS_FOR: Duration = Duration::from_secs(120);
 const MAX_DETAIL_CHARS: usize = 200;
+/// Where Meta serves media from: these domains and the hosts under them. The access token is sent to no
+/// other. The Cloud API's own addresses are on `lookaside.fbsbx.com`.
+const FILE_HOSTS: &[&str] = &["fbsbx.com", "facebook.com", "fbcdn.net", "whatsapp.net"];
+/// Sent with a download: Meta's media hosts have been seen to refuse a request that names no client.
+const USER_AGENT: &str = concat!("Mini/", env!("CARGO_PKG_VERSION"));
 
 const NOT_SIGNED_IN: &str = "Sign in to a portal first";
 const NO_ADDRESS: &str = "The portal has no public address for WhatsApp to call";
@@ -152,6 +160,9 @@ pub struct WhatsApp {
     /// `None` only if the HTTP client could not be built; every Graph call then fails as `Transient`.
     http: Option<reqwest::Client>,
     graph: String,
+    /// One more origin (`http://127.0.0.1:<port>`) a file may be downloaded from (tests). Otherwise only
+    /// [`FILE_HOSTS`], over `https`.
+    files_at: Option<String>,
     home: Arc<dyn Home>,
     held: Arc<Mutex<Held>>,
     /// One making or dropping of the inbox at a time: `identify` runs from Settings while the poll loop runs.
@@ -163,7 +174,7 @@ pub struct WhatsApp {
     deadline: Duration,
 }
 
-/// The three things asked of the Graph API.
+/// The four things asked of the Graph API.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Ask {
     /// `GET /{phoneNumberId}`
@@ -172,6 +183,8 @@ enum Ask {
     Send,
     /// `POST /{phoneNumberId}/messages`, with a read receipt
     Read,
+    /// `GET /{mediaId}`
+    Media,
 }
 
 impl Ask {
@@ -180,6 +193,7 @@ impl Ask {
             Ask::Number => "phone number lookup",
             Ask::Send => "send",
             Ask::Read => "mark as read",
+            Ask::Media => "file lookup",
         }
     }
 }
@@ -218,6 +232,7 @@ impl WhatsApp {
         Self {
             http,
             graph: graph.trim_end_matches('/').to_owned(),
+            files_at: None,
             home,
             held: Arc::new(Mutex::new(Held { inbox, ..Held::default() })),
             making: Arc::default(),
@@ -229,20 +244,26 @@ impl WhatsApp {
 
     /// One Graph call on the phone number; `body` is what a [`Ask::Send`] or [`Ask::Read`] posts.
     async fn graph(&self, creds: &Creds, ask: Ask, body: Option<Value>) -> Result<Value, ChannelError> {
+        self.graph_on(creds, ask, &creds.phone_number_id, body).await
+    }
+
+    /// One Graph call on `object`: the phone number, or for [`Ask::Media`] a media id.
+    async fn graph_on(&self, creds: &Creds, ask: Ask, object: &str, body: Option<Value>) -> Result<Value, ChannelError> {
         let what = ask.name();
         let http = self.http.as_ref().ok_or_else(|| transient("HTTP client unavailable"))?;
         let mut url = reqwest::Url::parse(&self.graph).map_err(|_| transient("bad Graph base URL"))?;
         {
             // Pushed as path segments so an id with `/`, `?` or `#` in it cannot reshape the URL.
             let mut segments = url.path_segments_mut().map_err(|()| transient("bad Graph base URL"))?;
-            segments.pop_if_empty().push(&creds.phone_number_id);
-            if ask != Ask::Number {
+            segments.pop_if_empty().push(object);
+            if matches!(ask, Ask::Send | Ask::Read) {
                 segments.push("messages");
             }
         }
         let request = match body {
             Some(body) => http.post(url).json(&body),
-            None => http.get(url).query(&[("fields", "display_phone_number,verified_name")]),
+            None if ask == Ask::Number => http.get(url).query(&[("fields", "display_phone_number,verified_name")]),
+            None => http.get(url),
         };
         let failed = |error: reqwest::Error| transient(creds.redact(&format!("WhatsApp {what} request failed: {}", error.without_url())));
         let response = request.bearer_auth(creds.access_token.as_str()).send().await.map_err(failed)?;
@@ -254,6 +275,34 @@ impl WhatsApp {
             return Ok(reply);
         }
         Err(refusal(ask, status, retry_after, &reply, creds))
+    }
+
+    /// Download `url`, which [`file_url`] has passed, refusing a body longer than `max_bytes`: on its
+    /// declared length before any of it is read, and again as it is read.
+    ///
+    /// The access token goes in the `Authorization` header. A redirect is not followed, so the token goes
+    /// nowhere but to the host `file_url` passed, and no error here repeats the address or anything the
+    /// server answered.
+    async fn download(&self, creds: &Creds, url: reqwest::Url, max_bytes: u64) -> Result<Vec<u8>, ChannelError> {
+        let http = self.http.as_ref().ok_or_else(|| transient("HTTP client unavailable"))?;
+        let failed = |error: reqwest::Error| transient(creds.redact(&format!("WhatsApp file download failed: {}", error.without_url())));
+        let request = http.get(url).bearer_auth(creds.access_token.as_str()).header(reqwest::header::USER_AGENT, USER_AGENT);
+        let mut response = request.send().await.map_err(failed)?;
+        let status = response.status();
+        if !status.is_success() {
+            return Err(transient(format!("WhatsApp file download failed (HTTP {})", status.as_u16())));
+        }
+        if response.content_length().is_some_and(|length| length > max_bytes) {
+            return Err(too_large(max_bytes));
+        }
+        let mut bytes = Vec::new();
+        while let Some(chunk) = response.chunk().await.map_err(failed)? {
+            if (bytes.len() as u64).saturating_add(chunk.len() as u64) > max_bytes {
+                return Err(too_large(max_bytes));
+            }
+            bytes.extend_from_slice(&chunk);
+        }
+        Ok(bytes)
     }
 
     /// The channel's inbox: the one saved, or a new one when there is none or its account signed out.
@@ -437,6 +486,26 @@ fn callable(url: &str) -> bool {
         "http" => host == "localhost" || host.trim_matches(['[', ']']).parse::<std::net::IpAddr>().is_ok_and(|ip| ip.is_loopback()),
         _ => false,
     }
+}
+
+/// The address to download a file from, if `url` is one Meta serves media at: `https`, one of
+/// [`FILE_HOSTS`] or a host under one, the default port, and no user or password. `also` is one more
+/// origin allowed (tests).
+fn file_url(url: &str, also: Option<&str>) -> Option<reqwest::Url> {
+    if url.len() > URL_MAX {
+        return None;
+    }
+    let url = reqwest::Url::parse(url).ok()?;
+    if !url.username().is_empty() || url.password().is_some() {
+        return None;
+    }
+    let under = |host: &str, domain: &str| host.strip_suffix(domain).is_some_and(|rest| rest.is_empty() || rest.ends_with('.'));
+    let metas = url.scheme() == "https" && url.port().is_none() && url.host_str().is_some_and(|host| FILE_HOSTS.iter().any(|domain| under(host, domain)));
+    (metas || also.is_some_and(|origin| url.origin().ascii_serialization() == origin)).then_some(url)
+}
+
+fn too_large(max_bytes: u64) -> ChannelError {
+    transient(format!("the WhatsApp file is larger than {max_bytes} bytes"))
 }
 
 fn plain(id: &str) -> bool {
@@ -714,6 +783,33 @@ impl ChannelAdapter for WhatsApp {
         })
     }
 
+    /// `GET /{media id}` for a short-lived address and the size, then the file from that address, with the
+    /// access token. The webhook says nothing of the size, so `max_bytes` is checked against what the
+    /// lookup declares and again as the bytes arrive.
+    fn fetch<'a>(&'a self, token: &'a str, attachment: &'a Attachment, max_bytes: u64) -> BoxFut<'a, Vec<u8>> {
+        Box::pin(async move {
+            if attachment.size.is_some_and(|size| size > max_bytes) {
+                return Err(too_large(max_bytes));
+            }
+            let creds = Creds::read(token)?;
+            if !plain(&attachment.id) {
+                return Err(transient("not a WhatsApp media id"));
+            }
+            let found = self.graph_on(&creds, Ask::Media, &attachment.id, None).await?;
+            // A number, or the number as text.
+            let size = &found["file_size"];
+            let size = size.as_u64().or_else(|| size.as_str()?.trim().parse().ok());
+            if size.is_some_and(|size| size > max_bytes) {
+                return Err(too_large(max_bytes));
+            }
+            let url = found["url"]
+                .as_str()
+                .and_then(|url| file_url(url, self.files_at.as_deref()))
+                .ok_or_else(|| transient("WhatsApp gave an unusable address for the file"))?;
+            self.download(&creds, url, max_bytes).await
+        })
+    }
+
     /// Nothing: WhatsApp shows "typing" only as part of marking one inbound message read, by that message's
     /// id, and the trait hands over the chat, not the message.
     fn typing<'a>(&'a self, _token: &'a str, _chat_id: &'a str) -> BoxFut<'a, ()> {
@@ -753,7 +849,7 @@ mod tests {
     use super::super::Channels;
     use super::*;
     use axum::{
-        body::Bytes,
+        body::{Body, Bytes},
         extract::State,
         http::{HeaderMap, Method, StatusCode, Uri},
         response::{IntoResponse, Response},
@@ -788,10 +884,26 @@ mod tests {
 
     type Reply = (u16, Value, Option<&'static str>);
 
+    /// What `GET /media/...` answers.
+    #[derive(Clone, Default)]
+    enum Download {
+        #[default]
+        Missing,
+        /// The bytes, with their length declared.
+        Whole(Vec<u8>),
+        /// No length declared, and no end: the same chunk for as long as anyone reads.
+        Endless,
+        /// A failure whose body repeats the address and the `Authorization` header it was asked with.
+        Failing,
+        /// A redirect to this address.
+        Elsewhere(String),
+    }
+
     #[derive(Clone, Default)]
     struct Graph {
         replies: Arc<Mutex<HashMap<String, Reply>>>,
         calls: Arc<Mutex<Vec<Call>>>,
+        download: Arc<Mutex<Download>>,
     }
 
     impl Graph {
@@ -817,6 +929,24 @@ mod tests {
                 authorization: headers.get("authorization").and_then(|v| v.to_str().ok()).unwrap_or_default().to_owned(),
                 body: serde_json::from_slice(&body).unwrap_or(Value::Null),
             });
+            if uri.path().starts_with("/media/") {
+                let answer = graph.download.lock().unwrap().clone();
+                let response = Response::builder();
+                let (response, body) = match answer {
+                    Download::Missing => (response.status(404), Body::empty()),
+                    Download::Whole(bytes) => (response.status(200), Body::from(bytes)),
+                    Download::Endless => {
+                        let chunk = Ok::<_, std::convert::Infallible>(Bytes::from(vec![7u8; 64 * 1024]));
+                        (response.status(200), Body::from_stream(futures_util::stream::repeat(chunk)))
+                    }
+                    Download::Failing => {
+                        let asked = headers.get("authorization").and_then(|v| v.to_str().ok()).unwrap_or_default();
+                        (response.status(500), Body::from(format!("cannot serve {uri} to {asked}")))
+                    }
+                    Download::Elsewhere(to) => (response.status(302).header("location", to), Body::empty()),
+                };
+                return response.body(body).unwrap();
+            }
             let (status, body, retry_after) =
                 graph.replies.lock().unwrap().get(&route).cloned().unwrap_or((500, json!({ "error": { "message": "no canned reply" } }), None));
             let mut response = (StatusCode::from_u16(status).unwrap(), Json(body)).into_response();
@@ -990,6 +1120,8 @@ mod tests {
 
     struct Rig {
         graph: Graph,
+        /// Where the stand-in Graph listens, which is also where it serves files from.
+        origin: String,
         portal: Portal,
         home: Arc<TestHome>,
         whatsapp: WhatsApp,
@@ -1006,8 +1138,10 @@ mod tests {
         graph.reply(&format!("GET /{PHONE}"), 200, number());
         graph.reply(&format!("POST /{PHONE}/messages"), 200, json!({ "messaging_product": "whatsapp", "messages": [{ "id": "wamid.out" }] }));
         let home = TestHome::of(&portal);
-        let whatsapp = WhatsApp::with(&graph.serve().await, home.clone(), 150, NEVER);
-        Rig { graph, portal, home, whatsapp }
+        let origin = graph.serve().await;
+        let mut whatsapp = WhatsApp::with(&origin, home.clone(), 150, NEVER);
+        whatsapp.files_at = Some(origin.clone());
+        Rig { graph, origin, portal, home, whatsapp }
     }
 
     impl Rig {
@@ -1683,6 +1817,206 @@ mod tests {
         // A success that carries an error is an error.
         rig.graph.reply(&route, 200, graph_error(131000, "Something went wrong"));
         assert!(matches!(send().await, ChannelError::Transient(_)));
+    }
+
+    // ---------------------------------------------------------------- files
+
+    const MEDIA: &str = "1037543291543636";
+    /// Where the file is downloaded from, after the origin: an address with a signature in it.
+    const SIGNED: &str = "/media/whatsapp_business/attachments/?mid=1037543291543636&ext=1796895005&hash=ATsecretsig";
+    const TOO_LARGE: &str = "the WhatsApp file is larger than 1024 bytes";
+
+    fn voice(id: &str) -> Attachment {
+        Attachment { kind: AttachmentKind::Audio, id: id.into(), ..Default::default() }
+    }
+
+    impl Rig {
+        /// The lookup of [`MEDIA`] answers with this address and this `file_size`.
+        fn has_media(&self, url: &str, size: Value) -> &Self {
+            let found = json!({ "messaging_product": "whatsapp", "url": url, "mime_type": "audio/ogg", "sha256": "abc", "file_size": size, "id": MEDIA });
+            self.graph.reply(&format!("GET /{MEDIA}"), 200, found);
+            self
+        }
+
+        fn has_file(&self, size: Value) -> &Self {
+            self.has_media(&format!("{}{SIGNED}", self.origin), size)
+        }
+
+        fn answers(&self, download: Download) -> &Self {
+            *self.graph.download.lock().unwrap() = download;
+            self
+        }
+
+        /// How many downloads were asked for.
+        fn downloads(&self) -> usize {
+            self.graph.calls.lock().unwrap().iter().filter(|call| call.path.starts_with("/media/")).count()
+        }
+    }
+
+    #[tokio::test]
+    async fn fetch_looks_the_media_up_and_downloads_it_with_the_access_token() {
+        let rig = rig().await;
+        rig.has_file(json!(5)).answers(Download::Whole(b"hello".to_vec()));
+        assert_eq!(rig.whatsapp.fetch(&creds(), &voice(MEDIA), 5).await.unwrap(), b"hello");
+        let calls = rig.graph.calls.lock().unwrap();
+        assert_eq!(calls.len(), 2);
+        assert_eq!((calls[0].method.as_str(), calls[0].path.as_str(), calls[0].query.as_str()), ("GET", format!("/{MEDIA}").as_str(), ""));
+        let (path, query) = SIGNED.split_once('?').unwrap();
+        assert_eq!((calls[1].method.as_str(), calls[1].path.as_str(), calls[1].query.as_str()), ("GET", path, query));
+        // The token is in the header of both and in the address of neither.
+        assert!(calls.iter().all(|call| call.authorization == format!("Bearer {ACCESS}") && !call.query.contains(ACCESS)));
+    }
+
+    #[tokio::test]
+    async fn a_file_declared_larger_than_the_cap_is_refused_before_it_is_downloaded() {
+        let rig = rig().await;
+        // The bridge was told a size (no webhook gives one, but the cap holds if one ever does).
+        let said = Attachment { size: Some(1025), ..voice(MEDIA) };
+        assert_eq!(rig.whatsapp.fetch(&creds(), &said, 1024).await.unwrap_err(), ChannelError::Transient(TOO_LARGE.into()));
+        assert_eq!(rig.graph.calls(), 0);
+        // The lookup says so, as a number or as text.
+        rig.answers(Download::Whole(vec![0; 1025]));
+        for size in [json!(1025), json!("1025"), json!(" 1025 ")] {
+            rig.has_file(size);
+            assert_eq!(rig.whatsapp.fetch(&creds(), &voice(MEDIA), 1024).await.unwrap_err(), ChannelError::Transient(TOO_LARGE.into()));
+        }
+        assert_eq!(rig.downloads(), 0);
+    }
+
+    #[tokio::test]
+    async fn a_download_longer_than_the_cap_is_refused_without_reading_it_all() {
+        let rig = rig().await;
+        // The lookup declares five bytes, or nothing that can be read as a size; the file is longer.
+        for declared in [json!(5), json!("5"), Value::Null, json!("large"), json!(-1)] {
+            // The length is in the headers, and is over the cap: refused on the headers.
+            rig.has_file(declared).answers(Download::Whole(vec![0; 1025]));
+            assert_eq!(rig.whatsapp.fetch(&creds(), &voice(MEDIA), 1024).await.unwrap_err(), ChannelError::Transient(TOO_LARGE.into()));
+            // No length in the headers and the body never ends: reading stops once it passes the cap.
+            rig.answers(Download::Endless);
+            let (token, file) = (creds(), voice(MEDIA));
+            let error = tokio::time::timeout(Duration::from_secs(10), rig.whatsapp.fetch(&token, &file, 100_000)).await.unwrap().unwrap_err();
+            assert_eq!(error, ChannelError::Transient("the WhatsApp file is larger than 100000 bytes".into()));
+        }
+        // Exactly the cap is allowed.
+        rig.answers(Download::Whole(vec![1; 1024]));
+        assert_eq!(rig.whatsapp.fetch(&creds(), &voice(MEDIA), 1024).await.unwrap().len(), 1024);
+    }
+
+    #[tokio::test]
+    async fn a_file_is_downloaded_only_over_https_from_metas_hosts() {
+        let rig = rig().await;
+        rig.answers(Download::Whole(b"x".to_vec()));
+        let other_port = format!("http://127.0.0.1:1{SIGNED}");
+        let other_scheme = rig.origin.replace("http://", "https://") + SIGNED;
+        let long = format!("https://lookaside.fbsbx.com/{}", "a".repeat(URL_MAX));
+        for url in [
+            "https://evil.example/whatsapp_business/attachments/?mid=1",
+            "http://lookaside.fbsbx.com/whatsapp_business/attachments/?mid=1",
+            "https://lookaside.fbsbx.com.evil.example/whatsapp_business/attachments/?mid=1",
+            "https://evilfbsbx.com/whatsapp_business/attachments/?mid=1",
+            "https://evil.example/lookaside.fbsbx.com/?mid=1",
+            "https://user:pw@lookaside.fbsbx.com/whatsapp_business/attachments/?mid=1",
+            "https://lookaside.fbsbx.com:8443/whatsapp_business/attachments/?mid=1",
+            "ftp://lookaside.fbsbx.com/whatsapp_business/attachments/?mid=1",
+            "file:///etc/passwd",
+            "/whatsapp_business/attachments/?mid=1",
+            "not a url",
+            "",
+            other_port.as_str(),
+            other_scheme.as_str(),
+            long.as_str(),
+        ] {
+            rig.has_media(url, json!(1));
+            let error = rig.whatsapp.fetch(&creds(), &voice(MEDIA), 1024).await.unwrap_err();
+            assert_eq!(error, ChannelError::Transient("WhatsApp gave an unusable address for the file".into()), "{url}");
+        }
+        // No address at all, or one that is not text.
+        for found in [json!({ "id": MEDIA }), json!({ "id": MEDIA, "url": 7 }), json!({})] {
+            rig.graph.reply(&format!("GET /{MEDIA}"), 200, found);
+            assert!(rig.whatsapp.fetch(&creds(), &voice(MEDIA), 1024).await.is_err());
+        }
+        assert_eq!(rig.downloads(), 0);
+        // Meta's own are taken, and the adapter Mini ships takes nothing else.
+        for url in [
+            "https://lookaside.fbsbx.com/whatsapp_business/attachments/?mid=1&ext=2&hash=AT",
+            "https://scontent.xx.fbcdn.net/v/t1/file.ogg",
+            "https://graph.facebook.com/v25.0/1/media",
+            "https://mmg.whatsapp.net/d/f/file.enc",
+            "https://fbsbx.com/x",
+        ] {
+            assert_eq!(file_url(url, None).map(String::from).as_deref(), Some(url));
+        }
+        assert!(file_url(&format!("{}{SIGNED}", rig.origin), None).is_none());
+        assert!(WhatsApp::with(&rig.origin, rig.home.clone(), 150, NEVER).files_at.is_none());
+    }
+
+    #[tokio::test]
+    async fn a_download_that_redirects_is_not_followed() {
+        let rig = rig().await;
+        // Even back to where it came from: the token is sent once, to the address that was checked.
+        rig.has_file(json!(1)).answers(Download::Elsewhere(format!("{}/media/elsewhere", rig.origin)));
+        let error = rig.whatsapp.fetch(&creds(), &voice(MEDIA), 1024).await.unwrap_err();
+        assert_eq!(error, ChannelError::Transient("WhatsApp file download failed (HTTP 302)".into()));
+        assert_eq!(rig.downloads(), 1);
+    }
+
+    #[tokio::test]
+    async fn a_file_that_is_not_there_is_a_clear_error() {
+        let rig = rig().await;
+        // Not a media id: nothing is asked.
+        let long = "1".repeat(129);
+        for id in ["", "../me", "1/messages", "1?fields=url", "1 2", long.as_str()] {
+            let error = rig.whatsapp.fetch(&creds(), &voice(id), 1024).await.unwrap_err();
+            assert_eq!(error, ChannelError::Transient("not a WhatsApp media id".into()), "{id}");
+        }
+        assert_eq!(rig.graph.calls(), 0);
+        // An id Meta no longer knows (it keeps one for a limited time): not a reason to ask for the token again.
+        rig.graph.reply(&format!("GET /{MEDIA}"), 400, graph_error(100, "Unsupported get request. Object with ID does not exist"));
+        let error = rig.whatsapp.fetch(&creds(), &voice(MEDIA), 1024).await.unwrap_err();
+        assert_eq!(
+            error,
+            ChannelError::Transient("WhatsApp file lookup failed (HTTP 400, code 100): Unsupported get request. Object with ID does not exist".into())
+        );
+        // The address ran out between the lookup and the download.
+        rig.has_file(json!(1)).answers(Download::Missing);
+        let error = rig.whatsapp.fetch(&creds(), &voice(MEDIA), 1024).await.unwrap_err();
+        assert_eq!(error, ChannelError::Transient("WhatsApp file download failed (HTTP 404)".into()));
+    }
+
+    #[tokio::test]
+    async fn no_fetch_error_names_the_token_or_the_address() {
+        let mut rig = rig().await;
+        let mut said = Vec::new();
+        let mut keep = |result: Result<Vec<u8>, ChannelError>| said.push(format!("{0} {0:?}", result.unwrap_err()));
+        // A refused token, and a credential with a field missing.
+        rig.graph.reply(&format!("GET /{MEDIA}"), 401, graph_error(190, &format!("Bad token {ACCESS}")));
+        assert_eq!(rig.whatsapp.fetch(&creds(), &voice(MEDIA), 1024).await, Err(ChannelError::Unauthorized));
+        assert_eq!(rig.whatsapp.fetch(&json!({ "accessToken": ACCESS }).to_string(), &voice(MEDIA), 1024).await, Err(ChannelError::Unauthorized));
+        // A lookup refused in words that repeat the secrets.
+        rig.graph.reply(&format!("GET /{MEDIA}"), 400, graph_error(131052, &format!("Bad token {ACCESS} for app secret {APP_SECRET}")));
+        keep(rig.whatsapp.fetch(&creds(), &voice(MEDIA), 1024).await);
+        // A download that fails, with a body that repeats the address and the token; one that is not
+        // there; one too large; one that redirects.
+        rig.has_file(json!(1));
+        let elsewhere = Download::Elsewhere(format!("{}{SIGNED}", rig.origin));
+        for (answer, cap) in [(Download::Failing, 1024), (Download::Missing, 1024), (Download::Endless, 10), (elsewhere, 1024)] {
+            rig.answers(answer);
+            keep(rig.whatsapp.fetch(&creds(), &voice(MEDIA), cap).await);
+        }
+        // Nothing listening where the file is, and nothing listening at all.
+        let port = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+        let nowhere = format!("http://127.0.0.1:{port}");
+        rig.has_media(&format!("{nowhere}{SIGNED}"), json!(1));
+        rig.whatsapp.files_at = Some(nowhere.clone());
+        keep(rig.whatsapp.fetch(&creds(), &voice(MEDIA), 1024).await);
+        keep(WhatsApp::with(&nowhere, rig.home.clone(), 150, NEVER).fetch(&creds(), &voice(MEDIA), 1024).await);
+        assert_eq!(said.len(), 7);
+        for text in &said {
+            for secret in [ACCESS, APP_SECRET, "secretsig", "hash=", "mid=", "/media/", "127.0.0.1"] {
+                assert!(!text.contains(secret), "{secret} in: {text}");
+            }
+        }
+        assert!(said[0].contains("[token]") && said[0].contains("[secret]"), "{said:?}");
     }
 
     // ---------------------------------------------------------------- secrets stay put
