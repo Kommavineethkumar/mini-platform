@@ -675,6 +675,7 @@ fn inbound(message: Value, me: Option<&str>) -> Option<Inbound> {
             name: author.global_name.filter(|name| !name.is_empty()),
         },
         text: message.content,
+        ..Default::default()
     })
 }
 
@@ -1089,6 +1090,7 @@ mod tests {
                 sender: Sender { id: "77".into(), handle: Some("ada".into()), name: Some("Ada Byron".into()) },
                 text: "hello".into(),
                 sent_at_ms: Some(1_796_891_400_123),
+                attachments: Vec::new(),
             }]
         );
         assert_eq!(batch.cursor, Some(sockets.cursor(2)));

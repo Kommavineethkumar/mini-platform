@@ -439,6 +439,7 @@ fn inbound(event: &Value, me: &Me) -> Option<Inbound> {
         sender: Sender { id, ..Default::default() },
         text: unescape(text("text")?),
         sent_at_ms: sent_at_ms(ts),
+        ..Default::default()
     })
 }
 
@@ -832,6 +833,7 @@ mod tests {
             sender: Sender { id: "UADA".into(), handle: None, name: None },
             text: "hi".into(),
             sent_at_ms: Some(1_700_000_000_000),
+            attachments: Vec::new(),
         }
     }
 

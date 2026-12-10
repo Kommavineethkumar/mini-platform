@@ -169,6 +169,7 @@ impl Row {
             sender: Sender { id: handle.clone(), handle: Some(handle), ..Default::default() },
             text,
             sent_at_ms: sent_at_ms(self.date),
+            ..Default::default()
         })
     }
 }
@@ -519,6 +520,7 @@ mod tests {
                     sender: Sender { id: "+15550100".into(), handle: Some("+15550100".into()), ..Default::default() },
                     text: "hello".into(),
                     sent_at_ms: Some(DATE_MS),
+                    attachments: Vec::new(),
                 },
                 Inbound { message_id: "m3".into(), text: "again".into(), ..batch.messages[0].clone() },
             ]

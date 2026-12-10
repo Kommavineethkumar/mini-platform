@@ -546,6 +546,7 @@ fn inbound(payload: &Value, phone_number_id: &str) -> Vec<Inbound> {
                 sender: Sender { id: from.to_owned(), name: name.filter(|name| !name.is_empty()).map(str::to_owned), ..Sender::default() },
                 text: text.to_owned(),
                 sent_at_ms: seconds.and_then(|seconds| seconds.checked_mul(1000)),
+                ..Default::default()
             });
         }
     }
@@ -1061,6 +1062,7 @@ mod tests {
                 sender: Sender { id: "16505551234".into(), handle: None, name: Some("Sheena Nelson".into()) },
                 text: "hello".into(),
                 sent_at_ms: Some(1_796_895_005_000),
+                attachments: Vec::new(),
             }]
         );
         // No contact for the sender, and no time: the message still arrives, unnamed and undated.

@@ -44,6 +44,35 @@ pub struct Sender {
     pub name: Option<String>,
 }
 
+/// What a file sent in a chat is, as the platform names it.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum AttachmentKind {
+    Image,
+    Audio,
+    Video,
+    /// Anything else, and anything the platform does not name.
+    #[default]
+    File,
+}
+
+/// A file that came with a message: what the platform says about it, not its bytes.
+///
+/// Every field was chosen by the sender or their app, and none of it is trusted: `name` is never a path.
+/// The bytes are not fetched: the agent takes no files (DECISIONS.md D62), so the bridge only says so.
+///
+/// Build it with `..Default::default()`, so a field added later does not break the adapter.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Attachment {
+    pub kind: AttachmentKind,
+    pub name: Option<String>,
+    pub mime: Option<String>,
+    /// In bytes, when the platform says.
+    pub size: Option<u64>,
+    /// The platform's id for the file, which the adapter that made this could fetch it by. Not a secret,
+    /// and must not be one: never a credential, and never a URL that carries one.
+    pub id: String,
+}
+
 /// One message from the platform.
 ///
 /// Build it with `..Default::default()`, so a field added later does not break the adapter. The defaults are
@@ -60,6 +89,9 @@ pub struct Inbound {
     pub text: String,
     /// When the platform says the message was sent (epoch milliseconds), if it says.
     pub sent_at_ms: Option<i64>,
+    /// The files that came with the message. With one, `text` is its caption and may be empty. Empty for
+    /// a platform whose adapter reads text only: its file-only messages are then never seen by the bridge.
+    pub attachments: Vec<Attachment>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -289,5 +321,7 @@ mod tests {
         // The default is the safe one: not private, so a message that says nothing about its chat is refused.
         assert!(!message.private);
         assert_eq!((message.sender.handle, message.sender.name, message.sent_at_ms), (None, None, None));
+        assert!(message.attachments.is_empty());
+        assert_eq!(Attachment::default().kind, AttachmentKind::File);
     }
 }

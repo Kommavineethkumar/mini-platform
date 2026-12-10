@@ -27,6 +27,7 @@ const PRIVATE: &str = "This bot is private. Its owner can connect you from Mini'
 const LOCKED_OUT: &str = "Too many wrong codes. Try again in an hour.";
 const QUEUE_FULL: &str = "Still working on your earlier messages. Send this again in a moment.";
 const TOO_LONG: &str = "That message is too long for me to take in one go.";
+const NO_FILES: &str = "I can't take files or photos here yet. Send it as text.";
 const OFFER: &str = "Reply YES to allow once or NO to deny.";
 const OPEN_MINI: &str = "Mini needs your approval. Open Mini to approve.";
 const HELP: &str = "Send a message and Mini's agent answers it. /new starts a fresh conversation. /stop drops the messages that are waiting.";
@@ -415,6 +416,13 @@ fn route(inner: &mut Inner, message: Inbound, now: i64, quiet: bool) -> Step {
     }
     if inner.state.connected(&message.sender.id).is_none() {
         return stranger(inner, &message, now, quiet);
+    }
+    // The agent takes a prompt and nothing else (DECISIONS.md D62), so a file is refused in words. Its
+    // caption is not run without it, and is not a YES or NO: like anything
+    // else said in the chat, it moves the conversation on from what was offered.
+    if !message.attachments.is_empty() {
+        withdraw_offer(inner, &message.chat_id);
+        return Step::Reply(NO_FILES);
     }
     // Anything said in the chat that is not a YES or NO moves the conversation on from what was offered.
     let decision = yes_or_no(&message.text);
@@ -881,7 +889,7 @@ fn wait_after(error: &ChannelError, backoff: &mut Duration) -> Option<Duration> 
 
 #[cfg(test)]
 mod tests {
-    use super::super::adapter::{credential, CredentialField, Identity, Sender};
+    use super::super::adapter::{credential, Attachment, AttachmentKind, CredentialField, Identity, Sender};
     use super::super::state::AccountState;
     use super::super::Channels;
     use super::*;
@@ -1182,7 +1190,14 @@ mod tests {
             sender: Sender { id: sender.into(), handle: Some(format!("{sender}_h")), name: None },
             text: text.into(),
             sent_at_ms: None,
+            attachments: Vec::new(),
         }
+    }
+
+    /// [`message`] with one file on it; `text` is its caption.
+    fn file(id: &str, sender: &str, text: &str) -> Inbound {
+        let photo = Attachment { kind: AttachmentKind::Image, name: Some("cat.jpg".into()), size: Some(2048), id: "file-1".into(), ..Default::default() };
+        Inbound { attachments: vec![photo], ..message(id, sender, text) }
     }
 
     fn batch<const N: usize>(messages: [Inbound; N]) -> Batch {
@@ -1226,6 +1241,52 @@ mod tests {
         assert_eq!(rig.adapter.sent(), vec![PRIVATE.to_owned()], "one refusal an hour, nothing else");
         assert!(rig.runner.asked().is_empty(), "an unpaired sender's text reached the agent");
         assert!(rig.channels.snapshot()[0].accounts.is_empty());
+    }
+
+    /// The agent takes no files (`agent.ask.v1` has a prompt and nothing else), so a file is said to be
+    /// unsupported, where an adapter used to drop it without a word. Its caption is not run without it.
+    #[tokio::test]
+    async fn a_connected_senders_file_is_refused_plainly_and_is_not_run() {
+        let rig = rig().await;
+        pair(&rig, "owner").await;
+        let sent = rig.adapter.sent().len();
+        accept(&rig.link, batch([file("1", "owner", ""), file("2", "owner", "what is in this picture?")])).await;
+        idle(&rig).await;
+        assert_eq!(rig.adapter.sent()[sent..], [NO_FILES.to_owned(), NO_FILES.to_owned()]);
+        assert!(rig.runner.asked().is_empty(), "a caption was run without its file");
+        // The chat goes on as before.
+        accept(&rig.link, batch([message("3", "owner", "hello")])).await;
+        idle(&rig).await;
+        assert_eq!(prompts(&rig), vec!["hello"]);
+    }
+
+    #[tokio::test]
+    async fn an_unconnected_senders_file_is_refused_like_any_other_message() {
+        let rig = rig().await;
+        accept(&rig.link, batch([file("1", "eve", ""), file("2", "eve", "look at this")])).await;
+        // A group is refused before anything is looked at, a connected account's file included.
+        pair(&rig, "owner").await;
+        let mut group = file("3", "owner", "");
+        group.private = false;
+        accept(&rig.link, batch([group])).await;
+        idle(&rig).await;
+        assert_eq!(rig.adapter.count(PRIVATE), 1, "one refusal an hour, and no word about files");
+        assert_eq!(rig.adapter.count(NO_FILES), 0);
+        assert!(rig.runner.asked().is_empty());
+    }
+
+    /// A file is not a decision, whatever its caption says, and like any other message it ends the offer.
+    #[tokio::test]
+    async fn a_file_captioned_yes_decides_nothing_and_withdraws_the_offer() {
+        let rig = offered(None).await;
+        accept(&rig.link, batch([file("2", "owner", "yes")])).await;
+        idle(&rig).await;
+        assert!(lock(&rig.runner.decisions).is_empty(), "a file's caption allowed a request");
+        assert_eq!(rig.adapter.count(NO_FILES), 1);
+        accept(&rig.link, batch([message("3", "owner", "yes")])).await;
+        idle(&rig).await;
+        assert!(lock(&rig.runner.decisions).is_empty(), "a yes after a file allowed the old request");
+        assert_eq!(prompts(&rig), vec!["send the invoice", "yes"]);
     }
 
     #[tokio::test]

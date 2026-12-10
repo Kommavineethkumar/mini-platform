@@ -629,7 +629,7 @@ mod tests {
             let runner: Arc<dyn bridge::Runner> = Arc::new(bridge::HostRunner::new(self.state.clone()));
             let link = self.state.channels.link("fake", runner, watch::channel(false).1);
             let sender = Sender { id: sender.into(), handle: Some(format!("{sender}_handle")), name: Some(format!("{sender} Name")) };
-            let message = Inbound { message_id: mini_contract::new_id("m"), chat_id: format!("chat-{}", sender.id), private: true, sender, text: text.into(), sent_at_ms: None };
+            let message = Inbound { message_id: mini_contract::new_id("m"), chat_id: format!("chat-{}", sender.id), private: true, sender, text: text.into(), sent_at_ms: None, attachments: Vec::new() };
             bridge::accept(&link, Batch { messages: vec![message], cursor: None }).await;
         }
 
