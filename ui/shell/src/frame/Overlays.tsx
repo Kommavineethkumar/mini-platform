@@ -22,6 +22,7 @@ import { TideLine } from "./TideLine";
 import { EXPIRY_SOON_MS, EXPIRY_WATCH_MS, clearSnoozes, expiryOf, expiryText, snoozeLabel, snoozeRequest, snoozeState, snoozedRequests, waitText } from "../state/requestSnooze";
 import { TideCells, clearShown, guardArmed, guardEnds, noteShown, toastLine } from "./tideCells";
 import { noticeSourceMark, sourceSub } from "./tideSource";
+import { watchLapsedRequests } from "../state/requestLapsed";
 import { quietActive, quietHeldRequests } from "../state/quietSignals";
 import { focusDimActive, focusHeldRequests, unionHeld } from "../state/focusDimSignals";
 import { glanceAudience } from "../state/glanceSafeStore";
@@ -198,6 +199,8 @@ export function Toasts() {
   // Lab off: no snooze is kept and no wake timer is left running (turning it back on raises the requests again).
   useEffect(() => { if (!asks) clearSnoozes(); }, [asks]);
   useEffect(() => { if (!tide) clearShown(); }, [tide]);
+  // Tide: a request this window showed as waiting that lapses unanswered leaves one plain notice (state/requestLapsed.ts).
+  useEffect(() => (tide ? watchLapsedRequests() : undefined), [tide]);
   void now; void snoozedRequests.value; // the clock moving, or a snooze ending, draws the requests again
   // Requests stay in front of plain notices (the last item is the front of the stack).
   const drawnAt = Date.now();
