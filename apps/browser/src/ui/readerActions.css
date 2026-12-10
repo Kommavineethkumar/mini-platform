@@ -1,0 +1,31 @@
+.reader-actions:not([hidden]) {
+  position: absolute;
+  inset-inline: var(--sp-3);
+  bottom: var(--sp-3);
+  z-index: calc(var(--z-hl-bar, 5) + 1);
+  box-sizing: border-box;
+  margin-inline: auto;
+  max-width: 30rem;
+  max-height: 50%;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  box-shadow: var(--pop-shadow);
+  background: var(--pop);
+  color: var(--ink);
+  padding: var(--sp-2);
+  display: flex;
+  gap: var(--sp-2);
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  font-family: var(--sans);
+  font-size: var(--fs-sm);
+}
+.reader-actions .reader-command { flex: 1 1 16rem; min-width: 0; display: grid; gap: var(--sp-1); }
+.reader-actions .reader-command span { color: var(--muted); }
+.reader-actions button { border: 0; background: var(--fill); color: inherit; padding: var(--sp-2); border-radius: var(--r-xs); font: inherit; cursor: pointer; }
+.reader-actions button:hover { background: var(--line); }
+.reader-actions textarea { font-family: var(--mono); width: 100%; box-sizing: border-box; resize: vertical; padding: var(--sp-2); border: 1px solid var(--line); background: var(--ground); color: var(--ink); }
+.reader-actions :focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }

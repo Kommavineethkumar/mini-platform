@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.browser",
   "name": "Browser",
-  "version": "1.6.0",
+  "version": "1.6.1",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -31,6 +31,20 @@
       "title": "Browser packet send checks",
       "slots": ["pane", "full-page"],
       "default": "pane"
+    }
+  ],
+  "extensionPoints": [
+    {
+      "id": "browser.reader.actions",
+      "version": "1.0.0",
+      "title": "Reader selection",
+      "ui": { "slot": "context-menu", "mode": "data" },
+      "calls": [{
+        "id": "call",
+        "timeoutMs": 2000,
+        "input": {"type": "object", "properties": {"text": {"type": "string", "minLength": 1, "maxLength": 8192}}, "required": ["text"], "additionalProperties": false},
+        "output": {"type": "object", "properties": {"text": {"type": "string", "maxLength": 24578}}, "required": ["text"], "additionalProperties": false}
+      }]
     }
   ],
   "actions": [
@@ -1981,7 +1995,7 @@
   "capabilities": [
     {
       "id": "actions.invoke",
-      "reason": "Read selected page text aloud with Voice when you ask."
+      "reason": "Read selected text aloud with Voice or send a Reader selection to an add-on when you choose its command."
     },
     {
       "id": "host.webview",

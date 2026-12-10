@@ -48,6 +48,7 @@ const LazyPacketDialog = lazyModule(() => import("./PacketDialog").then((m) => m
 const LazyWalkthroughBar = lazyModule(() => import("./Walkthrough").then((m) => m.WalkthroughBar));
 const LazyWalkthroughDialog = lazyModule(() => import("./Walkthrough").then((m) => m.WalkthroughDialog));
 const LazyReaderView = lazyModule(() => import("./Reader").then((m) => m.ReaderView));
+const LazyReaderActions = lazyModule(() => import("./ReaderActions").then((m) => m.ReaderActions));
 const LazyReaderControls = lazyModule(() => import("./Reader").then((m) => m.ReaderControls));
 const LazyTypesetView = lazyModule(() => import("./Typeset").then((m) => m.TypesetView));
 const LazyRewriteView = lazyModule(() => import("./Rewrite").then((m) => m.RewriteView));
@@ -804,6 +805,9 @@ export function Main() {
             page={tab && !tab.private ? { url: rd.article.url, title: rd.article.title || tab.title || "", ...openerOf(tab) } : undefined}
             gathered={settings.value.labsGathered} onOpenPage={(u, id) => void openGathered(u, id)} pageZoom={zoomed}
             zoom={settings.value.labsZoom ? { condenser: mini.condense, private: !!tab?.private } : undefined} />}
+          {rd?.state === "ready" && !internal && !rewriteFront && tab && !tab.private && !agentDriving && (
+            <LazyReaderActions key={JSON.stringify([tab.id, rd.article.url, settings.value.labsTypeset])} blocks={rd.article.blocks} />
+          )}
           {/* The web, rewritten for you (Labs): the rewrite in front of Reader, or the way into it. The original stays as it is. */}
           {rd?.state === "ready" && !internal && tab && rewriteFront && <LazyRewriteView tabId={tab.id} article={rd.article} prefs={prefs} condenser={mini.condense} isPrivate={!!tab.private} />}
           {rd?.state === "ready" && !internal && tab && settings.value.labsRewrite && !rewriteFront && (

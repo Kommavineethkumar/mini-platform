@@ -1,0 +1,43 @@
+{
+  "schema": "mini.app/v1",
+  "id": "com.example.reader-quote",
+  "name": "Markdown Quote",
+  "version": "1.0.0",
+  "publisher": { "id": "com.example", "name": "Example Labs" },
+  "description": "Format a selected passage in Browser Reader as a Markdown quotation on this device.",
+  "category": "labs",
+  "releaseChannel": "labs",
+  "kind": "plugin",
+  "icon": "icon.svg",
+  "entry": { "worker": "worker.js" },
+  "extends": [{ "app": "dev.mini.browser", "point": "browser.reader.actions", "range": "^1.0.0" }],
+  "contributes": {
+    "browser.reader.actions": [
+      { "id": "quote", "title": "Format as Markdown quote", "handlers": { "call": "quote.format.v1" } }
+    ]
+  },
+  "actions": [
+    {
+      "id": "quote.format.v1",
+      "title": "Format as Markdown quote",
+      "description": "Prefix the selected lines with Markdown block quote markers.",
+      "input": {
+        "type": "object",
+        "properties": { "text": { "type": "string", "minLength": 1, "maxLength": 8192 } },
+        "required": ["text"],
+        "additionalProperties": false
+      },
+      "output": {
+        "type": "object",
+        "properties": { "text": { "type": "string", "maxLength": 24578 } },
+        "required": ["text"],
+        "additionalProperties": false
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    }
+  ],
+  "capabilities": [],
+  "roles": ["desktop", "server"],
+  "minHost": "0.1.1-beta.2"
+}
