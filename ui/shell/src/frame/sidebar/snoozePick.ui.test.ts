@@ -58,7 +58,7 @@ describe("Pick a time…", () => {
     act(() => render(h(Sidebar, { sheet: true }), root));
     act(() => must(root.querySelector<HTMLButtonElement>('button[aria-label="Snooze Arc help"]'), "row's snooze button").click());
     expect(items().map((b) => b.textContent?.trim().replace(/\s+/g, " "))).toHaveLength(5);
-    expect(items()[4]!.textContent).toContain("Pick a time…");
+    expect(items()[4]?.textContent).toContain("Pick a time…");
     act(() => item("Pick a time…").click());
 
     // The menu gives way to the picker; its first field has focus, and it starts at tomorrow 9:00.
@@ -119,13 +119,16 @@ describe("Pick a time…", () => {
     expect(sidebarCommand).not.toHaveBeenCalled();
   });
 
-  it("Cancel closes without snoozing, Back returns to the four choices", () => {
+  it("Cancel and Escape close without snoozing, Back returns to the four choices", () => {
     const onClose = vi.fn(), onBack = vi.fn();
     act(() => render(h(SnoozePicker, { e: entry("Docs"), x: 10, y: 10, onClose, onBack }), root));
     act(() => button("Back").click());
     expect(onBack).toHaveBeenCalledTimes(1);
     act(() => button("Cancel").click());
     expect(onClose).toHaveBeenCalledTimes(1);
+    // Escape closes it too, without snoozing.
+    act(() => { field("Date").dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); });
+    expect(onClose).toHaveBeenCalledTimes(2);
     expect(sidebarCommand).not.toHaveBeenCalled();
   });
 
