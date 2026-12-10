@@ -44,6 +44,8 @@ export interface Mermaid {
   copy: (ids?: readonly ShapeId[]) => void;
   /** Open the import dialog. */
   open: () => void;
+  /** Put a diagram that was read mid-view, selected, as one undo step. `from` ends the words said: " from Mermaid". */
+  place: (read: Extract<MermaidRead, { ok: true }>, from?: string) => boolean;
 }
 
 type Diagram = Extract<MermaidRead, { ok: true }>;
@@ -68,7 +70,7 @@ export function useMermaid(host: MermaidHost): Mermaid {
   };
 
   /** Puts a diagram on the board at a canvas point, selected, as one undo step. Says why when it cannot. */
-  const insert = useCallback((read: Diagram, at: Pt): boolean => {
+  const insert = useCallback((read: Diagram, at: Pt, from = " from Mermaid"): boolean => {
     const h = live.current;
     if (!h.ready || h.readOnly) return false;
     const world = h.layout(), parent = frameAt(world, at), font = h.font();
@@ -79,7 +81,7 @@ export function useMermaid(host: MermaidHost): Mermaid {
     if (!h.commit(placed.ops)) { h.say("The diagram could not be added to this board.", false); return false; }
     h.setSelection(placed.top);
     const lost = lossWords(placed.losses);
-    h.say(`Added ${costWords(read.cost)} from Mermaid.${lost ? ` Not drawn as written: ${lost}.` : ""}`, true);
+    h.say(`Added ${costWords(read.cost)}${from}.${lost ? ` Not drawn as written: ${lost}.` : ""}`, true);
     return true;
   }, []);
 
@@ -130,5 +132,5 @@ export function useMermaid(host: MermaidHost): Mermaid {
   const overlay = open && !host.readOnly
     ? <MermaidImport shapes={host.layout().doc.size} onClose={() => setOpen(false)} onInsert={(read) => { if (insert(read, spot(false))) setOpen(false); }} />
     : null;
-  return { overlay, copy, open: () => { if (!live.current.readOnly) setOpen(true); } };
+  return { overlay, copy, open: () => { if (!live.current.readOnly) setOpen(true); }, place: (read, from) => insert(read, spot(false), from) };
 }
