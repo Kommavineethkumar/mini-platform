@@ -116,3 +116,37 @@ it("reopens the exact Agent background result without running it again", async (
     vi.useRealTimers();
   }
 });
+
+it("stops a background task once and ignores its late error after switching runs", async () => {
+  const { run } = await runTurn(new FakePlatform({ script: [[done()]] }), { text: "fixture", options: opts() });
+  const first = { ...run, bgTasks: [{ taskId: "first", runId: run.id, command: "first fixture", state: "running" as const, outputCursor: 0, tail: "" }] };
+  const second = { ...run, id: "other-run", bgTasks: [{ taskId: "second", runId: "other-run", command: "second fixture", state: "running" as const, outputCursor: 0, tail: "" }] };
+  let fail = (_error: Error) => {};
+  const held = new Promise<void>((_resolve, reject) => { fail = reject; });
+  const stop = vi.fn(async (id: string) => { if (id === "first") await held; });
+  const c = { set: vi.fn(), refreshBackgroundTasks: vi.fn(async (_run, id?: string) => { if (id) await stop(id); }) };
+  const root = document.body.appendChild(document.createElement("div"));
+  const button = () => {
+    const item = root.querySelector("button");
+    if (!item) throw new Error("Missing background task control");
+    return item;
+  };
+  try {
+    await act(() => render(<BackgroundTasks c={c} run={first} />, root));
+    const old = button();
+    await act(() => { old.click(); old.click(); });
+    expect(stop).toHaveBeenCalledExactlyOnceWith("first");
+    expect(button().disabled).toBe(true);
+    await act(() => render(<BackgroundTasks c={c} run={second} />, root));
+    expect(button().disabled).toBe(false);
+    await act(async () => { fail(new Error("First run no longer active")); await held.catch(() => {}); });
+    expect(c.set).not.toHaveBeenCalled();
+    await act(async () => button().click());
+    expect(stop.mock.calls).toEqual([["first"], ["second"]]);
+  } finally {
+    fail(new Error("Fixture closed"));
+    await held.catch(() => {});
+    await act(() => render(null, root));
+    root.remove();
+  }
+});

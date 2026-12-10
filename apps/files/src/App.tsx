@@ -128,7 +128,10 @@ export function App() {
   const [showPreview, setShowPreview] = useState(false);
   const [pendingNav, paintPendingNav] = useState<(() => void) | null>(null);
   const currentPendingNav = useRef<typeof pendingNav>(null);
+  const editActionEpoch = useRef(0);
+  const renderedEditEpoch = editActionEpoch.current;
   const setPendingNav = useCallback((action: typeof pendingNav) => {
+    editActionEpoch.current++;
     const review = action ? () => action() : null;
     currentPendingNav.current = review;
     paintPendingNav(() => review);
@@ -314,7 +317,7 @@ export function App() {
     finally { creatingCheckpoint.current = false; setCheckpointCreating(false); }
   };
   checkpointAction.current = createCheckpoint;
-  const cancelEdit = () => { if (dirtyRef.current) setPendingNav(() => {}); else { setEdit(false); setDraft(rawText(preview) ?? ""); } };
+  const cancelEdit = () => { if (dirtyRef.current) setPendingNav(() => {}); else { editActionEpoch.current++; setEdit(false); setDraft(rawText(preview) ?? ""); } };
   const discardAndGo = () => {
     if (!pendingNav || currentPendingNav.current !== pendingNav) return;
     setPendingNav(null);
@@ -407,7 +410,7 @@ export function App() {
     finally { submittingName.current = false; setNamePending(false); }
   };
   const saveEdit = async () => {
-    if (!selection || writingFile.current) return;
+    if (!selection || !edit || writingFile.current || currentPendingNav.current || renderedEditEpoch !== editActionEpoch.current) return;
     if (!openedRevision || !/^[0-9a-f]{16}$/.test(openedRevision)) {
       setSaveError("Files could not verify the opened file version. Your draft is still here; copy it before reopening the file.");
       return;
@@ -578,7 +581,7 @@ export function App() {
         </div>}
       </section>
       <section class={`preview-column ${narrow && !showPreview ? "hidden-narrow" : ""}`} aria-label="File preview" data-mini-region="preview" data-mini-region-label="Preview">
-        <div class="preview-head" data-mini-region="preview/header" data-mini-region-label="Preview header">{narrow && <IconButton icon="left" label="Back to files" onClick={() => setShowPreview(false)} />}<div class="preview-title"><span class="ficon" aria-hidden="true"><Icon name={selection ? "file" : "reader"} size={14}/></span><strong>{selection ? basename(selection) : "Preview"}</strong>{selection && <span class="preview-path">{selection}</span>}{selection && <IconSwapButton icon="copy" activeIcon="check" label="Copy path" activeLabel="Copied path" size={14} onClick={copyPath} />}</div><span class="toolbar-grow" />{selection && rawText(preview) !== undefined && <>{edit ? <><Button size="sm" onClick={cancelEdit}>Cancel</Button><Button size="sm" kind="primary" disabled={savingFile} onClick={() => void saveEdit()}>{savingFile ? "Saving file…" : "Save file"}</Button></> : <Button size="sm" onClick={() => setEdit(true)}>Edit</Button>}</>}</div>
+        <div class="preview-head" data-mini-region="preview/header" data-mini-region-label="Preview header">{narrow && <IconButton icon="left" label="Back to files" onClick={() => setShowPreview(false)} />}<div class="preview-title"><span class="ficon" aria-hidden="true"><Icon name={selection ? "file" : "reader"} size={14}/></span><strong>{selection ? basename(selection) : "Preview"}</strong>{selection && <span class="preview-path">{selection}</span>}{selection && <IconSwapButton icon="copy" activeIcon="check" label="Copy path" activeLabel="Copied path" size={14} onClick={copyPath} />}</div><span class="toolbar-grow" />{selection && rawText(preview) !== undefined && <>{edit ? <><Button size="sm" onClick={cancelEdit}>Cancel</Button><Button size="sm" kind="primary" disabled={savingFile || !!pendingNav} onClick={() => void saveEdit()}>{savingFile ? "Saving file…" : "Save file"}</Button></> : <Button size="sm" onClick={() => setEdit(true)}>Edit</Button>}</>}</div>
         {edit && saveError && <Banner class="error-note" tone="danger" role="alert" dismissLabel="Dismiss save error" onDismiss={() => setSaveError("")}>{saveError}<Button size="sm" onClick={() => void compareWithDisk()}>Compare with disk</Button>{selection && <Button size="sm" onClick={() => openNameDialog("copy", selection)}>Save a copy</Button>}</Banner>}
         {preview?.size !== undefined && <div class="preview-meta"><Pill icon={preview.kind === "markdown" ? "note" : preview.kind === "csv" ? "grid" : preview.kind === "pdf" ? "doc" : "code"}>{preview.kind}</Pill><span class="mono">{formatBytes(preview.size)}</span>{preview.language && <span class="mono">{preview.language}</span>}</div>}
         <div class="preview-content" data-mini-region="preview/content" data-mini-region-label="Preview content">{renderPreview()}</div>

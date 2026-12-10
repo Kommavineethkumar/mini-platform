@@ -14,8 +14,10 @@ import { STAIN_SENT_KEY } from "../src/ui/stainKnown";
 
 function must<T>(v: T | null | undefined, what = "value"): T { if (v == null) throw new Error(`missing ${what}`); return v; }
 
+/** The Agent's host storage, as every view of it sees it (the host's, not the page's). */
+let data = new Map<string, unknown>();
+
 function stub(settings: Record<string, unknown>) {
-  const data = new Map<string, unknown>();
   return {
     context: { workspace: "test" }, settings,
     on: () => () => undefined,
@@ -35,7 +37,7 @@ const init = { settings: {}, token: "fake", hostUrl: "http://invalid", app: { id
 
 let root: HTMLElement;
 const controllers: Controller[] = [];
-beforeEach(() => { root = document.createElement("div"); document.body.append(root); localStorage.clear(); });
+beforeEach(() => { root = document.createElement("div"); document.body.append(root); localStorage.clear(); data = new Map(); });
 afterEach(async () => {
   await act(() => render(null, root));
   root.remove();
@@ -399,12 +401,15 @@ describe("what feeds the wash (Labs: Stain)", () => {
     const sent: Step = { id: "s0", kind: "tool", action: "mail.send.v1", title: "Send mail", status: "ok", startedAt: 1, risk: "send_publish", request: "req_0", input: { to: ["Priya@Acme.example"] } };
     const a = await setup({ labsStain: true }, run([]));
     (a as unknown as { onEvent(ev: unknown): void }).onEvent({ type: "run", run: run([sent], { id: "r0", conversationId: "conv_0" }) });
-    expect(JSON.parse(localStorage.getItem(STAIN_SENT_KEY) ?? "[]")).toMatchObject([{ address: "priya@acme.example", workspace: "test" }]);
+    await act(() => a.stainStored());
+    expect(data.get(STAIN_SENT_KEY)).toMatchObject([{ address: "priya@acme.example", workspace: "test" }]);
+    expect(localStorage.getItem(STAIN_SENT_KEY)).toBeNull();
     a.dispose();
 
     // a new view (a reload), another chat
     const step = toPriya();
     const b = await setup({ labsStain: true }, run([step], { prompt: "Change my sailing" }));
+    await act(() => b.stainStored());
     await show(b, step);
     expect(root.querySelector(".stain-item.washable")?.textContent).toContain("you allowed a send to it before on this device");
     await press(b, step, byText("Wash"));
@@ -414,7 +419,8 @@ describe("what feeds the wash (Labs: Stain)", () => {
     await act(() => render(<StainSent c={b} />, root));
     expect(root.textContent).toContain("priya@acme.example");
     await act(() => byText("Forget all")!.click());
-    expect(localStorage.getItem(STAIN_SENT_KEY)).toBeNull();
+    await act(() => b.stainStored());
+    expect(data.has(STAIN_SENT_KEY)).toBe(false);
     expect(b.stainKnown("r1").sentBefore).toBeUndefined();
   });
 
@@ -424,10 +430,12 @@ describe("what feeds the wash (Labs: Stain)", () => {
     const ev = (steps: Step[]) => (on as unknown as { onEvent(ev: unknown): void }).onEvent({ type: "run", run: run(steps, { id: "r0", conversationId: "conv_0" }) });
     ev([{ ...base, stain: toPriya().stain }]);
     ev([{ ...base, request: undefined }]);
-    expect(localStorage.getItem(STAIN_SENT_KEY)).toBeNull();
+    await act(() => on.stainStored());
+    expect(data.has(STAIN_SENT_KEY)).toBe(false);
     const off = await setup({}, run([]));
     (off as unknown as { onEvent(ev: unknown): void }).onEvent({ type: "run", run: run([base], { id: "r0", conversationId: "conv_0" }) });
-    expect(localStorage.getItem(STAIN_SENT_KEY)).toBeNull();
+    await act(() => off.stainStored());
+    expect(data.has(STAIN_SENT_KEY)).toBe(false);
   });
 });
 

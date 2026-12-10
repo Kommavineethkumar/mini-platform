@@ -55,7 +55,7 @@ import { matchesRunSkillRead } from "../core/skillUse";
 import { AgentStore, K, QUEUED_FRESH_MS, convSummary, titleFrom } from "../core/store";
 import { editTranscript } from "../core/reviewed-edit";
 import { parseGoalCommand } from "../core/templates";
-import { INTERACTION_MODES, type ActionInfo, type AgentEvent, type AgentPlatform, type BudgetQuestion, type ChatSchedule, type ContextAttachment, type Conversation, type ConversationSummary, type InteractionMode, type Mode, type ModelMessage, type PermissionRule, type PinnedContextItem, type PromptTemplate, type RewindFilesResult, type RewindPlanStep, type Run, type RunOptions, type RunSummary, type Thinking, type TodoItem, type RunContext, type SkillInfo } from "../core/types";
+import { INTERACTION_MODES, type ActionInfo, type AgentEvent, type AgentPlatform, type BudgetQuestion, type ChatSchedule, type ContextAttachment, type Conversation, type ConversationSummary, type InteractionMode, type Mode, type ModelMessage, type PermissionRule, type PinnedContextItem, type PromptTemplate, type RewindFilesResult, type RewindPlanStep, type Run, type RunSummary, type Thinking, type TodoItem, type RunContext, type SkillInfo } from "../core/types";
 import { asActions, asModels, asProviderGroups, modelKey, parseModelKey, windowFor } from "../platform/common";
 import { createUiPlatform } from "../platform/ui";
 import { createMailPort, type BotMailPort } from "../platform/mail";
@@ -85,8 +85,9 @@ import type { ChangeScope } from "./changes";
 import { validBranch, worktreeBranchName, worktreeConversation } from "../core/worktree";
 import { MAX_PASTED, WASH_KEEP_MS, liveWashes, rootRunId, sentRecipients, stainItems, stainOn, swapChoices, takeBackWash, unwashValue, vouchPicked, vouchedForHost, washableBy, washedForHost, vouchValue, washKey, washValue, type KnownRecipients, type VouchSaid, type WashEntry, type WashRecord } from "../core/stain-wash";
 import { stainForHost } from "../core/stain";
-import { forgetStainSent, loadStainPeople, readStainSent, rememberStainSent, stainAddress, stainPeopleKey, stainSentIn, type StainSentEntry } from "./stainKnown";
-import { forgetStainKeptChat, keepRunStain, keptRecords, readStainKept, type StainKeptEntry } from "./stainKept";
+import { STAIN_SENT_KEY, cleanStainSent, forgetStainSent, loadStainPeople, rememberStainSent, stainAddress, stainPeopleKey, stainSentIn, type StainSentEntry } from "./stainKnown";
+import { STAIN_KEPT_KEY, cleanStainKept, forgetStainKeptChat, keepRunStain, keptRecords, type StainKeptEntry } from "./stainKept";
+import { KeptStainList, pageStorage } from "./stainStorage";
 import { UNSENT_EVENT, UnsentStore, bothSignals, broadcastSignal, hostSignal, isEmpty, usable, type Fence, type LostRecord, type Resolve, type UnsentContent } from "./unsent";
 import { usageLast7Days, type AttachSource, type ContextMeter, type DeleteChoices, type DeleteOutcome, type DeletePreview, type MemorySheetState, type ProjectChoice, type QueuedTask, type RecoveredDraft, type UiState, type BotCancelState, type BotStudioTab, type ChatFilter, type InspectorTab } from "./uiState";
 
@@ -340,6 +341,11 @@ export class Controller {
    * (`imageLoss`) until the person dismisses it or sends the draft: a reload does not make it disappear.
    */
   private imageLoss = new Map<string, number>();
+  /** Stain (labs): the presses and the addresses of clean sends, kept in the Agent's own host storage (ui/stainStorage.ts). */
+  private readonly stainKeptStore: KeptStainList<StainKeptEntry>;
+  private readonly stainSentStore: KeptStainList<StainSentEntry>;
+  /** The kept lists' first read (again after the lab turns on). */
+  private stainLoad: Promise<void> | undefined;
   // ---- the Tasks view refreshes on events while it is open (no interval): how many are open, one load at a time
   private tasksWatchers = 0;
   private tasksTimer: ReturnType<typeof setTimeout> | undefined;
@@ -361,6 +367,11 @@ export class Controller {
     const platform = createUiPlatform({ mini, token: init.token, hostUrl: init.hostUrl, onEvent: (e) => this.onEvent(e), onBudget: (q, signal) => this.askBudget(q, signal), mail: this.mailPort });
     platform.stainWashes = (runId) => this.stainRecord(runId);
     this.platform = platform;
+    // Host storage where the SDK has it; `localStorage` only without (tests, the app run on its own).
+    const stainKv = typeof (mini as { kv?: { get?: unknown } }).kv?.get === "function" ? platform.store : undefined;
+    const local = pageStorage();
+    this.stainKeptStore = new KeptStainList({ key: STAIN_KEPT_KEY, clean: (raw) => cleanStainKept(raw, Date.now()), kv: stainKv, local, changed: () => { if (!this.disposed) this.set({ stainKept: this.stainKeptStore.list }); } });
+    this.stainSentStore = new KeptStainList({ key: STAIN_SENT_KEY, clean: cleanStainSent, kv: stainKv, local, changed: () => { if (!this.disposed) this.set({ stainSent: this.stainSentStore.list }); } });
     this.store = new AgentStore(platform.store, {
       candidateKeys: (words) => indexedSearchKeys(mini, "conversations", words, workspace),
     });
@@ -425,7 +436,14 @@ export class Controller {
     });
     mini.on("models.changed", () => { void this.loadModels(); });
     let wakeLater = readSettings(mini.settings).labsWakeLater;
+    let stainWas = stainOn(mini.settings);
+    if (stainWas) void this.loadStain();
     mini.on("settings", (v) => {
+      // Stain (labs) turned on: read the kept lists again.
+      if (stainOn(v) !== stainWas) {
+        stainWas = stainOn(v);
+        if (stainWas) { this.stainLoad = undefined; void this.loadStain(); }
+      }
       // Labs: Wake me later turned on or off: the wake-ups the bots set join or leave the host's schedules now, not at the next run.
       if (readSettings(v).labsWakeLater !== wakeLater) {
         wakeLater = readSettings(v).labsWakeLater;
@@ -1720,9 +1738,9 @@ export class Controller {
     }
     if (this.state.conv?.id === id) this.newChat();
     this.forgetChatUnsent(id);
-    // Stain (labs): the chat's kept washes and vouches go with it.
-    if (this.state.stainKept?.some((e) => e.conversationId === id)) this.set({ stainKept: forgetStainKeptChat(this.state.stainKept, id) });
-    else if (!this.state.stainKept) forgetStainKeptChat(readStainKept(Date.now()), id);
+    // Stain (labs): the chat's kept washes and vouches go with it, from storage too (lab on or off).
+    this.stainKeptStore.update((l) => forgetStainKeptChat(l, id));
+    this.set({ stainKept: this.stainKeptStore.list });
   }
 
   // ---------------------------------------------------------------- the chat list (H1c)
@@ -3372,10 +3390,29 @@ export class Controller {
     return have;
   }
 
+  /**
+   * Stain (labs): read the kept lists from the Agent's host storage, once per view (and again when the lab turns on). The
+   * presses still in force come back for their own runs, unless this view already has presses for that run.
+   */
+  private loadStain(): Promise<void> {
+    this.stainLoad ??= Promise.all([this.stainKeptStore.load(), this.stainSentStore.load()]).then(() => {
+      if (this.disposed) return;
+      const kept = this.stainKeptStore.list;
+      this.set({ stainKept: kept, stainSent: this.stainSentStore.list, stainWashes: { ...keptRecords(kept), ...this.state.stainWashes } });
+    });
+    return this.stainLoad;
+  }
+
+  /** Stain (labs): settles once the kept lists were read and every change made so far was written (or failed to be). */
+  async stainStored(): Promise<void> {
+    await this.loadStain();
+    await Promise.all([this.stainKeptStore.settled(), this.stainSentStore.settled()]);
+  }
+
   /** Stain (labs): the addresses the person allowed a clean send to, kept on this device (read once per view). */
   stainSentList(): StainSentEntry[] {
-    if (!this.state.stainSent) this.state = { ...this.state, stainSent: readStainSent() };
-    return this.state.stainSent ?? [];
+    void this.loadStain();
+    return this.stainSentStore.list;
   }
 
   /**
@@ -3385,8 +3422,11 @@ export class Controller {
   private noteStainSent(run: Run) {
     if (!stainOn(this.mini.settings)) return;
     const ws = (run.context as { workspace?: string } | undefined)?.workspace ?? this.mini.context?.workspace;
-    const next = rememberStainSent(this.stainSentList(), sentRecipients([run]), ws, Date.now());
-    if (next) this.set({ stainSent: next });
+    const sent = sentRecipients([run]);
+    const now = Date.now();
+    if (!rememberStainSent(this.stainSentList(), sent, ws, now)) return;
+    this.stainSentStore.update((l) => rememberStainSent(l, sent, ws, now) ?? l);
+    this.set({ stainSent: this.stainSentStore.list });
   }
 
   /**
@@ -3395,7 +3435,8 @@ export class Controller {
    */
   forgetStainSent(address?: string): void {
     const ws = this.mini.context?.workspace;
-    this.set({ stainSent: forgetStainSent(this.stainSentList(), ws, address) });
+    this.stainSentStore.update((l) => forgetStainSent(l, ws, address));
+    this.set({ stainSent: this.stainSentStore.list });
     const a = address === undefined ? undefined : stainAddress(address) ?? address;
     for (const e of this.stainKeptList()) {
       if (e.workspace === ws && e.how === "wash" && e.source === "sent" && (a === undefined || e.key === a)) this.takeBackStain(e.runId, e.key, "wash");
@@ -3403,15 +3444,12 @@ export class Controller {
   }
 
   /**
-   * Stain (labs): the presses kept on this device (ui/stainKept.ts), read once per view; the ones still in force come back
-   * for their own runs, unless this session already has presses for that run.
+   * Stain (labs): the presses kept on this device (ui/stainKept.ts), read once per view (`loadStain`); the ones still in
+   * force come back for their own runs, unless this session already has presses for that run.
    */
   stainKeptList(): StainKeptEntry[] {
-    if (!this.state.stainKept) {
-      const kept = readStainKept(Date.now());
-      this.state = { ...this.state, stainKept: kept, stainWashes: { ...keptRecords(kept), ...this.state.stainWashes } };
-    }
-    return this.state.stainKept ?? [];
+    void this.loadStain();
+    return this.stainKeptStore.list;
   }
 
   /** The run's presses still in force (a sub-agent's are its lead run's). Nothing with the lab off. */
@@ -3428,15 +3466,20 @@ export class Controller {
     return step?.stain ? stainItems(step.stain).find((i) => washKey(i.value) === key) : undefined;
   }
 
+  /** Keep a run's presses as `rec` has them (replacing what was kept for the run), written through to storage. */
+  private keepRunPresses(run: { runId: string; conversationId: string; workspace: string }, rec: WashRecord) {
+    const now = Date.now();
+    this.stainKeptStore.update((l) => keepRunStain(l, run, rec, now));
+  }
+
   /** Record the run's presses, and keep them on this device with the run's chat and workspace (a day each, ui/stainKept.ts). */
   private keepStain(runId: string, rec: WashRecord) {
-    const kept = this.stainKeptList();
     const root = rootRunId(runId, this.state.runs);
     const run = this.state.runs[root];
     const conversationId = run?.rootConversationId ?? run?.conversationId;
     const workspace = (run?.context as { workspace?: string } | undefined)?.workspace ?? this.mini.context?.workspace;
-    const stainKept = conversationId && workspace ? keepRunStain(kept, { runId: root, conversationId, workspace }, rec, Date.now()) : kept;
-    this.set({ stainWashes: { ...this.state.stainWashes, [root]: rec }, stainKept });
+    if (conversationId && workspace) this.keepRunPresses({ runId: root, conversationId, workspace }, rec);
+    this.set({ stainWashes: { ...this.state.stainWashes, [root]: rec }, stainKept: this.stainKeptStore.list });
   }
 
   /**
@@ -3450,8 +3493,9 @@ export class Controller {
     const entry = kept.find((e) => e.runId === runId && e.key === key && e.how === how && (how === "wash" || e.stepId === stepId));
     if (!entry && !rec?.entries.some((e) => e.key === key && e.how === how)) return false;
     const next = takeBackWash(rec, key, how, stepId);
-    const stainKept = entry ? keepRunStain(kept, { runId, conversationId: entry.conversationId, workspace: entry.workspace }, next, Date.now()) : kept;
-    this.set({ stainWashes: { ...this.state.stainWashes, [runId]: next }, stainKept });
+    // Storage forgets exactly this press (as `takeBackWash` does), whichever view kept it, and nothing else of the run.
+    if (entry) this.stainKeptStore.update((l) => l.filter((e) => e.runId !== runId || takeBackWash({ entries: [e] }, key, how, stepId).entries.length > 0));
+    this.set({ stainWashes: { ...this.state.stainWashes, [runId]: next }, stainKept: this.stainKeptStore.list });
     this.tellHostStain(runId);
     return true;
   }
