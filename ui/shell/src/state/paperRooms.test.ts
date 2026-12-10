@@ -3,7 +3,7 @@
 import { describe, expect, it } from "vitest";
 import type { ShellLayout, ViewItem } from "./layout";
 import { roomFromArrangement, type Room } from "./rooms";
-import { MAX_PASSED_PARAMS, cleanPassedParams, findPlaced, placeInRoom, removeFromRoom, sourceParams, type PlaceResult } from "./paperRooms";
+import { MAX_PASSED_PARAMS, cleanPassedParams, findPlaced, landingSpots, placeInRoom, removeFromRoom, sourceParams, type PlaceResult } from "./paperRooms";
 
 const v = (id: string, appId = id, slot: ViewItem["slot"] = "pane", extra: Partial<ViewItem> = {}): ViewItem => ({ id, appId, viewId: "main", slot, ...extra });
 const T0 = new Date(2026, 11, 9, 9, 0).getTime();
@@ -88,5 +88,73 @@ describe("taking it out again", () => {
     const owner = room({ mode: 1, items: [v("n", "notes", "pane", { params: { note: "hotels" } })] }, "Research");
     expect(sourceParams(owner, { key: "c0", appId: "notes", viewId: "main" })).toEqual({ params: { note: "hotels" } });
     expect(sourceParams(owner, { key: "c0", appId: "agent", viewId: "main" })).toBeUndefined();
+  });
+});
+
+describe("where it lands: beside a pane the person picks (round twenty-eight)", () => {
+  const names: Record<string, string> = { agent: "Agent", sheets: "Sheets", notes: "Notes", code: "Editor", browser: "Browser" };
+  const nameOf = (id: string) => names[id] ?? id;
+  const labels = (r: Room) => landingSpots(r, nameOf).map((x) => x.label);
+
+  it("lists empty columns by their neighbour, else beside each pane, then the dock; the first is where it went before", () => {
+    expect(labels(room({ mode: 2, items: [v("s", "sheets"), v("a", "agent")] }))).toEqual(["Beside Agent", "Beside Sheets", "In the dock, under the panes"]);
+    expect(labels(room({ mode: 3, items: [v("a", "agent", "pane", { col: 1 })] }))).toEqual(["Left of Agent", "Beside Agent", "In the dock, under the panes"]);
+    expect(labels(room({ mode: 3, items: [v("a", "agent"), v("b", "browser"), v("c", "code")] }))).toEqual(["In the dock, under the panes"]);
+    expect(labels(room({ mode: 3, items: [v("a", "agent"), v("b", "browser"), v("c", "code"), v("d", "notes", "dock")] }))).toEqual([]);
+    // two panes of one app are told apart by where they sit
+    expect(labels(room({ mode: 2, items: [v("x", "notes"), v("y", "notes")] }))).toEqual(["Beside Notes on the right", "Beside Notes on the left", "In the dock, under the panes"]);
+    // the first spot is where a pass with no spot goes
+    const two = room({ mode: 2, items: [v("s", "sheets"), v("a", "agent")] });
+    const first = landingSpots(two, nameOf)[0]?.spot;
+    expect(ok(placeInRoom(two, notes, T0, first)).room.layout).toEqual(ok(placeInRoom(two, notes, T0)).room.layout);
+  });
+
+  it("puts it beside Sheets: a new column between, the panes after it move along, tabs and focus with them", () => {
+    const base = room({ mode: 2, items: [v("s", "sheets"), v("a", "agent")] });
+    const two: Room = { ...base, tabs: { c0: { active: { appId: "sheets", id: "q4" }, recent: [] }, c1: { active: { appId: "agent", id: "chat" }, recent: [] } }, focus: "c1" };
+    const r = ok(placeInRoom(two, notes, T0 + 1, { kind: "beside", col: 0 }));
+    expect(r.place).toEqual({ roomId: "rm_bbbb2222", key: "c1", appId: "notes", viewId: "main", grew: true, inserted: true });
+    expect(r.room.layout.mode).toBe(3);
+    expect(r.room.layout.panes?.map((p) => [p.col, p.appId])).toEqual([[0, "sheets"], [1, "notes"], [2, "agent"]]);
+    expect(r.room.layout.panes?.[1]?.params).toEqual({ note: "venues" });
+    expect(r.room.layout.weights).toEqual([1, 1, 1]);
+    expect(r.room.tabs.c2?.active?.id).toBe("chat");
+    expect(r.room.tabs.c1).toBeUndefined();
+    expect(r.room.focus).toBe("c2");
+
+    // Taken out again: the room is the shape it was, with its tabs and focus where they were.
+    const back = removeFromRoom(r.room, r.place, T0 + 2);
+    expect(back.layout.mode).toBe(2);
+    expect(back.layout.panes?.map((p) => [p.col, p.appId])).toEqual([[0, "sheets"], [1, "agent"]]);
+    expect(back.layout.weights).toEqual([1, 1]);
+    expect(back.tabs.c1?.active?.id).toBe("chat");
+    expect(back.tabs.c2).toBeUndefined();
+    expect(back.focus).toBe("c1");
+  });
+
+  it("beside the last pane is the new column on the right, as before; the dock and an empty column when picked", () => {
+    const two = room({ mode: 2, items: [v("s", "sheets"), v("a", "agent")] });
+    const r = ok(placeInRoom(two, notes, T0, { kind: "beside", col: 1 }));
+    expect(r.place).toEqual({ roomId: "rm_bbbb2222", key: "c2", appId: "notes", viewId: "main", grew: true });
+    const d = ok(placeInRoom(two, notes, T0, { kind: "dock" }));
+    expect(d.place).toMatchObject({ key: "dock", newDock: true });
+    expect(d.room.layout.mode).toBe(2);
+    const sparse = room({ mode: 3, items: [v("a", "agent", "pane", { col: 1 })] });
+    expect(ok(placeInRoom(sparse, notes, T0, { kind: "free", col: 2 })).place.key).toBe("c2");
+  });
+
+  it("refuses a spot the room no longer offers, so nothing lands somewhere else", () => {
+    const three = room({ mode: 3, items: [v("a", "agent"), v("b", "browser"), v("c", "code")] });
+    expect(placeInRoom(three, notes, T0, { kind: "beside", col: 0 })).toEqual({ ok: false, message: "Client Birch has changed since you picked where it goes. Pick again." });
+    expect(placeInRoom(room({ mode: 2, items: [v("s", "sheets"), v("a", "agent")] }), notes, T0, { kind: "free", col: 1 }).ok).toBe(false);
+  });
+
+  it("moved from where it went: only the pane goes, nothing shifts", () => {
+    const two = room({ mode: 2, items: [v("s", "sheets"), v("a", "agent")] });
+    const r = ok(placeInRoom(two, notes, T0, { kind: "beside", col: 0 }));
+    const moved: Room = { ...r.room, layout: { ...r.room.layout, panes: [{ col: 0, appId: "notes", viewId: "main" }, { col: 1, appId: "sheets", viewId: "main" }, { col: 2, appId: "agent", viewId: "main" }] } };
+    const out = removeFromRoom(moved, r.place, T0 + 1);
+    expect(out.layout.mode).toBe(3);
+    expect(out.layout.panes?.map((p) => [p.col, p.appId])).toEqual([[1, "sheets"], [2, "agent"]]);
   });
 });

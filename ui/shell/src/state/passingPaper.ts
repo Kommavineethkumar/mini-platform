@@ -53,7 +53,11 @@ export const holderWindowId = (h: Pick<Holder, "userId">) => (isWindowHolder(h) 
  * On this device: the room's pane the pass put the pane in. `grew`: the room gained a column for it; `newDock`: the room had no
  * dock before. Both let taking it back leave the room as it was. `cleared`: it has been taken out of the room again.
  */
-export interface PanePlace { roomId: string; key: string; appId: string; viewId: string; grew?: true; newDock?: true; cleared?: true }
+/**
+ * `grew`: the room grew a column (or `newDock`, a dock) for it. `inserted`: that column went in beside a pane, inside the room,
+ * so the panes after it moved one column along (round twenty-eight); taking it out moves them back.
+ */
+export interface PanePlace { roomId: string; key: string; appId: string; viewId: string; grew?: true; inserted?: true; newDock?: true; cleared?: true }
 /**
  * On this device: the window a pass went to (a window in no Room). `tab`: that browser tab's own name, the same across its
  * reloads (its `windowId` is not). `from`, `fromTab`: the window that passed it, so a give leaves that window once it opens.
@@ -297,6 +301,7 @@ function cleanPlace(v: unknown): PanePlace | undefined {
   if (!str(o.roomId) || !str(o.key) || !str(o.appId) || !str(o.viewId)) return undefined;
   const p: PanePlace = { roomId: clip(o.roomId), key: clip(o.key), appId: clip(o.appId), viewId: clip(o.viewId) };
   if (o.grew === true) p.grew = true;
+  if (o.inserted === true && p.grew) p.inserted = true;
   if (o.newDock === true) p.newDock = true;
   if (o.cleared === true) p.cleared = true;
   return p;
@@ -417,6 +422,31 @@ export function rebindWindow(s: PaperState, passId: string, windowId: string): P
   const id = clip(windowId, 80);
   const holder = isWindowHolder(p.holder) ? { ...p.holder, userId: clip(WINDOW_PREFIX + id) } : p.holder;
   return { ...s, passes: s.passes.map((x) => (x.id === passId ? { ...x, holder, window: { ...p.window!, windowId: id } } : x)) };
+}
+
+/**
+ * A column went into (`delta` 1) or out of (-1) a room inside it: every column key the record keeps for that room at or after
+ * column `from` moves by `delta`, so each pass still names the pane it means (where it went, where a give went back to, and
+ * where a lend from that room is followed). `except`: the pass that made the change. The same object when nothing moves.
+ */
+export function shiftRoomKeys(s: PaperState, roomId: string, from: number, delta: 1 | -1, except?: string): PaperState {
+  const move = (key: string): string => {
+    const m = /^c(\d)$/.exec(key);
+    if (!m) return key;
+    const n = Number(m[1]);
+    return n >= from ? `c${Math.max(0, n + delta)}` : key;
+  };
+  let changed = false;
+  const passes = s.passes.map((p) => {
+    if (p.id === except) return p;
+    let q = p;
+    if (p.place?.roomId === roomId && move(p.place.key) !== p.place.key) q = { ...q, place: { ...p.place, key: move(p.place.key) } };
+    if (p.back?.roomId === roomId && move(p.back.key) !== p.back.key) q = { ...q, back: { ...p.back, key: move(p.back.key) } };
+    if (p.from?.roomId === roomId && p.from.key && move(p.from.key) !== p.from.key) q = { ...q, from: { ...p.from, key: move(p.from.key) } };
+    if (q !== p) changed = true;
+    return q;
+  });
+  return changed ? { ...s, passes } : s;
 }
 
 /** Mark a pass's pane as taken out of its room again. The same object when there is nothing to mark. */
@@ -620,6 +650,9 @@ export function rebindPass(passId: string, windowId: string): void { commit(rebi
 
 /** Record that a pass's pane is out of its room again. */
 export function clearPlace(passId: string): void { commit(markCleared(paper.peek(), passId)); }
+
+/** A column went into or out of a room inside it: the record's keys for that room follow their panes (`shiftRoomKeys`). */
+export function shiftPlaces(roomId: string, from: number, delta: 1 | -1, except?: string): void { commit(shiftRoomKeys(paper.peek(), roomId, from, delta, except)); }
 
 /** "Ask for it back", on this device. Nothing moves until the holder answers. */
 export function askForBack(passId: string, now = Date.now()): RevokeResult {
