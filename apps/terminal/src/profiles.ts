@@ -1,5 +1,6 @@
 // Profiles (what a new terminal runs, where, and in which colours) and snippets (saved commands). Pure: validation and
 // expansion only. Both live in storage.kv; nothing secret belongs in them, and env values are never logged.
+import type { AgentPattern } from "./agents";
 import { SCHEME_IDS, type SchemeId } from "./theme";
 
 export interface Profile {
@@ -60,8 +61,12 @@ export function splitArgs(line: string): string[] {
   return out;
 }
 
-/** What `mini.pty.spawn` gets for a profile. `cwd` from the caller (a link, a worktree) wins over the profile's. */
-export function spawnArgs(p: Profile, extra: { cwd?: string; cols: number; rows: number; name?: string }) {
+/**
+ * What `mini.pty.spawn` gets for a profile. `cwd` from the caller (a link, a worktree) wins over the profile's.
+ * `shellIntegration` is always said out loud when the caller knows it (so "off" reaches the host too); the person's own
+ * agent commands go along only when there are some.
+ */
+export function spawnArgs(p: Profile, extra: { cwd?: string; cols: number; rows: number; name?: string; shellIntegration?: boolean; agentPatterns?: readonly AgentPattern[] }) {
   const cwd = extra.cwd || p.cwd;
   return {
     cols: extra.cols, rows: extra.rows,
@@ -69,6 +74,8 @@ export function spawnArgs(p: Profile, extra: { cwd?: string; cols: number; rows:
     ...(cwd ? { cwd } : {}),
     ...(Object.keys(p.env).length ? { env: p.env } : {}),
     ...(extra.name ? { name: extra.name } : p.id !== DEFAULT_PROFILE.id ? { name: p.name } : {}),
+    ...(typeof extra.shellIntegration === "boolean" ? { shellIntegration: extra.shellIntegration } : {}),
+    ...(extra.agentPatterns?.length ? { agentPatterns: extra.agentPatterns.map((x) => ({ pattern: x.pattern, agent: x.agent })) } : {}),
   };
 }
 

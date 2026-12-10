@@ -180,7 +180,7 @@ Each capability has an id, optional constraints, and ops. Apps call `POST /api/v
 | `storage.kv` | — (namespaced per app × scope) | get, set, delete, list | automatically |
 | `host.fs` | `roots` (paths, `${workspace}` for the workspace folder), `mode` r/rw | read, write, list, stat, mkdir, remove, rename, watch, unwatch (§ 3.12) | install review |
 | `host.git` | `roots`, `mode` r/rw (as `host.fs`; the repository's top level must be inside the roots) | status, diff, branches, worktrees, log; with rw: stage, unstage, discard, commit, worktreeAdd, worktreeRemove | install review; computers only |
-| `host.pty` | — | spawn, write, resize, kill, list, info, rename, update, snapshot (data over WS `/api/v1/ws/pty/{id}`) | install review |
+| `host.pty` | — | spawn, write, resize, kill, list, info, rename, update, snapshot (data over WS `/api/v1/ws/pty/{id}`). `spawn` also takes `shellIntegration` and `agentPatterns`, and `info`/`list` carry `command` and `agent`: see [terminal-agent-protocol.md](terminal-agent-protocol.md) | install review |
 | `host.process` | `commands` allowlist | run (bounded output, timeout) | install review |
 | `net.fetch` | `hosts` allowlist (`*.example.com`) | request (method, url, headers, body) | install review |
 | `host.webview` | — | create, navigate, setBounds, show, hide, back, forward, reload, close, eval (own pages only), find, events | install review; desktop only |
@@ -1590,6 +1590,7 @@ Server → client JSON: `{ "type": "...", "at": ms, ...payload }`.
 | `toast` | `{appId, text, action, undo?, view?, deliver?}` | from `notify/toast`; `action` is the button label or null. `undo: {action, input?}` (a click invokes that action as the person through the normal dispatcher; `action` must be an action the posting app declares itself, another app's is `forbidden` with `detail.reason: "undo_action_not_own"`) and `view: {appId, viewId?, slot?, params?}` (a click opens it) are passed through from the same-named `notify/toast` arguments; `view.appId` is the caller's (another app's is `forbidden`), `input` and `params` are at most 8 KB |
 | `badge` | `{appId, count}` | also persisted in kv `core:badges`/`<appId>` |
 | `pty.exit` | `{id, exitCode}` | for apps that own a terminal (the terminal app reads it on its `/ws/pty/{id}` socket); the shell has no listener, it refreshes `sessions.changed` instead |
+| `pty.agent` | `{id, agent}` | for the app that owns the terminal, like `pty.exit`: the coding agent in terminal `id` started, changed status or ended. `agent` is null when none is running, else `{id, label, status: "working"\|"waiting"\|"done"\|"failed"\|"cancelled", reason: "permission"\|"question"\|"input"\|null, title, tool, detail, error, rich, since, startedAt}`, the same value `host.pty` `info` returns as `agent`. Sent on a status change only, at most a few times a second. See [terminal-agent-protocol.md](terminal-agent-protocol.md) |
 | `sessions.changed` | `{appId?}` | a terminal started or ended: refetch `GET /api/v1/sessions` |
 | `webview.event` | § 3.1 | desktop only, app-scoped |
 | `service.exited` | `{appId, id, code, signal, expected}` | app-scoped (§ 3.5); for the app that owns the helper (`mini.on("service.exited")`), the shell has no listener |
