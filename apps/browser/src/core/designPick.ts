@@ -176,28 +176,28 @@ function cleanTags(html: string): string {
     if (!start) { out += "<"; i = lt + 1; continue; }
     let tag = start[0], j = lt + tag.length, closed = false, slash = false;
     while (j < n) {
-      const c = html[j]!;
+      const c = html.charAt(j);
       if (c === ">") { closed = true; j++; break; }
       // A new tag begins before this one closed: it was never one (a bare `<` in text), and the next is read from here.
       if (c === "<") break;
       if (SPACE.test(c) || c === "/") { slash = c === "/"; j++; continue; }
       slash = false;
       let k = j + 1;
-      while (k < n && !SPACE.test(html[k]!) && html[k] !== "=" && html[k] !== ">" && html[k] !== "/") k++;
+      while (k < n && !SPACE.test(html.charAt(k)) && html[k] !== "=" && html[k] !== ">" && html[k] !== "/") k++;
       const name = html.slice(j, k).toLowerCase();
       let v = k;
-      while (v < n && SPACE.test(html[v]!)) v++;
+      while (v < n && SPACE.test(html.charAt(v))) v++;
       if (html[v] !== "=") { if (snippetAttr(name, "") !== null) tag += ` ${name}`; j = k; continue; }
       v++;
-      while (v < n && SPACE.test(html[v]!)) v++;
-      const q = html[v] === '"' || html[v] === "'" ? html[v]! : "";
+      while (v < n && SPACE.test(html.charAt(v))) v++;
+      const q = html[v] === '"' || html[v] === "'" ? html.charAt(v) : "";
       let end: number;
       if (q) {
         end = html.indexOf(q, v + 1);
         if (end < 0) { j = n; break; }
       } else {
         end = v;
-        while (end < n && !SPACE.test(html[end]!) && html[end] !== ">") end++;
+        while (end < n && !SPACE.test(html.charAt(end)) && html[end] !== ">") end++;
         if (end >= n) { j = n; break; }
       }
       const kept = snippetAttr(name, html.slice(q ? v + 1 : v, end));
