@@ -10,7 +10,7 @@ let browser;
 try {
   browser = await chromium.launch({ executablePath: process.env.CHROME, headless: true, chromiumSandbox: true, args: ["--no-proxy-server"] });
   const page = await browser.newPage();
-  const url = "http://127.0.0.1:" + server.address().port + "/";
+  const url = `http://127.0.0.1:${server.address().port}/`;
   await page.route("**/*", route => route.request().url() === url ? route.continue() : route.abort());
   const input = page.getByRole("textbox", {name: "Page input"});
   const status = page.getByRole("status");
