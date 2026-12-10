@@ -750,6 +750,17 @@ it("P126 sender saves the exact reviewed revision privately and checks without a
     await click("Share revision for review");
     await click("Cancel");
     expect(publications()).toHaveLength(0);
+    if (!base) {
+      await click("Share revision for review");
+      await act(async () => {
+        need(button("Close result attachment"), "close result review").click();
+        need(button("Confirm sharing this revision"), "old publish confirmation").click();
+        await Promise.resolve();
+      });
+      expect(publications()).toHaveLength(0);
+      await open();
+      await vi.waitFor(() => expect(shown()).toContain("Revision saved privately"));
+    }
     await click("Share revision for review");
     await click("Confirm sharing this revision");
     await vi.waitFor(() => expect(shown()).toContain("Portal did not confirm sharing."));
