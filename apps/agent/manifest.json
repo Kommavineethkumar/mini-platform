@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.agent",
   "name": "Agent",
-  "version": "1.14.0",
+  "version": "1.15.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -3310,12 +3310,13 @@
       "key": "followUp",
       "type": "enum",
       "title": "A message while the agent is working",
-      "description": "Queue: it is sent when the current run is done. Steer: the agent stops its current reply at once and carries on with the new message. Alt+Enter does the other one.",
+      "description": "Ask (ask each time, the default): the message box asks Steer now or Queue for next, and Alt+Enter steers without asking. Queue (always queue): it is sent when the current run is done. Steer (always steer): the agent stops its current reply at once and carries on with the new message. With Queue or Steer, Alt+Enter does the other one.",
       "options": [
+        "ask",
         "queue",
         "steer"
       ],
-      "default": "queue"
+      "default": "ask"
     },
     {
       "key": "research",

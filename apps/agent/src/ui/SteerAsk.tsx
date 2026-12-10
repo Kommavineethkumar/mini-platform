@@ -1,0 +1,48 @@
+// Flow AGT-04: the choice put at the composer when a message is sent while a run is going and the setting asks each time.
+// Two buttons, "Steer now" and "Queue for next", each with one line of help under it. The keyboard starts on the first;
+// the arrow keys move between them, Enter or Space picks, Escape steps back to the message box with the words still there.
+import { Button } from "@mini/kit";
+import { useEffect, useRef } from "preact/hooks";
+import type { FollowUp } from "../core/session";
+import { STEER_ASK_FOOTER, STEER_ASK_OPTIONS, quoteOf } from "./steerAsk";
+
+let seq = 0;
+
+export function SteerAsk({ text, onPick, onCancel }: { text: string; onPick: (how: FollowUp) => void; onCancel: () => void }) {
+  const box = useRef<HTMLDivElement>(null);
+  // Ids for the labels, one set per choice shown (a pane and a full page may each show one).
+  const uid = useRef(`ag-steer-ask-${++seq}`).current;
+  const buttons = () => Array.from(box.current?.querySelectorAll<HTMLButtonElement>("button.ag-steer-ask-pick") ?? []);
+  useEffect(() => { buttons()[0]?.focus(); }, []);
+  const onKeyDown = (e: KeyboardEvent) => {
+    // The Enter that opened this choice may still be held: a repeat never picks for the person.
+    if (e.repeat && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); return; }
+    if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); onCancel(); return; }
+    // Alt+Enter is the direct shortcut here too: it steers, whichever answer has the keyboard.
+    if (e.key === "Enter" && e.altKey) { e.preventDefault(); onPick("steer"); return; }
+    if (e.key === "ArrowLeft" || e.key === "ArrowRight" || e.key === "ArrowUp" || e.key === "ArrowDown" || e.key === "Home" || e.key === "End") {
+      const all = buttons();
+      if (!all.length) return;
+      e.preventDefault();
+      const at = all.indexOf(document.activeElement as HTMLButtonElement);
+      const next = e.key === "Home" ? 0 : e.key === "End" ? all.length - 1
+        : (Math.max(0, at) + (e.key === "ArrowLeft" || e.key === "ArrowUp" ? -1 : 1) + all.length) % all.length;
+      all[next]!.focus();
+    }
+  };
+  return (
+    <div ref={box} class="ag-steer-ask" role="group" aria-labelledby={`${uid}-h`} aria-describedby={`${uid}-q`} onKeyDown={onKeyDown}>
+      <div class="ag-steer-ask-h" id={`${uid}-h`}>The agent is mid-run. What should your message do?</div>
+      <div class="ag-steer-ask-q" id={`${uid}-q`} title={text}>“{quoteOf(text)}”</div>
+      <div class="ag-steer-ask-opts">
+        {STEER_ASK_OPTIONS.map((o, i) => (
+          <div class="ag-steer-ask-opt" key={o.how}>
+            <Button size="sm" kind={i === 0 ? "primary" : undefined} class="ag-steer-ask-pick" describedBy={`${uid}-${o.how}`} onClick={() => onPick(o.how)}>{o.label}</Button>
+            <span class="ag-steer-ask-help" id={`${uid}-${o.how}`}>{o.help}</span>
+          </div>
+        ))}
+      </div>
+      <div class="ag-steer-ask-foot">{STEER_ASK_FOOTER}</div>
+    </div>
+  );
+}

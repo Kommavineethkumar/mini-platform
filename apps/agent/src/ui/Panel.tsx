@@ -163,7 +163,7 @@ export function Panel({ c }: { c: Controller }) {
         </div>
       </div>
       {s.customsLab && run && <CustomsCarryingLine run={run} onOpen={() => openRun(c, run.id)} />}
-      <Composer key={s.conv?.id ?? `new-${s.newChatKey}`} c={c} s={s} compact placeholder={s.session.running ? (c.followUpDefault() === "steer" ? "Steer the agent" : "Ask a follow-up (queued)") : s.conv?.bot ? `Message ${s.conv.title}` : "Ask the agent"} />
+      <Composer key={s.conv?.id ?? `new-${s.newChatKey}`} c={c} s={s} compact placeholder={s.session.running ? (c.followUpDefault() === "steer" ? "Steer the agent" : c.followUpDefault() === "queue" ? "Ask a follow-up (queued)" : "Message while it works (steer or queue)") : s.conv?.bot ? `Message ${s.conv.title}` : "Ask the agent"} />
       {s.memory.open && <LazyMemorySheet c={c} s={s} />}
       {typeof c.togglePalette === "function" && <CommandPalette c={c} s={s} />}
     </div>
