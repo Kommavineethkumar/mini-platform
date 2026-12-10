@@ -29,10 +29,10 @@ describe("capabilityInfo", () => {
     }
   });
   it("lights the careful ones and not the ordinary ones", () => {
-    for (const id of ["host.pty", "host.process", "host.service", "vault", "portal.api", "activity.read", "browser.data", "device.microphone", "collab.messages", "storage.person"]) {
+    for (const id of ["host.pty", "host.process", "host.service", "vault", "portal.api", "activity.read", "browser.data", "device.microphone", "collab.messages", "storage.person", "channels.send"]) {
       expect(capabilityInfo(id).sensitive, id).toBe(true);
     }
-    for (const id of ["storage.kv", "storage.docs", "notify", "schedule", "model", "condense", "shell.sidebar", "host.metrics", "channels.read", "channels.send"]) {
+    for (const id of ["storage.kv", "storage.docs", "notify", "schedule", "model", "condense", "shell.sidebar", "host.metrics", "channels.read"]) {
       expect(capabilityInfo(id).sensitive, id).toBe(false);
     }
   });
