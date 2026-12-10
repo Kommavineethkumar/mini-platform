@@ -313,6 +313,25 @@ describe("PrintDialog: not available and failed", () => {
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 
+  it("cannot save a copy from the old print fallback after Close", async () => {
+    await show({ state: { phase: "unavailable" } });
+    const staleSave = button("Save a copy")!;
+    await act(() => {
+      button("Close")!.click();
+      staleSave.click();
+    });
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(onSaveCopy).not.toHaveBeenCalled();
+    await act(() => render(null, host));
+    await show({ state: { phase: "unavailable" } });
+    await act(() => {
+      const save = button("Save a copy")!;
+      save.click();
+      save.click();
+    });
+    expect(onSaveCopy).toHaveBeenCalledTimes(1);
+  });
+
   it("failed shows its message as an alert and Try again returns to choosing with the choice kept", async () => {
     await type("2-5");
     await show({ state: { phase: "failed" } });
