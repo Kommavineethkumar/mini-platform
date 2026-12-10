@@ -4,7 +4,8 @@
 // "I checked this"), once they have found its exact text in the page text it came from and ticked it, and after a short
 // wait. Undo marks it again. A marked address that is not washable can take one of the person's own clean addresses in its
 // place, from the Swap for… menu or by picking one up from the card's shelf and dropping it on any copy (wash by drop); the
-// host then rewrites the waiting call and still asks.
+// host then rewrites the waiting call and still asks. Undo swap on a swapped address puts the call back as it was asked,
+// while it waits.
 //
 // Nothing here allows, skips or changes the call: the host still asks in the shell's review, with only Allow once and Don't
 // allow (core/stain-wash.ts). This section only changes what the card says and which presses it offers.
@@ -17,6 +18,10 @@ import type { Controller } from "./controller";
 
 type StainCtl = Pick<Controller, "stainKnown" | "stainRecord" | "washStain" | "vouchStain" | "unwashStain" | "stainSwapChoices" | "stainSwapsOf" | "swapStain">;
 type DropCtl = Pick<Controller, "stainShelf" | "stainCanDrop" | "dropStain">;
+
+type UnswapCtl = Pick<Controller, "unswapStain">;
+
+const hasUnswapCtl = (c: unknown): c is UnswapCtl => typeof (c as Partial<UnswapCtl>)?.unswapStain === "function";
 
 const hasDropCtl = (c: unknown): c is DropCtl => typeof (c as Partial<DropCtl>)?.dropStain === "function" && typeof (c as Partial<DropCtl>)?.stainShelf === "function";
 
@@ -210,7 +215,7 @@ function Shelf({ shelf, held, said, onHold }: { shelf: ShelfAddress[]; held?: st
           </button>
         ))}
       </div>
-      <span class="muted">A swap can't be undone here. If it's wrong, don't allow the send.</span>
+      <span class="muted">You can undo a swap on its row while the send waits.</span>
     </div>
   );
 }
@@ -218,8 +223,17 @@ function Shelf({ shelf, held, said, onHold }: { shelf: ShelfAddress[]; held?: st
 function ItemRow({ item, c, runId, stepId, request, drop }: { item: StainItemView; c: StainCtl; runId: string; stepId: string; request?: string; drop?: DropTarget }) {
   const [vouching, setVouching] = useState(false);
   const [swapping, setSwapping] = useState(false);
+  const [unswapSaid, setUnswapSaid] = useState("");
   const key = item.key;
-  const swappedTo = request && key ? c.stainSwapsOf(request).find((s) => s.from === key)?.to : undefined;
+  const swaps = request ? c.stainSwapsOf(request) : [];
+  const swappedTo = request && key ? swaps.find((s) => s.from === key)?.to : undefined;
+  // Undo swap: only while the step waits (`request` is the waiting request); it puts back every swap on this send.
+  const unswap = swappedTo && hasUnswapCtl(c)
+    ? () => {
+        setUnswapSaid("");
+        void c.unswapStain(runId, stepId).then((ok) => { if (!ok) setUnswapSaid("The swap was not undone. Nothing changed."); });
+      }
+    : undefined;
   const choices = item.state === "stained" && key && !swappedTo ? c.stainSwapChoices(runId, stepId, key) : [];
   const undoUntil = item.at ? item.at + WASH_UNDO_MS : undefined;
   useUntil(undoUntil);
@@ -233,12 +247,18 @@ function ItemRow({ item, c, runId, stepId, request, drop }: { item: StainItemVie
           ? <DropValue item={item} drop={drop} onChoose={() => { if (choices.length) { setVouching(false); setSwapping(true); } }} />
           : <code class="stain-val" title={item.value}>{item.value}</code>}
         <span class="stain-line">{swappedTo ? `Swapped for ${swappedTo} on this send. Mini still asks you to allow it.` : item.line}</span>
+        {swappedTo && unswapSaid && <span class="stain-line" role="status">{unswapSaid}</span>}
       </span>
       {item.key && (
         <span class="stain-acts">
           {item.state === "washable" && <Button size="sm" label={`Wash ${item.value}`} onClick={() => c.washStain(runId, stepId, item.key!)}>Wash</Button>}
           {item.state === "stained" && !swappedTo && <Button size="sm" kind="ghost" expanded={vouching} onClick={() => { setSwapping(false); setVouching(!vouching); }}>Vouch…</Button>}
           {choices.length > 0 && <Button size="sm" kind="ghost" expanded={swapping} onClick={() => { setVouching(false); setSwapping(!swapping); }}>Swap for…</Button>}
+          {unswap && (
+            <Button size="sm" kind="ghost" label={swaps.length > 1 ? `Undo all ${swaps.length} swaps on this send` : `Undo swap: put ${item.value} back on this send`} onClick={unswap}>
+              {swaps.length > 1 ? "Undo swaps" : "Undo swap"}
+            </Button>
+          )}
           {canUndo && <Button size="sm" kind="ghost" label={`Undo: mark ${item.value} again`} onClick={() => c.unwashStain(runId, stepId, item.key!)}>Undo</Button>}
         </span>
       )}

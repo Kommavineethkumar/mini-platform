@@ -838,7 +838,8 @@ pub fn decide_from(state: &HostState, id: &str, decision: Decision, limits: Opti
 /// [`decide_from`], told how many Stain swaps the deciding surface showed (`seen_swaps`). A swap rewrites a waiting send
 /// (`trust::swap_on_request`), so a yes is taken only from a surface that showed the send as it is now: when the request has
 /// been swapped, an allow must carry the same count, or it is refused with `conflict`, `reason: "changed"`, and nothing is
-/// decided. A surface that does not say (the island, the menu bar, the phone, an admin) can still say no.
+/// decided; so is an allow that carries a count when the person has since undone the swaps (`trust::unswap_on_request`). A
+/// surface that does not say (the island, the menu bar, the phone, an admin) can still say no.
 #[allow(clippy::too_many_arguments)]
 pub fn decide_from_seen(state: &HostState, id: &str, decision: Decision, limits: Option<Value>, note: Option<String>, answer: Option<Value>, by: &str, via: Option<&str>, seen_swaps: Option<u64>) -> MiniResult<ApprovalRequest> {
     if let Some(v) = via {
@@ -854,8 +855,10 @@ pub fn decide_from_seen(state: &HostState, id: &str, decision: Decision, limits:
         let message = if by == "user" { "An admin of your organization decides this request." } else { "This request is assigned to a different approver." };
         return Err(MiniError::forbidden(message).with_detail(json!({ "routedTo": r.routed_to })));
     }
+    // A surface that says it showed swaps must show the count the request has now: one that showed a swap the person then
+    // undid (`trust::unswap_on_request`) showed a send that is no longer the one asked about.
     let swaps = r.detail.get("stainSwaps").and_then(Value::as_u64).unwrap_or(0);
-    if swaps > 0 && decision != Decision::Deny && seen_swaps != Some(swaps) {
+    if (swaps > 0 || seen_swaps.is_some_and(|n| n > 0)) && decision != Decision::Deny && seen_swaps.unwrap_or(0) != swaps {
         return Err(MiniError::new(ErrorCode::Conflict, "This send changed since you saw it. Look at it again before you allow it.").with_detail(json!({ "reason": "changed" })));
     }
     let is_question = r.kind == RequestKind::Question;

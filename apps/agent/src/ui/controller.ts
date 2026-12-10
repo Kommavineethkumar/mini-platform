@@ -3659,6 +3659,36 @@ export class Controller {
     return true;
   }
 
+  /** Undos the host is being asked for (by request), so one request is asked about once at a time. */
+  private readonly stainUnswapFlight = new Set<string>();
+
+  /**
+   * Stain (labs): the person's Undo swap on a swapped address of a waiting step: ask the host to put the request back as it
+   * was asked (`actions.invoke/unswap`), in one step however many swaps the card made on it. The host restores the call's
+   * input, its card and what an Allow once binds to, and still asks; the card then shows the marked addresses again with
+   * their Swap for… and drop offers. Only from the card (StainValues); no action, tool, command or worker path calls it.
+   * False when nothing was undone (no swap on this waiting step, the lab off, or the host refused).
+   */
+  async unswapStain(runId: string, stepId: string): Promise<boolean> {
+    if (!stainOn(this.mini.settings)) return false;
+    const step = this.state.runs[runId]?.steps.find((s) => s.id === stepId);
+    const request = step?.request;
+    if (!request || step.status !== "waiting" || !this.stainSwapsOf(request).length) return false;
+    if (this.stainUnswapFlight.has(request)) return false;
+    this.stainUnswapFlight.add(request);
+    try {
+      await this.mini.cap("actions.invoke", "unswap", { request });
+    } catch {
+      return false;
+    } finally {
+      this.stainUnswapFlight.delete(request);
+    }
+    if (this.disposed) return false;
+    const { [request]: _undone, ...rest } = this.state.stainSwapped ?? {};
+    this.set({ stainSwapped: rest });
+    return true;
+  }
+
   /**
    * Stain (labs): tell the host, for each waiting stained step of the run, how many of its marked values the person washed
    * and vouched for, so its card says so and, once they allow a vouched send once, the ledger keeps "Vouched by you" for a
