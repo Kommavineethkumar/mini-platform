@@ -55,6 +55,26 @@ export const xmlText = (s: string): string => s.replace(NOT_XML, "").replace(/&/
 /** `s` as the value of an attribute in double quotes. */
 export const xmlAttr = (s: string): string => xmlText(s).replace(/"/g, "&quot;").replace(/'/g, "&#39;").replace(/[\t\n\r]/g, " ");
 
+/** The CSS generic families, which a viewer always has: a list that ends in one has nothing left to fall back to. */
+const GENERIC_FAMILY = /^(serif|sans-serif|monospace|cursive|fantasy|system-ui|ui-serif|ui-sans-serif|ui-monospace|ui-rounded|math|emoji|fangsong)$/i;
+/** What a viewer without the theme's font gets, near to near: its system font, usual sans fonts of each platform, then the generic family. */
+const FALLBACK_FONTS = 'system-ui, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif';
+
+/**
+ * The `font-family` the SVG writes for the theme's font. The file does not carry the font, so a viewer without it picks
+ * the next name in the list: the theme's own list when it already ends in a generic family (the app's `--font` does),
+ * else that list followed by `FALLBACK_FONTS`. The widths the text was wrapped by are the theme font's; in a fallback
+ * the lines come out a little wider or narrower, and a wrapped line stays inside its box because the text is clipped
+ * to the box (`labelled`, `text`). Not done: a per-line `textLength` to hold a line to its measured width. It would
+ * stretch a short line as well as shrink a long one, and so distort the text for a viewer who has the font.
+ */
+export function fontStack(font: string): string {
+  const list = font.trim().replace(/,\s*$/, "");
+  const last = list.replace(/"[^"]*"|'[^']*'/g, "x").split(",").pop()?.trim() ?? "";
+  if (list && GENERIC_FAMILY.test(last)) return list;
+  return list ? `${list}, ${FALLBACK_FONTS}` : FALLBACK_FONTS;
+}
+
 /** A coordinate: two decimals are well under a pixel at any size a board is looked at. */
 export const num = (v: number): string => { const r = Math.round(v * 100) / 100; return r === 0 ? "0" : String(r); };
 /** A matrix entry: a rotation's sine and cosine need more places than a coordinate. */
@@ -122,7 +142,7 @@ const cylinder: ShapeWriter = (s, r, cx) => {
 function centred(lines: readonly string[], x: number, y: number, cx: SvgContext, clip?: string): string {
   const step = TEXT_SIZE * LINE, first = y - ((lines.length - 1) * step) / 2 + (cx.text.ascent - 0.5) * TEXT_SIZE;
   const spans = lines.map((line, i) => (line ? `<tspan x="${num(x)}" y="${num(first + i * step)}">${xmlText(line)}</tspan>` : "")).join("");
-  return `<text${clip ? ` clip-path="url(#${clip})"` : ""} text-anchor="middle" font-family="${xmlAttr(cx.palette.font)}" font-size="${TEXT_SIZE}" ${paint("fill", cx.palette.ink)} xml:space="preserve">${spans}</text>`;
+  return `<text${clip ? ` clip-path="url(#${clip})"` : ""} text-anchor="middle" font-family="${xmlAttr(fontStack(cx.palette.font))}" font-size="${TEXT_SIZE}" ${paint("fill", cx.palette.ink)} xml:space="preserve">${spans}</text>`;
 }
 
 /** A writer that also writes the shape's text in its middle, wrapped to its width less a margin and cut off at its box. */
@@ -149,7 +169,7 @@ const text: ShapeWriter = (s, box, cx, id) => {
   const clip = cx.uid("clip");
   out.push(
     `<clipPath id="${clip}"><rect ${boxAttrs(box)}/></clipPath>`,
-    `<text clip-path="url(#${clip})" font-family="${xmlAttr(cx.palette.font)}" font-size="${TEXT_SIZE}" ${paint("fill", cx.palette.ink)} xml:space="preserve">${spans}</text>`,
+    `<text clip-path="url(#${clip})" font-family="${xmlAttr(fontStack(cx.palette.font))}" font-size="${TEXT_SIZE}" ${paint("fill", cx.palette.ink)} xml:space="preserve">${spans}</text>`,
   );
   return out;
 };
@@ -158,7 +178,7 @@ const text: ShapeWriter = (s, box, cx, id) => {
 const frame: ShapeWriter = (s, box, cx, id) => {
   const out = rect(s, box, cx, id);
   const y = box.y - FRAME_LABEL.gap - cx.text.descent * FRAME_LABEL.size;
-  out.push(`<text x="${num(box.x)}" y="${num(y)}" font-family="${xmlAttr(cx.palette.font)}" font-size="${FRAME_LABEL.size}" ${paint("fill", cx.palette.muted)} xml:space="preserve">${xmlText(s.text || FRAME_LABEL.fallback)}</text>`);
+  out.push(`<text x="${num(box.x)}" y="${num(y)}" font-family="${xmlAttr(fontStack(cx.palette.font))}" font-size="${FRAME_LABEL.size}" ${paint("fill", cx.palette.muted)} xml:space="preserve">${xmlText(s.text || FRAME_LABEL.fallback)}</text>`);
   return out;
 };
 

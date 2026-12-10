@@ -2,7 +2,7 @@
 // as the canvas places them, paint order, text wrapped by the canvas's rule and escaped (shape text comes from
 // teammates), the bounds of each scope, and a kind this build does not know left out.
 import { describe, expect, it } from "vitest";
-import { exportSvg, num, paint, SHAPE_WRITERS, xmlAttr, xmlText, type SvgOptions } from "../src/exportSvg";
+import { exportSvg, fontStack, num, paint, SHAPE_WRITERS, xmlAttr, xmlText, type SvgOptions } from "../src/exportSvg";
 import type { BoxShape, Connector, Doc, ShapeId } from "../src/model";
 import type { Palette } from "../src/render";
 import type { TextMeasure } from "../src/textLayout";
@@ -204,8 +204,33 @@ describe("text", () => {
   it("escapes an attribute's value, quotes included", () => {
     expect(xmlAttr(`a"b'c<d>&e\nf`)).toBe("a&quot;b&#39;c&lt;d&gt;&amp;e f");
     const out = svg(new Map([[id(1), shape({ kind: "text", text: "x" })]]), { palette: { ...palette, font: `x" onload="alert(1)`, ink: `red"/><script>` } });
-    expect(out).toContain('font-family="x&quot; onload=&quot;alert(1)"');
+    expect(out).toContain('font-family="x&quot; onload=&quot;alert(1), system-ui, ');
     expect(out).not.toContain("<script");
+    expect(out).not.toContain('onload="alert');
+  });
+  it("names a generic fallback after a theme font that has none, and leaves a list that ends in one as it is", () => {
+    expect(fontStack('"Google Sans", "Product Sans"')).toBe('"Google Sans", "Product Sans", system-ui, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif');
+    expect(fontStack("Inter,")).toBe('Inter, system-ui, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif');
+    expect(fontStack("")).toBe('system-ui, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif');
+    expect(fontStack('"Google Sans", -apple-system, system-ui, sans-serif')).toBe('"Google Sans", -apple-system, system-ui, sans-serif');
+    expect(fontStack('"Fancy, Serif"')).toMatch(/, sans-serif$/); // a comma inside a quoted name is not a separator
+    for (const kind of ["text", "frame", "rect"] as const) {
+      const out = svg(new Map([[id(1), shape({ kind, text: "x" })]]), { palette: { ...palette, font: "Inter" } });
+      expect(out).toContain('font-family="Inter, system-ui, &quot;Segoe UI&quot;, Roboto, &quot;Helvetica Neue&quot;, Arial, sans-serif"');
+    }
+    expect(svg(new Map([[id(1), shape({ kind: "text", text: "x" })]]))).toContain('font-family="&quot;Inter&quot;, sans-serif"'); // already generic: unchanged
+  });
+  it("a wrapped line cannot run out of its shape in a wider fallback font: every text with lines is clipped to the shape's box", () => {
+    const wide = "a long sentence that wraps over several lines in a narrow box";
+    for (const kind of ["text", "rect", "ellipse", "diamond", "sticky"] as const) {
+      const out = one({ kind, x: 30, y: 40, w: 90, h: 70, text: wide });
+      const clip = /<clipPath id="(clip\d)"><rect x="30" y="40" width="90" height="70"\/><\/clipPath>/.exec(out);
+      expect(clip, kind).not.toBeNull();
+      const texts = out.match(/<text [^>]*>/g) ?? [];
+      expect(texts).toHaveLength(1);
+      expect(texts[0]).toContain(`clip-path="url(#${clip?.[1]})"`);
+      expect(lines(out).length).toBeGreaterThan(1);
+    }
   });
   it("is the same document for the same board: ids are counted from one each time", () => {
     const doc: Doc = new Map([[id(1), shape({ kind: "text", text: "a" })], [id(2), shape({ kind: "text", text: "b", y: 100, parent: { id: "root", pos: "b" } })]]);
