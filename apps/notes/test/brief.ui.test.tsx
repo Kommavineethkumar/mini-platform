@@ -388,7 +388,18 @@ describe("brief screen", () => {
     const dialog = need(document.querySelector('[role="dialog"]'), "document.querySelector('[role='dialog']')");
     expect(dialog.textContent).toContain("Yours: Ship the beta to ten teams.");
     expect(dialog.textContent).toContain("Shared: Ship the beta in May.");
-    await act(async () => { button(dialog as HTMLElement, "Keep both").click(); });
+    const stale = button(dialog as HTMLElement, "Keep theirs");
+    await act(() => {
+      dialog.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+      stale.click();
+    });
+    await settle();
+    expect(b.host.querySelector('[aria-label="Compare draft"]')).toBeNull();
+    expect(b.host.textContent).toContain("Kept drafts");
+    await act(() => button(b.host, "Compare…").click());
+    const fresh = must(b.host.querySelector<HTMLElement>('[aria-label="Compare draft"]'));
+    expect(fresh.textContent).toContain("Yours: Ship the beta to ten teams.");
+    await act(async () => { button(fresh, "Keep both").click(); });
     await settle();
     const body = need(orderedSections(b.room()).find((s) => s.heading === "Goal"), "orderedSections(b.room()).find((s) => s.heading ==").body;
     expect(body).toContain("Ship the beta in May.");
