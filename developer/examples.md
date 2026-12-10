@@ -31,9 +31,9 @@ const notes = mini.typed<NotesActions>();
 export const api = {
   list: () => notes.call("notes.list.v1", {}).then((r) => r.notes),
   search: (query: string) => notes.call("notes.search.v1", { query, limit: 100 }).then((r) => r.notes),
-  create: (text: string, pinned = false) => notes.call("notes.create.v1", { text, pinned }),
-  update: (id: string, patch: { text?: string; pinned?: boolean }) => notes.call("notes.update.v1", { id, ...patch }).then((r) => r.note),
-  remove: (id: string) => notes.call("notes.delete.v1", { id }).then((r) => r.deleted),
+  create: (text: string, pinned = false, expectedWorkspace?: string) => notes.call("notes.create.v1", { text, pinned, expectedWorkspace }),
+  update: (id: string, patch: { text?: string; pinned?: boolean }, expectedWorkspace?: string) => notes.call("notes.update.v1", { id, ...patch, expectedWorkspace }).then((r) => r.note),
+  /** Moves the note to Trash; `permanent` deletes it for good. */
 ```
 
 `mini.typed<NotesActions>()` gives typed `call` for the app's own actions. The type `NotesActions` lives in `core.ts` next to the logic, and the worker uses the same type with `defineWorker<NotesActions>`, so a renamed field is a compile error in both places.
@@ -46,7 +46,7 @@ The manifest describes every action for people and agents:
     {
       "id": "notes.create.v1",
       "title": "Create a note",
-      "description": "Adds a note. The first line becomes its title.",
+      "description": "Adds a note. The first line becomes its title. Give url, sourceTitle or app to keep where a capture came from as a citation under the note.",
       "input": {
         "type": "object",
         "properties": {
@@ -56,29 +56,29 @@ The manifest describes every action for people and agents:
           },
           "pinned": {
             "type": "boolean"
-          }
-        },
-        "required": [
-          "text"
-        ]
-      },
-      "output": {
-        "type": "object",
-        "properties": {
-          "id": {
-            "type": "string"
           },
-          "note": {
-            "type": "object"
+          "expectedWorkspace": {
+            "type": "string",
+            "description": "Reject the write if the active workspace has changed"
+          },
+          "url": {
+            "type": "string",
+            "description": "Where the captured text came from (http or https)"
+          },
+          "sourceTitle": {
+            "type": "string",
+            "description": "Title of the page or document it came from"
+          },
+          "app": {
+            "type": "string",
+            "description": "App the capture was sent from"
+          },
+          "kinFrom": {
+            "type": "string",
+            "description": "Kin: the sending app's own sidebar entry the capture came from, such as a Browser tab, kept as a cites link only when another app sent it. From an agent run, Mini fills in the chat the run belongs to, kept as a made link; leave it out. Ids only"
           }
         },
         "required": [
-          "id"
-        ]
-      },
-      "sideEffect": "local",
-      "handler": "worker"
-    },
 ```
 
 Creating and updating are `local`; listing and searching are `none`; deleting is `destructive`, so an agent is always asked first. The widget action is `none` because the Dashboard calls it on a timer.
@@ -86,18 +86,18 @@ Creating and updating are `local`; listing and searching are `none`; deleting is
 ### 3. Storage: one key per note
 
 ```ts file=../apps/notes/src/worker.ts lines=7-18
-const kv = {
-  get: async (ctx: WorkerCtx, id: string): Promise<Note | null> => {
-    const r = await ctx.cap<{ value?: Note | null }>("storage.kv", "get", { key: KEY_PREFIX + id });
-    return r?.value ?? null;
-  },
-  set: (ctx: WorkerCtx, n: Note) => ctx.cap("storage.kv", "set", { key: KEY_PREFIX + n.id, value: n }),
-  all: async (ctx: WorkerCtx): Promise<Note[]> => {
-    const r = await ctx.cap<{ keys?: string[] }>("storage.kv", "list", { prefix: KEY_PREFIX });
-    const got = await Promise.all((r?.keys ?? []).map((k) => kv.get(ctx, k.slice(KEY_PREFIX.length))));
-    return got.filter((n): n is Note => !!n);
-  },
-};
+import { heldKey } from "./baton";
+import { KIN_SOURCE_FIELD, kinSourceOf } from "@mini/types";
+
+/** Keys per `getMany`. A note holds up to 200k characters, so a batch stays a few MB at worst. */
+const MANY_BATCH = 16;
+/** `getMany` batches in flight once the first has shown the host has it. */
+const MANY_CONCURRENCY = 2;
+/** One-key `get`s in flight on hosts without `getMany`. */
+const GET_CONCURRENCY = 8;
+/**
+ * Notes a search reads at once, and a list, a widget or the sidebar while the index cannot answer: about 13 MB of
+ * text if each note is full length and uses two bytes per character.
 ```
 
 Each note is a key `note:<id>`. Writes are small and independent, `list` finds the family by prefix, and nothing ever approaches the 1 MB value limit.
@@ -105,16 +105,16 @@ Each note is a key `note:<id>`. Writes are small and independent, `list` finds t
 ### 4. An action, start to finish
 
 ```ts file=../apps/notes/src/worker.ts lines=25-34
-export default defineWorker<NotesActions>({
-  async "notes.create.v1"(input, ctx) {
-    const text = requireText(input?.text);
-    const now = Date.now();
-    const note: Note = { id: newId(now), text, pinned: input.pinned === true, createdAt: now, updatedAt: now };
-    await kv.set(ctx, note);
-    ctx.log("created", note.id);
-    if (note.pinned) await publishPinned(ctx);
-    return { id: note.id, note: view(note) };
-  },
+const unsupported = (e: unknown) => /has no operation|unknown op/i.test(String((e as Error)?.message ?? e));
+
+/** Run `fn` over `items` with at most `limit` in flight; the first failure stops new work and rejects. */
+async function pool<T>(items: T[], limit: number, fn: (item: T) => Promise<void>): Promise<void> {
+  let next = 0;
+  let failed = false;
+  const run = async () => {
+    while (!failed && next < items.length) {
+      const item = items[next++];
+      try { await fn(item); } catch (e) { failed = true; throw e; }
 ```
 
 `requireText` and the other validators come from `core.ts`; they throw errors whose message is a plain sentence. The action logs an id, never the text, and only touches the sidebar when it matters.
@@ -122,10 +122,10 @@ export default defineWorker<NotesActions>({
 ### 5. The sidebar, without ever failing the action
 
 ```ts file=../apps/notes/src/worker.ts lines=20-23
-/** Keep Mini's sidebar showing the pinned notes. Never fails the action: the sidebar is a view, not the data. */
-async function publishPinned(ctx: WorkerCtx) {
-  try { await ctx.cap("shell.sidebar", "set", { entries: sidebarEntries(await kv.all(ctx)) }); } catch (e) { ctx.log("sidebar not updated", String((e as Error)?.message ?? e)); }
-}
+const SEARCH_WINDOW = MANY_BATCH * MANY_CONCURRENCY;
+/** Times a search or a list reads the library before giving up on notes that keep changing under it. */
+const SEARCH_ATTEMPTS = 2;
+
 ```
 
 Publishing the pinned notes is a courtesy to the person, so a failure is logged and swallowed. The sidebar is a view of the data, not the data. Note that it runs in the **worker**, so the sidebar is right even if Notes has never been opened this session.
@@ -133,12 +133,12 @@ Publishing the pinned notes is a courtesy to the person, so a failure is logged 
 ### 6. Autosave and being a good frame
 
 ```ts file=../apps/notes/src/App.tsx lines=80-85
-  const flush = useCallback(() => { window.clearTimeout(timer.current); return runSave(); }, [runSave]);
-  const onInput = (text: string) => {
-    setDraft(text); pending.current = text; setSave("idle");
-    window.clearTimeout(timer.current);
-    timer.current = window.setTimeout(runSave, 700);
-  };
+/** The shell title band: the open note (the app name as its subtitle), or the app and its note count when nothing is open. */
+export function notesTitle(sel: Sel["kind"], draft: string, count: number | undefined): [title: string, subtitle: string | undefined] {
+  if (sel === "none") return [APP_NAME, count === undefined ? undefined : `${count} ${count === 1 ? "note" : "notes"}`];
+  return [sel === "new" && !draft.trim() ? "New note" : titleOf(draft), APP_NAME];
+}
+
 ```
 
 The editor saves 700 ms after typing stops. When the view is hidden or the workspace changes it **flushes at once**, so switching away never loses text; when it becomes visible again it reloads, because an action may have changed the data in the meantime. It also opens the note named by `mini.view.params` when it is opened from the sidebar or a Dashboard card.
@@ -146,13 +146,18 @@ The editor saves 700 ms after typing stops. When the view is hidden or the works
 The same component reacts to the workspace changing and to visibility:
 
 ```ts file=../apps/notes/src/App.tsx lines=93-94
-    const offCtx = mini.on("context", () => { void flush().then(() => { setSel({ kind: "none" }); setDraft(""); setQuery(""); setHits(null); return load(); }); });
-    const offVis = mini.on("visibility", (v) => { if (v) void load(); else void flush(); });
+  return document.execCommand("copy") ? Promise.resolve() : Promise.reject(new Error("copy blocked"));
+}
 ```
 
 ### 7. Errors in plain words
 
 ```ts file=../apps/notes/src/api.ts lines=14-30
+  restore: (id: string, expectedWorkspace?: string) => notes.call("notes.restore.v1", { id, expectedWorkspace }).then((r) => r.note),
+  trash: () => notes.call("notes.trash.list.v1", {}).then((r) => r.notes),
+  revisions: (id: string) => notes.call("notes.revisions.list.v1", { id }).then((r) => r.revisions),
+  restoreRevision: (id: string, revisionId: string, expectedWorkspace?: string) => notes.call("notes.revisions.restore.v1", { id, revisionId, expectedWorkspace }).then((r) => r.note),
+};
 
 /** Say what went wrong in plain words. */
 export function explain(e: unknown): string {
@@ -165,11 +170,6 @@ export function explain(e: unknown): string {
     case "request_denied": return "That change was not allowed.";
     case "request_expired": return "Nobody answered the approval request in time.";
     case "network_error": return "Can't reach Mini right now. Is it still running?";
-    case "timeout": return "That took too long. Try again.";
-    case "worker_error": return `Notes could not do that: ${msg}`;
-    default: return msg;
-  }
-}
 ```
 
 The view maps host error codes to sentences. Nothing the person sees is a code.
@@ -177,59 +177,59 @@ The view maps host error codes to sentences. Nothing the person sees is a code.
 ### 8. Being a good citizen of Mini
 
 ```json file=../apps/notes/manifest.json lines=231-283
-      "id": "notes.widget.recent.v1",
-      "title": "Recent notes widget",
-      "description": "Your most recently edited notes, as a widget.",
+      },
+      "sideEffect": "local",
+      "handler": "worker",
+      "preview": {
+        "kind": "text",
+        "template": "Changes note {id}. New text, if given: “{text}”"
+      }
+    },
+    {
+      "id": "notes.delete.v1",
+      "title": "Delete a note",
+      "description": "Moves a note to Trash, where it can be restored. With permanent: true it is deleted for good, along with its earlier versions.",
       "input": {
         "type": "object",
         "properties": {
-          "limit": {
-            "type": "integer",
-            "minimum": 1,
-            "maximum": 20
-          }
-        }
-      },
-      "output": {
-        "type": "object",
-        "properties": {
-          "kind": {
+          "id": {
             "type": "string"
+          },
+          "permanent": {
+            "type": "boolean",
+            "description": "Delete for good instead of moving to Trash"
+          },
+          "expectedTrashedAt": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "For a reviewed permanent delete, the original Trash timestamp"
+          },
+          "expectedWorkspace": {
+            "type": "string",
+            "description": "Reject the write if the active workspace has changed"
+          },
+          "expectedUpdatedAt": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Leave the note alone if it changed after this time (an undo's guard)"
           }
         },
         "required": [
-          "kind"
+          "id"
         ]
-      },
-      "sideEffect": "none",
-      "handler": "worker"
-    },
-    {
-      "id": "notes.new.v1",
-      "title": "Start a new note",
-      "description": "Opens an empty note in the Notes view, ready to type. Needs the Notes view to be open.",
-      "input": {
-        "type": "object",
-        "properties": {}
       },
       "output": {
         "type": "object",
         "properties": {
-          "started": {
+          "deleted": {
             "type": "boolean"
-          }
-        }
-      },
-      "sideEffect": "local",
-      "handler": "ui"
-    },
-    {
-      "id": "notes.search.open.v1",
-      "title": "Search notes",
-      "description": "Puts the cursor in the Notes search box. Needs the Notes view to be open.",
-      "input": {
-        "type": "object",
-        "properties": {}
+          },
+          "undo": {
+            "type": "object",
+            "description": "How to take this change back: one of Notes' own actions and its input, with what it does in a line. Mini's bar offers it on the person's press.",
+            "properties": {
+              "action": {
+                "type": "string"
 ```
 
 Three intents make Notes a target of "send to": a link, some text or "new note" from any other app lands in a note, with `map` shaping the incoming data into the action's input. The widget declaration makes a "Pinned notes" card on the Dashboard whose rows open the note. See [Integrating with Mini](integrating.md).

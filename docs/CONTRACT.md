@@ -1611,6 +1611,7 @@ Server → client JSON: `{ "type": "...", "at": ms, ...payload }`.
 | `webview.frame` | `{id, seq, mime, data, width, height, scale}` | app-scoped, off-screen engine pages (§ 3.6) |
 | `engine.progress` | `{id, phase, received, total, error?}` | engine artifact downloads (§ 3.6) |
 | `engine.changed` | `{from, to}` | `browser.engine` switched (§ 3.6) |
+| `channels.changed` | `{id}` | a chat channel changed (configured, forgotten, pairing code minted, an account pending, connected or removed, or its run state): refetch `GET /api/v1/channels` (HOST_API.md § Channels). Carries the channel id only. Not app-scoped: the shell and the CLI as the person only |
 
 Not emitted by the host today: `view.move`, `view.close`, `run.updated`.
 
@@ -1618,7 +1619,7 @@ Visibility: the shell and CLI tokens get every event; an app token (or agent run
 
 ## 8. Errors
 
-`{ "error": { "code": "...", "message": "...", "detail"?: {} } }` with codes: `unauthenticated`, `forbidden`, `not_found`, `invalid_input`, `capability_not_declared`, `capability_not_granted`, `denied_by_rule`, `request_expired`, `request_denied`, `conflict`, `unsupported_role`, `worker_error`, `timeout`, `upstream_error`, `internal`.
+`{ "error": { "code": "...", "message": "...", "detail"?: {} } }` with codes: `unauthenticated`, `forbidden`, `not_found`, `invalid_input`, `capability_not_declared`, `capability_not_granted`, `denied_by_rule`, `request_expired`, `request_denied`, `conflict`, `unsupported_role`, `worker_error`, `timeout`, `upstream_error`, `rate_limited` (HTTP 429, with `detail.retryAfterMs`), `internal`.
 
 ## Data forward-compatibility (one version)
 
