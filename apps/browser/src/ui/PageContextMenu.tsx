@@ -28,7 +28,7 @@ export function PageContextMenu({ menu, onClose }: { menu: PageMenu; onClose(): 
       return fn();
     }).catch(e => quietToast((e as Error).message));
   };
-  return <Popup label="Page actions" x={menu.x} y={menu.y} width={280} onClose={onClose}>
+  return <Popup label="Page actions" x={menu.x} y={menu.y} width={280} onClose={claim}>
     <MenuItem disabled={info?.canBack === false} onClick={() => run(() => control(tabId, "back"))}>Back</MenuItem>
     <MenuItem disabled={info?.canForward === false} onClick={() => run(() => control(tabId, "forward"))}>Forward</MenuItem>
     <MenuItem onClick={() => run(() => control(tabId, "reload"))}>Reload</MenuItem>
