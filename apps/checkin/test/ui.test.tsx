@@ -494,3 +494,36 @@ it.each(["project", "account"])("hides the old check-in feed immediately after s
   await vi.waitFor(() => expect(host.querySelector("article")?.textContent).toContain("Current context check-in"));
   expect(host.textContent).not.toContain("Seen only in the first view");
 });
+
+it("hands off the latest check-in draft and ignores the old button on workspace switch", async () => {
+  await act(async () => render(<App />, host));
+  const field = () => {
+    const input = host.querySelector<HTMLTextAreaElement>("textarea");
+    if (!input) throw new Error("Missing check-in input");
+    return input;
+  };
+  const handoff = () => {
+    const action = [...host.querySelectorAll("button")].find(b => b.textContent?.trim() === "Ask Agent to refine");
+    if (!action) throw new Error("Missing Agent handoff");
+    return action;
+  };
+  const type = (text: string) => {
+    const input = field();
+    input.value = text;
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  };
+  await act(() => type("Old draft"));
+  const old = handoff();
+  await act(() => { type("Final draft"); old.click(); });
+  expect(mocks.openView).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+    app: "dev.mini.agent",
+    params: { prompt: "Refine this check-in while preserving its meaning:\n\n## Completed\nFinal draft\n\n## Up next\nNone\n\n## Blockers\nNone", send: false, source: "checkin" },
+  }));
+  mocks.openView.mockClear();
+  await act(() => { listeners.get("context")?.({ workspace: "local:next" }); old.click(); });
+  expect(mocks.openView).not.toHaveBeenCalled();
+  await act(() => { type("New workspace draft"); handoff().click(); });
+  expect(mocks.openView).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+    params: expect.objectContaining({ prompt: expect.stringContaining("New workspace draft"), send: false }),
+  }));
+});
