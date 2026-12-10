@@ -2385,10 +2385,14 @@ async fn get_core_settings(State(s): State<S>, c: Caller) -> ApiResult<Json<Valu
     ok(off_worker(move || core_settings_json(&s)).await?)
 }
 
+/// Settings the general settings API neither lists nor writes: each has its own API. `relay.`: the relay's pairing and
+/// devices. `channels.`: who is connected to a chat channel, their chat ids, and the bot token's keystore reference.
+const PRIVATE_SETTING_PREFIXES: [&str; 2] = ["relay.", "channels."];
+
 /// The `GET /api/v1/settings` document: stored core settings with defaults and organisation locks applied.
 fn core_settings_json(s: &S) -> Result<Value, ApiError> {
     let mut all = (*s.cached_settings()?).clone();
-    all.retain(|key, _| !key.starts_with("relay."));
+    all.retain(|key, _| !PRIVATE_SETTING_PREFIXES.iter().any(|prefix| key.starts_with(prefix)));
     all.entry("agent.mode").or_insert(json!("ask"));
     all.entry(crate::REOPEN_SETTING).or_insert(json!(true));
     all.entry("theme").or_insert(json!("system"));
@@ -2441,6 +2445,10 @@ async fn put_core_settings(State(s): State<S>, c: Caller, engines: Option<axum::
     let obj = b.as_object().ok_or_else(|| err(ErrorCode::InvalidInput, "Settings must be an object."))?;
     if obj.keys().any(|key| key.starts_with("relay.")) {
         return Err(err(ErrorCode::Forbidden, "Use the local Mini Relay management API for relay settings."));
+    }
+    // A channel's state names who is connected: written here it would be a pairing nobody approved.
+    if obj.keys().any(|key| key.starts_with("channels.")) {
+        return Err(err(ErrorCode::Forbidden, "Use the Channels page in Settings for chat channel settings."));
     }
     for (k, v) in obj {
         if k.is_empty() || k.len() > 100 || !k.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-')) {

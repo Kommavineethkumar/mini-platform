@@ -1054,3 +1054,32 @@ async fn a_full_scope_relay_session_cannot_set_up_read_or_use_a_channel() {
     assert_eq!((&r["channels"][0]["hasToken"], &r["channels"][0]["enabled"]), (&json!(false), &json!(false)), "{r}");
     t.host.stop().await.unwrap();
 }
+
+/// `channels.<id>.state` holds who is connected: readable, it leaks account and chat ids; writable, it is a pairing bypass.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn channel_state_is_neither_read_nor_written_through_the_settings_api() {
+    let t = start().await;
+    let (st, r) = t.put("/api/v1/channels/telegram", &t.shell, json!({ "token": BOT_TOKEN })).await;
+    assert_eq!(st, 200, "{r}");
+    for token in [&t.shell, &t.host.cli_token] {
+        let (st, r) = t.get("/api/v1/settings", token).await;
+        assert_eq!(st, 200, "{r}");
+        let keys: Vec<&String> = r.as_object().unwrap().keys().filter(|key| key.starts_with("channels.")).collect();
+        assert!(keys.is_empty(), "channel settings are listed: {keys:?}");
+    }
+    let (st, r) = t.get("/api/v1/bootstrap", &t.shell).await;
+    assert_eq!(st, 200, "{r}");
+    assert!(!r["settings"].as_object().unwrap().keys().any(|key| key.starts_with("channels.")), "{}", r["settings"]);
+    let (_, before) = t.get(CHANNELS, &t.shell).await;
+    let forged = json!({ "enabled": true, "accounts": [{ "id": "666000666", "chatId": "666000666", "state": "connected", "sinceMs": 1 }] });
+    let (relay_st, relay_r) = t.put("/api/v1/settings", &t.shell, json!({ "relay.url": "https://example.com" })).await;
+    for key in ["channels.telegram.state", "channels.telegram.credential", "channels.other"] {
+        let (st, r) = t.put("/api/v1/settings", &t.shell, json!({ key: forged.clone(), "theme": "dark" })).await;
+        assert_eq!((st, r["error"]["code"].as_str()), (relay_st, relay_r["error"]["code"].as_str()), "{key}: refused as a relay key is: {r}");
+        assert_eq!((st, r["error"]["code"].as_str()), (403, Some("forbidden")), "{key}: {r}");
+    }
+    let (_, after) = t.get(CHANNELS, &t.shell).await;
+    assert_eq!(after, before, "the stored channel state changed");
+    assert_eq!(after["channels"][0]["accounts"], json!([]), "{after}");
+    t.host.stop().await.unwrap();
+}
