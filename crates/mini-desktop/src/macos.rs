@@ -446,17 +446,20 @@ pub fn install(mtm: MainThreadMarker, proxy: EventLoopProxy<UserEvent>, app_name
 /// menu-bar twin sends to the same [`MenuTarget`], so both post the same event.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum DockItem {
+    /// Window ▸ Show Main Window: a Dock click does not bring back a hidden main window while a pop-out is showing.
+    ShowMain,
     /// File ▸ Global Command Palette.
     PaletteGlobal,
     /// Mini ▸ Settings…
     Settings,
 }
 
-const DOCK_ITEMS: [DockItem; 2] = [DockItem::PaletteGlobal, DockItem::Settings];
+const DOCK_ITEMS: [DockItem; 3] = [DockItem::ShowMain, DockItem::PaletteGlobal, DockItem::Settings];
 
 impl DockItem {
     fn title(self) -> &'static str {
         match self {
+            DockItem::ShowMain => "Show Main Window",
             DockItem::PaletteGlobal => "Global Command Palette",
             DockItem::Settings => "Settings…",
         }
@@ -464,6 +467,7 @@ impl DockItem {
 
     fn selector(self) -> Sel {
         match self {
+            DockItem::ShowMain => sel!(miniShowMain:),
             DockItem::PaletteGlobal => sel!(miniPaletteGlobal:),
             DockItem::Settings => sel!(miniSettings:),
         }
@@ -1499,7 +1503,7 @@ mod tests {
     #[test]
     fn dock_items_reuse_the_menu_bar_selectors() {
         let items: Vec<(&str, &std::ffi::CStr)> = DOCK_ITEMS.iter().map(|i| (i.title(), i.selector().name())).collect();
-        assert_eq!(items, [("Global Command Palette", c"miniPaletteGlobal:"), ("Settings…", c"miniSettings:")]);
+        assert_eq!(items, [("Show Main Window", c"miniShowMain:"), ("Global Command Palette", c"miniPaletteGlobal:"), ("Settings…", c"miniSettings:")]);
         // Each selector is a real `MenuTarget` method, so a Dock item cannot point at nothing.
         let target = <MenuTarget as objc2::ClassType>::class();
         for dock_item in DOCK_ITEMS {
