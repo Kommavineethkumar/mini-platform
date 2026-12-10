@@ -10,7 +10,7 @@
   "kind": "app",
   "entry": { "ui": "ui/index.html", "worker": "worker.js" },
   "views": [
-    { "id": "main", "title": "Canvas", "slots": ["full-page", "pane"], "default": "full-page" }
+    { "id": "main", "title": "Canvas", "slots": ["full-page", "pane"], "default": "full-page", "outsideLinks": true }
   ],
   "capabilities": [
     { "id": "storage.kv", "reason": "Keep your canvas, and the changes you make offline, on this device" },

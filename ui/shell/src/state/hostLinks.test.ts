@@ -6,7 +6,7 @@ import { parseOpenLink, type LinkApp } from "./openLink";
 
 const CANVAS = "dev.mini.canvas";
 const INSTALLED = new Map<string, LinkApp>([
-  [CANVAS, { id: CANVAS, enabled: true, manifest: { name: "Canvas", views: [{ id: "main" }], entry: { ui: "ui/index.html" } } }],
+  [CANVAS, { id: CANVAS, enabled: true, manifest: { name: "Canvas", views: [{ id: "main", outsideLinks: true }, { id: "history" }], entry: { ui: "ui/index.html" } } }],
 ]);
 const GOOD = "mini://open?app=dev.mini.canvas&view=main&go=s1:2";
 
@@ -32,7 +32,7 @@ function setup(o: { ready?: boolean } = {}) {
     },
     ready: () => w.ready,
     open: (text) => {
-      const link = parseOpenLink(text, INSTALLED);
+      const link = parseOpenLink(text, INSTALLED, "outside");
       if (!link.ok) { w.said.push(link.reason); return false; }
       w.opened.push({ appId: link.appId, viewId: link.viewId, params: link.params });
       return true;
@@ -49,6 +49,14 @@ describe("a link the host hands over", () => {
     expect(w.opened).toEqual([{ appId: CANVAS, viewId: "main", params: { go: "s1:2" } }]);
     expect(w.said).toEqual([]);
     expect(w.held).toBeNull();
+  });
+
+  it("opens nothing for a view that did not opt in to links from outside, and says why", async () => {
+    const { w, click } = setup();
+    await click("mini://open?app=dev.mini.canvas&view=history");
+    expect(w.opened).toEqual([]);
+    expect(w.said).toHaveLength(1);
+    expect(w.said[0]).toContain("outside Mini");
   });
 
   it("is taken once: a second arrival with nothing held opens nothing", async () => {

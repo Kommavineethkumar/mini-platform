@@ -22,7 +22,7 @@ const store = vi.hoisted(() => ({
   refreshContexts: vi.fn(async () => {}),
 }));
 vi.mock("./store", () => ({
-  appById: { value: new Map([["dev.mini.canvas", { id: "dev.mini.canvas", enabled: true, manifest: { name: "Canvas", views: [{ id: "main" }], entry: { ui: "ui/index.html" } } }]]) },
+  appById: { value: new Map([["dev.mini.canvas", { id: "dev.mini.canvas", enabled: true, manifest: { name: "Canvas", views: [{ id: "main", outsideLinks: true }, { id: "history" }], entry: { ui: "ui/index.html" } } }]]) },
   contexts: store.contexts,
   activeContext: { peek: () => store.active.value },
   launchable: { value: [] },
@@ -54,6 +54,23 @@ describe("a link that names no workspace", () => {
     expect(store.openView).toHaveBeenCalledWith({ appId: CANVAS, viewId: "main", params: { go: "s1:2" } });
     expect(store.refreshContexts).not.toHaveBeenCalled();
     expect(store.toast).not.toHaveBeenCalled();
+  });
+});
+
+describe("a link the operating system handed over", () => {
+  it("opens a view that opted in", async () => {
+    expect(openLink(link(""), "outside")).toBe(true);
+    await settle();
+    expect(store.openView).toHaveBeenCalledWith({ appId: CANVAS, viewId: "main", params: { go: "s1:2" } });
+  });
+
+  it("opens nothing for a view that did not, says why, and does not switch workspace", async () => {
+    expect(openLink(`mini://open?app=${CANVAS}&view=history`, "outside")).toBe(false);
+    await settle();
+    expect(store.openView).not.toHaveBeenCalled();
+    expect(store.refreshContexts).not.toHaveBeenCalled();
+    expect(store.toast).toHaveBeenCalledTimes(1);
+    expect(openLink(`mini://open?app=${CANVAS}&view=history`)).toBe(true);
   });
 });
 

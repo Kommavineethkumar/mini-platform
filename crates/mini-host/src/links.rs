@@ -1,11 +1,13 @@
 //! Links clicked outside Mini (`mini://open?app=…&view=…` in mail, a chat, a web page).
 //!
 //! The operating system gives the desktop the address: as an Apple event on macOS, as an argument of a new launch on
-//! Linux and Windows (which a second launch passes on with `POST /api/v1/links/open`). The host does **not** read the
-//! link. It only decides whether the text is worth carrying ([`acceptable`]: it is a `mini:` address, it is short, it
-//! has no control characters) and keeps it until the shell asks for it. What the link means, and whether it may open
-//! anything, is decided in one place only: `parseOpenLink` in `ui/shell/src/state/openLink.ts`, the same parser a
-//! link pasted into the command palette goes through.
+//! Linux and Windows (which a second launch passes on with `POST /api/v1/links/open`). The host checks two things and
+//! nothing more. That the text is worth carrying ([`acceptable`]: it is a `mini:` address, it is short, it has no
+//! control characters), and that the view it asks for has said a link from outside may open it ([`admit`]: the view's
+//! manifest carries `outsideLinks: true`). A link that fails either is dropped here: it is not kept, the shell is not
+//! told and no window comes forward. What a carried link means, and every other rule about it, is decided in one
+//! place: `parseOpenLink` in `ui/shell/src/state/openLink.ts`, the same parser a link pasted into the command palette
+//! goes through, which applies the opt-in rule again to a link that came from outside.
 //!
 //! * **One link at a time.** A newer click replaces an older one that nobody took ([`Inbox::hold`]): ten clicks while
 //!   Mini starts open one view, the last one, not ten.
@@ -53,6 +55,64 @@ pub fn acceptable(text: &str) -> Option<&str> {
     Some(text)
 }
 
+/// Why the host did not carry a link that asks for a view. Logged, never shown: the text is a stranger's.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Refused {
+    /// Not `mini://open?…`, or not readable the one strict way the host reads it.
+    Unreadable,
+    /// The view exists and its manifest does not say `outsideLinks: true`.
+    NotOptedIn,
+}
+
+/// The app and view a link asks for, read strictly: `mini://open?` (any letter case, a `/` before the `?` allowed), then
+/// `name=value` pairs split on `&`. Nothing is decoded. A name must be plain (`[A-Za-z][A-Za-z0-9_]{0,31}`) and appear
+/// once, and the values of `app` and `view` must be plain ids, so no reader that does decode (the shell's) can find a
+/// different app or view in the same text than the one checked here.
+fn target(text: &str) -> Option<(&str, Option<&str>)> {
+    let rest = text.get(SCHEME.len()..)?.strip_prefix("//")?;
+    let (route, query) = rest.split_once('?')?;
+    if !route.strip_suffix('/').unwrap_or(route).eq_ignore_ascii_case("open") || query.contains('#') {
+        return None;
+    }
+    let plain_name = |n: &str| n.len() <= 32 && n.starts_with(|c: char| c.is_ascii_alphabetic()) && n.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_');
+    let plain_id = |v: &str| (1..=128).contains(&v.len()) && v.starts_with(|c: char| c.is_ascii_alphanumeric()) && v.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-'));
+    let (mut app, mut view, mut seen) = (None, None, Vec::new());
+    for pair in query.split('&') {
+        let (name, value) = pair.split_once('=')?;
+        if !plain_name(name) || seen.contains(&name) {
+            return None;
+        }
+        seen.push(name);
+        match name {
+            "app" if plain_id(value) => app = Some(value),
+            "view" if plain_id(value) => view = Some(value),
+            "app" | "view" => return None,
+            _ => {}
+        }
+    }
+    Some((app?, view))
+}
+
+/// The rule for a link that arrives from outside Mini (CONTRACT § 5, "Links from outside Mini"): it may ask for a
+/// view only when that view's manifest opts in with `outsideLinks: true`. Without `view` the app's first view is the
+/// one asked for, as in the shell. A link to an app that is not installed, is switched off, or has no such view opens
+/// nothing anywhere, so it is carried for the shell to say so in words; the shell applies this same rule again, and
+/// every other one, when it reads the link.
+pub fn admit(apps: &[mini_contract::InstalledApp], text: &str) -> Result<(), Refused> {
+    let (app_id, view_id) = target(text).ok_or(Refused::Unreadable)?;
+    let Some(app) = apps.iter().find(|a| a.id == app_id).filter(|a| a.enabled) else {
+        return Ok(());
+    };
+    let view = match view_id {
+        Some(id) => app.manifest.views.iter().find(|v| v.id == id),
+        None => app.manifest.views.first(),
+    };
+    match view {
+        Some(v) if !v.outside_links => Err(Refused::NotOptedIn),
+        _ => Ok(()),
+    }
+}
+
 /// Whether a process argument is a link the operating system passed (`mini "mini://open?…"`), as opposed to a command.
 pub fn is_link_argument(arg: &str) -> bool {
     arg.get(..SCHEME.len()).is_some_and(|s| s.eq_ignore_ascii_case(SCHEME))
@@ -89,8 +149,20 @@ impl Inbox {
 }
 
 /// A link arrived from outside: keep it, tell a loaded shell, and ask the desktop for a window (a click on a link is
-/// a request to see Mini). `false` when the text was not [`acceptable`]; nothing happens then.
+/// a request to see Mini). `false` when the text was not [`acceptable`] or not [`admit`]ted; nothing happens then: no
+/// link is kept, no event goes out and no window is asked for. This is the one door for a link from outside (the
+/// desktop's `Event::Opened`, a launch argument, and a second launch's `POST /api/v1/links/open` all end here).
 pub fn arrived(state: &HostState, bg: &Background, url: &str) -> bool {
+    let verdict = match (acceptable(url), state.cached_apps()) {
+        (None, _) => Ok(()), // `hold` below says why
+        (Some(text), Ok(apps)) => admit(&apps, text),
+        // The app list could not be read: nothing can be shown to have opted in.
+        (Some(_), Err(_)) => Err(Refused::NotOptedIn),
+    };
+    if let Err(why) = verdict {
+        tracing::info!(len = url.len(), ?why, "a link from outside Mini was not carried");
+        return false;
+    }
     if !state.links.hold(url) {
         tracing::info!(len = url.len(), "a link from outside Mini was not carried: not a short mini: address");
         return false;
@@ -131,6 +203,92 @@ mod tests {
     use super::*;
 
     const LINK: &str = "mini://open?app=dev.mini.canvas&view=main&go=me:1,me:2";
+
+    fn app(id: &str, enabled: bool, views: &[(&str, bool)]) -> mini_contract::InstalledApp {
+        let views: Vec<Value> = views.iter().map(|(v, out)| json!({ "id": v, "title": "View", "slots": ["pane"], "outsideLinks": out })).collect();
+        let manifest: mini_contract::Manifest = serde_json::from_value(json!({
+            "schema": "mini.app/v1", "id": id, "name": "App", "version": "1.0.0", "publisher": { "id": "mini", "name": "Mini" },
+            "entry": { "ui": "ui/index.html" }, "views": views
+        }))
+        .unwrap();
+        mini_contract::InstalledApp {
+            id: id.into(),
+            version: "1.0.0".into(),
+            manifest,
+            scope: mini_contract::Scope { kind: mini_contract::ScopeKind::User, id: None },
+            enabled,
+            required: false,
+            source: "local".into(),
+            sha256: "0".repeat(64),
+            installed_at: 0,
+            dir: std::env::temp_dir().join("mini-links-test-not-used"),
+        }
+    }
+
+    fn apps() -> Vec<mini_contract::InstalledApp> {
+        vec![
+            app("dev.mini.canvas", true, &[("main", true), ("history", false)]),
+            app("dev.mini.files", true, &[("main", false), ("share", true)]),
+            app("dev.mini.off", false, &[("main", false)]),
+        ]
+    }
+
+    #[test]
+    fn a_view_that_opted_in_is_admitted_and_one_that_did_not_is_refused() {
+        let apps = apps();
+        assert_eq!(admit(&apps, LINK), Ok(()));
+        assert_eq!(admit(&apps, "MINI://Open/?app=dev.mini.canvas&view=main"), Ok(()), "scheme and route in any case, a slash before the query");
+        assert_eq!(admit(&apps, "mini://open?app=dev.mini.canvas&view=history"), Err(Refused::NotOptedIn));
+        assert_eq!(admit(&apps, "mini://open?view=share&app=dev.mini.files"), Ok(()), "order does not matter");
+        assert_eq!(admit(&apps, "mini://open?app=dev.mini.files&view=main"), Err(Refused::NotOptedIn));
+    }
+
+    #[test]
+    fn without_a_view_the_first_view_is_the_one_that_must_opt_in() {
+        let apps = apps();
+        assert_eq!(admit(&apps, "mini://open?app=dev.mini.canvas"), Ok(()));
+        assert_eq!(admit(&apps, "mini://open?app=dev.mini.files"), Err(Refused::NotOptedIn), "its first view did not opt in, though another did");
+    }
+
+    #[test]
+    fn a_link_that_can_open_nothing_is_left_for_the_shell_to_explain() {
+        let apps = apps();
+        assert_eq!(admit(&apps, "mini://open?app=dev.not.installed&view=main"), Ok(()));
+        assert_eq!(admit(&apps, "mini://open?app=dev.mini.off&view=main"), Ok(()), "switched off: the shell refuses it and says so");
+        assert_eq!(admit(&apps, "mini://open?app=dev.mini.canvas&view=nope"), Ok(()), "no such view: nothing to open");
+    }
+
+    #[test]
+    fn a_link_the_host_cannot_read_one_way_only_is_refused() {
+        let apps = apps();
+        for bad in [
+            "mini://open",
+            "mini://open?",
+            "mini:open?app=dev.mini.canvas",
+            "mini:///open?app=dev.mini.canvas",
+            "mini://settings/about",
+            "mini://open/x?app=dev.mini.canvas",
+            "mini://app/dev.mini.files",
+            "mini://open?view=main",
+            // A second reader that decodes must not find another app or view than the one checked.
+            "mini://open?app=dev.mini.canvas&app=dev.mini.files",
+            "mini://open?app=dev.mini.canvas&view=main&view=history",
+            "mini://open?app=dev.mini.canvas&%76iew=history",
+            "mini://open?app=dev.mini.canvas&vi%65w=history",
+            "mini://open?app=dev.mini.canvas&view=hist%6fry",
+            "mini://open?app=dev.mini.canvas&view=main+x",
+            "mini://open?app=dev.mini.canvas&view=",
+            "mini://open?app=dev.mini.canvas&view",
+            "mini://open?app=dev.mini.canvas&&view=main",
+            "mini://open?app=dev.mini.canvas;view=history",
+            "mini://open?app=dev.mini.canvas&view=main#x",
+            "mini://open?app=../x",
+        ] {
+            assert_eq!(admit(&apps, bad), Err(Refused::Unreadable), "{bad}");
+        }
+        // Names are case-sensitive for every reader: `VIEW` is one more param (which the shell refuses), not the view.
+        assert_eq!(admit(&apps, "mini://open?app=dev.mini.files&VIEW=share"), Err(Refused::NotOptedIn));
+    }
 
     #[test]
     fn only_a_short_clean_mini_address_is_carried() {

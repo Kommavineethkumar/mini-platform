@@ -1450,8 +1450,11 @@ fn run_inner(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnce(R
             // event. Untrusted. Two readers share this one arm (a second `Event::Opened` arm would never run):
             // * the allow-listed navigation routes (`deeplink`: `mini://open`, `mini://settings[/<section>]`) are acted on
             //   here, and each only navigates;
-            // * any other link (`mini://open?app=..&view=..`) is not read here: the newest one is kept by the host for the
-            //   shell and a window is asked for (`OpenRequest`); the shell's parser decides (`mini_host::links`).
+            // * any other link goes to the host's one door for links from outside (`mini_host::links::arrived`), which
+            //   carries a `mini://open?app=..&view=..` link only when the view it asks for opted in (`outsideLinks` in
+            //   its manifest) and drops everything else: nothing is kept and no window is asked for. A carried link
+            //   waits for the shell (the newest one only), a window is asked for (`OpenRequest`), and the shell's
+            //   parser applies the same rule again with all its others.
             Event::Opened { urls } => {
                 let mut for_shell = None;
                 let mut routes = Vec::new();

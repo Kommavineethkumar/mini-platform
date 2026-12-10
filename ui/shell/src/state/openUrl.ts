@@ -4,17 +4,18 @@
 import { activeContext, appById, contexts, launchable, openView, refreshContexts, toast, type OpenRequest } from "./store";
 import { surfaceAppFor } from "./layoutModeModel";
 import { safeUrl } from "./quicklinks";
-import { LINK_NOT_YOURS, linkContext, looksLikeMiniLink, parseOpenLink, type LinkPlace } from "./openLink";
+import { LINK_NOT_YOURS, linkContext, looksLikeMiniLink, parseOpenLink, type LinkOrigin, type LinkPlace } from "./openLink";
 
 /**
  * Follow a Mini deep link: open (or focus) the view it names and hand it the link's params. A link Mini cannot use
  * opens nothing and says why. A link that names no workspace opens in the one the person is in. One that names a
  * workspace opens there (the store switches to it first, as for any `openView` with a context), and only when the
  * person is in that workspace. False when the link was refused as read; a link for a workspace is answered once the
- * person's workspaces are known.
+ * person's workspaces are known. `from` says how the text reached the shell: a link the operating system handed over
+ * (`outside`) opens only a view that opted in, one the person pasted or picked in Mini (`inside`, the default) any view.
  */
-export function openLink(text: string): boolean {
-  const link = parseOpenLink(text, appById.value);
+export function openLink(text: string, from: LinkOrigin = "inside"): boolean {
+  const link = parseOpenLink(text, appById.value, from);
   if (!link.ok) { toast(link.reason, { icon: "warn" }); return false; }
   const req: OpenRequest = { appId: link.appId, viewId: link.viewId, ...(Object.keys(link.params).length ? { params: link.params } : {}) };
   if (link.place) void openLinkAt(link.place, req); else openView(req);

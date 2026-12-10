@@ -17,6 +17,62 @@ const parse = (text: unknown) => parseOpenLink(text, INSTALLED);
 const refused = (text: unknown): LinkRefusal | "opened" => { const r = parse(text); return r.ok ? "opened" : r.code; };
 const link = (q: string) => `mini://open?${q}`;
 
+describe("a link clicked outside Mini (CONTRACT § 5, Links from outside Mini)", () => {
+  const OPTED = new Map<string, LinkApp>([
+    app(CANVAS, "Canvas", { manifest: { name: "Canvas", views: [{ id: "main", outsideLinks: true }, { id: "history" }], entry: { ui: "ui/index.html" } } }),
+    app(NOTES, "Notes"),
+    app("dev.mini.second", "Second", { manifest: { name: "Second", views: [{ id: "main" }, { id: "share", outsideLinks: true }], entry: { ui: "ui/index.html" } } }),
+    // What a manifest must not be able to say yes with: only the boolean `true` opts in.
+    app("dev.mini.loose", "Loose", { manifest: { name: "Loose", views: [{ id: "main", outsideLinks: "true" as unknown as boolean }, { id: "one", outsideLinks: 1 as unknown as boolean }], entry: { ui: "ui/index.html" } } }),
+  ]);
+  const outside = (text: string) => { const r = parseOpenLink(text, OPTED, "outside"); return r.ok ? "opened" : r.code; };
+
+  it("opens a view whose manifest opted in, with the same params a pasted link carries", () => {
+    expect(parseOpenLink(link("app=dev.mini.canvas&view=main&go=s1:2"), OPTED, "outside"))
+      .toEqual({ ok: true, appId: CANVAS, appName: "Canvas", viewId: "main", params: { go: "s1:2" } });
+    expect(outside(link("app=dev.mini.second&view=share"))).toBe("opened");
+  });
+
+  it("opens nothing for a view that did not opt in, in an app where another view did", () => {
+    expect(outside(link("app=dev.mini.canvas&view=history"))).toBe("not_from_outside");
+  });
+
+  it("opens nothing for an app with no opted-in view", () => {
+    expect(outside(link("app=dev.mini.notes&view=main"))).toBe("not_from_outside");
+    expect(outside(link("app=dev.mini.notes"))).toBe("not_from_outside");
+  });
+
+  it("with no view named, asks about the first view and not the one that opted in", () => {
+    expect(outside(link("app=dev.mini.canvas&go=s1:2"))).toBe("opened");
+    expect(outside(link("app=dev.mini.second"))).toBe("not_from_outside");
+  });
+
+  it("takes only the boolean true as a yes", () => {
+    expect(outside(link("app=dev.mini.loose&view=main"))).toBe("not_from_outside");
+    expect(outside(link("app=dev.mini.loose&view=one"))).toBe("not_from_outside");
+  });
+
+  it("keeps every other refusal: the opt-in adds a rule and removes none", () => {
+    expect(outside(link("app=dev.mini.canvas&view=main&surfaceShape=s1:2"))).toBe("param_refused");
+    expect(outside(link("app=dev.mini.canvas&view=main&go=nope"))).toBe("bad_value");
+    expect(outside(link("app=dev.mini.canvas&view=main&go=s1:2&go=s1:3"))).toBe("repeated");
+    expect(outside(link("app=dev.mini.canvas&view=main&prj=p1"))).toBe("no_workspace");
+    expect(outside(link("app=dev.mini.gone&view=main"))).toBe("unknown_app");
+    expect(outside("mini://settings/about?app=dev.mini.canvas")).toBe("not_a_link");
+  });
+
+  it("is not what a link pasted inside Mini is held to: the person chose that one", () => {
+    expect(parseOpenLink(link("app=dev.mini.canvas&view=history"), OPTED).ok).toBe(true);
+    expect(parseOpenLink(link("app=dev.mini.notes&view=main"), OPTED, "inside").ok).toBe(true);
+  });
+
+  it("tells the person what to do instead", () => {
+    const r = parseOpenLink(link("app=dev.mini.notes&view=main"), OPTED, "outside");
+    expect(r).toMatchObject({ ok: false, code: "not_from_outside" });
+    expect(!r.ok && r.reason).toContain("Paste the link");
+  });
+});
+
 describe("a link Mini opens", () => {
   it("reads the link Canvas copies: app, view and the shape to go to", () => {
     expect(parse(link("app=dev.mini.canvas&view=main&go=s1:2"))).toEqual({ ok: true, appId: CANVAS, appName: "Canvas", viewId: "main", params: { go: "s1:2" } });

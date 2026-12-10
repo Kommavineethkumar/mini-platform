@@ -72,12 +72,21 @@ export const LINK_NOT_YOURS = "That link is for a workspace you are not in.";
 export interface LinkApp {
   id: string;
   enabled: boolean;
-  manifest: { name?: string; views?: readonly { id: string }[]; entry?: { ui?: string } };
+  manifest: { name?: string; views?: readonly { id: string; outsideLinks?: boolean }[]; entry?: { ui?: string } };
 }
+
+/**
+ * Where a link's text reached the shell from. `outside`: the operating system handed it to Mini after a click in
+ * another program (a browser, mail, a chat), so nobody in Mini chose it. `inside`: the person pasted or picked it in
+ * Mini. A link from outside opens a view only when that view's manifest says `outsideLinks: true` (CONTRACT § 5,
+ * "Links from outside Mini"); the host applies the same rule before it carries the link (`mini_host::links::admit`).
+ */
+export type LinkOrigin = "inside" | "outside";
 
 export type LinkRefusal =
   | "too_long" | "not_a_link" | "malformed" | "repeated" | "no_app" | "bad_app" | "bad_view" | "too_many"
-  | "unknown_app" | "app_off" | "no_ui" | "unknown_view" | "param_refused" | "bad_value" | "no_workspace";
+  | "unknown_app" | "app_off" | "no_ui" | "unknown_view" | "param_refused" | "bad_value" | "no_workspace"
+  | "not_from_outside";
 
 export type OpenLink =
   | { ok: true; appId: string; appName: string; viewId: string; params: Record<string, string>; place?: LinkPlace }
@@ -89,7 +98,7 @@ const no = (code: LinkRefusal, reason: string): OpenLink => ({ ok: false, code, 
 export const looksLikeMiniLink = (text: string): boolean => LOOKS_LIKE.test(text.trim());
 
 /** Read `text` as a deep link against the installed apps. Never throws. */
-export function parseOpenLink(text: unknown, installed: ReadonlyMap<string, LinkApp>): OpenLink {
+export function parseOpenLink(text: unknown, installed: ReadonlyMap<string, LinkApp>, from: LinkOrigin = "inside"): OpenLink {
   if (typeof text !== "string") return no("not_a_link", "That is not a Mini link.");
   if (text.length > LINK_MAX_LENGTH * 2) return no("too_long", "That link is too long to be a Mini link.");
   const t = text.trim();
@@ -127,7 +136,12 @@ export function parseOpenLink(text: unknown, installed: ReadonlyMap<string, Link
   const first = views[0];
   if (!first || !app.manifest.entry?.ui) return no("no_ui", `${appName} has nothing to open.`);
   const viewId = view ?? first.id;
-  if (!views.some((v) => v.id === viewId)) return no("unknown_view", `${appName} has no view called ${viewId}.`);
+  const target = views.find((v) => v.id === viewId);
+  if (!target) return no("unknown_view", `${appName} has no view called ${viewId}.`);
+  // Strictly `true`: a manifest is the app's own text, and anything else there is not a yes.
+  if (from === "outside" && target.outsideLinks !== true) {
+    return no("not_from_outside", `${appName} does not open this view from a link clicked outside Mini. Paste the link into Mini's search to open it.`);
+  }
 
   // Own keys only: "constructor" and the like are names a link may say, and never ones an app listed.
   const allowed = (Object.hasOwn(LINK_PARAMS, appId) ? LINK_PARAMS[appId] : undefined) ?? {};

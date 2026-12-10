@@ -18,7 +18,7 @@ export function startHostLinks(): void {
   const links = createHostLinks({
     take: async () => (await api.linksTake()).url,
     ready: () => boot.peek().state === "ready" && !lockedNow.peek(),
-    open: async (text) => (await import("./openUrl")).openLink(text),
+    open: async (text) => (await import("./openUrl")).openLink(text, "outside"),
   });
   eventTaps.add((ev) => { if (ev.type === LINK_ARRIVED) links.arrived(); });
   // Loaded, or unlocked: take what waited.

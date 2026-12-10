@@ -6760,8 +6760,8 @@
   {
     "packageId": "dev.mini.canvas",
     "version": "0.3.0",
-    "sha256": "e3ee9639a39dd47f3546b346534cd590b251bede88c2515b1e30bd01cdc5ed63",
-    "size": 280800,
+    "sha256": "737e698da4b8f55c9b0d2557d7048e00866e9d79a1bc257f374f4e73553e6a24",
+    "size": 280812,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.canvas",
@@ -6787,7 +6787,8 @@
             "full-page",
             "pane"
           ],
-          "default": "full-page"
+          "default": "full-page",
+          "outsideLinks": true
         }
       ],
       "capabilities": [

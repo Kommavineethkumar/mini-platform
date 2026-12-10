@@ -2,6 +2,9 @@
 // (LINK_RULES in apps/canvas/src/links.ts): the manifest has no field for link params yet. This ties the two. A param
 // the Canvas adds or drops, an id or workspace pattern it changes, a different most-shapes-in-a-link: each fails here
 // instead of in someone's pasted link.
+import { existsSync, readFileSync, readdirSync } from "node:fs";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { LINK_APP, LINK_MAX_TARGETS, LINK_RULES, LINK_VIEW, decodeLink, encodeLink, linkOfParams, linkParams } from "../../../../apps/canvas/src/links";
 import type { ShapeId } from "../../../../apps/canvas/src/model";
@@ -88,5 +91,35 @@ describe("a link the Canvas copies", () => {
     expect(parseOpenLink(text(params), INSTALLED).ok).toBe(false);
     expect(linkOfParams(params)).toBeNull();
     expect(decodeLink(text(params))).toBeNull();
+  });
+});
+
+// CONTRACT § 5, "Links from outside Mini": a view opens from a link clicked in another program only when its manifest
+// says so. These read the manifests in the repo, so opting a view in is a change someone reviews here, with its reasons.
+describe("the views a link from outside Mini may open", () => {
+  const appsDir = fileURLToPath(new URL("../../../../apps/", import.meta.url));
+  const manifests = readdirSync(appsDir)
+    .map((dir) => join(appsDir, dir, "manifest.json"))
+    .filter((file) => existsSync(file))
+    .map((file) => JSON.parse(readFileSync(file, "utf8")) as { id: string; name: string; views?: { id: string; outsideLinks?: unknown }[]; entry?: { ui?: string } });
+  const canvas = manifests.find((m) => m.id === LINK_APP);
+
+  it("are the reviewed ones and no others: the Canvas board", () => {
+    const opted = manifests.flatMap((m) => (m.views ?? []).filter((v) => v.outsideLinks !== undefined).map((v) => `${m.id}/${v.id}=${String(v.outsideLinks)}`));
+    expect(opted).toEqual([`${LINK_APP}/${LINK_VIEW}=true`]);
+  });
+
+  it("each have a list of link params in the shell, so nothing unlisted reaches them", () => {
+    for (const m of manifests) {
+      if ((m.views ?? []).some((v) => v.outsideLinks === true)) expect(Object.keys(LINK_PARAMS)).toContain(m.id);
+    }
+  });
+
+  it("open from the link the Canvas copies, with the manifest as it ships", () => {
+    expect(canvas).toBeDefined();
+    const shipped = new Map<string, LinkApp>([[LINK_APP, { id: LINK_APP, enabled: true, manifest: canvas as LinkApp["manifest"] }]]);
+    const copied = encodeLink(LONGEST.ids, LONGEST.board, LONGEST.place);
+    expect(parseOpenLink(copied, shipped, "outside")).toMatchObject({ ok: true, appId: LINK_APP, viewId: LINK_VIEW });
+    expect(parseOpenLink(`mini://open?app=${LINK_APP}`, shipped, "outside")).toMatchObject({ ok: true, viewId: LINK_VIEW });
   });
 });

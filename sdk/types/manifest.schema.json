@@ -1041,6 +1041,10 @@
           "keepAlive": {
             "type": "boolean"
           },
+          "outsideLinks": {
+            "description": "A mini://open link clicked outside Mini may open this view. Off when absent.",
+            "type": "boolean"
+          },
           "slots": {
             "items": {
               "enum": [
