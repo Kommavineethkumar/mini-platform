@@ -164,6 +164,37 @@ describe("interrupted runs in the chat", () => {
     expect((await c.store.getConversation("conv_1"))?.items.filter((item) => item.kind === "user")).toHaveLength(1);
   });
 
+  it("keeps the current chat when a recovered chat's read finishes after navigation", async () => {
+    const { c, data } = await setup();
+    const savedRun = run("run_interrupted_late", { status: "running", endedAt: undefined });
+    const original = chat([user("u-old", "Original work"), runItem("old-item", savedRun.id)], [], { lastRunId: savedRun.id, lastStatus: "running" });
+    const other = chat([user("u-new", "The chat I chose")], [], { id: "other-chat", title: "Other chat" });
+    savedRun.resume = ExecutionCheckpoint.initial(savedRun, original, { mode: "ask", research: false, maxSteps: 25 });
+    await seed(c, original, [savedRun]);
+    await c.store.saveConversation(other);
+    data.set(K.run(savedRun.id), { ...savedRun, resume: { ...savedRun.resume, heartbeatAt: Date.now() - 31_000 } });
+
+    let ready!: () => void, release!: () => void;
+    const entered = new Promise<void>(resolve => { ready = resolve; });
+    const blocked = new Promise<void>(resolve => { release = resolve; });
+    const get = c.store.getConversation.bind(c.store);
+    const restore = vi.spyOn(c.store, "getConversation").mockImplementation(async id => {
+      const current = await get(id);
+      if (id === original.id && current?.lastStatus === "interrupted") { ready(); await blocked; }
+      return current;
+    });
+    const recovery = c.refreshInterrupted();
+    try {
+      await entered;
+      await act(async () => { await c.open(other.id); });
+      expect(c.state.conv?.id).toBe(other.id);
+      await act(async () => { release(); await recovery; });
+      expect(c.state.conv?.id).toBe(other.id);
+      expect(c.state.runs[savedRun.id]?.status).toBe("interrupted");
+      expect(c.state.convs.find(row => row.id === original.id)?.lastStatus).toBe("interrupted");
+    } finally { release(); await recovery; restore.mockRestore(); }
+  });
+
   it("discards an interrupted run from the card", async () => {
     const { c, runId } = await interruptedChat();
     await show(c);
