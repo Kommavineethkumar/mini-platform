@@ -49,6 +49,7 @@ const FIXED: Record<string, { holder: string; matches: RegExp } | { why: string 
   "frame/tideLine.css": { holder: "frame/TideLine.tsx", matches: /occlude\("tide"\)/ }, // the tide line's tray (labs.tideline); the 2 px line itself holds nothing
   "frame/zoomDesk.css": { holder: "frame/ZoomDesk.tsx", matches: /useOverlayHold\("zoom-desk"\)/ }, // Zoom out to the desk covers the window (labs.zoomout)
   "frame/tabletRooms.css": { holder: "frame/TabletRooms.tsx", matches: /useOverlayHold\("sheet"\)/ }, // the Rooms sheet of cards (labs.tabletrooms); the slide-over holds "slide-over" while it is out
+  "frame/phoneShell.css": { holder: "frame/PhoneShell.tsx", matches: /useOverlayHold\("phone-fan", open\)/ }, // the commands fan and its form or confirm step while open (labs.phoneshell); its closed button sits under native pages
   "frame/glide.css": { holder: "frame/Glide.tsx", matches: /useOverlayHold\("glide", !!session\)/ }, // Glide, while it is open (labs.glide)
   "frame/deskTab.css": { holder: "frame/DeskTab.tsx", matches: /occlude\("desk-tab"\)/ }, // the ghost of the next move, only while it overlaps a native page (labs.desktab)
   "frame/cueSheet.css": { holder: "frame/CueSheet.tsx", matches: /useOverlayHold\("cuesheet", open\)/ }, // the cue sheet beside its group in the sidebar (labs.cuesheet)

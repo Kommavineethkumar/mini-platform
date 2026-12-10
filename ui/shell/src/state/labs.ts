@@ -4,11 +4,11 @@
 // by default unless its lab is marked `defaultOn` (fully working, nothing waiting on the host, and it never lets the
 // Agent do more without asking); a missing or malformed value reads as that default, and the person can always turn
 // it off in Settings › Labs.
-import { labsKnown, labKin, labPoint, labPaper, labCustoms, labTouch, labBar, labPremended, labRecall, labSeams, labGravity, labTide, labTideSnooze, labCopyCall, labHyper, labCairn, labJournal, labPair, labTalkpoint, labReceipt, labMise, labMoving, labTape, labWipe, labLeash, labBackdrop, labA11yPreview, labSeasons, labGlance, labGlide, labTideLine, labAgentIds, labReel, labQuiet, labZoomOut, labRim, labRehearse, labFifteen, labIntentTile, labKind, labCables, labNextThing, labDoor, labDashWrite, labMaterials, labFocusDim, labLanes, labDeskHour, labSayIt, labGrow, labRecdo, labSurface, labFork, labPointLive, labTabletRooms, labSayLand, labBarAnswers, labChromeOnDemand, labRemoteHand, labCircleIt, labBaton, labDeskTab, labCommons, labPointerTail, labCueSheet, labDrift, labIslandControls, labRunCard, labStreet } from "./labSignals";
+import { labsKnown, labKin, labPoint, labPaper, labCustoms, labTouch, labBar, labPremended, labRecall, labSeams, labGravity, labTide, labTideSnooze, labCopyCall, labHyper, labCairn, labJournal, labPair, labTalkpoint, labReceipt, labMise, labMoving, labTape, labWipe, labLeash, labBackdrop, labA11yPreview, labSeasons, labGlance, labGlide, labTideLine, labAgentIds, labReel, labQuiet, labZoomOut, labRim, labRehearse, labFifteen, labIntentTile, labKind, labCables, labNextThing, labDoor, labDashWrite, labMaterials, labFocusDim, labLanes, labDeskHour, labSayIt, labGrow, labRecdo, labSurface, labFork, labPointLive, labTabletRooms, labSayLand, labBarAnswers, labChromeOnDemand, labRemoteHand, labCircleIt, labBaton, labDeskTab, labCommons, labPointerTail, labCueSheet, labDrift, labIslandControls, labRunCard, labStreet, labPhoneShell } from "./labSignals";
 import { api } from "../api/client";
 import { eventTaps, readSetting } from "./store";
 
-export type LabId = "stain" | "hands" | "kin" | "point" | "paper" | "customs" | "touch" | "bar" | "premended" | "lookagain" | "recall" | "seams" | "gravity" | "askwhere" | "replay" | "tide" | "tidesnooze" | "copycall" | "hyper" | "cairn" | "journal" | "pair" | "stream" | "gathered" | "talkpoint" | "receipt" | "mise" | "moving" | "tape" | "shades" | "tagbots" | "crew" | "annotate" | "wipe" | "review" | "porthole" | "leash" | "backdrop" | "setuptalk" | "a11ypreview" | "downloads" | "seasons" | "glance" | "glide" | "firstlook" | "tideline" | "agentids" | "reel" | "zoom" | "readerzoom" | "quiet" | "zoomout" | "rim" | "typeset" | "rehearse" | "doorway" | "doorwaycreative" | "fifteen" | "intenttile" | "policyread" | "kind" | "xray" | "cables" | "nextthing" | "lens" | "copilot" | "capitalwords" | "river" | "notebook" | "door" | "dashwrite" | "materials" | "focusdim" | "pond" | "lanes" | "deskhour" | "sayit" | "grow" | "floor" | "recdo" | "sentenceapp" | "surface" | "moldtalk" | "rewrite" | "fork" | "wakelater" | "pointlive" | "tabletrooms" | "sayland" | "pocket" | "nightcrew" | "baranswers" | "chromeond" | "remotehand" | "circleit" | "baton" | "desktab" | "commons" | "pointertail" | "cuesheet" | "drift" | "exthole" | "islandcc" | "runcard" | "street";
+export type LabId = "stain" | "hands" | "kin" | "point" | "paper" | "customs" | "touch" | "bar" | "premended" | "lookagain" | "recall" | "seams" | "gravity" | "askwhere" | "replay" | "tide" | "tidesnooze" | "copycall" | "hyper" | "cairn" | "journal" | "pair" | "stream" | "gathered" | "talkpoint" | "receipt" | "mise" | "moving" | "tape" | "shades" | "tagbots" | "crew" | "annotate" | "wipe" | "review" | "porthole" | "leash" | "backdrop" | "setuptalk" | "a11ypreview" | "downloads" | "seasons" | "glance" | "glide" | "firstlook" | "tideline" | "agentids" | "reel" | "zoom" | "readerzoom" | "quiet" | "zoomout" | "rim" | "typeset" | "rehearse" | "doorway" | "doorwaycreative" | "fifteen" | "intenttile" | "policyread" | "kind" | "xray" | "cables" | "nextthing" | "lens" | "copilot" | "capitalwords" | "river" | "notebook" | "door" | "dashwrite" | "materials" | "focusdim" | "pond" | "lanes" | "deskhour" | "sayit" | "grow" | "floor" | "recdo" | "sentenceapp" | "surface" | "moldtalk" | "rewrite" | "fork" | "wakelater" | "pointlive" | "tabletrooms" | "sayland" | "pocket" | "nightcrew" | "baranswers" | "chromeond" | "remotehand" | "circleit" | "baton" | "desktab" | "commons" | "pointertail" | "cuesheet" | "drift" | "exthole" | "islandcc" | "runcard" | "street" | "phoneshell";
 
 export type LabSwitch =
   | { kind: "core"; key: string }
@@ -698,15 +698,15 @@ export const LABS: readonly Lab[] = [
   {
     id: "deskhour",
     name: "The desk at this hour",
-    sentence: "An empty pane shows a quiet desk in the light of the hour on this device's clock: morning light, afternoon, the evening lamp, night. What is on the desk is real: the next thing as a note, today's next Schedule event as a card, a stone you kept with Cairn, the season on now, and the pane the Ambient rim says is waiting on you, each opened with one press. Nothing runs on its own and nothing is loaded from the network; with reduced motion the light stays still.",
+    sentence: "An empty pane shows a quiet desk in the light of the hour on this device's clock: morning light, afternoon, the evening lamp, night. What is on the desk is real: the next thing as a note, today's next Schedule event as a card, the rest of today as sticky notes (with Mise en place or The next thing on), a stone you kept with Cairn, a mug when a break is due after a long stretch or a focus block, the season on now, the pane the Ambient rim says is waiting on you, and the Agent as a plant that rests, works or waits on you, each opened with one press. Nothing runs on its own and nothing is loaded from the network; with reduced motion the light, the steam and the leaves stay still.",
     where: "An empty pane (the start page)",
     switch: { kind: "core", key: "labs.deskhour" },
   },
   {
     id: "sayit",
     name: "Say it, see it",
-    sentence: "Speak a command to the command bar: your words appear as you talk, and the bar shows what Mini understood as one action (\"Open Notes beside Browser\", \"Start a 25-minute focus block\"), the parts it filled in highlighted and yours to change. Nothing runs until you say \"do it\" or press Return, and anything that would send, delete, spend or have the Agent send something only opens its review or a draft. Words are matched on this device against Mini's own commands, using the speech recognition Voice already uses.",
-    where: "The command bar's microphone, or the command bar: \"Say a command\" (needs the Voice app)",
+    sentence: "Speak a command to the command bar: your words appear as you talk, and the bar shows what Mini understood as one action (\"Open Notes beside Browser\", \"Start a 25-minute focus block\"), the parts it filled in highlighted and yours to change. Nothing runs until you say \"do it\" or press Return, and anything that would send, delete, spend or have the Agent send something only opens its review or a draft. Words are matched on this device against Mini's own commands, using the speech recognition Voice already uses. For 10 minutes after a plan runs you can undo it, from the bar, the command bar (\"Undo what I said\") or by saying \"undo that\": a pane it opened is closed and an app's change is taken back by the app's own undo, and Mini says which steps can't be undone.",
+    where: "The command bar's microphone, or the command bar: \"Say a command\" and \"Undo what I said\" (needs the Voice app)",
     switch: { kind: "core", key: "labs.sayit" },
   },
   // Portal hub: Apps that grow (portal.html "Apps that grow"; CRITIQUE row 2/2/4). Library › Installed shows each app as a tile
@@ -737,7 +737,7 @@ export const LABS: readonly Lab[] = [
   {
     id: "recdo",
     name: "Recipes by doing",
-    sentence: "Press Record, do a task once in Mini as usual, and press Stop: Mini shows what it understood as a draft recipe, one card per step, with the values it thinks should change each time highlighted. Tap a value to make it fixed or an input, take out a card you don't want, and save it as an ordinary recipe. A red Recording pill shows the whole time. It records the app actions you run from the command bar, the pages you open in Browser and the apps you open, never a private tab, a password, card or code field; nothing is sent anywhere, and nothing runs until you run the saved recipe from Recipes.",
+    sentence: "Press Record, do a task once in Mini as usual, and press Stop: Mini shows what it understood as a draft recipe, one card per step, with the values it thinks should change each time highlighted. Tap a value to make it fixed or an input, take out a card you don't want, and save it as an ordinary recipe. A red Recording pill shows the whole time. It records the app actions you run from the command bar or the top bar's action buttons, the pages you open in Browser and the apps you open, never a private tab, a password, card or code field; a step you confirmed when you did it asks you again each time the recipe runs. Nothing is sent anywhere, and nothing runs until you run the saved recipe from Recipes.",
     where: "Command bar: \"Record a recipe\" (needs the Recipes app and the classic top bar)",
     switch: { kind: "core", key: "labs.recdo" },
   },
@@ -906,13 +906,15 @@ export const LABS: readonly Lab[] = [
   // Frontier hub: Standing in the Commons (frontier.html#standing-room), its flat fallback, which the hub's "Bets worth placing"
   // says to prove first. The panes on screen stand around you as cards on an Arc, a Ring or a Wall; you turn with a slider, the
   // arrow keys or a drag, and the card you face is the focused pane (the shell's one focus signal, `focusView`). The pane in
-  // front is the real pane, live; the others are labelled cards. Nothing about the layout changes, nothing is stored, nothing
-  // leaves the device; no headset (state/commons.ts, state/commonsStore.ts, frame/Commons.tsx).
+  // front is the real pane, live; the others are labelled cards (with Zoom out to the desk's last picture of the page, when it
+  // took one), and a split pair turns together as one card. Its own key is ⌘⇧H. Nothing about the layout changes; how the cards
+  // stand is kept per Room on this device only, and nothing leaves it; no headset (state/commons.ts, state/commonsStore.ts,
+  // frame/Commons.tsx, frame/commonsCommands.ts).
   {
     id: "commons",
     name: "Standing in the Commons",
-    sentence: "See the panes on screen as cards standing around you, on an Arc, a Ring or a Wall, and turn with the slider, the arrow keys or a drag. The card you face is the focused pane, the one ⌘K and everything that acts on the focused pane act on, and it stays live in front of you; the others are named cards. Other windows of Mini in the same Room and your phone's cursor show as who else is here, when Mini already knows. Going back puts every pane where it was, with the one you last faced focused. This is the laptop version; there is no headset view.",
-    where: "Palette: \"Stand in the Commons\"",
+    sentence: "Press ⌘⇧H (Ctrl+Shift+H) to see the panes on screen as cards standing around you, on an Arc, a Ring or a Wall, and turn with the slider, the arrow keys or a drag; the same key goes back. The card you face is the focused pane, the one ⌘K and everything that acts on the focused pane act on, and it stays live in front of you; the others are named cards, showing the last picture Zoom out to the desk took of their page when there is one. Two panes you opened side by side as a pair turn together as one card. How the cards stand and where you face are kept for each Room on this device, and Reset forgets them. Other windows of Mini in the same Room and your phone's cursor show as who else is here, when Mini already knows. Going back puts every pane where it was, with the one you last faced focused. This is the laptop version; there is no headset view.",
+    where: "Palette: \"Stand in the Commons\", or ⌘⇧H (Ctrl+Shift+H)",
     switch: { kind: "core", key: "labs.commons" },
   },
   // Command hub, "Pointer tail" with "One island (for an unfocused window)" (command.html#pointer-tail). The tail shows the
@@ -933,19 +935,20 @@ export const LABS: readonly Lab[] = [
   {
     id: "cuesheet",
     name: "Cue sheet",
-    sentence: "Run a meeting from a list of cues kept with the Room you are in. Each cue is an arrangement of your panes with the card, sticky or note it is about, and a brief for the Agent; Next cue and Previous cue set your desk to it in one undo step. A slider shows the desk and the brief as they were at an earlier cue without moving anything. Write minutes per cue that open the card, sticky or note they came from; on your press the Agent can draft lines, read only, for you to keep, edit or drop. Kept on this device and shared with no one; the Agent sees a cue only when you press.",
-    where: "Sidebar: the Cue sheet chip while you are in a Room, or the palette: \"Open the cue sheet\"",
+    sentence: "Run a meeting from a list of cues kept with the Room you are in. Each cue is an arrangement of your panes with the card, sticky or note it is about, and a brief for the Agent; Next cue and Previous cue set your desk to it in one undo step, and the sheet's own key (⌘⇧G, Ctrl+Shift+G elsewhere) opens it and then steps to the next cue. One slider shows the desk and the brief as they were at an earlier cue; another looks ahead at which panes each cue would open, keep and park before you go to it. Neither moves anything. Write minutes per cue that open the card, sticky or note they came from; on your press the Agent can draft lines, read only, for you to keep, edit or drop. Kept on this device and shared with no one; the Agent sees a cue only when you press.",
+    where: "Sidebar: the Cue sheet chip while you are in a Room, ⌘⇧G (Ctrl+Shift+G), or the palette: \"Open the cue sheet\"",
     switch: { kind: "core", key: "labs.cuesheet" },
   },
   // Rooms spec, "Beyond v1: rooms that drift" (rooms-spec.html#later): the Room list ordered by Recency (today's order) or by
   // Pull. Rooms that need you (an approval, a run waiting on you, a reply, something due on Schedule that names the room) or
   // that you keep coming back to float up, and each row that moved says why. The order changes only when the list is opened
-  // again or after you have been away from it, placed rooms stay put, and the reasons come only from what the shell already
-  // knows on this device: no model, nothing sent (state/drift.ts, state/driftStore.ts, frame/sidebar/DriftOrder.tsx).
+  // again or after you have been away from it (rows then slide to their places, or just appear there with motion reduced), placed rooms stay
+  // put, and the reasons come only from what the shell already knows on this device: no model, nothing sent (state/drift.ts,
+  // state/driftStore.ts, frame/sidebar/DriftOrder.tsx).
   {
     id: "drift",
     name: "Rooms that drift",
-    sentence: "The Room list can be ordered by Pull instead of Recency: rooms that need you, with an approval, a run waiting on you, a reply or something due, and rooms you keep coming back to move up, and each row that moved says why in a short line. The order only changes when you open the list again or after you have been away from it, never under the pointer; rooms you placed stay where they are, and Recency is one press away. The reasons come only from what Mini already knows on this device: no model is asked and nothing is sent.",
+    sentence: "The Room list can be ordered by Pull instead of Recency: rooms that need you, with an approval, a run waiting on you, a reply or something due, and rooms you keep coming back to move up, and each row that moved says why in a short line. The order only changes when you open the list again or after you have been away from it, never under the pointer; when it does, the rows slide to their new places (they just appear there with motion reduced) and the room with the keyboard focus keeps it. Rooms you placed stay where they are, and Recency is one press away. The reasons come only from what Mini already knows on this device: no model is asked and nothing is sent.",
     where: "Sidebar, Rooms layout: Order by Recency or Pull above the rooms",
     switch: { kind: "core", key: "labs.drift" },
   },
@@ -996,6 +999,19 @@ export const LABS: readonly Lab[] = [
     where: "Library › Apps: Walk the street or Plain list",
     switch: { kind: "core", key: "labs.street" },
   },
+  // The shell at phone widths (mobile.html#phone-shell, "Phone-sized shell: a Room is the unit"; with Pocket Mini's
+  // one-thumb fan brought into the shell). Under 520 px (PHONE_BREAKPOINT) the shell shows one pane at a time, full width,
+  // with a strip that says where you are; arrows or a swipe step through the room's panes; Rooms and the sidebar open as
+  // sheets; and a fan under the thumb offers the focused pane's own commands and the bar, run through the palette's own
+  // path (frame/paneRun.ts), so forms, the second press and refusals are the palette's. Off: nothing changes at any width
+  // (state/phoneShell.ts, state/phoneShellStore.ts, frame/PhoneShell.tsx).
+  {
+    id: "phoneshell",
+    name: "The shell at phone widths",
+    sentence: "When the window is narrower than a phone (under 520 px), Mini shows one pane at a time, full width, with a strip that says which pane of the room you are in: the arrows beside it, or a swipe with two fingers or along the bottom edge, step to the next or previous pane, and Rooms and the sidebar open as sheets. A round button under your thumb fans out the focused pane's own commands and the bar; a command that needs details asks for them first, and one that sends data out or deletes asks once more before it runs, as in the palette. It can sit on the left for a left hand. A wider window stays as it is.",
+    where: "Any window under 520 px wide: the pane strip at the top and the commands button at the bottom corner",
+    switch: { kind: "core", key: "labs.phoneshell" },
+  },
 ];
 
 export const labById = (id: LabId): Lab | undefined => LABS.find((l) => l.id === id);
@@ -1010,9 +1026,9 @@ export function labWaitsOn(lab: Lab, on: Partial<Record<LabId, boolean>> | undef
 export const labOn = (v: unknown, dflt = false): boolean => (typeof v === "boolean" ? v : dflt);
 
 /** Shell-side lab switches, followed from core settings (defined in labSignals.ts). */
-export { labsKnown, labKin, labPoint, labPaper, labCustoms, labTouch, labBar, labPremended, labRecall, labSeams, labGravity, labTide, labTideSnooze, labCopyCall, labHyper, labCairn, labJournal, labPair, labTalkpoint, labReceipt, labMise, labMoving, labTape, labWipe, labLeash, labBackdrop, labA11yPreview, labSeasons, labGlance, labGlide, labTideLine, labAgentIds, labReel, labQuiet, labZoomOut, labRim, labRehearse, labFifteen, labIntentTile, labKind, labCables, labNextThing, labDoor, labDashWrite, labMaterials, labFocusDim, labLanes, labDeskHour, labSayIt, labGrow, labRecdo, labSurface, labFork, labPointLive, labTabletRooms, labSayLand, labBarAnswers, labChromeOnDemand, labRemoteHand, labCircleIt, labBaton, labDeskTab, labCommons, labPointerTail, labCueSheet, labDrift, labIslandControls, labRunCard, labStreet };
+export { labsKnown, labKin, labPoint, labPaper, labCustoms, labTouch, labBar, labPremended, labRecall, labSeams, labGravity, labTide, labTideSnooze, labCopyCall, labHyper, labCairn, labJournal, labPair, labTalkpoint, labReceipt, labMise, labMoving, labTape, labWipe, labLeash, labBackdrop, labA11yPreview, labSeasons, labGlance, labGlide, labTideLine, labAgentIds, labReel, labQuiet, labZoomOut, labRim, labRehearse, labFifteen, labIntentTile, labKind, labCables, labNextThing, labDoor, labDashWrite, labMaterials, labFocusDim, labLanes, labDeskHour, labSayIt, labGrow, labRecdo, labSurface, labFork, labPointLive, labTabletRooms, labSayLand, labBarAnswers, labChromeOnDemand, labRemoteHand, labCircleIt, labBaton, labDeskTab, labCommons, labPointerTail, labCueSheet, labDrift, labIslandControls, labRunCard, labStreet, labPhoneShell };
 
-const CORE_SIGNALS: Partial<Record<LabId, typeof labKin>> = { kin: labKin, point: labPoint, paper: labPaper, customs: labCustoms, touch: labTouch, bar: labBar, premended: labPremended, recall: labRecall, seams: labSeams, gravity: labGravity, tide: labTide, tidesnooze: labTideSnooze, copycall: labCopyCall, hyper: labHyper, cairn: labCairn, journal: labJournal, pair: labPair, talkpoint: labTalkpoint, receipt: labReceipt, mise: labMise, moving: labMoving, tape: labTape, wipe: labWipe, leash: labLeash, backdrop: labBackdrop, a11ypreview: labA11yPreview, seasons: labSeasons, glance: labGlance, glide: labGlide, tideline: labTideLine, agentids: labAgentIds, reel: labReel, quiet: labQuiet, zoomout: labZoomOut, rim: labRim, rehearse: labRehearse, fifteen: labFifteen, intenttile: labIntentTile, kind: labKind, cables: labCables, nextthing: labNextThing, door: labDoor, dashwrite: labDashWrite, materials: labMaterials, focusdim: labFocusDim, lanes: labLanes, deskhour: labDeskHour, sayit: labSayIt, grow: labGrow, recdo: labRecdo, surface: labSurface, fork: labFork, pointlive: labPointLive, tabletrooms: labTabletRooms, sayland: labSayLand, baranswers: labBarAnswers, chromeond: labChromeOnDemand, remotehand: labRemoteHand, circleit: labCircleIt, baton: labBaton, desktab: labDeskTab, commons: labCommons, pointertail: labPointerTail, cuesheet: labCueSheet, drift: labDrift, islandcc: labIslandControls, runcard: labRunCard, street: labStreet };
+const CORE_SIGNALS: Partial<Record<LabId, typeof labKin>> = { kin: labKin, point: labPoint, paper: labPaper, customs: labCustoms, touch: labTouch, bar: labBar, premended: labPremended, recall: labRecall, seams: labSeams, gravity: labGravity, tide: labTide, tidesnooze: labTideSnooze, copycall: labCopyCall, hyper: labHyper, cairn: labCairn, journal: labJournal, pair: labPair, talkpoint: labTalkpoint, receipt: labReceipt, mise: labMise, moving: labMoving, tape: labTape, wipe: labWipe, leash: labLeash, backdrop: labBackdrop, a11ypreview: labA11yPreview, seasons: labSeasons, glance: labGlance, glide: labGlide, tideline: labTideLine, agentids: labAgentIds, reel: labReel, quiet: labQuiet, zoomout: labZoomOut, rim: labRim, rehearse: labRehearse, fifteen: labFifteen, intenttile: labIntentTile, kind: labKind, cables: labCables, nextthing: labNextThing, door: labDoor, dashwrite: labDashWrite, materials: labMaterials, focusdim: labFocusDim, lanes: labLanes, deskhour: labDeskHour, sayit: labSayIt, grow: labGrow, recdo: labRecdo, surface: labSurface, fork: labFork, pointlive: labPointLive, tabletrooms: labTabletRooms, sayland: labSayLand, baranswers: labBarAnswers, chromeond: labChromeOnDemand, remotehand: labRemoteHand, circleit: labCircleIt, baton: labBaton, desktab: labDeskTab, commons: labCommons, pointertail: labPointerTail, cuesheet: labCueSheet, drift: labDrift, islandcc: labIslandControls, runcard: labRunCard, street: labStreet, phoneshell: labPhoneShell };
 
 /** Read every core lab switch from a core settings object. */
 export function coreLabsFrom(settings: Record<string, unknown> | undefined): Partial<Record<LabId, boolean>> {

@@ -149,3 +149,38 @@ it.each(["edited", "unchanged"] as const)("discards the saved Canvas chat copy w
   expect(input.value).toBe(mode === "edited" ? "New private wording" : "");
   expect(send).not.toHaveBeenCalled();
 });
+
+it("does not send from the Canvas chat button until composition ends", async () => {
+  const send = vi.fn(async () => undefined);
+  const chat: CanvasChat = {
+    identity: "fixture", status: "ready", error: null, conversation: null, canWrite: true,
+    items: [], failed: {}, refusals: [], dismissRefusal: async () => true, me: "user:usr_me",
+    names: {}, unread: 0, send,
+    async readSendReceipt() { return undefined; }, markRead() {},
+  };
+  document.body.append(root);
+  await act(() => render(<ChatPanel chat={chat} peers={[]} onClose={() => {}} />, root));
+  const field = root.querySelector<HTMLTextAreaElement>('[aria-label="Message"]');
+  const button = [...root.querySelectorAll("button")].find(item => item.textContent === "Send");
+  if (!field || !button) throw new Error("Missing chat composer");
+  const type = (text: string) => {
+    field.value = text;
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+  };
+  await act(() => {
+    field.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true }));
+    type("途中");
+  });
+  await act(() => {
+    field.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+    button.click();
+  });
+  expect(send).not.toHaveBeenCalled();
+  expect(field.value).toBe("途中");
+  await act(() => {
+    field.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true }));
+    type("完成した文字");
+    button.click();
+  });
+  expect(send).toHaveBeenCalledExactlyOnceWith("完成した文字", undefined);
+});

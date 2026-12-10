@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
-  deskObjects, deskPhase, deskSentence, keptStone, lightAt, minuteOfDay, objectLabel, strongestRim, todaysNext, whenOf,
-  PHASE_START, SUNRISE_MIN, SUNSET_MIN, WINDOW_H, WINDOW_W, type DeskInput, type DeskObject, type DeskStone,
+  breakDue, deskObjects, deskPhase, deskSentence, dueToday, keptStone, lengthWords, lightAt, minuteOfDay, objectLabel, stepStretch, stickyLabel, strongestRim,
+  todaysNext, whenOf, BREAK_AFTER_MIN, FOCUS_BREAK_SHOWS_MS, MAX_STICKIES, PHASE_START, STRETCH_GAP_MS, SUNRISE_MIN, SUNSET_MIN, WINDOW_H, WINDOW_W,
+  type BreakInput, type DeskInput, type DeskObject, type DeskStone, type Stretch,
 } from "./deskHour";
 import type { NextThing } from "./nextThing";
 
@@ -10,6 +11,7 @@ const NOW = new Date(2026, 11, 9, 9, 40).getTime();
 const MIN = 60_000;
 const at = (hh: number, mm = 0, dayShift = 0) => { const d = new Date(NOW); d.setDate(d.getDate() + dayShift); d.setHours(hh, mm, 0, 0); return d.getTime(); };
 const time = (t: number) => { const d = new Date(t); return `${d.getHours()}:${String(d.getMinutes()).padStart(2, "0")}`; };
+const nth = <T,>(xs: readonly T[], i: number): T => { const x = xs[i]; if (x === undefined) throw new Error(`no item ${i}`); return x; };
 const input = (over: Partial<DeskInput> = {}): DeskInput => ({ now: NOW, next: null, events: [], stones: [], season: null, rims: [], time, ...over });
 const stone = (over: Partial<DeskStone> = {}): DeskStone => ({ id: "s1", title: "Launch plan", app: "Notes", state: "kept", createdAt: NOW - 60 * MIN, keptAt: NOW - 30 * MIN, ...over });
 const meeting = (eventId: string): NextThing => ({
@@ -118,5 +120,106 @@ describe("the things on the desk", () => {
     expect(deskSentence("evening", objs)).toBe("Evening, the lamp is on. On the desk: a note, today's next event, a kept stone, the calendar and the laptop.");
     expect(deskSentence("night", objs.slice(0, 1))).toBe("Night, the lamp is on. On the desk: a note.");
     expect(objectLabel(objs[0] as DeskObject)).toBe("Note: Open the notes for Design review. Because your 9:50 Design review starts in 10 minutes.");
+  });
+});
+
+describe("the sticky notes: what is due today", () => {
+  const events = [
+    { id: "card", title: "Standup", start: at(10) },
+    { id: "b", title: "Write the release notes", start: at(15) },
+    { id: "a", title: "Review the budget", start: at(11, 30) },
+    { id: "p", title: "Doctor", start: at(13), private: true },
+    { id: "c", title: "Ship the build", start: at(17) },
+    { id: "gone", title: "Breakfast", start: NOW - 30 * MIN },
+    { id: "tomorrow", title: "Planning", start: at(9, 0, 1) },
+  ];
+
+  it("are today's items still to come, soonest first, at most three, leaving out what is already on the desk", () => {
+    expect(dueToday(events, NOW, new Set(["card"])).map((e) => e.id)).toEqual(["a", "p", "b"]);
+    expect(MAX_STICKIES).toBe(3);
+    expect(dueToday(events, NOW, new Set(["card", "a", "p"])).map((e) => e.id)).toEqual(["b", "c"]);
+    expect(dueToday([...events, nth(events, 1)], NOW, new Set(["card", "a", "p", "c"])).map((e) => e.id)).toEqual(["b"]); // one id once
+    expect(dueToday([], NOW, new Set())).toEqual([]);
+  });
+
+  it("never repeat the event's card or the note's meeting, and never name a private item", () => {
+    const objs = deskObjects(input({ events, due: events }));
+    expect(objs.map((o) => o.kind)).toEqual(["event", "stickies"]);
+    const st = objs[1] as Extract<DeskObject, { kind: "stickies" }>;
+    expect(st.notes.map((t) => t.eventId)).toEqual(["a", "p", "b"]);
+    expect(st.notes[1]).toMatchObject({ title: "A private event", private: true });
+    expect(JSON.stringify(st)).not.toContain("Doctor");
+    expect(stickyLabel(nth(st.notes, 0))).toBe("Due today: Review the budget, at 11:30. Opens Schedule.");
+    expect(objectLabel(st)).toBe("Due today: 3 sticky notes.");
+    // The note is the 11:30 meeting: it is not a sticky too.
+    const note: NextThing = { ...meeting("a"), key: `event:a:${at(11, 30)}` };
+    const withNote = deskObjects(input({ next: note, events, due: events }));
+    const notes = (withNote.find((o) => o.kind === "stickies") as Extract<DeskObject, { kind: "stickies" }>).notes.map((t) => t.eventId);
+    expect(notes).not.toContain("a");
+    expect(notes).not.toContain("card");
+  });
+
+  it("are not drawn without the read (Mise en place and The next thing both off)", () => {
+    expect(deskObjects(input({ events })).map((o) => o.kind)).toEqual(["event"]);
+  });
+});
+
+describe("the mug: a break after a long stretch", () => {
+  const b = (over: Partial<BreakInput> = {}): BreakInput => ({ now: NOW, stretch: null, takenAt: null, focus: null, focusing: false, ...over });
+
+  it("follows a stretch minute by minute; a gap or being away starts it again", () => {
+    let s: Stretch | null = null;
+    for (let m = 0; m <= 30; m++) s = stepStretch(s, NOW + m * MIN, false);
+    expect(s).toEqual({ start: NOW, last: NOW + 30 * MIN });
+    expect(stepStretch(s, NOW + 30 * MIN, false)).toBe(s); // the same minute changes nothing
+    expect(stepStretch(s, NOW + 30 * MIN + STRETCH_GAP_MS + MIN, false)).toEqual({ start: NOW + 30 * MIN + STRETCH_GAP_MS + MIN, last: NOW + 30 * MIN + STRETCH_GAP_MS + MIN });
+    expect(stepStretch(s, NOW + 31 * MIN, true)).toBeNull();
+    expect(stepStretch(s, NOW - MIN, false)).toEqual({ start: NOW - MIN, last: NOW - MIN }); // the clock went back
+  });
+
+  it("is due after a long stretch, not before, and not once the stretch has gone quiet", () => {
+    const start = NOW - BREAK_AFTER_MIN * MIN;
+    expect(breakDue(b({ stretch: { start: start + MIN, last: NOW } }))).toBeNull();
+    expect(breakDue(b({ stretch: { start, last: NOW } }))).toEqual({ why: "stretch", minutes: 90 });
+    expect(breakDue(b({ stretch: { start: start - 10 * MIN, last: NOW - STRETCH_GAP_MS - MIN } }))).toBeNull();
+    expect(breakDue(b({ stretch: { start, last: NOW }, focusing: true }))).toBeNull(); // not in the middle of a focus block
+  });
+
+  it("is due when a focus block of 25 minutes or more ends, for a while, until it is taken", () => {
+    const focus = { startedAt: NOW - 55 * MIN, endedAt: NOW - 5 * MIN };
+    expect(breakDue(b({ focus }))).toEqual({ why: "focus", minutes: 50 });
+    expect(breakDue(b({ focus: { startedAt: NOW - 20 * MIN, endedAt: NOW - MIN } }))).toBeNull(); // too short
+    expect(breakDue(b({ focus, now: focus.endedAt + FOCUS_BREAK_SHOWS_MS + MIN }))).toBeNull(); // long past
+    expect(breakDue(b({ focus, takenAt: NOW - MIN }))).toBeNull(); // taken since
+    expect(breakDue(b({ focus, takenAt: NOW - 30 * MIN }))).toEqual({ why: "focus", minutes: 50 }); // taken before the block
+  });
+
+  it("sits on the desk after the stone and says why, in words", () => {
+    const objs = deskObjects(input({ stones: [stone()], rest: { why: "stretch", minutes: 100 }, season: "Work" }));
+    expect(objs.map((o) => o.kind)).toEqual(["stone", "mug", "calendar"]);
+    expect(objectLabel(nth(objs, 1))).toBe("A mug: a break is due, after 1 h 40 min at the desk. Take it; the desk counts again from now.");
+    expect(objectLabel({ kind: "mug", why: "focus", minutes: 50 })).toBe("A mug: a break is due, after your 50 min focus block. Take it; the desk counts again from now.");
+    expect([lengthWords(50), lengthWords(120), lengthWords(95)]).toEqual(["50 min", "2 h", "1 h 35 min"]);
+  });
+});
+
+describe("the plant: the Agent", () => {
+  it("stands at the left of the desk with the Agent's mood, and only with an Agent", () => {
+    expect(deskObjects(input({ agent: null }))).toEqual([]);
+    const objs = deskObjects(input({ agent: { mood: "idle" }, next: meeting("x") }));
+    expect(objs.map((o) => o.kind)).toEqual(["plant", "note"]);
+    expect(objectLabel(nth(objs, 0))).toBe("The Agent, as a plant: Idle. Opens the Agent.");
+    expect(objectLabel({ kind: "plant", mood: "working", runId: "r1" })).toBe("The Agent, as a plant: Working. Opens the run it is working on.");
+    expect(objectLabel({ kind: "plant", mood: "waiting", runId: "r1" })).toBe("The Agent, as a plant: Waiting on you. Opens the run that waits on you.");
+    expect(deskSentence("morning", objs)).toBe("Morning light. On the desk: the plant and a note.");
+  });
+
+  it("puts every object in its place, left to right", () => {
+    const events = [{ id: "e", title: "Retro", start: at(16) }, { id: "f", title: "Ship", start: at(17) }];
+    const objs = deskObjects(input({
+      agent: { mood: "working", runId: "r1" }, next: meeting("other"), events, due: events, stones: [stone()], rest: { why: "stretch", minutes: 95 },
+      season: "Work", rims: [{ paneId: "a", app: "Agent", kind: "needs" }],
+    }));
+    expect(objs.map((o) => o.kind)).toEqual(["plant", "note", "event", "stickies", "stone", "mug", "calendar", "laptop"]);
   });
 });

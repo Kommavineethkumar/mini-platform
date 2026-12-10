@@ -9,9 +9,10 @@ import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { CANVAS_APP, CHECKIN_APP, NOTES_APP, TEAMBOARD_APP, bookKey, parseBook } from "../state/cueSheet";
 import {
-  AGENT_APP, AGENT_ASK, __resetCueSheetForTests, addCueFromDesk, closeCueSheet, cueBook, cueDraftNote, cueOpen, cueScrub, cueSheet, draftWithAgent, goToCue, handBrief,
-  nextCue, prevCue, putDeskBack, scrubTo, setCueBrief, setCueDepsForTest, wireCueSheet, writeMinute,
+  AGENT_APP, AGENT_ASK, __resetCueSheetForTests, addCueFromDesk, closeCueSheet, cueAhead, cueBook, cueDraftNote, cueOpen, cueScrub, cueSheet, draftWithAgent, goToCue, handBrief,
+  lookAhead, nextCue, prevCue, previewCue, putDeskBack, scrubTo, setCueBrief, setCueDepsForTest, wireCueSheet, writeMinute,
 } from "../state/cueSheetStore";
+import { politeText, resetAnnouncements } from "../state/announce";
 import { labCueSheet } from "../state/labs";
 import { columns, type ShellLayout } from "../state/layout";
 import { emptyHistory } from "../state/layoutHistory";
@@ -19,7 +20,7 @@ import { emptyRooms, type Room } from "../state/rooms";
 import { __resetRoomsForTests, currentRoomId, roomsState } from "../state/roomsStore";
 import { apps, layout, layoutHistory, toasts, winW } from "../state/store";
 import { protection } from "../state/lock";
-import { CUE_NEXT, CUE_OPEN, CUESHEET_PALETTE_COMMANDS } from "./cueSheetCommands";
+import { CUE_GO, CUE_NEXT, CUE_OPEN, CUE_SHORTCUT, CUESHEET_PALETTE_COMMANDS } from "./cueSheetCommands";
 import { runCommand } from "./commands";
 import { CueSheetChip, CueSheetMount, liveWords } from "./CueSheet";
 
@@ -390,5 +391,102 @@ describe("with the lab on", () => {
     expect(document.querySelector(".cs-empty")?.textContent).toContain("Add a cue from this desk");
     act(() => { document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); });
     expect(cueOpen.value).toBe(false);
+  });
+});
+
+describe("the cue sheet's own key", () => {
+  beforeEach(() => { labCueSheet.value = true; resetAnnouncements(); });
+
+  it("opens the sheet on the first press, then steps to the next cue on each press, then closes after the last", () => {
+    makeTwoCues();
+    expect(CUESHEET_PALETTE_COMMANDS.find((c) => c.name === CUE_GO)?.shortcut).toBe(CUE_SHORTCUT);
+    runCommand(CUE_GO);
+    expect(cueOpen.value).toBe(true);
+    expect(layout.value).toBe(before); // opening moves nothing
+    runCommand(CUE_GO);
+    expect(cueSheet.value?.live).toBe(0);
+    expect(apps3(layout.value)).toEqual([CHECKIN_APP, NOTES_APP]);
+    runCommand(CUE_GO);
+    expect(cueSheet.value?.live).toBe(1);
+    expect(apps3(layout.value)).toEqual([CANVAS_APP, TEAMBOARD_APP]);
+    runCommand(CUE_GO);
+    expect(cueSheet.value?.live).toBeNull(); // after the last cue it closes, as Next cue does
+    expect(layoutHistory.value.past.length).toBe(2); // each step one undo step
+  });
+
+  it("says a cue sheet needs a Room, and waits while a replay shows", async () => {
+    currentRoomId.value = null;
+    runCommand(CUE_GO);
+    expect(cueOpen.value).toBe(false);
+    await Promise.resolve(); // announcements are spoken on the next microtask
+    expect(politeText.value).toContain("Enter a Room first");
+    currentRoomId.value = ROOM.id;
+    makeTwoCues();
+    nextCue();
+    now = 2_000;
+    nextCue();
+    cueOpen.value = true;
+    scrubTo(0);
+    runCommand(CUE_GO);
+    expect(cueSheet.value?.live).toBe(1);
+    await Promise.resolve();
+    expect(politeText.value).toContain("Go back to live first");
+  });
+
+  it("does nothing with the lab off", () => {
+    makeTwoCues();
+    labCueSheet.value = false;
+    runCommand(CUE_GO);
+    expect(cueOpen.value).toBe(false);
+    expect(layout.value).toBe(before);
+  });
+});
+
+describe("looking ahead", () => {
+  beforeEach(() => { labCueSheet.value = true; });
+
+  it("shows which panes each cue would open, keep and park before you go to it, and the desk does not move", () => {
+    makeTwoCues();
+    const history = layoutHistory.value;
+    cueOpen.value = true;
+    act(() => render(h("div", {}, h(CueSheetChip, { rail: false }), h(CueSheetMount, {})), root));
+    const slider = must(document.querySelector<HTMLInputElement>("#cs-ahead"));
+    expect(slider.max).toBe("1");
+    expect(slider.value).toBe("0"); // the cue Next goes to
+    act(() => { slider.value = "1"; slider.dispatchEvent(new Event("input", { bubbles: true })); });
+    expect(cueAhead.value).toBe(1);
+    expect(layout.value).toBe(before);
+    expect(layoutHistory.value).toBe(history);
+    expect(document.querySelector("#cs-ahead-v")?.textContent).toBe("Cue 2, Vote on plan names: Opens Canvas and Team board, parks Browser. Your desk did not move.");
+    const panes = [...document.querySelectorAll<HTMLElement>(".cs-detail[data-ahead] .cs-panes li")].map((li) => [li.dataset.fate, li.querySelector("b")?.textContent]);
+    expect(panes).toEqual([["opens", "Canvas"], ["opens", "Team board"], ["parks", "Browser"]]);
+    // Go to it from there: the look ends and the desk is the cue's.
+    click(byText("Go to this cue"));
+    expect(cueSheet.value?.live).toBe(1);
+    expect(cueAhead.value).toBeNull();
+    expect(apps3(layout.value)).toEqual([CANVAS_APP, TEAMBOARD_APP]);
+  });
+
+  it("says what stays and what is not installed, and a replay or Done looking ends it", () => {
+    makeTwoCues();
+    layout.value = { mode: 1, items: [{ id: "n9", appId: NOTES_APP, viewId: "main", slot: "pane" }] };
+    apps.value = apps.value.filter((a) => (a as { id: string }).id !== CHECKIN_APP);
+    expect(previewCue(0)).toEqual({ panes: [{ where: 0, appId: CHECKIN_APP, name: CHECKIN_APP.split(".").pop(), fate: "missing" }, { where: 1, appId: NOTES_APP, name: "Notes", fate: "stays" }], parks: [] });
+    cueOpen.value = true;
+    act(() => render(h(CueSheetMount, {}), root));
+    click(byText("Show cue 1"));
+    expect(cueAhead.value).toBe(0);
+    expect(document.querySelector("#cs-ahead-v")?.textContent).toBe("Cue 1, Round: where is everyone?: Keeps Notes. Not installed here: checkin. Your desk did not move.");
+    click(must(document.querySelectorAll<HTMLButtonElement>(".cs-detail[data-ahead] .cs-quiet")[0]));
+    expect(cueAhead.value).toBeNull();
+    lookAhead(1);
+    expect(cueAhead.value).toBe(1);
+    nextCue();
+    now = 2_000;
+    nextCue();
+    lookAhead(0);
+    scrubTo(0);
+    expect(cueScrub.value).toBe(0);
+    expect(cueAhead.value).toBeNull(); // a replay and a look ahead are never both on
   });
 });

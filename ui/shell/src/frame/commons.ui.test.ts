@@ -9,14 +9,21 @@ import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { applyMotion } from "@mini/kit";
 import { Panes } from "./Panes";
-import { COMMONS_COMMANDS, COMMONS_OPEN, COMMONS_PALETTE_COMMANDS } from "./commonsCommands";
-import { labCommons, labPaper, labRemoteHand } from "../state/labs";
+import { COMMONS_COMMANDS, COMMONS_OPEN, COMMONS_PALETTE_COMMANDS, COMMONS_RESET, COMMONS_SHORTCUT, COMMONS_TOGGLE, isCommonsKey } from "./commonsCommands";
+import { labCommons, labPaper, labRemoteHand, labZoomOut } from "../state/labs";
 import { layoutMode } from "../state/layoutModeModel";
-import { __resetCommonsForTests, closeCommons, commonsArrangement, commonsOpen, commonsYaw, openCommons, presenceTick } from "../state/commonsStore";
+import { COMMONS_LEGEND_PICTURES } from "./Commons";
+import {
+  __resetCommonsForTests, closeCommons, COMMONS_KEY, commonsArrangement, commonsKept, commonsOpen, commonsYaw, openCommons, presenceTick,
+} from "../state/commonsStore";
+import { presenting } from "../state/audience";
+import { pair, resetPairForTest } from "../state/pair";
 import { PRESENCE_KEY } from "../state/paperRoomsStore";
 import { handCursor } from "../state/remoteHandStore";
-import { __resetRoomsForTests, leaveRoom, saveAsRoom } from "../state/roomsStore";
+import { __resetRoomsForTests, currentRoomId, enterRoom, leaveRoom, saveAsRoom } from "../state/roomsStore";
 import { apps, focusedId, layout, peerWindows, winW } from "../state/store";
+import { SCREEN_ID } from "../state/zoomDesk";
+import { __resetDeskForTests, deskPictures } from "../state/zoomDeskStore";
 import type { ShellLayout } from "../state/layout";
 import { must } from "../testSupport";
 
@@ -68,6 +75,7 @@ afterEach(() => {
   act(() => render(null, root)); root.remove();
   __resetCommonsForTests();
   labCommons.value = false; labPaper.value = false; labRemoteHand.value = false; handCursor.value = null; peerWindows.value = [];
+  labZoomOut.value = false; presenting.value = false; __resetDeskForTests(); resetPairForTest();
   __resetRoomsForTests("");
   layout.value = { mode: 1, items: [] }; apps.value = [];
   applyMotion("system");
@@ -300,5 +308,166 @@ describe("Standing in the Commons", () => {
     open();
     expect(cards()).toHaveLength(0);
     expect(say()).toContain("Nothing is on screen yet");
+  });
+});
+
+describe("Standing in the Commons: a split pair, kept per Room, its own key, pictures", () => {
+  const arrange = (name: string) => act(() => { must([...root.querySelectorAll<HTMLButtonElement>(".cm-seg-btn")].find((b) => b.textContent === name), name).click(); });
+  const reset = () => must([...root.querySelectorAll<HTMLButtonElement>(".cm-btn")].find((b) => b.textContent === "Reset"), "Reset");
+  const stagePanes = () => [...root.querySelectorAll<HTMLElement>(".cm-stage .pane")].map((p) => p.dataset.pane);
+  // The Room you are in is kept for the tab (sessionStorage): each test starts in none.
+  beforeEach(() => { sessionStorage.clear(); act(() => { __resetRoomsForTests(""); }); });
+
+  it("a split pair turns together as one card, and both its halves come in front of you, live", () => {
+    act(() => { pair.value = { left: NOTES.id, right: BROWSER.id }; });
+    open();
+    expect(cards()).toHaveLength(2);
+    expect(card(0).classList.contains("pair")).toBe(true);
+    expect(card(0).querySelectorAll(".cm-half")).toHaveLength(2);
+    expect(card(0).getAttribute("aria-label")).toBe("Notes and Browser, a split pair, in front of you");
+    expect(card(1).getAttribute("aria-label")).toBe("Terminal, 40° to your right");
+    expect(stagePanes()).toEqual([NOTES.id, BROWSER.id]);
+    expect(root.querySelectorAll("[data-frame-slot]")).toHaveLength(2);
+    expect(must(q(".cm-stage .cm-panes")).hasAttribute("data-pair")).toBe(true);
+    expect(say()).toBe("Facing Notes and Browser, a split pair that turns together. Notes is the focused pane: ⌘K and anything that acts on the focused pane act on it.");
+    // A click in the other half moves the focus there; you still face the pair.
+    const yaw = commonsYaw.value;
+    act(() => { focusedId.value = BROWSER.id; });
+    expect(commonsYaw.value).toBe(yaw);
+    expect(card(0).getAttribute("aria-pressed")).toBe("true");
+    expect(say()).toContain("Browser is the focused pane");
+    expect(must(q(`.cm-stage .pane[data-pane="${BROWSER.id}"]`)).getAttribute("data-focus")).toBe("1");
+    // Turning away and back: the pair turns as one, and the half that last had the focus has it again.
+    key(card(0), "ArrowRight");
+    expect(focusedId.value).toBe(TERM.id);
+    expect(stagePanes()).toEqual([TERM.id]);
+    key(card(1), "ArrowLeft");
+    expect(focusedId.value).toBe(BROWSER.id);
+    expect(stagePanes()).toEqual([NOTES.id, BROWSER.id]);
+    // Going back puts the split exactly as it was.
+    const before = layout.value;
+    key(window, "Escape");
+    expect(layout.value).toBe(before);
+  });
+
+  it("a pair shown as one pane is no diptych: only what is on screen stands", () => {
+    // The pair with Notes filling the window and Browser right behind it (Pair's other shape).
+    act(() => { layout.value = { mode: 1, items: [NOTES, BROWSER, TERM] } as never; focusedId.value = NOTES.id; pair.value = { left: NOTES.id, right: BROWSER.id }; });
+    expect(pair.value).not.toBeNull();
+    open();
+    expect(cards().map((c) => c.getAttribute("aria-label"))).toEqual(["Notes, in front of you", "Terminal, 40° to your right"]);
+    expect(root.querySelectorAll(".cm-card.pair")).toHaveLength(0);
+  });
+
+  it("keeps how the cards stand and where you face per Room on this device, and Reset forgets it", () => {
+    leaveRoom();
+    const offsite = must(saveAsRoom({ name: "Offsite" }));
+    act(() => { layout.value = START; focusedId.value = NOTES.id; });
+    expect(currentRoomId.value).toBe(offsite.id);
+    open();
+    expect(commonsArrangement.value).toBe("arc");
+    arrange("Ring");
+    key(card(0), "ArrowRight"); // Browser, straight ahead on the ring
+    key(window, "Escape");
+    expect(JSON.parse(localStorage.getItem(COMMONS_KEY) ?? "{}")[offsite.id]).toMatchObject({ arr: "ring", yaw: 0 });
+    // Back in the same Room: it stands the same way, facing the same card, and nothing else moved.
+    open();
+    expect(commonsArrangement.value).toBe("ring");
+    expect(commonsYaw.value).toBe(0);
+    expect(focusedId.value).toBe(BROWSER.id);
+    key(window, "Escape");
+    // Out of any Room: nothing is kept for the screen, so an Arc facing the focused pane; a turn here is kept for the screen.
+    act(() => { leaveRoom(); });
+    open();
+    expect(commonsArrangement.value).toBe("arc");
+    expect(commonsYaw.value).toBe(0);
+    key(card(1), "ArrowRight");
+    expect(commonsKept.value.screen).toMatchObject({ arr: "arc", yaw: 40 });
+    // Entering the Room while standing here: it stands as that Room was left.
+    act(() => { enterRoom(offsite.id); });
+    expect(currentRoomId.value).toBe(offsite.id);
+    expect(commonsArrangement.value).toBe("ring");
+    expect(must(q(".cm-place")).textContent).toBe("Offsite");
+    // Reset: forgotten for this Room only, and standing as at first, still facing the focused pane.
+    const screen = commonsKept.value.screen;
+    expect(screen).toBeDefined();
+    expect(must(COMMONS_PALETTE_COMMANDS.find((c) => c.name === COMMONS_RESET)).available()).toBe(true);
+    act(() => { reset().click(); });
+    expect(commonsArrangement.value).toBe("arc");
+    expect(commonsKept.value[offsite.id]).toBeUndefined();
+    expect(commonsKept.value.screen).toEqual(screen);
+    expect(JSON.parse(localStorage.getItem(COMMONS_KEY) ?? "{}")[offsite.id]).toBeUndefined();
+    expect(checked()).toBe(cards().find((c) => c.getAttribute("aria-pressed") === "true")?.querySelector(".cm-card-app")?.textContent ?? null);
+    expect(must(COMMONS_PALETTE_COMMANDS.find((c) => c.name === COMMONS_RESET)).available()).toBe(false);
+  });
+
+  it("a kept turn never moves the focus as the view comes up, and another window's keeping is followed", () => {
+    // Kept facing Terminal (another window wrote it), but Notes has the focus: you face Notes.
+    localStorage.setItem(COMMONS_KEY, JSON.stringify({ screen: { arr: "wall", yaw: 14, at: 1 } }));
+    act(() => { window.dispatchEvent(new StorageEvent("storage", { key: COMMONS_KEY })); });
+    expect(commonsKept.value.screen).toEqual({ arr: "wall", yaw: 14, at: 1 });
+    open();
+    expect(commonsArrangement.value).toBe("wall");
+    expect(commonsYaw.value).toBe(-14);
+    expect(focusedId.value).toBe(NOTES.id);
+    key(window, "Escape");
+    // Kept between cards: the turn comes back and the focus stays where it is.
+    localStorage.setItem(COMMONS_KEY, JSON.stringify({ screen: { arr: "arc", yaw: 70, at: 2 } }));
+    act(() => { window.dispatchEvent(new StorageEvent("storage", { key: COMMONS_KEY })); });
+    open();
+    expect(commonsYaw.value).toBe(70);
+    expect(focusedId.value).toBe(NOTES.id);
+    expect(say()).toBe("Between cards. The focus stays on Notes until you face another card.");
+  });
+
+  it("has a key of its own, ⌘⇧H (Ctrl+Shift+H), shown in the palette; it goes in and out, and does nothing with the lab off", () => {
+    const press = (o: Partial<KeyboardEvent>) => ({ code: "KeyH", metaKey: false, ctrlKey: false, altKey: false, shiftKey: true, repeat: false, isComposing: false, defaultPrevented: false, ...o });
+    expect(isCommonsKey(press({ metaKey: true }), true)).toBe(true);
+    expect(isCommonsKey(press({ ctrlKey: true }), false)).toBe(true);
+    expect(isCommonsKey(press({ ctrlKey: true }), true)).toBe(false); // ⌃⇧H on a Mac is not it
+    expect(isCommonsKey(press({ metaKey: true }), false)).toBe(false); // nor Super+Shift+H elsewhere
+    expect(isCommonsKey(press({ metaKey: true, shiftKey: false }), true)).toBe(false); // ⌘H hides the app on a Mac
+    expect(isCommonsKey(press({ metaKey: true, altKey: true }), true)).toBe(false);
+    expect(isCommonsKey(press({ metaKey: true, repeat: true }), true)).toBe(false);
+    expect(isCommonsKey(press({ metaKey: true, code: "KeyJ" }), true)).toBe(false);
+    expect(must(COMMONS_PALETTE_COMMANDS.find((c) => c.name === COMMONS_OPEN)).shortcut).toBe(COMMONS_SHORTCUT);
+    expect(COMMONS_SHORTCUT).toBe("Mod+Shift+H");
+    const toggle = must(COMMONS_COMMANDS[COMMONS_TOGGLE]);
+    act(() => { toggle(); });
+    expect(commonsOpen.value).toBe(true);
+    expect(q(".cm")).not.toBeNull();
+    act(() => { toggle(); });
+    expect(commonsOpen.value).toBe(false);
+    labCommons.value = false;
+    act(() => { toggle(); });
+    expect(commonsOpen.value).toBe(false);
+  });
+
+  it("a card shows the picture Zoom out to the desk already took of its page; otherwise it is the named card", () => {
+    labZoomOut.value = true;
+    const SRC = "data:image/png;base64,iVBORw0KGgo=";
+    // Browser stands in the second column and has a picture; the first column's picture is of an app that stood there before.
+    deskPictures.value = {
+      [`${SCREEN_ID}|c1`]: { src: SRC, at: 1, of: "dev.mini.browser/main" },
+      [`${SCREEN_ID}|c0`]: { src: "data:image/png;base64,AAAA", at: 1, of: "dev.mini.reader/main" },
+    };
+    open();
+    expect(card(1).querySelector<HTMLImageElement>("img.cm-card-pic")?.getAttribute("src")).toBe(SRC);
+    expect(card(1).querySelector("img")?.getAttribute("alt")).toBe("");
+    expect(card(0).querySelector("img")).toBeNull();
+    expect(card(2).querySelector("img")).toBeNull();
+    expect(card(1).getAttribute("aria-label")).toBe("Browser, 40° to your right");
+    expect(must(q(".cm-legend")).textContent).toBe(COMMONS_LEGEND_PICTURES);
+    // Presenting: no pictures, and the legend says the cards are names.
+    act(() => { presenting.value = true; });
+    expect(root.querySelectorAll(".cm-card img")).toHaveLength(0);
+    expect(must(q(".cm-legend")).textContent).toContain("not pictures");
+  });
+
+  it("with no picture taken, nothing new is captured: the cards stay named cards", () => {
+    labZoomOut.value = true;
+    open();
+    expect(root.querySelectorAll(".cm-card img")).toHaveLength(0);
+    expect(deskPictures.value).toEqual({});
   });
 });

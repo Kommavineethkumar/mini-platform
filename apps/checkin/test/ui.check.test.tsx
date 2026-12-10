@@ -264,7 +264,7 @@ it("distinguishes a saved Weekly Check from a failed host schedule update", asyn
     };
     if (action === "checkin.check.save.v1") { saved = true; return { check, note: scheduleWarning }; }
     if (action === "checkin.check.pause.v1") return { check: { ...check, status: "paused" }, note: scheduleWarning };
-    throw new Error("Unexpected call: " + action);
+    throw new Error(`Unexpected call: ${action}`);
   });
   await act(() => render(<CheckPanel ctx={ctx} />, host));
   await flush();
@@ -272,10 +272,10 @@ it("distinguishes a saved Weekly Check from a failed host schedule update", asyn
   await flush();
   await act(() => button("Schedule").click());
   await flush();
-  expect(host.querySelector('[aria-live="polite"]')?.textContent).toBe("Check saved. " + scheduleWarning);
+  expect(host.querySelector('[aria-live="polite"]')?.textContent).toBe(`Check saved. ${scheduleWarning}`);
   expect(button("Schedule")).toBeUndefined();
   await act(() => button("Pause").click());
   await flush();
-  expect(host.querySelector('[aria-live="polite"]')?.textContent).toBe("Pause saved. " + scheduleWarning);
+  expect(host.querySelector('[aria-live="polite"]')?.textContent).toBe(`Pause saved. ${scheduleWarning}`);
   expect(mocks.call.mock.calls.filter(([action]) => action === "checkin.check.save.v1")).toHaveLength(1);
 });

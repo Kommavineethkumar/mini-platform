@@ -82,3 +82,12 @@
   .cs-panel { border: 1px solid CanvasText; }
   .cs-cue button[aria-current="step"], .cs-detail[data-replay] { outline: 2px solid Highlight; }
 }
+/* Looking ahead: each pane a cue would open, keep or leave out, and what it would park, in words beside the miniature. */
+.cs-panes { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--sp-05); flex: 1; min-width: 0; }
+.cs-panes li { display: flex; align-items: baseline; gap: var(--sp-1); font-size: var(--fs-sm); }
+.cs-panes .cs-where { flex: none; min-width: calc(var(--sp-12) + var(--sp-2)); color: var(--muted); font-size: var(--fs-micro); }
+.cs-panes b { font-weight: var(--fw-medium); overflow-wrap: anywhere; }
+.cs-panes li small { color: var(--ink2); }
+.cs-panes li[data-fate="opens"] small { color: var(--accent-text); }
+.cs-panes li[data-fate="missing"] small, .cs-panes li[data-fate="parks"] small { color: var(--muted); }
+.cs-panes li[data-fate="missing"] b { text-decoration: line-through; color: var(--muted); }
