@@ -96,6 +96,30 @@ import type { CAPABILITY_IDS } from "./capabilities";
 export * from "./capabilities"; // the capability list and what each means to a person, shared by the shell and Builder
 export type CapabilityId = (typeof CAPABILITY_IDS)[number];
 
+/** The host draws these controls. Only the declared worker calls cross the app boundary. */
+export type ExtensionSlot = "context-menu" | "panel" | "toolbar-item" | "statusbar-item" | "renderer" | "settings-section" | "theme";
+export interface ExtensionPoint {
+  id: string;
+  title: string;
+  version: string;
+  multiplicity?: "many";
+  contribution?: Record<string, unknown>;
+  ui: { slot: ExtensionSlot; mode: "data" };
+  calls: { id: string; timeoutMs?: number; input?: Record<string, unknown>; output?: Record<string, unknown> }[];
+}
+
+export interface ExtensionContribution {
+  /** Opaque, namespaced id. Pass it back to the host unchanged. */
+  id: string;
+  pluginId: string;
+  point: string;
+  title: string;
+  slot: ExtensionSlot;
+  calls: string[];
+}
+
+export type ReleaseChannel = "labs" | "beta" | "stable";
+
 export interface Manifest {
   schema: "mini.app/v1";
   id: string; name: string; version: string;
@@ -140,6 +164,8 @@ export interface Manifest {
   kind?: AppKind;
   /** Plugins and packs: the host app extension points this package attaches to. */
   extends?: Extends[];
+  extensionPoints?: ExtensionPoint[];
+  releaseChannel?: ReleaseChannel;
   /** Plugins: what the package adds to each extension point, keyed by point id (validated against the point by AK2). */
   contributes?: Record<string, unknown>;
   /** Extensions: the WebExtension that runs inside a browser engine (shape settled by AK12). */
@@ -730,6 +756,8 @@ export interface AccountNode { id: string; portalUrl: string; user: { id: string
 export interface ContextsTree { local: { id: string; name: string; folder?: string }[]; accounts: AccountNode[]; active: Context }
 
 export interface CatalogEntry {
+  /** Explicit channel wins over the legacy "labs" category. Absence is stable for ordinary apps. */
+  releaseChannel?: ReleaseChannel;
   slots?: Slot[]; sha256?: string; size?: number;
   packageId: string; version: string; name: string; publisher: string; description: string; icon?: string; category: string;
   scopeKind: ScopeKind; scopeId?: string; availability: "available" | "required"; installed: boolean; updateAvailable: boolean;

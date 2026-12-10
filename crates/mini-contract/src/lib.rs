@@ -17,6 +17,7 @@ pub type BoxStream<'a, T> = Pin<Box<dyn futures_core::Stream<Item = T> + Send + 
 
 mod kinds;
 pub mod schema;
+pub mod extensions;
 pub mod data_compat;
 pub use kinds::{kind_of_json, AppKind, Extends, PackBlock, PACK_TYPES};
 pub mod surfaces; // AK7, AK7b: the `surfaces` block, per-surface needs, `system.read` fields
@@ -218,10 +219,16 @@ pub struct Manifest {
     /// the field ignore it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub kind: Option<String>,
+    /// Catalog placement. This label never conveys trust or grants.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub release_channel: Option<String>,
+    /// Data-only slots offered by an app to separately installed plugins.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub extension_points: Vec<extensions::ExtensionPoint>,
     /// Plugins and packs: the host app extension points this package attaches to (design § 4.1).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub extends: Vec<Extends>,
-    /// Plugins: what the package adds to each extension point, keyed by point id. Raw JSON until AK2 validates it against the point.
+    /// Kept as JSON so older installations remain readable. Validated both at install and when binding a point.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub contributes: Option<Value>,
     /// Extensions: the WebExtension that runs inside a browser engine (design § 3). Raw JSON until AK12.
@@ -685,6 +692,7 @@ impl Manifest {
             return Err(MiniError::invalid("audience must be \"any\" or \"person\""));
         }
         self.validate_kind()?;
+        self.validate_extensions()?;
         for v in &self.views {
             for s in &v.slots {
                 if !SLOTS.contains(&s.as_str()) && s != surfaces::SETTINGS_PAGE_SLOT {

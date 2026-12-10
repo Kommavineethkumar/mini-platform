@@ -32,6 +32,8 @@ Local workspace ids look like `local:ws_…`; portal ones `acct_…/ws_…`.
 
 | Method | Path | Who | Purpose |
 | --- | --- | --- | --- |
+| GET | `/api/v1/extensions?point=<id>` | A | List active contributions to this app's declared point in this view's context. Returns `[{id, pluginId, point, title, slot, calls}]` ordered by publisher and contribution. Pass the opaque id back unchanged. |
+| POST | `/api/v1/extensions/call` | A | `{point, id, call, input}` → `{output}`. The broker resolves the worker action, validates both schemas and checks grants and install identity. An unavailable contribution returns not found. A stale reply returns conflict. |
 | GET | `/api/v1/apps?context=current` | S C X | Installed apps visible in a context: `[{id, version, name, icon, manifest, scope, enabled, required, source}]` |
 | GET | `/api/v1/apps/{id}/org-config?context=current` | S C, A (own) | The organization's settings for the app (`orgSettings` in its manifest, PORTAL_API "App configuration") for the context: `{values, sources, level, stale}`; cached for offline use, `{values: {}}` outside an org. An app reads only its own (DOC7). The Dashboard's team layout is one of these |
 | GET | `/api/v1/apps/{id}` | S C | One app + grants + settings + storage usage |
@@ -297,3 +299,8 @@ Core keys in use: `agent.mode`; `general.startPage` (shell: `restore` keeps the 
 ## Embedded shell
 
 `GET /` serves the shell (index.html + assets) from the binary (or from `ui/shell/dist` when `MINI_DEV_UI=1`). The shell gets its token from `window.__MINI__ = {token, hostUrl}` injected by the desktop init script, or, in `mini serve`, from `GET /api/v1/dev/shell-token` (only when started with `--dev`, loopback only, and only for the host's own origin: a request with an `Origin` other than `http://127.0.0.1:<port>` / `http://localhost:<port>`, or a `Sec-Fetch-Site` other than `same-origin`/`none`, is `forbidden`; native clients that send neither pass). The same origin rule applies to `/api/v1/agents/connect*` (MCP clients and `mini mcp` send no `Origin`).
+
+
+### Extension notifications
+
+`extensions.changed` invalidates the app's list. Re-read the authorized point after package, grant, policy or context changes, on reconnect and after missed events. The SDK's `mini.extensions.watch` does this automatically. A plugin that fails three times in a minute pauses for a minute. Its calling app receives `extension.paused` with `pluginId` and `retryAfterMs`. Discovery refreshes on pause and expiry. See [data extension points](CONTRACT.md#data-extension-points-and-independent-releases).

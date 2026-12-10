@@ -279,7 +279,51 @@
       "type": "array"
     },
     "contributes": {
-      "description": "Plugins: what the package adds to each extension point, keyed by point id.",
+      "additionalProperties": {
+        "items": {
+          "additionalProperties": false,
+          "properties": {
+            "handlers": {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "maxProperties": 16,
+              "minProperties": 1,
+              "propertyNames": {
+                "maxLength": 64,
+                "pattern": "^[a-z][a-z0-9.-]*$",
+                "type": "string"
+              },
+              "type": "object"
+            },
+            "id": {
+              "maxLength": 64,
+              "pattern": "^[a-z][a-z0-9.-]*$",
+              "type": "string"
+            },
+            "title": {
+              "maxLength": 120,
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          "required": [
+            "id",
+            "title",
+            "handlers"
+          ],
+          "type": "object"
+        },
+        "maxItems": 16,
+        "minItems": 1,
+        "type": "array"
+      },
+      "maxProperties": 16,
+      "minProperties": 1,
+      "propertyNames": {
+        "maxLength": 64,
+        "pattern": "^[a-z][a-z0-9-]*(\\.[a-z][a-z0-9-]*)+$"
+      },
       "type": "object"
     },
     "dataVersion": {
@@ -332,6 +376,97 @@
           "app",
           "point",
           "range"
+        ],
+        "type": "object"
+      },
+      "maxItems": 16,
+      "type": "array"
+    },
+    "extensionPoints": {
+      "items": {
+        "additionalProperties": false,
+        "properties": {
+          "calls": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "id": {
+                  "maxLength": 64,
+                  "pattern": "^[a-z][a-z0-9.-]*$",
+                  "type": "string"
+                },
+                "input": {
+                  "type": "object"
+                },
+                "output": {
+                  "type": "object"
+                },
+                "timeoutMs": {
+                  "maximum": 2500,
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "id"
+              ],
+              "type": "object"
+            },
+            "maxItems": 16,
+            "minItems": 1,
+            "type": "array"
+          },
+          "contribution": {
+            "type": "object"
+          },
+          "id": {
+            "maxLength": 64,
+            "pattern": "^[a-z][a-z0-9-]*(\\.[a-z][a-z0-9-]*)+$",
+            "type": "string"
+          },
+          "multiplicity": {
+            "const": "many"
+          },
+          "title": {
+            "maxLength": 120,
+            "minLength": 1,
+            "type": "string"
+          },
+          "ui": {
+            "additionalProperties": false,
+            "properties": {
+              "mode": {
+                "const": "data"
+              },
+              "slot": {
+                "enum": [
+                  "panel",
+                  "toolbar-item",
+                  "statusbar-item",
+                  "renderer",
+                  "context-menu",
+                  "settings-section",
+                  "theme"
+                ]
+              }
+            },
+            "required": [
+              "slot",
+              "mode"
+            ],
+            "type": "object"
+          },
+          "version": {
+            "description": "Semantic version of the point.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "version",
+          "ui",
+          "calls"
         ],
         "type": "object"
       },
@@ -618,6 +753,13 @@
         "name"
       ],
       "type": "object"
+    },
+    "releaseChannel": {
+      "enum": [
+        "labs",
+        "beta",
+        "stable"
+      ]
     },
     "retention": {
       "items": {
