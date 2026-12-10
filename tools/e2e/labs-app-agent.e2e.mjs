@@ -171,13 +171,15 @@ try {
   // the Editor installed every run looks in the folder for its own files (AGENTS.md, CLAUDE.md, .mini/AGENT.md, .mini/hooks.json), and a folder without them answers 404.
   // A lab that makes a request fail on purpose (to see how the app says so) lists it here while it does.
   const planned = [];
-  page.on("response", (r) => {
+  page.on("response", async (r) => {
     if (r.status() < 400) return;
     const asked = `${r.status()} ${r.request().method()} ${new URL(r.url()).pathname} ${(r.request().postData() ?? "").slice(0, 260)}`;
     trace(`http ${asked}`);
     if (r.status() === 404 && /"action":"editor\.read\.v1","input":\{"path":"(AGENTS\.md|CLAUDE\.md|\.mini\/AGENT\.md|\.mini\/hooks\.json)"\}/.test(asked)) return;
     if (planned.some((re) => re.test(asked))) return;
-    note("http", asked);
+    // The host's answer says which check refused it (its `reason`), so a failure names its cause instead of only a status.
+    const answer = await r.text().catch(() => "");
+    note("http", `${asked} -> ${answer.slice(0, 300)}`);
   });
   page.on("pageerror", (e) => note("page", e.message));
 
@@ -440,9 +442,11 @@ try {
     }
   });
   const t = { planned, assert, AGENT, host, model, browser, page, agent, frameSel, api, agentSettings, until, delay, trace, text, check: pictured, snap, watch, quiet, openShell, openAgent, openLabs, labSwitch, setLab, labReads, say, newChat, idle };
-  // "stainamount" (Stain's money amounts) configures the same two test servers as "stain", so it runs only when asked for.
-  for (const lab of ["zoom", "replay", "stain", "stream", "notebook", "wakelater", "stainamount"]) {
-    if (lab === "stainamount" ? !only?.includes(lab) : !wanted(lab)) continue;
+  // "stainamount" (Stain's money amounts) and "stain-drop" (wash by drop) configure the same two test servers as "stain",
+  // so they run only when asked for.
+  const optIn = new Set(["stainamount", "stain-drop"]);
+  for (const lab of ["zoom", "replay", "stain", "stream", "notebook", "wakelater", "stainamount", "stain-drop"]) {
+    if (optIn.has(lab) ? !only?.includes(lab) : !wanted(lab)) continue;
     const mod = await import(`./labs-app-agent/${lab}.mjs`);
     await mod.default(t);
   }
