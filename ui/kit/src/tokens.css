@@ -27,6 +27,9 @@
      glass floor (TINT_FLOOR_DENSE.chrome) so every ink keeps 4.5:1 over the brightest desktop for the scheme. */
   --vibrant-floor: 88%;
   --hair:rgba(0,0,0,.10); --hair2:rgba(0,0,0,.16); --hair3:rgba(0,0,0,.24);
+  /* --hair-0: the faintest line, half of --hair, for list rows, the sidebar's edges and its pills. Derived, so a theme pack's own --hair carries it;
+     More contrast sets it equal to --hair so it never vanishes. */
+  --hair-0: color-mix(in srgb, var(--hair) 50%, transparent);
   --line:rgba(0,0,0,.10); --line-2:rgba(0,0,0,.16);
   --sel:rgba(0,0,0,.06); --hover:rgba(0,0,0,.035); --press:rgba(0,0,0,.065); --fill:rgba(0,0,0,.035); --fill2:rgba(0,0,0,.055);
   --highlight:rgba(255,255,255,.75);
@@ -91,6 +94,7 @@
   --ink:#f5f5f7; --ink2:#e4e4ea; --muted:#b0b0bc; --faint:#868693;
   --vibrant-floor: 90%;
   --hair:rgba(255,255,255,.095); --hair2:rgba(255,255,255,.145); --hair3:rgba(255,255,255,.21);
+  --hair-0: color-mix(in srgb, var(--hair) 50%, transparent);
   --line:rgba(255,255,255,.095); --line-2:rgba(255,255,255,.145);
   --sel:rgba(255,255,255,.085); --hover:rgba(255,255,255,.045); --press:rgba(255,255,255,.075); --fill:rgba(255,255,255,.045); --fill2:rgba(255,255,255,.075);
   --highlight:rgba(255,255,255,.065);
@@ -388,7 +392,7 @@ button, input, textarea, select {
 @media (forced-colors:active){.tbl-fit[data-more-x]{-webkit-mask-image:none;mask-image:none}}
 .tbl{width:100%;border-collapse:separate;border-spacing:0;font-size:calc(12.5px * var(--text-scale))}
 .tbl th{font-size:var(--fs-meta);letter-spacing:.05em;text-transform:uppercase;font-weight:600;color:var(--muted);text-align:left;padding:0 10px;height:30px;border-bottom:1px solid var(--hair);white-space:nowrap;position:sticky;top:0;background:var(--cover);z-index:1}
-.tbl td{padding:0 10px;height:40px;border-bottom:1px solid var(--hair);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:260px}
+.tbl td{padding:0 10px;height:40px;border-bottom:1px solid var(--hair-0);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:260px}
 .tbl tr:last-child td{border-bottom-color:transparent}
 .tbl tr.sel td{background:var(--sel)}
 .tbl td>*{vertical-align:middle}
@@ -855,9 +859,9 @@ button, [role="button"], [role="tab"], [role="switch"], [role="menuitem"], .btn,
 /* ---------------------------------------------------------------- more contrast (macOS Increase contrast, Windows contrast themes)
    Hairlines and secondary text get darker (lighter in dark), the focus ring is the full accent. */
 @media (prefers-contrast: more) {
-  :root, .mini { --hair: rgba(0,0,0,.22); --hair2: rgba(0,0,0,.32); --hair3: rgba(0,0,0,.48); --muted: #3d3f48; --faint: #5a5c67; --focus-ring: var(--sys-accent);
+  :root, .mini { --hair: rgba(0,0,0,.22); --hair2: rgba(0,0,0,.32); --hair3: rgba(0,0,0,.48); --hair-0: var(--hair); --muted: #3d3f48; --faint: #5a5c67; --focus-ring: var(--sys-accent);
     --pill-shadow: 0 0 0 1px rgba(0,0,0,.45), inset 0 1px 0 var(--highlight); --card-shadow: 0 0 0 1px rgba(0,0,0,.3); --canvas-shadow: 0 0 0 1px rgba(0,0,0,.3); }
-  .dark, .mini.dark { --hair: rgba(255,255,255,.2); --hair2: rgba(255,255,255,.3); --hair3: rgba(255,255,255,.45); --muted: #c4c6ce; --faint: #a3a5ae; --focus-ring: var(--sys-accent);
+  .dark, .mini.dark { --hair: rgba(255,255,255,.2); --hair2: rgba(255,255,255,.3); --hair3: rgba(255,255,255,.45); --hair-0: var(--hair); --muted: #c4c6ce; --faint: #a3a5ae; --focus-ring: var(--sys-accent);
     --pill-shadow: 0 0 0 1px rgba(255,255,255,.4), inset 0 1px 0 var(--highlight); --card-shadow: 0 0 0 1px rgba(255,255,255,.28); --canvas-shadow: 0 0 0 1px rgba(255,255,255,.28); }
   .inp { box-shadow: 0 0 0 1px var(--hair3) !important; }
   :focus-visible { outline-width: 3px; }
@@ -865,9 +869,9 @@ button, [role="button"], [role="tab"], [role="switch"], [role="menuitem"], .btn,
 /* The same, chosen in Mini (html[data-contrast="more"], the shell's appearance.contrast) whatever the system says. CSS cannot
    put a media query and a selector in one list, so these repeat the block above declaration for declaration (tokens.test.ts
    checks they stay equal). Materials turn opaque with the reduced-transparency rule above. */
-:root[data-contrast="more"], :root[data-contrast="more"] .mini { --hair: rgba(0,0,0,.22); --hair2: rgba(0,0,0,.32); --hair3: rgba(0,0,0,.48); --muted: #3d3f48; --faint: #5a5c67; --focus-ring: var(--sys-accent);
+:root[data-contrast="more"], :root[data-contrast="more"] .mini { --hair: rgba(0,0,0,.22); --hair2: rgba(0,0,0,.32); --hair3: rgba(0,0,0,.48); --hair-0: var(--hair); --muted: #3d3f48; --faint: #5a5c67; --focus-ring: var(--sys-accent);
   --pill-shadow: 0 0 0 1px rgba(0,0,0,.45), inset 0 1px 0 var(--highlight); --card-shadow: 0 0 0 1px rgba(0,0,0,.3); --canvas-shadow: 0 0 0 1px rgba(0,0,0,.3); }
-:root[data-contrast="more"].dark, :root[data-contrast="more"] :is(.dark, .mini.dark) { --hair: rgba(255,255,255,.2); --hair2: rgba(255,255,255,.3); --hair3: rgba(255,255,255,.45); --muted: #c4c6ce; --faint: #a3a5ae; --focus-ring: var(--sys-accent);
+:root[data-contrast="more"].dark, :root[data-contrast="more"] :is(.dark, .mini.dark) { --hair: rgba(255,255,255,.2); --hair2: rgba(255,255,255,.3); --hair3: rgba(255,255,255,.45); --hair-0: var(--hair); --muted: #c4c6ce; --faint: #a3a5ae; --focus-ring: var(--sys-accent);
   --pill-shadow: 0 0 0 1px rgba(255,255,255,.4), inset 0 1px 0 var(--highlight); --card-shadow: 0 0 0 1px rgba(255,255,255,.28); --canvas-shadow: 0 0 0 1px rgba(255,255,255,.28); }
 :root[data-contrast="more"] .inp { box-shadow: 0 0 0 1px var(--hair3) !important; }
 :root[data-contrast="more"] :focus-visible { outline-width: 3px; }

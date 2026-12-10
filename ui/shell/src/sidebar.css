@@ -14,7 +14,7 @@
   --sb-fill: var(--hover, rgba(0, 0, 0, .045));
   --sb-fill2: color-mix(in srgb, var(--ink, #000) 7.5%, transparent);
   --sb-fill3: color-mix(in srgb, var(--ink, #000) 11%, transparent);
-  --sb-sep: var(--hair, rgba(0, 0, 0, .09));
+  --sb-sep: var(--hair-0, rgba(0, 0, 0, .05));
   /* Translucent frosted-glass selection pill: lifts gently above the sidebar plane instead of painting pitch black. */
   --sb-sel: var(--sel-strong, rgba(0, 0, 0, .08));
   --sb-selshadow: inset 0 0 0 1px var(--sel-strong-line, rgba(0, 0, 0, .11)), 0 1px 2px color-mix(in srgb, var(--ink, #000) 5%, transparent);
@@ -49,7 +49,7 @@
   --sb-fill: var(--hover, rgba(255, 255, 255, .055));
   --sb-fill2: color-mix(in srgb, var(--ink, #fff) 9%, transparent);
   --sb-fill3: color-mix(in srgb, var(--ink, #fff) 14%, transparent);
-  --sb-sep: var(--hair, rgba(255, 255, 255, .095));
+  --sb-sep: var(--hair-0, rgba(255, 255, 255, .06));
   --sb-ring: var(--side, #2a2a2f);
   --sb-bg: color-mix(in srgb, var(--side, #202025) 78%, transparent);
   --sb-sel: var(--sel-strong, rgba(255, 255, 255, .115));
