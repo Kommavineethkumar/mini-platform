@@ -149,6 +149,26 @@ describe("Baton in Notes", () => {
     expect(host.querySelector("[data-testid=baton-review]")).toBeNull();
   });
 
+  it.each(["Take all 2", "Drop all"])("requires a fresh bulk review when another Agent edit arrives before %s", async (action) => {
+    await agentWrites("Plan for Saturday\nmilk\neggs\nmint tea");
+    const old = button(action);
+    sdk.stored.value = { ...PLAN, text: "Plan for Saturday\nmilk\nfree-range eggs\nmint tea", editedBy: "agent", updatedAt: 6_000 };
+    await act(async () => {
+      for (const cb of sdk.listeners.get("storage.changed") ?? []) cb({ type: "storage.changed", at: 1, appId: "dev.mini.notes", workspace: "local:ws_1", key: "note:n_1" });
+      await Promise.resolve();
+      expect(said("baton-marker")).toBe("2 Agent edits waiting");
+      old.click();
+    });
+    await tick();
+    expect(textarea().value).toBe(PLAN.text);
+    expect(said("baton-marker")).toBe("3 Agent edits waiting");
+    const fresh = button(action === "Drop all" ? "Drop all" : "Take all 3");
+    await act(async () => fresh.click());
+    await tick();
+    expect(said("baton-marker")).toBeUndefined();
+    expect(textarea().value).toBe(action === "Drop all" ? PLAN.text : "Plan for Saturday\nmilk\nfree-range eggs\nmint tea");
+  });
+
   it("handed to the Agent, its edits go straight in; typing takes the pen back", async () => {
     await act(async () => { button("Hand to the Agent").click(); });
     await tick();
