@@ -9,7 +9,7 @@
 // run its tests and typecheck, build, pack with tools/pack-apps.mjs, `mini app install --yes`, then call its actions with
 // `mini call` and check the answers. It needs the repo's node_modules (run `pnpm install` once) and a built `mini`.
 import { spawn, spawnSync } from "node:child_process";
-import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -17,7 +17,10 @@ import { fileURLToPath } from "node:url";
 const here = dirname(fileURLToPath(import.meta.url));
 const root = resolve(here, "../..");
 const MINI = resolve(process.argv[2] ?? join(root, "target/debug/mini"));
-const scratch = resolve(process.env.DOCS_CHECK ?? "/tmp/docs-check");
+const scratchRaw = resolve(process.env.DOCS_CHECK ?? "/tmp/docs-check");
+// The tools run themselves only when started by their real path, and /tmp is a link on macOS, so resolve it first.
+mkdirSync(scratchRaw, { recursive: true });
+const scratch = realpathSync(scratchRaw);
 const profile = join(scratch, "verify-profile");
 const wsFolder = join(scratch, "verify-ws");
 
@@ -35,7 +38,7 @@ mkdirSync(join(scratch, "apps"), { recursive: true });
 for (const link of ["sdk", "ui", "node_modules"]) { const p = join(scratch, link); if (!existsSync(p)) symlinkSync(join(root, link), p); }
 for (const f of ["tsconfig.base.json", "package.json", "pnpm-workspace.yaml"]) cpSync(join(root, f), join(scratch, f));
 mkdirSync(join(scratch, "tools"), { recursive: true });
-for (const f of ["create-app.mjs", "pack-apps.mjs"]) cpSync(join(root, "tools", f), join(scratch, "tools", f));
+for (const f of ["create-app.mjs", "pack-apps.mjs", "listing.mjs"]) cpSync(join(root, "tools", f), join(scratch, "tools", f));
 cpSync(join(root, "tools/templates"), join(scratch, "tools/templates"), { recursive: true });
 rmSync(join(scratch, "packages"), { recursive: true, force: true });
 
@@ -48,6 +51,15 @@ function scaffold(name, id, title, overlay) {
   check(r.status === 0, `scaffold ${name} with create-app`, r.stderr);
   const dir = join(scratch, "apps", name);
   if (overlay) { rmSync(join(dir, "src"), { recursive: true, force: true }); rmSync(join(dir, "test"), { recursive: true, force: true }); cpSync(overlay, dir, { recursive: true }); }
+  // This workspace links the repo's sdk and kit from outside its own folder, which the Vite dev server refuses to read
+  // for DOM tests unless told otherwise. Only the scratch copy gets this config; the example itself is unchanged.
+  if (existsSync(join(dir, "vite.config.ts"))) {
+    writeFileSync(join(dir, "vitest.config.ts"), `import { defineConfig, mergeConfig } from "vite";
+import base from "./vite.config";
+
+export default defineConfig(async (env) => mergeConfig(typeof base === "function" ? await (base as any)(env) : (base as any), { server: { fs: { strict: false } } }));
+`);
+  }
   cpSync(donor, join(dir, "node_modules"), { recursive: true, verbatimSymlinks: true });
   rmSync(join(dir, "node_modules/.vite"), { recursive: true, force: true });
   rmSync(join(dir, "node_modules/.vite-temp"), { recursive: true, force: true });
@@ -60,7 +72,7 @@ function buildApp(name, dir) {
   r = sh(bin("tsc"), ["-p", "tsconfig.json", "--noEmit"], { cwd: dir });
   check(r.status === 0, `${name}: typecheck`, r.stdout.slice(-900));
   r = sh(bin("vite"), ["build"], { cwd: dir });
-  check(r.status === 0 && existsSync(join(dir, "dist/worker.js")), `${name}: vite build`, r.stderr.slice(-600) + r.stdout.slice(-300));
+  check(r.status === 0 && existsSync(join(dir, "dist/manifest.json")), `${name}: vite build`, r.stderr.slice(-600) + r.stdout.slice(-300));
   r = sh("node", [join(scratch, "tools/pack-apps.mjs"), "--apps", name, "--quiet"], { cwd: scratch });
   check(r.status === 0, `${name}: pack`, r.stderr);
 }
@@ -69,6 +81,7 @@ const apps = [
   ["hello", "dev.acme.hello", "Hello", null],
   ["water", "dev.acme.water", "Water", join(here, "water")],
   ["cap-tour", "dev.acme.cap-tour", "Capability Tour", join(here, "cap-tour")],
+  ["hello-panel", "dev.acme.hello-panel", "Hello Panel", join(here, "hello-panel")],
 ];
 for (const [name, id, title, overlay] of apps) buildApp(name, scaffold(name, id, title, overlay));
 
@@ -180,6 +193,22 @@ try {
   // an undeclared capability
   s = await api("POST", "/api/v1/cap/vault/list", {}, tok);
   check(s.status === 403 && s.json?.error?.code === "capability_not_declared", "an undeclared capability is capability_not_declared", s.text);
+
+  // ---- Hello Panel: the host runs the helper with the arguments the pane uses, and the authenticated proxy reaches it
+  const script = /HELPER_SCRIPT = `([\s\S]*?)`\.trim\(\)/.exec(readFileSync(join(here, "hello-panel/src/helperScript.ts"), "utf8"))?.[1]?.trim();
+  check(Boolean(script), "hello-panel: the helper script can be read from the example");
+  const panelTok = (await api("POST", "/api/v1/apps/dev.acme.hello-panel/token", {})).json?.token;
+  let svc = await api("POST", "/api/v1/cap/host.service/start", { id: "hello", command: "node", args: ["-e", script, "${port}"], readyTimeoutMs: 10000 }, panelTok);
+  const proxy = svc.json?.service?.proxy;
+  check(svc.status === 200 && typeof svc.json?.service?.port === "number" && proxy === "/api/v1/service/dev.acme.hello-panel/hello", "hello-panel: host.service start takes -e args, fills ${port} and returns the proxy path", svc.text);
+  if (proxy) {
+    const asked = await api("GET", proxy, undefined, panelTok);
+    check(asked.status === 200 && asked.json?.greeting === "Hello from a helper program", "hello-panel: the proxy returns the helper's JSON", asked.text);
+    const other = await api("GET", proxy, undefined, tok);
+    check(other.status >= 400, "hello-panel: another app's token is refused by the proxy", other.text.slice(0, 300));
+    svc = await api("POST", "/api/v1/cap/host.service/stop", { id: "hello" }, panelTok);
+    check(svc.status === 200 && svc.json?.stopped === true, "hello-panel: host.service stop", svc.text);
+  }
 } finally {
   host.kill("SIGTERM");
   await sleep(300);

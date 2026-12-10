@@ -129,6 +129,31 @@ describe("createHelper", () => {
     expect(h.wsUrl("/live", { k: 1 })).toBe("ws://host/api/v1/service/dev.acme.panel/dash/live?token=t&k=1");
   });
 
+  it("refuses a path that would leave the helper's proxy", async () => {
+    const f = fakeHost(() => RUNNING);
+    const h = createHelper(f.host, OPTIONS);
+    await h.start();
+    for (const bad of ["stats", "//other/x", "/../other", "/a/../../b", "/a/%2e%2e/b", "/a/%2E%2E", "/a\\b"]) {
+      await expect(h.fetch(bad)).rejects.toMatchObject({ code: "invalid_input" });
+      expect(() => h.wsUrl(bad)).toThrow(/helper path/);
+    }
+    expect(() => h.wsUrl("/live?x=1")).toThrow(/query/);
+    expect(f.fetched).toEqual([]);
+    await h.fetch("/stats?full=1");
+    await h.fetch("/a..b/c.d");
+    expect(f.fetched).toEqual(["/api/v1/service/dev.acme.panel/dash/stats?full=1", "/api/v1/service/dev.acme.panel/dash/a..b/c.d"]);
+  });
+
+  it("asks for the helper's root without the empty path the host does not route", async () => {
+    const f = fakeHost(() => RUNNING);
+    const h = createHelper(f.host, OPTIONS);
+    await h.start();
+    await h.fetch("/");
+    await h.fetch("/?full=1");
+    expect(f.fetched).toEqual(["/api/v1/service/dev.acme.panel/dash", "/api/v1/service/dev.acme.panel/dash?full=1"]);
+    expect(h.wsUrl("/")).toBe("ws://host/api/v1/service/dev.acme.panel/dash?token=t");
+  });
+
   it("stop goes back to idle, and dispose removes the exit listener and silences updates", async () => {
     const f = fakeHost(() => RUNNING);
     const h = createHelper(f.host, OPTIONS);

@@ -88,6 +88,24 @@ export function describeStartFailure(command: string, e: unknown): { message: st
   return { message: `${command} could not be started.`, logTail };
 }
 
+/** A path after the proxy prefix must stay under it: it starts with one "/", has no `..` segment (plain or percent-encoded)
+ *  and no backslash. `wsUrl` takes its query separately, so a `?` or `#` in its path is refused. */
+function checkProxyPath(path: string, allowQuery: boolean): void {
+  const bad = (why: string) => new MiniApiError("invalid_input", `The helper path "${path}" ${why}`);
+  if (typeof path !== "string" || !path.startsWith("/")) throw bad('must start with "/".');
+  if (path.startsWith("//")) throw bad('must not start with "//".');
+  const cut = path.search(/[?#]/);
+  if (cut >= 0 && !allowQuery) throw bad("must not carry a query; pass it as the query argument.");
+  const plain = cut >= 0 ? path.slice(0, cut) : path;
+  let decoded = plain;
+  try { decoded = decodeURIComponent(plain); } catch { throw bad("is not a valid path."); }
+  if (decoded.includes("\\") || decoded.split("/").includes("..")) throw bad('must not climb out of the helper with "..".');
+}
+
+/** The host routes `/service/{app}/{id}` and `/service/{app}/{id}/{path}` but not the empty path behind a trailing slash,
+ *  so a request for the helper's root goes to the proxy path itself. */
+const underProxy = (proxy: string, path: string): string => `${proxy}${path.replace(/^\/(?=$|[?#])/, "")}`;
+
 export function createHelper(host: HelperHost, options: HelperOptions): Helper {
   const { id, command } = options;
   let current: HelperState = { phase: "idle" };
@@ -166,11 +184,13 @@ export function createHelper(host: HelperHost, options: HelperOptions): Helper {
     }),
     fetch(path, init) {
       if (current.phase !== "ready") return Promise.reject(new MiniApiError("not_ready", `${command} is not running yet.`));
-      return host.hostFetch(`${current.proxy}${path}`, init);
+      try { checkProxyPath(path, true); } catch (e) { return Promise.reject(e); }
+      return host.hostFetch(underProxy(current.proxy, path), init);
     },
     wsUrl(path, query) {
       if (current.phase !== "ready") throw new MiniApiError("not_ready", `${command} is not running yet.`);
-      return host.wsUrl(`${current.proxy}${path}`, query);
+      checkProxyPath(path, false);
+      return host.wsUrl(underProxy(current.proxy, path), query);
     },
     dispose() {
       disposed = true;

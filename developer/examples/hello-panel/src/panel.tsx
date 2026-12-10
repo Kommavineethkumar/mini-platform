@@ -49,7 +49,12 @@ export function Panel({ host }: { host: HelperHost }) {
     return (
       <div class="mini-root" style={{ padding: 20, maxWidth: 480, display: "flex", flexDirection: "column", gap: 12 }}>
         <StatePanel kind="error" title="The helper did not start" message={state.message} action={{ label: "Restart", onClick: () => void helper.restart() }} focusAction />
-        {state.logTail && <section aria-label="What the helper printed"><pre tabIndex={0} style={{ margin: 0, padding: 10, overflow: "auto", maxHeight: 160, fontFamily: "var(--mono)", fontSize: 12, background: "var(--wash)", border: "1px solid var(--line)", borderRadius: "var(--r-md)", whiteSpace: "pre-wrap" }}>{state.logTail}</pre></section>}
+        {state.logTail && (
+          <section aria-label="What the helper printed">
+            {/* biome-ignore lint/a11y/noNoninteractiveTabindex: the log scrolls, so a keyboard user must be able to focus it to read the rest */}
+            <pre tabIndex={0} style={{ margin: 0, padding: 10, overflow: "auto", maxHeight: 160, fontFamily: "var(--mono)", fontSize: 12, background: "var(--wash)", border: "1px solid var(--line)", borderRadius: "var(--r-md)", whiteSpace: "pre-wrap" }}>{state.logTail}</pre>
+          </section>
+        )}
       </div>
     );
   }
