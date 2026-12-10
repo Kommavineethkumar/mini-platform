@@ -186,6 +186,20 @@ describe("clear a project profile", () => {
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 
+  it("retires the old Browser profile clear as soon as Cancel is clicked", async () => {
+    const onClose = vi.fn();
+    await show(h(ClearProfileDialog, { profileKey: "prj-acme", onClose }));
+    const cancel = button("Cancel"), stale = button("Clear profile");
+    await act(() => { cancel.click(); stale.click(); cancel.click(); });
+    expect(clearProfile).not.toHaveBeenCalled();
+    expect(onClose).toHaveBeenCalledTimes(1);
+    await show(null);
+    await show(h(ClearProfileDialog, { profileKey: "prj-acme", onClose }));
+    await act(async () => button("Clear profile").click());
+    expect(clearProfile).toHaveBeenCalledExactlyOnceWith("prj-acme", { remove: false });
+    expect(onClose).toHaveBeenCalledTimes(2);
+  });
+
   it("preserves the checked option and requires an explicit retry after refusal", async () => {
     clearProfile.mockRejectedValueOnce(new Error("Unavailable"));
     const onClose = vi.fn();
