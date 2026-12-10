@@ -4,12 +4,6 @@ import { act } from "preact/test-utils";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { FilesTree, treeEntries } from "../src/ui/FilesTree";
 
-/** The value, or a clear failure when the test setup did not produce it. */
-function must<T>(v: T | null | undefined, what: string): T {
-  if (v === null || v === undefined) throw new Error(`Expected ${what}`);
-  return v;
-}
-
 let root: HTMLElement;
 beforeEach(() => { root = document.createElement("div"); document.body.append(root); });
 afterEach(() => { render(null, root); root.remove(); });
@@ -45,12 +39,12 @@ describe("the inspector's Files tab", () => {
     await settle();
     expect(rows()).toEqual(["src", "README.md"]);
     expect(f.listed).toEqual([""]);
-    const folder = must(root.querySelector<HTMLButtonElement>('[aria-expanded="false"]'), "the closed folder");
+    const folder = (root.querySelector('[aria-expanded="false"]') as HTMLButtonElement);
     await act(() => { folder.click(); });
     await settle();
     expect(f.listed).toEqual(["", "src"]);
     expect(rows()).toEqual(["src", "main.ts", "README.md"]);
-    await act(() => { must([...root.querySelectorAll<HTMLButtonElement>(".ag-tree-file")].find((b) => b.textContent === "main.ts"), "the main.ts row").click(); });
+    await act(() => { [...root.querySelectorAll<HTMLButtonElement>(".ag-tree-file")].find((b) => b.textContent === "main.ts")?.click(); });
     expect(f.opened).toHaveLength(1);
     expect(f.opened[0]).toMatchObject({ view: "main", params: { path: "src/main.ts" } });
   });
@@ -59,8 +53,8 @@ describe("the inspector's Files tab", () => {
     const f = fake({});
     await act(() => { render(<FilesTree c={f.c} />, root); });
     await settle();
-    expect(root.querySelector('[role="alert"]')?.textContent).toContain("Not allowed here.");
-    await act(() => { must(root.querySelector<HTMLButtonElement>('[role="alert"] button'), "the Retry button").click(); });
+    expect((root.querySelector('[role="alert"]') as HTMLElement).textContent).toContain("Not allowed here.");
+    await act(() => { (root.querySelector('[role="alert"] button') as HTMLButtonElement).click(); });
     await settle();
     expect(f.listed).toEqual(["", ""]);
   });

@@ -1,4 +1,5 @@
 /// <reference types="node" />
+/// <reference types="vitest/config" />
 // `@mini/sdk/vite` — one-line Vite config for a mini app:
 //
 //   // vite.config.ts
@@ -12,6 +13,7 @@
 // Headless kinds (services, plugins, packs, extensions; docs/design/app-kinds.md) pass `headless: true`: there is no index.html, no
 // UI build, only the worker. Files under `static/` (skills/, extension/, artifacts) are copied into dist/ as they are, in any mode.
 import { copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import preact from "@preact/preset-vite";
@@ -271,6 +273,10 @@ function miniPackage(root: string, outDir: string, uiOutDir: string, isolated: b
 }
 
 /** Vite config for a mini app. */
+/** Vitest setup files every mini app's tests run with: a working `localStorage` on every Node version
+ *  (`@mini/types/testStorage.ts`). Resolved from here, so an app need not depend on `@mini/types` itself. */
+export const TEST_SETUP_FILES: string[] = [createRequire(import.meta.url).resolve("@mini/types/testStorage.ts")];
+
 export function defineMiniApp(opts: MiniAppOptions): UserConfig {
   const root = rootDir(opts.root);
   const packageDir = resolve(root, opts.packageDir ?? "dist");
@@ -283,6 +289,7 @@ export function defineMiniApp(opts: MiniAppOptions): UserConfig {
     const headless: UserConfig = {
       root, base: "./", plugins: [empty, pack],
       build: { outDir, emptyOutDir: false, write: false, rollupOptions: { input: "mini-headless:empty" } },
+      test: { setupFiles: TEST_SETUP_FILES },
     };
     return opts.vite ? mergeConfig(headless, opts.vite) : headless;
   }
@@ -293,6 +300,7 @@ export function defineMiniApp(opts: MiniAppOptions): UserConfig {
     resolve: { dedupe: ["preact", "preact/hooks", "@preact/signals"] },
     build: { outDir, emptyOutDir: true, target: "es2022", sourcemap: false, chunkSizeWarningLimit: 1600, assetsInlineLimit: 8192 },
     server: { host: "127.0.0.1" },
+    test: { setupFiles: TEST_SETUP_FILES },
   };
   return opts.vite ? mergeConfig(base, opts.vite) : base;
 }

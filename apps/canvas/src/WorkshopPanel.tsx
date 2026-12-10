@@ -62,13 +62,20 @@ function WorkshopPane(p: WorkshopProps) {
   const starting = useRef(false);
   const [waitingForStart, setWaitingForStart] = useState(false);
 
+  const closed = useRef(false);
+  const closeWorkshop = () => {
+    closed.current = true;
+    p.onClose();
+  };
+  const savingSession = useRef(false);
   /** Write my own workshop entry: a refusal is said, never swallowed. */
   const save = async (next: Session, what: string): Promise<boolean> => {
-    if (!room) return false;
+    if (!room || savingSession.current) return false;
+    savingSession.current = true;
     setProblem(null); setBusy(true);
     try { await room.update(sessionId(me.id), next); return true; }
     catch (e) { setProblem(isCollabPermissionError(e) ? `Your role on this board is view-only, so you cannot ${what}.` : `Could not ${what}: ${explain(e)}`); return false; }
-    finally { setBusy(false); }
+    finally { savingSession.current = false; setBusy(false); }
   };
   const start = async () => {
     if (starting.current || busy || readOnly || !starter || room?.status !== "live" || !startDraft.trim()) return;
@@ -93,7 +100,7 @@ function WorkshopPane(p: WorkshopProps) {
         <span class="chat-title">Workshop</span>
         <span class="group">
           {session && !waitingForStart && <Pill kind={session.stage === "published" ? "ok" : "progress"}>{STAGE_NAME[session.stage]}</Pill>}
-          <IconButton icon="x" label="Close workshop" onClick={p.onClose} />
+          <IconButton icon="x" label="Close workshop" onClick={closeWorkshop} />
         </span>
       </header>
       <ErrorNote error={p.error ?? problem} />
@@ -131,7 +138,7 @@ function WorkshopPane(p: WorkshopProps) {
               {facilitator && session.stage !== "published" && <Facilitate
                 key={JSON.stringify([room.scope.key, me.id, session.id, session.stage])}
                 session={session} busy={busy} entries={state.entries} room={room} me={me}
-                request={p.roomRequest} onProblem={setProblem}
+                request={p.roomRequest} onProblem={setProblem} isOpen={() => !closed.current}
                 onAdvance={() => {
                   const entries = room?.entries() ?? [];
                   const current = readSession(entries);
@@ -175,7 +182,7 @@ function Steps({ stage }: { stage: Session["stage"] }) {
 }
 
 function Facilitate(p: { session: Session; busy: boolean; entries: readonly Stored<unknown>[]; onAdvance(): void;
-  room: WorkshopRoom; me: Person; request?: PortalRequest; onProblem(message: string | null): void }) {
+  room: WorkshopRoom; me: Person; request?: PortalRequest; isOpen(): boolean; onProblem(message: string | null): void }) {
   const to = nextStage(p.session);
   const ideas = visibleIdeas(p.entries, p.session);
   const [checking, setChecking] = useState(false);
@@ -186,11 +193,12 @@ function Facilitate(p: { session: Session; busy: boolean; entries: readonly Stor
   latest.current = p;
   useEffect(() => () => { live.current = false; }, []);
   const close = async () => {
+    if (!p.isOpen()) return;
     const request = p.request;
     if (!request) { p.onAdvance(); return; }
     if (running.current) return;
     const room = p.room, me = p.me.id, workshop = p.session.id;
-    const current = () => live.current && latest.current.room === room && latest.current.me.id === me &&
+    const current = () => live.current && latest.current.isOpen() && latest.current.room === room && latest.current.me.id === me &&
       latest.current.session.id === workshop && canFacilitate(room, latest.current.session, latest.current.me);
     const held = () => hasPendingVoteEntries(p.session, room.entries());
     if (!verifyFirst && held()) { p.onProblem("Wait for Mini to confirm pending ideas or votes before closing."); return; }

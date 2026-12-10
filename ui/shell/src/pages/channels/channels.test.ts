@@ -1,0 +1,243 @@
+// @vitest-environment happy-dom
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { h, render } from "preact";
+import { act } from "preact/test-utils";
+import { api, HostError, type Channel } from "../../api/client";
+import { eventTaps } from "../../state/store";
+import { GROUPS, sectionOf } from "../settings";
+import { ChannelsPanel } from "./index";
+
+const TOKEN = "123456:AAH-secret-bot-token";
+const CODE = "MINI-7K3Q-9TWX";
+const telegram = (patch: Partial<Channel> = {}): Channel => ({ id: "telegram", name: "Telegram", state: "off", hasToken: false, enabled: false, accounts: [], ...patch });
+const ready = (patch: Partial<Channel> = {}) => telegram({ state: "on", hasToken: true, enabled: true, bot: { handle: "mini_owner_bot" }, ...patch });
+
+let root: HTMLDivElement;
+let channels: Channel[];
+const settle = async () => { await act(async () => { await new Promise((r) => setTimeout(r, 10)); }); };
+const mount = async () => { await act(() => render(h(ChannelsPanel, null), root)); await settle(); };
+const found = <T,>(el: T | null | undefined, what: string): T => { if (!el) throw new Error(`not on the page: ${what}`); return el; };
+const button = (label: string, scope: ParentNode = root) => found([...scope.querySelectorAll("button")].find((b) => b.textContent === label || b.getAttribute("aria-label") === label), label);
+const click = async (label: string, scope?: ParentNode) => { await act(() => button(label, scope).click()); await settle(); };
+const dialog = () => found(document.querySelector('[role="dialog"]'), "dialog");
+const field = (label: string) => found(document.getElementById(found([...root.querySelectorAll("label")].find((l) => l.textContent === label), label).htmlFor), label) as HTMLInputElement;
+const input = async (label: string, value: string) => { await act(() => { const el = field(label); el.value = value; el.dispatchEvent(new Event("input", { bubbles: true })); }); await settle(); };
+const changed = async () => { await act(() => { for (const tap of eventTaps) tap({ type: "channels.changed", at: Date.now() }); }); await settle(); };
+const only = () => found(channels[0], "the first channel");
+
+beforeEach(() => {
+  channels = [telegram()];
+  root = document.createElement("div"); document.body.appendChild(root);
+  vi.spyOn(api, "channels").mockImplementation(async () => ({ channels: structuredClone(channels) }));
+  vi.spyOn(api, "setChannel").mockImplementation(async (id, body) => {
+    const c = found(channels.find((x) => x.id === id), id);
+    if (body.token) Object.assign(c, { hasToken: true, enabled: true, state: "connecting", bot: { handle: "mini_owner_bot" } });
+    if (body.enabled !== undefined) Object.assign(c, { enabled: body.enabled, state: body.enabled ? "on" : "off" });
+    return structuredClone(c);
+  });
+  vi.spyOn(api, "removeChannel").mockImplementation(async (id) => { channels = channels.map((c) => (c.id === id ? telegram() : c)); return null; });
+  vi.spyOn(api, "pairChannel").mockImplementation(async () => ({ code: CODE, expiresAt: new Date(Date.now() + 9 * 60_000).toISOString() }));
+  vi.spyOn(api, "connectChannelAccount").mockImplementation(async (id, accountId) => {
+    for (const a of found(channels.find((x) => x.id === id), id).accounts) if (a.id === accountId) a.state = "connected";
+    return null;
+  });
+  vi.spyOn(api, "disconnectChannelAccount").mockImplementation(async (id, accountId) => {
+    const c = found(channels.find((x) => x.id === id), id);
+    c.accounts = c.accounts.filter((a) => a.id !== accountId);
+    return null;
+  });
+});
+afterEach(() => { render(null, root); root.remove(); vi.useRealTimers(); vi.restoreAllMocks(); });
+
+describe("Channels settings", () => {
+  it("is a Settings section next to Mini Relay", () => {
+    const system = found(GROUPS.find((g) => g.id === "system"), "System group").items.map((i) => i.value);
+    expect(system.indexOf("channels")).toBe(system.indexOf("relay") + 1);
+    expect(sectionOf("channels")).toBe("channels");
+    expect(sectionOf("telegram")).toBe("channels");
+  });
+
+  it("asks for a bot token when there is none, with the platform's own hint", async () => {
+    await mount();
+    expect(field("Bot token").type).toBe("password");
+    expect(root.textContent).toContain("Create a bot with @BotFather in Telegram and paste its token here");
+    expect(root.textContent).toContain("A chat is a remote, never a key: anything that sends, pays or deletes still opens Mini.");
+    expect(root.textContent).not.toContain("Pair an account");
+    expect(button("Save").disabled).toBe(true);
+  });
+
+  it("draws one card per channel and gives an unknown platform a neutral hint", async () => {
+    channels = [telegram(), telegram({ id: "signal", name: "Signal" })];
+    await mount();
+    expect(root.querySelectorAll('input[type="password"]').length).toBe(2);
+    expect(root.textContent).toContain("Paste the bot token for Signal here");
+    expect(root.textContent?.split("@BotFather").length).toBe(2);
+  });
+
+  it("saves the token, then forgets it: not in the field, not on the page", async () => {
+    await mount();
+    await input("Bot token", TOKEN);
+    await click("Save");
+    expect(api.setChannel).toHaveBeenCalledWith("telegram", { token: TOKEN });
+    expect(root.innerHTML).not.toContain(TOKEN);
+    expect(root.querySelector('input[type="password"]')).toBeNull();
+    expect(root.textContent).toContain("@mini_owner_bot");
+    expect(root.textContent).toContain("Connecting…");
+    expect(vi.mocked(api.channels).mock.calls.length).toBe(2);
+  });
+
+  it("forgets a token the host refused, and says why", async () => {
+    vi.mocked(api.setChannel).mockRejectedValue(new HostError(400, { code: "invalid_input", message: "Telegram did not accept this token." }));
+    await mount();
+    await input("Bot token", TOKEN);
+    await click("Save");
+    expect(root.textContent).toContain("Telegram did not accept this token.");
+    expect(field("Bot token").value).toBe("");
+    expect(root.innerHTML).not.toContain(TOKEN);
+  });
+
+  it("shows the bot's handle and each state, with the error text when there is one", async () => {
+    channels = [ready()];
+    await mount();
+    expect(root.textContent).toContain("@mini_owner_bot");
+    const state = () => found(root.querySelector('[role="status"]'), "state").textContent;
+    expect(state()).toBe("On");
+    channels = [ready({ state: "off", enabled: false })]; await changed();
+    expect(state()).toBe("Off");
+    channels = [ready({ state: "connecting" })]; await changed();
+    expect(state()).toBe("Connecting…");
+    channels = [ready({ state: "error", error: "Telegram no longer accepts this bot token." })]; await changed();
+    expect(state()).toBe("Error");
+    expect(found(root.querySelector('[role="alert"]'), "alert").textContent).toContain("Telegram no longer accepts this bot token.");
+  });
+
+  it("turns a channel off and on with its switch", async () => {
+    channels = [ready()];
+    await mount();
+    expect(button("Telegram").getAttribute("aria-checked")).toBe("true");
+    await click("Telegram");
+    expect(api.setChannel).toHaveBeenLastCalledWith("telegram", { enabled: false });
+    expect(button("Telegram").getAttribute("aria-checked")).toBe("false");
+    await click("Telegram");
+    expect(api.setChannel).toHaveBeenLastCalledWith("telegram", { enabled: true });
+    expect(button("Telegram").getAttribute("aria-checked")).toBe("true");
+  });
+
+  it("removes a channel only after confirmation", async () => {
+    channels = [ready()];
+    await mount();
+    await click("Remove");
+    await click("Cancel", dialog());
+    expect(api.removeChannel).not.toHaveBeenCalled();
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+    await click("Remove");
+    await click("Remove Telegram", dialog());
+    expect(api.removeChannel).toHaveBeenCalledWith("telegram");
+    expect(field("Bot token").value).toBe("");
+  });
+
+  it("shows a pairing code with its expiry, and drops it once a pending account appears", async () => {
+    channels = [ready()];
+    await mount();
+    await click("Pair an account");
+    expect(api.pairChannel).toHaveBeenCalledWith("telegram");
+    expect(root.textContent).toContain(CODE);
+    expect(root.textContent).toContain("Send this code to your bot in Telegram. It works once, for 9 minutes.");
+    expect(root.textContent).toContain("Expires in 9 minutes");
+    // An unrelated change keeps the code; it is nowhere but this page.
+    await changed();
+    expect(root.textContent).toContain(CODE);
+    only().accounts = [{ id: "a1", handle: "vinny", name: "Vinny", state: "pending", since: new Date().toISOString() }];
+    await changed();
+    expect(root.textContent).not.toContain(CODE);
+    expect(root.textContent).toContain("Vinny");
+    expect(button("Connect")).toBeTruthy();
+    expect(button("Don't connect")).toBeTruthy();
+  });
+
+  it("drops the pairing code when it expires", async () => {
+    channels = [ready()];
+    vi.mocked(api.pairChannel).mockImplementation(async () => ({ code: CODE, expiresAt: new Date(Date.now() + 40).toISOString() }));
+    await mount();
+    await click("Pair an account");
+    expect(root.textContent).toContain(CODE);
+    await act(async () => { await new Promise((r) => setTimeout(r, 80)); });
+    expect(root.textContent).not.toContain(CODE);
+  });
+
+  it("connects or declines a pending account", async () => {
+    channels = [ready({ accounts: [{ id: "a1", handle: "vinny", state: "pending", since: new Date().toISOString() }] })];
+    await mount();
+    await click("Connect");
+    expect(api.connectChannelAccount).toHaveBeenCalledWith("telegram", "a1");
+    expect(button("Disconnect")).toBeTruthy();
+    only().accounts = [{ id: "a2", handle: "stranger", state: "pending", since: new Date().toISOString() }];
+    await changed();
+    await click("Don't connect");
+    expect(api.disconnectChannelAccount).toHaveBeenCalledWith("telegram", "a2");
+    expect(root.textContent).not.toContain("@stranger");
+  });
+
+  it("disconnects a connected account", async () => {
+    channels = [ready({ accounts: [{ id: "a1", handle: "vinny", state: "connected", since: new Date().toISOString() }] })];
+    await mount();
+    expect(root.textContent).toContain("@vinny");
+    await click("Disconnect");
+    expect(api.disconnectChannelAccount).toHaveBeenCalledWith("telegram", "a1");
+    expect(root.textContent).not.toContain("@vinny");
+  });
+
+  it("refetches when the host says channels changed, and ignores other events", async () => {
+    await mount();
+    expect(api.channels).toHaveBeenCalledTimes(1);
+    await act(() => { for (const tap of eventTaps) tap({ type: "apps.changed", at: Date.now() }); }); await settle();
+    expect(api.channels).toHaveBeenCalledTimes(1);
+    channels = [ready()];
+    await changed();
+    expect(api.channels).toHaveBeenCalledTimes(2);
+    expect(root.textContent).toContain("@mini_owner_bot");
+  });
+
+  it("says so when the host offers no channels", async () => {
+    channels = [];
+    await mount();
+    expect(root.textContent).toContain("No channels are available on this Mini.");
+  });
+
+  it("shows a failed load with a way to retry, and a failed action beside its card", async () => {
+    vi.mocked(api.channels).mockRejectedValueOnce(new HostError(500, { code: "internal", message: "The host could not read channels." }));
+    await mount();
+    expect(root.textContent).toContain("Channels are unavailable");
+    channels = [ready()];
+    await click("Try again");
+    expect(root.textContent).toContain("@mini_owner_bot");
+    vi.mocked(api.pairChannel).mockRejectedValue(new HostError(409, { code: "conflict", message: "This channel already has five accounts." }));
+    await click("Pair an account");
+    expect(root.textContent).toContain("This channel already has five accounts.");
+  });
+
+  it("shows every account's numeric id, and tells the owner to check a pending one against the chat", async () => {
+    // Both chose the owner's name; only the id tells them apart.
+    channels = [ready({ accounts: [
+      { id: "123456789", handle: "vinny", name: "Vinny", state: "pending", since: new Date().toISOString() },
+      { id: "987654321", name: "Vinny", state: "connected", since: new Date().toISOString() },
+    ] })];
+    await mount();
+    expect(root.textContent).toContain("Telegram ID 123456789");
+    expect(root.textContent).toContain("Telegram ID 987654321");
+    expect(root.textContent).toContain("Connect it only if this account is yours: its Telegram ID must match the one your bot sent you in the chat.");
+  });
+
+  it("takes a new token when the saved one stopped working, and only then", async () => {
+    channels = [ready()];
+    await mount();
+    expect(() => field("Bot token")).toThrow();
+    only().state = "error"; only().error = "Telegram rejected the bot token. Paste a new one in Settings."; await changed();
+    expect(button("Save").disabled).toBe(true);
+    await input("Bot token", `  ${TOKEN} `);
+    await click("Save");
+    expect(api.setChannel).toHaveBeenCalledWith("telegram", { token: TOKEN });
+    expect(root.innerHTML).not.toContain(TOKEN);
+    expect(() => field("Bot token")).toThrow();
+  });
+});

@@ -14,12 +14,6 @@ import { Panel } from "../src/ui/Panel";
 import { Queue, chatMarkdown, mentionItems } from "../src/ui/parts";
 import { Tasks } from "../src/ui/Tasks";
 
-/** The value, or a clear failure when the test setup did not produce it. */
-function must<T>(v: T | null | undefined, what: string): T {
-  if (v === null || v === undefined) throw new Error(`Expected ${what}`);
-  return v;
-}
-
 function stub() {
   const data = new Map<string, unknown>();
   const listeners = new Map<string, Set<(v: any) => void>>();
@@ -574,7 +568,7 @@ describe("6 · Inspector", () => {
   it("Context: where the tokens go, pinned context and permission rules, each editable", async () => {
     const { c } = await openOn();
     await click(tab("Context"));
-    const body = pane().querySelector<HTMLElement>(".ag-inspector-body")!;
+    const body = (pane().querySelector(".ag-inspector-body") as HTMLElement);
     expect(body.querySelector(".ag-ctx-breakdown")!.textContent).toContain("1.0K of 10K tokens (10%)");
     expect(body.querySelector(".ag-ctx-bar")!.getAttribute("aria-label")).toBe("Instructions 10%, Tools 20%, Memory 5%, Pinned 5%, Messages 50%, Tool results 10%");
     expect([...body.querySelectorAll(".ag-ctx-legend li")].map((li) => li.getAttribute("data-part"))).toEqual(["system", "tools", "memory", "pinned", "history", "toolResults"]);
@@ -589,11 +583,11 @@ describe("6 · Inspector", () => {
     await settle(30);
     expect(c.state.conv?.pinnedContext?.map((p) => p.label)).toEqual(["Budget is 40k"]);
     expect(body.querySelector(".ag-rule-list")!.textContent).toContain("mail.send.v1");
-    const decision = byLabel<HTMLSelectElement>("Decision", body)!;
+    const decision = byLabel<HTMLSelectElement>("Decision", body) as HTMLSelectElement;
     await act(() => { decision.value = "allow"; decision.dispatchEvent(new Event("change", { bubbles: true })); });
-    const pattern = byLabel<HTMLInputElement>("Action pattern", body)!;
+    const pattern = byLabel<HTMLInputElement>("Action pattern", body) as HTMLInputElement;
     await type(pattern, "notes.*");
-    await act(async () => { pattern.form!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); await new Promise((r) => setTimeout(r, 30)); });
+    await act(async () => { pattern.form?.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); await new Promise((r) => setTimeout(r, 30)); });
     expect(c.state.conv?.permissionRules?.map((r) => `${r.decision} ${r.actionPattern} ${r.scope}`)).toEqual(["deny mail.send.v1 chat", "allow notes.* chat"]);
     await click(byLabel("Remove rule deny mail.send.v1", body));
     await settle(30);
@@ -603,19 +597,19 @@ describe("6 · Inspector", () => {
   it("Context: a rule for every chat in the workspace is kept apart from the chat's own, saved, and removable", async () => {
     const { c } = await openOn();
     await click(tab("Context"));
-    const body = must(pane().querySelector<HTMLElement>(".ag-inspector-body"), "the inspector body");
+    const body = (pane().querySelector(".ag-inspector-body") as HTMLElement);
     expect(body.querySelector('[aria-label="Workspace permission rules"]')).toBeNull();
-    const where = must(byLabel<HTMLSelectElement>("Applies to", body), "Applies to");
+    const where = byLabel<HTMLSelectElement>("Applies to", body) as HTMLSelectElement;
     expect([...where.options].map((o) => o.textContent)).toEqual(["This chat", "Every chat"]);
     await act(() => { where.value = "workspace"; where.dispatchEvent(new Event("change", { bubbles: true })); });
-    const decision = must(byLabel<HTMLSelectElement>("Decision", body), "Decision");
+    const decision = byLabel<HTMLSelectElement>("Decision", body) as HTMLSelectElement;
     await act(() => { decision.value = "deny"; decision.dispatchEvent(new Event("change", { bubbles: true })); });
-    const pattern = must(byLabel<HTMLInputElement>("Action pattern", body), "Action pattern");
+    const pattern = byLabel<HTMLInputElement>("Action pattern", body) as HTMLInputElement;
     await type(pattern, "files.delete.*");
-    await act(async () => { must(pattern.form, "the rule form").dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); await new Promise((r) => setTimeout(r, 30)); });
+    await act(async () => { pattern.form?.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); await new Promise((r) => setTimeout(r, 30)); });
     expect(c.state.workspaceRules?.map((r) => `${r.decision} ${r.actionPattern} ${r.scope}`)).toEqual(["deny files.delete.* workspace"]);
     expect(c.state.conv?.permissionRules?.map((r) => r.actionPattern)).toEqual(["mail.send.v1"]);
-    expect(body.querySelector('[aria-label="Workspace permission rules"]')?.textContent).toContain("files.delete.*");
+    expect((body.querySelector('[aria-label="Workspace permission rules"]') as HTMLElement).textContent).toContain("files.delete.*");
     c.set({ workspaceRules: undefined });
     await act(async () => { await c.refreshWorkspaceRules(); });
     expect(c.state.workspaceRules?.map((r) => r.actionPattern)).toEqual(["files.delete.*"]);

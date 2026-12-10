@@ -13,12 +13,6 @@ import { Composer } from "../src/ui/parts";
 import { AFTERWORD_MS } from "../src/ui/Shades";
 import { afterword, dictationError, elapsed, nowLine, recognitionCtor, runningPlaceholder, shadesOn, stepName, withDictation } from "../src/ui/shadesModel";
 
-/** The value, or a clear failure when the test setup did not produce it. */
-function must<T>(v: T | null | undefined, what: string): T {
-  if (v === null || v === undefined) throw new Error(`Expected ${what}`);
-  return v;
-}
-
 const step = (o: Partial<Step> & { id: string }): Step => ({ kind: "tool", title: "Working", status: "ok", startedAt: 1_000, ...o } as Step);
 const run = (steps: Step[], o: Partial<Run> = {}): Run => ({ id: "r1", conversationId: "a", title: "t", prompt: "p", status: "running", startedAt: 500, mode: "ask", research: false, maxSteps: 25, steps, segments: [], tokens: {}, ...o } as unknown as Run);
 
@@ -222,8 +216,8 @@ describe("Shades in the composer", () => {
       expect(root.querySelector(".ag-shade-now")).toBeNull();
       await act(() => { (root.querySelector('[aria-label="Dictate"]') as HTMLButtonElement).click(); });
       expect(root.querySelector(".ag-shade-listen")).not.toBeNull();
-      await act(() => { must(FakeRecognition.last, "the recognition").say("hello"); });
-      expect(root.querySelector("textarea")?.value).toBe("hello");
+      await act(() => { FakeRecognition.last?.say("hello"); });
+      expect((root.querySelector("textarea") as HTMLTextAreaElement).value).toBe("hello");
     } finally {
       await act(() => { applyLook({}); });
     }

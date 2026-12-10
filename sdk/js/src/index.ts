@@ -54,6 +54,8 @@ export { createLayoutEditRuntime, connectLayoutEdit, layoutEditKey, LAYOUT_EDIT_
 export type { LayoutEditRuntime, LayoutEditRuntimeOptions, LayoutEditTransport, LayoutEditConnection } from "./layoutEdit";
 export { makeMessages, isRetryable as isRetryableMessageError, MESSAGES_QUEUE_KEY } from "./messages";
 export type { MiniMessages, MessagesHost, MessagesTarget, ConversationHandle, SendInput, MailInput, CreateConversationInput, MessageSendFailure, MessageSendReceipt, QueuedSend } from "./messages";
+export { makeChannels } from "./channels";
+export type { MiniChannels, ChannelsHost, Channel, ChannelAccount } from "./channels";
 
 /** The singleton for the current page. `await mini.ready()` first. */
 export const mini = /*#__PURE__*/ withLifecycle(/*#__PURE__*/ createMini());

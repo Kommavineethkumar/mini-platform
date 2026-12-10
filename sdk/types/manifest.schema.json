@@ -227,7 +227,9 @@
               "host.service",
               "host.metrics",
               "system.read",
-              "collab.messages"
+              "collab.messages",
+              "channels.read",
+              "channels.send"
             ]
           },
           "reason": {
