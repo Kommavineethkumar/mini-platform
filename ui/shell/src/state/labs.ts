@@ -898,8 +898,8 @@ export const LABS: readonly Lab[] = [
   {
     id: "desktab",
     name: "Tab for the desk",
-    sentence: "When you have just done the same move twice, like running the same command with the next row, or opening the next page of a list in the same pane, Mini shows the third one as a faint ghost where it would land. Tab does exactly one more, visibly, and stops; Esc ignores it. It only repeats what you did yourself, in panes still on the desk, and never sends, deletes, posts or approves anything. Nothing is kept after the window closes.",
-    where: "A ghost over the pane it would land in; the command bar: \"Finish the repeated move\"",
+    sentence: "When you have just done the same move twice, like running the same command or top-bar button with the next row, letter or weekday, or opening the next page of a list in the same pane, Mini shows the third one as a faint ghost where it would land. Tab does exactly one more, visibly, and stops; Esc ignores it. Right after, Undo (or ⌘Z) takes that move back when every step of it can be, like closing the page it opened. It only repeats what you did yourself, in panes still on the desk, and never sends, deletes, posts or approves anything. Nothing is kept after the window closes.",
+    where: "A ghost over the pane it would land in; the command bar: \"Finish the repeated move\", and \"Undo the repeated move\" right after",
     switch: { kind: "core", key: "labs.desktab" },
   },
   // Frontier hub: Standing in the Commons (frontier.html#standing-room), its flat fallback, which the hub's "Bets worth placing"

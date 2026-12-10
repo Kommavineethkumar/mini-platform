@@ -6,10 +6,14 @@
 // Tab and Esc are taken only while a ghost shows, only without modifiers, and never while the command bar or a dialog is open or a
 // text field has the keyboard. Keys pressed inside an app's pane stay with the app (the shell never sees them), so then the ghost
 // says to use its buttons, which the command bar also lists.
+//
+// Right after a move, the Done line offers Undo only when every step of it has a reverse the shell knows (state/deskTabUndo.ts);
+// ⌘Z (Ctrl+Z elsewhere) does the same while it shows, under the same key rules. Otherwise it says the move can't be undone.
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
-import { Button } from "@mini/kit";
+import { Button, isApplePlatform } from "@mini/kit";
 import { stepWords } from "../state/deskTab";
-import { deskTabBusy, deskTabDone, deskTabNext, deskTabProblem, finishDeskTab, ignoreDeskTab } from "../state/deskTabStore";
+import { deskTabBusy, deskTabDone, deskTabNext, deskTabProblem, deskTabUndo, deskTabUndone, finishDeskTab, ignoreDeskTab, undoDeskTab } from "../state/deskTabStore";
+import { undoWords } from "../state/deskTabUndo";
 import { LIFTABLE_REASONS, desktopHeld, lifted, liftsAtRest, occlude, occluded, snapshots, unliftableHeld } from "../state/occlusion";
 import { overlapsAny, seamHoldWanted, type Box } from "../state/seamsOcclusion";
 import { isRuntimeWindow, paletteOpen } from "../state/store";
@@ -28,6 +32,21 @@ export function deskTabKey(
   return null;
 }
 
+/**
+ * ⌘Z (Ctrl+Z elsewhere) means Undo for the Done line only when it offers Undo and the keyboard is not in a field, a pane, the
+ * command bar or a dialog (`blocked`): there ⌘Z is theirs. Pure, for tests.
+ */
+export function deskTabUndoKey(
+  e: Pick<KeyboardEvent, "key" | "repeat" | "altKey" | "ctrlKey" | "metaKey" | "shiftKey" | "isComposing" | "defaultPrevented">,
+  mac: boolean,
+  offered: boolean,
+  blocked: boolean,
+): boolean {
+  if (!offered || blocked || e.defaultPrevented || e.isComposing || e.repeat || e.altKey || e.shiftKey) return false;
+  if (e.key.toLowerCase() !== "z") return false;
+  return mac ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey;
+}
+
 /** Where the keyboard is: in a pane (an app frame has it, so Tab and Esc go to the app), or in the shell. */
 const keyboardInPane = (): boolean => typeof document !== "undefined" && document.activeElement?.tagName === "IFRAME";
 
@@ -44,6 +63,7 @@ export function keysBlocked(key: string): boolean {
   const a = document.activeElement as HTMLElement | null;
   if (!a) return false;
   if (a.closest(".desktab")) return key === "Tab";
+  if (a.closest("[contenteditable]:not([contenteditable='false'])")) return true;
   return a.tagName === "IFRAME" || a.tagName === "INPUT" || a.tagName === "TEXTAREA" || a.tagName === "SELECT" || a.isContentEditable;
 }
 
@@ -76,6 +96,7 @@ function useDeskTabHold(overPage: boolean): boolean {
 }
 
 let lastPane: string | null = null;
+const MAC = isApplePlatform();
 
 export function DeskTabMount() {
   if (isRuntimeWindow) return null;
@@ -112,11 +133,17 @@ function DeskTabGhost() {
     };
   }, []);
 
-  // Tab and Esc, while a ghost shows. Tab must come up before another Tab counts.
+  // Tab and Esc, while a ghost shows (Tab must come up before another Tab counts), and ⌘Z while the Done line offers Undo.
   useEffect(() => {
     let armed = true;
     const down = (e: KeyboardEvent) => {
       const blocked = keysBlocked(e.key);
+      if (deskTabUndoKey(e, MAC, !!deskTabDone.peek() && !!deskTabUndo.peek()?.ok && !deskTabBusy.peek(), blocked)) {
+        e.preventDefault();
+        e.stopPropagation();
+        void undoDeskTab();
+        return;
+      }
       // A Tab still held from the press that finished, or pressed while the move runs, is that same press: it runs nothing more
       // and does not walk the focus away either.
       if (e.key === "Tab" && !blocked && !(e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) && ((e.repeat && !armed) || deskTabBusy.peek())) {
@@ -167,11 +194,20 @@ function DeskTabGhost() {
   const cls = `desktab${box ? "" : " desktab-float"}`;
 
   if (!next) {
-    // The store says both aloud itself (state/deskTabStore.ts), so neither is a live region here.
+    // The store says these aloud itself (state/deskTabStore.ts), so none is a live region here.
+    const undo = deskTabUndo.value;
+    const undone = deskTabUndone.value;
     return (
       <div class={cls} style={style} data-done={done ? "" : undefined} data-stopped={done ? undefined : ""} ref={ref as never}>
         <p class="desktab-label">Tab for the desk</p>
-        {done ? <p class="desktab-done">Done: {done}</p> : <p class="desktab-problem">{problem}</p>}
+        {done ? <p class="desktab-done">{undone ? "Undone" : "Done"}: {done}</p> : <p class="desktab-problem">{problem}</p>}
+        {done && !undone && undo?.ok && (
+          <div class="desktab-acts">
+            <Button size="sm" kind="ghost" disabled={busy} title={`${undoWords(undo)} (${MAC ? "⌘Z" : "Ctrl+Z"})`} onClick={() => { void undoDeskTab(); }}>Undo</Button>
+            <span class="desktab-hint">{busy ? "Undoing…" : `${undoWords(undo)}. ${MAC ? "⌘Z" : "Ctrl+Z"} works too.`}</span>
+          </div>
+        )}
+        {done && !undone && undo && !undo.ok && <p class="desktab-note">It can't be undone: {undo.why}.</p>}
       </div>
     );
   }
