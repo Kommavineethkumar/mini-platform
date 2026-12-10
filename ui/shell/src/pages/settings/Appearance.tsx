@@ -1,14 +1,15 @@
 // Appearance: look (and, with the Materials lab, the Material tray), theme, motion, text size (in Accessibility under labs.a11ypreview), the sidebar (layout, colour, transparency, hover, detached windows) and the top bar's island.
 // Split out of General so each page holds one kind of thing; every row has an id that Settings search jumps to.
 import { useEffect, useMemo, useState } from "preact/hooks";
-import { Button, ErrorNote, fontOptions, formatShortcut, getTextFont, getTextSize, onMotion, onTextFont, onTextSize, reducedMotion, Segmented, Select, setMotion, setTextFont, setTextSize, TEXT_SIZES, type MotionPref, type TextFont, type TextSize, Range } from "@mini/kit";
+import { Button, Checkbox, ErrorNote, fontOptions, formatShortcut, getTextFont, getTextSize, onMotion, onTextFont, onTextSize, reducedMotion, Segmented, Select, setMotion, setTextFont, setTextSize, TEXT_SIZES, type MotionPref, type TextFont, type TextSize, Range } from "@mini/kit";
 import { apps as installedApps, motionPref, themePref, type ThemePref } from "../../state";
 import { switchTheme } from "../../state/themeWipeShell";
 import { reduceTransparency } from "../../state/glass";
 import { chooseIsland } from "../../state/islandChoice";
 import { presenter } from "../../state/islandWire";
 import { sidebarCollapsed, sidebarHidden, sidebarHoverReveal, sidebarTint, setSidebarTint, sidebarTransparency, setSidebarTransparency } from "../../state/store";
-import { detachedSidebarScope, setDetachedSidebarScope, setSidebarLayout, sidebarLayout, type DetachedSidebarScope } from "../../state/sidebar";
+import { detachedSidebarScope, resetRowShow, rowShow, setDetachedSidebarScope, setRowShow, setSidebarLayout, sidebarLayout, type DetachedSidebarScope } from "../../state/sidebar";
+import { DEFAULT_ROW_SHOW, ROW_PROPS, sameRowShow } from "../../state/rowFacts";
 import { LAYOUTS, type SidebarLayout } from "../../state/sidebarModel";
 import type { PageProps } from "../common/shell";
 import { useCoreSettings } from "./core";
@@ -37,6 +38,17 @@ export function MaterialSetting() {
     <Setting id="material" title="Material" sub="Paper, slate or linen for Mini's sidebar, top band and pane heads, in every window. Apps keep their own colours."
       help={`Each material has a light and a dark face, and Theme picks which. Theme from a photo is read on this device and never uploaded; only the colours taken from it are kept, once every text on them passes a contrast check. Also in the Look panel (${formatShortcut("Mod+Shift+L")}).`}
       control={<div class="mt-set"><MaterialTray place="settings" /></div>} />
+  );
+}
+
+/** Row details: one box per property a sidebar row may draw (state/rowFacts.ts), and a way back to the defaults once one differs. */
+function RowDetails() {
+  const show = rowShow.value;
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-2)", alignItems: "flex-start" }}>
+      {ROW_PROPS.map((p) => <Checkbox key={p.id} label={p.label} sub={p.hint} checked={show[p.id]} onChange={(on) => setRowShow(p.id, on)} />)}
+      {!sameRowShow(show, DEFAULT_ROW_SHOW) && <Button onClick={resetRowShow}>Reset</Button>}
+    </div>
   );
 }
 
@@ -130,6 +142,9 @@ export function Appearance(props: PageProps) {
           control={<Range ariaLabel="Sidebar transparency" min={0} max={100} step={1} value={transparency} onInput={setSidebarTransparency} format={(v) => `${v}%`} />} />}
         <Setting id="detached-sidebar" title="Detached window sidebar" sub="What a detached window's sidebar shows."
           control={<Segmented<DetachedSidebarScope> label="Detached window sidebar" value={detachedSidebarScope.value} onChange={setDetachedSidebarScope} items={[{ value: "app", label: "Current app only" }, { value: "workspace", label: "Full workspace" }]} />} />
+        <Setting id="sidebar-rows" title="Row details" sub="What each sidebar row shows."
+          help="Applies to the rows of every sidebar layout and to the collapsed rail. A page asking for permission always shows."
+          control={<RowDetails />} />
       </SettingGroup>
       <SettingGroup title="Top bar" id={topBar ? undefined : "island"} sub={topBar ? undefined : NO_TOP_BAR_NOTE}>
         {topBar && <Setting id="island" title="Top-bar island" sub={island.text}
