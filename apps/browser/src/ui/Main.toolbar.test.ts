@@ -326,3 +326,31 @@ it("rejects a hosted address command from a previous tab, even if both tabs are 
   expect(await call("toolbar.commit", { ...request, text: "https://fixture.example/chosen", tabId: second })).toEqual({ ok: true });
   expect(tabs.value.tabs.find(tab => tab.id === second)?.url).toBe("https://fixture.example/chosen");
 });
+
+it("does not redirect an accepted hosted address command after its local lookup waits across a tab switch", async () => {
+  const bar = await import("../lookAgainBar");
+  await call("toolbar.item", { id: "menu:newTab" });
+  const first = must(tabs.value.activeId);
+  const original = bar.bandRowChanges;
+  let finish!: (rows: Awaited<ReturnType<typeof original>>) => void;
+  const lookup = vi.spyOn(bar, "bandRowChanges").mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+  try {
+    const commit = must(handlers.get("toolbar.commit"));
+    const abandoned = "https://fixture.example/from-first";
+    let command: Promise<unknown> | undefined;
+    await act(() => {
+      command = commit({ text: abandoned, row: { kind: "url", url: abandoned }, tabId: first });
+    });
+    expect(finish).toBeTypeOf("function");
+    await call("toolbar.item", { id: "menu:newTab" });
+    const second = must(tabs.value.activeId);
+    expect(second).not.toBe(first);
+    const before = tabs.value.tabs.map(tab => [tab.id, tab.url]);
+    await act(async () => { finish(new Map()); await command; });
+    expect(tabs.value.activeId).toBe(second);
+    expect(tabs.value.tabs.map(tab => [tab.id, tab.url])).toEqual(before);
+    const chosen = "https://fixture.example/from-second";
+    await call("toolbar.commit", { text: chosen, row: { kind: "url", url: chosen }, tabId: second });
+    expect(tabs.value.tabs.find(tab => tab.id === second)?.url).toBe(chosen);
+  } finally { lookup.mockRestore(); }
+});
