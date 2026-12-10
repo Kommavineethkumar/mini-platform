@@ -472,11 +472,13 @@ select.inp { cursor: default; }
 /* Drag and drop (I13). One accent-derived family for "a drop lands here": a resting hint on every place that can take the
    drag, the fill of the one under the pointer, and its edge. They are mixed from --sys-accent (not a fixed blue), so they
    follow the user's accent. The fill stays at the 14% tint accent text is verified on (shell state/accentText.ts), so ink
-   and accent text keep AA on it. Hover and selection stay on the neutral --hover and --sel: those are not accent-tinted. */
+   and accent text keep AA on it. Hover and selection stay on the neutral --hover and --sel: those are not accent-tinted.
+   The edge is held at 85% so a 1.5px ring stays near the 3:1 non-text contrast (WCAG 1.4.11) on a light ground. These resolve
+   --sys-accent on :root, so they follow the user's system accent, not an accent set on a descendant element. */
 :root, .dark {
   --a-drop-rest: color-mix(in srgb, var(--sys-accent) 6%, transparent);
   --a-drop: color-mix(in srgb, var(--sys-accent) 14%, transparent);
-  --a-drop-edge: color-mix(in srgb, var(--sys-accent) 55%, transparent);
+  --a-drop-edge: color-mix(in srgb, var(--sys-accent) 85%, transparent);
 }
 /* Accent as text, and text on the accent (D-07, D-15; WCAG 1.4.3). The accent is chosen as a fill and a mark (3:1), so it
    is not text-safe on its own: dark accents measure 3.99-4.34:1 on the dark grounds, and white on the system blue is 4.03:1.

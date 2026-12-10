@@ -25,6 +25,10 @@ describe("drop tokens", () => {
     expect(mixPercent("--a-drop")).toBeLessThan(mixPercent("--a-drop-edge"));
   });
 
+  it("keep the edge strong enough to read as a boundary on a light ground", () => {
+    expect(mixPercent("--a-drop-edge")).toBeGreaterThanOrEqual(80);
+  });
+
   it("keep the fill at or under the 14% tint accent text is verified on", () => {
     const tint = /ACCENT_TINT = (0\.\d+)/.exec(read("../../shell/src/state/accentText.ts"));
     expect(tint).not.toBeNull();

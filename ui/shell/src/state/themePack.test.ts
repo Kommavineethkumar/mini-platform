@@ -286,6 +286,14 @@ describe("the stylesheet", () => {
     expect(packTokens(p, "dark", { liquid: false, contrastMore: false })).toMatchObject({ sheet: p.dark.raised, hover: alphaOf(p.dark.ink, 0.045) });
   });
 
+  it("sets a pack's own --hair on :root itself, the element the kit derives --hair-0 on, so the faint line follows it", () => {
+    const p = pack(changed(() => {}));
+    expect(p.dark.hair).toBeTruthy();
+    const own = css.split("\n").filter((l) => l.startsWith(':root.dark[data-theme-pack="night"]{') && l.includes(`--hair:${p.dark.hair}`));
+    expect(own).toHaveLength(1);
+    expect(css).not.toContain("--hair-0");
+  });
+
   it("leaves the stronger hairlines to Increase contrast, in Mini and from the system", () => {
     const p = pack(changed(() => {}));
     expect(rule('@media (prefers-contrast: no-preference){:root.dark[data-theme-pack="night"]:not([data-contrast="more"])')).toContain(`--hair2:${alphaOf(p.dark.ink, 0.145)};--hair3:${alphaOf(p.dark.ink, 0.21)}`);

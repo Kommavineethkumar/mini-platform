@@ -404,6 +404,7 @@ export function themePackCss(pack: ThemePack): string {
     if (p.hair) extra.hair = p.hair;
     if (p.find && p.onFind) { extra.find = p.find; extra["on-find"] = p.onFind; }
     rules.push(`${root}{${decl({ ink: p.ink, ink2: p.ink2, ...accentBound(p, mode), ...overlays(p, mode), ...extra, ...p.x })}}`);
+    // Pack hairlines apply under no-preference only; `less` and `custom` fall back to the kit's own greys (a deliberate narrow rule).
     rules.push(`@media (prefers-contrast: no-preference){${root}:not([data-contrast="more"]){${decl(hairlines(p, mode))}}}`);
     rules.push(`${root}:not([data-contrast="more"]){${decl({ muted: p.muted, faint: p.faint })}}`);
     // Increase contrast, chosen in Mini or asked for by the system: CSS cannot put a media query and a selector in one list,
