@@ -108,7 +108,9 @@ function NumberEdit(p: { field: NumberField; label: string; unit: string; value:
   const [text, setText] = useState(String(p.value));
   // Enter writes, and the blur that may follow must not write the same text again.
   const last = useRef<string | null>(null);
+  const composing = useRef(false);
   const commit = (el: HTMLInputElement) => {
+    if (p.disabled || composing.current) return;
     if (el.value.trim() === String(p.value) || el.value === last.current) return;
     last.current = el.value;
     if (!p.onCommit(el.value)) { last.current = null; setText(String(p.value)); }
@@ -118,9 +120,11 @@ function NumberEdit(p: { field: NumberField; label: string; unit: string; value:
       <span>{p.label}</span>
       <input type="text" inputMode="decimal" aria-label={`${p.label} in ${p.unit === "°" ? "degrees" : "pixels"}`} value={text} disabled={p.disabled} data-field={p.field}
         onInput={(e) => setText((e.currentTarget as HTMLInputElement).value)}
+        onCompositionStart={() => { composing.current = true; }}
+        onCompositionEnd={() => { composing.current = false; }}
         onBlur={(e) => commit(e.currentTarget as HTMLInputElement)}
         onKeyDown={(e) => {
-          if (e.isComposing || e.keyCode === 229) return;
+          if (composing.current || e.isComposing || e.keyCode === 229) return;
           const el = e.currentTarget as HTMLInputElement;
           if (e.key === "Enter") {
             e.preventDefault();
@@ -139,11 +143,15 @@ function NumberEdit(p: { field: NumberField; label: string; unit: string; value:
 
 function TextEdit(p: { value: string; disabled: boolean; onCommit(text: string): void }) {
   const [text, setText] = useState(p.value);
+  const composing = useRef(false);
   return (
     <label class="chat-input">
       <textarea rows={3} aria-label="Text" value={text} disabled={p.disabled}
         onInput={(e) => setText((e.currentTarget as HTMLTextAreaElement).value)}
+        onCompositionStart={() => { composing.current = true; }}
+        onCompositionEnd={() => { composing.current = false; }}
         onBlur={(e) => {
+          if (p.disabled || composing.current) return;
           const now = (e.currentTarget as HTMLTextAreaElement).value;
           if (!now.trim()) setText(p.value);
           else if (now !== p.value) p.onCommit(now);
