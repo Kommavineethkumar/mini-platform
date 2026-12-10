@@ -72,5 +72,6 @@ function Folder({ c, path, depth }: { c: Lister; path: string; depth: number }) 
 }
 
 export function FilesTree({ c }: { c: Lister }) {
+  // biome-ignore lint/a11y/useSemanticElements: a list of folder and file buttons, not a form; a fieldset brings a form's box and disabled semantics
   return <div class="ag-tree" role="group" aria-label="Workspace files"><Folder c={c} path="" depth={0} /></div>;
 }

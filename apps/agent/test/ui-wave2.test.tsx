@@ -1655,7 +1655,7 @@ describe("the hero card of a new chat", () => {
     applyLook({});
     const { c } = await setup({ actions: [action("notes.list.v1")] });
     await show(c);
-    expect(root.querySelector("main")!.className).toContain("ag-hero ag-plain");
+    expect(root.querySelector("main")?.className).toContain("ag-hero ag-plain");
     expect(root.querySelector(".ag-dither")).toBeNull();
     expect(document.documentElement.dataset.agBackdrop).toBe("plain");
   });

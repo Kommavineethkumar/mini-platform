@@ -14,6 +14,12 @@ import { Panel } from "../src/ui/Panel";
 import { Queue, chatMarkdown, mentionItems } from "../src/ui/parts";
 import { Tasks } from "../src/ui/Tasks";
 
+/** The value, or a clear failure when the test setup did not produce it. */
+function must<T>(v: T | null | undefined, what: string): T {
+  if (v === null || v === undefined) throw new Error(`Expected ${what}`);
+  return v;
+}
+
 function stub() {
   const data = new Map<string, unknown>();
   const listeners = new Map<string, Set<(v: any) => void>>();
@@ -597,19 +603,19 @@ describe("6 · Inspector", () => {
   it("Context: a rule for every chat in the workspace is kept apart from the chat's own, saved, and removable", async () => {
     const { c } = await openOn();
     await click(tab("Context"));
-    const body = pane().querySelector<HTMLElement>(".ag-inspector-body")!;
+    const body = must(pane().querySelector<HTMLElement>(".ag-inspector-body"), "the inspector body");
     expect(body.querySelector('[aria-label="Workspace permission rules"]')).toBeNull();
-    const where = byLabel<HTMLSelectElement>("Applies to", body)!;
+    const where = must(byLabel<HTMLSelectElement>("Applies to", body), "Applies to");
     expect([...where.options].map((o) => o.textContent)).toEqual(["This chat", "Every chat"]);
     await act(() => { where.value = "workspace"; where.dispatchEvent(new Event("change", { bubbles: true })); });
-    const decision = byLabel<HTMLSelectElement>("Decision", body)!;
+    const decision = must(byLabel<HTMLSelectElement>("Decision", body), "Decision");
     await act(() => { decision.value = "deny"; decision.dispatchEvent(new Event("change", { bubbles: true })); });
-    const pattern = byLabel<HTMLInputElement>("Action pattern", body)!;
+    const pattern = must(byLabel<HTMLInputElement>("Action pattern", body), "Action pattern");
     await type(pattern, "files.delete.*");
-    await act(async () => { pattern.form!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); await new Promise((r) => setTimeout(r, 30)); });
+    await act(async () => { must(pattern.form, "the rule form").dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); await new Promise((r) => setTimeout(r, 30)); });
     expect(c.state.workspaceRules?.map((r) => `${r.decision} ${r.actionPattern} ${r.scope}`)).toEqual(["deny files.delete.* workspace"]);
     expect(c.state.conv?.permissionRules?.map((r) => r.actionPattern)).toEqual(["mail.send.v1"]);
-    expect(body.querySelector('[aria-label="Workspace permission rules"]')!.textContent).toContain("files.delete.*");
+    expect(body.querySelector('[aria-label="Workspace permission rules"]')?.textContent).toContain("files.delete.*");
     c.set({ workspaceRules: undefined });
     await act(async () => { await c.refreshWorkspaceRules(); });
     expect(c.state.workspaceRules?.map((r) => r.actionPattern)).toEqual(["files.delete.*"]);
