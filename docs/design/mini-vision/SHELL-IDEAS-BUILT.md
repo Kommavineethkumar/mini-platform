@@ -3312,3 +3312,46 @@ Same switch (`labs.baton`), still off by default; the Agent may do nothing new, 
 - Left: no Delete (above). The compare view shows answers as their reply text, not steps or tool calls, and does not line
   up turns across the two sides. A run opened on its own (the Run view) has no ⋯ menu, only the thread does. The hub mock's
   one-line summaries per side are not written (that would need the model). Not looked at in a running Mini window.
+
+## Flows SHL-15 and SHL-19: rename a saved layout, and Undo after delete or apply (`shell.html#flow=SHL-15`, `#flow=SHL-19`; on by default, no Labs entry)
+
+- What was there on main: saved layouts applied, pinned, updated and deleted from the band's layout picker and the sidebar;
+  `renameSavedLayout` existed with no control for it; Delete removed a layout with no way back; applying a saved or received
+  layout went into the layout history (Undo layout change) but its toast offered no Undo; a bundle that skipped an app said
+  only how many ("One app in … was skipped"), and a received one said it twice.
+- Built, Rename: a Rename button on each row of Saved layouts turns the row into a field holding the name. Enter (or the
+  Rename button) saves; Escape cancels and leaves the picker open, with focus back on that row's Rename. An empty name
+  ("A layout needs a name. Type one, or press Escape to keep the old one.") or one another saved layout has, letter case
+  aside ("Another saved layout is already called “Review bench”. Pick a different name."), is refused in words under the
+  field (an alert, tied to the field with aria-describedby). So the field can own Escape inside a menu, the kit's popup
+  manager now leaves Escape to an element marked `data-own-escape` (ui/kit/src/popup.ts `OWN_ESCAPE`); every other Escape
+  still closes the menu.
+- Built, Delete with Undo: Delete in the picker and in a pinned layout's sidebar menu removes it at once and says
+  "Deleted “Name”." with Undo for 10 seconds, which puts it back as it was (same id, name, pin, contents and place in the
+  list). Undo never evicts another layout when the list has filled up since; it says so instead.
+- Built, Apply with Undo: applying a saved layout (picker, sidebar, palette, Quick Style) or a received one (Shared with me)
+  says "Applied “Name”." or "Applied Tomas Reyes’s “Review bench”." with Undo for 10 seconds. Undo puts the arrangement from
+  before back only while nothing has changed since: the panes are still exactly what the layout made and no other layout
+  change was recorded; otherwise it says "The panes changed since, so nothing was put back." A layout that changed nothing
+  has no Undo. A received layout's sidebar and top bar keep their own Undo toast, as before. A team layout applying itself
+  (fixed, or Use team layout) gets no panes-only Undo, since its follow choice and other parts go with it.
+- Built, skipped apps named: the same toast names each app a bundle could not open ("Notes and Terminal aren’t installed
+  here, so they were skipped."), from the app's manifest name or, when it is not installed, from its id. A received layout's
+  "N panes skipped" note is no longer repeated in a second toast.
+- On by default: it is a core flow that fully works in the shell, needs nothing from the Rust host, sends nothing off the
+  device (saved layouts stay in this device's storage; nothing new goes to the Portal) and gives the agent nothing new.
+- Code: ui/shell/src/state/savedLayouts.ts (`renameProblem`, `renameSavedLayoutChecked`, `restoreSavedAt`,
+  `deleteSavedLayoutUndoable`, `restoreSavedLayout`, `showApplied`, `undoApplied`, `appLabelFromId`, `skippedSentence`),
+  state/sharedLayouts.ts (`applyBundle(d, from)`, `applyArrangementNow` through `showApplied`), frame/LayoutPicker.tsx
+  (`RenameField`, Rename and Delete buttons), frame/layoutPicker.css (`.lp-rename`), frame/sidebar/PinnedLayouts.tsx (Delete
+  with Undo), ui/kit/src/popup.ts (`OWN_ESCAPE`).
+- Tests: ui/shell/src/state/layoutNamesUndo.test.ts (refusals, restoring a place, naming skipped apps, rename, Delete and
+  its Undo, a full list, Apply and its Undo, Undo refused after a move or a close, no Undo when nothing changed, a received
+  layout naming its sender and a skipped app once), ui/shell/src/frame/layoutNames.ui.test.ts (Rename with Enter, refusals
+  under the field, Escape keeps the picker open, Delete and Undo from the picker and the sidebar, Apply and Undo from the
+  picker and from Shared with me), ui/kit/src/popup.test.ts (the Escape opt-out), and the skipped-app expectation in
+  state/savedLayouts.test.ts now reads the named sentence.
+- Left: the mock's "Install Terminal first?" step (applying a layout that needs a missing app offers to install it) is not
+  built; the layout still applies without that app and now names it. The picker keeps its row of icon buttons rather than
+  the mock's ⋯ menu, and the sidebar's menu has no Rename yet. Recipe launches still count the apps they left out. Not looked
+  at in a running Mini window.
