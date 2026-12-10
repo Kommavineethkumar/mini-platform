@@ -230,7 +230,7 @@ describe("strokes", () => {
 describe("the typed twins", () => {
   it("ask about the block at the cursor in the focused Notes pane, and say where to put the cursor otherwise", async () => {
     await inkAtCaret("strike");
-    expect(inkPrompt.value).toMatchObject({ state: "info", title: "Put the cursor in Notes first" });
+    expect(inkPrompt.value).toMatchObject({ state: "info", title: "Put the cursor in Notes or the Editor first" });
     expect(calls).toEqual([]);
     layout.value = { mode: 1, items: [{ id: "n1", appId: NOTES_APP, viewId: "main", slot: "pane" }] };
     focusedId.value = "n1";
