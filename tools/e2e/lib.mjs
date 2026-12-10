@@ -24,7 +24,7 @@ const freePort = () => new Promise((ok, no) => { const s = createServer(); s.onc
  * `stop()` sends SIGTERM, keeps the profile and resolves only once the process has exited (it throws if the host is still
  * running after STOP_WAIT_MS; the host handles SIGTERM in crates/mini/src/main.rs). `restart()` refuses while the old process
  * is alive, otherwise starts the host again on the same profile and port (as quitting and reopening Mini does) and updates
- * `shellToken` on this object. `close()` ends whichever run is current (no wait if it has already exited) and removes both folders.
+ * `shellToken` on this object. `close()` removes both folders only after the current process has exited.
  */
 const STOP_WAIT_MS = 15000;
 export async function startRealHost(binary, packageDir = resolve(here, "../../packages")) {
@@ -56,7 +56,7 @@ export async function startRealHost(binary, packageDir = resolve(here, "../../pa
   };
   const exited = () => proc.exitCode !== null || proc.signalCode !== null;
   // SIGTERM, then wait for the process to be gone. A host that does not quit cleanly is a finding, so this throws rather than
-  // escalating to SIGKILL; the caller's close() still sends SIGTERM again and removes the folders.
+  // escalating to SIGKILL; keep the profile if the process is still running.
   const end = async () => {
     if (exited()) return;
     const gone = new Promise((r) => proc.once("exit", r));
@@ -82,23 +82,40 @@ export async function startRealHost(binary, packageDir = resolve(here, "../../pa
     rmSync(dir, { recursive: true, force: true });
     throw error;
   }
-  const installed = new Set();
-  const install = async (appId) => {
-    if (installed.has(appId)) return; installed.add(appId);
-    const r = await call("POST", "/api/v1/apps/install", { source: { kind: "file", path: resolve(packageDir, `${appId}.minipkg`) } });
-    if (r.status === "review") await call("POST", "/api/v1/apps/install/confirm", { reviewId: r.review.id, grants: r.review.capabilities.filter((c) => !c.autoGranted).map((c) => c.id) });
+  const installed = new Map();
+  const install = (appId) => {
+    const existing = installed.get(appId);
+    if (existing) return existing;
+    const request = (async () => {
+      const r = await call("POST", "/api/v1/apps/install", { source: { kind: "file", path: resolve(packageDir, `${appId}.minipkg`) } });
+      if (r.status === "review") await call("POST", "/api/v1/apps/install/confirm", { reviewId: r.review.id, grants: r.review.capabilities.filter((c) => !c.autoGranted).map((c) => c.id) });
+    })().catch((error) => {
+      installed.delete(appId);
+      throw error;
+    });
+    installed.set(appId, request);
+    return request;
   };
   const host = {
     url, shellToken: token, workspace, workspaceId: ws.id, install, binary, log: () => out,
     close: async () => {
-      if (!exited()) { proc.kill("SIGTERM"); await new Promise((r) => { proc.once("exit", r); setTimeout(r, 3000); }); }
+      await end();
       rmSync(dir, { recursive: true, force: true });
     },
     stop: end,
     restart: async () => {
       await end();
       if (!exited()) throw new Error(`restart refused: the previous mini serve (pid ${proc.pid}) is still running`);
-      token = await launch(); host.shellToken = token; return host;
+      token = host.shellToken = undefined;
+      try {
+        token = await launch();
+        host.shellToken = token;
+        return host;
+      } catch (error) {
+        // The disposable profile is still useful, but this child never finished restarting.
+        if (proc?.pid && !exited()) await end();
+        throw error;
+      }
     },
   };
   return host;

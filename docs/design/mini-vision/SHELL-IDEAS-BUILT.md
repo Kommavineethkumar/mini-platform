@@ -2749,3 +2749,147 @@ Same switch (`labs.baton`), still off by default; the Agent may do nothing new, 
   developer/manifest.md (the field's row). Tests: sdk/js/test/swipes.test.ts (the rule, the watch, the app's claim, a real
   SDK, the field and the build check), ui/shell/src/frame/computerOnly.ui.test.ts, frame/frameSwipes.ui.test.ts (with a real
   SDK frame), state/phoneShell.test.ts, state/bridgeMsg.test.ts, frame/bridgeTypes.test.ts.
+
+## Drop files to paste paths (FLOWS.md APP-TERM-12, `browse.html`; Terminal's own Labs switch `labsTermDrop`, off by default)
+
+- What it does: drag one or more files over a terminal pane and a dashed cue says "Drop to paste path" ("paths" for several,
+  "Drop to paste text" for text). Drop them and their paths are pasted at the prompt, each quoted for that session's shell and
+  separated by spaces, never followed by Enter, and the pane dropped on takes the keyboard so the person can edit or run it. A
+  short line says "Path pasted, quoted for the shell" (or how many, and how many items were left out). Paths only: a dropped
+  File's contents are never read (no FileReader, no `text()`), nothing is uploaded or sent anywhere, and the agent gets nothing.
+- Where paths come from: a native `path` on the dropped File (hosts that expose one), every `file://` line in `text/uri-list`
+  (WebKitGTK, and Mini's own drags such as a finished download from the Browser, which carry a file URL), or text made only of
+  `file://` URLs. A path with a control character is left out (the paste path would strip it, changing the path).
+- Quoting (`quoteFor`), from the program the host reports for the session (`PtySession.shell`, now kept on `SessionView`):
+  sh, bash, zsh and other sh-like shells get single quotes (`'` closed, escaped, reopened; a leading `-` or `=` is quoted too);
+  fish escapes `\` and `'` inside single quotes; PowerShell doubles quotes, the curly single quotes too, and uses backslashes on
+  drive and share paths; cmd double-quotes when needed and leaves out a path with a `"`. No shell reported: PowerShell on
+  Windows, sh-like elsewhere. Plain words (`/usr/local/bin/node`) stay bare; spaces, quotes, `$`, globs and accents get quotes.
+- Same paste path as Cmd+V: the text goes through `LiveSession.pasteText`, so it is sanitised, wrapped in bracketed paste when
+  the shell turned it on, and a multi-line text drop without bracketed paste gets the usual "Paste N lines?" question. Dropped
+  plain text (or a link's text) is just a paste, with nothing more said. A drop with no file path on this computer (a picture
+  from a page, a file the engine gives no path for) pastes nothing and says so in one line. An ended or disconnected shell
+  pastes nothing and says so. Listeners are in the capture phase, so xterm's hidden textarea never takes a dropped text as
+  typed input. Keyboard users already have paste; the cue is visual only (`aria-hidden`).
+- Off by default, as its own Terminal setting (`labsTermDrop`, also in Settings › Labs › Drop files to paste paths, search
+  words in pages/settings/search.ts), not a core switch: it lives entirely inside Terminal, like Co-pilot terminal. It is not on
+  by default because the flow does not fully work without the Rust host: WebKit on macOS and WebView2 on Windows give a page a
+  dropped Finder or Explorer file with no path (only a name), so the headline case (drag from Finder) pastes nothing there
+  until the host hands the native path over (wry's drag-drop handler); and a Terminal running on a server (the manifest allows
+  the `server` role) would be given this computer's paths, which the app cannot tell today. With it off, drags over a terminal
+  are left alone, as before.
+- Not built: the native path from the host for OS drops (crates were out of bounds); a drag source in the Files app (its rows are
+  not draggable and it only knows workspace-relative paths) or on the Mini desktop; telling a remote Terminal apart. Not yet
+  tried in a running Mini, so which engines pass a path, and whether drags reach the Terminal's frame from another app's
+  frame, are not seen.
+- Code: apps/terminal/src/drop.ts (pure: `readDropped`, `dragLabel`, `shellKind`, `quoteFor`, `dropPlan`), live.ts (drag
+  listeners, the `.drop-cue`, `accepting`, the `onDropped` hook), App.tsx (`dropInto`), sessions.ts (`shell`), settings.ts and
+  manifest.json (`labsTermDrop`), styles.css (`.drop-cue`, tokens only); ui/shell/src/state/labs.ts (entry `termdrop`, last),
+  pages/settings/search.ts. Tests: apps/terminal/test/drop.test.ts (reading drops, each shell's quoting, what is pasted and
+  said), drop.ui.test.ts (a real pane: cue, drop, bracketed paste, the multi-line question, switch off), drop-app.ui.test.tsx
+  (the app: the pane dropped on takes the keyboard, the session's shell, the lines said); ui/shell/src/state/labs.ui.test.ts.
+
+## No folder yet in Files (flow APP-FILES-07, `browse.html#flow=APP-FILES-07`; CONTRACT § 3.12, the no-folder reason)
+- What: Files opened in a workspace with no folder used to show the host's raw message in an error banner over an empty tree
+  (browse.md: Missing). It now shows an empty state that says why in one plain sentence, read from the host's refusal
+  (`forbidden`, `detail.reason: "no_workspace_folder"`, as the host gives it, wrapped by a worker action in `detail.detail`, or
+  the host's unchanged message from an older host). Three cases read differently: a local workspace that never had a folder
+  ("This workspace doesn't have a folder yet, so Files has nothing to show."), one whose folder Files listed before and that is
+  now gone ("The folder this workspace used was moved, renamed or removed, so Files can't find it."; Files remembers per
+  workspace in its own `storage.kv`, key `files.folderSeen`, that it once listed the folder), and a team workspace, which has
+  no folder on this device (`detail.unboundWorkspace`, or a workspace id that is not `local:`): it says that only the person
+  can give a folder to a workspace of their own, in Settings › Workspaces, and shows no button rather than a dead one. The
+  first two offer **Choose folder**, which uses the existing folder pick: Settings › Workspaces, now opened straight on that
+  workspace's dialog ("Choose a folder for <name>") with focus on the folder field. While the state shows, Files looks again
+  every 3 s while its view is on screen (`mini.activeInterval`, which also runs when the view comes back), and when the window
+  gets focus, so once a folder is saved the tree loads without a reload, the first file previews as on open, and a toast says
+  "Files is showing this workspace's folder". Nothing of the empty tree (filter, New file, checkpoints) is offered meanwhile.
+  Opening a file by path in such a workspace shows the same state. Other errors show as before.
+- Access: kit `EmptyPanel` (tokens only, no new CSS) as a `region` named by its level-2 heading; focus lands on Choose folder;
+  `announce` speaks the same title and sentence that are shown, and the button's name is its visible label.
+- Shipped on by default, no Labs entry: it is a core flow, needs nothing from the Rust host (the reason is already in
+  `mini-caps/src/roots.rs`), sends nothing off the device (the one stored value is a yes on this device), adds no action or
+  capability, and gives the agent nothing new. Choose folder only opens Settings; the person types and saves the folder there.
+- Code: apps/files/src/noFolder.ts (pure: `noFolderReason`, `noFolderView`, `isTeamWorkspace`, `chooseFolderTarget`),
+  apps/files/src/App.tsx (detection in `loadFolder`/`openFile`, the retry effect, the empty state);
+  ui/shell/src/pages/settings/workspacesLogic.ts (`folderPickFrom`: params `{section: "workspaces", edit, focus: "folder", n}`,
+  `n` makes each press a new opening) and pages/settings/Workspaces.tsx (opens the dialog once per press, focuses the folder
+  field, Enter saves, toast "Folder set for <name>"; unknown or team ids open nothing).
+- Tests: apps/files/test/no-folder.test.ts (reading the reason in its three shapes, other refusals ignored, the three cases
+  each one sentence and different), apps/files/test/no-folder.ui.test.tsx (never, gone, gone while open, team with no button,
+  focus and spoken text, Choose folder's target, the tree loading on the next look, a file opened by path, other errors
+  unchanged), ui/shell/src/pages/tests/workspaceFolderPick.ui.test.ts (`folderPickFrom`, the dialog on the folder field, saving,
+  a closed dialog staying closed, a team id opening nothing).
+- Left: the mock's step 3 is a native folder chooser ("~/harbour selected"); Mini has none, so the folder is typed as a path in
+  the existing dialog. A team workspace cannot have a folder on this device at all (the host binds folders only for local
+  workspaces), so that case can only say so. A folder chosen in another window is found on the next look (up to 3 s), not at
+  once: the shell sends apps no event when a workspace's folder changes. Not yet looked at in a running Mini.
+
+## App blocked by an admin or yanked (`portal.html`, flow LIB-23; core Labs `libblocked`, off by default)
+
+- Switch: Settings › Labs › Blocked or yanked, in words (`labs.libblocked`, signal `labLibBlocked`), off by default. Core, not
+  the Portal app's own setting: the card it changes is the shell's Library (pages/library). With it off the Library is exactly
+  as before (the operator's block is a bare Blocked pill on the card and a notice in the detail sheet).
+- What was already on main: the host marks an installed copy whose version the portal operator blocked everywhere
+  (`blocked: {version, blockedAt}`, `updates::blocked_installed`, from the Portal catalogue's `blockedVersions`); the card had a
+  Blocked pill and no Get; the detail sheet says so from the versions list; the Installed tab says it keeps working; the street
+  boards the shop up; an organisation's rollback says which version it stays on. The Portal app's Catalog lets an admin block a
+  listing and the operator block or unblock a version.
+- Built: with the lab on, a blocked or yanked app's card says Blocked or Yanked, then one line in words: who did it and when
+  ("Blocked by your portal’s operator on 3 Dec 2026."), the admin's note when one is sent, and in place of Get what that means
+  for a copy here ("Your copy (1.0.0) keeps working, but it can’t be installed again. The portal doesn’t say why: ask your
+  admin."). Update stays when a newer version moves the copy off the blocked one, and the line says so. The line is read with the
+  card's name (`aria-describedby`). The detail sheet shows the same words and offers no Install; the Installed tab's line under
+  the app carries them. A development copy is never the blocked package and says nothing.
+- Three sources, read in this order, and nothing shows without one: (1) the host's `blocked` (sent today; the Portal never sends
+  who blocked a version or why, so the words say "your portal's operator" and ask you to ask an admin); (2) `listingBlock`
+  `{decidedBy:{name}, decidedAt, note, scopeName}`, an organisation, workspace or project admin's block of a listing, in the
+  shape a Portal listing already has (PORTAL_API.md, `decide {decision: "block"}`); (3) `withdrawn` `{version, status:
+  "yanked"|"blocked", by, at, reason}`, a version the app index marks yanked or blocked (app-distribution.md § 5.4, D35). (2) and
+  (3) are documented but not sent by today's host, so they are guarded: absent or malformed fields show nothing.
+- Enforcement: none on the client. Today's host keeps a blocked copy running and only refuses to install it again (the Portal
+  answers 403 to its download), so the words say exactly that and never claim a copy was stopped or rolled back.
+- Why off by default: only the operator's version block reaches the shell today. An organisation's listing block never does
+  (`GET /catalog` lists approved listings only, so a blocked listing simply disappears), and a yanked version needs the CDN index
+  (design only, D34/D35). The flow's "installed copy stops or rolls back" is not done by the host for any of the three.
+- Left (host or Portal, crates were out of bounds): the catalogue (`GET /catalog`, mini-portal `service/packages.rs`) would need
+  to include the caller's blocked listings with `decidedBy` name, `decidedAt` and `note` (or a `listingBlock` on the entry of
+  the same package), and the host to pass it through `updates::decorate`; the app index's per-version `status` and `minSafe`
+  (DIST7) and a `withdrawn` on the entry; who blocked a version everywhere is in the audit log but never sent, so the card cannot
+  name the operator; the host does not disable an installed copy on `status: "blocked"` or `minSafe` as app-distribution.md
+  § 5.4 designs, nor roll it back, so the card does not say so. The street (labs.street) still uses its own boarded-up words
+  for the operator's block and does not read (2) or (3). Not looked at in a running Mini against a real portal.
+- Code: ui/shell/src/pages/library/blockLine.ts (pure: the three sources, who and when, the line, the Installed tab's note),
+  BlockWords.tsx, index.tsx (`CatalogCard`, the Installed tab's `noteOf`), AppDetail.tsx, library.css (`.lib-block`);
+  state/labs.ts and labSignals.ts, pages/settings/search.ts. Tests: pages/library/blockLine.test.ts,
+  pages/tests/library.libblocked.ui.test.ts, state/labs.ui.test.ts.
+
+## Flow APP-READER-12: the Reader's Keyboard shortcuts sheet, with Find a shortcut (`browse.html#flow=APP-READER-12`; on by default, no Labs entry)
+
+- What was there on main (BUILD.md's "Partial" was right about the one gap): the Reader app's sheet
+  (apps/reader/src/Shortcuts.tsx) is drawn from the same key table the handler matches (`BINDINGS` and `matchKey` in
+  apps/reader/src/keys.ts), grouped Navigate, View, Find, Tools, each key as the platform writes it (⌘F or Ctrl+F) with a
+  spoken form beside it. ? opens it with or without a document, More → Keyboard shortcuts and the start screen's button open
+  it, ? typed into a field does nothing (`matchKey` drops a plain key while typing), and the kit `Sheet` closes on Escape and
+  gives focus back to what had it.
+- Built: the missing step, "find a binding". A "Find a shortcut" field heads the sheet and takes focus when it opens; it keeps
+  the rows whose label, group, view ("Page view") or keys, drawn ("⌘F", "Ctrl+F", "→") or said ("Command F", "question mark"),
+  hold every word typed. A one-character word is a key, not the start of a word, so "p" finds what P does and "command i" finds
+  Properties alone. Rows keep their group headings; a live line says how many it found, and shows "No shortcut matches …"
+  when none. The query starts empty each time the sheet opens. Matching is `findBindings` in keys.ts, beside the table, so the
+  search cannot drift from the keys either. Keys typed into the field stay in the field: the Reader's keys are already off
+  while the sheet is up.
+- On by default: it is part of an app that already shipped, needs nothing from the Rust host, sends nothing anywhere and gives
+  the agent nothing, so there is no Labs entry.
+- Not done, on purpose: the shell's Settings → Shortcuts page lists Mini's own actions and "Open <app>" per app, not keys
+  inside apps, so the Reader's keys are not listed there (the brief asked for that only if the page lists app keys). The
+  brief named the groups Reading, Pages, Highlights and notes, Find; the Reader's table has no highlight or note keys, so its
+  own groups stay. The Browser's Typeset Reader (apps/browser/src/ui/Typeset.tsx) turns pages with the arrows, Page Up and
+  Down, Space and Home and End through `keyTurn` in core/typesetPages.ts; that is another app, not APP-READER-12, and has no
+  sheet yet.
+- Code: apps/reader/src/keys.ts (`findBindings`, `VIEW_NAME`), apps/reader/src/Shortcuts.tsx, apps/reader/src/styles.css
+  (`.shortcuts-find`, `.shortcuts-none`). Tests: apps/reader/test/keys.test.ts (findBindings: words, groups, views, keys as
+  drawn and said per platform, one-character keys, keyless rows never found), test/shortcuts.test.tsx (the field, focus,
+  rows equal to findBindings group by group, the live count and the empty line, Escape), test/app-keys.test.tsx (the whole App:
+  ? opens with focus in the field, Escape closes and gives focus back to More, keys typed in the field do nothing in the Reader,
+  ? in another field opens nothing, More → Keyboard shortcuts, the query empty again on reopening).

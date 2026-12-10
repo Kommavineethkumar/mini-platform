@@ -11,6 +11,8 @@ export function ReceivedPartnerResultPanel({ account, org, recipientId, conversa
   agreement: api.PartnerResultAgreement; workspace?: string;
 }) {
   const version = useRef(0);
+  const checkControl = useRef<HTMLSpanElement>(null);
+  const returnCheckFocus = useRef(false);
   const [result, setResult] = useState<api.ReceivedPartnerResult>();
   const [busy, setBusy] = useState(false);
   const [opening, setOpening] = useState(false);
@@ -47,8 +49,15 @@ export function ReceivedPartnerResultPanel({ account, org, recipientId, conversa
   const sameWorkspace = () => !!workspace && mini.context?.workspace === workspace;
 
 
-  function clear() {
+  useLayoutEffect(() => {
+    if (!returnCheckFocus.current) return;
+    returnCheckFocus.current = false;
+    checkControl.current?.querySelector("button")?.focus();
+  });
+
+  function clear(event: MouseEvent) {
     if (actionLock.current) return;
+    returnCheckFocus.current = event.currentTarget === document.activeElement;
     version.current++;
     setBusy(false); setOpening(false); setDeciding(false); setResult(undefined); setOpened(undefined); setProblem(""); setChangeNote(undefined);
     setRevised(undefined); setRevisedOpen(undefined); setOriginalFeedback(undefined);
@@ -497,7 +506,7 @@ export function ReceivedPartnerResultPanel({ account, org, recipientId, conversa
   const shownFeedback = originalFeedback ?? changes;
   const reviewed = version.current;
   return <div>
-    <Button size="sm" disabled={busy || opening || deciding} onClick={() => void check(reviewed)}>{busy ? "Checking attached result…" : "Check attached result"}</Button>{" "}
+    <span ref={checkControl}><Button size="sm" disabled={busy || opening || deciding} onClick={() => void check(reviewed)}>{busy ? "Checking attached result…" : "Check attached result"}</Button></span>{" "}
     {(busy || result || revised || problem) && <Button size="sm" disabled={deciding} onClick={clear}>Close result details</Button>}
     {!pendingChanges && (!seenRevision.current || stored) && <Button size="sm" disabled={busy || opening || deciding || pending === "loading"} onClick={() => void readDecision()}>{stored ? seenRevision.current ? "Check original result approval" : "Check recorded approval" : "Check result approval"}</Button>}
     {(pendingChanges || opened && !stored && !changes) && <Button size="sm" disabled={busy || opening || deciding} onClick={() => void readChanges()}>{seenRevision.current ? "Check changes to original result" : "Check recorded changes"}</Button>}

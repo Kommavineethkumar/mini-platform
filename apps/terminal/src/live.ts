@@ -6,6 +6,7 @@ import { Unicode11Addon } from "@xterm/addon-unicode11";
 import { WebLinksAddon } from "@xterm/addon-web-links";
 import { Terminal, type IMarker } from "@xterm/xterm";
 import { copilotView, type CopilotView } from "./copilot";
+import { dragLabel, readDropped, type Dropped } from "./drop";
 import { CopilotOverlay, type CellGeometry } from "./copilotOverlay";
 import { isSecretPrompt } from "./history";
 import { shortcutFor, type Shortcut } from "./keys";
@@ -57,6 +58,8 @@ export interface LiveHooks {
   onBell?(id: string): void;
   /** A `path:line` link was activated (Cmd/Ctrl-click); `cwd` is the folder the shell was in. */
   onFileLink?(link: FileLink, cwd: string, id: string): void;
+  /** Labs, Drop files to paste paths: something was dropped on this pane. Only names and URLs were read, never a file's contents. */
+  onDropped?(drop: Dropped, id: string): void;
 }
 
 export interface LiveOptions {
@@ -275,6 +278,8 @@ export class LiveSession {
   /** Labs, Co-pilot terminal: what the overlay shows now (null: nothing), and the overlay itself. */
   private copilot: CopilotView | null = null;
   private copilotUi: CopilotOverlay;
+  /** Labs, Drop files to paste paths: the cue shown while something is dragged over the pane. */
+  private dropCue: HTMLDivElement | null = null;
 
   constructor(host: HTMLElement, private o: LiveOptions) {
     this.settings = o.settings;
@@ -316,6 +321,11 @@ export class LiveSession {
     this.el.addEventListener("paste", this.onPaste, true);
     this.el.addEventListener("mouseup", this.onMouseUp);
     this.el.addEventListener("mousedown", this.onDown);
+    // Capture, so xterm's hidden textarea never takes a dropped text as typed input.
+    this.el.addEventListener("dragenter", this.onDragOver, true);
+    this.el.addEventListener("dragover", this.onDragOver, true);
+    this.el.addEventListener("dragleave", this.onDragLeave, true);
+    this.el.addEventListener("drop", this.onDrop, true);
     this.el.classList.remove("boot");
     this.el.classList.add("hidden");
   }
@@ -422,6 +432,49 @@ export class LiveSession {
     e.preventDefault(); e.stopPropagation();
     void this.pasteText(text);
   };
+
+  // ---- Labs: Drop files to paste paths (drop.ts). The drop is read here and handed to the app, which pastes through `pasteText`.
+
+  private onDragOver = (e: DragEvent) => {
+    if (!this.settings.labsTermDrop || this.disposed) return;
+    const label = dragLabel(e.dataTransfer);
+    if (!label) return;
+    e.preventDefault(); e.stopPropagation();
+    if (e.dataTransfer) e.dataTransfer.dropEffect = "copy";
+    this.showDropCue(label);
+  };
+
+  private onDragLeave = (e: DragEvent) => {
+    const to = e.relatedTarget;
+    if (to instanceof Node && this.el.contains(to)) return;
+    this.hideDropCue();
+  };
+
+  private onDrop = (e: DragEvent) => {
+    this.hideDropCue();
+    if (!this.settings.labsTermDrop || this.disposed || !dragLabel(e.dataTransfer)) return;
+    e.preventDefault(); e.stopPropagation();
+    this.o.hooks.onDropped?.(readDropped(e.dataTransfer), this.id);
+  };
+
+  private showDropCue(label: string): void {
+    if (!this.dropCue) {
+      const cue = document.createElement("div");
+      cue.className = "drop-cue";
+      cue.setAttribute("aria-hidden", "true");
+      this.el.appendChild(cue);
+      this.dropCue = cue;
+    }
+    if (this.dropCue.textContent !== label) this.dropCue.textContent = label;
+  }
+
+  private hideDropCue(): void { this.dropCue?.remove(); this.dropCue = null; }
+
+  /** Is the drop cue showing (tests)? */
+  get dropCueLabel(): string | null { return this.dropCue?.textContent ?? null; }
+
+  /** Can a paste reach the shell now (bound, connected and running)? */
+  get accepting(): boolean { return Boolean(this.conn) && !this.disposed && !this.ended && !this.offline; }
 
   private pasteScope(): () => boolean {
     const currentPane = this.o.hooks.capturePasteScope?.(this.id);
@@ -728,6 +781,7 @@ export class LiveSession {
       if (k === "fontFamily" || k === "fontSize" || k === "lineHeight" || k === "letterSpacing") metrics = true;
     }
     this.settings = s;
+    if (!s.labsTermDrop) this.hideDropCue();
     this.refreshCopilot();
     if (!this.o.scheme && s.scheme !== this.scheme) this.setScheme(s.scheme);
     this.renderer.prefer(s.renderer);
@@ -780,6 +834,11 @@ export class LiveSession {
     this.el.removeEventListener("paste", this.onPaste, true);
     this.el.removeEventListener("mouseup", this.onMouseUp);
     this.el.removeEventListener("mousedown", this.onDown);
+    this.el.removeEventListener("dragenter", this.onDragOver, true);
+    this.el.removeEventListener("dragover", this.onDragOver, true);
+    this.el.removeEventListener("dragleave", this.onDragLeave, true);
+    this.el.removeEventListener("drop", this.onDrop, true);
+    this.hideDropCue();
     this.scheduleFit.cancel();
     this.copilotUi?.clear();
     this.offs.forEach((f) => { try { f(); } catch { /* ignore */ } });
