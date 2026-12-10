@@ -3617,3 +3617,46 @@ Same switch (`labs.baton`), still off by default; the Agent may do nothing new, 
   step it stopped at instead. A sub-agent's own steps are not looked into (a stopped delegate does not by itself drop
   "safely"). The Tasks list's Recent rows have no card (a run summary does not carry the reason or steps); open the chat or
   the trace. The run page header keeps inline buttons rather than the row menu. Not looked at in a running Mini window.
+
+## Flow ACC-08: remove a local workspace, keep or delete its data (`start.html#flow=ACC-08`; on by default, no Labs entry)
+
+- What was there on main: Settings › Workspaces could create, rename and set a folder (no change here); a row's Delete
+  asked one yes or no ("Its saved layout is removed. Files in its folder are not touched.") and called the host's
+  `DELETE /api/v1/local/workspaces/{id}`, which deletes the workspace, its saved layout and the apps installed only for it
+  (their own data stays). There was no choice about the data and no way back. Its line "Apps installed just for this
+  workspace stay installed for you" did not match what the host does; it now says they are uninstalled.
+- What the host offers, and so what "its data" means here: the DELETE above, a layout read and write, and create. There is
+  no host call that moves a folder to the Trash, so the mock's "Remove it and delete the files (moves the folder to the
+  Trash)" is not built; nothing in this flow deletes anything the host did not already delete, and `crates/` is unchanged.
+- Built, the remove step: the row menu says Remove…, and the dialog "Remove “Name”?" asks "Choose what happens to its
+  data." with two cards. "Remove it, keep its data" (chosen first): "Mini keeps its name, folder and layout on this Mac, so
+  you can add it back from this page." "Remove it and delete its data": "Its layout is deleted and it cannot be added
+  back." Under both: files in its folder are not touched, and apps installed only for it are uninstalled (their own data
+  stays). Delete needs a second confirm: a field "Type “Name” to delete its data" ("This cannot be undone."); the button
+  ("Remove and delete data") stays off until the name is typed as it is. The only local workspace still cannot be removed.
+- Built, keep and Undo: keep copies the name, folder and layout (the one on screen when it is the open workspace) into this
+  device's storage first, and only then asks the host to remove it; if the host refuses, the copy is taken back out and the
+  dialog says why. The toast "Removed “Name”. Its data is kept on this Mac." has Undo, which adds it straight back (and
+  opens it again if it was open).
+- Built, Removed, kept on this Mac: a group under the workspaces lists each kept one ("Removed today · <folder>") with Add
+  back and a menu with Forget it (with Undo). Added back, it is a new local workspace with the same name, folder and layout;
+  a name another workspace has now becomes "Name 2", and a folder that is gone is left out, both said in the toast. Up to 20
+  are kept, oldest dropped first. The data receipt lists them ("Removed workspaces kept to add back", with Forget), and
+  Settings search finds Remove workspace, Delete workspace, Removed workspaces and Add back a workspace.
+- On by default: it is a core flow that works end to end with host calls that already exist, needs nothing new from the
+  Rust host, sends nothing off the device (the kept copies are in this device's localStorage) and gives the agent nothing.
+- Code: ui/shell/src/state/keptWorkspaces.ts (pure: `parseKept`, `withKept`, `keptEntry`, `addBackName`,
+  `deleteConfirmed`, the words), state/keptWorkspacesStore.ts (`removeLocalWorkspace`, `addBackWorkspace`, `forgetKept`,
+  `restoreKept`, `forgetAllKept`), state/store.ts (`readWorkspaceLayout`, `writeWorkspaceStoredLayout`),
+  pages/settings/Workspaces.tsx (`RemoveWorkspaceDialog`, `KeptWorkspaces`), state/receiptSources.ts
+  (`keptWorkspacesSource`), pages/settings/search.ts.
+- Tests: ui/shell/src/state/keptWorkspaces.test.ts (parsing, the list, names, the typed confirm, the words) and
+  ui/shell/src/pages/settings/workspacesRemove.ui.test.ts (against a fake host: the two choices and their sentences; keep
+  copies first and lists it; Undo adds it back with folder and layout; removing the open workspace and Undo opening it
+  again; delete refused until the name is typed, then keeping nothing; a refused removal keeping no copy; the only
+  workspace; Add back and Open; a taken name and a gone folder; Forget with Undo; the receipt line and its Forget);
+  state/receiptSources.ui.test.ts now lists the new source.
+- Left: deleting the files in the folder (moving it to the Trash) needs a host call that does not exist. A workspace added
+  back gets a new id, so what other stores keep under the old id (its journal, desk tape, agent memory and the like) does
+  not follow it, and apps that were installed only for it are not reinstalled. The kept copies live in this window's
+  storage, so a Relay browser or another device does not see them. Not looked at in a running Mini window.
