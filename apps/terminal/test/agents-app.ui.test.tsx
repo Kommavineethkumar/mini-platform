@@ -225,3 +225,26 @@ it("a prompt jump with nothing to jump to points at the setting when shell integ
   expect(promptJumpHint(true)).toMatch(/^No prompts are marked in this session yet\./);
   expect(promptJumpHint(true) + promptJumpHint(false)).not.toMatch(/OSC|133|PTY/);
 });
+
+it("does not let an in-flight terminal list replace a newer agent status", async () => {
+  await start([shell("one", { agent: agent() })]);
+  const refresh = () => {
+    const handler = fixture.on.get("params") as ((payload: { sessionId: string }) => void) | undefined;
+    must(handler, "params handler")({ sessionId: "one" });
+  };
+  let release!: (rows: Record<string, unknown>[]) => void;
+  const pending = new Promise<Record<string, unknown>[]>(resolve => { release = resolve; });
+  fixture.list.mockImplementationOnce(() => pending);
+  const oldCount = fixture.list.mock.calls.length;
+  await act(() => { refresh(); });
+  expect(fixture.list.mock.calls.length).toBe(oldCount + 1);
+  await say("one", agent({ status: "waiting", reason: "question", since: 9_000 }));
+  expect(frontTab().querySelector(".tstat")?.getAttribute("aria-label")).toBe("Claude Code is waiting for your answer");
+  await act(async () => { release([shell("one", { agent: agent() })]); await pending; });
+  expect(frontTab().querySelector(".tstat")?.getAttribute("aria-label")).toBe("Claude Code is waiting for your answer");
+
+  fixture.sessions = [shell("one", { agent: agent({ status: "working", tool: "Read", since: 10_000 }) })];
+  await act(async () => { refresh(); });
+  await vi.waitFor(() => expect(frontTab().querySelector(".tstat")?.getAttribute("aria-label")).toBe("Claude Code is working: Read"));
+  expect(fixture.trigger).not.toHaveBeenCalled();
+});
