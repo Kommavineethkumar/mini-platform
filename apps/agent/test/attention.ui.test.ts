@@ -11,6 +11,7 @@ function stub() {
   const listeners = new Map<string, Set<(v: unknown) => void>>();
   const toasts: string[] = [];
   const errors: string[] = [];
+  const opened: unknown[] = [];
   const mini = {
     context: { workspace: "test" }, settings: {},
     on(ev: string, cb: (v: unknown) => void) {
@@ -25,9 +26,10 @@ function stub() {
     actions: { list: async () => [] },
     activity: { list: async () => [] },
     ui: { setTitle() {}, island() {}, toast: (t: string) => void toasts.push(t), toastError: (t: string) => void errors.push(t) },
+    notify: { toast: async (o: unknown) => void opened.push(o) },
     invoke: async () => ({ status: "ok", output: {} }),
   };
-  return { mini, toasts, errors, emit: (ev: string, v: unknown) => listeners.get(ev)?.forEach((cb) => cb(v)) };
+  return { mini, toasts, errors, opened, emit: (ev: string, v: unknown) => listeners.get(ev)?.forEach((cb) => cb(v)) };
 }
 
 const controllers: Controller[] = [];
@@ -41,20 +43,20 @@ async function setup() {
   controllers.push(c);
   await c.load();
   const send = (r: Run) => (c as unknown as { onEvent(e: unknown): void }).onEvent({ type: "run", run: r });
-  return { ...s, send };
+  return { ...s, send, userStopped: (c as unknown as { userStopped: Set<string> }).userStopped };
 }
 
 describe("a run that settles while the view is out of sight", () => {
-  it("toasts a failure once, as an error, and a long finish as done", async () => {
+  it("toasts a failure once and a long finish as done", async () => {
     const s = await setup();
     s.emit("visibility", false);
     s.send(run({}));
     s.send(run({ status: "error", endedAt: 5 }));
     s.send(run({ status: "error", endedAt: 5 }));
-    expect(s.errors).toEqual(["Book a table failed. Open the chat to see why."]);
+    expect(s.opened.map((o) => (o as { text: string }).text)).toEqual(["Book a table failed. Open it to see why."]);
     s.send(run({ id: "r2" }));
     s.send(run({ id: "r2", status: "done", endedAt: 45_000 }));
-    expect(s.toasts).toEqual(["Book a table is done."]);
+    expect(s.opened.map((o) => (o as { text: string }).text)).toEqual(["Book a table failed. Open it to see why.", "Book a table is done."]);
   });
 
   it("says nothing while the view is shown", async () => {
@@ -63,5 +65,20 @@ describe("a run that settles while the view is out of sight", () => {
     s.send(run({ status: "error", endedAt: 5 }));
     expect(s.errors).toEqual([]);
     expect(s.toasts).toEqual([]);
+  });
+
+  it("gives the toast an Open button that shows the run, and stays quiet for a stop the person asked for", async () => {
+    const s = await setup();
+    s.emit("visibility", false);
+    s.send(run({}));
+    s.send(run({ status: "error", endedAt: 5 }));
+    expect(s.opened).toEqual([{ text: "Book a table failed. Open it to see why.", action: "Open", view: { viewId: "run", slot: "pane", params: { runId: "r1" } } }]);
+    s.send(run({ id: "r2" }));
+    s.send(run({ id: "r2", status: "stopped", endedAt: 9 }));
+    expect(s.opened).toHaveLength(2);
+    s.userStopped.add("c1"); // what Controller.stop() records
+    s.send(run({ id: "r3" }));
+    s.send(run({ id: "r3", status: "stopped", endedAt: 9 }));
+    expect(s.opened).toHaveLength(2);
   });
 });

@@ -22,6 +22,12 @@ describe("folderRivals", () => {
     const list = [...convs, { id: "c", title: "C", projectWorkspace: "w2" }, { id: "d", title: "D", projectWorkspace: "w1", worktree: wt }, { id: "e", title: "E", projectWorkspace: "w1", archived: true }] as any[];
     expect(folderRivals(me, list, (id) => id !== "b")).toEqual([]);
   });
+  it("never pairs chats that have no workspace folder, whatever their project", () => {
+    const a = { id: "a", title: "A", projectId: "p1" };
+    const list = [a, { id: "b", title: "B", projectId: "p2" }, { id: "c", title: "C" }] as any[];
+    expect(folderRivals(a, list, () => true)).toEqual([]);
+    expect(folderRivals({ id: "c", title: "C" }, list, () => true)).toEqual([]);
+  });
   it("is empty for a chat that has a worktree of its own", () => {
     expect(folderRivals({ ...me, worktree: wt }, convs, () => true)).toEqual([]);
   });
@@ -35,7 +41,7 @@ describe("FolderCollisionNote", () => {
     const open = vi.fn();
     await act(async () => { render(<FolderCollisionNote conv={convs[0]} s={{ convs, sessions: { b: { running: true } } } as any} onWorktree={open} />, host); });
     expect(host.querySelector("[data-folder-collision]")?.textContent).toContain("Fix login");
-    await act(async () => { host.querySelector("button")!.click(); });
+    await act(async () => { host.querySelector("button")?.click(); });
     expect(open).toHaveBeenCalledOnce();
   });
 

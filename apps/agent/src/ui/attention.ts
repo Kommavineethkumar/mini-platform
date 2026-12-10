@@ -9,6 +9,8 @@ export const DONE_TOAST_MIN_MS = 30_000;
 
 export interface SettledToast {
   text: string;
+  /** The run the toast's Open button shows. */
+  runId: string;
   /** Drawn with the failure icon and colour. */
   error: boolean;
 }
@@ -22,12 +24,16 @@ export interface SettleContext {
   bot: boolean;
 }
 
+/** Bots run unattended: a chat that belongs to a bot, including the mail and task chats it spawns, never toasts. */
+export const botOwned = (chat: { bot?: boolean; mailOf?: string; workOf?: string } | undefined): boolean => !!(chat && (chat.bot || chat.mailOf || chat.workOf));
+
 /** The toast for a run that just settled, or undefined when the person needs no telling. */
 export function settledToast(run: Run, ctx: SettleContext): SettledToast | undefined {
   if (ctx.visible || ctx.bot || run.parentRunId) return undefined;
+  if (run.status === "waiting" && ctx.was === "running") return { text: `${run.title} needs you.`, error: false, runId: run.id };
   if (ctx.was !== "running" && ctx.was !== "waiting") return undefined;
-  if (run.status === "error") return { text: `${run.title} failed. Open the chat to see why.`, error: true };
-  if (run.status === "stopped") return { text: `${run.title} stopped.`, error: false };
-  if (run.status === "done" && (run.endedAt ?? run.startedAt) - run.startedAt >= DONE_TOAST_MIN_MS) return { text: `${run.title} is done.`, error: false };
+  if (run.status === "error") return { text: `${run.title} failed. Open it to see why.`, error: true, runId: run.id };
+  if (run.status === "stopped") return { text: `${run.title} stopped.`, error: false, runId: run.id };
+  if (run.status === "done" && (run.endedAt ?? run.startedAt) - run.startedAt >= DONE_TOAST_MIN_MS) return { text: `${run.title} is done.`, error: false, runId: run.id };
   return undefined;
 }

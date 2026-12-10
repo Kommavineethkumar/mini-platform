@@ -73,8 +73,8 @@ import type { BotActions, RecoverBotOptions } from "./controllerBots";
 import { scheduleSuggestion } from "./bot";
 import type { PlaybookActions, SharedPlaybookSelection } from "./controllerPlaybooks";
 import { IMAGE_ERRORS, MAX_IMAGES, blobOf, imageAttachment, imageFromOutput, imageLabel, readImage, uniqueLabel } from "./images";
-import { settledToast } from "./attention";
-import { toast, toastError } from "./common";
+import { botOwned, settledToast } from "./attention";
+import { toastOpenRun } from "./common";
 import { LIVE_POLL_MS, WAKE_DEBOUNCE_MS, needsLivePoll, nextPollDelay, viewVisible, type LiveInputs } from "./livesync";
 import { rewindTo } from "./rewind";
 import type { ChangeSetActionResult, ChangeSetDeps } from "./changeSetActions";
@@ -294,6 +294,8 @@ export class Controller {
   private inflight: Promise<boolean> | undefined;
   private syncAgain = false;
   private shellVisible = true;
+  /** Chats whose run the person stopped themselves: that stop needs no toast. */
+  private userStopped = new Set<string>();
   private liveOffs: (() => void)[] = [];
   /** The latest prompt Remote sent this app, while the view still follows it (see `onRemotePrompt`). */
   private remote: RemotePrompt | undefined;
@@ -3935,6 +3937,7 @@ export class Controller {
    * attachments as chips) unless it already has text on its way; a bot's stay queued, since its journal holds them.
    */
   stop() {
+    if (this.state.conv) this.userStopped.add(this.state.conv.id);
     const giveBack = !this.state.conv?.bot && !this.state.prefill;
     const returned = this.session.stop(giveBack ? { returnQueued: true } : {});
     if (!returned.length) return;
@@ -6400,10 +6403,14 @@ export class Controller {
   /** A run settled while the Agent view is out of sight: tell the person in the shell (src/ui/attention.ts). */
   private toastSettled(run: Run, was: RunStatus | undefined): void {
     const chat = this.state.conv?.id === run.conversationId ? this.state.conv : this.state.convs.find((c) => c.id === run.conversationId);
-    const t = settledToast(run, { was, visible: viewVisible(this.shellVisible), bot: !!chat?.bot });
+    // A window the person has left counts as out of sight even while this pane is still on screen.
+    const focused = typeof document === "undefined" || typeof document.hasFocus !== "function" || document.hasFocus();
+    const ended = run.status === "stopped" || run.status === "done" || run.status === "error";
+    const userStopped = ended && this.userStopped.delete(run.conversationId) && run.status === "stopped";
+    if (userStopped) return;
+    const t = settledToast(run, { was, visible: viewVisible(this.shellVisible) && focused, bot: botOwned(chat) });
     if (!t) return;
-    if (t.error) toastError(this, t.text);
-    else toast(this, t.text);
+    toastOpenRun(this, t.text, t.runId, t.error);
   }
 
   /** A chat was made or removed outside this view's own steps (Passing paper's Copy, src/duplicate.ts): list again here and tell the other Agent panes. */
