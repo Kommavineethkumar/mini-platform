@@ -7,6 +7,9 @@ use zeroize::{Zeroize, Zeroizing};
 /// park a channel for longer by asking.
 pub const MAX_RETRY_AFTER: Duration = Duration::from_secs(5 * 60);
 
+/// The one mark every platform that has reactions leaves on a message the agent took: "seen".
+pub const RECEIVED_EMOJI: &str = "\u{1f440}";
+
 /// One secret the owner pastes into Settings so the platform lets Mini in: a bot token, an app-level token.
 ///
 /// Settings shows `label` over a masked input and `help` under it. The value is never shown again.
@@ -55,10 +58,24 @@ pub enum AttachmentKind {
     File,
 }
 
+impl AttachmentKind {
+    /// The kind a MIME type names: its `image/`, `audio/` or `video/` prefix, and `File` for anything else.
+    pub fn from_mime(mime: &str) -> Self {
+        let kind = mime.split('/').next().unwrap_or_default().trim();
+        match kind.to_ascii_lowercase().as_str() {
+            "image" => Self::Image,
+            "audio" => Self::Audio,
+            "video" => Self::Video,
+            _ => Self::File,
+        }
+    }
+}
+
 /// A file that came with a message: what the platform says about it, not its bytes.
 ///
 /// Every field was chosen by the sender or their app, and none of it is trusted: `name` is never a path.
 /// The bytes are not fetched: the agent takes no files (DECISIONS.md D62), so the bridge only says so.
+/// [`ChannelAdapter::fetch`] is how they will be.
 ///
 /// Build it with `..Default::default()`, so a field added later does not break the adapter.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -68,8 +85,9 @@ pub struct Attachment {
     pub mime: Option<String>,
     /// In bytes, when the platform says.
     pub size: Option<u64>,
-    /// The platform's id for the file, which the adapter that made this could fetch it by. Not a secret,
-    /// and must not be one: never a credential, and never a URL that carries one.
+    /// The platform's id for the file, which the adapter that made this could fetch it by
+    /// ([`ChannelAdapter::fetch`]). Not a secret, and must not be one: never a credential, never a URL that
+    /// carries one, and never a path on this computer.
     pub id: String,
 }
 
@@ -89,8 +107,7 @@ pub struct Inbound {
     pub text: String,
     /// When the platform says the message was sent (epoch milliseconds), if it says.
     pub sent_at_ms: Option<i64>,
-    /// The files that came with the message. With one, `text` is its caption and may be empty. Empty for
-    /// a platform whose adapter reads text only: its file-only messages are then never seen by the bridge.
+    /// The files that came with the message. With one, `text` is its caption and may be empty.
     pub attachments: Vec<Attachment>,
 }
 
@@ -142,7 +159,7 @@ pub type BoxFut<'a, T> = Pin<Box<dyn Future<Output = Result<T, ChannelError>> + 
 ///
 /// # The `token` argument
 ///
-/// `identify`, `poll`, `send` and `typing` are handed the channel's credential as one string, shaped by
+/// `identify`, `poll`, `send`, `typing`, `received` and `fetch` are handed the channel's credential as one string, shaped by
 /// [`credentials`](Self::credentials): for one field it is that field's value; for several it is a JSON
 /// object of key to value, read with [`credential`]; for none it is the empty string. It is a secret: it
 /// must not reach an error, a log line or a [`ChannelError::Transient`] message.
@@ -233,6 +250,29 @@ pub trait ChannelAdapter: Send + Sync {
     /// such thing. Dropped by the bridge after 3 seconds.
     fn typing<'a>(&'a self, token: &'a str, chat_id: &'a str) -> BoxFut<'a, ()>;
 
+    /// Show the sender that `message_id` (an [`Inbound::message_id`], sent in `chat_id`) landed: a reaction
+    /// of [`RECEIVED_EMOJI`], or a read receipt. A courtesy, and the default does nothing.
+    ///
+    /// The bridge calls it once, when a connected account's message is queued for the agent, and never for
+    /// anyone else's message, a group's, a command's or a refused one. It runs on its own beside the agent,
+    /// is dropped after 3 seconds, and its error is only logged at debug level: return one freely, but
+    /// never with a credential in it.
+    fn received<'a>(&'a self, _token: &'a str, _chat_id: &'a str, _message_id: &'a str) -> BoxFut<'a, ()> {
+        Box::pin(async { Ok(()) })
+    }
+
+    /// The bytes of `attachment`, which this adapter reported in an [`Inbound`], when they are at most
+    /// `max_bytes`. The default refuses: the platform's files cannot be fetched (yet).
+    ///
+    /// An adapter that implements it must refuse a file the platform declares larger than `max_bytes`
+    /// before downloading, stop reading the body once it passes `max_bytes`, and keep the credential and any
+    /// address that carries it out of every error. `attachment` came from a sender: nothing in it is trusted.
+    ///
+    /// Nothing in the host calls this yet (DECISIONS.md D62): it is the seam files will come through.
+    fn fetch<'a>(&'a self, _token: &'a str, _attachment: &'a Attachment, _max_bytes: u64) -> BoxFut<'a, Vec<u8>> {
+        Box::pin(async move { Err(ChannelError::Transient(format!("{} files cannot be fetched: not supported", self.name()))) })
+    }
+
     /// The session that `identify` began is over: the channel was switched off, its credential was replaced
     /// or forgotten, the platform refused the credential, or the host is stopping. Close what the adapter
     /// holds open; the next `identify` starts from nothing, perhaps with another credential.
@@ -301,6 +341,29 @@ mod tests {
         assert!(!bare.silent_to_strangers());
         bare.session_ended();
         assert_eq!(bare.webhook(), None);
+    }
+
+    #[tokio::test]
+    async fn an_adapter_that_implements_neither_marks_nothing_and_fetches_nothing() {
+        let bare = Bare;
+        assert_eq!(bare.received("token", "chat", "message").await, Ok(()));
+        let refused = bare.fetch("token", &Attachment::default(), 1024).await;
+        assert_eq!(refused, Err(ChannelError::Transient("Bare files cannot be fetched: not supported".into())));
+    }
+
+    #[test]
+    fn a_mime_type_names_the_kind_of_file() {
+        for (mime, kind) in [
+            ("image/png", AttachmentKind::Image),
+            ("IMAGE/JPEG", AttachmentKind::Image),
+            ("audio/ogg; codecs=opus", AttachmentKind::Audio),
+            ("video/mp4", AttachmentKind::Video),
+            ("application/pdf", AttachmentKind::File),
+            ("imagery", AttachmentKind::File),
+            ("", AttachmentKind::File),
+        ] {
+            assert_eq!(AttachmentKind::from_mime(mime), kind, "{mime}");
+        }
     }
 
     #[test]

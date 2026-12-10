@@ -52,6 +52,8 @@ const MAX_AGE_MS: i64 = 10 * 60 * 1000;
 const TYPING_EVERY: Duration = Duration::from_secs(4);
 /// A typing call still unanswered after this is dropped. Shorter than `TYPING_EVERY`: at most one per chat is in flight.
 const TYPING_TIMEOUT: Duration = Duration::from_secs(3);
+/// A "received" mark still unanswered after this is dropped.
+const RECEIVED_TIMEOUT: Duration = Duration::from_secs(3);
 /// The longest one `poll` may take. An adapter is asked to come back within 30 seconds (Telegram's long poll
 /// is 25, its request timeout 40); one that has not by now is dropped and counts as having no news, so the
 /// tick every poll gives the bridge (`accept_from`) cannot be held up by a platform that never answers.
@@ -386,6 +388,32 @@ impl Link {
             .await;
         });
     }
+
+    /// Show the sender that their message landed. Only a courtesy, so it is never waited for: it runs on its
+    /// own beside the agent, and [`courtesy`] bounds it and swallows its failure.
+    fn received(&self, chat_id: &str, message_id: &str) {
+        let (link, chat_id, message_id) = (self.clone(), chat_id.to_owned(), message_id.to_owned());
+        tokio::spawn(async move {
+            let adapter = link.slot.adapter.as_ref();
+            let mark = async {
+                match link.core.token(&link.slot).await {
+                    Ok(Some(token)) => adapter.received(&token, &chat_id, &message_id).await,
+                    _ => Ok(()),
+                }
+            };
+            courtesy(adapter.id(), mark).await;
+        });
+    }
+}
+
+/// Wait for a "received" mark for at most `RECEIVED_TIMEOUT`. It is only a courtesy: a failure is worth one
+/// debug line (a `ChannelError` never carries a credential) and nothing else.
+async fn courtesy(channel: &'static str, mark: impl Future<Output = Result<(), ChannelError>>) {
+    match tokio::time::timeout(RECEIVED_TIMEOUT, mark).await {
+        Ok(Ok(())) => {}
+        Ok(Err(e)) => tracing::debug!(channel, "could not mark a message as received: {e}"),
+        Err(_) => tracing::debug!(channel, "marking a message as received took too long"),
+    }
 }
 
 /// What [`route`] decided for one message. Everything but `Queued` and `Decide` ends there.
@@ -563,7 +591,7 @@ fn stale(link: &Link, generation: u64) -> bool {
 }
 
 async fn inbound(link: &Link, generation: u64, message: Inbound) {
-    let (chat_id, sender_id) = (message.chat_id.clone(), message.sender.id.clone());
+    let (chat_id, sender_id, message_id) = (message.chat_id.clone(), message.sender.id.clone(), message.message_id.clone());
     let step = {
         let mut inner = lock(&link.slot.inner);
         if stale(link, generation) {
@@ -584,6 +612,9 @@ async fn inbound(link: &Link, generation: u64, message: Inbound) {
             link.reply(&chat_id, text).await;
         }
         Step::Queued { start } => {
+            // The one place a message is taken for the agent, and so the one place it is marked: `route`
+            // queues only a connected account's private message.
+            link.received(&chat_id, &message_id);
             if start {
                 tokio::spawn(work(link.clone(), chat_id));
             }
@@ -909,6 +940,12 @@ mod tests {
         sent: Mutex<Vec<(String, String)>>,
         /// When set, a `typing` call never comes back: the platform is down.
         typing_hangs: std::sync::atomic::AtomicBool,
+        /// Every message the bridge asked to be marked as received: `(chat_id, message_id)`.
+        received: Mutex<Vec<(String, String)>>,
+        /// When set, a `received` call never comes back.
+        received_hangs: std::sync::atomic::AtomicBool,
+        /// When set, a `received` call fails.
+        received_fails: std::sync::atomic::AtomicBool,
         /// The credential fields, when not the one bot token every platform has unless it says otherwise.
         fields: Option<&'static [CredentialField]>,
         /// Why it cannot run here, if it cannot.
@@ -1007,6 +1044,18 @@ mod tests {
             Box::pin(async move {
                 if self.typing_hangs.load(Ordering::SeqCst) {
                     std::future::pending::<()>().await;
+                }
+                Ok(())
+            })
+        }
+        fn received<'a>(&'a self, _token: &'a str, chat_id: &'a str, message_id: &'a str) -> BoxFut<'a, ()> {
+            Box::pin(async move {
+                lock(&self.received).push((chat_id.to_owned(), message_id.to_owned()));
+                if self.received_hangs.load(Ordering::SeqCst) {
+                    std::future::pending::<()>().await;
+                }
+                if self.received_fails.load(Ordering::SeqCst) {
+                    return Err(ChannelError::Transient("no reactions here".into()));
                 }
                 Ok(())
             })
@@ -1648,6 +1697,105 @@ mod tests {
         gate.add_permits(1);
         until("the answer", || rig.adapter.sent().last().map(String::as_str) == Some("re: are you there?")).await;
         idle(&rig).await;
+    }
+
+    fn marked(rig: &Rig) -> Vec<(String, String)> {
+        lock(&rig.adapter.received).clone()
+    }
+
+    #[tokio::test]
+    async fn a_connected_senders_message_is_marked_as_received_once_when_it_is_queued() {
+        let (runner, gate) = gated();
+        let rig = rig_with(runner).await;
+        pair(&rig, "owner").await;
+        assert!(marked(&rig).is_empty(), "the pairing code is not a message for the agent");
+        accept(&rig.link, batch([message("1", "owner", "first"), message("2", "owner", "second")])).await;
+        // Both are marked while the first is still being answered: the mark says "landed", not "answered".
+        until("the marks", || marked(&rig).len() == 2).await;
+        assert_eq!(marked(&rig), [("chat-owner".to_owned(), "1".to_owned()), ("chat-owner".to_owned(), "2".to_owned())]);
+        assert_eq!(rig.runner.asked().len(), 1);
+        gate.add_permits(2);
+        idle(&rig).await;
+        // A repeat of a message already taken is dropped, and so is not marked again.
+        accept(&rig.link, batch([message("1", "owner", "first")])).await;
+        idle(&rig).await;
+        tokio::time::sleep(Duration::from_millis(30)).await;
+        assert_eq!(marked(&rig).len(), 2);
+    }
+
+    #[tokio::test]
+    async fn nothing_is_marked_as_received_for_a_message_that_is_not_run() {
+        let rig = rig().await;
+        // Not connected: a stranger, and a sender who typed the code but was not yet connected by the owner.
+        accept(&rig.link, batch([message("s1", "eve", "hello"), file("s2", "eve", "look")])).await;
+        let code = rig.channels.mint_code("fake").unwrap().display;
+        accept(&rig.link, batch([message("p1", "pending", &code), message("p2", "pending", "let me in")])).await;
+        pair(&rig, "owner").await;
+        // Connected, but nothing is run: a group, commands, a file, a message that is too long.
+        let mut group = message("g1", "owner", "hello from a group");
+        group.private = false;
+        let long = "x".repeat(MAX_INBOUND_CHARS + 1);
+        accept(
+            &rig.link,
+            batch([
+                group,
+                message("c1", "owner", "/help"),
+                message("c2", "owner", "/new"),
+                message("c3", "owner", "/stop"),
+                file("f1", "owner", "what is this?"),
+                message("l1", "owner", &long),
+            ]),
+        )
+        .await;
+        idle(&rig).await;
+        tokio::time::sleep(Duration::from_millis(30)).await;
+        assert!(rig.runner.asked().is_empty());
+        assert_eq!(marked(&rig), [], "nothing was run, so nothing is marked");
+    }
+
+    #[tokio::test]
+    async fn a_yes_or_no_to_an_offer_is_not_marked_as_received() {
+        let rig = offered(None).await;
+        let before = marked(&rig);
+        assert_eq!(before.len(), 1, "the message that was offered was marked when it was queued");
+        // The yes runs the message that was offered, which was marked already; the yes itself is not one.
+        accept(&rig.link, batch([message("2", "owner", "yes")])).await;
+        until("the allowed run", || rig.runner.asked().len() == 2).await;
+        idle_worker(&rig).await;
+        tokio::time::sleep(Duration::from_millis(30)).await;
+        assert_eq!(marked(&rig), before);
+    }
+
+    #[tokio::test]
+    async fn a_mark_that_never_returns_or_fails_does_not_hold_up_the_answer() {
+        let rig = rig().await;
+        pair(&rig, "owner").await;
+        rig.adapter.received_hangs.store(true, Ordering::SeqCst);
+        let started = std::time::Instant::now();
+        accept(&rig.link, batch([message("1", "owner", "are you there?")])).await;
+        until("the answer", || rig.adapter.sent().last().map(String::as_str) == Some("re: are you there?")).await;
+        assert!(started.elapsed() < RECEIVED_TIMEOUT, "the answer did not wait for the mark");
+        assert_eq!(marked(&rig).len(), 1);
+        rig.adapter.received_hangs.store(false, Ordering::SeqCst);
+        rig.adapter.received_fails.store(true, Ordering::SeqCst);
+        accept(&rig.link, batch([message("2", "owner", "and now?")])).await;
+        until("the second answer", || rig.adapter.sent().last().map(String::as_str) == Some("re: and now?")).await;
+        idle(&rig).await;
+        assert_eq!(marked(&rig).len(), 2);
+        assert_eq!(rig.adapter.count("re: and now?"), 1, "a failed mark says nothing in the chat");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_mark_that_never_returns_is_dropped_after_its_timeout() {
+        let adapter = Arc::new(Fake::default());
+        adapter.received_hangs.store(true, Ordering::SeqCst);
+        let hung = adapter.clone();
+        let mark = tokio::spawn(async move { courtesy("fake", hung.received(TOKEN, "chat", "1")).await });
+        tokio::time::sleep(RECEIVED_TIMEOUT - Duration::from_millis(1)).await;
+        assert!(!mark.is_finished());
+        tokio::time::sleep(Duration::from_millis(2)).await;
+        assert!(mark.is_finished());
+        assert_eq!(lock(&adapter.received).len(), 1);
     }
 
     #[test]
