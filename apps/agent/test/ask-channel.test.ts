@@ -222,6 +222,18 @@ describe("agent.ask.v1 runId (following a run)", () => {
     expect(await worker["agent.run.get.v1"]({ task: runId }, ctx as never)).toMatchObject({ text: "first" });
   });
 
+  it("runs under the id the caller chose in a bot's chat too, and a second ask there cannot take that id", async () => {
+    const runId = "run_0123456789abcdef";
+    const { ctx, calls } = fakeCtx([answer("Checked."), answer("never")]);
+    const bot = (await worker["agent.bot.create.v1"]({ title: "Helper", role: "Helps", mode: "ask" } as never, ctx as never)) as { conversationId: string };
+    const out = await ask({ prompt: "Check in", conversationId: bot.conversationId, runId }, ctx);
+    expect(out).toMatchObject({ runId, conversationId: bot.conversationId, status: "done", text: "Checked." });
+    expect(await worker["agent.run.get.v1"]({ task: runId }, ctx as never)).toMatchObject({ runId, status: "done", text: "Checked." });
+    const before = modelCalls(calls).length;
+    await expect(ask({ prompt: "Again", conversationId: bot.conversationId, runId }, ctx)).rejects.toMatchObject({ code: "conflict", detail: { reason: "run_exists", runId } });
+    expect(modelCalls(calls).length).toBe(before);
+  });
+
   const malformed: [string, unknown][] = [
     ["no run_ prefix", "0123456789abcdef0123"],
     ["too short", "run_0123456"],

@@ -551,7 +551,9 @@ async function dispatchTurn(p: AgentPlatform, input: TurnInput): Promise<TurnRes
   // the claim's release counts it (`AgentStore.recoverBotLock`).
   // What admitted the run (a keyed firing, a dead-letter retry) is written with it too, so whoever finds the claim can
   // tell which admission it belongs to.
-  const ownerId = input.resume?.id ?? input.admission?.runId ?? `run_${globalThis.crypto.randomUUID()}`;
+  // A run id the owner's caller chose (`agent.ask.v1`'s `runId`, D63) names the claim like any other: the claim is only
+  // ever taken on an unclaimed chat (the compare-exchange below), so an id cannot adopt a claim that is already there.
+  const ownerId = input.resume?.id ?? input.admission?.runId ?? input.runId ?? `run_${globalThis.crypto.randomUUID()}`;
   const owner: BotClaim = {
     id: ownerId,
     at: Date.now(),
