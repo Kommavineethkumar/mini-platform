@@ -143,3 +143,31 @@ export function uncutBlock(text: string, piece: CutPiece): string | null {
   if (piece.at < 0 || piece.at > text.length) return null;
   return text.slice(0, piece.at) + piece.removed + text.slice(piece.at);
 }
+
+// ---------------------------------------------------------------- following a block (an arrow's cable, Patch cables)
+
+export const INK_FOLLOW = "ink.follow";
+export const INK_FOLLOW_READ = "ink.follow.read";
+
+/**
+ * Where `[start, end)` of `before` is in `after`, taking the change between them as one edited stretch (the longest common
+ * start and end). Typing at the block's start or end counts as inside it. Null when the block was deleted.
+ */
+export function followRange(before: string, after: string, start: number, end: number): { start: number; end: number } | null {
+  if (before === after) return { start, end };
+  const max = Math.min(before.length, after.length);
+  let p = 0;
+  while (p < max && before.charCodeAt(p) === after.charCodeAt(p)) p++;
+  let tail = 0;
+  while (tail < max - p && before.charCodeAt(before.length - 1 - tail) === after.charCodeAt(after.length - 1 - tail)) tail++;
+  const oldEnd = before.length - tail, newEnd = after.length - tail, delta = newEnd - oldEnd;
+  const s = start <= p ? start : start >= oldEnd ? start + delta : p;
+  const e = end < p ? end : end >= oldEnd ? end + delta : newEnd;
+  return e > s ? { start: s, end: e } : null;
+}
+
+/** The block of `text` that a followed range now names: the one holding its start, else the first it overlaps. */
+export function blockForRange(text: string, r: { start: number; end: number }): NoteBlock | null {
+  const blocks = noteBlocks(text);
+  return blockAtOffset(blocks, r.start) ?? blocks.find((b) => b.end > r.start && b.start < r.end) ?? null;
+}

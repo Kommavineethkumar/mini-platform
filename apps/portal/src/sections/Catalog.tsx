@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
+import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Button, Dialog, Field, FilePicker, ListRow, Pill, Section, Segmented, Select, Sheet, Table, Tabs, TextArea, Tile, Who, ago } from "@mini/kit";
 import * as api from "../portal";
 import { mini, publishPackage, toPortalError, type PortalError, uploadPackage } from "../host";

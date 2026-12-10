@@ -7,11 +7,12 @@ import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { CircleIt } from "./CircleIt";
 import { NOTES_APP } from "../state/cables";
-import { inkPrompt, inkTrace, resetCircleItForTest, setInkDepsForTest } from "../state/circleitStore";
+import { closeInk, inkPrompt, inkTrace, inkUndoKept, readInk, resetCircleItForTest, setInkDepsForTest, UNDO_KEEP_MS } from "../state/circleitStore";
 import { labCircleIt, resetLabsForTest } from "../state/labs";
 
 let root: HTMLElement;
 let calls: { item: string; name: string; args: unknown }[];
+let asked: string[] = [];
 const BLOCK = { id: "0.9.x", label: "Buy milk", noun: "paragraph" };
 const flush = async () => { await act(async () => { for (let i = 0; i < 8; i++) await Promise.resolve(); }); };
 const q = <T extends Element = HTMLElement>(sel: string) => root.querySelector<T>(sel);
@@ -26,7 +27,7 @@ function pen(type: string, x: number, y: number, target: EventTarget, pointerTyp
 beforeEach(async () => {
   vi.useFakeTimers();
   resetLabsForTest(); resetCircleItForTest();
-  calls = [];
+  calls = []; asked = [];
   setInkDepsForTest({
     call: async (item, name, args) => {
       calls.push({ item, name, args });
@@ -37,6 +38,7 @@ beforeEach(async () => {
     frameAt: () => ({ x: 0, y: 0 }),
     panes: () => [{ item: "n1", app: NOTES_APP, x: 0, y: 0, w: 600, h: 500 }],
     nameOf: () => "Notes",
+    openAgent: (prefill) => { asked.push(prefill); },
   });
   labCircleIt.value = true;
   root = document.createElement("div"); document.body.append(root);
@@ -88,6 +90,58 @@ describe("the prompt", () => {
     expect(calls.at(-1)).toEqual({ item: "n1", name: "ink.uncut", args: { token: "t1" } });
     await act(async () => { vi.advanceTimersByTime(500); });
     expect(q("[data-testid=ink-trace]")).toBeNull();
+  });
+
+  it("a loop's prompt offers Ask the Agent about this, which opens a draft and picks nothing", async () => {
+    const loop = Array.from({ length: 49 }, (_, i) => ({ x: 200 + 150 * Math.cos((i / 48) * 2 * Math.PI), y: 200 + 30 * Math.sin((i / 48) * 2 * Math.PI) }));
+    await act(async () => { await readInk(loop); });
+    await flush();
+    expect(buttons()).toEqual(["Do it", "Ask the Agent about this", "Not that"]);
+    await act(async () => { q<HTMLButtonElement>(".ink-alt")?.click(); });
+    await flush();
+    expect(calls.map((c) => c.name)).toEqual(["ink.at", "ink.pick"]);
+    expect(calls[1]?.args).toEqual({ id: "0.9.x", select: false });
+    expect(asked).toEqual(["About this, from my note:\n\n> Buy milk\n\n"]);
+    expect(q(".ink-prompt-title")?.textContent).toBe("In the Agent's message box");
+    expect(buttons()).toEqual(["Close"]);
+  });
+
+  it("a closed result's Undo stays as a small Undo for a while, and ⌘Z in the shell takes it", async () => {
+    const strike = Array.from({ length: 21 }, (_, i) => ({ x: 40 + i * 13, y: 200 + (i % 2) }));
+    await act(async () => { await readInk(strike); });
+    await flush();
+    await act(async () => { q<HTMLButtonElement>(".ink-first")?.click(); });
+    await flush();
+    expect(q(".ink-undo")).toBeNull();
+    await act(async () => { closeInk(); });
+    expect(q(".ink-undo-what")?.textContent).toBe("Cut “Buy milk” from Notes");
+    expect(q(".ink-undo button")?.getAttribute("aria-label")).toBe("Undo: Cut “Buy milk” from Notes");
+    // ⌘Z (Ctrl+Z off a Mac) in the shell window, focus not in a field.
+    const e = new KeyboardEvent("keydown", { key: "z", code: "KeyZ", metaKey: true, ctrlKey: true, bubbles: true, cancelable: true });
+    await act(async () => { window.dispatchEvent(e); });
+    await flush();
+    expect(calls.at(-1)).toEqual({ item: "n1", name: "ink.uncut", args: { token: "t1" } });
+    expect(q(".ink-undo")).toBeNull();
+    expect(inkUndoKept.value).toBeNull();
+  });
+
+  it("the small Undo goes by itself, and a press on it undoes", async () => {
+    const strike = Array.from({ length: 21 }, (_, i) => ({ x: 40 + i * 13, y: 200 + (i % 2) }));
+    await act(async () => { await readInk(strike); });
+    await flush();
+    await act(async () => { q<HTMLButtonElement>(".ink-first")?.click(); });
+    await flush();
+    await act(async () => { closeInk(); });
+    await act(async () => { vi.advanceTimersByTime(UNDO_KEEP_MS + 10); });
+    expect(q(".ink-undo")).toBeNull();
+    await act(async () => { await readInk(strike); });
+    await flush();
+    await act(async () => { q<HTMLButtonElement>(".ink-first")?.click(); });
+    await flush();
+    await act(async () => { closeInk(); });
+    await act(async () => { q<HTMLButtonElement>(".ink-undo button")?.click(); });
+    await flush();
+    expect(calls.filter((c) => c.name === "ink.uncut")).toHaveLength(1);
   });
 
   it("a mouse, a touch, or a pen on a control draws nothing", async () => {

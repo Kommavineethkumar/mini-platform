@@ -165,7 +165,7 @@ export function IslandView() {
   const tail = !byApp && tailShown.value && !ccUp && press === "idle";
   // With the Island app presenting, its docked pill steps aside the same way (frame/voice/IslandHost.tsx); the shell's quiet
   // Voice pill stands in for it, so Voice is still one press away.
-  const appTailed = byApp && tailShown.value && takeover.value === "rest" && dock.value.h <= 48;
+  const appTailed = byApp && tailShown.value && press === "idle" && takeover.value === "rest" && dock.value.h <= 48;
   const bare = !ccUp && (byApp || (tail && !voice && !mic));
   const swallow = useRef(false);
   const holdProps: JSX.HTMLAttributes<HTMLButtonElement> = cc ? {

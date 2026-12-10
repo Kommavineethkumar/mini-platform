@@ -6,8 +6,9 @@ import { Icon, IconButton } from "@mini/kit";
 import { ccBusy, ccControls, ccNote, ccOpen, closeControls, pressControl } from "../state/islandControlsStore";
 import "./islandControls.css";
 
-/** Where focus goes back to when the control centre folds: the island's own button (the Island app's pill is in its own frame and keeps its own focus). */
-const islandButton = () => document.querySelector<HTMLElement>(".island-wrap .island");
+/** Where focus goes back to when the control centre folds: the island's own button, or the Island app's frame (its pill keeps
+ *  its own focus inside it) when the app draws the island. */
+const islandButton = () => document.querySelector<HTMLElement>(".island-wrap .island") ?? document.querySelector<HTMLElement>(".vi-host iframe");
 
 export function IslandControls() {
   const ref = useRef<HTMLDivElement>(null);

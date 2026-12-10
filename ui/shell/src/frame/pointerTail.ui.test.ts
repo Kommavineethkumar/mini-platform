@@ -38,7 +38,8 @@ import { activityState } from "../state/islandActivities";
 import { emptyActivities } from "@mini/sdk/activities";
 import { sidebarEntries } from "../state/sidebar";
 import type { SbEntry } from "../state/sidebarModel";
-import { apps, coarsePointer, islands, toasts } from "../state/store";
+import { apps, coarsePointer, islands, toasts, winW } from "../state/store";
+import { labTabletRooms } from "../state/labSignals";
 import { presenter } from "../state/islandWire";
 import { dock } from "./voice/hostState";
 import { must } from "../testSupport";
@@ -100,6 +101,7 @@ beforeEach(() => {
   deps = {
     panes: vi.fn(() => [LEFT, RIGHT]), frameAt: vi.fn(() => ({ x: 600, y: 40 })), view: vi.fn(() => ({ w: 1200, h: 800 })), focused: vi.fn(() => focusedNow),
     stop: vi.fn(async () => null), steer: vi.fn(async () => ({ status: "ok", output: { steered: true }, invocation: "inv" })), route: vi.fn(), openRun: vi.fn(async () => null),
+    land: vi.fn(async (_app: string, then: () => unknown) => { await then(); }),
   };
   setTailDepsForTest(deps as unknown as TailDeps);
   wirePointerTail();
@@ -133,6 +135,56 @@ describe("Pointer tail", () => {
     expect(bridge.sent).toEqual([{ type: "tail.watch", on: true }]);
     act(() => { labPointerTail.value = false; });
     expect(bridge.sent).toEqual([{ type: "tail.watch", on: true }, { type: "tail.watch", on: false }]);
+  });
+
+  it("on touch or in tablet mode frames are told to stop, so Shift+Esc stays the app's, and are asked again after", () => {
+    act(() => { coarsePointer.value = true; });
+    on();
+    expect(bridge.sent).toEqual([]); // on, but the tail cannot show here: no frame is asked for anything
+    expect(tailShown.value).toBe(false);
+    fromFrame({ unfurl: true });
+    expect(menu()).toBeNull();
+    act(() => { coarsePointer.value = false; });
+    expect(bridge.sent).toEqual([{ type: "tail.watch", on: true }]);
+    const wasW = winW.value;
+    act(() => { labTabletRooms.value = true; winW.value = 800; });
+    expect(tailShown.value).toBe(false);
+    expect(bridge.sent).toEqual([{ type: "tail.watch", on: true }, { type: "tail.watch", on: false }]);
+    act(() => { labTabletRooms.value = false; winW.value = wasW; });
+    expect(bridge.sent.at(-1)).toEqual({ type: "tail.watch", on: true });
+    // An unfocused window does not stop the watch (a frame there gets no keys anyway).
+    focusedNow = false;
+    act(() => { window.dispatchEvent(new Event("blur")); vi.advanceTimersByTime(1); });
+    expect(bridge.sent).toHaveLength(3);
+  });
+
+  it("names the pane (app) the top one belongs to, and not when the label already does", () => {
+    apps.value = [...apps.value, app("dev.mini.notes", "Notes")];
+    on();
+    expect(q('[data-testid="pointer-tail-where"]')).toBeNull(); // "Agent run" from the Agent
+    act(() => { sidebarEntries.value = [{ ...RUN, appId: "dev.mini.notes" }]; });
+    expect(q('[data-testid="pointer-tail-where"]')?.textContent).toBe("in Notes");
+    expect(pill()?.getAttribute("title")).toContain("in Notes");
+    // Parked, the line goes but the pane stays named.
+    expect(must(tail(), "tail").hasAttribute("data-parked")).toBe(true);
+    expect(q('[data-testid="pointer-tail-where"]')).not.toBeNull();
+  });
+
+  it("Open lands in the pane that owns it (or beside the focused one) first, then opens there; Review does not land", async () => {
+    const order: string[] = [];
+    deps.land.mockImplementation(async (appId: string, then: () => unknown) => { order.push(`land ${appId}`); await then(); });
+    deps.openRun.mockImplementation(async () => { order.push("openRun"); return null; });
+    deps.route.mockImplementation((op: string, key: string) => { order.push(`${op} ${key}`); });
+    on();
+    holdOpen();
+    const opens = () => [...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].filter((b) => b.textContent === "Open");
+    await act(async () => { must(opens()[0]).click(); });
+    expect(menu()).toBeNull();
+    expect(deps.land).toHaveBeenCalledWith(AGENT_APP, expect.any(Function));
+    expect(deps.openRun).toHaveBeenCalledWith(RUN);
+    holdOpen();
+    await act(async () => { must(opens()[1]).click(); });
+    expect(order).toEqual([`land ${AGENT_APP}`, "openRun", "land dev.mini.browser", "open dev.mini.browser/@island"]);
   });
 
   it("takes the island's place while the window is focused: hidden from screen readers, the island's live region kept", () => {
@@ -297,6 +349,7 @@ describe("Pointer tail", () => {
     expect(items()).not.toContain("Allow");
     act(() => { button("Review").click(); });
     expect(deps.route).toHaveBeenCalledWith("open", "core.requests/@island");
+    expect(deps.land).not.toHaveBeenCalled();
     expect(menu()).toBeNull();
   });
 

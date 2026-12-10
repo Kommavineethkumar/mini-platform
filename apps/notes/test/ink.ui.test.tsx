@@ -109,6 +109,40 @@ describe("Notes answers Circle it", () => {
   });
 });
 
+describe("Notes follows a paragraph for an arrow's cable", () => {
+  beforeEach(async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    apiMocks.list.mockResolvedValue([PLAN]);
+    view.params = { noteId: "n_1" };
+    await act(async () => { render(<App />, host); });
+    await tick();
+    editor().getBoundingClientRect = () => ({ left: 0, top: 0, right: 400, bottom: 300, width: 400, height: 300, x: 0, y: 0, toJSON() {} }) as DOMRect;
+    inkGeometry.textBands = (_ta, blocks): Band[] => blocks.map((_, i) => ({ top: i * 20, bottom: i * 20 + 16 }));
+  });
+  afterEach(() => { inkGeometry.textBands = realBands; render(null, host); vi.useRealTimers(); });
+  const type = async (next: string) => {
+    const ta = editor();
+    await act(async () => { ta.value = next; ta.dispatchEvent(new Event("input", { bubbles: true })); });
+    await tick();
+  };
+
+  it("answers its text now and as it changes, reading only, until the paragraph is deleted", async () => {
+    expect(handlers.has("ink.follow") && handlers.has("ink.follow.read")).toBe(true);
+    const { block } = await call<At>("ink.at", { x: 10, y: 25 });
+    if (!block) throw new Error("no block");
+    const f = await call<Answer>("ink.follow", { id: block.id });
+    expect(f).toMatchObject({ ok: true, token: expect.any(String), text: "Ship the rail fix." });
+    expect(apiMocks.update).not.toHaveBeenCalled();
+    // Two edits, each its own input: a line above it, then words inside it.
+    await type(`New top line\n\n${PLAN.text}`);
+    await type(`New top line\n\n${PLAN.text.replace("rail fix", "harbour rail fix")}`);
+    expect(await call<Answer>("ink.follow.read", { token: f.token })).toEqual({ ok: true, text: "Ship the harbour rail fix." });
+    await type(`New top line\n\n${PLAN.text.replace("Ship the rail fix.\n", "")}`);
+    expect(await call<Answer & { gone?: boolean }>("ink.follow.read", { token: f.token })).toMatchObject({ ok: false, gone: true });
+    expect(await call<Answer & { gone?: boolean }>("ink.follow.read", { token: "nope" })).toMatchObject({ ok: false, gone: true });
+  });
+});
+
 describe("the preview marks each block with its first line", () => {
   it("so a stroke over the preview finds the same block as over the text", async () => {
     const { Markdown } = await import("../src/markdown");
