@@ -380,6 +380,63 @@ describe("running a task", () => {
     expect(x.comments).toEqual([{ body: edited, from: BOT, via: "Triage" }]);
   });
 
+  it("keeps the only copy when an older portal accepts a report but loses its reply", async () => {
+    const x = host(wt({ trust: "trusted" }), {}, false);
+    const move = x.portal.move;
+    x.portal.move = async (id, m) => {
+      const saved = await move(id, m);
+      if (m.wait === "result") throw new Error("Lost reply");
+      return saved;
+    };
+    await expect(runTask(x.h, "t1", "h1")).rejects.toThrow("Lost reply");
+    expect(await heldReport(x.h.kv, x.task)).toMatchObject({ runId: "run_1", text: "Sorted: 3 items." });
+    expect(x.comments).toEqual([]);
+  });
+
+  it.each(["post", "hold", "refresh"])("keeps a replacement report after a delayed %s response", async (phase) => {
+    const x = host(wt({ trust: "trusted" }), {}, false);
+    const move = x.portal.move;
+    const replace = async () => {
+      x.portal.move = move;
+      x.task.work = { state: "claimed", wait: null, host: "h1", claimedAt: 2, error: null };
+      x.h.run = async () => ({ runId: "run_2", status: "done", text: "Sorted: 3 items." });
+      expect(await runTask(x.h, "t1", "h1")).toMatchObject({ outcome: "waiting", runId: "run_2" });
+    };
+    x.portal.move = async (id, m) => {
+      if (phase === "hold" && m.wait === "result") {
+        await replace();
+        throw Object.assign(new Error("moved"), { code: "conflict" });
+      }
+      const saved = await move(id, m);
+      if (phase === "post" && m.to === "done") await replace();
+      return saved;
+    };
+    const first = await runTask(x.h, "t1", "h1");
+    if (phase === "post") {
+      expect(await postHeld(x.h, "t1", "h1", "Reviewed.")).toMatchObject({ outcome: "done" });
+    } else if (phase === "refresh") {
+      const old = await x.portal.task("t1");
+      await replace();
+      expect(await heldReport(x.h.kv, old)).toBeUndefined();
+    } else {
+      expect(first.outcome).toBe("skipped");
+    }
+    expect(await heldReport(x.h.kv, x.task)).toMatchObject({ runId: "run_2", text: "Sorted: 3 items." });
+  });
+
+  it("does not move a task to failed when its lease expires while saving details", async () => {
+    const x = host(wt(), { status: "error" });
+    let now = 0;
+    x.h.now = () => now;
+    const set = x.h.kv.set;
+    x.h.kv.set = async (k, v) => {
+      await set(k, v);
+      if (k === detailKey("t1")) now += 16 * 60_000;
+    };
+    expect((await runTask(x.h, "t1", "h1")).outcome).toBe("skipped");
+    expect(x.log).toEqual(["claimed>running"]);
+  });
+
   it("stops when a renewal never returns, even before another device takes the work", async () => {
     vi.useFakeTimers();
     try {

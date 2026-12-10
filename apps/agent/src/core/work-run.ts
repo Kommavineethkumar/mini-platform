@@ -80,9 +80,18 @@ export type HeldReportReview = { run: string; hash: string };
 export const heldKey = (taskId: string) => `work-held:${taskId}`;
 export const reportHash = (text: string) => sha256Hex(text);
 
+/** A late reply belongs to one run. Even an identical report can belong to a newer one. */
+async function dropHeld(kv: KvStore, taskId: string, reviewed: HeldReportReview): Promise<void> {
+  const key = heldKey(taskId);
+  const cached = await kv.get<HeldReport>(key).catch(() => undefined);
+  if (cached?.runId === reviewed.run && cached.hash === reviewed.hash) {
+    await kv.compareExchange?.(key, cached, undefined).catch(() => undefined);
+  }
+}
+
 /**
  * The report waiting for the owner on `t`: the portal's copy when it sends it (and its hash holds), else this device's when it
- * is the one waiting; a device copy that is not (declined, replaced) is dropped.
+ * is the one waiting. A stale task snapshot cannot tell us whether a different local copy is newer.
  */
 export async function heldReport(kv: KvStore, t: Pick<WorkTask, "id" | "work" | "assignee">): Promise<HeldReport | undefined> {
   const waiting = t.work?.state === "waiting_owner" && t.work.wait === "result" ? t.work.held : undefined;
@@ -93,8 +102,6 @@ export async function heldReport(kv: KvStore, t: Pick<WorkTask, "id" | "work" | 
   const held = await kv.get<HeldReport>(heldKey(t.id)).catch(() => undefined);
   if (!held) return undefined;
   if (waiting && held.runId === waiting.run && held.hash === waiting.hash && typeof held.text === "string" && reportHash(held.text) === held.hash) return held;
-  // the portal says it waits for another run's report, or for none: this copy can never be posted
-  if (t.work && !(t.work.state === "waiting_owner" && t.work.wait === "result" && !t.work.held)) await kv.delete?.(heldKey(t.id));
   return undefined;
 }
 /** What went wrong with a task's work in detail, on the device it ran on: the portal keeps only a code. */
@@ -196,9 +203,10 @@ export async function runTask(h: WorkHost, taskId: string, host: string, o: { st
   const move = (to: WorkState, extra: { wait?: WorkWait; code?: WorkError; deferUntil?: number } = {}) => h.portal.move(taskId, { from: t.work!.state, to, host, ...extra });
   const at = () => h.now?.() ?? Date.now();
   // A failure goes to the portal as a code; its detail is kept here, for the owner.
-  const fail = async (code: WorkError, detail: string, via: (to: WorkState, extra: { code: WorkError }) => Promise<unknown>, runId?: string): Promise<WorkOutcome> => {
+  const fail = async (code: WorkError, detail: string, via: (to: WorkState, extra: { code: WorkError }) => Promise<unknown>, runId?: string, lost?: () => boolean): Promise<WorkOutcome> => {
     const error = detail.slice(0, 400);
     await h.kv.set(detailKey(taskId), { code, detail: error, at: at() } satisfies WorkDetail).catch(() => undefined);
+    if (lost?.()) return { outcome: "skipped", reason: LOST };
     await via("failed", { code });
     return { outcome: "failed", error, ...(runId ? { runId } : {}) };
   };
@@ -242,8 +250,10 @@ export async function runTask(h: WorkHost, taskId: string, host: string, o: { st
     throw e;
   }
   const running = (to: WorkState, extra: { wait?: WorkWait; code?: WorkError } = {}) => h.portal.move(taskId, { from: "running", to, host, ...extra }).catch((e) => { if (!moved(e)) throw e; });
+  const startExpired = () => at() >= sentAt + CLAIM_WINDOW_MS;
+  if (startExpired()) return { outcome: "skipped", reason: LOST };
   const gate = taskGate(now, address, rules);
-  if (gate.start === "never") return fail("not_accepted", NOT_ACCEPTED, running);
+  if (gate.start === "never") return fail("not_accepted", NOT_ACCEPTED, running, undefined, startExpired);
   if (!startsNow(gate, o.started)) {
     await running("waiting_owner", { wait: "start" });
     return { outcome: "waiting", wait: "start" };
@@ -258,7 +268,7 @@ export async function runTask(h: WorkHost, taskId: string, host: string, o: { st
     r = await h.run(bot, taskPrompt(now, address, bot.botMayAssign ? { assignTool: TASK_ASSIGN_TOOL } : {}), trigger, ac.signal);
   } catch (e) {
     if (claim.lost) return { outcome: "skipped", reason: LOST };
-    return fail("not_started", `The run could not start: ${errText(e)}`, running);
+    return fail("not_started", `The run could not start: ${errText(e)}`, running, undefined, () => claim.lost);
   } finally {
     release();
     claim.stop();
@@ -270,20 +280,29 @@ export async function runTask(h: WorkHost, taskId: string, host: string, o: { st
   }
   if (r.status !== "done") {
     const code: WorkError = r.status === "stopped" ? "run_stopped" : "run_failed";
-    return fail(code, r.error ?? (code === "run_stopped" ? "The run stopped early." : "The run failed."), running, r.runId);
+    return fail(code, r.error ?? (code === "run_stopped" ? "The run stopped early." : "The run failed."), running, r.runId, () => claim.lost);
   }
   if (gate.results === "ask") {
     const text = reportBody(r.text);
     const hash = reportHash(text);
-    await h.kv.set(heldKey(taskId), { taskId, botId, runId: r.runId, text, hash, at: at() } satisfies HeldReport);
+    const held = { taskId, botId, runId: r.runId, text, hash, at: at() } satisfies HeldReport;
+    const key = heldKey(taskId);
+    if (h.kv.compareExchange) {
+      const before = await h.kv.get<HeldReport>(key);
+      if (claim.lost || !await h.kv.compareExchange(key, before, held)) return { outcome: "skipped", reason: LOST };
+    } else await h.kv.set(key, held);
+    if (claim.lost) {
+      await dropHeld(h.kv, taskId, { run: r.runId, hash });
+      return { outcome: "skipped", reason: LOST };
+    }
     try {
-      if (claim.lost) return { outcome: "skipped", reason: LOST };
       // the portal keeps it for the owner's devices alone, so any of them can show, edit and post it
       await h.portal.move(taskId, { from: "running", to: "waiting_owner", host, wait: "result", run: r.runId, reportHash: hash, report: { body: text, via: bot.title.slice(0, 60) } });
     } catch (e) {
-      await h.kv.delete?.(heldKey(taskId));
-      if (moved(e)) return { outcome: "skipped", reason: LOST };
-      throw e;
+      // A lost reply can follow a successful commit. Older portals keep only the run and hash.
+      if (!moved(e)) throw e;
+      await dropHeld(h.kv, taskId, { run: r.runId, hash });
+      return { outcome: "skipped", reason: LOST };
     }
     return { outcome: "waiting", wait: "result", runId: r.runId };
   }
@@ -322,12 +341,15 @@ export const MAX_REPORT = 4000;
 export async function postHeld(h: WorkHost, taskId: string, host: string, text: string, reviewed?: HeldReportReview): Promise<WorkOutcome> {
   const body = typeof text === "string" ? text.trim() : "";
   if (!body || body.length > MAX_REPORT) throw Object.assign(new Error(`A report is 1–${MAX_REPORT} characters.`), { code: "invalid_input" });
+  const cached = !reviewed && await h.kv.get<HeldReport>(heldKey(taskId)).catch(() => undefined);
   const t = await h.portal.task(taskId);
   if (reviewed && (reviewed.run !== t.work?.held?.run || reviewed.hash !== t.work?.held?.hash)) {
     return { outcome: "skipped", reason: "The held report changed. Review the current report before posting." };
   }
   if (t.work?.state !== "waiting_owner" || t.work.wait !== "result") {
-    await h.kv.delete?.(heldKey(taskId));
+    if (cached && (t.work?.state === "failed" || t.work?.state === "done")) {
+      await dropHeld(h.kv, taskId, { run: cached.runId, hash: cached.hash });
+    }
     return { outcome: "skipped", reason: "No report waits for you on this task." };
   }
   const held = await heldReport(h.kv, t);
@@ -340,7 +362,7 @@ export async function postHeld(h: WorkHost, taskId: string, host: string, text: 
     if (moved(e)) return { outcome: "skipped", reason: "The task moved meanwhile." };
     throw e;
   }
-  await h.kv.delete?.(heldKey(taskId));
+  await dropHeld(h.kv, taskId, { run: held.runId, hash: held.hash });
   return { outcome: "done", runId: held.runId };
 }
 
@@ -354,11 +376,7 @@ export async function declineWaiting(h: WorkHost, taskId: string, host: string, 
       if (code(e) === "not_found") return { outcome: "skipped", reason: "Could not turn down this report safely. Check now; this Portal may need an update." };
       return { outcome: "skipped", reason: "Could not confirm that this report was turned down. Use Check now before trying again." };
     }
-    const key = heldKey(taskId);
-    const cached = await h.kv.get<HeldReport>(key).catch(() => undefined);
-    if (cached?.runId === reviewed.run && cached.hash === reviewed.hash) {
-      await h.kv.compareExchange?.(key, cached, undefined).catch(() => undefined);
-    }
+    await dropHeld(h.kv, taskId, reviewed);
   } else {
     const task = await h.portal.task(taskId);
     if (task.work?.state !== "waiting_owner" || task.work.wait === "result") {
