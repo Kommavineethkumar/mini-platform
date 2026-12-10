@@ -1,8 +1,10 @@
-// Refining a mind map that is already on the board, and suggesting children for one of its nodes (Labs: `labsDiagram`).
-// A mind map is not a flowchart: its tree is read from marked boxes (mindTree.ts) and written back only through the mind
-// map's own edits (mindOps.ts), so the marks, the sides, the colours of the branches and the connectors that Tab, Enter
-// and the arrow keys rely on come out right. This module reads the selection, writes the map as a Mermaid `mindmap`,
-// pairs the tree that comes back with the one that went out, and hands the pairing to `replaceMapOps`.
+// Refining a mind map, or one branch of it, that is already on the board, and suggesting children for one of its nodes
+// (Labs: `labsDiagram`). A mind map is not a flowchart: its tree is read from marked boxes (mindTree.ts) and written back
+// only through the mind map's own edits (mindOps.ts), so the marks, the sides, the colours of the branches and the
+// connectors that Tab, Enter and the arrow keys rely on come out right. This module reads the selection, writes the map
+// as a Mermaid `mindmap`, pairs the tree that comes back with the one that went out, and hands the pairing to
+// `replaceMapOps`. A branch is refined the same way with its top node as the root of what is sent: the rest of the map
+// is neither sent nor changed in anything but where the layout puts it.
 //
 // A Mermaid mind map has no ids, so a node of the answer is matched to a node of the map by its text, among the children
 // of a node that was matched; the ones left over on both sides are matched in order, as a rename. A matched node keeps
@@ -14,7 +16,7 @@ import { validTree, walkTree, type TreeNode } from "./graph/types";
 import { refusalFor } from "./graphBoard";
 import type { Changes, RefineResult } from "./diagramRefine";
 import { addChildrenOps, replaceMapOps, type MindCtx, type MindPlan } from "./mindOps";
-import { isMindNode, mindForest, mindTree } from "./mindTree";
+import { isMindNode, mindForest, mindTree, subtreeOf } from "./mindTree";
 import { attached, isBox, isConnector, type BoxShape, type Doc, type DocOp, type ShapeId } from "./model";
 
 /**
@@ -45,32 +47,67 @@ export function mindSelection(doc: Doc, ids: readonly ShapeId[]): ShapeId | null
   return root;
 }
 
+/** What a refine is of: a whole mind map (`root` is the map's root) or one branch of it (`root` is the branch's top node). */
+export interface MindTarget {
+  root: ShapeId;
+  path: "map" | "branch";
+}
+
+/**
+ * The mind map, or the branch of one, that `ids` are, or null when they are something else (the flowchart path). Either
+ * the whole map (`mindSelection`), or: every selected box is a node of one map, one of them is above all the others (the
+ * branch root: the selection is one connected subtree under it, so two siblings are not), and every selected connector
+ * joins two nodes under it. The branch is that node and everything under it, folded nodes and nodes that are not selected
+ * included, so a node picked alone is its own branch with what hangs from it. When the branch root is the map's root the
+ * branch is the whole map and the path is "map", however much of it was selected.
+ */
+export function mindTarget(doc: Doc, ids: readonly ShapeId[]): MindTarget | null {
+  const whole = mindSelection(doc, ids);
+  if (whole) return { root: whole, path: "map" };
+  const forest = mindForest(doc), picked: ShapeId[] = [];
+  for (const id of ids) {
+    const s = doc.get(id);
+    if (!s || isConnector(s)) continue;
+    if (!forest.nodes.has(id) || !isMindNode(s)) return null;
+    picked.push(id);
+  }
+  const top = picked.find((id) => { const under = new Set(subtreeOf(forest, id)); return picked.every((p) => under.has(p)); });
+  if (top === undefined) return null;
+  const inside = new Set(subtreeOf(forest, top));
+  for (const id of ids) {
+    const s = doc.get(id);
+    if (isConnector(s) && [s.from, s.to].some((e) => !attached(e) || !inside.has(e.shape))) return null;
+  }
+  const map = forest.nodes.get(top)?.root;
+  return { root: top, path: top === map ? "map" : "branch" };
+}
+
 /** The node `ids` is, when it is one node of a mind map and nothing else: the node "Suggest children" adds to. */
 export function mindNodeOf(doc: Doc, ids: readonly ShapeId[]): ShapeId | null {
   const [id] = ids;
   return ids.length === 1 && id !== undefined && mindForest(doc).nodes.has(id) ? id : null;
 }
 
-/** A mind map as it was on the board when a refine was asked for. */
+/** A mind map, or a branch of one, as it was on the board when a refine was asked for. */
 export interface MindBase {
+  /** The map's root, or the top node of the branch. */
   root: ShapeId;
-  /** The map as it is, folded branches too. Ids are shape ids. */
+  /** `root` and everything under it, folded branches too. Ids are shape ids. */
   tree: TreeNode;
   /** The Mermaid that is sent. */
   text: string;
   /** What that Mermaid reads back as, with the shape ids: what the model was shown, so what its answer is compared with. */
   seen: TreeNode;
-  /** What of the map a teammate's edit can change under a refine: its nodes, their text and marks, and who hangs from whom. */
+  /** What of `tree` a teammate's edit can change under a refine: its nodes, their text and marks, and who hangs from whom. */
   stamp: string;
   nodes: number;
 }
 
 function stampOf(doc: Doc, root: ShapeId): string {
   const forest = mindForest(doc), out: [string, string, unknown, string | null, string][] = [];
-  for (const [id, n] of forest.nodes) {
-    if (n.root !== root) continue;
+  for (const id of subtreeOf(forest, root)) {
     const s = doc.get(id) as BoxShape;
-    out.push([id, s.text ?? "", s.mind ?? {}, n.parent, s.fill]);
+    out.push([id, s.text ?? "", s.mind ?? {}, forest.nodes.get(id)?.parent ?? null, s.fill]);
   }
   return JSON.stringify(out.sort((a, b) => (a[0] < b[0] ? -1 : 1)));
 }
@@ -87,7 +124,7 @@ function aligned(real: TreeNode, back: TreeNode): TreeNode | null {
   return { ...back, id: real.id, children };
 }
 
-/** The map under `root` read for a refine, or null when it is not on the board. */
+/** The map under `root` (a branch, when `root` is not its map's root) read for a refine, or null when it is not on the board. */
 export function mindBase(doc: Doc, root: ShapeId): MindBase | null {
   const tree = mindTree(doc, root);
   if (!tree) return null;

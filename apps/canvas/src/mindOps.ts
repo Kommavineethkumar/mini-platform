@@ -342,11 +342,17 @@ export interface MindPlan { id: ShapeId | null; label: string; children: MindPla
  * the connector that holds them (a changed text is written and the node resized); the others are deleted with everything
  * on them, and new ones are made as `addChildOps` makes them. One layout, one edit. The root stays the root and never
  * moves. Null when `plan` does not start at `root` or names a node twice or one that is not in this map.
+ *
+ * `root` may also be a node below the map's root: then it is that branch that is replaced. The branch's top node stays
+ * where it hangs, on its side and at its place among its siblings; every node outside the branch stays whatever the
+ * plan says (it cannot name one), and the whole map is laid out once, so what is outside moves only to make room.
  */
 export function replaceMapOps(ctx: MindCtx, root: ShapeId, plan: MindPlan): MindEdit | null {
-  const d = draftOf(ctx.doc, root);
-  if (!d || plan.id !== root) return null;
-  const keep = new Set<string>(), walk: MindPlan[] = [plan];
+  const o = openAt(ctx.doc, root);
+  if (!o || plan.id !== root) return null;
+  const { d, node: start } = o;
+  const inside = new Set(under(start).map((n) => n.id)), walk: MindPlan[] = [plan];
+  const keep = new Set<string>([...d.at.keys()].filter((id) => !inside.has(id)));
   for (let p = walk.pop(); p; p = walk.pop()) {
     if (p.id) { if (keep.has(p.id) || !d.at.has(p.id)) return null; keep.add(p.id); }
     walk.push(...p.children);
@@ -356,11 +362,13 @@ export function replaceMapOps(ctx: MindCtx, root: ShapeId, plan: MindPlan): Mind
 
   // The top level first: the kept branches are in place before a new one picks its colour and its side.
   const kept = (p: MindPlan): TreeNode | undefined => (p.id ? d.at.get(p.id) : undefined);
-  d.tree.children = plan.children.map(kept).filter((n): n is TreeNode => !!n);
   const sides = { left: 0, right: 0 };
-  for (const n of d.tree.children) sides[n.side === "left" ? "left" : "right"]++;
+  if (start === d.tree) {
+    d.tree.children = plan.children.map(kept).filter((n): n is TreeNode => !!n);
+    for (const n of d.tree.children) sides[n.side === "left" ? "left" : "right"]++;
+  }
 
-  const open: [MindPlan, TreeNode][] = [[plan, d.tree]];
+  const open: [MindPlan, TreeNode][] = [[plan, start]];
   for (let at = open.pop(); at; at = open.pop()) {
     const [p, node] = at, top = node === d.tree, resolved: TreeNode[] = [];
     for (const c of p.children) {

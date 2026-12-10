@@ -457,6 +457,117 @@ describe("refining a mind map on the board", () => {
   });
 });
 
+describe("refining one branch of a mind map", () => {
+  const MAP = "mindmap\n  Launch\n    Pricing\n      Tiers\n    Press\n    Docs";
+  const NOTE = { map: /^Sent as a mind map: the whole map is refined/, branch: /^Sent as a mind map: only this branch is sent and refined/, flowchart: /^Sent as a flowchart: new shapes are ordinary boxes/ };
+  const seededMap = async () => {
+    call.mockReturnValueOnce(answer(MAP));
+    await mount();
+    await describe_("Our launch");
+    await click(button("Insert", need(panel(), "the panel")));
+    call.mockClear();
+  };
+  const canvas = () => need(el.querySelector("canvas"), "the canvas");
+  /** Selects one node by clicking it: the view starts at world (-40, -40) at zoom 1, so a client point is the world point + 40. */
+  const pick = async (text: string) => {
+    const s = need((await boxes()).find((b) => b.text === text), `the "${text}" node`);
+    await key("Escape");
+    for (const type of ["pointerdown", "pointerup"]) {
+      await act(async () => { canvas().dispatchEvent(new PointerEvent(type, { clientX: s.x + s.w / 2 + 40, clientY: s.y + s.h / 2 + 40, bubbles: true, button: 0, pointerId: 1 })); });
+    }
+    await tick(20);
+  };
+  const note = () => panel()?.querySelector(".canvas-diagram-path")?.textContent ?? "";
+  const cancel = async () => { await click(button("Cancel", need(panel(), "the panel"))); expect(panel()).toBeNull(); };
+
+  it("says before sending that the whole mind map goes as a mind map", async () => {
+    await seededMap();
+    expect(await command("Refine diagram")).toBe(true);
+    expect(note()).toMatch(NOTE.map);
+    // The root with only some of the map is the whole map too.
+    await cancel();
+    await pick("Launch");
+    await command("Refine diagram");
+    expect(note()).toMatch(NOTE.map);
+  });
+
+  it("says that one branch goes as a mind map, and that the rest of the map stays", async () => {
+    await seededMap();
+    await pick("Pricing");
+    expect(await command("Refine diagram")).toBe(true);
+    expect(note()).toMatch(NOTE.branch);
+    expect(panel()?.textContent).toContain("Changes 2 shapes in place");
+  });
+
+  it("says that a selection that is not one mind map, or one branch, goes as a flowchart", async () => {
+    await seededMap();
+    await pick("Pricing");
+    // Two siblings are not one branch.
+    const press = need((await boxes()).find((b) => b.text === "Press"), "Press");
+    await act(async () => { for (const type of ["pointerdown", "pointerup"]) canvas().dispatchEvent(new PointerEvent(type, { clientX: press.x + press.w / 2 + 40, clientY: press.y + press.h / 2 + 40, bubbles: true, button: 0, pointerId: 1, shiftKey: true })); });
+    await tick(20);
+    expect(await command("Refine diagram")).toBe(true);
+    expect(note()).toMatch(NOTE.flowchart);
+    await cancel();
+
+    // A node with a shape that is not part of the map.
+    call.mockReturnValueOnce(answer(FLOW));
+    await describe_("How we ship");
+    await click(button("Insert", need(panel(), "the panel")));
+    await key("a", { ctrlKey: true });
+    expect(await command("Refine diagram")).toBe(true);
+    expect(note()).toMatch(NOTE.flowchart);
+  });
+
+  it("sends only the branch as a mind map, shows what applying does, and writes it as one undo step", async () => {
+    await seededMap();
+    const before = await boxes(), lineCount = (await lines()).length;
+    await pick("Pricing");
+    expect(await command("Refine diagram")).toBe(true);
+    await typeInto(field("What to change"), "Add a Gold tier and a Trials idea");
+    let sent = "";
+    call.mockImplementationOnce((req: Req) => {
+      sent = req.messages[0]?.content ?? "";
+      return answer("mindmap\n  Pricing\n    Tiers\n      Gold\n    Trials");
+    });
+    await click(button("Refine", need(panel(), "the panel")));
+    expect(shown(sent)).toBe("mindmap\n  Pricing\n    Tiers");
+    expect(sent).toContain("Mind map syntax");
+    for (const other of ["Launch", "Press", "Docs"]) expect(sent).not.toContain(other);
+    expect(status()).toContain("Applying:");
+    expect((await boxes()).map((s) => s.text).sort()).toEqual(["Docs", "Launch", "Press", "Pricing", "Tiers"]);
+
+    await click(button("Apply", need(panel(), "the panel")));
+    expect(panel()).toBeNull();
+    const now = await boxes();
+    expect(now.map((s) => s.text).sort()).toEqual(["Docs", "Gold", "Launch", "Press", "Pricing", "Tiers", "Trials"]);
+    expect(now.every((s) => s.mind)).toBe(true);
+    expect(await lines()).toHaveLength(lineCount + 2);
+    // What was not asked about is as it was.
+    for (const text of ["Launch", "Press", "Docs"]) {
+      const was = need(before.find((s) => s.text === text), text), is = need(now.find((s) => s.text === text), text);
+      expect({ ...is, x: 0, y: 0 }).toEqual({ ...was, x: 0, y: 0 });
+    }
+    await key("z", { ctrlKey: true });
+    await tick(40);
+    expect(await boxes()).toEqual(before);
+    expect(await lines()).toHaveLength(lineCount);
+  });
+
+  it("refuses a flowchart answer for a branch after asking once more, and changes nothing", async () => {
+    await seededMap();
+    const before = await boxes();
+    await pick("Pricing");
+    await command("Refine diagram");
+    await typeInto(field("What to change"), "Add a step");
+    call.mockReturnValueOnce(answer(FLOW)).mockReturnValueOnce(answer(FLOW));
+    await click(button("Refine", need(panel(), "the panel")));
+    expect(call).toHaveBeenCalledTimes(2);
+    expect(alertText()).toMatch(/mind map \(first line "mindmap"\) was asked for/);
+    expect(await boxes()).toEqual(before);
+  });
+});
+
 describe("on a board the person can only view", () => {
   it("offers no way to ask, and never calls the agent", async () => {
     scope = VIEWER;

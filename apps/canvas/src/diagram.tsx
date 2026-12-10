@@ -6,7 +6,7 @@
 //
 //   new       a flowchart or mind map from a description, placed mid-view
 //   refine    the selected shapes sent as a flowchart with an instruction; the answer is diffed in (diagramRefine.ts).
-//             A selection that is one whole mind map goes as a mind map and comes back as one (mindRefine.ts)
+//             A selection that is one mind map, or one branch of one, goes as a mind map and comes back as one (mindRefine.ts)
 //   children  one selected shape: a few ideas, added under it; under a mind-map node they are mind-map children
 //
 // Cancel, Back, closing the dialog, a new ask and leaving the board all abort the request: the connection is dropped
@@ -17,14 +17,14 @@ import type { ComponentChildren } from "preact";
 import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { commands, needsEditable, type CommandContext } from "./commands";
 import { MAX_CHILDREN, MAX_REPLY_TOKENS, acceptKind, childrenPrompt, generatePrompt, linesSoFar, readReply, refinePrompt, runAsk, type Ask, type Diagram, type Reply, type ReplyChunk, type Want } from "./diagramAsk";
-import { DiagramPanel, type DiagramMode } from "./DiagramPanel";
+import { DiagramPanel, type DiagramMode, type RefinePath } from "./DiagramPanel";
 import { changeWords, childrenGraph, refineBase, refineOps, type RefineBase, type RefineResult } from "./diagramRefine";
 import { canvasTextMeasure } from "./exportImage";
 import type { Graph } from "./graph/types";
 import type { Measure } from "./graph/measure";
 import { TEXT_SIZE } from "./graph/measure";
 import { refusalFor } from "./graphBoard";
-import { mindBase, mindChildrenOps, mindNodeOf, mindRefineOps, mindSelection, type MindBase } from "./mindRefine";
+import { mindBase, mindChildrenOps, mindNodeOf, mindRefineOps, mindTarget, type MindBase } from "./mindRefine";
 import { isBox, type DocOp, type ShapeId, type World } from "./model";
 
 export interface DiagramHost {
@@ -54,8 +54,11 @@ export interface DiagramFeature {
   shown: boolean;
 }
 
-/** `mind` is the map a refine is of when the selection is one (and `base` is then null); `node` the mind-map node children are for. */
-interface Open { mode: DiagramMode; base: RefineBase | null; mind: MindBase | null; node: ShapeId | null; subject: string }
+/**
+ * `mind` is the map, or the branch of one, a refine is of when the selection is one (and `base` is then null); `node` the
+ * mind-map node children are for. `path` is how a refine is sent, which the panel says before it is.
+ */
+interface Open { mode: DiagramMode; base: RefineBase | null; mind: MindBase | null; node: ShapeId | null; subject: string; path: RefinePath | null }
 
 const count = (n: number): string => `${n} ${n === 1 ? "shape" : "shapes"}`;
 
@@ -105,15 +108,15 @@ export function useDiagram(host: DiagramHost): DiagramFeature {
     drop();
     setState(null);
     setAsk("");
-    if (mode === "new") { setOpen({ mode, base: null, mind: null, node: null, subject: "" }); return; }
+    if (mode === "new") { setOpen({ mode, base: null, mind: null, node: null, subject: "", path: null }); return; }
     const world = h.layout();
-    const root = mode === "refine" ? mindSelection(world.doc, h.selection) : null, mind = root ? mindBase(world.doc, root) : null;
-    if (mind) { setOpen({ mode, base: null, mind, node: null, subject: count(mind.nodes) }); return; }
+    const target = mode === "refine" ? mindTarget(world.doc, h.selection) : null, mind = target ? mindBase(world.doc, target.root) : null;
+    if (target && mind) { setOpen({ mode, base: null, mind, node: null, subject: count(mind.nodes), path: target.path }); return; }
     const base = refineBase(world.doc, world.tree, h.selection);
     if (!base) { h.say("Nothing in the selection can be read as a diagram.", false); return; }
     if (mode === "children" && base.graph.nodes.length !== 1) { h.say("Select one shape to suggest children for.", false); return; }
     const label = base.graph.nodes[0]?.label.trim();
-    const at: Open = { mode, base, mind: null, node: mode === "children" ? mindNodeOf(world.doc, h.selection) : null, subject: mode === "children" ? (label ? `“${label}”` : "this shape") : count(base.graph.nodes.length) };
+    const at: Open = { mode, base, mind: null, node: mode === "children" ? mindNodeOf(world.doc, h.selection) : null, subject: mode === "children" ? (label ? `“${label}”` : "this shape") : count(base.graph.nodes.length), path: mode === "refine" ? "flowchart" : null };
     setOpen(at);
     if (mode === "children") start(at, "", "mindmap");
   }, [start, drop]);
@@ -179,7 +182,7 @@ export function useDiagram(host: DiagramHost): DiagramFeature {
   const full = ready && open?.mode === "new" ? (refusalFor(size, ready.read.cost.total)?.message ?? null) : null;
 
   const overlay = open && usable
-    ? <DiagramPanel mode={open.mode} subject={open.subject} ask={ask} want={want} state={state} written={written} change={change} full={full}
+    ? <DiagramPanel mode={open.mode} subject={open.subject} path={open.path} ask={ask} want={want} state={state} written={written} change={change} full={full}
         onAsk={setAsk} onWant={setWant} onSend={() => start(open, ask, want)} onCancel={() => { drop(); if (open.mode === "children") close(); else setState(null); }}
         onDone={done} onBack={() => { drop(); setState(null); }} onClose={close} />
     : null;

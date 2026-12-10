@@ -11,10 +11,21 @@ import "./diagram.css";
 /** New: a diagram from a description. Refine: change the selected one. Children: ideas under the selected shape. */
 export type DiagramMode = "new" | "refine" | "children";
 
+/** How a refine is sent: a whole mind map, one branch of a mind map (both as a mind map), or the selection as a flowchart. */
+export type RefinePath = "map" | "branch" | "flowchart";
+
+const PATH_NOTE: Record<RefinePath, string> = {
+  map: "Sent as a mind map: the whole map is refined and stays a mind map.",
+  branch: "Sent as a mind map: only this branch is sent and refined, and the rest of the map stays as it is.",
+  flowchart: "Sent as a flowchart: new shapes are ordinary boxes, not mind-map nodes.",
+};
+
 export interface DiagramPanelProps {
   mode: DiagramMode;
   /** What is being refined, in a few words: "5 shapes" or the shape's label. */
   subject: string;
+  /** For a refine: which of the three ways it goes, said before it is sent. Null for the other modes. */
+  path: RefinePath | null;
   ask: string;
   want: Want;
   /** Null before anything was asked. */
@@ -72,6 +83,7 @@ export function DiagramPanel(p: DiagramPanelProps) {
       {mode === "new" && !state && (
         <div class="canvas-diagram-row"><Segmented label="Diagram kind" items={WANTS} value={p.want} onChange={p.onWant} /></div>
       )}
+      {!state && mode === "refine" && p.path && <p class="canvas-diagram-note canvas-diagram-path">{PATH_NOTE[p.path]}</p>}
       {!state && mode !== "children" && <p class="canvas-diagram-note">Your words{mode === "refine" ? " and the diagram's labels" : ""} are sent to the model set in Settings › Models. Nothing is added to the board until you say so.</p>}
       {asking && (
         <p class="canvas-diagram-wait" role="status" aria-live="polite">
