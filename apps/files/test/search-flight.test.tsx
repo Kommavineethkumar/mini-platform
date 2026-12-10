@@ -122,3 +122,21 @@ it("does not offer the old file as a match while a new query is pending or fails
   expect(host.textContent).toContain("No matches");
   expect(host.textContent).not.toContain("Fixture search unavailable");
 });
+
+it("retries a failed Files search without changing the query", async () => {
+  await type("draft");
+  await wait(300);
+  await act(async () => { pending[0]?.fail(new Error("Fixture scan failed")); await vi.advanceTimersByTimeAsync(0); });
+  expect(host.textContent).toContain("Fixture scan failed");
+  const retry = [...host.querySelectorAll("button")].find(b => b.textContent?.trim() === "Retry search");
+  expect(retry).toBeTruthy();
+  await act(() => { retry!.click(); retry!.click(); });
+  expect(input().value).toBe("draft");
+  expect(host.textContent).toContain("Searching files");
+  expect(host.textContent).not.toContain("Fixture scan failed");
+  await wait(300);
+  expect(apiMocks.search.mock.calls).toEqual([["draft", ""], ["draft", ""]]);
+  await act(async () => { pending[1]?.ok(hit("draft.md")); await vi.advanceTimersByTimeAsync(0); });
+  expect(names()).toEqual(["draft.md"]);
+  expect(peak).toBe(1);
+});

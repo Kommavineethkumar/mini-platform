@@ -321,6 +321,7 @@ export function App() {
   // results or error are dropped.
   const searching = !!query.trim();
   const searchKey = JSON.stringify([query, path]);
+  const [searchAttempt, setSearchAttempt] = useState(0);
   const result = searchResult?.key === searchKey ? searchResult : undefined;
   const searchFlight = useRef<{ running: boolean; next: (() => void) | null }>({ running: false, next: null });
   useEffect(() => {
@@ -339,7 +340,7 @@ export function App() {
     };
     const timer = window.setTimeout(() => { if (flight.running) flight.next = run; else run(); }, 300);
     return () => { live = false; window.clearTimeout(timer); if (flight.next === run) flight.next = null; };
-  }, [query, path]);
+  }, [query, path, searchAttempt]);
 
   const recentSet = useMemo(() => new Set(recent), [recent]);
   const shown = useMemo(() => {
@@ -664,8 +665,15 @@ export function App() {
             </button>;
           })}
           {searching && !result && <p class="muted" role="status">Searching files…</p>}
-          {searching && result?.error && <p class="error-note" role="alert">{result.error}</p>}
           {!shown.length && (!searching || result?.rows !== undefined) && <EmptyPanel size="compact" fill icon="folder" title={searching ? "No matches" : filter === "blocked" ? "No blocked paths here" : "Folder is empty"} body={searching ? "Try a shorter name or phrase." : "Files in this workspace directory will appear here."} />}
+        </div>}
+        {searching && result?.error && <div class="error-note">
+          <p role="alert">{result.error}</p>
+          <Button size="sm" onClick={() => {
+            if (filterRef.current?.value !== query) return;
+            setSearchResult(undefined);
+            setSearchAttempt(searchAttempt + 1);
+          }}>Retry search</Button>
         </div>}
       </section>
       <section class={`preview-column ${narrow && !showPreview ? "hidden-narrow" : ""}`} aria-label="File preview" data-mini-region="preview" data-mini-region-label="Preview">
