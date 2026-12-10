@@ -3,8 +3,9 @@ import type { ComponentChildren } from "preact";
 import { useState } from "preact/hooks";
 import { AppIcon, Chip, Icon, MenuItem, MenuSep, Popover, Spinner } from "@mini/kit";
 import { api, hostUrl } from "../../api/client";
-import { folded, now, toggleFold } from "../../state/sidebar";
-import { domainOf, keyOf, snoozeChoices, type Node, type SbEntry } from "../../state/sidebarModel";
+import { folded, now, rowShow, toggleFold } from "../../state/sidebar";
+import { keyOf, snoozeChoices, type Node, type SbEntry } from "../../state/sidebarModel";
+import { rowFacts, rowLabel, rowView, type RowView } from "../../state/rowFacts";
 import type { PaneName } from "../../state/threadModel";
 import { sidebarCommand } from "./commands";
 import { runRowAction } from "./placeUndo";
@@ -13,7 +14,7 @@ import { dropOnRow, endDrag, frontTab, keyMove, leave, overRow, pairTabs, pairTa
 import { labPair } from "../../state/labSignals";
 import { canPair, tapPairTab } from "../../state/pair";
 import { AGENT_APP, BROWSER_APP } from "../../state/labs";
-import { askingAway, askingOf } from "../../state/askPulse";
+import { askingOf } from "../../state/askPulse";
 
 /** SF Symbols' moon, for snoozing (the kit has no moon). */
 export function Moon({ size = 13 }: { size?: number }) {
@@ -42,8 +43,11 @@ export function PaneGlyph({ pane }: { pane: PaneName }) {
 
 const KIND_ICON: Record<string, string> = { tab: "globe", task: "check", session: "term", chat: "agent", run: "zap", item: "note" };
 
-/** An entry's icon: its own (data: or package path), else the app's icon for app things, else a kind glyph. */
-export function EntryIcon({ e, size = 16 }: { e: SbEntry; size?: number }) {
+/**
+ * An entry's icon: its own (data: or package path), else the app's icon for app things, else a kind glyph. The Agent mark follows
+ * the entry unless the caller decides it (`agentMark`: rows and the rail, which honour the person's Row details).
+ */
+export function EntryIcon({ e, size = 16, agentMark = !!e.state?.agent }: { e: SbEntry; size?: number; agentMark?: boolean }) {
   const src = e.icon?.startsWith("data:") ? e.icon : e.iconUrl ? `${hostUrl().replace(/\/$/, "")}${e.iconUrl}` : undefined;
   const glyph = KIND_ICON[e.kind] ?? "box";
   return (
@@ -51,7 +55,7 @@ export function EntryIcon({ e, size = 16 }: { e: SbEntry; size?: number }) {
       {src ? <img src={src} alt="" width={size} height={size} draggable={false} />
         : e.kind === "tab" ? <Icon name="globe" size={size} color="var(--sb-label2)" />
         : <AppIcon src={api.iconUrl(e.appId)} size={size} fallback={glyph} />}
-      {e.state?.agent && <i class="sb-fb" aria-hidden="true"><Icon name="zap" size={7} color="var(--on-fb, var(--on-badge))" stroke={2} /></i>}
+      {agentMark && <i class="sb-fb" aria-hidden="true"><Icon name="zap" size={7} color="var(--on-fb, var(--on-badge))" stroke={2} /></i>}
     </span>
   );
 }
@@ -64,19 +68,16 @@ export function AskMark({ line, size = 11 }: { line: string; size?: number }) {
   return <span class="sb-ask" role="img" aria-label={line} title={line}><Icon name="shield" size={size} /></span>;
 }
 
-/** Right-hand state of a row: spinner, audible, badge, unread dot. */
-function Meta({ e }: { e: SbEntry }) {
-  const s = e.state ?? {};
-  const ask = askingAway(e);
-  const asking = askingOf(e) !== null;
+/** Right-hand state of a row, as its view says (state/rowFacts.ts): chart, spinner, audible, the Ask mark, badge, unread dot. */
+function Meta({ v }: { v: RowView }) {
   return (
     <>
-      {e.spark && <Spark s={e.spark} />}
-      {s.loading && <Spinner size={10} color={s.agent ? "var(--agent)" : "var(--sb-label2)"} />}
-      {s.audible && <span class="sb-gly acc" title="Playing audio"><Icon name="speaker" size={13} /></span>}
-      {ask && <AskMark line={ask} />}
-      {!asking && s.badge !== undefined && s.badge !== 0 && s.badge !== "" && <span class="sb-meta num">{s.badge}</span>}
-      {s.unread && !s.badge && <span class="sb-dot" role="img" aria-label="Unread" />}
+      {v.spark && <Spark s={v.spark} />}
+      {v.spinner && <Spinner size={10} color={v.spinnerAgent ? "var(--agent)" : "var(--sb-label2)"} />}
+      {v.audible && <span class="sb-gly acc" title="Playing audio"><Icon name="speaker" size={13} /></span>}
+      {v.ask && <AskMark line={v.ask} />}
+      {v.badge !== null && <span class="sb-meta num">{v.badge}</span>}
+      {v.unreadDot && <span class="sb-dot" role="img" aria-label="Unread" />}
     </>
   );
 }
@@ -94,9 +95,12 @@ export function EntryRow({ node, level = 0, onMenu, snooze, meta, metaLabel, dim
   const [open, setOpen] = useState(true);
   const kids = node.children;
   const closable = e.kind === "tab" || e.kind === "session";
-  const sub = e.kind === "tab" ? domainOf(e.url) : e.subtitle;
-  const ask = askingOf(e);
-  const label = [e.title, sub, e.badge, ask && !e.selected ? ask : "", e.state?.agent ? "agent" : "", e.state?.audible ? "playing audio" : "", e.state?.loading ? "loading" : "", e.state?.unread ? "unread" : "", e.state?.badge && !ask ? `badge ${e.state.badge}` : "", pane ? PANE_LABEL[pane].toLowerCase() : "", metaLabel].filter(Boolean).join(", ");
+  // The row is a view over its facts and the person's Row details (state/rowFacts.ts); reading the signal here subscribes the row.
+  const f = rowFacts(e, { asking: askingOf(e), children: kids.length });
+  const show = rowShow.value;
+  const v = rowView(f, show, pane);
+  const sub = f.detail;
+  const label = rowLabel(f, show, { pane: pane ? PANE_LABEL[pane].toLowerCase() : undefined, meta: metaLabel });
   return (
     <>
       <div class={`sb-item${e.selected ? " sel" : ""}${dim ? " dim" : ""}${e.redacted ? " redacted" : ""}${sbDrag.value && keyOf(sbDrag.value) === key ? " lifting" : ""}`} style={{ "--l": level }} data-entry={key} data-sibs={sibs} data-redacted={e.redacted ? "true" : undefined} data-back={back ? "" : undefined} data-flip-key={key}
@@ -113,9 +117,10 @@ export function EntryRow({ node, level = 0, onMenu, snooze, meta, metaLabel, dim
           aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown"
           onKeyDown={(ev) => { if (keyMove(e, ev)) return; if (ev.key === "ContextMenu" || (ev.shiftKey && ev.key === "F10")) { ev.preventDefault(); const r = ev.currentTarget.getBoundingClientRect(); onMenu({ e, x: r.left, y: r.bottom }); } }}
           onClick={() => { if (!labPair.value || tapPairTab(e) !== "handled") void sidebarCommand(e, "activate"); }}>
-          <EntryIcon e={e} />
+          <EntryIcon e={e} agentMark={v.agentMark} />
           <span class="t">{e.title}</span>
-          <span class="sb-right">{meta}{pane && <PaneGlyph pane={pane} />}{e.badge && <Chip size="sm" class="sb-engine-badge" title={e.badge}>{e.badge}</Chip>}<Meta e={e} /></span>
+          {v.detail && <span class="sb-sub">{v.detail}</span>}
+          <span class="sb-right">{meta}{v.pane && <PaneGlyph pane={v.pane} />}{v.engine && <Chip size="sm" class="sb-engine-badge" title={v.engine}>{v.engine}</Chip>}<Meta v={v} /></span>
         </button>
         <span class="sb-hov">
           {snooze && <button type="button" class="sb-x" aria-label={`Snooze ${e.title}`} title="Snooze" onClick={(ev) => { const r = (ev.currentTarget as HTMLElement).getBoundingClientRect(); onMenu({ e, x: r.left, y: r.bottom + 4, snooze: true }); }}><Moon size={12} /></button>}
