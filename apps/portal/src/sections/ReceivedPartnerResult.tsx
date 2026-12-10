@@ -126,7 +126,8 @@ export function ReceivedPartnerResultPanel({ account, org, recipientId, conversa
       if (current === version.current) setBusy(false);
     }
   }
-  async function open(expected: Extract<api.ReceivedPartnerResult, { state: "available" }>) {
+  async function open(expected: Extract<api.ReceivedPartnerResult, { state: "available" }>, reviewed: number) {
+    if (reviewed !== version.current) return;
     const current = ++version.current;
     setOpening(true); setOpened(undefined); setProblem(""); setChangeNote(undefined);
     try {
@@ -154,9 +155,9 @@ export function ReceivedPartnerResultPanel({ account, org, recipientId, conversa
       if (current === version.current) setOpening(false);
     }
   }
-  async function openRevision(expected: api.PartnerResultVersion) {
+  async function openRevision(expected: api.PartnerResultVersion, reviewed: number) {
     const summary = expected.artifact;
-    if (opening || !summary || !expected.available || seenRevision.current !== expected.resultDigest) return;
+    if (reviewed !== version.current || opening || !summary || !expected.available || seenRevision.current !== expected.resultDigest) return;
     const current = ++version.current;
     setOpening(true); setRevisedOpen(undefined); setProblem("");
     try {
@@ -493,6 +494,7 @@ export function ReceivedPartnerResultPanel({ account, org, recipientId, conversa
     }
   }
   const shownFeedback = originalFeedback ?? changes;
+  const reviewed = version.current;
   return <div>
     <Button size="sm" disabled={busy || opening || deciding} onClick={() => void check()}>{busy ? "Checking attached result…" : "Check attached result"}</Button>{" "}
     {(busy || result || revised || problem) && <Button size="sm" disabled={deciding} onClick={clear}>Close result details</Button>}
@@ -521,7 +523,7 @@ export function ReceivedPartnerResultPanel({ account, org, recipientId, conversa
       <Button size="sm" disabled={busy || opening || deciding} onClick={() => void readOriginalFeedback(revised)}>Read original feedback</Button>
       {revised.artifact ? <>
         <KV rows={[[ "Title", revised.artifact.title ], [ "Kind", revised.artifact.kind ], [ "Expires", fmtTime(revised.artifact.expiresAt) ]]} />
-        <Button size="sm" disabled={busy || opening || deciding} onClick={() => void openRevision(revised)}>
+        <Button size="sm" disabled={busy || opening || deciding} onClick={() => void openRevision(revised, reviewed)}>
           {opening ? "Opening revised artifact…" : "Open revised artifact"}
         </Button>
         {revisedOpen && <Section title="Read-only revised artifact" sub="Revocation stops future opens but cannot recall copies already made.">
@@ -538,7 +540,7 @@ export function ReceivedPartnerResultPanel({ account, org, recipientId, conversa
     {result?.state === "available" && <Section title={`Attached result · Agreement revision ${result.agreement.revision}`}
       sub={changes ? "Changes were requested for this result." : result.accepted || opened?.resultAccepted || decision ? "The recipient accepted the result." : "Result details only. This result has not been accepted."}>
       <KV rows={[["Title", result.artifact.title], ["Kind", result.artifact.kind], ["Expires", fmtTime(result.artifact.expiresAt)]]} />
-      <Button size="sm" disabled={opening || deciding} onClick={() => void open(result)}>{opening ? "Opening attached artifact…" : "Open attached artifact"}</Button>
+      <Button size="sm" disabled={opening || deciding} onClick={() => void open(result, reviewed)}>{opening ? "Opening attached artifact…" : "Open attached artifact"}</Button>
       {opened && <Section title="Read-only attached artifact" sub="Revocation stops future opens but cannot recall copies already made.">
         <pre style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere", maxHeight: "32rem", overflow: "auto" }}>{opened.artifact.content}</pre>
         {!opened.resultAccepted && !decision && !changes && !pending && (changeNote === undefined ? <>
