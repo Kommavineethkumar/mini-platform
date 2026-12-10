@@ -95,7 +95,7 @@ Ship **Reader** as an app (kind `app`, `dev.mini.reader`), first-party, outside 
 | --- | --- | --- |
 | Files | "Open in Reader" on PDFs; later a Quick Look of the first page | sends `open.file`; later `dev.mini.reader.quicklook`, an Add-on in a Files renderer point (needs AK21) |
 | Browser | "Open in Reader" for a downloaded PDF | sends `open.file` with the download's path; Reader never fetches URLs itself |
-| Notes | Quotes with a link back to the page | Reader sends `create.note {title, text}` whose text carries the quote and a `mini://open?app=dev.mini.reader&view=main&…` link (mobile § 3.2 deep links; on the desktop `POST /api/v1/views/open`) |
+| Notes | Quotes with a link back to the page | Reader sends `create.note {title, text}` whose text carries the quote and a `mini://open?app=dev.mini.reader&view=main&…` link (mobile § 3.2 deep links; on the desktop `POST /api/v1/views/open`). As built, the shell opens such a link when it is pasted into the palette and passes only the params listed for the app in `LINK_PARAMS` (`docs/CONTRACT.md` § 5), which lists none for Reader, so a Reader link with params is refused until Reader is added there |
 | Agent | Read the open document, a page range at a time, as untrusted text | Reader actions `reader.text.v1`, `reader.outline.v1`, `reader.search.v1` (side effect `none`, bounded output); "Ask about this page" sends `ask.agent` with a text attachment |
 
 ### 2.4 Integration contract and alignment with the Reader prototype
