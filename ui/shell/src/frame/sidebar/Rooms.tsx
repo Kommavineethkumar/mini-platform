@@ -28,6 +28,7 @@ import { makeKinStack, stackLabel, stackPlanFor } from "./kinStack";
 import { EntryIcon, EntryRow, type MenuAt } from "./rows";
 import { Lanes } from "./Lanes";
 import { ForkBranch, forkLine } from "../ForkBranch";
+import { paperDropFor, paperHot } from "../paperDrop";
 
 const paneName = (appId: string, viewId: string) => (appId === CORE ? pageTitle(viewId) : appName(appId));
 const HALL_KEY = "rooms:hall";
@@ -291,8 +292,12 @@ function RoomRow({ r, meta, tab, editing, onDone, onKey, onRename }: { r: Room; 
   const [over, setOver] = useState(false);
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
   const run = (f: () => void) => () => { setMenu(null); f(); };
+  // Passing paper (labs.paper): while a pane is lifted, this row takes it; letting go opens "Pass this pane…" with this room picked.
+  const pass = paperDropFor(r.id);
+  const passHot = !!pass && paperHot.value === r.id;
   return (
-    <div class="rm-row" role="option" aria-selected="false" aria-label={`${r.name}, ${meta}`} tabIndex={tab} data-room-row={r.id} data-over={over ? "" : undefined}
+    <div class="rm-row" role="option" aria-selected="false" aria-label={`${r.name}, ${meta}`} tabIndex={tab} data-room-row={r.id} data-over={over || passHot ? "" : undefined}
+      data-drop={pass} data-pp-drop={pass ? (passHot ? "hot" : "") : undefined}
       style={{ "--rm-color": roomColor(r) }}
       onClick={() => { if (!editing && !menu) enterRoom(r.id); }}
       onKeyDown={(ev) => {
@@ -306,7 +311,7 @@ function RoomRow({ r, meta, tab, editing, onDone, onKey, onRename }: { r: Room; 
       <Miniature room={r} size="small" />
       <span class="rm-words">
         {editing ? <RenameField room={r} done={onDone} /> : <span class="nm" data-cut-tip="">{r.name}{r.pinned && <Icon name="pin" size={10} />}</span>}
-        <span class="meta">{meta}</span>
+        <span class="meta">{passHot ? `Let go to pass it to ${r.name}` : meta}</span>
       </span>
       {menu && (
         <Popover x={menu.x} y={menu.y} width={220} onClose={() => setMenu(null)} label={`${r.name} menu`}>

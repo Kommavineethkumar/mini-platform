@@ -15,6 +15,7 @@
 // words for its own card (washedForHost, vouchedForHost); a vouched send the person then allows once leaves a one-day
 // "Vouched by you" record in the Trust ledger, never a yes. Pure, no I/O.
 import { normalizeStain, type StainFlag, type StainMatch, type StainSource } from "./stain";
+import { amountOf, amountWashKey, amountsIn, canonNumber, sameAmount } from "./stain-amount";
 import type { Run } from "./types";
 
 /**
@@ -101,6 +102,9 @@ const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "obj
 export function washKey(value: string): string | undefined {
   const n = normalizeStain(value);
   if (!n || n.length > 80 || n.endsWith("…")) return undefined;
+  // An amount by what it says, so "€22" and "22.00 EUR" are one value: one wash covers both spellings.
+  const money = amountOf(n);
+  if (money) return amountWashKey(money);
   return isEmail(n) || HOST_WHOLE.test(n) ? n.toLowerCase() : n;
 }
 
@@ -122,6 +126,13 @@ export function washableBy(value: string, known: KnownRecipients): WashMatch | u
     if ((known.sentBefore ?? []).some(same)) return { source: "sent", label: "you allowed a send to it before on this device" };
   }
   const typed = known.typed ? normalizeStain(known.typed) : "";
+  const money = amountOf(normalizeStain(value), true);
+  if (typed && money) {
+    // An amount is in their message when they wrote the same amount, in any spelling; a bare number (an amount field's)
+    // also when they wrote that number as a word of its own. Never as part of a longer number or a reference.
+    const said = amountsIn(typed).some((a) => sameAmount(a, money)) || (!money.cur && typed.split(" ").some((w) => { const x = w.replace(/^[(["']+|[.,;:!?)\]"']+$/g, ""); return /^\d[\d.,]*$/.test(x) && canonNumber(x) === money.num; }));
+    return said ? { source: "typed", label: "in your own message" } : undefined;
+  }
   if (typed) {
     const inTyped = isEmail(key)
       ? [...typed.matchAll(EMAIL_ANY)].some((m) => m[0].toLowerCase() === key)
@@ -334,8 +345,13 @@ const EDGE = /^[\s.:!?*#,;()[\]{}"'`<>]+|[\s.:!?*#,;()[\]{}"'`<>]+$/g;
 /** Whether picked text is exactly the value: the same words (an address or a site name case-blind), punctuation at the ends aside. */
 export function pickMatches(picked: string, value: string): boolean {
   const want = washKey(value);
-  const got = washKey(normalizeStain(picked).replace(EDGE, ""));
-  return !!want && got === want;
+  const p = normalizeStain(picked).replace(EDGE, "");
+  const got = washKey(p);
+  if (want && got === want) return true;
+  // An amount field's bare number ("22") is picked as the page wrote it ("€22"): the same number, with the page's currency.
+  const money = want ? amountOf(normalizeStain(value), true) : undefined;
+  const pick = money ? amountOf(p) : undefined;
+  return !!money && !!pick && sameAmount(pick, money);
 }
 
 /** The text of ticked words, when they sit next to each other; undefined otherwise (a gap, or nothing ticked). */

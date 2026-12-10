@@ -93,6 +93,18 @@ describe("cutBlock and uncutBlock", () => {
     expect(cutBlock(t, last).text).toBe("first\n");
   });
 
+  it("a paragraph between empty lines takes one of them with it, a list item takes none", () => {
+    const t = "title\n\nmiddle\n\nend";
+    const cut = cutBlock(t, at(noteBlocks(t), 1));
+    expect(cut.text).toBe("title\n\nend");
+    expect(uncutBlock(cut.text, cut.piece)).toBe(t);
+    const first = cutBlock(t, at(noteBlocks(t), 0));
+    expect(first.text).toBe("middle\n\nend");
+    expect(uncutBlock(first.text, first.piece)).toBe(t);
+    const list = "- a\n- b\n- c";
+    expect(cutBlock(list, at(noteBlocks(list), 1)).text).toBe("- a\n- c");
+  });
+
   it("will not put a piece back past the end of a note that got shorter", () => {
     expect(uncutBlock("ab", { at: 5, removed: "x" })).toBeNull();
   });

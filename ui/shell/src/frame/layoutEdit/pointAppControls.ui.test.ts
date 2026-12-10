@@ -13,7 +13,7 @@ import { labPoint, labPointLive, resetLabsForTest } from "../../state/labs";
 import { api } from "../../api/client";
 import { pointPhase, pointUndo, resetPointForTests, startPointing } from "./point";
 import { resetPointFrameForTests } from "./pointFrame";
-import { appControlKind, appPartValues, controlValue, resetPointAppControlsForTests, valueWords } from "./pointAppControls";
+import { GUARD_WORDS, HELD_SETTINGS, appControlKind, appPartValues, controlValue, heldReason, resetPointAppControlsForTests, valueWords } from "./pointAppControls";
 import PointOverlay from "./PointOverlay";
 
 vi.mock("../../api/client", async (orig) => {
@@ -27,6 +27,8 @@ vi.mock("../../api/client", async (orig) => {
 const NOTES = "dev.mini.notes";
 const EDITOR = "dev.mini.editor";
 const AGENT = "dev.mini.agent";
+const CANVAS = "dev.mini.canvas";
+const BROWSER = "dev.mini.browser";
 type Posted = { type: string; [k: string]: unknown };
 const fakeWin = () => ({ postMessage: vi.fn() }) as unknown as Window & { postMessage: ReturnType<typeof vi.fn> };
 const sent = (w: { postMessage: ReturnType<typeof vi.fn> }) => w.postMessage.mock.calls.map(([m]) => m as Posted);
@@ -45,14 +47,18 @@ const settingsMock = vi.mocked(api.settings);
 const saveMock = vi.mocked(api.saveSettings);
 
 const MANIFESTS: Record<string, { name: string; settings: unknown[] }> = {
-  [NOTES]: { name: "Notes", settings: [{ key: "sort", type: "enum", title: "Sort notes by", options: ["recent", "title"], default: "recent" }] },
+  [NOTES]: { name: "Notes", settings: [{ key: "sort", type: "enum", title: "Sort notes by", options: ["recent", "title", "created"], default: "recent" }] },
   [EDITOR]: { name: "Editor", settings: [{ key: "wrapLines", type: "boolean", title: "Wrap long lines", default: false }] },
   [AGENT]: { name: "Agent", settings: [{ key: "defaultMode", type: "enum", title: "Default mode", options: ["ask", "full", "read"], default: "ask" }] },
+  [CANVAS]: { name: "Canvas", settings: [{ key: "labsTagBots", type: "boolean", title: "Labs: Tag a bot on the board", default: false }] },
+  [BROWSER]: { name: "Browser", settings: [{ key: "blockThirdPartyCookies", type: "boolean", title: "Block third-party cookies", default: true }] },
 };
 const PARTS: Record<string, Record<string, unknown>> = {
   [NOTES]: { id: "note-list", label: "Notes list", section: "settings", row: "sort", rect: { x: 0, y: 0, w: 240, h: 500 } },
   [EDITOR]: { id: "editor-area", label: "Editor area", section: "settings", row: "wrapLines", rect: { x: 0, y: 0, w: 600, h: 500 } },
   [AGENT]: { id: "composer/toolbar", label: "Message box toolbar", section: "settings", row: "defaultMode", rect: { x: 0, y: 0, w: 600, h: 40 } },
+  [CANVAS]: { id: "feedback", label: "Comments", section: "settings", row: "labsTagBots", rect: { x: 0, y: 0, w: 300, h: 400 } },
+  [BROWSER]: { id: "address-bar", label: "Address bar", section: "settings", row: "blockThirdPartyCookies", rect: { x: 0, y: 0, w: 600, h: 40 } },
 };
 
 const regs: { unregister(): void }[] = [];
@@ -83,7 +89,7 @@ beforeEach(() => {
   box(must(q('[data-mini-region="shell.pane-body"]')), 300, 100, 800, 600);
   box(must(q("iframe")), 300, 100, 800, 600);
   win = fakeWin();
-  stored = { sort: "recent", wrapLines: false, defaultMode: "ask" };
+  stored = { sort: "recent", wrapLines: false, defaultMode: "ask", labsTagBots: false, blockThirdPartyCookies: true };
   settingsMock.mockReset().mockImplementation(async () => ({ ...stored }));
   saveMock.mockReset().mockImplementation(async (_id: string, patch: Record<string, unknown>) => { Object.assign(stored, patch); return { ...stored }; });
   labPoint.value = true;
@@ -124,6 +130,27 @@ describe("the model", () => {
     expect(appControlKind(NOTES, { type: "secret" })).toBeUndefined();
     expect(appControlKind(AGENT, { type: "enum", options: ["ask", "full", "read"] })).toBeUndefined();
     expect(appControlKind(AGENT, { type: "boolean" })).toBeUndefined();
+  });
+
+  it("holds back any setting that decides what is asked, sent, kept or shared, and every Labs switch", () => {
+    // Mini's own, by name: a reworded description cannot make one live.
+    for (const [app, keys] of Object.entries(HELD_SETTINGS)) for (const k of keys) expect(heldReason(app, { key: k, title: "Plain words" })).toBe("guard");
+    expect(appControlKind(BROWSER, { key: "blockThirdPartyCookies", title: "Block third-party cookies", type: "boolean" })).toBeUndefined();
+    expect(appControlKind("dev.mini.dashboard", { key: "inlineApprovals", title: "Approve and deny on the dashboard", type: "boolean" })).toBeUndefined();
+    // Any app, by its words.
+    expect(heldReason("com.example.mail", { key: "autoReply", title: "Send replies by itself" })).toBe("guard");
+    expect(heldReason("com.example.board", { key: "share", title: "Show my board", description: "Everyone on the board sees it." })).toBe("guard");
+    expect(heldReason("com.example.chat", { key: "log", title: "Remember what I typed" })).toBe("guard");
+    expect(GUARD_WORDS.test("Wrap long lines")).toBe(false);
+    // A Labs switch turns on something still being tried: it changes where Labs says what it does.
+    expect(heldReason(CANVAS, { key: "labsTagBots", title: "Labs: Tag a bot on the board" })).toBe("labs");
+    expect(heldReason(CANVAS, { key: "labsReviewRound", title: "Labs: Review round" })).toBe("labs");
+    expect(heldReason(AGENT, { key: "autoCompact", title: "Summarize long chats automatically" })).toBe("agent");
+    // Still live: plain looks and orderings.
+    expect(appControlKind(NOTES, { key: "sort", title: "Sort notes by", type: "enum", options: ["recent", "title"] })).toBe("select");
+    expect(appControlKind(EDITOR, { key: "wrapLines", title: "Wrap long lines", description: "Long lines wrap at the edge of the editor instead of scrolling sideways.", type: "boolean" })).toBe("switch");
+    expect(appControlKind(BROWSER, { key: "tabStrip", title: "Tab strip inside the Browser", description: "Auto shows a compact strip only while Mini's sidebar is hidden.", type: "enum", options: ["auto", "always", "never"] })).toBe("select");
+    expect(appControlKind(BROWSER, { key: "searchEngine", title: "Search engine", type: "enum", options: ["duckduckgo", "google"] })).toBe("select");
   });
 
   it("reads a value as the control holds it, falling back to the default", () => {
@@ -219,8 +246,97 @@ describe("a part's setting in place", () => {
     expect(panel.querySelector("select, [role='switch']")).toBeNull();
     expect(settingsMock).not.toHaveBeenCalled();
     expect(panel.textContent).toContain("Agent keeps them in its own settings");
+    expect(must(panel.querySelector('[data-point-held="agent"]')).textContent).toBe("Changes only in Agent settings, because it decides what the Agent may do.");
     act(() => { must(panel.querySelector<HTMLButtonElement>('button[data-point-setting="defaultMode"]')).click(); });
     expect(route.value).toBe(`library/app/${AGENT}`);
     expect(saveMock).not.toHaveBeenCalled();
+  });
+});
+
+describe("Undo checks what is saved now", () => {
+  const sortSel = (panel: HTMLElement) => must(panel.querySelector<HTMLSelectElement>('[data-point-setting="sort"] select'));
+  const pickSort = async (panel: HTMLElement, v: string) => {
+    const sel = sortSel(panel);
+    sel.value = v;
+    act(() => { sel.dispatchEvent(new Event("change", { bubbles: true })); });
+    await flush();
+  };
+
+  it("a value changed somewhere else since is left as it is, and the panel says so", async () => {
+    const panel = await openAppPart(NOTES);
+    await pickSort(panel, "title");
+    expect(saveMock).toHaveBeenCalledTimes(1);
+    // Notes' own settings page (or another device) changes it while the panel is open.
+    stored.sort = "created";
+    key("z", { metaKey: true });
+    await flush();
+    expect(saveMock).toHaveBeenCalledTimes(1);
+    expect(stored.sort).toBe("created");
+    expect(pointUndo.value).toEqual([]);
+    expect(sortSel(panel).value).toBe("created");
+    expect(must(panel.querySelector("[data-point-note]")).textContent).toBe("Sort notes by was changed somewhere else since, so Undo left it at created.");
+    // The next change clears the line and is its own Undo step.
+    await pickSort(panel, "recent");
+    expect(panel.querySelector("[data-point-note]")).toBeNull();
+    expect(pointUndo.value.map((c) => c.was)).toEqual(["created"]);
+  });
+
+  it("a value already back needs no save", async () => {
+    const panel = await openAppPart(NOTES);
+    await pickSort(panel, "title");
+    stored.sort = "recent";
+    const undo = must([...panel.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent === "Undo"));
+    act(() => { undo.click(); });
+    await flush();
+    expect(saveMock).toHaveBeenCalledTimes(1);
+    expect(sortSel(panel).value).toBe("recent");
+    expect(panel.querySelector("[data-point-note]")).toBeNull();
+  });
+
+  it("the last of several presses on one row is what Undo checks against", async () => {
+    const panel = await openAppPart(NOTES);
+    await pickSort(panel, "title");
+    await pickSort(panel, "created");
+    expect(pointUndo.value.length).toBe(1);
+    key("z", { metaKey: true });
+    await flush();
+    expect(saveMock).toHaveBeenLastCalledWith(NOTES, { sort: "recent" });
+    expect(stored.sort).toBe("recent");
+  });
+
+  it("a read that fails changes nothing", async () => {
+    const panel = await openAppPart(NOTES);
+    await pickSort(panel, "title");
+    settingsMock.mockImplementationOnce(async () => { throw new Error("offline"); });
+    key("z", { metaKey: true });
+    await flush();
+    expect(saveMock).toHaveBeenCalledTimes(1);
+    expect(stored.sort).toBe("title");
+    expect(must(panel.querySelector("[data-point-note]")).textContent).toBe("Could not undo Sort notes by in Notes. Nothing changed.");
+  });
+});
+
+describe("held settings in the panel", () => {
+  it("a Labs switch stays a link and says where it changes; nothing is read or saved", async () => {
+    const panel = await openAppPart(CANVAS);
+    expect(panel.querySelector("[role='switch']")).toBeNull();
+    expect(settingsMock).not.toHaveBeenCalled();
+    expect(must(panel.querySelector('[data-point-held="labs"]')).textContent).toBe("A Labs switch changes only in Canvas settings or Settings › Labs, where it says what it does.");
+    act(() => { must(panel.querySelector<HTMLButtonElement>('button[data-point-setting="labsTagBots"]')).click(); });
+    expect(route.value).toBe(`library/app/${CANVAS}`);
+    expect(saveMock).not.toHaveBeenCalled();
+  });
+
+  it("a guard like Block third-party cookies stays a link and says why", async () => {
+    const panel = await openAppPart(BROWSER);
+    expect(panel.querySelector("[role='switch']")).toBeNull();
+    expect(must(panel.querySelector('[data-point-held="guard"]')).textContent).toBe("Changes only in Browser settings, because it decides what is asked, sent, kept or shared.");
+    expect(saveMock).not.toHaveBeenCalled();
+  });
+
+  it("with changes in place off, a held setting says nothing extra", async () => {
+    labPointLive.value = false;
+    const panel = await openAppPart(BROWSER);
+    expect(panel.querySelector("[data-point-held]")).toBeNull();
   });
 });

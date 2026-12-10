@@ -2,8 +2,9 @@
 // external agents and this app's own UI all go through the same code. Storage is `storage.kv`, one key per note.
 import { defineWorker, indexedDocumentList, indexedSearchKeys } from "@mini/sdk/worker";
 import type { DocumentOrder, WorkerCtx } from "@mini/sdk/worker";
-import { KEY_PREFIX, byAgent, stampWriter, type NotesActions, type Note, REV_PREFIX, type Revision, type SearchHit, captureText, clampLimit, isTrashed, liveNotes, noteOrder, trashOrder, trashedNotes, pinnedWidget, recentWidget, newId, recordRevision, requireId, requireRevisionId, requireText, revisionView, searchNotes, searchRanker, sidebarEntries, sortNotes, titleOf, view, words, CHANGED_SINCE, undoCreate, undoText, undoTrash } from "./core";
+import { APP_ID, KEY_PREFIX, byAgent, stampWriter, type NoteSource, type NotesActions, type Note, REV_PREFIX, type Revision, type SearchHit, captureText, clampLimit, isTrashed, liveNotes, noteOrder, trashOrder, trashedNotes, pinnedWidget, recentWidget, newId, recordRevision, requireId, requireRevisionId, requireText, revisionView, searchNotes, searchRanker, sidebarEntries, sortNotes, titleOf, view, words, CHANGED_SINCE, undoCreate, undoText, undoTrash } from "./core";
 import { placeStateOf, spotKey } from "./place";
+import { KIN_SOURCE_FIELD, kinSourceOf } from "@mini/types";
 
 /** Keys per `getMany`. A note holds up to 200k characters, so a batch stays a few MB at worst. */
 const MANY_BATCH = 16;
@@ -328,6 +329,19 @@ const revs = {
   },
 };
 
+/**
+ * The source a capture may keep (CONTRACT § 3.4 `kinFrom`): only when the host delivered it from another app
+ * (`actor.kind === "app"`, which the host sets to the sender) and the data named an entry id of that app. The sender is
+ * never taken from the data. An agent, a person or Notes itself names none, and an id the host's rule refuses
+ * (`kinSourceOf`) is dropped, so a capture never fails over it.
+ */
+export function captureSource(kinFrom: unknown, actor: unknown): NoteSource | undefined {
+  const a = actor as { kind?: unknown; appId?: unknown } | null | undefined;
+  if (a?.kind !== "app" || typeof a.appId !== "string" || a.appId.trim() === APP_ID) return undefined;
+  const link = kinSourceOf({ intent: "create.note", data: { [KIN_SOURCE_FIELD]: kinFrom }, from: a.appId });
+  return link?.appId ? { appId: link.appId, id: link.id } : undefined;
+}
+
 const IN_TRASH = "That note is in Trash. Restore it to change it.";
 /** Entries `sidebarEntries` keeps. */
 const SIDEBAR_LIMIT = 50;
@@ -355,7 +369,9 @@ export default defineWorker<NotesActions>({
     // A capture (an intent with a source) keeps where it came from as a citation footer.
     const text = requireText(captureText(requireText(input?.text), { url: input.url, title: input.sourceTitle, app: input.app }));
     const now = Date.now();
-    const note: Note = { id: newId(now), text, pinned: input.pinned === true, createdAt: now, updatedAt: now };
+    // Kin: a capture from another app keeps the entry it was saved from (ids only), when that app named one.
+    const source = captureSource(input?.kinFrom, ctx.actor);
+    const note: Note = { id: newId(now), text, pinned: input.pinned === true, createdAt: now, updatedAt: now, ...(source ? { source } : {}) };
     await kv.set(ctx, note, input.expectedWorkspace);
     ctx.log("created", note.id);
     if (note.pinned) await publishPinned(ctx);

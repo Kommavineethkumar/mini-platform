@@ -1,5 +1,5 @@
 // Tab state reducer. Pure; the UI persists the result to storage.kv (state.ts pushTabs) and reads it back through restoreTabs.
-import { addPlace, forgetPlace, forgetSpot, isGonePlace, isMorePlaces, isSpot, keepSpot, markMoved, markPlaceMoved, rehome, restorePlace, settleHomes, type Spot } from "./place";
+import { addPlace, dropStaleGiven, forgetPlace, forgetSpot, givePlace, isGivenPlace, isGonePlace, isMorePlaces, isSpot, keepSpot, markMoved, markPlaceMoved, rehome, restorePlace, settleHomes, takeBackPlace, type Spot } from "./place";
 import { GROUP_COLORS, type Group, type Tab, type TabsState } from "./types";
 
 export const emptyTabs = (): TabsState => ({ tabs: [], groups: [], activeId: null, rev: 0 });
@@ -22,7 +22,7 @@ const isHome = (v: unknown): v is NonNullable<Tab["home"]> =>
 /** Optional tab fields, each kept only when it has its declared type: a wrong one could break the tab strip or the page. */
 const OPTIONAL: { [K in keyof Tab]?: (v: unknown) => boolean } = {
   group: strOrNull, control: isControl, paused: bool, sleeping: bool, zoom: num, muted: bool, muteAsk: num, openedAt: num,
-  parentId: strOrNull, snoozedUntil: numOrNull, run: isRun, profile: str, engine: strOrNull, home: isHome,
+  parentId: strOrNull, snoozedUntil: numOrNull, run: isRun, profile: str, engine: strOrNull, home: isHome, given: isGivenPlace,
 };
 
 function restoreTab(raw: unknown): Tab | null {
@@ -79,9 +79,12 @@ export type TabAction =
   | { type: "close"; id: string }
   | { type: "activate"; id: string; now: number }
   | { type: "update"; id: string; patch: Partial<Pick<Tab, "url" | "title" | "zoom" | "muted" | "muteAsk" | "engine" | "run">> }
-  | { type: "pin"; id: string; pinned: boolean }
-  /** Pins as places: make the page a pinned tab is on its place. */
-  | { type: "rehome"; id: string }
+  /** With `now`, unpinning keeps the place a minute so it can be taken back (core/place.ts `givePlace`). */
+  | { type: "pin"; id: string; pinned: boolean; now?: number }
+  /** Pins as places: make the page a pinned tab is on its place; with `now`, the old place is kept a minute for Undo. */
+  | { type: "rehome"; id: string; now?: number }
+  /** Pins as places: Undo of an unpin or a "Pin this page instead" that kept the place (`placeBack` only while it can). */
+  | { type: "placeBack"; id: string; now: number }
   /** Pins as places: keep where the person is on the place's page (null forgets it), or say the page lost it. */
   | { type: "placeSpot"; id: string; spot: Spot | null }
   /** With `placeId`, about one of the more places on the page (core/place.ts `MorePlace`) instead of the first. */
@@ -127,7 +130,13 @@ function neighbour(s: TabsState, closing: Tab): string | null {
  */
 export function tabsReducer(s: TabsState, a: TabAction): TabsState {
   const next = reduce(s, a);
-  return next === s ? s : settleHomes(next);
+  const settled = next === s ? s : settleHomes(next);
+  // A place given up is kept only a minute: an action that knows the time forgets the ones Undo can no longer bring back.
+  const now = "now" in a && typeof a.now === "number" ? a.now : null;
+  if (now == null || !settled.tabs.some((t) => t.given)) return settled;
+  let changed = false;
+  const tabs = settled.tabs.map((t) => { const n = dropStaleGiven(t, now); if (n !== t) changed = true; return n; });
+  return changed ? { ...settled, tabs } : settled;
 }
 
 function reduce(s: TabsState, a: TabAction): TabsState {
@@ -167,7 +176,12 @@ function reduce(s: TabsState, a: TabAction): TabsState {
     case "update":
       return bump(s, { tabs: s.tabs.map((t) => (t.id === a.id ? { ...t, ...a.patch } : t)) });
     case "pin": {
-      const tabs = s.tabs.map((t) => (t.id === a.id ? { ...t, pinned: a.pinned, group: a.pinned ? null : t.group } : t));
+      // Unpinning from Mini (with the time) keeps the place a minute for Undo; pinning again starts a new place.
+      const give = (t: Tab): Tab => {
+        if (a.pinned) { if (!t.given) return t; const { given: _g, ...rest } = t; return rest; }
+        return a.now != null && t.pinned ? givePlace(t, "unpinned", a.now) : t;
+      };
+      const tabs = s.tabs.map((t) => (t.id === a.id ? { ...give(t), pinned: a.pinned, group: a.pinned ? null : t.group } : t));
       // pinned tabs lead the list
       const pinned = tabs.filter((t) => t.pinned);
       return bump(s, { tabs: [...pinned, ...tabs.filter((t) => !t.pinned)] });
@@ -176,7 +190,18 @@ function reduce(s: TabsState, a: TabAction): TabsState {
       const t = s.tabs.find((x) => x.id === a.id);
       if (!t) return s;
       const moved = rehome(t);
-      return moved === t ? s : bump(s, { tabs: s.tabs.map((x) => (x.id === a.id ? moved : x)) });
+      if (moved === t) return s;
+      const kept = a.now != null && t.home && t.home.url !== moved.home?.url ? { ...moved, given: givePlace(t, "swapped", a.now).given } : moved;
+      return bump(s, { tabs: s.tabs.map((x) => (x.id === a.id ? kept : x)) });
+    }
+    case "placeBack": {
+      const t = s.tabs.find((x) => x.id === a.id);
+      if (!t) return s;
+      const back = takeBackPlace(t, a.now);
+      if (back === t) return s;
+      const tabs = s.tabs.map((x) => (x.id === a.id ? back : x));
+      // Pinned tabs lead the list.
+      return bump(s, { tabs: [...tabs.filter((x) => x.pinned), ...tabs.filter((x) => !x.pinned)] });
     }
     case "placeSpot": case "placeMoved": case "placeAdd": case "placeForget": case "placeRestore": {
       const t = s.tabs.find((x) => x.id === a.id);

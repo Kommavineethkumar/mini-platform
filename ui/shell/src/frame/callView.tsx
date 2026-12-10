@@ -177,14 +177,15 @@ export interface ScopedCall { line: string; title: string }
  * matching `selector` under the pointer, else the focused one, else the last of these (so the pointer can travel to Copy), shows
  * the chip with the line `callFor` gives; the copy key copies the focused control's line and a press copies instead of pressing
  * it. A control `callFor` has no line for shows nothing and is pressed as usual. Draws a `display: contents` box, so the layout
- * inside is unchanged. With the lab off it draws only its children.
+ * inside is unchanged. With the lab off it draws only its children. `app` names the app whose controls these are, so a pasted
+ * line that ran one of its actions can be pointed at its button here (PastedHand.tsx).
  */
-export function CallScope({ selector, callFor, id, children }: { selector: string; callFor: (el: HTMLElement) => ScopedCall | null; id: string; children: ComponentChildren }) {
+export function CallScope({ selector, callFor, id, app, children }: { selector: string; callFor: (el: HTMLElement) => ScopedCall | null; id: string; app?: string; children: ComponentChildren }) {
   if (!labCopyCall.value) return <>{children}</>;
-  return <CallScopeOn selector={selector} callFor={callFor} id={id}>{children}</CallScopeOn>;
+  return <CallScopeOn selector={selector} callFor={callFor} id={id} app={app}>{children}</CallScopeOn>;
 }
 
-function CallScopeOn({ selector, callFor, id, children }: { selector: string; callFor: (el: HTMLElement) => ScopedCall | null; id: string; children: ComponentChildren }) {
+function CallScopeOn({ selector, callFor, id, app, children }: { selector: string; callFor: (el: HTMLElement) => ScopedCall | null; id: string; app?: string; children: ComponentChildren }) {
   const shown = useCallsShown();
   const box = useRef<HTMLDivElement>(null);
   const [hover, setHover] = useState<HTMLElement | null>(null);
@@ -206,7 +207,7 @@ function CallScopeOn({ selector, callFor, id, children }: { selector: string; ca
     return () => { if (target.getAttribute("aria-describedby") === id) target.removeAttribute("aria-describedby"); };
   }, [target, call?.line, id]);
   return (
-    <div ref={box} class="call-scope"
+    <div ref={box} class="call-scope" data-call-app={app}
       onMouseOver={(e) => setHover(control(e.target))}
       onMouseLeave={() => setHover(null)}
       onFocusCapture={(e) => setFocus(control(e.target))}

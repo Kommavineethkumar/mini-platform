@@ -138,6 +138,29 @@ describe("the History page", () => {
     await settle();
   }
 
+  it("honors Cancel before an old Delete can clear browsing history", async () => {
+    await seed();
+    const button = (label: string) => {
+      const found = buttons().find(b => b.textContent?.trim() === label);
+      if (!found) throw new Error(`Missing History action: ${label}`);
+      return found;
+    };
+    const clears = () => calls.filter(call => call.path === "/api/v1/data/clear-browsing");
+    await act(() => button("Clear history").click());
+    const stale = button("Delete");
+    await act(() => { button("Cancel").click(); stale.click(); });
+    await settle();
+    expect(clears()).toEqual([]);
+    expect(hostRows).toHaveLength(2);
+    expect(text()).toContain("Mine");
+
+    await act(() => button("Clear history").click());
+    await act(() => { const remove = button("Delete"); remove.click(); remove.click(); });
+    await settle();
+    expect(clears()).toHaveLength(1);
+    expect(hostRows).toEqual([]);
+  });
+
   it("marks the agent's visits with the run's name and leaves the person's alone", async () => {
     await seed();
     expect(text()).toContain("Agent · Find a flight");

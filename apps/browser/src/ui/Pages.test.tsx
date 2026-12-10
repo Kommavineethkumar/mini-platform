@@ -402,6 +402,26 @@ describe("StartPage", () => {
     expect(S.bookmarks.value.folders).toHaveLength(1);
   });
 
+  it("uses the current bookmark-folder name and preserves typing for the next folder", async () => {
+    await act(() => { render(<P.BookmarksPage onOpen={onOpen} />, root); });
+    const input = q<HTMLInputElement>('input[placeholder="New folder"]');
+    const add = byLabel("Add folder");
+    if (!input || !add) throw new Error("Missing bookmark-folder controls");
+    const type = (value: string) => {
+      input.value = value;
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    };
+    await act(() => type("Old folder name"));
+    await act(() => { type(" "); add.click(); });
+    expect(S.bookmarks.value.folders).toEqual([]);
+    await act(() => type("Obsolete name"));
+    await act(() => { type("Reviewed name"); add.click(); type("Next folder"); add.click(); });
+    await vi.waitFor(() => expect(S.bookmarks.value.folders.map(x => x.name)).toEqual(["Reviewed name"]));
+    expect(input.value).toBe("Next folder");
+    await act(() => add.click());
+    await vi.waitFor(() => expect(S.bookmarks.value.folders.map(x => x.name).sort()).toEqual(["Next folder", "Reviewed name"]));
+  });
+
   it("does not show a folder that failed to save and lets the user retry its name", async () => {
     await act(() => { render(<P.BookmarksPage onOpen={onOpen} />, root); });
     const input = q<HTMLInputElement>('input[placeholder="New folder"]')!;

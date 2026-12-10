@@ -123,11 +123,18 @@ export const BLOCK_NOUN: Record<BlockKind, string> = { paragraph: "paragraph", i
 /** What a cut took out: the exact text removed and where, so it can go back. */
 export interface CutPiece { at: number; removed: string }
 
-/** `text` without block `b` and one line break beside it (the one after it, or before it at the end of the note). */
+/**
+ * `text` without block `b` and one line break beside it (the one after it, or before it at the end of the note). A block
+ * with an empty line on both sides (or that starts the note) takes the empty line after it too, so a cut paragraph does
+ * not leave two empty lines where it was.
+ */
 export function cutBlock(text: string, b: Pick<NoteBlock, "start" | "end">): { text: string; piece: CutPiece } {
   let from = b.start, to = b.end;
-  if (text[to] === "\n") to++;
-  else if (from > 0 && text[from - 1] === "\n") from--;
+  if (text[to] === "\n") {
+    to++;
+    const emptyBefore = from === 0 || (text[from - 1] === "\n" && (from === 1 || text[from - 2] === "\n"));
+    if (emptyBefore && text[to] === "\n") to++;
+  } else if (from > 0 && text[from - 1] === "\n") from--;
   return { text: text.slice(0, from) + text.slice(to), piece: { at: from, removed: text.slice(from, to) } };
 }
 

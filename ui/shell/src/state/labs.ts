@@ -876,7 +876,7 @@ export const LABS: readonly Lab[] = [
     id: "circleit",
     name: "Circle it",
     sentence: "With a pen, a stroke over a pane is a command, not a drawing: circle a paragraph or list item in Notes to pick it, strike through it to cut it, draw an arrow from it into another pane to plug it in there as a patch cable, or scribble across the seam between two panes to unplug the cable there. Mini says what it read first (\"Cut this paragraph?\") and does it only when you press Do it; every cut has Undo. A stroke it cannot read does nothing. A mouse and a finger work as before, and each command is also in the command bar.",
-    where: "A pen over Notes and across the seams; the command bar: \"Pick the paragraph at the cursor\", \"Cut the paragraph at the cursor\"",
+    where: "Notes and the seams between panes, with a pen; the command bar: \"Pick the paragraph at the cursor\", \"Cut the paragraph at the cursor\"",
     switch: { kind: "core", key: "labs.circleit" },
     alsoNeeds: "cables",
     alsoNeedsFor: "arrows and scribbles",
@@ -910,7 +910,7 @@ export const LABS: readonly Lab[] = [
   {
     id: "commons",
     name: "Standing in the Commons",
-    sentence: "See the panes on screen as cards standing around you, on an Arc, a Ring or a Wall, and turn with the slider, the arrow keys or a drag. The card you face is the focused pane, the one ⌘K and everything that acts on the focused pane act on, and it stays live in front of you; the others are named cards. Other windows of Mini in the same Room and your phone's cursor show as who else is here, when Mini already knows. Going back puts you in the panes exactly as they were. This is the laptop version; there is no headset view.",
+    sentence: "See the panes on screen as cards standing around you, on an Arc, a Ring or a Wall, and turn with the slider, the arrow keys or a drag. The card you face is the focused pane, the one ⌘K and everything that acts on the focused pane act on, and it stays live in front of you; the others are named cards. Other windows of Mini in the same Room and your phone's cursor show as who else is here, when Mini already knows. Going back puts every pane where it was, with the one you last faced focused. This is the laptop version; there is no headset view.",
     where: "Palette: \"Stand in the Commons\"",
     switch: { kind: "core", key: "labs.commons" },
   },

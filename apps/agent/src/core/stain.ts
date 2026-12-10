@@ -9,6 +9,7 @@
 // after normalising (invisible characters dropped, NFKC, whitespace collapsed); email addresses are matched case-blind.
 // Everything is bounded: the table keeps the newest text and forgets the oldest. Pure, no I/O.
 import type { TrustStain } from "@mini/types";
+import { amountFields, amountOf, amountsIn, lookupKeys, recordKeys, sameAmount } from "./stain-amount";
 import type { ModelMessage, RiskClass } from "./types";
 
 /** The shortest span that counts as a stained value: shorter text is too likely to appear anywhere. */
@@ -168,7 +169,16 @@ export class StainTable {
       if (budget <= 0) break;
       const t = normalizeStain(raw.length > budget ? raw.slice(0, budget) : raw);
       budget -= t.length;
-      if (t.length < MIN_ADDRESS) continue;
+      // Amounts ("€22", "22.00 EUR") are values too, however short (./stain-amount.ts).
+      const amounts = amountsIn(t);
+      for (const a of amounts) {
+        for (const key of recordKeys(a)) {
+          if (this.tokens.has(key)) continue;
+          this.tokens.set(key, origin);
+          added++;
+        }
+      }
+      if (t.length < MIN_ADDRESS && !amounts.length) continue;
       for (const tok of stainTokens(t)) {
         if (this.tokens.has(tok)) continue;
         this.tokens.set(tok, origin);
@@ -176,7 +186,7 @@ export class StainTable {
       }
       // Strings of MIN_SPAN and up are kept whole (for verbatim copies and a value's source); a shorter one only when it
       // holds an address, so the address can still be shown in its page text for Vouch.
-      if (t.length >= MIN_SPAN || hasAddress(t)) {
+      if (t.length >= MIN_SPAN || hasAddress(t) || amounts.length) {
         this.texts.push({ origin, text: t });
         this.textChars += t.length;
         added++;
@@ -207,6 +217,27 @@ export class StainTable {
    */
   sourceOf(value: string, origin: string): StainSource | undefined {
     const n = normalizeStain(value);
+    // An amount is found by what it says: the page may have written "€22" where the call says "22 EUR". A bare number (an
+    // amount field's) is looked for as text first, so a long number token keeps its own source.
+    const money = amountOf(n, true);
+    if (money?.cur) return this.amountSource(money, origin);
+    const asText = this.textSource(n, origin);
+    return asText ?? (money ? this.amountSource(money, origin) : undefined);
+  }
+
+  /** The page text around an amount the same as `money`, newest page first, from the same origin. */
+  private amountSource(money: Parameters<typeof sameAmount>[0], origin: string): StainSource | undefined {
+    for (let i = this.texts.length - 1; i >= 0; i--) {
+      const t = this.texts[i];
+      if (!t || t.origin !== origin) continue;
+      const a = amountsIn(t.text).find((x) => sameAmount(x, money));
+      if (a) return sourceAround(t.text, a.at, a.len);
+    }
+    return undefined;
+  }
+
+  /** The page text around a value found verbatim (an address case-blind). */
+  private textSource(n: string, origin: string): StainSource | undefined {
     if (n.length < MIN_ADDRESS || n.length > MAX_WHOLE_CHECK || n.endsWith("…")) return undefined;
     const blind = n.includes("@");
     const want = blind ? n.toLowerCase() : n;
@@ -218,6 +249,15 @@ export class StainTable {
       // Lower-casing can change a string's length; only take a hit that lines up with the page's own text.
       if (at < 0 || (blind && t.text.slice(at, at + n.length).toLowerCase() !== want)) continue;
       return sourceAround(t.text, at, n.length);
+    }
+    return undefined;
+  }
+
+  /** The origin of an amount, if a page showed the same amount (./stain-amount.ts). */
+  private originOfAmount(a: Parameters<typeof lookupKeys>[0]): string | undefined {
+    for (const key of lookupKeys(a)) {
+      const o = this.tokens.get(key);
+      if (o) return o;
     }
     return undefined;
   }
@@ -236,13 +276,20 @@ export class StainTable {
       out.push({ origin, value: short(value), field: field || "input" });
     };
     const check = (field: string, n: string, depth: number): void => {
-      if (n.length < MIN_ADDRESS) return;
-      const whole = this.originOfValue(n);
+      const whole = n.length < MIN_ADDRESS ? undefined : this.originOfValue(n);
       // A stained URL under `linksOk` is a link the page offered: no match, and nothing inside it to check.
       if (whole) {
         if (!(opts.linksOk && isUrl(n))) hit(field, n, whole);
         return;
       }
+      // An amount a page showed, however short, as the call writes it.
+      if (!isUrl(n)) {
+        for (const a of amountsIn(n)) {
+          const o = this.originOfAmount(a);
+          if (o) hit(field, n.slice(a.at, a.at + a.len), o);
+        }
+      }
+      if (n.length < MIN_ADDRESS) return;
       for (const tok of stainTokens(n)) {
         if (isUrl(tok)) {
           const o = this.originOfValue(tok);
@@ -263,6 +310,11 @@ export class StainTable {
       const n = normalizeStain(raw.length > 20_000 ? raw.slice(0, 20_000) : raw);
       check(field, n, 0);
       if (out.length >= 20) break;
+    }
+    // A bare number in an amount field (`amount: 22`, with `currency: "EUR"` beside it or not) is an amount too.
+    for (const f of amountFields(input)) {
+      const o = this.originOfAmount(f.amount);
+      if (o) hit(f.field, f.value, o);
     }
     return out;
   }

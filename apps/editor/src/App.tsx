@@ -103,7 +103,13 @@ export function App() {
   const newFileJob = useRef<symbol | null>(null);
   const [creatingFile, setCreatingFile] = useState(false);
   const [newFileError, setNewFileError] = useState<string | null>(null);
-  const [saveAs, setSaveAs] = useState<{ path: string; name: string; closeAfter: boolean; copy?: boolean } | null>(null);
+  type SaveAsDraft = { token: symbol; path: string; name: string; closeAfter: boolean; copy?: boolean };
+  const [saveAs, paintSaveAs] = useState<SaveAsDraft | null>(null);
+  const activeSaveAs = useRef<SaveAsDraft | null>(null);
+  const setSaveAs = (next: SaveAsDraft | null) => {
+    activeSaveAs.current = next;
+    paintSaveAs(next);
+  };
   const savingCopy = useRef(false);
   const diskReviewRequest = useRef(0);
   const [diskReview, setDiskReview] = useState<{ path: string; disk: string; draft: string } | null>(null);
@@ -491,7 +497,7 @@ export function App() {
     const p = activeRef.current, v = view.current;
     const t = tabsRef.current.find((x) => x.path === p);
     if (!p || !v || !t || t.kind !== "text") return false;
-    if (t.draft) { setSaveAs({ path: p, name: "", closeAfter }); return false; }
+    if (t.draft) { setSaveAs({ token: Symbol(), path: p, name: "", closeAfter }); return false; }
     const doc = v.state.doc, ws = wsRef.current, seq = contextSeq.current;
     const previous = saves.current.get(p);
     setError(null);
@@ -660,9 +666,17 @@ export function App() {
     }
   };
 
-  const saveDraft = async () => {
-    if (!saveAs || creating || savingCopy.current) return;
-    const { path: draftPath, name, closeAfter, copy } = saveAs;
+  const closeSaveAs = (token: symbol) => {
+    if (!savingCopy.current && activeSaveAs.current?.token === token) setSaveAs(null);
+  };
+  const nameSaveAs = (token: symbol, name: string) => {
+    const current = activeSaveAs.current;
+    if (!savingCopy.current && current?.token === token) setSaveAs({ ...current, name });
+  };
+  const saveDraft = async (token: symbol) => {
+    const reviewed = activeSaveAs.current;
+    if (!reviewed || reviewed.token !== token || !reviewed.name.trim() || savingCopy.current) return;
+    const { path: draftPath, name, closeAfter, copy } = reviewed;
     const seq = contextSeq.current;
     const state = activeRef.current === draftPath ? view.current?.state : states.current.get(draftPath);
     if (!state) { setSaveAs(null); return; }
@@ -673,7 +687,7 @@ export function App() {
       if (!path) throw new Error("Give the file a name.");
       // create refuses existing files, so a snippet never silently overwrites workspace content.
       await mini.cap("host.fs", "create", { path: toHostPath(path), content: state.doc.toString(), createDirs: true });
-      if (seq !== contextSeq.current) return;
+      if (seq !== contextSeq.current || activeSaveAs.current?.token !== token) return;
       if (copy) {
         setSaveAs(null); refreshTree(); mini.ui.toast(`Saved a copy as ${basename(path)}`);
         return;
@@ -1229,7 +1243,7 @@ export function App() {
         {tab?.sourceUrl && <Banner class="ed-ext" layout="bleed" role="note" icon="link">Source: <bdi>{tab.sourceUrl}</bdi></Banner>}
         {tab?.external && (
           <Banner class="ed-ext" layout="bleed" tone="warn" role="alert"
-            action={<><Button size="sm" onClick={() => void compareDisk(tab.path)}>Compare versions</Button><Button size="sm" onClick={() => setSaveAs({ path: tab.path, name: "", closeAfter: false, copy: true })}>Save a copy</Button><Button size="sm" kind="ghost" onClick={() => void reload(tab.path)}>Discard draft and load disk version</Button></>}>
+            action={<><Button size="sm" onClick={() => void compareDisk(tab.path)}>Compare versions</Button><Button size="sm" onClick={() => setSaveAs({ token: Symbol(), path: tab.path, name: "", closeAfter: false, copy: true })}>Save a copy</Button><Button size="sm" kind="ghost" onClick={() => void reload(tab.path)}>Discard draft and load disk version</Button></>}>
             {tab.name} changed on disk while you have unsaved edits.
           </Banner>
         )}
@@ -1340,9 +1354,9 @@ export function App() {
         </Dialog>
       )}
       {saveAs && (
-        <Dialog title={saveAs.copy ? "Save a copy" : "Save draft to workspace"} sub="Choose a new file name. Existing files will not be replaced." width={420} onClose={() => { if (!creating) setSaveAs(null); }}
-          footer={<><Button disabled={creating} onClick={() => setSaveAs(null)}>Cancel</Button><Button kind="primary" disabled={creating || !saveAs.name.trim()} onClick={() => void saveDraft()}>{creating ? "Saving…" : saveAs.copy ? "Create copy" : "Save draft"}</Button></>}>
-          <Field label="File name" disabled={creating} value={saveAs.name} onInput={(name) => setSaveAs({ ...saveAs, name })} placeholder="notes.md or src/snippet.ts" onEnter={() => void saveDraft()} />
+        <Dialog title={saveAs.copy ? "Save a copy" : "Save draft to workspace"} sub="Choose a new file name. Existing files will not be replaced." width={420} onClose={() => closeSaveAs(saveAs.token)}
+          footer={<><Button disabled={creating} onClick={() => closeSaveAs(saveAs.token)}>Cancel</Button><Button kind="primary" disabled={creating || !saveAs.name.trim()} onClick={() => void saveDraft(saveAs.token)}>{creating ? "Saving…" : saveAs.copy ? "Create copy" : "Save draft"}</Button></>}>
+          <Field label="File name" disabled={creating} value={saveAs.name} onInput={(name) => nameSaveAs(saveAs.token, name)} placeholder="notes.md or src/snippet.ts" onEnter={() => void saveDraft(saveAs.token)} />
           {error && <ErrorNote error={error} />}
         </Dialog>
       )}
