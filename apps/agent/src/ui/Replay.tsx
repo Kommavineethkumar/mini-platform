@@ -8,7 +8,7 @@
 // listed too, each with its own ticked box and the app's own words: the ticked ones go back through their apps after the
 // files, newest first, and "Undo rewind" puts them back, also after a reload. Unticked, a step stays as it is.
 import { Button, Checkbox, Icon, IconButton, Pill, Popover, ToastStack } from "@mini/kit";
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { AppTakeBackDone, AppStop } from "../core/replay-to-step-apps";
 import type { Controller } from "./controller";
 import { inverseLine } from "./ReplayInverse";
@@ -35,7 +35,7 @@ export function rewoundAppsLine(apps: readonly AppTakeBackDone[] | undefined, st
 }
 
 /** What rewinding to just before message `itemId` takes back, and the confirm. */
-export function ReplayPanel({ c, itemId, locked, onDone }: { c: Controller; itemId: string; locked: boolean; onDone: () => void }) {
+export function ReplayPanel({ c, itemId, locked, current, onDone }: { c: Controller; itemId: string; locked: boolean; current: () => boolean; onDone: () => void }) {
   const [p, setP] = useState<ReplayPreview | undefined>(undefined);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -67,7 +67,7 @@ export function ReplayPanel({ c, itemId, locked, onDone }: { c: Controller; item
   const refused = p?.apps?.refused ?? [];
   const chosen = ready.filter((a) => !leave.has(a.id)).map((a) => a.id);
   const go = async () => {
-    if (working.current || !scope || locked) return;
+    if (working.current || !scope || locked || !current()) return;
     working.current = true;
     setBusy(true);
     setError("");
@@ -141,7 +141,7 @@ export function ReplayPanel({ c, itemId, locked, onDone }: { c: Controller; item
       )}
       {error && <div role="alert" style={{ color: "var(--danger-ink)" }}>{error}</div>}
       <div style={{ display: "flex", gap: "var(--sp-15)", justifyContent: "flex-end" }}>
-        <Button size="sm" kind="ghost" disabled={busy} onClick={onDone}>Cancel</Button>
+        <Button size="sm" kind="ghost" disabled={busy} onClick={() => { if (!working.current) onDone(); }}>Cancel</Button>
         <Button size="sm" kind="primary" disabled={!scope || busy || locked} onClick={() => void go()}>
           {busy ? "Rewinding…" : rewindLabel(back, doable.length, chosen.length)}
         </Button>
@@ -153,14 +153,34 @@ export function ReplayPanel({ c, itemId, locked, onDone }: { c: Controller; item
 
 /** The "Rewind to here" action on one of the person's messages; disabled while a run is in progress. */
 export function ReplayButton({ c, itemId, locked }: { c: Controller; itemId: string; locked: boolean }) {
-  const [at, setAt] = useState<{ x: number; y: number } | null>(null);
-  useEffect(() => { if (locked) setAt(null); }, [locked]);
+  type Review = { x: number; y: number; itemId: string; token: number };
+  const [at, setAt] = useState<Review | null>(null);
+  const active = useRef<Review | null>(null);
+  const nextToken = useRef(0);
+  const close = (which: Review) => {
+    if (active.current !== which) return;
+    active.current = null;
+    setAt(null);
+  };
+  useLayoutEffect(() => {
+    const shown = active.current;
+    if (shown && (locked || shown.itemId !== itemId)) close(shown);
+  }, [locked, itemId]);
+  useLayoutEffect(() => () => { active.current = null; }, []);
   return (
     <>
       <IconButton icon="history" size={13} haspopup="dialog" expanded={!!at} disabled={locked}
         label={locked ? "Rewind to here (wait for the run to finish first)" : "Rewind to here: take the chat and its files back to before this message"}
-        onClick={(e) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setAt(at ? null : { x: Math.max(8, r.right - 380), y: r.bottom + 4 }); }} />
-      {at && <Popover x={at.x} y={at.y} width={380} label="Rewind to here" onClose={() => setAt(null)}><ReplayPanel c={c} itemId={itemId} locked={locked} onDone={() => setAt(null)} /></Popover>}
+        onClick={(e) => {
+          if (active.current) { close(active.current); return; }
+          const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
+          const next = { x: Math.max(8, r.right - 380), y: r.bottom + 4, itemId, token: ++nextToken.current };
+          active.current = next;
+          setAt(next);
+        }} />
+      {at && <Popover key={at.token} x={at.x} y={at.y} width={380} label="Rewind to here" onClose={() => close(at)}>
+        <ReplayPanel c={c} itemId={at.itemId} locked={locked} current={() => active.current === at} onDone={() => close(at)} />
+      </Popover>}
     </>
   );
 }

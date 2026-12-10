@@ -283,3 +283,24 @@ it("honors the latest Rewind exclusions and applies one action on a rapid confir
   expect(s.writes).toEqual([]);
   expect(ids(s.c)).toEqual(["m1", "i1"]);
 });
+
+it.each(["Cancel", "opener"] as const)("closing a Rewind review with %s retires its old Confirm", async (via) => {
+  const s = await setup();
+  const label = "Rewind, restore 1 file, take back 1 step";
+  await openPanel(s.c, label);
+  const rewind = vi.spyOn(s.c, "rewindToMessage");
+  const old = must(inPanel(label), "confirm");
+  const trigger = must(rewindButtons()[1], "rewind opener");
+  const close = via === "opener" ? trigger : must(inPanel("Cancel"), "cancel");
+  await act(() => { close.click(); old.click(); });
+  expect(rewind).not.toHaveBeenCalled();
+  expect(ids(s.c)).toEqual(["m1", "i1", "m2", "i2"]);
+  expect(s.writes).toEqual([]);
+
+  await click(trigger);
+  await settleUntil(() => !!inPanel(label));
+  await click(inPanel(label));
+  await settleUntil(() => !!btn("Undo rewind"));
+  expect(rewind).toHaveBeenCalledTimes(1);
+  expect(ids(s.c)).toEqual(["m1", "i1"]);
+});
