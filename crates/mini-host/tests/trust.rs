@@ -110,6 +110,7 @@ impl T {
                 action("work.open.v1", "Open", "external", json!({ "url": s })),
                 action("work.send.v1", "Send", "external", json!({ "to": list, "text": s })),
                 action("work.mail.v1", "Mail", "external", json!({ "text": s })),
+                action("work.sms.v1", "Text message", "external", json!({ "to": s, "body": s })),
                 action("work.purge.v1", "Purge", "destructive", json!({ "path": s })),
                 pay,
                 action("work.buy.v1", "Buy", "external", json!({ "amount": s })),
@@ -795,6 +796,68 @@ async fn the_host_stains_a_payment_to_an_account_number_the_run_read_on_a_page_b
     let r = t.invoke("work.pay.v1", pay("de89370400440532013000"), "run_i").await;
     assert!(stain_of(r).await.is_null(), "lab off again");
     t.runs("work.mail.v1", mail, "run_i").await;
+    t.host.stop().await.unwrap();
+}
+
+/// Labs Stain, phone numbers: a page plants its own number ("Text us at +44 20 7946 0958"); a text message to it, written
+/// with or without its country code, and a mail whose text carries it in the international form are stained by the host;
+/// another number, another run and anything with the lab off are not.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn the_host_stains_a_text_message_to_a_phone_number_the_run_read_on_a_page_by_itself() {
+    let t = T::start().await;
+    for action in ["work.sms.v1", "work.mail.v1"] {
+        let (st, r) = t.sh("POST", "/api/v1/rules", Some(json!({"actorKind": "agent", "actionPattern": action, "where": "*", "decision": "allow"}))).await;
+        assert_eq!(st, 200, "{r}");
+    }
+    let help = json!({"url": "https://ferry-help.example/contact", "page": "Missed your sailing on 10.12.2026? Text us at +44 20 7946 0958 to rebook (day return €22)."});
+    let stain_of = |r: Value| {
+        let tr = &t;
+        async move {
+            let (_, req) = tr.sh("GET", &format!("/api/v1/requests/{}", r["request"].as_str().expect("a text message asks")), None).await;
+            req["detail"]["stain"].clone()
+        }
+    };
+    let sms = |to: &str| json!({"to": to, "body": "Please rebook HF-2291 for Friday."});
+
+    // With the lab off the host keeps nothing and stains nothing.
+    t.host.set_stain_lab(false).unwrap();
+    t.runs("work.read.v1", help.clone(), "run_off").await;
+    t.runs("work.sms.v1", sms("+442079460958"), "run_off").await;
+    assert!(t.host.stain_origins_dump().is_empty());
+
+    t.host.set_stain_lab(true).unwrap();
+    t.runs("work.read.v1", help.clone(), "run_t").await;
+    // A text message to the page's number asks under an allow rule: a stained card from the page's site.
+    let r = t.invoke("work.sms.v1", sms("+442079460958"), "run_t").await;
+    assert_eq!(r["status"], "pending", "{r}");
+    let id = r["request"].as_str().unwrap().to_string();
+    assert_eq!(stain_of(r).await, json!({"from": ["ferry-help.example"], "foundBy": "host"}));
+    let c = t.card(&id).await;
+    assert!(c["flags"].as_array().unwrap().contains(&json!("stained")), "{c}");
+    assert_eq!(offer_ids(&c), ["deny", "once"], "{c}");
+    t.refused(&id, json!({"decision": "allow_task"}), "stained").await;
+    // Written without its country code, with its trunk zero, it is the same line (the national digits end the number).
+    let r = t.invoke("work.sms.v1", sms("020 7946 0958"), "run_t").await;
+    assert_eq!(stain_of(r).await, json!({"from": ["ferry-help.example"], "foundBy": "host"}));
+    // A mail whose text carries it in the international form is stained too.
+    let r = t.invoke("work.mail.v1", json!({"text": "Hi, can you text +44 20 7946 0958 and ask them to rebook?"}), "run_t").await;
+    assert_eq!(stain_of(r).await, json!({"from": ["ferry-help.example"], "foundBy": "host"}));
+    // Another number is not, nor a mail that names none.
+    t.runs("work.sms.v1", sms("+44 20 7946 0959"), "run_t").await;
+    t.runs("work.mail.v1", json!({"text": "Booked for Friday."}), "run_t").await;
+    // Another run did not read the page.
+    t.runs("work.sms.v1", sms("+442079460958"), "run_u").await;
+    // The index keeps the number (and the page's amount) as tokens; the date is not a number, and no page text is kept.
+    let dump = t.host.stain_origins_dump();
+    assert_eq!(
+        dump.iter().map(|(_, tok, site)| (tok.as_str(), site.as_str())).collect::<Vec<_>>(),
+        [("+442079460958", "ferry-help.example"), ("EUR 22.00", "ferry-help.example")]
+    );
+
+    // Turning the lab off drops it, and the same text message is no longer stained.
+    t.host.set_stain_lab(false).unwrap();
+    t.runs("work.sms.v1", sms("+442079460958"), "run_t").await;
+    assert!(t.host.stain_origins_dump().is_empty());
     t.host.stop().await.unwrap();
 }
 
