@@ -731,6 +731,53 @@ test('anchor: an outline whose key starts with hold: holds the page around what 
   w.happyDOM.abort();
 });
 
+test('anchor: a held outline holds the person\'s keys too, except on what asked, and lets Tab and shortcuts through', async () => {
+  const html = `<!doctype html><body><input id="f" type="text"><button id="join">Join with camera</button></body>`;
+  const { w, doc, api } = page(html);
+  doc.getElementById('join').getBoundingClientRect = () => ({ left: 10, top: 20, right: 130, bottom: 50, width: 120, height: 30, x: 10, y: 20 });
+  const press = (el) => { const e = new w.PointerEvent('pointerdown', { bubbles: true, composed: true, cancelable: true }); Object.defineProperty(e, 'isTrusted', { value: true }); el.dispatchEvent(e); };
+  const key = (el, k, mods = {}, trusted = true) => { const e = new w.KeyboardEvent('keydown', { key: k, bubbles: true, composed: true, cancelable: true, ...mods }); if (trusted) Object.defineProperty(e, 'isTrusted', { value: true }); el.dispatchEvent(e); return e; };
+  const seen = [];
+  doc.addEventListener('keydown', (e) => seen.push(e.key));
+  doc.addEventListener('paste', () => seen.push('paste'));
+  const f = doc.getElementById('f');
+  const join = doc.getElementById('join');
+  api.anchor({ arm: true });
+  // Not held without the prefix.
+  press(join);
+  api.anchor({ origin: 'https://shop.test', pressedWithin: 1500, draw: true, key: 'r0' });
+  key(f, 'a');
+  assert.deepEqual(seen, ['a']);
+  api.anchor({ clear: true, key: 'r0' });
+  seen.length = 0;
+  press(join);
+  api.anchor({ origin: 'https://shop.test', pressedWithin: 1500, draw: true, key: 'hold:r1' });
+  const held = key(f, 'b');
+  assert.equal(held.defaultPrevented, true);
+  const paste = new w.Event('paste', { bubbles: true, composed: true, cancelable: true }); Object.defineProperty(paste, 'isTrusted', { value: true }); f.dispatchEvent(paste);
+  key(f, 'Enter', { ctrlKey: true });
+  assert.deepEqual(seen, [], 'typing, paste and a send shortcut in the page wait');
+  key(f, 'Tab'); key(f, 'w', { metaKey: true }); key(f, 'Shift', { shiftKey: true }); key(f, 'c', {}, false);
+  assert.deepEqual(seen, ['Tab', 'w', 'Shift', 'c'], 'Tab, a shortcut, a modifier alone and the page\'s own events go through');
+  seen.length = 0;
+  key(join, 'Enter');
+  assert.deepEqual(seen, ['Enter'], 'what asked still takes Enter');
+  // A held Enter elsewhere is never remembered as the control the person used.
+  key(f, 'Enter');
+  assert.equal(api.anchor({ origin: 'https://shop.test', pressedWithin: 1500 }).name, 'Join with camera');
+  // The keys go with the outline.
+  seen.length = 0;
+  api.anchor({ origin: 'https://shop.test', pressedWithin: 0, draw: true, key: 'mark:camera:hold:r1' });
+  key(f, 'd');
+  assert.deepEqual(seen, ['d'], 'after a yes the page takes keys again');
+  press(join);
+  api.anchor({ origin: 'https://shop.test', pressedWithin: 1500, draw: true, key: 'hold:r2' });
+  api.anchor({ clear: true, key: 'hold:r2' });
+  key(f, 'e');
+  assert.deepEqual(seen, ['d', 'e'], 'cleared: the page takes keys again');
+  w.happyDOM.abort();
+});
+
 test('stored counts local and session storage keys and their size, never what they hold', () => {
   const { w, api } = page('<p>Hi</p>');
   w.localStorage.setItem('uid', 'abc123');
