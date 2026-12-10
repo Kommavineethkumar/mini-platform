@@ -29,11 +29,12 @@
 //! message sent while Mini was not running is gone: Discord does not queue them for a bot that is offline,
 //! and this adapter does not read channel history to find them.
 use super::adapter::{
-    Attachment, AttachmentKind, Batch, BoxFut, ChannelAdapter, ChannelError, Identity, Inbound, Sender, MAX_RETRY_AFTER, RECEIVED_EMOJI,
+    is_media_type, Attachment, AttachmentKind, Batch, BoxFut, ChannelAdapter, ChannelError, FileOut, Identity, Inbound, Sender, MAX_RETRY_AFTER,
+    RECEIVED_EMOJI,
 };
 use super::lock;
 use futures_util::{SinkExt, StreamExt};
-use reqwest::header::{HeaderValue, AUTHORIZATION, CONTENT_LENGTH, RETRY_AFTER};
+use reqwest::header::{HeaderValue, AUTHORIZATION, CONTENT_LENGTH, CONTENT_TYPE, RETRY_AFTER};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::{
@@ -57,6 +58,10 @@ const HANDSHAKE: Duration = Duration::from_secs(20);
 /// Used when a 429 carries no `retry_after` and no `Retry-After`.
 const DEFAULT_RETRY: Duration = Duration::from_secs(5);
 const MAX_MESSAGE_CHARS: usize = 200;
+/// The longest `content` Discord takes, which a file's caption is.
+const MAX_CAPTION_CHARS: usize = 2000;
+/// The longest file name sent with an upload; a longer one keeps its start and its ending.
+const MAX_FILE_NAME_CHARS: usize = 200;
 /// `DIRECT_MESSAGES`, the only intent asked for. It is not privileged, and Discord sends the text of a
 /// direct message to the bot without the privileged `MESSAGE_CONTENT` intent.
 const INTENTS: u64 = 1 << 12;
@@ -231,6 +236,49 @@ impl ChannelAdapter for Discord {
         })
     }
 
+    fn edits(&self) -> bool {
+        true
+    }
+
+    /// The id is the message's snowflake. One that is not all digits is not kept, so it never reaches a URL.
+    fn send_returning_id<'a>(&'a self, token: &'a str, chat_id: &'a str, text: &'a str) -> BoxFut<'a, Option<String>> {
+        Box::pin(async move {
+            let body = json!({ "content": text, "allowed_mentions": { "parse": [] } });
+            let sent = self.rest.call(token, "send", reqwest::Method::POST, &["channels", channel(chat_id)?, "messages"], Some(body)).await?;
+            Ok(sent.get("id").and_then(Value::as_str).filter(|id| channel(id).is_ok()).map(str::to_owned))
+        })
+    }
+
+    /// Plain text that can mention nobody, as `send` is.
+    fn edit<'a>(&'a self, token: &'a str, chat_id: &'a str, message_id: &'a str, text: &'a str) -> BoxFut<'a, ()> {
+        Box::pin(async move {
+            let path = ["channels", channel(chat_id)?, "messages", channel(message_id)?];
+            let body = json!({ "content": text, "allowed_mentions": { "parse": [] } });
+            self.rest.call(token, "edit", reqwest::Method::PATCH, &path, Some(body)).await.map(drop)
+        })
+    }
+
+    fn delete<'a>(&'a self, token: &'a str, chat_id: &'a str, message_id: &'a str) -> BoxFut<'a, ()> {
+        Box::pin(async move {
+            let path = ["channels", channel(chat_id)?, "messages", channel(message_id)?];
+            self.rest.request(token, "delete", reqwest::Method::DELETE, &path, Sent::Nothing).await.map(drop)
+        })
+    }
+
+    fn sends_files(&self) -> bool {
+        true
+    }
+
+    /// One message with the file attached and the caption, if any, as its text. Discord refuses a file
+    /// larger than the channel allows (10 MiB where nothing raises it) with HTTP 413.
+    fn send_file<'a>(&'a self, token: &'a str, chat_id: &'a str, file: FileOut<'a>) -> BoxFut<'a, ()> {
+        Box::pin(async move {
+            let path = ["channels", channel(chat_id)?, "messages"];
+            let (boundary, body) = upload_form(&file);
+            self.rest.request(token, "file upload", reqwest::Method::POST, &path, Sent::Form { boundary, body }).await.map(drop)
+        })
+    }
+
     fn typing<'a>(&'a self, token: &'a str, chat_id: &'a str) -> BoxFut<'a, ()> {
         Box::pin(async move {
             self.rest.call(token, "typing", reqwest::Method::POST, &["channels", channel(chat_id)?, "typing"], None).await.map(drop)
@@ -328,6 +376,64 @@ fn retry_after(seconds: Option<f64>) -> Duration {
         .min(MAX_RETRY_AFTER)
 }
 
+/// What a REST call carries.
+enum Sent {
+    Nothing,
+    Json(Value),
+    /// A `multipart/form-data` body and the boundary between its parts.
+    Form { boundary: String, body: Vec<u8> },
+}
+
+/// The `multipart/form-data` body that sends `file` as a message, and its boundary: `payload_json` with the
+/// caption and no mentions, then the file as `files[0]`.
+///
+/// The name, the type and the caption came out of a run. The caption travels as JSON, where a line break is
+/// two plain characters; the name goes through [`file_name`]; a type that is not a bare `type/subtype`
+/// becomes `application/octet-stream`. So none of them can end its line and start a header or a part.
+fn upload_form(file: &FileOut<'_>) -> (String, Vec<u8>) {
+    let random: [u8; 16] = rand::random();
+    let boundary = random.iter().fold(String::from("mini-"), |mut boundary, byte| {
+        boundary.push_str(&format!("{byte:02x}"));
+        boundary
+    });
+    let mut message = json!({ "allowed_mentions": { "parse": [] } });
+    if let Some(caption) = file.caption.filter(|caption| !caption.is_empty()) {
+        message["content"] = json!(caption.chars().take(MAX_CAPTION_CHARS).collect::<String>());
+    }
+    let name = file_name(file.name);
+    let mime = if is_media_type(file.mime) { file.mime } else { "application/octet-stream" };
+    let mut body = Vec::with_capacity(file.bytes.len() + 1024);
+    body.extend_from_slice(
+        format!("--{boundary}\r\nContent-Disposition: form-data; name=\"payload_json\"\r\nContent-Type: application/json\r\n\r\n{message}\r\n").as_bytes(),
+    );
+    body.extend_from_slice(
+        format!("--{boundary}\r\nContent-Disposition: form-data; name=\"files[0]\"; filename=\"{name}\"\r\nContent-Type: {mime}\r\n\r\n").as_bytes(),
+    );
+    body.extend_from_slice(file.bytes);
+    body.extend_from_slice(format!("\r\n--{boundary}--\r\n").as_bytes());
+    (boundary, body)
+}
+
+/// A file name as it goes into a part's header: every control character, quote, backslash, path separator and
+/// character that reorders or breaks the line becomes `_`, so the name cannot end its quoted string or its
+/// line, name a folder, or show an ending it does not have. At most [`MAX_FILE_NAME_CHARS`], and `file`
+/// when nothing is left.
+fn file_name(name: &str) -> String {
+    let unsafe_in_a_name = |c: char| {
+        c.is_control() || matches!(c, '"' | '\\' | '/' | '\u{200e}' | '\u{200f}' | '\u{2028}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
+    };
+    let plain: Vec<char> = name.chars().map(|c| if unsafe_in_a_name(c) { '_' } else { c }).collect();
+    if plain.iter().all(|c| matches!(c, '.' | '_' | ' ')) {
+        return "file".to_owned();
+    }
+    if plain.len() <= MAX_FILE_NAME_CHARS {
+        return plain.into_iter().collect();
+    }
+    // The ending says what kind of file it is.
+    const ENDING: usize = 20;
+    plain[..MAX_FILE_NAME_CHARS - ENDING].iter().chain(&plain[plain.len() - ENDING..]).collect()
+}
+
 /// Discord's REST API, with the token in the `Authorization` header.
 #[derive(Clone)]
 struct Rest {
@@ -340,6 +446,11 @@ impl Rest {
     /// Call one endpoint and return its JSON, `Null` when it answers with no body. `what` names the call
     /// in errors.
     async fn call(&self, token: &str, what: &str, method: reqwest::Method, path: &[&str], body: Option<Value>) -> Result<Value, ChannelError> {
+        self.request(token, what, method, path, body.map_or(Sent::Nothing, Sent::Json)).await
+    }
+
+    /// As [`call`](Self::call), with any body.
+    async fn request(&self, token: &str, what: &str, method: reqwest::Method, path: &[&str], body: Sent) -> Result<Value, ChannelError> {
         let http = self.http.as_ref().ok_or_else(|| ChannelError::Transient("HTTP client unavailable".into()))?;
         let mut url = reqwest::Url::parse(&self.base).map_err(|_| ChannelError::Transient("bad Discord base URL".into()))?;
         url.path_segments_mut().map_err(|()| ChannelError::Transient("bad Discord base URL".into()))?.pop_if_empty().extend(path);
@@ -351,9 +462,10 @@ impl Rest {
         };
         let request = http.request(method, url).header(AUTHORIZATION, authorization);
         let request = match body {
-            Some(body) => request.json(&body),
+            Sent::Json(body) => request.json(&body),
+            Sent::Form { boundary, body } => request.header(CONTENT_TYPE, format!("multipart/form-data; boundary={boundary}")).body(body),
             // Discord refuses a POST that does not say how long its body is, even when it has none.
-            None => request.header(CONTENT_LENGTH, HeaderValue::from_static("0")),
+            Sent::Nothing => request.header(CONTENT_LENGTH, HeaderValue::from_static("0")),
         };
         let response = request.send().await.map_err(failed)?;
         let status = response.status();
@@ -890,6 +1002,9 @@ mod tests {
     /// A download asked for: its address, and its `Authorization` header if it had one.
     type Asked = (String, Option<String>);
 
+    /// An upload made: its route, its `Content-Type` and its body.
+    type Upload = (String, String, Vec<u8>);
+
     #[derive(Clone, Default)]
     struct Api {
         replies: Arc<Mutex<HashMap<String, Canned>>>,
@@ -897,6 +1012,8 @@ mod tests {
         /// What a download answers, and every download asked for.
         download: Arc<Mutex<Download>>,
         downloads: Arc<Mutex<Vec<Asked>>>,
+        /// Every call that was not JSON.
+        uploads: Arc<Mutex<Vec<Upload>>>,
     }
 
     /// What `GET /attachments/...` answers.
@@ -961,6 +1078,10 @@ mod tests {
                 return response.body(body).unwrap();
             }
             let sent = serde_json::from_slice(&body).unwrap_or(Value::Null);
+            let kind = headers.get("content-type").and_then(|v| v.to_str().ok()).unwrap_or_default();
+            if kind.starts_with("multipart/") {
+                api.uploads.lock().unwrap().push((route.clone(), kind.to_owned(), body.to_vec()));
+            }
             api.calls.lock().unwrap().push((route.clone(), authorization, sent));
             let (status, reply, retry_after) =
                 api.replies.lock().unwrap().get(&route).cloned().unwrap_or((500, json!({ "message": "no canned reply" }), None));
@@ -2010,5 +2131,167 @@ mod tests {
         for base in ["ws://gateway.discord.gg", "https://discord.com", "not a url", ""] {
             assert!(matches!(url(base, false), Err(ChannelError::Transient(_))), "{base}");
         }
+    }
+
+    const MESSAGES: &str = "POST /channels/500/messages";
+    const MESSAGE: &str = "PATCH /channels/500/messages/900";
+    const REMOVAL: &str = "DELETE /channels/500/messages/900";
+
+    #[tokio::test]
+    async fn a_sent_messages_id_comes_back_and_edits_and_deletes_it() {
+        let fake = Fake::start().await;
+        assert!(fake.discord.edits());
+        fake.api.reply(MESSAGES, 200, json!({ "id": "900", "channel_id": "500" }));
+        assert_eq!(fake.discord.send_returning_id(TOKEN, "500", "Working… @everyone").await, Ok(Some("900".to_owned())));
+        assert_eq!(fake.api.body(MESSAGES), json!({ "content": "Working… @everyone", "allowed_mentions": { "parse": [] } }));
+        fake.api.reply(MESSAGE, 200, json!({ "id": "900" }));
+        assert_eq!(fake.discord.edit(TOKEN, "500", "900", "Reading <@77>").await, Ok(()));
+        assert_eq!(fake.api.body(MESSAGE), json!({ "content": "Reading <@77>", "allowed_mentions": { "parse": [] } }));
+        fake.api.reply(REMOVAL, 204, Value::Null);
+        assert_eq!(fake.discord.delete(TOKEN, "500", "900").await, Ok(()));
+        assert_eq!(fake.api.body(REMOVAL), Value::Null);
+    }
+
+    /// The message is sent either way; with no id to keep, it is simply never edited.
+    #[tokio::test]
+    async fn a_sent_message_whose_id_is_not_an_id_comes_back_without_one() {
+        let fake = Fake::start().await;
+        for reply in [json!({ "id": "../900" }), json!({ "id": 900 }), json!({})] {
+            fake.api.reply(MESSAGES, 200, reply.clone());
+            assert_eq!(fake.discord.send_returning_id(TOKEN, "500", "hi").await, Ok(None), "{reply}");
+        }
+    }
+
+    #[tokio::test]
+    async fn an_edit_or_a_delete_of_something_that_is_not_a_message_id_asks_nothing() {
+        let fake = Fake::start().await;
+        for id in ["", "abc", "900/../../users/@me", "900?x=1", "９００"] {
+            assert!(matches!(fake.discord.edit(TOKEN, "500", id, "x").await, Err(ChannelError::Transient(_))), "{id}");
+            assert!(matches!(fake.discord.delete(TOKEN, "500", id).await, Err(ChannelError::Transient(_))), "{id}");
+            assert!(matches!(fake.discord.edit(TOKEN, id, "900", "x").await, Err(ChannelError::Transient(_))), "{id}");
+            assert!(matches!(fake.discord.delete(TOKEN, id, "900").await, Err(ChannelError::Transient(_))), "{id}");
+        }
+        assert!(fake.api.calls.lock().unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_refused_or_slowed_edit_or_delete_is_mapped_and_keeps_the_token_out() {
+        let fake = Fake::start().await;
+        fake.api.reply(MESSAGE, 404, json!({ "message": format!("Unknown Message for Bot {TOKEN}"), "code": 10008 }));
+        let error = fake.discord.edit(TOKEN, "500", "900", "x").await.unwrap_err();
+        assert_eq!(error, ChannelError::Transient("Discord edit failed (HTTP 404): Unknown Message for Bot [token]".into()));
+        fake.api.reply(REMOVAL, 403, json!({ "message": format!("Missing Access ({TOKEN})"), "code": 50001 }));
+        let error = fake.discord.delete(TOKEN, "500", "900").await.unwrap_err();
+        assert_eq!(error, ChannelError::Transient("Discord delete failed (HTTP 403): Missing Access ([token])".into()));
+        fake.api.reply(MESSAGE, 401, json!({ "message": "401: Unauthorized" }));
+        assert_eq!(fake.discord.edit(TOKEN, "500", "900", "x").await, Err(ChannelError::Unauthorized));
+        fake.api.reply_after(MESSAGE, 429, json!({ "message": "You are being rate limited.", "retry_after": 0.5 }), "9");
+        assert_eq!(fake.discord.edit(TOKEN, "500", "900", "x").await, Err(ChannelError::RateLimited { retry_after: Duration::from_millis(500) }));
+        fake.api.reply_after(REMOVAL, 429, json!({}), "3");
+        assert_eq!(fake.discord.delete(TOKEN, "500", "900").await, Err(ChannelError::RateLimited { retry_after: Duration::from_secs(3) }));
+        let nowhere = Discord::with_base("http://127.0.0.1:1/api/v10");
+        secret_free(&nowhere.edit(TOKEN, "500", "900", "x").await.unwrap_err());
+        secret_free(&nowhere.delete(TOKEN, "500", "900").await.unwrap_err());
+        secret_free(&nowhere.send_returning_id(TOKEN, "500", "x").await.unwrap_err());
+    }
+
+    /// The boundary and the body of the one upload made, after checking how the token was sent.
+    fn upload(fake: &Fake) -> (String, String) {
+        assert_eq!(fake.api.body(MESSAGES), Value::Null);
+        let uploads = fake.api.uploads.lock().unwrap();
+        let [(route, kind, body)] = uploads.as_slice() else { panic!("{} uploads", uploads.len()) };
+        assert_eq!(route, MESSAGES);
+        (kind.strip_prefix("multipart/form-data; boundary=").unwrap().to_owned(), String::from_utf8(body.clone()).unwrap())
+    }
+
+    #[tokio::test]
+    async fn send_file_uploads_one_message_with_the_file_its_name_type_and_caption() {
+        let fake = Fake::start().await;
+        assert!(fake.discord.sends_files());
+        fake.api.reply(MESSAGES, 200, json!({ "id": "901" }));
+        let file = FileOut { name: "notes.md", mime: "text/markdown", bytes: b"# notes\r\nline two", caption: Some("as asked @everyone") };
+        assert_eq!(fake.discord.send_file(TOKEN, "500", file).await, Ok(()));
+        let (boundary, body) = upload(&fake);
+        assert!(boundary.len() >= 32 && boundary.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-'), "{boundary}");
+        let expected = format!(
+            "--{boundary}\r\nContent-Disposition: form-data; name=\"payload_json\"\r\nContent-Type: application/json\r\n\r\n\
+             {{\"allowed_mentions\":{{\"parse\":[]}},\"content\":\"as asked @everyone\"}}\r\n\
+             --{boundary}\r\nContent-Disposition: form-data; name=\"files[0]\"; filename=\"notes.md\"\r\nContent-Type: text/markdown\r\n\r\n\
+             # notes\r\nline two\r\n--{boundary}--\r\n"
+        );
+        assert_eq!(body, expected);
+    }
+
+    /// The name, the type and the caption came from a run: none can add a header or a part of its own, name a
+    /// folder, or mention anyone.
+    #[tokio::test]
+    async fn a_file_name_type_or_caption_cannot_reshape_the_upload() {
+        let fake = Fake::start().await;
+        fake.api.reply(MESSAGES, 200, json!({ "id": "901" }));
+        let file = FileOut {
+            name: "../a\"\r\nX-Evil: 1\r\n\r\n\\b\u{202e}.txt",
+            mime: "text/plain\r\nX-Evil: 2",
+            bytes: b"x",
+            caption: Some("hi\r\n--x\r\nX-Evil: 3"),
+        };
+        assert_eq!(fake.discord.send_file(TOKEN, "500", file).await, Ok(()));
+        let (boundary, body) = upload(&fake);
+        assert!(!body.contains("\nX-Evil"), "{body}");
+        assert!(body.contains("filename=\".._a___X-Evil: 1_____b_.txt\"\r\nContent-Type: application/octet-stream\r\n\r\nx\r\n"), "{body}");
+        assert!(body.contains(r#"{"allowed_mentions":{"parse":[]},"content":"hi\r\n--x\r\nX-Evil: 3"}"#), "{body}");
+        assert_eq!(body.matches(&format!("--{boundary}")).count(), 3, "two parts and the end");
+    }
+
+    #[test]
+    fn a_file_name_is_made_plain_and_short_and_keeps_its_ending() {
+        assert_eq!(file_name("notes.md"), "notes.md");
+        assert_eq!(file_name("résumé 2026.pdf"), "résumé 2026.pdf");
+        assert_eq!(file_name("/etc/passwd"), "_etc_passwd");
+        assert_eq!(file_name("a\\b\"c\0d\te\u{2028}f"), "a_b_c_d_e_f");
+        for nameless in ["", ".", "..", " ", "\r\n", "/"] {
+            assert_eq!(file_name(nameless), "file", "{nameless:?}");
+        }
+        let long = format!("{}.tar.gz", "é".repeat(5000));
+        let short = file_name(&long);
+        assert_eq!(short.chars().count(), MAX_FILE_NAME_CHARS);
+        assert!(short.starts_with("éé") && short.ends_with("é.tar.gz"), "{short}");
+    }
+
+    #[tokio::test]
+    async fn a_file_with_no_caption_and_a_long_one() {
+        let fake = Fake::start().await;
+        fake.api.reply(MESSAGES, 200, json!({ "id": "901" }));
+        let file = FileOut { name: "a.bin", mime: "application/octet-stream", bytes: &[0, 159, 146, 150], caption: None };
+        assert_eq!(fake.discord.send_file(TOKEN, "500", file).await, Ok(()));
+        {
+            let uploads = fake.api.uploads.lock().unwrap();
+            let body = &uploads[0].2;
+            assert!(body.windows(8).any(|w| w == b"\r\n\r\n\0\x9f\x92\x96"), "the bytes are sent as they are");
+            assert!(String::from_utf8_lossy(body).contains("\r\n\r\n{\"allowed_mentions\":{\"parse\":[]}}\r\n"));
+        }
+        fake.api.uploads.lock().unwrap().clear();
+        fake.api.calls.lock().unwrap().clear();
+        let caption = "é".repeat(5000);
+        let file = FileOut { name: "a.bin", mime: "application/octet-stream", bytes: b"x", caption: Some(&caption) };
+        assert_eq!(fake.discord.send_file(TOKEN, "500", file).await, Ok(()));
+        let (_, body) = upload(&fake);
+        assert_eq!(body.matches('é').count(), 2000);
+    }
+
+    #[tokio::test]
+    async fn a_refused_or_slowed_upload_is_mapped_and_keeps_the_token_out() {
+        let fake = Fake::start().await;
+        let file = || FileOut { name: "big.bin", mime: "application/octet-stream", bytes: b"x", caption: None };
+        fake.api.reply(MESSAGES, 413, json!({ "message": format!("Request entity too large ({TOKEN})"), "code": 40005 }));
+        let error = fake.discord.send_file(TOKEN, "500", file()).await.unwrap_err();
+        assert_eq!(error, ChannelError::Transient("Discord file upload failed (HTTP 413): Request entity too large ([token])".into()));
+        fake.api.reply(MESSAGES, 401, json!({ "message": "401: Unauthorized" }));
+        assert_eq!(fake.discord.send_file(TOKEN, "500", file()).await, Err(ChannelError::Unauthorized));
+        fake.api.reply_after(MESSAGES, 429, json!({ "message": "You are being rate limited.", "retry_after": 2.25 }), "9");
+        assert_eq!(fake.discord.send_file(TOKEN, "500", file()).await, Err(ChannelError::RateLimited { retry_after: Duration::from_millis(2250) }));
+        let before = fake.api.calls.lock().unwrap().len();
+        assert!(matches!(fake.discord.send_file(TOKEN, "50/0", file()).await, Err(ChannelError::Transient(_))));
+        assert_eq!(fake.api.calls.lock().unwrap().len(), before, "a chat id that is not one was sent");
+        secret_free(&Discord::with_base("http://127.0.0.1:1/api/v10").send_file(TOKEN, "500", file()).await.unwrap_err());
     }
 }
