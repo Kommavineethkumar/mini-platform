@@ -20,7 +20,8 @@ vi.mock("./commands", () => ({ sidebarCommand: vi.fn() }));
 const v = (id: string, appId = id, slot: ViewItem["slot"] = "pane"): ViewItem => ({ id, appId, viewId: "main", slot });
 const app = (id: string, name: string) => ({ id, enabled: true, scope: { kind: "local" }, manifest: { name, capabilities: [], views: [{ id: "main", title: name, slots: ["pane", "dock", "sidebar-panel"] }] } }) as never;
 const must = <T,>(x: T | null | undefined, what: string): T => { if (x == null) throw new Error(`missing ${what}`); return x; };
-const NOW = Date.now();
+// Midday today, so "today" counts never cross midnight whatever time the suite runs.
+const NOW = new Date().setHours(12, 0, 0, 0);
 const MIN = 60_000;
 
 function room(id: string, name: string, ago: number, appIds: string[], o: Partial<Room> = {}): Room {
@@ -37,6 +38,8 @@ const ask = (id: string) => ({ id, kind: "action", actor: { kind: "app", appId: 
 
 let root: HTMLElement;
 beforeEach(() => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(NOW);
   root = document.createElement("div");
   document.body.appendChild(root);
   localStorage.clear();
@@ -112,7 +115,9 @@ describe("Rooms that drift", () => {
   });
 
   it("never moves a row under the pointer or the focus; after being away from the list, it follows again", () => {
+    vi.useRealTimers();
     vi.useFakeTimers();
+    vi.setSystemTime(NOW);
     labDrift.value = true;
     driftSortPref.value = "pull";
     draw();
