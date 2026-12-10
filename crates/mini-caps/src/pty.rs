@@ -54,11 +54,124 @@ pub struct Meta {
     pub bells: u64,
     /// When output last arrived (ms since the epoch).
     pub last_output_at: i64,
+    /// What the program in the session last said about itself (OSC 7501). Emptied when the shell is back.
+    pub program: Option<ProgramStatus>,
+    /// The shell has sent at least one OSC 133 mark, so `command_running == false` means "at its prompt".
+    saw_marks: bool,
+}
+
+/// The state a program reports about itself (OSC 7501 `state=`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ProgramState {
+    Idle,
+    Working,
+    Blocked,
+    Done,
+    Error,
+}
+
+impl ProgramState {
+    fn parse(s: &str) -> Option<Self> {
+        Some(match s {
+            "idle" => Self::Idle,
+            "working" => Self::Working,
+            "blocked" => Self::Blocked,
+            "done" => Self::Done,
+            "error" => Self::Error,
+            _ => return None,
+        })
+    }
+
+    fn wire(self) -> &'static str {
+        match self {
+            Self::Idle => "idle",
+            Self::Working => "working",
+            Self::Blocked => "blocked",
+            Self::Done => "done",
+            Self::Error => "error",
+        }
+    }
+}
+
+/// What a blocked program is waiting for (OSC 7501 `kind=`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BlockKind {
+    Permission,
+    Question,
+    Auth,
+}
+
+impl BlockKind {
+    fn parse(s: &str) -> Option<Self> {
+        Some(match s {
+            "permission" => Self::Permission,
+            "question" => Self::Question,
+            "auth" => Self::Auth,
+            _ => return None,
+        })
+    }
+
+    fn wire(self) -> &'static str {
+        match self {
+            Self::Permission => "permission",
+            Self::Question => "question",
+            Self::Auth => "auth",
+        }
+    }
+}
+
+/// What the program in a session last said about itself (OSC 7501, root record only).
+#[derive(Clone, Debug, PartialEq)]
+pub struct ProgramStatus {
+    pub state: ProgramState,
+    /// Only kept when `state` is [`ProgramState::Blocked`].
+    pub kind: Option<BlockKind>,
+    /// The program's short id: 1 to [`PROGRAM_APP_MAX`] bytes of `[A-Za-z0-9_.+-]`.
+    pub app: Option<String>,
+    /// 0 to 100, only kept while working or blocked.
+    pub progress: Option<u8>,
+    /// The program's own one-line note, cleaned like a title (no control characters, [`NAME_MAX`] characters).
+    pub msg: Option<String>,
+    /// When `state` or `kind` last changed (ms since the epoch), not every repeat. 0 in a parsed report.
+    pub at: i64,
+}
+
+impl ProgramStatus {
+    fn json(&self) -> Value {
+        json!({
+            "state": self.state.wire(),
+            "kind": self.kind.map(BlockKind::wire),
+            "app": self.app,
+            "progress": self.progress,
+            "msg": self.msg,
+            "at": self.at,
+        })
+    }
+}
+
+/// One OSC 7501 report about the program itself: a new status, or "forget what I said".
+#[derive(Debug, PartialEq)]
+pub enum ProgramReport {
+    Set(ProgramStatus),
+    Clear,
 }
 
 /// Most bytes of an unfinished escape sequence carried over to the next chunk.
 const OSC_MAX: usize = 4096;
 const NAME_MAX: usize = 200;
+const PROGRAM_APP_MAX: usize = 32;
+/// Most base64 characters of a `msg` (2048 bytes of text); a longer one discards its report.
+const PROGRAM_MSG_B64_MAX: usize = 2732;
+/// What the host types back when a program asks whether its status is read (`OSC 7501 ; ?`). It goes into the pty as
+/// input, so it must never hold a line ending or any control byte but the two ESCs that frame it.
+const PROGRAM_STATUS_REPLY: &[u8] = b"\x1b]7501;?:states=idle,working,done,blocked,error:kinds=permission,question,auth\x1b\\";
+/// At most one reply per session in this long, however many probes the output carries.
+const PROGRAM_REPLY_MIN_MS: i64 = 2000;
+/// `msg` is base64 in the standard alphabet; programs differ on whether they pad it.
+const PROGRAM_MSG_B64: base64::engine::GeneralPurpose = base64::engine::GeneralPurpose::new(
+    &base64::alphabet::STANDARD,
+    base64::engine::GeneralPurposeConfig::new().with_decode_padding_mode(base64::engine::DecodePaddingMode::Indifferent),
+);
 
 /// Scans pty output for the OSC sequences [`Meta`] follows. Sequences split across chunks are carried over (up to
 /// [`OSC_MAX`] bytes); everything else passes through untouched (the scanner only reads).
@@ -77,6 +190,10 @@ pub struct OscEvents {
     pub command_start: bool,
     pub command_end: Option<Option<i32>>,
     pub bells: u64,
+    /// The last report the program made about itself in this chunk (OSC 7501).
+    pub program: Option<ProgramReport>,
+    /// The chunk asked whether program status is read (`OSC 7501 ; ?`). A flag, never a count.
+    pub program_query: bool,
 }
 
 impl OscScanner {
@@ -169,8 +286,71 @@ fn apply_osc(body: &[u8], ev: &mut OscEvents) {
                 _ => {}
             }
         }
+        "7501" => {
+            if rest.trim() == "?" {
+                ev.program_query = true;
+            } else if let Some(report) = parse_program_report(rest) {
+                ev.program = Some(report);
+            }
+        }
         _ => {}
     }
+}
+
+/// Read one OSC 7501 body (`key=value` pairs joined by `:`) as a report about the program itself. `None` when the
+/// body is not a usable report: no known `state`, a child record (`id=`), or a `msg` that does not decode.
+pub fn parse_program_report(body: &str) -> Option<ProgramReport> {
+    let (mut state, mut kind, mut app, mut progress, mut msg) = (None, None, None, None, None);
+    for part in body.split(':') {
+        let Some((key, value)) = part.split_once('=') else { continue };
+        let (key, value) = (key.trim(), value.trim());
+        if key.is_empty() || !key.bytes().all(|b| b.is_ascii_lowercase()) {
+            continue;
+        }
+        match key {
+            // A child record (a subagent, a background task). Only the program itself is followed.
+            "id" => return None,
+            "state" => state = Some(value),
+            "kind" => kind = BlockKind::parse(value),
+            "app" => {
+                let ok = (1..=PROGRAM_APP_MAX).contains(&value.len())
+                    && value.bytes().all(|b| b.is_ascii_alphanumeric() || b"_.+-".contains(&b));
+                app = ok.then(|| value.to_string());
+            }
+            "progress" => {
+                let digits = !value.is_empty() && value.bytes().all(|b| b.is_ascii_digit());
+                progress = if digits { value.parse::<u8>().ok().filter(|p| *p <= 100) } else { None };
+            }
+            "msg" => {
+                if value.len() > PROGRAM_MSG_B64_MAX {
+                    return None;
+                }
+                let text = String::from_utf8(PROGRAM_MSG_B64.decode(value).ok()?).ok()?;
+                msg = Some(clean_text(&text)).filter(|m| !m.is_empty());
+            }
+            // `title` and anything newer: read past.
+            _ => {}
+        }
+    }
+    let state = match state? {
+        "clear" => return Some(ProgramReport::Clear),
+        s => ProgramState::parse(s)?,
+    };
+    Some(ProgramReport::Set(ProgramStatus {
+        state,
+        kind: kind.filter(|_| state == ProgramState::Blocked),
+        app,
+        progress: progress.filter(|_| matches!(state, ProgramState::Working | ProgramState::Blocked)),
+        msg,
+        at: 0,
+    }))
+}
+
+/// Whether to answer a status probe, and with what. The answer is typed into the pty because of something the pty
+/// printed (a program, but also a file shown with `cat`), so it is held back unless the session asked for answers
+/// (`on`), the shell is not known to sit at its prompt, and the last answer is at least [`PROGRAM_REPLY_MIN_MS`] old.
+fn program_reply(query: bool, on: bool, at_prompt: bool, since_last_ms: i64) -> Option<&'static [u8]> {
+    (query && on && !at_prompt && since_last_ms >= PROGRAM_REPLY_MIN_MS).then_some(PROGRAM_STATUS_REPLY)
 }
 
 impl Meta {
@@ -207,7 +387,34 @@ impl Meta {
             self.command_running = false;
             changed = true;
         }
+        self.saw_marks |= ev.prompt || ev.command_start || ev.command_end.is_some();
+        // A chunk is a fold and keeps no order, so the shell coming back is judged last: the program that reported
+        // has exited, and its status must not outlive it even when both arrived together.
+        let program = if ev.prompt || ev.command_end.is_some() {
+            None
+        } else {
+            match &ev.program {
+                Some(ProgramReport::Set(p)) => {
+                    let at = match &self.program {
+                        Some(old) if old.state == p.state && old.kind == p.kind => old.at,
+                        _ => now,
+                    };
+                    Some(ProgramStatus { at, ..p.clone() })
+                }
+                Some(ProgramReport::Clear) => None,
+                None => self.program.clone(),
+            }
+        };
+        if self.program != program {
+            self.program = program;
+            changed = true;
+        }
         changed
+    }
+
+    /// The shell is known to be waiting at its prompt. Never true for a shell that sends no OSC 133 marks.
+    fn at_prompt(&self) -> bool {
+        self.saw_marks && !self.command_running
     }
 }
 
@@ -271,6 +478,8 @@ struct Session {
     out: broadcast::WeakSender<Vec<u8>>,
     scrollback: Mutex<Scrollback>,
     meta: Mutex<Meta>,
+    /// Answer the status probe of a program in this session (see [`program_reply`]). Off unless the spawn asked.
+    program_replies: AtomicBool,
     flow: Arc<FlowGate>,
     killer: Mutex<Box<dyn ChildKiller + Send + Sync>>,
 }
@@ -301,6 +510,7 @@ impl Session {
             "commandRunning": m.command_running,
             "bells": m.bells,
             "lastOutputAt": if m.last_output_at > 0 { Some(m.last_output_at) } else { None },
+            "program": m.program.as_ref().map(ProgramStatus::json),
             "shell": self.shell,
             "pid": self.pid,
             "cols": cols,
@@ -447,6 +657,13 @@ impl PtyManager {
         let name = name.map(clean_text).filter(|n| !n.is_empty());
         lock(&s.meta).custom_name = name;
         Ok(s.info())
+    }
+
+    /// Whether the host answers a status probe (`OSC 7501 ; ?`) printed in this session. Answering changes what the
+    /// program draws and types bytes into the pty, so a session only gets it when its spawn asked.
+    pub fn set_program_replies(&self, id: &str, on: bool) -> MiniResult<()> {
+        self.get(id)?.program_replies.store(on, Ordering::SeqCst);
+        Ok(())
     }
 
     /// Explicit metadata updates from a client that parsed the output itself: `cwd` (absolute) and/or `title`.
@@ -717,6 +934,7 @@ impl PtyManager {
             out: out_tx.downgrade(),
             scrollback: Mutex::new(Scrollback::default()),
             meta: Mutex::new(Meta { cwd: opts.cwd.to_string_lossy().into_owned(), ..Meta::default() }),
+            program_replies: AtomicBool::new(false),
             flow: Arc::new(FlowGate::default()),
             killer: Mutex::new(killer),
         });
@@ -747,9 +965,23 @@ impl PtyManager {
             let s = session.clone();
             spawn_thread("pty-flusher", move || {
                 let mut osc = OscScanner::default();
+                // Only this thread answers probes, so the time of the last answer lives here, on a clock that
+                // cannot step backwards.
+                let mut last_reply: Option<std::time::Instant> = None;
                 while let Some(chunk) = pipe.next() {
                     let ev = osc.feed(&chunk);
-                    lock(&s.meta).apply(&ev, now_ms());
+                    let at_prompt = {
+                        let mut m = lock(&s.meta);
+                        m.apply(&ev, now_ms());
+                        m.at_prompt()
+                    };
+                    // The host sees each output byte once, so a scrollback replay can never re-answer an old probe.
+                    // Sent like an attached client's bytes: uncounted, so a full write queue cannot drop it.
+                    let since_last = last_reply.map_or(i64::MAX, |t| i64::try_from(t.elapsed().as_millis()).unwrap_or(i64::MAX));
+                    if let Some(reply) = program_reply(ev.program_query, s.program_replies.load(Ordering::SeqCst), at_prompt, since_last) {
+                        last_reply = Some(std::time::Instant::now());
+                        let _ = s.input.send(PtyInput::Data(reply.to_vec()));
+                    }
                     // Pause here (not in the reader) so the pipe fills and the child blocks on its write.
                     s.flow.wait(FLOW_HIGH, FLOW_LOW, FLOW_STALL, &s.exited);
                     let n = chunk.len();
@@ -1150,7 +1382,17 @@ impl Capability for PtyCap {
                     let env = call.env.clone();
                     let profile = env.profile_dir();
                     let ticket = mgr.spawn_ticket(&profile);
-                    let info = blocking(move || mgr.spawn_with_ticket(opts, env, profile, ticket)).await?;
+                    // Set right after the spawn, in the same blocking step: a program would have to start and print
+                    // its probe within microseconds to be missed, and a missed probe only means it does not report.
+                    let program_status = call.args.get("programStatus").and_then(Value::as_bool).unwrap_or(false);
+                    let info = blocking(move || {
+                        let info = mgr.spawn_with_ticket(opts, env, profile, ticket)?;
+                        if let (true, Some(id)) = (program_status, info["id"].as_str()) {
+                            mgr.set_program_replies(id, true)?;
+                        }
+                        Ok(info)
+                    })
+                    .await?;
                     match (name, info["id"].as_str()) {
                         (Some(n), Some(id)) => json(mgr.rename(id, Some(&n))?),
                         _ => json(info),
@@ -1273,6 +1515,217 @@ mod meta_tests {
         assert_eq!(m.bells, 2);
         assert_eq!(osc7_path("file:///tmp/a%2Fb"), Some("/tmp/a/b".into()));
         assert_eq!(osc7_path("http://x/y"), None);
+    }
+
+    fn set(ev: &OscEvents) -> &ProgramStatus {
+        match &ev.program {
+            Some(ProgramReport::Set(p)) => p,
+            other => panic!("expected a status, got {other:?}"),
+        }
+    }
+
+    fn status(state: ProgramState) -> ProgramStatus {
+        ProgramStatus { state, kind: None, app: None, progress: None, msg: None, at: 0 }
+    }
+
+    fn b64(text: &[u8]) -> String {
+        base64::engine::general_purpose::STANDARD.encode(text)
+    }
+
+    #[test]
+    fn osc_program_status_reports() {
+        let mut sc = OscScanner::default();
+        let ev = sc.feed(b"\x1b]7501;state=working:app=claude\x07");
+        assert_eq!(*set(&ev), ProgramStatus { app: Some("claude".into()), ..status(ProgramState::Working) });
+        assert!(!ev.program_query);
+        // ST-terminated, with a kind and a progress.
+        let ev = sc.feed(b"\x1b]7501;state=blocked:kind=permission:progress=40\x1b\\");
+        let want = ProgramStatus { kind: Some(BlockKind::Permission), progress: Some(40), ..status(ProgramState::Blocked) };
+        assert_eq!(*set(&ev), want);
+        for (kind, want) in [("question", BlockKind::Question), ("auth", BlockKind::Auth)] {
+            let ev = sc.feed(format!("\x1b]7501;state=blocked:kind={kind}\x07").as_bytes());
+            assert_eq!(set(&ev).kind, Some(want));
+        }
+        for (state, want) in [("idle", ProgramState::Idle), ("done", ProgramState::Done), ("error", ProgramState::Error)] {
+            let ev = sc.feed(format!("\x1b]7501;state={state}\x07").as_bytes());
+            assert_eq!(*set(&ev), status(want));
+        }
+        // Keys and values are trimmed; a `title` and an unknown key are read past.
+        let ev = sc.feed(format!("\x1b]7501; state = working : title={} : later=1 : msg={}\x07", b64(b"t"), b64(b"Running tests")).as_bytes());
+        assert_eq!(*set(&ev), ProgramStatus { msg: Some("Running tests".into()), ..status(ProgramState::Working) });
+        // Padding is optional.
+        let unpadded = b64(b"hello").trim_end_matches('=').to_string();
+        assert_ne!(unpadded, b64(b"hello"));
+        let ev = sc.feed(format!("\x1b]7501;state=working:msg={unpadded}\x07").as_bytes());
+        assert_eq!(set(&ev).msg.as_deref(), Some("hello"));
+        // Split across three chunks.
+        assert_eq!(sc.feed(b"out\x1b]75").program, None);
+        assert_eq!(sc.feed(b"01;state=do").program, None);
+        assert_eq!(*set(&sc.feed(b"ne:app=codex\x07")), ProgramStatus { app: Some("codex".into()), ..status(ProgramState::Done) });
+        assert_eq!(sc.feed(b"\x1b]7501;state=clear\x07").program, Some(ProgramReport::Clear));
+        // The probe, with and without spaces.
+        for probe in [&b"\x1b]7501;?\x07"[..], b"\x1b]7501; ? \x1b\\"] {
+            let ev = sc.feed(probe);
+            assert!(ev.program_query);
+            assert_eq!(ev.program, None);
+        }
+        // Two reports in one chunk: the last wins.
+        let ev = sc.feed(b"\x1b]7501;state=working\x07text\x1b]7501;state=idle\x07");
+        assert_eq!(*set(&ev), status(ProgramState::Idle));
+    }
+
+    #[test]
+    fn osc_program_status_rejects() {
+        let mut sc = OscScanner::default();
+        let mut report = |body: &str| sc.feed(format!("\x1b]7501;{body}\x07").as_bytes());
+        for body in ["", "app=claude", "state=", "state=thinking", "state=Working", "working", "?state=working"] {
+            let ev = report(body);
+            assert_eq!((ev.program, ev.program_query), (None, false), "{body:?}");
+        }
+        // A kind on a state that is not blocked, an unknown kind, and a progress on a finished state are dropped;
+        // the report still applies.
+        assert_eq!(*set(&report("state=working:kind=permission")), status(ProgramState::Working));
+        assert_eq!(*set(&report("state=blocked:kind=network")), status(ProgramState::Blocked));
+        assert_eq!(*set(&report("state=done:progress=40")), status(ProgramState::Done));
+        for progress in ["101", "x", "", "+5", "-1", "4.5", "1000"] {
+            assert_eq!(*set(&report(&format!("state=working:progress={progress}"))), status(ProgramState::Working), "{progress:?}");
+        }
+        assert_eq!(set(&report("state=working:progress=0")).progress, Some(0));
+        assert_eq!(set(&report("state=working:progress=100")).progress, Some(100));
+        let long_app = "a".repeat(PROGRAM_APP_MAX + 1);
+        for app in ["my app", long_app.as_str(), "", "claude/code", "cl\u{e4}ude"] {
+            assert_eq!(*set(&report(&format!("state=idle:app={app}"))), status(ProgramState::Idle), "{app:?}");
+        }
+        assert_eq!(set(&report(&format!("state=idle:app={}", "a".repeat(PROGRAM_APP_MAX)))).app.as_deref(), Some(&long_app[1..]));
+        assert_eq!(set(&report("state=idle:app=Oh-My_pi.v2+x")).app.as_deref(), Some("Oh-My_pi.v2+x"));
+        // A key that is not lowercase letters is skipped, not an error.
+        assert_eq!(*set(&report("state=working:App=claude:x1=2:=3")), status(ProgramState::Working));
+        // A child record is not the program itself: the whole report is ignored, wherever the `id` sits.
+        for body in ["id=task/1:state=working", "state=working:id=", "state=clear:id=a"] {
+            assert_eq!(report(body).program, None, "{body:?}");
+        }
+        // A `msg` that cannot be read discards its report.
+        let over = "A".repeat(PROGRAM_MSG_B64_MAX + 4);
+        for msg in ["***", b64(&[0xff, 0xfe]).as_str(), over.as_str()] {
+            assert_eq!(report(&format!("state=working:msg={msg}")).program, None);
+        }
+        assert_eq!(set(&report(&format!("state=working:msg={}", "QUJD".repeat(PROGRAM_MSG_B64_MAX / 4)))).msg.as_ref().map(|m| m.chars().count()), Some(NAME_MAX));
+        // Decoded text is cleaned like a title: no line break, no escape, no control character.
+        let ev = report(&format!("state=working:msg={}", b64(b" rm -rf\r\n\x1b[31mred\x07 \t")));
+        assert_eq!(set(&ev).msg.as_deref(), Some("rm -rf[31mred"));
+        assert_eq!(*set(&report(&format!("state=working:msg={}", b64(b"\n\x1b")))), status(ProgramState::Working));
+        assert_eq!(*set(&report("state=working:msg=")), status(ProgramState::Working));
+        // An over-long report is dropped without eating what follows.
+        let mut long = b"\x1b]7501;state=working:msg=".to_vec();
+        long.extend(vec![b'A'; OSC_MAX * 2]);
+        long.extend(b"\x07\x1b]7501;state=idle\x07");
+        assert_eq!(*set(&sc.feed(&long)), status(ProgramState::Idle));
+        // Titles, folders and command marks in the same chunk are read as before.
+        let ev = sc.feed(b"\x1b]0;vim\x07\x1b]7501;state=working\x07\x1b]7;file://h/opt/x\x07\x1b]133;C\x07\x07");
+        assert_eq!((ev.title.as_deref(), ev.cwd.as_deref(), ev.command_start, ev.bells), (Some("vim"), Some("/opt/x"), true, 1));
+        assert_eq!(*set(&ev), status(ProgramState::Working));
+    }
+
+    #[test]
+    fn osc_program_query_is_one_per_chunk() {
+        let mut sc = OscScanner::default();
+        let ev = sc.feed(&b"\x1b]7501;?\x07".repeat(1000));
+        assert_eq!(ev, OscEvents { program_query: true, ..Default::default() });
+    }
+
+    #[test]
+    fn meta_folds_program_status() {
+        let report = |p: ProgramStatus| OscEvents { program: Some(ProgramReport::Set(p)), ..Default::default() };
+        let working = || status(ProgramState::Working);
+        let mut m = Meta::default();
+        assert!(m.apply(&report(working()), 10));
+        assert_eq!(m.program, Some(ProgramStatus { at: 10, ..working() }));
+        // The same report again: nothing a list shows changed, and `at` still says when it started.
+        assert!(!m.apply(&report(working()), 20));
+        assert_eq!(m.program.as_ref().map(|p| p.at), Some(10));
+        // Output with no report leaves it alone.
+        assert!(!m.apply(&OscEvents::default(), 25));
+        assert_eq!(m.program.as_ref().map(|p| p.at), Some(10));
+        // A new note or progress is a change, but not a new state.
+        assert!(m.apply(&report(ProgramStatus { msg: Some("tests".into()), ..working() }), 30));
+        assert!(m.apply(&report(ProgramStatus { msg: Some("tests".into()), progress: Some(5), ..working() }), 31));
+        assert_eq!(m.program.as_ref().map(|p| (p.at, p.msg.as_deref(), p.progress)), Some((10, Some("tests"), Some(5))));
+        // A new state, or a new kind of the same state, restamps.
+        assert!(m.apply(&report(status(ProgramState::Blocked)), 40));
+        assert_eq!(m.program, Some(ProgramStatus { at: 40, ..status(ProgramState::Blocked) }));
+        assert!(m.apply(&report(ProgramStatus { kind: Some(BlockKind::Auth), ..status(ProgramState::Blocked) }), 50));
+        assert_eq!(m.program.as_ref().map(|p| p.at), Some(50));
+        assert!(m.apply(&OscEvents { program: Some(ProgramReport::Clear), ..Default::default() }, 60));
+        assert_eq!(m.program, None);
+        assert!(!m.apply(&OscEvents { program: Some(ProgramReport::Clear), ..Default::default() }, 61));
+        // The shell is back: whatever reported has exited.
+        m.apply(&report(working()), 70);
+        assert!(m.apply(&OscEvents { prompt: true, ..Default::default() }, 71));
+        assert_eq!(m.program, None);
+        m.apply(&report(working()), 80);
+        assert!(m.apply(&OscEvents { command_end: Some(None), ..Default::default() }, 81));
+        assert_eq!(m.program, None);
+        // The prompt wins over a report that came in the same chunk, whichever was printed first.
+        m.apply(&report(working()), 90);
+        m.apply(&OscEvents { prompt: true, ..report(status(ProgramState::Done)) }, 91);
+        assert_eq!(m.program, None);
+        assert!(!m.apply(&OscEvents { prompt: true, ..report(working()) }, 92));
+        assert_eq!(m.program, None);
+        // A command starting is not the shell coming back.
+        assert!(m.apply(&OscEvents { command_start: true, ..report(working()) }, 93));
+        assert_eq!(m.program.as_ref().map(|p| p.at), Some(93));
+    }
+
+    #[test]
+    fn meta_saw_marks() {
+        for mark in [
+            OscEvents { prompt: true, ..Default::default() },
+            OscEvents { command_start: true, ..Default::default() },
+            OscEvents { command_end: Some(None), ..Default::default() },
+        ] {
+            let mut m = Meta::default();
+            assert!(!m.saw_marks);
+            // Without marks the host cannot tell a prompt from a running program, so it never claims one.
+            m.apply(&OscEvents { title: Some("zsh".into()), bells: 1, ..Default::default() }, 1);
+            assert!(!m.saw_marks && !m.at_prompt());
+            m.apply(&mark, 2);
+            assert!(m.saw_marks, "{mark:?}");
+            assert_eq!(m.at_prompt(), !mark.command_start);
+            m.apply(&OscEvents::default(), 3);
+            assert!(m.saw_marks);
+        }
+    }
+
+    #[test]
+    fn program_reply_only_when_asked() {
+        let reply = program_reply(true, true, false, PROGRAM_REPLY_MIN_MS).expect("a reply");
+        assert!(reply.starts_with(b"\x1b]7501;?"));
+        assert!(reply.ends_with(b"\x1b\\"));
+        assert_eq!(program_reply(true, true, false, i64::MAX), Some(reply));
+        assert_eq!(program_reply(true, false, false, i64::MAX), None, "the session did not ask for answers");
+        assert_eq!(program_reply(false, true, false, i64::MAX), None, "nothing asked");
+        assert_eq!(program_reply(true, true, true, i64::MAX), None, "the shell is at its prompt");
+        assert_eq!(program_reply(true, true, false, PROGRAM_REPLY_MIN_MS - 1), None, "answered a moment ago");
+        assert_eq!(program_reply(true, true, false, -1), None);
+    }
+
+    #[test]
+    fn program_reply_has_no_line_ending() {
+        let r = PROGRAM_STATUS_REPLY;
+        assert!(!r.contains(&b'\r') && !r.contains(&b'\n'));
+        let (first, last) = (0, r.len() - 2);
+        assert_eq!((r[first], r[last], r[last + 1]), (0x1b, 0x1b, b'\\'));
+        for (i, b) in r.iter().enumerate() {
+            assert!(i == first || i == last || (0x20..0x7f).contains(b), "byte {b:#04x} at {i}");
+        }
+        // It names exactly the states and kinds the scanner reads.
+        let text = std::str::from_utf8(&r[2..last]).unwrap();
+        let lists: Vec<&str> = text.strip_prefix("7501;?:").unwrap().split(':').collect();
+        let (states, kinds) = (lists[0].strip_prefix("states=").unwrap(), lists[1].strip_prefix("kinds=").unwrap());
+        assert_eq!(lists.len(), 2);
+        assert!(states.split(',').all(|s| ProgramState::parse(s).is_some_and(|p| p.wire() == s)));
+        assert!(kinds.split(',').all(|k| BlockKind::parse(k).is_some_and(|p| p.wire() == k)));
+        assert_eq!((states.split(',').count(), kinds.split(',').count()), (5, 3));
     }
 
     #[test]
@@ -1514,6 +1967,42 @@ mod meta_tests {
         assert_eq!(mgr.update_meta(&id, Some("/srv"), Some("t2")).unwrap()["cwd"], "/srv");
         assert!(mgr.scrollback_text(&id).unwrap().contains("red"));
         assert!(!mgr.scrollback_text(&id).unwrap().contains("\x1b"));
+        let _ = mgr.kill(&id);
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn live_program_status_is_read_from_output() {
+        let env = FakeEnv::temp();
+        let mgr = PtyManager::new();
+        let info = mgr
+            .spawn(
+                SpawnOptions {
+                    cwd: std::env::temp_dir(),
+                    shell: Some("/bin/sh".into()),
+                    args: Some(vec!["-c".into(), "printf '\\033]7501;state=working:app=codex:progress=7\\007'; sleep 5".into()]),
+                    cols: 80,
+                    rows: 24,
+                    env: vec![],
+                    owner: None,
+                },
+                env,
+            )
+            .unwrap();
+        let id = info["id"].as_str().unwrap().to_string();
+        assert!(info["program"].is_null());
+        let started = now_ms();
+        let end = std::time::Instant::now() + Duration::from_secs(5);
+        while mgr.meta(&id).unwrap().program.is_none() {
+            assert!(std::time::Instant::now() < end, "no program status");
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        let p = mgr.info(&id).unwrap()["program"].clone();
+        assert_eq!((&p["state"], &p["app"], &p["progress"]), (&json!("working"), &json!("codex"), &json!(7)));
+        assert!(p["kind"].is_null() && p["msg"].is_null());
+        assert!((started - 5000..=now_ms()).contains(&p["at"].as_i64().unwrap()), "{p}");
+        assert_eq!(p.as_object().unwrap().len(), 6);
+        assert!(mgr.set_program_replies("nope", true).is_err());
         let _ = mgr.kill(&id);
     }
 }

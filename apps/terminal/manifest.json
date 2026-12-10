@@ -107,6 +107,18 @@
         "expanded": { "body": "A shell that had been running for a while ended while you were elsewhere.", "rows": [{ "label": "Ran for", "value": "{ran} s" }] },
         "actions": [{ "id": "tab", "label": "New tab", "action": "terminal.start.v1" }],
         "triggers": [{ "id": "ended", "on": "app:session.ended", "when": "exit=0", "minIntervalSec": 60 }]
+      },
+      {
+        "id": "agent-needs-you", "kind": "generic", "title": "{agent} needs you", "subtitle": "{line}", "priority": "high", "tint": "warn", "icon": "term",
+        "privacy": "private", "expiresSec": 900, "compact": { "icon": "term", "text": "{agent} needs you", "tint": "warn" },
+        "expanded": { "body": "An agent running in a terminal is waiting for you. It reported this itself.", "rows": [{ "label": "Session", "value": "{title}" }] },
+        "triggers": [{ "id": "needs-you", "on": "app:agent.attention", "when": "what=needs-you", "minIntervalSec": 30 }]
+      },
+      {
+        "id": "agent-finished", "kind": "generic", "title": "{agent} finished", "subtitle": "{title}", "priority": "low", "tint": "ok", "icon": "term",
+        "privacy": "private", "expiresSec": 300, "compact": { "icon": "check", "text": "{agent} finished", "tint": "ok" },
+        "expanded": { "body": "An agent running in a terminal reported that it finished while you were elsewhere.", "rows": [{ "label": "Session", "value": "{title}" }] },
+        "triggers": [{ "id": "done", "on": "app:agent.attention", "when": "what=done", "minIntervalSec": 60 }]
       }
     ]
   },
@@ -139,7 +151,8 @@
     {"key": "fileLinks", "type": "boolean", "title": "Clickable file links", "description": "Cmd-click (Ctrl-click on Windows and Linux) a path like src/app.ts:12:4 in the output to open the file.", "default": true},
     {"key": "commandMarks", "type": "boolean", "title": "Command marks", "description": "With shell integration (OSC 133), mark each prompt so Cmd+Up and Cmd+Down jump between commands, and flag commands that failed.", "default": true},
     {"key": "labsCopilot", "type": "boolean", "title": "Labs: Co-pilot terminal", "description": "As you type, a grey suggestion completes the command from your own history in Terminal or a short built-in list; press the right arrow to fill it in. A plain line says what the command will do, with a warning on destructive ones such as rm -rf or a force push. Nothing runs until you press Enter, and nothing leaves this computer. Off by default; also in Settings › Labs.", "default": false},
-    {"key": "labsTermDrop", "type": "boolean", "title": "Labs: Drop files to paste paths", "description": "Drop files on a terminal to paste their paths at the prompt, quoted for the shell and separated by spaces. Nothing runs until you press Enter, and the files themselves are never read or sent anywhere. Off by default; also in Settings › Labs.", "default": false}
+    {"key": "labsTermDrop", "type": "boolean", "title": "Labs: Drop files to paste paths", "description": "Drop files on a terminal to paste their paths at the prompt, quoted for the shell and separated by spaces. Nothing runs until you press Enter, and the files themselves are never read or sent anywhere. Off by default; also in Settings › Labs.", "default": false},
+    {"key": "labsAgentStatus", "type": "boolean", "title": "Labs: Agent status", "description": "Shows what an agent you run in a terminal (Claude, Codex and others) is doing: working, waiting for your approval, finished. It works when the program reports its own status; for others Mini guesses from the window title and says so. Applies to terminals opened after you turn it on. Off by default; also in Settings › Labs.", "default": false}
   ],
   "roles": ["desktop", "server"],
   "minHost": "0.1.0"

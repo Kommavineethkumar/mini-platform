@@ -821,3 +821,43 @@ async fn the_replay_counts_against_flow_control() {
     mgr.kill(&id).unwrap();
     wait_exited(&mgr, &id);
 }
+
+/// A script that asks whether program status is read (`OSC 7501 ; ?`) and says what the terminal typed back within
+/// half a second: `ANSWERED-PSP` for the host's answer, `SILENT-PSP` for nothing.
+#[cfg(unix)]
+const PROBE_SCRIPT: &str = "stty raw -echo min 0 time 0; printf '\\033]7501;?\\007'; sleep 0.5; \
+    r=$(dd bs=256 count=1 2>/dev/null); \
+    case \"$r\" in *'7501;?:states=idle,working,done,blocked,error:kinds=permission,question,auth'*) echo ANSWERED-PSP;; \
+    '') echo SILENT-PSP;; *) echo OTHER-PSP;; esac; sleep 30";
+
+#[cfg(unix)]
+#[tokio::test]
+async fn the_status_probe_is_answered_only_when_the_spawn_asked() {
+    let _g = PTY_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let tmp = tempfile::tempdir().unwrap();
+    let ws = tmp.path().canonicalize().unwrap().join("ws");
+    std::fs::create_dir_all(&ws).unwrap();
+    let env = FakeEnv::new(tmp.path().join("profile"), Some(ws));
+    let mgr = PtyManager::global();
+    let spawn = |extra: serde_json::Value| {
+        let env: Arc<FakeEnv> = env.clone();
+        let mut args = json!({"shell": "/bin/sh", "args": ["-c", PROBE_SCRIPT]});
+        args.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+        async move {
+            let s = call_cap(&env, &PtyCap, Some("dev.term"), "local:ws_1", "spawn", args, json!({"roots": ["${workspace}"]})).await.unwrap();
+            s["id"].as_str().unwrap().to_string()
+        }
+    };
+    let asked = spawn(json!({"programStatus": true})).await;
+    let out = read_until(mgr, &asked, "-PSP", Duration::from_secs(10)).await;
+    assert!(out.contains("ANSWERED-PSP"), "{out:?}");
+
+    // Off by default, and anything but `true` is off: a program's probe gets no keystrokes back.
+    for extra in [json!({}), json!({"programStatus": false}), json!({"programStatus": "yes"})] {
+        let quiet = spawn(extra.clone()).await;
+        let out = read_until(mgr, &quiet, "-PSP", Duration::from_secs(10)).await;
+        assert!(out.contains("SILENT-PSP"), "{extra}: {out:?}");
+        let _ = mgr.kill(&quiet);
+    }
+    let _ = mgr.kill(&asked);
+}

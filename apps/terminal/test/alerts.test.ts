@@ -9,11 +9,31 @@ const view = (extra: Partial<SessionView> = {}): SessionView => ({ id: "p1", tit
 const T0 = 1_000 + ALERT_MIN_RUN_MS;
 
 describe("the manifest's activities", () => {
-  it("are valid and each trigger listens to the app's own session.ended", () => {
+  it("are valid and each trigger listens to one of the app's own two events", () => {
     expect(ta.validateActivities(manifest)).toBeUndefined();
     const acts = ta.activitiesOf(manifest);
-    expect(acts.map((a) => a.id)).toEqual(["session-failed", "session-ended"]);
-    expect(acts.flatMap((a) => a.triggers.map((t) => [t.source, t.name]))).toEqual([["app", "session.ended"], ["app", "session.ended"]]);
+    expect(acts.map((a) => a.id)).toEqual(["session-failed", "session-ended", "agent-needs-you", "agent-finished"]);
+    expect(acts.flatMap((a) => a.triggers.map((t) => [t.source, t.name]))).toEqual([["app", "session.ended"], ["app", "session.ended"], ["app", "agent.attention"], ["app", "agent.attention"]]);
+  });
+  it("an agent waiting for you starts the needs-you alert, one that finished the quiet one, and nothing else starts either", () => {
+    const [failed, ended, needs, finished] = ta.activitiesOf(manifest);
+    if (!failed || !ended || !needs || !finished) throw new Error("Terminal declares four activities");
+    const trigger = (a: typeof needs) => {
+      const t = a.triggers[0];
+      if (!t) throw new Error(`${a.id} has no trigger`);
+      return t;
+    };
+    const ev = (what: string) => ({ source: "app" as const, name: "agent.attention", data: { title: "zsh · work", agent: "Claude", what, line: "Needs your approval" } });
+    expect(ta.matches(trigger(needs), ev("needs-you"))).toBe(true);
+    expect(ta.matches(trigger(finished), ev("needs-you"))).toBe(false);
+    expect(ta.matches(trigger(needs), ev("done"))).toBe(false);
+    expect(ta.matches(trigger(finished), ev("done"))).toBe(true);
+    for (const a of [needs, finished]) expect(ta.matches(trigger(a), ev("error"))).toBe(false);
+    for (const a of [failed, ended]) for (const what of ["needs-you", "done"]) expect(ta.matches(trigger(a), ev(what))).toBe(false);
+    expect(ta.render(needs, trigger(needs), ev("needs-you").data, 10_000, "high")).toMatchObject({
+      title: "Claude needs you", subtitle: "Needs your approval", compact: { text: "Claude needs you" }, proactive: { privacy: "private" },
+    });
+    expect(ta.render(finished, trigger(finished), ev("done").data, 10_000, "low")).toMatchObject({ title: "Claude finished", subtitle: "zsh · work", proactive: { privacy: "private" } });
   });
   it("a failed end starts the failed alert, a clean one the quiet one", () => {
     const [failed, ended] = ta.activitiesOf(manifest);

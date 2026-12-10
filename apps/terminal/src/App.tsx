@@ -18,6 +18,7 @@ import { DEFAULT_PROFILE, exportName, exportText, readProfiles, readSnippets, sn
 import { PtyLink } from "./ptylink";
 import { BarDryRunView, useBarDryRun } from "./BarDryRun";
 import { textLines } from "./barPreview";
+import { type AgentView, agentAlert } from "./agentStatus";
 import { type SessionView, dotState, endedAlert, explainIntent, linkData, orderSessions, sidebarEntries, subline } from "./sessions";
 import { fontStack, osOf, readSettings, zoomFont, type TermSettings } from "./settings";
 import { resolvePath, type FileLink } from "./shellint";
@@ -54,10 +55,15 @@ const PROFILES_KEY = "profiles/v1";
 const SNIPPETS_KEY = "snippets/v1";
 const GAP = 2;
 
+// Every field of an agent's view that the row, the dot or the sidebar entry shows.
+const sameAgent = (a: AgentView | undefined, b: AgentView | undefined) =>
+  a === b || (!!a && !!b && a.state === b.state && a.kind === b.kind && a.name === b.name && a.evidence === b.evidence
+    && a.quiet === b.quiet && a.quietMin === b.quietMin && a.stale === b.stale && a.msg === b.msg && a.progress === b.progress);
+
 const sameSessions = (a: SessionView[], b: SessionView[]) =>
   a.length === b.length && a.every((x, i) => {
     const y = b[i]!;
-    return x.id === y.id && x.ended === y.ended && x.exitCode === y.exitCode && x.title === y.title && x.pid === y.pid && x.cwd === y.cwd && x.lastExit === y.lastExit && x.running === y.running;
+    return x.id === y.id && x.ended === y.ended && x.exitCode === y.exitCode && x.title === y.title && x.pid === y.pid && x.cwd === y.cwd && x.lastExit === y.lastExit && x.running === y.running && sameAgent(x.agent, y.agent);
   });
 
 function explain(e: unknown): string {
@@ -254,6 +260,7 @@ export function App() {
     onCwd: () => metaRefresh(),
     onTitle: () => metaRefresh(),
     onCommandDone: () => metaRefresh(),
+    onProgramStatus: () => metaRefresh(),
     onBell: (id) => { if (id !== activeRef.current || !lookingRef.current) setBells((b) => new Set(b).add(id)); },
     onFileLink: (l, cwd, id) => openFileLink(l, cwd || sessionsRef.current.find((s) => s.id === id)?.cwd || ""),
     onDropped: (d, id) => { void dropInto(d, id); },
@@ -348,7 +355,12 @@ export function App() {
         if (!s) closedIds.current.delete(id);
         else if (s.status !== "running") void mini.pty.kill(id).catch(() => {});
       }
-      const ordered = orderSessions((list as PtySession[]).filter((s) => !closedIds.current.has(s.id)));
+      const ordered = orderSessions((list as PtySession[]).filter((s) => !closedIds.current.has(s.id)), settingsRef.current.labsAgentStatus ? Date.now() : undefined);
+      // An agent that started waiting for you, or finished, while you were looking elsewhere (Labs: Agent status).
+      for (const v of ordered) {
+        const alert = agentAlert(sessionsRef.current.find((s) => s.id === v.id)?.agent, v.agent, v.title, lookingRef.current);
+        if (alert) void mini.activities.trigger(alert.name, alert.data, alert.fallback).catch(() => {});
+      }
       setSessions((cur) => (cur && sameSessions(cur, ordered) ? cur : ordered));
       sessionsRef.current = ordered;
       const ids = ordered.map((s) => s.id);
@@ -390,7 +402,7 @@ export function App() {
         s.show();
         s.safeFit();
       }
-      const spawn = (cwd?: string) => mini.pty.spawn(spawnArgs(prof, { cwd, cols: s.term.cols, rows: s.term.rows, name: opts.name }));
+      const spawn = (cwd?: string) => mini.pty.spawn({ ...spawnArgs(prof, { cwd, cols: s.term.cols, rows: s.term.rows, name: opts.name }), ...(settingsRef.current.labsAgentStatus ? { programStatus: true } : {}) });
       // A remembered folder may be gone or no longer allowed, and the host then refuses it: open in the default
       // folder instead, so "New session" on an ended pane always gives a shell.
       const remembered = opts.into !== undefined && !!opts.cwd && opts.cwd === places.current[opts.into]?.cwd;
@@ -835,6 +847,8 @@ export function App() {
       if (next.fontFamily !== prev.fontFamily) void fontsReady(fontStack(next.fontFamily, OS), next.fontSize).then(() => live.current.forEach((s) => s.apply(next)));
       if (prev.persistHistory && !next.persistHistory) void kvDelete(HISTORY_KEY);
       if (!prev.persistHistory && next.persistHistory) void kvSet(HISTORY_KEY, history.toJSON());
+      // Turning Agent status off takes the agent lines away at once; turning it on shows what is already known.
+      if (prev.labsAgentStatus !== next.labsAgentStatus) void update();
     });
     const offParams = mini.on("params", (params) => {
       requestedSession = sessionParam(params);
@@ -990,7 +1004,7 @@ export function App() {
         const dup = (labelTotal.get(name) ?? 0) > 1 ? nth : 0;
         const ids = panes(t.layout);
         const views = ids.map((id) => sessions?.find((s) => s.id === id));
-        const state = views.some((v) => dotState(v) === "failed") ? "failed" : views.some((v) => dotState(v) === "busy") ? "busy" : views.every((v) => dotState(v) === "ended") ? "ended" : "idle";
+        const state = views.some((v) => dotState(v) === "attn") ? "attn" : views.some((v) => dotState(v) === "failed") ? "failed" : views.some((v) => dotState(v) === "busy") ? "busy" : views.every((v) => dotState(v) === "ended") ? "ended" : "idle";
         const bell = ids.some((id) => bells.has(id));
         return (
           <div key={t.key} role="tab" tabIndex={0} aria-selected={t.key === activeTab} class={`tab ${state}${bell ? " bell" : ""}${t.broadcast ? " bc" : ""}`}
