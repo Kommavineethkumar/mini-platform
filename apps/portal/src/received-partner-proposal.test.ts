@@ -48,10 +48,17 @@ const incoming = {
 } as PersonMessage;
 const topic = () => root.textContent ?? "";
 const button = (label: string) => [...document.querySelectorAll("button")].find(b => b.textContent?.trim() === label);
-const pressable = (label: string) => {
+/** The button labelled `label` (fails the test when there is none). */
+const mustButton = (label: string): HTMLButtonElement => {
   const b = button(label);
-  if (!b) throw new Error(`Expected a "${label}" button`);
+  if (!b) throw new Error(`No button "${label}"`);
   return b;
+};
+/** The page's one note field (fails the test when there is none). */
+const textarea = (root: ParentNode): HTMLTextAreaElement => {
+  const t = root.querySelector<HTMLTextAreaElement>("textarea");
+  if (!t) throw new Error("No textarea");
+  return t;
 };
 async function click(label: string) {
   await vi.waitFor(() => expect(button(label)?.disabled, topic()).toBe(false));
@@ -743,13 +750,12 @@ it.each(["matching change request", "approval recorded elsewhere"] as const)(
     await click("Check for partner proposal"); await click("Check attached result"); await click("Open attached artifact");
     await click("Review change request");
     const fillNote = async () => {
-      const input = root.querySelector<HTMLTextAreaElement>("textarea");
-      if (!input) throw new Error("Expected the note field");
+      const input = textarea(root);
       await act(async () => { input.value = note; input.dispatchEvent(new Event("input", { bubbles: true })); });
     };
     await fillNote();
-    const staleSend = pressable("Review and send changes");
-    await act(() => { pressable("Cancel change request").click(); staleSend.click(); });
+    const staleSend = mustButton("Review and send changes");
+    await act(() => { mustButton("Cancel change request").click(); staleSend.click(); });
     expect(button("Confirm change request")).toBeUndefined();
     expect(root.querySelector("textarea")).toBeNull();
     expect(reads()).toHaveLength(0);
@@ -757,7 +763,7 @@ it.each(["matching change request", "approval recorded elsewhere"] as const)(
     expect(store.size).toBe(0);
     await click("Review change request");
     await fillNote();
-    await act(() => { pressable("Review and send changes").click(); pressable("Cancel change request").click(); });
+    await act(() => { mustButton("Review and send changes").click(); mustButton("Cancel change request").click(); });
     await click("Confirm change request");
     expect(reads()).toHaveLength(0);
     expect(writes()).toHaveLength(0);
@@ -765,7 +771,7 @@ it.each(["matching change request", "approval recorded elsewhere"] as const)(
     await click("Review change request");
     await fillNote();
     await click("Review and send changes");
-    expect(root.querySelector('[role="group"][aria-label="Note to the sender"]')?.textContent).toBe(note);
+    expect(root.querySelector('fieldset[aria-label="Note to the sender"]')?.textContent).toBe(note);
     await click("Cancel");
     expect(reads()).toHaveLength(0);
     expect(writes()).toHaveLength(0);
@@ -857,7 +863,7 @@ it.skipIf(!process.env.MINI_P125_INSTALLED_RECEIVER)("P125 installed recipient r
     await click("Check attached result");
     await click("Open attached artifact");
     await click("Review change request");
-    const field = root.querySelector<HTMLTextAreaElement>("textarea")!;
+    const field = textarea(root);
     await act(async () => { field.value = note; field.dispatchEvent(new Event("input", { bubbles: true })); });
     await click("Review and send changes");
     expect(root.querySelector('[role="group"][aria-label="Note to the sender"]')?.textContent).toBe(note);
@@ -925,7 +931,7 @@ it.each(["empty", "late request", "replaced marker"] as const)(
     await show();
     await click("Check for partner proposal"); await click("Check attached result"); await click("Open attached artifact");
     await click("Review change request");
-    const input = root.querySelector<HTMLTextAreaElement>("textarea")!;
+    const input = textarea(root);
     await act(async () => { input.value = note; input.dispatchEvent(new Event("input", { bubbles: true })); });
     await click("Review and send changes"); await click("Confirm change request");
     await vi.waitFor(() => expect(topic()).toContain("Portal did not confirm the change request."));

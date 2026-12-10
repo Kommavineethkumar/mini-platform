@@ -392,6 +392,31 @@ export function sidebarEntries(notes: Note[], placeOf: (n: Note) => PlaceState =
   });
 }
 
+/** A recently edited note in Mini's sidebar (flow TAB-30): its title only, no preview, no menu. Structural type. */
+export interface RecentNoteEntry { id: string; kind: "item"; title: string; lastActiveAt: number }
+
+/** Recently edited notes the sidebar lists under the pinned ones: a handful. */
+export const RECENT_IN_SIDEBAR = 5;
+/** How many of the newest edited notes the recent rows are picked from (pinned ones among them are dropped). */
+export const RECENT_WINDOW = RECENT_IN_SIDEBAR * 2;
+
+/**
+ * Of the `window` most recently edited live notes, the ones that are not pinned (pinned ones already have their own row),
+ * newest first, at most `limit`, titles only: a sidebar glance never carries a note's text. Notes in Trash are left out;
+ * equal edit times keep the order given (key order, as the index and a window read give them), so the newest `window`
+ * notes the worker reads give the same rows as the whole library. Pure, tested.
+ */
+export function recentEntries(notes: Note[], limit = RECENT_IN_SIDEBAR, window = RECENT_WINDOW): RecentNoteEntry[] {
+  return notes
+    .filter((n) => !isTrashed(n))
+    .map((n, at) => ({ n, at }))
+    .sort((a, b) => b.n.updatedAt - a.n.updatedAt || a.at - b.at)
+    .slice(0, Math.max(0, window))
+    .filter(({ n }) => !n.pinned)
+    .slice(0, Math.max(0, limit))
+    .map(({ n }) => ({ id: n.id, kind: "item" as const, title: titleOf(n.text), lastActiveAt: n.updatedAt }));
+}
+
 /**
  * Pins as places (place.ts): whether a pinned note keeps a spot that is still in it (`kept`), keeps one the note lost
  * (`moved`), or keeps none (null).

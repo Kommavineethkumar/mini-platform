@@ -74,6 +74,15 @@ describe("Notes answers the sidebar for its pinned-note rows", () => {
     expect(ta().value).toBe(QUEUE_TEXT);
   });
 
+  it("activate on a recent row (an unpinned note, flow TAB-30) opens that note too, and its menu does nothing", async () => {
+    await mount();
+    expect(await command("activate", { id: "n_2" })).toEqual({ opened: true });
+    expect(ta().value).toBe("Other\nbody");
+    expect(await command("activate", { id: "n_gone" })).toEqual({ opened: false });
+    expect(await command("action", { id: "n_2", action: "pin" })).toEqual({ done: false });
+    expect(apiMocks.update).not.toHaveBeenCalled();
+  });
+
   it("Back to where you were opens the note at the kept spot, with the kept selection", async () => {
     await mount();
     await command("activate", { id: "n_2" });

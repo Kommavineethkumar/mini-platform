@@ -9,6 +9,7 @@ import { Editor } from "./Editor";
 import { HeartbeatSheet } from "./Heartbeat";
 import { AppTiles, StatusPill, useData } from "./parts";
 import { RoutineSheet } from "./RoutineSheet";
+import { useSidebarRows } from "./sidebarRows";
 
 type Tab = "recipes" | "routines";
 type Panel =
@@ -69,6 +70,13 @@ export function App() {
     });
     return () => { ro.disconnect(); off(); };
   }, []);
+
+  // A recipe's row in Mini's sidebar (flow TAB-30) opens it here, as "Open in Recipes" does.
+  useSidebarRows((recipeId) => {
+    void refresh.current();
+    setTab("recipes");
+    setPanel({ kind: "detail", id: recipeId });
+  });
 
   // The device's time zone is kept so routines made without one (by the agent, the CLI) still fire at local times.
   useEffect(() => {

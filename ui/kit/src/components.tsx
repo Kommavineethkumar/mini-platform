@@ -876,8 +876,9 @@ function shieldPress() {
  *  - focus goes in on open and back to the opener on close; arrow keys, Home and End move between items.
  * `up`: `y` is the anchor's top edge and the menu opens above it (footer menus).
  */
-/** `role`: a menu of actions (the default), or a `listbox` of choices whose rows are `[role=option]` and whose chosen row takes focus first. */
-export interface PopoverProps { children?: ComponentChildren; x: number; y: number; width?: number; onClose?: () => void; label?: string; up?: boolean; role?: "menu" | "listbox";
+/** `role`: a menu of actions (the default), a `listbox` of choices whose rows are `[role=option]` and whose chosen row takes
+ *  focus first, or a small `dialog` of fields (a picker): its first field takes focus and arrow keys stay with the fields. */
+export interface PopoverProps { children?: ComponentChildren; x: number; y: number; width?: number; onClose?: () => void; label?: string; up?: boolean; role?: "menu" | "listbox" | "dialog";
   /** A dialog-like panel (the Inbox): Tab and Shift+Tab stay inside it until it is closed. Without it, a menu closes on Tab and focus moves on from its opener. */
   modal?: boolean }
 export function Popover(props: PopoverProps) {
@@ -895,7 +896,9 @@ function PopoverBody({ children, x, y, width = 260, onClose, label = "Menu", up,
   useOverlayHold("menu");
   useExit(ref);
   const ready = useOverlayReady();
-  useFocusScope(ref, role === "listbox" ? { menu: true, items: "option", first: '[role="option"][aria-selected="true"]:not(:disabled)', restore: false, trap: modal } : { menu: true, restore: false, trap: modal });
+  useFocusScope(ref, role === "listbox" ? { menu: true, items: "option", first: '[role="option"][aria-selected="true"]:not(:disabled)', restore: false, trap: modal }
+    : role === "dialog" ? { first: "[autofocus],input,select,textarea", restore: false, trap: modal }
+    : { menu: true, restore: false, trap: modal });
   // A menu is left with Tab: it closes, focus goes back to its opener, and the keypress carries on from there (never to a
   // control hidden behind the menu, never to nothing). A modal panel traps Tab instead (above).
   useEffect(() => {
@@ -980,7 +983,7 @@ function PopoverBody({ children, x, y, width = 260, onClose, label = "Menu", up,
   return (
     <>
       {onClose && <div class="mini-menu-backdrop" data-mini-backdrop="" data-ready={ready ? "1" : "0"} aria-hidden="true" onContextMenu={(e) => e.preventDefault()} />}
-      {/* biome-ignore lint/a11y/useAriaPropsSupportedByRole: the role is "menu" or "listbox" and both take a label; the check cannot read a role held in a variable */}
+      {/* biome-ignore lint/a11y/useAriaPropsSupportedByRole: the role is "menu", "listbox" or "dialog" and each takes a label; the check cannot read a role held in a variable */}
       <div ref={ref} role={role} aria-label={label} class={`mini-menu${up ? " up" : ""}`} data-ready={ready ? "1" : "0"} style={{ left: pos.left, top: pos.top, width, transformOrigin: `${Math.round(x - pos.left)}px ${Math.round(y - pos.top)}px` }}
         onKeyDown={keysLead} onPointerMove={pointerLeads}>
         {/* The rows scroll in a box of their own, so the fade that says "more below" masks the rows and not the menu's shadow. */}

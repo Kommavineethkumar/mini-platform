@@ -243,7 +243,7 @@ body { overflow: hidden; }
 .term .tab[aria-selected="true"] .tagent { color: var(--ink2); }
 .term .tab .tstat { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 12px; height: 12px; color: var(--muted); }
 .term .tab .tstat.working::before { content: ""; width: 6px; height: 6px; border-radius: var(--r-round); background: var(--accent, #3b82f6); animation: term-pulse 1.2s ease-in-out infinite; }
-.term .tab .tstat.waiting::before { content: ""; width: 8px; height: 8px; border-radius: var(--r-round); background: var(--warn, #e5a00d); box-shadow: 0 0 0 2px color-mix(in srgb, var(--warn, #e5a00d) 30%, transparent); /* style-ok: a halo of the waiting dot, in its own warn colour */ }
+.term .tab .tstat.waiting::before { content: ""; width: 8px; height: 8px; border-radius: var(--r-round); background: var(--warn, #e5a00d); box-shadow: 0 0 0 2px color-mix(in srgb, var(--warn, #e5a00d) 30%, transparent); /* style-ok: a soft halo on the waiting dot, sized to the 8px dot */ }
 .term .tab .tstat.done { color: var(--ok, #30a46c); }
 .term .tab .tstat.failed { color: var(--bad, #e5484d); }
 .term .tab .tstat.cancelled { color: var(--faint); }

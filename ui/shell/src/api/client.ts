@@ -247,6 +247,15 @@ export interface EngineInfo {
   download?: Partial<EngineProgress> | null;
   /** Why the engine last failed to start (cleared when it next starts). `message` is a sentence for the person. */
   startError?: { message: string; cause?: string; at?: number } | null;
+  /**
+   * How far the pack's build is behind upstream Chrome (ER1). `staleDays` is the host's count of days since `minUpstream`; `stale`
+   * is `"warn"` past 21 days and `"refused"` past 42 (the host then will not start it and says so in `reason`). `warning` is the
+   * host's sentence for either. All absent for Built-in and for a pack that names no `minUpstream`.
+   */
+  stale?: "ok" | "warn" | "refused" | null;
+  staleDays?: number | null;
+  warning?: string | null;
+  minUpstream?: string | null;
 }
 /** Event `engine.progress`. */
 export interface EngineProgress { id: string; phase: "downloading" | "verifying" | "unpacking" | "warming" | "cancelled" | "ready" | "error"; received?: number; total?: number; error?: string }
@@ -587,6 +596,17 @@ export const api = {
   openViewAs: async (appToken: string, body: { appId: string; viewId: string; slot?: string; instance?: string; newInstance?: boolean; params?: unknown; context?: Context }) => {
     const r = await fetch(`${base}/api/v1/views/open`, { method: "POST", headers: { Authorization: `Bearer ${appToken}`, "Content-Type": "application/json" }, body: JSON.stringify(body) });
     if (!r.ok) { const d = await r.json().catch(() => null); throw new HostError(r.status, d?.error ?? { code: "forbidden", message: r.statusText }); }
+  },
+  /**
+   * Call a capability *as an app*, with a token from `appToken`. Settings › Browser engine reads and edits the Browser's own site
+   * rules this way (its `storage.kv`), so the list and the Browser's menus share one store; nothing else is reached.
+   */
+  capAs: async <T>(appToken: string, capability: string, op: string, args: unknown): Promise<T> => {
+    if (PREVIEW) throw new Error("a pack preview makes no request");
+    const r = await fetch(`${base}/api/v1/cap/${encodeURIComponent(capability)}/${encodeURIComponent(op)}`, { method: "POST", headers: { Authorization: `Bearer ${appToken}`, "Content-Type": "application/json" }, body: JSON.stringify(args ?? {}) });
+    const d = await r.json().catch(() => null);
+    if (!r.ok) throw new HostError(r.status, d?.error ?? { code: "internal", message: r.statusText });
+    return d as T;
   },
   iconUrl: (id: string) => `${base}/api/v1/apps/${id}/icon`,
   /** What a .minipkg on this computer is and asks for (host `POST /packages/inspect`); nothing is installed. */

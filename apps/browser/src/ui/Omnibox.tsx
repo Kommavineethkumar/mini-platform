@@ -54,6 +54,12 @@ function TabOmnibox({ tab, engineBadge, lens, onLens, apiRef, onGo, onBeside, on
   const selection = useRef(0);
   const setSel = (index: number) => { selection.current = index; renderSelection(index); };
   const moved = useRef(false);
+  const suggestionsDismissed = useRef(false);
+  const dismissSuggestions = () => {
+    suggestionsDismissed.current = true;
+    moved.current = false;
+    setEdited(false);
+  };
   const committed = useRef(false);
   const composing = useRef(false);
   const [composingText, setComposingText] = useState(false);
@@ -83,7 +89,7 @@ function TabOmnibox({ tab, engineBadge, lens, onLens, apiRef, onGo, onBeside, on
   const query = useThrottled(composingText ? "" : text, SUGGEST_MS);
   const rows = useMemo(() => listFor(query), [composingText, focused, edited, query, tabs.value, hist, bookmarks.value, settings.value.searchEngine]);
   /** The list for what is in the field now: ⇥ and ↵ never act on a list that has not caught up with the last key. */
-  const rowsNow = () => (query === text ? rows : listFor(text));
+  const rowsNow = (value: string) => suggestionsDismissed.current ? [] : value === query ? rows : listFor(value);
   const open = rows.length > 0;
   // The suggestions drop over the page: the shell shows a snapshot of a native page instead of hiding it.
   useOcclusion(open, "omnibox");
@@ -160,10 +166,10 @@ function TabOmnibox({ tab, engineBadge, lens, onLens, apiRef, onGo, onBeside, on
     if (composing.current || e.isComposing || e.keyCode === 229) return;
     if (e.key === "ArrowDown") { e.preventDefault(); moved.current = true; setSel(rows.length ? (selection.current + 1) % rows.length : 0); }
     else if (e.key === "ArrowUp") { e.preventDefault(); moved.current = true; setSel(rows.length ? (selection.current - 1 + rows.length) % rows.length : 0); }
-    else if (e.key === "Tab" && open && !e.shiftKey) {
+    else if (e.key === "Tab" && open && !suggestionsDismissed.current && !e.shiftKey) {
       const el = input.current;
       const value = el?.value ?? text;
-      const now = value === text ? rowsNow() : listFor(value);
+      const now = rowsNow(value);
       const c = completion(value, (value === query ? now[selection.current] : undefined) ?? now[0]);
       if (c && el) {
         e.preventDefault();
@@ -173,14 +179,14 @@ function TabOmnibox({ tab, engineBadge, lens, onLens, apiRef, onGo, onBeside, on
     } else if (e.key === "Enter") {
       e.preventDefault();
       const value = input.current?.value ?? text;
-      const liveRows = value === text ? rowsNow() : listFor(value);
+      const liveRows = rowsNow(value);
       const pick = enterPick(value, liveRows, selection.current, moved.current && query === value, settings.value.searchEngine);
       commit(value, pick, { alt: e.altKey, meta: e.metaKey || e.ctrlKey });
     } else if (e.key === "Escape") {
       e.preventDefault();
       e.stopPropagation();
       if (e.repeat) return;
-      if (open) { setEdited(false); } else { input.current?.blur(); }
+      if (open && !suggestionsDismissed.current) { dismissSuggestions(); } else { input.current?.blur(); }
     }
   };
 
@@ -201,16 +207,17 @@ function TabOmnibox({ tab, engineBadge, lens, onLens, apiRef, onGo, onBeside, on
           onFocus={(e) => {
             clearTimeout(blurTimer.current);
             if (focused && e.relatedTarget instanceof Node && box.current?.contains(e.relatedTarget)) return;
-            composing.current = false; setComposingText(false); committed.current = false;
+            composing.current = false; setComposingText(false); committed.current = false; suggestionsDismissed.current = false;
             selectAfterFocus.current = true; setFocused(true); setText(blank ? "" : url); setEdited(false);
             e.currentTarget.select();
           }}
-          onInput={(e) => { setText((e.target as HTMLInputElement).value); setEdited(true); }}
+          onInput={(e) => { suggestionsDismissed.current = false; setText((e.target as HTMLInputElement).value); setEdited(true); }}
           onCompositionStart={() => { composing.current = true; setComposingText(true); }}
           onCompositionEnd={(e) => {
             composing.current = false;
             setComposingText(false);
             if (document.activeElement !== e.currentTarget) return;
+            suggestionsDismissed.current = false;
             setText(e.currentTarget.value);
             setEdited(true);
           }}
@@ -228,10 +235,10 @@ function TabOmnibox({ tab, engineBadge, lens, onLens, apiRef, onGo, onBeside, on
           if (e.key !== "Escape" || composing.current || e.isComposing || e.keyCode === 229) return;
           e.preventDefault();
           e.stopPropagation();
-          if (!e.repeat) { input.current?.focus(); setEdited(false); }
+          if (!e.repeat) { input.current?.focus(); dismissSuggestions(); }
         }}>
           {rows.map((r, i) => { const ch = changeOf(r); const t = Date.now(); return (
-            <ListRow key={r.kind + r.url + i} id={`sug-${i}`} role="option" size="sm" selected={i === sel} onMouseMove={() => setSel(i)} onClick={(e) => { if (input.current?.value === query) commit(query, r, { alt: e.altKey }); }}
+            <ListRow key={r.kind + r.url + i} id={`sug-${i}`} role="option" size="sm" selected={i === sel} onMouseMove={() => setSel(i)} onClick={(e) => { if (!suggestionsDismissed.current && input.current?.value === query) commit(query, r, { alt: e.altKey }); }}
               lead={r.kind === "search" ? <Icon name="search" size={14} /> : r.kind === "history" ? <Icon name="history" size={14} /> : r.kind === "bookmark" ? <Icon name="bookmark" size={14} /> : r.kind === "tab" ? <SiteTile url={r.url} title={r.title} /> : r.top ? <Icon name="star" size={14} /> : <Icon name="globe" size={14} />}
               title={<><span style={{ fontWeight: r.top ? 600 : 450 }}>{r.title}</span>{r.sub && r.kind !== "search" && <span class="muted" style={{ marginLeft: "var(--sp-15)" }}>{r.kind === "url" ? "" : r.sub}</span>}</>}
               meta={r.label}
