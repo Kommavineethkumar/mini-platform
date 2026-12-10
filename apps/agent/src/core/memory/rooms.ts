@@ -52,12 +52,14 @@ export const HALLWAY_ROOM: RoomTag = Object.freeze({ id: HALLWAY }) as RoomTag;
 
 /**
  * The Room the shell told this window (`mini.room`): a Room, the hallway, or none (the lab off, an older shell). Untrusted.
- * A Room that claims the hallway's id is no Room.
+ * Only nothing at all (null, the lab off) means no wall. The shell sends a payload only while the lab is on, so one this
+ * cannot read (an id that is not a Room's, a Room that claims the hallway's id) is the hallway: the run then reads only
+ * what belongs to no Room, where reading it as "no Room told" would open every Room's memory to it.
  */
 export function roomFromShell(raw: unknown): RoomTag | undefined {
-  if (raw && typeof raw === "object" && (raw as { hallway?: unknown }).hallway === true && !(raw as { id?: unknown }).id) return HALLWAY_ROOM;
+  if (!raw || typeof raw !== "object") return undefined;
   const r = cleanRoom(raw);
-  return r && !isHallway(r.id) ? r : undefined;
+  return r && !isHallway(r.id) ? r : HALLWAY_ROOM;
 }
 
 /** The Room a run's words are kept in: its Room, or none in the hallway (shared, like a run with no Room). */

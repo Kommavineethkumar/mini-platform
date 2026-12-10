@@ -294,7 +294,7 @@ export function sketchFromQuery(query: string, apps: readonly { id: string; name
   const { time, rest } = readTime(all, now);
   const clue = readBeside(rest);
   if (!clue) return null;
-  const app = apps.map((x) => ({ x, fit: Math.max(0, ...clue.near.map((w) => Math.max(...x.name.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean).map((n) => wordFit(w, n)), 0))) }))
+  const app = apps.map((x) => ({ x, fit: Math.max(0, ...clue.near.map((w) => Math.max(...x.name.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean).map((n) => wordFit(w, n)), 0))) }))
     .filter((y) => y.fit >= 0.75).sort((p, q) => q.fit - p.fit)[0]?.x;
   if (!app) return null;
   const [thing, cell]: [SketchCell, SketchCell] = clue.side === "right" ? [1, 0] : clue.side === "below" ? [SKETCH_DOCK, 0] : clue.side === "above" ? [0, SKETCH_DOCK] : [0, 1];

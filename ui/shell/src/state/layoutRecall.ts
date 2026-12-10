@@ -84,8 +84,8 @@ export function recallParams(i: { viewId: string; params?: unknown }): RecallPar
 export const RECALL_TITLE_MAX = 120;
 /** localStorage key of the "Keep titles too" choice (this device only, off until the person turns it on). */
 export const RECALL_TITLES_KEY = "mini.layoutRecall.titles.v1";
-/** Titles that name a mailbox, a sign-in, money or health: never kept. */
-const TITLE_NEVER = /\b(inbox|e-?mail|gmail|outlook|webmail|sign[ -]?in|sign[ -]?up|log[ -]?in|password|passcode|passkey|2fa|one[ -]time|verification|verify|bank|banking|account number|checkout|payment|billing|invoice|card|wallet|patient|mychart|prescription|diagnosis)\b/i;
+/** Titles that name a mailbox, a sign-in, money or health, or that a private tab shows in place of its page: never kept. */
+const TITLE_NEVER = /\b(private (tab|window|browsing)|incognito|accounts?|statements?|inbox|e-?mail|gmail|outlook|webmail|sign[ -]?in|sign[ -]?up|log[ -]?in|password|passcode|passkey|2fa|one[ -]time|verification|verify|bank|banking|account number|checkout|payment|billing|invoice|card|wallet|patient|mychart|prescription|diagnosis)\b/i;
 /** Sites whose pages never give a title: mail, sign-in, banks and health (the Browser's never-store list keeps the rest). */
 const HOST_NEVER = /(^|[.-])((online|net|e|web|mobile|my|secure|private)?bank(ing)?|mychart|patient-?portal|myhealth|health-?portal|e?mail|webmail|accounts|login|signin|auth|sso|paypal|stripe)([.-]|$)/i;
 /** Apps whose titles are never kept, by the last part of the app id: the password manager. */
@@ -295,7 +295,8 @@ export function entryInTime(e: RecallEntry, c: TimeClue): boolean {
 /** Words that say "a layout" and match every entry, so "layouts I had yesterday" reads like the time clue alone. */
 const LAYOUT_WORDS = new Set(["layout", "layouts", "i", "had", "my", "setup", "split", "panes", "pane", "the", "with", "and", "in", "on", "from", "+", "beside", "next", "to", "bring", "back", "last", "arrangement", "room", "workspace"]);
 
-const wordsOf = (s: string) => s.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
+/** Letters and digits of any script, so a title like "Müller 会議メモ" can be found by its own words. */
+const wordsOf = (s: string) => s.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean);
 /** The words an entry can be found by: its apps, its room, its workspace. */
 export function entryWords(e: RecallEntry, appName: (appId: string, recorded: string) => string = (_a, r) => r): string[] {
   const names = [...e.panes, ...(e.dock ? [e.dock] : [])].flatMap((v) => [...wordsOf(appName(v.appId, v.app)), ...wordsOf(v.app)]);
