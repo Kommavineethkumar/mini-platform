@@ -8,11 +8,13 @@ import { BotAvatar, Icon, Pill, Section, SegBar, Segmented } from "@mini/kit";
 import * as api from "../portal";
 import { mini } from "../host";
 import { Avatar, ErrorState, LoadingRows, useResource } from "../kitx";
-import { SECTIONS, canOpenSection } from "../perms";
+import { SECTIONS, can, canOpenSection } from "../perms";
 import { useSession, type Session } from "../session";
 import { bare } from "../util";
 import { buildFloor, floorOn, type Floor, type FloorAgent, type FloorPerson, type FloorRoom, type FloorTarget } from "../floor";
 import type { ComputePools } from "../compute";
+import type { TeamDryRun, TeamDryRunEvaluator } from "../floorDryRun";
+import { DROP_ATTR, DraftRuleTray, RoomDryRun } from "./FloorTray";
 import "./floor.css";
 
 interface MiniLike {
@@ -123,16 +125,17 @@ function RoomBadges({ r }: { r: FloorRoom }) {
   );
 }
 
-function Room({ r, onOpen }: { r: FloorRoom; onOpen: (t: FloorTarget) => void }) {
+function Room({ r, onOpen, dryRun }: { r: FloorRoom; onOpen: (t: FloorTarget) => void; dryRun?: TeamDryRun | null }) {
   const figures = [...r.people.map((p) => ({ key: `p:${p.id}`, node: <Person p={p} onOpen={onOpen} /> })), ...r.agents.map((a) => ({ key: a.id, node: <Agent a={a} onOpen={onOpen} /> }))];
   const shown = figures.slice(0, MAX_FIGURES);
   const more = figures.length - shown.length;
   return (
-    <li class="floor-room" data-state={r.state} data-lobby={r.lobby || undefined}>
+    <li class="floor-room" data-state={r.state} data-lobby={r.lobby || undefined} {...(r.lobby ? {} : { [DROP_ATTR]: r.id })}>
       <div class="floor-roomhead">
         <Spot target={r.open} label={r.label} class="floor-door" onOpen={onOpen}><span class="ell">{r.name}</span></Spot>
         <RoomBadges r={r} />
       </div>
+      <RoomDryRun roomId={r.id} result={dryRun} />
       {r.budget && (
         <div class="floor-budget" aria-hidden="true" title={r.label}>
           <SegBar height={4} parts={[[Math.min(r.budget.spentMicros, r.budget.budgetMicros), r.budget.level === "over" ? "var(--danger)" : r.budget.level === "near" ? "var(--warn)" : "var(--ok)"], [Math.max(0, r.budget.budgetMicros - r.budget.spentMicros), "var(--hair)"]]} />
@@ -150,11 +153,11 @@ function Room({ r, onOpen }: { r: FloorRoom; onOpen: (t: FloorTarget) => void })
 }
 
 /** The plan: rooms on a floor, shared fixtures along the wall. */
-export function FloorPlan({ floor, orgName, onOpen }: { floor: Floor; orgName: string; onOpen: (t: FloorTarget) => void }) {
+export function FloorPlan({ floor, orgName, onOpen, dryRun }: { floor: Floor; orgName: string; onOpen: (t: FloorTarget) => void; dryRun?: TeamDryRun | null }) {
   return (
     <section class="floor" aria-label={`Floor plan of ${orgName}`}>
       <ul class="floor-rooms" aria-label="Teams">
-        {floor.rooms.map((r) => <Room key={r.id} r={r} onOpen={onOpen} />)}
+        {floor.rooms.map((r) => <Room key={r.id} r={r} onOpen={onOpen} dryRun={dryRun} />)}
       </ul>
       {floor.fixtures.length > 0 && (
         <ul class="floor-wall" aria-label="Shared fixtures">
@@ -189,7 +192,7 @@ export function FloorList({ floor, onOpen }: { floor: Floor; onOpen: (t: FloorTa
     <div class="floor-list">
       <ul aria-label="Teams">
         {floor.rooms.map((r) => (
-          <li key={r.id} class="floor-listroom">
+          <li key={r.id} class="floor-listroom" {...(r.lobby ? {} : { [DROP_ATTR]: r.id })}>
             {r.open ? button(r.open, r.label, true) : <b>{r.label}</b>}
             {(r.people.length > 0 || r.agents.length > 0) && (
               <ul aria-label={`In ${r.name}`}>
@@ -210,17 +213,29 @@ export function FloorList({ floor, onOpen }: { floor: Floor; onOpen: (t: FloorTa
   );
 }
 
-/** The org at a glance for the signed-in viewer: a leading sentence, then the plan or the list. */
-export function OrgAtAGlance({ view }: { view: FloorView }) {
+/**
+ * The org at a glance for the signed-in viewer: a leading sentence, then the plan or the list. An admin who may already
+ * dry-run policy drafts (`policies.edit`, the same check as Policies › Preview impact) also gets the draft-rule tray beside
+ * it; `evaluate` is the dry-run evaluator it uses (tests hand in their own).
+ */
+export function OrgAtAGlance({ view, evaluate }: { view: FloorView; evaluate?: TeamDryRunEvaluator }) {
   const s = useSession();
   const { floor, error, reload } = useFloorData(s);
+  const [dryRun, setDryRun] = useState<TeamDryRun | null>(null);
   if (error) return <ErrorState error={error} onRetry={reload} />;
   if (!floor) return <LoadingRows rows={4} />;
   const onOpen = (t: FloorTarget) => s.go(t.section, t.params);
+  const tray = can(s.role, "policies.edit");
+  const body = view === "plan" ? <FloorPlan floor={floor} orgName={s.org.name} onOpen={onOpen} dryRun={tray ? dryRun : null} /> : <FloorList floor={floor} onOpen={onOpen} />;
   return (
     <div class="floor-wrap">
       <p class="floor-summary" aria-live="polite">{floor.summary}</p>
-      {view === "plan" ? <FloorPlan floor={floor} orgName={s.org.name} onOpen={onOpen} /> : <FloorList floor={floor} onOpen={onOpen} />}
+      {tray ? (
+        <div class="floor-withtray">
+          <div class="floor-main">{body}</div>
+          <DraftRuleTray floor={floor} result={dryRun} onResult={setDryRun} evaluate={evaluate} />
+        </div>
+      ) : body}
       <p class="floor-note muted">Only what your role already sees in Portal is drawn here. Press anything to open it.</p>
     </div>
   );
