@@ -73,6 +73,10 @@ const key = async (el: Element | Document, k: string, o: KeyboardEventInit = {})
 const click = async (el: Element | null | undefined) => { expect(el).toBeTruthy(); await act(async () => { (el as HTMLElement).click(); await Promise.resolve(); }); };
 const btn = (text: string, within: ParentNode = document) => [...within.querySelectorAll("button")].find((b) => b.textContent?.trim() === text);
 const byLabel = <T extends Element = HTMLElement>(label: string, within: ParentNode = document) => within.querySelector<T>(`[aria-label="${label}"]`);
+const need = <T,>(value: T | null | undefined, what: string): T => {
+  if (value == null) throw new Error(`missing ${what}`);
+  return value;
+};
 const input = () => root.querySelector<HTMLTextAreaElement>("#ag-input")!;
 const options = (label: string) => [...root.querySelectorAll(`[role="listbox"][aria-label="${label}"] [role="option"]`)].map((o) => o.querySelector(".l")!.textContent!.trim());
 
@@ -783,7 +787,7 @@ it("never copies blank output while loading or unavailable and copies only the c
 
 it("never mixes two Agent outputs when the selected step changes during a page read", async () => {
   const { OutputViewer } = await import("../src/ui/run/OutputViewer");
-  const oldText = "old output ".padEnd(20_000, "x") + "old tail";
+  const oldText = `${"old output ".padEnd(20_000, "x")}old tail`;
   let late!: (value: string) => void;
   const pending = new Promise<string>(resolve => { late = resolve; });
   let readsOld = 0;
@@ -794,7 +798,7 @@ it("never mixes two Agent outputs when the selected step changes during a page r
   try {
     await show("out:fixture:old", "Old");
     await vi.waitFor(() => expect(visible("Old")).toBe(oldText.slice(0, 20_000)));
-    await click([...byLabel("Full output of Old")!.querySelectorAll("button")].find(b => b.textContent?.includes("Load more")));
+    await click([...need(byLabel("Full output of Old"), "the Old sheet").querySelectorAll("button")].find(b => b.textContent?.includes("Load more")));
     await vi.waitFor(() => expect(readsOld).toBe(2));
     await show("out:fixture:new", "New");
     await vi.waitFor(() => expect(visible("New")).toBe("new output"));
@@ -809,8 +813,8 @@ it("counts each rapid Agent output match navigation and leaves composition keys 
   const log = "match A\nmatch B\nmatch C\nmatch D";
   const store = { get: async <T,>() => log as T, set: vi.fn(async () => {}) };
   await act(() => render(<OutputViewer store={store} outputRef="out:fixture:keys" title="Match navigation" onClose={() => {}} />, root));
-  const sheet = () => byLabel("Full output of Match navigation");
-  const search = () => byLabel<HTMLInputElement>("Search the full output", sheet()!)!;
+  const sheet = () => need(byLabel("Full output of Match navigation"), "the Match navigation sheet");
+  const search = () => need(byLabel<HTMLInputElement>("Search the full output", sheet()), "the search field");
   const current = () => sheet()?.querySelector('.out-match[aria-current="true"] .t')?.textContent;
   const key = (init: KeyboardEventInit = {}) => search().dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true, ...init }));
   await type(search(), "match");
@@ -819,7 +823,7 @@ it("counts each rapid Agent output match navigation and leaves composition keys 
   expect(current()).toBe("match A");
   await act(() => {
     key();
-    byLabel<HTMLButtonElement>("Next match", sheet()!)!.click();
+    need(byLabel<HTMLButtonElement>("Next match", sheet()), "Next match").click();
     key();
   });
   expect(current()).toBe("match D");
