@@ -164,6 +164,10 @@ For a direct download, get the versioned package, `SHA256SUMS` and `SHA256SUMS.m
 
 `release.yml` computes `SHA256SUMS` over every file in the release (after all signing, and including `install.sh` and `install.ps1`, so the sums match what people download), generates a CycloneDX SBOM from `Cargo.lock` and `pnpm-lock.yaml` with Syft, and can attest artifacts using GitHub build provenance. The workflow enables attestations for public source repositories. For private source, enable `MINI_ATTEST_PRIVATE=true` only when the repository supports attestations. Public notes for a separate download repository omit private provenance links.
 
+## Check the size the homepage states
+
+The homepage's Numbers section states the binary size and its limit. `node tools/site-web/scripts/check.mjs` ties that figure to the dated record it cites (`docs/performance/2026-11-17/size-budget.json`) and to the budget in `tools/binary-budget.mjs`. Before a release, build the release binary and run `node tools/site-web/scripts/check.mjs --binary target/release/mini`: it fails when the binary is over the stated limit or differs from the stated size by more than 5%. Update the Numbers section and its record together from a fresh `node tools/binary-budget.mjs --json` run.
+
 ## Before publishing the direct beta
 
 Confirm the release destination, support contact, signed manifest and independently distributed public key. Record the Mac identity and Windows signing status for this exact candidate. Review package notices against LICENSE and NOTICE (Apache-2.0), and exercise any package manager you plan to announce.

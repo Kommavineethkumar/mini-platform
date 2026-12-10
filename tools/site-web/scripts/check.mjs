@@ -4,10 +4,13 @@
 //   - every in-page link has a target, and every local file the page references exists
 //   - the hero offers Download and GitHub side by side, and any <video> is muted, inline, sized and has a poster
 //   - nothing the CSP would block: inline styles, inline scripts or on* handlers
+//   - the Binary size figure matches the performance record it cites and the budget the build enforces;
+//     `--binary <path>` also compares it with a freshly built release binary (see size-claims.mjs)
 // `node tools/site-web/scripts/check.mjs` exits 1 and lists the problems when something is off.
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, statSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { checkBinaryClaim } from "./size-claims.mjs";
 
 const site = join(dirname(fileURLToPath(import.meta.url)), "..");
 const pub = join(site, "public");
@@ -43,6 +46,11 @@ for (const [tag] of html.matchAll(/<video\b[^>]*>/g)) {
 if (/\sstyle=/.test(html) || /<style[\s>]/.test(html)) problems.push("inline style (blocked by the CSP)");
 if (/<script(?![^>]*\ssrc=)[^>]*>/.test(html)) problems.push("inline script (blocked by the CSP)");
 if (/\son[a-z]+=/.test(html)) problems.push("inline event handler (blocked by the CSP)");
+
+const sizeRecord = JSON.parse(readFileSync(join(site, "..", "..", "docs", "performance", "2026-11-17", "size-budget.json"), "utf8"));
+const binaryFlag = process.argv.indexOf("--binary");
+const measured = binaryFlag === -1 ? null : statSync(process.argv[binaryFlag + 1]).size;
+problems.push(...checkBinaryClaim(html, sizeRecord, measured));
 
 const external = [...new Set([...html.matchAll(/href="(https?:[^"]+)"/g)].map((m) => m[1]))];
 if (problems.length) { console.error(problems.map((p) => `✗ ${p}`).join("\n")); process.exit(1); }
