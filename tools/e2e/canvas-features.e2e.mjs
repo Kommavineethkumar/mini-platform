@@ -199,7 +199,7 @@ try {
     await clear();
     await draw("r", 300, 100, 400, 170);
     await draw("d", 600, 100, 700, 170);
-    await draw("c", 350, 135, 650, 135);
+    await draw("l", 350, 135, 650, 135);
     await waitLabel(/with 3 shapes/);
     assert.ok((await layers()).some((s) => s.trim().startsWith("Connector")), "the connector is a layer of its own");
     const [a0, b0] = lineEnds(await svgOf());

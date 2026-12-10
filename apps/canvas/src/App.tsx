@@ -80,7 +80,7 @@ const TOOLS: { value: Tool; label: string; key: string }[] = [
   { value: "select", label: "Select", key: "v" }, { value: "rect", label: "Rectangle", key: "r" }, { value: "ellipse", label: "Ellipse", key: "o" },
   { value: "text", label: "Text", key: "t" }, { value: "frame", label: "Frame", key: "f" },
   { value: "diamond", label: "Diamond", key: "d" }, { value: "pill", label: "Pill", key: "p" }, { value: "hexagon", label: "Hexagon", key: "h" },
-  { value: "cylinder", label: "Cylinder", key: "y" }, { value: "sticky", label: "Sticky note", key: "s" }, { value: "connector", label: "Connector", key: "c" },
+  { value: "cylinder", label: "Cylinder", key: "y" }, { value: "sticky", label: "Sticky note", key: "s" }, { value: "connector", label: "Connector", key: "l" },
 ];
 /** Quick-add: Alt/Option with an arrow key adds a connected copy of the selected shape on that side. */
 const QUICK_DIR: Record<string, Dir> = { ArrowUp: "up", ArrowRight: "right", ArrowDown: "down", ArrowLeft: "left" };
@@ -691,10 +691,10 @@ export function App() {
       if ((e.key === "Delete" || e.key === "Backspace") && selRef.current.length) { e.preventDefault(); a.removeSelection(); return; }
       if (e.key === "]") { a.reorderSelection("front"); return; }
       if (e.key === "[") { a.reorderSelection("back"); return; }
-      // Comments to the Agent (Labs): C opens the composer for the one selected shape.
-      if (k === "c" && annotating.current.allowed && selRef.current.length === 1) { e.preventDefault(); a.setComposeFor(selRef.current[0] ?? null); return; }
-      // L draws a connector too: C is taken while Comments to the Agent has a shape to comment on.
-      const found = TOOLS.find((x) => x.key === k || (k === "l" && x.value === "connector"));
+      // C means one thing, a comment for the Agent (Labs) on the one selected shape, and nothing otherwise:
+      // it is no tool's key, so what it does never depends on a setting or on the selection. The Connector is L.
+      if (k === "c") { if (annotating.current.allowed && selRef.current.length === 1) { e.preventDefault(); a.setComposeFor(selRef.current[0] ?? null); } return; }
+      const found = TOOLS.find((x) => x.key === k);
       if (found && !roomRef.current?.readOnly) a.setTool(found.value);
     };
     const onUp = (e: KeyboardEvent) => { if (e.key === " ") spaceDown.current = false; };
@@ -1228,7 +1228,7 @@ export function App() {
   return (
     <div class="canvas-app mini-root" data-tool={tool} data-readonly={readOnly ? "" : undefined} data-annotating={annotating.current.picking ? "" : undefined} data-presenting={nav.presenting ? "" : undefined}>
       <header class="bar" data-mini-region="toolbar" data-mini-region-label="Toolbar">
-        {!readOnly && <Segmented label="Tool" items={TOOLS.map((t) => ({ value: t.value, label: t.label }))} value={tool} onChange={(t) => setTool(t)} />}
+        {!readOnly && <Segmented label="Tool" items={TOOLS.map((t) => ({ value: t.value, label: <span title={`${t.label} (${t.key.toUpperCase()})`}>{t.label}</span> }))} value={tool} onChange={(t) => setTool(t)} />}
         {diagram.shown && <IconButton icon="wand" label="Describe a diagram" title="Describe a diagram for your model to draw" onClick={diagram.open} />}
         {canAnnotate && <IconButton icon="agent" label="Comment for the Agent" title="Comment for the Agent (C on a selected shape)" pressed={commenting}
           onClick={() => { setCommenting(!commenting); setComposeFor(null); }} />}

@@ -12,7 +12,7 @@ A canvas is an unbounded board made of shapes. A shape is one box on the board: 
 
 ### The toolbar
 
-The row along the top of the Canvas starts with a group labelled `Tool`. It has eleven buttons, in this order: `Select`, `Rectangle`, `Ellipse`, `Text`, `Frame`, `Diamond`, `Pill`, `Hexagon`, `Cylinder`, `Sticky note` and `Connector`. The current tool is the pressed one. The buttons show their names only: they do not show a key letter. The letters are listed under Keyboard shortcuts, in the Board table, and the command menu shows each one next to its `... tool` entry.
+The row along the top of the Canvas starts with a group labelled `Tool`. It has eleven buttons, in this order: `Select`, `Rectangle`, `Ellipse`, `Text`, `Frame`, `Diamond`, `Pill`, `Hexagon`, `Cylinder`, `Sticky note` and `Connector`. The current tool is the pressed one. Each button shows its name, and its tooltip adds the key that picks it, for example `Connector (L)`. The letters are also listed under Keyboard shortcuts, in the Board table, and the command menu shows each one next to its `... tool` entry.
 
 After the tools, the toolbar holds the following controls, left to right. Some of them only appear when a setting or a condition is met.
 
@@ -93,7 +93,7 @@ A connector is a line between two things on the board. It is drawn with the `Con
 
 ### Drawing a connector
 
-Pick `Connector` in the toolbar (or press `C`, or `L`) and drag from where the line should start to where it should end. Let go over a shape to attach that end to the shape, or over empty ground to leave the end free, fixed at that point on the board. A connector that has both ends free, or one free end, is valid. After a connector is made the tool returns to `Select`.
+Pick `Connector` in the toolbar (or press `L`) and drag from where the line should start to where it should end. Let go over a shape to attach that end to the shape, or over empty ground to leave the end free, fixed at that point on the board. A connector that has both ends free, or one free end, is valid. After a connector is made the tool returns to `Select`.
 
 A new connector is drawn with an elbow route (right-angled segments), no arrowhead at its start, an arrowhead at its end and the accent colour. It is placed in front of everything else.
 
@@ -260,7 +260,7 @@ There are no section headings. The menu is one list. When the search box is empt
 
 | Commands | Listed when |
 | --- | --- |
-| `Select tool`, `Rectangle tool`, `Ellipse tool`, `Text tool`, `Frame tool`, `Diamond tool`, `Pill tool`, `Hexagon tool`, `Cylinder tool`, `Sticky note tool`, `Connector tool` (shown with the keys `V`, `R`, `O`, `T`, `F`, `D`, `P`, `H`, `Y`, `S`, `C`) | You can edit the board. |
+| `Select tool`, `Rectangle tool`, `Ellipse tool`, `Text tool`, `Frame tool`, `Diamond tool`, `Pill tool`, `Hexagon tool`, `Cylinder tool`, `Sticky note tool`, `Connector tool` (shown with the keys `V`, `R`, `O`, `T`, `F`, `D`, `P`, `H`, `Y`, `S`, `L`) | You can edit the board. |
 | `Undo` (`Mod+Z`), `Redo` (`Mod+Shift+Z`) | You can edit, and there is something to undo or redo. |
 | `Delete selection` (`Delete`), `Duplicate selection`, `Bring to front` (`]`), `Send to back` (`[`) | You can edit and something is selected. |
 | `Select all` (`Mod+A`) | The board has shapes. |
@@ -797,8 +797,8 @@ Board keys act when the focus is on the canvas, on the page background, or in th
 | `H` | Hexagon tool. |
 | `Y` | Cylinder tool. |
 | `S` | Sticky note tool. |
-| `C` | Connector tool. With the Labs setting `Labs: Comments to the Agent` on, edit access and exactly one shape selected, it opens the comment box for that shape instead. |
-| `L` | Connector tool, always. |
+| `L` | Connector tool. |
+| `C` | With the Labs setting `Labs: Comments to the Agent` on, edit access and exactly one shape selected, opens the comment box for that shape. Otherwise it does nothing: `C` is not a tool key. |
 | `Mod+Z` | Undo. |
 | `Mod+Shift+Z` or `Mod+Y` | Redo. |
 | `Mod+A` | Select every shape and connector. Works on a view-only canvas. |
