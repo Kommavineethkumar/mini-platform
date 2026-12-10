@@ -803,3 +803,27 @@ it("never mixes two Agent outputs when the selected step changes during a page r
     expect(store.set).not.toHaveBeenCalled();
   } finally { late(oldText); }
 });
+
+it("counts each rapid Agent output match navigation and leaves composition keys alone", async () => {
+  const { OutputViewer } = await import("../src/ui/run/OutputViewer");
+  const log = "match A\nmatch B\nmatch C\nmatch D";
+  const store = { get: async <T,>() => log as T, set: vi.fn(async () => {}) };
+  await act(() => render(<OutputViewer store={store} outputRef="out:fixture:keys" title="Match navigation" onClose={() => {}} />, root));
+  const sheet = () => byLabel("Full output of Match navigation");
+  const search = () => byLabel<HTMLInputElement>("Search the full output", sheet()!)!;
+  const current = () => sheet()?.querySelector('.out-match[aria-current="true"] .t')?.textContent;
+  const key = (init: KeyboardEventInit = {}) => search().dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true, ...init }));
+  await type(search(), "match");
+  await vi.waitFor(() => expect(current()).toBe("match A"));
+  await act(() => { key({ isComposing: true }); key({ keyCode: 229 }); });
+  expect(current()).toBe("match A");
+  await act(() => {
+    key();
+    byLabel<HTMLButtonElement>("Next match", sheet()!)!.click();
+    key();
+  });
+  expect(current()).toBe("match D");
+  await act(() => { key({ shiftKey: true }); key({ shiftKey: true }); });
+  expect(current()).toBe("match B");
+  expect(store.set).not.toHaveBeenCalled();
+});
