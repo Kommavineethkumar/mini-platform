@@ -205,3 +205,46 @@ describe("dragging a pane onto a room", () => {
     expect(must(passDialogFor.value).to).toEqual({ roomId: birch });
   });
 });
+
+describe("the switch or the room changes while a pane is carried", () => {
+  it("the lab going off mid-carry takes the marks away, and letting go over the row opens nothing and moves nothing", () => {
+    act(() => { labPaper.value = true; });
+    const id = notesId();
+    const before = onScreen();
+    const hd = lift(id, row(birch));
+    expect(row(birch).dataset.ppDrop).toBe("hot");
+    act(() => { labPaper.value = false; });
+    expect(side.querySelector("[data-pp-drop]")).toBeNull();
+    expect(row(birch).dataset.drop).toBeUndefined();
+    // No move since: the pane engine still holds the row's key from before the switch went off.
+    ptr(hd, "pointerup", 160);
+    expect(passDialogFor.value).toBeNull();
+    expect(paperHot.value).toBeNull();
+    expect(onScreen()).toEqual(before);
+    expect(paper.value.passes).toHaveLength(0);
+  });
+
+  it("a carry begun with the lab off is an ordinary one: a row is no place to drop until the switch is on", () => {
+    const id = notesId();
+    const before = onScreen();
+    const hd = lift(id, row(birch));
+    expect(side.querySelector("[data-pp-drop]")).toBeNull();
+    expect(paperHot.value).toBeNull();
+    ptr(hd, "pointerup", 160);
+    expect(passDialogFor.value).toBeNull();
+    expect(onScreen()).toEqual(before);
+  });
+
+  it("a room deleted while the pane is over its row opens nothing", () => {
+    act(() => { labPaper.value = true; });
+    const id = notesId();
+    const before = onScreen();
+    const hd = lift(id, row(birch));
+    expect(paperHot.value).toBe(birch);
+    act(() => { roomsState.value = { ...roomsState.value, rooms: roomsState.value.rooms.filter((r) => r.id !== birch) }; });
+    ptr(hd, "pointerup", 160);
+    expect(passDialogFor.value).toBeNull();
+    expect(onScreen()).toEqual(before);
+    expect(paper.value.passes).toHaveLength(0);
+  });
+});

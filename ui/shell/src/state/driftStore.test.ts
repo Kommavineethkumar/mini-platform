@@ -35,6 +35,13 @@ describe("the drift store", () => {
     expect(driftSortPref.value).toBe("recent");
   });
 
+  it("follows another window clearing this device's storage (a storage event with no key)", () => {
+    setDriftSort("pull");
+    localStorage.clear();
+    window.dispatchEvent(new StorageEvent("storage", { key: null }));
+    expect(driftSortPref.value).toBe("recent");
+  });
+
   it("works nothing out with the lab off, or in Recency", () => {
     setDriftSort("pull");
     expect(driftSort.value).toBe("recent");

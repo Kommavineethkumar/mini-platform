@@ -20,9 +20,11 @@ vi.mock("../api/client", async (orig) => {
 import { IslandCard, IslandView } from "./Island";
 import { CC_COMMANDS, CC_OPEN, CC_PALETTE_COMMANDS } from "./islandControlsCommands";
 import { labIslandControls, labPointerTail } from "../state/labSignals";
-import { CC_HOLD_MS, CC_SLOP } from "../state/islandControls";
-import { APP_PRESS_MAX_MS, appHold, ccNote, ccOpen, ccPaused, ccPress, resetIslandControlsForTest, setCcDepsForTest, wireIslandControls, type CcDeps } from "../state/islandControlsStore";
-import { AGENT_APP, type TailRun } from "../state/pointerTail";
+import { CC_HEADLESS_NOTE, CC_HOLD_MS, CC_SLOP } from "../state/islandControls";
+import { APP_PRESS_MAX_MS, appHold, ccDeps, ccNote, ccOpen, ccPaused, ccPress, pressEnd, resetIslandControlsForTest, setCcDepsForTest, wireIslandControls, type CcDeps } from "../state/islandControlsStore";
+import { AGENT_APP, runsFrom, type TailRun } from "../state/pointerTail";
+import { presenting } from "../state/audience";
+import { entries, sidebarEntries } from "../state/sidebar";
 import { resetPointerTailForTest, setTailDepsForTest, tailFocused } from "../state/pointerTailStore";
 import { activityState } from "../state/islandActivities";
 import { emptyActivities, type LiveActivity } from "@mini/sdk/activities";
@@ -162,6 +164,21 @@ describe("One island as a controller", () => {
     fire(window, "pointerup");
     expect(card()).toBeNull();
     expect(q(".island-wrap")?.getAttribute("data-cc-press")).toBeNull();
+  });
+
+  it("the hint showing on press moves the island under a still pointer: the press holds on, and a short one is still a click", () => {
+    lab(true);
+    const b = must(island(), "island");
+    const captured: number[] = [];
+    b.setPointerCapture = (id: number) => { captured.push(id); };
+    down(b);
+    expect(captured).toEqual([1]);
+    // Seen live: the hint's appearance re-centres the wrap, and the browser reports the pointer as having left the button.
+    fire(b, "pointerleave", { pointerId: 1 });
+    expect(q(".island-wrap")?.getAttribute("data-cc-press")).toBe("pressing");
+    up(b); click(b);
+    expect(card()).not.toBeNull();
+    expect(cc()).toBeNull();
   });
 
   it("moving away while pressing is not a hold, and not a click either", () => {
@@ -360,5 +377,122 @@ describe("One island as a controller", () => {
     wait(APP_PRESS_MAX_MS);
     expect(ccPress.value).toBe("idle");
     expect(cc()).toBeNull();
+  });
+
+  // ---- labs-verify round 27: what the control centre must not do by accident
+
+  it("turning the lab off mid-hold drops the press: the hold opens nothing", () => {
+    lab(true);
+    const b = must(island(), "island");
+    down(b);
+    expect(ccPress.peek()).toBe("pressing");
+    act(() => { labIslandControls.value = false; });
+    expect(ccPress.peek()).toBe("idle");
+    wait(CC_HOLD_MS * 2);
+    expect(cc()).toBeNull();
+  });
+
+  it("a repeat of the Enter that opened it presses no switch", () => {
+    lab(true);
+    const b = must(island(), "island");
+    b.focus();
+    fire(b, "keydown", { key: "Enter" });
+    wait(CC_HOLD_MS);
+    // Focus is on the first switch now, and the key is still down and repeating there.
+    const first = ctl("mic");
+    expect(document.activeElement).toBe(first);
+    const again = new Event("keydown", { bubbles: true, cancelable: true });
+    Object.defineProperty(again, "key", { value: "Enter" });
+    Object.defineProperty(again, "repeat", { value: true });
+    act(() => { first.dispatchEvent(again); });
+    // The browser clicks a button on Enter's way down unless the keydown is cancelled.
+    expect(again.defaultPrevented).toBe(true);
+    const fresh = new Event("keydown", { bubbles: true, cancelable: true });
+    Object.defineProperty(fresh, "key", { value: "Enter" });
+    act(() => { first.dispatchEvent(fresh); });
+    expect(fresh.defaultPrevented).toBe(false);
+  });
+
+  it("Escape, the window losing focus or focus leaving lets go of a press: no control centre, and no card on release", () => {
+    lab(true);
+    let b = must(island(), "island");
+    down(b);
+    fire(b, "keydown", { key: "Escape" });
+    wait(CC_HOLD_MS * 2);
+    expect(cc()).toBeNull();
+    expect(pressEnd()).toBe("cancelled");
+
+    b = must(island(), "island");
+    down(b);
+    fire(window, "blur");
+    wait(CC_HOLD_MS * 2);
+    expect(cc()).toBeNull();
+    pressEnd();
+
+    b = must(island(), "island");
+    b.focus();
+    fire(b, "keydown", { key: "Enter" });
+    fire(b, "blur");
+    wait(CC_HOLD_MS * 2);
+    expect(cc()).toBeNull();
+    expect(card()).toBeNull();
+  });
+
+  it("a pause that reached nothing says so where it can be seen, once", async () => {
+    pauseAnswer = () => ({ status: "error", error: { code: "internal", message: "no" }, invocation: "inv" }) as never;
+    lab(true);
+    hold(must(island(), "island")); fire(window, "pointerup");
+    click(ctl("pause")); await flush();
+    expect(ccPaused.value.size).toBe(0);
+    expect(toasts.value.map((t) => t.text)).toEqual(["Could not pause the run."]);
+    expect(ctl("pause").textContent).toContain("Pause all");
+  });
+
+  it("says that a paused run with no view cannot wait for long", async () => {
+    pauseAnswer = (runId, resume) => ({ status: "ok", output: resume ? { requested: true, paused: false, runId } : { requested: true, paused: false, pausing: true, runId, headless: true }, invocation: "inv" }) as InvokeResponse;
+    lab(true);
+    hold(must(island(), "island")); fire(window, "pointerup");
+    click(ctl("pause")); await flush();
+    expect([...ccPaused.value]).toEqual(["r1"]);
+    expect(ccNote.value).toContain(CC_HEADLESS_NOTE);
+    expect(toasts.value.map((t) => t.text).join(" ")).toContain(CC_HEADLESS_NOTE);
+  });
+
+  it("does not say it resumed a run that had ended on its own", async () => {
+    lab(true);
+    hold(must(island(), "island")); fire(window, "pointerup");
+    click(ctl("pause")); await flush();
+    pauseAnswer = (runId) => ({ status: "ok", output: { paused: false, cancelled: false, runId, reason: "already_finished", status: "done", requested: false }, invocation: "inv" }) as InvokeResponse;
+    click(ctl("pause")); await flush();
+    expect(ccNote.value).toBe("Nothing paused here is still running.");
+    expect(ccPaused.value.size).toBe(0);
+  });
+
+  it("right to left, the left arrow moves to the next switch", () => {
+    lab(true);
+    hold(must(island(), "island")); fire(window, "pointerup");
+    must(cc(), "controls").style.direction = "rtl";
+    ctl("mic").focus();
+    fire(ctl("mic"), "keydown", { key: "ArrowLeft" });
+    expect(document.activeElement).toBe(ctl("dnd"));
+    fire(ctl("dnd"), "keydown", { key: "ArrowRight" });
+    expect(document.activeElement).toBe(ctl("mic"));
+  });
+
+  it("still sees a working Agent run while Presenting hides its row, and reads no title from it", () => {
+    const agent = { id: AGENT_APP, enabled: true, scope: { kind: "local" }, manifest: { name: "Agent", capabilities: [{ id: "shell.sidebar", privacy: "private" }], entry: { ui: "index.html" }, views: [{ id: "main", title: "Agent", slots: ["pane"] }] } };
+    const before = { apps: apps.value, rows: sidebarEntries.value, presenting: presenting.value };
+    try {
+      apps.value = [agent as never];
+      sidebarEntries.value = [{ appId: AGENT_APP, id: "run:r9", kind: "run", title: "Working…", subtitle: "Salaries 2026", state: { agent: true, loading: true }, actions: [{ id: "stop", label: "Stop run" }] }] as never;
+      presenting.value = true;
+      // The premise: the sidebar's own list has taken the row's actions away, so it no longer reads as a run there.
+      expect(runsFrom(entries.value)).toEqual([]);
+      const seen = ccDeps.runs();
+      expect(seen.map((r) => r.runId)).toEqual(["r9"]);
+      expect(seen[0]?.title).toBe("");
+    } finally {
+      apps.value = before.apps; sidebarEntries.value = before.rows; presenting.value = before.presenting;
+    }
   });
 });

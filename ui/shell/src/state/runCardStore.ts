@@ -96,6 +96,8 @@ export async function pollRunCards(): Promise<void> {
     const live = new Set(liveRuns.peek().map((r) => r.runId));
     const next: Record<string, AgentCard | null> = {};
     for (const [id, info] of got) if (live.has(id)) next[id] = info;
+    // An answer that lands after the lab went off is dropped, so an old card cannot come back when it is turned on again.
+    if (!labRunCard.peek()) return;
     if (JSON.stringify(next) !== JSON.stringify(infos.peek())) infos.value = next;
   } finally {
     polling = false;
@@ -106,6 +108,8 @@ export async function pollRunCards(): Promise<void> {
 
 const seen: string[] = [];
 function tell(w: RunCardWire, state: Outcome, say: string): void {
+  // A press answered after the lab went off is not kept: with the lab off nothing is, and it would show again when turned back on.
+  if (!labRunCard.peek()) return;
   runCardLast.value = { cmd: w.cmd, run: w.run, state, say: plain(say, 160) };
 }
 

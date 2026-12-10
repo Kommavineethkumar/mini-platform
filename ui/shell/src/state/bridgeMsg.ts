@@ -9,7 +9,7 @@ import { parseEngineAction } from "./engineActions";
 import { parseTabDrag } from "./tabDrop";
 import { parseMicMessage, type MicMessage } from "./mic";
 import { parseToolbarState, type ToolbarState } from "@mini/types/toolbar";
-import { isChromeAct, isGlideAct, isHyperCode, isShellKey, type ChromeAct, type GlideAct, type ShellKey } from "@mini/types/shellKeys";
+import { isChromeAct, isDismissBy, isGlideAct, isHyperCode, isShellKey, type ChromeAct, type DismissBy, type GlideAct, type ShellKey } from "@mini/types/shellKeys";
 import { LAYOUT_EDIT_APP_TYPES, LAYOUT_EDIT_KEYS, LIMITS as EDIT_LIMITS, isAutoRegion, isRegionId, sanitizeOverride, type LayoutEditFromApp, type RegionInfo, type Sides } from "@mini/types/layoutEdit";
 import { isSiteKey, type SiteLayoutFromBrowser } from "./layoutEditSites";
 import { parseSurfaceMessage, type SurfaceMessage } from "@mini/types/oneSurface";
@@ -49,6 +49,8 @@ export type AppMessage =
   | { type: "shell.hyper"; code: string }
   // The Glide chord pressed in the frame while the lab is on (@mini/types/shellKeys): what happened, never the key event.
   | { type: "shell.glide"; act: GlideAct }
+  // Escape pressed in the frame, or its page pressed, while the shell asked (`shell.chords {dismiss: true}`): the kind only.
+  | { type: "shell.dismiss"; by: DismissBy }
   // Chrome on demand (labs.chromeond): typing or reading in the frame, or a way back to the band pressed there; the kind only (@mini/types/shellKeys).
   | { type: "shell.busy"; act: ChromeAct }
   /** Circle it (labs.circleit): part of a pen stroke in the frame, points in its viewport only (`@mini/types/ink`, CONTRACT § 5 "Ink"). */
@@ -263,6 +265,8 @@ export function parseAppMessage(ev: RawEvent, expectedSource: unknown, hostOrigi
       return isHyperCode(d.code) ? { type: "shell.hyper", code: d.code } : null;
     case "shell.glide":
       return isGlideAct(d.act) ? { type: "shell.glide", act: d.act } : null;
+    case "shell.dismiss":
+      return isDismissBy(d.by) ? { type: "shell.dismiss", by: d.by } : null;
     case "shell.busy":
       return isChromeAct(d.act) ? { type: "shell.busy", act: d.act } : null;
     case "ink.stroke": // Circle it (labs): a pen stroke's points, checked here, read only with the lab on (state/circleitStore.ts)

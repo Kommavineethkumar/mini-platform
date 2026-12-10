@@ -602,17 +602,25 @@ const isEditable = (t: EventTarget | null): boolean => t instanceof HTMLElement 
 const escapeScopes: object[] = [];
 
 export function useFocusScope(ref: RefObject<HTMLElement>, o: { onEscape?: () => void; trap?: boolean; menu?: boolean; items?: "menuitem" | "option"; autofocus?: boolean; first?: string | readonly string[]; restore?: boolean } = {}) {
+  const row = `[role="${o.items ?? "menuitem"}"]:not(:disabled)`;
+  // Focus moves in and, at the end, back to where it was, after paint (a passive effect), as it always has.
   useEffect(() => {
     const el = ref.current;
-    const me = {};
-    if (o.onEscape) escapeScopes.push(me);
     const prev = document.activeElement as HTMLElement | null;
-    const row = `[role="${o.items ?? "menuitem"}"]:not(:disabled)`;
     if (el && o.autofocus !== false && !el.contains(document.activeElement)) {
       const wanted = typeof o.first === "string" ? [o.first] : o.first ?? [];
       const first = wanted.reduce<HTMLElement | null>((hit, s) => hit ?? el.querySelector<HTMLElement>(s), null) ?? el.querySelector<HTMLElement>(o.menu ? row : `[autofocus],input,textarea,select,${FOCUSABLE}`);
       (first ?? el).focus({ preventScroll: true });
     }
+    return () => { if (o.restore !== false && prev && document.contains(prev)) prev.focus({ preventScroll: true }); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  // Keys are heard from the commit that puts the scope on screen (a layout effect). Listening only after the next frame
+  // dropped an Escape pressed as soon as the overlay showed: nobody answered it and the overlay stayed open.
+  useLayoutEffect(() => {
+    const el = ref.current;
+    const me = {};
+    if (o.onEscape) escapeScopes.push(me);
     const typeahead = o.menu ? createTypeahead() : null;
     const onKey = (e: KeyboardEvent) => {
       if (!el) return;
@@ -658,7 +666,6 @@ export function useFocusScope(ref: RefObject<HTMLElement>, o: { onEscape?: () =>
       document.removeEventListener("keydown", onKey, true);
       const at = escapeScopes.indexOf(me);
       if (at >= 0) escapeScopes.splice(at, 1);
-      if (o.restore !== false && prev && document.contains(prev)) prev.focus({ preventScroll: true });
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);

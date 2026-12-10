@@ -81,6 +81,14 @@ describe("unpinning from the row's menu", () => {
     expect(actionsSent()).toEqual(["unpin", "undoPlace"]);
   });
 
+  it("Undo sends nothing once Gravity was switched off after the toast came up", async () => {
+    await runRowAction(bulk(), "unpin");
+    labGravity.value = false;
+    must(state.toasts[0]).o.onAction?.();
+    await flush();
+    expect(actionsSent()).toEqual(["unpin"]);
+  });
+
   it("names the place it swapped away from for Pin this page instead", async () => {
     await runRowAction(away(), "rehome");
     expect(must(state.toasts[0]).text).toBe("This page is the place now, not “Bulk API”.");

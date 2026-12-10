@@ -67,6 +67,18 @@ export const isGlideAct = (v: unknown): v is GlideAct => typeof v === "string" &
 // pressed one of the band's ways back (F6, a tap of Alt): `shell.busy {act}`. The kind only, never a key, a character, a
 // position or anything on the page. With the lab off a frame has no such listener and nothing is sent.
 
+// A note the shell shows for a few seconds and takes away "on Escape or any press elsewhere" (Copy as call's ring on a
+// control, ui/shell frame/PastedHand.tsx). With the keyboard or the pointer in an app's frame neither reaches the shell's
+// window, so while such a note is up the shell adds `dismiss: true` to `shell.chords`, and only then does a frame's runtime
+// listen (sdk/js/src/shellKeys.ts `installDismissWatch`) and say `shell.dismiss {by}`: that Escape was pressed there, or that
+// the page was pressed. The kind only, never a position, a target or any other key, and the frame keeps the event: nothing
+// is prevented or stopped. With no such note up a frame has no such listener and nothing is sent.
+
+/** What a frame says as `shell.dismiss`: Escape pressed there, or a pointer press on its page. */
+export const DISMISS_BYS = ["escape", "press"] as const;
+export type DismissBy = (typeof DISMISS_BYS)[number];
+export const isDismissBy = (v: unknown): v is DismissBy => typeof v === "string" && (DISMISS_BYS as readonly string[]).includes(v);
+
 /** What a frame says as `shell.busy`: typing, reading (the wheel, a finger, paging keys), or one of the band's ways back pressed there. */
 export const CHROME_ACTS = ["type", "read", "f6", "alt"] as const;
 export type ChromeAct = (typeof CHROME_ACTS)[number];

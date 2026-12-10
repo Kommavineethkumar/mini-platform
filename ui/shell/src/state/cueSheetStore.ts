@@ -58,13 +58,39 @@ const local = (): Storage | undefined => { try { return typeof localStorage === 
 const readBook = (ws: string): Book => { try { return parseBook(local()?.getItem(bookKey(ws)) ?? null); } catch { return {}; } };
 
 let loadedWs = activeWorkspaceId.peek();
-/** The active workspace's sheets, by room id. */
-export const cueBook = signal<Book>(readBook(loadedWs));
+/** Whether `cueBook` holds what is stored for `loadedWs`. Nothing is read from this device until the lab is on. */
+let loaded = false;
+/** The active workspace's sheets, by room id. Empty until the lab is on (wireCueSheet reads it then). */
+export const cueBook = signal<Book>({});
 
-function writeBook(b: Book) {
-  try { local()?.setItem(bookKey(loadedWs), JSON.stringify(b)); } catch { /* private mode or full: kept for this session */ }
+function load(ws: string) {
+  loadedWs = ws;
+  loaded = true;
+  cueBook.value = readBook(ws);
 }
-if (typeof window !== "undefined") window.addEventListener("storage", (e) => { if (e.key === bookKey(loadedWs)) cueBook.value = readBook(loadedWs); });
+
+/** Said once per window: a sheet that could not be stored is only here until the window closes. */
+let saidUnsaved = false;
+function writeBook(b: Book) {
+  try {
+    local()?.setItem(bookKey(loadedWs), JSON.stringify(b));
+    saidUnsaved = false;
+  } catch {
+    // Private mode or full: the sheet stays for this window, and the person is told it was not kept.
+    if (saidUnsaved) return;
+    saidUnsaved = true;
+    toast("The cue sheet could not be saved on this device. It stays here until you close this window.", { icon: "warn" });
+  }
+}
+
+/** Another window changed the sheets. Listened for only while the lab is on. */
+const onStorage = (e: StorageEvent) => { if (e.key === bookKey(loadedWs)) cueBook.value = readBook(loadedWs); };
+let listening = false;
+function listen(on: boolean) {
+  if (on === listening || typeof window === "undefined") return;
+  listening = on;
+  if (on) window.addEventListener("storage", onStorage); else window.removeEventListener("storage", onStorage);
+}
 
 // ---------------------------------------------------------------- signals
 
@@ -78,8 +104,8 @@ export const cueAhead = signal<number | null>(null);
 export const cueSelected = signal<string | null>(null);
 /** The cue whose minutes the Agent is drafting, while it does. */
 export const cueDrafting = signal<string | null>(null);
-/** What the last draft from the Agent came to, when it came to nothing ("The Agent gave no lines."). */
-export const cueDraftNote = signal<string | null>(null);
+/** What the last draft from the Agent came to, and the cue it was asked for: said under that cue only. */
+export const cueDraftNote = signal<{ cue: string; text: string } | null>(null);
 
 /** The room this window is in, when the lab is on and Mini is not locked. Sheets belong to rooms. */
 export const cueRoom = computed(() => (labCueSheet.value && !lockedNow.value ? currentRoom.value : null));
@@ -94,6 +120,7 @@ export const cueShown = computed<Cue | null>(() => {
 });
 
 function commit(roomId: string, next: Sheet | null) {
+  if (!loaded) load(loadedWs); // never write over stored sheets that were not read yet
   const cur = cueBook.peek();
   if (next === (cur[roomId] ?? null)) return;
   const b: Book = { ...cur };
@@ -354,13 +381,17 @@ export async function draftWithAgent(id: string): Promise<boolean> {
   const s = cueSheet.peek();
   const c = s?.cues.find((x) => x.id === id);
   if (!room || !s || !c || cueDrafting.peek()) return false;
-  if (!agentReady()) { cueDraftNote.value = "The Agent app is not installed, so there is nobody to draft minutes."; return false; }
+  if (!agentReady()) { cueDraftNote.value = { cue: id, text: "The Agent app is not installed, so there is nobody to draft minutes." }; return false; }
+  const ws = loadedWs;
   cueDrafting.value = id;
   cueDraftNote.value = null;
-  const say = (t: string) => { cueDraftNote.value = t; announce(t); };
+  // Still this workspace, the lab still on and Mini unlocked: otherwise the answer is dropped, unsaid and unkept.
+  const still = () => labCueSheet.peek() && !lockedNow.peek() && loaded && loadedWs === ws;
+  const say = (t: string) => { if (!still()) return; cueDraftNote.value = { cue: id, text: t }; announce(t); };
   try {
     const call = deps.invoke({ action: AGENT_ASK, input: { prompt: draftPrompt(s, c, numberOf(s, c), s.minutes), mode: "read", interactionMode: "review", dryRun: true } });
     const r = await Promise.race([call, afterMs(call, deps.timeoutMs)]);
+    if (!still()) return false;
     if (r === "timeout") { say("The Agent is taking too long. Try again, or write the minutes yourself."); return false; }
     if (r.status === "pending") { say("The Agent is waiting for your approval in Requests."); return false; }
     if (r.status !== "ok") { say(r.error?.message ?? "The Agent could not draft minutes."); return false; }
@@ -384,21 +415,37 @@ export async function draftWithAgent(id: string): Promise<boolean> {
 // ---------------------------------------------------------------- wiring
 
 let wired = false;
+let wiredRoom: string | null = null;
 let stops: (() => void)[] = [];
 /** Follow the workspace (its sheets) and the lab (off or locked closes the panel and the scrub). Idempotent. */
 export function wireCueSheet(): void {
   if (wired) return;
   wired = true;
   stops = [
+    // Off: nothing is read from this device and nothing listens. The stored sheets stay where they are, for when it is on again.
     effect(() => {
       const ws = activeWorkspaceId.value;
-      if (ws === loadedWs) return;
-      loadedWs = ws;
-      batch(() => { cueBook.value = readBook(ws); cueScrub.value = null; cueAhead.value = null; cueSelected.value = null; });
+      const on = labCueSheet.value;
+      listen(on);
+      if (!on) {
+        loaded = false;
+        batch(() => { cueDraftNote.value = null; cueSelected.value = null; cueAhead.value = null; });
+        return;
+      }
+      if (loaded && ws === loadedWs) return;
+      batch(() => { load(ws); cueScrub.value = null; cueAhead.value = null; cueSelected.value = null; cueDraftNote.value = null; });
     }),
+    // The panel, the scrub and the picked cue belong to one room: leaving it (or the lab off, or a lock) lets go of them.
     effect(() => {
-      if (cueRoom.value) return;
-      batch(() => { cueOpen.value = false; cueScrub.value = null; cueAhead.value = null; });
+      const id = cueRoom.value?.id ?? null;
+      if (id === wiredRoom) return;
+      wiredRoom = id;
+      batch(() => { if (!id) cueOpen.value = false; cueScrub.value = null; cueAhead.value = null; cueSelected.value = null; });
+    }),
+    // A stop that is no longer there (another window began a new meeting) is not shown: back to live.
+    effect(() => {
+      const k = cueScrub.value;
+      if (k !== null && !cueSheet.value?.stops[k]) cueScrub.value = null;
     }),
   ];
 }
@@ -408,10 +455,12 @@ export function __resetCueSheetForTests(ws = activeWorkspaceId.peek()): void {
   for (const s of stops) s();
   stops = [];
   wired = false;
-  loadedWs = ws;
+  wiredRoom = null;
+  listen(false);
+  saidUnsaved = false;
   deps = realDeps;
   batch(() => {
-    cueBook.value = readBook(ws);
+    load(ws);
     cueOpen.value = false;
     cueScrub.value = null;
     cueAhead.value = null;

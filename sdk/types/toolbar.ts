@@ -28,6 +28,8 @@ export interface ToolbarItem {
   /** A small dot on the button: something is in progress (`busy`) or unseen (`new`). */
   dot?: "busy" | "new";
   live?: boolean;
+  /** An empty place rather than a thing: the button is drawn with a dashed outline (the Browser's extension-shaped hole, until it is filled). */
+  hollow?: boolean;
   shortcut?: string;
 }
 
@@ -164,6 +166,7 @@ function parseItem(raw: unknown): ToolbarItem | null {
   if (r.disabled === true) it.disabled = true;
   if (r.dot === "busy" || r.dot === "new") it.dot = r.dot;
   if (r.live === false) it.live = false;
+  if (r.hollow === true) it.hollow = true;
   const sc = str(r.shortcut, 24); if (sc) it.shortcut = sc;
   return it;
 }
