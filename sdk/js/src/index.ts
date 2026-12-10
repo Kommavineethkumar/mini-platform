@@ -16,7 +16,7 @@ export { PACK_FIELDS, PACK_TOKENS_MAX, PROTOCOL, TEXT_SCALE_MAX, TEXT_SCALE_MIN,
 export type { PackField } from "./protocol";
 export type { Envelope, InitInfo, Theme } from "./protocol";
 export type { Kv, Fs, FsEntry, FsStat, NetInit, NetResponse, ModelChunk, ModelRequest, ModelMessage, VaultItemMeta, ActivityQuery, Notify, ToastOptions } from "./caps";
-export type { PtyApi, PtyConnection, PtySession, PtySnapshot, PtySpawnOptions } from "./pty";
+export type { PtyApi, PtyConnection, PtyProgramStatus, PtySession, PtySnapshot, PtySpawnOptions } from "./pty";
 export type { Git } from "./git";
 export { makeGit } from "./git";
 export { makeCondense, CONDENSE_CACHE, type MiniCondense } from "./condense";
