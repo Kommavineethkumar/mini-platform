@@ -15,6 +15,7 @@ import { isSiteKey, type SiteLayoutFromBrowser } from "./layoutEditSites";
 import { parseSurfaceMessage, type SurfaceMessage } from "@mini/types/oneSurface";
 import { parseSeamChanged, parseSeamCrossed, parseSeamLifted, type SeamCrossedKind, type SeamCrossedVia, type SeamLiftedVia, type SeamPlace } from "@mini/types/seam";
 import { parsePointPartMessage, parsePointPartsMessage, parseShellKeyPoint, type PointPartMessage, type PointPartsMessage, type ShellKeyPoint } from "@mini/types/pointParts";
+import { parseBarPreviewShown, type BarPreviewShownMessage } from "@mini/types/barPreview";
 import { parseHandDoneMessage, parseHandTargetMessage, type HandDoneMessage, type HandTargetMessage } from "@mini/types/remoteHand";
 import { parseInkStroke, type InkStrokeMessage } from "@mini/types/ink";
 import { parseTailAt, type TailAtMessage } from "@mini/types/tail";
@@ -51,6 +52,8 @@ export type AppMessage =
   | { type: "shell.glide"; act: GlideAct }
   // Escape pressed in the frame, or its page pressed, while the shell asked (`shell.chords {dismiss: true}`): the kind only.
   | { type: "shell.dismiss"; by: DismissBy }
+  // Copy as call (labs.copycall): the Dashboard says the show-calls chord or Escape was pressed in its frame (frame/callAgent.ts).
+  | { type: "calls.show"; show: boolean }
   // Chrome on demand (labs.chromeond): typing or reading in the frame, or a way back to the band pressed there; the kind only (@mini/types/shellKeys).
   | { type: "shell.busy"; act: ChromeAct }
   /** Circle it (labs.circleit): part of a pen stroke in the frame, points in its viewport only (`@mini/types/ink`, CONTRACT § 5 "Ink"). */
@@ -71,6 +74,8 @@ export type AppMessage =
   | PointPartMessage
   /** Change it by pointing, keyboard reach: every named part on screen, answering the shell's `point.list` (CONTRACT § 5). */
   | PointPartsMessage
+  /** The bar knows the pane: whether the app drew the dry run the shell asked for (`@mini/types/barPreview`, CONTRACT § 5). */
+  | BarPreviewShownMessage
   /** Phone as a remote hand (labs): what a remote click would reach, answering the shell's `hand.at` (`@mini/types/remoteHand`, CONTRACT § 5). */
   | HandTargetMessage
   /** Phone as a remote hand (labs): what the frame's press did, answering the shell's `hand.press`. */
@@ -267,6 +272,8 @@ export function parseAppMessage(ev: RawEvent, expectedSource: unknown, hostOrigi
       return isGlideAct(d.act) ? { type: "shell.glide", act: d.act } : null;
     case "shell.dismiss":
       return isDismissBy(d.by) ? { type: "shell.dismiss", by: d.by } : null;
+    case "calls.show":
+      return typeof d.show === "boolean" ? { type: "calls.show", show: d.show } : null;
     case "shell.busy":
       return isChromeAct(d.act) ? { type: "shell.busy", act: d.act } : null;
     case "ink.stroke": // Circle it (labs): a pen stroke's points, checked here, read only with the lab on (state/circleitStore.ts)
@@ -295,6 +302,8 @@ export function parseAppMessage(ev: RawEvent, expectedSource: unknown, hostOrigi
       return parsePointPartMessage(d);
     case "point.parts": // every named part on screen, answering `point.list`, for Tab and the arrows while pointing
       return parsePointPartsMessage(d);
+    case "bar.preview.shown": // the bar knows the pane: the app drew (or did not draw) the dry run the bar asked for; only shown
+      return parseBarPreviewShown(d);
     case "hand.target": // Phone as a remote hand (labs): what is at the point the shell asked about; the shell decides on it
       return parseHandTargetMessage(d);
     case "hand.done": // Phone as a remote hand (labs): what the press the shell let go did

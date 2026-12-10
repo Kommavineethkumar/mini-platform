@@ -143,6 +143,8 @@ export interface RoomPassInput {
   /** Round twenty-eight: where in the room it lands (`landingSpots`), and that spot's words for the notice. Absent: as before. */
   spot?: Spot;
   where?: string;
+  /** Round thirty: where the pane was being read (`view.position`), so it opens there. Absent: at its top, as before. */
+  reading?: unknown;
 }
 
 /** The app's name, for "Copy of Queue notes is still in Notes." */
@@ -285,6 +287,7 @@ export function passToRoom(i: RoomPassInput, now = Date.now()): { ok: true; pass
     mode: i.mode, holder: roomHolder(target), canEdit: i.canEdit, until: i.until, keepCopy: i.keepCopy, params: copy ? copy.params : item.params,
     ...(kept ? { keptAs: { title: kept.title, params: kept.params } } : {}),
     place: placed.place, from: cur ? { name: cur.name, ...(key ? { roomId: cur.id, key } : {}) } : { name: LOOSE_NAME },
+    ...(i.reading !== undefined ? { reading: i.reading } : {}),
   }, now);
   if (!r.ok) return fail(r.message);
   updateRoom(target.id, () => placed.room);
@@ -778,7 +781,7 @@ export function looseWindows(peers: readonly RuntimePeer[] = peerWindows.peek())
   });
 }
 
-export interface WindowPassInput { itemId: string; title: string; windowId: string; mode?: PassMode; canEdit?: boolean; until?: number; keepCopy?: boolean; copy?: CopyOf; kept?: CopyOf }
+export interface WindowPassInput { itemId: string; title: string; windowId: string; mode?: PassMode; canEdit?: boolean; until?: number; keepCopy?: boolean; copy?: CopyOf; kept?: CopyOf; reading?: unknown }
 export type WindowLendInput = Omit<WindowPassInput, "mode" | "keepCopy" | "copy" | "kept">;
 
 /** The checks of a pass to a window. Changes nothing. */
@@ -823,6 +826,7 @@ export function passToWindow(i: WindowPassInput, now = Date.now()): { ok: true; 
     ...(kept ? { keptAs: { title: kept.title, params: kept.params } } : {}),
     window: { windowId: peer.windowId, appId: item.appId, viewId: item.viewId, ...(tab ? { tab } : {}), from: selfWindowId(), ...(myTab ? { fromTab: myTab } : {}) },
     from: cur ? { name: cur.name, ...(key ? { roomId: cur.id, key } : {}) } : { name: LOOSE_NAME },
+    ...(i.reading !== undefined ? { reading: i.reading } : {}),
   }, now);
   if (!r.ok) return fail(r.message);
   const what = r.pass.pane.title;
@@ -842,6 +846,15 @@ export function passToWindow(i: WindowPassInput, now = Date.now()): { ok: true; 
   } else toast(`Giving ${what} to ${name}. It leaves here once that window opens it.`, { private: true, icon: "users" });
   reconcilePaper(now);
   return { ok: true, pass: r.pass };
+}
+
+/**
+ * Round thirty: the pass this window shows as view item `itemId` (a pane passed into the room it is in, or to this window), or
+ * undefined. A give handed back (`:back`) is not a pass shown here.
+ */
+export function shownPass(itemId: string): string | undefined {
+  for (const [hid, id] of held) if (id === itemId && !hid.endsWith(":back")) return hid;
+  return undefined;
 }
 
 /** Lend a pane on screen to another window that is in no room (`passToWindow` with a lend). */

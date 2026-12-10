@@ -754,6 +754,9 @@ export type BridgeMessage =
   | { mini: 1; type: "shell.chords"; glide: boolean; dismiss?: boolean }
   // Escape pressed in this frame, or its page pressed, while the shell asked (`shell.chords {dismiss: true}`): the kind only.
   | { mini: 1; type: "shell.dismiss"; by: DismissBy }
+  // Copy as call (labs.copycall), the Dashboard → shell: the show-calls chord or Escape pressed with the keyboard in its frame, so
+  // the window's one show-calls toggle follows (`show` is the state asked for). Read from the Dashboard only, with the lab on.
+  | { mini: 1; type: "calls.show"; show: boolean }
   // The Glide chord (./shellKeys `isGlideChord`) while this frame had keyboard focus: a Tab, a Shift+Tab, or Control let go.
   | { mini: 1; type: "shell.glide"; act: GlideAct }
   // Shell → app: Chrome on demand (the lab `labs.chromeond`) wants to hear when the person types or reads in this frame;
@@ -872,6 +875,12 @@ export type BridgeMessage =
   | { mini: 1; type: "hand.target"; seq: number; target: HandTarget | null }
   | { mini: 1; type: "hand.done"; seq: number; done: boolean; act?: "click" | "caret" | "none"; why?: "none" | "changed" | "refused"; say?: string }
   | { mini: 1; type: "point.parts"; seq: number; parts: { id: string; label: string; section: "settings" | "widgets" | "surfaces" | "updates" | "granted" | "data"; row?: string; rect: { x: number; y: number; w: number; h: number } }[] }
+  // The bar knows the pane, a dry run in the pane (labs `bar`; `./barPreview`, CONTRACT § 5 "A dry run in the pane"): shell → app
+  // `bar.preview` asks the frame to draw what one of its own actions would do with the input typed so far, `bar.preview.end` takes it
+  // away; app → shell `bar.preview.shown` says whether it drew it. Nothing is stored, sent or changed for it. Optional both ways.
+  | { mini: 1; type: "bar.preview"; seq: number; action: string; input: Record<string, string | number | boolean> }
+  | { mini: 1; type: "bar.preview.end"; seq: number }
+  | { mini: 1; type: "bar.preview.shown"; seq: number; shown: boolean; label?: string }
   // App → shell: Liquid Glass, the app's `data-glass` elements in its viewport's CSS pixels (`mini.glass.track`, CONTRACT § 5). At most 32;
   // ids `[A-Za-z0-9][A-Za-z0-9._-]{0,47}`, unique; `depth` the drop shadow, an integer 0..=2 (absent: 1); `group` an id of
   // the same pattern, panels sharing it blend natively (per app). List order is draw order. The shell answers nothing.

@@ -26,8 +26,13 @@
 // Copy does. The holder gets the pane as it was; the giver's pane shows the duplicate (`keptAs` names it). That kept duplicate is
 // the giver's own pane again, so it can be passed on; a kept copy that opens the same item cannot.
 //
+// Round thirty, still on this device: where the pane was being read goes with it (`reading`, fractions of how far its main
+// scroller can move; @mini/types/viewPosition). The first time a window shows the passed pane it opens there
+// (frame/paperPosition.ts). Only that position crosses, and only when the person left "Open it where I am reading" on.
+//
 // Everything above the "store" line is pure and tested in passingPaper.test.ts.
 import { computed, signal } from "@preact/signals";
+import { parseReadingSpot, type ReadingSpot } from "@mini/types/viewPosition";
 
 export type PassMode = "lend" | "give" | "copy";
 export const PASS_MODES: readonly PassMode[] = ["lend", "give", "copy"];
@@ -111,6 +116,8 @@ export interface PanePass {
   /** Give only: when the holder gave it back on an ask, and where in the room it came from it went. */
   givenBackAt?: number;
   back?: PanePlace;
+  /** On this device only: where the pane was being read when it crossed, so it opens there. Absent: it opens at its top. */
+  reading?: ReadingSpot;
 }
 
 export type EndReason = "ended" | "expired" | "returned" | "undone";
@@ -223,6 +230,8 @@ export interface PassInput {
   from?: PaneFrom;
   /** On this device: the window it goes to (a give's or a copy's view as it is now goes with it, from `params`). */
   window?: WindowPlace;
+  /** On this device: where the pane was being read (`view.position`'s answer). Kept only for a pass to a room or a window. */
+  reading?: unknown;
 }
 
 export type PassResult = { ok: true; state: PaperState; pass: PanePass } | { ok: false; state: PaperState; message: string };
@@ -291,6 +300,8 @@ export function passPane(s: PaperState, input: PassInput, now: number, newId: ()
   if (place) pass.place = place;
   if (from) pass.from = from;
   if (win) pass.window = win;
+  const reading = pass.place || pass.window ? parseReadingSpot(input.reading) : null;
+  if (reading) pass.reading = reading;
   const entry: CrossedEntry = { id: newId(), passId: pass.id, what: title, to: pass.holder.name, mode: pass.mode, canEdit: pass.canEdit, at: now };
   return { ok: true, pass, state: capped({ passes: [...s.passes, pass], log: [entry, ...s.log] }, now) };
 }
@@ -545,6 +556,8 @@ function readPass(v: unknown): PanePass | null {
     const sn = o.snapshot as Record<string, unknown>;
     p.snapshot = snapshotOf(typeof sn.title === "string" ? clip(sn.title) : p.pane.title, sn.params, num(sn.at) ? sn.at : p.at);
   }
+  const reading = p.place || p.window ? parseReadingSpot(o.reading) : null;
+  if (reading) p.reading = reading;
   return p;
 }
 
