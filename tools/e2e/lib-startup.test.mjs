@@ -138,3 +138,51 @@ createServer((req, res) => {
     }
   }
 });
+
+test("closing a slow Mini fixture waits for shutdown before removing its profile", { skip: process.platform === "win32", timeout: 12000 }, async () => {
+  const root = await mkdtemp(join(tmpdir(), "mini-runner-close-test-"));
+  const originalTmp = process.env.TMPDIR;
+  const originalShots = process.env.MINI_SHOTS;
+  let host;
+  try {
+    process.env.TMPDIR = root;
+    process.env.MINI_SHOTS = join(root, "shots");
+    const { startRealHost } = await import("./lib.mjs");
+    const fixture = join(root, "slow-close.mjs");
+    const marker = join(root, "stopped");
+    await writeFile(fixture, `#!/usr/bin/env node
+import { existsSync, writeFileSync } from "node:fs";
+import { createServer } from "node:http";
+import { join } from "node:path";
+const arg = (name) => process.argv[process.argv.indexOf(name) + 1];
+let stopping = false;
+const server = createServer((req, res) => {
+  res.setHeader("content-type", "application/json");
+  res.end(JSON.stringify({ id: "workspace", token: "fixture" }));
+});
+process.on("SIGTERM", () => {
+  if (stopping) return;
+  stopping = true;
+  setTimeout(() => {
+    writeFileSync(${JSON.stringify(marker)}, String(existsSync(join(arg("--profile"), "retained"))));
+    server.close();
+  }, 3400);
+});
+server.listen(Number(arg("--port")), "127.0.0.1", () => console.log("Mini host running"));
+`, { mode: 0o700 });
+    host = await startRealHost(fixture, root);
+    const profile = join(host.workspace, "..", "profile");
+    await writeFile(join(profile, "retained"), "fixture");
+    await host.close();
+    await host.stop();
+    assert.equal(await readFile(marker, "utf8"), "true");
+    await assert.rejects(readdir(profile), { code: "ENOENT" });
+  } finally {
+    try { if (host) { await host.stop(); await host.close(); } }
+    finally {
+      if (originalTmp === undefined) delete process.env.TMPDIR; else process.env.TMPDIR = originalTmp;
+      if (originalShots === undefined) delete process.env.MINI_SHOTS; else process.env.MINI_SHOTS = originalShots;
+      await rm(root, { recursive: true, force: true });
+    }
+  }
+});
