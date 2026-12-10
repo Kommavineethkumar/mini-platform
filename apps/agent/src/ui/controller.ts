@@ -42,6 +42,7 @@ import { splitFiles } from "../core/files";
 import type { ChatForget } from "../core/memory/engine";
 import { lazyMemoryEngine, type LazyMemoryEngine } from "../core/memory/lazy";
 import { HALLWAY_REFUSAL, isHallway, roomFields, roomFromShell, roomOfContext, writeRoom, type RoomTag } from "../core/memory/rooms";
+import { noteCustomsLab } from "../core/customs-lab";
 import { MAX_DETAIL, MAX_TEXT } from "../core/memory/limits";
 import { admittedFrom, bringKeptAcross, movedTotal, movedWords, sendBack, undoSendBack, type Moved } from "../core/customs-results";
 import { MAX_CUSTOMS_NOTE, type CustomsStop, cleanCustomsNote, cleanStop, crossingAskedText, crossingDoneText, crossingQuestion, crossingRefusedText } from "../core/memory/customs";
@@ -75,6 +76,8 @@ import type { Address, GitDiff, GitStatus } from "@mini/types";
 import { reviewRequest } from "./askBridge";
 import { readOnDisk, worldAt, type DiskRead, type WorldAt, type WorldCache, type WorldCut } from "../core/replay-world";
 import { checkTakeBack, stepTakeBackScope, takeBackStep, undoTakeBack, type StepTakeBack } from "../core/replay-step";
+import { runInverse, stepInverseScope, wayBack, type InverseOutcome, type StepInverse, type StepInverseScope } from "../core/replay-inverse";
+import type { UndoHint } from "../core/undo-hint";
 import type { ReapplyResult } from "../core/replay";
 import { forgetRewind, parseReplayLaunch, previewReplay, replayLocked, replayOn, replayStepIn, rewindToMessage, undoRewind, type ReplayHost, type ReplayPreview, type RewindChoice, type RewindOutcome, type UndoOutcome } from "./replayModel";
 import type { ChangeScope } from "./changes";
@@ -433,6 +436,14 @@ export class Controller {
       if (!this.anyRunning()) this.set({ mode: readSettings(v).mode });
       if (readSettings(v).fallbackModel !== this.state.fallbackModel) this.set({ fallbackModel: readSettings(v).fallbackModel });
     });
+    // Customs (labs), round twenty-six: the shell tells this frame a Room or the hallway exactly while the lab is on. Record
+    // that in the Agent's own storage, so a run no Agent window starts (a schedule, a bot, another app's ask) keeps to the
+    // hallway while the lab is on (core/customs-lab.ts). Only the shell's `room` message sets it, never an action's input.
+    const labHeard = (raw: unknown) => { void noteCustomsLab(platform.store, !!roomFromShell(raw)).catch(() => undefined); };
+    try {
+      labHeard((mini as { room?: unknown }).room);
+      mini.on("room", labHeard);
+    } catch { /* an older SDK, or outside the shell */ }
   }
 
   /** What each new run starts with: the composer's choices (clamped/pinned by Bot Studio settings on a bot chat) and the app's settings. */
@@ -4413,6 +4424,37 @@ export class Controller {
   async replayUndoStep(conv: Conversation, scope: StepTakeBack, changed: readonly string[]): Promise<ReapplyResult> {
     if (replayLocked(this.state) || this.state.conv?.id !== conv.id) return { changed: [], skipped: [], errors: ["Wait for the run to finish first."] };
     return undoTakeBack(this.platform, conv, scope, changed);
+  }
+
+  /**
+   * Replay's take-back for a step with no kept file copy, checked first: the app's own way back that its answer named,
+   * looked up in the catalog (same app, nothing that sends data out). Reads only.
+   */
+  async replayInverseCheck(conv: Conversation, stepId: string): Promise<StepInverseScope> {
+    if (!this.replayEnabled()) return { ok: false, reason: "Replay is off." };
+    return stepInverseScope(this.platform, conv, this.state.runs, stepId);
+  }
+
+  /**
+   * Take one step back through its app, on the person's press: the scope is checked again against the open chat, then
+   * the app's own action runs once. The chat and every other step stay as they are.
+   */
+  async replayInverseRun(conv: Conversation, stepId: string): Promise<{ ok: true; scope: StepInverse; outcome: InverseOutcome } | { ok: false; reason: string }> {
+    if (!this.replayEnabled()) return { ok: false, reason: "Replay is off." };
+    if (this.state.conv?.id !== conv.id) return { ok: false, reason: "Open this chat first." };
+    if (replayLocked(this.state)) return { ok: false, reason: "Wait for the run to finish first." };
+    const r = await stepInverseScope(this.platform, this.state.conv, this.state.runs, stepId);
+    if (!r.ok) return r;
+    return { ok: true, scope: r.scope, outcome: await runInverse(this.platform, this.state.conv, r.scope, r.scope.hint, "take-back") };
+  }
+
+  /** Undo a take-back through the app: its own way back from the take-back (`again`), run once on the person's press. */
+  async replayInverseUndo(conv: Conversation, scope: StepInverse, again: UndoHint): Promise<InverseOutcome> {
+    if (!this.replayEnabled()) return { status: "refused", reason: "Replay is off." };
+    if (replayLocked(this.state) || this.state.conv?.id !== conv.id) return { status: "refused", reason: "Wait for the run to finish first." };
+    const ok = await wayBack(this.platform, scope.hint.action, again, scope.appName);
+    if (!ok.ok) return { status: "refused", reason: ok.reason };
+    return runInverse(this.platform, conv, scope, again, "undo");
   }
 
   /**

@@ -43,6 +43,7 @@ import { BOT_LIMITS, checkBotBound, isBotPersona, isBotScope, isBotTriggerKind, 
 import { HeadlessControl, remoteSteers, withRemoteSteer, withoutRemoteSteers, type RemoteCommand } from "./core/control";
 import { RunGuard, stricterMode } from "./core/guard";
 import { botStateKey, clearBotState, errMessage, InitialAdmissionError, keptClaimOf, readBotState, runTurn, type BotClaimThrown, type TurnResult } from "./core/loop";
+import { backgroundRoom, backgroundRoomFields } from "./core/customs-lab";
 import { MemoryEngine, files as memoryFiles, forget, recall, remember, roomFields, roomOfContext, toolsRead, type Caller, type FilesInput, type MemoryContext, type RecallInput, type RememberInput, type Who } from "./core/memory";
 import { OWN_TOOLS } from "./core/tools";
 import { resolveRole, roleFromBot } from "./core/roles";
@@ -426,7 +427,7 @@ async function caller(ctx: WorkerCtx): Promise<{ engine: MemoryEngine; c: Caller
     ...(tools?.length ? { tools } : {}),
   };
   if (conv?.memoryOff) throw invalid("Memory is off for this chat.");
-  const mctx: MemoryContext = { workspace: ctx.context?.workspace, org: ctx.context?.org, project: conv?.projectId ?? ctx.context?.project, chatId: run?.conversationId, projectName: conv?.project, ...roomFields(roomOfContext(run?.context)) };
+  const mctx: MemoryContext = { workspace: ctx.context?.workspace, org: ctx.context?.org, project: conv?.projectId ?? ctx.context?.project, chatId: run?.conversationId, projectName: conv?.project, ...roomFields(roomOfContext(run?.context) ?? await backgroundRoom(platform.store)) };
   // Where the person's day ends, for the daily digests: the zone their device last reported, else this runtime's.
   const deviceTz = await store.kv.get<number>(DEVICE_TZ_KEY).catch(() => undefined);
   const tz = typeof deviceTz === "number" ? deviceTz : -new Date().getTimezoneOffset();
@@ -600,7 +601,8 @@ async function askTurn(ctx: WorkerCtx, input: AskInput, o: AskInternal, progress
       control,
       cause: o.cause,
       memoryConfig: cfg.memoryConfig,
-      context: { workspace: ctx.context?.workspace, project: ctx.context?.project, org: ctx.context?.org },
+      // Customs (labs), round twenty-six: no Agent window started this run, so with the lab on it runs in the hallway.
+      context: { workspace: ctx.context?.workspace, project: ctx.context?.project, org: ctx.context?.org, ...(await backgroundRoomFields(platform.store)) },
       mode: effectiveMode(cfg.mode, input.mode, bot),
       provider,
       model: modelId,
@@ -882,7 +884,7 @@ async function runDelegate(ctx: WorkerCtx, input: DelegateInput): Promise<Delega
       memory: false,
       rememberTasks: false,
       autoCompact: cfg.autoCompact,
-      context: { workspace: ctx.context?.workspace, project: ctx.context?.project },
+      context: { workspace: ctx.context?.workspace, project: ctx.context?.project, ...(await backgroundRoomFields(platform.store)) },
       origin: "worker",
       ...(parentRun ? { parent: { runId: parentRun, stepId: "", guard: new RunGuard(mode) } } : {}),
       ...(roleSpec ? { roleSpec } : {}),
@@ -1522,7 +1524,7 @@ async function headlessBotRun(ctx: WorkerCtx, bot: Conversation, chatId: string,
     signal: ac.signal,
     options: {
       memoryConfig: cfg.memoryConfig,
-      context: { workspace: ctx.context?.workspace, project: ctx.context?.project, org: ctx.context?.org },
+      context: { workspace: ctx.context?.workspace, project: ctx.context?.project, org: ctx.context?.org, ...(await backgroundRoomFields(platform.store)) },
       // every work run is held to Ask, whatever the bot or the settings say (the loop holds its chat to it too)
       mode: stricterMode(effectiveMode(cfg.mode, undefined, bot), "ask"),
       provider,
@@ -2243,7 +2245,7 @@ export default {
       costBudgetUsd: cfg.costBudgetUsd, modelPrices: cfg.modelPrices,
       autoCompact: cfg.autoCompact,
       memoryConfig: cfg.memoryConfig,
-      context: { workspace: ctx.context?.workspace, project: ctx.context?.project, org: ctx.context?.org },
+      context: { workspace: ctx.context?.workspace, project: ctx.context?.project, org: ctx.context?.org, ...(await backgroundRoomFields(platform.store)) },
       origin: "worker",
       ...(fallbackModel ? { fallbackModel } : {}),
     };
