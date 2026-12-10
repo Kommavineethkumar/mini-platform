@@ -260,13 +260,13 @@ Aside: [tasks](https://docs.aside.com/help/tasks), [permissions](https://docs.as
 
 | ID | Feature | Src | Status (evidence) | Cross-platform approach | Size | Deps | Blocked |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| P1 | Palette in window | M+A | done: `ui/shell/src/frame/Palette.tsx` (actions, apps, views, settings, ask agent), launcher `frame/Launcher.tsx` (uncommitted, wired to `state/launcher.ts`) | app | – | – | – |
+| P1 | Palette in window | M+A | done: `ui/shell/src/frame/Palette.tsx` (actions, apps, views, settings, ask agent; a pasted `mini://open?app=…&view=…` link opens that view in the active workspace, `state/openLink.ts`, `frame/palette/linkRow.ts`), launcher `frame/Launcher.tsx` (uncommitted, wired to `state/launcher.ts`) | app | – | – | – |
 | P1h | Global hotkey and floating palette over any app | M | partial: global shortcut layer done (`crates/mini-desktop/src/shortcuts.rs`, `global-hotkey`, X11 test, Wayland portal) and used for Voice; palette is not bound to it (`palette.hotkey` unread) and there is no floating palette | mac/win global shortcut API (`global-hotkey` crate), lin X11 grab, Wayland via portal `GlobalShortcuts` where present | M | – | – |
 | P2 | Launch apps, window management, system actions | M | missing: launcher lists Mini apps only (`state/appList.ts`), no OS apps or window actions | list/launch installed apps per OS; window actions mac/win only | M | P1h | – |
 | P3 | Calculator and unit conversion | M | missing: no calculator | app | S | – | – |
 | P4 | Clipboard history (opt-in, skips concealed items, paste into front app) | M | missing: no clipboard capability | `clipboard` cap (arboard); mac pasteboard type hints, win `ExcludeClipboardContentFromMonitorProcessing` | M | P1h | – |
 | P5 | Quicklinks with `{query}` | M | missing: `palette.quicklinks` unread | app | S | – | – |
-| P6 | Search bookmarks, extensions, open tabs, chats, history | A | partial: actions, apps, views, settings only (`Palette.tsx` `buildItems`) | calls `browser.*.search`, `agent.conversations.list` | S | EX6 | – |
+| P6 | Search bookmarks, extensions, open tabs, chats, history | A | partial: actions, apps, views, settings only (`Palette.tsx` `buildItems`), plus the pasted-link row (`frame/palette/linkRow.ts`) | calls `browser.*.search`, `agent.conversations.list` | S | EX6 | – |
 
 ### 1.5 Terminal, IDE, modes
 

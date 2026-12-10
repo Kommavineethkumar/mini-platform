@@ -1,7 +1,7 @@
 // Review round (Labs): Inspect edits, the frame a pinned comment belongs to, and where comment markers sit.
 import { describe, expect, it } from "vitest";
 import { newThread, validNote, type Thread, type ThreadId, type ThreadView } from "../src/feedback";
-import { buildTree, type Doc, type Shape, type ShapeId } from "../src/model";
+import { buildTree, type Doc, type BoxShape as Shape, type ShapeId } from "../src/model";
 import {
   LABS_REVIEW_ROUND, fieldValue, frameOf, numberPatch, patchOps, pinOf, pinTally, reviewRoundOn, shapeName, shared, textPatch,
   threadsAt, toRadians,

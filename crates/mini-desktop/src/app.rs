@@ -315,6 +315,10 @@ pub(crate) enum Probe {
     ShellEval(String, String, tokio::sync::oneshot::Sender<String>),
     Frames(tokio::sync::oneshot::Sender<Value>),
     Windows(tokio::sync::oneshot::Sender<Value>),
+    /// `(window id, events, answer)`
+    ShellInput(String, Vec<crate::automation::RawEvent>, tokio::sync::oneshot::Sender<Result<(), String>>),
+    /// `(window id, answer)`
+    ShellCapture(String, tokio::sync::oneshot::Sender<Result<String, String>>),
 }
 
 /// Sends native commands to the event loop and waits for the answer.
@@ -385,6 +389,45 @@ impl Ready {
         let (tx, rx) = tokio::sync::oneshot::channel();
         self.proxy.lock().unwrap_or_else(|e| e.into_inner()).send_event(UserEvent::Probe(Probe::Frames(tx))).ok()?;
         tokio::time::timeout(Duration::from_secs(10), rx).await.ok()?.ok()
+    }
+
+    /// Send native input to the shell view of window `window`, as the automation of a native page does: pointer
+    /// positions are CSS pixels of the window's content, and an event lands in whatever is there, an app's frame
+    /// included. The error says why nothing was sent (tests and tools only; macOS for now).
+    pub async fn shell_input(&self, window: &str, events: Vec<crate::automation::RawEvent>) -> Result<(), String> {
+        let (tx, rx) = tokio::sync::oneshot::channel();
+        self.proxy.lock().unwrap_or_else(|e| e.into_inner()).send_event(UserEvent::Probe(Probe::ShellInput(window.to_string(), events, tx)))
+            .map_err(|_| "The window is closing.".to_string())?;
+        tokio::time::timeout(Duration::from_secs(10), rx).await.map_err(|_| "The window did not answer.".to_string())?.map_err(|_| "The window closed before it answered.".to_string())?
+    }
+
+    /// Press and release one key through the OS (macOS: a Quartz event posted to this process), so it takes the route a
+    /// key from the keyboard takes: key equivalents, the menu bar, then whatever has the keyboard. [`Ready::shell_input`]
+    /// routes a key itself and cannot show which of them gets it. The error is `{ reason, message }`: `permission` when
+    /// the OS has not let this process post events, `unsupported` elsewhere (tests and tools only).
+    pub fn os_key(&self, key: &crate::automation::Key, mods: crate::automation::Mods) -> Result<(), Value> {
+        #[cfg(target_os = "macos")]
+        {
+            use crate::auto_mac_ui::OsKeyRefusal;
+            crate::auto_mac_ui::post_os_key(key, mods).map_err(|why| {
+                let reason = if why == OsKeyRefusal::NotPermitted { "permission" } else { "unsupported" };
+                serde_json::json!({ "reason": reason, "message": why.to_string() })
+            })
+        }
+        #[cfg(not(target_os = "macos"))]
+        {
+            let _ = (key, mods);
+            Err(serde_json::json!({ "reason": "unsupported", "message": "Keys can be sent through the OS on macOS only." }))
+        }
+    }
+
+    /// A picture of the shell view of window `window` as it is drawn, app frames included: base64 in
+    /// [`crate::occlusion::SNAPSHOT_FORMAT`] (tests and tools only).
+    pub async fn shell_capture(&self, window: &str) -> Result<String, String> {
+        let (tx, rx) = tokio::sync::oneshot::channel();
+        self.proxy.lock().unwrap_or_else(|e| e.into_inner()).send_event(UserEvent::Probe(Probe::ShellCapture(window.to_string(), tx)))
+            .map_err(|_| "The window is closing.".to_string())?;
+        tokio::time::timeout(Duration::from_secs(20), rx).await.map_err(|_| "The window did not answer.".to_string())?.map_err(|_| "The window closed before it answered.".to_string())?
     }
 
     /// Ask the app to quit (same as closing the window).
@@ -469,8 +512,16 @@ fn run_inner(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnce(R
     let profile = builder.profile_dir.clone();
     // A second launch on a profile Mini already runs on shows that Mini's window and ends here (a launch by the
     // login item just ends: Mini is already running). Anything else goes on and meets the profile lock as before.
+    // A launch the operating system made for a clicked `mini://` link (Linux, Windows) carries the link as an argument:
+    // the running Mini gets the link too, and a first launch keeps it for its own shell (below).
+    let launch_link = crate::second_launch::link_argument(std::env::args());
     if std::fs::metadata(profile.join("runtime.json")).is_ok() {
-        if background::background_flag(std::env::args()) && crate::second_launch::running(&profile) {
+        if let Some(link) = &launch_link {
+            if crate::second_launch::ask_running_to_open_link(&profile, link) {
+                tracing::info!("Mini is already running on this profile; gave it the link to open");
+                return Ok(());
+            }
+        } else if background::background_flag(std::env::args()) && crate::second_launch::running(&profile) {
             tracing::info!("Mini is already running on this profile; nothing to open");
             return Ok(());
         }
@@ -629,7 +680,14 @@ fn run_inner(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnce(R
     // Settings only: the counts are SQLite reads the first window does not need; the watcher sends them at once.
     let initial = if desktop_services { bgrun::startup_snapshot(&bg_handle) } else { bg_handle.snapshot() };
     let icon_possible = facts.lock().unwrap_or_else(|e| e.into_inner()).tray.is_ok();
-    let login_launch = desktop_services && (background::background_flag(std::env::args()) || crate::bgrun::launched_by_login_item(&facts));
+    // A launch for a clicked link is never the login item's: it opens a window, and the link waits in the host until
+    // the shell in that window asks for it (mini_host::links).
+    let login_launch =
+        desktop_services && launch_link.is_none() && (background::background_flag(std::env::args()) || crate::bgrun::launched_by_login_item(&facts));
+    if let Some(link) = &launch_link {
+        bg_handle.open_link(link);
+    }
+    let link_bg = bg_handle.clone();
     let start_hidden = !desktop_services || background::start_hidden(login_launch, &initial.prefs, icon_possible);
 
     // Requests from a shell page: one handler per webview, carrying the identity of the page it was built for
@@ -1246,6 +1304,12 @@ fn run_inner(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnce(R
             Event::UserEvent(UserEvent::Probe(Probe::Frames(tx))) => {
                 let _ = tx.send(native.frames());
             }
+            Event::UserEvent(UserEvent::Probe(Probe::ShellInput(win, events, tx))) => {
+                let _ = tx.send(native.input_shell_in(&win, &events));
+            }
+            Event::UserEvent(UserEvent::Probe(Probe::ShellCapture(win, tx))) => native.capture_shell_in(&win, Box::new(move |r| {
+                let _ = tx.send(r);
+            })),
             Event::UserEvent(UserEvent::Menu(action)) => {
                 let win = native.primary().unwrap_or(MAIN_WINDOW).to_string();
                 match action {
@@ -1385,10 +1449,28 @@ fn run_inner(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnce(R
                 }
             }
             Event::UserEvent(UserEvent::DisplayOptions) => native.display_options_changed(),
-            // macOS: another app, a web page or `open` handed Mini a link (also the one that launched it). Untrusted: only
-            // allow-listed routes are acted on, and each only navigates (`deeplink`).
-            Event::Opened { urls } if desktop_services => {
-                for link in urls.iter().filter_map(|u| crate::deeplink::parse(u.as_str())) {
+            // macOS: another app, a web page or `open` handed Mini a link (also the one that launched it), as an Apple
+            // event. Untrusted. Two readers share this one arm (a second `Event::Opened` arm would never run):
+            // * the allow-listed navigation routes (`deeplink`: `mini://open`, `mini://settings[/<section>]`) are acted on
+            //   here, and each only navigates;
+            // * any other link goes to the host's one door for links from outside (`mini_host::links::arrived`), which
+            //   carries a `mini://open?app=..&view=..` link only when the view it asks for opted in (`outsideLinks` in
+            //   its manifest) and drops everything else: nothing is kept and no window is asked for. A carried link
+            //   waits for the shell (the newest one only), a window is asked for (`OpenRequest`), and the shell's
+            //   parser applies the same rule again with all its others.
+            Event::Opened { urls } => {
+                let mut for_shell = None;
+                let mut routes = Vec::new();
+                for url in &urls {
+                    match crate::deeplink::parse(url.as_str()).filter(|_| desktop_services) {
+                        Some(link) => routes.push(link),
+                        None => for_shell = Some(url),
+                    }
+                }
+                if let Some(url) = for_shell {
+                    link_bg.open_link(url.as_str());
+                }
+                for link in routes {
                     let wait = STARTUP_LINK_GRACE.saturating_sub(started.elapsed());
                     if wait.is_zero() {
                         let _ = proxy.send_event(UserEvent::DeepLink(link));

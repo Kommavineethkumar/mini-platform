@@ -804,6 +804,8 @@ export const api = {
   },
   background: () => req<unknown>("GET", "/api/v1/background"),
   backgroundResume: () => req("POST", "/api/v1/background/resume"),
+  /** The link clicked outside Mini that the host holds for the shell, given once (state/hostLinks.ts). */
+  linksTake: () => req<{ url: string | null }>("POST", "/api/v1/links/take", {}),
   notifications: () => req<unknown>("GET", "/api/v1/notifications"),
   notificationsTest: () => req("POST", "/api/v1/notifications/test"),
   acpRegistrations: () => req<AcpRegistration[]>("GET", "/api/v1/models/acp"),

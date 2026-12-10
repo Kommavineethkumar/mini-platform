@@ -1,0 +1,197 @@
+// Describe a diagram, get it on the board (Labs: `labsDiagram`). The person's words go to the model set in Settings ›
+// Models as one streamed completion (`mini.model.complete`, the `model` capability); the answer is read as Mermaid by
+// the parsers the import dialog uses, shown as counts and warnings, and written only when the person presses Insert
+// or Apply. It is a plain completion with no tools: nothing is run, read or saved on the person's behalf, and no
+// conversation is left behind in the Agent app.
+//
+//   new       a flowchart or mind map from a description, placed mid-view
+//   refine    the selected shapes sent as a flowchart with an instruction; the answer is diffed in (diagramRefine.ts).
+//             A selection that is one mind map, or one branch of one, goes as a mind map and comes back as one (mindRefine.ts)
+//   children  one selected shape: a few ideas, added under it; under a mind-map node they are mind-map children
+//
+// Cancel, Back, closing the dialog, a new ask and leaving the board all abort the request: the connection is dropped
+// and the host stops the provider call. While the answer streams the dialog counts its lines. App.tsx calls
+// `useDiagram` once and draws its overlay; the commands join the menu on their own. Off, or on a board the person can
+// only view, nothing of it shows.
+import type { ComponentChildren } from "preact";
+import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
+import { commands, needsEditable, type CommandContext } from "./commands";
+import { MAX_CHILDREN, MAX_REPLY_TOKENS, acceptDiagram, childrenPrompt, generatePrompt, linesSoFar, readReply, refinePrompt, runAsk, type Ask, type Diagram, type Reply, type ReplyChunk, type Want } from "./diagramAsk";
+import { DiagramPanel, type DiagramMode, type RefinePath } from "./DiagramPanel";
+import { changeWords, childrenGraph, refineBase, refineOps, type RefineBase, type RefineResult } from "./diagramRefine";
+import { canvasTextMeasure } from "./exportImage";
+import type { Graph } from "./graph/types";
+import type { Measure } from "./graph/measure";
+import { TEXT_SIZE } from "./graph/measure";
+import { refusalFor } from "./graphBoard";
+import { mindBase, mindChildrenOps, mindNodeOf, mindRefineOps, mindTarget, type MindBase } from "./mindRefine";
+import { isBox, type DocOp, type ShapeId, type World } from "./model";
+
+export interface DiagramHost {
+  /** The Labs switch. */
+  on: boolean;
+  ready: boolean;
+  readOnly: boolean;
+  selection: readonly ShapeId[];
+  layout: () => World;
+  nextId: () => ShapeId;
+  /** Writes the ops as one undo step. False when nothing was written. */
+  commit: (ops: DocOp[]) => boolean;
+  setSelection: (ids: ShapeId[]) => void;
+  font: () => string | null;
+  say: (text: string, ok: boolean) => void;
+  /** A streamed completion from the person's model (`mini.model.complete`); aborting `signal` drops the request. */
+  complete: (req: { messages: { role: "user"; content: string }[]; maxTokens: number }, opts: { signal: AbortSignal }) => AsyncIterable<ReplyChunk>;
+  /** Put a new diagram mid-view (mermaid.tsx). */
+  place: (read: Diagram, from?: string) => boolean;
+}
+
+export interface DiagramFeature {
+  overlay: ComponentChildren;
+  /** Open the dialog for a new diagram. */
+  open: () => void;
+  /** Whether the toolbar should offer it. */
+  shown: boolean;
+}
+
+/**
+ * `mind` is the map, or the branch of one, a refine is of when the selection is one (and `base` is then null); `node` the
+ * mind-map node children are for. `path` is how a refine is sent, which the panel says before it is; `under` names the node above several picked branches.
+ */
+interface Open { mode: DiagramMode; base: RefineBase | null; mind: MindBase | null; node: ShapeId | null; subject: string; path: RefinePath | null; under: string | null }
+
+const count = (n: number): string => `${n} ${n === 1 ? "shape" : "shapes"}`;
+/** A node's text as the panel names it: quoted, and cut when long. */
+const quoted = (text: string): string => { const t = text.trim(); return t ? `“${t.length > 40 ? `${t.slice(0, 40)}…` : t}”` : "(no text)"; };
+
+export function useDiagram(host: DiagramHost): DiagramFeature {
+  const [open, setOpen] = useState<Open | null>(null);
+  const [ask, setAsk] = useState("");
+  const [want, setWant] = useState<Want>("auto");
+  const [state, setState] = useState<Ask | null>(null);
+  const live = useRef(host);
+  live.current = host;
+  /** Lines of the answer that have streamed in so far, for the wait. */
+  const [written, setWritten] = useState(0);
+  /** The ask being waited on. Raised to drop one: its answer finds another number and is ignored. */
+  const run = useRef(0);
+  /** Aborts the request of the ask being waited on. */
+  const request = useRef<AbortController | null>(null);
+  const usable = host.on && host.ready && !host.readOnly;
+  /** The board is being opened again (the host settled who the person is, or the board changed): not ready for a moment, and not taken away. */
+  const reopening = host.on && !host.ready;
+  /** Nothing left to write into: switched off, or the board is open and the person may not edit it. */
+  const gone = !host.on || (host.ready && host.readOnly);
+
+  /** Drops the ask being waited on, if any: its request is aborted and whatever still arrives is ignored. */
+  const drop = useCallback(() => { run.current++; request.current?.abort(); request.current = null; setWritten(0); }, []);
+  useEffect(() => drop, [drop]);
+
+  const start = useCallback((at: Open, text: string, kind: Want) => {
+    drop();
+    const mine = run.current, abort = new AbortController();
+    request.current = abort;
+    const send = (prompt: string): Promise<Reply> => {
+      setWritten(0);
+      return readReply(
+        live.current.complete({ messages: [{ role: "user", content: prompt }], maxTokens: MAX_REPLY_TOKENS }, { signal: abort.signal }),
+        (soFar) => { if (run.current === mine) setWritten(linesSoFar(soFar)); },
+      );
+    };
+    const label = at.base?.graph.nodes[0]?.label ?? "";
+    const prompt = at.mode === "new" ? generatePrompt(text, kind)
+      : at.mode === "refine" ? (at.mind ? refinePrompt(at.mind.text, text, "mindmap") : refinePrompt(at.base?.text ?? "", text))
+      : childrenPrompt(label);
+    // A reply of the wrong kind is sent back once with the parser's words, then refused: a flowchart is never read as a mind map.
+    const accept = acceptDiagram(at.mode === "new" ? kind : at.mode === "refine" && !at.mind ? "flowchart" : "mindmap");
+    void runAsk(send, prompt, { accept, live: () => run.current === mine, watch: setState });
+  }, [drop]);
+
+  const close = useCallback(() => { drop(); setOpen(null); setState(null); }, [drop]);
+  const begin = useCallback((mode: DiagramMode) => {
+    const h = live.current;
+    if (!h.on || !h.ready || h.readOnly) return;
+    drop();
+    setState(null);
+    setAsk("");
+    if (mode === "new") { setOpen({ mode, base: null, mind: null, node: null, subject: "", path: null, under: null }); return; }
+    const world = h.layout();
+    const target = mode === "refine" ? mindTarget(world.doc, h.selection) : null, mind = target ? mindBase(world.doc, target.root) : null;
+    if (target && mind) { setOpen({ mode, base: null, mind, node: null, subject: count(mind.nodes), path: target.path, under: target.several ? quoted(mind.tree.label) : null }); return; }
+    const base = refineBase(world.doc, world.tree, h.selection);
+    if (!base) { h.say("Nothing in the selection can be read as a diagram.", false); return; }
+    if (mode === "children" && base.graph.nodes.length !== 1) { h.say("Select one shape to suggest children for.", false); return; }
+    const label = base.graph.nodes[0]?.label.trim();
+    const at: Open = { mode, base, mind: null, node: mode === "children" ? mindNodeOf(world.doc, h.selection) : null, subject: mode === "children" ? (label ? `“${label}”` : "this shape") : count(base.graph.nodes.length), path: mode === "refine" ? "flowchart" : null, under: null };
+    setOpen(at);
+    if (mode === "children") start(at, "", "mindmap");
+  }, [start, drop]);
+
+  /** The graph a refine's answer asks for, or null when the answer is not one. */
+  const wanted = (at: Open, read: Diagram): Graph | null =>
+    !at.base ? null : at.mode === "children" ? (read.kind === "mindmap" ? childrenGraph(at.base, read.tree, MAX_CHILDREN) : null) : read.kind === "flowchart" ? read.graph : null;
+
+  const refine = (at: Open, read: Diagram, nextId: () => ShapeId): RefineResult => {
+    const h = live.current, world = h.layout(), font = h.font();
+    let measure: Measure | undefined;
+    if (font) { const m = canvasTextMeasure(font); measure = (text) => m.width(text, TEXT_SIZE); }
+    if (at.mind || at.node) {
+      const ctx = { doc: world.doc, tree: world.tree, nextId, ...(measure ? { measure } : {}) };
+      if (read.kind !== "mindmap") return { ok: false, reason: "invalid", message: "The answer holds nothing to add." };
+      if (at.mind) return mindRefineOps(at.mind, read.tree, ctx);
+      if (at.node) return mindChildrenOps(at.node, read.tree, MAX_CHILDREN, ctx);
+    }
+    const next = wanted(at, read);
+    if (!at.base || !next) return { ok: false, reason: "invalid", message: "The answer holds nothing to add." };
+    return refineOps(at.base, next, { doc: world.doc, tree: world.tree, nextId, ...(measure ? { measure } : {}) });
+  };
+
+  const done = () => {
+    const h = live.current;
+    if (!open || state?.step !== "ready" || !h.on || !h.ready || h.readOnly) return;
+    if (open.mode === "new") { if (h.place(state.read, " from your description")) close(); return; }
+    const out = refine(open, state.read, h.nextId);
+    if (!out.ok) { h.say(out.message, false); if (out.reason === "changed") close(); return; }
+    if (!out.ops.length) { close(); return; }
+    if (!h.commit(out.ops)) { h.say("The change could not be written to this board.", false); return; }
+    h.setSelection(out.select);
+    h.say(`Diagram updated: ${changeWords(out.changes)}.`, true);
+    close();
+  };
+
+  // Commands. `enabled` reads the menu's own context, so they follow the board as it changes.
+  useEffect(() => {
+    if (!host.on) return;
+    const idle = (ctx: CommandContext) => !ctx.presenting;
+    const off = [
+      commands.register({ id: "diagram.describe", label: "Describe a diagram", keywords: ["ai", "generate", "flowchart", "mind map", "model", "mini"], enabled: (ctx) => idle(ctx) && !ctx.readOnly && live.current.ready, run: () => begin("new") }),
+      commands.register({ id: "diagram.refine", label: "Refine diagram", keywords: ["ai", "change", "edit", "model", "mini"], enabled: (ctx) => idle(ctx) && needsEditable(ctx) && live.current.ready, run: () => begin("refine") }),
+      commands.register({ id: "diagram.children", label: "Suggest children", keywords: ["ai", "ideas", "expand", "mind map", "model", "mini"], enabled: (ctx) => idle(ctx) && needsEditable(ctx) && live.current.ready && ctx.selection.length === 1 && ctx.selection.every((id) => isBox(ctx.doc.get(id))), run: () => begin("children") }),
+    ];
+    return () => { for (const undo of off) undo(); };
+  }, [host.on, begin]);
+
+  // Switched off, or access taken away, while open: the ask is dropped and nothing is left to write into. A board that is
+  // only being opened again is not that: the dialog stays, and waits (`paused`) rather than vanishing under the person.
+  useEffect(() => { if (gone) close(); }, [gone, close]);
+
+  // What applying would do, worked out against the board as it is now with ids that are never written.
+  const ready = state?.step === "ready" ? state : null;
+  const doc = host.ready ? host.layout().doc : null, size = doc?.size ?? 0;
+  const change = useMemo(() => {
+    if (!open || !ready || open.mode === "new") return null;
+    let n = 0;
+    const out = refine(open, ready.read, () => `preview:${++n}` as ShapeId);
+    return out.ok ? { words: changeWords(out.changes) } : { words: "", problem: out.message };
+    // `refine` reads the live host; the document is a new map after every change, a teammate's included, so the
+    // preview is worked out again against the board as it is now.
+  }, [open, ready, doc]);
+  const full = ready && open?.mode === "new" ? (refusalFor(size, ready.read.cost.total)?.message ?? null) : null;
+
+  const overlay = open && !gone
+    ? <DiagramPanel paused={reopening} mode={open.mode} subject={open.subject} path={open.path} under={open.under} ask={ask} want={want} state={state} written={written} change={change} full={full}
+        onAsk={setAsk} onWant={setWant} onSend={() => start(open, ask, want)} onCancel={() => { drop(); if (open.mode === "children") close(); else setState(null); }}
+        onDone={done} onBack={() => { drop(); setState(null); }} onClose={close} />
+    : null;
+  return { overlay, open: () => begin("new"), shown: usable };
+}

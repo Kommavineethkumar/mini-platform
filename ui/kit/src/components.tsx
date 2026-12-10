@@ -241,6 +241,10 @@ export function TextArea(props: { label?: string; ariaLabel?: string; value: str
       {props.label && <label class="lbl" for={id}>{props.label}</label>}
       <textarea spellcheck={fieldSpellcheck("textarea", props.mono)} data-resizable={props.resizable ? "" : undefined} aria-invalid={props.invalid || undefined} id={id} class="inp" rows={props.rows ?? 4} value={props.value} placeholder={props.placeholder} aria-label={props.label ? undefined : props.ariaLabel ?? props.placeholder} maxLength={props.maxLength} disabled={props.disabled}
         aria-describedby={props.hint ? `${id}-d` : undefined}
+        // `mono` is text a program reads (a diagram, JSON, a list of domains), so it is kept as typed: with spell
+        // checking on, the desktop webview on macOS turns `--` into a dash and `"` into curly quotes as the person types.
+        // `fieldSpellcheck` above turns the checking off; these two stop the capitalising and the correcting.
+        autocapitalize={props.mono ? "off" : undefined} autocorrect={props.mono ? "off" : undefined}
         onInput={(e) => props.onInput?.((e.target as HTMLTextAreaElement).value)}
         style={{ height: "auto", padding: "var(--sp-2) var(--sp-25)", fontFamily: props.mono ? "var(--mono)" : undefined }} />
       {props.hint && <div id={`${id}-d`} class="hint">{props.hint}</div>}

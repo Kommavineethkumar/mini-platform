@@ -10,6 +10,11 @@ import type { ScheduledRun } from "../src/core/schedule-queue";
 import type { Controller, UiState } from "../src/ui/controller";
 import type { Conversation } from "../src/core/types";
 import { BotWorkSettings, WorkRulesEditor, WorkView } from "../src/ui/WorkView";
+/** `v`, or a failed test when it is missing. */
+const must = <T,>(v: T | undefined | null, what = "value"): T => {
+  if (v == null) throw new Error(`missing ${what}`);
+  return v;
+};
 
 const BOT = "bot:usr_me/b1" as BotAddress;
 
@@ -118,11 +123,11 @@ it("offers a read-only retry when the first team queue load fails", async () => 
     show();
   });
   loadWork.mockClear();
-  await act(() => button(root, "Check now")!.click());
+  await act(() => must(button(root, "Check now"), "Check now").click());
   expect(loadWork).toHaveBeenCalledTimes(1);
   expect(workAct).not.toHaveBeenCalled();
   expect(root.querySelector('[role="alert"]')).toBeNull();
-  expect(root.textContent).toContain(row.tasks[0]!.title);
+  expect(root.textContent).toContain(must(row.tasks[0], "the first task").title);
 });
 
 describe("the Work page's scheduled runs", () => {

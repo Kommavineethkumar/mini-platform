@@ -6,7 +6,7 @@ import { render } from "preact";
 import { act } from "preact/test-utils";
 import { ReviewPanel, type ReviewPanelProps } from "../src/ReviewPanel";
 import { newThread, type Thread, type ThreadId, type ThreadView } from "../src/feedback";
-import type { Doc, DocOp, Shape, ShapeId } from "../src/model";
+import { emptyHistory, record, stepHistory, transact, validShape, type Connector, type Doc, type DocOp, type BoxShape as Shape, type ShapeId } from "../src/model";
 import type { FeedbackRoom } from "../src/panelHooks";
 
 const F = "c1:1" as ShapeId, R = "c1:2" as ShapeId, T = "c1:3" as ShapeId, LOOSE = "c1:4" as ShapeId;
@@ -19,6 +19,7 @@ const doc: Doc = new Map<ShapeId, Shape>([
   [T, shape({ kind: "text", text: "Good morning", fill: "none", stroke: "none" })],
   [LOOSE, shape({ parent: { id: "root", pos: "a1" }, fill: "ok" })],
 ]);
+const must = <T,>(v: T | null | undefined): T => { if (v == null) throw new Error("missing"); return v; };
 const ME = { id: "usr_me", name: "Me" };
 
 let host: HTMLElement | null = null;
@@ -236,4 +237,64 @@ it.each([
   await typeIn(field, final);
   await blur(field);
   expect(writes).toEqual([[{ op: "update", id: selected, patch }]]);
+});
+
+describe("Inspect: line style", () => {
+  const C1 = "c1:11" as ShapeId, C2 = "c1:12" as ShapeId, C3 = "c1:13" as ShapeId;
+  const wire = (o: Partial<Connector> = {}): Connector => ({
+    kind: "connector", parent: { id: "root", pos: "V" }, from: { x: 0, y: 0 }, to: { x: 50, y: 50 }, route: "straight", fromHead: "none", toHead: "arrow", stroke: "accent", ...o,
+  });
+  const wires = new Map<ShapeId, Shape | Connector>([...doc, [C1, wire()], [C2, wire({ line: "dashed" })], [C3, wire({ line: "thick" })]]) as Doc;
+  const style = (el: HTMLElement) => el.querySelector<HTMLElement>('[role="tablist"][aria-label^="Line style"]');
+  const choose = async (el: HTMLElement, label: string) => {
+    const b = [...must(style(el)).querySelectorAll<HTMLButtonElement>("button")].find((x) => x.textContent === label);
+    await act(async () => { must(b).click(); });
+  };
+  const keysOf = (d: Doc, id: ShapeId) => Object.keys(must(d.get(id)));
+
+  it("sets Dashed and then Plain on one connector; Plain stores no line key", async () => {
+    let cur: Doc = wires;
+    const { el, writes } = mount({ doc: cur, selection: [C1] });
+    expect([...must(style(el)).querySelectorAll("button")].map((b) => b.textContent)).toEqual(["Plain", "Dashed", "Thick"]);
+    expect(must(must(style(el)).querySelector('[aria-selected="true"]')).textContent).toBe("Plain");
+    await choose(el, "Dashed");
+    expect(writes.at(-1)).toEqual([{ op: "update", id: C1, patch: { line: "dashed" } }]);
+    cur = transact(cur, must(writes.at(-1))).doc;
+    expect((cur.get(C1) as Connector).line).toBe("dashed");
+    render(null, el);
+    const again = mount({ doc: cur, selection: [C1] });
+    expect(must(must(style(again.el)).querySelector('[aria-selected="true"]')).textContent).toBe("Dashed");
+    await choose(again.el, "Plain");
+    cur = transact(cur, must(again.writes.at(-1))).doc;
+    expect(keysOf(cur, C1)).not.toContain("line");
+    expect(validShape(C1, cur.get(C1))).toBeNull();
+  });
+
+  it("sets Thick on several mixed connectors in one write; one Undo restores every one exactly", async () => {
+    const { el, writes } = mount({ doc: wires, selection: [C1, C2, C3], frame: null });
+    expect(must(style(el)).getAttribute("aria-label")).toBe("Line style, mixed");
+    expect(must(style(el)).querySelector('[aria-selected="true"]')).toBeNull();
+    expect(el.textContent).not.toContain("Route"); // Route, Start and End stay a one-connector control
+    await choose(el, "Thick");
+    expect(writes).toHaveLength(1);
+    expect(writes[0]).toEqual([{ op: "update", id: C1, patch: { line: "thick" } }, { op: "update", id: C2, patch: { line: "thick" } }]);
+    const t = transact(wires, must(writes[0]));
+    for (const id of [C1, C2, C3]) expect((t.doc.get(id) as Connector).line).toBe("thick");
+    const undone = must(stepHistory(record(emptyHistory(), t.inverse), t.doc, "undo"));
+    expect(undone.doc.get(C1)).toEqual(wires.get(C1));
+    expect(undone.doc.get(C2)).toEqual(wires.get(C2));
+    expect(keysOf(undone.doc, C1)).toEqual(keysOf(wires, C1)); // absent again, not `line: undefined`
+    expect(undone.doc.get(C3)).toBe(wires.get(C3));
+  });
+
+  it("shows the shared style when the selected connectors agree", () => {
+    const { el } = mount({ doc: wires, selection: [C2, C2], frame: null });
+    expect(must(style(el)).getAttribute("aria-label")).toBe("Line style");
+  });
+
+  it("does not let a view-only member change it", async () => {
+    const { el, writes } = mount({ doc: wires, selection: [C1], readOnly: true, comments: { room: null, readOnly: true, full: false } });
+    await choose(el, "Thick");
+    expect(writes).toEqual([]);
+  });
 });

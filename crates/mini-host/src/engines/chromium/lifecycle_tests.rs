@@ -1788,3 +1788,101 @@ async fn clear_store_deletes_only_that_project_profile() {
     assert!(!cr.clear_store(&root, "pack", acme).await.unwrap(), "nothing left to clear");
     assert!(cr.clear_store(&root, "pack", Store::Personal).await.is_err());
 }
+
+fn page_ev(session: &str, method: &str, params: Value) -> CdpEvent {
+    CdpEvent{received_at:Instant::now(),method:method.into(),session_id:Some(session.into()),params}
+}
+
+/// What Chrome sends for one document of the main frame, start to finish.
+fn document_load(session: &str, url: &str) -> Vec<CdpEvent> {
+    vec![
+        page_ev(session,"Page.frameStartedLoading",json!({"frameId":"main"})),
+        page_ev(session,"Page.frameNavigated",json!({"frame":{"id":"main","url":url},"type":"Navigation"})),
+        page_ev(session,"Page.loadEventFired",json!({"timestamp":1.0})),
+        page_ev(session,"Page.frameStoppedLoading",json!({"frameId":"main"})),
+    ]
+}
+
+/// The page's `loading`/`navigated`/`loaded` reports, in order, once `loaded` of them have arrived and the engine
+/// has had time to send anything further.
+async fn load_reports(f: &Fixture, events: &mut tokio::sync::broadcast::Receiver<Arc<Event>>, id: &str, loaded: usize) -> Vec<(String, Value)> {
+    let mut seen=Vec::new();
+    let mut drain=|seen: &mut Vec<(String, Value)>| while let Ok(ev)=events.try_recv() {
+        let kind=ev.payload["event"].as_str().unwrap_or("").to_string();
+        if ev.payload["id"]==id && matches!(kind.as_str(),"loading"|"navigated"|"loaded") { seen.push((kind,Value::Object(ev.payload.clone()))); }
+    };
+    let deadline=Instant::now()+Duration::from_secs(3);
+    while seen.iter().filter(|(k,_)| k=="loaded").count()<loaded && Instant::now()<deadline {
+        f.browser.cdp.send("Test.flush", json!({}), None).await.unwrap();
+        tokio::time::sleep(Duration::from_millis(5)).await;
+        drain(&mut seen);
+    }
+    for _ in 0..5 {
+        f.browser.cdp.send("Test.flush", json!({}), None).await.unwrap();
+        tokio::time::sleep(Duration::from_millis(5)).await;
+        drain(&mut seen);
+    }
+    seen
+}
+
+fn kinds(reports: &[(String, Value)]) -> Vec<&str> { reports.iter().map(|(k,_)| k.as_str()).collect() }
+
+#[tokio::test]
+async fn one_document_is_reported_loaded_once() {
+    // Regression: `Page.loadEventFired` and `Page.frameStoppedLoading` each reported "loaded", and each again once the
+    // history had been read: four for one document. The Browser counts "loaded" reports to tell one document from the
+    // next (reader, highlights, review, walkthrough), so a follower saw "the tab changed" on a page that had not.
+    let f=Fixture::new().await;
+    let (id,_)=f.create("about:blank").await;
+    let session=f.cr.tab_of(&id,"app").unwrap().session.clone();
+    let mut events=f.host.state.events.subscribe();
+    for ev in document_load(&session,"http://127.0.0.1/guide") { f.cr.on_event("test-engine",Store::Personal,ev); }
+    let first=load_reports(&f,&mut events,&id,1).await;
+    // One of each, and the address ("navigated") before the end of the load, whichever Chrome's history read allows.
+    assert_eq!(kinds(&first),["loading","navigated","loaded"],"{first:?}");
+    let loaded=&first.iter().find(|(k,_)| k=="loaded").unwrap().1;
+    assert_eq!(loaded["url"],json!("http://127.0.0.1/guide"));
+    assert!(!f.cr.tab_of(&id,"app").unwrap().loading);
+    assert_eq!((loaded["canGoBack"].clone(),loaded["canGoForward"].clone()),(json!(true),json!(true)),"{loaded}");
+
+    // The next document, and a reload of the same address, are each one more.
+    for url in ["http://127.0.0.1/next","http://127.0.0.1/next"] {
+        for ev in document_load(&session,url) { f.cr.on_event("test-engine",Store::Personal,ev); }
+        let again=load_reports(&f,&mut events,&id,1).await;
+        assert_eq!(kinds(&again),["loading","navigated","loaded"],"{again:?}");
+    }
+    f.lifecycle("close",&id,None).await.unwrap();
+}
+
+#[tokio::test]
+async fn a_load_that_ends_without_a_load_event_or_from_the_back_cache_is_still_reported_once() {
+    let f=Fixture::new().await;
+    let (id,_)=f.create("about:blank").await;
+    let session=f.cr.tab_of(&id,"app").unwrap().session.clone();
+    let mut events=f.host.state.events.subscribe();
+    for ev in document_load(&session,"http://127.0.0.1/guide") { f.cr.on_event("test-engine",Store::Personal,ev); }
+    load_reports(&f,&mut events,&id,1).await;
+
+    // Stopped before the page's load event (the person pressed Stop): the stop alone ends the load.
+    for ev in [page_ev(&session,"Page.frameStartedLoading",json!({"frameId":"main"})),page_ev(&session,"Page.frameStoppedLoading",json!({"frameId":"main"}))] {
+        f.cr.on_event("test-engine",Store::Personal,ev);
+    }
+    let stopped=load_reports(&f,&mut events,&id,1).await;
+    assert_eq!(kinds(&stopped).iter().filter(|k| **k=="loaded").count(),1,"{stopped:?}");
+    assert!(!f.cr.tab_of(&id,"app").unwrap().loading);
+
+    // Back to a page kept in the back/forward cache: Chrome restores it and then says the frame stopped loading.
+    for ev in [
+        page_ev(&session,"Page.frameStartedLoading",json!({"frameId":"main"})),
+        page_ev(&session,"Page.frameNavigated",json!({"frame":{"id":"main","url":"http://127.0.0.1/guide"},"type":"BackForwardCacheRestore"})),
+        page_ev(&session,"Page.frameStoppedLoading",json!({"frameId":"main"})),
+    ] { f.cr.on_event("test-engine",Store::Personal,ev); }
+    let restored=load_reports(&f,&mut events,&id,1).await;
+    assert_eq!(kinds(&restored).iter().filter(|k| **k=="loaded").count(),1,"{restored:?}");
+
+    // An inner frame finishing changes nothing for the page.
+    f.cr.on_event("test-engine",Store::Personal,page_ev(&session,"Page.frameStoppedLoading",json!({"frameId":"inner"})));
+    let inner=load_reports(&f,&mut events,&id,0).await;
+    assert!(kinds(&inner).iter().all(|k| *k!="loaded"),"{inner:?}");
+    f.lifecycle("close",&id,None).await.unwrap();
+}

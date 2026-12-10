@@ -29,6 +29,12 @@ import { App } from "../src/App";
 import { CREATIVE_APP } from "../src/live";
 import { dayKey, PRIVATE_ROOM } from "../src/model";
 
+function joinButton(root: Element): HTMLButtonElement {
+  const found = [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === "Join in Mini");
+  if (!found) throw new Error("expected the Join in Mini button");
+  return found;
+}
+
 it.each(["stay", "switch"] as const)("joins the intended Schedule occurrence when the workspace will %s", async move => {
   fx.workspace = "team:first"; fx.request.mockReset(); fx.openView.mockReset(); fx.room.mockReset();
   const now = Date.now();
@@ -47,7 +53,7 @@ it.each(["stay", "switch"] as const)("joins the intended Schedule occurrence whe
     get(id: string) { return this.entries.find((item: CollabEntry<ScheduleEvent>) => item.id === id); },
   }));
   const root = document.body.appendChild(document.createElement("div"));
-  const button = () => [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === "Join in Mini")!;
+  const button = () => joinButton(root);
   try {
     await act(() => render(<App />, root));
     await vi.waitFor(() => expect(button()).toBeTruthy());
@@ -125,7 +131,7 @@ it("does not open a Schedule session that a teammate stopped during the lookup",
     get(id: string) { return this.entries.find((item: CollabEntry<ScheduleEvent>) => item.id === id); },
   }));
   const root = document.body.appendChild(document.createElement("div"));
-  const button = () => [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === "Join in Mini")!;
+  const button = () => joinButton(root);
   try {
     await act(() => render(<App />, root));
     await vi.waitFor(() => expect(button()).toBeTruthy());
@@ -162,7 +168,7 @@ it.each(["rescheduled", "skipped"] as const)("refuses a stale Join button for a 
     get(id: string) { return this.entries.find((item: CollabEntry<ScheduleEvent>) => item.id === id); },
   }));
   const root = document.body.appendChild(document.createElement("div"));
-  const button = () => [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === "Join in Mini")!;
+  const button = () => joinButton(root);
   try {
     await act(() => render(<App />, root));
     await vi.waitFor(() => expect(button()).toBeTruthy());

@@ -25,7 +25,7 @@ vi.mock("@mini/sdk", async (actual) => ({
 }));
 import { createCollabRoom, type CollabHost, type CollabRoomOptions, type MiniCollab } from "@mini/sdk";
 import { App } from "../src/App";
-import { validShape, type Shape } from "../src/model";
+import { validShape, type BoxShape as Shape } from "../src/model";
 import { canvasPlace, placeSeams, seamShape, shapeOfToken, shapeToken } from "../src/seams";
 
 function must<T>(v: T | null | undefined, what = "value"): T {

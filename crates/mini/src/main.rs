@@ -187,6 +187,9 @@ fn run() -> Result<()> {
             Ok(())
         }
         Value(cmd) => match cmd.string()?.as_str() {
+            // The operating system started Mini for a clicked link (`Exec=mini %u`, `"mini.exe" "%1"`). The desktop
+            // reads the link itself (mini_desktop::second_launch::link_argument); whatever follows it is not read.
+            link if mini_host::links::is_link_argument(link) => desktop(None, false),
             "doctor" => doctor::run(p),
             "relay" => relay::run(p),
             "repl" => shortcuts::repl(p),

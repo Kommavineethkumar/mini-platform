@@ -40,6 +40,7 @@ pub mod hygiene;
 mod packet_presence;
 mod housekeeping; // request expiry, portal refresh, token purge: event-driven, no polling
 pub mod intents;
+pub mod links; // `mini://` links clicked outside Mini, held for the shell
 pub mod listing;
 pub mod logfile;
 mod logs_api;
@@ -381,6 +382,7 @@ impl HostBuilder {
             org_cache: Mutex::new(Default::default()),
             mcp: mcp_client::McpHub::new(&self.profile_dir),
             background: background::Shared::default(),
+            links: links::Inbox::default(),
             widgets: widgetrt::Hub::default(),
             bgwork: bgwork::Hub::default(),
             proactive: proactive::Hub::default(),
@@ -545,6 +547,7 @@ impl Host {
         let (stop_tx, mut stop_rx) = watch::channel(false);
         let app = app
             .merge(background::router(state.clone(), background.clone()))
+            .merge(links::router(state.clone(), background.clone()))
             .merge(delivery::router(state.clone(), delivery.clone()))
             // The events socket (`ws::events`) counts a client's stream as a remote reader of notifications.
             .layer(axum::Extension(delivery.clone()))

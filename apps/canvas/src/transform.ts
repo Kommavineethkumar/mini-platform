@@ -27,6 +27,8 @@ export const apply = (m: Mat, p: Pt): Pt => ({ x: m[0] * p.x + m[2] * p.y + m[4]
 /** An offset rather than a point: the translation does not apply. */
 export const applyLinear = (m: Mat, v: Pt): Pt => ({ x: m[0] * v.x + m[2] * v.y, y: m[1] * v.x + m[3] * v.y });
 export const isTranslation = (m: Mat): boolean => m[0] === 1 && m[1] === 0 && m[2] === 0 && m[3] === 1;
+/** How far `m` turns what it places, in radians (`m` is rigid: turned and moved). */
+export const turnOf = (m: Mat): number => (isTranslation(m) ? 0 : Math.atan2(m[1], m[0]));
 export const sameMat = (m: Mat, n: Mat): boolean => m[0] === n[0] && m[1] === n[1] && m[2] === n[2] && m[3] === n[3] && m[4] === n[4] && m[5] === n[5];
 
 /** From a shape's own box (origin top-left) to its parent's space: placed at x, y and turned by `rot` about its centre. */

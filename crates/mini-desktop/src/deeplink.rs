@@ -9,8 +9,10 @@
 //! * `mini://open` (or `mini://`): bring Mini forward.
 //! * `mini://settings` and `mini://settings/<section>`: Settings, at one of [`SETTINGS_SECTIONS`].
 //!
-//! There is deliberately no route to an app's view: opening one can start that app's runtime, which a link from outside
-//! must not do.
+//! There is deliberately no route to an app's view in this list: opening one can start that app's runtime, and nothing
+//! here knows which apps are installed or what they agreed to. A link that asks for a view (`mini://open?app=..`) is
+//! therefore not parsed here ([`parse`] drops anything with a query). It has its own door, `mini_host::links`, where it
+//! opens a view only if that view's manifest opted in (`outsideLinks: true`), and is dropped otherwise.
 
 /// The longest link looked at.
 pub const MAX_LINK: usize = 256;
