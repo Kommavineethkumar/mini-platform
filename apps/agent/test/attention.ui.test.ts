@@ -8,12 +8,12 @@ const init = { settings: {}, token: "fake", hostUrl: "http://invalid", app: { id
 
 function stub() {
   const data = new Map<string, unknown>();
-  const listeners = new Map<string, Set<(v: any) => void>>();
+  const listeners = new Map<string, Set<(v: unknown) => void>>();
   const toasts: string[] = [];
   const errors: string[] = [];
   const mini = {
     context: { workspace: "test" }, settings: {},
-    on(ev: string, cb: (v: any) => void) {
+    on(ev: string, cb: (v: unknown) => void) {
       if (!listeners.has(ev)) listeners.set(ev, new Set());
       listeners.get(ev)!.add(cb);
       return () => listeners.get(ev)!.delete(cb);
