@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/ho
 import { Button, Checkbox, Dialog, IconButton, NumberField, Pill, Select, SettingRow, Tabs, TextArea, Toggle } from "@mini/kit";
 import * as api from "../portal";
 import { Async, ErrorState, Note, Page, confirmDialog, run, toast, useBusy, useResource, PageHead } from "../kitx";
-import { AREAS, DEFAULT_RULE, FIELDS, enforcementNote, enforcerOf, RULE_DECISIONS, diffPolicy, formToJson, jsonToForm, splitPolicyRows, validate, type FieldSpec, type PolicyArea, type PolicyRow, type RiskRule, type Values } from "../policy";
+import { AREAS, DEFAULT_RULE, FIELDS, enforcementNote, enforcerOf, RULE_DECISIONS, ROUTES, asStain, diffPolicy, formToJson, jsonToForm, splitPolicyRows, validate, type FieldSpec, type PolicyArea, type PolicyRow, type RiskRule, type StainRule, type Values } from "../policy";
 import { can } from "../perms";
 import { useSession } from "../session";
 import { PolicyImpact } from "./PolicyImpact";
@@ -162,6 +162,7 @@ export function FieldRow({ area, f, first, value, onChange, error, disabled }: {
   let control: any = null;
   if (f.kind === "toggle") control = <Toggle on={!!value} label={f.title} onChange={onChange} disabled={disabled} />;
   else if (f.kind === "select") control = <Select label="" width={230} value={String(value)} options={f.options} onChange={onChange} disabled={disabled} />;
+  else if (f.kind === "stain") control = <StainControl title={f.title} value={value} onChange={onChange} error={error} disabled={disabled} />;
   else if (f.kind === "number") control = (
     <span style={{ display: "inline-flex", alignItems: "center", gap: "var(--sp-2)" }}>
       <NumberField ariaLabel={f.title} min={f.min} max={f.max} disabled={disabled} invalid={!!error} width={110} value={typeof value === "number" && Number.isFinite(value) ? value : null}
@@ -176,6 +177,22 @@ export function FieldRow({ area, f, first, value, onChange, error, disabled }: {
     </div>
   );
   return <SettingRow first={first} title={f.title} sub={sub} control={control} />;
+}
+
+/** Text from web pages: the decision, and for Admin approves who gets it and how fast, like an admin rule in the high-risk table. */
+function StainControl({ title, value, onChange, error, disabled }: { title: string; value: Values[string] | undefined; onChange: (v: StainRule) => void; error?: string; disabled: boolean }) {
+  const r = asStain(value);
+  const upd = (patch: Partial<StainRule>) => onChange({ ...r, ...patch });
+  return (
+    <span style={{ display: "inline-flex", alignItems: "center", gap: "var(--sp-2)", flexWrap: "wrap", justifyContent: "flex-end" }}>
+      <Select label="" ariaLabel={title} width={170} value={r.decision} options={RULE_DECISIONS} onChange={(v) => upd({ decision: v })} disabled={disabled} />
+      {r.decision === "admin" && <>
+        <Select label="" ariaLabel="Goes to" width={120} value={r.routeTo} options={ROUTES} onChange={(v) => upd({ routeTo: v })} disabled={disabled} />
+        <NumberField ariaLabel="SLA in minutes" min={1} width={90} invalid={!!error} disabled={disabled} value={Number.isFinite(r.slaMinutes) ? r.slaMinutes : null} onInput={(v) => upd({ slaMinutes: v ?? 0 })} />
+        <span class="muted" style={{ fontSize: "var(--fs-sm)" }}>min</span>
+      </>}
+    </span>
+  );
 }
 
 function TagsEditor({ note, f, tags, onChange, error, disabled, first }: { note?: any; f: Extract<FieldSpec, { kind: "tags" }>; tags: string[]; onChange: (v: string[]) => void; error?: string; disabled: boolean; first: boolean }) {
@@ -214,7 +231,7 @@ function RulesEditor({ note, f, rules, onChange, error, disabled }: { note?: any
                   <td><input class="inp mono" aria-label="Action" disabled={disabled} value={r.action} placeholder="terminal.run git push" style={{ width: 210, height: 26, fontSize: "var(--fs-sm)" }} onInput={(e) => upd(i, { action: (e.target as HTMLInputElement).value })} /></td>
                   <td><input class="inp" aria-label="Applies to" disabled={disabled} value={r.appliesTo} style={{ width: 120, height: 26, fontSize: "var(--fs-sm)" }} onInput={(e) => upd(i, { appliesTo: (e.target as HTMLInputElement).value })} /></td>
                   <td><Select label="" width={150} disabled={disabled} value={r.decision} options={RULE_DECISIONS} onChange={(v) => upd(i, { decision: v as RiskRule["decision"] })} /></td>
-                  <td>{r.decision === "admin" ? <Select label="" width={120} disabled={disabled} value={r.routeTo} options={[{ value: "approvers", label: "Approvers" }, { value: "admins", label: "Admins" }]} onChange={(v) => upd(i, { routeTo: v as RiskRule["routeTo"] })} /> : <span class="muted">—</span>}</td>
+                  <td>{r.decision === "admin" ? <Select label="" width={120} disabled={disabled} value={r.routeTo} options={ROUTES} onChange={(v) => upd(i, { routeTo: v as RiskRule["routeTo"] })} /> : <span class="muted">—</span>}</td>
                   <td>{r.decision === "admin" ? <NumberField ariaLabel="SLA in minutes" disabled={disabled} min={1} width={90} value={r.slaMinutes} onInput={(v) => upd(i, { slaMinutes: v ?? 0 })} /> : <span class="muted">—</span>}</td>
                   <td>{!disabled && <IconButton icon="trash" label={`Remove rule ${r.action || i + 1}`} onClick={() => onChange(rules.filter((_, j) => j !== i))} />}</td>
                 </tr>

@@ -4,6 +4,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { render } from "preact";
 import { act } from "preact/test-utils";
+import { BoardBotsBar } from "../src/BoardBotsBar";
 import { FeedbackPanel, type FeedbackProps, type FeedbackRoom } from "../src/FeedbackPanel";
 import { newReply, newThread, type Note, type Reply, type ReplyId, type Thread, type ThreadId, type ThreadView } from "../src/feedback";
 import type { BoardBot, TagStatus } from "../src/boardBots";
@@ -155,4 +156,28 @@ describe("Tag a bot on the board, in Comments", () => {
     ]);
     expect([...el.querySelectorAll(".fb-replies .chat-who")].map((w) => w.textContent)).toEqual(["Reviewer Your bot", "Critic Bot"]);
   });
+});
+
+it("keeps attached bots visible in view-only mode without offering edits", async () => {
+  const v = view({ mine: [{ id: "bot_new", title: "Checker" }] });
+  const el = document.createElement("div");
+  host = el;
+  document.body.append(el);
+  const draw = (readOnly: boolean) => render(<BoardBotsBar view={v} readOnly={readOnly} />, el);
+  await act(() => draw(false));
+  await act(() => must([...el.querySelectorAll("button")].find(b => b.textContent === "Add a bot")).click());
+  const form = must(el.querySelector("form"));
+  const remove = must(el.querySelector<HTMLButtonElement>('[aria-label="Remove Reviewer from this board"]'));
+  await act(() => draw(true));
+  expect(el.textContent).toContain("@Reviewer");
+  expect(el.textContent).toContain("view only");
+  expect(el.querySelector("form")).toBeNull();
+  expect(el.querySelector('[aria-label="Remove Reviewer from this board"]')).toBeNull();
+  expect(el.textContent).not.toContain("Add a bot");
+  await act(() => {
+    form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+    remove.click();
+  });
+  expect(v.add).not.toHaveBeenCalled();
+  expect(v.remove).not.toHaveBeenCalled();
 });

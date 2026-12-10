@@ -178,7 +178,7 @@ describe("the Agent's window records the lab", () => {
     expect(m.record()).toBeUndefined();
   });
 
-  it("records on from a Room, the hallway or an unreadable payload, and off when the shell says none", async () => {
+  it("records on from a Room or the hallway, and off when the shell says none", async () => {
     const m = makeController({ id: "", name: "", hallway: true });
     await settle();
     expect(m.record()).toMatchObject({ on: true });
@@ -188,14 +188,14 @@ describe("the Agent's window records the lab", () => {
     m.room({ id: BIRCH.id, name: BIRCH.name });
     await settle();
     expect(m.record()).toMatchObject({ on: true });
-    // A payload that is not a Room's is the hallway (memory/rooms.ts roomFromShell): the shell sends one only while the lab
-    // is on, so the lab stays on.
-    m.room({ id: "not a room!" });
-    await settle();
-    expect(m.record()).toMatchObject({ on: true });
+    // The shell sends a payload only while the lab is on, so one that names no Room is read as the hallway
+    // (roomFromShell): the record stays on and a background run keeps to the hallway.
     m.room(null);
     await settle();
     expect(m.record()).toMatchObject({ on: false });
+    m.room({ id: "not a room!" });
+    await settle();
+    expect(m.record()).toMatchObject({ on: true });
   });
 
   it("says why on a background run's stop, and offers only asking in the Room that keeps it", async () => {
