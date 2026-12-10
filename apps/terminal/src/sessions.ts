@@ -1,5 +1,6 @@
 // Pure helpers for session lists (no DOM, no SDK): titles, status words, ordering, output slicing.
 import type { PtySession, SidebarEntry } from "@mini/sdk";
+import { agentSidebarState, agentTitle, parseAgent, type AgentInfo, type WatchedSession } from "./agents";
 
 export interface SessionView {
   id: string; title: string; cwd: string; pid?: number; ended: boolean; exitCode: number | null; startedAt?: number;
@@ -7,6 +8,8 @@ export interface SessionView {
   lastExit?: number | null; running?: boolean; customName?: string;
   /** The program the session runs, as the host reports it (`/bin/zsh`); used to quote dropped paths for that shell. */
   shell?: string;
+  /** A coding agent running in the session; `title` is then the agent's, and `shellTitle` is what the session is called without it. */
+  agent?: AgentInfo; shellTitle?: string;
 }
 
 export const basename = (p: string) => p.replace(/\/+$/, "").split("/").pop() || "/";
@@ -27,7 +30,24 @@ export function titleFor(s: PtySession): string {
   return s.cwd ? `${shell} · ${basename(String(s.cwd))}` : shell;
 }
 
-export function toView(s: PtySession): SessionView {
+/**
+ * The same session with this agent (or none). A name the person gave still wins; otherwise the agent's latest prompt or
+ * summary, else its name, is the title while it runs. An ended session has no agent.
+ */
+export function withAgent(v: SessionView, agent: AgentInfo | null): SessionView {
+  const { agent: _was, shellTitle, ...rest } = v;
+  const own = shellTitle ?? v.title;
+  if (!agent || v.ended) return { ...rest, title: own };
+  return { ...rest, title: v.customName?.trim() || agentTitle(agent), agent, shellTitle: own };
+}
+
+/** `agents: false` (the person turned recognition off) ignores what the host says about agents. */
+export function toView(s: PtySession, opts: { agents?: boolean } = {}): SessionView {
+  const agent = opts.agents === false ? null : parseAgent(s.agent);
+  return agent ? withAgent(plainView(s), agent) : plainView(s);
+}
+
+function plainView(s: PtySession): SessionView {
   const ended = s.status === "exited" || s.status === "ended" || (s.exitCode !== undefined && s.exitCode !== null && s.status !== "running");
   const at = Number(s.startedAt ?? s.createdAt ?? 0);
   return {
@@ -59,8 +79,8 @@ export function endedAlert(v: SessionView | undefined, code: number | null, now:
 }
 
 /** The running shells as a widget list (AK8): title, folder and when each started. Ended sessions are not "running", so they are left out. */
-export function sessionsWidget(list: PtySession[], now = Date.now()) {
-  const running = list.map(toView).filter((v) => !v.ended);
+export function sessionsWidget(list: PtySession[], now = Date.now(), opts: { agents?: boolean } = {}) {
+  const running = list.map((s) => toView(s, opts)).filter((v) => !v.ended);
   if (!running.length) return { kind: "empty" as const, title: "Running sessions", updatedAt: now, empty: { text: "No shells are running." } };
   return {
     kind: "list" as const, title: "Running sessions", subtitle: `${running.length} running`, updatedAt: now,
@@ -70,8 +90,8 @@ export function sessionsWidget(list: PtySession[], now = Date.now()) {
 }
 
 /** Running sessions first, then ended ones; stable by creation order. */
-export function orderSessions(list: PtySession[]): SessionView[] {
-  return list.map((s, i) => ({ v: toView(s), i, at: Number(s.startedAt ?? s.createdAt ?? 0) })).sort((a, b) => Number(a.v.ended) - Number(b.v.ended) || a.at - b.at || a.i - b.i).map((x) => x.v);
+export function orderSessions(list: PtySession[], opts: { agents?: boolean } = {}): SessionView[] {
+  return list.map((s, i) => ({ v: toView(s, opts), i, at: Number(s.startedAt ?? s.createdAt ?? 0) })).sort((a, b) => Number(a.v.ended) - Number(b.v.ended) || a.at - b.at || a.i - b.i).map((x) => x.v);
 }
 
 export function subline(v: SessionView, active: boolean): string {
@@ -113,16 +133,44 @@ export function explainIntent(selection: string, title: string) {
   };
 }
 
-/** Running sessions as entries for Mini's sidebar (`shell.sidebar`, kind `session`). */
-export function sidebarEntries(list: SessionView[], activeId: string | null): SidebarEntry[] {
+/**
+ * Running sessions as entries for Mini's sidebar (`shell.sidebar`, kind `session`). A session with a coding agent is
+ * flagged like a chat in the Agent app: `agent`, `loading` while it works, `unread` while it waits for the person or
+ * (`unseen`) finished while its tab was not being looked at.
+ */
+export function sidebarEntries(list: SessionView[], activeId: string | null, unseen: ReadonlySet<string> = new Set()): SidebarEntry[] {
   return list.filter((v) => !v.ended).map((v) => ({
     id: v.id,
     kind: "session" as const,
     title: v.title,
     ...(v.cwd ? { subtitle: v.cwd } : {}),
     ...(v.startedAt ? { openedAt: v.startedAt } : {}),
-    state: { active: v.id === activeId },
+    state: { active: v.id === activeId, ...(v.agent ? agentSidebarState(v.agent, unseen.has(v.id)) : {}) },
   }));
+}
+
+/** The same list with one session's agent replaced (the host's `pty.agent` event), or the list itself when nothing changes. */
+export function applyAgent(list: SessionView[], id: string, agent: AgentInfo | null): SessionView[] {
+  const was = list.find((v) => v.id === id);
+  if (!was || (!agent && !was.agent)) return list;
+  return list.map((v) => (v === was ? withAgent(v, agent) : v));
+}
+
+/**
+ * What to say when a prompt jump has nowhere to go because the session has no marked prompts. With shell integration off
+ * the answer is the setting; with it on, the session predates it (or runs a shell it has no hooks for).
+ */
+export const promptJumpHint = (integration: boolean): string =>
+  integration
+    ? "No prompts are marked in this session yet. Sessions opened before shell integration was on pick it up when you reopen them."
+    : "Prompt jumps need shell integration. Turn it on in Terminal's settings, then open a new session.";
+
+/** Whether two sessions show the same agent, in the same state (so a poll that changes nothing repaints nothing). */
+export const sameAgent = (a: SessionView, b: SessionView): boolean => a.shellTitle === b.shellTitle && JSON.stringify(a.agent ?? null) === JSON.stringify(b.agent ?? null);
+
+/** What the watcher (`watchAgents`) needs to know about each session: `front` are the sessions of the tab in front. */
+export function watched(list: readonly SessionView[], front: ReadonlySet<string>, looking: boolean): WatchedSession[] {
+  return list.map((v) => ({ id: v.id, name: v.shellTitle ?? v.title, agent: v.agent ?? null, front: front.has(v.id), viewed: looking && front.has(v.id) }));
 }
 
 /**

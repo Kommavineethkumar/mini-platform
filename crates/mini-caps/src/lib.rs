@@ -6,6 +6,8 @@ pub use mini_contract;
 mod roots;
 mod util;
 
+pub mod agent_cli;
+pub mod agent_status;
 pub mod condense;
 mod docs;
 pub mod fs;
@@ -17,6 +19,7 @@ pub mod notify;
 pub mod process;
 pub mod pty;
 pub mod pty_stream;
+pub mod shell_integration;
 pub mod speech;
 pub mod vault;
 pub mod totp;

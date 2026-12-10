@@ -34,7 +34,12 @@ export function ReceivedPartnerResultPanel({ account, org, recipientId, conversa
     agreement.revision, agreement.digest, workspace);
   const stored = typeof pending === "object" && pending.v === 1 ? pending : undefined;
   const pendingChanges = typeof pending === "object" && pending.v === 2 ? pending : undefined;
-  const [changeNote, setChangeNote] = useState<string>();
+  const [changeDraft, setChangeDraft] = useState<{ note: string }>();
+  const liveChangeDraft = useRef<typeof changeDraft>();
+  const setChangeNote = (note?: string) => {
+    liveChangeDraft.current = note === undefined ? undefined : { note };
+    setChangeDraft(liveChangeDraft.current);
+  };
   const [changes, setChanges] = useState<api.PartnerResultChangeRequest>();
   const [originalFeedback, setOriginalFeedback] = useState<api.PartnerResultChangeRequest>();
   const [dismissibleChange, setDismissibleChange] = useState<string>();
@@ -402,8 +407,9 @@ export function ReceivedPartnerResultPanel({ account, org, recipientId, conversa
       if (current === version.current) setBusy(false);
     }
   }
-  async function requestChanges() {
-    const note = changeNote?.trim();
+  async function requestChanges(draft: NonNullable<typeof changeDraft>) {
+    if (liveChangeDraft.current !== draft) return;
+    const note = draft.note.trim();
     if (!opened || opened.resultAccepted || decision || changes || pending || actionLock.current ||
         !sameWorkspace() || !validPartnerChangeNote(note)) return;
     const expected = opened.resultDigest, current = ++version.current;
@@ -412,10 +418,15 @@ export function ReceivedPartnerResultPanel({ account, org, recipientId, conversa
     let local: PendingPartnerChanges | undefined;
     try {
       const ok = await confirmDialog({ title: "Send this change request?", confirmLabel: "Confirm change request",
-        body: "Your note will be visible to the sender. This does not change the agreement or start work.", danger: false });
-      if (!ok || !here()) return;
+        body: <>
+          <p>Your note will be visible to the sender. This does not change the agreement or start work.</p>
+          <div role="group" aria-label="Note to the sender">
+            <p style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{note}</p>
+          </div>
+        </>, danger: false });
+      if (!ok || !here() || liveChangeDraft.current !== draft) return;
       const previous = verifyChanges(await api.readReceivedPartnerResultChanges(account, org, conversationId, messageId, expected), expected);
-      if (!here()) return;
+      if (!here() || liveChangeDraft.current !== draft) return;
       if (previous) {
         setChanges(previous); setChangeNote(undefined);
         setProblem(previous.note === note ? "This change request was already recorded. Nothing was sent again."
@@ -553,15 +564,15 @@ export function ReceivedPartnerResultPanel({ account, org, recipientId, conversa
       <Button size="sm" disabled={opening || deciding} onClick={() => void open(result, reviewed)}>{opening ? "Opening attached artifact…" : "Open attached artifact"}</Button>
       {opened && <Section title="Read-only attached artifact" sub="Revocation stops future opens but cannot recall copies already made.">
         <pre style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere", maxHeight: "32rem", overflow: "auto" }}>{opened.artifact.content}</pre>
-        {!opened.resultAccepted && !decision && !changes && !pending && (changeNote === undefined ? <>
+        {!opened.resultAccepted && !decision && !changes && !pending && (changeDraft === undefined ? <>
           <Button size="sm" kind="primary" disabled={deciding} onClick={() => void approve()}>Review result acceptance</Button>
           <Button size="sm" disabled={deciding} onClick={() => setChangeNote("")}>Review change request</Button>
         </> : <>
-          <label>Requested changes<textarea value={changeNote} disabled={deciding} onInput={e => setChangeNote(e.currentTarget.value)} /></label>
+          <label>Requested changes<textarea value={changeDraft.note} disabled={deciding} onInput={e => setChangeNote(e.currentTarget.value)} /></label>
           <p class="muted">Write up to 500 characters for the sender. Mini won’t send anything before you confirm.</p>
           <Button size="sm" disabled={deciding} onClick={() => setChangeNote(undefined)}>Cancel change request</Button>
-          <Button size="sm" kind="primary" disabled={deciding || !validPartnerChangeNote(changeNote.trim())}
-            onClick={() => void requestChanges()}>Review and send changes</Button>
+          <Button size="sm" kind="primary" disabled={deciding || !validPartnerChangeNote(changeDraft.note.trim())}
+            onClick={() => void requestChanges(changeDraft)}>Review and send changes</Button>
         </>)}
       </Section>}
     </Section>}
