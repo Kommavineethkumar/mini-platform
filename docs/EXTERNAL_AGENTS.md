@@ -6,7 +6,7 @@ Two transports are available:
 
 | Transport | Use it when | Endpoint |
 | --- | --- | --- |
-| stdio: `mini mcp` | The client starts a local command (Claude Code, Codex, Cursor) | `mini mcp [--name "<agent name>"]` |
+| stdio: `mini mcp` | The client starts a local command (Claude Code, Codex, Cursor) | `mini mcp [--name "<agent name>"] [--compact]` |
 | Streamable HTTP | The client connects to a URL | `http://127.0.0.1:<port>/mcp` with `Authorization: Bearer <agent token>` |
 
 Mini must be running (the desktop app or `mini serve`). `mini mcp` finds it through `<profile>/runtime.json`. The profile is `$MINI_HOME`, or `~/Library/Application Support/Mini` on macOS and `~/.local/share/mini` on Linux. The default port is 7410.
@@ -50,6 +50,7 @@ args = ["mcp", "--name", "Codex"]
 ## Any other MCP client
 
 * **stdio:** run `mini mcp --name "<agent name>"`. It reads newline-delimited JSON-RPC on stdin and writes responses on stdout. Diagnostics go to stderr only.
+* **Compact tool list:** with many apps installed, one tool per action fills the agent's context. Add `--compact` (`claude mcp add mini -- mini mcp --name "Claude Code" --compact`) and the list holds only `mini_list_apps`, `mini_list_actions`, `mini_recent_activity`, `mini_wait_request` and `mini_call`. The agent finds an action with `mini_list_actions` and a `query` (up to `limit` best matches, each with its description and input schema) and runs it with `mini_call` (`action`, `arguments`). Grants, rules and approvals apply exactly as for a direct call, and an action's own tool name still works. It is off by default because some clients let the person pick tools from the list.
 * **HTTP:** `POST http://127.0.0.1:<port>/mcp` with `Content-Type: application/json` and `Authorization: Bearer <agent token>`. Responses are JSON (`application/json`). `initialize` returns an `Mcp-Session-Id` header; send it on later requests and `DELETE /mcp` with it to end the session. Sessionless requests are also accepted. `GET /mcp` (a server-sent event stream) is not offered in v1 and returns 405. Requests with an `Origin` header are accepted only from `localhost`, `127.0.0.1` or `[::1]`.
 * **Getting a token for HTTP:** add the agent in **Settings › Connected agents**, or run `mini mcp --name "<agent name>"` once and approve it. The token is then saved in `<profile>/agents/<name>.token` (mode 0600). Treat it like a password.
 

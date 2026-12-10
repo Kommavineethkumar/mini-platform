@@ -14,7 +14,7 @@
 //! mini portal setup-code --rotate [--data DIR]
 //! mini portal import-bundle DIR --trusted-key HEX --operator EMAIL [--data DIR]
 //! mini portal federation-key --rotate | --revoke ID [--data DIR]
-//! mini mcp [--name NAME] [--profile DIR]
+//! mini mcp [--name NAME] [--profile DIR] [--compact]
 //! mini logs [--tail N] [--path] [--portal]
 //! mini --version
 //! ```
@@ -77,7 +77,7 @@ const USAGE: &str = "Usage:
   mini portal federation-key --revoke ID [--data DIR]
                                                      stop publishing key ID (one that may have leaked; a new key signs if
                                                      it was the signing key); restart the portal; peers drop it within an hour
-  mini mcp [--name NAME]                             MCP over stdio for an external agent
+  mini mcp [--name NAME] [--compact]                 MCP over stdio for an external agent (--compact: search and call instead of one tool per action)
   mini logs [--tail N] [--portal] | --path           print the last N lines (default 200, secrets removed) of Mini's log,
                                                      or the log folder. Logs: docs/dev/LOGS.md
   mini [--profile DIR] [--dev]                       open the desktop app (default)
@@ -507,10 +507,12 @@ fn logs(mut p: lexopt::Parser) -> Result<()> {
 fn mcp(mut p: lexopt::Parser) -> Result<()> {
     let mut name = String::from("MCP agent");
     let mut profile: Option<PathBuf> = None;
+    let mut compact = false;
     while let Some(arg) = p.next()? {
         match arg {
             Long("name") => name = p.value()?.string()?,
             Long("profile") => profile = Some(p.value()?.into()),
+            Long("compact") => compact = true,
             Long("help") => {
                 println!("{USAGE}");
                 return Ok(());
@@ -524,7 +526,7 @@ fn mcp(mut p: lexopt::Parser) -> Result<()> {
     let _ = tracing_subscriber::fmt().with_env_filter(filter).with_writer(std::io::stderr).with_target(false).try_init();
     let profile = profile.unwrap_or_else(mini_host::default_profile_dir);
     let rt = runtime()?;
-    let result = rt.block_on(mini_mcp::run_mcp_command(&profile, &name));
+    let result = rt.block_on(mini_mcp::run_mcp_command(&profile, &name, compact));
     // Stdio has drained. A blocking host request may still be in flight after the client closes stdin.
     rt.shutdown_timeout(Duration::from_secs(1));
     result
