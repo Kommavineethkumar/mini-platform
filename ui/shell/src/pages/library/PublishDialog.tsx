@@ -1,4 +1,6 @@
 // Publish (BLD-13): four steps, then the status. Package, then account and scope, then who must approve, then a confirm.
+// With the lab "What it can touch" on, step 3 draws the package's access as the same map an install review shows, marked
+// against an older copy installed here, and the confirm step names what it can reach (publishTouch.ts). It only shows.
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { ContextsTree } from "@mini/types";
 import { Banner, Button, Chip, Dialog, EmptyPanel, ErrorNote, Field, ListRow, Select } from "@mini/kit";
@@ -10,6 +12,10 @@ import { PermissionLines } from "./InstallFlow";
 import { ScopeCards } from "./ScopeCards";
 import { reviewLines } from "./logic";
 import { publishOutcome, type PublishOutcome } from "./publish";
+import { CapabilityMap } from "../common/CapabilityMap";
+import { comparable, publishDiff, publishLines, publishNote, publishReach } from "./publishTouch";
+import { labTouch } from "../../state/labs";
+import { apps as appsSignal } from "../../state";
 
 type Step = "package" | "target" | "approver" | "confirm";
 const STEPS: Step[] = ["package", "target", "approver", "confirm"];
@@ -78,6 +84,13 @@ export function PublishDialog(props: {
   };
   const info = inspected?.path === path.trim() && inspected.state === "ok" ? inspected.info : undefined;
   const back = () => { if (!submitting.current) goStep(STEPS[STEPS.indexOf(step) - 1]!); };
+  // "What it can touch": the package's asks as a map, compared with an older copy of the same app installed here.
+  const lab = labTouch.value && Boolean(info?.capabilities.length);
+  const mine = info && lab ? appsSignal.value.find((a) => a.id === info.appId) : undefined;
+  const installed = mine ? { version: mine.version, capabilities: mine.manifest?.capabilities?.map((c) => c.id) } : undefined;
+  const touchLines = info && lab ? publishLines(info.capabilities, comparable(info.version, installed) ? installed : undefined) : [];
+  const touchDiff = info && lab ? publishDiff(touchLines, info.version, installed) : "";
+  const touchReach = lab ? publishReach(touchLines) : "";
 
   const submit = async () => {
     if (submitting.current || !mounted.current) return;
@@ -143,7 +156,12 @@ export function PublishDialog(props: {
           <div class="muted pub-small">Publishing as {scope.label}. You'll see the status in My listings.</div>
           {inspected?.path === path.trim() && inspected.state === "loading" && <div class="muted pub-small" role="status">Reading what the package can use...</div>}
           {inspected?.path === path.trim() && inspected.state === "error" && <div class="muted pub-small" role="status">Mini could not read the package's permissions ({inspected.error}). Publishing will check the file again.</div>}
-          {info && <section aria-label="What it can use">
+          {info && lab && <section aria-label="What it can touch" class="pub-stack" data-testid="publish-touch">
+            {touchDiff && <div class="muted pub-small" data-testid="publish-touch-diff">{touchDiff}</div>}
+            <CapabilityMap lines={touchLines} appName={info.name} compact title={`What ${info.name} ${info.version} can touch`} />
+            <div class="muted pub-small" data-testid="publish-touch-note">{publishNote({ needsApproval: approver.needsApproval, self })}</div>
+          </section>}
+          {info && !lab && <section aria-label="What it can use">
             <div class="pub-text"><b>What {info.name} can use</b></div>
             {info.capabilities.length ? <PermissionLines lines={reviewLines({ capabilities: info.capabilities } as InstallReview)} /> : <div class="muted pub-small">It asks for no permissions.</div>}
           </section>}
@@ -160,6 +178,7 @@ export function PublishDialog(props: {
         <ListRow title="Account" sub={acctLabel} />
         <ListRow title="Scope" sub={scope.label} />
         <ListRow title="Approval" sub={!approver.needsApproval ? "None needed." : self ? "You can approve it yourself." : approver.who} />
+        {touchReach && <ListRow title="What it can touch" sub={touchReach} />}
         <ErrorNote error={act.error} />
       </div>
     </Dialog>
