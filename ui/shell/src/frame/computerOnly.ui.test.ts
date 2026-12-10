@@ -2,7 +2,7 @@
 // The shell at phone widths (labs.phoneshell) and apps that need a computer (the manifest's `needsComputer`): with the lab on and
 // a phone-wide window their panes are left out of stepping, a line under the strip says which, why and how to see them, the
 // focus never stays on one, and a room's card marks them. With the flag unset, the lab off or a wider window, nothing changes.
-// And of the bundled apps only Moldable sets it.
+// And no bundled app sets it: each has a narrow layout or works as one column. The apps here are made up.
 import { readFileSync, readdirSync, existsSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -37,8 +37,8 @@ vi.mock("../api/client", async (orig) => {
 const app = (id: string, name: string, extra: Record<string, unknown> = {}) =>
   ({ id, enabled: true, scope: { kind: "local" }, manifest: { name, capabilities: [], entry: { ui: "index.html" }, actions: [], views: [{ id: "main", title: name, slots: ["pane", "dock"] }], ...extra } }) as never;
 const v = (id: string, appId: string, slot: ViewItem["slot"] = "pane"): ViewItem => ({ id, appId, viewId: "main", slot });
-const ROOM = { mode: 3 as const, items: [v("b", "browser"), v("m", "moldable"), v("n", "notes")] };
-const LINE = "Moldable needs a computer (a large screen and a keyboard), so it is left out here. Make the window wider, or open this room on a computer, to see it.";
+const ROOM = { mode: 3 as const, items: [v("b", "browser"), v("m", "dev.test.lathe"), v("n", "notes")] };
+const LINE = "Lathe needs a computer (a large screen and a keyboard), so it is left out here. Make the window wider, or open this room on a computer, to see it.";
 
 function sizeWindow(width: number, height = 820) {
   const hd = (window as unknown as { happyDOM?: { setInnerWidth?: (w: number) => void; setInnerHeight?: (h: number) => void } }).happyDOM;
@@ -61,7 +61,7 @@ beforeEach(() => {
   vi.stubGlobal("fetch", vi.fn(() => new Promise(() => {})));
   localStorage.clear();
   labPhoneShell.value = false;
-  apps.value = [app("browser", "Browser"), app("moldable", "Moldable", { needsComputer: true }), app("notes", "Notes")];
+  apps.value = [app("browser", "Browser"), app("dev.test.lathe", "Lathe", { needsComputer: true }), app("notes", "Notes")];
   sidebarEntries.value = [];
   folded.value = new Set();
   layout.value = ROOM;
@@ -90,12 +90,12 @@ afterEach(() => {
 
 describe("which panes need a computer", () => {
   it("only an app whose manifest says needsComputer: true; never Mini's own pages or an app the shell does not know", () => {
-    expect(needsComputerItem({ appId: "moldable" })).toBe(true);
+    expect(needsComputerItem({ appId: "dev.test.lathe" })).toBe(true);
     expect(needsComputerItem({ appId: "notes" })).toBe(false);
     expect(needsComputerItem({ appId: "core" })).toBe(false);
     expect(needsComputerItem({ appId: "not.installed" })).toBe(false);
-    apps.value = [app("moldable", "Moldable", { needsComputer: "true" })];
-    expect(needsComputerItem({ appId: "moldable" })).toBe(false);
+    apps.value = [app("dev.test.lathe", "Lathe", { needsComputer: "true" })];
+    expect(needsComputerItem({ appId: "dev.test.lathe" })).toBe(false);
   });
 });
 
@@ -112,7 +112,7 @@ describe("with the lab on, at a phone width", () => {
     expect(focusedId.value).toBe("n");
     draw();
     expect(shownPanes()).toEqual(["n"]);
-    expect(stepPane(1)).toBe(false); // Notes is the last step: Moldable is not one
+    expect(stepPane(1)).toBe(false); // Notes is the last step: Lathe is not one
     expect(stepPane(-1)).toBe(true);
     expect(focusedId.value).toBe("b");
     // Nothing is closed or moved: the room still holds it.
@@ -128,15 +128,15 @@ describe("with the lab on, at a phone width", () => {
   });
 
   it("names every app left out, once each", () => {
-    apps.value = [...apps.value, app("canvas", "Canvas", { needsComputer: true })];
-    layout.value = { mode: 3, items: [v("m", "moldable"), v("c", "canvas"), v("n", "notes")] };
+    apps.value = [...apps.value, app("dev.test.loom", "Loom", { needsComputer: true })];
+    layout.value = { mode: 3, items: [v("m", "dev.test.lathe"), v("c", "dev.test.loom"), v("n", "notes")] };
     draw();
     expect(tabs()).toEqual(["Notes, pane 1 of 1"]);
-    expect(awayNote()?.textContent).toBe("Moldable and Canvas need a computer (a large screen and a keyboard), so they are left out here. Make the window wider, or open this room on a computer, to see them.");
+    expect(awayNote()?.textContent).toBe("Lathe and Loom need a computer (a large screen and a keyboard), so they are left out here. Make the window wider, or open this room on a computer, to see them.");
   });
 
   it("a room of only such panes shows none, and says so", () => {
-    layout.value = { mode: 1, items: [v("m", "moldable")] };
+    layout.value = { mode: 1, items: [v("m", "dev.test.lathe")] };
     focusedId.value = "m";
     draw();
     expect(phonePanes().steps).toEqual([]);
@@ -150,14 +150,14 @@ describe("with the lab on, at a phone width", () => {
     act(() => { saveAsRoom({ name: "Study" }); });
     act(() => { goPhoneHome(); });
     draw();
-    expect(document.querySelector(".ph-card-panes")?.textContent).toBe("Browser · Moldable (on a computer) · Notes");
-    expect(document.querySelector(".ph-card")?.getAttribute("aria-label")).toContain("3 panes, Browser, Moldable (on a computer), Notes");
+    expect(document.querySelector(".ph-card-panes")?.textContent).toBe("Browser · Lathe (on a computer) · Notes");
+    expect(document.querySelector(".ph-card")?.getAttribute("aria-label")).toContain("3 panes, Browser, Lathe (on a computer), Notes");
   });
 
   it("with the flag unset, every pane is a step and there is no line", () => {
-    apps.value = [app("browser", "Browser"), app("moldable", "Moldable"), app("notes", "Notes")];
+    apps.value = [app("browser", "Browser"), app("dev.test.lathe", "Lathe"), app("notes", "Notes")];
     draw();
-    expect(tabs()).toEqual(["Browser, pane 1 of 3", "Moldable, pane 2 of 3", "Notes, pane 3 of 3"]);
+    expect(tabs()).toEqual(["Browser, pane 1 of 3", "Lathe, pane 2 of 3", "Notes, pane 3 of 3"]);
     expect(awayNote()).toBeNull();
     expect(root.querySelector(".panes")?.hasAttribute("data-away")).toBe(false);
     act(() => { focusedId.value = "m"; });
@@ -201,12 +201,11 @@ describe("with the lab off, or a wider window, nothing changes", () => {
 });
 
 describe("the bundled apps", () => {
-  it("only Moldable sets needsComputer: its chain of 400 px panes and 260 px side columns has no narrow layout", () => {
+  it("none sets needsComputer: each has a narrow layout or works as one column (Moldable's inspector goes full screen under 640 px)", () => {
     const appsDir = join(dirname(fileURLToPath(import.meta.url)), "../../../../apps");
     const set = readdirSync(appsDir)
       .filter((d) => existsSync(join(appsDir, d, "manifest.json")))
       .filter((d) => "needsComputer" in JSON.parse(readFileSync(join(appsDir, d, "manifest.json"), "utf8")));
-    expect(set).toEqual(["moldable"]);
-    expect(JSON.parse(readFileSync(join(appsDir, "moldable", "manifest.json"), "utf8")).needsComputer).toBe(true);
+    expect(set).toEqual([]);
   });
 });

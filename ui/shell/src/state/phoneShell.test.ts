@@ -39,12 +39,12 @@ describe("one pane at a time", () => {
   it("the line says which were left out, why, and how to see them; nothing when none were", () => {
     expect(awayLine([])).toBe("");
     expect(awayLine(["", ""])).toBe("");
-    expect(awayLine(["Moldable"])).toBe("Moldable needs a computer (a large screen and a keyboard), so it is left out here. Make the window wider, or open this room on a computer, to see it.");
-    expect(awayLine(["Moldable", "Canvas"])).toBe("Moldable and Canvas need a computer (a large screen and a keyboard), so they are left out here. Make the window wider, or open this room on a computer, to see them.");
-    expect(awayLine(["Moldable", "Canvas", "Builder"])).toMatch(/^Moldable, Canvas and Builder need a computer/);
+    expect(awayLine(["Lathe"])).toBe("Lathe needs a computer (a large screen and a keyboard), so it is left out here. Make the window wider, or open this room on a computer, to see it.");
+    expect(awayLine(["Lathe", "Loom"])).toBe("Lathe and Loom need a computer (a large screen and a keyboard), so they are left out here. Make the window wider, or open this room on a computer, to see them.");
+    expect(awayLine(["Lathe", "Loom", "Kiln"])).toMatch(/^Lathe, Loom and Kiln need a computer/);
     // Two panes of one app: named once, but both are "them".
-    expect(awayLine(["Moldable", "Moldable"])).toBe("Moldable needs a computer (a large screen and a keyboard), so they are left out here. Make the window wider, or open this room on a computer, to see them.");
-    expect(awayName("Moldable")).toBe("Moldable (on a computer)");
+    expect(awayLine(["Lathe", "Lathe"])).toBe("Lathe needs a computer (a large screen and a keyboard), so they are left out here. Make the window wider, or open this room on a computer, to see them.");
+    expect(awayName("Lathe")).toBe("Lathe (on a computer)");
   });
   it("the pane on screen is the focused one, else the first", () => {
     const steps = [s("a"), s("b")];

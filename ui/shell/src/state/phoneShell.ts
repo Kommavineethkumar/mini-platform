@@ -53,7 +53,7 @@ export function phoneStepsFor<T extends StepItem>(cols: readonly (T | null | und
   return { steps: away.length ? all.filter((s) => !away.includes(s)) : all, away };
 }
 
-/** "Moldable", "Moldable and Editor", "Moldable, Editor and Canvas". */
+/** "Lathe", "Lathe and Loom", "Lathe, Loom and Kiln". */
 const andList = (names: readonly string[]): string => (names.length < 2 ? names[0] ?? "" : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`);
 
 /**
@@ -67,7 +67,7 @@ export function awayLine(names: readonly string[]): string {
   return `${andList(uniq)} ${uniq.length === 1 ? "needs" : "need"} a computer (a large screen and a keyboard), so ${one ? "it is" : "they are"} left out here. Make the window wider, or open this room on a computer, to see ${one ? "it" : "them"}.`;
 }
 
-/** A room card's name for a pane that is left out here: "Moldable (on a computer)". */
+/** A room card's name for a pane that is left out here: "Lathe (on a computer)". */
 export const awayName = (name: string): string => `${name} (on a computer)`;
 
 /** The pane on screen: the focused one if it is in the room, else the first. */

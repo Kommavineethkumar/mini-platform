@@ -2354,8 +2354,8 @@ Same switch (`labs.baton`), still off by default; the Agent may do nothing new, 
   name in the strip, or on the home screen's card when that is up. A question (kind `question`) is not an approval card
   and stays the kit's dialog.
 - Panes that need a computer: since added as the manifest's optional `needsComputer` (see "The shell at phone widths:
-  computer-only panes and swipes over apps" below). Of the bundled apps only Moldable sets it; Terminal and Files stay steps
-  like any other pane, as both have touch layouts. Before that, `roles` (only `desktop` or `server`) and the capabilities
+  computer-only panes and swipes over apps" below). No bundled app sets it: each has a narrow layout or works as one
+  column, so every pane stays a step. Before that, `roles` (only `desktop` or `server`) and the capabilities
   carried no per-device availability, so nothing was left out.
 - The commands fan (`PaneFanMount`, `PaneFan`): a round button at the bottom right, clear of the safe area and the keyboard
   (`--bottom-inset`), named for the pane's app ("Commands for Notes"). Closed, it takes no focus and listens for no keys, so
@@ -2432,16 +2432,19 @@ Same switch (`labs.baton`), still off by default; the Agent may do nothing new, 
   rules in sdk/types/needsComputer.ts, refused by the build check `checkManifest` when not a boolean). The shell counts only an
   explicit `true`. With the lab on under 520 px, such panes are left out of the strip's steps and the swipes
   (state/phoneShell.ts `phoneStepsFor`, state/phoneShellStore.ts `phonePanes` and `needsComputerItem`), a line under the strip
-  says which, why and how to see them (`awayLine`: "Moldable needs a computer (a large screen and a keyboard), so it is left out
+  says which, why and how to see them (`awayLine`, for an app named Lathe: "Lathe needs a computer (a large screen and a keyboard), so it is left out
   here. Make the window wider, or open this room on a computer, to see it.", a `role="note"` of two lines at most, its full text
-  in the tooltip; the pane starts under it, `.panes[data-away]`), a room's card on the home screen names it "Moldable (on a
+  in the tooltip; the pane starts under it, `.panes[data-away]`), a room's card on the home screen names it "Lathe (on a
   computer)", and the focus never stays on it (so the fan and the bar act on the pane on screen). Nothing is closed or written:
   a wider window shows it where it was. With the flag unset, the lab off or 520 px and wider, nothing changes (tested).
-- Which bundled app sets it, decided per app from its UI: only Moldable (`apps/moldable/manifest.json`). Its main view is a
-  sideways chain of 400 px panes (`.mo-pane`, `min-width: 320px`) beside fixed 260 px and 220 px columns (`.sf-tools`,
-  `.sf-files`, `.sf-outline`, `.sf-nb`), you write its views as small scripts, and it has no narrow layout at all. Terminal,
-  Files, Editor, Canvas, Builder and the rest have narrow or touch rules (`@media (max-width: …)`, `pointer: coarse`) or work
-  as one column, so they stay steps. A test keeps the bundled list to Moldable alone.
+- Which bundled app sets it, decided per app from its UI: none. Moldable came closest (its inspector is a sideways chain of
+  400 px panes, `.mo-pane`, `min-width: 320px`, beside 260 px and 220 px columns) and was flagged in the first cut of this
+  build, but it does work narrow: under 640 px its inspector takes the whole pane with a Back button (`layoutFor` in
+  apps/moldable/src/ui/App.tsx, `Inspector.tsx`), a container rule puts `.sf-tools`, `.sf-files`, `.sf-outline` and `.sf-nb`
+  in one column (apps/moldable/src/ui/surfaces.css), and the tab labels fold to icons. The Terminal fits its grid to any width
+  and takes typing from an on-screen keyboard; Files, Editor, Canvas, Builder, Creative, Dashboard and the rest have narrow or
+  touch rules (`@media (max-width: …)`, `@container`, `pointer: coarse`) or work as one column. A test keeps the bundled list
+  empty; the shell's tests use made-up apps.
 - Swipes over an app's frame. While either touch shell is on at its widths the shell tells every frame to watch,
   `shell.swipes {watch}` (frame/frameSwipes.ts: to each new document right behind `init` through `onFrameReady`, and to every
   ready frame when that changes, as lab keys are told, frame/labKeys.ts), and the frame's SDK runtime (sdk/js/src/swipes.ts
@@ -2464,13 +2467,15 @@ Same switch (`labs.baton`), still off by default; the Agent may do nothing new, 
   `Manifest` has no such field, so app rows do not carry it and in a running Mini nothing is left out yet; a third-party
   install with the field is refused as an unknown top-level field. It needs the field in `Manifest` (and `validate`),
   `KNOWN_FIELDS`, the JSON Schema (`sdk/types/manifest.schema.json`, regenerated) and the slim app row. An app built against an
-  older SDK keeps its touches until rebuilt. Not looked at on a real phone, tablet or in a running Mini: whether a mobile
+  older SDK keeps its touches until rebuilt. A frame counts a one-finger edge swipe within 24 px of its own bottom, as it cannot
+  see where it sits; on a phone the pane reaches the window's bottom, but on a tablet a pane above the dock does not, so there
+  a level one-finger drag along its bottom also moves rooms (the shell could tell each frame whether its bottom is the window's). Not looked at on a real phone, tablet or in a running Mini: whether a mobile
   browser still delivers `touchend` after it pans a page sideways is assumed, not seen.
 - Code: sdk/types/needsComputer.ts, sdk/types/swipes.ts, sdk/types/index.ts (`needsComputer`, `shell.swipes`, `shell.swipe`),
   sdk/js/src/swipes.ts, sdk/js/src/mini.ts, sdk/js/src/vite.ts; ui/shell/src/frame/frameSwipes.ts (wired in Frame.tsx),
   state/bridgeMsg.ts, state/phoneShell.ts, state/phoneShellStore.ts, state/tabletRooms.ts, frame/Panes.tsx,
   frame/PhoneShell.tsx, frame/PhoneHome.tsx, frame/phoneShell.css; state/labs.ts (two sentences), pages/settings/search.ts;
-  apps/moldable/manifest.json; docs/CONTRACT.md (§ 2 "Needs a computer", § 5 "Pane and room swipes over an app"),
+  docs/CONTRACT.md (§ 2 "Needs a computer", § 5 "Pane and room swipes over an app"),
   developer/manifest.md (the field's row). Tests: sdk/js/test/swipes.test.ts (the rule, the watch, the app's claim, a real
   SDK, the field and the build check), ui/shell/src/frame/computerOnly.ui.test.ts, frame/frameSwipes.ui.test.ts (with a real
   SDK frame), state/phoneShell.test.ts, state/bridgeMsg.test.ts, frame/bridgeTypes.test.ts.

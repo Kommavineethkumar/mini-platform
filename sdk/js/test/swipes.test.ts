@@ -18,7 +18,7 @@ function setup(opts: { height?: number } = {}) {
     innerHeight: opts.height ?? 800,
     scrollX: 0,
     getComputedStyle: (el: Element) => window.getComputedStyle(el),
-    addEventListener: (t: string, f: Handler) => { if (!handlers.has(t)) handlers.set(t, new Set()); handlers.get(t)!.add(f); },
+    addEventListener: (t: string, f: Handler) => { const set = handlers.get(t) ?? new Set<Handler>(); set.add(f); handlers.set(t, set); },
     removeEventListener: (t: string, f: Handler) => { handlers.get(t)?.delete(f); },
   };
   const doc = { defaultView: win } as unknown as Document;
@@ -97,7 +97,8 @@ describe("installSwipeWatch", () => {
     const s = setup();
     document.body.innerHTML = `<div id="strip" style="overflow-x: auto"><span id="in">cards</span></div><div id="clip" style="overflow-x: hidden"><span id="cin">x</span></div><div id="plain"><span id="pin">y</span></div>`;
     const wide = (id: string) => {
-      const el = document.getElementById(id)!;
+      const el = document.getElementById(id);
+      if (!el) throw new Error(`no #${id}`);
       Object.defineProperty(el, "scrollWidth", { value: 900, configurable: true });
       Object.defineProperty(el, "clientWidth", { value: 300, configurable: true });
       return el;
@@ -163,7 +164,7 @@ describe("shell.swipes in a frame", () => {
     const win = {
       innerHeight: 800, scrollX: 0, navigator: { platform: "Linux x86_64" },
       getComputedStyle: (el: Element) => window.getComputedStyle(el),
-      addEventListener: (t: string, f: Handler) => { if (!handlers.has(t)) handlers.set(t, new Set()); handlers.get(t)!.add(f); },
+      addEventListener: (t: string, f: Handler) => { const set = handlers.get(t) ?? new Set<Handler>(); set.add(f); handlers.set(t, set); },
       removeEventListener: (t: string, f: Handler) => { handlers.get(t)?.delete(f); },
     };
     const doc = { addEventListener() {}, removeEventListener() {}, defaultView: win } as unknown as Document;
