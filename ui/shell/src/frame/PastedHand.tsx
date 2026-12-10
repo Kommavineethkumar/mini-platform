@@ -27,6 +27,8 @@ let seq = 0;
 
 /** How long the ring and its note stay without a press. */
 export const HAND_MS = 8000;
+/** How often a ringed control is checked for still being there. */
+export const GONE_CHECK_MS = 250;
 
 /** Point at the control for `run`, with the lab on. Shows nothing when no control on screen runs that action. */
 export function showPastedHand(run: PastedRun): void {
@@ -39,9 +41,12 @@ export function hidePastedHand(): void {
   if (pastedHand.peek()) pastedHand.value = null;
 }
 
-/** A control that can be pointed at: in the page, and not hidden, inert or disabled. */
+/** A control that can be pointed at: in the page, drawn, and not hidden, inert or disabled. */
 function usable(el: Element | null | undefined): el is HTMLElement {
-  return !!el && el.isConnected && !(el as HTMLButtonElement).disabled && !el.closest("[hidden], [inert], [aria-hidden='true']");
+  if (!el?.isConnected || (el as HTMLButtonElement).disabled || el.closest("[hidden], [inert], [aria-hidden='true']")) return false;
+  // Not drawn (display: none, a closed <details>, visibility: hidden): there is nothing to ring.
+  const drawn = (el as HTMLElement & { checkVisibility?: (o?: object) => boolean }).checkVisibility;
+  return typeof drawn !== "function" || drawn.call(el, { visibilityProperty: true });
 }
 
 /**
@@ -91,6 +96,9 @@ function PastedHand({ run }: { run: PastedRun & { n: number } }) {
     el.setAttribute("data-pasted-hand", match.exact ? "same" : "action");
     announce(`Ran ${run.title} from the pasted line. ${controlSentence(match)}`);
     const timer = setTimeout(done, HAND_MS);
+    // The control went away or was switched off while ringed (its strip changed, its widget left): the note would
+    // point at nothing, so both go.
+    const watch = setInterval(() => { if (!usable(el)) done(); }, GONE_CHECK_MS);
     const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") done(); };
     const onDown = (e: Event) => { if (!(e.target as Element | null)?.closest?.(".pasted-hand-chip")) done(); };
     window.addEventListener("keydown", onKey, true);
@@ -101,6 +109,7 @@ function PastedHand({ run }: { run: PastedRun & { n: number } }) {
       ringUp = false;
       broadcast({ type: "shell.chords", glide: labGlide.peek(), dismiss: false });
       clearTimeout(timer);
+      clearInterval(watch);
       window.removeEventListener("keydown", onKey, true);
       window.removeEventListener("pointerdown", onDown, true);
       el.removeAttribute("data-pasted-hand");

@@ -13,7 +13,7 @@ import { api } from "../api/client";
 import { TopbarActions } from "./TopbarActions";
 import { WidgetView } from "./WidgetView";
 import { Palette } from "./Palette";
-import { HAND_MS, PastedHandMount, findControl, pastedHand, pastedHandFromFrame, pastedHandUp, showPastedHand } from "./PastedHand";
+import { GONE_CHECK_MS, HAND_MS, PastedHandMount, findControl, pastedHand, pastedHandFromFrame, pastedHandUp, showPastedHand } from "./PastedHand";
 import * as bridge from "./bridge";
 
 function must<T>(v: T | null | undefined, what = "value"): T { if (v == null) throw new Error(`missing ${what}`); return v; }
@@ -220,5 +220,77 @@ describe("the ring goes on Escape or a press inside an app's frame", () => {
     expect(chords(sent)).toEqual([]);
     expect(pastedHandUp()).toBe(false);
     sent.mockRestore();
+  });
+});
+
+describe("which control counts as the one on screen", () => {
+  const widget = (app: string) => h(WidgetView, { data: WIDGET as never, interactive: true, app, onAction: vi.fn() as never });
+
+  it("goes by the action and its values, never by the words on the button", async () => {
+    mount(); await flush();
+    // "Tag it red" sends notes.tag.v1 {tag: "red"}: a line titled the same that runs another action is not it.
+    expect(findControl({ ...run("notes.archive.v1"), title: "Tag it red" })).toBeNull();
+    expect(findControl({ ...run("notes.tag.v1", { tag: "blue" }), title: "Tag it red" })?.match.exact).toBe(false);
+    expect(findControl({ ...run("notes.tag.v1", { tag: "red" }), title: "Something else" })?.match).toMatchObject({ where: "topbar", exact: true });
+  });
+
+  it("takes the first of two buttons that send the same call, and rings only that one", async () => {
+    mount(widget(APP), widget(APP)); await flush();
+    const both = [...root.querySelectorAll<HTMLElement>("button[data-wact='notes.archive.v1']")];
+    expect(both).toHaveLength(2);
+    act(() => showPastedHand(run("notes.archive.v1", {}, "Archive"))); await flush();
+    expect(ringed()).toEqual([both[0]]);
+  });
+
+  it("passes over a button that is disabled, hidden, inert or not drawn", async () => {
+    mount(); await flush();
+    const red = tb("red");
+    red.disabled = true;
+    expect(findControl(run("notes.tag.v1", { tag: "red" }))).toBeNull();
+    red.disabled = false;
+    for (const attr of ["hidden", "inert"]) {
+      must(red.parentElement).setAttribute(attr, "");
+      expect(findControl(run("notes.tag.v1", { tag: "red" }))).toBeNull();
+      must(red.parentElement).removeAttribute(attr);
+    }
+    must(red.parentElement).setAttribute("aria-hidden", "true");
+    expect(findControl(run("notes.tag.v1", { tag: "red" }))).toBeNull();
+    must(red.parentElement).removeAttribute("aria-hidden");
+    (red as HTMLElement & { checkVisibility: () => boolean }).checkVisibility = () => false;
+    expect(findControl(run("notes.tag.v1", { tag: "red" }))).toBeNull();
+    act(() => showPastedHand(run("notes.tag.v1", { tag: "red" }))); await flush();
+    expect(note()).toBeNull(); expect(ringed()).toEqual([]); expect(pastedHand.value).toBeNull();
+  });
+
+  it("leaves another app's widget alone, even when it sends an action of the same id", async () => {
+    mount(widget("someone.else")); await flush();
+    expect(findControl(run("notes.archive.v1", {}, "Archive"))).toBeNull();
+    expect(findControl({ appId: "someone.else", actionId: "notes.archive.v1", title: "Archive", input: {} })?.match.where).toBe("widget");
+  });
+
+  it("leaves the top bar alone when another app has the focus", async () => {
+    mount(); await flush();
+    focusedId.value = "other";
+    layout.value = { mode: 1, items: [...layout.value.items, { id: "other", appId: "someone.else", viewId: "main", slot: "pane" }] } as never;
+    await flush();
+    expect(findControl(run("notes.new.v1", {}, "New note"))).toBeNull();
+  });
+
+  it("takes the ring and note away when the control leaves or is switched off while ringed", async () => {
+    mount(widget(APP)); await flush();
+    vi.useFakeTimers();
+    act(() => showPastedHand(run("notes.archive.v1", {}, "Archive")));
+    await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+    const el = must(ringed()[0], "ringed");
+    act(() => { el.remove(); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(GONE_CHECK_MS + 10); });
+    expect(note()).toBeNull(); expect(pastedHand.value).toBeNull();
+
+    act(() => showPastedHand(run("notes.new.v1", {}, "New note")));
+    await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+    expect(ringed()).toEqual([tb("new")]);
+    act(() => { tb("new").disabled = true; });
+    await act(async () => { await vi.advanceTimersByTimeAsync(GONE_CHECK_MS + 10); });
+    expect(note()).toBeNull(); expect(ringed()).toEqual([]); expect(pastedHand.value).toBeNull();
   });
 });
