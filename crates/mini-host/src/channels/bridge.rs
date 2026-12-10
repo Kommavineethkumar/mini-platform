@@ -3100,6 +3100,76 @@ mod tests {
         assert!(runner.decide(&medium, true).is_err());
     }
 
+    /// The real runner against the real dispatcher: asking after a run every few seconds writes no Activity
+    /// row, while the ask, a stop, and the same read made from anywhere but a channel are all recorded.
+    #[tokio::test]
+    async fn the_host_runners_progress_polls_do_not_fill_the_activity_log() {
+        struct Worker;
+        impl mini_contract::WorkerExecutor for Worker {
+            fn run(
+                &self,
+                _app: mini_contract::InstalledApp,
+                action: String,
+                _input: Value,
+                _actor: Actor,
+                _context: mini_contract::Context,
+                _task: Option<String>,
+                _env: std::sync::Arc<dyn mini_contract::HostEnv>,
+            ) -> mini_contract::BoxFuture<'static, mini_contract::MiniResult<Value>> {
+                Box::pin(async move {
+                    Ok(match action.as_str() {
+                        PROGRESS_ACTION => json!({ "status": "running", "steps": 2 }),
+                        CANCEL_ACTION => json!({ "cancelled": true }),
+                        _ => json!({ "text": "done", "conversationId": "c1", "runId": "run_1" }),
+                    })
+                })
+            }
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let host = crate::HostBuilder::new(dir.path().join("host")).memory_keystore().port(0).ui_dir(None).worker(std::sync::Arc::new(Worker)).build().unwrap();
+        let app = dir.path().join("agent-app");
+        std::fs::create_dir(&app).unwrap();
+        let text = json!({ "type": "string" });
+        let manifest = json!({
+            "schema": "mini.app/v1", "id": "dev.test.agent", "name": "Agent fixture", "version": "1.0.0",
+            "publisher": { "id": "test", "name": "Test" }, "entry": { "ui": "index.html", "worker": "worker.js" },
+            "views": [{ "id": "main", "title": "Test", "slots": ["pane"], "default": "pane" }],
+            "actions": [
+                { "id": ASK_ACTION, "title": "Ask Mini's agent", "sideEffect": "local", "handler": "worker", "input": { "type": "object", "properties": { "prompt": text, "runId": text } } },
+                { "id": CANCEL_ACTION, "title": "Stop the agent's current run", "sideEffect": "local", "handler": "worker", "input": { "type": "object", "properties": { "task": text } } },
+                { "id": PROGRESS_ACTION, "title": "Get one agent run", "sideEffect": "none", "handler": "worker", "input": { "type": "object", "properties": { "task": text } } }
+            ]
+        });
+        std::fs::write(app.join("manifest.json"), manifest.to_string()).unwrap();
+        std::fs::write(app.join("index.html"), "agent fixture").unwrap();
+        std::fs::write(app.join("worker.js"), "export default {};").unwrap();
+        crate::apps::dev_link(&host.state, &app).unwrap();
+        let rows = |action: &str| {
+            let all = host.state.store.activity_query(&mini_store::ActivityQuery { limit: 200, ..Default::default() }).unwrap();
+            all.into_iter().filter(|row| row.kind == "action.invoke" && row.action.as_deref() == Some(action)).count()
+        };
+
+        let runner = HostRunner::new(host.state.clone());
+        let run = new_run_id();
+        for _ in 0..3 {
+            assert!(runner.progress(&run).await.is_some(), "the poll did not reach the agent");
+        }
+        assert_eq!(rows(PROGRESS_ACTION), 0, "a progress poll wrote an Activity row");
+
+        // What acts is still recorded: the ask itself and a stop, both made through the channel.
+        let ask = Ask { prompt: "hello".into(), conversation_id: None, files: Vec::new(), run_id: run.clone() };
+        assert!(matches!(runner.ask(ask, "fake").await, AskResult::Answer { .. }));
+        assert_eq!(rows(ASK_ACTION), 1, "an ask through a channel was not recorded");
+        assert!(runner.cancel(&run).await);
+        assert_eq!(rows(CANCEL_ACTION), 1, "a stop through a channel was not recorded");
+
+        // The same read made by the person from anywhere else is a row, as it always was.
+        let context = host.state.current_context().unwrap();
+        let request = InvokeRequest { action: PROGRESS_ACTION.into(), input: json!({ "task": run }), context: Some(context), task: None, wait_ms: 0, stain: None, claim: None };
+        assert!(matches!(dispatch::invoke_via(&host.state, Actor::User, request, None, None).await, Ok(InvokeResponse::Ok { .. })));
+        assert_eq!(rows(PROGRESS_ACTION), 1, "the person's own read from Mini was not recorded");
+    }
+
     /// The status messages a chat was sent: everything that is not an answer or a pairing line.
     fn statuses(rig: &Rig) -> Vec<String> {
         rig.adapter.sent().into_iter().filter(|text| text.starts_with("Still working") || text.starts_with("Waiting")).collect()
