@@ -14,6 +14,11 @@
 // any origin but the one that wrote it, so another frame never sees it.
 //
 // Nothing here is kept with the lab (`labs.seams`) off, and turning it off forgets it all. In memory only.
+//
+// The drag glow (the hub's "drag glow needs a pointer"): while a pane's frame has a drag under way, `seamDragFrom` names
+// that pane, so the seams beside it can glow softly to show where a drop would cross (frame/SeamReach.tsx). It names a pane
+// and nothing else; the drag's end, a drop, the lab going off or DRAG_GLOW_MS without an end put it out.
+import { signal } from "@preact/signals";
 import { watchClipboardWrites } from "@mini/sdk/seam";
 import type { SeamPlace } from "@mini/types/seam";
 import { labSeams } from "./labs";
@@ -69,6 +74,21 @@ export function createCrossingGate(intervalMs = CROSSING_INTERVAL_MS) {
   };
 }
 
+// ---------------------------------------------------------------- the drag glow
+
+/** The longest a drag glow stays without its drag's end (a frame that went away mid-drag never says it ended). */
+export const DRAG_GLOW_MS = 20_000;
+
+/** The pane (layout item) whose frame has a drag under way, while the lab is on; null otherwise. */
+export const seamDragFrom = signal<string | null>(null);
+
+let glowTimer: ReturnType<typeof setTimeout> | null = null;
+function setDragGlow(item: string | null): void {
+  if (glowTimer) { clearTimeout(glowTimer); glowTimer = null; }
+  if (item) glowTimer = setTimeout(() => { glowTimer = null; seamDragFrom.value = null; }, DRAG_GLOW_MS);
+  if (seamDragFrom.peek() !== item) seamDragFrom.value = item;
+}
+
 // ---------------------------------------------------------------- the session's lifts
 
 let lifts: Lifts = NO_LIFTS;
@@ -101,7 +121,7 @@ function watchShell(on: boolean): void {
 }
 
 labSeams.subscribe((on) => {
-  if (!on) { lifts = NO_LIFTS; gate = createCrossingGate(); }
+  if (!on) { lifts = NO_LIFTS; gate = createCrossingGate(); setDragGlow(null); }
   watchShell(on);
 });
 
@@ -113,6 +133,7 @@ export function recordAppLift(from: SeamEnd, m: { via: "copy" | "drag"; ended: b
   if (!labSeams.peek() || !from.item) return false;
   if (opts.hidden) { if (m.via === "copy") forgetCopy(); return false; }
   lifts = liftAfter(lifts, { app: from.app, item: from.item }, m, at);
+  if (m.via === "drag") { if (!m.ended) setDragGlow(from.item); else if (seamDragFrom.peek() === from.item) setDragGlow(null); }
   return true;
 }
 
@@ -122,6 +143,8 @@ export function recordAppLift(from: SeamEnd, m: { via: "copy" | "drag"; ended: b
  */
 export function recordAppCrossing(to: SeamEnd, c: { kind: SeamContent; via: "paste" | "drop"; landing?: string }, at: number = Date.now()): boolean {
   if (!labSeams.peek() || !to.item) return false;
+  // A drop ends the drag it brought, whether or not it crossed: the glow goes out.
+  if (c.via === "drop") setDragGlow(null);
   const from = crossingSource(lifts, to, c.via, at);
   if (!from) return false;
   if (!gate(to.item, at)) return false;
