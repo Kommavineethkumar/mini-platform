@@ -126,11 +126,13 @@ export function useMermaid(host: MermaidHost): Mermaid {
     return () => { window.removeEventListener("pointermove", onMove); window.removeEventListener("paste", onPaste); };
   }, [insert]);
 
-  // Access taken away while the dialog is open: there is nothing left to insert into.
-  useEffect(() => { if (host.readOnly) setOpen(false); }, [host.readOnly]);
+  // Access taken away while the dialog is open: there is nothing left to insert into. A board that is only being opened
+  // again (the host settled who the person is) is not that: the dialog stays, with the pasted text, and waits.
+  const gone = host.ready && host.readOnly;
+  useEffect(() => { if (gone) setOpen(false); }, [gone]);
 
-  const overlay = open && !host.readOnly
-    ? <MermaidImport shapes={host.layout().doc.size} onClose={() => setOpen(false)} onInsert={(read) => { if (insert(read, spot(false))) setOpen(false); }} />
+  const overlay = open && !gone
+    ? <MermaidImport paused={!host.ready} shapes={host.layout().doc.size} onClose={() => setOpen(false)} onInsert={(read) => { if (insert(read, spot(false))) setOpen(false); }} />
     : null;
   return { overlay, copy, open: () => { if (!live.current.readOnly) setOpen(true); }, place: (read, from) => insert(read, spot(false), from) };
 }
