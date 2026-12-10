@@ -78,6 +78,10 @@ export function useDiagram(host: DiagramHost): DiagramFeature {
   /** Aborts the request of the ask being waited on. */
   const request = useRef<AbortController | null>(null);
   const usable = host.on && host.ready && !host.readOnly;
+  /** The board is being opened again (the host settled who the person is, or the board changed): not ready for a moment, and not taken away. */
+  const reopening = host.on && !host.ready;
+  /** Nothing left to write into: switched off, or the board is open and the person may not edit it. */
+  const gone = !host.on || (host.ready && host.readOnly);
 
   /** Drops the ask being waited on, if any: its request is aborted and whatever still arrives is ignored. */
   const drop = useCallback(() => { run.current++; request.current?.abort(); request.current = null; setWritten(0); }, []);
@@ -160,15 +164,16 @@ export function useDiagram(host: DiagramHost): DiagramFeature {
     if (!host.on) return;
     const idle = (ctx: CommandContext) => !ctx.presenting;
     const off = [
-      commands.register({ id: "diagram.describe", label: "Describe a diagram", keywords: ["ai", "generate", "flowchart", "mind map", "model", "mini"], enabled: (ctx) => idle(ctx) && !ctx.readOnly, run: () => begin("new") }),
-      commands.register({ id: "diagram.refine", label: "Refine diagram", keywords: ["ai", "change", "edit", "model", "mini"], enabled: (ctx) => idle(ctx) && needsEditable(ctx), run: () => begin("refine") }),
-      commands.register({ id: "diagram.children", label: "Suggest children", keywords: ["ai", "ideas", "expand", "mind map", "model", "mini"], enabled: (ctx) => idle(ctx) && needsEditable(ctx) && ctx.selection.length === 1 && ctx.selection.every((id) => isBox(ctx.doc.get(id))), run: () => begin("children") }),
+      commands.register({ id: "diagram.describe", label: "Describe a diagram", keywords: ["ai", "generate", "flowchart", "mind map", "model", "mini"], enabled: (ctx) => idle(ctx) && !ctx.readOnly && live.current.ready, run: () => begin("new") }),
+      commands.register({ id: "diagram.refine", label: "Refine diagram", keywords: ["ai", "change", "edit", "model", "mini"], enabled: (ctx) => idle(ctx) && needsEditable(ctx) && live.current.ready, run: () => begin("refine") }),
+      commands.register({ id: "diagram.children", label: "Suggest children", keywords: ["ai", "ideas", "expand", "mind map", "model", "mini"], enabled: (ctx) => idle(ctx) && needsEditable(ctx) && live.current.ready && ctx.selection.length === 1 && ctx.selection.every((id) => isBox(ctx.doc.get(id))), run: () => begin("children") }),
     ];
     return () => { for (const undo of off) undo(); };
   }, [host.on, begin]);
 
-  // Switched off, or access taken away, while open: the ask is dropped and nothing is left to write into.
-  useEffect(() => { if (!usable) close(); }, [usable, close]);
+  // Switched off, or access taken away, while open: the ask is dropped and nothing is left to write into. A board that is
+  // only being opened again is not that: the dialog stays, and waits (`paused`) rather than vanishing under the person.
+  useEffect(() => { if (gone) close(); }, [gone, close]);
 
   // What applying would do, worked out against the board as it is now with ids that are never written.
   const ready = state?.step === "ready" ? state : null;
@@ -183,8 +188,8 @@ export function useDiagram(host: DiagramHost): DiagramFeature {
   }, [open, ready, doc]);
   const full = ready && open?.mode === "new" ? (refusalFor(size, ready.read.cost.total)?.message ?? null) : null;
 
-  const overlay = open && usable
-    ? <DiagramPanel mode={open.mode} subject={open.subject} path={open.path} under={open.under} ask={ask} want={want} state={state} written={written} change={change} full={full}
+  const overlay = open && !gone
+    ? <DiagramPanel paused={reopening} mode={open.mode} subject={open.subject} path={open.path} under={open.under} ask={ask} want={want} state={state} written={written} change={change} full={full}
         onAsk={setAsk} onWant={setWant} onSend={() => start(open, ask, want)} onCancel={() => { drop(); if (open.mode === "children") close(); else setState(null); }}
         onDone={done} onBack={() => { drop(); setState(null); }} onClose={close} />
     : null;

@@ -459,7 +459,7 @@ To use the dialog, open the command menu (the `Command menu` button on the toolb
 | Error line | Shows `Line N: …` with the problem, or one of the messages listed below. |
 | `Warnings` list | Shows `1 line was not read:` or `N lines were not read:`, then one `Line N …` entry for each line. |
 | `Cancel` button | Closes the dialog without adding anything. |
-| `Insert` button | Adds the diagram. It stays disabled until the text is readable and fits on the board. |
+| `Insert` button | Adds the diagram. It stays disabled until the text is readable and fits on the board, and while the board is being opened again (the dialog says `The board is opening again. Insert works as soon as it is open.` and keeps your text). |
 
 After a successful insert Canvas shows `Added 3 shapes, 2 connectors and 1 frame from Mermaid.` (the counts depend on the diagram). If something was lost on the way in, it adds ` Not drawn as written:` followed by a list, as described in the table below.
 
@@ -769,6 +769,8 @@ Select one shape (for example a node of a mind map) and run `Suggest children`. 
 ### Cancelling
 
 `Cancel` while the model is answering stops the request. The same happens when you press Escape, close the dialog, press `Back`, send a new ask, or leave the board: the connection to the model is dropped and the host stops the call to the provider. Nothing of an answer that is still arriving is used. In `Suggest children`, `Cancel` closes the dialog.
+
+The dialog stays open when the board is briefly opened again, which Mini does a moment after the Canvas starts, once it has settled who you are. While that happens `Generate`, `Refine`, `Try again` and `Apply` are disabled and the dialog says `The board is opening again. This works as soon as it is open.`; what you typed is kept, and they work again once the board is open. The dialog closes, and the request is dropped, only when you turn the Lab off or the board turns out to be one you can only view.
 
 ### What is sent to the model
 

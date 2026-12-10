@@ -52,7 +52,7 @@ for (const [prop, size] of [["clientWidth", 800], ["clientHeight", 600]] as cons
 HTMLCanvasElement.prototype.getContext = (() => new Proxy({}, { get: (_t, k) => (k === "measureText" ? () => ({ width: 7 }) : () => {}), set: () => true })) as unknown as typeof HTMLCanvasElement.prototype.getContext;
 if (!globalThis.ResizeObserver) globalThis.ResizeObserver = class { observe() {} disconnect() {} unobserve() {} } as unknown as typeof ResizeObserver;
 
-const scope: CollabScope = personalCollabScope("local:ws_1", { workspace: "My space" });
+let scope: CollabScope = personalCollabScope("local:ws_1", { workspace: "My space" });
 let kv: ReturnType<typeof fakeKv>;
 let host: CollabHost;
 const room = (name: string) => createCollabRoom<Shape, never>(host, name, { validate: validShape, scope: "personal" }) as unknown as Promise<CanvasRoom>;
@@ -95,14 +95,20 @@ const toast = () => el.querySelector(".toast-wrap")?.textContent ?? null;
 
 const FLOW = "flowchart LR\n  a[Start] --> b{Ok?}\n  b -->|yes| c([Done])";
 let writeText: ReturnType<typeof vi.fn>;
+/** Who hears the host's scope changes (a sign-in settling, a role changing). */
+const scopeHeard = new Set<(s: CollabScope) => void>();
+/** While set, a room the app asks for is not handed over until it settles: the board is being opened again. */
+let reopening: Promise<void> | null = null;
 
 beforeEach(async () => {
   kv = fakeKv();
-  host = { kv: kv as unknown as CollabHost["kv"], scope: () => scope, onScope: () => () => {}, workspace: () => scope.workspaceId, appId: () => "dev.mini.canvas" };
-  const collab: MiniCollab = { scope: () => scope, onScope: host.onScope, room: ((name: string, opts: CollabRoomOptions<unknown> = {}) => createCollabRoom(host, name, opts)) as MiniCollab["room"], setMode: vi.fn() };
+  host = { kv: kv as unknown as CollabHost["kv"], scope: () => scope, onScope: (fn) => { scopeHeard.add(fn); return () => { scopeHeard.delete(fn); }; }, workspace: () => scope.workspaceId, appId: () => "dev.mini.canvas" };
+  const collab: MiniCollab = { scope: () => scope, onScope: host.onScope, room: ((name: string, opts: CollabRoomOptions<unknown> = {}) => { const r = createCollabRoom(host, name, opts); return reopening ? reopening.then(() => r) : r; }) as MiniCollab["room"], setMode: vi.fn() };
   mocks.collab = collab;
   mocks.params = {};
   mocks.toast = vi.fn();
+  scopeHeard.clear();
+  reopening = null;
   writeText = vi.fn(async () => {});
   Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText } });
 });
@@ -189,6 +195,35 @@ describe("the import dialog", () => {
     await openImport();
     expect(await paste(FLOW, area())).toBe(false);
     expect(await shapes()).toHaveLength(0);
+  });
+});
+
+describe("the import dialog while the board is opened again", () => {
+  /** The host settling who the person is, as it does shortly after the app starts: the board is opened again. */
+  const settles = async () => {
+    scope = { ...scope, self: { id: "usr_me", name: "Me" } };
+    await act(async () => { for (const fn of [...scopeHeard]) fn(scope); });
+  };
+
+  it("stays open with what was typed, waits with Insert off and says why, then inserts", async () => {
+    await mount();
+    await openImport();
+    await typeInto(area(), FLOW);
+    let open: () => void = () => {};
+    reopening = new Promise<void>((r) => { open = r; });
+    await settles();
+    await tick(40);
+    expect(area().value).toBe(FLOW);
+    const insert = button("Insert", need(dialog(), "the dialog"));
+    expect(insert.disabled).toBe(true);
+    expect(insert.title).toMatch(/opening again/);
+    expect(need(dialog(), "the dialog").querySelector(`#${insert.getAttribute("aria-describedby")}`)?.textContent).toMatch(/opening again/);
+    open();
+    await tick(60);
+    expect(button("Insert", need(dialog(), "the dialog")).disabled).toBe(false);
+    await click(button("Insert", need(dialog(), "the dialog")));
+    expect(dialog()).toBeNull();
+    expect(await shapes()).toHaveLength(5);
   });
 });
 

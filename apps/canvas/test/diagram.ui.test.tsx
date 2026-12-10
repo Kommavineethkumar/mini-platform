@@ -9,7 +9,7 @@ import { act } from "preact/test-utils";
 import { capabilitiesFor, collabScopeKey, personalCollabScope, type CollabScope } from "@mini/types";
 
 const mocks = vi.hoisted(() => ({ collab: undefined as unknown, params: {} as Record<string, unknown>, setTitle: (() => {}) as (...a: unknown[]) => void, toast: (() => {}) as (...a: unknown[]) => void,
-  settings: {} as Record<string, unknown>, complete: (() => undefined) as (...a: unknown[]) => unknown, call: (() => undefined) as (...a: unknown[]) => unknown }));
+  listeners: new Map<string, Set<(v: unknown) => void>>(), settings: {} as Record<string, unknown>, complete: (() => undefined) as (...a: unknown[]) => unknown, call: (() => undefined) as (...a: unknown[]) => unknown }));
 const handlers = vi.hoisted(() => new Map<string, (input: unknown) => unknown>());
 vi.mock("@mini/sdk", async (actual) => {
   const real = await actual<typeof import("@mini/sdk")>();
@@ -18,7 +18,7 @@ vi.mock("@mini/sdk", async (actual) => {
     ...real,
     mini: {
       get collab() { return mocks.collab; }, get context() { return { workspace: "local:ws_1" }; }, get settings() { return mocks.settings; }, call: (...a: unknown[]) => mocks.call(...a), model: { complete: (...a: unknown[]) => mocks.complete(...a) },
-      view: { get params() { return mocks.params; } }, on: () => () => {}, handle, duplicate: real.makeDuplicate(handle),
+      view: { get params() { return mocks.params; } }, on: (name: string, fn: (v: unknown) => void) => { const set = mocks.listeners.get(name) ?? new Set(); set.add(fn); mocks.listeners.set(name, set); return () => { set.delete(fn); }; }, handle, duplicate: real.makeDuplicate(handle),
       ui: { setTitle: (...a: unknown[]) => mocks.setTitle(...a), toast: (...a: unknown[]) => mocks.toast(...a) },
       activeInterval: () => () => {},
     },
@@ -59,6 +59,10 @@ const TEAM = { account: "acc_1", orgId: "org_1", workspaceId: "ws_1" };
 const VIEWER: CollabScope = { kind: "workspace", key: collabScopeKey("workspace", TEAM), ...TEAM, label: { workspace: "Design", org: "Acme" }, role: "viewer", capabilities: capabilitiesFor("viewer", "workspace"), self: { id: "usr_me", name: "Me" } };
 let scope: CollabScope = OWN;
 let kv: ReturnType<typeof fakeKv>;
+/** Who hears the host's scope changes (a sign-in settling, a role changing). */
+/** While set, a room the app asks for is not handed over until it settles: the board is being opened again. */
+let reopening: Promise<void> | null = null;
+const scopeHeard = new Set<(s: CollabScope) => void>();
 let host: CollabHost;
 const room = (name: string) => createCollabRoom<Shape, never>(host, name, { validate: validShape, scope: "personal" }) as unknown as Promise<CanvasRoom>;
 const el = document.createElement("div");
@@ -90,13 +94,16 @@ const opened = new Map<string, Promise<CanvasRoom>>();
 
 beforeEach(async () => {
   kv = fakeKv();
-  host = { kv: kv as unknown as CollabHost["kv"], scope: () => scope, onScope: () => () => {}, workspace: () => scope.workspaceId, appId: () => "dev.mini.canvas" };
-  const collab: MiniCollab = { scope: () => scope, onScope: host.onScope, room: ((name: string, opts: CollabRoomOptions<unknown> = {}) => { const r = createCollabRoom(host, name, opts); opened.set(name, r as unknown as Promise<CanvasRoom>); return r; }) as MiniCollab["room"], setMode: vi.fn() };
+  host = { kv: kv as unknown as CollabHost["kv"], scope: () => scope, onScope: (fn) => { scopeHeard.add(fn); return () => { scopeHeard.delete(fn); }; }, workspace: () => scope.workspaceId, appId: () => "dev.mini.canvas" };
+  const collab: MiniCollab = { scope: () => scope, onScope: host.onScope, room: ((name: string, opts: CollabRoomOptions<unknown> = {}) => { const r = createCollabRoom(host, name, opts); opened.set(name, r as unknown as Promise<CanvasRoom>); return reopening ? reopening.then(() => r) : r; }) as MiniCollab["room"], setMode: vi.fn() };
   mocks.collab = collab;
   mocks.params = {};
   mocks.toast = vi.fn();
   scope = OWN;
   opened.clear();
+  mocks.listeners.clear();
+  scopeHeard.clear();
+  reopening = null;
   mocks.settings = { labsDiagram: true };
   call = vi.fn();
   mocks.complete = (...a: unknown[]) => call(...a);
@@ -632,5 +639,112 @@ describe("on a board the person can only view", () => {
     expect(await command("Refine diagram")).toBe(false);
     expect(panel()).toBeNull();
     expect(call).not.toHaveBeenCalled();
+  });
+});
+
+describe("the first press after the switch is turned on", () => {
+  /** The host's `settings` event: the person changed a setting in Settings. */
+  const setting = async (value: Record<string, unknown>) => {
+    mocks.settings = value;
+    await act(async () => { for (const fn of mocks.listeners.get("settings") ?? []) fn(value); });
+  };
+  /** Presses the button in the very render that shows it, as a person (or a probe) acting at once would. */
+  const pressAtOnce = async () => {
+    let b: HTMLButtonElement | null = null;
+    for (let i = 0; i < 200 && !b; i++) { await act(async () => { await Promise.resolve(); }); b = wand(); }
+    await act(async () => { need(b, "the toolbar's diagram button").click(); });
+  };
+
+  it("opens the dialog when the button appears", async () => {
+    mocks.settings = {};
+    await mount();
+    expect(wand()).toBeNull();
+    await setting({ labsDiagram: true });
+    await pressAtOnce();
+    await tick(40);
+    expect(panel()).not.toBeNull();
+  });
+
+  /** The host settling who the person is: the board is opened again, as it is shortly after the app starts. */
+  const settles = async () => {
+    scope = { ...OWN, self: { id: "usr_me", name: "Me" } };
+    await act(async () => { for (const fn of [...scopeHeard]) fn(scope); });
+  };
+
+  it("stays open when the board is opened again as the host settles who the person is", async () => {
+    await mount();
+    await pressAtOnce();
+    expect(panel()).not.toBeNull();
+    await settles();
+    await tick(60);
+    expect(panel()).not.toBeNull();
+  });
+
+  it("waits, visibly, while the board is opened again, and goes on when it is open", async () => {
+    call.mockReturnValueOnce(answer(FLOW));
+    await mount();
+    await pressAtOnce();
+    await typeInto(field("Describe the diagram"), "How we ship");
+    let open: () => void = () => {};
+    reopening = new Promise<void>((r) => { open = r; });
+    await settles();
+    await tick(40);
+    const generate = button("Generate", need(panel(), "the dialog"));
+    expect(generate.disabled).toBe(true);
+    expect(generate.title).toMatch(/opening again/);
+    expect(need(panel(), "the dialog").querySelector(`#${generate.getAttribute("aria-describedby")}`)?.textContent).toMatch(/opening again/);
+    expect(call).not.toHaveBeenCalled();
+    open();
+    await tick(60);
+    expect(button("Generate", need(panel(), "the dialog")).disabled).toBe(false);
+    await click(button("Generate", need(panel(), "the dialog")));
+    expect(call).toHaveBeenCalledTimes(1);
+  });
+
+  it("closes when the person turns out not to be allowed to edit the board", async () => {
+    await mount();
+    await pressAtOnce();
+    scope = VIEWER;
+    await act(async () => { for (const fn of [...scopeHeard]) fn(scope); });
+    await tick(60);
+    expect(panel()).toBeNull();
+    expect(wand()).toBeNull();
+  });
+
+  it("does not offer the commands while the board is opening, instead of choosing them and doing nothing", async () => {
+    await mount();
+    reopening = new Promise<void>(() => {});
+    await settles();
+    await tick(40);
+    expect(await command("Describe a diagram")).toBe(false);
+    expect(panel()).toBeNull();
+  });
+});
+
+describe("the model capability", () => {
+  const ask = async () => { await mount(); await describe_("How we ship"); };
+
+  it("granted: the answer is read and offered for Insert", async () => {
+    call.mockReturnValueOnce(answer(FLOW));
+    await ask();
+    expect(button("Insert", need(panel(), "the dialog")).disabled).toBe(false);
+  });
+
+  it("declined: says the Canvas has not been allowed to use the model, and the dialog can be tried again or closed", async () => {
+    call.mockImplementation(() => ({ [Symbol.asyncIterator]: () => ({ next: () => Promise.reject(new Error("The Canvas has not been allowed to use the model.")) }) }));
+    await ask();
+    expect(alertText()).toBe("The model could not be asked: The Canvas has not been allowed to use the model.");
+    expect(button("Try again", need(panel(), "the dialog")).disabled).toBe(false);
+    await click(button("Back", need(panel(), "the dialog")));
+    expect(field("Describe the diagram").value).toBe("How we ship");
+  });
+
+  it("pending review: the host answers without a completion, so the dialog says the model gave no answer and offers Try again", async () => {
+    call.mockImplementation(() => (async function* () { yield { status: "pending" }; })());
+    await ask();
+    expect(alertText()).toMatch(/The model gave no answer/);
+    call.mockReturnValueOnce(answer(FLOW));
+    await click(button("Try again", need(panel(), "the dialog")));
+    expect(button("Insert", need(panel(), "the dialog")).disabled).toBe(false);
   });
 });

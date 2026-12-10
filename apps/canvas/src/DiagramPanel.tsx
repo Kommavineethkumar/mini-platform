@@ -39,6 +39,8 @@ export interface DiagramPanelProps {
   path: RefinePath | null;
   /** For a refine of several branches of one mind map: the text of the node above them, which is what is sent. Else null. */
   under?: string | null;
+  /** The board is being opened again: nothing can be sent or written until it is, and the dialog says so. */
+  paused?: boolean;
   ask: string;
   want: Want;
   /** Null before anything was asked. */
@@ -62,12 +64,15 @@ export interface DiagramPanelProps {
 }
 
 const WANTS: { value: Want; label: string }[] = [{ value: "auto", label: "Auto" }, { value: "flowchart", label: "Flowchart" }, { value: "mindmap", label: "Mind map" }];
+const PAUSED = "The board is opening again. This works as soon as it is open.";
+const PAUSED_ID = "canvas-diagram-paused";
 const TITLE: Record<DiagramMode, string> = { new: "Describe a diagram", refine: "Refine diagram", children: "Suggest children" };
 
 export function DiagramPanel(p: DiagramPanelProps) {
   const { mode, state } = p;
   const asking = state?.step === "asking", ready = state?.step === "ready" ? state : null, failed = state?.step === "failed" ? state : null;
-  const blank = !p.ask.trim();
+  const blank = !p.ask.trim(), paused = !!p.paused;
+  const wait = paused ? { disabled: true, title: PAUSED, describedBy: PAUSED_ID } : {};
   const sub = mode === "new" ? "Your model writes it as Mermaid; the Canvas turns that into shapes you can edit."
     : mode === "refine" ? `Changes ${p.subject} in place: shapes that stay keep their position and comments.`
       : `Adds a few ideas under ${p.subject}.`;
@@ -76,19 +81,20 @@ export function DiagramPanel(p: DiagramPanelProps) {
   const footer = asking ? <Button kind="ghost" onClick={p.onCancel}>Cancel</Button>
     : ready ? <>
       <Button kind="ghost" onClick={mode === "children" ? p.onClose : p.onBack}>{mode === "children" ? "Discard" : "Back"}</Button>
-      <Button kind="primary" disabled={!!problem || nothing} onClick={p.onDone}>{mode === "new" ? "Insert" : "Apply"}</Button>
+      <Button kind="primary" disabled={!!problem || nothing} {...wait} onClick={p.onDone}>{mode === "new" ? "Insert" : "Apply"}</Button>
     </>
       : failed ? <>
         <Button kind="ghost" onClick={mode === "children" ? p.onClose : p.onBack}>{mode === "children" ? "Close" : "Back"}</Button>
-        <Button kind="primary" onClick={p.onSend}>Try again</Button>
+        <Button kind="primary" {...wait} onClick={p.onSend}>Try again</Button>
       </>
         : <>
           <Button kind="ghost" onClick={p.onClose}>Cancel</Button>
-          <Button kind="primary" disabled={blank} onClick={p.onSend}>{mode === "new" ? "Generate" : "Refine"}</Button>
+          <Button kind="primary" disabled={blank} {...wait} onClick={p.onSend}>{mode === "new" ? "Generate" : "Refine"}</Button>
         </>;
 
   return (
     <Dialog title={TITLE[mode]} sub={sub} width={560} onClose={p.onClose} class="canvas-diagram" footer={footer}>
+      {paused && <p id={PAUSED_ID} class="canvas-diagram-note" role="status">{PAUSED}</p>}
       {mode !== "children" && (
         <TextArea ariaLabel={mode === "new" ? "Describe the diagram" : "What to change"} rows={4} value={p.ask} onInput={p.onAsk} maxLength={MAX_ASK} disabled={asking || !!ready}
           placeholder={mode === "new" ? "How a support ticket moves from new to resolved" : "Add an approval step before shipping"} />
