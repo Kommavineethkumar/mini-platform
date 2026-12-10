@@ -1,4 +1,4 @@
-// General: where Mini opens, how it lays out, quicklinks, running in the background, the welcome tour. (Look and feel: Appearance.)
+// General: where Mini opens, how it lays out, quicklinks, running in the background, first-run tips, the welcome tour. (Look and feel: Appearance.)
 import { ErrorNote, Locked, Select, Toggle, formatShortcut, Button } from "@mini/kit";
 import { apps as installedApps, launchable } from "../../state";
 import { startOptions } from "../../state/startPage";
@@ -13,6 +13,7 @@ import { Background } from "./Background";
 import { QuicklinksEditor } from "./Quicklinks";
 import { labMoving, labSeasons } from "../../state/labSignals";
 import { seasonWhyNow } from "../../state/seasonsStore";
+import { setTipsOff, tipsOff } from "../../state/firstHints";
 import { hasSavedEdits, revertToOriginal, saved as layoutEditSaved, setLayoutEnabled, startEdit } from "../../state/layoutEdit";
 
 export function General(props: PageProps) {
@@ -61,6 +62,8 @@ export function General(props: PageProps) {
             <Setting id="seasons" title="Seasons" sub={`${seasonWhyNow.value.title}. Name a few seasons of your week, each with its room, start page, quiet and schedule.`}
               control={<Button onClick={() => props.navigate("seasons")}>Edit seasons</Button>} />
           )}
+          <Setting id="tips" title="Don't show tips" sub="The first time you use the sidebar, a split or search, a one-line tip shows its key, once on this device."
+            control={<Toggle label="Don't show tips" on={tipsOff.value} onChange={setTipsOff} />} />
           <Setting id="welcome-tour" title="Welcome tour" sub="Run first-time setup again." control={<Button onClick={() => props.navigate("onboarding")}>Replay</Button>} />
         </SettingGroup>
       )}
