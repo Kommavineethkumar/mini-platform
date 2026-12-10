@@ -7,8 +7,8 @@ import { Fragment, type ComponentChildren } from "preact";
 import { Button, textPx } from "@mini/kit";
 import {
   CLICK_GUARD_MS, EXPIRY_CHOICES, RISK_CLASS_LABEL, RISK_WORD, UNDO_GLYPH, UNDO_TONE, cardKey, guestBadge, guestWaiting, middleEllipsis, placeChoices,
-  sentenceFor, stainNote, stainValueLines, waitLeft,
-  type ApprovalCard, type CardCell, type CardFlag, type Offer, type UndoCell,
+  sentenceFor, stainNote, stainValueRows, waitLeft,
+  type ApprovalCard, type CardCell, type CardFlag, type CardStainSwap, type Offer, type UndoCell,
 } from "../state/trustModel";
 
 const FLAG_TEXT: Record<string, string> = {
@@ -86,26 +86,88 @@ function GuestWaiting({ card }: { card: ApprovalCard }) {
 }
 
 /**
+ * "Send to my address instead" on Mini's own card (Labs Stain): what the review dialog passes down. `own` is the person's own
+ * signed-in addresses (at most three), `swapped` the swaps the host lists on the send, `canSwap` whether this card swaps on
+ * this request at all (`swapsOnMiniCard`: never Mini's own Agent's, which has its own card). `error` is one plain line.
+ */
+export interface StainSwapControls {
+  own: string[];
+  swapped: CardStainSwap[];
+  canSwap: boolean;
+  busy: boolean;
+  error?: string;
+  onSwap: (from: string, to: string) => void;
+  onUndo: () => void;
+}
+
+/** "Send to my address instead": one button for one own address, or a button that opens a short list of up to three. */
+function SwapChoice({ from, swapTo, c }: { from: string; swapTo: string[]; c: StainSwapControls }) {
+  const [open, setOpen] = useState(false);
+  const [only] = swapTo;
+  if (swapTo.length === 1 && only) {
+    return (
+      <Button size="sm" kind="ghost" class="ac-swap" disabled={c.busy} title={`Send to ${only} instead of ${from}`} label={`Send to my address instead: ${only}, in place of ${from}`}
+        onClick={() => c.onSwap(from, only)}>Send to my address instead</Button>
+    );
+  }
+  return (
+    <span class="ac-swap-choice">
+      <Button size="sm" kind="ghost" class="ac-swap" disabled={c.busy} expanded={open} label={`Send to my address instead, in place of ${from}`}
+        onClick={() => setOpen((o) => !o)}>Send to my address instead…</Button>
+      {open && (
+        <ul class="ac-swap-list" aria-label="Your addresses">
+          {swapTo.map((to) => (
+            <li key={to}>
+              <Button size="sm" class="ac-swap-to" disabled={c.busy} title={`Send to ${to} instead of ${from}`}
+                onClick={() => { setOpen(false); c.onSwap(from, to); }}>{to}</Button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </span>
+  );
+}
+
+/**
  * Under a stained note, the values the host matched to a page (`detail.stain.values`, Labs Stain), one plain line each:
  * "Marked: refunds@claims.example in to, from harbourferries.example", at most eight, then "and 3 more". A guest has no card
  * of its own that lists them, so this is where the person sees which value came from the page. Words only: no links, and
- * the choices don't depend on it. Nothing when the request carries no list.
+ * the choices don't depend on it. Nothing when the request carries no list and nothing was swapped.
+ *
+ * With `swap` (the review dialog), under each marked address a small "Send to my address instead" when the person has own
+ * addresses, and for each swap made on the send "Swapped for {address} on this send. Mini still asks you to allow it." with
+ * Undo swap (once, after the last: one undo puts the whole send back as it was asked). Allow once and Don't allow stay as they
+ * are; a swap only changes the send they decide.
  */
-function StainValues({ card }: { card: ApprovalCard }) {
-  const lines = stainValueLines(card.stain);
-  if (!lines.length) return null;
+function StainValues({ card, swap }: { card: ApprovalCard; swap?: StainSwapControls }) {
+  const rows = stainValueRows(card.stain, swap?.swapped ?? [], swap?.own ?? [], !!swap?.canSwap);
+  if (!rows.length) return null;
+  const lastSwap = rows.map((r) => r.kind).lastIndexOf("swapped");
+  const swaps = rows.filter((r) => r.kind === "swapped").length;
   return (
-    <ul class="ac-stain-values" aria-label="Values from a web page">
-      {lines.map((l, i) => <li key={i}>{l}</li>)}
-    </ul>
+    <>
+      <ul class="ac-stain-values" aria-label="Values from a web page">
+        {rows.map((row, i) => (
+          <li key={i} class={row.kind === "swapped" ? "ac-swapped" : undefined}>
+            <span>{row.text}</span>
+            {swap && row.kind === "marked" && row.value && row.swapTo.length > 0 && <SwapChoice from={row.value} swapTo={row.swapTo} c={swap} />}
+            {swap?.canSwap && i === lastSwap && (
+              <Button size="sm" kind="ghost" class="ac-unswap" disabled={swap.busy} onClick={swap.onUndo}>{swaps > 1 ? "Undo swaps" : "Undo swap"}</Button>
+            )}
+          </li>
+        ))}
+      </ul>
+      {swap?.error && <div class="ac-note warn ac-swap-error" role="alert">{swap.error}</div>}
+    </>
   );
 }
 
 /**
  * The card's body: who and risk, the because line, the four cells, the preview, and what the flags mean. `refusal` is the plain
- * words for a decision the host just refused (`decideRefusal`), said on the card above the buttons it left.
+ * words for a decision the host just refused (`decideRefusal`), said on the card above the buttons it left. `swap`: "Send to my
+ * address instead" under the marked values (`StainValues`).
  */
-export function ApprovalCardBody({ card, extra, refusal }: { card: ApprovalCard; extra?: ComponentChildren; refusal?: string }) {
+export function ApprovalCardBody({ card, extra, refusal, swap }: { card: ApprovalCard; extra?: ComponentChildren; refusal?: string; swap?: StainSwapControls }) {
   const who = guestBadge(card) ?? card.who.name;
   const riskLabel = card.riskClass ? RISK_CLASS_LABEL[card.riskClass] : undefined;
   return (
@@ -133,7 +195,7 @@ export function ApprovalCardBody({ card, extra, refusal }: { card: ApprovalCard;
         ? (
           <Fragment key={f}>
             <div class="ac-note warn ac-stain" role="note"><span class="ac-stain-mark" aria-hidden="true" /><span>{note}</span></div>
-            <StainValues card={card} />
+            <StainValues card={card} swap={swap} />
           </Fragment>
         )
         : <div key={f} class={`ac-note ${DANGER_FLAGS.has(f) ? "danger" : "warn"}`} role="note">{note}</div>)}

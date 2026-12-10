@@ -316,6 +316,39 @@ describe("Replay: the scrubber", () => {
     expect(btn("Replay")).toBeUndefined();
   });
 
+  it.each(["Close", "Escape"] as const)("scrubber %s retires old Rewind, and a fresh double-click runs once", async (via) => {
+    const required = <T,>(value: T | null | undefined, name: string): T => {
+      if (value == null) throw new Error(`Missing ${name}`);
+      return value;
+    };
+    const { c, files, writes } = await setup();
+    const rewind = c.rewindToMessage.bind(c);
+    const calls: string[] = [];
+    c.rewindToMessage = (id, choice) => { calls.push(id); return rewind(id, choice); };
+    await show(c);
+    await openScrubber();
+    const sl = required(slider(), "slider");
+    await key(sl, "ArrowLeft");
+    const region = required(root.querySelector(".ag-replay-scrub"), "scrubber");
+    const close = required([...region.querySelectorAll("button")].find(b => b.textContent?.trim() === "Close"), "close");
+    const old = required(btn("Rewind to here"), "rewind");
+    await act(() => {
+      if (via === "Close") close.click();
+      else sl.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+      old.click();
+    });
+    expect(calls).toEqual([]);
+    expect(writes).toEqual([]);
+    expect(files.get("src/a.ts")).toBe("v2");
+
+    await openScrubber();
+    await key(required(slider(), "fresh slider"), "ArrowLeft");
+    const current = required(btn("Rewind to here"), "fresh rewind");
+    await act(() => { current.click(); current.click(); });
+    await settleUntil(() => !!btn("Undo rewind"));
+    expect(calls).toEqual(["m2"]);
+  });
+
   it("previews a turn read only: later items dimmed, files as they were, nothing changed; Escape closes", async () => {
     const { c, files, writes } = await setup();
     const rewind = c.rewindToMessage.bind(c);
@@ -732,6 +765,38 @@ describe("Replay: keep some files as they are", () => {
     expect(writes).toEqual([]);
     expect(files.get("src/a.ts")).toBe("v2");
     expect(userIds(c)).toEqual(["m1", "i1"]);
+  });
+
+  it("rejects an old timeline turn and honors a last-second file exclusion", async () => {
+    const { c, files, writes } = await setupTwo();
+    const rewind = c.rewindToMessage.bind(c);
+    const calls: unknown[] = [];
+    c.rewindToMessage = (id, choice) => { calls.push([id, choice]); return rewind(id, choice); };
+    await show(c);
+    await click(btn("Replay"));
+    await settleUntil(() => !!slider());
+    await key(must(slider(), "slider"), "ArrowLeft");
+    const stale = must(btn("Rewind to here"), "old rewind");
+    await act(() => {
+      must(slider(), "slider").dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true, cancelable: true }));
+      stale.click();
+    });
+    expect(calls).toEqual([]);
+    expect(writes).toEqual([]);
+    expect(userIds(c)).toEqual(["m1", "i1", "m2", "i2"]);
+
+    await key(must(slider(), "slider"), "ArrowLeft");
+    const side = must(root.querySelector(".ag-replay-side"), "side list");
+    const keepFile = must(box(side, "src/a.ts"), "file checkbox");
+    const confirm = must(btn("Rewind to here"), "rewind after review");
+    await act(() => {
+      keepFile.checked = false;
+      keepFile.dispatchEvent(new Event("change", { bubbles: true }));
+      confirm.click();
+    });
+    await settleUntil(() => files.get("src/b.ts") === "b1");
+    expect(calls).toEqual([["m2", { keep: ["src/a.ts"] }]]);
+    expect(files.get("src/a.ts")).toBe("v2");
   });
 
   it("the scrubber's side list has the same boxes, and Rewind to here keeps what was unticked", async () => {
