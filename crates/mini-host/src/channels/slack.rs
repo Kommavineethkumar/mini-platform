@@ -1,7 +1,8 @@
 //! Slack over Socket Mode: direct messages with the bot, no public URL.
 //!
-//! Web API calls (`auth.test`, `apps.connections.open`, `chat.postMessage`, `reactions.add`) carry their token in the
-//! `Authorization` header. The socket's address carries a one-use ticket, so no error built here repeats an
+//! Web API calls (`auth.test`, `apps.connections.open`, `chat.postMessage`, `reactions.add`, `files.info`) carry
+//! their token in the `Authorization` header, and so does the download of a file, which goes to Slack's file
+//! host and nowhere else. The socket's address carries a one-use ticket, so no error built here repeats an
 //! address, and nothing Slack said is repeated unless it is shaped like one of its error codes.
 //!
 //! **Session.** The first `poll` asks who the bot is, then opens the socket; a task per socket reads it from
@@ -37,10 +38,13 @@ const AUTH_TEST: &str = "auth.test";
 const OPEN: &str = "apps.connections.open";
 const POST_MESSAGE: &str = "chat.postMessage";
 const ADD_REACTION: &str = "reactions.add";
+const FILES_INFO: &str = "files.info";
 /// Slack's name for [`super::adapter::RECEIVED_EMOJI`]: it takes names, not the character.
 const RECEIVED_REACTION: &str = "eyes";
 
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(10);
+/// A file takes longer than a Web API call.
+const DOWNLOAD_TIMEOUT: Duration = Duration::from_secs(40);
 /// Everything a poll does before it starts waiting: who the bot is, the socket's address, the socket.
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 /// How long a poll waits for a message. With `CONNECT_TIMEOUT` on top it stays inside the bridge's 30 seconds.
@@ -56,6 +60,9 @@ const MAX_FRAME_BYTES: usize = 1 << 20;
 const MAX_ERROR_CODE_CHARS: usize = 64;
 /// The longest file id taken from an event. Slack's are about a dozen characters.
 const MAX_FILE_ID_CHARS: usize = 64;
+
+/// The one host Slack serves a workspace's files from. The bot token is sent to no other.
+const FILE_HOST: &str = "files.slack.com";
 
 const SOCKET_CLOSED: &str = "the Slack Socket Mode connection closed";
 const SOCKET_OFF: &str = "Socket Mode is switched off for the Slack app";
@@ -76,7 +83,7 @@ const FIELDS: &[CredentialField] = &[
 const SETUP_HELP: &str = "\
 Create an app at api.slack.com/apps (From scratch).
 Socket Mode: turn it on, and create the app-level token it offers with the connections:write scope.
-OAuth & Permissions: add the bot scopes im:history, chat:write and reactions:write.
+OAuth & Permissions: add the bot scopes im:history, chat:write, reactions:write and files:read.
 Event Subscriptions: turn on, and under bot events subscribe to message.im.
 App Home: turn on the Messages tab and allow people to send messages from it.
 Install the app to your workspace, then copy the Bot User OAuth Token.
@@ -90,6 +97,9 @@ pub struct Slack {
     base: String,
     wait: Duration,
     keepalive: Duration,
+    /// One more origin (`http://127.0.0.1:<port>`) a file may be downloaded from (tests). Otherwise only
+    /// [`FILE_HOST`], over `https`.
+    files_at: Option<String>,
     session: Mutex<Option<Session>>,
 }
 
@@ -206,7 +216,7 @@ impl Slack {
             .timeout(REQUEST_TIMEOUT)
             .build()
             .ok();
-        Self { http, base: base.trim_end_matches('/').to_owned(), wait: WAIT, keepalive: KEEPALIVE, session: Mutex::new(None) }
+        Self { http, base: base.trim_end_matches('/').to_owned(), wait: WAIT, keepalive: KEEPALIVE, files_at: None, session: Mutex::new(None) }
     }
 
     /// Whether a socket address is one to connect to: encrypted, unless the adapter was pointed elsewhere.
@@ -216,11 +226,22 @@ impl Slack {
 
     /// Call one Web API method and return its body once Slack says `ok`.
     async fn call(&self, method: &'static str, token: &str, body: Option<Value>) -> Result<Value, ChannelError> {
+        self.post(method, token, body.map(|body| ("application/json; charset=utf-8", body.to_string()))).await
+    }
+
+    /// As [`Self::call`], for a method that takes its arguments as a form and not as JSON: `form` is
+    /// already encoded.
+    async fn call_form(&self, method: &'static str, token: &str, form: String) -> Result<Value, ChannelError> {
+        self.post(method, token, Some(("application/x-www-form-urlencoded", form))).await
+    }
+
+    /// `body` is a content type and the text of that type.
+    async fn post(&self, method: &'static str, token: &str, body: Option<(&'static str, String)>) -> Result<Value, ChannelError> {
         use reqwest::header::{CONTENT_TYPE, RETRY_AFTER};
         let http = self.http.as_ref().ok_or_else(|| ChannelError::Transient("HTTP client unavailable".into()))?;
         let request = http.post(format!("{}/{method}", self.base)).bearer_auth(token);
         let request = match body {
-            Some(body) => request.header(CONTENT_TYPE, "application/json; charset=utf-8").body(body.to_string()),
+            Some((kind, body)) => request.header(CONTENT_TYPE, kind).body(body),
             None => request.header(CONTENT_TYPE, "application/x-www-form-urlencoded"),
         };
         let failed = || ChannelError::Transient(format!("Slack {method} request failed"));
@@ -252,6 +273,39 @@ impl Slack {
             Some(code) if is_error_code(code) => refused(method, code),
             _ => ChannelError::Transient(format!("Slack {method} failed")),
         })
+    }
+
+    /// Download `url`, which [`file_url`] has passed, refusing a body longer than `max_bytes`: on its
+    /// declared length before any of it is read, and again as it is read. `is_page` says the file is itself
+    /// a web page, by Slack's account of it.
+    ///
+    /// The bot token goes in the `Authorization` header. A redirect is not followed, so the token goes
+    /// nowhere but to the host `file_url` passed, and no error here repeats the address or anything the
+    /// server answered.
+    async fn download(&self, bot_token: &str, url: reqwest::Url, is_page: bool, max_bytes: u64) -> Result<Vec<u8>, ChannelError> {
+        let http = self.http.as_ref().ok_or_else(|| ChannelError::Transient("HTTP client unavailable".into()))?;
+        let failed = |_: reqwest::Error| ChannelError::Transient("Slack file download request failed".into());
+        let mut response = http.get(url).bearer_auth(bot_token).timeout(DOWNLOAD_TIMEOUT).send().await.map_err(failed)?;
+        let status = response.status();
+        if !status.is_success() {
+            return Err(ChannelError::Transient(format!("Slack file download failed (HTTP {})", status.as_u16())));
+        }
+        // Slack answers a file request it does not accept with status 200 and a page to sign in at.
+        let kind = response.headers().get(reqwest::header::CONTENT_TYPE).and_then(|value| value.to_str().ok());
+        if !is_page && kind.is_some_and(is_html) {
+            return Err(ChannelError::Transient("Slack answered with a web page instead of the file; it may need the files:read scope".into()));
+        }
+        if response.content_length().is_some_and(|length| length > max_bytes) {
+            return Err(too_large(max_bytes));
+        }
+        let mut bytes = Vec::new();
+        while let Some(chunk) = response.chunk().await.map_err(failed)? {
+            if (bytes.len() as u64).saturating_add(chunk.len() as u64) > max_bytes {
+                return Err(too_large(max_bytes));
+            }
+            bytes.extend_from_slice(&chunk);
+        }
+        Ok(bytes)
     }
 
     async fn who(&self, bot_token: &str) -> Result<(Identity, Me), ChannelError> {
@@ -490,8 +544,28 @@ fn files(listed: &Value) -> Option<Vec<Attachment>> {
         .collect()
 }
 
+/// The address to download a file from, if `url` is one Slack serves files at: `https`, [`FILE_HOST`], the
+/// default port, and no user or password. `also` is one more origin allowed (tests).
+fn file_url(url: &str, also: Option<&str>) -> Option<reqwest::Url> {
+    let url = reqwest::Url::parse(url).ok()?;
+    if !url.username().is_empty() || url.password().is_some() {
+        return None;
+    }
+    let slacks = url.scheme() == "https" && url.port().is_none() && url.host_str() == Some(FILE_HOST);
+    (slacks || also.is_some_and(|origin| url.origin().ascii_serialization() == origin)).then_some(url)
+}
+
 fn is_file_id(id: &str) -> bool {
     id.len() <= MAX_FILE_ID_CHARS && id.bytes().all(|byte| byte.is_ascii_uppercase() || byte.is_ascii_digit())
+}
+
+/// Whether a MIME type, with or without parameters, is that of a web page.
+fn is_html(mime: &str) -> bool {
+    mime.split(';').next().unwrap_or_default().trim().eq_ignore_ascii_case("text/html")
+}
+
+fn too_large(max_bytes: u64) -> ChannelError {
+    ChannelError::Transient(format!("the Slack file is larger than {max_bytes} bytes"))
 }
 
 /// A Slack `ts` (`seconds.microseconds`) as epoch milliseconds.
@@ -650,6 +724,40 @@ impl ChannelAdapter for Slack {
         })
     }
 
+    /// `files.info` for where the file is, which needs the bot scope `files:read`, then the file, with the
+    /// bot token. The size is checked against `max_bytes` three times: as the event declared it, as
+    /// `files.info` declares it, and as the bytes arrive.
+    fn fetch<'a>(&'a self, token: &'a str, attachment: &'a Attachment, max_bytes: u64) -> BoxFut<'a, Vec<u8>> {
+        Box::pin(async move {
+            if attachment.size.is_some_and(|size| size > max_bytes) {
+                return Err(too_large(max_bytes));
+            }
+            let keys = Keys::read(token)?;
+            // Letters and digits only, so it goes into the form as it is.
+            let id = Some(attachment.id.as_str())
+                .filter(|id| !id.is_empty() && is_file_id(id))
+                .ok_or_else(|| ChannelError::Transient("not a Slack file id".into()))?;
+            let reply = match self.call_form(FILES_INFO, &keys.bot, format!("file={id}")).await {
+                // An app installed before Mini asked for the scope: say what to add.
+                Err(error) if error == refused(FILES_INFO, "missing_scope") => {
+                    return Err(ChannelError::Transient("Slack needs the files:read scope to read files".into()))
+                }
+                other => other?,
+            };
+            let file = reply.get("file").filter(|file| file.is_object()).ok_or_else(|| unexpected(FILES_INFO))?;
+            if file["size"].as_u64().is_some_and(|size| size > max_bytes) {
+                return Err(too_large(max_bytes));
+            }
+            // A file kept somewhere else (Google Drive, say) has an address there, which is not asked.
+            let url = ["url_private_download", "url_private"]
+                .into_iter()
+                .find_map(|key| file_url(file[key].as_str()?, self.files_at.as_deref()))
+                .ok_or_else(|| ChannelError::Transient("Slack gave an unusable address for the file".into()))?;
+            let is_page = file["mimetype"].as_str().is_some_and(is_html);
+            self.download(&keys.bot, url, is_page, max_bytes).await
+        })
+    }
+
     /// Slack has no "is typing" for an app over the Web API.
     fn typing<'a>(&'a self, _token: &'a str, _chat_id: &'a str) -> BoxFut<'a, ()> {
         Box::pin(async { Ok(()) })
@@ -664,7 +772,7 @@ impl ChannelAdapter for Slack {
 mod tests {
     use super::*;
     use axum::{
-        body::Bytes,
+        body::{Body, Bytes},
         extract::{
             ws::{Message as AxMsg, WebSocket, WebSocketUpgrade},
             Path, Query, State,
@@ -689,6 +797,7 @@ mod tests {
     const AUTH: &str = "auth.test";
     const POST: &str = "chat.postMessage";
     const REACT: &str = "reactions.add";
+    const INFO: &str = "files.info";
 
     fn token() -> String {
         json!({ "appToken": APP, "botToken": BOT }).to_string()
@@ -699,6 +808,23 @@ mod tests {
         status: u16,
         retry_after: Option<&'static str>,
         body: Value,
+    }
+
+    /// What `GET /files-pri/...` answers.
+    #[derive(Clone, Default)]
+    enum Download {
+        #[default]
+        Missing,
+        /// The bytes, with their length declared.
+        Whole(Vec<u8>),
+        /// No length declared, and no end: the same chunk for as long as anyone reads.
+        Endless,
+        /// A failure whose body repeats the address and the `Authorization` header it was asked with.
+        Failing,
+        /// What Slack answers a request it does not accept: a page to sign in at, and status 200.
+        SignIn,
+        /// A redirect to this address.
+        Elsewhere(String),
     }
 
     /// One Socket Mode connection, seen from Slack's side.
@@ -775,6 +901,9 @@ mod tests {
         replies: Arc<Mutex<HashMap<&'static str, Canned>>>,
         /// `(method, Authorization header, JSON body or null)`.
         calls: Arc<Mutex<Vec<(String, String, Value)>>>,
+        /// What a download answers, and the `(path, Authorization header)` of every download asked for.
+        download: Arc<Mutex<Download>>,
+        downloads: Arc<Mutex<Vec<(String, String)>>>,
         opened: mpsc::UnboundedSender<Peer>,
         peers: Arc<tokio::sync::Mutex<mpsc::UnboundedReceiver<Peer>>>,
         addr: Arc<OnceLock<SocketAddr>>,
@@ -787,6 +916,8 @@ mod tests {
             let fake = Self {
                 replies: Arc::default(),
                 calls: Arc::default(),
+                download: Arc::default(),
+                downloads: Arc::default(),
                 opened,
                 peers: Arc::new(tokio::sync::Mutex::new(peers)),
                 addr: Arc::default(),
@@ -854,7 +985,11 @@ mod tests {
         async fn serve(&self) -> Slack {
             async fn api(State(fake): State<Fake>, Path(method): Path<String>, headers: HeaderMap, body: Bytes) -> Response {
                 let auth = headers.get("authorization").and_then(|v| v.to_str().ok()).unwrap_or_default().to_owned();
-                let body = serde_json::from_slice(&body).unwrap_or(Value::Null);
+                // JSON as it is; a form as its text; nothing as null.
+                let body = serde_json::from_slice(&body).unwrap_or_else(|_| match String::from_utf8_lossy(&body) {
+                    form if form.is_empty() => Value::Null,
+                    form => Value::String(form.into_owned()),
+                });
                 fake.calls.lock().unwrap().push((method.clone(), auth, body));
                 let canned = fake.replies.lock().unwrap().get(method.as_str()).cloned();
                 let canned = canned.unwrap_or_else(|| {
@@ -873,13 +1008,38 @@ mod tests {
                 let ticket = query.get("ticket").cloned().unwrap_or_default();
                 ws.on_upgrade(move |socket| fake.attend(socket, ticket))
             }
-            let app = Router::new().route("/link", get(link)).route("/{method}", post(api)).with_state(self.clone());
+            async fn download(State(fake): State<Fake>, Path(path): Path<String>, headers: HeaderMap) -> Response {
+                let auth = headers.get("authorization").and_then(|v| v.to_str().ok()).unwrap_or_default().to_owned();
+                fake.downloads.lock().unwrap().push((format!("/files-pri/{path}"), auth.clone()));
+                let answer = fake.download.lock().unwrap().clone();
+                let response = Response::builder();
+                let (response, body) = match answer {
+                    Download::Missing => (response.status(404), Body::empty()),
+                    Download::Whole(bytes) => (response.status(200).header("content-type", "image/png"), Body::from(bytes)),
+                    Download::Endless => {
+                        let chunk = Ok::<_, std::convert::Infallible>(Bytes::from(vec![7u8; 64 * 1024]));
+                        (response.status(200), Body::from_stream(futures_util::stream::repeat(chunk)))
+                    }
+                    Download::Failing => (response.status(500), Body::from(format!("cannot serve /files-pri/{path} to {auth}"))),
+                    Download::SignIn => {
+                        (response.status(200).header("content-type", "text/html; charset=utf-8"), Body::from("<!DOCTYPE html><title>Sign in</title>"))
+                    }
+                    Download::Elsewhere(to) => (response.status(302).header("location", to), Body::empty()),
+                };
+                response.body(body).unwrap()
+            }
+            let app = Router::new()
+                .route("/link", get(link))
+                .route("/files-pri/{*path}", get(download))
+                .route("/{method}", post(api))
+                .with_state(self.clone());
             let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
             let addr = listener.local_addr().unwrap();
             self.addr.set(addr).unwrap();
             tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
             let mut slack = Slack::with_base(&format!("http://{addr}"));
             slack.wait = Duration::from_secs(3);
+            slack.files_at = Some(format!("http://{addr}"));
             slack
         }
     }
@@ -966,7 +1126,7 @@ mod tests {
         assert!(fields[0].help.contains("xapp-") && fields[0].help.contains("connections:write"));
         assert!(fields[1].help.contains("xoxb-"));
         let help = slack.setup_help();
-        for needed in ["api.slack.com/apps", "Socket Mode", "connections:write", "im:history", "chat:write", "reactions:write", "message.im", "Messages"] {
+        for needed in ["api.slack.com/apps", "Socket Mode", "connections:write", "im:history", "chat:write", "reactions:write", "files:read", "message.im", "Messages"] {
             assert!(help.contains(needed), "{needed} missing from the setup help");
         }
         // Only the scopes the code needs.
@@ -1468,6 +1628,222 @@ mod tests {
         assert_eq!(messages[1].attachments, [file(AttachmentKind::File, "a.txt", "text/plain", 7, "F0RDC39U6")]);
         // The address a file is served from is kept nowhere: only Slack's id for it is.
         assert!(!format!("{messages:?}").contains("files.slack.com"));
+    }
+
+    /// Where the file `F0RDC39U1` is downloaded from, and where it is shown, after the origin.
+    const DOWNLOAD: &str = "/files-pri/THOME-F0RDC39U1/download/cat.png";
+    const SHOWN: &str = "/files-pri/THOME-F0RDC39U1/cat.png";
+    const TOO_LARGE: &str = "the Slack file is larger than 1024 bytes";
+
+    fn image(id: &str, size: Option<u64>) -> Attachment {
+        Attachment { kind: AttachmentKind::Image, size, id: id.into(), ..Default::default() }
+    }
+
+    /// What `files.info` says of the file, with the two addresses given.
+    fn info(download: Option<&str>, shown: Option<&str>, size: Option<u64>) -> Value {
+        json!({ "ok": true, "file": {
+            "id": "F0RDC39U1", "name": "cat.png", "mimetype": "image/png", "filetype": "png", "size": size,
+            "url_private": shown, "url_private_download": download,
+        } })
+    }
+
+    impl Fake {
+        /// `files.info` answers with the file at this stand-in, of the size given.
+        fn has_file(&self, size: Option<u64>) -> &Self {
+            let origin = format!("http://{}", self.addr.get().unwrap());
+            self.reply(INFO, info(Some(&format!("{origin}{DOWNLOAD}")), Some(&format!("{origin}{SHOWN}")), size))
+        }
+
+        fn answers(&self, download: Download) -> &Self {
+            *self.download.lock().unwrap() = download;
+            self
+        }
+    }
+
+    #[tokio::test]
+    async fn fetch_asks_where_the_file_is_and_downloads_it_with_the_bot_token() {
+        let fake = Fake::new();
+        let slack = fake.serve().await;
+        fake.has_file(Some(5)).answers(Download::Whole(b"hello".to_vec()));
+        assert_eq!(slack.fetch(&token(), &image("F0RDC39U1", Some(5)), 5).await.unwrap(), b"hello");
+        // `files.info` takes a form, not JSON.
+        assert_eq!(fake.calls(INFO), [(format!("Bearer {BOT}"), json!("file=F0RDC39U1"))]);
+        assert_eq!(*fake.downloads.lock().unwrap(), [(DOWNLOAD.to_owned(), format!("Bearer {BOT}"))]);
+        // A file with no address to download from is read from the one it is shown at.
+        let origin = format!("http://{}", fake.addr.get().unwrap());
+        fake.reply(INFO, info(None, Some(&format!("{origin}{SHOWN}")), None));
+        assert_eq!(slack.fetch(&token(), &image("F0RDC39U1", None), 5).await.unwrap(), b"hello");
+        assert_eq!(fake.downloads.lock().unwrap()[1], (SHOWN.to_owned(), format!("Bearer {BOT}")));
+    }
+
+    #[tokio::test]
+    async fn a_file_declared_larger_than_the_cap_is_refused_before_anything_is_asked() {
+        let fake = Fake::new();
+        let slack = fake.serve().await;
+        let error = slack.fetch(&token(), &image("F0RDC39U1", Some(1025)), 1024).await.unwrap_err();
+        assert_eq!(error, ChannelError::Transient(TOO_LARGE.into()));
+        assert!(fake.calls.lock().unwrap().is_empty() && fake.downloads.lock().unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_file_slack_says_is_larger_than_the_cap_is_not_downloaded() {
+        let fake = Fake::new();
+        let slack = fake.serve().await;
+        fake.has_file(Some(1025)).answers(Download::Whole(vec![0; 1025]));
+        // The event said nothing about the size (a file from another workspace), or less than the truth.
+        for said in [None, Some(10)] {
+            let error = slack.fetch(&token(), &image("F0RDC39U1", said), 1024).await.unwrap_err();
+            assert_eq!(error, ChannelError::Transient(TOO_LARGE.into()));
+        }
+        assert!(fake.downloads.lock().unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_download_longer_than_the_cap_is_refused_without_reading_it_all() {
+        let fake = Fake::new();
+        let slack = fake.serve().await;
+        // Slack declares five bytes, or nothing; the file is longer.
+        for declared in [Some(5), None] {
+            // The length is in the headers, and is over the cap: refused on the headers.
+            fake.has_file(declared).answers(Download::Whole(vec![0; 1025]));
+            let error = slack.fetch(&token(), &image("F0RDC39U1", declared), 1024).await.unwrap_err();
+            assert_eq!(error, ChannelError::Transient(TOO_LARGE.into()));
+            // No length in the headers and the body never ends: reading stops once it passes the cap.
+            fake.answers(Download::Endless);
+            let (token, file) = (token(), image("F0RDC39U1", declared));
+            let error = tokio::time::timeout(Duration::from_secs(10), slack.fetch(&token, &file, 100_000)).await.unwrap().unwrap_err();
+            assert_eq!(error, ChannelError::Transient("the Slack file is larger than 100000 bytes".into()));
+        }
+        // Exactly the cap is allowed.
+        fake.answers(Download::Whole(vec![1; 1024]));
+        assert_eq!(slack.fetch(&token(), &image("F0RDC39U1", None), 1024).await.unwrap().len(), 1024);
+    }
+
+    #[tokio::test]
+    async fn a_file_is_downloaded_only_over_https_from_slacks_file_host() {
+        let fake = Fake::new();
+        let slack = fake.serve().await;
+        fake.answers(Download::Whole(b"x".to_vec()));
+        let origin = format!("http://{}", fake.addr.get().unwrap());
+        let other_port = format!("http://127.0.0.1:1{DOWNLOAD}");
+        let other_scheme = origin.replace("http://", "https://") + DOWNLOAD;
+        for url in [
+            "https://evil.example/files-pri/THOME-F0RDC39U1/download/cat.png",
+            "http://files.slack.com/files-pri/THOME-F0RDC39U1/download/cat.png",
+            "https://files.slack.com.evil.example/files-pri/THOME-F0RDC39U1/download/cat.png",
+            "https://evil.example/files.slack.com/cat.png",
+            "https://slack.com/files-pri/THOME-F0RDC39U1/download/cat.png",
+            "https://x.files.slack.com/files-pri/THOME-F0RDC39U1/download/cat.png",
+            "https://user:pw@files.slack.com/files-pri/THOME-F0RDC39U1/download/cat.png",
+            "https://files.slack.com:8443/files-pri/THOME-F0RDC39U1/download/cat.png",
+            "file:///etc/passwd",
+            "/files-pri/THOME-F0RDC39U1/download/cat.png",
+            "not a url",
+            "",
+            other_port.as_str(),
+            other_scheme.as_str(),
+        ] {
+            // In both places, and in the only one a file kept elsewhere (Google Drive, say) has.
+            for reply in [info(Some(url), Some(url), None), info(None, Some(url), None)] {
+                fake.reply(INFO, reply);
+                let error = slack.fetch(&token(), &image("F0RDC39U1", None), 1024).await.unwrap_err();
+                assert_eq!(error, ChannelError::Transient("Slack gave an unusable address for the file".into()), "{url}");
+            }
+        }
+        // No address at all: a file hidden by the workspace's plan, or deleted.
+        fake.reply(INFO, json!({ "ok": true, "file": { "id": "F0RDC39U1" } }));
+        assert!(slack.fetch(&token(), &image("F0RDC39U1", None), 1024).await.is_err());
+        assert!(fake.downloads.lock().unwrap().is_empty());
+        // Slack's own is taken, and the adapter Mini ships takes nothing else.
+        let slacks = "https://files.slack.com/files-pri/THOME-F0RDC39U1/download/cat.png";
+        assert_eq!(file_url(slacks, None).map(String::from).as_deref(), Some(slacks));
+        assert!(Slack::new().files_at.is_none());
+        assert!(file_url(&format!("{origin}{DOWNLOAD}"), None).is_none());
+    }
+
+    #[tokio::test]
+    async fn a_sign_in_page_or_a_redirect_is_a_failure_and_not_the_file() {
+        let fake = Fake::new();
+        let slack = fake.serve().await;
+        // Slack answers 200 with a page to sign in at when it does not accept the token for the file.
+        fake.has_file(None).answers(Download::SignIn);
+        let error = slack.fetch(&token(), &image("F0RDC39U1", None), 1024).await.unwrap_err();
+        assert_eq!(error, ChannelError::Transient("Slack answered with a web page instead of the file; it may need the files:read scope".into()));
+        // A redirect is not followed, wherever it leads.
+        let origin = format!("http://{}", fake.addr.get().unwrap());
+        fake.answers(Download::Elsewhere(format!("{origin}/files-pri/elsewhere")));
+        let error = slack.fetch(&token(), &image("F0RDC39U1", None), 1024).await.unwrap_err();
+        assert_eq!(error, ChannelError::Transient("Slack file download failed (HTTP 302)".into()));
+        assert_eq!(fake.downloads.lock().unwrap().len(), 2);
+        // A file Slack itself says is a web page is one.
+        let mut page = info(Some(&format!("{origin}{DOWNLOAD}")), None, None);
+        page["file"]["mimetype"] = json!("text/html");
+        fake.reply(INFO, page).answers(Download::SignIn);
+        assert!(slack.fetch(&token(), &image("F0RDC39U1", None), 1024).await.unwrap().starts_with(b"<!DOCTYPE html>"));
+    }
+
+    #[tokio::test]
+    async fn a_missing_files_scope_says_which_scope_is_needed() {
+        let fake = Fake::new();
+        let slack = fake.serve().await;
+        fake.reply(INFO, json!({ "ok": false, "error": "missing_scope", "needed": "files:read", "provided": "im:history,chat:write" }));
+        let error = slack.fetch(&token(), &image("F0RDC39U1", None), 1024).await.unwrap_err();
+        assert_eq!(error, ChannelError::Transient("Slack needs the files:read scope to read files".into()));
+        assert!(fake.downloads.lock().unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_file_that_is_not_there_is_a_clear_error() {
+        let fake = Fake::new();
+        let slack = fake.serve().await;
+        // Not the id of a file: nothing is asked.
+        let long = "F".repeat(MAX_FILE_ID_CHARS + 1);
+        for id in ["", "f0rdc39u1", "../auth.test", "F1&token=x", "F1 F2", "F0RDC39U1/x", long.as_str()] {
+            let error = slack.fetch(&token(), &image(id, None), 1024).await.unwrap_err();
+            assert_eq!(error, ChannelError::Transient("not a Slack file id".into()), "{id}");
+        }
+        assert!(fake.calls.lock().unwrap().is_empty());
+        for code in ["file_not_found", "file_deleted"] {
+            fake.fail(INFO, code);
+            let error = slack.fetch(&token(), &image("F0RDC39U1", None), 1024).await.unwrap_err();
+            assert_eq!(error, ChannelError::Transient(format!("Slack files.info failed: {code}")));
+        }
+        // An answer that describes no file.
+        fake.reply(INFO, json!({ "ok": true }));
+        let error = slack.fetch(&token(), &image("F0RDC39U1", None), 1024).await.unwrap_err();
+        assert_eq!(error, ChannelError::Transient("Slack files.info returned an unexpected result".into()));
+        assert!(fake.downloads.lock().unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn no_fetch_error_names_a_token_or_an_address() {
+        let fake = Fake::new();
+        let mut slack = fake.serve().await;
+        let file = image("F0RDC39U1", None);
+        // A refused token; a credential with no bot token in it; an error that is not one of Slack's codes.
+        fake.fail(INFO, "invalid_auth");
+        assert_eq!(slack.fetch(&token(), &file, 1024).await, Err(ChannelError::Unauthorized));
+        assert_eq!(slack.fetch(&json!({ "appToken": APP }).to_string(), &file, 1024).await, Err(ChannelError::Unauthorized));
+        fake.fail(INFO, &format!("no file for Bearer {BOT}"));
+        assert_no_secret(&slack.fetch(&token(), &file, 1024).await.unwrap_err());
+        // A download that fails, with a body that repeats the address and the token; one that is not there;
+        // one too large; a page to sign in at.
+        fake.has_file(None);
+        for (answer, cap) in [(Download::Failing, 1024), (Download::Missing, 1024), (Download::Endless, 10), (Download::SignIn, 1024)] {
+            fake.answers(answer);
+            let error = slack.fetch(&token(), &file, cap).await.unwrap_err();
+            assert!(matches!(error, ChannelError::Transient(_)), "{error:?}");
+            assert_no_secret(&error);
+        }
+        // Nothing listening where the file is, and nothing listening at all.
+        let port = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+        let nowhere = format!("http://127.0.0.1:{port}");
+        fake.reply(INFO, info(Some(&format!("{nowhere}{DOWNLOAD}")), None, None));
+        slack.files_at = Some(nowhere.clone());
+        let before = fake.downloads.lock().unwrap().len();
+        assert_no_secret(&slack.fetch(&token(), &file, 1024).await.unwrap_err());
+        assert_eq!(fake.downloads.lock().unwrap().len(), before);
+        assert_no_secret(&Slack::with_base(&nowhere).fetch(&token(), &file, 1024).await.unwrap_err());
     }
 
     #[tokio::test]
