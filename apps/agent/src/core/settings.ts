@@ -54,6 +54,8 @@ export interface AgentSettings {
    * from a page, a file or another tool, or that read like an instruction, wait for you (see `core/memory/notebook.ts`).
    */
   labsNotebook: boolean;
+  /** Labs: generative UI (off by default). The agent may show a form, a choice or a short table in the chat (see `core/surface.ts`). */
+  labsGenUi: boolean;
 }
 
 const num = (v: unknown) => (typeof v === "number" ? v : typeof v === "string" && v.trim() !== "" ? Number(v) : NaN);
@@ -90,5 +92,6 @@ export function readSettings(raw: Record<string, unknown> | undefined | null): A
     fanoutConcurrency: crewConcurrency(s),
     labsPorthole: s.labsPorthole === true,
     labsNotebook: s.labsNotebook === true,
+    labsGenUi: s.labsGenUi === true,
   };
 }
