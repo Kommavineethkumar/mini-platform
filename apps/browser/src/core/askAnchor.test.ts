@@ -2,7 +2,9 @@
 // Labs, Ask from where it asked, second step (core/askAnchor.ts): the page script that finds what asked (the control just used, or
 // the one embedded frame from the asking origin) and outlines it, run here in a real DOM; and the pure rules around it.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { ASK_ATTR, ASK_MARK_ATTR, ASK_RING_TTL_MS, anchorLine, clearMarkScript, markClearKey, markGlyph, markKey, markPerms, markScript, readRenewed, renewScript, anchorTip, cardAt, clearScript, engineAnswered, locateScript, markLabel, markPermissions, measureScript, normaliseOrigin, permissionIcon, permissionsOfKey, readAnchor, readMeasured, tidyName } from "./askAnchor";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { ASK_ATTR, ASK_MARK_ATTR, ASK_RING_TTL_MS, ASK_VEIL_SHADOW, anchorLine, clearMarkScript, markClearKey, markGlyph, markKey, markPerms, markScript, readRenewed, renewScript, anchorTip, cardAt, clearScript, engineAnswered, locateScript, markLabel, markPermissions, measureScript, normaliseOrigin, permissionIcon, permissionsOfKey, readAnchor, readMeasured, tidyName } from "./askAnchor";
 
 const run = (script: string): any => (0, eval)(script);
 function must<T>(x: T | null | undefined): T {
@@ -274,5 +276,32 @@ describe("the rules", () => {
     expect(permissionIcon("camera")).toBe("eye");
     expect(permissionIcon("something-new")).toBe("shield");
     expect(permissionsOfKey("camera+microphone")).toEqual(["camera", "microphone"]);
+  });
+});
+
+describe("round twenty-six: the page behind the card waits under a veil", () => {
+  it("the outline carries the veil, so it is drawn, renewed and goes with the outline, and it ignores the pointer", () => {
+    const script = locateScript("https://meet.example.com", "r1", { gesture: true, draw: true });
+    expect(script).toContain(ASK_VEIL_SHADOW);
+    expect(script).toMatch(/box-shadow:0 0 0 4px rgba\(10,132,255,\.28\),0 0 0 \d+px rgba\(12,14,20,\.22\);pointer-events:none/);
+    // The outline (and so the veil) goes with clearScript, as before.
+    const b = at(document.body.appendChild(Object.assign(document.createElement("button"), { textContent: "Join with camera" })), { x: 10, y: 20, w: 100, h: 30 });
+    (b as HTMLButtonElement).focus();
+    expect(run(script).kind).toBe("element");
+    expect(document.querySelectorAll(`[${ASK_ATTR}]`).length).toBe(1);
+    run(clearScript("r1"));
+    expect(document.querySelectorAll(`[${ASK_ATTR}]`).length).toBe(0);
+  });
+
+  it("the mark a yes leaves has no veil", () => {
+    expect(markScript("r1", ["camera"], { once: true })).not.toContain(ASK_VEIL_SHADOW);
+  });
+
+  it("the engine's page layer draws the same veil with its outline", () => {
+    const agent = readFileSync(join(__dirname, "..", "..", "..", "..", "assets", "automation", "page-agent.js"), "utf8");
+    const draw = agent.slice(agent.indexOf("function askDraw("), agent.indexOf("function anchor("));
+    expect(draw).toContain(ASK_VEIL_SHADOW);
+    const mark = agent.slice(agent.indexOf("function askMark("), agent.indexOf("function askDraw("));
+    expect(mark).not.toContain(ASK_VEIL_SHADOW);
   });
 });

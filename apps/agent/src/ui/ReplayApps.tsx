@@ -4,7 +4,7 @@
 // kept copy. A box is marked when something in it changed after the cut. Apps the chat only read are named on one line.
 // It only shows: there is nothing to press here, so it can never run, send or write anything.
 import { Pill } from "@mini/kit";
-import type { StepUndo, WorldApp, WorldAt, WorldFile } from "../core/replay-world";
+import type { StepUndo, WorldApp, WorldAt, WorldFile, WorldStep } from "../core/replay-world";
 
 /** The mark beside a step in the world view's list: whether what it did can be taken back. `none` has no mark. */
 export const UNDO_MARK: Record<StepUndo, { text: string; kind: "ok" | "warn" | "neutral" } | undefined> = {
@@ -14,6 +14,12 @@ export const UNDO_MARK: Record<StepUndo, { text: string; kind: "ok" | "warn" | "
   read: { text: "Read only", kind: "neutral" },
   none: undefined,
 };
+
+/** The mark for a step with no kept copy whose app named its own way back (core/replay-inverse.ts). */
+export const INVERSE_MARK = { text: "Its app can take it back", kind: "ok" } as const;
+
+/** The mark beside a step: `INVERSE_MARK` where its app can take it back, else by what it left behind. */
+export const markOf = (s: Pick<WorldStep, "undo" | "inverse">) => (s.undo === "uncopied" && s.inverse ? INVERSE_MARK : UNDO_MARK[s.undo]);
 
 /** A file's line in its app's box: "src/a.ts: changed later". */
 const FILE_STATE: Record<WorldFile["state"], string> = {
@@ -34,9 +40,10 @@ export function appLines(a: WorldApp): { text: string; later: boolean }[] {
       : { text: `${o.step.title}: done, and it can't be taken back`, later: false });
   }
   for (const o of a.uncopied) {
+    const back = o.step.inverse ? `${a.name} can take it back from its step.` : "";
     out.push(o.later
-      ? { text: `After this point: ${o.step.title}, with no copy kept. It stays as it is.`, later: true }
-      : { text: `${o.step.title}: no copy kept`, later: false });
+      ? { text: `After this point: ${o.step.title}, with no copy kept. ${back || "It stays as it is."}`, later: true }
+      : { text: `${o.step.title}: no copy kept${back ? `. ${back}` : ""}`, later: false });
   }
   return out;
 }

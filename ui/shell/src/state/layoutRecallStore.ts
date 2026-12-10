@@ -13,6 +13,7 @@ import {
 } from "./layoutRecall";
 import { PREVIEW } from "./packPreview";
 import { thingLabel } from "./recallBeside";
+import { blocks, leftOutPhrase, listed, mayNeedCheck, presenceMessage, recallPresence, type Presence } from "./recallCheck";
 import { recallSubset, viewsOf } from "./recallMatch";
 import { currentRoom } from "./roomsStore";
 import { bundleEnv, savedLayoutFor } from "./savedLayouts";
@@ -163,17 +164,26 @@ export function forgetLayoutHistory(): void {
  * `picks` ("Restore these" in the clue form) brings back only those views, numbered as `viewsOf` numbers them (columns left
  * to right, then the dock), closed up left to right at their remembered widths, through the same undoable path.
  */
-export function restoreRecalled(id: string, now = Date.now(), picks?: readonly number[]): boolean {
+export function restoreRecalled(id: string, now = Date.now(), picks?: readonly number[], presence?: readonly Presence[]): boolean {
   const whole = recallRecord(now).entries.find((x) => x.id === id);
   if (!whole) { toast("That layout is no longer in your layout history.", { icon: "warn" }); return false; }
-  const e = picks ? recallSubset(whole, picks) : whole;
+  // Is it still there? (`withRecallPresence`): a pane whose note or file is gone, in Trash or kept in another workspace is
+  // left out and named, never opened empty.
+  const views = viewsOf(whole);
+  const asked = picks ?? views.map((_, i) => i);
+  const out = presence ? asked.filter((i) => blocks(presence[i])) : [];
+  const gone = out.map((i) => leftOutPhrase(views[i] as (typeof views)[number], (presence as NonNullable<typeof presence>)[i] as NonNullable<typeof presence>[number], whole));
+  const keep = out.length ? asked.filter((i) => !out.includes(i)) : picks;
+  if (keep && !keep.length && out.length) { toast(`Nothing ${picks ? "you picked" : "in that layout"} can be opened again: ${listed(gone)}.`, { icon: "warn" }); return false; }
+  const e = keep ? recallSubset(whole, keep) : whole;
   if (!e) { toast("Pick at least one pane to bring back.", { icon: "warn" }); return false; }
   const r = savedLayoutFor(layout.peek(), recallToSaved(e), bundleEnv());
   if (r.layout === layout.peek()) { toast("Nothing in that layout can be opened here.", { icon: "warn" }); return false; }
   replaceLayout(r.layout, r.closed, r.focus);
   const left = r.skipped.length ? ` ${r.skipped.length === 1 ? "One app is" : `${r.skipped.length} apps are`} not installed and ${r.skipped.length === 1 ? "was" : "were"} left out.` : "";
   const part = e !== whole ? ` (${e.panes.length + (e.dock ? 1 : 0)} of ${whole.panes.length + (whole.dock ? 1 : 0)} panes)` : "";
-  toast(`Brought back ${recallApps(e, recallAppName)}${part} from ${recallWhen(e.at, now).replace(/^(Today|Yesterday)/, (m) => m.toLowerCase())}.${left}`, { icon: r.skipped.length ? "warn" : "check", action: "Undo", onAction: () => { undoLayout(); } });
+  const lost = gone.length ? ` Left out: ${listed(gone)}.` : "";
+  toast(`Brought back ${recallApps(e, recallAppName)}${part} from ${recallWhen(e.at, now).replace(/^(Today|Yesterday)/, (m) => m.toLowerCase())}.${left}${lost}`, { icon: r.skipped.length || gone.length ? "warn" : "check", action: "Undo", onAction: () => { undoLayout(); } });
   return true;
 }
 
@@ -183,10 +193,13 @@ export function restoreRecalled(id: string, now = Date.now(), picks?: readonly n
  * "Undo" on the toast puts the panes back as they were. The same thing already on screen is only focused. False when the
  * entry or its app is gone.
  */
-export function openRecalledThing(id: string, index: number, now = Date.now()): boolean {
+export function openRecalledThing(id: string, index: number, now = Date.now(), presence?: readonly Presence[]): boolean {
   const e = recallRecord(now).entries.find((x) => x.id === id);
   const v = e ? viewsOf(e)[index] : undefined;
   if (!e || !v) { toast("That is no longer in your layout history.", { icon: "warn" }); return false; }
+  const stale = presence?.[index];
+  const why = stale ? presenceMessage(v, stale, e, recallAppName(v.appId, v.app)) : null;
+  if (why) { toast(why, { icon: "warn" }); return false; }
   const label = thingLabel(v, recallAppName);
   if (!appById.peek().get(v.appId)?.enabled) { toast(`${label} can't be opened here: its app is not installed.`, { icon: "warn" }); return false; }
   const same = JSON.stringify(v.params ?? {});
@@ -199,6 +212,36 @@ export function openRecalledThing(id: string, index: number, now = Date.now()): 
   if (layout.peek() === before) { undoLayout(); return !!opened; }
   toast(`Opened ${label}, from ${recallWhen(e.until, now).replace(/^(Today|Yesterday)/, (m) => m.toLowerCase())}.`, { icon: "check", action: "Undo", onAction: () => { undoLayout(); } });
   return true;
+}
+
+// ------------------------------------------------------------------ is it still there?
+
+/**
+ * Before a recalled layout or thing opens: look up each kept note, Editor file and Files folder of entry `id` (only the views
+ * numbered `indexes`, else all) through its own app's read-only action in the workspace in front (state/recallCheck.ts), then
+ * call `run` with where each stands, numbered as `viewsOf` numbers them. A layout with nothing to check runs at once, as
+ * before. When the lab was switched off or the workspace changed while the apps answered, nothing opens and the toast says so.
+ * A check that cannot run leaves that view "unknown", and it opens as before.
+ */
+export function withRecallPresence(id: string, indexes: readonly number[] | undefined, run: (presence?: readonly Presence[]) => void, now = Date.now()): void {
+  const e = recallRecord(now).entries.find((x) => x.id === id);
+  const views = e ? viewsOf(e) : [];
+  const want = new Set(indexes ?? views.map((_, i) => i));
+  if (!e || !views.some((v, i) => want.has(i) && mayNeedCheck(v))) { run(); return; }
+  const ctx = contexts.peek()?.active;
+  const ws = ctx?.workspace ?? "";
+  void (async () => {
+    let presence: Presence[];
+    try {
+      const actions = await api.actions();
+      const asked = views.filter((v, i) => want.has(i) && mayNeedCheck(v));
+      const found = await recallPresence(asked, e.workspace, { actions, invoke: api.invoke, ...(ctx ? { context: ctx } : {}) });
+      presence = views.map((v) => { const k = asked.indexOf(v); return k >= 0 ? (found[k] ?? "unknown") : "unknown"; });
+    } catch { presence = views.map(() => "unknown"); }
+    if (!labRecall.peek()) return;
+    if ((contexts.peek()?.active?.workspace ?? "") !== ws) { toast("The workspace changed before that opened. Ask again here.", { icon: "warn" }); return; }
+    run(presence);
+  })();
 }
 
 // ------------------------------------------------------------------ recording
