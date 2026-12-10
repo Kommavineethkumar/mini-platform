@@ -78,7 +78,7 @@ function WorkshopPane(p: WorkshopProps) {
     finally { savingSession.current = false; setBusy(false); }
   };
   const start = async () => {
-    if (starting.current || busy || readOnly || !starter || room?.status !== "live" || !startDraft.trim()) return;
+    if (closed.current || starting.current || busy || readOnly || !starter || room?.status !== "live" || !startDraft.trim()) return;
     const draft = newSession(newId(), startDraft, me, Date.now());
     starting.current = true;
     setWaitingForStart(true);

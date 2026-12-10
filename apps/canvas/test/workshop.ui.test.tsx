@@ -1909,6 +1909,29 @@ it("refuses a stale facilitator pane reopening voting after a newer stage", asyn
   } finally { workshop.release(asha.id); }
 });
 
+it("does not share the workshop title from a form submitted after Close", async () => {
+  const net = relay();
+  const a = await join(net, "admin", asha);
+  const b = await join(net, "member", ben);
+  const workshop = net.room(WORKSHOP_ROOM);
+  const title = "A workshop that is not ready to share";
+  await a.type(".wk-form input", title);
+  const form = must(a.host.querySelector(".wk-form"), "workshop start form");
+  await act(() => {
+    must(a.button("Close workshop")).click();
+    form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+  });
+  expect(workshop.log).toHaveLength(0);
+  expect(b.text()).not.toContain(title);
+
+  await act(() => render(null, a.host));
+  const reopened = await mountWorkshop(a.room, a.kv, asha);
+  await reopened.type(".wk-form input", title);
+  await reopened.click("Start workshop");
+  await vi.waitFor(() => expect(b.text()).toContain(title));
+  expect(workshop.log).toHaveLength(1);
+});
+
 it("keeps an offline workshop title private until a fresh start", async () => {
   const net = relay();
   const a = await join(net, "admin", asha);
