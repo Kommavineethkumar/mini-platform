@@ -18,6 +18,7 @@ vi.mock("@mini/sdk", () => ({
 }));
 import { App } from "../src/App";
 import { TodayView } from "../src/TodayView";
+import { BackupView } from "../src/BackupView";
 
 const host = document.createElement("div"); document.body.append(host);
 const realParent = Object.getOwnPropertyDescriptor(window, "parent");
@@ -79,4 +80,29 @@ it("sends one exact Capital-to-Focus start and does not mistake an approval for 
   } finally {
     await act(async () => { finish?.({ ok: false, status: "cancelled" }); });
   }
+});
+
+it("imports only the latest Capital backup and ignores a read after leaving History", async () => {
+  const apply = vi.fn(async () => true);
+  await act(() => render(<BackupView hours={[]} call={async () => { throw new Error("Unexpected read"); }} act={apply} setError={vi.fn()} />, host));
+  const choose = (name: string) => {
+    const input = host.querySelector<HTMLInputElement>('input[type="file"]');
+    if (!input) throw new Error("Expected backup picker");
+    const file = new File([], name, { type: "application/json" });
+    let finish!: (text: string) => void;
+    Object.defineProperty(file, "text", { value: () => new Promise<string>(resolve => { finish = resolve; }) });
+    Object.defineProperty(input, "files", { configurable: true, value: [file] });
+    input.dispatchEvent(new Event("change", { bubbles: true }));
+    return (backup: object) => finish(JSON.stringify(backup));
+  };
+  const first = choose("older.json");
+  const second = choose("current.json");
+  const current = { version: 1, hours: [{ id: "current" }], backlog: [], tasks: [] };
+  await act(async () => { second(current); });
+  await act(async () => { first({ ...current, hours: [{ id: "old" }] }); });
+  expect(apply.mock.calls).toEqual([["backup.import", { backup: current }]]);
+  const pending = choose("left-behind.json");
+  await act(() => render(null, host));
+  await act(async () => { pending({ ...current, hours: [{ id: "left-behind" }] }); });
+  expect(apply).toHaveBeenCalledTimes(1);
 });
