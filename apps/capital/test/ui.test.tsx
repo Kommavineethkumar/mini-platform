@@ -106,3 +106,38 @@ it("imports only the latest Capital backup and ignores a read after leaving Hist
   await act(async () => { pending({ ...current, hours: [{ id: "left-behind" }] }); });
   expect(apply).toHaveBeenCalledTimes(1);
 });
+
+it("downloads one Capital JSON export and ignores an unfinished export after leaving History", async () => {
+  const backup = { version: 1, hours: [{ id: "fixture" }], backlog: [], tasks: [] };
+  const call = vi.fn();
+  const setError = vi.fn();
+  const view = () => <BackupView hours={[]} call={call} act={async () => true} setError={setError} />;
+  const exportButton = () => {
+    const button = [...host.querySelectorAll("button")].find(item => item.textContent === "Export JSON");
+    if (!button) throw new Error("Expected the JSON export button");
+    return button;
+  };
+  const create = vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:capital-fixture");
+  const revoke = vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => {});
+  const names: string[] = [];
+  const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function (this: HTMLAnchorElement) { names.push(this.download); });
+  try {
+    let finish!: (value: typeof backup) => void;
+    call.mockImplementation(() => new Promise<typeof backup>(resolve => { finish = resolve; }));
+    await act(() => render(view(), host));
+    await act(() => { exportButton().click(); exportButton().click(); });
+    expect(call.mock.calls).toEqual([["backup.export"]]);
+    await act(async () => { finish(backup); });
+    expect(click).toHaveBeenCalledTimes(1);
+    expect(names).toEqual(["capital-backup.json"]);
+    expect(revoke).toHaveBeenCalledWith("blob:capital-fixture");
+    await act(() => exportButton().click());
+    expect(call).toHaveBeenCalledTimes(2);
+    await act(() => render(null, host));
+    await act(async () => { finish(backup); });
+    expect(create).toHaveBeenCalledTimes(1);
+    expect(setError).not.toHaveBeenCalled();
+  } finally {
+    create.mockRestore(); revoke.mockRestore(); click.mockRestore();
+  }
+});
