@@ -88,10 +88,11 @@ export const openingDownloads = signal<string[]>([]);
  * opened or run. Kin: it names the tab the download came from (`kinFrom`, the tab's sidebar id), never a private tab's.
  */
 export async function openDownloadInReader(d: Download): Promise<void> {
-  if (!canOpenInReader(d) || openingDownloads.value.includes(d.id)) return;
+  const current = downloads.value.find(row => row.id === d.id);
+  if (!current || current.path !== d.path || !canOpenInReader(current) || openingDownloads.value.includes(d.id)) return;
   openingDownloads.value = [...openingDownloads.value, d.id];
   try {
-    const result = await mini.intents.send({ intent: "open.file", data: downloadOpenData(d) });
+    const result = await mini.intents.send({ intent: "open.file", data: downloadOpenData(current) });
     if (!result.ok && result.status === "error") quietToast(result.error?.message ?? "Reader is unavailable.");
   } catch (e) { quietToast((e as Error).message); }
   finally { openingDownloads.value = openingDownloads.value.filter(id => id !== d.id); }
