@@ -39,6 +39,10 @@ function review(over: Partial<ContextReviewState> = {}): ContextReviewState {
 }
 
 const root = document.createElement("div");
+function must<T>(x: T | null | undefined): T {
+  if (x == null) throw new Error("expected an element");
+  return x;
+}
 document.body.append(root);
 afterEach(() => render(null, root));
 
@@ -126,17 +130,17 @@ const controller = () => ({ toggleReviewItem: vi.fn(async () => {}), launchRevie
 describe("sizes in the review panel", () => {
   it("shows each item's size and the total as estimates, and says removed items are not sent", async () => {
     await act(() => { render(<ContextReviewPanel c={controller() as never} s={{ contextReview: review() } as never} />, root); });
-    const region = document.getElementById(REVIEW_REGION_ID)!;
+    const region = must(document.getElementById(REVIEW_REGION_ID));
     expect(region.getAttribute("role")).toBe("region");
-    expect(region.querySelector("header")!.textContent).toContain("5 of 5 items · about 12.2k tokens");
-    const rows = [...region.querySelectorAll('[aria-label="Items"] > li')].map((li) => li.textContent!);
+    expect(region.querySelector("header")?.textContent).toContain("5 of 5 items · about 12.2k tokens");
+    const rows = [...region.querySelectorAll('[aria-label="Items"] > li')].map((li) => li.textContent ?? "");
     expect(rows[0]).toContain("q3-invoices.csv");
     expect(rows[0]).toContain("about 9.1k tokens");
     expect(rows[2]).toContain("about 40 tokens");
     expect(region.textContent).not.toContain("Removed items are not sent");
 
     await act(() => { render(<ContextReviewPanel c={controller() as never} s={{ contextReview: review({ removed: [ITEMS[3].id] }) } as never} />, root); });
-    expect(root.querySelector("header")!.textContent).toContain("4 of 5 items · about 10.8k tokens");
+    expect(root.querySelector("header")?.textContent).toContain("4 of 5 items · about 10.8k tokens");
     expect(root.textContent).toContain("Removed items are not sent. Saved memory, notes and files are unchanged.");
   });
 
@@ -146,21 +150,21 @@ describe("sizes in the review panel", () => {
       sent: [{ id: "a", kind: "instruction", label: "AGENTS.md", revision: "1234567890", redactions: 0, tokens: 1_200 }, { id: "b", kind: "memory", label: "UK dates", revision: "abcdefabcd", redactions: 0, tokens: 40 }],
     };
     await act(() => { render(<ConsumedContextView c={controller() as never} run={{} as never} consumed={consumed} />, root); });
-    expect(root.querySelector("h4")!.textContent).toBe("Sent (2) · about 1.2k tokens");
-    expect(root.querySelector('[aria-label="Sent items"]')!.textContent).toContain("AGENTS.md · about 1.2k tokens · revision 12345678");
+    expect(root.querySelector("h4")?.textContent).toBe("Sent (2) · about 1.2k tokens");
+    expect(root.querySelector('[aria-label="Sent items"]')?.textContent).toContain("AGENTS.md · about 1.2k tokens · revision 12345678");
   });
 });
 
 describe("the in-thread summary card", () => {
   it("says what the run will receive and takes the person to the review", async () => {
     await act(() => { render(<><RunSummaryCard review={review({ removed: [ITEMS[3].id] })} /><ContextReviewPanel c={controller() as never} s={{ contextReview: review({ removed: [ITEMS[3].id] }) } as never} /></>, root); });
-    const card = root.querySelector('[aria-label="Run summary"]')!;
+    const card = must(root.querySelector('[aria-label="Run summary"]'));
     expect(card.textContent).toContain("This run will receive 4 items · about 10.8k tokens");
     expect(card.textContent).toContain("1 removed, not sent");
-    const region = document.getElementById(REVIEW_REGION_ID)!;
+    const region = must(document.getElementById(REVIEW_REGION_ID));
     const scrolled = vi.fn();
     region.scrollIntoView = scrolled;
-    await act(() => { [...card.querySelectorAll("button")].find((b) => b.textContent === "Review below")!.click(); });
+    await act(() => { [...card.querySelectorAll("button")].find((b) => b.textContent === "Review below")?.click(); });
     expect(scrolled).toHaveBeenCalled();
     expect(document.activeElement).toBe(region);
   });
