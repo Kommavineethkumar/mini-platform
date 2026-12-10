@@ -152,9 +152,10 @@ pub struct WhatsApp {
     http: Option<reqwest::Client>,
     graph: String,
     home: Arc<dyn Home>,
-    held: Mutex<Held>,
+    held: Arc<Mutex<Held>>,
     /// One making or dropping of the inbox at a time: `identify` runs from Settings while the poll loop runs.
-    making: tokio::sync::Mutex<()>,
+    /// Owned by the task that makes one ([`make`]), so a caller that goes away does not give the turn up early.
+    making: Arc<tokio::sync::Mutex<()>>,
     /// Deliveries dropped because they could not be believed, since the host started.
     dropped: AtomicU64,
     wait_ms: u64,
@@ -214,8 +215,8 @@ impl WhatsApp {
             http,
             graph: graph.trim_end_matches('/').to_owned(),
             home,
-            held: Mutex::new(Held { inbox, ..Held::default() }),
-            making: tokio::sync::Mutex::new(()),
+            held: Arc::new(Mutex::new(Held { inbox, ..Held::default() })),
+            making: Arc::default(),
             dropped: AtomicU64::new(0),
             wait_ms,
             deadline,
@@ -253,9 +254,9 @@ impl WhatsApp {
 
     /// The channel's inbox: the one saved, or a new one when there is none or its account signed out.
     async fn inbox(&self) -> Result<Inbox, ChannelError> {
-        let _making = self.making.lock().await;
+        let making = self.making.clone().lock_owned().await;
         let accounts = self.home.accounts();
-        let Some(account) = accounts.first() else {
+        let Some(account) = accounts.first().cloned() else {
             return Err(transient(NOT_SIGNED_IN));
         };
         let held = super::lock(&self.held).inbox.clone();
@@ -266,46 +267,16 @@ impl WhatsApp {
             // Its account is signed out: nothing can drain or delete it from here any more.
             self.lose(&inbox.id).await;
         }
-        // Made here, never chosen by the owner: it only has to be unguessable and the same in both places.
-        let verify_token = random_token("whv");
-        let body = json!({ "verifyToken": verify_token, "label": LABEL });
-        let made = self.home.portal(account, "POST", "/me/webhook-inboxes", Some(body)).await.map_err(|_| transient(PORTAL_UNREACHABLE))?;
-        if made.status == 409 {
-            return Err(transient("the portal account has as many webhook inboxes as it may have; delete one it no longer needs"));
-        }
-        if !made.ok() {
-            return Err(refused("make a webhook inbox", &made));
-        }
-        let made = made.json();
-        let Some(id) = made["inbox"]["id"].as_str().filter(|id| plain(id)) else {
-            return Err(transient("the portal's answer about the new webhook inbox was not understood"));
-        };
-        let discard = || async {
-            let _ = self.home.portal(account, "DELETE", &format!("/me/webhook-inboxes/{id}"), None).await;
-        };
-        let Some(url) = made["url"].as_str() else {
-            // The portal has no public address, so nothing can reach this inbox: it is not left behind.
-            discard().await;
-            super::lock(&self.held).no_address = Some(Instant::now());
-            return Err(transient(NO_ADDRESS));
-        };
-        let inbox = Inbox { account: account.clone(), id: id.to_owned(), url: url.to_owned(), verify_token };
-        let record = serde_json::to_string(&inbox).map(Zeroizing::new);
-        let saved = match record {
-            Ok(record) => {
-                let home = self.home.clone();
-                tokio::task::spawn_blocking(move || home.keep(Some(&record))).await.is_ok_and(|kept| kept.is_ok())
-            }
-            Err(_) => false,
-        };
-        if !saved {
-            // The address is told once: an inbox whose address is lost is of no use to anyone.
-            discard().await;
-            return Err(transient("could not save the WhatsApp webhook address in the platform credential store"));
-        }
-        let mut held = super::lock(&self.held);
-        *held = Held { inbox: Some(inbox.clone()), acked: 0, no_address: None };
-        Ok(inbox)
+        // Making an inbox and recording it are one step, run to its end whether or not the caller waits: the
+        // portal tells an inbox's address once, so one made by a call that was then dropped would be left
+        // there with nothing able to read or delete it.
+        let (home, held) = (self.home.clone(), self.held.clone());
+        tokio::spawn(async move {
+            let _making = making;
+            make(home, held, account).await
+        })
+        .await
+        .unwrap_or_else(|_| Err(transient("the WhatsApp webhook inbox was not made")))
     }
 
     /// Stop holding inbox `id`, here and in the keystore. The inbox on the portal is not touched.
@@ -384,6 +355,63 @@ impl WhatsApp {
 }
 
 /// An id safe to put in a portal path.
+/// Make the channel's inbox on `account`'s portal, record it in the keystore and hold it. Called with no
+/// usable record of one, as a task of its own (see [`WhatsApp::inbox`]).
+async fn make(home: Arc<dyn Home>, held: Arc<Mutex<Held>>, account: String) -> Result<Inbox, ChannelError> {
+    // An inbox with this channel's label and no record here is one whose making was cut short (the host
+    // stopped between the portal's answer and the save) or whose record was lost. Its address was told once,
+    // so it cannot be taken up again: it is deleted, or each one left would count against the account's few.
+    let listed = home.portal(&account, "GET", "/me/webhook-inboxes", None).await.map_err(|_| transient(PORTAL_UNREACHABLE))?;
+    if !listed.ok() {
+        return Err(refused("list webhook inboxes", &listed));
+    }
+    let listed = listed.json();
+    for inbox in listed["inboxes"].as_array().into_iter().flatten().filter(|inbox| inbox["label"] == LABEL) {
+        if let Some(id) = inbox["id"].as_str().filter(|id| plain(id)) {
+            let _ = home.portal(&account, "DELETE", &format!("/me/webhook-inboxes/{id}"), None).await;
+        }
+    }
+    // Made here, never chosen by the owner: it only has to be unguessable and the same in both places.
+    let verify_token = random_token("whv");
+    let body = json!({ "verifyToken": verify_token, "label": LABEL });
+    let made = home.portal(&account, "POST", "/me/webhook-inboxes", Some(body)).await.map_err(|_| transient(PORTAL_UNREACHABLE))?;
+    if made.status == 409 {
+        return Err(transient("the portal account has as many webhook inboxes as it may have; delete one it no longer needs"));
+    }
+    if !made.ok() {
+        return Err(refused("make a webhook inbox", &made));
+    }
+    let made = made.json();
+    let Some(id) = made["inbox"]["id"].as_str().filter(|id| plain(id)) else {
+        return Err(transient("the portal's answer about the new webhook inbox was not understood"));
+    };
+    let discard = || async {
+        let _ = home.portal(&account, "DELETE", &format!("/me/webhook-inboxes/{id}"), None).await;
+    };
+    let Some(url) = made["url"].as_str() else {
+        // The portal has no public address, so nothing can reach this inbox: it is not left behind.
+        discard().await;
+        super::lock(&held).no_address = Some(Instant::now());
+        return Err(transient(NO_ADDRESS));
+    };
+    let inbox = Inbox { account: account.clone(), id: id.to_owned(), url: url.to_owned(), verify_token };
+    let record = serde_json::to_string(&inbox).map(Zeroizing::new);
+    let saved = match record {
+        Ok(record) => {
+            let home = home.clone();
+            tokio::task::spawn_blocking(move || home.keep(Some(&record))).await.is_ok_and(|kept| kept.is_ok())
+        }
+        Err(_) => false,
+    };
+    if !saved {
+        // The address is told once: an inbox whose address is lost is of no use to anyone.
+        discard().await;
+        return Err(transient("could not save the WhatsApp webhook address in the platform credential store"));
+    }
+    *super::lock(&held) = Held { inbox: Some(inbox.clone()), acked: 0, no_address: None };
+    Ok(inbox)
+}
+
 fn plain(id: &str) -> bool {
     !id.is_empty() && id.len() <= 128 && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
 }
@@ -826,6 +854,9 @@ mod tests {
         calls: Mutex<Vec<String>>,
         /// Portal calls never answer.
         hang: AtomicBool,
+        /// While set, `keep` waits (for a few seconds at most); `keeping` says one is waiting.
+        hold_keep: AtomicBool,
+        keeping: AtomicBool,
     }
 
     impl TestHome {
@@ -841,6 +872,8 @@ mod tests {
                 record: Mutex::new(None),
                 calls: Mutex::new(Vec::new()),
                 hang: AtomicBool::new(false),
+                hold_keep: AtomicBool::new(false),
+                keeping: AtomicBool::new(false),
             })
         }
 
@@ -867,6 +900,13 @@ mod tests {
             Ok(self.record.lock().unwrap().clone().map(Zeroizing::new))
         }
         fn keep(&self, record: Option<&str>) -> anyhow::Result<()> {
+            for _ in 0..1000 {
+                if !self.hold_keep.load(Ordering::Relaxed) {
+                    break;
+                }
+                self.keeping.store(true, Ordering::Relaxed);
+                std::thread::sleep(Duration::from_millis(5));
+            }
             *self.record.lock().unwrap() = record.map(str::to_owned);
             Ok(())
         }
@@ -1154,6 +1194,57 @@ mod tests {
         assert_eq!(restarted.webhook().unwrap(), shown);
         restarted.poll(&creds(), None).await.unwrap();
         assert_eq!(rig.home.count("POST /me/webhook-inboxes"), 1);
+    }
+
+    #[tokio::test]
+    async fn an_inbox_whose_making_was_dropped_before_it_was_recorded_is_still_the_one_used() {
+        let rig = rig().await;
+        rig.home.hold_keep.store(true, Ordering::Relaxed);
+        {
+            let creds = creds();
+            let identify = rig.whatsapp.identify(&creds);
+            tokio::pin!(identify);
+            let recording = async {
+                while !rig.home.keeping.load(Ordering::Relaxed) {
+                    tokio::time::sleep(Duration::from_millis(5)).await;
+                }
+            };
+            tokio::select! {
+                biased;
+                _ = &mut identify => panic!("the record was not held"),
+                () = recording => {}
+            }
+        }
+        rig.home.hold_keep.store(false, Ordering::Relaxed);
+        let url = rig.set_up().await;
+        assert_eq!(rig.home.count("POST /me/webhook-inboxes"), 1, "a second inbox was made");
+        let inboxes = rig.portal.inboxes().await;
+        assert_eq!(inboxes.len(), 1, "{inboxes:?}");
+        let record = rig.home.record.lock().unwrap().clone().unwrap();
+        assert!(record.contains(inboxes[0]["id"].as_str().unwrap()) && record.contains(&url));
+    }
+
+    #[tokio::test]
+    async fn inboxes_of_this_channel_with_no_record_here_are_deleted_before_one_is_made() {
+        let rig = rig().await;
+        let (api, token) = (&rig.portal.api, &rig.portal.token);
+        let make = |label: &'static str| async move {
+            let body = json!({ "verifyToken": "whv_left-behind-by-an-earlier-run", "label": label });
+            let made = call("POST", format!("{api}/me/webhook-inboxes"), Some(token), Some(body)).await;
+            assert!(made.ok());
+            made.json()["inbox"]["id"].as_str().unwrap().to_owned()
+        };
+        // As many as the account may have: three left behind by this channel, and one that is somebody else's.
+        let left = [make(LABEL).await, make(LABEL).await, make(LABEL).await];
+        let other = make("Another app").await;
+
+        rig.set_up().await;
+        let inboxes = rig.portal.inboxes().await;
+        let ids: Vec<&str> = inboxes.iter().map(|inbox| inbox["id"].as_str().unwrap()).collect();
+        assert_eq!(ids.len(), 2, "{inboxes:?}");
+        assert!(ids.contains(&other.as_str()), "an inbox that is not this channel's was deleted");
+        assert!(left.iter().all(|id| !ids.contains(&id.as_str())), "an inbox nothing can read was left on the portal");
+        assert!(rig.home.record.lock().unwrap().as_deref().is_some_and(|record| ids.iter().any(|id| record.contains(id))));
     }
 
     #[tokio::test]
