@@ -105,3 +105,25 @@ it("keeps a finished run in the list after the island has let it go", () => {
   act(() => { must(done).querySelector<HTMLButtonElement>("button:last-child")?.click(); });
   expect(finishedRuns.value).toEqual([]);
 });
+
+it("answers a fast double d once", async () => {
+  // A fresh id: the guard for r1 is still held by the earlier test, whose host refresh never answers here.
+  act(() => { pendingRequests.value = [request("r9", "dev.mini.agent", 1)]; });
+  act(() => { must(rows()[0]).focus(); });
+  expect(document.activeElement).toBe(rows()[0]);
+  press("d");
+  press("d");
+  await act(async () => { await Promise.resolve(); });
+  expect(decided).toHaveBeenCalledTimes(1);
+  expect(decided).toHaveBeenCalledWith(expect.objectContaining({ id: "r9" }), "deny");
+});
+
+it("moves from the tab strip into the rows with ArrowDown and j", () => {
+  const tab = must(must(panel()).querySelector<HTMLElement>('[role="tab"][aria-selected="true"]'));
+  tab.focus();
+  press("ArrowDown", tab);
+  expect(document.activeElement).toBe(rows()[0]);
+  tab.focus();
+  press("j", tab);
+  expect(document.activeElement).toBe(rows()[0]);
+});

@@ -37,7 +37,8 @@ export function InboxButton({ class: cls = "ib tb-inbox nodrag", size = 15, stro
   const opener = useRef<HTMLElement | null>(null);
   const [at, setAt] = useState({ x: 0, y: 0, up: false });
   const open = inboxOpen.value;
-  const unread = inboxUnread.value;
+  // The bell also counts what an agent is waiting on, so that need reaches the entry point and not only the open panel.
+  const unread = inboxUnread.value + needsCount(agentInbox.value);
   const badge = badgeText(unread);
   const mark = useRef<HTMLSpanElement>(null);
   useBump(mark, badge); // a count that changes pops once (kit bump.ts)
@@ -119,7 +120,13 @@ function InboxPanel({ onClose }: { onClose: () => void }) {
   const onKeyDown = (e: KeyboardEvent) => {
     if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); onClose(); return; }
     // The tab strip answers its own arrow keys.
-    if ((e.target as HTMLElement).closest('[role="tablist"]')) return;
+    if ((e.target as HTMLElement).closest('[role="tablist"]')) {
+      // ...but down (or j) from a tab goes into the rows, so the list is reachable without Tab.
+      const down = e.key === "ArrowDown" || (e.key === "j" && !e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey);
+      const first = rowEls()[0];
+      if (down && first) { e.preventDefault(); first.focus(); }
+      return;
+    }
     const plain = !e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey && !typing(e.target);
     const key = plain ? J_K[e.key] ?? e.key : e.key;
     const els = rowEls();

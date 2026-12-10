@@ -9,13 +9,17 @@ import { decideShown } from "../api/client";
 import { appById, failToast, islands, openView, pendingRequests, refreshRequests, toast } from "./store";
 import { decideRefusal } from "./trustModel";
 
-const isAgent = (appId: string) => appById.value.get(appId)?.manifest.category === "agent";
+// The same test as `agentApp` in the store, but over every installed app, not only the launchable ones.
+const isAgent = (appId: string) => appById.value.get(appId)?.manifest.category === "agent" || appId.split(".").pop() === "agent";
 const nameOf = (appId: string) => appById.value.get(appId)?.manifest.name ?? appId;
 
 /** Agent runs that have ended, newest first, kept until they are opened or dismissed. */
 export const finishedRuns = signal<FinishedRun[]>([]);
 
-/** The Agents tab's groups. */
+/**
+ * The Agents tab's groups. This is a pull surface, so it reads the raw pending requests, not the quiet-hour or focus-held
+ * list the island raises: a request that is held there still waits here, and counts on the bell.
+ */
 export const agentInbox = computed<AgentGroup[]>(() => agentGroups({
   requests: pendingRequests.value,
   entries: Object.values(islands.value),
@@ -40,7 +44,9 @@ export function dismissFinished(appId: string): void {
  */
 export async function denyRequest(id: string): Promise<boolean> {
   const r = pendingRequests.peek().find((x) => x.id === id);
-  if (!r) return false;
+  // A second press while the first is still with the host would decide the same request twice.
+  if (!r || declining.has(id)) return false;
+  declining.add(id);
   try {
     await decideShown(r, "deny");
     await refreshRequests();
@@ -50,19 +56,25 @@ export async function denyRequest(id: string): Promise<boolean> {
     const no = decideRefusal(e);
     if (no) toast(no.text, { icon: "warn" }); else failToast(e);
     return false;
+  } finally {
+    declining.delete(id);
   }
 }
+const declining = new Set<string>();
 
 let wired = false;
 /** Follow the island states: each agent run that moves into done is remembered and raised once. Safe to call again. */
 export function wireAgentAttention(): void {
   if (wired) return;
   wired = true;
+  // Every island's kind is tracked, agent or not: whether an app is an agent depends on the catalog, which may load after the
+  // first islands do, and a done run that was already there must not look new when it does.
   let kinds = new Map<string, IslandKind>();
   let first = true;
   effect(() => {
-    const seen = finishedSince(kinds, Object.values(islands.value), isAgent);
+    const seen = finishedSince(kinds, Object.values(islands.value), () => true);
     kinds = seen.kinds;
+    seen.runs = seen.runs.filter((r) => isAgent(r.appId));
     // Runs already done when the shell starts looking are not news.
     if (first) { first = false; return; }
     if (!seen.runs.length) return;
