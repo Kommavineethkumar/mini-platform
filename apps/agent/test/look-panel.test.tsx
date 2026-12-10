@@ -61,6 +61,18 @@ describe("a column edge", () => {
     expect(saved.at(-1)).toEqual({ lookListWidth: LOOK_COLUMNS.list.default });
   });
 
+  it("opens Mini's Appearance settings for the theme, and offers nothing where the host has no views", async () => {
+    const opened: unknown[] = [];
+    let closed = 0;
+    await act(() => { render(<LookPanel mini={{ ...mini, ui: { openView: (spec: never) => opened.push(spec) } }} onClose={() => { closed++; }} />, root); });
+    const theme = [...root.querySelectorAll("button")].find((b) => b.textContent === "Theme and text size") as HTMLButtonElement;
+    await act(() => theme.click());
+    expect(opened).toEqual([{ app: "core", view: "settings", params: { section: "appearance" } }]);
+    expect(closed).toBe(1);
+    await act(() => { render(<LookPanel mini={mini} onClose={() => {}} />, root); });
+    expect([...root.querySelectorAll("button")].some((b) => b.textContent === "Theme and text size")).toBe(false);
+  });
+
   it("grows the other way when the list is on the right, and the inspector mirrors the list", async () => {
     applyLook({ lookSide: "right" });
     await act(() => { render(<><ColumnResizer mini={mini} col="list" /><ColumnResizer mini={mini} col="inspector" /></>, root); });

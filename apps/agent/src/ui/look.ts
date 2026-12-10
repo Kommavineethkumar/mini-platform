@@ -31,7 +31,18 @@ export function previewColumn(col: LookColumn, width: number): number {
   return w;
 }
 
-export interface LookMini { settings?: Record<string, unknown>; updateSettings?: (patch: Record<string, unknown>) => Promise<unknown> }
+export interface LookMini { settings?: Record<string, unknown>; updateSettings?: (patch: Record<string, unknown>) => Promise<unknown>; ui?: { openView?: (spec: never) => unknown } }
+
+/** Light or dark, text size and transparency are Mini's, for every app: open them where they are set. False outside the shell. */
+export function openThemeSettings(mini: LookMini): boolean {
+  try {
+    if (typeof mini.ui?.openView !== "function") return false;
+    mini.ui.openView({ app: "core", view: "settings", params: { section: "appearance" } } as never);
+    return true;
+  } catch {
+    return false;
+  }
+}
 
 /** Change part of the look: shown at once, then saved as the app's settings (where the host offers that). */
 export function saveLook(mini: LookMini, patch: Record<string, unknown>): void {

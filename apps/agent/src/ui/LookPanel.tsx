@@ -2,7 +2,7 @@
 // column. Both write the app's `look*` settings (ui/look.ts), so Settings and this panel always agree.
 import { useEffect, useRef, useState } from "preact/hooks";
 import { DEFAULT_LOOK, LOOK_ACCENTS, LOOK_BACKDROPS, LOOK_COLUMNS, LOOK_DENSITIES, LOOK_MESSAGES, LOOK_SIDES, LOOK_STEPS, LOOK_WIDTHS, type Look, type LookColumn, clampColumn } from "../core/look";
-import { type LookMini, defaultLookPatch, previewColumn, saveLook, useLook } from "./look";
+import { type LookMini, defaultLookPatch, openThemeSettings, previewColumn, saveLook, useLook } from "./look";
 
 type Choice = Exclude<keyof Look, "listWidth" | "inspectorWidth">;
 const CHOICES: { field: Choice; key: string; title: string; options: readonly string[] }[] = [
@@ -46,7 +46,12 @@ export function LookPanel({ mini, onClose }: { mini: LookMini; onClose: () => vo
       ))}
       <div class="ag-look-foot">
         <span>Drag the edge of the chat list or the inspector to resize it.</span>
-        <button type="button" class="ag-look-reset" disabled={isDefault} onClick={() => saveLook(mini, defaultLookPatch())}>Reset</button>
+        <span class="ag-look-acts">
+          {typeof mini.ui?.openView === "function" && (
+            <button type="button" class="ag-look-reset" title="Light or dark, text size and transparency are set in Mini's Settings, for every app" onClick={() => { if (openThemeSettings(mini)) onClose(); }}>Theme and text size</button>
+          )}
+          <button type="button" class="ag-look-reset" disabled={isDefault} onClick={() => saveLook(mini, defaultLookPatch())}>Reset</button>
+        </span>
       </div>
     </div>
   );
