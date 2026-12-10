@@ -19,9 +19,15 @@ export interface Note {
    * claims. Ids only: published as a `cites` link to that entry, so the tab shows "Cited in" this note.
    */
   source?: NoteSource;
+  /**
+   * Kin: the Agent chat whose run created this note, when an agent run called `notes.create.v1` and its guard named the chat
+   * (`kinFrom`). The app is the caller the host vouched for (`actor.appId`), never a value the data claims. Ids only:
+   * published as a `made` link to that chat's own sidebar entry, so the note reads "Made by Ring buffers chat".
+   */
+  madeBy?: NoteSource;
 }
 
-/** Where a captured note came from: a sidebar entry of another app, by ids only. */
+/** Where a captured note came from, or the chat that made it: a sidebar entry of another app, by ids only. */
 export interface NoteSource { appId: string; id: string }
 
 /** A note as returned by the actions: the stored fields plus derived `title`. */
@@ -334,7 +340,7 @@ export function clampLimit(v: unknown, def: number, max: number): number {
  * one cites, as `cites` links to their ids in this app, after the entry a capture was saved from (with that app's id).
  * Structural type: no imports here.
  */
-export interface NoteEntry { id: string; kind: "item"; title: string; subtitle?: string; lastActiveAt: number; actions: { id: string; label: string }[]; from?: { rel: "cites"; id: string; appId?: string }[] }
+export interface NoteEntry { id: string; kind: "item"; title: string; subtitle?: string; lastActiveAt: number; actions: { id: string; label: string }[]; from?: { rel: "cites" | "made"; id: string; appId?: string }[] }
 
 /** Kin links on one entry, at most (the host cuts the rest). */
 export const MAX_CITES = 3;
@@ -359,11 +365,18 @@ export function sourceLinks(note: Pick<Note, "source">): { rel: "cites"; id: str
   return s && typeof s.appId === "string" && typeof s.id === "string" && s.appId && s.id ? [{ rel: "cites", id: s.id, appId: s.appId }] : [];
 }
 
+/** A note an Agent run created: its `made` link to that run's chat, first among its Kin links (as an opener comes first). */
+export function madeLinks(note: Pick<Note, "madeBy">): { rel: "made"; id: string; appId: string }[] {
+  const m = note.madeBy;
+  return m && typeof m.appId === "string" && typeof m.id === "string" && m.appId && m.id ? [{ rel: "made", id: m.id, appId: m.appId }] : [];
+}
+
 /**
  * Pinned notes, most recently edited first, at most 50, for the sidebar's "Notes" section. Each carries the pinned notes it
  * cites (`citesOf` among the published ones), so Rooms can show "cites it" and "cited by it". A link to a note that is
- * not published here is left out: the sidebar could never name it. A captured note cites the entry it was saved from first
- * (`sourceLinks`), so the Browser tab it came from shows "Cited in" it.
+ * not published here is left out: the sidebar could never name it. A note an Agent run created names that run's chat first
+ * (`madeLinks`: "Made by Ring buffers chat"); a captured note cites the entry it was saved from next (`sourceLinks`), so the
+ * Browser tab it came from shows "Cited in" it.
  */
 export function sidebarEntries(notes: Note[], placeOf: (n: Note) => PlaceState = () => null, moreOf: (n: Note) => readonly MorePlaceRow[] = () => []): NoteEntry[] {
   const shown = notes
@@ -374,7 +387,7 @@ export function sidebarEntries(notes: Note[], placeOf: (n: Note) => PlaceState =
     const place = placeOf(n);
     const preview = previewOf(n.text, 80);
     const sub = place === "moved" ? (preview ? `Your spot here moved · ${preview}` : "Your spot here moved") : preview;
-    const from = [...sourceLinks(n), ...citesOf(n, shown)].slice(0, MAX_CITES);
+    const from = [...madeLinks(n), ...sourceLinks(n), ...citesOf(n, shown)].slice(0, MAX_CITES);
     return { id: n.id, kind: "item" as const, title: titleOf(n.text), ...(sub ? { subtitle: sub } : {}), lastActiveAt: n.updatedAt, actions: placeActions(place, moreOf(n)), ...(from.length ? { from } : {}) };
   });
 }
