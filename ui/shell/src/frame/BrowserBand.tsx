@@ -332,6 +332,7 @@ function AddressPanel({ view, pill, onClose }: { view: BandView; pill: RefObject
       if (!e.repeat) commit(moved.current ? active[selection.current] ?? null : null, { alt: e.altKey, meta: e.metaKey || e.ctrlKey });
     } else if (e.key === "Escape") {
       e.preventDefault(); e.stopPropagation();
+      if (e.repeat) return;
       if (active.length) { seq.current++; suggestedFor.current = undefined; setRows([]); setEdited(false); }
       else close(true);
     }

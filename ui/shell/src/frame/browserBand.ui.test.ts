@@ -560,3 +560,25 @@ it("closes the hosted address panel on a native page press even when the menu ho
   expect(calls("toolbar.commit")).toHaveLength(0);
   expect(calls("toolbar.item")).toHaveLength(0);
 });
+
+it("does not close the hosted address field when one held Escape only dismissed suggestions", async () => {
+  show({ mode: 1, items: [web] });
+  publish("b1");
+  act(() => must(q<HTMLButtonElement>(".bb-text")).click());
+  const input = must(q<HTMLInputElement>('[data-testid="band-address"] input'));
+  suggestRows = [{ kind: "history", title: "Fixture", url: "https://fixture.test/", label: "History" }];
+  act(() => { input.value = "unfinished"; input.dispatchEvent(new Event("input", { bubbles: true })); });
+  await tick();
+  expect(q('[role="listbox"]')).not.toBeNull();
+  const escape = (repeat = false) => input.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", repeat, bubbles: true, cancelable: true }));
+  act(() => { escape(); });
+  expect(q('[role="listbox"]')).toBeNull();
+  act(() => { escape(true); });
+  expect(q('[data-testid="band-address"] input')).toBe(input);
+  expect(document.activeElement).toBe(input);
+  expect(calls("toolbar.item")).toHaveLength(0);
+  act(() => { escape(); });
+  expect(q('[data-testid="band-address"]')).toBeNull();
+  expect(calls("toolbar.commit")).toHaveLength(0);
+  expect(calls("toolbar.item")).toHaveLength(1);
+});
