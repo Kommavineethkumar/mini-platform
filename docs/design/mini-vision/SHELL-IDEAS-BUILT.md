@@ -1654,7 +1654,8 @@ the open note; the person's first keystroke takes the pen back.
   and acts only on a stamped text it has not seen. Its own saves and other writers' are left as before.
 - Held, not applied: the person's text is saved back over the Agent's at once, so the note is theirs; the worker always keeps an
   agent's text in History when anyone else writes over it (it skips the usual one-revision-per-burst gap), so an edit that was
-  held and never taken is not lost, even if the pane closes. The held list itself is in memory only, per open note, at most 40.
+  held and never taken is not lost, even if the pane closes. The held list (at most 40 per note) is also kept on this device
+  beside the note (see the follow-up below).
 - Rebase: line-based. Each Agent write is diffed against the text it was most likely made on (of the pane's last save and the
   Agent's own last write here, the one it differs from least), giving hunks; each hunk is laid onto the person's latest text by
   diffing that same base against it. A hunk whose lines the person left alone is clean and placed where those lines are now; one
@@ -1663,15 +1664,46 @@ the open note; the person's first keystroke takes the pen back.
 - What it never does: nothing the Agent could not already do becomes possible (it already writes notes through
   `notes.update.v1`); Baton only holds and orders its edits. Nothing is sent anywhere: the shell only tells Notes frames the
   switch, as the command `baton.state { on }` (with `init` while the lab is on, and to every Notes frame when it changes).
-- Missing: the Agent is not told that its edit is being held (it sees the note as the person left it); the review is by lines, so
-  two edits to different words of one line clash; the held list does not survive a reload (History keeps the text, not the list);
-  no Editor support (see above). Not yet tried in a running desktop window with a live Agent run.
+- Missing: the Agent is not told that its edit is being held (it sees the note as the person left it); no Editor support (see
+  above). Not yet tried in a running desktop window with a live Agent run. (The word-level review, the kept list and the History
+  label were added in the follow-up below.)
 - Code: apps/notes/src/baton.ts (diff, rebase, take, the baton's state, words), batonLab.ts (the switch, listened for from
   main.tsx before the first render), BatonPanel.tsx (the strip and the review), App.tsx (holding, the revert save, the pause, the
   presses), styles.css; core.ts (`editedBy`, `byAgent`, `stampWriter`) and worker.ts (the stamp and the kept revision). Shell:
   ui/shell/src/state/baton.ts (`wireBaton` in Frame.tsx, `postBatonTo` in AppFrame.tsx), Labs entry in state/labs.ts, signal in
   state/labSignals.ts, search words in pages/settings/search.ts. Tests: apps/notes/test/baton.test.ts, baton.ui.test.tsx,
   ui/shell/src/state/baton.test.ts, state/labs.ui.test.ts.
+
+### Baton follow-up: word by word, a list that survives a reload, and History says "held"
+
+Same switch (`labs.baton`), still off by default; the Agent may do nothing new, and nothing is sent anywhere.
+
+- Word by word: when a held edit shares lines with the person's change, the stretch is laid together line by line with a word
+  diff (`mergeLine`/`mergeLines` in baton.ts: words, the spaces between them and each mark are the units; an LCS diff of each
+  side against the line as it was, insertions and deletions slid right so the same change seen from two texts sits in one
+  place). Two changes to different words merge; the same change made by both counts once. It stays a clash, with both versions,
+  when both changed the same words, when one added words right beside the other's change, when both added the same words in two
+  places, or when either added or removed a line in that stretch. A merged edit is listed as one that fits, shown as "Yours" and
+  "Together" with "You and the Agent changed different words here, so both are kept.", and is taken only on a press (Take, or
+  Take all). So two Agent edits to different words of one line now take one after the other, and an Agent edit to words the
+  person did not touch on a line they changed fits. No model: the same texts always give the same answer.
+- Kept with the note: the held list is written to Notes' own storage on this device, one key per note (`held:<noteId>`, each
+  text stored once, at most 40 edits and 512 KB, the oldest left out first), only by the open pane and only for notes in a
+  personal workspace. It is removed once nothing waits (every edit taken, dropped, or already in the note), and the worker
+  removes it when the note is deleted for good. Opening the note, or turning the lab on, reads it back (an Agent write held
+  while it is read joins it); the pane writes nothing for a note until it has read that note's list, so it never overwrites
+  it. The Agent's last write is kept with it, so the next one is measured from the right text after a reload. No action reads
+  or writes the key, so the Agent never sees it. Leaving a note or turning the lab off now says the edits wait with that note.
+- History: a version whose text is an Agent's write with an edit still held ends its summary with "held, from the Agent"
+  (`HELD_FROM_AGENT`, `revisionTimeline`'s optional held texts in core.ts; the RewindScrubber's summary line is the place for
+  it). Once taken or dropped it is a plain version again.
+- Left: the Agent is still not told its edit is held (out of scope); an Agent write overwritten by a second Agent write within
+  the History gap has no version of its own, so it carries no label; a change that adds or removes lines beside the person's
+  change is still reviewed by lines.
+- Code: apps/notes/src/baton.ts (`diffHunks`, `wordsOf`, `mergeLine`, `mergeLines`, `packHeld`, `unpackHeld`, `heldKey`,
+  `heldTexts`), App.tsx (`batonKeep`, `batonActs.load`, the History label), BatonPanel.tsx, styles.css, core.ts
+  (`revisionTimeline`), worker.ts (`forgetHeld`); Labs sentence in ui/shell/src/state/labs.ts. Tests: apps/notes/test/baton.test.ts,
+  baton.ui.test.tsx.
 
 ## Tab for the desk (`moonshots.html`, the grounded set: "Tab for the desk, finish what you just did across apps")
 - Switch: Settings › Labs › Tab for the desk (`labs.desktab`), off by default. Core, because the move it repeats can cross apps
