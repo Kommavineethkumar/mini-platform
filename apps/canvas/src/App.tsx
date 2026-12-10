@@ -38,6 +38,7 @@ import { boardOf as copyBoardOf, makeCanvasDuplicate, type DuplicateDeps } from 
 import { placeSeams, seamShape } from "./seams";
 import { useMermaid } from "./mermaid";
 import { useNavigation } from "./navigation";
+import { useBoardHistory } from "./useBoardHistory";
 
 import { afterSteps, alsoOnLine, surfaceOf, surfaceSteps, surfaceTargets, type SurfaceState, type SurfaceView } from "@mini/types/oneSurface";
 import { CANVAS_APP, NOTES_APP, SURFACE_PARAM, boardWhere, deletedWords, openLabel, puttingWords, separateWords, stickyHeight, stickyShape, surfaceRefusal, surfaceShapeParam, textOfShape } from "./surface";
@@ -428,14 +429,15 @@ export function App() {
     r.batch(ops).catch(() => { /* kept stale: the next writer to open converts it */ }).finally(() => { for (const id of ids) converting.current.delete(id); });
   };
   const syncHistory = () => setHistoryLen({ undo: history.current.undo.length, redo: history.current.redo.length });
-  const commit = (ops: DocOp[], extend = false): boolean => {
+  /** `restore`: the ops may bring shapes back under ids that were deleted (board history), as an undo does. */
+  const commit = (ops: DocOp[], extend = false, restore = false): boolean => {
     const r = roomRef.current;
     if (!r || r.readOnly || !ops.length) return false;
     const before = store.current.doc;
     const t = transact(before, ops);
     if (!t.applied.length) return false;
     history.current = record(history.current, t.inverse, extend);
-    write(before, t.doc, t.applied);
+    write(before, t.doc, t.applied, restore);
     syncHistory();
     return true;
   };
@@ -953,9 +955,16 @@ export function App() {
   const commentOnFrame = () => { setFeedbackOpen(true); setComposeRequest((n) => n + 1); };
   const canAnnotate = annotateOn && !readOnly;
   annotating.current = { allowed: canAnnotate, picking: canAnnotate && commenting };
+  // Board history (useBoardHistory.tsx): recording while the board is edited, and the view that plays it back. While
+  // the view is up the board underneath is not edited: the menu's editing commands see it as read-only.
+  const past = useBoardHistory({
+    collab, room: room && rs.status !== "loading" ? room : null, board: copyBoard, readOnly, doc: () => store.current.doc, peers: rs.peers,
+    client: client.current.id, newId: nextId, commit: (ops, restore) => commit(ops, false, restore), setSelection,
+    viewport: () => vpRef.current, zoom: { min: ZOOM_MIN, max: ZOOM_MAX }, toast: setToast, say,
+  });
   // Command menu, presenting and links (navigation.tsx). Its commands are the toolbar's, so they share these conditions.
   const nav = useNavigation({
-    ready: !!room && rs.status !== "loading", readOnly, selection, layout: () => store.current, stage: () => stageRef.current,
+    ready: !!room && rs.status !== "loading", readOnly: readOnly || past.open, selection: past.open ? [] : selection, layout: () => store.current, stage: () => stageRef.current,
     viewport: () => vpRef.current, setViewport, setSelection, zoom: { min: ZOOM_MIN, max: ZOOM_MAX }, board: copyBoard,
     frameName, toast: setToast, say, kv, tools: TOOLS, setTool, travel, canUndo: historyLen.undo > 0, canRedo: historyLen.redo > 0,
     removeSelection, duplicateSelection, reorderSelection, zoomBy, fit,
@@ -1222,6 +1231,7 @@ export function App() {
           )}
         </span>
         {nav.toolbar}
+        {past.toolbar}
         <span class="grow" />
         {room && (team ? <Pill kind={status.kind} dot>{status.text}</Pill> : <Pill kind="neutral">On this device</Pill>)}
         {team && doorwayOn && door.items.length > 0 && <DoorwayStack door={door} anchors={chipAnchors.current} />}
@@ -1337,6 +1347,7 @@ export function App() {
       <div class="sr-only" role="status" aria-live="polite">{said}</div>
       {nav.overlay}
       {mermaid.overlay}
+      {past.overlay}
     </div>
   );
 }
