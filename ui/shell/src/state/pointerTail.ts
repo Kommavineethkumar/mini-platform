@@ -83,14 +83,17 @@ export function kindOf(a: PresentedActivity): StrandKind {
   return "work";
 }
 
-const join = (...parts: (string | undefined)[]) => parts.map((p) => (p ?? "").trim()).filter(Boolean).join(" · ");
+/** The most of an app's own line the tail keeps; the rest is an ellipsis (a screen reader reads the whole line). */
+export const LINE_MAX = 120;
+const clip = (s: string) => (s.length > LINE_MAX ? `${s.slice(0, LINE_MAX - 1)}…` : s);
+const join = (...parts: (string | undefined)[]) => parts.map((p) => clip((p ?? "").trim())).filter(Boolean).join(" · ");
 
 function itemOf(a: PresentedActivity, kind: StrandKind, now: number): TailItem {
   const time = kind === "approval" ? "" : compactText(a as never, now);
   return {
     key: a.key, kind, appId: a.appId, activity: a.key,
     label: kind === "work" ? a.appName || KIND_LABEL.work : KIND_LABEL[kind],
-    line: join(a.title, time) || a.appName,
+    line: join(a.title, time) || clip(a.appName),
     ...(a.actions?.length ? { actions: a.actions.map((x) => ({ id: x.id, label: x.label, ...(x.disabled ? { disabled: true } : {}) })) } : {}),
   };
 }

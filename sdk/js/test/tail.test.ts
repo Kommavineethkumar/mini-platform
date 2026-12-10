@@ -116,9 +116,22 @@ describe("installTail", () => {
     expect(posts.length).toBe(1);
   });
 
+  it("says where the pointer is when it arrives in the frame without moving, and not for each element it crosses", () => {
+    fire("pointerout", { relatedTarget: null, pointerType: "mouse" });
+    fire("pointerover", { relatedTarget: null, clientX: 12, clientY: 34, pointerType: "mouse" });
+    vi.advanceTimersByTime(TAIL_POINT_MS);
+    expect(posts).toEqual([{ type: "tail.at", payload: { out: true } }, { type: "tail.at", payload: { x: 12, y: 34 } }]);
+    fire("pointerover", { relatedTarget: document.body, clientX: 50, clientY: 60, pointerType: "mouse" });
+    fire("pointerover", { relatedTarget: null, clientX: 50, clientY: 60, pointerType: "touch" });
+    fire("pointerover", { relatedTarget: null, clientX: 50, clientY: 60, pointerType: "mouse", isTrusted: false });
+    vi.advanceTimersByTime(TAIL_POINT_MS * 2);
+    expect(posts.length).toBe(2);
+  });
+
   it("stops listening when stopped", () => {
     stop();
     fire("pointermove", { clientX: 10, clientY: 20, pointerType: "mouse" });
+    fire("pointerover", { relatedTarget: null, clientX: 10, clientY: 20, pointerType: "mouse" });
     fire("keydown", { key: "Escape", shiftKey: true });
     vi.advanceTimersByTime(TAIL_POINT_MS * 2);
     expect(posts).toEqual([]);

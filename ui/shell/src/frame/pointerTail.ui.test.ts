@@ -6,6 +6,8 @@
 // an app's frame), and it unfurls into a menu: Stop is the run's own sidebar Stop, Steer sends one line through the Agent's own
 // steer action, an approval only opens its card. Unfocused or on touch, the island is the status again. Reduced motion jumps.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { applyMotion } from "@mini/kit";
@@ -29,9 +31,9 @@ import { PointerTail } from "./PointerTail";
 import { IslandView } from "./Island";
 import { TAIL_COMMANDS, TAIL_PALETTE_COMMANDS, TAIL_UNFURL } from "./pointerTailCommands";
 import { labPointerTail } from "../state/labSignals";
-import { AGENT_APP, CARET_GAP, EDGE, GAP, HOLD_MS, PARK_MS } from "../state/pointerTail";
+import { AGENT_APP, CARET_GAP, EDGE, GAP, HOLD_MS, LINE_MAX, PARK_MS } from "../state/pointerTail";
 import {
-  OUT_GRACE_MS, caretAt, pointerAt, resetPointerTailForTest, setTailDepsForTest, tailFocused, tailOpen, tailParked, tailPos, tailShown, wirePointerTail,
+  FRAME_MIN_MS, FRAME_UNFURL_MS, OUT_GRACE_MS, caretAt, pointerAt, resetPointerTailForTest, setTailDepsForTest, tailFocused, tailOpen, tailParked, tailPos, tailShown, wirePointerTail,
   type TailDeps,
 } from "../state/pointerTailStore";
 import { activityState } from "../state/islandActivities";
@@ -98,7 +100,7 @@ beforeEach(() => {
   } as never;
   resetPointerTailForTest();
   deps = {
-    panes: vi.fn(() => [LEFT, RIGHT]), frameAt: vi.fn(() => ({ x: 600, y: 40 })), view: vi.fn(() => ({ w: 1200, h: 800 })), focused: vi.fn(() => focusedNow),
+    panes: vi.fn(() => [LEFT, RIGHT]), frameAt: vi.fn(() => ({ x: 600, y: 40 })), frameShows: vi.fn(() => true), view: vi.fn(() => ({ w: 1200, h: 800 })), focused: vi.fn(() => focusedNow),
     stop: vi.fn(async () => null), steer: vi.fn(async () => ({ status: "ok", output: { steered: true }, invocation: "inv" })), route: vi.fn(), openRun: vi.fn(async () => null),
   };
   setTailDepsForTest(deps as unknown as TailDeps);
@@ -343,5 +345,94 @@ describe("Pointer tail", () => {
     expect(tail()).toBeNull();
     shiftEsc();
     expect(menu()?.textContent).toContain("Nothing is running or waiting.");
+  });
+
+  describe("a hostile frame", () => {
+    const frameBox = (f: { x: number; y: number; w: number; h: number } | null) => deps.frameAt?.mockReturnValue(f);
+
+    it("cannot put the tail outside its own frame: a far position is kept inside the frame's rectangle", () => {
+      on();
+      frameBox({ x: 600, y: 40, w: 300, h: 200 });
+      fromFrame({ x: 99_000, y: -99_000 });
+      expect(at()).toEqual({ x: 900 + GAP, y: 40 + GAP });
+      act(() => { vi.advanceTimersByTime(FRAME_MIN_MS); });
+      fromFrame({ caret: { x: 5000, y: 5000, w: 9000, h: 9000 } });
+      expect(at().x).toBeLessThanOrEqual(900);
+      expect(at().y).toBeGreaterThanOrEqual(40);
+    });
+
+    it("cannot move the tail from under a page of the shell: a position where something lies over the frame is dropped", () => {
+      on();
+      frameBox({ x: 600, y: 40, w: 300, h: 200 });
+      fromFrame({ x: 10, y: 10 });
+      const first = { ...at() };
+      deps.frameShows?.mockReturnValue(false);
+      act(() => { vi.advanceTimersByTime(FRAME_MIN_MS); });
+      fromFrame({ x: 200, y: 150 });
+      fromFrame({ caret: { x: 100, y: 100, w: 1, h: 16 } });
+      expect(at()).toEqual(first);
+      // Asked about a point of the frame itself, even for a position clamped to its far edge.
+      act(() => { vi.advanceTimersByTime(FRAME_MIN_MS); });
+      fromFrame({ x: 99_000, y: 99_000 });
+      expect(deps.frameShows).toHaveBeenLastCalledWith(expect.any(String), { x: 899, y: 239 });
+      deps.frameShows?.mockReturnValue(true);
+      act(() => { vi.advanceTimersByTime(FRAME_MIN_MS); });
+      fromFrame({ x: 200, y: 150 });
+      expect(at()).toEqual({ x: 800 + GAP, y: 190 + GAP });
+    });
+
+    it("is heard once per interval: a flood of positions is dropped, not one write each", () => {
+      on();
+      frameBox({ x: 600, y: 40, w: 300, h: 200 });
+      fromFrame({ x: 10, y: 10 });
+      const first = { ...at() };
+      for (let i = 0; i < 50; i += 1) fromFrame({ x: 20 + i, y: 100 });
+      expect(at()).toEqual(first);
+      act(() => { vi.advanceTimersByTime(FRAME_MIN_MS); });
+      fromFrame({ x: 200, y: 100 });
+      expect(at()).toEqual({ x: 800 + GAP, y: 140 + GAP });
+    });
+
+    it("cannot unfurl the menu from a frame that is not on screen, or over and over", () => {
+      on();
+      frameBox(null);
+      fromFrame({ unfurl: true });
+      expect(tailOpen.value).toBe(false);
+      frameBox({ x: 600, y: 40, w: 300, h: 200 });
+      fromFrame({ unfurl: true });
+      expect(tailOpen.value).toBe(true);
+      fromFrame({ unfurl: true });
+      expect(tailOpen.value).toBe(true);
+      act(() => { vi.advanceTimersByTime(FRAME_UNFURL_MS); });
+      fromFrame({ unfurl: true });
+      expect(tailOpen.value).toBe(false);
+    });
+
+    it("cannot park or move the tail from a frame that is not on screen", () => {
+      on();
+      move(300, 300);
+      frameBox(null);
+      fromFrame({ x: 10, y: 10 });
+      fromFrame({ out: true });
+      act(() => { vi.advanceTimersByTime(OUT_GRACE_MS * 2); });
+      expect(tailParked.value).toBe(false);
+      expect(at()).toEqual({ x: 300 + GAP, y: 300 + GAP });
+    });
+
+    it("cannot make the tail's line long: an app's own line is clipped", () => {
+      on();
+      islands.value = { "dev.mini.browser": { appId: "dev.mini.browser", kind: "working", text: "x".repeat(5000), at: 1 } } as never;
+      sidebarEntries.value = [];
+      act(() => { vi.advanceTimersByTime(1); });
+      const line = q(".ptail-line")?.textContent ?? "";
+      expect(line.length).toBeGreaterThan(0);
+      expect(line.length).toBeLessThanOrEqual(LINE_MAX);
+    });
+  });
+
+  it("sits under a dialog's scrim, so an approval card is never covered or clicked through", () => {
+    const css = readFileSync(resolve(__dirname, "pointerTail.css"), "utf8");
+    const m = /:root:has\(\.mini-dialog\) \.ptail \{ z-index: (\d+)/.exec(css);
+    expect(Number(m?.[1])).toBeLessThan(40);
   });
 });
