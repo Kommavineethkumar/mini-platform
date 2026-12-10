@@ -258,6 +258,26 @@ describe("Kin in Rooms: found by the Agent, cited by Notes", () => {
     act(() => { kinShown.value = "notes\u001fplan"; });
     expect(rowIn("notes", "dq").querySelector(".rm-kin-rel")!.textContent).toBe("cited by it");
   });
+
+  it("marks a row a run made as made by its chat, and pulling either end lights the other with how it is related", () => {
+    apps.value = [app("browser", "Browser"), app("editor", "Editor"), app("agent", "Agent"), app("notes", "Notes")];
+    sidebarEntries.value = [
+      { appId: "agent", id: "c1", kind: "chat", title: "Queues chat", lastActiveAt: 9 },
+      { appId: "agent", id: "found:r1:f0", kind: "item", title: "queue.ts", parentId: "c1", lastActiveAt: 8, from: [{ rel: "made", id: "c1" }] },
+      { appId: "notes", id: "n_1", kind: "item", title: "Queue plan", lastActiveAt: 7, from: [{ rel: "made", id: "c1", appId: "agent" }] },
+    ];
+    layout.value = { mode: 2, items: [v("a", "agent"), v("n", "notes")] };
+    focusedId.value = "a";
+    saveAsRoom({ name: "Research" });
+    draw();
+    expect(rowIn("agent", "found:r1:f0").querySelector(".rm-kin-mark")?.getAttribute("title")).toBe("Made by Queues chat");
+    expect(rowIn("notes", "n_1").querySelector(".rm-kin-mark")?.getAttribute("title")).toBe("Made by Queues chat");
+    act(() => { kinShown.value = "agent\u001fc1"; });
+    expect(rowIn("agent", "found:r1:f0").querySelector(".rm-kin-rel")?.textContent).toBe("made by it");
+    expect(rowIn("notes", "n_1").querySelector(".rm-kin-rel")?.textContent).toBe("made by it");
+    act(() => { kinShown.value = "agent\u001ffound:r1:f0"; });
+    expect(rowIn("agent", "c1").querySelector(".rm-kin-rel")?.textContent).toBe("made it");
+  });
 });
 
 describe("Kin in Rooms: a page saved to Notes", () => {

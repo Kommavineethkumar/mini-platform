@@ -114,7 +114,15 @@ export function FeedbackPanel(p: FeedbackProps) {
     if (!p.frameExists(focus)) { setProblem("This frame was removed. The comment was not submitted."); return false; }
     return write((r) => r.update(noteId("t"), newThread(focus, me, text, Date.now())));
   };
-  const addReply = (thread: ThreadId, text: string) => write((r) => r.update(noteId("r"), newReply(thread, me, text, Date.now())));
+  const addReply = async (thread: ThreadId, text: string) => {
+    if (!room) return false;
+    const current = room.get(thread)?.value;
+    if (current?.kind !== "thread" || current.resolved) {
+      setProblem("This thread is no longer open for replies.");
+      return false;
+    }
+    return write((r) => r.update(noteId("r"), newReply(thread, me, text, Date.now())));
+  };
   const revisions = new Map(state.entries.map(entry => [entry.id, {
     seq: entry.seq, pending: "pending" in entry && entry.pending === true,
   }]));
@@ -423,10 +431,10 @@ function Composer(p: {
               const n = listed.bots.length;
               if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); setActive((Math.min(selection.current, n - 1) + (e.key === "ArrowDown" ? 1 : n - 1)) % n); return; }
               if ((e.key === "Enter" && !e.shiftKey) || e.key === "Tab") { e.preventDefault(); const b = listed.bots[Math.min(selection.current, n - 1)]; if (b && !e.repeat) pickTag(b); return; }
-              if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); setDismissed(`${listed.at.start}:${p.draft}`); return; }
+              if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); if (!e.repeat) setDismissed(`${listed.at.start}:${p.draft}`); return; }
             }
             if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); if (!e.repeat) void go(); }
-            else if (e.key === "Escape" && p.onCancel) { e.preventDefault(); e.stopPropagation(); p.onCancel(); }
+            else if (e.key === "Escape" && p.onCancel) { e.preventDefault(); e.stopPropagation(); if (!e.repeat) p.onCancel(); }
           }} />
       </div>
       {p.onCancel && <Button size="sm" kind="ghost" class="flush" onClick={p.onCancel}>{p.cancelLabel ?? "Cancel"}</Button>}
