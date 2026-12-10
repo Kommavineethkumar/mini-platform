@@ -3,6 +3,8 @@ import { WORKSPACE } from "./policy";
 
 /** Quiet time after the last change before the listing is read again: one save can raise several events, one agent turn many. */
 export const FOLLOW_SETTLE_MS = 300;
+/** A watch that could not start is tried once more after this long (the host may not have been ready yet). */
+export const FOLLOW_RETRY_MS = 3000;
 
 export interface FollowFolder {
   /** Ask the host to report changes in this workspace folder (`""` is the root). Resolves with the function that ends the watch. */
@@ -17,13 +19,16 @@ export interface FollowFolder {
  * Keeps the folder on screen current while something else (the agent, a terminal) adds, changes and removes files in it.
  * Returns the function that stops following. A host that cannot watch is left to the person's own refresh.
  */
-export function followFolder(folder: string, io: FollowFolder, settleMs = FOLLOW_SETTLE_MS): () => void {
-  let timer: ReturnType<typeof setTimeout> | undefined, stopped = false, off: (() => void) | null = null;
+export function followFolder(folder: string, io: FollowFolder, settleMs = FOLLOW_SETTLE_MS, retryMs = FOLLOW_RETRY_MS): () => void {
+  let timer: ReturnType<typeof setTimeout> | undefined, retry: ReturnType<typeof setTimeout> | undefined, stopped = false, off: (() => void) | null = null;
   const later = () => { clearTimeout(timer); timer = setTimeout(settle, settleMs); };
   const settle = () => { if (stopped) return; if (io.listing()) later(); else io.refresh(); };
-  (async () => io.watch(folder ? `${WORKSPACE}/${folder}` : WORKSPACE, later))().then(
-    (stop) => { if (stopped) stop(); else off = stop; },
-    () => {},
-  );
-  return () => { stopped = true; clearTimeout(timer); off?.(); off = null; };
+  const start = (again: boolean) => {
+    (async () => io.watch(folder ? `${WORKSPACE}/${folder}` : WORKSPACE, later))().then(
+      (stop) => { if (stopped) stop(); else off = stop; },
+      () => { if (again && !stopped) retry = setTimeout(() => start(false), retryMs); },
+    );
+  };
+  start(true);
+  return () => { stopped = true; clearTimeout(timer); clearTimeout(retry); off?.(); off = null; };
 }

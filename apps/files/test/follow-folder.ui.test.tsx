@@ -37,3 +37,22 @@ it("lists the folder again when the host reports a change in it, and stops watch
   }
   expect(fs.off).toHaveBeenCalled();
 });
+
+it("re-reads quietly: an error already on screen stays when something else changes the folder", async () => {
+  const root = document.createElement("div");
+  document.body.append(root);
+  try {
+    await act(async () => { render(<App />, root); });
+    await vi.waitFor(() => expect(fs.paths).toContain(WORKSPACE));
+    api.read.mockRejectedValueOnce(new Error("The file could not be read."));
+    await act(async () => { root.querySelector<HTMLElement>('[role="option"]')?.click(); });
+    await vi.waitFor(() => expect(root.querySelector(".error-note")).not.toBeNull());
+    const before = api.list.mock.calls.length;
+    await act(async () => { fs.cb?.([{ name: "c.txt", kind: "created" }]); });
+    await vi.waitFor(() => expect(api.list.mock.calls.length).toBe(before + 1), { timeout: 2000 });
+    expect(root.querySelector(".error-note")).not.toBeNull();
+  } finally {
+    act(() => render(null, root));
+    root.remove();
+  }
+});

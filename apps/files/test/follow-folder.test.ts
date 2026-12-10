@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { FsChange } from "@mini/sdk";
-import { FOLLOW_SETTLE_MS, followFolder } from "../src/followFolder";
+import { FOLLOW_RETRY_MS, FOLLOW_SETTLE_MS, followFolder } from "../src/followFolder";
 import { WORKSPACE } from "../src/policy";
 
 beforeEach(() => { vi.useFakeTimers(); });
@@ -66,4 +66,26 @@ it("leaves a host that cannot watch alone", async () => {
   expect(() => followFolder("", io)).not.toThrow();
   await vi.advanceTimersByTimeAsync(FOLLOW_SETTLE_MS);
   expect(io.refresh).not.toHaveBeenCalled();
+});
+
+it("tries a watch that could not start once more, and not after it was stopped", async () => {
+  const h = host();
+  h.io.watch.mockRejectedValueOnce(new Error("too_many_watches"));
+  const stop = followFolder("", h.io);
+  await vi.advanceTimersByTimeAsync(0);
+  expect(h.io.watch).toHaveBeenCalledTimes(1);
+  await vi.advanceTimersByTimeAsync(FOLLOW_RETRY_MS);
+  expect(h.io.watch).toHaveBeenCalledTimes(2);
+  h.fire();
+  await vi.advanceTimersByTimeAsync(FOLLOW_SETTLE_MS);
+  expect(h.io.refresh).toHaveBeenCalledTimes(1);
+  stop();
+
+  const g = host();
+  g.io.watch.mockRejectedValue(new Error("early"));
+  const stopG = followFolder("", g.io);
+  await vi.advanceTimersByTimeAsync(0);
+  stopG();
+  await vi.advanceTimersByTimeAsync(FOLLOW_RETRY_MS * 2);
+  expect(g.io.watch).toHaveBeenCalledTimes(1);
 });

@@ -213,11 +213,12 @@ export function App() {
   }
   /** Unsaved edits are never dropped silently: navigation asks first, then runs `action`. */
   const guard = useCallback((action: () => void) => { if (dirtyRef.current) setPendingNav(action); else action(); }, [setPendingNav]);
-  const loadFolder = useCallback(async (folder: string, force = false): Promise<FileEntry[]> => {
+  // `quiet`: a re-read because something else changed the folder. It neither flashes the busy state nor clears (or adds) an error banner.
+  const loadFolder = useCallback(async (folder: string, force = false, quiet = false): Promise<FileEntry[]> => {
     if (!force && dirtyRef.current) { guard(() => void loadFolder(folder, true)); return []; }
     const request = ++folderRequest.current;
     folderListing.current = true;
-    setBusy(true); setError("");
+    if (!quiet) { setBusy(true); setError(""); }
     try {
       const result = await api.list(folder, true);
       if (request !== folderRequest.current) return [];
@@ -228,9 +229,9 @@ export function App() {
     } catch (e) {
       if (request !== folderRequest.current) return [];
       const reason = noFolderReason(e);
-      if (reason) void showNoFolder(reason); else setError(explain(e));
+      if (reason) void showNoFolder(reason); else if (!quiet) setError(explain(e));
       return [];
-    } finally { if (request === folderRequest.current) { folderListing.current = false; setBusy(false); } }
+    } finally { if (request === folderRequest.current) { folderListing.current = false; if (!quiet) setBusy(false); } }
   }, [guard]);
   const openFile = useCallback(async (file: string, force = false) => {
     if (!force && dirtyRef.current) { guard(() => void openFile(file, true)); return; }
@@ -266,7 +267,7 @@ export function App() {
     if (noFolder) return;
     return followFolder(path, {
       watch: (hostPath, onChange) => mini.fs.watch(hostPath, onChange),
-      refresh: () => { if (mounted.current && !dirtyRef.current) void loadFolder(path, true); },
+      refresh: () => { if (mounted.current && !dirtyRef.current) void loadFolder(path, true, true); },
       listing: () => folderListing.current,
     });
   }, [path, noFolder, loadFolder]);
