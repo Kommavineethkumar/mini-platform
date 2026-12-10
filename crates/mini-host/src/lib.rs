@@ -148,6 +148,9 @@ pub struct HostBuilder {
     pub model_discovery_targets: Vec<model_discovery::Runtime>,
     /// Register signed-in coding agents at startup and after unlock (default false; the `mini` binary turns it on).
     pub detect_agents: bool,
+    /// Tests only: the chat platforms the channels engine runs over, in place of the ones Mini ships.
+    #[cfg(test)]
+    pub(crate) channel_adapters: Option<Vec<Arc<dyn channels::adapter::ChannelAdapter>>>,
 }
 
 impl HostBuilder {
@@ -180,6 +183,8 @@ impl HostBuilder {
             os_keystore: None,
             model_discovery_targets: model_discovery::targets(),
             detect_agents: false,
+            #[cfg(test)]
+            channel_adapters: None,
         }
     }
     pub fn detect_agents(mut self, yes: bool) -> Self {
@@ -264,7 +269,14 @@ impl HostBuilder {
         let environments = (self.role == "desktop").then(|| environments::Manager::new(&self.profile_dir, keystore.clone()));
         let protection = Arc::new(protect::DataProtection::start(&store, &self.profile_dir, Box::new(relay::credentials::SharedStore(keystore.clone()))));
         protection.try_passphrase_file(&store);
-        let channels = Arc::new(channels::Channels::new(&self.profile_dir, &store, keystore.clone())?);
+        #[cfg(test)]
+        let channels = match self.channel_adapters.take() {
+            Some(adapters) => channels::Channels::with_adapters(&self.profile_dir, &store, keystore.clone(), adapters)?,
+            None => channels::Channels::new(&self.profile_dir, &store, keystore.clone())?,
+        };
+        #[cfg(not(test))]
+        let channels = channels::Channels::new(&self.profile_dir, &store, keystore.clone())?;
+        let channels = Arc::new(channels);
         let relay = Arc::new(relay::Relay::new(&self.profile_dir, &store, keystore)?);
         #[cfg(feature = "caps")]
         {
@@ -548,6 +560,7 @@ impl Host {
             .merge(bgwork::router(state.clone()))
             .merge(usage::router(state.clone()))
             .merge(relay::router(state.clone()))
+            .merge(channels::router(state.clone()))
             .merge(remote::router(state.clone()))
             .layer(axum::middleware::from_fn(metrics::track_http))
             .layer(axum::middleware::from_fn(move |request: axum::extract::Request, next: axum::middleware::Next| {

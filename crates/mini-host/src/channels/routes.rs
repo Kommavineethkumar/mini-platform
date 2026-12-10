@@ -1,0 +1,658 @@
+//! Channels over HTTP: `/api/v1/channels…` (the design's "HTTP API" table).
+//!
+//! Who may call what:
+//! - the shell: everything;
+//! - the CLI as the person: list and send;
+//! - an app, or an agent run of that app, holding `channels.read`: list, without the pairing and without who is
+//!   connected (docs/CONTRACT.md, `channels.read`);
+//! - an app, or an agent run of that app, holding `channels.send`: send, at most [`SENDS_PER_MINUTE`] a minute, and
+//!   the chat is told which app wrote.
+//!
+//! The bot token goes in through `PUT` and never comes back: not in a body, an error or a log line.
+
+use super::{state::AccountState, RunState, Snapshot};
+use crate::{
+    api::JsonBody,
+    apps,
+    auth::Caller,
+    delivery, dispatch,
+    error::{err, forbidden, ApiError, ApiResult},
+    leash,
+    metrics::Limiter,
+    state::S,
+};
+use axum::{
+    extract::{Path, State},
+    routing::{delete, get, post, put},
+    Extension, Json, Router,
+};
+use mini_contract::{ErrorCode, MiniError, MiniResult};
+use mini_store::TokenKind;
+use serde::Serialize;
+use serde_json::{json, Value};
+use std::{
+    borrow::Cow,
+    collections::HashMap,
+    sync::{Arc, Mutex},
+    time::{Duration, Instant},
+};
+
+pub const READ_CAPABILITY: &str = "channels.read";
+pub const SEND_CAPABILITY: &str = "channels.send";
+/// Longest text of one `POST /channels/send`, in characters.
+pub const MAX_SEND_CHARS: usize = 4_000;
+/// Messages one app may send in [`SEND_WINDOW`].
+pub const SENDS_PER_MINUTE: usize = 10;
+const SEND_WINDOW: Duration = Duration::from_secs(60);
+
+/// `send` is matched before `{id}`, so no channel can be called "send".
+pub fn router(state: S) -> Router {
+    Router::new()
+        .route("/api/v1/channels", get(list))
+        .route("/api/v1/channels/send", post(send))
+        .route("/api/v1/channels/{id}", put(update).delete(forget))
+        .route("/api/v1/channels/{id}/pair", post(pair))
+        .route("/api/v1/channels/{id}/accounts/{account_id}/connect", post(connect))
+        .route("/api/v1/channels/{id}/accounts/{account_id}", delete(remove))
+        .layer(Extension(Arc::new(SendLimits::default())))
+        .with_state(state)
+}
+
+// ---------------------------------------------------------------- callers
+
+enum Who {
+    /// The shell, or the CLI as the person.
+    Person,
+    App(AppCaller),
+}
+
+struct AppCaller {
+    id: String,
+    /// The app's name as a notification's title shows it.
+    name: String,
+}
+
+/// The person, or an app (or an agent run of that app) that holds `capability`.
+fn caller(s: &S, c: &Caller, capability: &str, refusal: &'static str) -> Result<Who, ApiError> {
+    if c.is_user() {
+        return Ok(Who::Person);
+    }
+    let app_id = match (c.kind, &c.app_id) {
+        (TokenKind::App | TokenKind::AgentRun, Some(id)) => id,
+        _ => return Err(forbidden(refusal)),
+    };
+    let app = apps::find_app(s, app_id)?.ok_or_else(|| forbidden("App not installed."))?;
+    dispatch::grant_constraints(s, &app, capability)?;
+    let name = Some(delivery::clean(&app.manifest.name, delivery::TITLE_MAX)).filter(|name| !name.is_empty());
+    Ok(Who::App(AppCaller { name: name.unwrap_or_else(|| app.id.clone()), id: app.id }))
+}
+
+fn invalid(message: impl Into<String>) -> ApiError {
+    err(ErrorCode::InvalidInput, message)
+}
+
+// ---------------------------------------------------------------- the `Channel` JSON
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ChannelView<'a> {
+    id: &'a str,
+    name: &'a str,
+    state: RunState,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    error: Option<&'a str>,
+    has_token: bool,
+    enabled: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    bot: Option<BotView<'a>>,
+    accounts: Vec<AccountView<'a>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pairing: Option<PairingView>,
+}
+
+#[derive(Serialize)]
+struct BotView<'a> {
+    handle: &'a str,
+}
+
+#[derive(Serialize)]
+struct AccountView<'a> {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    id: Option<&'a str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    handle: Option<&'a str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    name: Option<&'a str>,
+    state: AccountState,
+    since: String,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct PairingView {
+    expires_at: String,
+}
+
+/// `2026-12-10T09:30:00Z` for a time in epoch milliseconds.
+fn rfc3339(ms: i64) -> String {
+    let second = ms.div_euclid(1000).rem_euclid(86_400);
+    format!("{}T{:02}:{:02}:{:02}Z", leash::iso_day(ms), second / 3600, second / 60 % 60, second % 60)
+}
+
+/// One channel as the wire carries it. The owner sees all of it. An app sees neither the pairing nor who is
+/// connected: its accounts are the connected ones, each as `{ state, since }`.
+fn channel(snapshot: &Snapshot, owner: bool) -> ApiResult<Value> {
+    let accounts = snapshot
+        .accounts
+        .iter()
+        .filter(|account| owner || account.state == AccountState::Connected)
+        .map(|account| AccountView {
+            id: owner.then_some(account.id.as_str()),
+            handle: account.handle.as_deref().filter(|_| owner),
+            name: account.name.as_deref().filter(|_| owner),
+            state: account.state,
+            since: rfc3339(account.since_ms),
+        })
+        .collect();
+    let view = ChannelView {
+        id: &snapshot.id,
+        name: &snapshot.name,
+        state: snapshot.state,
+        error: snapshot.error.as_deref(),
+        has_token: snapshot.has_token,
+        enabled: snapshot.enabled,
+        bot: snapshot.bot.as_deref().map(|handle| BotView { handle }),
+        accounts,
+        pairing: snapshot.pairing_expires_ms.filter(|_| owner).map(|ms| PairingView { expires_at: rfc3339(ms) }),
+    };
+    serde_json::to_value(view).map_err(|e| ApiError(MiniError::internal(e.to_string())))
+}
+
+/// The channel as it is now, for the owner: what every route that changes one returns.
+fn current(s: &S, id: &str) -> ApiResult<Json<Value>> {
+    let snapshot = s.channels.snapshot().into_iter().find(|snapshot| snapshot.id == id);
+    let snapshot = snapshot.ok_or_else(|| MiniError::not_found("There is no such channel."))?;
+    Ok(Json(channel(&snapshot, true)?))
+}
+
+/// Run the engine's disk work off the async threads.
+async fn blocking<T: Send + 'static>(work: impl FnOnce() -> MiniResult<T> + Send + 'static) -> ApiResult<T> {
+    Ok(tokio::task::spawn_blocking(work).await.map_err(|_| MiniError::internal("Could not save the channel."))??)
+}
+
+// ---------------------------------------------------------------- routes
+
+/// `GET /channels` → `{ channels: [Channel] }`.
+async fn list(State(s): State<S>, c: Caller) -> ApiResult<Json<Value>> {
+    let who = caller(&s, &c, READ_CAPABILITY, "Only Mini and apps with channels.read can see the chat channels.")?;
+    let owner = matches!(who, Who::Person);
+    let channels = s.channels.snapshot().iter().map(|snapshot| channel(snapshot, owner)).collect::<ApiResult<Vec<_>>>()?;
+    Ok(Json(json!({ "channels": channels })))
+}
+
+/// `PUT /channels/{id}` `{ token?, enabled? }` → the `Channel`. Shell only.
+async fn update(State(s): State<S>, c: Caller, Path(id): Path<String>, JsonBody(body): JsonBody<Value>) -> ApiResult<Json<Value>> {
+    c.need_shell()?;
+    let Value::Object(mut body) = body else {
+        return Err(invalid("Send a token, enabled, or both."));
+    };
+    // The token leaves the body here and goes only to the engine: nothing below this line can log or echo it.
+    let token = match body.remove("token") {
+        None | Some(Value::Null) => None,
+        Some(Value::String(token)) => Some(token),
+        Some(_) => return Err(invalid("The bot token must be a string.")),
+    };
+    let enabled = match body.remove("enabled") {
+        None | Some(Value::Null) => None,
+        Some(Value::Bool(enabled)) => Some(enabled),
+        Some(_) => return Err(invalid("enabled must be true or false.")),
+    };
+    if token.is_none() && enabled.is_none() {
+        return Err(invalid("Send a token, enabled, or both."));
+    }
+    if token.as_deref().is_some_and(|token| !super::secret::valid_token(token)) {
+        return Err(invalid("That does not look like a bot token."));
+    }
+    let snapshot = s.channels.configure(&id, token, enabled).await?;
+    Ok(Json(channel(&snapshot, true)?))
+}
+
+/// `DELETE /channels/{id}` → the `Channel`, still listed, with no token, accounts or conversations. Shell only.
+async fn forget(State(s): State<S>, c: Caller, Path(id): Path<String>) -> ApiResult<Json<Value>> {
+    c.need_shell()?;
+    s.channels.forget(&id).await?;
+    current(&s, &id)
+}
+
+/// `POST /channels/{id}/pair` → `{ code, expiresAt }`: the only time the code is ever sent. Shell only.
+async fn pair(State(s): State<S>, c: Caller, Path(id): Path<String>) -> ApiResult<Json<Value>> {
+    c.need_shell()?;
+    let minted = s.channels.mint_code(&id)?;
+    Ok(Json(json!({ "code": minted.display, "expiresAt": rfc3339(minted.expires_at_ms) })))
+}
+
+/// `POST /channels/{id}/accounts/{accountId}/connect` → the `Channel`. Shell only.
+async fn connect(State(s): State<S>, c: Caller, Path((id, account)): Path<(String, String)>) -> ApiResult<Json<Value>> {
+    c.need_shell()?;
+    let (channels, channel_id) = (s.channels.clone(), id.clone());
+    blocking(move || channels.connect_account(&channel_id, &account)).await?;
+    current(&s, &id)
+}
+
+/// `DELETE /channels/{id}/accounts/{accountId}` → the `Channel`. Shell only.
+async fn remove(State(s): State<S>, c: Caller, Path((id, account)): Path<(String, String)>) -> ApiResult<Json<Value>> {
+    c.need_shell()?;
+    let (channels, channel_id) = (s.channels.clone(), id.clone());
+    blocking(move || channels.remove_account(&channel_id, &account)).await?;
+    current(&s, &id)
+}
+
+/// `POST /channels/send` `{ text, channel? }` → `{ sent }`: how many connected accounts the text reached.
+async fn send(
+    State(s): State<S>,
+    Extension(limits): Extension<Arc<SendLimits>>,
+    c: Caller,
+    JsonBody(body): JsonBody<Value>,
+) -> ApiResult<Json<Value>> {
+    let who = caller(&s, &c, SEND_CAPABILITY, "Only Mini and apps with channels.send can send a message to your chats.")?;
+    let text = body.get("text").and_then(Value::as_str).ok_or_else(|| invalid("text must be a string."))?;
+    if text.trim().is_empty() {
+        return Err(invalid("The message is empty."));
+    }
+    if text.chars().count() > MAX_SEND_CHARS {
+        return Err(invalid("A message is at most 4,000 characters."));
+    }
+    let only = match body.get("channel") {
+        None | Some(Value::Null) => None,
+        Some(Value::String(id)) => Some(id.as_str()),
+        Some(_) => return Err(invalid("channel must be a channel id.")),
+    };
+    let message = match &who {
+        Who::Person => Cow::Borrowed(text),
+        Who::App(app) => {
+            limits.check(app, Instant::now())?;
+            Cow::Owned(attributed(&app.name, text))
+        }
+    };
+    let sent = s.channels.send_to_owner(only, &message).await?;
+    Ok(Json(json!({ "sent": sent })))
+}
+
+/// What the chat shows for an app's message: the app's name on the first line, as a notification's title names it,
+/// then the app's text exactly as it was sent.
+fn attributed(app: &str, text: &str) -> String {
+    format!("{app}\n{text}")
+}
+
+// ---------------------------------------------------------------- rate limit
+
+/// Each app's recent sends: the limiter `host.metrics` uses, one per app id.
+#[derive(Default)]
+struct SendLimits(Mutex<HashMap<String, Limiter>>);
+
+impl SendLimits {
+    fn check(&self, app: &AppCaller, now: Instant) -> MiniResult<()> {
+        let mut limits = super::lock(&self.0);
+        // Bounded: a handful of apps exist; drop idle entries if something odd fills it.
+        if limits.len() > 64 {
+            limits.clear();
+        }
+        let limiter = limits.entry(app.id.clone()).or_insert_with(|| Limiter::new(SEND_WINDOW, SENDS_PER_MINUTE));
+        limiter.allow(now).map_err(|wait| {
+            let wait = u64::try_from(wait.as_millis()).unwrap_or(u64::MAX).max(1);
+            MiniError::rate_limited(format!("{} is sending messages too often. Try again in a minute.", app.name), wait)
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::adapter::{Batch, BoxFut, ChannelAdapter, ChannelError, Identity, Inbound, Sender};
+    use super::super::bridge;
+    use super::*;
+    use axum::body::Body;
+    use axum::http::Request;
+    use mini_contract::{now_ms, CapabilityRequest, Grant, InstalledApp, Manifest, Publisher, RuleDecision, Scope, ScopeKind};
+    use tokio::sync::watch;
+    use tower::ServiceExt;
+
+    const TOKEN: &str = "123456789:AAH-secret_bot_token_value";
+    /// A token the fake platform refuses.
+    const REVOKED: &str = "987654321:AAH-revoked_bot_token_value";
+
+    #[derive(Default)]
+    struct Fake {
+        sent: Mutex<Vec<(String, String)>>,
+    }
+
+    impl ChannelAdapter for Fake {
+        fn id(&self) -> &'static str {
+            "fake"
+        }
+        fn name(&self) -> &'static str {
+            "Fake"
+        }
+        fn max_text(&self) -> usize {
+            4096
+        }
+        fn identify<'a>(&'a self, token: &'a str) -> BoxFut<'a, Identity> {
+            Box::pin(async move {
+                if token == REVOKED {
+                    return Err(ChannelError::Unauthorized);
+                }
+                Ok(Identity { handle: "mini_bot".into() })
+            })
+        }
+        fn poll<'a>(&'a self, _token: &'a str, _cursor: Option<&'a str>) -> BoxFut<'a, Batch> {
+            Box::pin(std::future::pending())
+        }
+        fn send<'a>(&'a self, _token: &'a str, chat_id: &'a str, text: &'a str) -> BoxFut<'a, ()> {
+            Box::pin(async move {
+                super::super::lock(&self.sent).push((chat_id.to_owned(), text.to_owned()));
+                Ok(())
+            })
+        }
+        fn typing<'a>(&'a self, _token: &'a str, _chat_id: &'a str) -> BoxFut<'a, ()> {
+            Box::pin(async { Ok(()) })
+        }
+    }
+
+    /// A host over the fake platform, not served: requests go straight to the channels router.
+    struct Rig {
+        _dir: tempfile::TempDir,
+        state: S,
+        router: Router,
+        adapter: Arc<Fake>,
+        shell: String,
+        /// Every response body so far, as text.
+        bodies: Mutex<Vec<String>>,
+    }
+
+    fn rig() -> Rig {
+        let dir = tempfile::tempdir().unwrap();
+        let adapter = Arc::new(Fake::default());
+        let mut builder = crate::HostBuilder::new(dir.path().join("profile")).memory_keystore().port(0).ui_dir(None);
+        builder.channel_adapters = Some(vec![adapter.clone()]);
+        let state = builder.build().unwrap().state;
+        let (router, shell) = (router(state.clone()), state.shell_token.clone());
+        Rig { _dir: dir, state, router, adapter, shell, bodies: Mutex::default() }
+    }
+
+    impl Rig {
+        async fn call(&self, method: &str, path: &str, token: &str, body: Option<Value>) -> (u16, Value) {
+            let request = Request::builder().method(method).uri(format!("/api/v1/channels{path}")).header("authorization", format!("Bearer {token}"));
+            let request = match body {
+                Some(body) => request.header("content-type", "application/json").body(Body::from(body.to_string())),
+                None => request.body(Body::empty()),
+            };
+            let response = self.router.clone().oneshot(request.unwrap()).await.unwrap();
+            let status = response.status().as_u16();
+            let bytes = axum::body::to_bytes(response.into_body(), usize::MAX).await.unwrap();
+            let text = String::from_utf8(bytes.to_vec()).unwrap();
+            let value = serde_json::from_str(&text).unwrap_or(Value::Null);
+            self.bodies.lock().unwrap().push(text);
+            (status, value)
+        }
+
+        /// The one channel as `GET /channels` gives it to `token`.
+        async fn listed(&self, token: &str) -> Value {
+            let (status, body) = self.call("GET", "", token, None).await;
+            assert_eq!(status, 200, "{body}");
+            assert_eq!(body["channels"].as_array().unwrap().len(), 1, "{body}");
+            body["channels"][0].clone()
+        }
+
+        /// A stored install of `id` named `name`, allowed `caps` at its install review. Returns its token.
+        fn app(&self, id: &str, name: &str, caps: &[&str]) -> String {
+            let scope = Scope { kind: ScopeKind::User, id: None };
+            let manifest = Manifest {
+                schema: "mini.app/v1".into(),
+                id: id.into(),
+                name: name.into(),
+                version: "1.0.0".into(),
+                publisher: Publisher { id: "dev.test".into(), name: "Somebody".into() },
+                capabilities: caps.iter().map(|cap| CapabilityRequest { id: (*cap).into(), reason: String::new(), constraints: Default::default() }).collect(),
+                ..Default::default()
+            };
+            let app = InstalledApp {
+                id: id.into(),
+                version: "1.0.0".into(),
+                manifest,
+                scope: scope.clone(),
+                enabled: true,
+                required: false,
+                source: "file".into(),
+                sha256: "0".repeat(64),
+                installed_at: now_ms(),
+                dir: std::env::temp_dir().join("mini-channels-test-not-used"),
+            };
+            self.state.store.app_upsert(&app).unwrap();
+            for cap in caps {
+                let grant = Grant {
+                    id: mini_contract::new_id("grant"),
+                    app_id: id.into(),
+                    capability: (*cap).into(),
+                    constraints: json!({}),
+                    scope: scope.clone(),
+                    decision: RuleDecision::Allow,
+                    granted_by: "install".into(),
+                    created_at: now_ms(),
+                    expires_at: None,
+                };
+                self.state.store.grant_insert(&grant).unwrap();
+            }
+            self.state.mint_token(TokenKind::App, Some(id), None, json!({}), None).unwrap().0
+        }
+
+        /// The channel turned on with [`TOKEN`].
+        async fn on(&self) {
+            let (status, body) = self.call("PUT", "/fake", &self.shell, Some(json!({ "token": TOKEN, "enabled": true }))).await;
+            assert_eq!(status, 200, "{body}");
+        }
+
+        /// A person on the platform types `text` to the bot.
+        async fn types(&self, sender: &str, text: &str) {
+            let runner: Arc<dyn bridge::Runner> = Arc::new(bridge::HostRunner::new(self.state.clone()));
+            let link = self.state.channels.link("fake", runner, watch::channel(false).1);
+            let sender = Sender { id: sender.into(), handle: Some(format!("{sender}_handle")), name: Some(format!("{sender} Name")) };
+            let message = Inbound { message_id: mini_contract::new_id("m"), chat_id: format!("chat-{}", sender.id), private: true, sender, text: text.into() };
+            bridge::accept(&link, Batch { messages: vec![message], cursor: None }).await;
+        }
+
+        /// Settings mints a code and `sender` types it: a pending account. Returns the code.
+        async fn pending(&self, sender: &str) -> String {
+            let (status, body) = self.call("POST", "/fake/pair", &self.shell, Some(json!({}))).await;
+            assert_eq!(status, 200, "{body}");
+            let code = body["code"].as_str().unwrap().to_owned();
+            self.types(sender, &code).await;
+            code
+        }
+
+        /// The whole pairing: `sender` is a connected account.
+        async fn connected(&self, sender: &str) {
+            self.pending(sender).await;
+            let (status, body) = self.call("POST", &format!("/fake/accounts/{sender}/connect"), &self.shell, Some(json!({}))).await;
+            assert_eq!(status, 200, "{body}");
+        }
+
+        /// What the platform was asked to send to `sender`'s chat, in order.
+        fn sent_to(&self, sender: &str) -> Vec<String> {
+            let chat = format!("chat-{sender}");
+            self.adapter.sent.lock().unwrap().iter().filter(|(to, _)| *to == chat).map(|(_, text)| text.clone()).collect()
+        }
+    }
+
+    fn is_rfc3339(text: &Value) -> bool {
+        let text = text.as_str().unwrap_or_default().as_bytes();
+        text.len() == 20 && text.iter().enumerate().all(|(at, byte)| match at {
+            4 | 7 => *byte == b'-',
+            10 => *byte == b'T',
+            13 | 16 => *byte == b':',
+            19 => *byte == b'Z',
+            _ => byte.is_ascii_digit(),
+        })
+    }
+
+    #[test]
+    fn times_are_rfc_3339_in_utc() {
+        assert_eq!(rfc3339(0), "1970-01-01T00:00:00Z");
+        assert_eq!(rfc3339(1_796_895_005_000), "2026-12-10T09:30:05Z");
+        assert_eq!(rfc3339(1_709_251_199_999), "2024-02-29T23:59:59Z");
+        assert_eq!(rfc3339(-1000), "1969-12-31T23:59:59Z");
+    }
+
+    #[test]
+    fn an_app_may_send_ten_messages_in_any_minute() {
+        let limits = SendLimits::default();
+        let (busy, quiet) = (AppCaller { id: "dev.test.busy".into(), name: "Busy".into() }, AppCaller { id: "dev.test.quiet".into(), name: "Quiet".into() });
+        let start = Instant::now();
+        for n in 0..10 {
+            limits.check(&busy, start + Duration::from_secs(n)).unwrap();
+        }
+        let refused = limits.check(&busy, start + Duration::from_secs(30)).unwrap_err();
+        assert_eq!((refused.code, refused.code.http_status()), (ErrorCode::RateLimited, 429));
+        assert_eq!(refused.detail.as_ref().unwrap()["retryAfterMs"], 30_000);
+        assert!(refused.message.starts_with("Busy "), "{}", refused.message);
+        limits.check(&quiet, start + Duration::from_secs(30)).unwrap();
+        // The window slides: a minute after the first message there is room for one more, and only one.
+        limits.check(&busy, start + Duration::from_secs(60)).unwrap();
+        limits.check(&busy, start + Duration::from_secs(60)).unwrap_err();
+    }
+
+    #[tokio::test]
+    async fn the_owner_sees_the_pairing_and_the_accounts_and_an_app_sees_neither() {
+        let rig = rig();
+        let app = rig.app("dev.test.reader", "Reader", &[READ_CAPABILITY]);
+        rig.on().await;
+
+        let (status, minted) = rig.call("POST", "/fake/pair", &rig.shell, Some(json!({}))).await;
+        assert_eq!(status, 200, "{minted}");
+        let code = minted["code"].as_str().unwrap().to_owned();
+        let shape: Vec<bool> = code.chars().map(|c| c == '-').collect();
+        assert!(code.starts_with("MINI-") && code.len() == 14 && shape[4] && shape[9], "{code}");
+        assert!(is_rfc3339(&minted["expiresAt"]), "{minted}");
+        assert_eq!(minted.as_object().unwrap().len(), 2, "{minted}");
+
+        // A code is live: the owner is told until when, an app is told nothing.
+        let owner = rig.listed(&rig.shell).await;
+        assert_eq!(owner, json!({ "id": "fake", "name": "Fake", "state": "connecting", "hasToken": true, "enabled": true, "bot": { "handle": "mini_bot" }, "accounts": [], "pairing": { "expiresAt": minted["expiresAt"] } }));
+        let seen = rig.listed(&app).await;
+        assert_eq!(seen, json!({ "id": "fake", "name": "Fake", "state": "connecting", "hasToken": true, "enabled": true, "bot": { "handle": "mini_bot" }, "accounts": [] }));
+
+        // Someone typed the code: pending for the owner to judge, and none of an app's business.
+        rig.types("42", &code).await;
+        let owner = rig.listed(&rig.shell).await;
+        let account = &owner["accounts"][0];
+        assert_eq!((&account["id"], &account["handle"], &account["name"], &account["state"]), (&json!("42"), &json!("42_handle"), &json!("42 Name"), &json!("pending")), "{owner}");
+        assert!(is_rfc3339(&account["since"]) && account.as_object().unwrap().len() == 5, "{owner}");
+        assert!(owner.get("pairing").is_none(), "a spent code is not live: {owner}");
+        assert_eq!(rig.listed(&app).await["accounts"], json!([]));
+
+        // Connected: an app learns that an account is connected and since when, not whose it is.
+        let (status, connected) = rig.call("POST", "/fake/accounts/42/connect", &rig.shell, Some(json!({}))).await;
+        assert_eq!((status, &connected["accounts"][0]["state"], &connected["accounts"][0]["id"]), (200, &json!("connected"), &json!("42")), "{connected}");
+        assert_eq!(connected, rig.listed(&rig.shell).await);
+        let seen = rig.listed(&app).await;
+        assert_eq!(seen["accounts"], json!([{ "state": "connected", "since": connected["accounts"][0]["since"] }]), "{seen}");
+
+        // A second code is live while an account is connected: still nothing for an app.
+        let second = rig.pending("43").await;
+        rig.call("POST", "/fake/pair", &rig.shell, Some(json!({}))).await;
+        assert!(rig.listed(&rig.shell).await.get("pairing").is_some());
+        let seen = rig.listed(&app).await;
+        assert!(seen.get("pairing").is_none() && seen["accounts"].as_array().unwrap().len() == 1, "{seen}");
+        let text = seen.to_string();
+        assert!(!text.contains("42") && !text.contains("43") && !text.contains(&code) && !text.contains(&second), "{text}");
+
+        let (status, body) = rig.call("DELETE", "/fake/accounts/43", &rig.shell, None).await;
+        assert_eq!((status, body["accounts"].as_array().unwrap().len()), (200, 1), "{body}");
+        for (method, path) in [("POST", "/fake/accounts/nobody/connect"), ("DELETE", "/fake/accounts/nobody"), ("POST", "/nope/pair"), ("DELETE", "/nope")] {
+            let (status, body) = rig.call(method, path, &rig.shell, Some(json!({}))).await;
+            assert_eq!((status, body["error"]["code"].as_str()), (404, Some("not_found")), "{method} {path}: {body}");
+        }
+    }
+
+    #[tokio::test]
+    async fn an_apps_message_names_the_app_first_and_reaches_connected_accounts_only() {
+        let rig = rig();
+        let app = rig.app("dev.test.exporter", "  Exporter\n Pro ", &[SEND_CAPABILITY]);
+        rig.on().await;
+        rig.connected("42").await;
+        rig.pending("43").await;
+        let before = (rig.sent_to("42").len(), rig.sent_to("43").len());
+
+        let text = "Your export is ready.\n\n  It has 3 files.  ";
+        let (status, body) = rig.call("POST", "/send", &app, Some(json!({ "text": text }))).await;
+        assert_eq!((status, &body), (200, &json!({ "sent": 1 })));
+        let (status, body) = rig.call("POST", "/send", &rig.shell, Some(json!({ "text": text, "channel": "fake" }))).await;
+        assert_eq!((status, &body), (200, &json!({ "sent": 1 })));
+        // The app's name as a notification's title would show it, then the text untouched; the person's own is as written.
+        assert_eq!(rig.sent_to("42")[before.0..], [format!("Exporter Pro\n{text}"), text.to_owned()]);
+        assert_eq!(rig.sent_to("43").len(), before.1, "a pending account was sent a message");
+
+        // Off: nobody is reached, and that is not an error.
+        let (status, body) = rig.call("PUT", "/fake", &rig.shell, Some(json!({ "enabled": false }))).await;
+        assert_eq!((status, body["state"].as_str()), (200, Some("off")), "{body}");
+        let (status, body) = rig.call("POST", "/send", &app, Some(json!({ "text": text }))).await;
+        assert_eq!((status, &body), (200, &json!({ "sent": 0 })));
+    }
+
+    #[tokio::test]
+    async fn forgetting_a_channel_keeps_it_listed_with_no_token_accounts_or_bot() {
+        let rig = rig();
+        rig.on().await;
+        rig.connected("42").await;
+        let fresh = json!({ "id": "fake", "name": "Fake", "state": "off", "hasToken": false, "enabled": false, "accounts": [] });
+        let (status, body) = rig.call("DELETE", "/fake", &rig.shell, None).await;
+        assert_eq!((status, &body), (200, &fresh));
+        assert_eq!(rig.listed(&rig.shell).await, fresh);
+        // The token form works again.
+        rig.on().await;
+        assert_eq!(rig.listed(&rig.shell).await["hasToken"], true);
+    }
+
+    #[tokio::test]
+    async fn no_channels_response_holds_the_bot_token() {
+        let rig = rig();
+        let app = rig.app("dev.test.both", "Both", &[READ_CAPABILITY, SEND_CAPABILITY]);
+        // Refused before it is saved: by its shape, by the platform, for a channel that does not exist, by an app.
+        let refused = [
+            ("/fake", &rig.shell, json!({ "token": format!("{TOKEN} {TOKEN}") }), 400),
+            ("/fake", &rig.shell, json!({ "token": [TOKEN] }), 400),
+            ("/fake", &rig.shell, json!({ "token": TOKEN, "enabled": TOKEN }), 400),
+            ("/fake", &rig.shell, json!({ "token": REVOKED, "enabled": true }), 400),
+            ("/nope", &rig.shell, json!({ "token": TOKEN, "enabled": true }), 404),
+            ("/fake", &app, json!({ "token": TOKEN, "enabled": true }), 403),
+        ];
+        for (path, token, body, expected) in refused {
+            let (status, answer) = rig.call("PUT", path, token, Some(body)).await;
+            assert_eq!(status, expected, "{answer}");
+        }
+        assert_eq!(rig.listed(&rig.shell).await["hasToken"], false, "a refused token was saved");
+        let (status, body) = rig.call("PUT", "/fake", &rig.shell, Some(json!({ "enabled": true }))).await;
+        assert_eq!((status, body["error"]["code"].as_str()), (400, Some("invalid_input")), "{body}");
+
+        // Saved, then every route once, as the owner and as an app.
+        rig.on().await;
+        rig.connected("42").await;
+        rig.pending("43").await;
+        for token in [&rig.shell, &app] {
+            rig.listed(token).await;
+            rig.call("POST", "/send", token, Some(json!({ "text": "hello" }))).await;
+            rig.call("POST", "/send", token, Some(json!({ "text": TOKEN, "channel": "nope" }))).await;
+            rig.call("POST", "/fake/pair", token, Some(json!({}))).await;
+            rig.call("POST", "/fake/accounts/43/connect", token, Some(json!({}))).await;
+            rig.call("DELETE", "/fake/accounts/43", token, None).await;
+            rig.call("PUT", "/fake", token, Some(json!({ "enabled": false }))).await;
+            rig.call("PUT", "/fake", token, Some(json!({ "token": TOKEN }))).await;
+        }
+        rig.call("DELETE", "/fake", &rig.shell, None).await;
+        rig.listed(&rig.shell).await;
+
+        let bodies = rig.bodies.lock().unwrap();
+        assert!(bodies.len() >= 30, "{}", bodies.len());
+        for body in bodies.iter() {
+            assert!(!body.contains("AAH-") && !body.contains("bot_token_value"), "a token came back: {body}");
+        }
+    }
+}

@@ -8,6 +8,7 @@
 pub mod adapter;
 pub mod bridge;
 pub mod pairing;
+pub mod routes;
 pub mod secret;
 pub mod state;
 pub mod telegram;
@@ -19,6 +20,7 @@ use mini_contract::{now_ms, ErrorCode, Event, MiniError, MiniResult};
 use mini_seal::osstore::OsKeyStore;
 use mini_store::Store;
 use pairing::{Minted, Pairing};
+pub use routes::router;
 use secret::{valid_token, Secrets};
 use serde::Serialize;
 use serde_json::json;

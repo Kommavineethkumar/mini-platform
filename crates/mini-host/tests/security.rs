@@ -826,3 +826,188 @@ async fn a_chat_channel_allows_once_at_low_risk_and_the_record_says_so() {
     t.refused_via(&other, json!({ "decision": "allow_once", "via": "telegram" }), "unknown_surface").await;
     t.host.stop().await.unwrap();
 }
+
+// ---------------------------------------------------------------- 13. channels are the owner's; apps may only list and send
+
+const CHANNELS: &str = "/api/v1/channels";
+const CHANNELS_SEND: &str = "/api/v1/channels/send";
+/// Shaped like a bot token; no test sends it anywhere.
+const BOT_TOKEN: &str = "123456789:AAH-secret_bot_token_value";
+
+impl T {
+    async fn delete(&self, p: &str, tok: &str) -> (u16, Value) {
+        let (url, tok) = (self.url(p), tok.to_string());
+        tokio::task::spawn_blocking(move || {
+            let a: ureq::Agent = ureq::Agent::config_builder().http_status_as_error(false).build().into();
+            let mut r = a.delete(&url).header("Authorization", &format!("Bearer {tok}")).call().unwrap();
+            let st = r.status().as_u16();
+            (st, serde_json::from_str(&r.body_mut().read_to_string().unwrap_or_default()).unwrap_or(Value::Null))
+        })
+        .await
+        .unwrap()
+    }
+
+    /// Installs an app that declares `caps`, all allowed at the install review. Returns its token.
+    async fn channel_app(&self, id: &str, caps: &[&str]) -> String {
+        let declared: Vec<Value> = caps.iter().map(|cap| json!({ "id": cap, "reason": "Tell you when work is done" })).collect();
+        self.install(&pkg(&self.pkgs, id, manifest(id, "test", json!([]), json!(declared))), caps).await;
+        self.app_token(id).await
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn an_app_needs_channels_send_to_message_the_owner() {
+    let t = start().await;
+    let plain = t.channel_app("dev.test.plain", &[]).await;
+    let reader = t.channel_app("dev.test.reader", &["channels.read"]).await;
+    let sender = t.channel_app("dev.test.sender", &["channels.send"]).await;
+    let agent = t.external_token("Agent").await;
+    for (who, token) in [("no capability", &plain), ("channels.read only", &reader), ("external agent", &agent)] {
+        let (st, r) = t.post(CHANNELS_SEND, token, json!({ "text": "hello" })).await;
+        assert_eq!(st, 403, "{who}: {r}");
+    }
+    // No account is connected, so nothing is reached; the call itself is allowed.
+    for token in [&sender, &t.shell, &t.host.cli_token] {
+        let (st, r) = t.post(CHANNELS_SEND, token, json!({ "text": "hello" })).await;
+        assert_eq!((st, &r["sent"]), (200, &json!(0)), "{r}");
+    }
+    let (st, r) = t.post(CHANNELS_SEND, &sender, json!({ "text": "hello", "channel": "nope" })).await;
+    assert_eq!((st, r["error"]["code"].as_str()), (404, Some("not_found")), "{r}");
+    t.host.stop().await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn an_app_needs_channels_read_to_list_channels() {
+    let t = start().await;
+    let plain = t.channel_app("dev.test.plain", &[]).await;
+    let sender = t.channel_app("dev.test.sender", &["channels.send"]).await;
+    let reader = t.channel_app("dev.test.reader", &["channels.read"]).await;
+    let agent = t.external_token("Agent").await;
+    for (who, token) in [("no capability", &plain), ("channels.send only", &sender), ("external agent", &agent)] {
+        let (st, r) = t.get(CHANNELS, token).await;
+        assert_eq!(st, 403, "{who}: {r}");
+    }
+    // Optional fields are left out, never null.
+    let fresh = json!([{ "id": "telegram", "name": "Telegram", "state": "off", "hasToken": false, "enabled": false, "accounts": [] }]);
+    for token in [&reader, &t.shell, &t.host.cli_token] {
+        let (st, r) = t.get(CHANNELS, token).await;
+        assert_eq!((st, &r["channels"]), (200, &fresh), "{r}");
+    }
+    t.host.stop().await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn an_app_with_both_channel_capabilities_cannot_configure_pair_or_connect() {
+    let t = start().await;
+    let app = t.channel_app("dev.test.both", &["channels.read", "channels.send"]).await;
+    let agent = t.external_token("Agent").await;
+    // The CLI may list and send as the person; changing a channel is the shell's alone.
+    for (who, token) in [("app", &app), ("external agent", &agent), ("cli", &t.host.cli_token)] {
+        let refused = [
+            ("configure", t.put("/api/v1/channels/telegram", token, json!({ "token": BOT_TOKEN })).await),
+            ("turn on", t.put("/api/v1/channels/telegram", token, json!({ "enabled": true })).await),
+            ("forget", t.delete("/api/v1/channels/telegram", token).await),
+            ("pair", t.post("/api/v1/channels/telegram/pair", token, json!({})).await),
+            ("connect", t.post("/api/v1/channels/telegram/accounts/42/connect", token, json!({})).await),
+            ("remove", t.delete("/api/v1/channels/telegram/accounts/42", token).await),
+        ];
+        for (what, (st, r)) in refused {
+            assert_eq!((st, r["error"]["code"].as_str()), (403, Some("forbidden")), "{who} {what}: {r}");
+        }
+    }
+    let (_, r) = t.get(CHANNELS, &t.shell).await;
+    assert_eq!((&r["channels"][0]["hasToken"], &r["channels"][0]["enabled"]), (&json!(false), &json!(false)), "{r}");
+    t.host.stop().await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_channel_message_must_have_text_of_at_most_4000_characters() {
+    let t = start().await;
+    let app = t.channel_app("dev.test.sender", &["channels.send"]).await;
+    for token in [&app, &t.shell] {
+        // Characters, not bytes: 4,000 two-byte letters pass.
+        let (st, r) = t.post(CHANNELS_SEND, token, json!({ "text": "é".repeat(4000) })).await;
+        assert_eq!(st, 200, "{r}");
+        for (what, body) in [
+            ("4,001 characters", json!({ "text": "x".repeat(4001) })),
+            ("empty", json!({ "text": "" })),
+            ("only spaces", json!({ "text": " \n\t " })),
+            ("missing", json!({})),
+            ("not a string", json!({ "text": 7 })),
+            ("channel not a string", json!({ "text": "hello", "channel": 7 })),
+        ] {
+            let (st, r) = t.post(CHANNELS_SEND, token, body).await;
+            assert_eq!((st, r["error"]["code"].as_str()), (400, Some("invalid_input")), "{what}: {r}");
+        }
+    }
+    t.host.stop().await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn the_eleventh_channel_message_in_a_minute_is_refused_for_that_app_only() {
+    let t = start().await;
+    let busy = t.channel_app("dev.test.busy", &["channels.send"]).await;
+    let quiet = t.channel_app("dev.test.quiet", &["channels.send"]).await;
+    for n in 1..=10 {
+        let (st, r) = t.post(CHANNELS_SEND, &busy, json!({ "text": "hello" })).await;
+        assert_eq!(st, 200, "send {n}: {r}");
+    }
+    let (st, r) = t.post(CHANNELS_SEND, &busy, json!({ "text": "hello" })).await;
+    assert_eq!((st, r["error"]["code"].as_str()), (429, Some("rate_limited")), "{r}");
+    let wait = r["error"]["detail"]["retryAfterMs"].as_u64().unwrap();
+    assert!((1..=60_000).contains(&wait), "{r}");
+    // A refused message does not use up the limit: what is refused for its text is not counted.
+    let (st, _) = t.post(CHANNELS_SEND, &quiet, json!({ "text": "" })).await;
+    assert_eq!(st, 400);
+    for token in [&quiet, &t.shell, &t.host.cli_token] {
+        let (st, r) = t.post(CHANNELS_SEND, token, json!({ "text": "hello" })).await;
+        assert_eq!(st, 200, "{r}");
+    }
+    // The person is not limited.
+    for n in 1..=12 {
+        let (st, r) = t.post(CHANNELS_SEND, &t.shell, json!({ "text": "hello" })).await;
+        assert_eq!(st, 200, "send {n}: {r}");
+    }
+    t.host.stop().await.unwrap();
+}
+
+/// The token is saved with the channel off, so the platform is never called.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_saved_channel_token_is_never_returned_and_forgetting_keeps_the_channel_listed() {
+    let t = start().await;
+    let app = t.channel_app("dev.test.both", &["channels.read", "channels.send"]).await;
+    let mut bodies = Vec::new();
+    let (st, r) = t.put("/api/v1/channels/telegram", &t.shell, json!({ "token": BOT_TOKEN })).await;
+    assert_eq!((st, &r["hasToken"], &r["enabled"], r["state"].as_str()), (200, &json!(true), &json!(false), Some("off")), "{r}");
+    bodies.push(r);
+    for token in [&t.shell, &t.host.cli_token, &app] {
+        let (st, r) = t.get(CHANNELS, token).await;
+        assert_eq!((st, &r["channels"][0]["hasToken"]), (200, &json!(true)), "{r}");
+        bodies.push(r);
+    }
+    // Refusals do not echo it either: a token that is not one, a body that is not an object, pairing while off.
+    for (status, body) in [(400, json!({ "token": format!("{BOT_TOKEN} with spaces") })), (400, json!({ "token": 7 })), (400, json!([BOT_TOKEN])), (400, json!({ "enabled": "yes", "token": BOT_TOKEN }))] {
+        let (st, r) = t.put("/api/v1/channels/telegram", &t.shell, body).await;
+        assert_eq!(st, status, "{r}");
+        bodies.push(r);
+    }
+    let (st, r) = t.put("/api/v1/channels/nope", &t.shell, json!({ "token": BOT_TOKEN })).await;
+    assert_eq!(st, 404, "{r}");
+    bodies.push(r);
+    let (st, r) = t.post("/api/v1/channels/telegram/pair", &t.shell, json!({})).await;
+    assert_eq!(st, 400, "{r}");
+    bodies.push(r);
+    bodies.push(t.post(CHANNELS_SEND, &app, json!({ "text": "hello" })).await.1);
+
+    let (st, r) = t.delete("/api/v1/channels/telegram", &t.shell).await;
+    assert_eq!(st, 200, "{r}");
+    bodies.push(r);
+    let (st, r) = t.get(CHANNELS, &t.shell).await;
+    assert_eq!(st, 200, "{r}");
+    assert_eq!(r["channels"], json!([{ "id": "telegram", "name": "Telegram", "state": "off", "hasToken": false, "enabled": false, "accounts": [] }]), "{r}");
+    bodies.push(r);
+    for body in bodies {
+        assert!(!body.to_string().contains("AAH-secret"), "the token came back: {body}");
+    }
+    t.host.stop().await.unwrap();
+}
