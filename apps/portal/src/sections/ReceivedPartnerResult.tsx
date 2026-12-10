@@ -420,6 +420,7 @@ export function ReceivedPartnerResultPanel({ account, org, recipientId, conversa
       const ok = await confirmDialog({ title: "Send this change request?", confirmLabel: "Confirm change request",
         body: <>
           <p>Your note will be visible to the sender. This does not change the agreement or start work.</p>
+          {/* biome-ignore lint/a11y/useSemanticElements: the note quoted in a dialog, not a form; a fieldset brings a form's box and disabled semantics */}
           <div role="group" aria-label="Note to the sender">
             <p style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{note}</p>
           </div>

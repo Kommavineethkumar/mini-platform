@@ -48,6 +48,11 @@ const incoming = {
 } as PersonMessage;
 const topic = () => root.textContent ?? "";
 const button = (label: string) => [...document.querySelectorAll("button")].find(b => b.textContent?.trim() === label);
+const pressable = (label: string) => {
+  const b = button(label);
+  if (!b) throw new Error(`Expected a "${label}" button`);
+  return b;
+};
 async function click(label: string) {
   await vi.waitFor(() => expect(button(label)?.disabled, topic()).toBe(false));
   await act(async () => { button(label)?.click(); });
@@ -738,12 +743,13 @@ it.each(["matching change request", "approval recorded elsewhere"] as const)(
     await click("Check for partner proposal"); await click("Check attached result"); await click("Open attached artifact");
     await click("Review change request");
     const fillNote = async () => {
-      const input = root.querySelector<HTMLTextAreaElement>("textarea")!;
+      const input = root.querySelector<HTMLTextAreaElement>("textarea");
+      if (!input) throw new Error("Expected the note field");
       await act(async () => { input.value = note; input.dispatchEvent(new Event("input", { bubbles: true })); });
     };
     await fillNote();
-    const staleSend = button("Review and send changes")!;
-    await act(() => { button("Cancel change request")!.click(); staleSend.click(); });
+    const staleSend = pressable("Review and send changes");
+    await act(() => { pressable("Cancel change request").click(); staleSend.click(); });
     expect(button("Confirm change request")).toBeUndefined();
     expect(root.querySelector("textarea")).toBeNull();
     expect(reads()).toHaveLength(0);
@@ -751,7 +757,7 @@ it.each(["matching change request", "approval recorded elsewhere"] as const)(
     expect(store.size).toBe(0);
     await click("Review change request");
     await fillNote();
-    await act(() => { button("Review and send changes")!.click(); button("Cancel change request")!.click(); });
+    await act(() => { pressable("Review and send changes").click(); pressable("Cancel change request").click(); });
     await click("Confirm change request");
     expect(reads()).toHaveLength(0);
     expect(writes()).toHaveLength(0);
