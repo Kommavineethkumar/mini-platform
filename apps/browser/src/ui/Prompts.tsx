@@ -52,6 +52,18 @@ function PermissionBarClassic({ prompt, extra, privateTab, profile, canRemember 
   );
 }
 
+/**
+ * Whether a permission card that just appeared (or is still waiting) may take focus: only from nothing (the body), and only while
+ * the Browser's own document has focus. "The prompt belongs to the pane that asked, so a background pane shows a pulse on its tab
+ * instead of stealing focus" (browse.html#ask-where): in a split, the Browser pane the person is not in has nothing focused, and
+ * focusing its card would pull focus out of the pane they are typing in.
+ */
+export function cardMayTakeFocus(doc: Pick<Document, "activeElement" | "body"> & { hasFocus?: () => boolean }): boolean {
+  const focused = doc.activeElement;
+  if (focused && focused !== doc.body) return false;
+  return typeof doc.hasFocus !== "function" || doc.hasFocus();
+}
+
 export type AskAnswer = "once" | "task" | "deny";
 const ASK_OUTCOME: Record<AskAnswer, string> = { once: "allowed once", task: "allowed for this task", deny: "not allowed" };
 
@@ -164,6 +176,8 @@ function usePageAnchor(ref: { current: HTMLElement | null }, prompt: PermissionP
  * a small mark on that button for as long as the yes lasts (askPageMarks.ts), never on a private tab.
  * Round twenty: the card is the four-cell form (core/askCells.ts): What, Where (the frame or control above, or "couldn't tell"),
  * Cost (what the asking site gets) and Undo (how long each yes lasts and how to end it). Words only: the answers are unchanged.
+ * Round twenty-six: the page behind the card waits under a soft veil with only what asked left clear (core/askAnchor.ts
+ * ASK_VEIL_SHADOW, drawn with the outline), and the card never takes focus from a pane the person is in (cardMayTakeFocus).
  */
 export function AskWhere({ prompt, extra, tab, privateTab = false, evalPage, anchorPage }: { prompt: PermissionPrompt; extra: number; tab?: TaskTab; privateTab?: boolean; evalPage?: PageEval; anchorPage?: PageAnchor }) {
   const ref = useRef<HTMLDivElement>(null);
@@ -203,9 +217,12 @@ export function AskWhere({ prompt, extra, tab, privateTab = false, evalPage, anc
   };
   useEffect(() => {
     const el = ref.current;
-    const focused = document.activeElement;
-    // Take focus only from nothing (the page or the body): never from a field the person is typing in.
-    if (el && (!focused || focused === document.body)) el.focus({ preventScroll: true });
+    // Take focus only from nothing (the page or the body): never from a field the person is typing in. Round twenty-six: and only
+    // while the Browser's own window has focus (cardMayTakeFocus), so a card in a pane the person is not in never pulls focus out
+    // of the pane they are in; the shell marks that pane's header instead. It takes focus when they come back to this pane.
+    const take = () => { if (el && !done.current && cardMayTakeFocus(document)) el.focus({ preventScroll: true }); };
+    take();
+    window.addEventListener("focus", take);
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== "Escape" || e.defaultPrevented) return;
       const at = document.activeElement;
@@ -214,7 +231,7 @@ export function AskWhere({ prompt, extra, tab, privateTab = false, evalPage, anc
       void answer("deny");
     };
     document.addEventListener("keydown", onKey);
-    return () => document.removeEventListener("keydown", onKey);
+    return () => { document.removeEventListener("keydown", onKey); window.removeEventListener("focus", take); };
   }, []);
   // The label names the full asking host (the bold part on screen is its registrable domain), and the page when a frame asked.
   const label = framed ? `${originLabel(prompt.origin)}, embedded in ${framed.page}, wants to ${what}` : `${originLabel(prompt.origin)} wants to ${what}`;

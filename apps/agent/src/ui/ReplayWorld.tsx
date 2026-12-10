@@ -3,7 +3,8 @@
 // kept checkpoint copies, through `Controller.replayWorld`), a small diff from then to how the chat left it, and the
 // tool steps up to there. Looking never writes. Rewinding stays the scrubber's own "Rewind to here", and that still
 // works by turn; a picked step offers "Take back this step" (ReplayTakeBack), which checks first and changes files only
-// on its own second press. "Now" means how the chat's runs left each file; a file's
+// on its own second press; a step with no kept copy whose app named its own way back offers the same through that app
+// (ReplayInverse). "Now" means how the chat's runs left each file; a file's
 // "Read the file now" reads it again from disk through the Agent's read path (`Controller.replayReadNow`, reads only)
 // and says plainly whether the disk still matches that. Above the steps, one box per app the chat changed (ReplayApps)
 // shows that app at the cut, marked when something there changed after it; each step in the list carries a mark saying
@@ -13,7 +14,8 @@ import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { DiskRead, WorldAt, WorldCache, WorldCut, WorldFile, WorldStep } from "../core/replay-world";
 import type { Conversation } from "../core/types";
 import { DiffView } from "./DiffView";
-import { ReplayApps, UNDO_MARK } from "./ReplayApps";
+import { markOf, ReplayApps } from "./ReplayApps";
+import { ReplayInverse, type InverseSource } from "./ReplayInverse";
 import { ReplayTakeBack, type TakeBackSource } from "./ReplayTakeBack";
 
 /** At most this many steps up to the cut are listed, newest last; the earlier ones are counted. */
@@ -31,6 +33,10 @@ export interface WorldSource {
   replayStepCheck?: TakeBackSource["replayStepCheck"];
   replayTakeBackStep?: TakeBackSource["replayTakeBackStep"];
   replayUndoStep?: TakeBackSource["replayUndoStep"];
+  /** The same for a step with no kept copy, through its app's own way back (ReplayInverse). Absent where it can't. */
+  replayInverseCheck?: InverseSource["replayInverseCheck"];
+  replayInverseRun?: InverseSource["replayInverseRun"];
+  replayInverseUndo?: InverseSource["replayInverseUndo"];
 }
 
 export interface ReplayWorldProps {
@@ -179,7 +185,7 @@ export function ReplayWorld({ c, conv, runs, turn, focusStep }: ReplayWorldProps
   const pick = (id: string) => setStep(step === id ? undefined : id);
   const stepButton = (s: WorldStep, later: boolean) => {
     const current = at?.step ? s.id === at.step.id : !later && s === shown[shown.length - 1] && s.turn === at?.turn;
-    const mark = UNDO_MARK[s.undo];
+    const mark = markOf(s);
     return (
       <li key={s.id} class={later ? "muted" : undefined} style={{ display: "flex", alignItems: "center", gap: "var(--sp-1)", minWidth: 0 }}>
         <button type="button" class="ag-replay-world-step" aria-current={current ? "step" : undefined} aria-pressed={at?.step?.id === s.id}
@@ -224,6 +230,10 @@ export function ReplayWorld({ c, conv, runs, turn, focusStep }: ReplayWorldProps
                     {c.replayStepCheck && c.replayTakeBackStep && c.replayUndoStep && (
                       <ReplayTakeBack key={at.step.id} conv={conv} step={at.step}
                         c={{ replayStepCheck: c.replayStepCheck.bind(c), replayTakeBackStep: c.replayTakeBackStep.bind(c), replayUndoStep: c.replayUndoStep.bind(c) }} />
+                    )}
+                    {c.replayInverseCheck && c.replayInverseRun && c.replayInverseUndo && (
+                      <ReplayInverse key={`inv:${at.step.id}`} conv={conv} step={at.step}
+                        c={{ replayInverseCheck: c.replayInverseCheck.bind(c), replayInverseRun: c.replayInverseRun.bind(c), replayInverseUndo: c.replayInverseUndo.bind(c) }} />
                     )}
                   </>
                 ) : <span class="muted">Pick a step to see the files as they were right after it.</span>}

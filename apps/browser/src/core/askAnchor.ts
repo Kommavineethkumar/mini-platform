@@ -43,9 +43,20 @@ export function normaliseOrigin(origin: string): string {
   } catch { return ""; }
 }
 
-// Drawn inside web pages, so no Mini token exists there: a focus-blue outline with a soft halo, like a focus ring.
+/**
+ * Round twenty-six, "the page behind it pauses" (browse.html#ask-where): while a request waits, the rest of the page sits behind a
+ * soft veil and only what asked (the control or the embedded frame) stays clear. It is one more spread of the outline's own shadow,
+ * so it is drawn, follows the control, is renewed and goes exactly with the outline: answered, given up, tab closed or navigated,
+ * switch off, or the 65 s backstop. It never outlives the request and is never left by a yes (the mark has none). A veil only: it
+ * ignores the pointer, so the page still scrolls and takes clicks; what is held is the asking call, which the engine holds anyway.
+ * A request that anchors nowhere (the address) has no outline and so no veil. The engine's page layer draws the same shadow
+ * (assets/automation/page-agent.js `askDraw`).
+ */
+// style-ok: drawn inside third-party pages, where Mini's tokens do not exist
+export const ASK_VEIL_SHADOW = "0 0 0 20000px rgba(12,14,20,.22)";
+// Drawn inside web pages, so no Mini token exists there: a focus-blue outline with a soft halo, like a focus ring, and the veil.
 // style-ok: colours and sizes drawn inside third-party pages, where Mini's tokens do not exist
-const RING_CSS = "position:absolute;left:0;top:0;box-sizing:border-box;border:2px solid rgba(10,132,255,.95);border-radius:8px;box-shadow:0 0 0 4px rgba(10,132,255,.28);pointer-events:none";
+const RING_CSS = `position:absolute;left:0;top:0;box-sizing:border-box;border:2px solid rgba(10,132,255,.95);border-radius:8px;box-shadow:0 0 0 4px rgba(10,132,255,.28),${ASK_VEIL_SHADOW};pointer-events:none`;
 // style-ok: the outline's host must sit above the page's own layers
 const HOST_CSS = "position:fixed;left:0;top:0;width:0;height:0;margin:0;padding:0;border:0;pointer-events:none;z-index:2147483647";
 
