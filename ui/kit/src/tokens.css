@@ -475,6 +475,7 @@ select.inp { cursor: default; }
    and accent text keep AA on it. Hover and selection stay on the neutral --hover and --sel: those are not accent-tinted.
    The edge is held at 85% so a 1.5px ring stays near the 3:1 non-text contrast (WCAG 1.4.11) on a light ground. These resolve
    --sys-accent on :root, so they follow the user's system accent, not an accent set on a descendant element. */
+/* biome-ignore lint/style/noDescendingSpecificity: these tokens are set nowhere else, so the order against the earlier, more specific theme rules cannot change which one wins */
 :root, .dark {
   --a-drop-rest: color-mix(in srgb, var(--sys-accent) 6%, transparent);
   --a-drop: color-mix(in srgb, var(--sys-accent) 14%, transparent);
@@ -1072,6 +1073,8 @@ button, [role="button"], [role="tab"], [role="switch"], [role="menuitem"], .btn,
   :root:not([data-motion="full"]) .mini-bot *, :root:not([data-motion="full"]) .mini-bot *::after { animation: none; }
 }
 /* A hidden frame draws nothing, so any loop in it, kit or app, only costs CPU. Pause (not cancel) so each resumes where it was. !important because an app's own `animation:` shorthand would otherwise reset the play state. */
+/* biome-ignore lint/complexity/noImportantStyles: an app's own `animation:` shorthand would otherwise reset the play state a hidden frame sets */
+/* biome-ignore lint/style/noDescendingSpecificity: a hidden frame pauses everything, so this rule must apply to every selector above it, whatever their specificity */
 :root[data-frame-hidden] *, :root[data-frame-hidden] *::before, :root[data-frame-hidden] *::after, :root[data-frame="hidden"] *, :root[data-frame="hidden"] *::before, :root[data-frame="hidden"] *::after { animation-play-state: paused !important; }
 @media (forced-colors: active) {
   .mini-bot-art { outline: 1px solid CanvasText; outline-offset: -1px; }
