@@ -534,6 +534,37 @@ describe("the worker checks first (agent.bot.trigger.v1)", () => {
     expect(f.procs()).toEqual([]);
   });
 
+  // Trigger ids are letters, digits and . _ : - (core/bot-limits.ts), so an app or a pack can name one after a property
+  // every object has. No such name may be read as a check that is not there, or lose one that is.
+  it.each(["constructor", "__proto__", "toString", "hasOwnProperty"])("a schedule whose id is %s is not taken to have a check", async (name) => {
+    const f = fakeCtx();
+    const id = await makeBot(f.ctx, { triggers: [sched(name, "every 1 hour"), sched("u", "every 2 hours")] });
+    expect((await readPrechecks(f.store, id))[name]).toBeUndefined();
+    expect(await fire(f.ctx, id, { triggerId: name, scheduledFor: hoursAgo(2) })).toMatchObject({ fired: true });
+    // also once the bot has a check on another schedule
+    await setPrecheck(f.store, id, "u", check("exit 1"));
+    expect((await readPrechecks(f.store, id))[name]).toBeUndefined();
+    expect((await readPrecheckLast(f.store, id))[name]).toBeUndefined();
+    expect(await fire(f.ctx, id, { triggerId: name, scheduledFor: hoursAgo(1) })).toMatchObject({ fired: true });
+    expect(f.procs()).toEqual([]);
+  });
+
+  it.each(["constructor", "__proto__"])("a check on a schedule whose id is %s is kept, gates it, and is removed like any other", async (name) => {
+    const f = fakeCtx();
+    const id = await makeBot(f.ctx, { triggers: [sched(name, "every 1 hour")] });
+    await setPrecheck(f.store, id, name, check("exit 1"), [name]);
+    expect((await readPrechecks(f.store, id))[name]).toMatchObject({ command: "exit 1" });
+    f.proc = () => EXIT(1);
+    expect(await fire(f.ctx, id, { triggerId: name, scheduledFor: hoursAgo(2) })).toMatchObject({ fired: false, reason: "precheck_nothing" });
+    expect(await fire(f.ctx, id, { triggerId: name, scheduledFor: hoursAgo(1) })).toMatchObject({ fired: false, reason: "precheck_nothing" });
+    expect((await readPrecheckLast(f.store, id))[name]).toMatchObject({ outcome: "nothing", skipped: 2 });
+    await prunePrechecks(f.store, id, [name]);
+    expect((await readPrechecks(f.store, id))[name]).toMatchObject({ command: "exit 1" });
+    await setPrecheck(f.store, id, name, undefined, [name]);
+    expect(JSON.stringify(f.kv.get(botPrecheckKey(id)))).not.toContain("exit 1");
+    expect((await readPrechecks(f.store, id))[name]).toBeUndefined();
+  });
+
   it("a pack never carries a check", async () => {
     const f = fakeCtx();
     const id = await withCheck(f, {}, "unmistakable-check-command");

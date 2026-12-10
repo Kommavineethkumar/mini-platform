@@ -176,6 +176,21 @@ describe("check first, in Bot Studio", () => {
     expect(data.has(botPrecheckKey(id))).toBe(false);
   });
 
+  it("does not show the result of a run against a command that was edited meanwhile", async () => {
+    const { host } = await setup();
+    await click("Add a check");
+    await type("test -f go.flag");
+    let finish: (v: unknown) => void = () => {};
+    host.result = new Promise((resolve) => { finish = resolve; });
+    await click("Run check now");
+    expect(row()?.textContent).toContain("Running…");
+    await type("rm -rf build");
+    await act(async () => { finish({ code: 0, signal: null, stdout: "", stderr: "", timedOut: false, truncated: false }); await Promise.resolve(); });
+    await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
+    expect(row()?.textContent).not.toContain("Running…");
+    expect(row()?.textContent).not.toContain("Would run");
+  });
+
   it("forgets the check of a schedule that is deleted", async () => {
     const { c, data, id } = await setup();
     await click("Add a check");

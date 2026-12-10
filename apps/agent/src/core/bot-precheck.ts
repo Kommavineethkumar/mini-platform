@@ -74,9 +74,22 @@ export function parsePrecheck(v: unknown): Parsed<BotPrecheck | undefined> {
   return { ok: true, value: { command, timeoutSec, setAt: finite(v.setAt) ? v.setAt : 0 } };
 }
 
+/**
+ * A record by trigger id with no inherited properties. A trigger id is letters, digits and `. _ : -` (core/bot-limits.ts)
+ * and an app or a pack can choose it, so it can be `constructor` or `__proto__`: read off an ordinary object, such an id
+ * would find a "check" that nobody set (and its schedule would fail closed for good), and `__proto__` could not be kept.
+ */
+const byId = <T>(entries: Iterable<readonly [string, T]> = []): Record<string, T> => {
+  const out: Record<string, T> = Object.create(null);
+  for (const [id, value] of entries) out[id] = value;
+  return out;
+};
+/** `record` as a plain object to store: every id an own property, `__proto__` included. */
+const stored = <T>(record: Record<string, T>): Record<string, T> => Object.fromEntries(Object.entries(record));
+
 /** What is stored under `bot-precheck:<bot>`, without what does not parse. Never throws on a malformed value. */
 function validChecks(raw: unknown): Record<string, BotPrecheck> {
-  const out: Record<string, BotPrecheck> = {};
+  const out = byId<BotPrecheck>();
   if (!isObj(raw)) return out;
   for (const [id, entry] of Object.entries(raw)) {
     const parsed = parsePrecheck(entry);
@@ -91,7 +104,7 @@ export async function readPrechecks(kv: KvStore, botId: string): Promise<Record<
 
 /** A copy of `record` (callers change it), without the entries of ids not in `keepIds` when that is given. */
 const kept = <T>(record: Record<string, T>, keepIds: readonly string[] | undefined): Record<string, T> =>
-  Object.fromEntries(Object.entries(record).filter(([id]) => !keepIds || keepIds.includes(id)));
+  byId(Object.entries(record).filter(([id]) => !keepIds || keepIds.includes(id)));
 
 /**
  * Set (or, with `value` undefined, remove) the check of one trigger. `keepIds`: the bot's current trigger ids; entries for
@@ -111,7 +124,7 @@ export async function setPrecheck(kv: KvStore, botId: string, triggerId: string,
       // always later than the save it replaces, so a result of the old command can never pass for one of the new
       next[triggerId] = { command: value.command, timeoutSec: value.timeoutSec, setAt: Math.max(now, (was[triggerId]?.setAt ?? 0) + 1) };
     }
-    return next;
+    return stored(next);
   });
 }
 
@@ -124,7 +137,7 @@ export async function prunePrechecks(kv: KvStore, botId: string, keepIds: readon
     if (cur === undefined) return undefined;
     const was = valid(cur);
     const next = kept(was, keepIds);
-    return Object.keys(next).length === Object.keys(was).length ? undefined : next;
+    return Object.keys(next).length === Object.keys(was).length ? undefined : stored(next);
   };
   await updateKvAtomic(kv, botPrecheckKey(botId), pruned(validChecks));
   await updateKv(kv, botPrecheckLastKey(botId), pruned(validLast));
@@ -182,7 +195,7 @@ const OUTCOMES: readonly unknown[] = ["run", "nothing", "failed"];
 
 /** What is stored under `bot-precheck-last:<bot>`, without what is not a result. Never throws on a malformed value. */
 function validLast(raw: unknown): Record<string, PrecheckLast> {
-  const out: Record<string, PrecheckLast> = {};
+  const out = byId<PrecheckLast>();
   if (!isObj(raw)) return out;
   for (const [id, e] of Object.entries(raw)) {
     if (!isObj(e) || !OUTCOMES.includes(e.outcome) || !finite(e.at) || !finite(e.checkSetAt)) continue;

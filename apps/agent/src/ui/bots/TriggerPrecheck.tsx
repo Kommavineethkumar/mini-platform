@@ -2,7 +2,7 @@
 // scheduled run, so the bot only runs (and only spends tokens) when there is something to do. It is saved at once, on its
 // own: it is kept beside the bot, not on the trigger, so it is no part of the trigger list's draft and Save bar.
 import { Button, NumberField } from "@mini/kit";
-import { useEffect, useState } from "preact/hooks";
+import { useEffect, useRef, useState } from "preact/hooks";
 import { PRECHECK_LIMITS, currentLast, precheckLine, precheckOutcomeWords, type BotPrecheck, type PrecheckLast, type PrecheckResult } from "../../core/bot-precheck";
 import type { Controller } from "../controller";
 import { errText } from "./actions";
@@ -28,6 +28,8 @@ export function TriggerPrecheck({ c, botId, triggerId, label, saved }: { c: Cont
   const [busy, setBusy] = useState<"save" | "test" | undefined>();
   const [tried, setTried] = useState<PrecheckResult | undefined>();
   const [error, setError] = useState("");
+  // which draft "Run check now" last ran: a result is shown only while the draft it ran is still the one on screen
+  const draftNo = useRef(0);
   // a stand-in controller (tests, older builds) without checks shows nothing
   const supported = typeof c.getBotPrechecks === "function";
   useEffect(() => {
@@ -47,6 +49,7 @@ export function TriggerPrecheck({ c, botId, triggerId, label, saved }: { c: Cont
   const open = () => {
     setCommand(check?.command ?? "");
     setSeconds(check?.timeoutSec ?? PRECHECK_LIMITS.defaultTimeoutSec);
+    draftNo.current += 1;
     setTried(undefined);
     setError("");
     setEditing(true);
@@ -66,7 +69,13 @@ export function TriggerPrecheck({ c, botId, triggerId, label, saved }: { c: Cont
     setBusy("test");
     setError("");
     setTried(undefined);
-    try { setTried(await c.testBotPrecheck(botId, draft)); } catch (e) { setError(errText(e)); }
+    const ran = draftNo.current;
+    try {
+      const result = await c.testBotPrecheck(botId, draft);
+      if (draftNo.current === ran) setTried(result);
+    } catch (e) {
+      if (draftNo.current === ran) setError(errText(e));
+    }
     setBusy(undefined);
   };
 
@@ -86,9 +95,9 @@ export function TriggerPrecheck({ c, botId, triggerId, label, saved }: { c: Cont
         <div class="bsx-check-edit">
           <label class="lbl">Command
             <input class="inp bsx-check-input" aria-label={`Check command: ${label}`} value={command} maxLength={PRECHECK_LIMITS.command} placeholder={PLACEHOLDER} spellcheck={false} autocapitalize="off" autocomplete="off"
-              onInput={(e) => { setCommand(e.currentTarget.value); setTried(undefined); }} />
+              onInput={(e) => { draftNo.current += 1; setCommand(e.currentTarget.value); setTried(undefined); }} />
           </label>
-          <div><NumberField label="Give up after (seconds)" min={1} max={PRECHECK_LIMITS.maxTimeoutSec} step={1} steppers={false} value={seconds} onInput={setSeconds} /></div>
+          <div><NumberField label="Give up after (seconds)" min={1} max={PRECHECK_LIMITS.maxTimeoutSec} step={1} steppers={false} value={seconds} onInput={(v) => { draftNo.current += 1; setSeconds(v); setTried(undefined); }} /></div>
           <div class="muted">
             Runs in your workspace folder before each scheduled run. Exit 0: the bot runs. Any other exit: nothing to do, and no tokens are spent.
             If the check itself fails or times out, the bot does not run and this says so. The command runs as you, without asking: do not point it at a script this bot can edit.
