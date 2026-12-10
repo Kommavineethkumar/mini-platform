@@ -5,6 +5,10 @@
 // Undo of that Copy takes the pane away; only the person's second press then asks to delete the copy (`view.duplicate.discard`).
 // Notes deletes a note only if it made it here by `view.duplicate` and only while its text is still exactly what it was made with,
 // and then only to Trash, like the delete button. Nothing here sends anything, and a duplicate never deletes anything.
+//
+// Kin: the copy keeps the note it was copied from (`forkOf`, kept as `Note.forkedFrom`): the id of the note open here when the
+// person pressed Copy, which Notes reads itself, never from the request. Once the copy is pinned it publishes a `forked` link to
+// that note's row, while that note is pinned too (core.ts `forkLinks`); a note in Trash or deleted has no row, so the link goes.
 import { titleOf } from "./core";
 import type { DiscardAnswer, DuplicateAnswer, DuplicateRequest } from "@mini/sdk";
 
@@ -26,8 +30,8 @@ export interface DuplicateDeps {
   refusal(): string | null;
   /** The note this view shows, with its latest text (saved first), or null when no note is open. */
   open(): Promise<{ id: string; text: string } | null>;
-  /** Make a new note in this workspace; answers its id. */
-  create(text: string): Promise<{ id: string }>;
+  /** Make a new note in this workspace, a copy of note `forkOf` (Notes' own id for the note open here); answers its id. */
+  create(text: string, forkOf: string): Promise<{ id: string }>;
   /** A note's text now, or null when it is not among the notes (deleted, or in Trash). */
   read(id: string): Promise<string | null>;
   /** Move a note to Trash. */
@@ -50,7 +54,7 @@ export function makeNotesDuplicate(depsNow: () => DuplicateDeps) {
       const open = await deps.open();
       if (!open) return null;
       const text = copyText(open.text);
-      const { id } = await deps.create(text);
+      const { id } = await deps.create(text, open.id);
       made.set(id, text);
       while (made.size > MAX_MADE) made.delete(made.keys().next().value as string);
       return { params: { noteId: id }, title: titleOf(text) };

@@ -204,7 +204,10 @@ export function tabToEntry(t: Tab, s: TabsState, index: number, env: EntryEnv, i
   const found = foundLinkOf(t);
   // A tab opened from a link in another app (`open.url`) names that app's row, as `opened` with its app (core/kinOpened.ts).
   const openedBy = openedByLinkOf(t);
+  // A copy Passing paper's Copy opened names the tab it copied (`forked`), while that tab is open and neither is private.
+  const original = t.forkedFrom && t.forkedFrom !== t.id ? ix.tabs.get(t.forkedFrom) : undefined;
   const from: KinLink[] = [
+    ...(original && !t.private && !t.agent && !original.private ? [{ rel: "forked" as const, id: original.id }] : []),
     ...(opener && !t.private && !opener.private ? [{ rel: "opened" as const, id: opener.id }] : []),
     ...(openedBy ? [openedBy] : []),
     ...(found ? [found] : []),

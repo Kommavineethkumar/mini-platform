@@ -6,6 +6,7 @@ import { forkConversation } from "../src/core/branch";
 import { AgentStore, MemoryKv } from "../src/core/store";
 import type { Conversation } from "../src/core/types";
 import { copyEnd, copyTitle, makeAgentDuplicate, type DuplicateDeps } from "../src/duplicate";
+import { chatEntries } from "../src/ui/sidebar";
 
 /** The value, or a clear failure when the test setup did not produce it. */
 function must<T>(v: T | null | undefined, what: string): T {
@@ -91,6 +92,29 @@ describe("a duplicate for Passing paper", () => {
     expect((await store.getConversation("conv_src"))?.permissionRules).toEqual([RULE]);
     expect(deps.remove).not.toHaveBeenCalled();
     expect(deps.changed).toHaveBeenCalledTimes(1);
+  });
+
+  it("the copy's row is forked from the chat it copies, by the Agent's own id, while that chat has a row (Kin `forked`)", async () => {
+    const { checkEntryKin } = await import("@mini/types");
+    const { dup, store } = await setup();
+    // The request names another chat: the copy is still of the chat open here.
+    const a = await dup.duplicate({ params: { conversationId: "conv_elsewhere" } });
+    const id = (must(a, "a duplicate").params as { conversationId: string }).conversationId;
+    const rows = chatEntries(await store.listConversations());
+    const copy = must(rows.find((e) => e.id === id), "the copy's row");
+    expect(copy.from).toEqual([{ rel: "forked", id: "conv_src" }]);
+    expect(checkEntryKin(copy)).toEqual({ ok: true, from: copy.from });
+    expect(rows.find((e) => e.id === "conv_src")?.from).toBeUndefined();
+    // The original archived or deleted has no row to name, so the link goes.
+    const listed = await store.listConversations();
+    expect(chatEntries(listed.map((c) => (c.id === "conv_src" ? { ...c, archived: true } : c))).find((e) => e.id === id)?.from).toBeUndefined();
+    expect(chatEntries(listed.filter((c) => c.id !== "conv_src")).find((e) => e.id === id)?.from).toBeUndefined();
+  });
+
+  it("a Copy refused makes no chat, so no row is forked from anything", async () => {
+    const s = await setup(chat({ bot: true }));
+    expect(await s.dup.duplicate({ params: null })).toBeNull();
+    expect(chatEntries(await s.store.listConversations()).some((e) => e.from)).toBe(false);
   });
 
   it("leaves a turn that waits on an approval out of the copy, with its tool call", async () => {

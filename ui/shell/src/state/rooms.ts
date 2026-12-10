@@ -809,15 +809,18 @@ export const closedName = (r: Pick<KinRelative, "key" | "acrossApps">): string =
   !r.acrossApps || r.key.startsWith(`dev.mini.browser\u001f`) ? "a closed tab" : "something now closed";
 
 /**
- * The kin mark's words: "Opened from Ring buffers" when the opener is known; else, for a row an Agent run made or found or
- * a note that cites another, "Made by Ring buffers chat", "Found by Ring buffers" or "Cites Durable queues" when that one is
- * named here; for a row a note cites (a page saved to Notes), "Cited in Queue notes"; else "3 related".
+ * The kin mark's words: "Opened from Ring buffers" when the opener is known; else, for a copy Passing paper's Copy made,
+ * "Copied from Queue notes"; for a row an Agent run made or found or a note that cites another, "Made by Ring buffers chat",
+ * "Found by Ring buffers" or "Cites Durable queues" when that one is named here; for a row a note cites (a page saved to
+ * Notes), "Cited in Queue notes"; else "3 related".
  */
 export function kinMarkLabel(list: readonly KinRelative[]): string {
   const more = list.length > 1 ? `, ${list.length} related` : "";
   const direct = (rel: KinRel) => list.find((r) => r.dir === "from" && r.rel === rel && (r.depth ?? 1) === 1);
   const opener = direct("opened");
   if (opener) return `Opened from ${opener.private ? "a private tab" : opener.title ?? closedName(opener)}${more}`;
+  const original = direct("forked");
+  if (original && !original.private && original.title) return `Copied from ${original.title}${more}`;
   const maker = direct("made");
   if (maker && !maker.private && maker.title) return `Made by ${maker.title}${more}`;
   const finder = direct("found");
