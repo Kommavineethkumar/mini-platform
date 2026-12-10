@@ -6,7 +6,7 @@ import { render } from "preact";
 import { act } from "preact/test-utils";
 import { ReviewPanel, type ReviewPanelProps } from "../src/ReviewPanel";
 import { newThread, type Thread, type ThreadId, type ThreadView } from "../src/feedback";
-import type { Doc, DocOp, Shape, ShapeId } from "../src/model";
+import type { Doc, DocOp, BoxShape as Shape, ShapeId } from "../src/model";
 import type { FeedbackRoom } from "../src/panelHooks";
 
 const F = "c1:1" as ShapeId, R = "c1:2" as ShapeId, T = "c1:3" as ShapeId, LOOSE = "c1:4" as ShapeId;

@@ -1,7 +1,8 @@
 // What the pointer is doing, as one state machine instead of a handful of flags. `step` is pure: the app turns pointer
 // events into inputs (with hit tests already done) and carries out the effects (writes, selection, presence, panning).
-import type { Rect, ShapeId, ShapeKind } from "./model";
+import type { BoxKind, Rect, ShapeId, ShapeKind } from "./model";
 
+/** `connector` drags a line between shapes; every other kind drags out a box. */
 export type Tool = "select" | ShapeKind;
 export interface Pt { x: number; y: number }
 /** World coordinates of the view's top-left corner, and the scale: screen = (world - x, y) * zoom. */
@@ -9,9 +10,17 @@ export interface Viewport { x: number; y: number; zoom: number }
 export type Handle = "nw" | "n" | "ne" | "e" | "se" | "s" | "sw" | "w";
 export const HANDLES: readonly Handle[] = ["nw", "n", "ne", "e", "se", "s", "sw", "w"];
 
+/** Where one end of a connector is while it is drawn or dragged: on a shape, or loose at a canvas point. */
+export type Tip = { shape: ShapeId } | { at: Pt };
+
 export type Mode =
   | { kind: "idle" }
-  | { kind: "drawing"; shape: ShapeKind; from: Pt; to: Pt }
+  | { kind: "drawing"; shape: BoxKind; from: Pt; to: Pt }
+  /**
+   * Dragging one end of a connector: a new one (`id` null; `fixed` is the end the press began on) or an existing one's
+   * `end`. `tip` is where the dragged end is now.
+   */
+  | { kind: "connecting"; id: ShapeId | null; end: "from" | "to"; fixed: Tip | null; start: Pt; tip: Tip }
   /** A marquee: what was selected before it (shift adds to it), and the corner it started from. */
   | { kind: "selecting"; from: Pt; to: Pt; base: ShapeId[] }
   /** `written` is the part of the offset already sent as a durable write; the rest travels as live presence. */
@@ -21,8 +30,9 @@ export type Mode =
   | { kind: "editingText"; id: ShapeId };
 
 export type Input =
-  | { type: "down"; at: Pt; screen: Pt; hit: ShapeId | null; handle: Handle | null; shift: boolean; pan: boolean }
-  | { type: "move"; at: Pt; screen: Pt }
+  /** `over` is the box shape under the pointer that a connector's end can attach to; `end` is the end of the one selected connector that was pressed. */
+  | { type: "down"; at: Pt; screen: Pt; hit: ShapeId | null; handle: Handle | null; shift: boolean; pan: boolean; over?: ShapeId | null; end?: "from" | "to" | null }
+  | { type: "move"; at: Pt; screen: Pt; over?: ShapeId | null }
   | { type: "up" }
   | { type: "cancel" }
   | { type: "edit"; id: ShapeId }
@@ -31,7 +41,9 @@ export type Input =
 export type Live = { drag: { ids: ShapeId[]; dx: number; dy: number } };
 export type Effect =
   | { type: "select"; ids: ShapeId[] }
-  | { type: "create"; kind: ShapeKind; rect: Rect }
+  | { type: "create"; kind: BoxKind; rect: Rect }
+  /** Make a connector from `fixed` to `tip` (`id` null), or put the `end` of connector `id` at `tip`. */
+  | { type: "connect"; id: ShapeId | null; end: "from" | "to"; fixed: Tip | null; tip: Tip }
   /** Move the shapes this much further than what was written before. `final` closes the gesture (drop into frames, one undo step). */
   | { type: "move"; ids: ShapeId[]; dx: number; dy: number; final: boolean }
   | { type: "resize"; id: ShapeId; rect: Rect; final: boolean }
@@ -52,7 +64,10 @@ export interface Ctx {
 export const WRITE_EVERY_MS = 250;
 /** Screen pixels a press may wander and still be a click. */
 const CLICK_SLOP = 3;
-export const DEFAULT_SIZE: Record<ShapeKind, { w: number; h: number }> = { rect: { w: 120, h: 90 }, ellipse: { w: 100, h: 100 }, text: { w: 200, h: 40 }, frame: { w: 400, h: 300 } };
+export const DEFAULT_SIZE: Record<BoxKind, { w: number; h: number }> = {
+  rect: { w: 120, h: 90 }, ellipse: { w: 100, h: 100 }, text: { w: 200, h: 40 }, frame: { w: 400, h: 300 },
+  diamond: { w: 120, h: 100 }, pill: { w: 140, h: 56 }, hexagon: { w: 140, h: 100 }, cylinder: { w: 100, h: 120 }, sticky: { w: 160, h: 160 },
+};
 
 const idle: Mode = { kind: "idle" };
 const none = (mode: Mode) => ({ mode, effects: [] as Effect[] });
@@ -72,10 +87,13 @@ export function resizeRect(r: Rect, h: Handle, dx: number, dy: number): Rect {
 }
 
 const same = (a: Rect, b: Rect) => a.x === b.x && a.y === b.y && a.w === b.w && a.h === b.h;
+const tipAt = (at: Pt, over: ShapeId | null | undefined): Tip => (over ? { shape: over } : { at });
 
 function down(e: Extract<Input, { type: "down" }>, c: Ctx): { mode: Mode; effects: Effect[] } {
   if (e.pan) return none({ kind: "panning", from: e.screen, start: c.viewport });
-  if (c.tool !== "select" && !c.readOnly) return none({ kind: "drawing", shape: c.tool, from: e.at, to: e.at });
+  if (c.tool === "connector" && !c.readOnly) return none({ kind: "connecting", id: null, end: "to", fixed: tipAt(e.at, e.over), start: e.at, tip: { at: e.at } });
+  if (c.tool !== "select" && c.tool !== "connector" && !c.readOnly) return none({ kind: "drawing", shape: c.tool, from: e.at, to: e.at });
+  if (e.end && c.selection.length === 1 && !c.readOnly) return none({ kind: "connecting", id: c.selection[0]!, end: e.end, fixed: null, start: e.at, tip: { at: e.at } });
   if (e.handle && c.selection.length === 1 && !c.readOnly) {
     const id = c.selection[0]!, start = c.rectOf(id);
     if (start) return none({ kind: "resizing", id, handle: e.handle, from: e.at, start, rect: start, written: start, writtenAt: c.now });
@@ -113,6 +131,18 @@ export function step(mode: Mode, e: Input, c: Ctx): { mode: Mode; effects: Effec
       let rect = rectFrom(mode.from, mode.to);
       if (rect.w < slop && rect.h < slop) rect = { x: mode.from.x, y: mode.from.y, ...DEFAULT_SIZE[mode.shape] };
       return { mode: idle, effects: [{ type: "create", kind: mode.shape, rect }] };
+    }
+
+    case "connecting": {
+      if (e.type === "move") return none({ ...mode, tip: tipAt(e.at, e.over) });
+      if (e.type === "cancel") return none(idle);
+      if (e.type !== "up") return none(mode);
+      // Released on the shape it started from: a shape is not joined to itself, nor to a point inside itself.
+      if (mode.fixed && "shape" in mode.fixed && "shape" in mode.tip && mode.fixed.shape === mode.tip.shape) return none(idle);
+      const slop = CLICK_SLOP / c.viewport.zoom, at = "at" in mode.tip ? mode.tip.at : null;
+      // A press that did not go anywhere is not a connector (and leaves a pressed end where it was).
+      if (at && Math.abs(at.x - mode.start.x) < slop && Math.abs(at.y - mode.start.y) < slop) return none(idle);
+      return { mode: idle, effects: [{ type: "connect", id: mode.id, end: mode.end, fixed: mode.fixed, tip: mode.tip }] };
     }
 
     case "selecting": {

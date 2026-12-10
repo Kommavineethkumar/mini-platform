@@ -43,7 +43,7 @@ import type { Message, MiniEvent } from "@mini/types";
 import { App } from "../src/App";
 import { openCanvasChannel } from "../src/chat";
 import type { CanvasRoom } from "../src/collab";
-import type { Shape } from "../src/model";
+import type { BoxShape as Shape } from "../src/model";
 import { FEEDBACK_ROOM, newReply, newThread, noteId, resolution, validNote, type Note, type ThreadId } from "../src/feedback";
 const must = <T,>(v: T | undefined | null, what = "value"): T => {
   if (v == null) throw new Error(`missing ${what}`);
@@ -338,12 +338,12 @@ describe("Canvas in a team workspace", () => {
     await pointer("pointerdown", 50, 50);
     for (let i = 1; i <= 12; i++) { now += 50; await pointer("pointermove", 50 + i * 10, 50); }
     expect(net.log.length - sent).toBe(2); // 600 ms of dragging: written at 250 and 500 ms
-    expect(asha.get("asha1:1")?.value.x).toBe(100);
+    expect((asha.get("asha1:1")?.value as Shape | undefined)?.x).toBe(100);
     await pointer("pointerup", 170, 50);
     await tick();
-    expect(asha.get("asha1:1")?.value.x).toBe(120);
+    expect((asha.get("asha1:1")?.value as Shape | undefined)?.x).toBe(120);
     await click(button("Undo"));
-    expect(asha.get("asha1:1")?.value.x).toBe(0);
+    expect((asha.get("asha1:1")?.value as Shape | undefined)?.x).toBe(0);
   });
 
   it("shows teammates' cursors and their in-flight drags", async () => {
@@ -465,7 +465,7 @@ describe("Canvas in a team workspace", () => {
 
     // Asha resizes while my nudge is in flight: both survive
     net.hold("usr_me");
-    await asha.batch([{ op: "set", id: "asha1:1", value: { ...need(asha.get("asha1:1"), "asha.get('asha1:1')").value, w: 250 }, base: need(asha.get("asha1:1"), "asha.get('asha1:1')").value }]);
+    await asha.batch([{ op: "set", id: "asha1:1", value: { ...(need(asha.get("asha1:1"), "asha.get('asha1:1')").value as Shape), w: 250 }, base: need(asha.get("asha1:1"), "asha.get('asha1:1')").value }]);
     await key("ArrowRight", { shiftKey: true });
     net.release("usr_me");
     await tick();
@@ -473,11 +473,11 @@ describe("Canvas in a team workspace", () => {
 
     // Asha moves it while my nudge is in flight: the same property, so mine is refused and I am told
     net.hold("usr_me");
-    await asha.batch([{ op: "set", id: "asha1:1", value: { ...need(asha.get("asha1:1"), "asha.get('asha1:1')").value, x: 400 }, base: need(asha.get("asha1:1"), "asha.get('asha1:1')").value }]);
+    await asha.batch([{ op: "set", id: "asha1:1", value: { ...(need(asha.get("asha1:1"), "asha.get('asha1:1')").value as Shape), x: 400 }, base: need(asha.get("asha1:1"), "asha.get('asha1:1')").value }]);
     await key("ArrowRight");
     net.release("usr_me");
     await tick(150);
-    expect(asha.get("asha1:1")?.value.x).toBe(400);
+    expect((asha.get("asha1:1")?.value as Shape | undefined)?.x).toBe(400);
     expect(host.querySelector(".toast-wrap")?.textContent).toContain("Asha changed this shape at the same time. Their change was kept.");
   });
 

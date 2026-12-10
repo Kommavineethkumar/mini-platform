@@ -5,8 +5,11 @@
 import { between, validPos } from "./fractional";
 import { IDENTITY, apply, applyLinear, invert, localMatrix, multiply, placementOf, type Mat, type Pt } from "./transform";
 
-export type ShapeKind = "rect" | "ellipse" | "text" | "frame";
-export const SHAPE_KINDS: readonly ShapeKind[] = ["rect", "ellipse", "text", "frame"];
+/** Kinds that are a box: placed at x, y with a size and a turn. */
+export type BoxKind = "rect" | "ellipse" | "text" | "frame" | "diamond" | "pill" | "hexagon" | "cylinder" | "sticky";
+export const BOX_KINDS: readonly BoxKind[] = ["rect", "ellipse", "text", "frame", "diamond", "pill", "hexagon", "cylinder", "sticky"];
+export type ShapeKind = BoxKind | "connector";
+export const SHAPE_KINDS: readonly ShapeKind[] = [...BOX_KINDS, "connector"];
 /** Client id plus a counter: made offline, unique without asking the server. */
 export type ShapeId = `${string}:${number}`;
 export type ParentId = ShapeId | "root";
@@ -14,8 +17,8 @@ export type ParentId = ShapeId | "root";
 export const FILLS = ["neutral", "accent", "ok", "progress", "danger", "private", "none"] as const;
 export type Fill = (typeof FILLS)[number];
 
-export interface Shape {
-  kind: ShapeKind;
+export interface BoxShape {
+  kind: BoxKind;
   /** The parent and the position among its children are one property, so they always change together. */
   parent: { id: ParentId; pos: string };
   /** The top-left corner in the parent frame's space: relative to its origin (the canvas origin at the root). */
@@ -23,6 +26,43 @@ export interface Shape {
   fill: Fill; stroke: Fill;
   text?: string;
 }
+
+export type Side = "top" | "right" | "bottom" | "left";
+export const SIDES: readonly Side[] = ["top", "right", "bottom", "left"];
+/** One end of a connector: on a shape (`auto` picks the side nearest the other end), or a free point in the parent's space. */
+export type End = { shape: ShapeId; side: Side | "auto" } | { x: number; y: number };
+export type Route = "elbow" | "straight";
+export const ROUTES: readonly Route[] = ["elbow", "straight"];
+export type Head = "none" | "arrow";
+export const HEADS: readonly Head[] = ["none", "arrow"];
+
+/**
+ * A line between two ends, one room entry like any shape, so undo, sync and validation are the same. It stores no
+ * geometry of the shapes it joins: where it runs is derived from their boxes as drawn (connector.ts), so moving a shape
+ * writes nothing here. Each end and each head is its own field: the portal merges an entry field by field, and two
+ * people re-attaching different ends both keep their change.
+ */
+export interface Connector {
+  kind: "connector";
+  parent: { id: ParentId; pos: string };
+  from: End; to: End;
+  route: Route;
+  fromHead: Head; toHead: Head;
+  stroke: Fill;
+  text?: string;
+}
+export type Shape = BoxShape | Connector;
+export const isConnector = (s: Shape | undefined): s is Connector => s?.kind === "connector";
+export const isBox = (s: Shape | undefined): s is BoxShape => !!s && s.kind !== "connector";
+/** The shape at `id` when it is one with a box (anything but a connector). */
+export const boxOf = (doc: Doc, id: ShapeId): BoxShape | undefined => { const s = doc.get(id); return isBox(s) ? s : undefined; };
+
+/** What each kind is called, wherever the app names one. */
+export const KIND_NAME: Record<ShapeKind, string> = {
+  rect: "Rectangle", ellipse: "Ellipse", text: "Text", frame: "Frame", diamond: "Diamond", pill: "Pill", hexagon: "Hexagon",
+  cylinder: "Cylinder", sticky: "Sticky note", connector: "Connector",
+};
+export const attached = (e: End): e is Extract<End, { shape: ShapeId }> => "shape" in e;
 export type Doc = ReadonlyMap<ShapeId, Shape>;
 
 export type DocOp =
@@ -37,14 +77,42 @@ const SHAPE_ID = /^[a-z0-9]{1,16}:\d{1,9}$/;
 export const isShapeId = (s: unknown): s is ShapeId => typeof s === "string" && SHAPE_ID.test(s);
 const finite = (n: unknown): n is number => typeof n === "number" && Number.isFinite(n);
 
+const CONNECTOR_KEYS: ReadonlySet<string> = new Set(["kind", "parent", "from", "to", "route", "fromHead", "toHead", "stroke", "text"]);
+const LINE_ONLY: ReadonlySet<string> = new Set(["from", "to", "route", "fromHead", "toHead"]);
+/** Whether a shape of this kind stores `key`: a connector has no box or fill, a box has no ends. */
+export const hasField = (s: Shape, key: string): boolean => (isConnector(s) ? CONNECTOR_KEYS.has(key) : !LINE_ONLY.has(key));
+const own = (o: object) => Object.keys(o).sort().join();
+
+function validEnd(e: unknown): boolean {
+  if (!e || typeof e !== "object" || Array.isArray(e)) return false;
+  const v = e as Record<string, unknown>;
+  if ("shape" in v) return own(v) === "shape,side" && isShapeId(v.shape) && (v.side === "auto" || SIDES.includes(v.side as Side));
+  return own(v) === "x,y" && finite(v.x) && finite(v.y);
+}
+
+/** A connector is checked field by field and may carry nothing else: a box field left on one would be read as geometry by an older build. */
+function validConnector(id: string, c: Record<string, unknown>): string | null {
+  for (const k of Object.keys(c)) if (!CONNECTOR_KEYS.has(k)) return `a connector has no ${k}`;
+  if (!validEnd(c.from) || !validEnd(c.to)) return "an end is {shape, side} or {x, y}";
+  const from = c.from as End, to = c.to as End;
+  if (attached(from) && (from.shape === id || (attached(to) && to.shape === from.shape))) return "a connector joins two different shapes";
+  if (attached(to) && to.shape === id) return "a connector joins two different shapes";
+  if (!ROUTES.includes(c.route as Route)) return "unknown route";
+  if (!HEADS.includes(c.fromHead as Head) || !HEADS.includes(c.toHead as Head)) return "unknown arrowhead";
+  if (c.stroke === "none" || !FILLS.includes(c.stroke as Fill)) return "unknown stroke";
+  if (c.text !== undefined && (typeof c.text !== "string" || c.text.length > MAX_TEXT)) return "the text is too long";
+  return null;
+}
+
 /** The room's `validate`: a teammate's malformed write must not break the canvas. */
 export function validShape(id: string, value: unknown): string | null {
   if (!isShapeId(id)) return "a shape id is <client>:<counter>";
-  const s = value as Partial<Shape> | null;
-  if (!s || typeof s !== "object") return "a shape is an object";
+  const s = value as Partial<BoxShape> | null;
+  if (!s || typeof s !== "object" || Array.isArray(s)) return "a shape is an object";
   if (!SHAPE_KINDS.includes(s.kind as ShapeKind)) return "unknown shape kind";
   const p = s.parent;
   if (!p || typeof p !== "object" || !(p.id === "root" || isShapeId(p.id)) || !validPos(p.pos)) return "the parent is {id, pos}";
+  if ((s.kind as ShapeKind) === "connector") return validConnector(id, s as Record<string, unknown>);
   if (![s.x, s.y, s.w, s.h, s.rot].every(finite) || s.w! < 0 || s.h! < 0) return "the geometry is not numbers";
   if (!FILLS.includes(s.fill as Fill) || !FILLS.includes(s.stroke as Fill)) return "unknown fill";
   if (s.text !== undefined && (typeof s.text !== "string" || s.text.length > MAX_TEXT)) return "the text is too long";
@@ -57,7 +125,7 @@ export function applyOp(doc: Doc, op: DocOp): Doc {
   if (op.op === "create" ? cur : !cur) return doc;
   const next = new Map(doc);
   if (op.op === "delete") next.delete(op.id);
-  else next.set(op.id, op.op === "create" ? op.shape : { ...cur!, ...op.patch });
+  else next.set(op.id, op.op === "create" ? op.shape : ({ ...cur!, ...op.patch } as Shape));
   return next;
 }
 
@@ -67,7 +135,7 @@ function inverseOf(doc: Doc, op: DocOp): DocOp {
   if (op.op === "create") return { op: "delete", id: op.id };
   if (op.op === "delete") return { op: "create", id: op.id, shape: cur! };
   const patch: Record<string, unknown> = {};
-  for (const k of Object.keys(op.patch) as (keyof Shape)[]) patch[k] = cur![k];
+  for (const k of Object.keys(op.patch)) patch[k] = (cur as unknown as Record<string, unknown>)[k];
   return { op: "update", id: op.id, patch: patch as Partial<Shape> };
 }
 
@@ -105,7 +173,7 @@ export function record(h: History, inverse: DocOp[], extend = false): History {
 function squash(ops: DocOp[]): DocOp[] {
   if (ops.some((o) => o.op !== "update")) return ops;
   const byId = new Map<ShapeId, Partial<Shape>>();
-  for (const o of ops as Extract<DocOp, { op: "update" }>[]) byId.set(o.id, { ...byId.get(o.id), ...o.patch });
+  for (const o of ops as Extract<DocOp, { op: "update" }>[]) byId.set(o.id, { ...byId.get(o.id), ...o.patch } as Partial<Shape>);
   return [...byId].map(([id, patch]) => ({ op: "update", id, patch }));
 }
 
@@ -204,9 +272,33 @@ export function reorder(doc: Doc, tree: Tree, ids: ShapeId[], side: "front" | "b
   return ops;
 }
 
-/** Delete shapes and what their frames hold. */
-export function removeOps(tree: Tree, ids: ShapeId[]): DocOp[] {
-  return withContents(tree, ids).reverse().map((id) => ({ op: "delete", id }));
+/** The connectors with an end on one of `ids`. */
+export function connectorsOf(doc: Doc, ids: Iterable<ShapeId>): ShapeId[] {
+  const set = new Set(ids), out: ShapeId[] = [];
+  for (const [id, s] of doc) {
+    if (isConnector(s) && ((attached(s.from) && set.has(s.from.shape)) || (attached(s.to) && set.has(s.to.shape)))) out.push(id);
+  }
+  return out;
+}
+
+/**
+ * Delete shapes, what their frames hold, and the connectors attached to any of them: all in one change, so it is one
+ * undo step and undo brings the connectors back with their shapes.
+ */
+export function removeOps(doc: Doc, tree: Tree, ids: ShapeId[]): DocOp[] {
+  const gone = withContents(tree, ids), set = new Set(gone);
+  const lines = connectorsOf(doc, gone).filter((id) => !set.has(id));
+  return [...lines, ...gone.reverse()].map((id) => ({ op: "delete", id }));
+}
+
+/** A shape moved by an offset in its parent's space. A connector moves by its free ends: an attached end stays on its shape. */
+export function shifted<S extends Shape>(s: S, by: Pt): S {
+  if (isConnector(s)) {
+    const end = (e: End): End => (attached(e) ? e : { x: e.x + by.x, y: e.y + by.y });
+    return { ...s, from: end(s.from), to: end(s.to) };
+  }
+  const box: BoxShape = s;
+  return { ...s, x: box.x + by.x, y: box.y + by.y };
 }
 
 export const center = (s: Rect) => ({ x: s.x + s.w / 2, y: s.y + s.h / 2 });
@@ -224,7 +316,7 @@ export const frameMatrix = (w: World, parent: ParentId): Mat => (parent === "roo
 export const toLocal = (w: World, parent: ParentId, p: Pt): Pt => apply(invert(frameMatrix(w, parent)), p);
 
 /** The x, y (rounded, like every write) and rotation that put a shape at `world` inside `space`. */
-export function placeIn(space: Mat, world: Mat, s: Shape): Pick<Shape, "x" | "y"> & Partial<Pick<Shape, "rot">> {
+export function placeIn(space: Mat, world: Mat, s: BoxShape): Pick<BoxShape, "x" | "y"> & Partial<Pick<BoxShape, "rot">> {
   const at = placementOf(multiply(invert(space), world), s.w, s.h);
   return { x: Math.round(at.x), y: Math.round(at.y), ...(Math.abs(at.rot - s.rot) > 1e-9 ? { rot: at.rot } : {}) };
 }
@@ -245,7 +337,8 @@ export function frameAt(w: World, p: Pt, skip: ReadonlySet<ShapeId> = new Set())
  * Move shapes by a canvas offset. Only the top-level ones are written: a frame carries what it holds. With `drop`, each
  * lands in the frame under its centre (or out on the root), and its parent, a new position there and its x, y in the new
  * parent's space go in one write, so it stays where it was dropped. Every reparent writes a new `pos` too: the portal
- * merges nested fields one by one, and a fresh `pos` keeps the pair from being merged apart.
+ * merges nested fields one by one, and a fresh `pos` keeps the pair from being merged apart. A connector is never
+ * dropped into a frame: only its free ends move, rounded like every write.
  */
 export function moveOps(w: World, ids: ShapeId[], dx: number, dy: number, drop: boolean): DocOp[] {
   const { doc, tree } = w;
@@ -256,8 +349,15 @@ export function moveOps(w: World, ids: ShapeId[], dx: number, dy: number, drop: 
   for (const id of top) {
     const s = doc.get(id)!, parent = tree.parents.get(id)!, space = frameMatrix(w, parent);
     const by = applyLinear(invert(space), { x: dx, y: dy });
-    const moved = { ...s, x: s.x + by.x, y: s.y + by.y };
-    let patch: Partial<Shape> = { x: Math.round(moved.x), y: Math.round(moved.y) };
+    if (isConnector(s)) {
+      const end = (e: End): End => (attached(e) ? e : { x: Math.round(e.x), y: Math.round(e.y) });
+      const at = shifted(s, by), from = end(at.from), to = end(at.to);
+      const patch: Partial<Connector> = { ...(sameEnd(from, s.from) ? {} : { from }), ...(sameEnd(to, s.to) ? {} : { to }) };
+      if (patch.from || patch.to) ops.push({ op: "update", id, patch });
+      continue;
+    }
+    const moved = shifted(s, by);
+    let patch: Partial<BoxShape> = { x: Math.round(moved.x), y: Math.round(moved.y) };
     if (drop) {
       const world = multiply(space, localMatrix(moved));
       const target = frameAt(w, apply(world, { x: s.w / 2, y: s.h / 2 }), moving);
@@ -282,10 +382,18 @@ export function topLevel(tree: Tree, ids: ShapeId[]): ShapeId[] {
   });
 }
 
-export const DEFAULT_FILL: Record<ShapeKind, { fill: Fill; stroke: Fill }> = {
+export const sameEnd = (a: End, b: End): boolean =>
+  attached(a) ? attached(b) && a.shape === b.shape && a.side === b.side : !attached(b) && a.x === b.x && a.y === b.y;
+
+export const DEFAULT_FILL: Record<BoxKind, { fill: Fill; stroke: Fill }> = {
   rect: { fill: "accent", stroke: "accent" }, ellipse: { fill: "ok", stroke: "ok" },
   text: { fill: "none", stroke: "none" }, frame: { fill: "neutral", stroke: "neutral" },
+  diamond: { fill: "progress", stroke: "progress" }, pill: { fill: "accent", stroke: "accent" },
+  hexagon: { fill: "private", stroke: "private" }, cylinder: { fill: "neutral", stroke: "neutral" },
+  sticky: { fill: "progress", stroke: "none" },
 };
+/** A new connector's colour: the neutral stroke is too faint for a line that has no fill behind it. */
+export const CONNECTOR_STROKE: Fill = "accent";
 
 /** A new client id for this session: short, because presence carries ids and is capped at 4 KB. */
 export function newClientId(): string {

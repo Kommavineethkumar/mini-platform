@@ -16,13 +16,15 @@ import { byFrame, compareProposal, compareVersion, frameLabel, lineage, roundCom
 import { placeVersion, useNextVersion, useVersionsRoom } from "./useVersions";
 import { CANVAS_ROOM, capacity, conversion, coordsOf, isAbsolute, liveDrag, readRoom, roomOps, type CanvasRoom, type Coords } from "./collab";
 import {
-  DEFAULT_FILL, center, edgePos, emptyHistory, frameAt, moveOps, newClientId, record, removeOps, reorder, stepHistory, toLocal,
-  topLevel, transact, validShape, type DocOp, type Rect, type Shape, type ShapeId, type ShapeKind, type Tree,
+  DEFAULT_FILL, KIND_NAME, center, edgePos, emptyHistory, frameAt, isBox, isConnector, moveOps, newClientId, record, removeOps, reorder, shifted, stepHistory, toLocal,
+  topLevel, transact, validShape, type BoxKind, type DocOp, type Rect, type Shape, type ShapeId, type Tree,
 } from "./model";
+import { connectorPath } from "./connector";
+import { connectorBetween, duplicateOps, quickAddOps, reattachOps, type Dir } from "./connectorOps";
 import { TEXT_SIZE, draw, readPalette, type Palette } from "./render";
-import { Layout, handleAt, hitTest, within, type Placed } from "./spatial";
-import { rectFrom, step, type Effect, type Input, type Mode, type Pt, type Tool, type Viewport } from "./tools";
-import { applyLinear, boxBounds, invert } from "./transform";
+import { Layout, boxAtPoint, endAt, handleAt, hitTest, placedBounds, within, type Placed } from "./spatial";
+import { rectFrom, step, type Effect, type Input, type Mode, type Pt, type Tip, type Tool, type Viewport } from "./tools";
+import { applyLinear, invert } from "./transform";
 import { annotateLab, queueKey, target } from "./annotate";
 import { sentKey } from "./agentReplies";
 import { AnnotateLayer } from "./AnnotateLayer";
@@ -66,8 +68,11 @@ function workshopPeople(me: { id: string; name: string }, peers: readonly { id: 
 const TOOLS: { value: Tool; label: string; key: string }[] = [
   { value: "select", label: "Select", key: "v" }, { value: "rect", label: "Rectangle", key: "r" }, { value: "ellipse", label: "Ellipse", key: "o" },
   { value: "text", label: "Text", key: "t" }, { value: "frame", label: "Frame", key: "f" },
+  { value: "diamond", label: "Diamond", key: "d" }, { value: "pill", label: "Pill", key: "p" }, { value: "hexagon", label: "Hexagon", key: "h" },
+  { value: "cylinder", label: "Cylinder", key: "y" }, { value: "sticky", label: "Sticky note", key: "s" }, { value: "connector", label: "Connector", key: "c" },
 ];
-const KIND_NAME: Record<ShapeKind, string> = { rect: "Rectangle", ellipse: "Ellipse", text: "Text", frame: "Frame" };
+/** Quick-add: Alt/Option with an arrow key adds a connected copy of the selected shape on that side. */
+const QUICK_DIR: Record<string, Dir> = { ArrowUp: "up", ArrowRight: "right", ArrowDown: "down", ArrowLeft: "left" };
 const STATUS_LOADING = { kind: "neutral" as const, text: "Loading" };
 const STATUS: Record<string, { kind: "ok" | "warn" | "neutral"; text: string }> = {
   live: { kind: "ok", text: "Live" }, offline: { kind: "warn", text: "Offline" }, loading: STATUS_LOADING, closed: { kind: "neutral", text: "Closed" },
@@ -281,13 +286,18 @@ export function App() {
         const s = doc.get(id), parent = tree.parents.get(id);
         if (!s || parent == null) continue;
         const by = applyLinear(invert(layout.space(parent)), { x: dx, y: dy });
-        changes.set(id, { ...s, x: s.x + by.x, y: s.y + by.y });
+        changes.set(id, shifted(s, by));
       }
     };
     for (const p of peers()) { const d = liveDrag(p); if (d && (d.dx || d.dy)) shift(d.ids, d.dx, d.dy); }
     const m = mode.current;
     if (m.kind === "dragging" && m.moved) shift(m.ids, m.dx - m.written.x, m.dy - m.written.y);
-    if (m.kind === "resizing") { const s = doc.get(m.id); if (s) changes.set(m.id, { ...s, ...localRect(m.id, m.rect) }); }
+    if (m.kind === "resizing") { const s = doc.get(m.id); if (isBox(s)) changes.set(m.id, { ...s, ...localRect(m.id, m.rect) }); }
+    // A connector's end being dragged somewhere else: the line as it would be if dropped here.
+    if (m.kind === "connecting" && m.id) {
+      const s = doc.get(m.id), [op] = reattachOps(layout, m.id, m.end, m.tip);
+      if (isConnector(s) && op?.op === "update") changes.set(m.id, { ...s, ...op.patch } as Shape);
+    }
     return changes.size ? layout.preview(changes) : new Map();
   };
   /** A canvas rect as a shape's x, y, w, h in its parent's space. */
@@ -303,11 +313,16 @@ export function App() {
     for (const [box, right] of [[pinsRef.current, true], [annotPinsRef.current, false]] as const) {
       for (const el of Array.from(box?.children ?? []) as HTMLElement[]) {
         const id = (el.dataset.frame ?? el.dataset.shape) as ShapeId, p = placed.get(id);
-        const b = p ? boxBounds(p.m, p.shape.w, p.shape.h) : layout.bounds(id);
+        const b = p ? placedBounds(p) : layout.bounds(id);
         el.style.visibility = b ? "" : "hidden";
         if (b) el.style.transform = `translate(${(b.x + (right ? b.w : 0) - v.x) * v.zoom}px, ${(b.y - v.y) * v.zoom}px) translate(-50%, -50%)`;
       }
     }
+  };
+  /** The line of a connector being drawn, before it is in the doc. */
+  const draftLine = (from: Tip | null, to: Tip) => {
+    const layout = store.current, c = from && connectorBetween(layout, from, to);
+    return c ? connectorPath(c, layout.boxAt, layout.space(c.parent.id)) : null;
   };
   const paint = () => {
     frameReq.current = 0;
@@ -328,6 +343,7 @@ export function App() {
       peers: peers().map((p) => ({ hue: p.hue, name: p.name, selection: (p.selection ?? []).filter((id): id is ShapeId => doc.has(id as ShapeId)) })),
       marquee: m.kind === "selecting" ? rectFrom(m.from, m.to) : null,
       draft: m.kind === "drawing" ? { kind: m.shape, rect: rectFrom(m.from, m.to) } : null,
+      link: m.kind === "connecting" ? { path: m.id ? null : draftLine(m.fixed, m.tip), over: "shape" in m.tip ? m.tip.shape : null } : null,
       editing: m.kind === "editingText" ? m.id : null,
       handles: !roomRef.current?.readOnly && m.kind !== "dragging",
     }, vpRef.current, { w, h, dpr }, palette.current);
@@ -422,7 +438,7 @@ export function App() {
     syncHistory();
   };
 
-  const create = (kind: ShapeKind, rect: Rect) => {
+  const create = (kind: BoxKind, rect: Rect) => {
     const layout = store.current, { doc, tree } = layout, cap = capacity(doc.size);
     if (cap.state === "full") { setToast(`This canvas is full: it holds ${cap.max} shapes. Delete some to add more.`); return; }
     const id = `${client.current.id}:${++client.current.n}` as ShapeId;
@@ -443,7 +459,32 @@ export function App() {
     const wrote = commit([{ op: "update", id, patch: round(localRect(id, rect)) }], gesture.current);
     gesture.current = !final && (gesture.current || wrote);
   };
-  const removeSelection = () => { const { tree } = store.current; if (commit(removeOps(tree, topLevel(tree, selRef.current)))) setSelection([]); };
+  const nextId = () => `${client.current.id}:${++client.current.n}` as ShapeId;
+  /** Whether `more` new shapes still fit; says so when they do not. */
+  const fits = (more: number) => {
+    const size = store.current.doc.size, cap = capacity(size + more - 1);
+    if (cap.state === "full") setToast(`This canvas is full: it holds ${cap.max} shapes. Delete some to add more.`);
+    return cap.state !== "full";
+  };
+  const connect = (e: Extract<Effect, { type: "connect" }>) => {
+    const layout = store.current;
+    if (e.id) { commit(reattachOps(layout, e.id, e.end, e.tip)); return; }
+    const shape = e.fixed && connectorBetween(layout, e.fixed, e.tip);
+    if (!shape || !fits(1)) return;
+    const id = nextId();
+    if (commit([{ op: "create", id, shape }])) { setSelection([id]); setTool("select"); }
+  };
+  const quickAdd = (dir: Dir) => {
+    const from = selRef.current.length === 1 ? selRef.current[0] : undefined;
+    if (!from || !fits(2)) return;
+    const ids = { shape: nextId(), line: nextId() }, ops = quickAddOps(store.current, from, dir, ids);
+    if (ops && commit(ops)) setSelection([ids.shape]);
+  };
+  const duplicateSelection = () => {
+    const { ops, ids } = duplicateOps(store.current, selRef.current, nextId);
+    if (ops.length && fits(ops.length) && commit(ops)) setSelection(ids);
+  };
+  const removeSelection = () => { const { doc, tree } = store.current; if (commit(removeOps(doc, tree, topLevel(tree, selRef.current)))) setSelection([]); };
   const reorderSelection = (side: "front" | "back") => { const { doc, tree } = store.current; commit(reorder(doc, tree, topLevel(tree, selRef.current), side)); };
   const nudge = (dx: number, dy: number) => { if (selRef.current.length) moveBy(selRef.current, dx, dy, true); };
 
@@ -454,6 +495,7 @@ export function App() {
       // Only the top-level ids travel: a peer draws what a dragged frame holds through its transform.
       case "live": roomRef.current?.setPresence({ live: e.live && { drag: { ...e.live.drag, ids: topLevel(store.current.tree, e.live.drag.ids) } } }); break;
       case "create": create(e.kind, e.rect); break;
+      case "connect": connect(e); break;
       case "move": moveBy(e.ids, e.dx, e.dy, e.final); break;
       case "resize": resizeTo(e.id, e.rect, e.final); break;
     }
@@ -476,7 +518,9 @@ export function App() {
     const s = store.current.doc.get(id);
     if (s) {
       const lines = text.split("\n").length;
-      if (!text.trim()) commit(removeOps(store.current.tree, [id]), fresh.current === id);
+      // Only a text shape is its text: emptied it goes, and it grows to hold what was typed. Elsewhere text is a label.
+      if (s.kind !== "text") { if (text !== (s.text ?? "")) commit([{ op: "update", id, patch: { text } }]); }
+      else if (!text.trim()) commit(removeOps(store.current.doc, store.current.tree, [id]), fresh.current === id);
       else if (text !== s.text) commit([{ op: "update", id, patch: { text, h: Math.max(s.h, Math.ceil(lines * TEXT_SIZE * 1.3) + 8) } }], fresh.current === id);
     }
     fresh.current = null;
@@ -536,20 +580,27 @@ export function App() {
     // Comments to the Agent: no selecting or dragging; no mousedown either, so the canvas does not take focus back from the composer.
     if (annotating.current.picking && e.button === 0 && !spaceDown.current) { e.preventDefault(); setComposeFor(hitTest(layout, at.x, at.y, 3 / z)); return; }
     const only = sel.length === 1 ? sel[0] : undefined;
-    const one = only === undefined ? undefined : layout.bounds(only);
+    // One selected connector has an end to drag at each tip instead of resize handles.
+    const line = only === undefined ? undefined : layout.path(only);
+    const one = only === undefined || isConnector(layout.doc.get(only)) ? undefined : layout.bounds(only);
     const handle = one && !readOnly ? handleAt(one, at.x, at.y, 6 / z) : null;
-    dispatch({ type: "down", at, screen, hit: hitTest(layout, at.x, at.y, 3 / z), handle, shift: e.shiftKey, pan: e.button === 1 || spaceDown.current });
+    const end = line && !readOnly ? endAt(line, at.x, at.y, 6 / z) : null;
+    const over = toolRef.current === "connector" ? boxAtPoint(layout, at.x, at.y) : null;
+    dispatch({ type: "down", at, screen, hit: hitTest(layout, at.x, at.y, 3 / z), handle, shift: e.shiftKey, pan: e.button === 1 || spaceDown.current, over, end });
   };
   const onPointerMove = (e: PointerEvent) => {
     const screen = local(e), at = toWorld(screen);
     sendCursor({ x: Math.round(at.x), y: Math.round(at.y) });
-    if (mode.current.kind !== "idle" && mode.current.kind !== "editingText") dispatch({ type: "move", at, screen });
+    const m = mode.current;
+    if (m.kind !== "idle" && m.kind !== "editingText") dispatch({ type: "move", at, screen, over: m.kind === "connecting" ? boxAtPoint(store.current, at.x, at.y) : null });
   };
   const onDblClick = (e: MouseEvent) => {
     if (readOnly) return;
     const at = toWorld(local(e)), layout = store.current;
     const hit = hitTest(layout, at.x, at.y, 3 / vpRef.current.zoom);
-    if (hit && layout.doc.get(hit)?.kind === "text") dispatch({ type: "edit", id: hit });
+    // Text is typed into anything but a frame: a text shape's words, a shape's or a connector's label.
+    const kind = hit ? layout.doc.get(hit)?.kind : undefined;
+    if (hit && kind && kind !== "frame") dispatch({ type: "edit", id: hit });
   };
   const onWheel = (e: WheelEvent) => {
     e.preventDefault();
@@ -559,8 +610,8 @@ export function App() {
   };
 
   // Selection shortcuts act only while the canvas or the layer list has focus: arrows elsewhere move focus.
-  const acts = useRef({ dispatch, travel, removeSelection, reorderSelection, nudge, setTool, setSelection, setComposeFor });
-  acts.current = { dispatch, travel, removeSelection, reorderSelection, nudge, setTool, setSelection, setComposeFor };
+  const acts = useRef({ dispatch, travel, removeSelection, reorderSelection, nudge, setTool, setSelection, setComposeFor, quickAdd, duplicateSelection });
+  acts.current = { dispatch, travel, removeSelection, reorderSelection, nudge, setTool, setSelection, setComposeFor, quickAdd, duplicateSelection };
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement | null, a = acts.current;
@@ -574,6 +625,10 @@ export function App() {
       if (mod && k === "y") { e.preventDefault(); a.travel("redo"); return; }
       if (!onCanvas) return;
       if (mod && k === "a") { e.preventDefault(); a.setSelection([...store.current.tree.order]); return; }
+      const writes = !roomRef.current?.readOnly;
+      if (mod && k === "d" && !e.altKey) { e.preventDefault(); if (writes && selRef.current.length) a.duplicateSelection(); return; }
+      const dir = QUICK_DIR[e.key];
+      if (e.altKey && !mod && dir && selRef.current.length === 1) { e.preventDefault(); if (writes) a.quickAdd(dir); return; }
       if (mod || e.altKey) return;
       const by = e.shiftKey ? 10 : 1;
       const arrows: Record<string, [number, number]> = { ArrowLeft: [-by, 0], ArrowRight: [by, 0], ArrowUp: [0, -by], ArrowDown: [0, by] };
@@ -584,7 +639,8 @@ export function App() {
       if (e.key === "[") { a.reorderSelection("back"); return; }
       // Comments to the Agent (Labs): C opens the composer for the one selected shape.
       if (k === "c" && annotating.current.allowed && selRef.current.length === 1) { e.preventDefault(); a.setComposeFor(selRef.current[0] ?? null); return; }
-      const found = TOOLS.find((x) => x.key === k);
+      // L draws a connector too: C is taken while Comments to the Agent has a shape to comment on.
+      const found = TOOLS.find((x) => x.key === k || (k === "l" && x.value === "connector"));
       if (found && !roomRef.current?.readOnly) a.setTool(found.value);
     };
     const onUp = (e: KeyboardEvent) => { if (e.key === " ") spaceDown.current = false; };
@@ -765,7 +821,7 @@ export function App() {
       if (st.kind === "seen") { sync.base.set(st.id, textOfShape(doc, st.item) ?? ""); sf.seen(st.id, st.rev); continue; }
       const cur = doc.get(st.item as ShapeId);
       sync.base.set(st.id, st.text); sync.applying.set(st.item, st.text);
-      if (cur && commit([{ op: "update", id: st.item as ShapeId, patch: { text: st.text, h: stickyHeight(st.text, cur.h) } }])) {
+      if (cur && commit([{ op: "update", id: st.item as ShapeId, patch: { text: st.text, h: stickyHeight(st.text, isBox(cur) ? cur.h : 0) } }])) {
         sf.seen(st.id, st.rev);
         say("A linked sticky changed in Notes, and here too.");
       } else sync.applying.delete(st.item);
@@ -854,7 +910,7 @@ export function App() {
 
   const count = rs.entries.length, cap = capacity(count);
   const status = STATUS[rs.status] ?? STATUS_LOADING;
-  const editShape = editing ? store.current.rectOf(editing) : undefined;
+  const editShape = editing ? store.current.textRect(editing) : undefined;
   const hasSel = selection.length > 0 && !readOnly;
   const order = store.current.tree.order;
   // Frames are named by their place on the canvas: what a person can find again by looking.

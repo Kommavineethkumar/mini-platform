@@ -99,4 +99,40 @@ describe("tool state machine", () => {
     expect(run([[down(5, 5, { hit: "a:1" }), ro], [move(80, 80), ro], [{ type: "up" }, ro]]).effects).toEqual([{ type: "select", ids: ["a:1"] }]);
     expect(run([[down(100, 50, { handle: "se" }), { ...ro, selection: ["a:1"] }]]).mode.kind).toBe("selecting");
   });
+
+  it("the connector tool drags a line from the shape under the press to the shape under the release", () => {
+    const over = (x: number, y: number, id: string | null): Input => ({ type: "move", at: { x, y }, screen: { x, y }, over: id as ShapeId | null });
+    const c = { tool: "connector" as const };
+    const drawn = run([[down(50, 25, { over: "a:1" as ShapeId }), c], [over(150, 25, null), c], [over(320, 30, "a:2"), c], [{ type: "up" }, c]]);
+    expect(drawn.effects).toEqual([{ type: "connect", id: null, end: "to", fixed: { shape: "a:1" }, tip: { shape: "a:2" } }]);
+    expect(drawn.mode).toEqual(idle);
+    // Released on nothing: a free end where the pointer was. Started on nothing: a free start.
+    expect(run([[down(50, 25, { over: "a:1" as ShapeId }), c], [over(150, 90, null), c], [{ type: "up" }, c]]).effects)
+      .toEqual([{ type: "connect", id: null, end: "to", fixed: { shape: "a:1" }, tip: { at: { x: 150, y: 90 } } }]);
+    expect(run([[down(500, 500), c], [over(320, 30, "a:2"), c], [{ type: "up" }, c]]).effects)
+      .toEqual([{ type: "connect", id: null, end: "to", fixed: { at: { x: 500, y: 500 } }, tip: { shape: "a:2" } }]);
+  });
+
+  it("a connector never joins a shape to itself, and a press that goes nowhere draws nothing", () => {
+    const c = { tool: "connector" as const };
+    const back: Input = { type: "move", at: { x: 60, y: 30 }, screen: { x: 60, y: 30 }, over: "a:1" as ShapeId };
+    // Released while still over the shape it started on, however far the pointer went inside it.
+    expect(run([[down(5, 5, { over: "a:1" as ShapeId }), c], [back, c], [{ type: "up" }, c]])).toEqual({ mode: idle, effects: [] });
+    expect(run([[down(50, 25, { over: "a:1" as ShapeId }), c], [{ type: "up" }, c]]).effects).toEqual([]);
+    expect(run([[down(50, 25, { over: "a:1" as ShapeId }), c], [move(51, 26), c], [{ type: "up" }, c]]).effects).toEqual([]);
+    expect(run([[down(50, 25, { over: "a:1" as ShapeId }), c], [move(300, 300), c], [{ type: "cancel" }, c]])).toEqual({ mode: idle, effects: [] });
+    expect(run([[down(50, 25, { over: "a:1" as ShapeId }), { ...c, readOnly: true }]]).mode.kind).toBe("selecting");
+  });
+
+  it("drags an end of the one selected connector onto another shape or out to a free point", () => {
+    const sel = { selection: ["a:3" as ShapeId] };
+    const onto: Input = { type: "move", at: { x: 320, y: 30 }, screen: { x: 320, y: 30 }, over: "a:2" as ShapeId };
+    expect(run([[down(100, 25, { hit: "a:3", end: "to" }), sel], [onto, sel], [{ type: "up" }, sel]]).effects)
+      .toEqual([{ type: "connect", id: "a:3", end: "to", fixed: null, tip: { shape: "a:2" } }]);
+    expect(run([[down(100, 25, { hit: "a:3", end: "from" }), sel], [move(10, 200), sel], [{ type: "up" }, sel]]).effects)
+      .toEqual([{ type: "connect", id: "a:3", end: "from", fixed: null, tip: { at: { x: 10, y: 200 } } }]);
+    // An end only answers while its connector is the whole selection, and never for a read-only role.
+    expect(run([[down(100, 25, { hit: "a:3", end: "to" }), { selection: ["a:3" as ShapeId, "a:1" as ShapeId] }]]).mode.kind).toBe("dragging");
+    expect(run([[down(100, 25, { hit: "a:3", end: "to" }), { ...sel, readOnly: true }]]).mode.kind).not.toBe("connecting");
+  });
 });

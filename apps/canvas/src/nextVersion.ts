@@ -15,7 +15,7 @@
 import { COLLAB_LIMITS } from "@mini/types";
 import { MAX_NAME, isThreadId, type Author, type ThreadId, type ThreadView } from "./feedback";
 import { between } from "./fractional";
-import { FILLS, MAX_TEXT, edgePos, isShapeId, type Doc, type DocOp, type Fill, type ParentId, type Shape, type ShapeId, type ShapeKind, type Tree } from "./model";
+import { FILLS, MAX_TEXT, boxOf, edgePos, isBox, isShapeId, type BoxKind, type Doc, type DocOp, type Fill, type ParentId, type Shape, type ShapeId, type Tree } from "./model";
 import { MAX_COORD, MAX_SIZE, toDegrees, toRadians } from "./review";
 import { IDENTITY, boxBounds, localMatrix, multiply, placementOf, type Mat } from "./transform";
 
@@ -44,7 +44,7 @@ export const isMiniReceipt = (a: Author): boolean => a.id.startsWith(MINI_PREFIX
 // ------------------------------------------------------------------ what a frame holds
 
 /** A shape inside a frame, placed in that frame's own space (pixels from its top-left, rotation in degrees). */
-export interface Piece { id: ShapeId; kind: ShapeKind; x: number; y: number; w: number; h: number; rot: number; fill: Fill; stroke: Fill; text?: string }
+export interface Piece { id: ShapeId; kind: BoxKind; x: number; y: number; w: number; h: number; rot: number; fill: Fill; stroke: Fill; text?: string }
 
 const round1 = (n: number) => Math.round(n * 10) / 10;
 
@@ -56,7 +56,10 @@ export function pieces(doc: Doc, tree: Tree, frame: ShapeId, max = MAX_VERSION_S
   const walk = (p: ShapeId) => {
     for (const id of tree.children.get(p) ?? []) {
       if (out.length >= max) return;
-      const s = doc.get(id)!, m = multiply(space.get(p)!, localMatrix(s)), at = placementOf(m, s.w, s.h);
+      const s = doc.get(id);
+      // A version is made of the frame's boxes: a connector between them is not a piece (and is not carried to the next version).
+      if (!isBox(s)) continue;
+      const m = multiply(space.get(p)!, localMatrix(s)), at = placementOf(m, s.w, s.h);
       out.push({
         id, kind: s.kind, x: Math.round(at.x), y: Math.round(at.y), w: Math.round(s.w), h: Math.round(s.h), rot: toDegrees(at.rot),
         fill: s.fill, stroke: s.stroke, ...(s.text !== undefined && (s.kind === "text" || s.kind === "frame") ? { text: s.text } : {}),
@@ -103,8 +106,8 @@ export interface Brief {
 export function versionBrief(doc: Doc, tree: Tree, frame: ShapeId, views: readonly ThreadView[]): Brief | null {
   const held = pieces(doc, tree, frame);
   const asks = roundComments(views, frame);
-  if (!held || !asks.length) return null;
-  const f = doc.get(frame)!;
+  const f = boxOf(doc, frame);
+  if (!f || !held || !asks.length) return null;
   const shapes = new Map<string, ShapeId>(), ref = new Map<ShapeId, string>();
   held.forEach((p, i) => { shapes.set(`s${i + 1}`, p.id); ref.set(p.id, `s${i + 1}`); });
   const comments = new Map<string, ThreadId>();
@@ -209,8 +212,8 @@ export function parseProposal(text: string, brief: Brief, doc: Doc): { proposal:
 
 /** Where the next version of `frame` goes: to its right in the same parent, past any sibling it would cover. */
 export function placeBeside(doc: Doc, tree: Tree, frame: ShapeId, w: number, h: number): { parent: ParentId; x: number; y: number } {
-  const f = doc.get(frame)!, parent = tree.parents.get(frame) ?? "root";
-  const boxes = (tree.children.get(parent) ?? []).map((id) => { const s = doc.get(id)!; return boxBounds(localMatrix(s), s.w, s.h); });
+  const f = boxOf(doc, frame)!, parent = tree.parents.get(frame) ?? "root";
+  const boxes = (tree.children.get(parent) ?? []).flatMap((id) => { const s = boxOf(doc, id); return s ? [boxBounds(localMatrix(s), s.w, s.h)] : []; });
   const fb = boxBounds(localMatrix(f), f.w, f.h);
   let x = Math.round(fb.x + fb.w + GAP);
   const y = Math.round(fb.y);
@@ -354,7 +357,7 @@ function compareWith(then: { w: number; h: number; pieces: Piece[] }, next: { w:
 
 /** A proposal beside the frame it came of. */
 export function compareProposal(doc: Doc, tree: Tree, p: Proposal): Compare | null {
-  const f = doc.get(p.frame), held = pieces(doc, tree, p.frame);
+  const f = boxOf(doc, p.frame), held = pieces(doc, tree, p.frame);
   if (!f || !held) return null;
   return compareWith(
     { w: f.w, h: f.h, pieces: held },
@@ -364,7 +367,7 @@ export function compareProposal(doc: Doc, tree: Tree, p: Proposal): Compare | nu
 
 /** A placed round beside the frame it came of, as both look now (edits since are part of the picture). */
 export function compareVersion(doc: Doc, tree: Tree, v: Version): Compare | null {
-  const a = doc.get(v.of), b = doc.get(v.frame), then = pieces(doc, tree, v.of), now = pieces(doc, tree, v.frame);
+  const a = boxOf(doc, v.of), b = boxOf(doc, v.frame), then = pieces(doc, tree, v.of), now = pieces(doc, tree, v.frame);
   if (!a || !b || !then || !now) return null;
   const from = new Map(v.from);
   return compareWith({ w: a.w, h: a.h, pieces: then }, { w: b.w, h: b.h, pieces: now.map((p) => ({ ...p, from: from.get(p.id) })) });

@@ -4,7 +4,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { boardPicture, pictureView, PICTURE_MAX } from "../src/boardPicture";
 import type { Palette } from "../src/render";
-import type { Shape, ShapeId } from "../src/model";
+import type { BoxShape as Shape, ShapeId } from "../src/model";
 import { Layout } from "../src/spatial";
 
 const A = "s:1" as ShapeId, B = "s:2" as ShapeId;

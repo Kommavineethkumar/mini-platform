@@ -1,11 +1,16 @@
 // Where shapes are on the canvas. `Layout` derives every shape's world transform from its parent chain, once per doc
 // version, and keeps a uniform grid over world bounds: which shapes the viewport can see, and which ones lie under the
 // pointer, without looking at every shape.
-import { buildTree, type Doc, type ParentId, type Rect, type Shape, type ShapeId, type Tree, type World } from "./model";
+import { boxesOf, connectorPath, distanceTo, type BoxAt, type ConnectorPath } from "./connector";
+import { buildTree, isConnector, type BoxShape, type Doc, type ParentId, type Rect, type Shape, type ShapeId, type Tree, type World } from "./model";
 import type { Handle } from "./tools";
 import { IDENTITY, apply, boxBounds, invert, isTranslation, localMatrix, multiply, sameMat, type Mat, type Pt } from "./transform";
 
 export const CELL = 256;
+/** How near a line a press must be to select it, in canvas units: at least this, or twice the caller's tolerance. */
+export const LINE_SLOP = 4;
+/** How far a hexagon's left and right points reach in, as a share of half its width. */
+export const HEX_INSET = 0.5;
 /** A shape this many cells big lives in one list checked on every query instead of in thousands of cells. */
 const MAX_CELLS = 256;
 
@@ -60,10 +65,15 @@ export class GridIndex {
   }
 }
 
-/** A shape and the transform it is drawn with. */
-export interface Placed { shape: Shape; m: Mat }
+/** A shape and the transform it is drawn with. A connector has no transform of its own (`m` is the identity): it has the line it runs along, or null when it cannot be drawn. */
+export type Placed = { shape: BoxShape; m: Mat } | { shape: Extract<Shape, { kind: "connector" }>; m: Mat; path: ConnectorPath | null };
+/** The canvas box around a shape drawn away from the doc. */
+export const placedBounds = (p: Placed): Rect | undefined => (isConnector(p.shape) ? (p as Extract<Placed, { path: unknown }>).path?.bounds : boxBounds(p.m, p.shape.w, p.shape.h));
 
-const moves = (a: Shape, b: Shape) => a.x !== b.x || a.y !== b.y || a.w !== b.w || a.h !== b.h || a.rot !== b.rot;
+const moves = (a: Shape, b: Shape) => isConnector(a) || isConnector(b) ? a.kind !== b.kind : a.x !== b.x || a.y !== b.y || a.w !== b.w || a.h !== b.h || a.rot !== b.rot;
+const sameRect = (a: Rect | undefined, b: Rect) => !!a && a.x === b.x && a.y === b.y && a.w === b.w && a.h === b.h;
+/** The field a connector's label is typed in, centred on the middle of its line. */
+const LABEL = { w: 160, h: 28 };
 
 /**
  * Every shape's world transform and world bounds for one version of the doc. `update` moves it to the next version and
@@ -73,9 +83,11 @@ export class Layout implements World {
   readonly index = new GridIndex();
   private world = new Map<ShapeId, Mat>();
   private box = new Map<ShapeId, Rect>();
+  private lines = new Map<ShapeId, ConnectorPath>();
 
   constructor(public doc: Doc = new Map(), public tree: Tree = buildTree(doc)) {
     for (const id of tree.children.get("root") ?? []) this.place(id, IDENTITY, true);
+    this.route();
   }
 
   transform(id: ShapeId): Mat | undefined { return this.world.get(id); }
@@ -86,9 +98,32 @@ export class Layout implements World {
   /** The shape's box before its own rotation, in canvas coordinates: what resizing and the text field work on. */
   rectOf(id: ShapeId): Rect | undefined {
     const s = this.doc.get(id);
-    if (!s) return undefined;
+    if (!s || isConnector(s)) return undefined;
     const at = apply(this.space(this.tree.parents.get(id) ?? "root"), s);
     return { x: at.x, y: at.y, w: s.w, h: s.h };
+  }
+
+  /** A connector's line in canvas coordinates, or undefined when it cannot be drawn (an end's shape is missing). */
+  path(id: ShapeId): ConnectorPath | undefined { return this.lines.get(id); }
+  /** Where a shape's text is typed: its box, or for a connector a field centred on its label. */
+  textRect(id: ShapeId): Rect | undefined {
+    const line = this.lines.get(id);
+    return line ? { x: line.mid.x - LABEL.w / 2, y: line.mid.y - LABEL.h / 2, ...LABEL } : this.rectOf(id);
+  }
+  readonly boxAt: BoxAt = (id) => boxesOf(this.doc, (i) => this.world.get(i))(id);
+
+  /**
+   * Every connector's line, from the boxes as they are now. All of them each time: a line depends on two shapes and on
+   * every frame above them, and working it out is a few additions, so tracking which ones moved would cost more than it saves.
+   */
+  private route(): void {
+    for (const [id, s] of this.doc) {
+      if (!isConnector(s)) continue;
+      const line = connectorPath(s, this.boxAt, this.space(this.tree.parents.get(id) ?? "root"));
+      if (!line) { this.lines.delete(id); this.box.delete(id); this.index.delete(id); continue; }
+      this.lines.set(id, line);
+      if (!sameRect(this.box.get(id), line.bounds)) { this.box.set(id, line.bounds); this.index.set(id, line.bounds); }
+    }
   }
 
   /**
@@ -98,7 +133,7 @@ export class Layout implements World {
   update(doc: Doc): void {
     const before = this.doc, was = this.tree, tree = buildTree(doc);
     this.doc = doc; this.tree = tree;
-    for (const id of before.keys()) if (!doc.has(id)) { this.world.delete(id); this.box.delete(id); this.index.delete(id); }
+    for (const id of before.keys()) if (!doc.has(id)) { this.world.delete(id); this.box.delete(id); this.index.delete(id); this.lines.delete(id); }
     const dirty: ShapeId[] = [];
     for (const [id, s] of doc) {
       const old = before.get(id);
@@ -106,10 +141,15 @@ export class Layout implements World {
     }
     dirty.sort((a, b) => tree.rank.get(a)! - tree.rank.get(b)!);
     for (const id of dirty) this.place(id, this.space(tree.parents.get(id)!), false);
+    this.route();
   }
 
   private place(id: ShapeId, space: Mat, all: boolean): void {
-    const s = this.doc.get(id)!, m = multiply(space, localMatrix(s)), old = this.world.get(id);
+    const s = this.doc.get(id)!;
+    // A connector has no box of its own: `route` draws it once the boxes are placed. One that was a box before (a teammate rewrote the entry) leaves its place.
+    if (isConnector(s)) { this.world.delete(id); return; }
+    const m = multiply(space, localMatrix(s)), old = this.world.get(id);
+    this.lines.delete(id);
     this.world.set(id, m);
     const b = boxBounds(m, s.w, s.h);
     this.box.set(id, b);
@@ -118,40 +158,88 @@ export class Layout implements World {
     for (const c of this.tree.children.get(id) ?? []) this.place(c, m, all);
   }
 
-  /** Where shapes would be drawn if `changes` were applied: the changed shapes and everything they hold. */
+  /**
+   * Where shapes would be drawn if `changes` were applied: the changed shapes, everything they hold, and every connector
+   * whose line that moves (its own ends changed, a shape it joins moved, or the frame it sits in did).
+   */
   preview(changes: ReadonlyMap<ShapeId, Shape>): Map<ShapeId, Placed> {
     const out = new Map<ShapeId, Placed>();
     const place = (id: ShapeId, space: Mat) => {
-      const shape = changes.get(id) ?? this.doc.get(id)!, m = multiply(space, localMatrix(shape));
+      const shape = changes.get(id) ?? this.doc.get(id)!;
+      if (isConnector(shape)) return;
+      const m = multiply(space, localMatrix(shape));
       out.set(id, { shape, m });
       for (const c of this.tree.children.get(id) ?? []) place(c, m);
     };
     const roots = [...changes.keys()].filter((id) => this.doc.has(id)).sort((a, b) => this.tree.rank.get(a)! - this.tree.rank.get(b)!);
     for (const id of roots) if (!out.has(id)) place(id, this.space(this.tree.parents.get(id)!));
+    if (!roots.length) return out;
+    const boxAt: BoxAt = (id) => { const p = out.get(id); return p && !isConnector(p.shape) ? { shape: p.shape, m: p.m } : this.boxAt(id); };
+    const touched = (e: ParentId | undefined) => e !== undefined && e !== "root" && out.has(e);
+    for (const [id, was] of this.doc) {
+      const shape = changes.get(id) ?? was;
+      if (!isConnector(shape)) continue;
+      const parent = this.tree.parents.get(id) ?? "root";
+      const ends = [shape.from, shape.to].map((e) => ("shape" in e ? e.shape : undefined));
+      if (!changes.has(id) && !touched(parent) && !ends.some(touched)) continue;
+      const space = parent === "root" ? IDENTITY : out.get(parent)?.m ?? this.space(parent);
+      out.set(id, { shape, m: IDENTITY, path: connectorPath(shape, boxAt, space) });
+    }
     return out;
   }
 }
 
 /** Whether a world point is on the shape drawn with `m`, with `slop` world units of tolerance for thin things. */
-export function contains(s: Shape, m: Mat, px: number, py: number, slop = 0): boolean {
+export function contains(s: BoxShape, m: Mat, px: number, py: number, slop = 0): boolean {
   const { x, y }: Pt = isTranslation(m) ? { x: px - m[4], y: py - m[5] } : apply(invert(m), { x: px, y: py });
-  if (s.kind === "ellipse") {
-    const rx = s.w / 2 + slop, ry = s.h / 2 + slop;
-    if (rx <= 0 || ry <= 0) return false;
-    const dx = (x - s.w / 2) / rx, dy = (y - s.h / 2) / ry;
-    return dx * dx + dy * dy <= 1;
+  if (x < -slop || x > s.w + slop || y < -slop || y > s.h + slop) return false;
+  // Each outline as drawn (render.ts `outlineOf`), in the box's own space, with the centre as origin: u, v run from -1 to 1 across the box grown by `slop`.
+  const rx = s.w / 2 + slop, ry = s.h / 2 + slop;
+  if (rx <= 0 || ry <= 0) return s.kind !== "ellipse";
+  const u = Math.abs(x - s.w / 2) / rx, v = Math.abs(y - s.h / 2) / ry;
+  if (s.kind === "ellipse") return u * u + v * v <= 1;
+  if (s.kind === "diamond") return u + v <= 1;
+  if (s.kind === "hexagon") return u <= 1 - HEX_INSET * v;
+  if (s.kind === "pill") {
+    // A stadium: the box with its short sides rounded into half circles.
+    const r = Math.min(rx, ry), cx = Math.max(0, Math.abs(x - s.w / 2) - (rx - r)), cy = Math.max(0, Math.abs(y - s.h / 2) - (ry - r));
+    return cx * cx + cy * cy <= r * r;
   }
-  return x >= -slop && x <= s.w + slop && y >= -slop && y <= s.h + slop;
+  return true;
 }
 
 /** The topmost shape under a point, by paint rank. */
 export function hitTest(layout: Layout, px: number, py: number, slop = 0): ShapeId | null {
   let best: ShapeId | null = null, top = -1;
   for (const id of layout.index.query({ x: px - slop, y: py - slop, w: slop * 2, h: slop * 2 })) {
-    const s = layout.doc.get(id), m = layout.transform(id), r = layout.tree.rank.get(id) ?? -1;
-    if (s && m && r > top && contains(s, m, px, py, slop)) { best = id; top = r; }
+    const s = layout.doc.get(id), r = layout.tree.rank.get(id) ?? -1;
+    if (!s || r <= top) continue;
+    if (isConnector(s)) {
+      // A line is thin, so it is hit within a few pixels of it however little `slop` the caller gave.
+      const line = layout.path(id);
+      if (line && distanceTo(line.points, { x: px, y: py }) <= Math.max(slop * 2, LINE_SLOP)) { best = id; top = r; }
+      continue;
+    }
+    const m = layout.transform(id);
+    if (m && contains(s, m, px, py, slop)) { best = id; top = r; }
   }
   return best;
+}
+
+/** The topmost box shape under a point that a connector's end can sit on: not a connector, and not a frame (a press inside a frame means its ground, not the frame). */
+export function boxAtPoint(layout: Layout, px: number, py: number, skip: ShapeId | null = null): ShapeId | null {
+  let best: ShapeId | null = null, top = -1;
+  for (const id of layout.index.query({ x: px, y: py, w: 0, h: 0 })) {
+    const s = layout.doc.get(id), m = layout.transform(id), r = layout.tree.rank.get(id) ?? -1;
+    if (s && m && id !== skip && !isConnector(s) && s.kind !== "frame" && r > top && contains(s, m, px, py)) { best = id; top = r; }
+  }
+  return best;
+}
+
+/** Which end of a connector's line is under a point, for dragging it somewhere else. */
+export function endAt(line: ConnectorPath, px: number, py: number, slop: number): "from" | "to" | null {
+  const near = (p: Pt) => Math.abs(px - p.x) <= slop && Math.abs(py - p.y) <= slop;
+  return near(line.to.p) ? "to" : near(line.from.p) ? "from" : null;
 }
 
 /** The eight resize handles of a box: corners and edge midpoints. */

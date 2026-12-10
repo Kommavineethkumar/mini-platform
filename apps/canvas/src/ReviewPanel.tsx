@@ -4,16 +4,16 @@
 import type { ComponentChildren } from "preact";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { isCollabPermissionError } from "@mini/sdk";
-import { Button, ErrorNote, IconButton, Pill, Spinner } from "@mini/kit";
+import { Button, ErrorNote, IconButton, Pill, Segmented, Spinner } from "@mini/kit";
 import { MAX_COMMENT, newThread, noteId, textProblem, type Author, type ThreadView } from "./feedback";
-import { FILLS, type Doc, type DocOp, type Fill, type Shape, type ShapeId } from "./model";
+import { FILLS, isBox, isConnector, type Connector, type Doc, type DocOp, type Fill, type Head, type Route, type Shape, type ShapeId } from "./model";
 import type { FeedbackRoom } from "./panelHooks";
 import type { Change, Compare, Piece } from "./nextVersion";
 import { FILL_TOKENS } from "./render";
 import type { Draft } from "./useVersions";
 import {
   FILL_LABEL, KIND_LABEL, NUMBER_FIELDS, fieldValue, isFill, numberPatch, patchOps, shapeName, shared, textPatch,
-  type NumberField,
+  type NumberField, type ShapePatch,
 } from "./review";
 
 const explain = (e: unknown): string => (e instanceof Error ? e.message : String(e));
@@ -51,7 +51,8 @@ export function ReviewPanel(p: ReviewPanelProps) {
   const [, redrawDrafts] = useState(0);
   const draftKey = JSON.stringify([p.frame, oneId]);
   useEffect(() => setProblem(null), [p.selection.join(",")]);
-  const write = (patch: Partial<Shape>) => { setProblem(null); p.onWrite(patchOps(p.doc, p.selection, patch)); };
+  const boxes = shapes.filter(isBox);
+  const write = (patch: ShapePatch) => { setProblem(null); p.onWrite(patchOps(p.doc, p.selection, patch)); };
   const title = one ? shapeName(one) : shapes.length ? `${shapes.length} shapes` : "Inspect";
 
   return (
@@ -64,13 +65,14 @@ export function ReviewPanel(p: ReviewPanelProps) {
       <div class="chat-log review-body">
         {!shapes.length && <p class="chat-note">Select a shape to edit it here and see the comments pinned to it.</p>}
         {p.readOnly && shapes.length > 0 && <p class="chat-note" role="note">You can look but not edit: your access to this canvas is view only.</p>}
-        {one && one.kind === "text" && (
-          <Section title="Text">
+        {one && one.kind !== "frame" && (
+          <Section title={one.kind === "text" ? "Text" : "Label"}>
             <TextEdit key={`${oneId}:${one.text ?? ""}`} value={one.text ?? ""} disabled={p.readOnly}
               onCommit={(t) => { const r = textPatch(t); if ("problem" in r) setProblem(r.problem); else write(r.patch); }} />
           </Section>
         )}
-        {one && oneId && (
+        {one && isConnector(one) && <LineEdit line={one} disabled={p.readOnly} onWrite={write} />}
+        {one && oneId && isBox(one) && (
           <Section title="Position and size">
             <div class="review-grid">
               {NUMBER_FIELDS.map(({ field, label, unit }) => (
@@ -83,7 +85,7 @@ export function ReviewPanel(p: ReviewPanelProps) {
         )}
         {shapes.length > 0 && (
           <Section title="Colours">
-            <FillPick label="Fill" value={shared(shapes, "fill")} disabled={p.readOnly} onPick={(fill) => write({ fill })} />
+            {boxes.length > 0 && <FillPick label="Fill" value={shared(boxes, "fill")} disabled={p.readOnly} onPick={(fill) => write({ fill })} />}
             <FillPick label="Outline" value={shared(shapes, "stroke")} disabled={p.readOnly} onPick={(stroke) => write({ stroke })} />
           </Section>
         )}
@@ -157,6 +159,21 @@ function TextEdit(p: { value: string; disabled: boolean; onCommit(text: string):
           else if (now !== p.value) p.onCommit(now);
         }} />
     </label>
+  );
+}
+
+const ROUTES: { value: Route; label: string }[] = [{ value: "elbow", label: "Elbow" }, { value: "straight", label: "Straight" }];
+const HEADS: { value: Head; label: string }[] = [{ value: "none", label: "None" }, { value: "arrow", label: "Arrow" }];
+
+/** A connector's own settings: how its line runs, and what each end is drawn with. */
+function LineEdit(p: { line: Connector; disabled: boolean; onWrite(patch: ShapePatch): void }) {
+  const set = (patch: ShapePatch) => { if (!p.disabled) p.onWrite(patch); };
+  return (
+    <Section title="Line">
+      <Segmented label="Route" items={ROUTES} value={p.line.route} onChange={(route) => set({ route })} />
+      <Segmented label="Start" items={HEADS} value={p.line.fromHead} onChange={(fromHead) => set({ fromHead })} />
+      <Segmented label="End" items={HEADS} value={p.line.toHead} onChange={(toHead) => set({ toHead })} />
+    </Section>
   );
 }
 

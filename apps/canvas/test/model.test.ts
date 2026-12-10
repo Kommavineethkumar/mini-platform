@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { between, validPos } from "../src/fractional";
 import {
   applyOp, buildTree, emptyHistory, moveOps, record, removeOps, reorder, stepHistory, transact, validShape, withContents,
-  type Doc, type DocOp, type Shape, type ShapeId,
+  type BoxShape as Shape, type Doc, type DocOp, type ShapeId,
 } from "../src/model";
 import { Layout, hitTest } from "../src/spatial";
 
@@ -31,8 +31,8 @@ describe("applyOp", () => {
     expect(d1.get("a:1")).toEqual(shape());
     expect(applyOp(d1, { op: "create", id: "a:1", shape: shape({ x: 9 }) })).toBe(d1);
     const d2 = applyOp(d1, { op: "update", id: "a:1", patch: { x: 5 } });
-    expect(d2.get("a:1")!.x).toBe(5);
-    expect(d1.get("a:1")!.x).toBe(0); // pure
+    expect((d2.get("a:1") as Shape).x).toBe(5);
+    expect((d1.get("a:1") as Shape).x).toBe(0); // pure
     expect(applyOp(d2, { op: "update", id: "a:2", patch: { x: 5 } })).toBe(d2);
     const d3 = applyOp(d2, { op: "delete", id: "a:1" });
     expect(d3.has("a:1")).toBe(false);
@@ -93,12 +93,12 @@ describe("undo and redo", () => {
   it("folds the parts of one drag into one step", () => {
     let doc: Doc = docOf([["a:1", shape()]]), h = emptyHistory();
     for (const [i, dx] of [10, 20, 5].entries()) {
-      const r = transact(doc, [{ op: "update", id: "a:1", patch: { x: doc.get("a:1")!.x + dx } }]);
+      const r = transact(doc, [{ op: "update", id: "a:1", patch: { x: (doc.get("a:1") as Shape).x + dx } }]);
       doc = r.doc; h = record(h, r.inverse, i > 0);
     }
-    expect(doc.get("a:1")!.x).toBe(35);
+    expect((doc.get("a:1") as Shape).x).toBe(35);
     expect(h.undo).toHaveLength(1);
-    expect(stepHistory(h, doc, "undo")!.doc.get("a:1")!.x).toBe(0);
+    expect((stepHistory(h, doc, "undo")!.doc.get("a:1") as Shape).x).toBe(0);
   });
 });
 
@@ -143,7 +143,7 @@ describe("tree and z-order", () => {
     ]);
     const t = buildTree(doc);
     expect(withContents(t, ["a:1"])).toEqual(["a:1", "a:2"]);
-    expect(removeOps(t, ["a:1"]).map((o) => o.id)).toEqual(["a:2", "a:1"]);
+    expect(removeOps(doc, t, ["a:1"]).map((o) => o.id)).toEqual(["a:2", "a:1"]);
     // A drop writes the new parent and the position in its space together.
     const drop = moveOps(new Layout(doc), ["a:3"], -260, -260, true);
     expect(drop).toEqual([{ op: "update", id: "a:3", patch: { parent: { id: "a:1", pos: expect.any(String) }, x: 40, y: 40 } }]);
