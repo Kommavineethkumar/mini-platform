@@ -37,9 +37,16 @@ const settle = async () => { for (let i = 0; i < 4; i++) await act(async () => {
 const dialog = () => document.querySelector('[role="dialog"]');
 const folderInput = () => {
   const label = [...document.querySelectorAll("label")].find((l) => l.textContent?.includes("Folder"));
-  return document.getElementById(label!.htmlFor) as HTMLInputElement;
+  const input = label ? document.getElementById(label.htmlFor) : null;
+  if (!(input instanceof HTMLInputElement)) throw new Error("Missing field: Folder");
+  return input;
 };
 const button = (text: string) => [...document.querySelectorAll("button")].find((b) => b.textContent?.trim() === text);
+const press = async (text: string) => {
+  const b = button(text);
+  expect(b).toBeTruthy();
+  await act(async () => { b?.click(); });
+};
 async function open(params: Record<string, unknown> | undefined, toast = vi.fn()) {
   await refreshContexts();
   await act(() => { render(h(Workspaces, { toast, navigate: () => {}, openApp: () => {}, params } as never), root); });
@@ -69,7 +76,7 @@ describe("Settings › Workspaces, opened by Choose folder", () => {
   it("saves the folder with the workspace's own update and says so", async () => {
     const toast = await open({ section: "workspaces", edit: "local:ws_2", focus: "folder", n: 1 });
     await act(() => { const i = folderInput(); i.value = "~/harbour"; i.dispatchEvent(new Event("input", { bubbles: true })); });
-    await act(async () => { button("Save")!.click(); });
+    await press("Save");
     await settle();
     expect(api.updateLocalWorkspace).toHaveBeenCalledWith("local:ws_2", { name: "Ferry notes", folder: "~/harbour" });
     expect(toast).toHaveBeenCalledWith("Folder set for Ferry notes");
@@ -78,7 +85,7 @@ describe("Settings › Workspaces, opened by Choose folder", () => {
 
   it("keeps a closed dialog closed, and opens nothing for an unknown or team workspace", async () => {
     await open({ section: "workspaces", edit: "local:ws_2", focus: "folder", n: 1 });
-    await act(() => { button("Cancel")!.click(); });
+    await press("Cancel");
     await settle();
     expect(dialog()).toBeNull();
     render(null, root);

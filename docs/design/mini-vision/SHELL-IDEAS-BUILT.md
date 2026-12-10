@@ -2749,3 +2749,39 @@ Same switch (`labs.baton`), still off by default; the Agent may do nothing new, 
   developer/manifest.md (the field's row). Tests: sdk/js/test/swipes.test.ts (the rule, the watch, the app's claim, a real
   SDK, the field and the build check), ui/shell/src/frame/computerOnly.ui.test.ts, frame/frameSwipes.ui.test.ts (with a real
   SDK frame), state/phoneShell.test.ts, state/bridgeMsg.test.ts, frame/bridgeTypes.test.ts.
+
+## No folder yet in Files (flow APP-FILES-07, `browse.html#flow=APP-FILES-07`; CONTRACT § 3.12, the no-folder reason)
+- What: Files opened in a workspace with no folder used to show the host's raw message in an error banner over an empty tree
+  (browse.md: Missing). It now shows an empty state that says why in one plain sentence, read from the host's refusal
+  (`forbidden`, `detail.reason: "no_workspace_folder"`, as the host gives it, wrapped by a worker action in `detail.detail`, or
+  the host's unchanged message from an older host). Three cases read differently: a local workspace that never had a folder
+  ("This workspace doesn't have a folder yet, so Files has nothing to show."), one whose folder Files listed before and that is
+  now gone ("The folder this workspace used was moved, renamed or removed, so Files can't find it."; Files remembers per
+  workspace in its own `storage.kv`, key `files.folderSeen`, that it once listed the folder), and a team workspace, which has
+  no folder on this device (`detail.unboundWorkspace`, or a workspace id that is not `local:`): it says that only the person
+  can give a folder to a workspace of their own, in Settings › Workspaces, and shows no button rather than a dead one. The
+  first two offer **Choose folder**, which uses the existing folder pick: Settings › Workspaces, now opened straight on that
+  workspace's dialog ("Choose a folder for <name>") with focus on the folder field. While the state shows, Files looks again
+  every 3 s while its view is on screen (`mini.activeInterval`, which also runs when the view comes back), and when the window
+  gets focus, so once a folder is saved the tree loads without a reload, the first file previews as on open, and a toast says
+  "Files is showing this workspace's folder". Nothing of the empty tree (filter, New file, checkpoints) is offered meanwhile.
+  Opening a file by path in such a workspace shows the same state. Other errors show as before.
+- Access: kit `EmptyPanel` (tokens only, no new CSS) as a `region` named by its level-2 heading; focus lands on Choose folder;
+  `announce` speaks the same title and sentence that are shown, and the button's name is its visible label.
+- Shipped on by default, no Labs entry: it is a core flow, needs nothing from the Rust host (the reason is already in
+  `mini-caps/src/roots.rs`), sends nothing off the device (the one stored value is a yes on this device), adds no action or
+  capability, and gives the agent nothing new. Choose folder only opens Settings; the person types and saves the folder there.
+- Code: apps/files/src/noFolder.ts (pure: `noFolderReason`, `noFolderView`, `isTeamWorkspace`, `chooseFolderTarget`),
+  apps/files/src/App.tsx (detection in `loadFolder`/`openFile`, the retry effect, the empty state);
+  ui/shell/src/pages/settings/workspacesLogic.ts (`folderPickFrom`: params `{section: "workspaces", edit, focus: "folder", n}`,
+  `n` makes each press a new opening) and pages/settings/Workspaces.tsx (opens the dialog once per press, focuses the folder
+  field, Enter saves, toast "Folder set for <name>"; unknown or team ids open nothing).
+- Tests: apps/files/test/no-folder.test.ts (reading the reason in its three shapes, other refusals ignored, the three cases
+  each one sentence and different), apps/files/test/no-folder.ui.test.tsx (never, gone, gone while open, team with no button,
+  focus and spoken text, Choose folder's target, the tree loading on the next look, a file opened by path, other errors
+  unchanged), ui/shell/src/pages/tests/workspaceFolderPick.ui.test.ts (`folderPickFrom`, the dialog on the folder field, saving,
+  a closed dialog staying closed, a team id opening nothing).
+- Left: the mock's step 3 is a native folder chooser ("~/harbour selected"); Mini has none, so the folder is typed as a path in
+  the existing dialog. A team workspace cannot have a folder on this device at all (the host binds folders only for local
+  workspaces), so that case can only say so. A folder chosen in another window is found on the next look (up to 3 s), not at
+  once: the shell sends apps no event when a workspace's folder changes. Not yet looked at in a running Mini.

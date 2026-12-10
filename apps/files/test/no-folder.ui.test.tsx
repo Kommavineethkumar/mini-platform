@@ -84,9 +84,12 @@ describe("Files with no folder", () => {
   it("Choose folder opens the folder pick in Settings › Workspaces for this workspace", async () => {
     apiMocks.list.mockRejectedValue(NO_FOLDER);
     await mount();
-    await act(() => { chooseButton()!.click(); });
+    const button = chooseButton();
+    expect(button).toBeTruthy();
+    await act(() => { button?.click(); });
     expect(sdk.openView).toHaveBeenCalledTimes(1);
-    expect(sdk.openView.mock.calls[0]![0]).toMatchObject({ app: "core", view: "settings", params: { section: "workspaces", edit: "local:ws_1", focus: "folder" } });
+    expect(sdk.openView).toHaveBeenCalledWith(expect.objectContaining({ app: "core", view: "settings" }));
+    expect(sdk.openView.mock.calls[0]?.[0]).toMatchObject({ app: "core", view: "settings", params: { section: "workspaces", edit: "local:ws_1", focus: "folder" } });
   });
 
   it("loads the tree without a reload once a folder is chosen", async () => {
@@ -95,7 +98,7 @@ describe("Files with no folder", () => {
     expect(sdk.tick).toBeTypeOf("function");
     const calls = apiMocks.list.mock.calls.length;
     // Still no folder: the state stays, nothing else changes.
-    await act(async () => { sdk.tick!(); });
+    await act(async () => { sdk.tick?.(); });
     await settle();
     expect(apiMocks.list.mock.calls.length).toBe(calls + 1);
     expect(panel()?.dataset.noFolder).toBe("never");
@@ -126,8 +129,9 @@ describe("Files with no folder", () => {
     apiMocks.list.mockResolvedValueOnce({ path: "", entries: [entry("README.md")] }).mockRejectedValue(NO_FOLDER);
     await mount();
     expect(host.textContent).toContain("README.md");
-    const crumb = [...host.querySelectorAll("button")].find((b) => b.textContent === "Workspace")!;
-    await act(async () => { crumb.click(); });
+    const crumb = [...host.querySelectorAll("button")].find((b) => b.textContent === "Workspace");
+    expect(crumb).toBeTruthy();
+    await act(async () => { crumb?.click(); });
     await settle();
     expect(panel()?.dataset.noFolder).toBe("gone");
   });
