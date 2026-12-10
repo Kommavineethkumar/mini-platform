@@ -3105,7 +3105,11 @@ impl Native {
             // `set_visible` makes the window key; a non-activating one does so without bringing Mini or its other
             // windows forward, and hiding it leaves the app the person came from frontmost.
             p.window.set_visible(true);
-            if !p.non_activating {
+            #[cfg(target_os = "macos")]
+            let keyed = p.non_activating && crate::macos::is_key_window(&p.window);
+            #[cfg(not(target_os = "macos"))]
+            let keyed = false;
+            if !keyed {
                 focus_os_window(&p.window);
             }
             let _ = p.view.focus();
@@ -3230,16 +3234,6 @@ impl Native {
     /// The Dock badge for the latest glance model.
     pub fn glance_badge(&self) -> Option<String> {
         self.glance.badge()
-    }
-
-    /// Start a native drag of `paths` (checked by the caller) from window `win`. False when it did not start: not macOS,
-    /// no such window, or no mouse button down.
-    #[cfg_attr(not(target_os = "macos"), allow(unused_variables))]
-    pub fn begin_file_drag(&self, win: &str, paths: &[std::path::PathBuf]) -> bool {
-        #[cfg(target_os = "macos")]
-        return self.windows.get(win).is_some_and(|w| crate::macos::begin_file_drag(&w.window, paths));
-        #[cfg(not(target_os = "macos"))]
-        false
     }
 
     pub fn clear_clipboard(&mut self) {

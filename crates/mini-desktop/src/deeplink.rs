@@ -3,17 +3,17 @@
 //!
 //! A link is untrusted input: any app on the computer, and any web page, can fire one. [`parse`] therefore accepts
 //! only a short allow-list of navigation routes and nothing else. A link only ever moves the person somewhere in Mini
-//! (the main window, a Settings section, an app's main view); it carries no arguments, so it cannot start, change or
+//! (the main window or a Settings section); it carries no arguments, so it cannot start, change or
 //! delete anything. Anything with a query, fragment, port, credentials, a nested or unknown path is dropped.
 //!
 //! * `mini://open` (or `mini://`): bring Mini forward.
 //! * `mini://settings` and `mini://settings/<section>`: Settings, at one of [`SETTINGS_SECTIONS`].
-//! * `mini://app/<appId>`: an app's main view (the shell ignores an id it does not know).
+//!
+//! There is deliberately no route to an app's view: opening one can start that app's runtime, which a link from outside
+//! must not do.
 
 /// The longest link looked at.
 pub const MAX_LINK: usize = 256;
-/// The longest app id a link may name (the same shape `ipc` accepts for an app id).
-pub const MAX_APP_ID: usize = 128;
 
 /// The Settings sections a link may open (the shell's own list, `ui/shell/src/pages/settings/index.tsx`).
 pub const SETTINGS_SECTIONS: &[&str] = &[
@@ -28,8 +28,6 @@ pub enum DeepLink {
     Open,
     /// Settings, optionally at a section.
     Settings(Option<&'static str>),
-    /// An app's main view.
-    App(String),
 }
 
 /// The route for `raw`, or `None` when it is not a link this build accepts. The text is checked as it is (no URL
@@ -57,14 +55,8 @@ pub fn parse(raw: &str) -> Option<DeepLink> {
         ("open", None) => Some(DeepLink::Open),
         ("settings", None) => Some(DeepLink::Settings(None)),
         ("settings", Some(section)) => SETTINGS_SECTIONS.iter().find(|s| **s == section.to_ascii_lowercase()).map(|s| DeepLink::Settings(Some(s))),
-        ("app", Some(id)) if is_app_id(id) => Some(DeepLink::App(id.to_string())),
         _ => None,
     }
-}
-
-/// An app id as `ipc` takes it: letters, digits, `.`, `_`, `-`, starting with a letter or digit.
-fn is_app_id(s: &str) -> bool {
-    (1..=MAX_APP_ID).contains(&s.len()) && s.as_bytes()[0].is_ascii_alphanumeric() && s.bytes().all(|c| c.is_ascii_alphanumeric() || matches!(c, b'.' | b'_' | b'-'))
 }
 
 impl DeepLink {
@@ -75,7 +67,6 @@ impl DeepLink {
             DeepLink::Open => None,
             DeepLink::Settings(None) => Some(json!({ "appId": "core", "viewId": "settings", "slot": "pane" })),
             DeepLink::Settings(Some(section)) => Some(json!({ "appId": "core", "viewId": "settings", "slot": "pane", "params": { "section": section } })),
-            DeepLink::App(id) => Some(json!({ "appId": id, "viewId": "main", "slot": "pane" })),
         }
     }
 }
@@ -92,12 +83,11 @@ mod tests {
         assert_eq!(parse("mini://settings"), Some(DeepLink::Settings(None)));
         assert_eq!(parse("mini://settings/running"), Some(DeepLink::Settings(Some("running"))));
         assert_eq!(parse("mini://settings/Diagnostics/"), Some(DeepLink::Settings(Some("diagnostics"))));
-        assert_eq!(parse("mini://app/dev.mini.files"), Some(DeepLink::App("dev.mini.files".into())));
+        assert_eq!(parse("mini://app/dev.mini.files"), None);
     }
 
     #[test]
     fn anything_else_is_dropped() {
-        let long_id = format!("mini://app/{}", "a".repeat(MAX_APP_ID + 1));
         let long = format!("mini://open/{}", "a".repeat(MAX_LINK));
         for bad in [
             "",
@@ -128,7 +118,6 @@ mod tests {
             "mini://open/extra",
             "mini://open\n",
             " mini://open",
-            &long_id,
             &long,
         ] {
             assert_eq!(parse(bad), None, "{bad:?}");
@@ -140,8 +129,6 @@ mod tests {
         assert_eq!(DeepLink::Open.view_open(), None);
         let v = DeepLink::Settings(Some("about")).view_open().unwrap();
         assert_eq!(v["params"]["section"], "about");
-        let v = DeepLink::App("x.y".into()).view_open().unwrap();
-        assert_eq!((v["appId"].as_str(), v["viewId"].as_str()), (Some("x.y"), Some("main")));
     }
 
     #[test]

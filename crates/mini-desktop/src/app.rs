@@ -39,6 +39,28 @@ const RUNTIME_STOP_WAIT: Duration = Duration::from_secs(1);
 const QUIT_DEADLINE: Duration = Duration::from_secs(10);
 /// A `mini://` link that arrives this soon after launch (it may be the one that launched Mini) waits for the shell to load.
 const STARTUP_LINK_GRACE: Duration = Duration::from_secs(4);
+/// The most links held back during the startup grace.
+const STARTUP_LINKS_MAX: usize = 4;
+
+/// The links waiting out the startup grace: bounded, without repeats.
+#[derive(Clone, Default)]
+struct StartupLinks(Arc<Mutex<Vec<crate::deeplink::DeepLink>>>);
+
+impl StartupLinks {
+    /// Hold `link`; false when it is already held or the room is full.
+    fn try_hold(&self, link: &crate::deeplink::DeepLink) -> bool {
+        let mut held = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        if held.len() >= STARTUP_LINKS_MAX || held.contains(link) {
+            return false;
+        }
+        held.push(link.clone());
+        true
+    }
+
+    fn release(&self, link: &crate::deeplink::DeepLink) {
+        self.0.lock().unwrap_or_else(|e| e.into_inner()).retain(|l| l != link);
+    }
+}
 /// How often the host is asked, with no event, whether apps that own pages are still allowed to. A fallback: the janitor
 /// checks at once after `apps.changed`, a revoked grant or a policy change (`cap::janitor_wakes`), and a page of such an
 /// app can do nothing through the host meanwhile anyway.
@@ -430,6 +452,7 @@ fn new_rehearsal_host() -> anyhow::Result<(tempfile::TempDir, HostBuilder)> {
 fn run_inner(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnce(Ready), desktop_services: bool) -> anyhow::Result<()> {
     // Startup milestones (debug log): window created, host up, shell URL loading, window shown.
     let started = Instant::now();
+    let startup_links = StartupLinks::default();
     let since = |what: &str| tracing::debug!(ms = started.elapsed().as_millis() as u64, "startup: {what}");
     if !crate::display_available_with(mini_host::os::Os::current(), |k| std::env::var(k).ok()) {
         anyhow::bail!(crate::NO_DISPLAY_MESSAGE);
@@ -1141,19 +1164,6 @@ fn run_inner(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnce(R
                             }
                         }
                         ShellIpc::ClipboardClear => native.clear_clipboard(),
-                        // A drag of real files out of the window, only of files in the active workspace's folder.
-                        ShellIpc::DragFiles { .. } if !desktop_services => {}
-                        ShellIpc::DragFiles { paths } => {
-                            let folder = finisher.running.as_ref().and_then(|r| r.current_workspace()).and_then(|workspace| env.workspace_folder(&mini_contract::Context { account: None, org: None, workspace, project: None }));
-                            match crate::dragout::validate(&paths, folder.as_deref()) {
-                                Ok(files) => {
-                                    if !native.begin_file_drag(&win, &files) {
-                                        tracing::debug!("a file drag did not start (no mouse button down, or not supported here)");
-                                    }
-                                }
-                                Err(why) => tracing::debug!(?why, "a file drag was refused"),
-                            }
-                        }
                         // Opening starts a link and an endpoint: off the main thread, answered by `EnvironmentOpened`.
                         // A switch that changes what the main window remembers is saved at the next tick, not only on a move.
                         ShellIpc::EnvironmentSwitch { id } => {
@@ -1380,10 +1390,16 @@ fn run_inner(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnce(R
                     if wait.is_zero() {
                         let _ = proxy.send_event(UserEvent::DeepLink(link));
                     } else {
-                        // The shell is not listening yet: say it again once it is.
+                        // The shell is not listening yet: say it again once it is. Links are untrusted, so only a few
+                        // wait at once (the rest are dropped), and a repeat of one already waiting is not queued.
+                        if !startup_links.try_hold(&link) {
+                            continue;
+                        }
+                        let held = startup_links.clone();
                         let later = Mutex::new(proxy.clone());
                         let _ = std::thread::Builder::new().name("mini-deeplink".into()).spawn(move || {
                             std::thread::sleep(wait);
+                            held.release(&link);
                             let _ = later.lock().unwrap_or_else(|e| e.into_inner()).send_event(UserEvent::DeepLink(link));
                         });
                     }

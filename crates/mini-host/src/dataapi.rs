@@ -209,7 +209,13 @@ async fn touch_id_put(State(s): State<S>, c: Caller, Json(b): Json<Value>) -> Ap
         if on != was {
             let gate = crate::biometric::installed();
             // `require_with(.., true, ..)`: the setting is not on yet when turning it on, and turning it off must ask too.
-            crate::biometric::require_with(gate.as_deref(), true, if on { "turn on Touch ID for Mini" } else { "turn off Touch ID for Mini" })?;
+            match crate::biometric::require_with(gate.as_deref(), true, if on { "turn on Touch ID for Mini" } else { "turn off Touch ID for Mini" }) {
+                Ok(()) => {}
+                // Turning it off when this computer cannot ask any more (restored settings, no fingerprints left):
+                // there is nothing left to protect, and the person must not be stuck with a setting they cannot clear.
+                Err(e) if !on && e.detail.as_ref().and_then(|d| d["reason"].as_str()) == Some("touch_id_unavailable") => {}
+                Err(e) => return Err(e),
+            }
             st.store.setting_set(crate::biometric::SETTING, &json!(on))?;
         }
         Ok(json!({}))

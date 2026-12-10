@@ -9,7 +9,7 @@ use crate::app::{MenuAction, UserEvent};
 use crate::ipc::AppMenuItem;
 use crate::window_state::{MonitorRect, TileOp};
 use objc2::rc::Retained;
-use objc2::runtime::{AnyObject, Sel};
+use objc2::runtime::{AnyObject, Bool, Sel};
 use objc2::{define_class, msg_send, sel, DefinedClass, MainThreadOnly};
 use objc2_app_kit::{
     NSApplication, NSColor, NSEvent, NSEventModifierFlags, NSFloatingWindowLevel, NSMenu, NSMenuItem, NSPasteboard, NSPasteboardTypeString, NSScreen, NSStatusWindowLevel,
@@ -365,9 +365,11 @@ fn edit_menu_model() -> Vec<Entry> {
         Entry::Sub {
             title: "Find",
             items: vec![
-                find("Find…", "f", MOD_CMD, FIND_SHOW),
+                // No key for Find… (the browser band's Mod+F) or Find Previous (the Cue sheet's Mod+Shift+G): the shell owns
+                // those chords, and a menu key equivalent would take them before the page sees them.
+                find("Find…", "", 0, FIND_SHOW),
                 find("Find Next", "g", MOD_CMD, FIND_NEXT),
-                find("Find Previous", "g", MOD_CMD | MOD_SHIFT, FIND_PREVIOUS),
+                find("Find Previous", "", 0, FIND_PREVIOUS),
                 find("Use Selection for Find", "e", MOD_CMD, FIND_USE_SELECTION),
             ],
         },
@@ -720,13 +722,13 @@ pub fn configure_floating_panel(window: &Window, corner_radius: f64) {
 pub fn configure_quick_entry_panel(window: &Window, corner_radius: f64) -> bool {
     configure_floating_panel(window, corner_radius);
     let Some(win) = ns_window(window) else { return false };
-    let responds: bool = unsafe { msg_send![win, respondsToSelector: sel!(_setPreventsActivation:)] };
-    if !responds {
+    let responds: Bool = unsafe { msg_send![win, respondsToSelector: sel!(_setPreventsActivation:)] };
+    if !responds.as_bool() {
         return false;
     }
     win.setStyleMask(win.styleMask() | NSWindowStyleMask::NonactivatingPanel);
     unsafe {
-        let _: () = msg_send![win, _setPreventsActivation: true];
+        let _: () = msg_send![win, _setPreventsActivation: Bool::YES];
     }
     true
 }
@@ -836,72 +838,6 @@ pub fn set_dock_badge(label: Option<&str>) {
     let Some(mtm) = MainThreadMarker::new() else { return };
     let tile = NSApplication::sharedApplication(mtm).dockTile();
     tile.setBadgeLabel(label.map(NSString::from_str).as_deref());
-}
-
-// ---------------------------------------------------------------- dragging files out
-
-use objc2_app_kit::NSDraggingSource;
-
-define_class!(
-    /// The source of a file drag: files are copied wherever they land.
-    #[unsafe(super(NSObject))]
-    #[thread_kind = MainThreadOnly]
-    #[name = "MiniFileDragSource"]
-    pub struct FileDragSource;
-
-    unsafe impl NSObjectProtocol for FileDragSource {}
-
-    unsafe impl NSDraggingSource for FileDragSource {
-        #[unsafe(method(draggingSession:sourceOperationMaskForDraggingContext:))]
-        fn source_operation_mask(&self, _session: &objc2_app_kit::NSDraggingSession, _context: objc2_app_kit::NSDraggingContext) -> objc2_app_kit::NSDragOperation {
-            objc2_app_kit::NSDragOperation::Copy
-        }
-    }
-);
-
-thread_local! {
-    /// The source of the drag in flight: AppKit does not promise to keep it alive, so the next drag replaces it.
-    static DRAG_SOURCE: RefCell<Option<Retained<FileDragSource>>> = const { RefCell::new(None) };
-}
-
-/// Start a native drag of the files at `paths` (already validated, see `crate::dragout`) from `window`'s content
-/// view, with the mouse event that is being handled. False when there is no mouse button down to drag with (the
-/// drag is then not started) or the main thread is not the caller.
-pub fn begin_file_drag(window: &Window, paths: &[std::path::PathBuf]) -> bool {
-    use objc2::runtime::ProtocolObject;
-    use objc2::AnyThread;
-    use objc2_app_kit::{NSDraggingItem, NSEventType, NSPasteboardWriting, NSWorkspace};
-    use objc2_foundation::{NSArray, NSURL};
-    let Some(mtm) = MainThreadMarker::new() else { return false };
-    // SAFETY: a live Tao window, used on the main thread.
-    let Some(view) = (unsafe { (window.ns_view() as *const NSView).as_ref() }) else { return false };
-    let Some(event) = NSApplication::sharedApplication(mtm).currentEvent() else { return false };
-    if !matches!(event.r#type(), NSEventType::LeftMouseDown | NSEventType::LeftMouseDragged) {
-        return false;
-    }
-    let at = view.convertPoint_fromView(event.locationInWindow(), None);
-    let workspace = NSWorkspace::sharedWorkspace();
-    let mut items = Vec::with_capacity(paths.len());
-    for path in paths {
-        let Some(text) = path.to_str() else { continue };
-        let name = NSString::from_str(text);
-        let url = NSURL::fileURLWithPath(&name);
-        let writer: &ProtocolObject<dyn NSPasteboardWriting> = ProtocolObject::from_ref(&*url);
-        let item = NSDraggingItem::initWithPasteboardWriter(NSDraggingItem::alloc(), writer);
-        let icon = workspace.iconForFile(&name);
-        // SAFETY: the contents are an NSImage, a type a dragging item accepts.
-        unsafe { item.setDraggingFrame_contents(NSRect::new(NSPoint::new(at.x - 16.0, at.y - 16.0), NSSize::new(32.0, 32.0)), Some(&icon)) };
-        items.push(item);
-    }
-    if items.is_empty() {
-        return false;
-    }
-    let source = mtm.alloc::<FileDragSource>().set_ivars(());
-    let source: Retained<FileDragSource> = unsafe { msg_send![super(source), init] };
-    let array = NSArray::from_retained_slice(&items);
-    view.beginDraggingSessionWithItems_event_source(&array, &event, ProtocolObject::from_ref(&*source));
-    DRAG_SOURCE.with(|s| *s.borrow_mut() = Some(source));
-    true
 }
 
 // ---------------------------------------------------------------- window chrome, page frames, snapshots
@@ -1772,6 +1708,10 @@ mod tests {
         let mut seen = std::collections::HashSet::new();
         for e in all.iter().filter(|e| !e.2.is_empty()) {
             assert!(seen.insert((e.2, e.3)), "duplicate shortcut for {}", e.0);
+        }
+        // Chords the shell binds itself (`shortcutsModel.ts`, `labKeys.ts`): the Edit menu must not claim them.
+        for (key, mods) in [("f", MOD_CMD), ("g", MOD_CMD | MOD_SHIFT)] {
+            assert!(!all.iter().any(|e| e.2 == key && e.3 == mods), "Edit menu claims a shell shortcut: {key}");
         }
         let find_tags: Vec<isize> = all.iter().filter(|e| e.1 == "performTextFinderAction:").map(|e| e.4).collect();
         assert_eq!(find_tags, [FIND_SHOW, FIND_NEXT, FIND_PREVIOUS, FIND_USE_SELECTION]);
