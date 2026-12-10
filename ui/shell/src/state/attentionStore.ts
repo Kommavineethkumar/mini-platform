@@ -10,7 +10,7 @@ import {
 } from "./attention";
 import { audienceContext, lockedNow } from "./audience";
 import { labAttention } from "./labSignals";
-import { entries, sidebarLoaded } from "./sidebar";
+import { entries, rowShow, sidebarLoaded } from "./sidebar";
 import { keyOf } from "./sidebarModel";
 import { focusedId, layout, pendingRequests, windowAttended } from "./store";
 import { onScreenKeys } from "./threadModel";
@@ -150,11 +150,18 @@ export function setListEngaged(on: boolean): void {
   listEngaged.value = on;
 }
 
+/**
+ * The ledger the classes are worked out from. With the Unread dot turned off (Settings, Appearance, Row details) the latch
+ * lifts nothing: a row does not move for a mark the person chose not to see, so an unseen row ranks as working or idle.
+ * The stored ledger keeps stepping either way, so the marks and their order are there when the dot is turned back on.
+ */
+const liftLedger = computed<AttentionLedger>(() => (rowShow.value.unread ? ledger.value : { ...ledger.value, unseen: {} }));
+
 /** The classes the lists were last drawn with, to hold them while the person is at the list. */
 let drawn: ReadonlyMap<string, Attention> = new Map();
 /** Each listed row's class by key. While the list is engaged a drawn row keeps its class and only new rows take a fresh one. */
 export const attentionMap = computed<ReadonlyMap<string, Attention>>(() => {
-  const fresh = lookupOf(entries.value, ledger.value, asked.value);
+  const fresh = lookupOf(entries.value, liftLedger.value, asked.value);
   drawn = listEngaged.value ? holdAttention(drawn, fresh) : fresh;
   return drawn;
 });

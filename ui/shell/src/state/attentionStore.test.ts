@@ -12,7 +12,8 @@ import { presenting } from "./audience";
 import { labAttention } from "./labSignals";
 import type { ViewItem } from "./layout";
 import { protection } from "./lock";
-import { entries, sidebarAppScope, sidebarEntries, sidebarLoaded } from "./sidebar";
+import { DEFAULT_ROW_SHOW } from "./rowFacts";
+import { entries, rowShow, sidebarAppScope, sidebarEntries, sidebarLoaded } from "./sidebar";
 import { keyOf, type SbEntry } from "./sidebarModel";
 import { apps, focusedId, layout, pendingRequests } from "./store";
 
@@ -56,10 +57,12 @@ beforeEach(() => {
   presenting.value = false;
   protection.value = null;
   labAttention.value = false;
+  rowShow.value = DEFAULT_ROW_SHOW;
   wireAttention();
 });
 afterEach(() => {
   labAttention.value = false;
+  rowShow.value = DEFAULT_ROW_SHOW;
   presenting.value = false;
   protection.value = null;
   sidebarEntries.value = [];
@@ -135,6 +138,21 @@ describe("with the lab on", () => {
     vi.advanceTimersByTime(SCAN_TICK_MS);
     expect(cls(AGENT, "c1")).toBe("unseen");
     expect(row(AGENT, "c1")?.state?.unread).toBe(true);
+  });
+
+  it("lifts nothing for the latch while the Unread dot is turned off, and keeps the latch for when it is back", () => {
+    finishBehind();
+    expect(cls(AGENT, "c1")).toBe("unseen");
+    rowShow.value = { ...DEFAULT_ROW_SHOW, unread: false };
+    expect(cls(AGENT, "c1")).toBe("idle");
+    expect(attentionLookup.value(chat("c1"))).toEqual(IDLE_ATTENTION);
+    expect(stored()?.unseen).toEqual({ [K(AGENT, "c1")]: NOW + 1000 });
+    // A latched row that is at work again ranks as working, not as unseen.
+    sidebarEntries.value = [chat("c1", { loading: true }), tab("t1")];
+    expect(cls(AGENT, "c1")).toBe("working");
+    sidebarEntries.value = [chat("c1"), tab("t1")];
+    rowShow.value = DEFAULT_ROW_SHOW;
+    expect(cls(AGENT, "c1")).toBe("unseen");
   });
 
   it("clears the mark once the row is on screen, the window is in front and the person presses, and stores that", () => {
