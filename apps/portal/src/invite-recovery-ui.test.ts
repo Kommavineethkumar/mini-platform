@@ -123,6 +123,20 @@ it("does not create an invitation from a dismissed Portal composer", async () =>
   expect(fx.saved.size).toBe(0);
 });
 
+it("uses the current Portal invitation role if Create is clicked before repaint", async () => {
+  fx.request.mockImplementation(async (_account: string, method: string, route: string, body?: InviteInput) =>
+    method === "POST" ? { invite: { ...invite("fixture", "one@acme.test"), role: body?.role } } : fallback(route));
+  await act(() => render(el(), root));
+  await fill("one@acme.test");
+  const selectRole = (name: string) => need(
+    [...root.querySelectorAll<HTMLButtonElement>(".portal-rolecards button")].find(b => b.querySelector("b")?.textContent === name), name);
+  await act(() => selectRole("Admin").click());
+  expect(selectRole("Admin").getAttribute("aria-pressed")).toBe("true");
+  await act(() => { selectRole("Guest").click(); need(button("Create invite"), "Create invite").click(); });
+  await vi.waitFor(() => expect(posts()).toHaveLength(1));
+  expect(posts()[0]?.[3]).toMatchObject({ email: "one@acme.test", role: "guest" });
+});
+
 it("locks the reviewed invitation fields while creation is pending", async () => {
   let reply!: (value: unknown) => void;
   fx.request.mockImplementation(async (_account: string, method: string, route: string) => {

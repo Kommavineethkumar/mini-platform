@@ -291,7 +291,8 @@ export function InviteFlow({ s, checkOnly = false, onClose, onSent }: InviteFlow
   const [emails, setEmails] = useState<string[]>([]);
   const [draft, setDraft] = useState("");
   const [bad, setBad] = useState<string[]>([]);
-  const [role, setRole] = useState<OrgRole>("member");
+  const [role, paintRole] = useState<OrgRole>("member");
+  const currentRole = useRef<OrgRole>("member");
   const [wsIds, setWsIds] = useState<string[]>([]);
   const [projectIds, setProjectIds] = useState<string[]>([]);
   const [days, setDays] = useState("7");
@@ -374,7 +375,7 @@ export function InviteFlow({ s, checkOnly = false, onClose, onSent }: InviteFlow
     const next: InviteAttempt[] = [];
     try {
       const reviewed = all.map((email) => ({
-        email, role, workspaceIds: [...wsIds], ...(chosen.length ? { projectIds: [...chosen] } : {}),
+        email, role: currentRole.current, workspaceIds: [...wsIds], ...(chosen.length ? { projectIds: [...chosen] } : {}),
         expiresInDays: Number(days), message: message.trim() || undefined, operationId: globalThis.crypto.randomUUID(),
       }));
       if (!await checkActor()) {
@@ -628,7 +629,11 @@ export function InviteFlow({ s, checkOnly = false, onClose, onSent }: InviteFlow
         <legend class="lbl" style={{ padding: 0 }}>Role</legend>
         <div class="portal-rolecards">
           {INVITE_ROLES.map((r) => (
-            <button key={r} type="button" class="portal-cardbtn" disabled={busy} aria-pressed={role === r} onClick={() => setRole(r)}>
+            <button key={r} type="button" class="portal-cardbtn" disabled={busy} aria-pressed={role === r} onClick={() => {
+              if (!isCurrent() || running.current) return;
+              currentRole.current = r;
+              paintRole(r);
+            }}>
               <b>{ROLE_LABEL[r]}</b>
               <span class="muted">{ROLE_BLURB[r]}</span>
             </button>
