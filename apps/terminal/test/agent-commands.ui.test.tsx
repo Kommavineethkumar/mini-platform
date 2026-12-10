@@ -56,3 +56,67 @@ it("says in plain words why a pattern cannot be used, and keeps it out of the li
   await act(() => button("Cancel").click());
   expect(onSave).not.toHaveBeenCalled();
 });
+
+it("includes a just-added command and saves at most once", async () => {
+  const onSave = vi.fn();
+  const onClose = vi.fn();
+  await act(() => render(<AgentCommandsDialog patterns={[]} onSave={onSave} onClose={onClose} />, root));
+  await type("old draft");
+  const input = field<HTMLInputElement>('input[placeholder="my-agent"]');
+  const kind = field<HTMLSelectElement>("select");
+  const save = button("Save");
+  await act(() => {
+    input.value = "new-agent";
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    kind.value = "codex";
+    kind.dispatchEvent(new Event("change", { bubbles: true }));
+    button("Add").click();
+    save.click();
+    save.click();
+  });
+  expect(onSave).toHaveBeenCalledExactlyOnceWith([{ pattern: "new-agent", agent: "codex" }]);
+  expect(onClose).toHaveBeenCalledTimes(1);
+});
+
+it("ignores an old Save after canceling agent command edits", async () => {
+  const onSave = vi.fn();
+  const onClose = vi.fn();
+  await act(() => render(<AgentCommandsDialog patterns={[]} onSave={onSave} onClose={onClose} />, root));
+  await type("new-agent");
+  await act(() => button("Add").click());
+  const save = button("Save");
+  await act(() => { button("Cancel").click(); save.click(); });
+  expect(onSave).not.toHaveBeenCalled();
+  expect(onClose).toHaveBeenCalledTimes(1);
+});
+
+it("waits for finished composition before adding or saving an agent command", async () => {
+  const onSave = vi.fn();
+  const onClose = vi.fn();
+  await act(() => render(<AgentCommandsDialog patterns={[]} onSave={onSave} onClose={onClose} />, root));
+  const input = field<HTMLInputElement>('input[placeholder="my-agent"]');
+  const form = field<HTMLFormElement>(".agadd");
+  const submit = () => form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+  await pick("codex");
+  await type("agent");
+  const save = button("Save");
+  await act(() => {
+    input.dispatchEvent(new Event("compositionstart", { bubbles: true }));
+    input.value = "agent-par";
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    submit();
+    save.click();
+  });
+  expect(document.querySelectorAll(".prow")).toHaveLength(0);
+  expect(onSave).not.toHaveBeenCalled();
+  expect(onClose).not.toHaveBeenCalled();
+  await act(() => {
+    input.value = "agent-finished";
+    input.dispatchEvent(new Event("compositionend", { bubbles: true }));
+    submit();
+  });
+  expect(document.querySelector(".prow")?.textContent).toContain("agent-finished");
+  await act(() => button("Save").click());
+  expect(onSave).toHaveBeenCalledExactlyOnceWith([{ pattern: "agent-finished", agent: "codex" }]);
+  expect(onClose).toHaveBeenCalledTimes(1);
+});

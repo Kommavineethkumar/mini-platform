@@ -18,8 +18,8 @@ import { DEFAULT_PROFILE, exportName, exportText, readProfiles, readSnippets, sn
 import { PtyLink } from "./ptylink";
 import { BarDryRunView, useBarDryRun } from "./BarDryRun";
 import { textLines } from "./barPreview";
-import { type SessionView, applyAgent, dotState, endedAlert, explainIntent, linkData, orderSessions, promptJumpHint, sameAgent, sidebarEntries, subline, watched } from "./sessions";
-import { NO_WATCH, parseAgent, readPatterns, tabAgent, unseenIds, watchAgents, type AgentPattern } from "./agents";
+import { type SessionView, applyAgent, dotState, endedAlert, explainIntent, linkData, orderSessions, promptJumpHint, sameAgent, sidebarEntries, subline, watched, withAgent } from "./sessions";
+import { NO_WATCH, parseAgent, readPatterns, tabAgent, unseenIds, watchAgents, type AgentInfo, type AgentPattern } from "./agents";
 import { fontStack, osOf, readSettings, zoomFont, type TermSettings } from "./settings";
 import { resolvePath, type FileLink } from "./shellint";
 import { SCHEME_IDS, followPackGround, type SchemeId } from "./theme";
@@ -293,6 +293,7 @@ export function App() {
   /** The newest `refresh` asked, and the newest whose answer was applied. */
   const refreshAsked = useRef(0);
   const refreshApplied = useRef(0);
+  const agentEvents = useRef(new Map<string, { asked: number; agent: AgentInfo | null }>());
   /** A lost socket is reopened to the same id; the host's session list tells "gone" from "host unreachable". */
   const recover = (id: string) => ({ open: () => link(id), exists: async () => (await mini.pty.list()).some((p) => String(p.id) === id) });
 
@@ -373,7 +374,17 @@ export function App() {
         if (!s) closedIds.current.delete(id);
         else if (s.status !== "running") void mini.pty.kill(id).catch(() => {});
       }
-      const ordered = orderSessions((list as PtySession[]).filter((s) => !closedIds.current.has(s.id)), { agents: settingsRef.current.agentDetect });
+      const agentsEnabled = settingsRef.current.agentDetect;
+      const ordered = orderSessions((list as PtySession[]).filter((s) => !closedIds.current.has(s.id)), { agents: agentsEnabled })
+        .map((session) => {
+          const event = agentEvents.current.get(session.id);
+          // An event that arrived during this request is newer than its snapshot, only for that session's agent.
+          return agentsEnabled && event && event.asked >= asked ? withAgent(session, event.agent) : session;
+        });
+      const currentIds = new Set(ordered.filter((s) => !s.ended).map((s) => s.id));
+      for (const [id, event] of agentEvents.current) {
+        if (!currentIds.has(id) || event.asked < asked) agentEvents.current.delete(id);
+      }
       setSessions((cur) => (cur && sameSessions(cur, ordered) ? cur : ordered));
       sessionsRef.current = ordered;
       const ids = ordered.map((s) => s.id);
@@ -852,12 +863,16 @@ export function App() {
       if (prev.persistHistory && !next.persistHistory) void kvDelete(HISTORY_KEY);
       if (!prev.persistHistory && next.persistHistory) void kvSet(HISTORY_KEY, history.toJSON());
       // Recognition turned on or off: read the sessions again so agents appear or go at once.
-      if (prev.agentDetect !== next.agentDetect) void refresh();
+      if (prev.agentDetect !== next.agentDetect) { agentEvents.current.clear(); void refresh(); }
     });
     // The host says at once when an agent changes state; the poll only catches up on what an older host never sends.
     const offAgent = mini.on("pty.agent", (e) => {
       if (!settingsRef.current.agentDetect) return;
-      const next = applyAgent(sessionsRef.current, String(e.id), parseAgent(e.agent));
+      const id = String(e.id);
+      if (!sessionsRef.current.some((session) => session.id === id && !session.ended)) return;
+      const agent = parseAgent(e.agent);
+      agentEvents.current.set(id, { asked: refreshAsked.current, agent });
+      const next = applyAgent(sessionsRef.current, id, agent);
       if (next === sessionsRef.current) return;
       sessionsRef.current = next;
       setSessions(next);
