@@ -319,6 +319,12 @@ describe("stain (TRUST-HOST.md Part 2)", () => {
     const cst = stainOf(req({ detail: { stain: { from: ["shop.example"], foundBy: "host", values: [card] } } }));
     expect(cst).toEqual({ from: ["shop.example"], values: [card] });
     expect(stainValueLines(cst)).toEqual(["Marked: •••• 4242 in card, from shop.example"]);
+    // A routing number comes masked, a US one by its last three digits and a UK sort code by its last two pairs.
+    const aba = { kind: "routing", value: "•••••• 021", at: "routing", from: ["shop.example"] };
+    const sort = { kind: "routing", value: "••-34-56", at: "sortCode", from: ["shop.example"] };
+    const rst = stainOf(req({ detail: { stain: { from: ["shop.example"], foundBy: "host", values: [aba, sort] } } }));
+    expect(rst).toEqual({ from: ["shop.example"], values: [aba, sort] });
+    expect(stainValueLines(rst)).toEqual(["Marked: •••••• 021 in routing, from shop.example", "Marked: ••-34-56 in sortCode, from shop.example"]);
     // One entry of another shape drops the list, never the stain.
     for (const bad of [
       { ...v, kind: "email" }, { ...v, value: "x".repeat(121) }, { ...v, at: "" }, { ...v, from: [] }, { ...v, from: ["Not A Host"] }, "refunds@claims.example",

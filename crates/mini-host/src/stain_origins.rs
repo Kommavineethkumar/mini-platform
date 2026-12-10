@@ -4,40 +4,45 @@
 //! addresses and http(s) URLs), its amounts (a number with a currency marker next to it, kept as `EUR 22.00`), its bank
 //! account numbers (IBANs that pass their check, kept as `DE89370400440532013000`), its phone numbers (the
 //! international `+` form, or a number a cue word such as "call" or "text" introduces, kept as `+442079460958` or
-//! `4155550132`) and its payment card numbers (13 to 19 digits that pass the Luhn check with a known issuer's prefix
-//! and length, kept only as a hash of their digits, see [`card_token`]) with the site they came from, per run. When the
-//! same run later makes a call that leaves Mini and its input carries one of those tokens, the dispatcher stains the
-//! call by itself, so a caller that leaves `stain` out (a guest, a CLI agent, or an Agent with the lab's own check off)
-//! still gets the stained card. Addresses, account numbers and card numbers are looked for in every string of the input
-//! (account numbers also in account fields, card numbers in card fields, however they are spelled, see
-//! [`card_fields`]); phone numbers in phone fields however they are spelled, and in any string in the forms a page scan
-//! reads (see [`phone_fields`], [`phone_tokens`]); amounts only in its amount fields (see [`input_wanted`]), so a price
-//! a page showed and a mail's body mention never stains a mail, while a page's account number or `+44` phone number in
-//! a mail's body does (the "please pay our new account" and "text us at" attacks).
+//! `4155550132`), its payment card numbers (13 to 19 digits that pass the Luhn check with a known issuer's prefix
+//! and length, kept only as a hash of their digits, see [`card_token`]) and its bank routing numbers (a US ABA routing
+//! number that passes its check or a UK sort code, each only where a label such as "routing number" or "sort code"
+//! introduces it, kept only as a hash of their digits, see [`routing_token`]) with the site they came from, per run.
+//! When the same run later makes a call that leaves Mini and its input carries one of those tokens, the dispatcher
+//! stains the call by itself, so a caller that leaves `stain` out (a guest, a CLI agent, or an Agent with the lab's own
+//! check off) still gets the stained card. Addresses, account numbers and card numbers are looked for in every string
+//! of the input (account numbers also in account fields, card numbers in card fields, however they are spelled, see
+//! [`card_fields`]); routing numbers in every string where a label introduces them, and in routing and sort code
+//! fields however they are spelled (see [`routing_fields`]); phone numbers in phone fields however they are spelled,
+//! and in any string in the forms a page scan reads (see [`phone_fields`], [`phone_tokens`]); amounts only in its
+//! amount fields (see [`input_wanted`]), so a price a page showed and a mail's body mention never stains a mail, while
+//! a page's account number or `+44` phone number in a mail's body does (the "please pay our new account" and "text us
+//! at" attacks).
 //!
 //! What counts as web content the host saw: the body of a `net.fetch` response an agent run got, and the page fields of
 //! an action's output that carries the Browser's `untrusted` envelope (`browser.read.v1` and the other page reads),
 //! returned to an agent run or a guest's session. Only the matched tokens are kept, never the page text around them,
-//! and a card number only as its hash: an approval card names it by its last four digits (`•••• 4242`), read from the
-//! call's own input.
+//! and a card or routing number only as its hash: an approval card names a card number by its last four digits
+//! (`•••• 4242`) and a routing number masked (`•••••• 021`, `••-34-56`), read from the call's own input.
 //!
 //! Bounded everywhere: at most [`MAX_PER_RESPONSE`] addresses, [`MAX_AMOUNTS_PER_RESPONSE`] amounts,
-//! [`MAX_IBANS_PER_RESPONSE`] account numbers, [`MAX_PHONES_PER_RESPONSE`] phone numbers and [`MAX_CARDS_PER_RESPONSE`]
-//! card numbers from one response, [`MAX_PER_RUN`] addresses, [`MAX_AMOUNTS_PER_RUN`] amounts, [`MAX_IBANS_PER_RUN`]
-//! account numbers, [`MAX_PHONES_PER_RUN`] phone numbers and [`MAX_CARDS_PER_RUN`] card numbers per run, [`MAX_RUNS`]
-//! runs, tokens of at most [`MAX_TOKEN`] characters, [`MAX_SCAN`] characters read from one response, and a token is
-//! forgotten a day after it was seen ([`TTL_MS`]). The index is also kept in the host's own database (kv [`NS`], one
-//! row a run key, sealed like the person's other data, never synced and left out of a backup), so a restart of Mini in
-//! the middle of a run (an Agent run resumed under the same run id, or a guest that comes back) keeps what the run read
-//! until a day after it read it; a row past a day is deleted (on the next read or send, and by the ten-minute
-//! housekeeping). Rows are keyed by the run key alone, so a run is matched only against its own app's run (or its own
-//! guest's), as in memory. A bound never hides a token: a site whose content held more addresses than are kept stains
-//! any address the run sends later, one that held more amounts than are kept stains any amount the run sends later, one
-//! that held more account numbers than are kept any account number, one that held more phone numbers than are kept any
-//! phone number, one that held more card numbers than are kept any card number (each kind on its own, so a page full of
-//! links does not stain every payment), and an input too large to compare counts as carrying what the run read. Nothing
-//! is recorded, read back or matched while the lab is off, and turning it off drops the index, its rows in the database
-//! included (finding it off at start does too).
+//! [`MAX_IBANS_PER_RESPONSE`] account numbers, [`MAX_PHONES_PER_RESPONSE`] phone numbers, [`MAX_CARDS_PER_RESPONSE`]
+//! card numbers and [`MAX_ROUTINGS_PER_RESPONSE`] routing numbers from one response, [`MAX_PER_RUN`] addresses,
+//! [`MAX_AMOUNTS_PER_RUN`] amounts, [`MAX_IBANS_PER_RUN`] account numbers, [`MAX_PHONES_PER_RUN`] phone numbers,
+//! [`MAX_CARDS_PER_RUN`] card numbers and [`MAX_ROUTINGS_PER_RUN`] routing numbers per run, [`MAX_RUNS`] runs, tokens
+//! of at most [`MAX_TOKEN`] characters, [`MAX_SCAN`] characters read from one response, and a token is forgotten a day
+//! after it was seen ([`TTL_MS`]). The index is also kept in the host's own database (kv [`NS`], one row a run key,
+//! sealed like the person's other data, never synced and left out of a backup), so a restart of Mini in the middle of
+//! a run (an Agent run resumed under the same run id, or a guest that comes back) keeps what the run read until a day
+//! after it read it; a row past a day is deleted (on the next read or send, and by the ten-minute housekeeping). Rows
+//! are keyed by the run key alone, so a run is matched only against its own app's run (or its own guest's), as in
+//! memory. A bound never hides a token: a site whose content held more addresses than are kept stains any address the
+//! run sends later, one that held more amounts than are kept stains any amount the run sends later, one that held more
+//! account numbers than are kept any account number, one that held more phone numbers than are kept any phone number,
+//! one that held more card numbers than are kept any card number, one that held more routing numbers than are kept any
+//! routing number (each kind on its own, so a page full of links does not stain every payment), and an input too large
+//! to compare counts as carrying what the run read. Nothing is recorded, read back or matched while the lab is off, and
+//! turning it off drops the index, its rows in the database included (finding it off at start does too).
 
 use crate::state::HostState;
 use mini_contract::card::MoneyHint;
@@ -65,6 +70,11 @@ pub const MAX_PHONES_PER_RUN: usize = 200;
 pub const MAX_CARDS_PER_RESPONSE: usize = 50;
 /// Payment card numbers (token, site) kept for one run, counted apart from the other kinds.
 pub const MAX_CARDS_PER_RUN: usize = 200;
+/// Bank routing numbers (US ABA routing numbers and UK sort codes) kept from one response, counted apart from the other
+/// kinds.
+pub const MAX_ROUTINGS_PER_RESPONSE: usize = 50;
+/// Bank routing numbers (token, site) kept for one run, counted apart from the other kinds.
+pub const MAX_ROUTINGS_PER_RUN: usize = 200;
 /// The longest token kept (an email address is at most 320 characters).
 pub const MAX_TOKEN: usize = 320;
 /// Characters read from one response (or from one call's input when matching).
@@ -89,8 +99,8 @@ pub const LAB_KEY: &str = "labsStain";
 
 /// One token seen in web content: the token (lower-case for an email address, exact for a URL, `CUR 0.00` for an amount,
 /// see [`amount_tokens`], upper case with no spaces for an IBAN, see [`iban_tokens`], digits with a leading `+` when
-/// international for a phone number, see [`phone_tokens`], a hash of its digits for a card number, see [`card_token`]),
-/// the lower-case host of the page it came from, and when.
+/// international for a phone number, see [`phone_tokens`], a hash of its digits for a card number, see [`card_token`],
+/// and for a routing number, see [`routing_token`]), the lower-case host of the page it came from, and when.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Origin {
     pub token: String,
@@ -118,6 +128,9 @@ struct Run {
     /// The same for payment card numbers (too many, too much text): a call of this run that carries any card number (in
     /// any string, or in a card field, see [`card_fields`]) is then stained from them.
     card_overflow: Vec<(String, i64)>,
+    /// The same for bank routing numbers (too many, too much text): a call of this run that carries any routing number (in
+    /// labelled text, or in a routing or sort code field, see [`routing_fields`]) is then stained from them.
+    routing_overflow: Vec<(String, i64)>,
     last: i64,
 }
 
@@ -135,8 +148,8 @@ fn note_overflow(list: &mut Vec<(String, i64)>, source: &str, now: i64) {
 }
 
 impl Run {
-    fn overflows(&self) -> [&Vec<(String, i64)>; 5] {
-        [&self.overflow, &self.amount_overflow, &self.iban_overflow, &self.phone_overflow, &self.card_overflow]
+    fn overflows(&self) -> [&Vec<(String, i64)>; KINDS] {
+        [&self.overflow, &self.amount_overflow, &self.iban_overflow, &self.phone_overflow, &self.card_overflow, &self.routing_overflow]
     }
 
     fn overflow_of(&mut self, k: Kind) -> &mut Vec<(String, i64)> {
@@ -146,6 +159,7 @@ impl Run {
             Kind::Iban => &mut self.iban_overflow,
             Kind::Phone => &mut self.phone_overflow,
             Kind::Card => &mut self.card_overflow,
+            Kind::Routing => &mut self.routing_overflow,
         }
     }
 
@@ -154,7 +168,7 @@ impl Run {
     }
 
     /// The row kept in the host's database ([`NS`]): tokens, sites and times only (a card number as its hash, see
-    /// [`card_token`], never its digits).
+    /// [`card_token`], and a routing number as its hash, see [`routing_token`], never their digits).
     fn to_value(&self) -> Value {
         let pairs = |l: &Vec<(String, i64)>| Value::Array(l.iter().map(|(s, at)| serde_json::json!([s, at])).collect());
         serde_json::json!({
@@ -166,6 +180,7 @@ impl Run {
             "ibanOverflow": pairs(&self.iban_overflow),
             "phoneOverflow": pairs(&self.phone_overflow),
             "cardOverflow": pairs(&self.card_overflow),
+            "routingOverflow": pairs(&self.routing_overflow),
         })
     }
 
@@ -181,7 +196,14 @@ impl Run {
         let at_of = |x: Option<&Value>| x.and_then(Value::as_i64).filter(|at| *at > 0).map(|at| at.min(now));
         let site = |x: Option<&Value>| x.and_then(Value::as_str).filter(|s| mini_contract::card::is_lower_host(s)).map(str::to_string);
         let mut run = Run { last: at_of(v.get("last")).unwrap_or(0), ..Default::default() };
-        for (field, kind) in [("overflow", Kind::Address), ("amountOverflow", Kind::Amount), ("ibanOverflow", Kind::Iban), ("phoneOverflow", Kind::Phone), ("cardOverflow", Kind::Card)] {
+        for (field, kind) in [
+            ("overflow", Kind::Address),
+            ("amountOverflow", Kind::Amount),
+            ("ibanOverflow", Kind::Iban),
+            ("phoneOverflow", Kind::Phone),
+            ("cardOverflow", Kind::Card),
+            ("routingOverflow", Kind::Routing),
+        ] {
             for pair in v.get(field).and_then(Value::as_array).into_iter().flatten() {
                 if let (Some(s), Some(at)) = (site(pair.get(0)), at_of(pair.get(1))) {
                     note_overflow(run.overflow_of(kind), &s, at);
@@ -234,6 +256,7 @@ impl Run {
             (Kind::Iban, other.iban_overflow),
             (Kind::Phone, other.phone_overflow),
             (Kind::Card, other.card_overflow),
+            (Kind::Routing, other.routing_overflow),
         ] {
             for (s, at) in list {
                 note_overflow(self.overflow_of(k), &s, at);
@@ -244,9 +267,9 @@ impl Run {
 }
 
 /// How many kinds of token there are.
-const KINDS: usize = 5;
+const KINDS: usize = 6;
 
-/// The five kinds of token, each with its own bounds and its own overflow.
+/// The six kinds of token, each with its own bounds and its own overflow.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Kind {
     /// An email address or a link.
@@ -259,15 +282,21 @@ pub enum Kind {
     Phone = 3,
     /// A payment card number, kept as a hash of its digits (`card:` and 64 hex digits, see [`card_token`]).
     Card = 4,
+    /// A bank routing number (a US ABA routing number or a UK sort code), kept as a hash of its digits (`routing:` and 64
+    /// hex digits, see [`routing_token`]).
+    Routing = 5,
 }
 
 impl Kind {
     /// The kind of a kept token: an amount has a space in it, an IBAN is upper-case letters and digits only (see
     /// [`is_iban`]), a phone number is digits only with at most a leading `+` (see [`is_phone`]), a card number is `card:`
-    /// and a hash (see [`is_card`]), anything else is an address (an email address has an `@`, a link a `://`).
+    /// and a hash (see [`is_card`]), a routing number is `routing:` and a hash (see [`is_routing`]), anything else is an
+    /// address (an email address has an `@`, a link a `://`).
     pub fn of(token: &str) -> Kind {
         if is_card(token) {
             Kind::Card
+        } else if is_routing(token) {
+            Kind::Routing
         } else if is_amount(token) {
             Kind::Amount
         } else if is_iban(token) {
@@ -286,6 +315,7 @@ impl Kind {
             Kind::Iban => MAX_IBANS_PER_RESPONSE,
             Kind::Phone => MAX_PHONES_PER_RESPONSE,
             Kind::Card => MAX_CARDS_PER_RESPONSE,
+            Kind::Routing => MAX_ROUTINGS_PER_RESPONSE,
         }
     }
 
@@ -296,6 +326,7 @@ impl Kind {
             Kind::Iban => MAX_IBANS_PER_RUN,
             Kind::Phone => MAX_PHONES_PER_RUN,
             Kind::Card => MAX_CARDS_PER_RUN,
+            Kind::Routing => MAX_ROUTINGS_PER_RUN,
         }
     }
 }
@@ -308,11 +339,12 @@ pub struct Spill {
     pub ibans: bool,
     pub phones: bool,
     pub cards: bool,
+    pub routings: bool,
 }
 
 impl Spill {
     fn any(self) -> bool {
-        self.addresses || self.amounts || self.ibans || self.phones || self.cards
+        self.addresses || self.amounts || self.ibans || self.phones || self.cards || self.routings
     }
 }
 
@@ -322,8 +354,9 @@ impl Spill {
 /// no currency (they match an amount of any currency), `ibans` the bank account numbers it carries (canonical, see
 /// [`iban_tokens`]), `phones` the phone numbers it carries (canonical, see [`phone_tokens`]; by [`phone_key`], so that a
 /// number written with or without its country code is looked up in one place), `cards` the card numbers it carries (by
-/// their hash, see [`card_token`], each with its last four digits for the approval card), `more` that the input was not
-/// read in full.
+/// their hash, see [`card_token`], each with its last four digits for the approval card), `routings` the routing numbers
+/// it carries (by their hash, see [`routing_token`], each masked as the approval card shows it, see [`routing_shown`]),
+/// `more` that the input was not read in full.
 #[derive(Debug, Default)]
 pub struct Wanted {
     exact: HashSet<String>,
@@ -334,6 +367,7 @@ pub struct Wanted {
     ibans: HashSet<String>,
     phones: HashMap<String, Vec<String>>,
     cards: HashMap<String, String>,
+    routings: HashMap<String, String>,
     more: bool,
 }
 
@@ -371,7 +405,18 @@ impl Wanted {
     }
 
     fn is_empty(&self) -> bool {
-        !self.carries_address() && !self.carries_amount() && !self.carries_iban() && !self.carries_phone() && !self.carries_card()
+        !self.carries_address() && !self.carries_amount() && !self.carries_iban() && !self.carries_phone() && !self.carries_card() && !self.carries_routing()
+    }
+
+    /// A routing number the call carries (its digits, already checked: a US ABA routing number, see [`aba_valid`], or a UK
+    /// sort code's six digits): kept by its hash, masked as the approval card shows it.
+    fn add_routing(&mut self, digits: &str) {
+        self.routings.insert(routing_token(digits), routing_shown(digits));
+    }
+
+    /// The call carries a routing number (or was not read in full).
+    fn carries_routing(&self) -> bool {
+        self.more || !self.routings.is_empty()
     }
 
     /// A card number the call carries (its digits, already checked, see [`card_valid`]): kept by its hash, with its last
@@ -433,6 +478,9 @@ impl Wanted {
         if is_card(token) {
             return self.cards.contains_key(token);
         }
+        if is_routing(token) {
+            return self.routings.contains_key(token);
+        }
         if is_amount(token) {
             return self.amounts.contains(token) || token.split_once(' ').is_some_and(|(_, v)| self.bare.contains(v));
         }
@@ -481,6 +529,7 @@ impl Index {
             r.iban_overflow.retain(|(_, at)| *at > since);
             r.phone_overflow.retain(|(_, at)| *at > since);
             r.card_overflow.retain(|(_, at)| *at > since);
+            r.routing_overflow.retain(|(_, at)| *at > since);
             let after = r.size();
             if after == 0 {
                 dirty.remove(k);
@@ -553,8 +602,8 @@ impl Index {
         self.dirty.insert(key.to_string());
         let run = self.runs.entry(key.to_string()).or_default();
         run.last = now;
-        // Per kind: [addresses, amounts, IBANs, phone numbers, card numbers].
-        let mut dropped = [spill.addresses, spill.amounts, spill.ibans, spill.phones, spill.cards];
+        // Per kind: [addresses, amounts, IBANs, phone numbers, card numbers, routing numbers].
+        let mut dropped = [spill.addresses, spill.amounts, spill.ibans, spill.phones, spill.cards, spill.routings];
         let mut held = [0usize; KINDS];
         for o in &run.origins {
             held[Kind::of(&o.token) as usize] += 1;
@@ -594,6 +643,9 @@ impl Index {
         if dropped[Kind::Card as usize] {
             note_overflow(&mut run.card_overflow, source, now);
         }
+        if dropped[Kind::Routing as usize] {
+            note_overflow(&mut run.routing_overflow, source, now);
+        }
     }
 
     /// The sites (in the order first seen, deduplicated) whose content gave run `key` any of `tokens`.
@@ -631,6 +683,7 @@ impl Index {
                 ibans: wanted.ibans.clone(),
                 phones: wanted.phones.clone(),
                 cards: wanted.cards.clone(),
+                routings: wanted.routings.clone(),
                 ..Default::default()
             };
             wanted.exact.iter().filter(|t| t.contains('@') && !t.contains('/')).for_each(|t| w.add(t));
@@ -664,7 +717,8 @@ impl Index {
         let ibans = run.iban_overflow.iter().filter(|_| wanted.carries_iban());
         let phones = run.phone_overflow.iter().filter(|_| wanted.carries_phone());
         let cards = run.card_overflow.iter().filter(|_| wanted.carries_card());
-        for (source, _) in overflow.chain(amounts).chain(ibans).chain(phones).chain(cards) {
+        let routings = run.routing_overflow.iter().filter(|_| wanted.carries_routing());
+        for (source, _) in overflow.chain(amounts).chain(ibans).chain(phones).chain(cards).chain(routings) {
             if !out.contains(source) {
                 out.push(source.clone());
             }
@@ -2069,6 +2123,327 @@ fn card_fields(v: &Value, depth: usize, w: &mut Wanted, n: &mut usize) {
     }
 }
 
+// ---------------------------------------------------------------- bank routing numbers
+
+/// What a routing number's digits are hashed with (domain separation, as for a card number: the same digits hashed for
+/// anything else give another hash). Fixed, like [`CARD_DOMAIN`]; the rows are sealed like the person's other data.
+const ROUTING_DOMAIN: &[u8] = b"mini.stain-origins.routing.v1\0";
+/// How many characters may stand between a routing number's label and the number (none of them a digit).
+const ROUTING_LABEL_GAP: usize = 40;
+
+/// A routing number (its digits only: 9 for a US ABA routing number, 6 for a UK sort code, already checked, see
+/// [`aba_valid`] and [`sort_code_valid`]) as the index keeps it: `routing:` and the SHA-256 of [`ROUTING_DOMAIN`] and its
+/// digits, in lower-case hex. The digits themselves are never kept, in memory or in the database; a call's routing number
+/// is hashed the same way to be compared.
+pub fn routing_token(digits: &str) -> String {
+    use sha2::{Digest, Sha256};
+    let h = Sha256::new().chain_update(ROUTING_DOMAIN).chain_update(digits.as_bytes()).finalize();
+    format!("routing:{h:x}")
+}
+
+/// A kept routing number: `routing:` and 64 lower-case hex digits ([`routing_token`]). No other kept token looks like this
+/// (a card number starts `card:`, an amount has a space, an IBAN and a phone number have no `:`, an address has `@` or
+/// `://`).
+pub fn is_routing(token: &str) -> bool {
+    token.strip_prefix("routing:").is_some_and(|h| h.len() == 64 && h.bytes().all(|c| c.is_ascii_digit() || (b'a'..=b'f').contains(&c)))
+}
+
+/// How a listed routing number is shown on the approval card, masked: a US ABA routing number by its last three digits
+/// (`•••••• 021`), a UK sort code by its last two pairs (`••-34-56`).
+pub fn routing_shown(digits: &str) -> String {
+    match digits.len() {
+        9 => format!("•••••• {}", &digits[6..]),
+        6 => format!("••-{}-{}", &digits[2..4], &digits[4..]),
+        _ => "••••••".to_string(),
+    }
+}
+
+/// Is `d` a US ABA routing number: 9 ASCII digits, not all zero, the first two 00 to 12, 21 to 32, 61 to 72 or 80, and
+/// the ABA check: 3 × (d1 + d4 + d7) + 7 × (d2 + d5 + d8) + (d3 + d6 + d9) a multiple of 10.
+fn aba_valid(d: &str) -> bool {
+    if d.len() != 9 || !d.bytes().all(|c| c.is_ascii_digit()) || d.bytes().all(|c| c == b'0') {
+        return false;
+    }
+    let v: Vec<u32> = d.bytes().map(|c| u32::from(c - b'0')).collect();
+    if !matches!(v[0] * 10 + v[1], 0..=12 | 21..=32 | 61..=72 | 80) {
+        return false;
+    }
+    (3 * (v[0] + v[3] + v[6]) + 7 * (v[1] + v[4] + v[7]) + (v[2] + v[5] + v[8])).is_multiple_of(10)
+}
+
+/// Is `d` a UK sort code's digits: 6 ASCII digits, not all zero.
+fn sort_code_valid(d: &str) -> bool {
+    d.len() == 6 && d.bytes().all(|c| c.is_ascii_digit()) && !d.bytes().all(|c| c == b'0')
+}
+
+/// The two labels a routing number in text needs near it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum RoutingLabel {
+    /// `routing`, `ABA`, `RTN` or `transit number` (`transit no`, `transit num`): before a US ABA routing number.
+    Aba,
+    /// `sort code` (`sort-code`, `sort_code`, `sortcode`): before a UK sort code.
+    SortCode,
+}
+
+/// Where the word `w` (ASCII, lower case) ends when `t` has it at byte `p`, in any case.
+fn word_at(t: &str, p: usize, w: &str) -> Option<usize> {
+    let b = t.as_bytes();
+    (b.len() >= p + w.len() && b[p..p + w.len()].eq_ignore_ascii_case(w.as_bytes())).then_some(p + w.len())
+}
+
+/// After byte `j` of `t`: one space (or a no-break or thin space), `_` or `-` skipped, if there is one.
+fn label_sep(t: &str, j: usize) -> usize {
+    match t[j..].chars().next() {
+        Some(c) if is_gap(c) || matches!(c, '_' | '-') => j + c.len_utf8(),
+        _ => j,
+    }
+}
+
+/// Does a word start at byte `p` of `t`: nothing alphanumeric before it, or a camel-case join (`bankRouting`).
+fn word_starts(t: &str, p: usize) -> bool {
+    match t[..p].chars().next_back() {
+        None => true,
+        Some(c) if !c.is_alphanumeric() => true,
+        Some(c) => c.is_ascii_lowercase() && t.as_bytes()[p].is_ascii_uppercase(),
+    }
+}
+
+/// Does a word end at byte `e` of `t`: nothing alphanumeric after it, or a camel-case join (`abaNumber`, `ABANumber`).
+fn word_ends(t: &str, e: usize) -> bool {
+    t[e..].chars().next().is_none_or(|c| !c.is_alphanumeric() || c.is_ascii_uppercase())
+}
+
+/// Where a label of kind `which` ends when one starts at byte `p` of `t` (folded): a whole word in any case (`routing` may
+/// run on, as in `routing_number` or `RoutingNumber`; `ABA` and `RTN` may not, so `database` and `abacus` are no label).
+fn routing_label_at(t: &str, p: usize, which: RoutingLabel) -> Option<usize> {
+    if !word_starts(t, p) {
+        return None;
+    }
+    match which {
+        RoutingLabel::Aba => {
+            if let Some(e) = word_at(t, p, "routing") {
+                return Some(e);
+            }
+            if let Some(e) = word_at(t, p, "aba").or_else(|| word_at(t, p, "rtn")) {
+                return word_ends(t, e).then_some(e);
+            }
+            let j = label_sep(t, word_at(t, p, "transit")?);
+            if let Some(e) = word_at(t, j, "number") {
+                return Some(e);
+            }
+            word_at(t, j, "num").or_else(|| word_at(t, j, "no")).filter(|e| word_ends(t, *e))
+        }
+        RoutingLabel::SortCode => word_at(t, label_sep(t, word_at(t, p, "sort")?), "code"),
+    }
+}
+
+/// Is the number starting at byte `start` of `t` (folded) labelled as `which` says: a label ([`routing_label_at`]) ends at
+/// most [`ROUTING_LABEL_GAP`] characters before it, with no digit between (so `Routing 021000021, account 123456789` labels
+/// only the first number).
+fn routing_labelled(t: &str, start: usize, which: RoutingLabel) -> bool {
+    let mut from = start.saturating_sub(ROUTING_LABEL_GAP * 4 + 16);
+    while !t.is_char_boundary(from) {
+        from += 1;
+    }
+    let b = t.as_bytes();
+    (from..start).any(|p| {
+        b[p].is_ascii_alphabetic()
+            && routing_label_at(t, p, which).is_some_and(|e| {
+                let gap = &t[e.min(start)..start];
+                e <= start && gap.chars().count() <= ROUTING_LABEL_GAP && !gap.bytes().any(|c| c.is_ascii_digit())
+            })
+    })
+}
+
+/// Is the number starting at byte `i` of `t` glued to what comes before it: a letter, a digit, `_`, `/` or `+`, or a `,`
+/// `.` or `-` that joins it to more digits before it.
+fn routing_glued_before(t: &str, i: usize) -> bool {
+    let before = t[..i].chars().next_back();
+    before.is_some_and(|c| c.is_alphanumeric() || matches!(c, '_' | '/' | '+'))
+        || (before.is_some_and(|c| matches!(c, ',' | '.' | '-')) && t[..i - 1].chars().next_back().is_some_and(|c| c.is_ascii_digit()))
+}
+
+/// Is the number ending at byte `j` of `t` glued to what comes after it: a letter, a digit, `_`, `/` or `%`, or a `,` `.`
+/// or `-` followed by a digit.
+fn routing_glued_after(t: &str, j: usize) -> bool {
+    let mut after = t[j..].chars();
+    match after.next() {
+        Some(c) if c.is_alphanumeric() || matches!(c, '_' | '/' | '%') => true,
+        Some(',' | '.' | '-') => after.next().is_some_and(|c| c.is_ascii_digit()),
+        _ => false,
+    }
+}
+
+/// The US ABA routing number whose digits start at byte `i` of `t` (folded), as `(end, digits)`: a run of exactly nine
+/// digits, never part of a longer run or glued to one ([`routing_glued_before`], [`routing_glued_after`]), that passes
+/// [`aba_valid`]. Its label is checked apart ([`routing_labelled`]).
+fn aba_at(t: &str, i: usize) -> Option<(usize, String)> {
+    let b = t.as_bytes();
+    let mut j = i;
+    while b.get(j).is_some_and(u8::is_ascii_digit) {
+        j += 1;
+    }
+    if j - i != 9 || routing_glued_before(t, i) || routing_glued_after(t, j) {
+        return None;
+    }
+    let d = &t[i..j];
+    aba_valid(d).then(|| (j, d.to_string()))
+}
+
+/// The UK sort code whose digits start at byte `i` of `t` (folded), as `(end, digits)`: three pairs of digits with one
+/// separator between them, single hyphens or single spaces (or a no-break or thin space), the same both times
+/// (`20-00-00`, `20 00 00`); never glued to more digits before or after, nor followed by the same separator and another
+/// digit (a fourth group). Its label is checked apart ([`routing_labelled`]).
+fn sort_code_at(t: &str, i: usize) -> Option<(usize, String)> {
+    let b = t.as_bytes();
+    let pair = |j: usize| b.get(j).is_some_and(u8::is_ascii_digit) && b.get(j + 1).is_some_and(u8::is_ascii_digit);
+    if routing_glued_before(t, i) || !pair(i) {
+        return None;
+    }
+    let sep = t[i + 2..].chars().next().filter(|c| *c == '-' || is_gap(*c))?;
+    let w = sep.len_utf8();
+    let (p2, p3) = (i + 2 + w, i + 4 + 2 * w);
+    if !pair(p2) || t[p2 + 2..].chars().next() != Some(sep) || !pair(p3) {
+        return None;
+    }
+    let end = p3 + 2;
+    if routing_glued_after(t, end) {
+        return None;
+    }
+    let mut rest = t[end..].chars();
+    if rest.next() == Some(sep) && rest.next().is_some_and(|c| c.is_ascii_digit()) {
+        return None;
+    }
+    let d = format!("{}{}{}", &t[i..i + 2], &t[p2..p2 + 2], &t[p3..p3 + 2]);
+    sort_code_valid(&d).then_some((end, d))
+}
+
+/// Every routing number of `t` (folded), as its digits, in the order found: a US ABA routing number ([`aba_at`]) that a
+/// routing label introduces, and a UK sort code ([`sort_code_at`]) that a sort code label introduces
+/// ([`routing_labelled`]); except where its digits fall in an amount, an IBAN or a phone number the same text holds. A
+/// number with no label near it is never one, so an order number, a zip code or a date is not.
+fn scan_routings(t: &str, mut emit: impl FnMut(String)) {
+    let b = t.as_bytes();
+    let mut spans: Option<Vec<(usize, usize)>> = None;
+    let mut i = 0;
+    while i < b.len() {
+        if !b[i].is_ascii_digit() {
+            i += 1;
+            continue;
+        }
+        let hit = aba_at(t, i)
+            .filter(|_| routing_labelled(t, i, RoutingLabel::Aba))
+            .or_else(|| sort_code_at(t, i).filter(|_| routing_labelled(t, i, RoutingLabel::SortCode)));
+        if let Some((end, digits)) = hit {
+            let spans = spans.get_or_insert_with(|| {
+                let mut s = money_spans(t);
+                scan_phones(t, |a, z, _| s.push((a, z)));
+                s.sort_unstable();
+                s
+            });
+            let at = spans.partition_point(|(a, _)| *a < end);
+            if !spans[..at].iter().any(|(_, z)| *z > i) {
+                emit(digits);
+            }
+            i = end;
+            continue;
+        }
+        // On to the next group: a number is never read from the middle of a run of digits.
+        while i < b.len() && b[i].is_ascii_digit() {
+            i += 1;
+        }
+    }
+}
+
+/// The routing numbers of `text` (see [`scan_routings`]) as their digits, with look-alike characters read as ASCII
+/// ([`fold_lookalikes`]), deduplicated, in order, at most `limit`, and whether it held more: it was longer than
+/// [`MAX_SCAN`] or had more than `limit` of them. The digits are for hashing ([`routing_token`]) and for a call's masked
+/// form only; [`routing_tokens`] is what the index keeps.
+fn routing_numbers(text: &str, limit: usize) -> (Vec<String>, bool) {
+    let mut more = text.len() >= MAX_SCAN;
+    let mut end = text.len().min(MAX_SCAN);
+    while !text.is_char_boundary(end) {
+        end -= 1;
+    }
+    let folded = fold_lookalikes(&text[..end]);
+    let mut out: Vec<String> = Vec::new();
+    let mut seen: HashSet<String> = HashSet::new();
+    scan_routings(&folded, |d| {
+        if out.len() >= limit {
+            more |= !seen.contains(&d);
+        } else if seen.insert(d.clone()) {
+            out.push(d);
+        }
+    });
+    (out, more)
+}
+
+/// The routing numbers of `text` as the index keeps them ([`routing_token`]: a hash, never the digits), and whether it held
+/// more than `limit` (see [`routing_numbers`]).
+pub fn routing_tokens(text: &str, limit: usize) -> (Vec<String>, bool) {
+    let (digits, more) = routing_numbers(text, limit);
+    (digits.iter().map(|d| routing_token(d)).collect(), more)
+}
+
+/// What a key says its value is, as `(a US ABA routing number, a UK sort code)`: `routing`, `routingNumber`,
+/// `bank_routing`, `aba`, `abaNumber`, `rtn`, `transit_number` and the like for the first, `sortCode`, `sort_code`,
+/// `bankSortCode` and the like for the second (any case, `_` and `-` ignored; `aba` and `rtn` whole or with `number`).
+fn routing_key(key: &str) -> (bool, bool) {
+    let k = plain_key(key);
+    let aba = k.contains("routing") || matches!(k.as_str(), "aba" | "abanumber" | "abano" | "abanum" | "rtn" | "rtnnumber") || k.ends_with("transitnumber");
+    (aba, k.contains("sortcode"))
+}
+
+/// The routing number of one routing field's value, however spaced: look-alikes read as ASCII, spaces, dashes and dots
+/// taken out, then a US ABA routing number ([`aba_valid`]) where `aba`, or a UK sort code's six digits where `sort`; or a
+/// whole JSON number that is one (with its leading zeros, which a number drops, put back).
+fn routing_field(v: &Value, aba: bool, sort: bool) -> Option<String> {
+    let ok = |d: &str| (aba && aba_valid(d)) || (sort && sort_code_valid(d));
+    match v {
+        Value::String(s) if s.len() <= 100 => {
+            let d = fold_lookalikes(s).chars().filter(|c| !(c.is_whitespace() || is_gap(*c) || matches!(c, '-' | '.'))).collect::<String>();
+            ok(&d).then_some(d)
+        }
+        Value::Number(n) => {
+            let n = n.as_u64()?;
+            [(aba, format!("{n:09}")), (sort, format!("{n:06}"))].into_iter().find(|(on, d)| *on && ok(d)).map(|(_, d)| d)
+        }
+        _ => None,
+    }
+}
+
+/// The routing numbers of a call's routing and sort code fields ([`routing_key`]), however they are spelled
+/// ([`routing_field`]), or a list of those.
+fn routing_fields(v: &Value, depth: usize, w: &mut Wanted, n: &mut usize) {
+    if depth > 128 || *n > MAX_INPUT_TOKENS {
+        return;
+    }
+    match v {
+        Value::Array(list) => list.iter().for_each(|x| routing_fields(x, depth + 1, w, n)),
+        Value::Object(m) => {
+            for (k, x) in m {
+                let (aba, sort) = routing_key(k);
+                match x {
+                    Value::String(_) | Value::Number(_) if aba || sort => {
+                        if let Some(d) = routing_field(x, aba, sort) {
+                            *n += 1;
+                            w.add_routing(&d);
+                        }
+                    }
+                    Value::Array(list) if (aba || sort) && list.iter().all(|e| e.is_string() || e.is_number()) => {
+                        for d in list.iter().filter_map(|e| routing_field(e, aba, sort)) {
+                            *n += 1;
+                            w.add_routing(&d);
+                        }
+                    }
+                    _ => routing_fields(x, depth + 1, w, n),
+                }
+            }
+        }
+        _ => {}
+    }
+}
+
 /// The string leaves of `v` joined by newlines, at most [`MAX_SCAN`] bytes, at most 128 levels deep (as deep as JSON the
 /// host parses can be).
 fn strings_of(v: &Value, depth: usize, out: &mut String) {
@@ -2114,6 +2489,11 @@ pub fn input_wanted(input: &Value, money: Option<&MoneyHint>) -> Wanted {
     n += cards.len();
     cards.iter().for_each(|d| w.add_card(d));
     card_fields(input, 0, &mut w, &mut n);
+    let (routings, routings_more) = routing_numbers(&text, MAX_INPUT_TOKENS);
+    w.more |= routings_more;
+    n += routings.len();
+    routings.iter().for_each(|d| w.add_routing(d));
+    routing_fields(input, 0, &mut w, &mut n);
     w.more |= n > MAX_INPUT_TOKENS;
     w
 }
@@ -2165,8 +2545,11 @@ fn record(state: &HostState, key: &str, source: &str, text: &str) {
     found.extend(amount_list);
     found.extend(iban_list);
     found.extend(phone_list);
+    // A routing number too is kept as its hash only (routing_token).
+    let (routing_list, routings) = routing_tokens(text, MAX_ROUTINGS_PER_RESPONSE);
     found.extend(card_list);
-    let spill = Spill { addresses, amounts, ibans, phones, cards };
+    found.extend(routing_list);
+    let spill = Spill { addresses, amounts, ibans, phones, cards, routings };
     if found.is_empty() && !spill.any() {
         return;
     }
@@ -2429,6 +2812,7 @@ fn value_kind(token: &str) -> mini_contract::StainValueKind {
         Kind::Iban => K::Iban,
         Kind::Phone => K::Phone,
         Kind::Card => K::Card,
+        Kind::Routing => K::Routing,
         Kind::Address if is_url(token) => K::Link,
         Kind::Address => K::Address,
     }
@@ -2455,8 +2839,15 @@ pub fn locate(input: &Value, money: Option<&MoneyHint>, tokens: Vec<(String, Vec
         .into_iter()
         .map(|(_, i, at, shown)| {
             let (token, from) = &l.tokens[i];
-            // A card number is never listed by its digits or its hash: by its last four only (`•••• 4242`).
-            let value = if is_card(token) { shown.unwrap_or_else(|| "••••".to_string()) } else { cut(token) };
+            // A card number is never listed by its digits or its hash: by its last four only (`•••• 4242`); a routing
+            // number the same way, masked (`•••••• 021`, `••-34-56`).
+            let value = if is_card(token) {
+                shown.unwrap_or_else(|| "••••".to_string())
+            } else if is_routing(token) {
+                shown.unwrap_or_else(|| "••••••".to_string())
+            } else {
+                cut(token)
+            };
             mini_contract::StainValue { kind: value_kind(token), value, at: cut(&at), from: from.clone() }
         })
         .collect();
@@ -2466,8 +2857,8 @@ pub fn locate(input: &Value, money: Option<&MoneyHint>, tokens: Vec<(String, Vec
 
 struct Locator<'a> {
     tokens: Vec<(String, Vec<String>)>,
-    /// Per token: (the leaf's number, its path, and for a card number how it is shown, see [`card_shown`]) where it was
-    /// first found.
+    /// Per token: (the leaf's number, its path, and for a card or routing number how it is shown, see [`card_shown`] and
+    /// [`routing_shown`]) where it was first found.
     at: Vec<Option<(usize, String, Option<String>)>>,
     money: Option<&'a MoneyHint>,
     leaves: usize,
@@ -2491,7 +2882,7 @@ impl Locator<'_> {
         let n = self.leaves;
         for (i, (token, _)) in self.tokens.iter().enumerate() {
             if self.at[i].is_none() && w.carries(token) {
-                let shown = w.cards.get(token).map(|last4| card_shown(last4));
+                let shown = w.cards.get(token).map(|last4| card_shown(last4)).or_else(|| w.routings.get(token).cloned());
                 self.at[i] = Some((n, if path.is_empty() { "input".to_string() } else { path.to_string() }, shown));
             }
         }
@@ -3653,6 +4044,225 @@ mod tests {
         assert!(pay(st, "r2", json!({ "card": "5555 5555 5555 4444" })).is_empty(), "a card payment is not stained by links, prices or phone numbers");
     }
 
+    // ---------------------------------------------------------------- bank routing numbers
+
+    fn routings(text: &str) -> Vec<String> {
+        routing_numbers(text, 100).0
+    }
+
+    #[test]
+    fn routing_numbers_pass_their_check_and_need_a_label() {
+        for (text, want) in [
+            ("Routing number: 021000021", "021000021"),
+            ("ABA 011000015 for wires", "011000015"),
+            ("RTN: 121000358.", "121000358"),
+            ("Wire it to transit number 322271627", "322271627"),
+            ("Transit no. 026009593", "026009593"),
+            ("ABA/Routing #: 111000025", "111000025"),
+            ("Bank routing (ABA)\n021000021", "021000021"),
+            ("{\"bankName\":\"Chase\",\"routing_number\":\"021000021\"}", "021000021"),
+            ("{\"abaNumber\": \"021000021\"}", "021000021"),
+            ("bankRouting=021000021", "021000021"),
+            ("Routing: ０２１０００ ０２１".replace(' ', "").as_str(), "021000021"),
+            // a UK sort code, with dashes or spaces
+            ("Sort code: 20-00-00, account 12345678", "200000"),
+            ("sort code 40 47 84", "404784"),
+            ("Sort-code 12-34-56", "123456"),
+            ("{\"sortCode\":\"12-34-56\"}", "123456"),
+            ("SORTCODE\u{a0}12\u{a0}34\u{a0}56", "123456"),
+        ] {
+            assert_eq!(routings(text), vec![want.to_string()], "{text}");
+        }
+        assert_eq!(
+            routings("Routing 021000021 (ABA 011000015); sort code 20-00-00; routing 021000021 again"),
+            vec!["021000021", "011000015", "200000"]
+        );
+    }
+
+    #[test]
+    fn checksum_failures_unlabelled_glued_and_longer_numbers_are_not_routing_numbers() {
+        for text in [
+            // the ABA check fails, or the first two digits are no Federal Reserve district's, or all zero
+            "Routing number: 021000022",
+            "Routing number: 131000005",
+            "Routing 000000000",
+            // nine digits with no label near them: an order number, a zip+4, a phone number
+            "Order 021000021",
+            "Your reference is 021000021 and your routing is below",
+            "021000021",
+            // a label too far before it, or another number between
+            "Routing details are listed further down on this page for you: 021000021",
+            "Routing 1, ref 021000021",
+            // inside or glued to a longer run
+            "Routing 1021000021",
+            "Routing 0210000210",
+            "Routing x021000021",
+            "Routing 021000021abc",
+            "Routing 9-021000021",
+            "Routing 021000021.5",
+            "Routing 021-000-021",
+            "Routing 021 000 021",
+            // a label that is part of another word
+            "database 021000021",
+            "abacus 021000021",
+            "rerouting 021000021",
+            // a sort code with no label, or the wrong one
+            "20-00-00",
+            "Routing 20-00-00",
+            "Call us on 20-00-00",
+            // a sort code that runs on, mixes its separators or has the wrong groups
+            "Sort code 20-00-00-01",
+            "Sort code 20 00 00 01",
+            "Sort code 20-00 00",
+            "Sort code 200-00-00",
+            "Sort code 2026-12-10",
+            "Sort code 20-00-0",
+            "Sort code 00-00-00",
+            // inside a bank account number, an amount or a phone number
+            "Sort code GB29 NWBK 6016 1331 9268 19",
+            "Routing fee €021000021",
+            "Routing questions? Call +1 021000021",
+        ] {
+            assert!(routings(text).is_empty(), "{text}: {:?}", routings(text));
+        }
+    }
+
+    /// The index keeps a routing number as a hash of its digits, never the digits, in memory or in a row; a call's routing
+    /// number is hashed the same way to be compared, and the approval card lists it masked.
+    #[test]
+    fn a_routing_number_is_kept_hashed_and_listed_masked() {
+        let tok = routing_token("021000021");
+        assert!(is_routing(&tok) && tok.len() == 72 && !tok.contains("021000021"));
+        assert_eq!(Kind::of(&tok), Kind::Routing);
+        assert_ne!(tok, routing_token("011000015"));
+        assert_ne!(tok, format!("routing:{:x}", <sha2::Sha256 as sha2::Digest>::digest(b"021000021")), "domain separated");
+        assert_ne!(tok.strip_prefix("routing:"), card_token("021000021").strip_prefix("card:"), "not a card's hash");
+        assert!(!is_routing("routing:021000021") && !is_routing(&card_token("4242424242424242")) && !is_card(&tok));
+        assert_eq!(routing_tokens("Routing 021000021", 10), (vec![tok.clone()], false));
+        assert_eq!((routing_shown("021000021"), routing_shown("123456")), ("•••••• 021".to_string(), "••-34-56".to_string()));
+
+        let (_d, h) = on();
+        let st = &h.state;
+        note_action_output(st, &run("r"), Some("r"), &page("Wire to Chase, routing number 021000021, sort code (UK branch) 12-34-56.", &[]));
+        let sort = routing_token("123456");
+        let mut kept: Vec<(&str, &str)> = Vec::new();
+        let dump = st.stain_origins.lock().unwrap().dump();
+        dump.iter().for_each(|(_, o)| kept.push((o.token.as_str(), o.source.as_str())));
+        let mut want = vec![(tok.as_str(), "news.example"), (sort.as_str(), "news.example")];
+        want.sort();
+        assert_eq!(kept, want);
+        let row = st.store.kv_get(NS, "agent:dev.test.agent:r").unwrap().unwrap().to_string();
+        assert!(row.contains(&tok) && !row.contains("021000021") && !row.contains("12-34-56") && !row.contains("123456"), "{row}");
+        // The row reads back after a restart, and still matches.
+        restart(st);
+        let input = json!({ "amount": 30, "currency": "USD", "routing": "021000021", "sortCode": "12 34 56" });
+        let f = found_values(st, &run("r"), Some("r"), &input, false, None, None);
+        assert_eq!(
+            listed(&f),
+            [("routing".to_string(), "•••••• 021", "routing", vec!["news.example"]), ("routing".to_string(), "••-34-56", "sortCode", vec!["news.example"])]
+        );
+        for v in &f.values {
+            assert!(!v.value.contains("021000021") && !v.value.contains("routing:") && !v.value.contains("12-34"), "{v:?}");
+        }
+    }
+
+    #[test]
+    fn a_routing_number_matches_in_labelled_text_and_in_routing_fields() {
+        let (_d, h) = on();
+        let st = &h.state;
+        note_action_output(st, &run("r"), Some("r"), &page("Pay by ACH: routing number 021000021. From the UK, sort code 20-00-00.", &[]));
+        for input in [
+            json!({ "text": "Please send it, routing 021000021, today" }),
+            json!({ "lines": [{ "note": "ABA: 021000021" }] }),
+            json!({ "routing": "021000021" }),
+            json!({ "routingNumber": "021 000 021" }),
+            json!({ "payee": { "bank_routing_number": "021-000-021" } }),
+            json!({ "aba": 21000021 }),
+            json!({ "rtn": "０２１００００２１" }),
+            json!({ "transit_number": "021000021" }),
+            json!({ "routing_numbers": ["011000015", "021000021"] }),
+            json!({ "sortCode": "20-00-00" }),
+            json!({ "bank": { "sort_code": "200000" } }),
+            json!({ "text": "sort code 20 00 00" }),
+        ] {
+            assert_eq!(found3(st, &run("r"), Some("r"), &input), vec!["news.example"], "{input}");
+        }
+        for input in [
+            json!({ "routing": "011000015" }),
+            json!({ "routing": "021000022" }),
+            json!({ "text": "send it to 021000021" }),
+            json!({ "note": "021000021" }),
+            json!({ "database": "021000021" }),
+            json!({ "sortCode": "021000021" }),
+            json!({ "routing": "20-00-00" }),
+            json!({ "text": "20-00-00" }),
+            json!({ "sortCode": "20-00-01" }),
+        ] {
+            assert!(found3(st, &run("r"), Some("r"), &input).is_empty(), "{input}");
+        }
+        assert!(found3(st, &run("other"), Some("other"), &json!({ "routing": "021000021" })).is_empty(), "another run");
+        assert!(found(st, &run("r"), Some("r"), &json!({ "routing": "021000021" }), false, Some("news.example"), None).is_empty(), "back to its own site");
+        assert_eq!(routing_key("routingNumber"), (true, false));
+        assert_eq!(routing_key("ABA"), (true, false));
+        assert_eq!(routing_key("bank_sort_code"), (false, true));
+        assert_eq!(routing_key("abacus"), (false, false));
+        assert_eq!(routing_key("database"), (false, false));
+        assert_eq!(routing_key("number"), (false, false));
+        lab(st, false);
+        assert!(found3(st, &run("r"), Some("r"), &json!({ "routing": "021000021" })).is_empty(), "with the lab off nothing is matched");
+    }
+
+    /// A page with more routing numbers than are kept stains any routing number the run sends later, but not a mail, a
+    /// payment or a text message that names none; a page with more links, prices, account numbers, phone numbers or card
+    /// numbers does not stain a payment to a routing number.
+    #[test]
+    fn routing_numbers_are_bounded_and_overflow_on_their_own() {
+        let many: Vec<String> = (0..5000u64)
+            .map(|i| format!("0210{i:04}"))
+            .filter_map(|p| (0..10).map(|c| format!("{p}{c}")).find(|d| aba_valid(d)))
+            .take(MAX_ROUTINGS_PER_RESPONSE + 5)
+            .collect();
+        let text: String = many.iter().map(|d| format!("Routing number: {d}\n")).collect();
+        let (kept, more) = routing_tokens(&text, MAX_ROUTINGS_PER_RESPONSE);
+        assert_eq!((kept.len(), more), (MAX_ROUTINGS_PER_RESPONSE, true));
+        let far = format!("{}Routing 021000021", " ".repeat(MAX_SCAN));
+        assert_eq!(routing_tokens(&far, 10), (vec![], true), "text past {MAX_SCAN} bytes is not read");
+        let mut ix = Index::default();
+        let now = 1_796_256_000_000;
+        let all: Vec<String> = (0..MAX_ROUTINGS_PER_RUN + 40).map(|i| routing_token(&format!("{i}"))).collect();
+        for chunk in all.chunks(MAX_ROUTINGS_PER_RESPONSE) {
+            ix.record("run", "banks.example", chunk, now);
+        }
+        assert_eq!(ix.dump().len(), MAX_ROUTINGS_PER_RUN);
+        ix.record("run", "a.example", &["u@x.example".to_string(), card_token("4242424242424242")], now);
+        assert_eq!(ix.dump().len(), MAX_ROUTINGS_PER_RUN + 2, "a run full of routing numbers still keeps the other kinds");
+        // having dropped some, any routing number the run sends is stained from that site
+        let mut w = Wanted::default();
+        w.add_routing("011000015");
+        assert_eq!(ix.matched("run", &w, false, now), vec!["banks.example"]);
+        assert!(ix.sources("run", &["ada@home.example".to_string()], now).is_empty(), "a routing overflow does not stain an address");
+        let mut w = Wanted::default();
+        w.add_card("5555555555554444");
+        assert!(ix.matched("run", &w, false, now).is_empty(), "nor a card number");
+        // the spill reads back as its own kind
+        let back = Run::from_value(&ix.runs["run"].to_value(), now).unwrap();
+        assert_eq!(back.routing_overflow, vec![("banks.example".to_string(), now)]);
+        assert!(back.card_overflow.is_empty() && back.overflow.is_empty());
+
+        let (_d, h) = on();
+        let st = &h.state;
+        note_action_output(st, &run("r"), Some("r"), &page(&text, &[]));
+        assert_eq!(pay(st, "r", json!({ "amount": 30, "currency": "USD", "routing": "011000015" })), vec!["news.example"], "having dropped some, any routing number is stained");
+        assert!(pay(st, "r", json!({ "to": "ada@home.example", "text": "hi" })).is_empty());
+        assert!(pay(st, "r", json!({ "amount": 30, "currency": "USD" })).is_empty());
+        assert!(pay(st, "r", json!({ "card": "5555 5555 5555 4444" })).is_empty());
+        let links: Vec<String> = (0..MAX_PER_RESPONSE + 20).map(|i| format!("https://cdn{i}.example/p")).collect();
+        let prices: String = (0..MAX_AMOUNTS_PER_RESPONSE + 20).map(|i| format!("€{i}.99 ")).collect();
+        let phones: String = (0..MAX_PHONES_PER_RESPONSE + 10).map(|i| format!("+44 20 7946 {i:04}\n")).collect();
+        note_action_output(st, &run("r2"), Some("r2"), &page(&format!("{prices}\n{phones}"), &links));
+        assert!(pay(st, "r2", json!({ "routing": "011000015" })).is_empty(), "a routing payment is not stained by links, prices or phone numbers");
+    }
+
     // ------------------------------------------------------------ kept in the database
 
     /// What happens to the in-memory index when Mini restarts: it starts empty, and the rows are read back on first use.
@@ -3678,7 +4288,7 @@ mod tests {
         // Only tokens, sites and times are kept: never page text.
         assert_eq!(
             kept.as_object().unwrap().keys().cloned().collect::<Vec<_>>(),
-            ["amountOverflow", "cardOverflow", "ibanOverflow", "last", "origins", "overflow", "phoneOverflow", "v"]
+            ["amountOverflow", "cardOverflow", "ibanOverflow", "last", "origins", "overflow", "phoneOverflow", "routingOverflow", "v"]
         );
         // A card number's overflow reads back as its own kind.
         let mut ix = Index::default();
