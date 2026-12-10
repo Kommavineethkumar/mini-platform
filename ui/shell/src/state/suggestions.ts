@@ -1,5 +1,6 @@
 // Widget suggestions in the shell (AK10, docs/design/app-kinds.md § 7.3 B, D29, D32). Signals, the host and the person's clicks; the
 // rules (ledger, limits, candidates) are in suggestionsModel.ts. Only the shell shows a suggestion; only a click adds anything.
+// The same shelf carries Mini's suggestion of a small app to build ("Build one" opens the Builder on a sentence of titles).
 //
 // Sources: an app's `mini.widgets.suggest` (bridge message `widgets.suggest`) and `relevance` rules on its widget surfaces; Mini's own
 // usage counters (`GET /api/v1/usage`: how often an app was opened or an action pressed, no content). Shelves: the Widget Gallery and
@@ -9,11 +10,11 @@ import type { SuggestionCard, SuggestionOp } from "@mini/types";
 import { api } from "../api/client";
 import { broadcast } from "../frame/bridge";
 import { lockedNow, presenting } from "./audience";
-import { openBuilder } from "./builderHook";
+import { BUILDER_APP, openBuilder } from "./builderHook";
 import { loadUsage, usageInfo } from "./usage";
 import { activeWorkspaceId, apps as appsSignal, boot, eventTaps, readSetting, failToast, toast } from "./store";
 import {
-  appCandidate, cardOf, emptyState, expire, markAdded, neverForApp, neverUsage, notNow, offer, parseState, relevanceCandidates, shelf, STATE_KEY, usageCandidates, USAGE_KEY,
+  appCandidate, appToBuild, buildSentence, cardOf, emptyState, expire, markAdded, neverForApp, neverUsage, notNow, offer, parseState, relevanceCandidates, shelf, STATE_KEY, usageCandidates, USAGE_KEY,
   DROP_TEXT, type AppInfo, type Candidate, type Gate, type Outcome, type SuggestionState,
 } from "./suggestionsModel";
 import { placeWidget, sidebarWidgets, topbarWidgets, DASHBOARD_APP } from "./widgets";
@@ -125,6 +126,9 @@ export async function refreshSuggestions(): Promise<void> {
       ...relevanceCandidates(infos.values(), data, placed, Date.now()),
       ...(usage && usage.enabled ? usageCandidates(usage.apps, infos, placed) : []),
     ];
+    // An app to build, after the widgets: it is the larger ask, so it takes what is left of the day's six.
+    const toBuild = usage?.enabled ? appToBuild(usage.apps, infos, BUILDER_APP) : null;
+    if (toBuild) cands.push(toBuild);
     for (const c of cands) submit(c);
   } finally { refreshing = false; }
 }
@@ -149,7 +153,7 @@ export async function clearUsageCounters(): Promise<void> {
 
 /**
  * Act on a card. `add` places the widget (the Dashboard, else the sidebar, else the top bar: the first place it lists) and is the only way
- * anything is added. `build` opens the Builder prefilled. The rest only change the ledger.
+ * anything is added. `build` opens the Builder prefilled, with the app and action for a widget or a sentence for an app. The rest only change the ledger.
  */
 export async function act(id: string, op: SuggestionOp): Promise<void> {
   const st = suggestionState.peek();
@@ -166,6 +170,13 @@ export async function act(id: string, op: SuggestionOp): Promise<void> {
       toast("Mini will not suggest widgets from how you use it, and cleared its counters.");
       return;
     case "build": {
+      if (s.steps) {
+        // An app to build: the sentence is made here, from titles, when the person asks; the counters are not read for it.
+        const sentence = buildSentence(s.steps, appInfos.peek());
+        if (!sentence) { toast("Those actions are not available any more."); commit(markAdded(suggestionState.peek(), id)); return; }
+        openBuilder({ app: s.app, appName: info?.name ?? s.app, sentence, from: "suggestion" });
+        return;
+      }
       const a = s.action ? info?.actions.find((x) => x.id === s.action) : undefined;
       openBuilder({ app: s.app, appName: info?.name ?? s.app, action: s.action, actionTitle: a?.title, from: "suggestion" });
       return;

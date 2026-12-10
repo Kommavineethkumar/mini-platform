@@ -14,8 +14,11 @@ import { CopyButton } from "./CopyButton";
 import type { WorkshopStore } from "../core/workshopStore";
 import { Problems } from "./Problems";
 import { ReadinessCard } from "./Readiness";
+import { ImprovementsCard } from "./Improvements";
 import { DraftBar, type Ask } from "./DraftBar";
 import { readiness } from "../core/readiness";
+import { applyImprovement, improvements, pageOf, type ImprovementId } from "../core/improve";
+import { rapidOn } from "../core/rapid";
 import { setupTalkOn } from "../core/setupTalk";
 import { sentenceAppOn } from "../core/sentenceApp";
 import type { FsApi, FsState } from "./Ship";
@@ -33,6 +36,7 @@ const loadPreviewPane = () => import("./PreviewPane");
 const loadShip = () => import("./Ship");
 const loadSetupTalk = () => import("./SetupTalk");
 const loadSentenceApp = () => import("./SentenceApp");
+const loadRapid = () => import("./Rapid");
 /** Builder has no installed state to read; a project in the Builder is always a draft. */
 const DRAFT_STATUS = "Draft";
 
@@ -100,6 +104,8 @@ export interface Host {
   settings?: () => Record<string, unknown> | null | undefined;
   /** Called whenever Builder's settings change. */
   onSettings?: (f: (s: Record<string, unknown>) => void) => void;
+  /** A sentence Builder was opened with (a suggestion on the Dashboard). It starts in the sentence box and nothing is made from it until the person asks. */
+  prefill?: string;
 }
 
 /** The studio. It is alive from the first frame: a blueprint is already open, the preview is running, and nothing waits on a permission. */
@@ -132,10 +138,15 @@ export function App({ initial, host }: { initial: Draft; host: Host }) {
   const [sentenceLab, setSentenceLab] = useState(() => { try { return sentenceAppOn(host.settings?.()); } catch { return false; } });
   const [sentencing, setSentencing] = useState(false);
   const [published, setPublished] = useState("");
-  // One listener for Builder's Labs switches (Set up by talking, First look, From sentence to app): a host may keep only the last one it was given.
+  // Labs: Rapid. Off unless the Builder setting `labsRapid` is on.
+  const [rapidLab, setRapidLab] = useState(() => { try { return rapidOn(host.settings?.()); } catch { return false; } });
+  const [rapiding, setRapiding] = useState(() => rapidLab && Boolean(host.prefill));
+  const [picked, setPicked] = useState("");
+  // One listener for Builder's Labs switches (Set up by talking, First look, From sentence to app, Rapid): a host may keep only the last one it was given.
   useEffect(() => { host.onSettings?.((s) => {
     const on = setupTalkOn(s); setTalkLab(on); if (!on) setTalking(false); setFirstLook(s?.labsFirstLook === true);
     const said = sentenceAppOn(s); setSentenceLab(said); if (!said) { setSentencing(false); setPublished(""); }
+    const rapid = rapidOn(s); setRapidLab(rapid); if (!rapid) { setRapiding(false); setPicked(""); }
   }); }, []);
 
   useEffect(() => { host.onTheme(setTheme); host.fsState.then(setFsState); }, []);
@@ -207,10 +218,11 @@ export function App({ initial, host }: { initial: Draft; host: Host }) {
   const workshopMod = useLazy(loadWorkshopUI, pane === "workshop");
   const composeMod = useLazy(loadCompose, showCompose);
   const codeMod = useLazy(loadCodeEditor, showCode && lens === "build");
-  const previewMod = useLazy(loadPreviewPane, showPreview || (talkLab && talking) || (sentenceLab && sentencing));
+  const previewMod = useLazy(loadPreviewPane, showPreview || (talkLab && talking) || (sentenceLab && sentencing) || (rapidLab && rapiding));
   const shipMod = useLazy(loadShip, showShip);
   const talkMod = useLazy(loadSetupTalk, talkLab && talking);
   const sentenceMod = useLazy(loadSentenceApp, sentenceLab && sentencing);
+  const rapidMod = useLazy(loadRapid, rapidLab && rapiding);
 
   // Validation, readiness and the manifest each rebuild the manifest and scaffold. A burst of typing runs them twice (its first key
   // and once after it), not per key. A fix, or another project or blueprint, is checked at once so no stale fix is offered.
@@ -218,10 +230,17 @@ export function App({ initial, host }: { initial: Draft; host: Host }) {
   const settled = useSettled(draft, 150, (shown, next) => next === fixed.current || shown.projectId !== next.projectId || shown.blueprint !== next.blueprint);
   const issues = useMemo(() => validateDraft(settled), [settled]);
   const ready = useMemo(() => (showReadiness ? readiness(settled) : null), [settled, showReadiness]);
+  const better = useMemo(() => (showReadiness ? improvements(settled) : null), [settled, showReadiness]);
   const offered = useMemo(() => (showWidget || showBot ? previewTabs(settled) : []), [settled, showWidget, showBot]);
   const manifestText = useMemo(() => (showCode && lens === "manifest" ? manifestJson(settled) : ""), [settled, showCode, lens]);
   const onFix = useCallback((f: Fix) => {
     const next = applyFix(draft, f);
+    fixed.current = next;
+    update(next);
+  }, [draft, update]);
+  const onImprove = useCallback((id: ImprovementId) => {
+    const next = applyImprovement(draft, id);
+    if (next === draft) return;
     fixed.current = next;
     update(next);
   }, [draft, update]);
@@ -313,7 +332,13 @@ export function App({ initial, host }: { initial: Draft; host: Host }) {
           </div>
         </header>
         <div class="bd-body">
-          {sentenceLab && sentencing
+          {rapidLab && rapiding
+            ? (rapidMod
+              ? <rapidMod.Rapid draft={draft} initial={host.prefill} onApply={applyDrafted} onClose={() => setRapiding(false)}
+                  onUsed={(v) => { setRapiding(false); setPicked(`${v.title}, ${v.page.charAt(0).toLowerCase()}${v.page.slice(1)}`); setPane("compose"); }}
+                  preview={previewMod ? (d) => <previewMod.PreviewPane draft={d} theme={theme} onTheme={setTheme} active only={previewTabs(d)[0]} /> : undefined} />
+              : <p class="muted pad" role="status">Loading…</p>)
+            : sentenceLab && sentencing
             ? (sentenceMod
               ? <sentenceMod.SentenceApp draft={draft} ask={host.ask ?? null} fs={host.fs} fsState={fsState} onApply={applyDrafted}
                   onPublished={(said) => { setSentencing(false); setPublished(said); setPane("compose"); }} onClose={() => setSentencing(false)}
@@ -324,17 +349,24 @@ export function App({ initial, host }: { initial: Draft; host: Host }) {
               ? <talkMod.SetupTalk draft={draft} ask={host.ask ?? null} onCreate={createTalked} onClose={() => setTalking(false)}
                   preview={previewMod ? (d) => <previewMod.PreviewPane draft={d} theme={theme} onTheme={setTheme} active /> : undefined} />
               : <p class="muted pad" role="status">Loading…</p>)
-            : <DraftBar draft={draft} ask={host.ask ?? null} onApply={applyDrafted}
-                extra={talkLab || sentenceLab ? (
+            : <DraftBar draft={draft} ask={host.ask ?? null} initial={host.prefill} onApply={applyDrafted}
+                extra={talkLab || sentenceLab || rapidLab ? (
                   <>
-                    {sentenceLab && <button type="button" class="btn" onClick={() => { setPublished(""); setTalking(false); setSentencing(true); }}>From a sentence</button>}
-                    {talkLab && <button type="button" class="btn" onClick={() => { setTalked(false); setSentencing(false); setTalking(true); }}>Set up by talking</button>}
+                    {rapidLab && <button type="button" class="btn" onClick={() => { setPicked(""); setTalking(false); setSentencing(false); setRapiding(true); }}>Rapid</button>}
+                    {sentenceLab && <button type="button" class="btn" onClick={() => { setPublished(""); setTalking(false); setRapiding(false); setSentencing(true); }}>From a sentence</button>}
+                    {talkLab && <button type="button" class="btn" onClick={() => { setTalked(false); setSentencing(false); setRapiding(false); setTalking(true); }}>Set up by talking</button>}
                   </>
                 ) : undefined} />}
           {published && pane === "compose" && !sentencing && (
             <Banner class="note" tone="ok" role="status" title="Published for you"
               action={<Button size="sm" onClick={() => setPublished("")}>Done</Button>}>
               {published}
+            </Banner>
+          )}
+          {picked && pane === "compose" && !rapiding && (
+            <Banner class="note" tone="info" role="status" title="This take is now your draft"
+              action={<Button size="sm" onClick={() => setPicked("")}>Done</Button>}>
+              {picked}. Change anything here, or describe a change in Draft with Agent above.
             </Banner>
           )}
           {talked && pane === "compose" && !talking && (
@@ -430,7 +462,7 @@ export function App({ initial, host }: { initial: Draft; host: Host }) {
 
           {pane === "problems" && <div class="panel"><Problems issues={issues} onFix={onFix} onFixAll={onFixAll} /></div>}
 
-          {showReadiness && <div class="panel">{ready && <ReadinessCard result={ready} onFix={onFix} />}</div>}
+          {showReadiness && <div class="panel">{ready && <ReadinessCard result={ready} onFix={onFix} />}{better && <ImprovementsCard found={better} page={pageOf(settled) !== null} onFix={onImprove} />}</div>}
 
           {showShip && (
             <div class="panel">

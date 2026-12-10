@@ -16,8 +16,12 @@ const FILE_NAME: Record<FileKey, string> = { view: "src/main.tsx", styles: "src/
  * "Describe what to build": one sentence becomes a proposed draft. Mini's agent picks and words it when Agent is installed;
  * otherwise Builder reads the sentence itself. Nothing touches the project until the person presses Apply.
  */
-export function DraftBar({ draft, ask, onApply, extra }: { draft: Draft; ask: Ask | null; onApply: (d: Draft, base: Draft) => Promise<boolean>; extra?: ComponentChildren }) {
-  const [text, setText] = useState("");
+export function DraftBar({ draft, ask, onApply, extra, initial }: {
+  draft: Draft; ask: Ask | null; onApply: (d: Draft, base: Draft) => Promise<boolean>; extra?: ComponentChildren;
+  /** A sentence to start with in the box. It is shown, not sent. */
+  initial?: string;
+}) {
+  const [text, setText] = useState(initial ?? "");
   const [busy, setBusy] = useState(false);
   const [p, setP] = useState<Proposal | null>(null);
   const [applied, setApplied] = useState("");

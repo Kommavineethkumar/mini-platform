@@ -22,6 +22,11 @@ const { audience } = await import("../src/ui/Redacted");
 const card = (over: Partial<SuggestionCard> = {}): SuggestionCard => ({ id: "app:dev.mini.notes/recent", source: "app", kind: "add", app: "dev.mini.notes", appName: "Notes", widget: "recent", widgetTitle: "Recent notes", reason: "Pinned notes at a glance", createdAt: 1, ...over });
 const doc = (...refs: [string, string][]) => ({ v: 1, items: refs.map(([app, widget], i) => ({ id: `i${i}`, ref: { t: "app", app, widget }, size: "m" })), customs: [] }) as never;
 
+const toBuild: SuggestionCard = {
+  id: "usage:app:1x2y3z", source: "usage", kind: "build", app: "dev.mini.builder", appName: "Builder", reason: "You use these 3 actions often", createdAt: 1,
+  steps: [{ appName: "Notes", actionTitle: "Search notes" }, { appName: "Schedule", actionTitle: "New event" }, { appName: "Timer", actionTitle: "Start timer" }],
+};
+
 describe("which cards the shelf shows", () => {
   it("reads the shell's message leniently and caps it at the daily six", () => {
     expect(parseCards("nope")).toEqual([]);
@@ -32,6 +37,12 @@ describe("which cards the shelf shows", () => {
     const list = [card(), card({ id: "usage:build:dev.mini.terminal", kind: "build", app: "dev.mini.terminal", appName: "Terminal", widget: undefined, widgetTitle: undefined, source: "usage" })];
     expect(shelfCards(list, doc(["dev.mini.notes", "recent"]), {}).map((c) => c.id)).toEqual(["usage:build:dev.mini.terminal"]);
     expect(shelfCards(list, doc(), {})).toHaveLength(2);
+  });
+  it("reads the actions of an app to build as titles only, and only on a 'build' card", () => {
+    const steps = [{ appName: "Notes", actionTitle: "Search notes", app: "dev.mini.notes", count: 9 }, { appName: "Schedule" }, null, { appName: "Timer", actionTitle: "Start timer" }];
+    expect(parseCards([{ ...toBuild, steps }])[0]?.steps).toEqual([{ appName: "Notes", actionTitle: "Search notes" }, { appName: "Timer", actionTitle: "Start timer" }]);
+    expect(parseCards([{ ...card(), steps }])[0]).not.toHaveProperty("steps");
+    expect(parseCards([{ ...toBuild, steps: "x" }])[0]).not.toHaveProperty("steps");
   });
   it("shows nothing while locked or Presenting", () => {
     expect(shelfCards([card()], doc(), { locked: true })).toEqual([]);
@@ -70,6 +81,20 @@ describe("the shelf", () => {
     ]);
     expect(sent.every((s) => s.type === "suggestion.act")).toBe(true);
     expect(r.querySelectorAll("[data-suggestion]")).toHaveLength(2); // the shell sends the new list
+  });
+  it("draws an app to build with its actions' titles, and 'Build one' is the same message as for a widget", () => {
+    sent.length = 0;
+    wireSuggestions(bridge as never);
+    push([toBuild]);
+    render(<Suggested store={store} />, root);
+    const el = root.querySelector("[data-suggestion]") ?? root;
+    expect(el.getAttribute("aria-label")).toBe("Suggested: a small app for this, Builder");
+    expect(el.textContent).toContain("Build a small app for this?");
+    expect(el.textContent).toContain("Search notes · New event · Start timer");
+    expect(el.textContent).toContain("You use these 3 actions often");
+    expect([...el.querySelectorAll("button")].map((b) => b.textContent)).toEqual(["Build one", "Not now", "Don't suggest from my usage"]);
+    (el.querySelector("button") as HTMLButtonElement).click();
+    expect(sent).toEqual([{ type: "suggestion.act", payload: { card: "usage:app:1x2y3z", op: "build" } }]);
   });
   it("is empty (no heading either) while Presenting", () => {
     const r = draw();

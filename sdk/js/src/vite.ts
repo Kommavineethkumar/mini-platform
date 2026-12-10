@@ -234,7 +234,7 @@ function miniPackage(root: string, outDir: string, uiOutDir: string, isolated: b
         return;
       }
       if (!declared) console.warn('[mini] src/worker.ts exists but manifest.entry.worker is not set: add "worker": "worker.js"');
-      await build({
+      const built = await build({
         configFile: false, root, logLevel: "warn", publicDir: false,
         define: { "process.env.NODE_ENV": '"production"' },
         build: {
@@ -244,9 +244,12 @@ function miniPackage(root: string, outDir: string, uiOutDir: string, isolated: b
         },
       });
       // Sanity check: the worker must export every action the manifest routes to it, and import nothing. The import check
-      // reads the build's own output, where a statement still starts its line; the minified file is one line.
+      // asks the bundler what the chunk still imports, so text inside a string (a template of app source) is not mistaken
+      // for a statement.
+      const outputs = Array.isArray(built) ? built : "output" in built ? [built] : [];
+      const imported = outputs.flatMap((o) => o.output).flatMap((c) => (c.type === "chunk" ? [...c.imports, ...c.dynamicImports] : []));
+      if (imported.length) throw new Error(`[mini] dist/worker.js has an import statement (${imported.join(", ")}): workers must be dependency-free single modules`);
       const src = readFileSync(workerOut, "utf8");
-      if (/^\s*import\s[^(]/m.test(src)) throw new Error("[mini] dist/worker.js has an import statement: workers must be dependency-free single modules");
       // Vite keeps the whitespace of an ES library build whatever `minify` says (it assumes another bundler will read
       // it). The worker is the final file the host loads, so it is minified in full here: about a quarter smaller.
       const min = await transformWithEsbuild(src, workerOut, { loader: "js", minify: true, target: "es2020", charset: "utf8", sourcemap: false });

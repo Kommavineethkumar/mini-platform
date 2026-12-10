@@ -26,6 +26,51 @@
       "output": { "type": "object", "properties": { "kind": { "type": "string" } }, "required": ["kind"] },
       "sideEffect": "none",
       "handler": "worker"
+    },
+    {
+      "id": "builder.draft.create.v1",
+      "title": "Start an app draft",
+      "description": "Use this when the person asks for a new small app, tool, tracker, widget or bot to be made for them. It starts a draft in Builder from one sentence that describes the app, or from a name and a list of interface blocks, and says which words it made something from and which it could not make. It only writes a draft: nothing is installed, shared or published, and it works while Builder is closed. Tell the person to open Builder to look at the draft; installing it is their own press of Install and the install review. Do not use it to change an app or a draft that already exists.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "sentence": { "type": "string", "maxLength": 600, "description": "What the app should do, in the person's own words. Builder picks the blueprint, the name and the surfaces from it." },
+          "name": { "type": "string", "maxLength": 40, "description": "The app's name. Needed when there is no sentence; with a sentence it replaces the name Builder would pick." },
+          "blocks": {
+            "type": "array",
+            "maxItems": 12,
+            "description": "The page, top to bottom, when you want to lay it out yourself. Left out, the page is the blueprint's own.",
+            "items": {
+              "type": "object",
+              "properties": {
+                "kind": { "type": "string", "enum": ["Hero", "Card", "Metric", "Button", "Form", "List", "Chart"] },
+                "text": { "type": "string", "maxLength": 200, "description": "The words the block shows. A List takes one item per line." }
+              },
+              "required": ["kind"]
+            }
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "draftId": { "type": "string", "description": "The draft's id in Builder. It is not an installed app." },
+          "name": { "type": "string" },
+          "understood": {
+            "type": "array",
+            "description": "The words Builder made something from, and what each made.",
+            "items": { "type": "object", "properties": { "words": { "type": "string" }, "made": { "type": "array", "items": { "type": "string" } } }, "required": ["words", "made"] }
+          },
+          "notMade": {
+            "type": "array",
+            "description": "The words that asked for something Builder cannot make, each with the reason.",
+            "items": { "type": "object", "properties": { "words": { "type": "string" }, "reason": { "type": "string" } }, "required": ["words", "reason"] }
+          }
+        },
+        "required": ["draftId", "name", "understood", "notMade"]
+      },
+      "sideEffect": "local",
+      "handler": "worker"
     }
   ],
   "widgets": [
@@ -74,6 +119,13 @@
       "type": "boolean",
       "title": "Labs: From sentence to app",
       "description": "Start an app from one sentence: it forms beside the sentence, each phrase lights the part of the app it made (and says plainly what Builder could not make), and publishing is one review sheet of what it can touch and who gets it. Nothing is written or sent until you press Submit. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsRapid",
+      "type": "boolean",
+      "title": "Labs: Rapid",
+      "description": "Start an app from one sentence and get several takes on it at once, side by side, each running in the preview. Builder makes them itself from its blueprints and page layouts, without a model, so they appear at once. Pick one to make it your draft, or ask for more like it. Nothing is written until you pick one. Off by default.",
       "default": false
     }
   ],
