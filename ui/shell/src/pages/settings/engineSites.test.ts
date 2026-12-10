@@ -1,9 +1,9 @@
 // Engine per site (ENG-07) and the old-engine warning (ENG-08): the pure parts.
 import { describe, expect, it, vi } from "vitest";
 import type { EngineInfo } from "../../api/client";
-import { staleAdvice, stalePill, stalenessOf } from "./engineLogic";
+import { staleAdvice, stalePill, stalenessOf, type Staleness } from "./engineLogic";
 import {
-  EMPTY_SITE_RULES, SITE_RULES_KEY, browserRulesIo, loadSiteRules, readSiteRules, removeSiteRule, siteRuleRows, siteRuleText, withoutSiteRule, type SiteRulesIo,
+  EMPTY_SITE_RULES, SITE_RULES_KEY, browserRulesIo, loadSiteRules, readSiteRules, removeSiteRule, siteRuleRows, siteRuleText, withoutSiteRule, type SiteRuleRow, type SiteRulesIo,
 } from "./engineSites";
 
 const system: EngineInfo = { id: "system", family: "webkit", label: "System", builtIn: true, installed: true, downloaded: true, available: true, features: {} };
@@ -20,11 +20,12 @@ describe("site rules", () => {
   it("lists the rules by site with the engine's short name, and keeps an engine that is gone by its id", () => {
     const rows = siteRuleRows({ "zeta.example": "system", "harbourline.example": "dev.mini.engine.chromium", "old.example": "dev.mini.engine.gone" }, [system, chromium]);
     expect(rows.map((r) => r.host)).toEqual(["harbourline.example", "old.example", "zeta.example"]);
-    expect(rows[0]).toEqual({ host: "harbourline.example", engine: "dev.mini.engine.chromium", name: "Chromium", known: true });
-    expect(siteRuleText(rows[0]!)).toBe("Opens in Chromium");
-    expect(rows[1]!.known).toBe(false);
-    expect(siteRuleText(rows[1]!)).toBe("Opens in dev.mini.engine.gone, which is not on this computer any more");
-    expect(siteRuleText(rows[2]!)).toBe("Opens in Built-in");
+    const [first, gone, last] = rows as [SiteRuleRow, SiteRuleRow, SiteRuleRow];
+    expect(first).toEqual({ host: "harbourline.example", engine: "dev.mini.engine.chromium", name: "Chromium", known: true });
+    expect(siteRuleText(first)).toBe("Opens in Chromium");
+    expect(gone.known).toBe(false);
+    expect(siteRuleText(gone)).toBe("Opens in dev.mini.engine.gone, which is not on this computer any more");
+    expect(siteRuleText(last)).toBe("Opens in Built-in");
   });
 
   it("removes one site and leaves the rest", () => {
@@ -124,18 +125,20 @@ describe("the Browser's store, reached as the Browser", () => {
 
 describe("an engine pack that is behind upstream (ENG-08)", () => {
   const pack = (o: Partial<EngineInfo>): EngineInfo => ({ ...chromium, ...o });
+  /** The host's staleness for a row that has one (fails the test when there is none). */
+  const st = (e: EngineInfo): Staleness => { const s = stalenessOf(e); if (!s) throw new Error("no staleness"); return s; };
   const warnText = "This engine is 23 days behind Chrome's security updates. Update it when a new version is out.";
   const refusedText = "This engine is 44 days behind Chrome's security updates, so Mini will not start it. Use Built-in, or update the engine.";
 
   it("uses the host's warning and count, past 21 days", () => {
-    const s = stalenessOf(pack({ stale: "warn", staleDays: 23, warning: warnText }))!;
+    const s = st(pack({ stale: "warn", staleDays: 23, warning: warnText }));
     expect(s).toEqual({ level: "warn", days: 23, text: warnText });
     expect(stalePill(s)).toBe("23 days behind");
     expect(staleAdvice(s, "Chromium", true)).toBe("Chromium still starts for now; Mini stops starting an engine more than 42 days behind. Look for an update in Library › Updates.");
   });
 
   it("uses the host's refusal, past 42 days", () => {
-    const s = stalenessOf(pack({ stale: "refused", staleDays: 44, warning: refusedText, reason: refusedText, available: false }))!;
+    const s = st(pack({ stale: "refused", staleDays: 44, warning: refusedText, reason: refusedText, available: false }));
     expect(s).toEqual({ level: "refused", days: 44, text: refusedText });
     expect(stalePill(s)).toBe("Refused · 44 days behind");
     expect(staleAdvice(s, "Chromium", true)).toBe("Make Built-in the default, or look for an update to Chromium in Library › Updates.");
@@ -143,9 +146,9 @@ describe("an engine pack that is behind upstream (ENG-08)", () => {
   });
 
   it("invents no age: without the host's count the chip has no number", () => {
-    expect(stalePill(stalenessOf(pack({ stale: "warn", warning: warnText }))!)).toBe("Update soon");
-    expect(stalePill(stalenessOf(pack({ stale: "refused", reason: refusedText }))!)).toBe("Refused: too old");
-    expect(stalenessOf(pack({ stale: "warn", staleDays: -3, warning: warnText }))!.days).toBeUndefined();
+    expect(stalePill(st(pack({ stale: "warn", warning: warnText })))).toBe("Update soon");
+    expect(stalePill(st(pack({ stale: "refused", reason: refusedText })))).toBe("Refused: too old");
+    expect(st(pack({ stale: "warn", staleDays: -3, warning: warnText })).days).toBeUndefined();
     expect(stalePill({ level: "warn", days: 1, text: "x" })).toBe("1 day behind");
   });
 

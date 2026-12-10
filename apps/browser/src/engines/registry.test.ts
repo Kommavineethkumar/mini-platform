@@ -61,7 +61,7 @@ it("re-reads the site rules when Settings removes one in the same store (ENG-07)
   await R.loadRules();
   R.startEngineEvents();
   savedRules = { "b.example": "chromium" };
-  listeners.get("storage.changed")!({ appId: "dev.mini.browser", workspace: "local:me", key: "browser.siteEngines" });
+  listeners.get("storage.changed")?.({ appId: "dev.mini.browser", workspace: "local:me", key: "browser.siteEngines" });
   await vi.waitFor(() => expect(R.siteRules.value).toEqual({ "b.example": "chromium" }));
 });
 

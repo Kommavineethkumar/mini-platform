@@ -321,14 +321,14 @@ export function SiteRulesGroup({ io, engines, toast }: { io: SiteRulesIo; engine
       ) : rows.length === 0 ? (
         <div class="muted" data-testid="engine-sites-empty" style={{ fontSize: "var(--fs-sm)", padding: "var(--sp-2) 0" }}>{EMPTY_SITE_RULES}</div>
       ) : (
-        <div role="list" aria-label="Engine per site">
+        <ul aria-label="Engine per site" style={{ listStyle: "none", margin: 0, padding: 0 }}>
           {rows.map((r) => (
-            <div role="listitem" key={r.host} data-site-rule={r.host}>
+            <li key={r.host} data-site-rule={r.host}>
               <Setting title={r.host} sub={siteRuleText(r)}
                 control={<Button size="sm" onClick={() => void drop(r.host)} disabled={remove.busy} label={`Remove the rule for ${r.host}`}>Remove</Button>} />
-            </div>
+            </li>
           ))}
-        </div>
+        </ul>
       )}
       <ErrorNote error={remove.error} />
     </SettingGroup>

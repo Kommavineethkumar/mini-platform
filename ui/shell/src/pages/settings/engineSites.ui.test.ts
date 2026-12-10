@@ -26,6 +26,8 @@ afterEach(() => { render(null, root); root.remove(); vi.restoreAllMocks(); vi.un
 // Settings loads the engines first, then the site rules: let both rounds of effects run.
 const settle = async () => { for (let i = 0; i < 3; i++) await act(async () => { await new Promise((r) => setTimeout(r, 20)); }); };
 const buttonIn = (el: ParentNode, label: string) => [...el.querySelectorAll("button")].find((b) => b.textContent === label || b.getAttribute("aria-label") === label);
+/** The one element `sel` names under `in_` (fails the test when there is none). */
+const one = (in_: ParentNode, sel: string): Element => { const el = in_.querySelector(sel); if (!el) throw new Error(`nothing matches ${sel}`); return el; };
 const click = async (el: Element | undefined) => { expect(el).toBeDefined(); await act(() => { (el as HTMLElement).click(); }); };
 
 function mockApi(list: EngineInfo[]) {
@@ -60,12 +62,12 @@ describe("Engine per site (ENG-07)", () => {
     const p = page({ siteRulesIo: io });
     await act(() => { render(h(Engine, p), root); });
     await settle();
-    const group = root.querySelector('[data-testid="engine-sites"]')!;
+    const group = one(root, '[data-testid="engine-sites"]');
     expect(group.textContent).toContain("Engine per site");
     const rows = [...group.querySelectorAll("[data-site-rule]")];
     expect(rows.map((r) => r.getAttribute("data-site-rule"))).toEqual(["harbourline.example", "meet.example"]);
-    expect(rows[0]!.textContent).toContain("Opens in Chromium");
-    expect(rows[1]!.textContent).toContain("Opens in Built-in");
+    expect(rows[0]?.textContent).toContain("Opens in Chromium");
+    expect(rows[1]?.textContent).toContain("Opens in Built-in");
 
     await click(buttonIn(group, "Remove the rule for harbourline.example"));
     await settle();
@@ -78,7 +80,7 @@ describe("Engine per site (ENG-07)", () => {
     mockApi([system(), chromium()]);
     await act(() => { render(h(Engine, page({ siteRulesIo: store(undefined) })), root); });
     await settle();
-    expect(root.querySelector('[data-testid="engine-sites-empty"]')!.textContent).toContain("No site has its own engine.");
+    expect(one(root, '[data-testid="engine-sites-empty"]').textContent).toContain("No site has its own engine.");
 
     render(null, root);
     const io = store({ "a.example": "dev.mini.engine.chromium" });
@@ -94,7 +96,7 @@ describe("Engine per site (ENG-07)", () => {
     mockApi([system()]);
     await act(() => { render(h(Engine, page({ siteRulesIo: store({ "old.example": "dev.mini.engine.chromium" }) })), root); });
     await settle();
-    expect(root.querySelector('[data-site-rule="old.example"]')!.textContent).toContain("which is not on this computer any more");
+    expect(one(root, '[data-site-rule="old.example"]').textContent).toContain("which is not on this computer any more");
   });
 
   it("says when the Browser's rules cannot be read, and tries again", async () => {
@@ -103,7 +105,7 @@ describe("Engine per site (ENG-07)", () => {
     (io.get as ReturnType<typeof vi.fn>).mockRejectedValueOnce(new Error("That app is not installed."));
     await act(() => { render(h(Engine, page({ siteRulesIo: io })), root); });
     await settle();
-    const group = root.querySelector('[data-testid="engine-sites"]')!;
+    const group = one(root, '[data-testid="engine-sites"]');
     expect(group.textContent).toContain("The Browser's site rules could not be read.");
     await click(buttonIn(group, "Try again"));
     await settle();
@@ -119,7 +121,7 @@ describe("Engine per site (ENG-07)", () => {
     await click(buttonIn(root, "Remove the rule for a.example"));
     await settle();
     expect(root.querySelector('[data-site-rule="a.example"]')).not.toBeNull();
-    expect(root.querySelector('[data-testid="engine-sites"]')!.textContent).toContain("Storage is busy.");
+    expect(one(root, '[data-testid="engine-sites"]').textContent).toContain("Storage is busy.");
   });
 });
 
@@ -129,10 +131,10 @@ describe("an old engine pack (ENG-08)", () => {
     const p = page({ siteRulesIo: store(undefined) });
     await act(() => { render(h(Engine, p), root); });
     await settle();
-    const row = root.querySelector('[data-engine="dev.mini.engine.chromium"]')!;
+    const row = one(root, '[data-engine="dev.mini.engine.chromium"]');
     expect(row.getAttribute("data-status")).toBe("ready");
-    expect(row.querySelector('[data-testid="engine-stale-pill"]')!.textContent).toBe("23 days behind");
-    const banner = row.querySelector('[data-testid="engine-stale"]')!;
+    expect(one(row, '[data-testid="engine-stale-pill"]').textContent).toBe("23 days behind");
+    const banner = one(row, '[data-testid="engine-stale"]');
     expect(banner.getAttribute("data-stale")).toBe("warn");
     expect(banner.textContent).toContain(WARN);
     expect(banner.textContent).toContain("Mini stops starting an engine more than 42 days behind.");
@@ -145,20 +147,20 @@ describe("an old engine pack (ENG-08)", () => {
     mockApi([system(), chromium({ current: true, stale: "warn", staleDays: 30, warning: WARN })]);
     await act(() => { render(h(Engine, page({ siteRulesIo: store(undefined) })), root); });
     await settle();
-    expect(root.querySelector('[data-testid="engine-current"]')!.textContent).toContain("Update soon");
+    expect(one(root, '[data-testid="engine-current"]').textContent).toContain("Update soon");
   });
 
   it("shows a refused engine as the host reports it, with no second grey reason", async () => {
     mockApi([system(), chromium({ available: false, reason: REFUSED, stale: "refused", staleDays: 44, warning: REFUSED })]);
     await act(() => { render(h(Engine, page({ siteRulesIo: store(undefined) })), root); });
     await settle();
-    const row = root.querySelector('[data-engine="dev.mini.engine.chromium"]')!;
+    const row = one(root, '[data-engine="dev.mini.engine.chromium"]');
     expect(row.getAttribute("data-status")).toBe("unavailable");
-    expect(row.querySelector('[data-testid="engine-stale-pill"]')!.textContent).toBe("Refused · 44 days behind");
+    expect(one(row, '[data-testid="engine-stale-pill"]').textContent).toBe("Refused · 44 days behind");
     expect(row.textContent).not.toContain("Not available");
-    const banner = row.querySelector('[data-testid="engine-stale"]')!;
+    const banner = one(row, '[data-testid="engine-stale"]');
     expect(banner.getAttribute("data-stale")).toBe("refused");
-    expect(row.textContent!.split(REFUSED).length - 1).toBe(1);
+    expect((row.textContent ?? "").split(REFUSED).length - 1).toBe(1);
     expect(buttonIn(row, "Switch to Chromium")).toBeUndefined();
     expect(root.querySelector('[data-testid="engine-current-stale"]')).toBeNull();
   });
@@ -169,8 +171,8 @@ describe("an old engine pack (ENG-08)", () => {
     const p = page({ siteRulesIo: store(undefined) });
     await act(() => { render(h(Engine, p), root); });
     await settle();
-    expect(root.querySelector('[data-testid="engine-current"]')!.textContent).toContain("Refused");
-    const card = root.querySelector('[data-testid="engine-current-stale"]')!;
+    expect(one(root, '[data-testid="engine-current"]').textContent).toContain("Refused");
+    const card = one(root, '[data-testid="engine-current-stale"]');
     expect(card.textContent).toContain("Chromium is the default, but Mini will not start it.");
     expect(card.textContent).toContain(REFUSED);
     await click(buttonIn(card, "Use Built-in"));
@@ -181,7 +183,7 @@ describe("an old engine pack (ENG-08)", () => {
 
   it("says it in the switch dialog too", async () => {
     await act(() => { render(h(SwitchDialog, { from: system(), to: chromium({ stale: "warn", staleDays: 23, warning: WARN }), busy: false, onClose: vi.fn(), onConfirm: vi.fn() }), root); });
-    const note = document.querySelector('[data-testid="switch-stale"]')!;
+    const note = one(document, '[data-testid="switch-stale"]');
     expect(note.textContent).toContain(WARN);
     expect(note.textContent).toContain("Look for an update in Library › Updates.");
   });
