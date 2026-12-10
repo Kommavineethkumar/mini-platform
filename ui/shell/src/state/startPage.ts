@@ -45,7 +45,7 @@ export function startTarget(start: unknown, hasApp: (id: string) => boolean): St
   return null;
 }
 
-type OrgTree = { active?: { account?: string; org?: string } | null; accounts?: ReadonlyArray<{ id: string; orgs: ReadonlyArray<{ id: string; name: string }> }> } | null | undefined;
+type OrgTree = { active?: { account?: string; org?: string; workspace?: string } | null; accounts?: ReadonlyArray<{ id: string; orgs: ReadonlyArray<{ id: string; name: string }> }> } | null | undefined;
 
 /**
  * The line beside a start page the organisation set (flow ACC-22, `start.html#flow=ACC-22`): "Fieldwork Studio ·

@@ -169,7 +169,7 @@ describe("the start page", () => {
     const { s } = await boot();
     const browser = s.layout.value.items.find((i) => i.appId === "dev.mini.browser");
     expect(browser?.viewId).toBe("main");
-    expect(notifyView).toHaveBeenCalledWith(browser!.id, "browser.newTab");
+    expect(notifyView).toHaveBeenCalledWith(browser?.id, "browser.newTab");
   });
 
   it("New tab with no Browser opens nothing extra", async () => {

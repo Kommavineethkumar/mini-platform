@@ -133,11 +133,11 @@ describe("General: the start page, flow ACC-22", () => {
     contexts.value = { local: [], accounts: [{ id: "a1", user: { id: "u", email: "ana@fieldwork.test" }, orgs: [{ id: "o1", name: "Fieldwork Studio", role: "member", workspaces: [] }] }], active: { account: "a1", org: "o1", workspace: "w1" } } as never;
     vi.spyOn(api, "coreSettings").mockResolvedValue({ "general.startPage": "app:dev.mini.dashboard", "general.startPageLocked": true });
     await mount(General);
-    const row = root.querySelector('[data-setting="start-page"]')!;
-    expect(row.textContent).toContain("Set by your organisation");
-    expect(row.textContent).toContain("Fieldwork Studio · Dashboard");
-    expect(row.textContent).toContain("Your admin chose this. You can still open a new tab any time.");
-    expect(row.textContent).not.toContain("Your organization decides");
+    const row = root.querySelector('[data-setting="start-page"]')?.textContent ?? "";
+    expect(row).toContain("Set by your organisation");
+    expect(row).toContain("Fieldwork Studio · Dashboard");
+    expect(row).toContain("Your admin chose this. You can still open a new tab any time.");
+    expect(row).not.toContain("Your organization decides");
   });
 });
 

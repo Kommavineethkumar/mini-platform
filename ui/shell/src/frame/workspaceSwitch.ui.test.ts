@@ -138,7 +138,7 @@ describe("the switcher menu", () => {
     const prev = items.find((b) => b.textContent?.includes("Previous workspace"));
     expect(next?.textContent).toContain(keyText("Ctrl+Shift+]"));
     expect(prev?.textContent).toContain(keyText("Ctrl+Shift+["));
-    await act(async () => { next!.click(); });
+    await act(async () => { next?.click(); });
     await flush(10);
     expect(close).toHaveBeenCalled();
     expect(api.setActive).toHaveBeenCalledWith({ workspace: "ws-b" });
