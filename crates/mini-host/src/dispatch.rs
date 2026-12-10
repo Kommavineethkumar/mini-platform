@@ -1681,9 +1681,9 @@ async fn invoke_inner(state: &S, actor: Actor, req: InvokeRequest, mode: Option<
         }
     }
 
-    // Labs "Stain", found by the host (stain_origins.rs): a call that leaves Mini and carries an address the same run read on
-    // a web page, or that amount in an amount field, is stained even when the caller declared nothing. A declared stain gains the sites the host found (at most
-    // 8 in all) and is never taken away.
+    // Labs "Stain", found by the host (stain_origins.rs): a call that leaves Mini and carries an address or a bank account
+    // number the same run read on a web page, or that amount in an amount field, is stained even when the caller declared
+    // nothing. A declared stain gains the sites the host found (at most 8 in all) and is never taken away.
     if def.side_effect == SideEffect::External {
         // A link followed exactly as the page wrote it (a navigation) and text going back to its own site are no stain,
         // as the Agent's own check has it (`stainFlag` in apps/agent/src/core/stain.ts).
