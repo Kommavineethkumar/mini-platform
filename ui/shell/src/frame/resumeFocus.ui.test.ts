@@ -176,6 +176,11 @@ describe("first-run number keys", () => {
     const input = document.createElement("input"); document.body.appendChild(input);
     press("1", {}, input);
     input.remove();
+    // ...and neither is one pressed inside a dialog or a result list.
+    const dlg = document.createElement("div"); dlg.setAttribute("role", "dialog");
+    const inner = document.createElement("button"); dlg.appendChild(inner); document.body.appendChild(dlg);
+    press("1", {}, inner);
+    dlg.remove();
     expect(layout.value.items.length).toBe(0);
     expect(firstRunChoice.value).toBe(true);
   });
