@@ -1,4 +1,8 @@
-import { describe, expect, it } from "vitest";
+// @vitest-environment happy-dom
+import { h, render } from "preact";
+import { act } from "preact/test-utils";
+import { ShareWithPartner } from "./sections/PartnerReview";
+import { describe, expect, it, vi } from "vitest";
 import { deliveryLabel, findReference, normList, normOpened, normPreview, normRecord, openErrorText } from "./partnerShare";
 
 describe("findReference", () => {
@@ -52,4 +56,61 @@ describe("words", () => {
     expect(openErrorText("share_unavailable", "f")).toMatch(/not available/);
     expect(openErrorText("other", "fallback")).toBe("fallback");
   });
+});
+
+const shareFixture = vi.hoisted(() => ({
+  confirm: vi.fn(),
+  create: vi.fn(async () => ({})),
+  preview: vi.fn(async (_org: string, input: { recipient: string }) => ({
+    recipient: { address: input.recipient, portal: "partner.test" }, allowed: true, blockers: [],
+    leavesNow: { to: input.recipient, body: "preview only" },
+    leavesOnEachOpen: { title: "Fixture", kind: "note", bytes: 1 },
+    staysHome: [], cannotRecall: "Already copied text cannot be recalled.",
+  })),
+}));
+vi.mock("./session", () => ({ useSession: () => ({ account: "account", org: { id: "org" } }) }));
+vi.mock("./portal", async original => ({ ...(await original<object>()), getAccount: () => "account", previewPartnerShare: shareFixture.preview, createPartnerShare: shareFixture.create }));
+vi.mock("./kitx", async original => ({ ...(await original<object>()), confirmDialog: shareFixture.confirm, toast: vi.fn() }));
+
+it.each(["edit", "cancel", "confirm"] as const)("checks the exact partner share review after %s", async (action) => {
+  shareFixture.preview.mockClear(); shareFixture.create.mockClear(); shareFixture.confirm.mockReset();
+  let answer!: (choice: boolean) => void;
+  const held = new Promise<boolean>(resolve => { answer = resolve; });
+  shareFixture.confirm.mockReturnValue(held);
+  const root = document.body.appendChild(document.createElement("div"));
+  const close = vi.fn();
+  const button = (label: string) => {
+    const item = [...document.body.querySelectorAll("button")].find(item => item.textContent?.trim() === label);
+    if (!item) throw new Error("Missing button " + label);
+    return item;
+  };
+  try {
+    await act(() => render(h(ShareWithPartner, {
+      snap: { id: "snapshot", kind: "note", title: "Fixture", authorId: "owner", createdAt: 1 }, onClose: close,
+    }), root));
+    const fields = [...document.body.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>("input, textarea")];
+    const [recipient, note] = fields;
+    if (!recipient || !note) throw new Error("Missing share fields");
+    const type = (field: typeof recipient, value: string) => { field.value = value; field.dispatchEvent(new Event("input", { bubbles: true })); };
+    await act(() => { type(recipient, "user:usr_fixture@partner.test"); type(note, "Reviewed note"); });
+    await act(async () => { button("Preview").click(); });
+    await vi.waitFor(() => expect(button("Share").disabled).toBe(false));
+    await act(() => { const share = button("Share"); share.click(); if (action === "confirm") share.click(); });
+    await act(async () => {
+      if (action === "edit") type(note, "New private wording");
+      if (action === "cancel") button("Cancel").click();
+      answer(true);
+      await held;
+    });
+    if (action === "confirm") {
+      expect(shareFixture.confirm).toHaveBeenCalledTimes(1);
+      expect(shareFixture.create).toHaveBeenCalledExactlyOnceWith("org", { snapshotId: "snapshot", recipient: "user:usr_fixture@partner.test", note: "Reviewed note" });
+    } else {
+      expect(shareFixture.create).not.toHaveBeenCalled();
+    }
+  } finally {
+    answer(false);
+    await act(() => render(null, root));
+    root.remove();
+  }
 });

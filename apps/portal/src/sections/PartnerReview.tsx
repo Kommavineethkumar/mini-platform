@@ -2,7 +2,7 @@
 // preview of who receives a project snapshot and exactly what leaves, the sharing record and revoke; on the
 // recipient's portal, opening a reference read-only. The origin checks every open; nothing is kept here.
 import type { ComponentChildren } from "preact";
-import { useEffect, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Button, Dialog, Field, KV, Pill, Section, TextArea, Toggle, ago } from "@mini/kit";
 import * as api from "../portal";
 import { Async, EmptyState, ErrorState, Note, confirmDialog, run, toast, useBusy, useResource } from "../kitx";
@@ -30,32 +30,65 @@ export function ShareWithPartner({ snap, onClose }: { snap: SnapshotMeta; onClos
   const [note, setNote] = useState("");
   const [preview, setPreview] = useState<{ for: string; p: SharePreview } | null>(null);
   const [busy, wrap] = useBusy();
-  const input = () => ({ snapshotId: snap.id, recipient: recipient.trim(), ...(note.trim() ? { note: note.trim() } : {}) });
-  const key = JSON.stringify(input());
+  const live = useRef(false);
+  const working = useRef(false);
+  const revision = useRef(0);
+  const confirmation = useRef<AbortController>();
+  const scope = JSON.stringify([s.account, s.org.id, snap.id]);
+  const latestScope = useRef(scope);
+  latestScope.current = scope;
+  useLayoutEffect(() => {
+    live.current = true;
+    return () => { live.current = false; confirmation.current?.abort(); };
+  }, [scope]);
+  const edit = () => { revision.current++; setPreview(null); confirmation.current?.abort(); };
+  const close = () => { live.current = false; confirmation.current?.abort(); onClose(); };
+  const request = { snapshotId: snap.id, recipient: recipient.trim(), ...(note.trim() ? { note: note.trim() } : {}) };
+  const key = JSON.stringify([scope, request]);
   const current = preview && preview.for === key ? preview.p : null;
+  const reviewedRevision = revision.current;
+  const isCurrent = () => live.current && latestScope.current === scope && revision.current === reviewedRevision && api.getAccount() === s.account;
+  const one = async (task: () => Promise<void>) => {
+    if (working.current || !isCurrent()) return;
+    working.current = true;
+    try { await wrap(task); }
+    finally { working.current = false; }
+  };
 
-  const look = () => wrap(async () => {
-    try { setPreview({ for: key, p: await api.previewPartnerShare(s.org.id, input()) }); }
-    catch (e) { setPreview(null); toast((e as Error).message, "error"); }
+  const look = () => one(async () => {
+    try {
+      const p = await api.previewPartnerShare(s.org.id, request);
+      if (isCurrent()) setPreview({ for: key, p });
+    } catch (e) {
+      if (isCurrent()) { setPreview(null); toast((e as Error).message, "error"); }
+    }
   });
-  const share = () => wrap(async () => {
+  const share = () => one(async () => {
     if (!current?.allowed) return;
-    const ok = await confirmDialog({ title: `Share with ${current.recipient.address}?`, body: current.cannotRecall, confirmLabel: "Share read-only" });
-    if (!ok) return;
-    if (await run({ done: "Shared. The reference is on its way." }, () => api.createPartnerShare(s.org.id, input()))) onClose();
+    const controller = new AbortController();
+    confirmation.current = controller;
+    try {
+      const ok = await confirmDialog({ title: `Share with ${current.recipient.address}?`, body: current.cannotRecall, confirmLabel: "Share read-only", signal: controller.signal });
+      if (!ok || controller.signal.aborted || !isCurrent()) return;
+      if (await run({ done: "Shared. The reference is on its way." }, () => api.createPartnerShare(s.org.id, request))) {
+        if (isCurrent()) close();
+      }
+    } finally {
+      if (confirmation.current === controller) confirmation.current = undefined;
+    }
   });
 
   return (
-    <Dialog title="Share with a partner" sub={`${snap.title} · read-only, one named person on another portal`} width={600} onClose={onClose}
+    <Dialog title="Share with a partner" sub={`${snap.title} · read-only, one named person on another portal`} width={600} onClose={close}
       footer={<>
-        <Button onClick={onClose}>Cancel</Button>
+        <Button onClick={close}>Cancel</Button>
         <span style={{ flex: 1 }} />
         <Button disabled={busy || !recipient.trim()} onClick={look}>Preview</Button>
         <Button kind="primary" disabled={busy || !current?.allowed} onClick={share}>Share</Button>
       </>}>
-      <Field label="Partner" value={recipient} onInput={setRecipient} mono placeholder="user:usr_…@partner.example.com"
+      <Field label="Partner" value={recipient} onInput={value => { edit(); setRecipient(value); }} mono placeholder="user:usr_…@partner.example.com"
         hint="Their address on their own portal. Only this person can open it, and only read-only." />
-      <TextArea label="Note" value={note} onInput={setNote} rows={2} maxLength={1000} placeholder="Optional, for example which section to look at" />
+      <TextArea label="Note" value={note} onInput={value => { edit(); setNote(value); }} rows={2} maxLength={1000} placeholder="Optional, for example which section to look at" />
       {!current ? <Note icon="eye">Preview first: you see the recipient and exactly what leaves before anything is sent.</Note> : <PreviewBody p={current} />}
     </Dialog>
   );

@@ -136,7 +136,13 @@ function Clip({ text, lines, more = "Show more", term }: { text: string; lines: 
  * with the chat. The button stays in place and enabled while that happens, so the viewer hands focus back to it on
  * close, and pressing it again after a failed fetch tries once more.
  */
-export function OutputNote({ step, shown, c }: { step: Step; shown: number; c?: Controller }) {
+interface OutputNoteProps { step: Step; shown: number; c?: Controller }
+
+export function OutputNote(props: OutputNoteProps) {
+  return <StepOutputNote key={props.step.outputRef ?? null} {...props} />;
+}
+
+function StepOutputNote({ step, shown, c }: OutputNoteProps) {
   // undefined: closed. "loading" and "failed": the fetch of the viewer's code. Otherwise the viewer, open.
   const [view, setView] = useState<{ Viewer: typeof import("./run/OutputViewer").OutputViewer } | "loading" | "failed" | undefined>();
   const kv = c?.store?.kv;
