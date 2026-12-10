@@ -1097,6 +1097,8 @@ impl Native {
         if let Some(mtm) = objc2_foundation::MainThreadMarker::new() {
             use wry::WebViewExtMacOS as _;
             crate::auto_mac_ui::install_open_panel(mtm, &view.webview());
+            // The shell's web view is the first one made, and every later one is the same class.
+            crate::macos::give_pages_the_edit_chords(&view.webview());
         }
         Ok((view, ()))
     }
