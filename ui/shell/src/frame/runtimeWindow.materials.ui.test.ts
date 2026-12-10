@@ -49,18 +49,21 @@ beforeAll(async () => {
 }, 60_000); // the first import of the whole frame layer is slow on a busy machine
 
 let root: HTMLElement | null = null;
-afterEach(() => { if (root) { act(() => render(null, root!)); root.remove(); root = null; } });
+afterEach(() => { const r = root; if (r) { act(() => render(null, r)); r.remove(); root = null; } });
 
 const settle = () => act(async () => { for (let i = 0; i < 4; i++) await new Promise((r) => setTimeout(r, 0)); });
 const attr = () => document.documentElement.getAttribute("data-chrome-material");
 async function show() {
   m.store.layout.value = { mode: 1, items: [{ id: "v_a1", appId: "dev.test.app", viewId: "main", slot: "pane" } as ViewItem] };
   m.store.focusedId.value = "v_a1";
-  root = document.createElement("div");
-  document.body.appendChild(root);
-  await act(async () => { render(h(m.RuntimeWindow, {}), root!); });
+  const r = document.createElement("div");
+  root = r;
+  document.body.appendChild(r);
+  await act(async () => { render(h(m.RuntimeWindow, {}), r); });
   await settle();
-  return root.querySelector<HTMLElement>(".pop.shell.rt")!;
+  const el = r.querySelector<HTMLElement>(".pop.shell.rt");
+  if (!el) throw new Error("no runtime window");
+  return el;
 }
 const settingsChanged = async () => { for (const tap of m.store.eventTaps) tap({ type: "settings.changed", keys: ["labs.materials"] } as never); await settle(); };
 
