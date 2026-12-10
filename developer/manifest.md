@@ -109,6 +109,7 @@ The Vite preset (`defineMiniApp`) validates the manifest at build time (id, vers
 | `capabilities` | `CapabilityRequest[]` | What the app needs, each with a reason. |
 | `settings?` | `SettingDef[]` | Per-person options. |
 | `roles?` | `string[]` | `desktop`, `server`. Recorded; not enforced yet. |
+| `needsComputer?` | `boolean` | The app needs a computer: a large screen and a keyboard. Leave it out (or `false`) unless the app plainly cannot work on a small screen. With the shell at phone widths (`labs.phoneshell`) on, its panes are left out of stepping there, with a line saying why and that a wider window shows them; at other widths, or with the lab off, it changes nothing. CONTRACT § 2. |
 | `minHost?` | `string` | The oldest Mini this app works with (semver, inclusive). An older Mini refuses the install. |
 | `maxHost?` | `string` | The newest Mini this app works with (semver, inclusive). A newer Mini refuses the install. |
 | `dataVersion?` | `number` | The shape of the stored data this version reads (whole number, default 0). See [Moving your data to a new shape](#moving-your-data-to-a-new-shape). |

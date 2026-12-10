@@ -1456,8 +1456,8 @@ change to that spec, previewed on the same value the Tools surface already previ
 - Palette: Show rooms as cards, Show or hide the slide-over, Pin the slide-over in on the left / right (listed only in the mode).
 - Defaults taken: the slide-over is `min(max(280px, 42%), 420px)` wide; an edge swipe is the bottom edge (the iPadOS app
   switcher's), so the left and right edges stay the page's back gesture and the slide-over's tab.
-- Not built, or not checked: an app's frame keeps its own touches, so a two-finger swipe over a page does not reach the shell
-  (only over the band, the rail, the gaps and the dock); while the slide-over is out it holds the overlay like other shell
+- Not built, or not checked: a swipe over a page now reaches the shell too, unless the app takes it (see "The shell at phone
+  widths: computer-only panes and swipes over apps" below; an app built against an older SDK still keeps its touches); while the slide-over is out it holds the overlay like other shell
   overlays, so native pages show as pictures until it goes back in; no landscape/portrait rail switch (the hub's portrait
   overlay rail); no iPadOS scenes or Android freeform mapping (needs a mobile host). Not yet looked at in a running Mini or on
   a touch screen: the slide-over's frame placement and the sheet's look are unseen.
@@ -2353,11 +2353,10 @@ Same switch (`labs.baton`), still off by default; the Agent may do nothing new, 
   had it; when that is gone (a toast's Review button that left with its toast), `phoneFocusBack` puts it on the pane's
   name in the strip, or on the home screen's card when that is up. A question (kind `question`) is not an approval card
   and stays the kit's dialog.
-- Panes that need a computer: no app's manifest says so. `roles` is only `desktop` or `server` (crates/mini-contract
-  schema); the bundled apps list both, desktop alone (Browser) or nothing (Files, Focus, Reader), and capabilities such as `host.pty` and `host.fs` carry no
-  per-device availability. So, as asked, no flag was invented and nothing is left out of stepping: Terminal and Files stay
-  steps like any other pane (tested). The mock's "Terminal and Files stay on a computer" needs a manifest field (or a
-  host answer for a phone host) first.
+- Panes that need a computer: since added as the manifest's optional `needsComputer` (see "The shell at phone widths:
+  computer-only panes and swipes over apps" below). No bundled app sets it: each has a narrow layout or works as one
+  column, so every pane stays a step. Before that, `roles` (only `desktop` or `server`) and the capabilities
+  carried no per-device availability, so nothing was left out.
 - The commands fan (`PaneFanMount`, `PaneFan`): a round button at the bottom right, clear of the safe area and the keyboard
   (`--bottom-inset`), named for the pane's app ("Commands for Notes"). Closed, it takes no focus and listens for no keys, so
   an app's frame keeps the keyboard. Open, focus lands on the first stop; the fan is a named group of up to three of the pane's
@@ -2375,12 +2374,10 @@ Same switch (`labs.baton`), still off by default; the Agent may do nothing new, 
   colour, size, radius and shadow is a kit token, so light and dark both follow the theme.
 - Defaults taken: 520 px for the breakpoint (a large phone in portrait is 430; a small tablet in split view is about 500); the
   fan's arc is Pocket Mini's (radius 190 px, 168° to 105°, four stops); a right thumb until the person changes it.
-- Not built, or not checked: leaving out panes that need a computer (Terminal, Files), for want of a manifest flag (above);
-  a native sheet for the approval card (this one is the shell's own dialog placed as a sheet; Face ID or a fingerprint on
+- Not built, or not checked: a native sheet for the approval card (this one is the shell's own dialog placed as a sheet; Face ID or a fingerprint on
   Allow needs a phone host); leaving a room drafting a stone on its card (stones are drafted as Cairn already drafts them,
   when you leave a pane); the iPhone left-edge back swipe and Android
-  system back to Rooms (needs a mobile host); pane swipes that start over an app's frame (the frame keeps its own touches, as
-  on a tablet); while the fan is closed its button sits under native pages (they are drawn above the shell), and while it is
+  system back to Rooms (needs a mobile host); while the fan is closed its button sits under native pages (they are drawn above the shell), and while it is
   open it holds the overlay so they show as pictures. Not yet looked at in a running Mini or on a real phone.
 - Code: ui/shell/src/frame/paneRun.ts and frame/PaneField.tsx (the lifted path, used by frame/Palette.tsx), state/phoneShell.ts
   (pure), state/phoneShellStore.ts, frame/PhoneShell.tsx, frame/phoneShell.css; changes in state/store.ts (`phoneMode`,
@@ -2426,3 +2423,59 @@ Same switch (`labs.baton`), still off by default; the Agent may do nothing new, 
   kit's `Dialog` (an optional extra class); Labs entry in state/labs.ts, state/labSignals.ts, pages/settings/search.ts.
   Tests: frame/paneRun.test.ts, state/phoneShell.test.ts, frame/phoneShell.ui.test.ts, frame/phoneHome.ui.test.ts,
   state/labs.ui.test.ts, and every frame/palette*.test.ts and frame/approvalCard.ui.test.ts unchanged.
+
+## The shell at phone widths: computer-only panes and swipes over apps (follow-up to "The shell at phone widths")
+- No new switch: both parts work only behind the existing core labs, the first behind `labs.phoneshell`, the second behind
+  `labs.phoneshell` or `labs.tabletrooms`, each only at its widths. No new permission, nothing sent off the device, and nothing
+  may do more: a pane left out is only not stepped to, and a swipe only moves between panes or rooms.
+- A manifest flag, `needsComputer` (optional boolean; CONTRACT § 2 "Needs a computer", `Manifest` in sdk/types/index.ts, the
+  rules in sdk/types/needsComputer.ts, refused by the build check `checkManifest` when not a boolean). The shell counts only an
+  explicit `true`. With the lab on under 520 px, such panes are left out of the strip's steps and the swipes
+  (state/phoneShell.ts `phoneStepsFor`, state/phoneShellStore.ts `phonePanes` and `needsComputerItem`), a line under the strip
+  says which, why and how to see them (`awayLine`, for an app named Lathe: "Lathe needs a computer (a large screen and a keyboard), so it is left out
+  here. Make the window wider, or open this room on a computer, to see it.", a `role="note"` of two lines at most, its full text
+  in the tooltip; the pane starts under it, `.panes[data-away]`), a room's card on the home screen names it "Lathe (on a
+  computer)", and the focus never stays on it (so the fan and the bar act on the pane on screen). Nothing is closed or written:
+  a wider window shows it where it was. With the flag unset, the lab off or 520 px and wider, nothing changes (tested).
+- Which bundled app sets it, decided per app from its UI: none. Moldable came closest (its inspector is a sideways chain of
+  400 px panes, `.mo-pane`, `min-width: 320px`, beside 260 px and 220 px columns) and was flagged in the first cut of this
+  build, but it does work narrow: under 640 px its inspector takes the whole pane with a Back button (`layoutFor` in
+  apps/moldable/src/ui/App.tsx, `Inspector.tsx`), a container rule puts `.sf-tools`, `.sf-files`, `.sf-outline` and `.sf-nb`
+  in one column (apps/moldable/src/ui/surfaces.css), and the tab labels fold to icons. The Terminal fits its grid to any width
+  and takes typing from an on-screen keyboard; Files, Editor, Canvas, Builder, Creative, Dashboard and the rest have narrow or
+  touch rules (`@media (max-width: …)`, `@container`, `pointer: coarse`) or work as one column. A test keeps the bundled list
+  empty; the shell's tests use made-up apps.
+- Swipes over an app's frame. While either touch shell is on at its widths the shell tells every frame to watch,
+  `shell.swipes {watch}` (frame/frameSwipes.ts: to each new document right behind `init` through `onFrameReady`, and to every
+  ready frame when that changes, as lab keys are told, frame/labKeys.ts), and the frame's SDK runtime (sdk/js/src/swipes.ts
+  `installSwipeWatch`, wired in sdk/js/src/mini.ts) follows touch events with passive bubble-phase listeners and says only the
+  direction, `shell.swipe {dir}` (checked in state/bridgeMsg.ts). One rule for what a swipe is, at both ends:
+  `classifySwipe` moved to sdk/types/swipes.ts (state/tabletRooms.ts re-exports it). Touch events, not pointer events, in the
+  frame: a page with the default `touch-action` gets `pointercancel` as soon as the browser pans, which would drop every swipe.
+- The app keeps first claim: a touch it `preventDefault`ed (start, move or end), one that starts in a field, an editable area,
+  a slider, a scrollbar, a separator, a dialog or a menu, one that starts in an element that scrolls sideways
+  (`overflow-x: auto|scroll` with more than it shows, e.g. a carousel or a wide table), one during which something scrolled
+  sideways, a cancelled touch and a synthetic one (`isTrusted` false) are all left alone and nothing is sent.
+- The shell hears it only from a frame on screen and does what the same swipe on its own surfaces does: in the phone mode the
+  pane in front steps (`phoneSwipe`, also used by `installSwipes` now: not while the fan or the home screen is up); in the
+  tablet mode a pane side by side or the dock moves to the next or previous room (`swipeRooms`; not from the slide-over, which
+  keeps its touches, not while the Rooms sheet is up or a pane is dragged). Swipes from frames less than 300 ms apart are
+  dropped (`FRAME_SWIPE_GAP_MS`), so an app that sends messages faster than a person can swipe gets no further.
+- Labs sentences: both entries say swipes work over an app unless the app uses that swipe itself; the phone one says an app
+  that needs a computer is left out, with a line. Settings search: "Apps that need a computer", "Swipe over an app".
+- Not done: the Rust host does not keep `needsComputer` yet (crates were out of bounds for this build): `mini-contract`'s
+  `Manifest` has no such field, so app rows do not carry it and in a running Mini nothing is left out yet; a third-party
+  install with the field is refused as an unknown top-level field. It needs the field in `Manifest` (and `validate`),
+  `KNOWN_FIELDS`, the JSON Schema (`sdk/types/manifest.schema.json`, regenerated) and the slim app row. An app built against an
+  older SDK keeps its touches until rebuilt. A frame counts a one-finger edge swipe within 24 px of its own bottom, as it cannot
+  see where it sits; on a phone the pane reaches the window's bottom, but on a tablet a pane above the dock does not, so there
+  a level one-finger drag along its bottom also moves rooms (the shell could tell each frame whether its bottom is the window's). Not looked at on a real phone, tablet or in a running Mini: whether a mobile
+  browser still delivers `touchend` after it pans a page sideways is assumed, not seen.
+- Code: sdk/types/needsComputer.ts, sdk/types/swipes.ts, sdk/types/index.ts (`needsComputer`, `shell.swipes`, `shell.swipe`),
+  sdk/js/src/swipes.ts, sdk/js/src/mini.ts, sdk/js/src/vite.ts; ui/shell/src/frame/frameSwipes.ts (wired in Frame.tsx),
+  state/bridgeMsg.ts, state/phoneShell.ts, state/phoneShellStore.ts, state/tabletRooms.ts, frame/Panes.tsx,
+  frame/PhoneShell.tsx, frame/PhoneHome.tsx, frame/phoneShell.css; state/labs.ts (two sentences), pages/settings/search.ts;
+  docs/CONTRACT.md (§ 2 "Needs a computer", § 5 "Pane and room swipes over an app"),
+  developer/manifest.md (the field's row). Tests: sdk/js/test/swipes.test.ts (the rule, the watch, the app's claim, a real
+  SDK, the field and the build check), ui/shell/src/frame/computerOnly.ui.test.ts, frame/frameSwipes.ui.test.ts (with a real
+  SDK frame), state/phoneShell.test.ts, state/bridgeMsg.test.ts, frame/bridgeTypes.test.ts.

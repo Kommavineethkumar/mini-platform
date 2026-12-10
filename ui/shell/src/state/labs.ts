@@ -806,7 +806,7 @@ export const LABS: readonly Lab[] = [
   {
     id: "tabletrooms",
     name: "Rooms on a tablet",
-    sentence: "When the window is tablet-sized (640 to 1024 px wide) or the screen is touch-first, Rooms work by touch: the Rooms button opens your rooms as a sheet of cards drawn as the screens they make, a two-finger swipe or a swipe along the bottom edge moves to the next or previous room, two panes stand side by side and a third waits on the right as a slide-over you can pin in, and every control is at least 44 px. A wide window with a mouse stays as it is.",
+    sentence: "When the window is tablet-sized (640 to 1024 px wide) or the screen is touch-first, Rooms work by touch: the Rooms button opens your rooms as a sheet of cards drawn as the screens they make, a two-finger swipe or a swipe along the bottom edge moves to the next or previous room (over an app too, unless the app uses that swipe itself), two panes stand side by side and a third waits on the right as a slide-over you can pin in, and every control is at least 44 px. A wide window with a mouse stays as it is.",
     where: "The Rooms button in the top bar at tablet sizes; the palette: \"Show rooms as cards\"",
     switch: { kind: "core", key: "labs.tabletrooms" },
   },
@@ -1008,7 +1008,7 @@ export const LABS: readonly Lab[] = [
   {
     id: "phoneshell",
     name: "The shell at phone widths",
-    sentence: "When the window is narrower than a phone (under 520 px), Mini opens on your rooms as cards, each drawn as the screen it makes, with its panes by name and, with Cairn on, its stones. Open one and you see its panes one at a time, full width, starting with the first, with a strip that says which pane you are in: the arrows beside it, or a swipe with two fingers or along the bottom edge, step to the next or previous pane, and Rooms or Escape go back to the cards. A request to approve shows the same card as a sheet over the pane. A round button under your thumb fans out the focused pane's own commands and the bar; a command that needs details asks for them first, and one that sends data out or deletes asks once more before it runs, as in the palette. It can sit on the left for a left hand. A wider window stays as it is.",
+    sentence: "When the window is narrower than a phone (under 520 px), Mini opens on your rooms as cards, each drawn as the screen it makes, with its panes by name and, with Cairn on, its stones. Open one and you see its panes one at a time, full width, starting with the first, with a strip that says which pane you are in: the arrows beside it, or a swipe with two fingers or along the bottom edge (over an app too, unless the app uses that swipe itself), step to the next or previous pane, and Rooms or Escape go back to the cards. An app that needs a computer (a large screen and a keyboard) is left out of the steps, with a line saying so; a wider window shows it again. A request to approve shows the same card as a sheet over the pane. A round button under your thumb fans out the focused pane's own commands and the bar; a command that needs details asks for them first, and one that sends data out or deletes asks once more before it runs, as in the palette. It can sit on the left for a left hand. A wider window stays as it is.",
     where: "Any window under 520 px wide: the rooms' cards when it opens, the pane strip at the top and the commands button at the bottom corner",
     switch: { kind: "core", key: "labs.phoneshell" },
   },

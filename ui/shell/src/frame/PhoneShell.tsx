@@ -20,7 +20,7 @@ import { usageCounts } from "../state/rank";
 import { initialValues, schemaToFields, type Field, type FormValues } from "../state/schema";
 import { failToast, focusView, focused, itemTitle, paletteOpen, phoneMode, sidebarSheet, toast } from "../state/store";
 import { loadUsage, usageInfo } from "../state/usage";
-import { arcPoints, arcStep, fanButtonLabel, optionsPoint, fanStops, positionLine, positionWords, stopHint, stripKey, type FanCommand, type FanStop } from "../state/phoneShell";
+import { arcPoints, arcStep, awayLine, fanButtonLabel, optionsPoint, fanStops, positionLine, positionWords, stopHint, stripKey, type FanCommand, type FanStop } from "../state/phoneShell";
 import { fanOpen, goPhoneHome, phoneHand, phoneHome, setPhoneHand, stepPane } from "../state/phoneShellStore";
 import { palettePins } from "./palette/pins";
 import { isRisky } from "./palette/barRows";
@@ -36,14 +36,18 @@ import "./phoneShell.css";
  * arrows do (the mock's "focus the panes and use ← →"); Escape there goes back to the home screen too (the mock's "Esc goes
  * back to Rooms").
  */
-export function PhoneStrip({ steps, shown }: { steps: readonly ViewItem[]; shown: ViewItem | null }) {
+export function PhoneStrip({ steps, shown, away = [] }: { steps: readonly ViewItem[]; shown: ViewItem | null; away?: readonly ViewItem[] }) {
   const at = shown ? steps.findIndex((s) => s.id === shown.id) : -1;
   const n = steps.length;
   const step = (dir: 1 | -1, refocus: boolean) => {
     stepPane(dir);
     if (refocus) requestAnimationFrame(() => document.querySelector<HTMLElement>('.phone-strip [role="tab"][aria-selected="true"]')?.focus());
   };
+  // Panes whose app needs a computer are left out of the steps (state/phoneShellStore.ts `phonePanes`); a line under the strip
+  // says which, why, and how to see them.
+  const awayText = awayLine(away.map((it) => itemTitle(it).app));
   return (
+    <>
     <div class="pane-switch phone-strip" role="toolbar" aria-label="Panes in this room">
       <button type="button" class="ph-btn" aria-label="Sidebar" title="Sidebar" aria-expanded={sidebarSheet.value} onClick={() => { sidebarSheet.value = !sidebarSheet.peek(); }}>
         <Icon name="sidebar" size={16} />
@@ -78,6 +82,8 @@ export function PhoneStrip({ steps, shown }: { steps: readonly ViewItem[]; shown
         <Icon name="columns" size={16} /><span>Rooms</span>
       </button>
     </div>
+    {awayText && <p class="ph-away" role="note" title={awayText}>{awayText}</p>}
+    </>
   );
 }
 

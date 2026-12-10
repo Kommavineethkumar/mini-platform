@@ -42,6 +42,34 @@ export function phoneSteps<T extends StepItem>(cols: readonly (T | null | undefi
   return out;
 }
 
+/**
+ * The room's panes as the mode steps through them (`steps`, as `phoneSteps`), less those whose app needs a computer (a large
+ * screen and a keyboard: the manifest's `needsComputer`, read by the caller), which are left out (`away`) with a line saying so
+ * (`awayLine`). With nothing that needs a computer, `steps` is exactly `phoneSteps` and `away` is empty.
+ */
+export function phoneStepsFor<T extends StepItem>(cols: readonly (T | null | undefined)[], dock: T | null | undefined, needsComputer: (item: T) => boolean = () => false): { steps: T[]; away: T[] } {
+  const all = phoneSteps(cols, dock);
+  const away = all.filter((s) => needsComputer(s));
+  return { steps: away.length ? all.filter((s) => !away.includes(s)) : all, away };
+}
+
+/** "Lathe", "Lathe and Loom", "Lathe, Loom and Kiln". */
+const andList = (names: readonly string[]): string => (names.length < 2 ? names[0] ?? "" : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`);
+
+/**
+ * The line under the strip when panes were left out: which, why, and how to see them. Empty when none were. The names are the
+ * apps' own (as the strip draws them), so a pane listed twice is named once.
+ */
+export function awayLine(names: readonly string[]): string {
+  const uniq = [...new Set(names.filter((n) => n))];
+  if (!uniq.length) return "";
+  const one = uniq.length === 1 && names.length === 1;
+  return `${andList(uniq)} ${uniq.length === 1 ? "needs" : "need"} a computer (a large screen and a keyboard), so ${one ? "it is" : "they are"} left out here. Make the window wider, or open this room on a computer, to see ${one ? "it" : "them"}.`;
+}
+
+/** A room card's name for a pane that is left out here: "Lathe (on a computer)". */
+export const awayName = (name: string): string => `${name} (on a computer)`;
+
 /** The pane on screen: the focused one if it is in the room, else the first. */
 export function shownStep<T extends StepItem>(steps: readonly T[], focusId: string | null | undefined): T | null {
   return steps.find((s) => s.id === focusId) ?? steps[0] ?? null;
