@@ -32,6 +32,7 @@ export function PlainSentences({ sentences, onShow, selected = null, onSelect }:
         const select = onSelect && rows.length > 0 ? () => onSelect(isSel ? null : s.id) : undefined;
         return <li key={s.id} class={`cw-s${isSel ? " cw-sel" : ""}`} data-sentence={s.id}>
           <div class="cw-line">
+            {/* biome-ignore lint/a11y/useKeyWithClickEvents: a mouse shortcut only; the Show rows button beside it does the same from the keyboard */}
             <p class="cw-text" onClick={select && ((e) => { if (!(e.target as HTMLElement).closest("button")) select(); })}>
               {s.parts.map((p, i) => typeof p === "string" ? p : <button key={i} type="button" class="cw-n" aria-controls={whyId}
                 title={`Show the number: ${figureOf(s, p.fig)?.label ?? ""}`}

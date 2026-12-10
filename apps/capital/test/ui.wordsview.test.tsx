@@ -25,17 +25,18 @@ vi.mock("@mini/sdk", () => ({
 import { App } from "../src/App";
 import { WORDS_VIEW_KEY } from "../src/wordsView";
 
+const must = <T,>(v: T | null | undefined, what = "value"): T => { if (v == null) throw new Error(`missing ${what}`); return v; };
 const host = document.createElement("div"); document.body.append(host);
 const row = (i: number, back: number, over: Record<string, unknown> = {}) => ({ id: `h${i}`, date: day(back), status: "completed", category: "Learning", workMode: "human", startTime: "09:00", score: 3, output: "", interruptions: 0, ...over });
 async function mount() { await act(async () => { render(<App />, host); }); await act(async () => { await Promise.resolve(); }); }
-async function openPatterns() { await act(async () => { [...host.querySelectorAll<HTMLButtonElement>("nav button")].find((b) => b.textContent === "7-Day Patterns")!.click(); }); }
+async function openPatterns() { await act(async () => { must([...host.querySelectorAll<HTMLButtonElement>("nav button")].find((b) => b.textContent === "7-Day Patterns")).click(); }); }
 async function press(el: Element) { await act(async () => { (el as HTMLElement).click(); }); }
 async function width(w: number) {
   await act(async () => { (window as unknown as { happyDOM: { setViewport(v: { width: number; height: number }): void } }).happyDOM.setViewport({ width: w, height: 800 }); window.dispatchEvent(new Event("resize")); });
 }
 const tabs = () => [...host.querySelectorAll<HTMLButtonElement>('.cw-view [role="tab"]')];
-const tab = (label: string) => tabs().find((b) => b.textContent === label)!;
-const sentence = (id: string) => host.querySelector(`[data-sentence="${id}"]`)!;
+const tab = (label: string) => must(tabs().find((b) => b.textContent === label), label);
+const sentence = (id: string) => must(host.querySelector(`[data-sentence="${id}"]`));
 const litRows = () => [...host.querySelectorAll<HTMLElement>(".cw-lit")].map((e) => e.dataset.ref);
 
 beforeEach(async () => {
@@ -57,7 +58,7 @@ describe("Capital in plain sentences: the Sentences / Numbers switch", () => {
 
   it("shows both by default, then the sentences alone, then the numbers alone", async () => {
     await mount(); await openPatterns();
-    const group = host.querySelector('.cw-view [role="tablist"]')!;
+    const group = must(host.querySelector('.cw-view [role="tablist"]'));
     expect(group.getAttribute("aria-label")).toBe("Show");
     expect(tabs().map((b) => b.textContent)).toEqual(["Both", "Sentences", "Numbers"]);
     expect(tab("Both").getAttribute("aria-selected")).toBe("true");
@@ -80,7 +81,7 @@ describe("Capital in plain sentences: the Sentences / Numbers switch", () => {
 
   it("moves with the arrow keys", async () => {
     await mount(); await openPatterns();
-    const group = host.querySelector('.cw-view [role="tablist"]')!;
+    const group = must(host.querySelector('.cw-view [role="tablist"]'));
     await act(async () => { group.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true })); });
     expect(tab("Sentences").getAttribute("aria-selected")).toBe("true");
     await act(async () => { group.dispatchEvent(new KeyboardEvent("keydown", { key: "End", bubbles: true })); });
@@ -104,14 +105,14 @@ describe("Capital in plain sentences: a narrow pane", () => {
   it("puts the sentences first and folds the numbers under Show the numbers", async () => {
     await width(400);
     await mount(); await openPatterns();
-    const fold = host.querySelector<HTMLDetailsElement>("details.cw-fold")!;
+    const fold = must(host.querySelector<HTMLDetailsElement>("details.cw-fold"));
     expect(fold).not.toBeNull();
     expect(fold.open).toBe(false);
-    expect(fold.querySelector("summary")!.textContent).toBe("Show the numbers");
+    expect(must(fold.querySelector("summary")).textContent).toBe("Show the numbers");
     expect(fold.querySelector(".kpis")).not.toBeNull();
-    expect(host.querySelector(".cw")!.compareDocumentPosition(fold) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(must(host.querySelector(".cw")).compareDocumentPosition(fold) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     await act(async () => { fold.open = true; fold.dispatchEvent(new Event("toggle")); });
-    expect(fold.querySelector("summary")!.textContent).toBe("Hide the numbers");
+    expect(must(fold.querySelector("summary")).textContent).toBe("Hide the numbers");
   });
 
   it("keeps the switch working", async () => {
@@ -140,8 +141,8 @@ describe("Capital in plain sentences: a narrow pane", () => {
   it("unfolds the numbers when a sentence lights its rows", async () => {
     await width(400);
     await mount(); await openPatterns();
-    await press(sentence("int").querySelector(".cw-rows")!);
-    expect(host.querySelector<HTMLDetailsElement>("details.cw-fold")!.open).toBe(true);
+    await press(must(sentence("int").querySelector(".cw-rows")));
+    expect(must(host.querySelector<HTMLDetailsElement>("details.cw-fold")).open).toBe(true);
     expect(litRows()).toEqual(["interruptions"]);
   });
 
@@ -158,32 +159,32 @@ describe("Capital in plain sentences: each sentence links to its rows", () => {
   it("lights every row a sentence was built from, and says which", async () => {
     await mount(); await openPatterns();
     const lead = sentence("lead");
-    expect(lead.querySelector(".cw-text")!.textContent).toBe("More than half went to learning: 6 of 6 hours.");
-    const btn = lead.querySelector<HTMLButtonElement>(".cw-rows")!;
+    expect(must(lead.querySelector(".cw-text")).textContent).toBe("More than half went to learning: 6 of 6 hours.");
+    const btn = must(lead.querySelector<HTMLButtonElement>(".cw-rows"));
     expect(btn.textContent).toBe("Show rows");
     expect(btn.getAttribute("aria-pressed")).toBe("false");
     await press(btn);
     expect(btn.getAttribute("aria-pressed")).toBe("true");
     expect(lead.classList.contains("cw-sel")).toBe(true);
     expect(litRows().sort()).toEqual(["cat:Learning", "closed"]);
-    expect(host.querySelector('.cw [role="status"]')!.textContent).toBe("Lit in the numbers: Learning, Closed hours.");
+    expect(must(host.querySelector('.cw [role="status"]')).textContent).toBe("Lit in the numbers: Learning, Closed hours.");
     // Every lit row shows the number the sentence states.
-    expect(host.querySelector('[data-ref="closed"] .kpi-v')!.textContent).toBe("6");
-    expect(host.querySelector('[data-ref="cat:Learning"] .cat-n')!.textContent).toBe("6");
+    expect(must(host.querySelector('[data-ref="closed"] .kpi-v')).textContent).toBe("6");
+    expect(must(host.querySelector('[data-ref="cat:Learning"] .cat-n')).textContent).toBe("6");
     // Pressed again, the rows go dark.
     await press(btn);
     expect(btn.getAttribute("aria-pressed")).toBe("false");
     expect(litRows()).toEqual([]);
-    expect(host.querySelector('.cw [role="status"]')!.textContent).toBe("");
+    expect(must(host.querySelector('.cw [role="status"]')).textContent).toBe("");
   });
 
   it("moves to another sentence, and Escape clears it", async () => {
     await mount(); await openPatterns();
-    await press(sentence("lead").querySelector(".cw-rows")!);
-    await press(sentence("int").querySelector(".cw-rows")!);
-    expect(sentence("lead").querySelector(".cw-rows")!.getAttribute("aria-pressed")).toBe("false");
+    await press(must(sentence("lead").querySelector(".cw-rows")));
+    await press(must(sentence("int").querySelector(".cw-rows")));
+    expect(must(sentence("lead").querySelector(".cw-rows")).getAttribute("aria-pressed")).toBe("false");
     expect(litRows()).toEqual(["interruptions"]);
-    const btn = sentence("int").querySelector<HTMLButtonElement>(".cw-rows")!;
+    const btn = must(sentence("int").querySelector<HTMLButtonElement>(".cw-rows"));
     btn.focus();
     await act(async () => { btn.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); });
     expect(litRows()).toEqual([]);
@@ -192,7 +193,7 @@ describe("Capital in plain sentences: each sentence links to its rows", () => {
 
   it("is selected by a click on its words too, while a number still lights its own row", async () => {
     await mount(); await openPatterns();
-    await press(sentence("closed").querySelector(".cw-text")!);
+    await press(must(sentence("closed").querySelector(".cw-text")));
     expect(sentence("closed").classList.contains("cw-sel")).toBe(true);
     expect(litRows()).toEqual(["closed"]);
     const four = [...sentence("int").querySelectorAll<HTMLButtonElement>(".cw-text button.cw-n")][0];
@@ -204,7 +205,7 @@ describe("Capital in plain sentences: each sentence links to its rows", () => {
   it("links the empty week's sentence to the closed hours it counted", async () => {
     state.hours = [];
     await mount(); await openPatterns();
-    await press(sentence("empty").querySelector(".cw-rows")!);
+    await press(must(sentence("empty").querySelector(".cw-rows")));
     expect(litRows()).toEqual(["closed"]);
   });
 });
