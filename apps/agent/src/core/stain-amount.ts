@@ -61,8 +61,12 @@ export function canonNumber(raw: string): string | undefined {
   return dec ? `${int}.${dec}` : int;
 }
 
-/** Every amount with a currency mark in a text, in order. A number grouped by spaces also yields its last groups alone ("2 450 €" is also "450 €"). */
-export function amountsIn(text: string): Amount[] {
+/**
+ * Every amount with a currency mark in a text, in order. A number grouped by spaces also yields its shorter readings
+ * ("2 450 €" is also "450 €"), which only marks more. With `whole` each amount is read once, as written: for the person's
+ * own message, where a shorter reading would wash an amount they never wrote.
+ */
+export function amountsIn(text: string, whole = false): Amount[] {
   const out: Amount[] = [];
   const t = String(text ?? "");
   if (!/\d/.test(t)) return out;
@@ -75,7 +79,7 @@ export function amountsIn(text: string): Amount[] {
     const at = m.index ?? 0;
     out.push({ num, cur, at, len: m[0].length });
     // "Room 2 450 EUR" or "€22 100 times": the space may not be grouping. Keep each shorter reading too (it only marks more).
-    if (rawNum.includes(" ")) {
+    if (!whole && rawNum.includes(" ")) {
       const parts = rawNum.split(" ");
       for (let i = 1; i < parts.length; i++) {
         for (const piece of [parts.slice(i).join(" "), parts.slice(0, i).join(" ")]) {
@@ -141,6 +145,8 @@ const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "obj
 /** Keys of a call's input that hold an amount, where a bare number counts. */
 export const AMOUNT_FIELD = /^(?:amount|total|price|sum|fee|cost|payment|amount_?value|total_?amount|unit_?price)$/i;
 const CURRENCY_FIELD = /^(?:currency|currency_?code|cur)$/i;
+/** The number's key in a money object (`amount: { value: "22.00", currency_code: "EUR" }`). */
+const VALUE_FIELD = /^value$/i;
 
 /** One amount field of a call: its path, the value as the card shows it ("22 EUR", "22"), and the amount it says. */
 export interface AmountField {
@@ -151,13 +157,14 @@ export interface AmountField {
 
 /**
  * The amount fields of a call's input, at any depth (bounded): a number or a numeric string under an amount key, with the
- * currency from a sibling `currency` key when there is one. Amounts in minor units (cents) are not read as such.
+ * currency from a sibling `currency` key when there is one. A money object counts too: its `value`, when the object sits
+ * under an amount key (`money`) or names a currency. Amounts in minor units (cents) are not read as such.
  */
-export function amountFields(input: unknown, path = "", depth = 0, out: AmountField[] = []): AmountField[] {
+export function amountFields(input: unknown, path = "", depth = 0, out: AmountField[] = [], money = false): AmountField[] {
   if (depth > 6 || out.length >= 40) return out;
   if (Array.isArray(input)) {
     input.slice(0, 200).forEach((x, i) => {
-      amountFields(x, path ? `${path}.${i}` : String(i), depth + 1, out);
+      amountFields(x, path ? `${path}.${i}` : String(i), depth + 1, out, money);
     });
     return out;
   }
@@ -167,7 +174,8 @@ export function amountFields(input: unknown, path = "", depth = 0, out: AmountFi
   const cur = typeof curRaw === "string" && curRaw.trim() ? currencyOf(curRaw) : "";
   for (const [k, x] of Object.entries(input)) {
     const p = path ? `${path}.${k}` : k;
-    if (AMOUNT_FIELD.test(k) && (typeof x === "number" || typeof x === "string")) {
+    const named = AMOUNT_FIELD.test(k);
+    if ((named || (VALUE_FIELD.test(k) && (money || !!curKey))) && (typeof x === "number" || typeof x === "string")) {
       const s = typeof x === "number" ? (Number.isFinite(x) && x >= 0 ? String(x) : "") : x;
       const written = s ? amountOf(s) : undefined;
       const a = written ?? (s ? amountOf(s, true) : undefined);
@@ -175,7 +183,7 @@ export function amountFields(input: unknown, path = "", depth = 0, out: AmountFi
         const amount = { num: a.num, cur: a.cur || cur };
         out.push({ field: p, value: typeof x === "number" ? (amount.cur ? `${s} ${amount.cur}` : s) : s.trim(), amount });
       }
-    } else if (typeof x === "object" && x !== null) amountFields(x, p, depth + 1, out);
+    } else if (typeof x === "object" && x !== null) amountFields(x, p, depth + 1, out, named);
     if (out.length >= 40) break;
   }
   return out;

@@ -108,6 +108,30 @@ export function washKey(value: string): string | undefined {
   return isEmail(n) || HOST_WHOLE.test(n) ? n.toLowerCase() : n;
 }
 
+/**
+ * The numbers a message writes as words of their own, in one form ("Refund 22, please" is 22). Numbers next to each other
+ * are one number grouped by spaces ("pay 2 450" is 2450, not 2 and not 450).
+ */
+function typedNumbers(typed: string): string[] {
+  const out: string[] = [];
+  let run: string[] = [];
+  const end = () => {
+    const n = run.length ? canonNumber(run.join(" ")) ?? (run.length === 1 ? canonNumber(run[0]!) : undefined) : undefined;
+    if (n) out.push(n);
+    run = [];
+  };
+  for (const w of typed.split(" ")) {
+    const x = w.replace(/^[(["']+|[.,;:!?)\]"']+$/g, "");
+    if (/^\d[\d.,]*$/.test(x)) {
+      run.push(x);
+      // Closing punctuation ends the number: "pay 2, 450 more" is two numbers.
+      if (x !== w.replace(/^[(["']+/, "")) end();
+    } else end();
+  }
+  end();
+  return out;
+}
+
 /** Why the person already trusts this value, or undefined. Exact matches only: a look-alike address is not washable. */
 export function washableBy(value: string, known: KnownRecipients): WashMatch | undefined {
   const key = washKey(value);
@@ -129,8 +153,9 @@ export function washableBy(value: string, known: KnownRecipients): WashMatch | u
   const money = amountOf(normalizeStain(value), true);
   if (typed && money) {
     // An amount is in their message when they wrote the same amount, in any spelling; a bare number (an amount field's)
-    // also when they wrote that number as a word of its own. Never as part of a longer number or a reference.
-    const said = amountsIn(typed).some((a) => sameAmount(a, money)) || (!money.cur && typed.split(" ").some((w) => { const x = w.replace(/^[(["']+|[.,;:!?)\]"']+$/g, ""); return /^\d[\d.,]*$/.test(x) && canonNumber(x) === money.num; }));
+    // also when they wrote that number as a word of its own. Never as part of a longer number or a reference: a number
+    // they grouped with spaces ("2 450 EUR") is read once, as written, and its pieces are not numbers of their own.
+    const said = amountsIn(typed, true).some((a) => sameAmount(a, money)) || (!money.cur && typedNumbers(typed).includes(money.num));
     return said ? { source: "typed", label: "in your own message" } : undefined;
   }
   if (typed) {
