@@ -342,7 +342,8 @@ describe("milestones", () => {
     await type(document.getElementById("ms-title") as HTMLInputElement, "Release 1.4.1");
     await choose(document.getElementById("ms-status") as HTMLSelectElement, "closed");
     await click(button("Save", must(sheet(), "sheet()")));
-    expect(must(sent("PATCH", /^milestones\/ms1$/)[0], "sent(\"PATCH\", /^milestones\\/ms1$/)[0]").body).toMatchObject({ title: "Release 1.4.1", status: "closed", dueDate: must(milestones[0], "milestones[0]").dueDate });
+    expect(must(sent("PATCH", /^milestones\/ms1$/)[0], "sent(\"PATCH\", /^milestones\\/ms1$/)[0]").body).toMatchObject({ title: "Release 1.4.1", status: "closed" });
+    expect(must(sent("PATCH", /^milestones\/ms1$/)[0], "sent(\"PATCH\", /^milestones\\/ms1$/)[0]").body).not.toHaveProperty("dueDate"); // only edited fields are sent (ef1894df0)
     expect(must(sheet(), "sheet()").textContent).toContain("Closed");
 
     await click([...must(sheet(), "sheet()").querySelectorAll(".ms-row")].find((r) => r.textContent?.includes("Docs push")));
