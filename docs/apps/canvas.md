@@ -195,8 +195,8 @@ These work on the bounding box of each shape as drawn (a rotated shape by its ro
 
 ### Limits
 
-- Resizing a shape that is itself rotated does not snap: the resize follows the pointer. A shape that is not rotated snaps when resized even inside a rotated frame, to its neighbours in that frame.
-- Guides are not shown to teammates.
+- Resizing a shape that is itself rotated snaps only its size: the width and height it is given land on the grid (multiples of 8). It does not snap to neighbours and draws no guides, because its sides are not parallel to anything a guide could mark. A size that would snap to zero is left as dragged. With snapping off the resize follows the pointer. A shape that is not rotated snaps when resized even inside a rotated frame, to its neighbours in that frame.
+- Guides are not shown to teammates, on purpose: a teammate sees the shape move and land, and a guide is a hint for the hand doing the dragging.
 - Moving by the arrow keys does not snap.
 
 ## Export
@@ -471,7 +471,7 @@ Flowchart text into the board:
 | Direction `TB`, `TD`, `BT`, `LR`, `RL` | Used to lay the diagram out. Positions are chosen by Canvas, not copied from anywhere. `TD` is the same as `TB`. |
 | Connector `-->`, `---`, `==>`, `-.->`, `<-->` and longer versions | Drawn as an elbow connector. Arrowheads at the ends are kept. |
 | Circle (`o`) and cross (`x`) arrowheads | Drawn as ordinary arrows. Counted as `N arrowhead(s) drawn as an arrow`. |
-| Dashed and thick lines | Drawn as plain lines. Counted as `N line style(s) drawn plain`. |
+| Dashed and thick lines (`-.->`, `==>`) | Kept. The connector is drawn dashed, or twice as wide, on the board and in PNG and SVG exports. There is no control on the board for a connector's line style: it comes from Mermaid text or `Describe a diagram`, and it stays through moving, copying, duplicating and undo. |
 | Hidden links `~~~` | Left out. Counted as `N hidden edge(s) left out`. |
 | A node linked to itself | Left out. Counted as `N self-loop(s) left out`. |
 | Connector labels `-->|text|` and `-- text -->` | Kept. |
@@ -508,7 +508,7 @@ Board out to Mermaid:
 | Position, size, rotation | Lost without a message. |
 | Connector sides, route and colour | Lost without a message. |
 | Fills that are not one of the six colours, including `none` | Lost without a message. |
-| Line style | Lost without a message. The board has only one line style. |
+| Line style | Written. A dashed connector is written `-.->` and a thick one `==>`. |
 | Contents of a mind map | Written as plain boxes and connectors. The mind map direction, the sides, branch colours that equal the shape default, and the folded state are not written. Folded branches are copied like any other branch. |
 
 ## Mind maps
@@ -716,7 +716,7 @@ Select the shapes of a diagram (boxes, connectors, frames) and run `Refine diagr
 
 The model is shown the selection written as a flowchart and writes the whole flowchart back with your change made. Mini then compares the two. Shapes that stay keep their position, size and comments, and only a changed label or look is rewritten. New nodes are placed beside the kept node they are nearest to. Nodes the answer leaves out are deleted together with the connectors on them. The preview line reads `Applying:` followed by a count of what would change, or `The answer changes nothing.`. Press `Apply` to write it as one undoable change.
 
-A mind map is refined as a mind map. This applies when the selection is exactly one whole mind map: every node of it that is in view is selected (a folded branch comes with it), and nothing else is. The model is shown the map written as a Mermaid mind map and writes the whole map back. A node of the answer is matched to a node of the map by its text, among the children of a node that was matched; nodes left over on both sides are matched in order, as a rename. A matched node keeps its shape, its colour, whether it is folded and its connector. The rest of the old map is deleted and the rest of the new one is made by the mind map's own edits, so the new nodes are real mind map nodes. If a teammate changed the map while the request was out, nothing is written and the dialog says `This mind map was changed on the board while the request was out, so nothing was replaced. Ask again to refine the mind map as it is now.`
+A mind map is refined as a mind map. This applies when the selection is exactly one whole mind map (every node of it that is in view is selected, a folded branch comes with it, and nothing else is), or one branch of a mind map: a node and nodes below it, and nothing else. For a branch, the topmost selected node is the branch's root and everything below it is refined, folded nodes and nodes you did not select included; selecting a single node refines that node and all below it. A selection that includes the map's root is the whole map. The dialog says which it is before you send: `Sent as a mind map: the whole map is refined and stays a mind map.`, `Sent as a mind map: only this branch is sent and refined, and the rest of the map stays as it is.` or `Sent as a flowchart: new shapes are ordinary boxes, not mind-map nodes.` The model is shown the map, or only the branch with its top node as the root, written as a Mermaid mind map and writes it back whole. For a branch, the branch's root keeps its text, its place among its siblings and its side, whatever the answer calls its root; the rest of the map keeps its text, colours, folds and order, and moves only to make room. A node of the answer is matched to a node of the map by its text, among the children of a node that was matched; nodes left over on both sides are matched in order, as a rename. A matched node keeps its shape, its colour, whether it is folded and its connector. The rest of the old map is deleted and the rest of the new one is made by the mind map's own edits, so the new nodes are real mind map nodes. If a teammate changed the map while the request was out (for a branch: changed that branch; a change elsewhere in the map is kept and the refine goes ahead), nothing is written and the dialog says `This mind map was changed on the board while the request was out, so nothing was replaced. Ask again to refine the mind map as it is now.`
 
 Any other selection that includes mind map nodes (one branch of a map, two maps, a map and a sticky note, a frame) is refined as a flowchart, as described above.
 
@@ -737,7 +737,7 @@ Only the words and shape text listed here, plus fixed instructions written by th
 | Action | What is sent |
 |---|---|
 | `Generate` | The text you typed (at most 2000 characters, quoted as data), the kind you chose, and the Canvas's fixed instructions and Mermaid syntax rules. |
-| `Refine` | Your instruction (quoted as data) and the selection written as a Mermaid flowchart, or as a Mermaid mind map (the text of each node and how the nodes nest) when the selection is one whole mind map. For a flowchart: That text holds each node's label, its shape, its theme colour, the arrows between nodes with their labels and line style, and the titles of frames. Shapes are renamed `n1`, `n2` and so on and frames `g1`, `g2`: the board's own shape ids, the positions and sizes of shapes, and everything outside the selection are not sent. |
+| `Refine` | Your instruction (quoted as data) and the selection written as a Mermaid flowchart, or as a Mermaid mind map (the text of each node and how the nodes nest) when the selection is one whole mind map or one branch of one. For a branch only the branch is sent, folded nodes included, and nothing of the rest of the map. For a flowchart: That text holds each node's label, its shape, its theme colour, the arrows between nodes with their labels and line style, and the titles of frames. Shapes are renamed `n1`, `n2` and so on and frames `g1`, `g2`: the board's own shape ids, the positions and sizes of shapes, and everything outside the selection are not sent. |
 | `Suggest children` | The text of the one selected shape. |
 
 If the first answer cannot be read, Mini asks once more. The second request includes the same prompt again, the unreadable reply (cut to its first 4000 characters) and the parser's error message. There are never more than two requests for one ask.
@@ -756,7 +756,7 @@ The dialog tells you before you send: `Your words are sent to the model set in S
 - The model's reply is capped at 4000 tokens. If it is cut off, the dialog says `The answer was cut off before it finished. Ask for a smaller diagram.`
 - The reply is read by the same Mermaid reader as the Mermaid import, so its caps apply: at most 2000 nodes, 4000 edges and 200 groups, labels up to 4000 characters, and 200,000 characters of source.
 - A board holds at most 2000 shapes, so a diagram that would pass that is refused with a message saying how many shapes it needs and how many are free.
-- Refine accepts only the kind of diagram it sent: a flowchart for a flowchart, a mind map for a whole mind map. An answer of the other kind is sent back to the model once to be corrected, and refused if the second answer is still the wrong kind. Part of a mind map is refined as a flowchart, so its new nodes are ordinary boxes; select the whole map, or use `Suggest children`, to keep it a mind map.
+- Refine accepts only the kind of diagram it sent: a flowchart for a flowchart, a mind map for a whole mind map. An answer of the other kind is sent back to the model once to be corrected, and refused if the second answer is still the wrong kind. A selection in a mind map that is not one branch is refined as a flowchart, so its new nodes are ordinary boxes: two siblings without their parent, nodes from two maps, or mind map nodes mixed with other shapes. Select one node with what is below it, or the whole map, or use `Suggest children`, to keep it a mind map.
 - `Generate` accepts a flowchart or a mind map. Only Mermaid flowcharts and mind maps are accepted; other Mermaid diagram types are not.
 
 ### When it fails
@@ -1062,10 +1062,19 @@ The dialog opens with the cursor in the `Mermaid text` box. `Enter` in that box 
 
 These things are not built on this branch.
 
-- Snapping while resizing a shape that is itself rotated. The resize follows the pointer.
-- Line styles through Mermaid. A connector has no dashed or thick style, so a dashed or thick Mermaid line comes in as a plain one.
-- Showing snapping guides to teammates. Guides are drawn only for the person dragging.
+- A control on the board for a connector's line style. Dashed and thick lines come only from Mermaid text and `Describe a diagram`.
+- Refining several branches of a mind map at once as a mind map. Two siblings selected without their parent are refined as a flowchart.
 - Linux and Windows handling of a `mini://` link clicked outside Mini is written but was not run; only macOS was tried in a built app.
+
+## Older versions on the same board
+
+Canvas 0.3.0 added the line style of a connector. Canvas 0.2.0 does not know it and treats a dashed or thick connector as a malformed shape:
+
+- It does not show the connector. The shapes it joined are shown as usual. The connector is not deleted and reappears in 0.3.0.
+- It cannot read a board history moment in which such a connector was added or changed. That moment and every later moment built on it are missing from its history list. When 0.2.0 thins the history it can delete those later moments once they are 24 hours old, for everyone.
+- Plain connectors are stored exactly as before and behave the same in both versions.
+
+Update everyone who shares a board to 0.3.0 before using dashed or thick lines on it.
 
 ## Where this lives in the code
 
