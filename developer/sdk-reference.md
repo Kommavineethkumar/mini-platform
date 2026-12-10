@@ -335,15 +335,15 @@ Send the owner a message through the chat channels they connected in Settings �
 | Member | What it does |
 | --- | --- |
 | `mini.channels.send(text: string, opts?: { channel?: string }): Promise<{ sent: number }>` | Send `text` to every connected account of every channel that is turned on, or only of `opts.channel` (`"telegram"`). `sent` is how many accounts it reached. Needs `channels.send`, which the install review marks as sensitive because the text leaves the computer. |
-| `mini.channels.list(): Promise<Channel[]>` | The channels: `id`, `name`, `state` (`"off"`, `"connecting"`, `"on"`, `"error"`), `error?`, `hasToken`, `enabled`, `bot?: { handle }` and `accounts`. Needs `channels.read`. |
+| `mini.channels.list(): Promise<Channel[]>` | The channels: `id`, `name`, `state` (`"off"`, `"connecting"`, `"on"`, `"error"`), `error?`, `hasToken`, `enabled` and `accounts`. Needs `channels.read`. |
 
-**What the owner sees.** Your app's name (from the manifest) on the first line, then your text exactly as sent, as plain text.
+**What the owner sees.** The line `From the app <name>:`, then your text exactly as sent, as plain text. `<name>` is your manifest name as one plain line of at most 48 characters; invisible and control characters are removed, and your app id is used if nothing visible is left. A text too long for one message of the chat platform arrives as several, and each starts with that line.
 
-**What you see.** `accounts` holds only the connected accounts, each as `{ state: "connected", since }` (`since` is RFC 3339). You never get who they are, the pending accounts, the pairing code or the bot token. Your app is not told what the owner writes in the chat: those messages go to Mini's agent. `channels.changed` is not delivered to apps; call `list()` again when you need the current state.
+**What you see.** `accounts` holds only the connected accounts, each as `{ state: "connected", since }` (`since` is RFC 3339). You never get who they are, the pending accounts, the pairing code, the bot's handle or the bot token. Your app is not told what the owner writes in the chat: those messages go to Mini's agent. `channels.changed` is not delivered to apps; call `list()` again when you need the current state.
 
 **Limits.** `text` is 1 to 4,000 characters. 10 sends per app per minute. A long text is split by the host into messages the platform accepts.
 
-**Errors.** `invalid_input`: `text` is empty, not a string or over 4,000 characters, or `channel` is not a string. `not_found`: no channel with that id. `rate_limited` (HTTP 429): over 10 a minute; `detail.retryAfterMs` says how long to wait. `upstream_error`: a send failed and no account was reached. `capability_not_declared` / `capability_not_granted`: the capability is missing. `sent: 0` is not an error: nothing is connected, or the channel is turned off.
+**Errors.** `invalid_input`: `text` is empty, not a string or over 4,000 characters, or `channel` is not a string. `not_found`: no channel with that id. `rate_limited` (HTTP 429): over 10 a minute; `detail.retryAfterMs` says how long to wait. `upstream_error`: a send failed and no account was reached. `capability_not_declared` / `capability_not_granted`: the capability is missing. `forbidden` with `detail.reason: "surface_not_allowed"`: your app is open in a remote session (a browser or phone signed in to the owner's Mini), where channels cannot be used. `sent: 0` is not an error: nothing is connected, or the channel is turned off.
 
 ```ts
 const { sent } = await mini.channels.send("Your export is ready");
@@ -603,7 +603,7 @@ export default defineWorker<Actions>({
 Everything that fails throws a `MiniApiError` with `code`, `message`, `status` and `detail`. Show `error.message` to people and branch on `error.code`; use `isMiniError(e)` to narrow.
 
 <!-- sdk:begin type:ErrorCode -->
-`"unauthenticated"` · `"forbidden"` · `"not_found"` · `"invalid_input"` · `"capability_not_declared"` · `"capability_not_granted"` · `"denied_by_rule"` · `"request_expired"` · `"request_denied"` · `"conflict"` · `"unsupported_role"` · `"worker_error"` · `"timeout"` · `"upstream_error"` · `"internal"`
+`"unauthenticated"` · `"forbidden"` · `"not_found"` · `"invalid_input"` · `"capability_not_declared"` · `"capability_not_granted"` · `"denied_by_rule"` · `"request_expired"` · `"request_denied"` · `"conflict"` · `"unsupported_role"` · `"worker_error"` · `"timeout"` · `"upstream_error"` · `"rate_limited"` · `"internal"`
 <!-- sdk:end -->
 
 Three more codes are raised by the SDK itself: `not_in_mini` (no shell around the page, or it never answered), `not_ready` (you used `mini` before `await mini.ready()`) and `network_error` (the host is unreachable). `timeout` is also raised client-side when a bridge request or an approval wait runs out.

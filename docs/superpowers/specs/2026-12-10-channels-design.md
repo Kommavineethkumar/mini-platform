@@ -3,6 +3,12 @@
 Date: 2026-12-10. Status: approved by the owner ("proceed with all the phases";
 "evolve this as a platform capability in Mini"). Roadmap item H27, design AGT-76.
 
+After this design was built, a security review changed several of its trust rules
+(relay sessions refused, chat-started runs in `ask` mode, pending accounts and
+YES/NO offers that expire, a new bot token clearing the accounts, and more). Those
+are recorded in `docs/DECISIONS.md` D58 and described as built in
+`docs/HOST_API.md` § Channels; where this document differs, they are right.
+
 ## Intent
 
 A person should be able to give Mini's agent a task from a chat app they already
