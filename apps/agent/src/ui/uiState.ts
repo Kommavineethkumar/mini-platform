@@ -271,8 +271,9 @@ export interface UiState {
   attachments: ContextAttachment[];
   /** Text another view asked us to put in the composer; `n` changes on every hand-off so the composer notices. */
   prefill?: { text: string; n: number };
-  /** Patch cables (labs): text a cable put in the composer that the person took back; the composer removes it if it is still there. */
-  takeBack?: { text: string; n: number };
+  /** Patch cables (labs): text a cable put in the composer that the person took back; the composer removes it if it is still there.
+   *  Living seams (labs): with `put`, the composer swaps `text` for `put` only where `text` stands exactly once (`swapOnce`). */
+  takeBack?: { text: string; n: number; put?: string; tidy?: boolean };
   /** Which new chat is shown: it changes when New leaves a new chat that already started for an empty one, so that
    *  one's composer is a fresh one (keyed by it) and nothing typed in the started one carries over. */
   newChatKey: number;
