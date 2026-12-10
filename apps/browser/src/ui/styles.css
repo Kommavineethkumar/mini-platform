@@ -510,6 +510,13 @@ input[type="range"].rng { flex: 1; accent-color: var(--ink); }
 .la-seen { background: none; }
 .la-seen-t { flex: none; margin-left: auto; color: var(--muted); font-size: var(--fs-meta); }
 .la-all { flex: none; }
+/* Look again, "Show what it said before": the line under the marks controls, and the strip under the address bar when the panel is closed. */
+.la-before { margin: 0; min-width: 0; color: var(--ink); line-height: var(--lh); display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3; overflow: hidden; overflow-wrap: anywhere; }
+.la-before-k { color: var(--muted); font-weight: var(--fw-medium); }
+.la-before-none, .la-before-new { color: var(--muted); }
+.la-before-band { flex: none; display: flex; align-items: flex-start; gap: var(--sp-15); padding: var(--sp-15) var(--sp-2) var(--sp-15) var(--sp-3); border-bottom: 1px solid var(--hair); background: var(--side); color: var(--muted); font-size: var(--fs-sm); }
+.la-before-band > .la-before { flex: 1; }
+.la-before-band .ib { width: 24px; height: 24px; flex: none; }
 @media (max-width: 520px) { .la-chip { max-width: 120px; } .la-done-t { max-width: 120px; } }
 @media (prefers-contrast: more) { .la-item { border-left-width: 3px; } .la-removed del, .la-swap del { color: var(--ink); } }
 /* Look again, the links on a page: "3 linked pages changed" by the address bar and its list (ui/LookAgainLinks.tsx). */
