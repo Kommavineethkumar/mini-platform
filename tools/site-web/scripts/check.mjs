@@ -2,6 +2,7 @@
 // Checks the homepage against the repo without a browser:
 //   - every catalog app appears with its name, id and current version, and links to its own description
 //   - every in-page link has a target, and every local file the page references exists
+//   - the hero offers Download and GitHub side by side, and any <video> is muted, inline, sized and has a poster
 //   - nothing the CSP would block: inline styles, inline scripts or on* handlers
 // `node tools/site-web/scripts/check.mjs` exits 1 and lists the problems when something is off.
 import { existsSync, readFileSync } from "node:fs";
@@ -31,6 +32,13 @@ for (const [, frag] of html.matchAll(/href="#([^"]*)"/g)) if (frag && !ids.has(f
 for (const [, ref] of html.matchAll(/(?:src|href)="(\/[^"#]*)(?:#[^"]*)?"/g)) if (!existsSync(join(pub, ref === "/" ? "index.html" : ref))) problems.push(`missing file ${ref}`);
 const sprite = readFileSync(join(pub, "vendor/icons.svg"), "utf8");
 for (const [, name] of html.matchAll(/icons\.svg#([a-z0-9-]+)"/g)) if (!sprite.includes(`id="${name}"`)) problems.push(`icon ${name} is not in the sprite`);
+
+const heroCtas = html.match(/<div class="cta-row">[\s\S]*?<\/div>/)?.[0] ?? "";
+if (!/class="btn primary lg" href="https:\/\/mini-platform-downloads\.web\.app\/"/.test(heroCtas)) problems.push("the hero has no primary Download button");
+if (!/class="btn lg" href="https:\/\/github\.com\/[^"]+"/.test(heroCtas)) problems.push("the hero has no GitHub button next to Download");
+for (const [tag] of html.matchAll(/<video\b[^>]*>/g)) {
+  for (const need of ["muted", "playsinline", "poster=", "width=", "height=", 'preload="metadata"']) if (!tag.includes(need)) problems.push(`hero video is missing ${need}`);
+}
 
 if (/\sstyle=/.test(html) || /<style[\s>]/.test(html)) problems.push("inline style (blocked by the CSP)");
 if (/<script(?![^>]*\ssrc=)[^>]*>/.test(html)) problems.push("inline script (blocked by the CSP)");
