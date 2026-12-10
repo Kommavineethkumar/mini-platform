@@ -557,31 +557,32 @@ mod tests {
         assert_eq!(seen, json!({ "id": "fake", "name": "Fake", "state": "connecting", "hasToken": true, "enabled": true, "bot": { "handle": "mini_bot" }, "accounts": [] }));
 
         // Someone typed the code: pending for the owner to judge, and none of an app's business.
-        rig.types("42", &code).await;
+        rig.types("acct-owner", &code).await;
         let owner = rig.listed(&rig.shell).await;
         let account = &owner["accounts"][0];
-        assert_eq!((&account["id"], &account["handle"], &account["name"], &account["state"]), (&json!("42"), &json!("42_handle"), &json!("42 Name"), &json!("pending")), "{owner}");
+        assert_eq!((&account["id"], &account["handle"], &account["name"], &account["state"]), (&json!("acct-owner"), &json!("acct-owner_handle"), &json!("acct-owner Name"), &json!("pending")), "{owner}");
         assert!(is_rfc3339(&account["since"]) && account.as_object().unwrap().len() == 5, "{owner}");
         assert!(owner.get("pairing").is_none(), "a spent code is not live: {owner}");
         assert_eq!(rig.listed(&app).await["accounts"], json!([]));
 
         // Connected: an app learns that an account is connected and since when, not whose it is.
-        let (status, connected) = rig.call("POST", "/fake/accounts/42/connect", &rig.shell, Some(json!({}))).await;
-        assert_eq!((status, &connected["accounts"][0]["state"], &connected["accounts"][0]["id"]), (200, &json!("connected"), &json!("42")), "{connected}");
+        let (status, connected) = rig.call("POST", "/fake/accounts/acct-owner/connect", &rig.shell, Some(json!({}))).await;
+        assert_eq!((status, &connected["accounts"][0]["state"], &connected["accounts"][0]["id"]), (200, &json!("connected"), &json!("acct-owner")), "{connected}");
         assert_eq!(connected, rig.listed(&rig.shell).await);
         let seen = rig.listed(&app).await;
         assert_eq!(seen["accounts"], json!([{ "state": "connected", "since": connected["accounts"][0]["since"] }]), "{seen}");
 
         // A second code is live while an account is connected: still nothing for an app.
-        let second = rig.pending("43").await;
+        let second = rig.pending("acct-guest").await;
         rig.call("POST", "/fake/pair", &rig.shell, Some(json!({}))).await;
         assert!(rig.listed(&rig.shell).await.get("pairing").is_some());
         let seen = rig.listed(&app).await;
         assert!(seen.get("pairing").is_none() && seen["accounts"].as_array().unwrap().len() == 1, "{seen}");
+        // The ids are ones no timestamp can contain: an app's view carries `since`, and any two digits appear in a time of day.
         let text = seen.to_string();
-        assert!(!text.contains("42") && !text.contains("43") && !text.contains(&code) && !text.contains(&second), "{text}");
+        assert!(!text.contains("acct-owner") && !text.contains("acct-guest") && !text.contains(&code) && !text.contains(&second), "{text}");
 
-        let (status, body) = rig.call("DELETE", "/fake/accounts/43", &rig.shell, None).await;
+        let (status, body) = rig.call("DELETE", "/fake/accounts/acct-guest", &rig.shell, None).await;
         assert_eq!((status, body["accounts"].as_array().unwrap().len()), (200, 1), "{body}");
         for (method, path) in [("POST", "/fake/accounts/nobody/connect"), ("DELETE", "/fake/accounts/nobody"), ("POST", "/nope/pair"), ("DELETE", "/nope")] {
             let (status, body) = rig.call(method, path, &rig.shell, Some(json!({}))).await;
