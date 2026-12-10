@@ -16,6 +16,7 @@ export const LENS_ITEM = "engine";
 export const EXT_HOLE_ITEM = "exthole";
 
 export interface ToolbarInput {
+  tabId?: string | null;
   url: string;
   title: string;
   isPrivate: boolean;
@@ -139,6 +140,7 @@ export function toolbarState(i: ToolbarInput): ToolbarState {
     items: toolbarItems(i),
     menu: toolbarMenu(i),
   };
+  if (i.tabId !== undefined) state.tabId = i.tabId;
   if (i.engineBadge) state.engine = i.engineBadge;
   if (i.hosted) state.hosted = true;
   if (i.hostedTabs) state.hostedTabs = true;

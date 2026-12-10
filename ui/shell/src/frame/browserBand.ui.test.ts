@@ -519,3 +519,27 @@ it.each(["nativeClick", "windowBlur"] as const)("closes the hosted address panel
   act(() => must(q<HTMLButtonElement>(".bb-text")).click());
   expect(must(q<HTMLInputElement>('[data-testid="band-address"] input')).value).toBe(state().url);
 });
+
+it("discards a hosted address draft when another tab with the same URL becomes active", async () => {
+  show({ mode: 1, items: [web] });
+  publish("b1", state({ tabId: "tab-one" }));
+  act(() => must(q<HTMLButtonElement>(".bb-text")).click());
+  const oldField = must(q<HTMLInputElement>('[data-testid="band-address"] input'));
+  act(() => { oldField.value = "old draft"; oldField.dispatchEvent(new Event("input", { bubbles: true })); });
+  await tick();
+  publish("b1", state({ tabId: "tab-two" }));
+  expect(q('[data-testid="band-address"]')).toBeNull();
+  act(() => { oldField.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); });
+  expect(calls("toolbar.commit")).toHaveLength(0);
+  act(() => must(q<HTMLButtonElement>(".bb-text")).click());
+  const input = must(q<HTMLInputElement>('[data-testid="band-address"] input'));
+  expect(input.value).toBe(state().url);
+  act(() => {
+    input.value = "new draft";
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+  });
+  expect(calls("toolbar.commit")).toEqual([{ item: "b1", name: "toolbar.commit", args: {
+    text: "new draft", row: null, alt: false, meta: false, tabId: "tab-two",
+  } }]);
+});

@@ -600,6 +600,7 @@ export function Main() {
   // Back at a place (Look again on the way back): the band's chip says it in the place's words.
   const placeBack = hosted.on ? placeReturnFor(tab) : undefined;
   const toolbarInput: ToolbarInput = {
+    tabId: tab?.id ?? null,
     url: tab?.url ?? "", title: tab?.title ?? "", isPrivate: !!tab?.private, agentHeld: !!tab?.agent, agentDriving, web,
     canBack: info?.canBack, canForward: info?.canForward, loading: !!info?.loading,
     engineBadge: badge?.label, engineName: shortName(engInfo), tabCount: tabs.value.tabs.filter((t) => !t.snoozedUntil && (!t.private || t.id === tab?.id)).length,

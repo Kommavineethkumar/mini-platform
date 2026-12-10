@@ -162,7 +162,7 @@ export function navInMenu(fit: BandFit | null): ("forward" | "reload")[] {
 
 type BandLeftProps = { view: BandView; fit: BandFit | null; hidden: boolean; variant?: BandVariant; part?: BandPart };
 export function BandLeft(props: BandLeftProps) {
-  return <BandLeftForView key={props.view.itemId} {...props} />;
+  return <BandLeftForView key={JSON.stringify([props.view.itemId, props.view.state.tabId])} {...props} />;
 }
 function BandLeftForView({ view, fit, hidden, variant = "filled", part = "all" }: BandLeftProps) {
   const s = view.state;
@@ -311,7 +311,9 @@ function AddressPanel({ view, pill, onClose }: { view: BandView; pill: RefObject
     if (closed.current || (row && suggestedFor.current !== currentText.current)) return;
     const text = currentText.current;
     close(false);
-    void toolbarCall(view.itemId, "toolbar.commit", { text, row, alt: !!mods.alt, meta: !!mods.meta });
+    void toolbarCall(view.itemId, "toolbar.commit", {
+      text, row, alt: !!mods.alt, meta: !!mods.meta, ...(s.tabId !== undefined ? { tabId: s.tabId } : {}),
+    });
   };
   const onKey = (e: KeyboardEvent) => {
     if (closed.current || e.defaultPrevented || e.isComposing || e.keyCode === 229) return;
