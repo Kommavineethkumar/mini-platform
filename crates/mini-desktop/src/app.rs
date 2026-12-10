@@ -427,8 +427,16 @@ fn run_inner(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnce(R
     let profile = builder.profile_dir.clone();
     // A second launch on a profile Mini already runs on shows that Mini's window and ends here (a launch by the
     // login item just ends: Mini is already running). Anything else goes on and meets the profile lock as before.
+    // A launch the operating system made for a clicked `mini://` link (Linux, Windows) carries the link as an argument:
+    // the running Mini gets the link too, and a first launch keeps it for its own shell (below).
+    let launch_link = crate::second_launch::link_argument(std::env::args());
     if std::fs::metadata(profile.join("runtime.json")).is_ok() {
-        if background::background_flag(std::env::args()) && crate::second_launch::running(&profile) {
+        if let Some(link) = &launch_link {
+            if crate::second_launch::ask_running_to_open_link(&profile, link) {
+                tracing::info!("Mini is already running on this profile; gave it the link to open");
+                return Ok(());
+            }
+        } else if background::background_flag(std::env::args()) && crate::second_launch::running(&profile) {
             tracing::info!("Mini is already running on this profile; nothing to open");
             return Ok(());
         }
@@ -579,7 +587,14 @@ fn run_inner(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnce(R
     // Settings only: the counts are SQLite reads the first window does not need; the watcher sends them at once.
     let initial = if desktop_services { bgrun::startup_snapshot(&bg_handle) } else { bg_handle.snapshot() };
     let icon_possible = facts.lock().unwrap_or_else(|e| e.into_inner()).tray.is_ok();
-    let login_launch = desktop_services && (background::background_flag(std::env::args()) || crate::bgrun::launched_by_login_item(&facts));
+    // A launch for a clicked link is never the login item's: it opens a window, and the link waits in the host until
+    // the shell in that window asks for it (mini_host::links).
+    let login_launch =
+        desktop_services && launch_link.is_none() && (background::background_flag(std::env::args()) || crate::bgrun::launched_by_login_item(&facts));
+    if let Some(link) = &launch_link {
+        bg_handle.open_link(link);
+    }
+    let link_bg = bg_handle.clone();
     let start_hidden = !desktop_services || background::start_hidden(login_launch, &initial.prefs, icon_possible);
 
     // Requests from a shell page: one handler per webview, carrying the identity of the page it was built for
@@ -1275,6 +1290,13 @@ fn run_inner(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnce(R
             Event::UserEvent(UserEvent::WorkspaceChanged(ws)) => native.set_pop_workspace(target, &ws, finisher.running.as_ref().is_some_and(|host| host.reopen_windows_and_tabs())),
             Event::UserEvent(UserEvent::MemoryPressure(level)) => native.release_hidden_aux_now(level),
             Event::UserEvent(UserEvent::OpenRequest) => bgrt.open(&native, target),
+            // macOS: a clicked `mini://` link arrives as an Apple event, whether Mini was running or was launched for it.
+            // The newest one is kept for the shell and a window is asked for (`OpenRequest`); the shell's parser decides.
+            Event::Opened { urls } => {
+                if let Some(url) = urls.last() {
+                    link_bg.open_link(url.as_str());
+                }
+            }
             // macOS: the app was opened again (Spotlight, Launchpad, the Dock) while it had no window on screen.
             #[cfg(target_os = "macos")]
             Event::Reopen { has_visible_windows, .. } => {

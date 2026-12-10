@@ -30,6 +30,12 @@
             <uap5:ExecutionAlias Alias="mini.exe" />
           </uap5:AppExecutionAlias>
         </uap5:Extension>
+        <!-- A mini://open?app=…&view=… link clicked in another program starts Mini with the address as its argument. -->
+        <uap:Extension Category="windows.protocol">
+          <uap:Protocol Name="mini">
+            <uap:DisplayName>Mini link</uap:DisplayName>
+          </uap:Protocol>
+        </uap:Extension>
       </Extensions>
     </Application>
   </Applications>
