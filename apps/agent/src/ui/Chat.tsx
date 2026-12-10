@@ -404,11 +404,28 @@ const ConvRow = memo(function ConvRow({ c, s, cv, onPicked }: { c: Controller; s
   return true;
 });
 
-const CHAT_FILTERS: [ChatFilter, string][] = [["all", "All"], ["bots", "Bots"], ["running", "Running"], ["unread", "Unread"]];
+const CHAT_FILTERS: [ChatFilter, string][] = [["all", "All"], ["bots", "Bots"], ["running", "Running"], ["needs", "Needs you"], ["unread", "Unread"]];
+
+/** Is a chat stopped on the person: an approval or a question it cannot go on without? */
+const needsYou = (x: ConversationSummary) => x.lastStatus === "waiting" && !x.archived;
+
+/** How many chats want the person: those waiting on them, and those that finished unseen (the open chat aside). */
+export function attention(s: Pick<UiState, "convs" | "conv">): { needs: number; unread: number } {
+  let needs = 0;
+  let unread = 0;
+  for (const x of s.convs) {
+    if (x.archived) continue;
+    if (needsYou(x)) needs++;
+    else if (x.unread && s.conv?.id !== x.id) unread++;
+  }
+  return { needs, unread };
+}
 
 /** Does a chat pass the navigator's filter? */
 export function matchesFilter(s: Pick<UiState, "sessions" | "conv">, x: ConversationSummary, f: ChatFilter): boolean {
   if (f === "bots") return !!x.bot;
+  // A chat stopped on the person is still mid-run, so it is under Running too; "Needs you" is only those.
+  if (f === "needs") return needsYou(x);
   if (f === "running") return !!s.sessions[x.id]?.running || x.lastStatus === "running" || x.lastStatus === "waiting";
   if (f === "unread") return !!x.unread && s.conv?.id !== x.id;
   return true;
@@ -422,6 +439,7 @@ export function ConvList({ c, s, onTasks, tasksOpen, onNewBot, onPicked, onNewWo
   const projectKey = (x: ConversationSummary) => x.projectId && x.projectWorkspace ? JSON.stringify([x.projectWorkspace, x.projectId]) : x.project || x.projectId || "";
   const filter: ChatFilter = s.chatFilter ?? "all";
   const canFilter = typeof c.setChatFilter === "function";
+  const want = attention(s);
   // One pass over the chats, redone only when the list, the sessions, the open chat or a filter changes: not on every
   // streamed token, which re-renders this list with the same inputs.
   const openId = s.conv?.id;
@@ -490,7 +508,10 @@ export function ConvList({ c, s, onTasks, tasksOpen, onNewBot, onPicked, onNewWo
         )}
         {canFilter && (
           <div class="ag-filter-bar" role="group" aria-label="Filter chats" style={{ marginTop: "var(--sp-15)" }}>
-            {CHAT_FILTERS.map(([f, label]) => <button key={f} type="button" aria-pressed={filter === f} onClick={() => c.setChatFilter(f)}>{label}</button>)}
+            {CHAT_FILTERS.map(([f, label]) => {
+              const n = f === "needs" ? want.needs : f === "unread" ? want.unread : 0;
+              return <button key={f} type="button" aria-pressed={filter === f} data-attention={f === "needs" && n > 0 ? "" : undefined} onClick={() => c.setChatFilter(f)}>{label}{n > 0 && <span class="ag-filter-n"> {n}</span>}</button>;
+            })}
           </div>
         )}
       </div>
@@ -513,7 +534,7 @@ export function ConvList({ c, s, onTasks, tasksOpen, onNewBot, onPicked, onNewWo
             {s.convs.length === 0 && filter !== "bots" && <EmptyPanel size="inline" icon={null} title="No chats yet." />}
             {filter !== "all" && active.length + archived.length === 0 && (s.convs.length > 0 || filter === "bots") && (
               <EmptyPanel size="compact" icon={null} announce
-                title={filter === "bots" ? "No bots yet." : filter === "running" ? "Nothing is running." : "Nothing unread."}
+                title={filter === "bots" ? "No bots yet." : filter === "running" ? "Nothing is running." : filter === "needs" ? "Nothing needs you." : "Nothing unread."}
                 action={filter === "bots" && onNewBot ? { label: "New bot", haspopup: "dialog", onClick: onNewBot } : s.convs.length > 0 ? { label: "Show all chats", onClick: () => c.setChatFilter("all") } : undefined}
                 secondary={filter === "bots" && onNewBot && s.convs.length > 0 ? { label: "Show all chats", onClick: () => c.setChatFilter("all") } : undefined} />
             )}
@@ -616,6 +637,7 @@ export function Chat({ c }: { c: Controller }) {
   const wide = useWide(720);
   const [lookOpen, setLookOpen] = useState(false);
   const closeLook = useCallback(() => setLookOpen(false), []);
+  const waiting = attention(s);
   // The backdrop is a choice (settings `lookBackdrop`): the artwork, or the plain ground.
   const art = useLook().backdrop === "forest";
   // In Mini's shell the sidebar already lists the chats and the top band names the view: the list here starts closed.
@@ -714,7 +736,12 @@ export function Chat({ c }: { c: Controller }) {
         {page === "chat" && art && <DitherBackdrop variant={hero ? "hero" : "thread"} />}
         {lookOpen && <LookPanel mini={c.mini} onClose={closeLook} />}
         <header class={`ag-head ag-topbar${hosted ? " hosted" : ""}`} data-mini-region="header" data-mini-region-label="Header">
-          <IconButton icon="sidebar" label={listOpen ? "Hide chats" : "Show chats"} expanded={listOpen} color={onArt} onClick={() => setShowList(!listOpen)} />
+          <span class="ag-list-toggle">
+            <IconButton icon="sidebar" label={listOpen ? "Hide chats" : "Show chats"} expanded={listOpen} color={onArt} onClick={() => setShowList(!listOpen)} />
+            {!listOpen && waiting.needs + waiting.unread > 0 && (
+              <span class={`ag-attn${waiting.needs ? " needs" : ""}`} role="status" aria-label={[waiting.needs && `${waiting.needs} waiting on you`, waiting.unread && `${waiting.unread} unread`].filter(Boolean).join(", ")}>{waiting.needs + waiting.unread}</span>
+            )}
+          </span>
           {!hosted && (
             <>
               <span class="crumb"><Icon name="agent" size={14} color="var(--agent)" />Agent</span>

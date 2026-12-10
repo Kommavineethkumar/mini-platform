@@ -628,7 +628,7 @@ describe("7 · Navigator: filters, branches and forks", () => {
     const bar = byLabel("Filter chats", root)!;
     const titles = () => [...root.querySelectorAll(".ag-list .row .t")].map((t) => t.textContent).sort();
     const pressed = () => [...bar.querySelectorAll("button")].filter((b) => b.getAttribute("aria-pressed") === "true").map((b) => b.textContent);
-    expect([...bar.querySelectorAll("button")].map((b) => b.textContent)).toEqual(["All", "Bots", "Running", "Unread"]);
+    expect([...bar.querySelectorAll("button")].map((b) => b.textContent)).toEqual(["All", "Bots", "Running", "Needs you", "Unread"]);
     expect(pressed()).toEqual(["All"]);
     expect(titles()).toEqual(["Long task", "Orion", "Quiet chat"]);
     await click(btn("Bots", bar));
