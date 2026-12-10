@@ -306,7 +306,8 @@ export async function undoRewind(h: ReplayHost): Promise<UndoOutcome> {
   const lost = labels.filter((l) => !kept.has(l)).map((path) => ({ path, reason: "No kept copy of it is left, so it was not written again." }));
   try {
     const res = await reapplyScopeFiles(h.platform, saved, files, labels.filter((l) => kept.has(l)), u.itemId);
-    await h.editConv((c) => noteFileChange(c, "again", res.changed));
+    // The files are written by now: a chat that cannot save its note must not make the result read as if nothing was restored.
+    try { await h.editConv((c) => noteFileChange(c, "again", res.changed)); } catch { /* the agent is not told of the restore; the person still is */ }
     return { ok: true, files: { ...res, skipped: [...res.skipped, ...lost] }, ...withApps };
   } catch (e) {
     return { ok: true, files: { changed: [], skipped: lost, errors: [errText(e)] }, ...withApps };
