@@ -157,8 +157,10 @@ function TabOmnibox({ tab, engineBadge, lens, onLens, apiRef, onGo, onBeside, on
       const pick = enterPick(value, liveRows, selection.current, moved.current && query === value, settings.value.searchEngine);
       commit(value, pick, { alt: e.altKey, meta: e.metaKey || e.ctrlKey });
     } else if (e.key === "Escape") {
-      if (open) { setEdited(false); } else { input.current?.blur(); }
+      e.preventDefault();
       e.stopPropagation();
+      if (e.repeat) return;
+      if (open) { setEdited(false); } else { input.current?.blur(); }
     }
   };
 

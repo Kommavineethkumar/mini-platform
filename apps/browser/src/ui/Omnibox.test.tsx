@@ -282,3 +282,21 @@ it("does not suggest or navigate from in-pane address text while an input method
   });
   expect(navigate).toHaveBeenCalledExactlyOnceWith("https://example.test/completed");
 });
+
+it("keeps an in-pane address focused when Escape is held after dismissing suggestions", async () => {
+  const navigate = vi.fn();
+  await show("https://example.com/path", navigate);
+  const field = input();
+  await act(() => field.focus());
+  await type("unfinished");
+  await vi.waitFor(() => expect(shownRows().length).toBeGreaterThan(0));
+  const escape = (repeat: boolean) => field.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", repeat, bubbles: true, cancelable: true }));
+  await act(() => { escape(false); });
+  expect(shownRows()).toEqual([]);
+  await act(() => { escape(true); escape(true); });
+  expect(document.activeElement).toBe(field);
+  expect(field.value).toBe("unfinished");
+  await act(() => { escape(false); });
+  expect(document.activeElement).not.toBe(field);
+  expect(navigate).not.toHaveBeenCalled();
+});
