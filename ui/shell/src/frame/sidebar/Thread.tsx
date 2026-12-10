@@ -13,6 +13,8 @@ import { api } from "../../api/client";
 import { announce } from "../../state/announce";
 import { accentFor, accentPref, contrastPref } from "../../state/appearance";
 import { appLooks, effectiveLook } from "../../state/appLooks";
+import { liftGroups, liftLens, liftRows } from "../../state/attention";
+import { attendedEntries, attentionLookup } from "../../state/attentionStore";
 import { floated, lastVisit, liftTabs, notNowResurface, resurfaceNotNow, setTabsSort, tabsSort, weightOf } from "../../state/gravity";
 import { resurfaceOf, resurfaceSentence, type Resurface } from "../../state/gravityResurface";
 import { labGravity, labKin } from "../../state/labs";
@@ -293,7 +295,11 @@ export function ThreadList({ onMenu }: { onMenu: (m: MenuAt) => void }) {
   const v = viewOf();
   const lens = lensFor(v.appId);
   const root = useRef<HTMLDivElement>(null);
-  const list = entries.value;
+  // What needs you, first (lab): the rows carry the shell's own unread mark, and in Stacks and Tabs the ones that call for the
+  // person lead. With the lab off (or locked, or presenting) the entries are the sidebar's own and every row is idle, so
+  // each lift below hands its input back. Day is a timeline and keeps its order.
+  const list = attendedEntries.value;
+  const att = attentionLookup.value;
   // The open stack follows the selected row. A stack the person opened or folded by hand holds only until the selection moves on.
   const selected = list.find((e) => e.selected);
   const sel = selected ? keyOf(selected) : "";
@@ -303,17 +309,23 @@ export function ThreadList({ onMenu }: { onMenu: (m: MenuAt) => void }) {
 
   const t = now.value;
   const day = lens === "day" ? buildThread(list, t, appName, v.ctx, chosen) : null;
-  const stacks = lens === "stacks" ? buildLensStacks(list, t, appName, v.ctx) : null;
+  const lensStacks = lens === "stacks" ? buildLensStacks(list, t, appName, v.ctx) : null;
+  const stacks = lensStacks
+    ? { ...lensStacks, groups: liftGroups(lensStacks.groups, (g) => g.pile.entries, att), loose: liftRows(lensStacks.loose, (e) => e, att) }
+    : null;
   // Gravity (lab): "By weight" re-sorts the same rows, heaviest first, and light tabs left alone for days sink into Later (a tab
   // on screen in a pane never does). With the lab off `tabsSort` is always "recent", and Recent never sinks anything.
   const gravity = labGravity.value;
   const byWeight = tabsSort.value === "weight";
   const lensTabs = lens === "tabs" ? buildLensTabs(list, t, appName, v.ctx) : null;
-  const tabs = lensTabs
+  const weighed = lensTabs
     ? byWeight
       ? { ...lensTabs, ...weighLens(lensTabs, (e) => weightOf(e, t), t, { lastVisit: (e) => lastVisit(e, t), keep: (e) => v.map.paneOf(e) !== null }) }
       : { ...lensTabs, sunk: [] as typeof lensTabs.rows }
     : null;
+  // After the weight sort, so the two compose: attention tiers first, weight or recency inside the idle tier. A sunk or folded
+  // tab that calls for the person comes back onto the list, before the offer and the "sank" notice below read what sank.
+  const tabs = weighed ? { ...weighed, ...liftLens(weighed, att) } : null;
   const lifted = byWeight ? floated.value : null;
   // Gravity (lab): sunk tabs related to the row in front are offered back, only on the person's press.
   const rowPrivate = (e: SbEntry) => e.private ?? sidebarRowsPrivate(appById.value.get(e.appId)?.manifest);

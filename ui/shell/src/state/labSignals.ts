@@ -143,6 +143,9 @@ export const labCueSheet = signal(false);
 /** Rooms that drift (labs.drift): the Room list can be ordered by Pull, rooms that need you or that you keep coming back to first, each moved row saying why. */
 export const labDrift = signal(false);
 
+/** What needs you, first (labs.attention): sidebar rows that wait on you, then finished rows you have not seen, then rows still working rise to the top; the unread dot stays until the row was really seen (state/attentionStore.ts). */
+export const labAttention = signal(false);
+
 /** One island as a controller (labs.islandcc): press and hold the island (or hold Enter on it) for a small control centre: Mic, Do Not Disturb, Presenting and Pause all (state/islandControlsStore.ts). */
 export const labIslandControls = signal(false);
 
