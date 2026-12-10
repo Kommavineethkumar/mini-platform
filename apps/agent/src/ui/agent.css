@@ -24,6 +24,9 @@ body { background: var(--ground); overflow: hidden; }
 .ag-scroll { flex: 1; min-height: 0; overflow: auto; }
 .ag-thread { max-width: 760px; margin: 0 auto; padding: 22px var(--sp-6) 28px; display: flex; flex-direction: column; gap: var(--sp-35); }
 .ag-panel .ag-thread { padding: var(--sp-35) var(--sp-3) 18px; gap: var(--sp-3); }
+/* Old turns skip layout and paint while off screen. The newest eight rows and any row holding focus (an open menu
+   or a text field) stay fully rendered; `auto` keeps the measured height once a row has been seen. */
+.ag-thread > [data-item]:nth-last-child(n+9):not(:focus-within) { content-visibility: auto; contain-intrinsic-size: auto 160px; }
 
 .msg-user { align-self: flex-end; max-width: 80%; background: var(--fill2); border-radius: var(--r-2xl); padding: 9px var(--sp-35); font-size: var(--fs-title); line-height: 1.45; white-space: pre-wrap; overflow-wrap: anywhere; }
 .msg-user .att { display: flex; gap: 5px; flex-wrap: wrap; margin-bottom: var(--sp-15); }

@@ -182,6 +182,8 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
   color: var(--ink);
   cursor: pointer;
 }
+/* Rows have a fixed height, so a large folder only lays out and paints the rows in view. */
+.file-row { content-visibility: auto; contain-intrinsic-size: auto 32px; }
 .file-row:hover { background: var(--hover); }
 .file-row.selected { background: var(--sel); font-weight: var(--fw-medium); }
 .file-row.selected .row-meta { color: var(--ink2); }
