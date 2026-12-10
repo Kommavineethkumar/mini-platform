@@ -67,6 +67,8 @@ Drag a selected shape, or drag any unselected shape, to move it together with th
 
 With exactly one shape (not a connector) selected, eight handles appear: one at each corner and one in the middle of each edge. Drag a handle to resize, and drag it past the opposite edge to flip the shape over. Dragging a handle on a multiple selection is not possible: there are no handles then. `Shift` does not keep the proportions. A resize is one undo step, and `Escape` during one restores the old size.
 
+On a rotated shape the handles are on the shape's own corners and sides, turned with it, and the selection outline is the shape's own box. A side handle moves that side along the shape's own axis and a corner handle moves the two sides that meet there; the opposite side or corner stays where it is on the board. The same holds for a shape inside a rotated frame, rotated itself or not, and at any zoom. Width and height are whole canvas units and never less than 1. Over a handle the pointer is the resize cursor nearest to the way that handle pulls: there are four such cursors (left-right, up-down and the two diagonals), so the cursor can be up to a sixteenth of a turn off the true direction.
+
 There is no rotate handle. A shape is rotated by typing an angle into the `Rotation` field in Inspect (see the Inspect section), which takes degrees and wraps them into the range from -180° to 180°. Inspect also has `X`, `Y`, `Width` and `Height` fields. Sizes are from 1 to 100,000 pixels, and positions stay within 1,000,000 pixels of the origin. Inspect is behind the Labs setting `Labs: Review round`.
 
 ### Duplicating, deleting and ordering
@@ -82,6 +84,15 @@ New shapes go in front. `Bring to front` (`]`) and `Send to back` (`[`) move the
 A frame carries its contents. Moving a frame moves everything inside it, and so does nudging it. Duplicating copies them, and deleting removes them. Shapes keep their position relative to the frame's top-left corner, so dragging a frame's left or top edge to resize it carries the contents with that corner, while dragging the right or bottom edge leaves them where they are.
 
 A shape joins a frame when you let go of it with its centre inside the frame, and it leaves the frame when you let go of it with its centre outside every frame. Only letting go of a drag does this. The arrow keys move a shape and never change its frame: a shape nudged over a frame stays on the board, and a shape nudged past its frame's edge still belongs to that frame, moves with it and exports with it. Drag it to move it in or out. A shape dropped on overlapping frames goes into the frontmost one. A new frame does not capture shapes already under it: drag those shapes in. Frames may be nested. Dragging a shape inside a frame does not change which frame it belongs to until you let go.
+
+A frame can clip what it holds. Select one or more frames and run `Clip frame contents` from the command menu, or choose `Clip to frame` under `Frame` › `Contents` in Inspect; `Show all frame contents` and `Show all` turn it off again. Several frames change together as one undo step, and view-only members are not offered either control. A new frame does not clip, and no existing board changes.
+
+- What reaches past the edge of a clipping frame is not drawn, at any depth: a shape in a frame in a clipping frame is cut by it too, and a clipping frame inside another shows only where both boxes overlap. A rotated frame clips to its own turned box. The frame's name above its corner is not cut by the frame itself.
+- A hidden part cannot be clicked, double-clicked or caught by the selection rectangle, and a connector cannot be attached to it. A shape that is hidden altogether can still be selected in the Layers panel; its outline and handles are then drawn in full so you can find it and drag it back.
+- A connector is cut by a clipping frame only when both of its ends are inside that frame. A connector with an end outside is drawn whole, so a line that leaves the frame is never cut in half at the edge.
+- While you drag or resize a shape it is drawn whole, and so is the same shape on a teammate's board while they watch you; it is cut again when you let go. A frame you are dragging goes on clipping what it holds. A shape cannot be dropped into a frame at a point where that frame is itself hidden.
+- The same picture is drawn on the board, while presenting, in board history, in PNG and SVG exports and in the picture sent to the Agent.
+- Duplicating a frame, copying it out of history and copying a board keep the setting. Mermaid has no place for it, so `Copy the board as Mermaid` does not write it and frames made from Mermaid or by `Describe a diagram` do not clip.
 
 ### Sticky notes
 
@@ -199,6 +210,7 @@ These work on the bounding box of each shape as drawn (a rotated shape by its ro
 ### Limits
 
 - Resizing a shape that is itself rotated snaps only its size: the width and height it is given land on the grid (multiples of 8). It does not snap to neighbours and draws no guides, because its sides are not parallel to anything a guide could mark. A size that would snap to zero is left as dragged. With snapping off the resize follows the pointer. A shape that is not rotated snaps when resized even inside a rotated frame, to its neighbours in that frame.
+- A shape that a clipping frame hides altogether is not snapped to. One that is partly hidden offers all of its edges and its centre, hidden ones included.
 - Guides are not shown to teammates, on purpose: a teammate sees the shape move and land, and a guide is a hint for the hand doing the dragging.
 - Moving by the arrow keys does not snap.
 
@@ -241,6 +253,7 @@ File name and where it goes. The file is named `canvas-board.png`, `canvas-selec
 ### Limits
 
 - A frame export is cropped to the frame. The picture is the frame and its name above the top-left corner, with 16 canvas units of padding around them. Shapes that belong to the frame are drawn, and one that sticks out past the frame's edge shows in the padding and is cut off at the edge of the picture, which is what presenting the frame shows. A rotated frame is cropped to the upright box that holds it. A shape that only lies on top of the frame without being inside it (it is not nested in the frame in the Layers panel) is not in the picture, even though it is visible over the frame on the board. `Selection` and `Board` exports are not cropped: every shape is drawn whole and the picture grows to hold it.
+- A clipping frame (see Frames and what they hold) cuts what it holds in every export, as on the board. The hidden parts do not make the picture larger, and a shape hidden altogether is left out. This also applies when you export a selection that holds a shape but not the clipping frame around it: the shape is cut as the board shows it. In an SVG the contents of a clipping frame are in a group with a `clip-path`. In a frame export of a clipping frame nothing shows in the padding.
 - An SVG does not embed a font. Text is written as real text in the font the theme uses, followed by a list of common fonts to fall back on (`system-ui`, `Segoe UI`, `Roboto`, `Helvetica Neue`, `Arial`, `sans-serif`) unless the theme's own list already ends in a generic family. The lines are wrapped by the same rule the canvas uses, measured in the theme's font, so in a fallback font a line can come out a little wider or narrower; text inside a box is cut off at the box's edge and does not run over it. A PNG has the text drawn into it and does not have this problem.
 - Only shapes are exported. Cursors, selections, handles, comment pins and any other interface drawing are dropped. In an SVG, a shape kind that this version of the Canvas does not know (for example one made by a teammate on a newer version) is skipped.
 - `Copy as PNG` needs clipboard access for images. Where the app is not allowed to write images to the clipboard, you get the `Could not copy the picture here. Download the PNG instead.` message.
@@ -270,6 +283,8 @@ There are no section headings. The menu is one list. When the search box is empt
 | `Zoom to fit`, `Zoom in`, `Zoom out` | Always (except while presenting). |
 | `Open Layers`, `Open Comments`, `Open Inspect`, `Open Workshop`, `Open Chat` | The panel exists for this board and is not already open. `Inspect`, `Workshop` and `Chat` are offered only where those features are on. |
 | `Present frames as slides` | The board has at least one top-level frame. |
+| `Clip frame contents` | You can edit and the selection has a frame that does not clip. |
+| `Show all frame contents` | You can edit and the selection has a frame that clips. |
 | `Copy link to this frame` | Exactly one frame is selected. |
 | `Copy link to selection` | Something is selected. |
 | `Go to frame: <name>` (one for each frame, in Layers order; an unnamed frame is `Frame 1`, `Frame 2` and so on by its number) | Always (except while presenting). |
@@ -1087,9 +1102,8 @@ The dialog opens with the cursor in the `Mermaid text` box. `Enter` in that box 
 
 These things are not built on this branch.
 
-- Frames do not clip what is inside them. A shape that reaches past its frame's edge is drawn in full on the board, in PNG and SVG exports of the board or a selection, and while presenting. Only the single-frame export crops to the frame.
-- Resizing a rotated shape by a handle. The handles sit on the upright box around the shape, not on the shape's own corners, and the drag is read along the board's axes, not the shape's. Turn a rectangle a quarter turn (`Rotation` 90 in Inspect) and drag the handle in the middle of its right side sideways: the side that moves is one of the shape's long sides, so its other dimension changes. At 30° a corner drag also moves the opposite corner. A shape that is not rotated resizes correctly.
 - A mind map written as Mermaid mind map text keeps each node's text, shape and colour. A diamond or cylinder is written as a box, and a node's size, fold and side of the root are not written, because the format has nowhere to put them. This text is only used by `Describe a diagram`, which puts those back from the map on the board for every node it can match.
+- Rotating by a handle. A shape is still rotated only from the `Rotation` field in Inspect.
 - Moving a shape into or out of a frame from the keyboard. The arrow keys never change a shape's frame, so this needs a drag.
 - Linux and Windows handling of a `mini://` link clicked outside Mini is written but was not run; only macOS was tried in a built app.
 
@@ -1100,6 +1114,7 @@ Canvas 0.3.0 added the line style of a connector, stored only on a connector tha
 - Canvas 0.2.0 as released has no connectors and no board history. It does not show any connector, styled or plain, and leaves them where they are.
 - Canvas 0.3.0 keeps a connector field it does not know, so a field added by a later version does not hide the connector. It shows the connector without that property, and moving, editing, duplicating or undoing it keeps the field.
 - Board history in 0.3.0 leaves alone a moment it cannot read. That moment, and the moments built on it, are not listed; they are never thinned, rewritten or deleted by this version, however old. They still take up room: they count toward how much the history can hold, so a board with a lot of unread history records fewer new moments until everyone updates. The history panel says `Part of this board's history was recorded by a newer version of Canvas. It is kept, but not shown here. Update Canvas to see it.`
+- Clipping is stored on the frame as one optional field, only on a frame that clips. A version without clipping (0.2.0 as released, and 0.3.0 builds from before it was added) keeps the field through moves, edits, duplication and undo, and draws the frame's contents whole; shapes it hides on a newer version can be clicked there. Nothing is lost either way.
 - A pre-release build of this branch from before these two fixes (it also reported 0.2.0) hid a dashed or thick connector and could delete history moments built on one once they were 24 hours old. It was never released. Do not share a board between such a build and 0.3.0.
 
 ## Where this lives in the code
@@ -1107,6 +1122,7 @@ Canvas 0.3.0 added the line style of a connector, stored only on a connector tha
 | Feature | Files |
 |---|---|
 | Shapes, tools, connectors, snapping, align and distribute | `apps/canvas/src/App.tsx`, `tools.ts`, `model.ts`, `connector.ts`, `connectorOps.ts`, `snap.ts`, `align.ts`, `Tidy.tsx` |
+| Clipping frames | `apps/canvas/src/clip.ts`, `spatial.ts` (`Layout.clipOf`, `visible`), `render.ts`, `exportSvg.ts`, `exportScope.ts` |
 | Export | `apps/canvas/src/ExportMenu.tsx`, `exportScope.ts`, `render.ts` |
 | Command menu, slides, links | `apps/canvas/src/navigation.tsx`, `CommandMenu.tsx`, `PresentMode.tsx`, `slides.ts`, `links.ts` |
 | Mermaid and mind maps | `apps/canvas/src/mermaid.tsx`, `MermaidImport.tsx`, `mindmap.tsx`, `mindOps.ts`, `graph/` |

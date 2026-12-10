@@ -4,7 +4,8 @@ import { createServer } from "node:http";
 import { check, done, setup } from "./lib.mjs";
 
 // Canvas's newer features in the real app: connectors and the new shape kinds, snapping and tidy, export, the command
-// menu, presenting, deep links, Mermaid, mind maps, board history and Describe a diagram (Labs). Driven the way a
+// menu, presenting, deep links, Mermaid, mind maps, board history, resizing a turned shape, clipping frames and
+// Describe a diagram (Labs). Driven the way a
 // person does, inside Mini's own shell (the host's page), because half of this depends on what that shell allows the
 // app's frame: the clipboard, downloads, fullscreen, and the palette that opens a pasted link.
 //
@@ -124,9 +125,12 @@ try {
     await canvas.focus();
     await page.keyboard.press("/");
     await frame.getByRole("combobox", { name: "Search commands" }).waitFor();
+    // The field is focused a moment after it is shown: a letter typed before that goes to the canvas, where it is a tool's key.
+    await frame.waitForFunction(() => document.activeElement?.getAttribute("aria-label") === "Search commands");
     await page.keyboard.type(words);
     await frame.getByRole("option").first().waitFor();
     await page.keyboard.press("Enter");
+    await frame.getByRole("combobox", { name: "Search commands" }).waitFor({ state: "detached" });
   };
   const history = frame.locator("section.canvas-history");
   const openHistory = async () => { await frame.getByRole("button", { name: "Board history", exact: true }).click(); await history.waitFor(); };
@@ -422,6 +426,81 @@ try {
     await waitLabel(/with 6 shapes/);
     const svg = await svgOf();
     for (const word of ["Plan", "Ready?", "Ship"]) assert.ok(svg.includes(word), `"${word}" is on the board`);
+  });
+
+  await check("resize: a turned rectangle's side handle moves that side along the shape's own axis, the opposite side stays put", async () => {
+    // Rotation is typed in Inspect, which is a Labs panel: on for this case, as Settings would set it, and off again after.
+    await api("PUT", `apps/${APP}/settings`, { labsDiagram: true, labsReviewRound: true });
+    try {
+      const inspect = frame.getByRole("button", { name: /^Inspect: edit the selected shape/ });
+      await inspect.waitFor();
+      if ((await inspect.getAttribute("aria-pressed")) !== "true") await inspect.click();
+      await clear();
+      await draw("r", 300, 200, 420, 260);
+      await waitLabel(/with 1 shape/);
+      // Where the canvas puts a board point on screen, read from what was just drawn rather than assumed.
+      const [flat] = rects(await svgOf());
+      const zoom = 120 / flat.w, origin = { x: flat.x - 300 / zoom, y: flat.y - 200 / zoom };
+      if (!/1 selected/.test(await label())) await click(360, 230);
+      await waitLabel(/1 selected/);
+      const rotation = frame.getByLabel("Rotation in degrees");
+      await rotation.fill("90");
+      await rotation.press("Enter");
+      /** The turned rectangle as exported: its own width and height, and where a point of its own box is on the board. */
+      const turned = async () => {
+        const svg = await svgOf();
+        const m = (/<g transform="matrix\(([^)]+)\)"/.exec(svg)?.[1] ?? "").trim().split(/[\s,]+/).map(Number);
+        assert.equal(m.length, 6, `the turned rectangle is written with its transform: ${svg.slice(0, 400)}`);
+        const [r] = rects(svg);
+        return { w: r.w, h: r.h, m, at: (x, y) => ({ x: m[0] * (r.x + x) + m[2] * (r.y + y) + m[4], y: m[1] * (r.x + x) + m[3] * (r.y + y) + m[5] }) };
+      };
+      const before = await turned();
+      assert.ok(Math.abs(before.m[0]) < 1e-6 && Math.abs(before.m[1] - 1) < 1e-6, `a quarter turn: ${before.m}`);
+      const screen = (p) => ({ x: (p.x - origin.x) * zoom, y: (p.y - origin.y) * zoom });
+      // The handle in the middle of the shape's own right side, which a quarter turn has put at the bottom of what is
+      // seen; pulled 40 pixels the way that side faces.
+      const grip = screen(before.at(before.w, before.h / 2)), west = before.at(0, before.h / 2);
+      await drag(grip.x, grip.y, grip.x + 40 * before.m[0], grip.y + 40 * before.m[1]);
+      const after = await turned();
+      assert.equal(after.h, before.h, "the other dimension is left alone");
+      assert.ok(Math.abs(after.w - (before.w + 40 / zoom)) <= 8, `the width follows the pull, to the grid: ${before.w} became ${after.w}`);
+      const stays = after.at(0, after.h / 2);
+      assert.ok(Math.hypot(stays.x - west.x, stays.y - west.y) <= 1, `the opposite side stays where it was: ${JSON.stringify(west)} is now ${JSON.stringify(stays)}`);
+    } finally {
+      await api("PUT", `apps/${APP}/settings`, { labsDiagram: true });
+    }
+  });
+
+  await check("clip: a clipping frame hides what reaches past its edge, on the board (a click there finds nothing) and in the SVG", async () => {
+    await clear();
+    await draw("f", 300, 200, 500, 360);
+    await draw("r", 440, 240, 540, 300); // its middle is in the frame, its right 40 pixels are past the frame's edge
+    await waitLabel(/with 2 shapes/);
+    const clipPaths = async () => ((await svgOf()).match(/<clipPath\b/g) ?? []).length;
+    /** Click the part of the rectangle that is outside the frame, with nothing selected, and say what the canvas has selected. */
+    const clickOutside = async () => {
+      await canvas.focus();
+      await page.keyboard.press("Escape");
+      await waitLabel(/with 2 shapes$/);
+      await click(525, 270);
+      await page.waitForTimeout(300);
+      return label();
+    };
+    const selectAll = async () => { await canvas.focus(); await page.keyboard.press("Escape"); await drag(270, 150, 580, 400); await waitLabel(/selected/); };
+    const plain = await clipPaths();
+    assert.match(await clickOutside(), /1 selected/, "unclipped, the part past the edge is drawn and can be clicked");
+    await selectAll();
+    await command("Clip frame contents");
+    assert.equal(await clickOutside(), "Canvas with 2 shapes", "clipped, a click on the hidden part finds nothing");
+    await click(470, 270);
+    await waitLabel(/1 selected/);
+    const svg = await svgOf();
+    assert.equal((svg.match(/<clipPath\b/g) ?? []).length, plain + 1, "the SVG carries one clip for the frame");
+    assert.match(svg, /<g clip-path="url\(#[^)]+\)"/, "and the frame's contents are a group inside it");
+    await selectAll();
+    await command("Show all frame contents");
+    assert.match(await clickOutside(), /1 selected/, "turned off, the part past the edge is back");
+    assert.equal(await clipPaths(), plain, "and the SVG has no clip again");
   });
 
   await check("deep link: a copied link, pasted into Mini's palette, opens Canvas at that shape; a link asking for more opens nothing", async () => {

@@ -1,5 +1,6 @@
 // Canvas 2D drawing of one frame: only the shapes the viewport can see (through the grid index), in paint order, then
 // selection, peers' selections, the marquee and the shape being drawn. Colours come from the theme's tokens.
+import { NO_CLIP, cornersOf, sameClips, type Clip } from "./clip";
 import { arrowhead, type ConnectorPath } from "./connector";
 import { FILLS, isConnector, type BoxKind, type BoxShape, type Connector, type Fill, type Rect, type ShapeId } from "./model";
 import type { Guide } from "./snap";
@@ -241,16 +242,36 @@ export function draw(g: CanvasRenderingContext2D, scene: Scene, vp: Viewport, si
   const boundsOf = (id: ShapeId): Rect | undefined => { const p = moved.get(id); return p ? placedBounds(p) : layout.bounds(id); };
   const lineOf = (id: ShapeId): ConnectorPath | null | undefined => { const p = moved.get(id); return p ? ("path" in p ? p.path : null) : layout.path(id); };
   const list: ShapeId[] = [];
-  for (const id of layout.seen(view)) if (!moved.has(id) && intersects(layout.bounds(id)!, view)) list.push(id);
+  // By the part that shows: a shape a clipping frame hides altogether is not drawn at all.
+  for (const id of layout.seen(view)) { const b = moved.has(id) ? undefined : layout.visible(id); if (b && intersects(b, view)) list.push(id); }
   for (const id of moved.keys()) { const b = doc.has(id) && !layout.hidden.has(id) ? boundsOf(id) : undefined; if (b && intersects(b, view)) list.push(id); }
   list.sort((a, b) => (tree.rank.get(a) ?? 0) - (tree.rank.get(b) ?? 0));
 
   g.setTransform(size.dpr * zoom, 0, 0, size.dpr * zoom, -vp.x * zoom * size.dpr, -vp.y * zoom * size.dpr);
+  // Shapes under the same clipping frames follow one another in paint order, so the canvas is cut once for each run
+  // of them and not once a shape. A shape drawn away from the doc brings its own list: none while it is in a hand.
+  let under: readonly Clip[] = NO_CLIP;
+  const cutTo = (want: readonly Clip[]) => {
+    if (sameClips(under, want)) return;
+    if (under.length) g.restore();
+    if (want.length) {
+      g.save();
+      for (const c of want) {
+        g.beginPath();
+        trace(g, cornersOf(c.m, c.w, c.h));
+        g.closePath();
+        g.clip();
+      }
+    }
+    under = want;
+  };
   for (const id of list) {
     const p = moved.get(id), s = p ? p.shape : doc.get(id)!;
+    cutTo(p ? p.clips : layout.clipOf(id));
     if (isConnector(s)) { const line = lineOf(id); if (line) drawConnector(g, s, line, pal, zoom, id === scene.editing); continue; }
     drawShape(g, s, p ? p.m : layout.transform(id)!, pal, zoom, id === scene.editing);
   }
+  cutTo(NO_CLIP);
 
   for (const p of scene.peers) {
     const color = pal.peers[p.hue % 8]!;

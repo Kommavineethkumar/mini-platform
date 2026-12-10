@@ -73,7 +73,7 @@ export function collectTargets(layout: Layout, parent: ParentId, moving: Readonl
     for (const y of [b.y, b.y + b.h / 2, b.y + b.h]) addLine(ys, y, b.x, b.x + b.w);
   };
   for (const id of layout.tree.children.get(parent) ?? []) {
-    if (moving.has(id)) continue;
+    if (moving.has(id) || !layout.visible(id)) continue; // hidden altogether by a clipping frame: no line to offer
     const b = boxIn(layout, id);
     if (b) add(b);
   }
@@ -103,7 +103,7 @@ function collectWorldTargets(layout: Layout, parents: ReadonlySet<ParentId>, mov
   for (const parent of parents) {
     const space = layout.space(parent);
     for (const id of layout.tree.children.get(parent) ?? []) {
-      if (moving.has(id)) continue;
+      if (moving.has(id) || !layout.visible(id)) continue; // hidden altogether by a clipping frame: no line to offer
       const s = boxOf(layout.doc, id);
       if (!s) continue;
       const m = multiply(space, localMatrix(s));

@@ -11,6 +11,7 @@ import { Button, IconButton, formatShortcut } from "@mini/kit";
 import { mini, type Kv } from "@mini/sdk";
 import type { CollabPeer } from "@mini/types";
 import { livePresent } from "./collab";
+import { clipOps } from "./clip";
 import { boardCommands, frameCommands, registerAll, type BoardActions, type PanelEntry } from "./boardCommands";
 import { CommandMenu } from "./CommandMenu";
 import { commands, pushRecent, readRecents, type Command, type CommandContext } from "./commands";
@@ -201,6 +202,7 @@ export function useNavigation(host: NavigationHost): Navigation {
       selectAll: () => h.setSelection([...h.layout().tree.order]),
       zoomBy: h.zoomBy, fit: h.fit, panels: h.panels,
       present, hasSlides: slideOrder(h.layout().doc, h.layout().tree).length > 0, copyLink, goTo,
+      clipFrames: (ids, on) => { const ops = clipOps(h.layout().doc, ids, on); if (ops.length) h.commit(ops); },
     };
   };
   const act = useRef(actions);

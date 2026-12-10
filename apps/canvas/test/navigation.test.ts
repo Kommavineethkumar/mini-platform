@@ -94,7 +94,7 @@ describe("the registry and context", () => {
     tools: [{ value: "rect", label: "Rectangle", key: "r" }], setTool: vi.fn(), travel: vi.fn(), canUndo: true, canRedo: false,
     removeSelection: vi.fn(), duplicateSelection: vi.fn(), reorderSelection: vi.fn(), selectAll: vi.fn(), zoomBy: vi.fn(), fit: vi.fn(),
     panels: [{ id: "layers", label: "Layers", available: true, open: false, show: vi.fn() }, { id: "chat", label: "Chat", available: false, open: false, show: vi.fn() }],
-    present: vi.fn(), hasSlides: true, copyLink: vi.fn(), goTo: vi.fn(), ...o,
+    present: vi.fn(), hasSlides: true, copyLink: vi.fn(), goTo: vi.fn(), clipFrames: vi.fn(), ...o,
   });
   const board = (a: BoardActions, ctx: CommandContext) => {
     const reg = createRegistry<CommandContext>();
@@ -133,6 +133,45 @@ describe("the registry and context", () => {
     void go?.run(ctxOf({ doc }));
     expect(a.goTo).toHaveBeenCalledWith(["a1:1"]);
     expect(reg.available(ctxOf({ doc: new Map() }))).toEqual([]);
+  });
+
+  describe("frame clipping commands", () => {
+    // F is a frame that does not clip, K one that does, P a rect.
+    const clipDoc = docOf([
+      ["a1:1", shape({ kind: "frame" })],
+      ["a1:2", shape({ kind: "frame", clip: true })],
+      ["a1:3", shape()],
+    ]);
+    const [F, K, P] = [id("a1:1"), id("a1:2"), id("a1:3")];
+    const offered = (ctx: Partial<CommandContext>) => board(actions(), ctxOf({ doc: clipDoc, ...ctx })).filter((c) => c === "frame.clip" || c === "frame.unclip");
+
+    it("offers clipping for a frame that shows everything, and the other way for one that clips", () => {
+      expect(offered({ selection: [F] })).toEqual(["frame.clip"]);
+      expect(offered({ selection: [K] })).toEqual(["frame.unclip"]);
+    });
+    it("offers both for frames that disagree, and neither for none, a rect, or an empty selection", () => {
+      expect(offered({ selection: [F, K] }).sort()).toEqual(["frame.clip", "frame.unclip"]);
+      expect(offered({ selection: [] })).toEqual([]);
+      expect(offered({ selection: [P] })).toEqual([]);
+      // A rect among frames does not count: the choice is the frames'.
+      expect(offered({ selection: [P, F] })).toEqual(["frame.clip"]);
+    });
+    it("is not offered to a viewer, nor while presenting", () => {
+      expect(offered({ selection: [F, K], readOnly: true })).toEqual([]);
+      expect(offered({ selection: [F, K], presenting: true })).toEqual([]);
+    });
+    it("runs clipFrames with the selection and the flag", async () => {
+      const a = actions();
+      const reg = createRegistry<CommandContext>();
+      registerAll(reg, boardCommands(() => a));
+      const ctx = ctxOf({ doc: clipDoc, selection: [F, K] });
+      const find = (cid: string) => need(reg.available(ctx).find((c) => c.id === cid));
+      await find("frame.clip").run(ctx);
+      expect(a.clipFrames).toHaveBeenLastCalledWith([F, K], true);
+      await find("frame.unclip").run(ctx);
+      expect(a.clipFrames).toHaveBeenLastCalledWith([F, K], false);
+      expect(a.clipFrames).toHaveBeenCalledTimes(2);
+    });
   });
 });
 
