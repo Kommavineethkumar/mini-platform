@@ -180,3 +180,27 @@ describe("the baseline moves only once every change has been seen", () => {
     expect((m.get(key) as { seen?: string[]; pending?: true }).seen).toBeUndefined();
   });
 });
+
+describe("the switch goes off while a seen mark is being saved", () => {
+  it("writes no seen state, and moves no baseline, after the switch went off", async () => {
+    const { kv, m } = memKv();
+    let on = true;
+    let t = 1_000;
+    const store = createSnapshotStore({ kv, enabled: () => on, now: () => t });
+    await store.record({ url, text: doc(A, B) });
+    t += DAY;
+    await store.record({ url, text: doc(A, C, D) });
+    const p = must(pendingChanges(await store.read(url)));
+    const ids = changeIds(p.entries);
+    const key = LOOK_KV.page(snapshotKey(url));
+    const before = JSON.stringify(m.get(key));
+    // The switch goes off after the stored page was read, before the write.
+    const slow: SnapshotKv = { ...kv, get: async <T>(k: string) => { const v = await kv.get<T>(k); on = false; return v; } };
+    const slowStore = createSnapshotStore({ kv: slow, enabled: () => on, now: () => t });
+    expect(await slowStore.markSeen(url, undefined, p.at, [ids[0]])).toBeNull();
+    expect(JSON.stringify(m.get(key))).toBe(before);
+    on = true;
+    expect(await slowStore.acknowledge(url, undefined, p.at)).toBe(false);
+    expect(JSON.stringify(m.get(key))).toBe(before);
+  });
+});
