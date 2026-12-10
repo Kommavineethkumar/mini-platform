@@ -5,6 +5,7 @@ import { Badge, Banner, Button, Chip, Dialog, EmptyPanel, Icon, IconButton, Icon
 import type { RewindItem } from "@mini/kit";
 import { api, explain } from "./api";
 import { fileIcon, fileTone, formatBytes, handOffPdf, previewOf, unifiedDiff, type Checkpoint, type FileEntry, type Preview, type RestoreReview } from "./core";
+import { followFolder } from "./followFolder";
 import { joinPath, normalizePath, requireLeafName, WORKSPACE } from "./policy";
 import { BarDryRunView, useBarDryRun } from "./BarDryRun";
 import { dryRowMark } from "./barPreview";
@@ -259,6 +260,16 @@ export function App() {
   const showingNoFolder = !!noFolder;
   const mounted = useRef(true);
   useEffect(() => () => { mounted.current = false; }, []);
+  // Another program changing the folder on screen shows here without a refresh. Unsaved edits are never disturbed: a listing
+  // is not read over them, the next navigation reads it fresh anyway.
+  useEffect(() => {
+    if (noFolder) return;
+    return followFolder(path, {
+      watch: (hostPath, onChange) => mini.fs.watch(hostPath, onChange),
+      refresh: () => { if (mounted.current && !dirtyRef.current) void loadFolder(path, true); },
+      listing: () => folderListing.current,
+    });
+  }, [path, noFolder, loadFolder]);
   useEffect(() => {
     if (!showingNoFolder) return;
     let flight = false, live = true;

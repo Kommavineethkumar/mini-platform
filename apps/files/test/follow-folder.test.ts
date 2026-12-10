@@ -1,0 +1,69 @@
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import type { FsChange } from "@mini/sdk";
+import { FOLLOW_SETTLE_MS, followFolder } from "../src/followFolder";
+import { WORKSPACE } from "../src/policy";
+
+beforeEach(() => { vi.useFakeTimers(); });
+afterEach(() => { vi.useRealTimers(); });
+
+function host(listing = false) {
+  let fire: (c: FsChange[]) => void = () => {};
+  const off = vi.fn();
+  const io = {
+    watch: vi.fn(async (_p: string, cb: (c: FsChange[]) => void) => { fire = cb; return off; }),
+    refresh: vi.fn(),
+    listing: vi.fn(() => listing),
+  };
+  return { io, off, fire: (c: FsChange[] = [{ kind: "created", name: "x" }]) => fire(c), setListing(v: boolean) { listing = v; io.listing.mockImplementation(() => v); } };
+}
+
+it("watches the workspace root and a subfolder by their host paths", async () => {
+  const h = host();
+  followFolder("", h.io); followFolder("src/ui", h.io);
+  await vi.advanceTimersByTimeAsync(0);
+  expect(h.io.watch.mock.calls.map((c) => c[0])).toEqual([WORKSPACE, `${WORKSPACE}/src/ui`]);
+});
+
+it("reads the listing once after a burst of changes settles", async () => {
+  const h = host();
+  followFolder("", h.io); await vi.advanceTimersByTimeAsync(0);
+  h.fire(); h.fire(); h.fire();
+  await vi.advanceTimersByTimeAsync(FOLLOW_SETTLE_MS - 1);
+  expect(h.io.refresh).not.toHaveBeenCalled();
+  await vi.advanceTimersByTimeAsync(1);
+  expect(h.io.refresh).toHaveBeenCalledTimes(1);
+});
+
+it("waits out a listing that is already running instead of racing it", async () => {
+  const h = host(true);
+  followFolder("", h.io); await vi.advanceTimersByTimeAsync(0);
+  h.fire();
+  await vi.advanceTimersByTimeAsync(FOLLOW_SETTLE_MS * 3);
+  expect(h.io.refresh).not.toHaveBeenCalled();
+  h.setListing(false);
+  await vi.advanceTimersByTimeAsync(FOLLOW_SETTLE_MS);
+  expect(h.io.refresh).toHaveBeenCalledTimes(1);
+});
+
+it("ends the watch and any refresh still waiting when it is stopped", async () => {
+  const h = host();
+  const stop = followFolder("", h.io); await vi.advanceTimersByTimeAsync(0);
+  h.fire(); stop();
+  await vi.advanceTimersByTimeAsync(FOLLOW_SETTLE_MS * 2);
+  expect(h.off).toHaveBeenCalledTimes(1);
+  expect(h.io.refresh).not.toHaveBeenCalled();
+});
+
+it("ends a watch that came up after it was stopped", async () => {
+  const h = host();
+  const stop = followFolder("", h.io); stop();
+  await vi.advanceTimersByTimeAsync(0);
+  expect(h.off).toHaveBeenCalledTimes(1);
+});
+
+it("leaves a host that cannot watch alone", async () => {
+  const io = { watch: vi.fn(async () => { throw new Error("nope"); }), refresh: vi.fn(), listing: () => false };
+  expect(() => followFolder("", io)).not.toThrow();
+  await vi.advanceTimersByTimeAsync(FOLLOW_SETTLE_MS);
+  expect(io.refresh).not.toHaveBeenCalled();
+});
