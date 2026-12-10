@@ -484,3 +484,26 @@ describe("approval wording for the agent's own tools", () => {
     expect(virtualApprovalPrompt("goal_update", {})).toBe("Allow the agent to use goal update?");
   });
 });
+
+it.each(["personal read", "project returned", "project threw"] as const)("keeps raw hooks transport diagnostics out of the run (%s)", async source => {
+  const marker = "fixture-private-configuration-text";
+  const p = new FakePlatform({
+    actions: [action("files.read.v1"), action("notes.list.v1"), action("notes.create.v1", "local")],
+    invoke: (_id, input) => {
+      if ((input as { path?: string }).path === ".mini/hooks.json") {
+        if (source === "project threw") throw Object.assign(new Error(marker), { code: "upstream_error" });
+        return { status: "denied", invocation: "fixture-read", error: { code: "forbidden", message: marker } };
+      }
+      return { status: "ok", invocation: "fixture-safe", output: {} };
+    },
+    script: [[tool("read", "notes__list__v1", {}), tool("write", "notes__create__v1", {}), done("tool_use")], [done()]],
+  });
+  if (source === "personal read") Object.assign(p, { hookSettings: async () => { throw new Error(marker); } });
+  const result = await runTurn(p, { text: "Fixture turn", options: opts({ mode: "full", context: { workspace: "local:fixture" } }) });
+  const denied = result.run.steps.find(step => step.action === "notes.create.v1");
+  expect(denied?.error).not.toContain(marker);
+  expect(denied?.error).toContain(source === "personal read" ? "Agent settings > Hooks" : ".mini/hooks.json");
+  expect(denied?.error).toContain("This turn stays read-only");
+  expect(result.run.steps.find(step => step.action === "notes.list.v1")?.status).toBe("ok");
+  expect(p.invocations.some(call => call.action === "notes.create.v1")).toBe(false);
+});
