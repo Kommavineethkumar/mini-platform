@@ -29,7 +29,9 @@
 :root[data-ag-width="wide"] .ag-main .ag-thread, :root[data-ag-width="wide"] .ag-main .composer-inner { max-width: 940px; }
 :root[data-ag-width="full"] .ag-main .ag-thread, :root[data-ag-width="full"] .ag-main .composer-inner { max-width: none; }
 
-/* ---- messages: flat puts a person's words on the left, under a rule in the agent's colour */
+/* ---- messages: flat puts a person's words on the left, under a rule in the agent's colour. The message sits in a
+   row with its hover actions, and the row is what the thread places: it moves left, actions after the words. */
+:root[data-ag-messages="flat"] .msg-user-row { align-self: stretch; max-width: none; flex-direction: row-reverse; justify-content: flex-end; }
 :root[data-ag-messages="flat"] .msg-user {
   align-self: stretch; max-width: none; background: transparent;
   border-radius: 0; border-left: 2px solid var(--agent-line); padding: var(--sp-05) 0 var(--sp-05) var(--sp-3);
