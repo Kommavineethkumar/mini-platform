@@ -30,6 +30,8 @@ import { boardPicture } from "./boardPicture";
 import { COLLAB_LIMITS } from "@mini/types";
 import { boardOf as copyBoardOf, makeCanvasDuplicate, type DuplicateDeps } from "./duplicate";
 import { placeSeams, seamShape } from "./seams";
+import { duplicateOps } from "./copyShapes";
+import { useNavigation } from "./navigation";
 
 import { afterSteps, alsoOnLine, surfaceOf, surfaceSteps, surfaceTargets, type SurfaceState, type SurfaceView } from "@mini/types/oneSurface";
 import { CANVAS_APP, NOTES_APP, SURFACE_PARAM, boardWhere, deletedWords, openLabel, puttingWords, separateWords, stickyHeight, stickyShape, surfaceRefusal, surfaceShapeParam, textOfShape } from "./surface";
@@ -135,12 +137,15 @@ export function App() {
   const seamActs = useRef<(params: unknown) => Promise<void>>(async () => {});
   /** One surface (labs): show the sticky a view param names (set below, once the board helpers exist). */
   const surfaceShow = useRef<(params: unknown) => void>(() => {});
-  // One listener for view params, so a host that keeps one handler per event still reaches both uses.
+  /** Links: follow a link to a frame or shapes (set below, once navigation exists). */
+  const linkOpen = useRef<(params: unknown) => void>(() => {});
+  // One listener for view params, so a host that keeps one handler per event still reaches every use.
   useEffect(() => mini.on("command", (c) => {
     if (c.name !== "view.params") return;
     const args = (c as { args?: unknown }).args;
     surfaceShow.current(args);
     void seamActs.current(args);
+    linkOpen.current(args);
   }), []);
   const [historyLen, setHistoryLen] = useState({ undo: 0, redo: 0 });
   // Comments to the Agent (Labs): the Canvas's own `labsAnnotate` setting, followed live; off, nothing of it shows.
@@ -446,6 +451,13 @@ export function App() {
   const removeSelection = () => { const { tree } = store.current; if (commit(removeOps(tree, topLevel(tree, selRef.current)))) setSelection([]); };
   const reorderSelection = (side: "front" | "back") => { const { doc, tree } = store.current; commit(reorder(doc, tree, topLevel(tree, selRef.current), side)); };
   const nudge = (dx: number, dy: number) => { if (selRef.current.length) moveBy(selRef.current, dx, dy, true); };
+  const duplicateSelection = () => {
+    const { doc, tree } = store.current;
+    const { ops, copies } = duplicateOps(doc, tree, selRef.current, () => `${client.current.id}:${++client.current.n}` as ShapeId);
+    const cap = capacity(doc.size);
+    if (doc.size + ops.length > cap.max) { setToast(`This canvas holds ${cap.max} shapes: there is no room for the copy.`); return; }
+    if (commit(ops)) setSelection(copies);
+  };
 
   const apply = (e: Effect) => {
     switch (e.type) {
@@ -868,6 +880,21 @@ export function App() {
   const commentOnFrame = () => { setFeedbackOpen(true); setComposeRequest((n) => n + 1); };
   const canAnnotate = annotateOn && !readOnly;
   annotating.current = { allowed: canAnnotate, picking: canAnnotate && commenting };
+  // Command menu, presenting and links (navigation.tsx). Its commands are the toolbar's, so they share these conditions.
+  const nav = useNavigation({
+    ready: !!room && rs.status !== "loading", readOnly, selection, layout: () => store.current, stage: () => stageRef.current,
+    viewport: () => vpRef.current, setViewport, setSelection, zoom: { min: ZOOM_MIN, max: ZOOM_MAX }, board: copyBoard,
+    frameName, toast: setToast, say, kv, tools: TOOLS, setTool, travel, canUndo: historyLen.undo > 0, canRedo: historyLen.redo > 0,
+    removeSelection, duplicateSelection, reorderSelection, zoomBy, fit,
+    panels: [
+      { id: "layers", label: "Layers", available: true, open: layersOpen, show: () => setLayersOpen(true) },
+      { id: "comments", label: "Comments", available: !!room, open: feedbackOpen, show: () => setFeedbackOpen(true) },
+      { id: "inspect", label: "Inspect", available: reviewOn && !!room, open: reviewOpen, show: () => setReviewOpen(true) },
+      { id: "workshop", label: "Workshop", available: team, open: workshopOpen, show: () => setWorkshopOpen(true) },
+      { id: "chat", label: "Chat", available: chat.status !== "off", open: chatOpen, show: () => setChatOpen(true) },
+    ],
+  });
+  linkOpen.current = nav.openParams;
   const describeShape = (id: ShapeId) => {
     const s = store.current.doc.get(id), b = store.current.bounds(id);
     if (!s || !b) return null;
@@ -1080,7 +1107,7 @@ export function App() {
   };
   const pinnedNow = placeBoard(room) && pinnedKeys.has(room.scope.key);
   return (
-    <div class="canvas-app mini-root" data-tool={tool} data-readonly={readOnly ? "" : undefined} data-annotating={annotating.current.picking ? "" : undefined}>
+    <div class="canvas-app mini-root" data-tool={tool} data-readonly={readOnly ? "" : undefined} data-annotating={annotating.current.picking ? "" : undefined} data-presenting={nav.presenting ? "" : undefined}>
       <header class="bar" data-mini-region="toolbar" data-mini-region-label="Toolbar">
         {!readOnly && <Segmented label="Tool" items={TOOLS.map((t) => ({ value: t.value, label: t.label }))} value={tool} onChange={(t) => setTool(t)} />}
         {canAnnotate && <IconButton icon="agent" label="Comment for the Agent" title="Comment for the Agent (C on a selected shape)" pressed={commenting}
@@ -1118,6 +1145,7 @@ export function App() {
             </Button>
           )}
         </span>
+        {nav.toolbar}
         <span class="grow" />
         {room && (team ? <Pill kind={status.kind} dot>{status.text}</Pill> : <Pill kind="neutral">On this device</Pill>)}
         {team && doorwayOn && door.items.length > 0 && <DoorwayStack door={door} anchors={chipAnchors.current} />}
@@ -1231,6 +1259,7 @@ export function App() {
       </div>
       {toast && <div class="toast-wrap"><Toast icon="warn" text={toast} onDismiss={() => setToast(null)} /></div>}
       <div class="sr-only" role="status" aria-live="polite">{said}</div>
+      {nav.overlay}
     </div>
   );
 }
