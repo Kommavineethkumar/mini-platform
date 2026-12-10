@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import type { ApprovalRequest, Risk, Rule, TrustLine as HostTrustLine } from "@mini/types";
 import {
   alwaysLimits, bindOf, cardFor, guestBadge, guestWaiting, waitLeft, cardFromLegacy, commandRisk, decideRefusal, displayedRisk, expiryFor, kindOf, narrowForRefusal, lineFromHost, lineFromRule, looksLikeSecret, matrixCell, middleEllipsis,
-  offersFor, placeChoices, placeIsSite, riskForKind, safeText, sentenceFor, spokenCells, stainNote, stainOf, stainValueLines, statusOf, visibleControls, type ActionKind, type ApprovalCard,
+  offersFor, placeChoices, placeIsSite, riskForKind, safeText, sentenceFor, spokenCells, stainNote, stainOf, stainSwapsOf, stainValueLines, stainValueRows, statusOf, ownAddressesOf, swapRefusalText, swapsOnMiniCard, visibleControls, type ActionKind, type ApprovalCard,
   type Offer, type OfferOpts,
 } from "./trustModel";
 
@@ -321,6 +321,40 @@ describe("stain (TRUST-HOST.md Part 2)", () => {
       expect(stainOf(req({ detail: { stain: { from: ["a.example"], values: [bad] } } }))).toEqual({ from: ["a.example"] });
     }
     expect(stainOf(req({ detail: { stain: { from: ["a.example"], values: Array.from({ length: 9 }, () => v) } } }))).toEqual({ from: ["a.example"] });
+  });
+
+  it("Send to my address instead: reads the swaps and own addresses in the host's shape, and offers swaps only where it may", () => {
+    // The swaps the host lists: any entry of another shape drops the list.
+    const sw = { from: "refunds@claims.example", to: "me@home.example" };
+    expect(stainSwapsOf(req({ detail: { stainSwapped: [sw] } }))).toEqual([sw]);
+    for (const bad of [[{ ...sw, to: "not an address" }], [{ ...sw, to: "a@b.example, c@d.example" }], ["x"], Array.from({ length: 9 }, () => sw), "x"]) {
+      expect(stainSwapsOf(req({ detail: { stainSwapped: bad } }))).toEqual([]);
+    }
+    // Own addresses: lower case, once, three at most, from signed-in accounts only.
+    const acct = (email: unknown) => ({ id: "a", portalUrl: "p", user: { id: "u", email, name: "n" }, orgs: [] }) as never;
+    expect(ownAddressesOf({ accounts: [acct(" Me@Home.example "), acct("me@home.example"), acct(""), acct("b@x.example"), acct("c@x.example"), acct("d@x.example")] }))
+      .toEqual(["me@home.example", "b@x.example", "c@x.example"]);
+    expect(ownAddressesOf(null)).toEqual([]);
+    // Who: a waiting action the person decides, from anyone but Mini's own Agent.
+    const pending = { kind: "action", status: "pending", routedTo: "user" } as const;
+    expect(swapsOnMiniCard({ ...pending, actor: { kind: "external", agentId: "ag", name: "x" } })).toBe(true);
+    expect(swapsOnMiniCard({ ...pending, actor: { kind: "agent", runId: "r", appId: "dev.other.agent" } })).toBe(true);
+    expect(swapsOnMiniCard({ ...pending, actor: { kind: "agent", runId: "r", appId: "dev.mini.agent" } })).toBe(false);
+    expect(swapsOnMiniCard({ ...pending, routedTo: "org:o", actor: { kind: "external", agentId: "ag", name: "x" } })).toBe(false);
+    expect(swapsOnMiniCard({ ...pending, status: "allowed", actor: { kind: "external", agentId: "ag", name: "x" } })).toBe(false);
+    // Rows: an address gets the own addresses (one that is already the person's own gets none); an amount gets none; then the
+    // swaps; then the count.
+    const st = { from: ["h.example"], values: [{ kind: "address" as const, value: "Me@Home.example", at: "to[0]", from: ["h.example"] }, { kind: "address" as const, value: "x@claims.example", at: "to[1]", from: ["h.example"] }, { kind: "amount" as const, value: "GBP 1.00", at: "amount", from: ["h.example"] }], more: 2 };
+    const rows = stainValueRows(st, [sw], ["me@home.example", "b@x.example"], true);
+    expect(rows.map((r) => [r.kind, "swapTo" in r ? r.swapTo : undefined])).toEqual([
+      ["marked", []], ["marked", ["me@home.example", "b@x.example"]], ["marked", []], ["swapped", undefined], ["more", undefined],
+    ]);
+    expect(rows[3]?.text).toBe("Swapped for me@home.example on this send. Mini still asks you to allow it.");
+    expect(stainValueRows(st, [], ["me@home.example"], false).every((r) => r.kind !== "marked" || r.swapTo.length === 0)).toBe(true);
+    expect(stainValueRows(undefined, [], [], true)).toEqual([]);
+    // A refusal in one plain line.
+    expect(swapRefusalText({ detail: { reason: "not_own" } }, () => "x")).toBe("That isn't one of your own signed-in addresses.");
+    expect(swapRefusalText(new Error("one\ntwo"), (e) => (e as Error).message)).toBe("one");
   });
 
   it("names where the text came from and where it would go", () => {
