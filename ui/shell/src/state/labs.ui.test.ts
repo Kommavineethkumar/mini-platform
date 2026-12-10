@@ -42,7 +42,8 @@ describe("labs", () => {
     expect(labNeeds(copilot, new Set([AGENT_APP]))).toBe("Terminal");
     expect(labNeeds(copilot, new Set([TERMINAL_APP]))).toBeNull();
     // Drop files to paste paths lives in the Terminal app too, its switch there, off by default.
-    const termdrop = LABS.find((l) => l.id === "termdrop")!;
+    const termdrop = LABS.find((l) => l.id === "termdrop");
+    if (!termdrop) throw new Error("no termdrop lab");
     expect(termdrop.switch).toEqual({ kind: "app", app: TERMINAL_APP, key: "labsTermDrop" });
     expect(termdrop.defaultOn).toBeUndefined();
     expect(labNeeds(termdrop, new Set([AGENT_APP]))).toBe("Terminal");

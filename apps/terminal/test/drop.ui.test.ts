@@ -64,7 +64,8 @@ async function setup(opts: { on?: boolean; confirm?: boolean } = {}) {
     return { ok, plan };
   };
   const canvas = () => session.el.querySelector(".xterm-screen") ?? session.el;
-  return { session, ws, host, drops, asked, settings, pasteDrop, canvas };
+  const first = (): Dropped => { const d = drops[0]?.d; if (!d) throw new Error("nothing was dropped"); return d; };
+  return { session, ws, host, drops, asked, settings, pasteDrop, canvas, first };
 }
 
 beforeEach(() => vi.useFakeTimers());
@@ -97,7 +98,7 @@ describe("dropping files on a live pane", () => {
     expect(t.session.dropCueLabel).toBeNull();
     expect(t.drops).toEqual([{ d: { paths: ["/Users/sam/Docs/release notes.txt", "/tmp/a.txt"], skipped: 0, text: null }, id: "7" }]);
     expect(dt.read).not.toHaveBeenCalled();
-    const r = await t.pasteDrop(t.drops[0]!.d);
+    const r = await t.pasteDrop(t.first());
     expect(r.ok).toBe(true);
     expect(t.ws.input()).toBe("'/Users/sam/Docs/release notes.txt' /tmp/a.txt");
     expect(t.ws.input()).not.toMatch(/[\r\n]/);
@@ -125,7 +126,7 @@ describe("dropping files on a live pane", () => {
     expect(fire(t.canvas(), "dragover", dt).defaultPrevented).toBe(true);
     expect(t.session.dropCueLabel).toBe("Drop to paste text");
     fire(t.canvas(), "drop", dt);
-    const d = t.drops[0]!.d;
+    const d = t.first();
     expect(d).toEqual({ paths: [], skipped: 0, text: "echo one\necho two\n" });
     const r = await t.pasteDrop(d);
     expect(t.asked).toEqual(["echo one\necho two\n"]);
@@ -138,7 +139,7 @@ describe("dropping files on a live pane", () => {
     const t = await setup();
     const dt = transfer({}, [{ name: "photo.png" }]);
     fire(t.canvas(), "drop", dt);
-    const r = await t.pasteDrop(t.drops[0]!.d);
+    const r = await t.pasteDrop(t.first());
     expect(r.plan).toEqual({ text: null, note: "Nothing pasted: that has no file path on this computer" });
     expect(t.ws.input()).toBe("");
     expect(dt.read).not.toHaveBeenCalled();

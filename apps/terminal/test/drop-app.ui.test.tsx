@@ -6,6 +6,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import type { LiveHooks } from "../src/live";
+import type { Dropped } from "../src/drop";
 
 const fixture = vi.hoisted(() => ({
   panes: new Map<string, { hooks: LiveHooks; pane: { pasteText: ReturnType<typeof vi.fn>; focus: ReturnType<typeof vi.fn>; accepting: boolean; ended: boolean } }>(),
@@ -72,13 +73,27 @@ async function start() {
   document.body.append(root);
   await act(async () => { render(<App />, root); });
   await vi.waitFor(() => expect(fixture.panes.has("one")).toBe(true));
-  return fixture.panes.get("one")!;
+  return pane("one");
 }
+function pane(id: string) {
+  const p = fixture.panes.get(id);
+  if (!p) throw new Error(`no pane ${id}`);
+  return p;
+}
+function drop(hooks: LiveHooks, d: Dropped, id: string) {
+  if (!hooks.onDropped) throw new Error("no drop hook");
+  hooks.onDropped(d, id);
+}
+const tabNamed = (name: string) => {
+  const t = [...root.querySelectorAll<HTMLElement>('[role="tab"]')].find((x) => x.textContent?.includes(name));
+  if (!t) throw new Error(`no tab ${name}`);
+  return t;
+};
 const selectedTab = () => root.querySelector('[role="tab"][aria-selected="true"]')?.textContent ?? "";
 
 it("pastes the quoted paths into the pane dropped on, without Enter, and says so", async () => {
   const one = await start();
-  await act(async () => { one.hooks.onDropped!({ paths: ["/Users/sam/Docs/release notes.txt"], skipped: 0, text: null }, "one"); });
+  await act(async () => { drop(one.hooks, { paths: ["/Users/sam/Docs/release notes.txt"], skipped: 0, text: null }, "one"); });
   expect(one.pane.pasteText).toHaveBeenCalledExactlyOnceWith("'/Users/sam/Docs/release notes.txt'");
   expect(one.pane.focus).toHaveBeenCalled();
   expect(fixture.toast).toHaveBeenCalledWith("Path pasted, quoted for the shell");
@@ -87,13 +102,12 @@ it("pastes the quoted paths into the pane dropped on, without Enter, and says so
 it("quotes for the shell of the session dropped on, and that pane takes the keyboard", async () => {
   const one = await start();
   // Show the second session's tab first, so its pane exists, then go back to the first.
-  const tabs = () => [...root.querySelectorAll<HTMLElement>('[role="tab"]')];
-  await act(() => { tabs().find((t) => t.textContent?.includes("Second terminal"))!.click(); });
+  await act(() => { tabNamed("Second terminal").click(); });
   await vi.waitFor(() => expect(fixture.panes.has("two")).toBe(true));
-  await act(() => { tabs().find((t) => t.textContent?.includes("First terminal"))!.click(); });
+  await act(() => { tabNamed("First terminal").click(); });
   expect(selectedTab()).toContain("First terminal");
-  const two = fixture.panes.get("two")!;
-  await act(async () => { one.hooks.onDropped!({ paths: ["C:/Users/sam/my notes.txt", "C:/x.txt"], skipped: 1, text: null }, "two"); });
+  const two = pane("two");
+  await act(async () => { drop(one.hooks, { paths: ["C:/Users/sam/my notes.txt", "C:/x.txt"], skipped: 1, text: null }, "two"); });
   expect(selectedTab()).toContain("Second terminal");
   expect(two.pane.pasteText).toHaveBeenCalledExactlyOnceWith('"C:\\Users\\sam\\my notes.txt" C:\\x.txt');
   expect(one.pane.pasteText).not.toHaveBeenCalled();
@@ -102,14 +116,14 @@ it("quotes for the shell of the session dropped on, and that pane takes the keyb
 
 it("pastes nothing for a drop with no file path, and says why", async () => {
   const one = await start();
-  await act(async () => { one.hooks.onDropped!({ paths: [], skipped: 1, text: null }, "one"); });
+  await act(async () => { drop(one.hooks, { paths: [], skipped: 1, text: null }, "one"); });
   expect(one.pane.pasteText).not.toHaveBeenCalled();
   expect(fixture.toast).toHaveBeenCalledWith("Nothing pasted: that has no file path on this computer");
 });
 
 it("passes dropped text through the normal paste and says nothing more", async () => {
   const one = await start();
-  await act(async () => { one.hooks.onDropped!({ paths: [], skipped: 0, text: "make test" }, "one"); });
+  await act(async () => { drop(one.hooks, { paths: [], skipped: 0, text: "make test" }, "one"); });
   expect(one.pane.pasteText).toHaveBeenCalledExactlyOnceWith("make test");
   expect(fixture.toast).not.toHaveBeenCalled();
 });
@@ -117,13 +131,13 @@ it("passes dropped text through the normal paste and says nothing more", async (
 it("says nothing was pasted when the shell has ended, and stays quiet when a paste is declined", async () => {
   const one = await start();
   one.pane.accepting = false; one.pane.ended = true;
-  await act(async () => { one.hooks.onDropped!({ paths: ["/tmp/a"], skipped: 0, text: null }, "one"); });
+  await act(async () => { drop(one.hooks, { paths: ["/tmp/a"], skipped: 0, text: null }, "one"); });
   expect(one.pane.pasteText).not.toHaveBeenCalled();
   expect(fixture.toast).toHaveBeenCalledWith("This shell has ended: nothing was pasted");
   fixture.toast.mockClear();
   one.pane.accepting = true; one.pane.ended = false;
   fixture.pasted = false;
-  await act(async () => { one.hooks.onDropped!({ paths: [], skipped: 0, text: "a\nb" }, "one"); });
+  await act(async () => { drop(one.hooks, { paths: [], skipped: 0, text: "a\nb" }, "one"); });
   expect(one.pane.pasteText).toHaveBeenCalledOnce();
   expect(fixture.toast).not.toHaveBeenCalled();
 });

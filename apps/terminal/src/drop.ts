@@ -55,9 +55,11 @@ export function uriListPaths(list: string): string[] {
   return out;
 }
 
-// A path with a control character (a newline in a name, say) cannot be pasted as one word: the paste path strips them.
-// eslint-disable-next-line no-control-regex
-const CONTROL = /[\u0000-\u001f\u007f-\u009f]/;
+/** A path with a control character (a newline in a name, say) cannot be pasted as one word: the paste path strips them. */
+const hasControl = (s: string): boolean => {
+  for (let i = 0; i < s.length; i++) { const c = s.charCodeAt(i); if (c < 0x20 || (c >= 0x7f && c <= 0x9f)) return true; }
+  return false;
+};
 
 function safeGet(dt: DropData, type: string): string {
   try { return dt.getData(type) ?? ""; } catch { return ""; }
@@ -75,7 +77,7 @@ export function readDropped(dt: DropData | null | undefined): Dropped {
   let bad = 0;
   const add = (p: string | null | undefined) => {
     if (!p) return;
-    if (CONTROL.test(p)) { bad++; return; }
+    if (hasControl(p)) { bad++; return; }
     if (!paths.includes(p)) paths.push(p);
   };
   for (const f of files) {
@@ -113,7 +115,7 @@ function windowsSlashes(p: string): string {
 
 /** One path as one word for the shell, or null when that shell cannot take it safely. */
 export function quoteFor(path: string, kind: ShellKind): string | null {
-  if (!path || CONTROL.test(path)) return null;
+  if (!path || hasControl(path)) return null;
   switch (kind) {
     case "posix":
       // Single quotes keep everything literal in sh, bash, zsh and ksh (no $, `, !, globs); a ' is closed, escaped, reopened.
