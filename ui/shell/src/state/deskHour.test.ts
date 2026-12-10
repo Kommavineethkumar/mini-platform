@@ -11,6 +11,7 @@ const NOW = new Date(2026, 11, 9, 9, 40).getTime();
 const MIN = 60_000;
 const at = (hh: number, mm = 0, dayShift = 0) => { const d = new Date(NOW); d.setDate(d.getDate() + dayShift); d.setHours(hh, mm, 0, 0); return d.getTime(); };
 const time = (t: number) => { const d = new Date(t); return `${d.getHours()}:${String(d.getMinutes()).padStart(2, "0")}`; };
+const nth = <T,>(xs: readonly T[], i: number): T => { const x = xs[i]; if (x === undefined) throw new Error(`no item ${i}`); return x; };
 const input = (over: Partial<DeskInput> = {}): DeskInput => ({ now: NOW, next: null, events: [], stones: [], season: null, rims: [], time, ...over });
 const stone = (over: Partial<DeskStone> = {}): DeskStone => ({ id: "s1", title: "Launch plan", app: "Notes", state: "kept", createdAt: NOW - 60 * MIN, keptAt: NOW - 30 * MIN, ...over });
 const meeting = (eventId: string): NextThing => ({
@@ -137,7 +138,7 @@ describe("the sticky notes: what is due today", () => {
     expect(dueToday(events, NOW, new Set(["card"])).map((e) => e.id)).toEqual(["a", "p", "b"]);
     expect(MAX_STICKIES).toBe(3);
     expect(dueToday(events, NOW, new Set(["card", "a", "p"])).map((e) => e.id)).toEqual(["b", "c"]);
-    expect(dueToday([...events, events[1]!], NOW, new Set(["card", "a", "p", "c"])).map((e) => e.id)).toEqual(["b"]); // one id once
+    expect(dueToday([...events, nth(events, 1)], NOW, new Set(["card", "a", "p", "c"])).map((e) => e.id)).toEqual(["b"]); // one id once
     expect(dueToday([], NOW, new Set())).toEqual([]);
   });
 
@@ -148,7 +149,7 @@ describe("the sticky notes: what is due today", () => {
     expect(st.notes.map((t) => t.eventId)).toEqual(["a", "p", "b"]);
     expect(st.notes[1]).toMatchObject({ title: "A private event", private: true });
     expect(JSON.stringify(st)).not.toContain("Doctor");
-    expect(stickyLabel(st.notes[0]!)).toBe("Due today: Review the budget, at 11:30. Opens Schedule.");
+    expect(stickyLabel(nth(st.notes, 0))).toBe("Due today: Review the budget, at 11:30. Opens Schedule.");
     expect(objectLabel(st)).toBe("Due today: 3 sticky notes.");
     // The note is the 11:30 meeting: it is not a sticky too.
     const note: NextThing = { ...meeting("a"), key: `event:a:${at(11, 30)}` };
@@ -196,7 +197,7 @@ describe("the mug: a break after a long stretch", () => {
   it("sits on the desk after the stone and says why, in words", () => {
     const objs = deskObjects(input({ stones: [stone()], rest: { why: "stretch", minutes: 100 }, season: "Work" }));
     expect(objs.map((o) => o.kind)).toEqual(["stone", "mug", "calendar"]);
-    expect(objectLabel(objs[1]!)).toBe("A mug: a break is due, after 1 h 40 min at the desk. Take it; the desk counts again from now.");
+    expect(objectLabel(nth(objs, 1))).toBe("A mug: a break is due, after 1 h 40 min at the desk. Take it; the desk counts again from now.");
     expect(objectLabel({ kind: "mug", why: "focus", minutes: 50 })).toBe("A mug: a break is due, after your 50 min focus block. Take it; the desk counts again from now.");
     expect([lengthWords(50), lengthWords(120), lengthWords(95)]).toEqual(["50 min", "2 h", "1 h 35 min"]);
   });
@@ -207,7 +208,7 @@ describe("the plant: the Agent", () => {
     expect(deskObjects(input({ agent: null }))).toEqual([]);
     const objs = deskObjects(input({ agent: { mood: "idle" }, next: meeting("x") }));
     expect(objs.map((o) => o.kind)).toEqual(["plant", "note"]);
-    expect(objectLabel(objs[0]!)).toBe("The Agent, as a plant: Idle. Opens the Agent.");
+    expect(objectLabel(nth(objs, 0))).toBe("The Agent, as a plant: Idle. Opens the Agent.");
     expect(objectLabel({ kind: "plant", mood: "working", runId: "r1" })).toBe("The Agent, as a plant: Working. Opens the run it is working on.");
     expect(objectLabel({ kind: "plant", mood: "waiting", runId: "r1" })).toBe("The Agent, as a plant: Waiting on you. Opens the run that waits on you.");
     expect(deskSentence("morning", objs)).toBe("Morning light. On the desk: the plant and a note.");

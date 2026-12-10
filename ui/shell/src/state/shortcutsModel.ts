@@ -178,6 +178,7 @@ export const DEFAULT_KEYS: Readonly<Record<string, string>> = {
   workspaceNext: "Ctrl+Shift+]",
   "lasso.capture": "Mod+Shift+2",
   "zoomout.toggle": "Mod+Shift+D",
+  "cuesheet.go": "Mod+Shift+G",
 };
 
 /** How many panes a Hyper digit can reach. */

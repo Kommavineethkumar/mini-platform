@@ -73,16 +73,18 @@ function Thing({ o, column }: { o: DeskObject; column: number }) {
       );
     case "stickies":
       return (
-        <div class="dh-stickies" role="group" aria-label={label}>
+        <ul class="dh-stickies" aria-label={label}>
           {o.notes.map((t) => (
-            <button key={t.eventId} type="button" class="dh-thing dh-sticky" data-private={t.private ? "" : undefined} aria-label={stickyLabel(t)}
-              onClick={() => press(o, column)}>
-              <span class="dh-kicker">Due today</span>
-              <span class="dh-title">{t.title}</span>
-              <span class="dh-sub">{t.when}</span>
-            </button>
+            <li key={t.eventId}>
+              <button type="button" class="dh-thing dh-sticky" data-private={t.private ? "" : undefined} aria-label={stickyLabel(t)}
+                onClick={() => press(o, column)}>
+                <span class="dh-kicker">Due today</span>
+                <span class="dh-title">{t.title}</span>
+                <span class="dh-sub">{t.when}</span>
+              </button>
+            </li>
           ))}
-        </div>
+        </ul>
       );
     case "mug":
       return (

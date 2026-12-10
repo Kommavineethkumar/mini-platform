@@ -14,7 +14,8 @@ import { findItem } from "../state/layout";
 import { occlude, snapshotSrc, snapshots } from "../state/occlusion";
 import { intersects, toWindowRect } from "./rect";
 import { quickStyleOpen } from "../state/quickStyle";
-import { labCopyCall, labTide, labTideLine, labTideSnooze } from "../state/labSignals";
+import { labCopyCall, labCueSheet, labTide, labTideLine, labTideSnooze } from "../state/labSignals";
+import { CUE_SHORTCUT } from "./cueSheetCommands";
 import { SHOW_CALLS_KEY } from "./palette/callToggle";
 import { TideLine } from "./TideLine";
 import { clearSnoozes, snoozeRequest, snoozeState, snoozedRequests, waitText } from "../state/requestSnooze";
@@ -212,6 +213,8 @@ export const SHORTCUTS: [string, [string, Keys][]][] = [
 ];
 /** Palette rows that only exist with a lab on: "Copy as call" (labs.copycall) adds its show-calls chord. */
 export const COPY_CALL_ROWS: [string, Keys][] = [["Show or hide call lines (Copy as call)", sc(SHOW_CALLS_KEY)]];
+/** "Cue sheet" (labs.cuesheet) adds its own key: open the sheet, then the next cue. */
+export const CUE_SHEET_ROWS: [string, Keys][] = [["Cue sheet: open, then next cue (in a Room)", sc(CUE_SHORTCUT)]];
 /** The sheet's rows, with `palette` added to the Palette group. */
 const withPaletteRows = (palette: [string, Keys][]): [string, [string, Keys][]][] =>
   palette.length ? SHORTCUTS.map(([g, rows]): [string, [string, Keys][]] => [g, g === "Palette" ? [...rows, ...palette] : rows]) : SHORTCUTS;
@@ -224,7 +227,7 @@ export function findShortcuts(query: string, palette: [string, Keys][] = []): [s
 }
 export function ShortcutsSheet() {
   const [query, setQuery] = useState("");
-  const groups = findShortcuts(query, labCopyCall.value ? COPY_CALL_ROWS : []);
+  const groups = findShortcuts(query, [...(labCopyCall.value ? COPY_CALL_ROWS : []), ...(labCueSheet.value ? CUE_SHEET_ROWS : [])]);
   void activeBindings.value; // keys the person moved show where they are now (Settings › Shortcuts)
   /** A default key as it is now: moved, removed, or still the default. */
   const keyNow = (k: string): ComponentChildren => {

@@ -107,7 +107,8 @@
 @keyframes dh-steam { from { transform: translateY(0) skewX(-8deg); opacity: 0; } 40% { opacity: var(--op-soft); } to { transform: translateY(calc(var(--sp-2) * -1)) skewX(8deg); opacity: 0; } }
 
 /* The sticky notes: today's other items, squares of paper leaning a little each way. */
-.dh-stickies { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
+.dh-stickies { display: flex; flex-wrap: wrap; gap: var(--sp-2); list-style: none; margin: 0; padding: 0; }
+.dh-stickies li { display: contents; }
 .dh-sticky { width: calc(var(--sp-12) * 2); min-height: calc(var(--sp-12) * 2); max-width: none; border-radius: var(--r-2xs); border-color: transparent;
   background: color-mix(in oklab, var(--warn) 30%, var(--raised)); transform: rotate(-2deg); }
 .dh-sticky:nth-child(2) { background: color-mix(in oklab, var(--ok) 26%, var(--raised)); transform: rotate(1.5deg); }
