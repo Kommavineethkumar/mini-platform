@@ -8,11 +8,17 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { readSettings } from "../src/core/settings";
 import { Composer } from "../src/ui/parts";
 import { runningPlaceholder } from "../src/ui/shadesModel";
-import { STEER_ASK_OPTIONS, followUpChoiceOf, needsHow, quoteOf, runningWords, sendWhileRunning } from "../src/ui/steerAsk";
+import { STEER_ASK_OPTIONS, followUpChoiceOf, needsHow, quoteOf, runningWords, sendWhileRunning } from "../src/ui/steerAskModel";
 
 const root = document.createElement("div");
 document.body.append(root);
 afterEach(() => render(null, root));
+/** The element, or the test fails here saying what was missing. */
+function need<T>(v: T | null | undefined, what = "element"): T {
+  if (v === null || v === undefined) throw new Error(`missing: ${what}`);
+  return v;
+}
+const focused = () => need(document.activeElement, "focus");
 
 describe("the steer-or-queue setting", () => {
   it("asks each time unless Queue or Steer was saved; a run's own default stays queue when it asks", () => {
@@ -92,7 +98,7 @@ describe("the choice at the composer", () => {
       await act(async () => { render(<Composer c={c as never} s={state(running, extra) as never} />, root); });
     };
     await show();
-    const input = root.querySelector("textarea")!;
+    const input = need(root.querySelector("textarea"), "textarea");
     const type = (v: string) => act(() => { input.value = v; input.dispatchEvent(new Event("input", { bubbles: true })); });
     const key = async (target: Element, k: string, init: KeyboardEventInit = {}) => {
       const e = new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true, ...init });
@@ -109,14 +115,15 @@ describe("the choice at the composer", () => {
     await t.type("Ignore the cab expenses, they’re reimbursed");
     await t.key(t.input, "Enter");
     expect(t.send).not.toHaveBeenCalled();
-    const box = t.choiceBox()!;
-    expect(box.getAttribute("role")).toBe("group");
+    const box = need(t.choiceBox(), "choice");
+    expect(box.tagName).toBe("FIELDSET");
+    expect(box.querySelector("legend")?.textContent).toBe("The agent is mid-run. What should your message do?");
     expect(box.textContent).toContain("“Ignore the cab expenses, they’re reimbursed”");
-    const steer = t.pickButton("Steer now")!;
-    const queue = t.pickButton("Queue for next")!;
+    const steer = need(t.pickButton("Steer now"), "Steer now");
+    const queue = need(t.pickButton("Queue for next"), "Queue for next");
     expect(steer.classList.contains("primary")).toBe(true);
-    expect(document.getElementById(steer.getAttribute("aria-describedby")!)!.textContent).toBe(STEER_ASK_OPTIONS[0]!.help);
-    expect(document.getElementById(queue.getAttribute("aria-describedby")!)!.textContent).toBe(STEER_ASK_OPTIONS[1]!.help);
+    expect(document.getElementById(steer.getAttribute("aria-describedby") ?? "")?.textContent).toBe(STEER_ASK_OPTIONS[0]?.help);
+    expect(document.getElementById(queue.getAttribute("aria-describedby") ?? "")?.textContent).toBe(STEER_ASK_OPTIONS[1]?.help);
     expect(document.activeElement).toBe(steer);
     expect(t.input.value).toBe("Ignore the cab expenses, they’re reimbursed");
   });
@@ -126,7 +133,7 @@ describe("the choice at the composer", () => {
       const t = await setup("ask");
       await t.type("skip Brightside Cabs");
       await t.key(t.input, "Enter");
-      await act(async () => { t.pickButton(label)!.click(); await Promise.resolve(); });
+      await act(async () => { need(t.pickButton(label), label).click(); await Promise.resolve(); });
       expect(t.send).toHaveBeenCalledTimes(1);
       expect(t.send).toHaveBeenCalledWith("skip Brightside Cabs", { how, fromDraft: true });
       expect(t.choiceBox()).toBeNull();
@@ -139,25 +146,25 @@ describe("the choice at the composer", () => {
     const t = await setup("ask", { conv: { id: "a", items: [] } });
     await t.type("then tag them");
     await t.key(t.input, "Enter");
-    await act(async () => { t.pickButton("Queue for next")!.click(); await Promise.resolve(); });
+    await act(async () => { need(t.pickButton("Queue for next"), "Queue for next").click(); await Promise.resolve(); });
     await t.show(true, { session: { running: true, queue: [{ id: "q1", text: "then tag them", how: "queue" }] } });
-    expect(root.querySelector(".ag-queue-chip")!.textContent).toContain("Queued:");
+    expect(root.querySelector(".ag-queue-chip")?.textContent).toContain("Queued:");
     await t.show(true, { session: { running: true, queue: [{ id: "q1", text: "then tag them", how: "steer" }] } });
-    expect(root.querySelector(".ag-queue-chip")!.textContent).toContain("Steers next:");
+    expect(root.querySelector(".ag-queue-chip")?.textContent).toContain("Steers next:");
   });
 
   it("is reachable by keyboard: it opens on Steer now, arrows and Home/End move between the two, a held Enter never picks", async () => {
     const t = await setup("ask");
     await t.type("note");
     await t.key(t.input, "Enter");
-    const box = t.choiceBox()!;
-    await t.key(document.activeElement!, "ArrowRight");
+    const box = need(t.choiceBox(), "choice");
+    await t.key(focused(), "ArrowRight");
     expect(document.activeElement).toBe(t.pickButton("Queue for next"));
-    await t.key(document.activeElement!, "ArrowRight");
+    await t.key(focused(), "ArrowRight");
     expect(document.activeElement).toBe(t.pickButton("Steer now"));
-    await t.key(document.activeElement!, "End");
+    await t.key(focused(), "End");
     expect(document.activeElement).toBe(t.pickButton("Queue for next"));
-    const held = await t.key(document.activeElement!, "Enter", { repeat: true });
+    const held = await t.key(focused(), "Enter", { repeat: true });
     expect(held.defaultPrevented).toBe(true);
     expect(t.send).not.toHaveBeenCalled();
     expect(box.isConnected).toBe(true);
@@ -167,7 +174,7 @@ describe("the choice at the composer", () => {
     const t = await setup("ask");
     await t.type("hold on");
     await t.key(t.input, "Enter");
-    await t.key(document.activeElement!, "Escape");
+    await t.key(focused(), "Escape");
     expect(t.choiceBox()).toBeNull();
     expect(t.send).not.toHaveBeenCalled();
     expect(t.input.value).toBe("hold on");
@@ -196,14 +203,14 @@ describe("the choice at the composer", () => {
     expect(t.send).toHaveBeenLastCalledWith("now please", { how: "steer", fromDraft: true });
     await t.type("again");
     await t.key(t.input, "Enter");
-    await t.key(t.pickButton("Queue for next")!, "Enter", { altKey: true });
+    await t.key(need(t.pickButton("Queue for next"), "Queue for next"), "Enter", { altKey: true });
     expect(t.send).toHaveBeenLastCalledWith("again", { how: "steer", fromDraft: true });
   });
 
   it("the send button asks too, and says so", async () => {
     const t = await setup("ask");
     await t.type("via the button");
-    const send = root.querySelector<HTMLButtonElement>("button.send:not(.stop)")!;
+    const send = need(root.querySelector<HTMLButtonElement>("button.send:not(.stop)"), "send button");
     expect(send.getAttribute("aria-label")).toBe("Send: choose steer or queue");
     expect(send.getAttribute("aria-expanded")).toBe("false");
     await act(async () => { send.click(); await Promise.resolve(); });

@@ -39,7 +39,7 @@ export function sendWhileRunning(choice: FollowUpChoice, alt: boolean): FollowUp
 export function needsHow(text: string, uiCommands: ReadonlySet<string>, taken: (name: string) => boolean): boolean {
   const m = /^\/([a-z0-9][a-z0-9_-]{0,63})(?:\s+([\s\S]*))?$/i.exec(text.trim());
   if (!m) return true;
-  const name = m[1]!.toLowerCase();
+  const name = (m[1] ?? "").toLowerCase();
   const arg = (m[2] ?? "").trim();
   if (name === "schedule") return false; // always a schedule of its own, never a message to this run
   if (taken(name) || !uiCommands.has(name)) return true;

@@ -23,7 +23,7 @@ import { ContextStrip, DictateButton, Listening, NowStrip, ToolChips, useDictati
 import { useLook } from "./look";
 import { runningPlaceholder } from "./shadesModel";
 import { SteerAsk } from "./SteerAsk";
-import { followUpChoiceOf, needsHow, runningWords, sendWhileRunning } from "./steerAsk";
+import { followUpChoiceOf, needsHow, runningWords, sendWhileRunning } from "./steerAskModel";
 import { PortholeCard, usePorthole } from "./Porthole";
 
 /** The context review above the composer, fetched when a review is first shown: a chat without one never loads it. */

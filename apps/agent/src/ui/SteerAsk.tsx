@@ -4,13 +4,13 @@
 import { Button } from "@mini/kit";
 import { useEffect, useRef } from "preact/hooks";
 import type { FollowUp } from "../core/session";
-import { STEER_ASK_FOOTER, STEER_ASK_OPTIONS, quoteOf } from "./steerAsk";
+import { STEER_ASK_FOOTER, STEER_ASK_OPTIONS, quoteOf } from "./steerAskModel";
 
 let seq = 0;
 
 export function SteerAsk({ text, onPick, onCancel }: { text: string; onPick: (how: FollowUp) => void; onCancel: () => void }) {
-  const box = useRef<HTMLDivElement>(null);
-  // Ids for the labels, one set per choice shown (a pane and a full page may each show one).
+  const box = useRef<HTMLFieldSetElement>(null);
+  // Ids for the descriptions, one set per choice shown (a pane and a full page may each show one).
   const uid = useRef(`ag-steer-ask-${++seq}`).current;
   const buttons = () => Array.from(box.current?.querySelectorAll<HTMLButtonElement>("button.ag-steer-ask-pick") ?? []);
   useEffect(() => { buttons()[0]?.focus(); }, []);
@@ -27,12 +27,12 @@ export function SteerAsk({ text, onPick, onCancel }: { text: string; onPick: (ho
       const at = all.indexOf(document.activeElement as HTMLButtonElement);
       const next = e.key === "Home" ? 0 : e.key === "End" ? all.length - 1
         : (Math.max(0, at) + (e.key === "ArrowLeft" || e.key === "ArrowUp" ? -1 : 1) + all.length) % all.length;
-      all[next]!.focus();
+      all[next]?.focus();
     }
   };
   return (
-    <div ref={box} class="ag-steer-ask" role="group" aria-labelledby={`${uid}-h`} aria-describedby={`${uid}-q`} onKeyDown={onKeyDown}>
-      <div class="ag-steer-ask-h" id={`${uid}-h`}>The agent is mid-run. What should your message do?</div>
+    <fieldset ref={box} class="ag-steer-ask" aria-describedby={`${uid}-q`} onKeyDown={onKeyDown}>
+      <legend class="ag-steer-ask-h">The agent is mid-run. What should your message do?</legend>
       <div class="ag-steer-ask-q" id={`${uid}-q`} title={text}>“{quoteOf(text)}”</div>
       <div class="ag-steer-ask-opts">
         {STEER_ASK_OPTIONS.map((o, i) => (
@@ -43,6 +43,6 @@ export function SteerAsk({ text, onPick, onCancel }: { text: string; onPick: (ho
         ))}
       </div>
       <div class="ag-steer-ask-foot">{STEER_ASK_FOOTER}</div>
-    </div>
+    </fieldset>
   );
 }

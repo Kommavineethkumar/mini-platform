@@ -2381,11 +2381,12 @@ describe("new chats, hand-offs and chips stay with the chat they belong to", () 
     };
     const send = vi.spyOn(c, "send");
     await show(c);
-    const input = () => root.querySelector<HTMLTextAreaElement>("#ag-input")!;
+    const input = () => root.querySelector<HTMLTextAreaElement>("#ag-input") ?? document.createElement("textarea");
     const enter = async () => { await act(async () => { input().dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); }); };
     const pick = async (label: string) => {
-      const b = [...root.querySelectorAll<HTMLButtonElement>(".ag-steer-ask-pick")].find((x) => x.textContent === label)!;
-      await act(async () => { b.click(); });
+      const b = [...root.querySelectorAll<HTMLButtonElement>(".ag-steer-ask-pick")].find((x) => x.textContent === label);
+      expect(b, label).toBeDefined();
+      await act(async () => { b?.click(); });
     };
     await type(input(), "Compare the invoices");
     await enter();
@@ -2398,12 +2399,12 @@ describe("new chats, hand-offs and chips stay with the chat they belong to", () 
     expect(send).toHaveBeenLastCalledWith("then tag them", { how: "queue", fromDraft: true });
     await until(() => expect(c.state.session.queue).toMatchObject([{ text: "then tag them", how: "queue" }]));
     await settle();
-    expect(root.querySelector(".ag-queue-chip")!.textContent).toContain("Queued:");
+    expect(root.querySelector(".ag-queue-chip")?.textContent).toContain("Queued:");
     await type(input(), "ignore the cab expenses");
     await enter();
     await pick("Steer now");
     expect(send).toHaveBeenLastCalledWith("ignore the cab expenses", { how: "steer", fromDraft: true });
-    expect(await send.mock.results[2]!.value).toBeTruthy();
+    expect(await send.mock.results[2]?.value).toBeTruthy();
     await settle();
     expect(input().value).toBe("");
     // It went to the run as a steer: waiting for the run's next step, or already taken in by it.
@@ -2440,8 +2441,9 @@ describe("new chats, hand-offs and chips stay with the chat they belong to", () 
     await type(input(), "/report Q3 numbers");
     await enter();
     // Sent while the first run is going, the Agent asks steer or queue (flow AGT-04, its default): queue it.
-    const queue = [...root.querySelectorAll<HTMLButtonElement>(".ag-steer-ask-pick")].find((b) => b.textContent === "Queue for next")!;
-    await act(async () => { queue.click(); });
+    const queue = [...root.querySelectorAll<HTMLButtonElement>(".ag-steer-ask-pick")].find((b) => b.textContent === "Queue for next");
+    expect(queue).toBeDefined();
+    await act(async () => { queue?.click(); });
     // The chat is created while the skill is still being read: the new chat becomes that chat.
     await act(async () => { releaseSave(); });
     await settle(20);

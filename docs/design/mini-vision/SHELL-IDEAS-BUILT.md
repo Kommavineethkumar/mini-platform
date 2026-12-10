@@ -3617,3 +3617,37 @@ Same switch (`labs.baton`), still off by default; the Agent may do nothing new, 
   step it stopped at instead. A sub-agent's own steps are not looked into (a stopped delegate does not by itself drop
   "safely"). The Tasks list's Recent rows have no card (a run summary does not carry the reason or steps); open the chat or
   the trace. The run page header keeps inline buttons rather than the row menu. Not looked at in a running Mini window.
+
+## Flow AGT-04: Steer or queue during a run, asked at the moment (`agent.html#flow=AGT-04`; on by default, no Labs entry)
+
+- What was there on main (BUILD.md's "Partial" was right): steering and queueing both worked, through the `how` the
+  composer passes to `send` (session.ts queues a message for the next turn or hands it to the running turn). The Agent
+  setting `followUp` (queue, the default, or steer) chose one without asking, Alt+Enter did the other, and the chips under
+  the box ("Queued:" / "Steers next:") could flip, edit, reorder or remove a waiting message.
+- Built: a message sent while a run is going (Enter or the send button) now puts a choice inline at the composer, above the
+  box: the message quoted on one line, then "Steer now" ("The agent stops its current reply and takes this in at once.")
+  and "Queue for next" ("This run carries on as it is; your message is sent when it is done."), each help line under its
+  button, and a footer naming Esc, Alt+Enter and the setting. It is a `fieldset` with a legend; the keyboard starts on
+  Steer now, the arrow keys and Home/End move between the two, Enter or Space picks, a held (repeating) Enter never picks,
+  and Escape (on the choice or back in the box) takes the choice down with the words still in the box and the caret at
+  their end. An edit to the words, or the run ending, also takes it down; nothing is sent until a button is pressed.
+  Alt+Enter steers without asking (from the box or from the choice). `/` commands that only change something here
+  (`/model`, `/pin`, `/export`, `/goal` …, and `/schedule`) are never held behind the question; a message, a template, a
+  skill and `/plan …` with words are. The chips after the choice are unchanged. The setting gains `ask` (Ask each time),
+  now the default, beside `queue` (always queue) and `steer` (always steer); a saved Queue or Steer keeps working as
+  before, with Alt+Enter flipping it. The run's own default (`AgentSettings.followUp`, used by sends that come with no
+  answer, such as a starter chip) stays `queue` while the setting asks. Manifest 1.14.0 -> 1.15.0.
+- On by default: it fully works inside the Agent, needs nothing from the Rust host (the setting is a manifest enum the
+  shell already renders), sends nothing new off the device, and gives the agent nothing new (both answers are the
+  existing steer and queue paths).
+- Code: apps/agent/src/ui/steerAskModel.ts (`sendWhileRunning`, `needsHow`, `runningWords`, `STEER_ASK_OPTIONS`),
+  ui/SteerAsk.tsx (the choice), ui/Composer.tsx (`sendText`'s `chosen`, `pickHow`, `backToBox`), core/settings.ts
+  (`FollowUpChoice`, `followUpChoice`), ui/controller.ts (`followUpDefault` returns the setting), ui/Panel.tsx and
+  ui/shadesModel.ts (running placeholders), ui/agent.css (`.ag-steer-ask`), manifest.json (`followUp`). Tests:
+  apps/agent/test/steer-ask.test.tsx (the setting, the model, and the choice in the composer: both answers, keyboard,
+  Escape, Alt+Enter, the send button, a run ending, commands, Always queue / Always steer), test/ui-wave2.test.tsx (with
+  the real controller: Queue for next lands as a "Queued:" chip, Steer now reaches the run as a steer; the /skill
+  follow-up test now answers the choice).
+- Left: the Settings row shows the enum's raw values (ask, queue, steer) because the shell's generated settings field has
+  no option labels; the description spells them out as Ask each time, always queue and always steer. The choice offers no
+  "always do this" shortcut on the spot. Not looked at in a running Mini window.
