@@ -110,6 +110,8 @@ describe("validate", () => {
     expect(err(0, "member")).toBeUndefined();
     expect(err(0, "blocked")).toBeUndefined();
     expect([-4, 1, 9, 10, 45, 1440, 1441, 10_080].map(adminWaitMinutes)).toEqual([10, 10, 10, 10, 45, 1440, 1440, 1440]);
+    // An emptied or half-typed field is not a number of minutes: the host falls back to its default, and so does the wait shown.
+    expect([Number.NaN, 10.5, Number.POSITIVE_INFINITY, null, undefined, "45"].map(adminWaitMinutes)).toEqual([30, 30, 30, 30, 30, 30]);
   });
 
   it("writes a stored rule back as it was when the draft is about another rule", () => {

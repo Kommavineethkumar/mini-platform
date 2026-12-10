@@ -67,6 +67,13 @@ describe("sentences", () => {
     expect(stain({ decision: "admin", slaMinutes: 10_080 })?.forYou).toContain("aim to answer within 1 day.");
     expect(stain({ decision: " Admin ", routeTo: "elsewhere", slaMinutes: -4 })?.forYou).toContain("goes to approvers, who may allow it once and aim to answer within 30 minutes.");
     expect(stain({ decision: "blocked", routeTo: "admins", slaMinutes: 15 })?.text).toBe("The agent can't send text it took from a web page.");
+    // A draft whose SLA field is emptied or half typed holds no number: the sentence says the host's fallback, never "NaN minutes".
+    const typed = (slaMinutes: unknown) => sentencesFromValues("agent", { ...defaultValues("agent"), stain: { decision: "admin", routeTo: "approvers", slaMinutes }, highRisk: [{ action: "files.delete", appliesTo: "Everyone", decision: "admin", routeTo: "approvers", slaMinutes }] } as never);
+    for (const bad of [Number.NaN, 10.5, null, undefined]) {
+      const lines = typed(bad).filter((x) => x.id.startsWith("agent.stain") || x.id.startsWith("agent.highRisk"));
+      expect(lines).toHaveLength(2);
+      for (const l of lines) { expect(l.forYou).not.toContain("NaN"); expect(l.forYou).toContain("aim to answer within 30 minutes."); }
+    }
   });
 
   it("an empty rule list says your own settings decide", () => {

@@ -102,7 +102,9 @@ export function stainToJson(v: unknown): unknown {
 /** How long this Mac really holds a request for the admins: `invoke` in crates/mini-host/src/dispatch.rs keeps it between 10 minutes and 24 hours whatever the rule says. */
 export const STAIN_SLA_MIN = 10, STAIN_SLA_MAX = 24 * 60;
 export const STAIN_SLA_ERROR = "The SLA must be a whole number of minutes, from 10 minutes to 24 hours (1440).";
-export const adminWaitMinutes = (slaMinutes: number): number => Math.min(STAIN_SLA_MAX, Math.max(STAIN_SLA_MIN, slaMinutes));
+/** A wait the host cannot read as a whole number (an emptied field, a fraction, a word) counts as its default there, so it does here too. */
+export const adminWaitMinutes = (slaMinutes: unknown): number =>
+  Math.min(STAIN_SLA_MAX, Math.max(STAIN_SLA_MIN, typeof slaMinutes === "number" && Number.isInteger(slaMinutes) ? slaMinutes : DEFAULT_STAIN.slaMinutes));
 
 /** What widgets may show to each audience (design § 7.4): a ceiling, never a raise. Mirrors `dashboard_audience` in crates/mini-host/src/policy.rs. */
 const AUDIENCE_LEVELS = [{ value: "full", label: "No limit" }, { value: "redacted", label: "Redacted" }, { value: "glance", label: "One line (glance)" }, { value: "hidden", label: "Hidden" }];
