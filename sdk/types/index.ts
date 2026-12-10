@@ -773,7 +773,9 @@ export type BridgeMessage =
   | { mini: 1; type: "setTitle"; title: string; subtitle?: string }
   | { mini: 1; type: "island"; state: string; text: string; progress?: number }
   // `context` opens the view in another workspace the person has (the shell switches to it first; CONTRACT § 5).
-  | { mini: 1; type: "openView"; app?: string; view: string; slot?: Slot; params?: unknown; context?: Context }
+  // `undoName` (this app's own views and Mini's pages): the shell says "Opened “name” in a pane", with Undo while the panes
+  // are as that open left them (a new pane only); 1 to 200 characters, no control characters.
+  | { mini: 1; type: "openView"; app?: string; view: string; slot?: Slot; params?: unknown; context?: Context; undoName?: string }
   | { mini: 1; type: "toast"; text: string; action?: string }
   | { mini: 1; type: "focus" }
   // One of the shell's reserved global shortcuts (./shellKeys), pressed while this frame had keyboard focus and not taken by the app.

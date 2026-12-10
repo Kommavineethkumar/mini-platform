@@ -230,12 +230,32 @@ export function App() {
   }, []);
   const [patterns, setPatterns] = useState<AgentPattern[]>([]);
   const patternsRef = useRef(patterns);
+  const [patternsState, setPatternsState] = useState<"loading" | "ready" | "unavailable">("loading");
+  const [patternsRead, setPatternsRead] = useState(0);
   const [agentsOpen, setAgentsOpen] = useState(false);
-  const savePatterns = (next: AgentPattern[]) => {
+  useEffect(() => {
+    let active = true;
+    setPatternsState("loading");
+    void mini.kv.get<unknown>(AGENT_COMMANDS_KEY).then((raw) => {
+      if (!active) return;
+      patternsRef.current = readPatterns(raw);
+      setPatterns(patternsRef.current);
+      setPatternsState("ready");
+    }, () => { if (active) setPatternsState("unavailable"); });
+    return () => { active = false; };
+  }, [patternsRead]);
+  const savePatterns = async (next: AgentPattern[]) => {
     const list = readPatterns(next);
+    try {
+      await mini.kv.set(AGENT_COMMANDS_KEY, list);
+    } catch (error) {
+      // A lost reply is not evidence the settings were lost. Verify the exact list without writing again.
+      const saved = await mini.kv.get<unknown>(AGENT_COMMANDS_KEY).catch(() => undefined);
+      if (!Array.isArray(saved) || saved.length !== list.length ||
+          !list.every((entry, i) => saved[i]?.pattern === entry.pattern && saved[i]?.agent === entry.agent)) throw error;
+    }
     patternsRef.current = list;
     setPatterns(list);
-    void kvSet(AGENT_COMMANDS_KEY, list);
     // Sessions that are already open learn the new list too; an older host that cannot take it is left alone.
     for (const s of sessionsRef.current) if (!s.ended) void mini.pty.update(s.id, { agentPatterns: list }).catch(() => {});
   };
@@ -825,7 +845,6 @@ export function App() {
       initialList.list.catch(() => {});
       // Defer non-critical snippets and history reads so they never block initial PTY attach.
       void kvGet<unknown>(SNIPPETS_KEY).then((snip) => { if (!dead) setSnippets(readSnippets(snip)); });
-      void kvGet<unknown>(AGENT_COMMANDS_KEY).then((raw) => { if (dead) return; patternsRef.current = readPatterns(raw); setPatterns(patternsRef.current); });
       if (settingsRef.current.persistHistory) {
         void kvGet<unknown>(HISTORY_KEY).then((hist) => { if (!dead) history.restore(hist); });
       }
@@ -1195,7 +1214,13 @@ export function App() {
       )}
 
       {profilesOpen && <ProfileDialog profiles={profiles} onSave={saveProfiles} onClose={() => setProfilesOpen(false)} />}
-      {agentsOpen && <AgentCommandsDialog patterns={patterns} onSave={savePatterns} onClose={() => setAgentsOpen(false)} />}
+      {agentsOpen && (patternsState === "ready"
+        ? <AgentCommandsDialog patterns={patterns} onSave={savePatterns} onClose={() => setAgentsOpen(false)} />
+        : <Dialog title="Agent commands" width={420} onClose={() => setAgentsOpen(false)}
+            footer={<><Button onClick={() => setAgentsOpen(false)}>Close</Button>
+              {patternsState === "unavailable" && <Button kind="primary" onClick={() => setPatternsRead((n) => n + 1)}>Retry</Button>}</>}>
+            <p role="status">{patternsState === "loading" ? "Loading saved agent commands…" : "Mini couldn’t read your saved agent commands. Nothing was changed."}</p>
+          </Dialog>)}
 
       {newMenu && (
         <Popover x={newMenu.x} y={newMenu.y} width={260} onClose={() => setNewMenu(null)} label="New tab from a profile">

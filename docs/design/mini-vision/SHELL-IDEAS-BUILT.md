@@ -3181,3 +3181,134 @@ Same switch (`labs.baton`), still off by default; the Agent may do nothing new, 
   Remove (re-add from the site menu); the list shows the current workspace's rules (the store is per workspace) and refreshes
   when Settings opens, not while a Browser adds a rule; over Relay `capAs` is not relayed, so the list says it could not read
   the rules; screen 74's "this call needs Chromium" banner is not part of these flows.
+
+## Flow SHL-25: Start in the strip (`shell.html#flow=SHL-25`; on by default, no Labs entry)
+
+- What was there on main (BUILD.md's "Partial" was right): the logic. `resolveStage` returns `launcher-strip` when the window
+  has no panes and `startInStrip` is on (ui/shell/src/state/stageModeModel.ts), and `wireStageMode` reads the core setting
+  `shell.startInStrip` when the window starts (state/stageMode.ts) and asks the desktop for the 300 px strip. Nothing in
+  Settings could set it, and the host emits no `settings.changed` for a core-settings save, so the stage reads it once, at start.
+- Built: Settings › General has a Window group with the mock's row, "Start in the launcher strip", whose one line says "Open
+  Mini as a 300 px strip when it has no panes to restore. From the next start." Its "?" says what the strip is, that a window
+  that restores panes opens in full, and names the setting. The switch reads `shell.startInStrip` flat or nested (anything but
+  `true` is off) and writes it through the same read-modify-write as every core setting (`useCoreSettings().save`), keeping a
+  nested `shell` object's other keys; a failed save is said on the page and the switch stays where the host has it. Settings
+  search finds "Window", "Start in the strip", "Start in the launcher strip", "Launcher strip", "Strip" and "Open as a strip"
+  and lights up the row (`start-in-strip`).
+- On by default: it fully works with what the host already stores (any dotted key is accepted by `PUT /api/v1/settings`), needs
+  nothing new from the Rust host, sends nothing off the device and gives the agent nothing (a person-only Settings row; no
+  action or capability added). The setting itself stays off until the person turns it on.
+- Code: ui/shell/src/pages/settings/General.tsx (the Window group), search.ts (words and the row anchor).
+- Tests: ui/shell/src/pages/settings/startInStrip.ui.test.ts (9: the row, its line and help, flat and nested reads, non-true is
+  off, on and off writes, nested shape kept, a failed save, and a fresh start after the switch went on or off opening an empty
+  window as the strip or in full through `wireStageMode`), search.test.ts (the new anchors; the row-index check covers the row).
+- Left: the change applies from the next start, not at once (the host sends no `settings.changed` for a core-settings save, and
+  turning it on while Settings is open would have no empty window to change anyway). The mock's second row, "Show the
+  restored-session strip", is SHL-28's and is not a setting today, so it is not here. The mock calls the place Settings ›
+  Window; it is a Window group inside General rather than a section of its own. The window's last position and screen
+  (the mock's third step) are the desktop's, not checked here. Not looked at in a running Mini window.
+
+## Flow TAB-27: Resize, collapse and rail, the hover reveal (`sidebar.html#flow=TAB-27`; on by default, no Labs entry)
+
+- What was there on main (BUILD.md's "no hover/reveal/peek" was stale): with the sidebar hidden, an 8 px strip at the left
+  edge (`.sb-edge`) waited 150 ms and slid the sidebar sheet over the panes with no scrim and without moving focus; it left
+  with the pointer, Escape closed it, opening something from it closed it, the rail peeked the same way, reduced motion
+  turned the slide into a fade, Settings › Appearance › "Sidebar hover reveal" turned it off, and ⌘⌥\ ("Peek at sidebar")
+  stayed the keyboard way in. Not there: any stop while presenting, locked or under Glance-safe; a press on the edge (the
+  mock's "hover or press"); putting the peek away when a row was picked (activating a tab row focused its pane and left the
+  sheet over it); a right-hand edge for right-to-left layouts.
+- Built: the pointer peek (edge and rail) is off while Mini is locked, while Presenting is on and while Glance-safe shields
+  the window; the edge goes away and a peek already showing, or on its way, is put away. The keyboard shortcut still opens
+  the sheet then, as it is a deliberate act. A left press on the edge reveals at once and keeps focus where it was. Picking
+  a row in a pointer peek (activate, or a "Back to" place) puts it away; a sheet opened by a click or the keyboard keeps its
+  own behaviour. With `dir="rtl"` on the document the edge is on the right and the peek slides in from the right (still a
+  fade under reduced motion). The edge is `aria-hidden`: it is a pointer affordance, the shortcut is the accessible way.
+  The setting's line and Settings search ("edge reveal", "sidebar peek") say so.
+- On by default: it fully works in the shell, needs nothing from the Rust host, keeps only the existing
+  `mini.sidebarHoverReveal` preference, sends nothing off the device and gives the agent nothing.
+- Code: ui/shell/src/state/sidebarPeekModel.ts (pure: `edgeRevealBlock`, `peekEdge`, `PEEK_DELAY_MS`),
+  state/sidebarPeek.ts (`sidebarPeeking`, `edgeRevealBlocked`, `edgeRevealOn`, `putPeekAway`, `currentPeekEdge`),
+  frame/Frame.tsx (the edge and the peek timer, press and gating), frame/Sidebar.tsx (`data-edge` on a peek sheet),
+  frame/sidebar/commands.ts (a picked row puts the peek away), sidebar.css (`.sb-edge[data-edge="right"]`,
+  `.sidebar.sheet[data-edge="right"]`, `sb-in-end`), pages/settings/Appearance.tsx, search.ts, layoutEdit/partRegistry.ts.
+- Tests: state/sidebarPeekModel.test.ts (4: each block and its order, the edge by direction, the delay),
+  frame/sidebarPeek.ui.test.ts (20: the delayed overlay with no scrim and focus kept, a quick pass does nothing, leaving,
+  Escape with focus outside, press and right press, picking a row through `sidebarCommand`, the setting, lock, Presenting and
+  Glance-safe each removing the edge and closing a peek, a reveal on its way stopped, the shortcut while presenting, no rail
+  peek while presenting, coming back, right-to-left, the stylesheet). The existing frame/sidebarResize.ui.test.ts and
+  frame/rail.ui.test.ts still cover the edge, the rail peek and focus handling.
+- Left: the direction is read when the edge or sheet draws, so switching `dir` while the sidebar is hidden shows on the next
+  draw; Escape pressed inside an app frame does not reach the shell (frames are separate documents), so there the pointer or
+  the shortcut puts the peek away; frames (theme packs) that draw their own chrome have no edge, as before; BUILD.md is
+  generated and its TAB-27 row still says Partial until the gap report is updated. Not looked at in a running Mini window.
+
+## Flow AGT-11: the Agent's Tasks page gaps (`agent.html#flow=AGT-11`; on by default, no Labs entry)
+
+- What was there on main (BUILD.md's "Partial" was right): in-progress runs with Pause, Take over and Stop, "Waiting for a free
+  slot (N of M slots in use)", recent runs and the 7-day bars. Missing were the header's 7-day use, Remove on a queued row, the
+  "Opened … in a pane · Undo" toast and the flow's section titles.
+- Built: the header reads "Running 2 · queued 1 · 7-day use 61%" (the limit moved to the In progress title, "up to 3 at once",
+  and the header's tooltip). 7-day use is `sevenDayUse` on the days the bars already draw: each day's runs against the busiest
+  day's, averaged (how full the bars are; the tallest is 100%); nothing new is measured. A queued row that waits in this
+  Agent view has Remove: it takes the run out of the queue before it starts through the composer's own Cancel path
+  (`AgentSession.stop` while it waits for a slot), so its message is held first in its chat's queue, unsent. Only a session
+  still waiting is touched (`waitingSession`), never a running run. The row becomes "Removed from the queue …" with Undo
+  (back in line for a free slot, at the end of the line) and Dismiss; Undo shows only while that message is still the held
+  first message (`canUndoRemoveWaiting`) and the Undos go when the Tasks page closes. A row queued in another Agent pane
+  says so ("remove it there") and has no Remove, since each view keeps its own slots. Trace (open the run in a pane) now asks
+  the shell to name it: `openView` takes an optional `undoName` (CONTRACT § 5), and the shell toasts "Opened “Tidy
+  Downloads” in a pane" with Undo when the open put a new pane on screen; Undo puts the panes back only while that pane is
+  still there and no other layout change was recorded since (`openViewUndoable`). Section titles are the mock's, as small
+  capitals headings (kit `.cap`): In progress, Queued for a slot, Last 7 days, then Recent; the header also stopped counting
+  this view's own queued runs twice.
+- On by default: it fully works in the Agent and the shell, needs nothing from the Rust host, sends nothing new off the device,
+  and gives the agent nothing new (Remove only narrows what will run; Undo puts back only what the person queued).
+- Code: apps/agent/src/ui/Tasks.tsx (header, `Group`, `QueuedRow`, `RemovedRow`), ui/uiState.ts (`sevenDayUse`,
+  `RemovedQueued`, `queueRemoved`), ui/controller.ts (`ownsWaiting`, `canRemoveWaiting`, `removeWaiting`,
+  `canUndoRemoveWaiting`, `undoRemoveWaiting`, `forgetRemovedWaiting`), ui/common.tsx (`openRunInPane`), ui/agent.css;
+  sdk/types/index.ts and sdk/js/src/ui.ts (`undoName`), ui/shell/src/state/bridgeMsg.ts (parse), state/store.ts
+  (`openViewUndoable`), frame/AppFrame.tsx; docs/CONTRACT.md. Tests: apps/agent/test/tasks-page.test.tsx,
+  ui/shell/src/state/openUndo.test.ts, state/bridgeMsg.test.ts (undoName), frame/routing.ui.test.ts (the bridge path).
+- Left: Remove is not offered for a run queued in another Agent pane (it would need a cross-pane stop by chat, which does not
+  exist for runs that have no run id yet). Undo of a Remove puts the run at the end of the line, not back in its old place.
+  The pane toast has no Undo when the run view was already open and only re-focused (its iframe already took the new run).
+  The mock's "Open" button keeps its shipped label, Trace. 7-day use is relative to the busiest day, not to any limit (the
+  agent has no weekly limit to measure against). Not looked at in a running Mini window.
+
+## Flow AGT-23: Fork or branch a chat, the message menu and Compare branches (`agent.html#flow=AGT-23`; on by default, no Labs entry)
+
+- What was there on main: forking a chat at a message (`core/branch.ts` `forkConversation`, a local copy into a new chat,
+  the source left as it is), branches inside a chat, the "Forked from" badge and branch bar, and the "◀ 1/2 ▶" stepper on a
+  message with versions. Fork was a bare icon on your messages and a "Fork from here" link under an answer, and both forked
+  at once. Missing were the ⋯ menu, a confirm card and Compare branches.
+- Built, the ⋯ menu: every message of yours and every finished answer has a "More actions" ⋯ button (a menu, Escape or a
+  press outside closes it, focus goes back to the button) with Copy (the message, or the answer's reply text, to the
+  clipboard, with a toast) and Fork from here (waits, with the reason, while a run is going or queued). It replaces the
+  separate fork icon and footer link; Branch and Edit & resend are unchanged.
+- No Delete: the Agent has no way to take one message out of a chat (branching and forking keep every turn, by design), so
+  the menu leaves Delete out rather than invent one.
+- Built, the Fork card: Fork from here opens a small card in the menu that says what the new chat takes, counted with the
+  same cut the fork makes (`forkPreview`): "A new chat takes the history up to this message and its reply: 2 messages, 2
+  answers.", what comes along (project, pinned items, Plan or Review mode, memory off), that a shared worktree means file
+  changes show in both, that only the open branch is copied, and "This chat stays as it is. Nothing is sent and the agent
+  does not run." A cut inside summarised turns says so and has no Fork button. Fork / Cancel.
+- Built, Compare branches: "Compare branches" in the branch bar (a fork, or a chat with branches) and in the palette (also
+  from a chat that has forks) shows the open thread beside another one from where they split: the chat it was forked from,
+  the branch it started from, another branch, or a chat forked from it (a picker when there is more than one). A line says
+  where they part; each side lists what came after (your messages, the answers' text, notes). Read-only: no composer, no
+  switch, nothing written; "Back to chat" or Escape returns. The split is found by item ids, which a fork and a branch keep.
+- On by default: it is a core flow that fully works end to end in the Agent app, needs nothing from the Rust host, sends
+  nothing off the device (Copy writes to the local clipboard; forking stays the local copy it was) and gives the agent
+  nothing new (no new action, nothing runs).
+- Code: apps/agent/src/core/branch.ts (`forkPreview`), src/ui/MessageMenu.tsx (menu, `forkCardLines`), src/ui/run/compare.ts
+  (`compareChoices`, `splitThreads`, `loadBranchCompare`), src/ui/BranchCompare.tsx, src/ui/Chat.tsx (menu on messages,
+  Compare button in `BranchBar`, the compare view), src/ui/parts.tsx (`RunHooks.menu` in the run footer),
+  src/ui/controller.ts (`branchCompareChoices`, `loadBranchCompare`), src/ui/CommandPalette.tsx (`chat.compare`),
+  src/ui/uiState.ts (`branchCompare`), src/ui/agent.css.
+- Tests: apps/agent/test/fork-compare.test.ts (what the fork keeps matches what it copies, the card's sentences, refusals,
+  compare choices, split, read only), test/fork-menu-ui.test.tsx (menu items and no Delete, Copy, blocked while running,
+  card and Cancel, Fork makes the copy and sends nothing, Compare from a fork and from a branched chat, Back, Escape, palette),
+  and the fork steps of test/ui-v2-workspace.test.tsx now go through the menu and the card.
+- Left: no Delete (above). The compare view shows answers as their reply text, not steps or tool calls, and does not line
+  up turns across the two sides. A run opened on its own (the Run view) has no ⋯ menu, only the thread does. The hub mock's
+  one-line summaries per side are not written (that would need the model). Not looked at in a running Mini window.

@@ -190,7 +190,14 @@ Open `http://127.0.0.1:8765/native-address-focus.html` in that test instance.
    activating a different app between the click and the key.
 3. The address panel loses focus, the page reports **Page received one click,
    then k.**, the field contains `k`, and the URL stays on the fixture.
-   Record the build, address field, and result. Reload before testing the other bar.
+   The page only reports success after trusted text input, not on keydown alone.
+   An extra click or key invalidates the check. Record the build, address field,
+   and result. Reload before testing the other bar.
 
 An inactive-window click is a separate case. A hidden desktop window, scripted
 DOM event, or external browser run is not evidence for this native journey.
+
+
+To check the fixture itself, not Mini, run
+`CHROME=/path/to/chrome node tools/e2e/native-address-focus-fixture.e2e.mjs`.
+If Playwright Chromium is already installed, you can omit `CHROME`.
