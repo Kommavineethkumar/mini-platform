@@ -67,7 +67,7 @@ export interface Navigation {
   overlay: ComponentChildren;
 }
 
-async function copyText(text: string): Promise<boolean> {
+export async function copyText(text: string): Promise<boolean> {
   try { await navigator.clipboard.writeText(text); return true; } catch { /* no clipboard grant here: the older way */ }
   try {
     const ta = document.createElement("textarea");
@@ -79,7 +79,7 @@ async function copyText(text: string): Promise<boolean> {
   } catch { return false; }
 }
 
-const isTyping = (t: HTMLElement | null): boolean => !!t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.tagName === "SELECT" || t.isContentEditable);
+export const isTyping = (t: HTMLElement | null): boolean => !!t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.tagName === "SELECT" || t.isContentEditable);
 
 export function useNavigation(host: NavigationHost): Navigation {
   const [menuOpen, setMenuOpen] = useState(false);

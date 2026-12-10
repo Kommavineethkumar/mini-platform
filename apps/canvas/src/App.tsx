@@ -36,6 +36,7 @@ import { ExportMenu } from "./ExportMenu";
 import { COLLAB_LIMITS } from "@mini/types";
 import { boardOf as copyBoardOf, makeCanvasDuplicate, type DuplicateDeps } from "./duplicate";
 import { placeSeams, seamShape } from "./seams";
+import { useMermaid } from "./mermaid";
 import { useNavigation } from "./navigation";
 
 import { afterSteps, alsoOnLine, surfaceOf, surfaceSteps, surfaceTargets, type SurfaceState, type SurfaceView } from "@mini/types/oneSurface";
@@ -941,6 +942,13 @@ export function App() {
   frameNameRef.current = frameName;
   const onlySelected = selection.length === 1 ? selection[0] : undefined;
   const focus = onlySelected !== undefined && frameNo.has(onlySelected) ? onlySelected : null;
+  // Mermaid in and out (mermaid.tsx): paste, the import dialog and copy. Its commands join the menu on their own.
+  const sayDone = (text: string, ok: boolean) => (ok ? tell(text) : setToast(text));
+  const mermaid = useMermaid({
+    ready: !!room && rs.status !== "loading", readOnly, selection, layout: () => store.current, stage: () => stageRef.current,
+    viewport: () => vpRef.current, nextId, commit: (ops) => commit(ops), setSelection,
+    font: () => (palette.current ?? (stageRef.current ? readPalette(stageRef.current) : null))?.font ?? null, say: sayDone,
+  });
   const canComment = !!feedback.room && !fs.readOnly;
   const commentOnFrame = () => { setFeedbackOpen(true); setComposeRequest((n) => n + 1); };
   const canAnnotate = annotateOn && !readOnly;
@@ -1190,7 +1198,7 @@ export function App() {
           <Button size="sm" kind="ghost" label={`Zoom to fit, now ${Math.round(vp.zoom * 100)}%`} onClick={fit}><span class="num">{Math.round(vp.zoom * 100)}%</span></Button>
           <IconButton icon="plus" label="Zoom in" onClick={() => zoomBy(1.25)} />
           <IconButton icon="layers" label="Layers" pressed={layersOpen} onClick={() => setLayersOpen(!layersOpen)} />
-          <ExportMenu doc={() => store.current.doc} selection={selection} say={(text, ok) => (ok ? tell(text) : setToast(text))}
+          <ExportMenu doc={() => store.current.doc} selection={selection} say={sayDone} onCopyMermaid={mermaid.copy}
             palette={() => palette.current ?? (stageRef.current ? readPalette(stageRef.current) : null)} />
           {placeBoard(room) && kv && <IconButton icon="pin" label="Pin this board" title={pinnedNow ? "Unpin this board" : "Pin this board to the sidebar"} pressed={pinnedNow} active={pinnedNow} onClick={() => void togglePin()} />}
         </span>
@@ -1328,6 +1336,7 @@ export function App() {
       {toast && <div class="toast-wrap"><Toast icon="warn" text={toast} onDismiss={() => setToast(null)} /></div>}
       <div class="sr-only" role="status" aria-live="polite">{said}</div>
       {nav.overlay}
+      {mermaid.overlay}
     </div>
   );
 }

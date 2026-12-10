@@ -1,0 +1,134 @@
+// Mermaid in and out of the board, as the person meets it: a paste of a flowchart or a mind map onto the board becomes
+// shapes where the pointer is, "Import Mermaid" opens a dialog for the same, and "Copy as Mermaid" writes the selection
+// (or the whole board) to the clipboard. App.tsx calls `useMermaid` once and mounts what comes back; the reading and
+// the shapes are in mermaidBoard.ts and graphBoard.ts.
+//
+// Paste. The board took no paste before this, so the only paste it takes is text that opens as a diagram read here
+// (`mermaidKind`); anything else is left exactly as it was, and so is every paste into a field, a shape's words being
+// edited, or a dialog. Someone who can only view the board can copy, and cannot paste or import.
+import type { ComponentChildren } from "preact";
+import { useCallback, useEffect, useRef, useState } from "preact/hooks";
+import { commands, needsEditable, type CommandContext } from "./commands";
+import { canvasTextMeasure } from "./exportImage";
+import { lossWords } from "./graphBoard";
+import { mermaidKind } from "./graph/mermaid";
+import { TEXT_SIZE, type Measure } from "./graph/measure";
+import { MermaidImport } from "./MermaidImport";
+import { boardMermaid, copyWords, costWords, placeMermaid, readMermaid, type MermaidRead } from "./mermaidBoard";
+import { frameAt, toLocal, type DocOp, type ShapeId, type World } from "./model";
+import { copyText, isTyping } from "./navigation";
+import type { Pt, Viewport } from "./tools";
+
+export interface MermaidHost {
+  /** The board is loaded. */
+  ready: boolean;
+  readOnly: boolean;
+  selection: readonly ShapeId[];
+  layout: () => World;
+  stage: () => HTMLElement | null;
+  viewport: () => Viewport;
+  nextId: () => ShapeId;
+  /** Writes the ops as one undo step. False when nothing was written. */
+  commit: (ops: DocOp[]) => boolean;
+  setSelection: (ids: ShapeId[]) => void;
+  /** The font the canvas draws text in, or null before it has been read. */
+  font: () => string | null;
+  /** Tell the person: `ok` for something done, otherwise something that could not be. */
+  say: (text: string, ok: boolean) => void;
+}
+
+export interface Mermaid {
+  /** The import dialog, when open. */
+  overlay: ComponentChildren;
+  /** Copy these shapes as a Mermaid flowchart; left out, the selection. None of either means the whole board. */
+  copy: (ids?: readonly ShapeId[]) => void;
+  /** Open the import dialog. */
+  open: () => void;
+}
+
+type Diagram = Extract<MermaidRead, { ok: true }>;
+
+const inDialog = (t: HTMLElement | null): boolean => !!t?.closest?.('[role="dialog"], [role="alertdialog"]');
+
+export function useMermaid(host: MermaidHost): Mermaid {
+  const [open, setOpen] = useState(false);
+  const live = useRef(host);
+  live.current = host;
+  /** Where the pointer last was, in the window. */
+  const pointer = useRef<Pt | null>(null);
+
+  /** The canvas point a pasted diagram is centred on: under the pointer while it is over the board, else mid-view. */
+  const spot = (underPointer: boolean): Pt => {
+    const h = live.current, stage = h.stage(), v = h.viewport();
+    const r = stage?.getBoundingClientRect(), p = pointer.current;
+    const w = r?.width || stage?.clientWidth || 0, hgt = r?.height || stage?.clientHeight || 0;
+    const over = underPointer && r && p && p.x >= r.left && p.x <= r.left + w && p.y >= r.top && p.y <= r.top + hgt;
+    const at = over ? { x: p.x - r.left, y: p.y - r.top } : { x: w / 2, y: hgt / 2 };
+    return { x: v.x + at.x / v.zoom, y: v.y + at.y / v.zoom };
+  };
+
+  /** Puts a diagram on the board at a canvas point, selected, as one undo step. Says why when it cannot. */
+  const insert = useCallback((read: Diagram, at: Pt): boolean => {
+    const h = live.current;
+    if (!h.ready || h.readOnly) return false;
+    const world = h.layout(), parent = frameAt(world, at), font = h.font();
+    let measure: Measure | undefined;
+    if (font) { const m = canvasTextMeasure(font); measure = (text) => m.width(text, TEXT_SIZE); }
+    const placed = placeMermaid(read, { doc: world.doc, tree: world.tree, parent, anchor: toLocal(world, parent, at), nextId: h.nextId, ...(measure ? { measure } : {}) });
+    if (!placed.ok) { h.say(placed.message, false); return false; }
+    if (!h.commit(placed.ops)) { h.say("The diagram could not be added to this board.", false); return false; }
+    h.setSelection(placed.top);
+    const lost = lossWords(placed.losses);
+    h.say(`Added ${costWords(read.cost)} from Mermaid.${lost ? ` Not drawn as written: ${lost}.` : ""}`, true);
+    return true;
+  }, []);
+
+  const copy = useCallback((ids?: readonly ShapeId[]) => {
+    const h = live.current, world = h.layout(), from = ids ?? h.selection;
+    const out = boardMermaid(world.doc, world.tree, from);
+    if (out.text === null) { h.say(from.length ? "Nothing in the selection can be written as Mermaid." : "Nothing to copy: the board has no shapes.", false); return; }
+    void copyText(out.text).then((ok) => live.current.say(ok ? copyWords(out) : "Could not copy the Mermaid text here: the clipboard was refused.", ok));
+  }, []);
+
+  // The two commands. `enabled` reads the menu's own context, so they follow the board as it changes.
+  useEffect(() => {
+    const idle = (ctx: CommandContext) => !ctx.presenting;
+    const undo = [
+      commands.register({
+        id: "mermaid.import", label: "Import Mermaid", keywords: ["flowchart", "mind map", "diagram", "paste", "graph"],
+        enabled: (ctx) => idle(ctx) && needsEditable(ctx), run: () => setOpen(true),
+      }),
+      commands.register({
+        id: "mermaid.copy", label: "Copy as Mermaid", keywords: ["flowchart", "export", "diagram", "text"],
+        enabled: (ctx) => ctx.doc.size > 0, run: () => copy(),
+      }),
+    ];
+    return () => { for (const u of undo) u(); };
+  }, [copy]);
+
+  // Paste and the pointer. These are the window's own events, not the host's: App.tsx keeps one listener per host event.
+  useEffect(() => {
+    const onMove = (e: PointerEvent) => { pointer.current = { x: e.clientX, y: e.clientY }; };
+    const onPaste = (e: ClipboardEvent) => {
+      const h = live.current, t = e.target as HTMLElement | null;
+      if (e.defaultPrevented || !h.ready || h.readOnly || isTyping(t) || inDialog(t)) return;
+      const text = e.clipboardData?.getData("text/plain") ?? "";
+      if (!text || !mermaidKind(text)) return;
+      e.preventDefault();
+      const read = readMermaid(text);
+      if (!read.ok) { h.say(`The pasted Mermaid could not be read. ${read.line > 0 ? `Line ${read.line}: ` : ""}${read.error}`, false); return; }
+      insert(read, spot(true));
+    };
+    window.addEventListener("pointermove", onMove, { passive: true });
+    window.addEventListener("paste", onPaste);
+    return () => { window.removeEventListener("pointermove", onMove); window.removeEventListener("paste", onPaste); };
+  }, [insert]);
+
+  // Access taken away while the dialog is open: there is nothing left to insert into.
+  useEffect(() => { if (host.readOnly) setOpen(false); }, [host.readOnly]);
+
+  const overlay = open && !host.readOnly
+    ? <MermaidImport shapes={host.layout().doc.size} onClose={() => setOpen(false)} onInsert={(read) => { if (insert(read, spot(false))) setOpen(false); }} />
+    : null;
+  return { overlay, copy, open: () => { if (!live.current.readOnly) setOpen(true); } };
+}

@@ -1,5 +1,6 @@
 // Export: the toolbar's control. One button opens a menu: what to export (the selection, one frame, the whole board),
-// whether the background is painted, and the three things to do with it (PNG file, SVG file, PNG on the clipboard).
+// whether the background is painted, and what to do with it (PNG file, SVG file, PNG on the clipboard, and the same
+// shapes as a Mermaid flowchart on the clipboard).
 // It reads the board when an item is chosen and never changes it, so it is there for someone who can only look, too.
 import { useState } from "preact/hooks";
 import { IconButton, MenuItem, MenuSep, Popover } from "@mini/kit";
@@ -17,6 +18,8 @@ export interface ExportMenuProps {
   palette: () => Palette | null;
   /** Tells the person how it went: `ok` is false when nothing was exported. */
   say: (message: string, ok: boolean) => void;
+  /** Copy these shapes as a Mermaid flowchart (mermaid.tsx); none means the whole board. Absent: the item is not offered. */
+  onCopyMermaid?: (ids: readonly ShapeId[]) => void;
 }
 
 type ScopeKind = ExportScope["kind"];
@@ -36,7 +39,7 @@ const SAID: Record<"png" | "svg" | "copy", Record<ExportResult, string>> = {
   copy: { ok: "Copied as PNG.", empty: "Nothing there to copy.", failed: "Could not copy the picture here. Download the PNG instead." },
 };
 
-export function ExportMenu({ doc, selection, palette, say }: ExportMenuProps) {
+export function ExportMenu({ doc, selection, palette, say, onCopyMermaid }: ExportMenuProps) {
   const [at, setAt] = useState<{ x: number; y: number } | null>(null);
   const [picked, setPicked] = useState<ScopeKind | null>(null);
   const [transparent, setTransparent] = useState(false);
@@ -67,6 +70,11 @@ export function ExportMenu({ doc, selection, palette, say }: ExportMenuProps) {
     void Promise.resolve(done).then((result) => say(SAID[what][result], result === "ok"));
   };
 
+  const copyMermaid = () => {
+    setAt(null);
+    onCopyMermaid?.(kind === "frame" && frame ? [frame] : kind === "selection" ? selected : []);
+  };
+
   return (
     <>
       <IconButton icon="download" label="Export" title="Export as PNG or SVG" expanded={at !== null} haspopup="menu" onClick={open} />
@@ -83,6 +91,7 @@ export function ExportMenu({ doc, selection, palette, say }: ExportMenuProps) {
           <MenuItem icon="download" disabled={!can[kind]} onClick={() => run("png")}>Download PNG</MenuItem>
           <MenuItem icon="download" disabled={!can[kind]} onClick={() => run("svg")}>Download SVG</MenuItem>
           <MenuItem icon="copy" disabled={!can[kind]} onClick={() => run("copy")}>Copy as PNG</MenuItem>
+          {onCopyMermaid && <MenuItem icon="copy" disabled={!can[kind]} onClick={copyMermaid}>Copy as Mermaid</MenuItem>}
         </Popover>
       )}
     </>
