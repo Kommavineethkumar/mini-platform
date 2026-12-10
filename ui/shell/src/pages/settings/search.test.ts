@@ -77,7 +77,7 @@ describe("searchSettings", () => {
 // Every section's rows are indexed: each literal row id in a section's files is reachable from search, and every id search names
 // exists in those files. Rows whose ids are built from data (`release-${key}`) are listed by hand.
 const FILES: Record<string, string[]> = {
-  appearance: ["Appearance", "AccessibilityPreview", "../../frame/AutoLookSettings", "AppLooks", "LiquidGlass", "ThemePacks"], general: ["General", "Background"], shortcuts: ["Shortcuts"], notifications: ["Notifications", "TopbarAlerts"], voice: ["Voice"],
+  appearance: ["Appearance", "AccessibilityPreview", "../../frame/AutoLookSettings", "AppLooks", "LiquidGlass", "ThemePacks"], general: ["General", "Background", "PalettePins"], shortcuts: ["Shortcuts"], notifications: ["Notifications", "TopbarAlerts"], voice: ["Voice"],
   workspaces: ["Workspaces"], engine: ["engine"], diagnostics: ["Diagnostics"], running: ["Running"], about: ["About", "AboutData"], agent: ["AgentAccess", "TrustLedger"],
   models: ["Models"], agents: ["Agents"], "mcp-servers": ["McpServers"], vault: ["Vault"], accounts: ["Accounts"], developer: ["Developer"],
   privacy: ["Privacy", "PrivacyLock", "PrivacyWidgets", "PrivacyBackup", "PrivacyJournal", "PrivacyReceipt", "PrivacyTape", "PrivacyGlance"],

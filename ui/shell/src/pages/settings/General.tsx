@@ -12,7 +12,8 @@ import { useCoreSettings } from "./core";
 import { Setting, SettingGroup, SectionHead } from "./SettingsUi";
 import { Background } from "./Background";
 import { QuicklinksEditor } from "./Quicklinks";
-import { labMoving, labSeasons } from "../../state/labSignals";
+import { labBar, labMoving, labSeasons } from "../../state/labSignals";
+import { PalettePins } from "./PalettePins";
 import { seasonWhyNow } from "../../state/seasonsStore";
 import { setTipsOff, tipsOff } from "../../state/firstHints";
 import { hasSavedEdits, revertToOriginal, saved as layoutEditSaved, setLayoutEnabled, startEdit } from "../../state/layoutEdit";
@@ -89,6 +90,8 @@ export function General(props: PageProps) {
           </div>
         </SettingGroup>
       )}
+      {/* Pinned results lead the window's bar, so they are listed while "The bar knows the pane" is on (flow SRC-15). */}
+      {!loading && labBar.value && <PalettePins />}
       <Background toast={props.toast} />
       <ErrorNote error={act.error ?? cs.error} />
     </>
