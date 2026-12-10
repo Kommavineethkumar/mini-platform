@@ -16,7 +16,7 @@ function fakeHost(answer: (method: string, path: string, body: unknown) => unkno
 }
 
 const TELEGRAM: Channel = {
-  id: "telegram", name: "Telegram", state: "on", hasToken: true, enabled: true, bot: { handle: "mini_bot" },
+  id: "telegram", name: "Telegram", state: "on", hasToken: true, enabled: true,
   accounts: [{ state: "connected", since: "2026-12-10T09:30:05Z" }],
 };
 

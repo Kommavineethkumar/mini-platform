@@ -1,6 +1,7 @@
 // mini.channels (docs/superpowers/specs/2026-12-10-channels-design.md): the owner's connected chat channels (Telegram),
 // through the host's /api/v1/channels routes. `list` needs the `channels.read` capability and `send` needs
-// `channels.send`. Everything else about a channel (its bot token, pairing, who is connected) is the owner's, in Settings.
+// `channels.send`. Everything else about a channel (its bot and token, pairing, who is connected) is the owner's, in
+// Settings.
 
 /** A connected account as an app sees it: that one is connected and since when (RFC 3339), never whose it is. */
 export interface ChannelAccount { state: "connected"; since: string }
@@ -16,7 +17,6 @@ export interface Channel {
   error?: string;
   hasToken: boolean;
   enabled: boolean;
-  bot?: { handle: string };
   /** The connected accounts: a message reaches each of them while the channel is turned on. */
   accounts: ChannelAccount[];
 }
@@ -31,9 +31,10 @@ export interface MiniChannels {
   list(): Promise<Channel[]>;
   /**
    * Send the owner a message through their connected chat channels: all that are turned on, or only `opts.channel`.
-   * `text` is 1 to 4,000 characters and arrives as written, under a first line that names your app. `sent` is how many
-   * connected accounts it reached, which is 0 when none is connected. At most 10 a minute; past that the call rejects
-   * with `rate_limited` and `retryAfterMs`. Needs `channels.send`.
+   * `text` is 1 to 4,000 characters and arrives as written, under a first line that names your app
+   * (`From the app <name>:`). Text too long for one message of the chat platform arrives as several, each under that
+   * line. `sent` is how many connected accounts it reached, which is 0 when none is connected. At most 10 a minute;
+   * past that the call rejects with `rate_limited` and `retryAfterMs`. Needs `channels.send`.
    */
   send(text: string, opts?: { channel?: string }): Promise<{ sent: number }>;
 }
