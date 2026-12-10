@@ -36,7 +36,7 @@ import type { NightCrewHost } from "./nightCrewDesk";
 import { AgentSession, errMessage, loadEngine, type Admit, type FollowUp, type Queued, type SessionState } from "../core/session";
 import { playbookRunOptions } from "../core/playbook-run";
 import type { PreparedPlaybookRun } from "../core/playbooks";
-import { hasLaunch, mergeAttachments, parseLaunch, stricterMode, type Launch } from "../core/launch";
+import { MAX_PREFILL, hasLaunch, mergeAttachments, parseLaunch, stricterMode, type Launch } from "../core/launch";
 import { CABLE_SOURCE, cableText } from "../core/cable";
 import { splitFiles } from "../core/files";
 import type { ChatForget } from "../core/memory/engine";
@@ -83,7 +83,7 @@ import type { ReapplyResult } from "../core/replay";
 import { forgetRewind, parseReplayLaunch, previewReplay, replayLocked, replayOn, replayStepIn, rewindToMessage, undoRewind, type ReplayHost, type ReplayPreview, type RewindChoice, type RewindOutcome, type UndoOutcome } from "./replayModel";
 import type { ChangeScope } from "./changes";
 import { validBranch, worktreeBranchName, worktreeConversation } from "../core/worktree";
-import { liveWashes, rootRunId, sentRecipients, stainItems, stainOn, swapChoices, takeBackWash, unwashValue, vouchPicked, vouchedForHost, washableBy, washedForHost, vouchValue, washKey, washValue, type KnownRecipients, type VouchSaid, type WashEntry, type WashRecord } from "../core/stain-wash";
+import { MAX_PASTED, WASH_KEEP_MS, liveWashes, rootRunId, sentRecipients, stainItems, stainOn, swapChoices, takeBackWash, unwashValue, vouchPicked, vouchedForHost, washableBy, washedForHost, vouchValue, washKey, washValue, type KnownRecipients, type VouchSaid, type WashEntry, type WashRecord } from "../core/stain-wash";
 import { stainForHost } from "../core/stain";
 import { forgetStainSent, loadStainPeople, readStainSent, rememberStainSent, stainAddress, stainPeopleKey, stainSentIn, type StainSentEntry } from "./stainKnown";
 import { forgetStainKeptChat, keepRunStain, keptRecords, readStainKept, type StainKeptEntry } from "./stainKept";
@@ -979,6 +979,8 @@ export class Controller {
     const attachments = mergeAttachments(this.state.attachments, l.attachments);
     // RC4: a hand-off can make the run stricter (a read-only recipe), never looser than the person's own mode.
     if (l.mode) this.set({ mode: stricterMode(this.state.mode, l.mode) });
+    // Stain (labs): another view's words are not the person's own, except what they typed in the palette or said aloud.
+    if (l.prefill && l.source !== "palette" && l.source !== "sayit") this.noteHandedIn(l.prefill);
     if (l.send && l.prefill.trim() && this.state.models.length) {
       this.set({ attachments });
       void this.send(l.prefill, { literal: true });
@@ -3278,8 +3280,10 @@ export class Controller {
     // The host's answers on the person's own addresses, for this run (asked below, memory only).
     const confirmed = this.state.stainOwn?.[root.id] ?? [];
     const own = [...(people?.own ?? []), ...confirmed.filter((a) => !people?.own.includes(a))];
+    // Text pasted, dropped or handed into the composer before this run started is not their own words (`noteHandedIn`).
+    const pasted = this.stainHandedIn.filter((p) => p.at <= root.startedAt && Date.now() - p.at < WASH_KEEP_MS).map((p) => p.text);
     const known: KnownRecipients = {
-      ...(personal && root.prompt ? { typed: root.prompt } : {}),
+      ...(personal && root.prompt ? { typed: root.prompt, ...(pasted.length ? { pasted } : {}) } : {}),
       sent,
       ...(kept.length ? { sentBefore: kept } : {}),
       ...(own.length ? { own } : {}),
@@ -3291,6 +3295,23 @@ export class Controller {
 
   /** The values already asked about with `actions.invoke/own`, by request and value: each is asked once. */
   private stainOwnAsked = new Set<string>();
+
+  /** Stain (labs): text that came into the composer without being typed, oldest first, in memory only (`noteHandedIn`). */
+  private stainHandedIn: { text: string; at: number }[] = [];
+
+  /**
+   * Stain (labs, moonshots.html#stain: "a paste from anywhere else is unplaceable"): note text that came into the person's
+   * message without being typed: a paste or a drop into the composer, or another view's hand-off that fills it. `stainKnown`
+   * then never washes a value found there as their own words. Kept in memory only, for a day, at most MAX_PASTED pieces of
+   * MAX_PREFILL characters each. It only ever makes fewer values washable. Nothing is kept with the lab off.
+   */
+  noteHandedIn(text: string): void {
+    if (!stainOn(this.mini.settings) || this.disposed) return;
+    const t = String(text ?? "").slice(0, MAX_PREFILL);
+    if (!t.trim()) return;
+    const now = Date.now();
+    this.stainHandedIn = [...this.stainHandedIn.filter((p) => now - p.at < WASH_KEEP_MS && p.text !== t), { text: t, at: now }].slice(-MAX_PASTED);
+  }
 
   /**
    * Stain (labs): ask the host whether a marked address is the person's own (`actions.invoke/own`), so they can wash their
