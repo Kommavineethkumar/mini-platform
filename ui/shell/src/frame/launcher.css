@@ -1,5 +1,5 @@
 /* The "All apps" launcher (frame/Launcher.tsx). Same family as the palette: a centred sheet over a scrim, the kit's tokens only. */
-.lc-scrim { position: fixed; inset: 0; background: var(--scrim-dark); z-index: 60; animation: mini-fade var(--dur-base) var(--ease); }
+.lc-scrim { position: fixed; inset: 0; background: var(--scrim-picker); z-index: var(--z-picker-scrim); animation: mini-fade var(--dur-base) var(--ease); }
 /* --lc-top: its top edge, clear of the notch and of macOS's window buttons (--traffic-clear, kit tokens.css); its height keeps 12 px clear of the home indicator or the keyboard (--bottom-inset). */
 .lc-panel { --lc-top: max(calc(12 * var(--dvh)), calc(var(--safe-top) + 12px), var(--traffic-clear)); position: fixed; left: 50%; top: var(--lc-top); width: min(760px, calc(100vw - 32px));
   max-height: min(580px, calc(78 * var(--dvh)), calc(100 * var(--dvh) - var(--lc-top) - 12px - var(--bottom-inset))); transform: translateX(-50%); border-radius: var(--r-3xl); background: var(--sheet); box-shadow: var(--pop-shadow); display: flex; flex-direction: column; overflow: hidden; z-index: 61; animation: pal-in var(--dur-layout) var(--ease); transform-origin: top center; }

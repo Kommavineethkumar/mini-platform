@@ -65,7 +65,7 @@
      is written in, the three tones of the generated artwork, and the ring. */
   --bot-l:.9; --bot-c:.05; --bot-ink-l:.35; --bot-ink-c:.09;
   --bot-mid-l:.74; --bot-deep-l:.58; --bot-lite-l:.9; --bot-art-c:.14; --bot-ring-l:.55;
-  --term-bg:#fbfbfb; --term-ink:#1d1d20; --scrim:rgba(255,255,255,.55); --scrim-dark:rgba(20,20,22,.24); --sheet:#ffffff;
+  --term-bg:#fbfbfb; --term-ink:#1d1d20; --scrim:rgba(255,255,255,.55); --scrim-dark:rgba(20,20,22,.24); --scrim-picker:rgba(20,20,22,.17); --scrim-modal:rgba(20,20,22,.24); --sheet:#ffffff;
   --mark:#e0306b; --mark-wash:rgba(224,48,107,.08);
   --skel-hi:rgba(255,255,255,.7);
   /* Nightshift, shared across Mini's shell and every mini-app: smoked glass for cards and pills over imagery/surfaces,
@@ -116,7 +116,7 @@
   --private:#a98bff; --private-wash:rgba(169,139,255,.13);
   --bot-l:.34; --bot-c:.06; --bot-ink-l:.9; --bot-ink-c:.06;
   --bot-mid-l:.6; --bot-deep-l:.42; --bot-lite-l:.8; --bot-art-c:.14; --bot-ring-l:.72;
-  --term-bg:#0a0a0b; --term-ink:#e6e6ea; --scrim:rgba(0,0,0,.45); --scrim-dark:rgba(0,0,0,.5); --sheet:#141417;
+  --term-bg:#0a0a0b; --term-ink:#e6e6ea; --scrim:rgba(0,0,0,.45); --scrim-dark:rgba(0,0,0,.5); --scrim-picker:rgba(0,0,0,.35); --scrim-modal:rgba(0,0,0,.5); --sheet:#141417;
   --mark:#ff5c93; --mark-wash:rgba(255,92,147,.10);
   --skel-hi:rgba(255,255,255,.06);
   --ns-glass:rgba(14,15,13,.78); --ns-glass-pill:rgba(12,14,11,.72); --ns-glass-border:rgba(255,255,255,.105);
@@ -159,6 +159,9 @@
    content scrolls under (sticky headers and footers). Under Classic both are the ground. */
 :root, .mini, .dark { --ground-solid:var(--ground); --cover:var(--ground); }
 :root { color-scheme: light dark; }
+/* The layers a covering overlay sits on, lowest first. A scrim names its layer here instead of a bare number, so a new
+   overlay is placed against the others in one place. Scrims over native webviews also call occlude() (shell state/occlusion). */
+:root { --z-sheet-scrim: 44; --z-picker-scrim: 60; --z-lightbox: 3000; --z-modal-scrim: 10050; }
 /* The lowest an overlay's top edge may be where it reaches the corner under macOS's window buttons (the shell sets data-traffic-room
    on <html> while they are shown, and --traffic-w/--traffic-h in styles.css; trafficZone.ts is the same rule for placed menus). */
 :root { --traffic-clear: 0px; }
