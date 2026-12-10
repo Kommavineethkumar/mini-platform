@@ -448,10 +448,12 @@ describe("5 · Versions of a turn, rewind, per-file revert, project instructions
     expect(dry.steps).toMatchObject([{ path: "src/a.ts", op: "skip" }]);
     expect(dry.restored).toBe(0);
     expect(calls.some(([a]) => a === "editor.write.v1")).toBe(false);
+    expect((await c.store.getConversation(c.state.conv!.id))!.fileNotes).toBeUndefined();
     const forced = await c.restoreCheckpointFiles("cp_1", { force: true });
     expect(forced.errors).toEqual([]);
     expect(forced.restored).toBe(1);
     expect(calls).toContainEqual(["editor.write.v1", { path: "src/a.ts", content: "before" }]);
+    expect((await c.store.getConversation(c.state.conv!.id))!.fileNotes).toEqual([expect.stringContaining("src/a.ts")]);
     expect((await c.restoreCheckpointFiles("cp_gone")).errors).toEqual(["That checkpoint is no longer kept."]);
   });
 

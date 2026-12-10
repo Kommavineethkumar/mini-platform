@@ -8,6 +8,7 @@
 // whose app named its own way back are offered in the check, each with a box (core/replay-turn-apps.ts): the ticked
 // ones are taken back through their apps after the files, and Undo puts them back first, also after a reload.
 import { branchFromItem, findCheckpointForItem, switchBranch } from "../core/branch";
+import { noteFileChange } from "../core/rewind-files";
 import { keepFiles, reapplyScopeFiles, replayScope, replayTurns, rewindScopeFiles, snapshotLabel, type ReapplyResult, type ReplayScope } from "../core/replay";
 import { runAppTakeBacks, undoAppTakeBacks, type AppTakeBackCheck, type AppTakeBackRun, type AppUndoRun } from "../core/replay-to-step-apps";
 import { checkTurnApps } from "../core/replay-turn-apps";
@@ -246,6 +247,7 @@ export async function rewindToMessage(h: ReplayHost, itemId: string, choice: Rew
         rewinding.delete(convId);
         if (c.replayUndo?.branchId !== m.branchId) return false;
         c.replayUndo.changed = [...files.changed];
+        noteFileChange(c, "back", files.changed);
         if (appsRun?.done.length) c.replayUndo.apps = appsRun.done;
         if (appsRun?.stopped) c.replayUndo.appsStopped = appsRun.stopped;
       });
@@ -304,6 +306,7 @@ export async function undoRewind(h: ReplayHost): Promise<UndoOutcome> {
   const lost = labels.filter((l) => !kept.has(l)).map((path) => ({ path, reason: "No kept copy of it is left, so it was not written again." }));
   try {
     const res = await reapplyScopeFiles(h.platform, saved, files, labels.filter((l) => kept.has(l)), u.itemId);
+    await h.editConv((c) => noteFileChange(c, "again", res.changed));
     return { ok: true, files: { ...res, skipped: [...res.skipped, ...lost] }, ...withApps };
   } catch (e) {
     return { ok: true, files: { changed: [], skipped: lost, errors: [errText(e)] }, ...withApps };

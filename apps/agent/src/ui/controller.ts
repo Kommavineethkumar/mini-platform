@@ -33,7 +33,7 @@ import { createGoal } from "../core/goal";
 import { discardInterruptedRun, findInterruptedRuns } from "../core/resume";
 import { MAIN_BRANCH_ID, branchFromItem, forkConversation, switchBranch } from "../core/branch";
 import { type BranchCompare, type CompareChoice, compareChoices, loadBranchCompare } from "./run/compare";
-import { rewindFiles, type RewindFilesOptions } from "../core/rewind-files";
+import { noteFileChange, rewindFiles, type RewindFilesOptions } from "../core/rewind-files";
 import type { NightCrewHost } from "./nightCrewDesk";
 import { AgentSession, errMessage, loadEngine, type Admit, type FollowUp, type Queued, type SessionState } from "../core/session";
 import { playbookRunOptions } from "../core/playbook-run";
@@ -4669,6 +4669,7 @@ export class Controller {
     if (!opts.dryRun && this.state.sessions[conv.id]?.running) return none("Wait for the run to finish first.");
     try {
       const r = await rewindFiles(this.platform, conv, checkpointId, opts);
+      if (!opts.dryRun && r.changed.length) await this.editConv((c) => noteFileChange(c, "back", r.changed));
       return { ...r, restored: r.restored + r.deleted, steps: r.plan };
     } catch (e) {
       return none(errMessage(e));

@@ -205,3 +205,29 @@ export async function restoreSnapshots(
   }
   return result;
 }
+
+const NOTE_PATHS = 12;
+const NOTE_LINES = 6;
+
+/** Names the files in a note: the first few, then how many more. */
+const nameFiles = (paths: readonly string[]) => (paths.length > NOTE_PATHS ? `${paths.slice(0, NOTE_PATHS).join(", ")} and ${paths.length - NOTE_PATHS} more` : paths.join(", "));
+
+/**
+ * Remember, on the chat, that the person put files back (`back`) or wrote them again as the agent left them (`again`), so
+ * the agent's next message says so. Nothing is added when no file changed. Only the newest few lines are kept.
+ */
+export function noteFileChange(conv: Conversation, how: "back" | "again", changed: readonly string[]): void {
+  const paths = [...new Set(changed)];
+  if (!paths.length) return;
+  const line = how === "back"
+    ? `The person took back some of your earlier changes. These files were put back to how they were before: ${nameFiles(paths)}.`
+    : `The person undid that. These files were written again as you left them: ${nameFiles(paths)}.`;
+  conv.fileNotes = [...(conv.fileNotes ?? []), line].slice(-NOTE_LINES);
+}
+
+/** The note for the agent's next message, and clears it from the chat; undefined when there is none. */
+export function takeFileNotes(conv: Conversation): string | undefined {
+  const notes = conv.fileNotes;
+  delete conv.fileNotes;
+  return notes?.length ? `[Mini: ${notes.join(" ")} Read them again before relying on what you saw earlier.]` : undefined;
+}
