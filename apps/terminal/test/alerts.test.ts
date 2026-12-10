@@ -11,7 +11,7 @@ const T0 = 1_000 + ALERT_MIN_RUN_MS;
 describe("the manifest's activities", () => {
   it("are valid and each trigger listens to the app's own session.ended", () => {
     expect(ta.validateActivities(manifest)).toBeUndefined();
-    const acts = ta.activitiesOf(manifest);
+    const acts = ta.activitiesOf(manifest).filter((a) => a.id.startsWith("session-"));
     expect(acts.map((a) => a.id)).toEqual(["session-failed", "session-ended"]);
     expect(acts.flatMap((a) => a.triggers.map((t) => [t.source, t.name]))).toEqual([["app", "session.ended"], ["app", "session.ended"]]);
   });

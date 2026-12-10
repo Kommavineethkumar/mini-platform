@@ -6,6 +6,10 @@ import {
   readPatterns, statusText, tabStatus, unseenIds, watchAgents, type AgentInfo, type AgentWatch, type WatchedSession,
 } from "../src/agents";
 import type { PtySession } from "@mini/sdk";
+import { topbarActivities as ta } from "@mini/types";
+import manifest from "../manifest.json";
+import { DEFAULT_PROFILE, spawnArgs } from "../src/profiles";
+import { DEFAULTS, readSettings } from "../src/settings";
 import { applyAgent, orderSessions, sidebarEntries, toView, watched, withAgent } from "../src/sessions";
 
 const host = (extra: Record<string, unknown> = {}): Record<string, unknown> => ({
@@ -264,5 +268,41 @@ describe("the person's own agent commands", () => {
       { pattern: "^bot", agent: "codex" }, { pattern: "^other", agent: null }, { pattern: "^u", agent: null },
     ]);
     expect(readPatterns(Array.from({ length: 40 }, (_, i) => ({ pattern: `^a${i}`, agent: null })))).toHaveLength(PATTERNS_MAX);
+  });
+});
+
+describe("the manifest's agent alerts", () => {
+  const acts = ta.activitiesOf(manifest).filter((a) => a.id.startsWith("agent-"));
+  it("are valid, one per alert the app sends, each on its own event", () => {
+    expect(ta.validateActivities(manifest)).toBeUndefined();
+    expect(acts.map((a) => [a.id, ...a.triggers.map((x) => `${x.source}:${x.name}`)])).toEqual([["agent-waiting", "app:agent.waiting"], ["agent-failed", "app:agent.failed"], ["agent-done", "app:agent.done"]]);
+  });
+  it("an alert the watcher raises starts its own activity and no other, named for the agent and the session", () => {
+    const { alerts } = watchAgents(NO_WATCH, [{ id: "p1", name: "zsh · work", agent: agent({ status: "waiting", reason: "permission", tool: "Bash" }), viewed: false, front: false }], { waiting: true, done: true });
+    const ev = { source: "app" as const, name: alerts[0]!.name, data: alerts[0]!.data };
+    expect(acts.filter((a) => a.triggers.some((x) => ta.matches(x, ev))).map((a) => a.id)).toEqual(["agent-waiting"]);
+    const card = ta.render(acts[0]!, acts[0]!.triggers[0]!, ev.data, 10_000, "high");
+    expect(card.title).toBe("Claude Code needs you");
+    expect(card.subtitle).toBe("zsh · work");
+    expect(card.proactive).toMatchObject({ privacy: "private" });
+    expect(JSON.stringify(card)).toContain("Permission needed: Bash");
+  });
+  it("needing you outranks finishing", () => {
+    expect(acts.map((a) => a.priority)).toEqual(["high", "high", "normal"]);
+  });
+});
+
+describe("settings and what a new session is started with", () => {
+  it("shell integration, recognition and both notifications are on unless turned off", () => {
+    expect(readSettings(undefined)).toMatchObject({ shellIntegration: true, agentDetect: true, agentNotifyWaiting: true, agentNotifyDone: true });
+    expect(readSettings({ shellIntegration: false, agentDetect: false, agentNotifyWaiting: false, agentNotifyDone: false })).toMatchObject({ shellIntegration: false, agentDetect: false, agentNotifyWaiting: false, agentNotifyDone: false });
+    expect(readSettings({ shellIntegration: "no", agentDetect: 0 })).toMatchObject({ shellIntegration: DEFAULTS.shellIntegration, agentDetect: DEFAULTS.agentDetect });
+  });
+  it("spawn says whether to integrate, on or off, and sends the person's own agent commands only when there are some", () => {
+    expect(spawnArgs(DEFAULT_PROFILE, { cols: 80, rows: 24, shellIntegration: true })).toEqual({ cols: 80, rows: 24, shellIntegration: true });
+    expect(spawnArgs(DEFAULT_PROFILE, { cols: 80, rows: 24, shellIntegration: false, agentPatterns: [] })).toEqual({ cols: 80, rows: 24, shellIntegration: false });
+    expect(spawnArgs(DEFAULT_PROFILE, { cols: 80, rows: 24, shellIntegration: true, agentPatterns: [{ pattern: "^bot ", agent: "codex" }, { pattern: "^x$", agent: null }] }))
+      .toEqual({ cols: 80, rows: 24, shellIntegration: true, agentPatterns: [{ pattern: "^bot ", agent: "codex" }, { pattern: "^x$", agent: null }] });
+    expect(spawnArgs(DEFAULT_PROFILE, { cols: 80, rows: 24 })).toEqual({ cols: 80, rows: 24 });
   });
 });
