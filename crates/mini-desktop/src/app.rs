@@ -412,7 +412,7 @@ fn run_inner(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnce(R
     // Startup milestones (debug log): window created, host up, shell URL loading, window shown.
     let started = Instant::now();
     let since = |what: &str| tracing::debug!(ms = started.elapsed().as_millis() as u64, "startup: {what}");
-    if !crate::display_available_with(|k| std::env::var(k).ok()) {
+    if !crate::display_available_with(mini_host::os::Os::current(), |k| std::env::var(k).ok()) {
         anyhow::bail!(crate::NO_DISPLAY_MESSAGE);
     }
     // Windows: WebView2 must be installed (checked while the console, if any, can still show the message); then
