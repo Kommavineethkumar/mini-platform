@@ -1,7 +1,7 @@
 // Coding agents in terminal sessions: reading the host's `agent` value, titles and status words, sidebar flags, and when
 // the person is told. Everything here is pure; the host side is another branch, so its values are faked.
 import { describe, expect, it } from "vitest";
-import {
+import { tabAgent,
   AGENTS, DONE_MIN_TURN_MS, KNOWN_AGENT_IDS, NO_WATCH, PATTERNS_MAX, agentSidebarState, agentSummary, agentTooltip, alertBody, parseAgent, patternError,
   readPatterns, statusText, tabStatus, unseenIds, watchAgents, type AgentInfo, type AgentWatch, type WatchedSession,
 } from "../src/agents";
@@ -304,5 +304,25 @@ describe("settings and what a new session is started with", () => {
     expect(spawnArgs(DEFAULT_PROFILE, { cols: 80, rows: 24, shellIntegration: true, agentPatterns: [{ pattern: "^bot ", agent: "codex" }, { pattern: "^x$", agent: null }] }))
       .toEqual({ cols: 80, rows: 24, shellIntegration: true, agentPatterns: [{ pattern: "^bot ", agent: "codex" }, { pattern: "^x$", agent: null }] });
     expect(spawnArgs(DEFAULT_PROFILE, { cols: 80, rows: 24 })).toEqual({ cols: 80, rows: 24 });
+  });
+});
+
+describe("the tab's agent", () => {
+  const pane = (extra: Record<string, unknown>, unseen = false) => ({ agent: agent(extra), unseen });
+  it("is none without an agent", () => {
+    expect(tabAgent([])).toBeNull();
+    expect(tabAgent([{ agent: null, unseen: false }, { agent: undefined, unseen: true }])).toBeNull();
+  });
+  it("carries the status, its accessible name and a tooltip naming what is waited on", () => {
+    expect(tabAgent([pane({ status: "waiting", reason: "permission", tool: "Bash", detail: "rm -rf build" })])).toMatchObject({ status: "waiting", text: "Claude Code is waiting for permission: Bash", tip: "Claude Code is waiting for permission: Bash · rm -rf build" });
+  });
+  it("in a tab with several panes, the agent that most needs the person wins", () => {
+    const of = (...s: [string, boolean?][]) => tabAgent(s.map(([status, unseen]) => pane({ status }, unseen)))?.status;
+    expect(of(["working"], ["waiting"])).toBe("waiting");
+    expect(of(["working"], ["failed"], ["done", true])).toBe("failed");
+    expect(of(["done", true], ["working"])).toBe("working");
+    expect(of(["cancelled"], ["done", true])).toBe("done");
+    expect(of(["done", false], ["cancelled"])).toBe("cancelled");
+    expect(of(["done", false])).toBe("idle");
   });
 });

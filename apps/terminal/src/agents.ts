@@ -110,6 +110,31 @@ export function tabStatus(a: AgentInfo, unseen: boolean): TabAgentStatus {
   return a.status;
 }
 
+const RANK: Record<TabAgentStatus, number> = { waiting: 5, failed: 4, working: 3, done: 2, cancelled: 1, idle: 0 };
+
+export interface TabAgent {
+  agent: AgentInfo;
+  status: TabAgentStatus;
+  /** The status in words: the accessible name of the tab's mark. */
+  text: string;
+  /** The same with what is being waited on, for the tooltip. */
+  tip: string;
+}
+
+/**
+ * The agent a tab shows. A tab can hold several panes, each with its own agent: the one that most needs the person wins
+ * (waiting, then failed, working, finished and not yet looked at, stopped), and the first pane wins a tie.
+ */
+export function tabAgent(panes: readonly { agent: AgentInfo | null | undefined; unseen: boolean }[]): TabAgent | null {
+  let best: TabAgent | null = null;
+  for (const p of panes) {
+    if (!p.agent) continue;
+    const status = tabStatus(p.agent, p.unseen);
+    if (!best || RANK[status] > RANK[best.status]) best = { agent: p.agent, status, text: statusText(p.agent), tip: agentTooltip(p.agent) };
+  }
+  return best;
+}
+
 /** The sidebar row's flags, the way the Agent app sets them for a chat: no badge, `unread` for "needs you". */
 export function agentSidebarState(a: AgentInfo, unseen: boolean): { agent: true; loading?: true; unread?: true } {
   return { agent: true, ...(a.status === "working" ? { loading: true as const } : {}), ...(a.status === "waiting" || unseen ? { unread: true as const } : {}) };
