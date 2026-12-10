@@ -244,13 +244,15 @@ export function fakePortal() {
           res.rejected.push({ i, code: "room_changed" });
           return;
         }
-        if (op.op === "restore") op = { ...op, op: op.restoreOp };
+        const replay = op.op === "restore";
+        if (replay && (op.ifSeq == null || "base" in op)) { res.rejected.push({ i, code: "invalid" }); return; }
+        if (replay) op = { ...op, op: op.restoreOp };
         const rej = p.reject?.(op);
         if (rej) { res.rejected.push({ i, ...rej }); return; }
-        // `ifSeq` as the portal checks it: the live row's seq, 0 for none (a tombstone counts as none). An op with a
-        // `base` the portal would merge instead: this fake just takes it.
-        const cur = op.op === "arr" ? undefined : p.entries[op.id];
-        if (op.op !== "arr" && op.ifSeq !== undefined && !("base" in op) && op.ifSeq !== (cur && !cur.tomb ? cur.seq : 0)) { res.rejected.push({ i, code: "conflict", current: cur }); return; }
+        // A replay compares tombstones and arrangements too. Ordinary writes compare only live entries.
+        const cur = op.op === "arr" ? p.arrangement[op.key] : p.entries[op.id];
+        const seqAtRead = cur && (replay || !cur.tomb) ? cur.seq : 0;
+        if ((replay || op.op !== "arr") && op.ifSeq !== undefined && !("base" in op) && op.ifSeq !== seqAtRead) { res.rejected.push({ i, code: "conflict", current: cur }); return; }
         const seq = ++p.head, at = ++p.clock;
         if (op.op === "arr") p.arrangement[op.key] = op.value === null ? { tomb: true, seq, by: "usr_me", at } : { value: op.value, seq, by: "usr_me", at };
         else p.entries[op.id] = op.op === "set" ? { value: op.value, seq, by: "usr_me", at } : { tomb: true, seq, by: "usr_me", at };

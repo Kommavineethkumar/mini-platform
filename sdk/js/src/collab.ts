@@ -202,9 +202,9 @@ export function retainSent(list: SentWrite[], add: SentWrite[], now: number, win
 
 /**
  * The kept writes a restored portal no longer holds, as ops to send again with their own ids. A row whose `at` is the
- * write's or later holds it (or something written over it since, which wins as it would have). Sets and deletes go
- * out compare-and-set against the restored row, so a write that lands in between comes back as a conflict, never
- * overwritten. Arrangement ops have no compare-and-set in the API and go out plain.
+ * write's or later holds it (or something written over it since, which wins as it would have). Replay checks the exact
+ * revision of the restored entry or arrangement. A tombstone has a revision too, so a fresh deletion after this read
+ * cannot be mistaken for the absence of a row in the backup.
  */
 export function missingWrites(sent: SentWrite[], doc: Record<string, unknown>): WireOp[] {
   const rows = (m: unknown): Record<string, unknown> => (isRecord(m) ? m : {});
@@ -215,10 +215,10 @@ export function missingWrites(sent: SentWrite[], doc: Record<string, unknown>): 
     const cur = isRecord(raw) && num(raw.seq) ? raw : null;
     // No `at` (an older portal): cannot tell whose the row is, so leave it alone.
     if (cur && (!num(cur.at) || cur.at >= at)) continue;
-    if (op.op === "arr") { out.push({ op: "arr", key: op.key, value: op.value }); continue; }
-    const live = cur && cur.tomb !== true ? (cur.seq as number) : 0;
-    if (op.op === "del") { if (live) out.push({ op: "del", id: op.id, ifSeq: live }); continue; }
-    out.push({ op: "set", id: op.id, value: op.value, ifSeq: live });
+    const ifSeq = cur ? (cur.seq as number) : 0;
+    if (op.op === "arr") { out.push({ op: "arr", key: op.key, value: op.value, ifSeq }); continue; }
+    if (op.op === "del") { if (cur && cur.tomb !== true) out.push({ op: "del", id: op.id, ifSeq }); continue; }
+    out.push({ op: "set", id: op.id, value: op.value, ifSeq });
   }
   return out;
 }
@@ -813,7 +813,7 @@ export function teamDriver(host: CollabHost, ctx: CollabDriverContext): CollabDr
     const changes = ops.map((o) => (o.op === "arr" ? { op: o.op, key: o.key, value: o.value } : o.op === "set" ? { op: o.op, id: o.id, value: o.value, ...("base" in o ? { base: o.base } : {}), ...(o.ifSeq !== undefined ? { ifSeq: o.ifSeq } : {}) } : { op: o.op, id: o.id, ...(o.ifSeq !== undefined ? { ifSeq: o.ifSeq } : {}) }));
     // Older portals reject unknown op tags. An ignored optional field on an ordinary set would be unsafe.
     const body = { session, ops: changes.map((o, i) => {
-      if (replayGeneration !== undefined) return { ...o, op: "restore", restoreOp: o.op, roomGeneration: replayGeneration };
+      if (replayGeneration !== undefined) return { ...o, op: "restore", restoreOp: o.op, roomGeneration: replayGeneration, ifSeq: ops[i].ifSeq };
       const expected = drafts ? drafts[i].stored.roomGeneration : pinned.get(ops[i]) ?? roomGeneration;
       return { ...o, roomGeneration: expected ?? initialGeneration };
     }) };

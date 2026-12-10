@@ -47,7 +47,7 @@ describe("missingWrites", () => {
       { op: "set", id: "lost", value: { title: "mine" }, ifSeq: 3 },
       { op: "set", id: "gone", value: { title: "mine" }, ifSeq: 0 },
       { op: "del", id: "deleted", ifSeq: 4 },
-      { op: "arr", key: "order", value: ["lost"] },
+      { op: "arr", key: "order", value: ["lost"], ifSeq: 6 },
     ]);
   });
 });
@@ -710,6 +710,68 @@ describe("the unfinished re-send mark and refused re-sends", () => {
     expect(portal.entries).toEqual({});
     expect(portal.opsPosted()).toHaveLength(posted);
     third.close();
+  });
+
+  it("preserves a concurrent deletion and rearrangement between the restored GET and the replay", async () => {
+    const portal = fakePortal();
+    let race = false;
+    const h = fakeCollabHost(teamScope("member"), {
+      request: async (method, path, body) => {
+        if (race && method === "POST" && path.includes("/ops")) {
+          race = false;
+          await portal.request(method, path, { ops: [
+            { op: "set", id: "card", value: { title: "other" } },
+            { op: "del", id: "card" },
+            { op: "arr", key: "order", value: ["other"] },
+          ] });
+        }
+        return portal.request(method, path, body);
+      },
+    });
+    const room = await createCollabRoom<Card, string[]>(h.host, "board", { presenceMs: 0 });
+    await room.arrange({ order: ["first"] });
+    const backup = portal.backup();
+    await room.update("card", { title: "mine" });
+    await room.arrange({ order: ["card"] });
+    await settle();
+    portal.restore(backup);
+    race = true;
+    h.hostEmit("portal.resync", { orgId: "org_1", restored: true });
+    await vi.waitFor(() => expect(portal.opsPosted().at(-1)?.op).toBe("restore"));
+    expect(portal.entries.card.tomb).toBe(true);
+    expect(portal.arrangement.order.value).toEqual(["other"]);
+    await vi.waitFor(() => expect(room.unsent()).toHaveLength(2));
+    await settle();
+    room.close();
+
+    const again = await createCollabRoom<Card, string[]>(h.host, "board", { presenceMs: 0 });
+    expect(again.unsent()).toEqual([
+      expect.objectContaining({ id: "card", value: { title: "mine" }, code: "conflict" }),
+      expect.objectContaining({ id: "order", value: ["card"], code: "conflict" }),
+    ]);
+    again.close();
+  });
+
+  it("can still recover writes over the exact tombstones that were in the backup", async () => {
+    const portal = fakePortal();
+    const h = fakeCollabHost(teamScope("member"), { request: portal.request });
+    const room = await createCollabRoom<Card, string[]>(h.host, "board", { presenceMs: 0 });
+    await room.remove("card");
+    await room.arrange({ order: null });
+    const backup = portal.backup();
+    await room.update("card", { title: "mine" });
+    await room.arrange({ order: ["card"] });
+    await settle();
+    portal.restore(backup);
+    h.hostEmit("portal.resync", { orgId: "org_1", restored: true });
+    await vi.waitFor(() => expect(portal.arrangement.order.value).toEqual(["card"]));
+    expect(portal.entries.card.value).toEqual({ title: "mine" });
+    expect(portal.opsPosted().slice(-2)).toMatchObject([
+      { op: "restore", restoreOp: "set", ifSeq: backup.entries.card.seq },
+      { op: "restore", restoreOp: "arr", ifSeq: backup.arrangement.order.seq },
+    ]);
+    expect(room.unsent()).toEqual([]);
+    room.close();
   });
 
   it("checks the room generation again at apply time if a manager deletes and replaces it after GET", async () => {

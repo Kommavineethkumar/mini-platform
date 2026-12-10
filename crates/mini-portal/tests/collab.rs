@@ -295,7 +295,7 @@ fn restore_ops_are_fenced_by_the_room_generation_even_when_the_backup_was_empty(
     assert_ne!(fresh["roomGeneration"], current);
     let b = p.ok(ops(&p, &r, &c.rahul, json!([
         {"op": "restore", "restoreOp": "del", "id": "new", "ifSeq": 1, "roomGeneration": current},
-        {"op": "restore", "restoreOp": "arr", "key": "order", "value": ["old"], "roomGeneration": current},
+        {"op": "restore", "restoreOp": "arr", "key": "order", "value": ["old"], "ifSeq": 0, "roomGeneration": current},
         {"op": "restore", "restoreOp": "set", "id": "old", "value": 1, "ifSeq": 0},
         {"op": "restore", "restoreOp": "set", "id": "new", "value": 4, "ifSeq": 0, "roomGeneration": fresh["roomGeneration"]},
         {"op": "set", "id": "stale", "value": "offline", "roomGeneration": current},
@@ -312,6 +312,40 @@ fn restore_ops_are_fenced_by_the_room_generation_even_when_the_backup_was_empty(
     assert_eq!(doc["head"], 1);
     assert_eq!(doc["entries"]["new"]["value"], 3);
     assert_eq!(doc["arrangement"], json!({}));
+}
+
+#[test]
+fn restore_checks_the_exact_revision_even_for_tombstones_and_arrangements() {
+    let p = start();
+    let c = crew(&p);
+    let r = room(&c, "replay-race");
+    let snapshot = p.ok(ops(&p, &r, &c.rahul, json!([{"op": "arr", "key": "order", "value": ["first"]}])));
+    let generation = &snapshot["roomGeneration"];
+    // Another member creates and deletes a card, then arranges the room after the recovering client read it.
+    p.ok(ops(&p, &r, &c.priya, json!([
+        {"op": "set", "id": "card", "value": 1},
+        {"op": "del", "id": "card"},
+        {"op": "arr", "key": "order", "value": ["other"]},
+    ])));
+    let stale = p.ok(ops(&p, &r, &c.rahul, json!([
+        {"op": "restore", "restoreOp": "set", "id": "card", "value": 2, "ifSeq": 0, "roomGeneration": generation},
+        {"op": "restore", "restoreOp": "arr", "key": "order", "value": ["card"], "ifSeq": 1, "roomGeneration": generation},
+        {"op": "restore", "restoreOp": "arr", "key": "order", "value": null, "roomGeneration": generation},
+    ])));
+    assert_eq!(stale["applied"], json!([]));
+    assert_eq!(stale["head"], 4);
+    assert_eq!(stale["rejected"][0]["code"], "conflict");
+    assert_eq!(stale["rejected"][0]["current"]["tomb"], true);
+    assert_eq!(stale["rejected"][1]["code"], "conflict");
+    assert_eq!(stale["rejected"][1]["current"]["value"], json!(["other"]));
+    assert_eq!(stale["rejected"][2]["code"], "invalid");
+
+    // A backup containing these exact revisions still allows later writes to be recovered.
+    let matched = p.ok(ops(&p, &r, &c.rahul, json!([
+        {"op": "restore", "restoreOp": "set", "id": "card", "value": 2, "ifSeq": 3, "roomGeneration": generation},
+        {"op": "restore", "restoreOp": "arr", "key": "order", "value": ["card"], "ifSeq": 4, "roomGeneration": generation},
+    ])));
+    assert_eq!(receipts(&matched["applied"]), json!([{"i": 0, "seq": 5}, {"i": 1, "seq": 6}]));
 }
 
 #[test]

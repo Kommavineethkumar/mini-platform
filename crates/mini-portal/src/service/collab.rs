@@ -300,7 +300,7 @@ pub fn load(tx: &mut dyn Tx, user: &User, p: &RoomPath, since: Option<i64>) -> M
 enum Op {
     Set { id: String, value: Value, if_seq: Option<Value>, base: Option<Value> },
     Del { id: String, if_seq: Option<Value> },
-    Arr { key: String, value: Value },
+    Arr { key: String, value: Value, if_seq: Option<Value> },
 }
 
 fn parse_op(v: &Value) -> Option<Op> {
@@ -310,7 +310,7 @@ fn parse_op(v: &Value) -> Option<Op> {
     let tag = v.get("op")?.as_str()?;
     let kind = if tag == "restore" {
         let original = v.get("restoreOp")?.as_str()?;
-        if original != "arr" && (if_seq.is_none() || v.get("base").is_some()) {
+        if if_seq.is_none() || v.get("base").is_some() {
             return None;
         }
         original
@@ -320,7 +320,11 @@ fn parse_op(v: &Value) -> Option<Op> {
     match kind {
         "set" => Some(Op::Set { id: text("id")?, value: v.get("value")?.clone(), if_seq, base:v.get("base").cloned() }),
         "del" => Some(Op::Del { id: text("id")?, if_seq }),
-        "arr" => Some(Op::Arr { key: text("key")?, value: v.get("value").cloned().unwrap_or(Value::Null) }),
+        "arr" => Some(Op::Arr {
+            key: text("key")?,
+            value: v.get("value").cloned().unwrap_or(Value::Null),
+            if_seq: if tag == "restore" { if_seq } else { None },
+        }),
         _ => None,
     }
 }
@@ -380,16 +384,19 @@ fn send_inner(tx: &mut dyn Tx, user: &User, p: &RoomPath, input: OpsIn, closing_
         let (ns, key, mut value, tomb, if_seq, base) = match op {
             Op::Set { id, value, if_seq, base } => ("e", id, value, false, if_seq, base),
             Op::Del { id, if_seq } => ("e", id, Value::Null, true, if_seq, None),
-            Op::Arr { key, value } => {
+            Op::Arr { key, value, if_seq } => {
                 let tomb = value.is_null();
-                ("a", key, value, tomb, None, None)
+                ("a", key, value, tomb, if_seq, None)
             }
         };
         let original_value = value.clone();
         let previous = tx.collab_entry(&room.key, ns, &key)?;
         let live = previous.as_ref().filter(|row| !row.tomb);
+        // A restore must see the exact row from GET. A new tombstone is a concurrent deletion, even
+        // if the backup contained no live row. Ordinary creates still treat tombstones as absent.
+        let observed = if raw["op"] == "restore" { previous.as_ref() } else { live };
+        let seq_changed = if_seq.is_some_and(|expected| expected.as_i64() != Some(observed.map_or(0, |row| row.seq)));
         // An edit's base can predate its ifSeq. Check the value the edit actually started from too.
-        let seq_changed = if_seq.is_some_and(|expected| expected.as_i64() != Some(live.map_or(0, |row| row.seq)));
         let base_changed = base.as_ref().is_some_and(|base| live.map(|row| &row.value) != Some(base));
         if seq_changed || base_changed {
             let merged = base.as_ref().zip(live).and_then(|(base, row)| collab_merge::merge(base, &value, &row.value));
