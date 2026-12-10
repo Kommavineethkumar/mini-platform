@@ -247,10 +247,12 @@ pub fn drawn(r: Reflection, increase_contrast: bool) -> Reflection {
 }
 
 /// The glass state, to the shell that sent `config`: `window.__MINI_SHELL__.glass({supported, enabled,
-/// increaseContrast})`. `enabled` is whether glass is on now (never while unsupported); `increaseContrast` is the
-/// system setting, so the shell can strengthen its tints. Sent again when Increase Contrast changes while glass is on.
-pub fn state_script(supported: bool, enabled: bool, increase_contrast: bool) -> String {
-    format!("window.__MINI_SHELL__ && window.__MINI_SHELL__.glass && window.__MINI_SHELL__.glass({{\"supported\":{supported},\"enabled\":{enabled},\"increaseContrast\":{increase_contrast}}})")
+/// increaseContrast, lowPower})`. `enabled` is whether glass is on now (never while unsupported); `increaseContrast`
+/// is the system setting, so the shell can strengthen its tints; `lowPower` is macOS Low Power Mode, under which the
+/// window is solid and the shell paints to match. Sent again when Increase Contrast changes while glass is on, and to
+/// every shell when a display option or Low Power Mode changes.
+pub fn state_script(supported: bool, enabled: bool, increase_contrast: bool, low_power: bool) -> String {
+    format!("window.__MINI_SHELL__ && window.__MINI_SHELL__.glass && window.__MINI_SHELL__.glass({{\"supported\":{supported},\"enabled\":{enabled},\"increaseContrast\":{increase_contrast},\"lowPower\":{low_power}}})")
 }
 
 /// Can this Mac show native glass? macOS 26 (`NSGlassEffectView` exists) with Reduce Transparency off.
@@ -935,7 +937,8 @@ mod tests {
 
     #[test]
     fn the_state_script_calls_the_shell() {
-        assert_eq!(state_script(true, false, true), r#"window.__MINI_SHELL__ && window.__MINI_SHELL__.glass && window.__MINI_SHELL__.glass({"supported":true,"enabled":false,"increaseContrast":true})"#);
+        assert_eq!(state_script(true, false, true, false), r#"window.__MINI_SHELL__ && window.__MINI_SHELL__.glass && window.__MINI_SHELL__.glass({"supported":true,"enabled":false,"increaseContrast":true,"lowPower":false})"#);
+        assert!(state_script(false, false, false, true).ends_with(r#""lowPower":true})"#));
     }
 
     #[cfg(not(target_os = "macos"))]

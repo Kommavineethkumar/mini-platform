@@ -9,7 +9,8 @@
 // answer), Reduce transparency (glass.ts `transparencyReduced`), the Windows version where the web view tells it
 // (`navigator.userAgentData`, Chromium: platform version 13 and up is Windows 11), and the battery where the web view
 // tells it (`navigator.getBattery`, Chromium; not on a Mac). Battery saver is read as running on battery at 20% or less,
-// which is when Windows turns its own battery saver on by default.
+// which is when Windows turns its own battery saver on by default. On a Mac the desktop says when Low Power Mode is on
+// (the glass state, glassBridge.ts): the window is solid then, and that counts as battery saver too.
 import { computed, signal } from "@preact/signals";
 import { batterySaver, glassSupported, reduceTransparency, transparencyReduced } from "./glass";
 
@@ -29,6 +30,8 @@ export interface GlassMachine {
   /** Mini's own Reduce transparency (Settings › Appearance). */
   miniReduce: boolean;
   batterySaver: boolean;
+  /** macOS Low Power Mode, as the desktop reports it. */
+  lowPower: boolean;
 }
 
 export interface GlassOnMachine {
@@ -37,7 +40,7 @@ export interface GlassOnMachine {
   /** One plain sentence: what this machine gets. */
   label: string;
   /** Why it is a tinted solid when this machine could draw more, or null. */
-  reason: "reduce-system" | "reduce-mini" | "battery" | null;
+  reason: "reduce-system" | "reduce-mini" | "low-power" | "battery" | null;
 }
 
 const machineName = (p: GlassPlatform) => (p === "macos" ? "this Mac" : p === "windows" ? "this PC" : p === "linux" ? "Linux" : "a browser");
@@ -49,6 +52,7 @@ export function glassOnMachine(m: GlassMachine): GlassOnMachine {
     const name = machineName(m.platform);
     if (m.systemReduce) return { material: "tinted", label: `Reduce transparency is on in your system settings, so ${name} gets a tinted solid.`, reason: "reduce-system" };
     if (m.miniReduce) return { material: "tinted", label: `Reduce transparency is on in Mini, so ${name} gets a tinted solid.`, reason: "reduce-mini" };
+    if (m.lowPower) return { material: "tinted", label: `Low Power Mode is on, so ${name} gets a tinted solid until you turn it off.`, reason: "low-power" };
     if (m.batterySaver) return { material: "tinted", label: "Your battery is low, so glass is a tinted solid until you plug in.", reason: "battery" };
   }
   if (m.platform === "windows" && could === "tinted") {
@@ -103,6 +107,18 @@ export function saverFromBattery(b: { charging?: unknown; level?: unknown } | nu
 }
 
 const windowsVersion = signal<11 | 10 | null>(null);
+/** macOS Low Power Mode, as the desktop last reported it. */
+export const lowPowerMode = signal(false);
+/** The battery as the web view last read it: on battery at 20% or less. */
+let batteryLow = false;
+/** Battery saver is either source saying so: the desktop's Low Power Mode, or the web view's battery reading. */
+const publishSaver = () => { batterySaver.value = lowPowerMode.peek() || batteryLow; };
+
+/** The desktop said whether Low Power Mode is on (glassBridge.ts, with the glass state). */
+export function setLowPowerMode(on: boolean): void {
+  lowPowerMode.value = on;
+  publishSaver();
+}
 /** `window.__MINI__` as it was when this module loaded (it is frozen, set before the shell's scripts run). */
 const host = signal<MiniGlobal | undefined>(mini());
 
@@ -111,7 +127,7 @@ export const glassHere = computed<GlassOnMachine>(() => {
   const g = host.value;
   return glassOnMachine({
     platform: platformOf(g), nativeGlass: glassSupported.value, vibrant: g?.vibrant === true, windows: windowsVersion.value,
-    systemReduce: reduceTransparency.value, miniReduce: transparencyReduced.value && !reduceTransparency.value, batterySaver: batterySaver.value,
+    systemReduce: reduceTransparency.value, miniReduce: transparencyReduced.value && !reduceTransparency.value, batterySaver: batterySaver.value, lowPower: lowPowerMode.value,
   });
 });
 
@@ -129,7 +145,7 @@ export function probeGlassMachine(): void {
   }
   if (typeof nav.getBattery === "function") {
     nav.getBattery().then((b) => {
-      const read = () => { batterySaver.value = saverFromBattery(b); };
+      const read = () => { batteryLow = saverFromBattery(b); publishSaver(); };
       read();
       b.addEventListener("chargingchange", read);
       b.addEventListener("levelchange", read);
@@ -138,4 +154,4 @@ export function probeGlassMachine(): void {
 }
 
 /** Test hook. */
-export function resetGlassMachineForTest(): void { probed = false; host.value = mini(); windowsVersion.value = null; batterySaver.value = false; }
+export function resetGlassMachineForTest(): void { probed = false; host.value = mini(); windowsVersion.value = null; lowPowerMode.value = false; batteryLow = false; batterySaver.value = false; }

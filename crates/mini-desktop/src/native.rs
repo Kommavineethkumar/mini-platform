@@ -1952,18 +1952,20 @@ impl Native {
         }
     }
 
-    /// The system's Reduce Transparency or Increase Contrast changed: every window, key or not, takes it up. Native
-    /// Liquid Glass that the machine can no longer draw is taken down and its shell told, so it falls back to Classic.
+    /// The system's Reduce Transparency, Increase Contrast or Low Power Mode changed: every window, key or not, takes
+    /// it up. Native Liquid Glass that the machine can no longer draw, or should not while saving power, is taken down
+    /// and its shell told, so it falls back to Classic.
     pub fn display_options_changed(&mut self) {
         let ids: Vec<String> = self.windows.keys().cloned().collect();
         for id in ids {
             #[cfg(target_os = "macos")]
             if let Some(w) = self.windows.get_mut(&id) {
-                if w.glass.is_some() && !crate::glass::supported() {
+                let low_power = crate::engine_warmup::low_power_mode();
+                if w.glass.is_some() && (low_power || !crate::glass::supported()) {
                     w.glass = None;
                 }
                 // Every shell hears the new state, glass or not: support may have come back, and contrast may differ.
-                let script = crate::glass::state_script(crate::glass::supported(), w.glass.is_some(), crate::glass::increase_contrast());
+                let script = crate::glass::state_script(crate::glass::supported(), w.glass.is_some(), crate::glass::increase_contrast(), low_power);
                 let _ = w.main.evaluate_script(&script);
             }
             self.apply_forced_glass(&id);
@@ -2004,7 +2006,9 @@ impl Native {
             GlassIpc::Config { enabled, wallpaper, reflection } => {
                 // Reduce transparency "Off" keeps asking for glass under the system's Reduce Transparency, which
                 // native glass cannot be drawn under: the window stays Classic, with the forced blur behind it.
-                if !enabled || !crate::glass::supported() {
+                // Low Power Mode keeps the window solid: a shell that has not heard of it yet may still ask for glass.
+                let low_power = crate::engine_warmup::low_power_mode();
+                if !enabled || low_power || !crate::glass::supported() {
                     w.glass = None;
                 } else if w.glass.is_none() {
                     w.glass = crate::glass::GlassLayer::install(&w.main.webview());
@@ -2015,7 +2019,7 @@ impl Native {
                     g.set_contrast(contrast);
                     g.set_reflection(reflection);
                 }
-                let _ = w.main.evaluate_script(&state_script(crate::glass::supported(), w.glass.is_some(), contrast));
+                let _ = w.main.evaluate_script(&state_script(crate::glass::supported(), w.glass.is_some(), contrast, low_power));
                 // Taking glass down shows the vibrancy view again; forced glass decides afresh whether it stays shown.
                 self.apply_forced_glass(id);
             }
@@ -2032,7 +2036,7 @@ impl Native {
         }
         #[cfg(not(target_os = "macos"))]
         if let GlassIpc::Config { .. } = msg {
-            let _ = w.main.evaluate_script(&state_script(false, false, false));
+            let _ = w.main.evaluate_script(&state_script(false, false, false, false));
         }
     }
 
@@ -2050,7 +2054,7 @@ impl Native {
             g.set_active(key);
             let contrast = crate::glass::increase_contrast();
             if key && g.set_contrast(contrast) {
-                let _ = w.main.evaluate_script(&crate::glass::state_script(crate::glass::supported(), true, contrast));
+                let _ = w.main.evaluate_script(&crate::glass::state_script(crate::glass::supported(), true, contrast, crate::engine_warmup::low_power_mode()));
             }
         }
         #[cfg(not(target_os = "macos"))]
