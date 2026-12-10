@@ -24,7 +24,7 @@ describe("file notes", () => {
     const c = conv();
     noteFileChange(c, "back", Array.from({ length: 15 }, (_, i) => `f${i}.ts`));
     noteFileChange(c, "again", ["f0.ts"]);
-    const note = takeFileNotes(c)!;
+    const note = takeFileNotes(c) ?? "";
     expect(note).toContain("f11.ts and 3 more.");
     expect(note.indexOf("put back")).toBeLessThan(note.indexOf("written again as you left them: f0.ts"));
   });
@@ -38,8 +38,8 @@ describe("file notes", () => {
     const sent = second.conversation.history.filter((m) => m.role === "user").map(textOf);
     expect(sent[1]).toMatch(/^\[Mini: .*src\/a\.ts.*\]\n\ntwo$/s);
     expect(second.conversation.items.find((i) => i.kind === "user" && i.text === "two")).toBeDefined();
-    expect((await store.getConversation(first.conversation.id))!.fileNotes).toBeUndefined();
+    expect((await store.getConversation(first.conversation.id))?.fileNotes).toBeUndefined();
     const third = await runTurn(p, { text: "three", conversationId: first.conversation.id, options: opts() });
-    expect(textOf(third.conversation.history.filter((m) => m.role === "user")[2]!)).toBe("three");
+    expect(third.conversation.history.filter((m) => m.role === "user").map(textOf)[2]).toBe("three");
   });
 });

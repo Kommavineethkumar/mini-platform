@@ -13,6 +13,11 @@ import { ConfirmHost } from "./kitx";
 import { ReceivedPartnerProposal } from "./sections/ReceivedPartnerProposal";
 import { SessionProvider, type Session } from "./session";
 
+const must = <T,>(value: T | null | undefined): T => {
+  if (value == null) throw new Error("Expected the element to be on the page.");
+  return value;
+};
+
 const { request, store, context, device } = vi.hoisted(() => ({
   request: vi.fn(), store: new Map<string, unknown>(), context: { workspace: "fixture-ui-workspace" },
   device: {} as {
@@ -564,9 +569,9 @@ it("cannot approve a revised partner result from a closed review", async () => {
   await click("Check attached result");
   await click("Open revised artifact");
   await vi.waitFor(() => expect(button("Review revised result approval")?.disabled).toBe(false));
-  const stale = button("Review revised result approval")!;
+  const stale = must(button("Review revised result approval"));
   const writes = () => request.mock.calls.filter(([, , path]) => path.endsWith("/result-version-approve"));
-  await act(() => { button("Close result details")!.click(); stale.click(); });
+  await act(() => { must(button("Close result details")).click(); stale.click(); });
   expect(button("Confirm revised result approval")).toBeUndefined();
   expect(writes()).toHaveLength(0);
   expect(store.size).toBe(0);
@@ -599,8 +604,8 @@ it("cannot approve an original partner result from a closed review", async () =>
   await click("Check attached result");
   await click("Open attached artifact");
   await vi.waitFor(() => expect(button("Review result acceptance")?.disabled).toBe(false));
-  const stale = button("Review result acceptance")!;
-  await act(() => { button("Close result details")!.click(); stale.click(); });
+  const stale = must(button("Review result acceptance"));
+  await act(() => { must(button("Close result details")).click(); stale.click(); });
   expect(button("Confirm result acceptance")).toBeUndefined();
   expect(request.mock.calls.filter(([, , path]) => path.endsWith("/result-accept"))).toHaveLength(0);
   expect(store.size).toBe(0);

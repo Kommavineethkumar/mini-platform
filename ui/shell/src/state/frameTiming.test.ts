@@ -15,7 +15,8 @@ describe("frame open timing", () => {
     t.finish(true);
     t.finish(false);
     expect(frameOpens.value).toHaveLength(1);
-    const o = frameOpens.value[0]!;
+    const o = frameOpens.value[0];
+    if (!o) throw new Error("no frame open was recorded");
     expect(o.app).toBe("notes");
     expect(o.ok).toBe(true);
     expect(o.shownToReadyMs).not.toBeNull();
@@ -25,18 +26,18 @@ describe("frame open timing", () => {
   it("a frame that never showed has no shown-to-ready time", () => {
     const t = startFrameTimer("notes", "i2", true);
     t.finish(false);
-    expect(frameOpens.value[0]!.ok).toBe(false);
-    expect(frameOpens.value[0]!.shownToReadyMs).toBeNull();
+    expect(frameOpens.value[0]?.ok).toBe(false);
+    expect(frameOpens.value[0]?.shownToReadyMs).toBeNull();
   });
 
   it("a warm frame that is shown after it was ready records 0, not nothing", () => {
     const t = startFrameTimer("notes", "i3", true);
     t.finish(true);
-    expect(frameOpens.value[0]!.shownToReadyMs).toBeNull();
+    expect(frameOpens.value[0]?.shownToReadyMs).toBeNull();
     t.shown();
     t.shown();
     expect(frameOpens.value).toHaveLength(1);
-    expect(frameOpens.value[0]!.shownToReadyMs).toBe(0);
+    expect(frameOpens.value[0]?.shownToReadyMs).toBe(0);
   });
 
   it("keeps only the latest opens and reports JSON", () => {

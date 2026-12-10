@@ -218,8 +218,10 @@ async function checkUrlAction(input: { url?: string; newTab?: boolean; tabId?: s
   // The cursors belong to the tab they were read from; a visit that opened another tab starts from its own empty log.
   const since = before?.tabId === nav.tabId ? before : null;
   let settled = true;
+  const waitFor = AUTOMATION_ACTIONS["browser.wait_for.v1"];
+  if (!waitFor) throw new Error("This build cannot wait for the page to go quiet.");
   try {
-    await AUTOMATION_ACTIONS["browser.wait_for.v1"]!({ ...on, networkIdle: true, timeoutSec: input.timeoutSec ?? 10 });
+    await waitFor({ ...on, networkIdle: true, timeoutSec: input.timeoutSec ?? 10 });
   } catch (e) {
     if ((e as { code?: string }).code !== "timeout") throw e;
     settled = false;

@@ -414,8 +414,8 @@ describe("5 · Versions of a turn, rewind, per-file revert, project instructions
       ? { restored: 0, errors: [], steps: [{ path: "src/a.ts", op: "restore" }], conflicts }
       : { restored: 1, errors: [], conflicts })) as never);
     await show(c);
-    const row = root.querySelector<HTMLElement>(".ag-rewind-row")!;
-    expect(row.querySelector(".ag-receipt")!.textContent).toBe("1 file +1 −1");
+    const row = need(root.querySelector<HTMLElement>(".ag-rewind-row"), "the rewind row");
+    expect(row.querySelector(".ag-receipt")?.textContent).toBe("1 file +1 −1");
     await click(byLabel("Undo this turn's changes to 1 file: Before the edit", row));
     await settle();
     // Arming only checks: nothing is written, and the question names what edited-since files do to the count.
@@ -458,12 +458,12 @@ describe("5 · Versions of a turn, rewind, per-file revert, project instructions
     expect(dry.steps).toMatchObject([{ path: "src/a.ts", op: "skip" }]);
     expect(dry.restored).toBe(0);
     expect(calls.some(([a]) => a === "editor.write.v1")).toBe(false);
-    expect((await c.store.getConversation(c.state.conv!.id))!.fileNotes).toBeUndefined();
+    expect((await c.store.getConversation(need(c.state.conv, "the open chat").id))?.fileNotes).toBeUndefined();
     const forced = await c.restoreCheckpointFiles("cp_1", { force: true });
     expect(forced.errors).toEqual([]);
     expect(forced.restored).toBe(1);
     expect(calls).toContainEqual(["editor.write.v1", { path: "src/a.ts", content: "before" }]);
-    expect((await c.store.getConversation(c.state.conv!.id))!.fileNotes).toEqual([expect.stringContaining("src/a.ts")]);
+    expect((await c.store.getConversation(need(c.state.conv, "the open chat").id))?.fileNotes).toEqual([expect.stringContaining("src/a.ts")]);
     expect((await c.restoreCheckpointFiles("cp_gone")).errors).toEqual(["That checkpoint is no longer kept."]);
   });
 
@@ -711,8 +711,8 @@ it("shows retention rather than search failure when Agent output is gone", async
     .mockResolvedValue("new exact needle");
   const store = { get: <T,>() => read() as Promise<T>, set: vi.fn(async () => {}) };
   const show = (outputRef: string) => act(() => render(<OutputViewer store={store} outputRef={outputRef} title="Retention search" onClose={() => {}} />, root));
-  const sheet = () => byLabel("Full output of Retention search")!;
-  const input = () => byLabel<HTMLInputElement>("Search the full output", sheet())!;
+  const sheet = () => need(byLabel("Full output of Retention search"), "sheet");
+  const input = () => need(byLabel<HTMLInputElement>("Search the full output", sheet()), "input");
   await show("out:fixture:expired");
   await vi.waitFor(() => expect(sheet().querySelector(".out-text")?.textContent).toBe("old held needle"));
   await type(input(), "needle");
@@ -800,16 +800,16 @@ it("keeps the latest search when an earlier output jump finishes late", async ()
 
 it("does not start a retained Load more action after closing full output", async () => {
   const { OutputViewer } = await import("../src/ui/run/OutputViewer");
-  const output = "first output ".padEnd(20_000, "a") + "next page";
+  const output = `${"first output ".padEnd(20_000, "a")}next page`;
   const read = vi.fn(async () => output);
   const store = { get: <T,>() => read() as Promise<T>, set: vi.fn(async () => {}) };
   const show = (outputRef: string) => act(() => render(<OutputViewer store={store} outputRef={outputRef} title="Manual output" onClose={() => {}} />, root));
-  const sheet = () => byLabel("Full output of Manual output")!;
-  const more = () => [...sheet().querySelectorAll("button")].find(b => b.textContent?.includes("Load more"))!;
+  const sheet = () => need(byLabel("Full output of Manual output"), "sheet");
+  const more = () => need([...sheet().querySelectorAll("button")].find(b => b.textContent?.includes("Load more")), "more");
   await show("out:fixture:closed");
   await vi.waitFor(() => expect(more()).toBeTruthy());
   const retained = more();
-  await act(() => { btn("Close", sheet())!.click(); retained.click(); });
+  await act(() => { need(btn("Close", sheet()), "the element").click(); retained.click(); });
   await settle(10);
   expect(read).toHaveBeenCalledTimes(1);
 
@@ -830,11 +830,11 @@ it("stops reading pages for a search jump when full output closes", async () => 
     .mockResolvedValueOnce(output).mockResolvedValueOnce(output).mockReturnValueOnce(pending);
   const store = { get: <T,>() => read() as Promise<T>, set: vi.fn(async () => {}) };
   const show = (ref: string) => act(() => render(<OutputViewer store={store} outputRef={ref} title="Pending jump" onClose={() => {}} />, root));
-  const sheet = () => byLabel("Full output of Pending jump")!;
+  const sheet = () => need(byLabel("Full output of Pending jump"), "sheet");
   try {
     await show("out:fixture:old");
     await vi.waitFor(() => expect(sheet().querySelector(".out-text")?.textContent).toBe(output.slice(0, 20_000)));
-    await type(byLabel<HTMLInputElement>("Search the full output", sheet())!, "target");
+    await type(need(byLabel<HTMLInputElement>("Search the full output", sheet()), "the element"), "target");
     await vi.waitFor(() => expect(sheet().querySelector(".out-match")?.textContent).toContain("target on the next page"));
     await click(sheet().querySelector(".out-match"));
     await vi.waitFor(() => expect(read).toHaveBeenCalledTimes(3));
@@ -859,12 +859,12 @@ it("keeps the latest match selected when an older jump finishes late", async () 
   const read = vi.fn(async () => output).mockResolvedValueOnce(output).mockResolvedValueOnce(output).mockReturnValueOnce(pending);
   const store = { get: <T,>() => read() as Promise<T>, set: vi.fn(async () => {}) };
   await act(() => render(<OutputViewer store={store} outputRef="out:fixture:matches" title="Two matches" onClose={() => {}} />, root));
-  const sheet = () => byLabel("Full output of Two matches")!;
+  const sheet = () => need(byLabel("Full output of Two matches"), "sheet");
   const matches = () => [...sheet().querySelectorAll(".out-match")];
   const focus = () => sheet().querySelector(".out-focus")?.textContent;
   try {
     await vi.waitFor(() => expect(sheet().querySelector(".out-text")?.textContent).toBe(output.slice(0, 20_000)));
-    await type(byLabel<HTMLInputElement>("Search the full output", sheet())!, "target");
+    await type(need(byLabel<HTMLInputElement>("Search the full output", sheet()), "the element"), "target");
     await vi.waitFor(() => expect(matches()).toHaveLength(2));
     await click(matches()[1]);
     await vi.waitFor(() => expect(read).toHaveBeenCalledTimes(3));
@@ -911,7 +911,7 @@ it("keeps saved-output matches and offers an exact retry when a jump cannot load
 
 it("cannot copy the old page after Agent discovers that its saved output is gone", async () => {
   const { OutputViewer } = await import("../src/ui/run/OutputViewer");
-  const fixture = "old first page ".padEnd(20_000, "a") + "old tail";
+  const fixture = `${"old first page ".padEnd(20_000, "a")}old tail`;
   const clipboard = vi.fn(async (_text: string) => {});
   const previous = Object.getOwnPropertyDescriptor(navigator, "clipboard");
   Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: clipboard } });
@@ -922,11 +922,11 @@ it("cannot copy the old page after Agent discovers that its saved output is gone
   const read = vi.fn().mockResolvedValueOnce(fixture).mockResolvedValueOnce(undefined).mockResolvedValueOnce("new output");
   const store = { get: <T,>() => read() as Promise<T>, set: vi.fn(async () => {}) };
   const show = (outputRef: string) => act(() => render(<OutputViewer store={store} outputRef={outputRef} title="Pruned output" onClose={() => {}} />, root));
-  const sheet = () => byLabel("Full output of Pruned output")!;
+  const sheet = () => need(byLabel("Full output of Pruned output"), "sheet");
   const copy = (label: string) => byLabel<HTMLButtonElement>(label, sheet());
   await show("out:fixture:pruned");
   await vi.waitFor(() => expect(copy("Copy what is loaded")?.disabled).toBe(false));
-  const retained = copy("Copy what is loaded")!;
+  const retained = need(copy("Copy what is loaded"), "retained");
   await click([...sheet().querySelectorAll("button")].find(b => b.textContent?.includes("Load more")));
   await vi.waitFor(() => expect(sheet().textContent).toContain("This output is no longer kept."));
   await click(retained);

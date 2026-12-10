@@ -2,6 +2,11 @@
 import { expect, it, vi } from "vitest";
 import { copyText } from "../src/ui/copy";
 
+const must = <T,>(value: T | null | undefined): T => {
+  if (value == null) throw new Error("Expected the element to be on the page.");
+  return value;
+};
+
 it.each(["success", "refused", "throw", "focus moved"] as const)("cleans up the clipboard fallback after %s", async outcome => {
   const clipboard = Object.getOwnPropertyDescriptor(navigator, "clipboard");
   const exec = Object.getOwnPropertyDescriptor(document, "execCommand");
@@ -54,14 +59,14 @@ it("does not copy from Agent full output after its sheet is closed", async () =>
   const onClose = vi.fn();
   const store = { get: async <T,>() => "fixture output" as T, set: vi.fn(async () => {}) };
   const show = (ref: string) => act(() => render(h(OutputViewer, { store, outputRef: ref, title: "Fixture", onClose }), pane));
-  const copy = () => pane.querySelector<HTMLButtonElement>('button[aria-label="Copy output"]')!;
+  const copy = () => must(pane.querySelector<HTMLButtonElement>('button[aria-label="Copy output"]'));
   try {
     await show("out:fixture:old");
     await vi.waitFor(() => expect(copy()?.disabled).toBe(false));
     await act(() => { copy().click(); });
     expect(write).toHaveBeenCalledExactlyOnceWith("fixture output");
     await act(async () => {
-      Array.from(pane.querySelectorAll("button")).find(b => b.textContent === "Close")!.click();
+      must(Array.from(pane.querySelectorAll("button")).find(b => b.textContent === "Close")).click();
       copy().click();
       deny(new Error("fixture clipboard denied"));
       await held.catch(() => {});

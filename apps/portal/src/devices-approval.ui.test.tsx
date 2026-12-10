@@ -6,6 +6,11 @@ import { ConfirmHost, ToastHost } from "./kitx";
 import { setAccount } from "./portal";
 import { Devices } from "./sections/Devices";
 
+const must = <T,>(value: T | null | undefined): T => {
+  if (value == null) throw new Error("Expected the element to be on the page.");
+  return value;
+};
+
 const { request, refreshBadges, scope } = vi.hoisted(() => ({ request: vi.fn(), refreshBadges: vi.fn(async () => {}), scope: { account: "fixture", org: "org", user: "admin" } }));
 vi.mock("./session", () => ({ useSession: () => ({
   account: scope.account, me: { user: { id: scope.user } }, org: { id: scope.org, name: "Fixture Portal" }, role: "admin", refreshBadges, nameOf: () => "Teammate",
@@ -56,7 +61,7 @@ it("drops a confirmed revocation when the Portal scope changes before it sends",
   request.mockImplementation(async (_account, method) => method === "GET" ? { devices: [row] } : {});
   const show = () => render(<><Devices /><ConfirmHost /></>, root);
   const button = (label: string) => [...document.body.querySelectorAll<HTMLButtonElement>("button")].find(b => b.textContent?.trim() === label);
-  const click = (label: string) => act(() => button(label)!.click());
+  const click = (label: string) => act(() => must(button(label)).click());
   const posts = () => request.mock.calls.filter(([, method]) => method === "POST");
   setAccount("fixture");
   try {
@@ -66,7 +71,7 @@ it("drops a confirmed revocation when the Portal scope changes before it sends",
     const old = await vi.waitFor(() => {
       const confirm = button("Revoke device");
       expect(confirm).toBeTruthy();
-      return confirm!;
+      return must(confirm);
     });
     await act(async () => {
       old.click();

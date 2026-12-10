@@ -198,9 +198,9 @@ try {
   const script = /HELPER_SCRIPT = `([\s\S]*?)`\.trim\(\)/.exec(readFileSync(join(here, "hello-panel/src/helperScript.ts"), "utf8"))?.[1]?.trim();
   check(Boolean(script), "hello-panel: the helper script can be read from the example");
   const panelTok = (await api("POST", "/api/v1/apps/dev.acme.hello-panel/token", {})).json?.token;
-  let svc = await api("POST", "/api/v1/cap/host.service/start", { id: "hello", command: "node", args: ["-e", script, "${port}"], readyTimeoutMs: 10000 }, panelTok);
+  let svc = await api("POST", "/api/v1/cap/host.service/start", { id: "hello", command: "node", args: ["-e", script, `\${port}`], readyTimeoutMs: 10000 }, panelTok);
   const proxy = svc.json?.service?.proxy;
-  check(svc.status === 200 && typeof svc.json?.service?.port === "number" && proxy === "/api/v1/service/dev.acme.hello-panel/hello", "hello-panel: host.service start takes -e args, fills ${port} and returns the proxy path", svc.text);
+  check(svc.status === 200 && typeof svc.json?.service?.port === "number" && proxy === "/api/v1/service/dev.acme.hello-panel/hello", "hello-panel: host.service start takes -e args, fills the port placeholder and returns the proxy path", svc.text);
   if (proxy) {
     const asked = await api("GET", proxy, undefined, panelTok);
     check(asked.status === 200 && asked.json?.greeting === "Hello from a helper program", "hello-panel: the proxy returns the helper's JSON", asked.text);

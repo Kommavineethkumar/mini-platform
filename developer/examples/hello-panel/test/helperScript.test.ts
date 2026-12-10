@@ -13,7 +13,7 @@ describe("the helper program", () => {
   it("listens on the port it is given, on loopback, and answers with JSON", async () => {
     const port = await freePort();
     // The same expansion the host does for `${port}`.
-    const args = (HELPER_OPTIONS.args ?? []).map((a) => a.replace("${port}", String(port)));
+    const args = (HELPER_OPTIONS.args ?? []).map((a) => a.replace(`\${port}`, String(port)));
     const child = spawn(process.execPath, args, { stdio: "ignore" });
     try {
       let body: Hello | null = null;

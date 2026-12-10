@@ -6,6 +6,11 @@ import { render } from "preact";
 import { act } from "preact/test-utils";
 import type { Download } from "../core/downloads";
 
+const must = <T,>(value: T | null | undefined): T => {
+  if (value == null) throw new Error("Expected the element to be on the page.");
+  return value;
+};
+
 const storage = new Map<string, unknown>();
 const cap = vi.fn(async () => ({}));
 vi.mock("../mini", () => ({
@@ -49,7 +54,7 @@ it("keeps downloading when cancellation is refused and allows one deliberate ret
   const cancel = vi.spyOn(wv, "cancelDownload").mockReturnValueOnce(pending).mockResolvedValueOnce({ ok: true });
   live.noteDownload({ downloadId: "active", state: "started", suggestedFilename: "in-progress.pdf" }, { wvId: "cr", private: true });
   await act(async () => { render(<DownloadsPopover x={0} y={0} onClose={() => {}} />, root); });
-  const control = (text: string) => [...document.body.querySelectorAll<HTMLButtonElement>("button")].find(b => b.textContent === text)!;
+  const control = (text: string) => must([...document.body.querySelectorAll<HTMLButtonElement>("button")].find(b => b.textContent === text));
   const button = control("Cancel");
   await act(() => { button.click(); button.click(); });
   expect(cancel).toHaveBeenCalledExactlyOnceWith("cr", "active");
@@ -89,7 +94,7 @@ it("opens a downloaded PDF once while Reader is responding", async () => {
   send.mockClear();
   const pdf = live.noteDownload({ downloadId: "report", state: "completed", path: "/fixture/report.pdf" }, { private: true });
   await act(async () => { render(<DownloadsPopover x={0} y={0} onClose={() => {}} />, root); });
-  const button = (label: string) => [...document.body.querySelectorAll<HTMLButtonElement>("button")].find(b => b.textContent === label)!;
+  const button = (label: string) => must([...document.body.querySelectorAll<HTMLButtonElement>("button")].find(b => b.textContent === label));
   const open = button("Open in Reader");
   try {
     await act(() => { open.click(); open.click(); void live.openDownloadInReader(pdf); });
@@ -106,7 +111,7 @@ it("does not open a cleared download from an old Reader button", async () => {
   send.mockClear();
   live.noteDownload({ downloadId: "old", state: "completed", path: "/fixture/old.pdf" }, { private: true });
   await act(async () => { render(<DownloadsPopover x={0} y={0} onClose={() => {}} />, root); });
-  const control = (label: string) => [...document.body.querySelectorAll<HTMLButtonElement>("button")].find(b => b.textContent?.trim() === label)!;
+  const control = (label: string) => must([...document.body.querySelectorAll<HTMLButtonElement>("button")].find(b => b.textContent?.trim() === label));
   const retained = control("Open in Reader");
   await act(() => { control("Clear").click(); retained.click(); });
   expect(send).not.toHaveBeenCalled();

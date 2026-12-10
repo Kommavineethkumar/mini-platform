@@ -208,9 +208,9 @@ describe("Replay: rewind to here", () => {
     expect(back!.replayUndo).toBeUndefined();
     expect(document.querySelector(".mini-toasts")!.textContent).toContain("Rewind undone; 1 file written again.");
     // The agent hears of both, with its next message.
-    expect(back!.fileNotes).toHaveLength(2);
-    expect(back!.fileNotes![0]).toContain("src/a.ts");
-    expect(back!.fileNotes![1]).toContain("written again as you left them: src/a.ts");
+    expect(back?.fileNotes).toHaveLength(2);
+    expect(back?.fileNotes?.[0]).toContain("src/a.ts");
+    expect(back?.fileNotes?.[1]).toContain("written again as you left them: src/a.ts");
   });
 
   it("leaves a file changed since alone, and Undo does not overwrite one changed after the rewind", async () => {

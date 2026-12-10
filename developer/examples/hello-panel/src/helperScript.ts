@@ -11,6 +11,6 @@ require("http").createServer((req, res) => {
 `.trim();
 
 /** The host.service options: `${port}` is replaced by the free port the host picked. */
-export const HELPER_OPTIONS: HelperOptions = { id: "hello", command: "node", args: ["-e", HELPER_SCRIPT, "${port}"], readyTimeoutMs: 10000 };
+export const HELPER_OPTIONS: HelperOptions = { id: "hello", command: "node", args: ["-e", HELPER_SCRIPT, `\${port}`], readyTimeoutMs: 10000 };
 
 export interface Hello { greeting: string; pid: number; at: string }

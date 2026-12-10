@@ -113,7 +113,8 @@ export function capabilitySummary(requests: readonly { id: string; reason?: stri
   if (requests.every((r) => reachOf(r.id)?.local)) ruledOut.push("no network");
   if (known && !requests.some(canRunPrograms)) ruledOut.push("no terminal or programs");
   const out = `Uses ${join(titles.map(lowerFirst), 4)}.`;
-  return ruledOut.length ? `${out} ${ruledOut[0]!.charAt(0).toUpperCase()}${ruledOut.join(", ").slice(1)}.` : out;
+  const ruled = ruledOut.join(", ");
+  return ruled ? `${out} ${ruled.charAt(0).toUpperCase()}${ruled.slice(1)}.` : out;
 }
 
 /** Strip a capability request down to its constraint fields (everything except id and reason). */

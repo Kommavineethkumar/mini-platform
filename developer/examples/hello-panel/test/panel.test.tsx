@@ -14,7 +14,7 @@ const settle = async () => { for (let i = 0; i < 6; i++) await act(async () => {
 function mount(starts: Array<() => unknown>) {
   let n = 0;
   const host: HelperHost = {
-    async cap(_c: string, op: string) { if (op === "start") return starts[Math.min(n++, starts.length - 1)]!() as never; return {} as never; },
+    async cap(_c: string, op: string) { if (op === "start") return starts[Math.min(n++, starts.length - 1)]?.() as never; return {} as never; },
     on: (_e: string, _cb: (e: MiniEvent) => void) => () => {},
     hostFetch: async () => new Response(JSON.stringify({ greeting: "Hello from a helper program", pid: 7, at: "2026-01-01T10:00:00Z" })),
     wsUrl: () => "",
@@ -48,7 +48,7 @@ describe("Hello Panel", () => {
     expect(m.el.querySelector('section[aria-label="What the helper printed"] pre')?.textContent).toBe("Error: listen EADDRINUSE");
     const restart = button(m.el, "Restart");
     expect(restart).toBeTruthy();
-    await act(async () => { restart!.click(); });
+    await act(async () => { restart?.click(); });
     await settle();
     expect(m.el.querySelector('[role="alert"]')).toBeNull();
     expect(m.el.textContent).toContain("Hello from a helper program");

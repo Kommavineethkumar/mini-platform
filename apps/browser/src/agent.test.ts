@@ -370,11 +370,12 @@ describe("browser.check_url.v1", () => {
   /** Fake page logs that follow the console and network contract: entries with seq >= since, and `next` is where the log ends. */
   function fakeLogs(seed: { console: Entry[]; network: Entry[] }) {
     const logs = { console: [...seed.console], network: [...seed.network] };
-    const read = (rows: Entry[]) => async (_id: string, a: { since?: number; levels?: string[]; limit?: number } = {}) => {
+    type LogQuery = { since?: number; levels?: string[]; limit?: number };
+    const read = (rows: Entry[]) => async (_id: string, a: LogQuery = {}) => {
       const entries = rows.filter((e) => e.seq >= (a.since ?? 0) && (!a.levels || a.levels.includes(e.level ?? "error"))).slice(0, a.limit ?? 100);
       return { entries, next: (rows[rows.length - 1]?.seq ?? 0) + 1, complete: true };
     };
-    Object.assign(wv, { consoleLog: vi.fn((id: string, a?: any) => read(logs.console)(id, a)), network: vi.fn((id: string, a?: any) => read(logs.network)(id, a)) });
+    Object.assign(wv, { consoleLog: vi.fn((id: string, a?: LogQuery) => read(logs.console)(id, a)), network: vi.fn((id: string, a?: LogQuery) => read(logs.network)(id, a)) });
     return logs;
   }
 

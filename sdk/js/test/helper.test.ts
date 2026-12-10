@@ -3,10 +3,10 @@ import type { MiniEvent } from "@mini/types";
 import { MiniApiError } from "../src/errors";
 import { cleanLogTail, createHelper, describeStartFailure, type HelperHost, type HelperState } from "../src/helper";
 
-const OPTIONS = { id: "dash", command: "node", args: ["server.js", "${port}"] };
+const OPTIONS = { id: "dash", command: "node", args: ["server.js", `\${port}`] };
 const RUNNING = { service: { id: "dash", running: true, port: 4821, proxy: "/api/v1/service/dev.acme.panel/dash", logTail: "" } };
 
-interface Call { capability: string; op: string; args: any }
+interface Call { capability: string; op: string; args: unknown }
 
 function fakeHost(answer: (c: Call) => unknown | Promise<unknown>) {
   const calls: Call[] = [];
@@ -16,16 +16,13 @@ function fakeHost(answer: (c: Call) => unknown | Promise<unknown>) {
     async cap(capability: string, op: string, args?: unknown) {
       const c = { capability, op, args } as Call;
       calls.push(c);
-      return answer(c) as any;
+      return answer(c) as never;
     },
     on(event, cb) {
-      let set = listeners.get(event);
-      if (!set) {
-        set = new Set();
-        listeners.set(event, set);
-      }
+      const set = listeners.get(event) ?? new Set<(e: MiniEvent) => void>();
+      listeners.set(event, set);
       set.add(cb);
-      return () => { set!.delete(cb); };
+      return () => { set.delete(cb); };
     },
     async hostFetch(path) { fetched.push(path); return new Response("ok"); },
     wsUrl: (path, query) => `ws://host${path}?token=t${query?.k ? `&k=${query.k}` : ""}`,
@@ -47,7 +44,7 @@ describe("createHelper", () => {
     await h.start();
     expect(seen).toEqual(["idle", "starting", "ready"]);
     expect(h.state()).toEqual({ phase: "ready", proxy: "/api/v1/service/dev.acme.panel/dash", port: 4821 });
-    expect(f.calls[0]).toEqual({ capability: "host.service", op: "start", args: { id: "dash", command: "node", args: ["server.js", "${port}"], readyTimeoutMs: 30000 } });
+    expect(f.calls[0]).toEqual({ capability: "host.service", op: "start", args: { id: "dash", command: "node", args: ["server.js", `\${port}`], readyTimeoutMs: 30000 } });
   });
 
   it("turns a helper that exits at once into a failed state that carries what it printed", async () => {
@@ -66,7 +63,7 @@ describe("createHelper", () => {
     expect(describeStartFailure("node", new Error("boom"))).toEqual({ message: "node could not be started.", logTail: "" });
   });
 
-  it("fails with a sentence when the helper runs but was started without ${port}", async () => {
+  it(`fails with a sentence when the helper runs but was started without \${port}`, async () => {
     const f = fakeHost(() => ({ service: { id: "dash", running: true, logTail: "hi" } }));
     const h = createHelper(f.host, { id: "dash", command: "node" });
     await h.start();

@@ -5,6 +5,11 @@ import { act } from "preact/test-utils";
 import { PrintDialog, type PrintDialogProps } from "../src/view/PrintDialog";
 import { PRINT_WARN_PAGES } from "../src/view/print";
 
+const must = <T,>(value: T | null | undefined): T => {
+  if (value == null) throw new Error("Expected the element to be on the page.");
+  return value;
+};
+
 const onPrint = vi.fn(), onCancel = vi.fn(), onClose = vi.fn(), onSaveCopy = vi.fn(), onRetry = vi.fn();
 const host = document.createElement("div");
 document.body.append(host);
@@ -315,9 +320,9 @@ describe("PrintDialog: not available and failed", () => {
 
   it("cannot save a copy from the old print fallback after Close", async () => {
     await show({ state: { phase: "unavailable" } });
-    const staleSave = button("Save a copy")!;
+    const staleSave = must(button("Save a copy"));
     await act(() => {
-      button("Close")!.click();
+      must(button("Close")).click();
       staleSave.click();
     });
     expect(onClose).toHaveBeenCalledTimes(1);
@@ -325,7 +330,7 @@ describe("PrintDialog: not available and failed", () => {
     await act(() => render(null, host));
     await show({ state: { phase: "unavailable" } });
     await act(() => {
-      const save = button("Save a copy")!;
+      const save = must(button("Save a copy"));
       save.click();
       save.click();
     });

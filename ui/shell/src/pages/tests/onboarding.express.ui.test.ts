@@ -79,7 +79,7 @@ describe("Welcome and the opening steps", () => {
     const m = mockHost();
     await act(() => { render(h(OnboardingPage, { toast: vi.fn(), navigate: vi.fn(), openApp: vi.fn(), params: {} } as never), root); });
     expect(document.querySelector("[data-onb-primary]")).toBe(button("Quick start"));
-    expect(button(/^Get started/)!.classList.contains("primary")).toBe(false);
+    expect(button(/^Get started/)?.classList.contains("primary")).toBe(false);
     expect(text()).toContain("pick apps, join your organisation, or set up a team portal");
     await act(() => { document.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); });
     await settle(60);

@@ -15,9 +15,10 @@ function stub() {
   const mini = {
     context: { workspace: "test" }, settings: {},
     on(ev: string, cb: (v: unknown) => void) {
-      if (!listeners.has(ev)) listeners.set(ev, new Set());
-      listeners.get(ev)!.add(cb);
-      return () => listeners.get(ev)!.delete(cb);
+      const set = listeners.get(ev) ?? new Set<(v: unknown) => void>();
+      listeners.set(ev, set);
+      set.add(cb);
+      return () => set.delete(cb);
     },
     kv: { get: async (k: string) => data.get(k), set: async (k: string, v: unknown) => void data.set(k, structuredClone(v)), delete: async (k: string) => void data.delete(k) },
     model: { models: async () => [{ id: "fake", provider: "test", default: true }] },
@@ -29,11 +30,11 @@ function stub() {
     notify: { toast: async (o: unknown) => void opened.push(o) },
     invoke: async () => ({ status: "ok", output: {} }),
   };
-  return { mini, toasts, errors, opened, emit: (ev: string, v: unknown) => listeners.get(ev)?.forEach((cb) => cb(v)) };
+  return { mini, toasts, errors, opened, emit: (ev: string, v: unknown) => { for (const cb of listeners.get(ev) ?? []) cb(v); } };
 }
 
 const controllers: Controller[] = [];
-afterEach(() => controllers.splice(0).forEach((c) => c.dispose()));
+afterEach(() => { for (const c of controllers.splice(0)) c.dispose(); });
 
 const run = (o: Partial<Run>) => ({ id: "r1", conversationId: "c1", title: "Book a table", status: "running", startedAt: 0, steps: [], segments: [], ...o }) as unknown as Run;
 
