@@ -641,12 +641,13 @@ export const LABS: readonly Lab[] = [
   // Apps hub: Dashboard that writes itself (apps.html, CRITIQUE row "apps | Dashboard that writes itself"). The shell notices,
   // on this device, which apps you open and when, the rooms you enter, what is on Schedule and the tabs Gravity says you
   // return to (state/dashWrite.ts, dashWriteStore.ts); the Dashboard turns that into ghost widgets with a because line and
-  // Add / Not now, and offers to remove a widget nobody has pressed in weeks (apps/dashboard/src/core/dashWrite.ts). It needs
+  // Add / Not now, and offers to remove a widget nobody has pressed in weeks (apps/dashboard/src/core/dashWrite.ts); each line
+  // behind a suggestion is a switch, and the suggestion is reworked from the lines left on. It needs
   // both sides, so it is a core switch. Nothing is added, removed or moved until the person presses.
   {
     id: "dashwrite",
     name: "Dashboard that writes itself",
-    sentence: "The Dashboard proposes widgets from how you use Mini on this device (the apps you open and when, the rooms you enter, what is on Schedule, the tabs you keep going back to), each as a ghost widget with a line saying why and Why? listing what it noticed. Nothing changes until you press Add, an added widget can be undone, Not now is remembered, and it may offer to remove a widget you have not pressed in weeks. It is all worked out on this device, with no network and no model.",
+    sentence: "The Dashboard proposes widgets from how you use Mini on this device (the apps you open and when, the rooms you enter, what is on Schedule, the tabs you keep going back to), each as a ghost widget with a line saying why and Why? listing what it noticed as switches: switch off anything that should not count and the suggestion is worked out again from the rest, or set aside, until you count everything again. Nothing changes until you press Add, an added widget can be undone, Not now is remembered, and it may offer to remove a widget you have not pressed in weeks. It is all worked out on this device, with no network and no model.",
     where: "Dashboard, the \"Written for you\" row above your widgets",
     switch: { kind: "core", key: "labs.dashwrite" },
   },

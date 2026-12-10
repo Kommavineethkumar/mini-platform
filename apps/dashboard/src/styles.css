@@ -409,6 +409,20 @@ button.li-main:hover { background: var(--hover); }
 .dw-why-n { margin: 0; color: var(--muted); font-size: var(--fs-meta); }
 .dw-actions { display: flex; flex-wrap: wrap; gap: var(--sp-15); margin-top: auto; }
 .dw-undo { display: flex; align-items: center; flex-wrap: wrap; gap: var(--sp-15); font-size: var(--fs-sm); color: var(--ink); }
+/* Toggle what you did this week: each line a switch; a line switched off stays readable, muted and struck through. */
+.dw-lines { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-1); align-self: stretch; }
+.dw-lines.dw-days { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(11rem, 100%), 1fr)); gap: var(--sp-1) var(--sp-3); }
+.dw-line { display: flex; align-items: center; gap: var(--sp-2); min-width: 0; }
+.dw-line span { min-width: 0; }
+.dw-line.off span { color: var(--muted); text-decoration: line-through; }
+.dw-because.dw-changed { animation: dw-fresh var(--dur-slow) var(--ease) both; }
+@keyframes dw-fresh { from { opacity: 0.35; } to { opacity: 1; } }
+.dw-aside { display: flex; align-items: center; flex-wrap: wrap; gap: var(--sp-15); font-size: var(--fs-sm); color: var(--muted); }
+.dw-status { margin: 0; font-size: var(--fs-sm); color: var(--ink); }
+.dw-status:empty { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+/* Reduced motion: the rewritten line does not fade (the status line says what changed); the kit already stops the switches' knobs. */
+:root[data-motion="reduced"] .dw-because.dw-changed { animation: none; }
+@media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .dw-because.dw-changed { animation: none; } }
 /* A half-width pane: one card row above the grid that scrolls sideways (the hub's "single card row"). */
 @media (max-width: 640px) { .dw-cards { grid-auto-flow: column; grid-auto-columns: minmax(240px, 85%); grid-template-columns: none; overflow-x: auto; } }
 @media (forced-colors: active) { .dw-ghost { border-color: CanvasText; } }
