@@ -163,7 +163,8 @@ export const onActionSeen: ActionTap = (a, input, status, at, how) => {
   // Undo is for the move just finished: once the person runs something else, it has gone, and so has its Done line (Tab's own
   // steps, and an Undo's, are heard while busy).
   if (!deskTabBusy.peek() && deskTabUndo.peek()?.ok) endDone();
-  // A top-bar press that asked first (its confirm step) is not one Tab may repeat without that step: it breaks the move.
+  // A press that asked first (the top bar's confirm step, the command bar's second press) is not one Tab may repeat without that
+  // step: it breaks the move.
   if (status !== "ok" || how?.asked) { setLog(emptyLog()); return; }
   const r = captureAction(a, input, at);
   if ("left" in r) { setLog(emptyLog()); return; }

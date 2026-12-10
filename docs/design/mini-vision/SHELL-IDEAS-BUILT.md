@@ -1053,9 +1053,14 @@ sentence and keeps every number one press away.
   their own undo; an action whose app gave none). Reverses run last step first, action ones through `api.invoke`, so rules and
   approvals apply; one that waits for approval stops Undo there and says so. Used once; gone after ten minutes, when the lab goes
   off, or once it ran. A review or a draft ran nothing from Say it, so it leaves nothing to undo.
+- ⌘Z (Ctrl+Z elsewhere) for that Undo (follow-up): while the Done line offers Undo, the key runs it, once, by Tab for the desk's
+  rule (frame/DeskTab.tsx `deskTabUndoKey`: the key alone, no Shift or Alt, not a held key). It is left alone while the keyboard
+  is in an editable field (the bar's own chips included, where ⌘Z undoes typing), while the command bar is open (its ⌘Z stays
+  its own one undo), while another dialog or menu is up, or in an app frame (frame/SayItBar.tsx `sayUndoBlocked`). The spoken
+  bar is itself a dialog, but the Done line lives in it, so the bar does not count as "another dialog". The Done line names the
+  key.
 - Missing: verbs that need an object in an app ("move the standup note to Friday's folder", "remind me…") until apps publish such
-  forms; a hands-free auto-run for sure, harmless plans; a ⌘Z for Say it's Undo (the bar's ⌘Z stays the command bar's own one
-  undo); undo of Mini's own commands from here; Set up by talking (`labs.setuptalk`) is a typed Builder chat and is not voice, so
+  forms; a hands-free auto-run for sure, harmless plans; undo of Mini's own commands from here; Set up by talking (`labs.setuptalk`) is a typed Builder chat and is not voice, so
   nothing is shared with it. Not yet looked at in a running Mini with a real microphone.
 - Code: sdk/types/sayIt.ts; apps/voice/src/controller.ts (`setSayIt`), apps/voice/src/session/boot.ts; ui/shell/src/state/sayIt.ts
   (pure model), state/sayItUndo.ts (Undo's pure part), state/sayItStore.ts (runtime, followed through state/islandWire.ts),
@@ -1170,8 +1175,13 @@ admin and one team (tools/e2e/labs-app-misc.e2e.mjs): off shows Numbers only; on
   which the worker takes only from the person or Recipes' own view; an agent, another app, the scheduler or a routine never
   confirms one, so it is skipped and the run says "it asks you first, and was not confirmed for this run". The editor keeps the
   mark ("Ask me first, every run"). A press cancelled at its confirm ran nothing and is not recorded.
+- Command-bar steps the same way (follow-up): a run that went through the bar's own confirm (its second press, for an action
+  that sends out or deletes or for a pasted line; the bar's one undo when that asks; the phone fan's confirm) is recorded with
+  `ask: true` too: frame/Palette.tsx `runConfirmed` and frame/PhoneShell.tsx pass `asked` to frame/paneRun.ts `runAction`, the
+  standalone bar sends `asked: true` in its `palette.dispatch` payload (frame/commands.ts `handlePaletteDispatch`, which takes
+  only `true`, and that can only make a step ask more), and state/recdoStore.ts `noteRecdoAction` keeps it. Tab for the desk
+  hears such a run as one that asked first, so it is not offered again as a move. A run with no confirm records as before.
 - Missing: actions done inside an app's own screen (needs the activity stream to carry inputs, or apps to publish such events);
-  a confirm step for command-bar steps that went through the bar's own second press (they keep the Full-mode rule only);
   shell commands and pane opens as steps (Recipes has no step kind for them); recording in pop-out windows, under frame styles and
   in full skin (needs a pill those surfaces carry); a model pass for naming and generalising; a ring on the pane being recorded.
   Not yet looked at in a running Mini.
@@ -1925,7 +1935,8 @@ Same switch (`labs.baton`), still off by default; the Agent may do nothing new, 
     handlers: nothing uses it (⌘H alone is macOS's Hide; Linux's Ctrl+Shift+U was avoided for IBus). In DEFAULT_KEYS and the
     Shortcuts catalog (group Layout), so Settings › Shortcuts can move it; matched by physical key in frame/Frame.tsx
     (`isCommonsKey`), only with the lab on and no palette, launcher or layout editor up. Shown on the palette entry and in the
-    Labs sentence. Like Zoom out's key, it works while the shell has the keyboard; an app frame does not forward it.
+    Labs sentence. From inside an app too (follow-up, "Keys that reach the shell" below): while the lab is on the shell tells
+    every frame to forward it (`shell.keys`), and the frame's SDK sends it back by name (`shell.labkey`); no app uses it.
   - Pictures: a card shows the picture Zoom out to the desk already took of that pane (state/zoomDeskStore.ts `deskPictures`,
     memory only, same Room and place, same app and view, never a private pane, none while locked, Presenting or Glance-safe);
     nothing new is captured for the Commons, so without one the card is today's named card. The legend says what a picture is
@@ -2025,8 +2036,9 @@ Same switch (`labs.baton`), still off by default; the Agent may do nothing new, 
   person's own.
 - Missing: Follow the host (above); Check-ins has no deep link to one check-in and holds no votes (votes live in Canvas's
   workshop), so a Check-ins object opens the app itself and "a Check-ins vote" is a Canvas sticky for now; scrubbing replays the
-  sheet, not the real desk; app frames do not forward ⌘⇧G yet (not in `SHELL_KEYS`), so the key works while focus is in the
-  shell itself. Not yet looked at in a running Mini.
+  sheet, not the real desk. ⌘⇧G now reaches the shell from inside an app while the lab is on (follow-up, "Keys that reach the
+  shell" below), except in the Terminal and the Editor, which use it for their own Find and keep it. Not yet looked at in a
+  running Mini.
 - Code: ui/shell/src/state/cueSheet.ts (pure), state/cueSheetStore.ts, frame/CueSheet.tsx, frame/cueSheet.css,
   frame/cueSheetCommands.ts; wired in frame/Sidebar.tsx, frame/FrameOverlays.tsx, frame/Frame.tsx, frame/commands.ts; Labs entry
   in state/labs.ts, signal in state/labSignals.ts, search words in pages/settings/search.ts. Tests: state/cueSheet.test.ts,
@@ -2297,3 +2309,34 @@ Same switch (`labs.baton`), still off by default; the Agent may do nothing new, 
   frame/FrameOverlays.tsx, frame/Frame.tsx; Labs entry in state/labs.ts, state/labSignals.ts, pages/settings/search.ts.
   Tests: frame/paneRun.test.ts, state/phoneShell.test.ts, frame/phoneShell.ui.test.ts, state/labs.ui.test.ts, and every
   frame/palette*.test.ts unchanged.
+
+## Keys that reach the shell, and two confirm/undo gaps (follow-up to the Cue sheet, the Commons, Recipes by doing and Say it)
+- No new switch: each part works only behind its lab's existing one (`labs.cuesheet`, `labs.commons`, `labs.recdo`,
+  `labs.sayit`). Nothing new is sent off the device and nothing may do more without asking.
+- ⌘⇧G and ⌘⇧H from inside an app. Keyboard focus in an app frame keeps every key from the shell's window, so the cue sheet's
+  and the Commons' keys did nothing there. They are not reserved shortcuts (`SHELL_KEYS` stays as it was): like Glide's chord,
+  they belong to the shell only while their lab is on. sdk/types/shellKeys.ts adds `LAB_KEYS` and `labKeyOf` (by physical key,
+  ⌘ with no Control on a Mac, Ctrl with no ⌘ elsewhere, Shift, no Alt). The shell tells each frame which of them it keeps now,
+  `shell.keys {keys}` (frame/labKeys.ts: right behind every new document's `init` through `onFrameReady`, and to each ready
+  frame whose own list changed), and the frame's runtime (sdk/js/src/shellKeys.ts `installLabKeys`, wired in sdk/js/src/mini.ts)
+  listens only for those, on the window in the bubble phase so the app's own handlers come first and a key it took is left
+  alone, and posts the name only, `shell.labkey {combo}` (checked in state/bridgeMsg.ts). The shell runs the lab's command under
+  the same rules as its own handler: only while the lab is on, the key still runs that command (Settings › Shortcuts can move
+  it, and then it is not forwarded), and no command bar, launcher or layout editor is up. With both labs off no frame is told
+  anything and nothing listens.
+- Apps that use the key keep it. Every app's key handlers were read: ⌘⇧G (Ctrl+Shift+G) is the Terminal's Find previous on a
+  Mac and Find next elsewhere (apps/terminal/src/keys.ts), and the Editor's Find previous (CodeMirror's search keymap,
+  apps/editor/src/cm.ts). Neither is ever told to forward it (frame/labKeys.ts `APPS_KEEP`), and one that sends it anyway is
+  ignored; ⌘⇧H reaches the shell from both. No app uses ⌘⇧H (the Reader's Shift+H has no ⌘).
+- Recipes by doing: a command-bar step that went through the bar's own confirm is recorded with `ask: true` (its section above).
+- Say it: ⌘Z while its Done line offers Undo (its section above).
+- Code: sdk/types/shellKeys.ts, sdk/types/index.ts (`shell.keys`, `shell.labkey`), sdk/js/src/shellKeys.ts, sdk/js/src/mini.ts,
+  ui/shell/src/frame/labKeys.ts (wired in Frame.tsx), state/bridgeMsg.ts; frame/paneRun.ts, frame/Palette.tsx,
+  frame/PhoneShell.tsx, frame/commands.ts, state/recdoStore.ts, state/deskTabStore.ts (comment); frame/SayItBar.tsx; the four
+  Labs sentences in state/labs.ts. Tests: sdk/js/test/shellKeys.test.ts (`labKeyOf`, `installLabKeys`, `shell.keys` in a real
+  SDK), frame/labKeys.ui.test.ts (which frames are told what, the Terminal and the Editor left alone, a moved key, the rules on a
+  forwarded key, and a real SDK frame end to end), state/bridgeMsg.test.ts, frame/bridgeTypes.test.ts, frame/recdo.ui.test.ts,
+  frame/palette.flows.ui.test.ts, frame/phoneShell.ui.test.ts, frame/sayItUndo.ui.test.ts.
+- Not done: a key moved in Settings › Shortcuts to another chord is not forwarded from apps (only the default chords are known
+  to a frame); an app built against an older SDK does not forward these keys until it is rebuilt; the macOS window's native menu
+  has no entries for them. Not yet looked at in a running Mini.

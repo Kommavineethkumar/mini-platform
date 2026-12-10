@@ -15,6 +15,7 @@ import { apps, focusedId, layout, paletteOpen, phoneMode, sidebarMode, sidebarSh
 import { closeRoomsSheet, roomsSheetOpen } from "../state/tabletRoomsStore";
 import { fanOpen, phoneHand, stepPane, wirePhoneShell } from "../state/phoneShellStore";
 import { PHONE_HAND_KEY } from "../state/phoneShell";
+import { tapActionsSeen } from "../state/recdoStore";
 import { Panes } from "./Panes";
 import { RoomsSheetMount } from "./TabletRooms";
 import { PaneFanMount } from "./PhoneShell";
@@ -310,9 +311,14 @@ describe("the commands fan", () => {
     expect(stops()).toHaveLength(4);
     click(stopNamed("Share the note"));
     await settle();
+    const heard: unknown[] = [];
+    const off = tapActionsSeen((_a, _i, _s, _at, how) => { heard.push(how); });
     click(q<HTMLButtonElement>("fieldset.pf-confirm button"));
     await settle();
+    off();
     expect(host.invokes).toEqual([{ action: "notes.share.v1", input: {} }]);
+    // Recipes by doing keeps a run from this confirm step as one that asks again.
+    expect(heard).toEqual([{ from: "bar", asked: true }]);
   });
 
   it("one that needs details opens its form first; an empty required field is marked and nothing runs", async () => {

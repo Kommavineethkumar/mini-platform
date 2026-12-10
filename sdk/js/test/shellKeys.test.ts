@@ -1,6 +1,8 @@
-import { describe, expect, it } from "vitest";
-import { CHROME_ACTS, DISMISS_BYS, SHELL_KEYS, chromeActOfKey, hyperCodeOf, isChromeAct, isDismissBy, isGlideAct, isGlideChord, isHyperCode, isShellKey, shellKeyOf } from "@mini/types/shellKeys";
-import { installChromeWatch, installDismissWatch, installGlideKeys, installShellKeys } from "../src/shellKeys";
+import { describe, expect, it, vi } from "vitest";
+import { CHROME_ACTS, DISMISS_BYS, SHELL_KEYS, chromeActOfKey, hyperCodeOf, isChromeAct, isDismissBy, isGlideAct, isGlideChord, isHyperCode, isShellKey, shellKeyOf, LAB_KEYS, isLabKey, labKeyOf } from "@mini/types/shellKeys";
+import { installChromeWatch, installDismissWatch, installGlideKeys, installShellKeys, installLabKeys } from "../src/shellKeys";
+import { makeShell, makeFetch } from "./harness";
+import { createMini } from "../src/mini";
 
 type Key = Partial<KeyboardEvent> & { key: string };
 const setup = (mac: boolean) => {
@@ -362,5 +364,120 @@ describe("installDismissWatch", () => {
     fire("pointerdown", {});
     expect(posts).toEqual([]);
     expect(() => installDismissWatch({ post() {} }, {} as Document)()).not.toThrow();
+  });
+});
+
+// The cue sheet's ⌘⇧G and the Commons' ⌘⇧H (labs.cuesheet, labs.commons): forwarded only the ones the shell says it keeps here.
+describe("labKeyOf", () => {
+  const k = (code: string, over: Partial<KeyboardEvent> = {}) => ({ code, metaKey: false, ctrlKey: false, altKey: false, shiftKey: true, ...over });
+  it("names the two lab keys by their physical key, with the platform's modifier and Shift", () => {
+    expect(labKeyOf(k("KeyG", { metaKey: true }), true)).toBe("Mod+Shift+G");
+    expect(labKeyOf(k("KeyH", { metaKey: true }), true)).toBe("Mod+Shift+H");
+    expect(labKeyOf(k("KeyG", { ctrlKey: true }), false)).toBe("Mod+Shift+G");
+    expect(labKeyOf(k("KeyH", { ctrlKey: true }), false)).toBe("Mod+Shift+H");
+  });
+  it("is nothing without Shift, with Alt, with the other platform's modifier or with both, or for another key", () => {
+    expect(labKeyOf(k("KeyG", { metaKey: true, shiftKey: false }), true)).toBeNull();
+    expect(labKeyOf(k("KeyG", { metaKey: true, altKey: true }), true)).toBeNull();
+    expect(labKeyOf(k("KeyG", { ctrlKey: true }), true)).toBeNull();
+    expect(labKeyOf(k("KeyG", { metaKey: true }), false)).toBeNull();
+    expect(labKeyOf(k("KeyG", { metaKey: true, ctrlKey: true }), true)).toBeNull();
+    expect(labKeyOf(k("KeyK", { metaKey: true }), true)).toBeNull();
+  });
+  it("accepts only its own names, none of them reserved shortcuts", () => {
+    for (const key of LAB_KEYS) { expect(isLabKey(key)).toBe(true); expect(isShellKey(key)).toBe(false); }
+    expect(isLabKey("Mod+K")).toBe(false);
+    expect(isLabKey(undefined)).toBe(false);
+  });
+});
+
+describe("installLabKeys", () => {
+  const setupLab = (keys: Parameters<typeof installLabKeys>[2], mac = true) => {
+    const posts: { type: string; payload: Record<string, unknown> }[] = [];
+    const handlers = new Map<string, { f: (e: KeyboardEvent) => void; capture: unknown }>();
+    const doc = { defaultView: {
+      addEventListener: (t: string, f: (e: KeyboardEvent) => void, capture?: unknown) => { handlers.set(t, { f, capture }); },
+      removeEventListener: (t: string) => { handlers.delete(t); },
+    } } as unknown as Document;
+    const stop = installLabKeys({ post: (type, payload) => { posts.push({ type, payload }); } }, doc, keys, { mac });
+    const press = (code: string, over: Partial<KeyboardEvent> = {}) => {
+      let prevented = false;
+      const e = { isTrusted: true, defaultPrevented: false, isComposing: false, repeat: false, key: code.slice(3), code, metaKey: mac, ctrlKey: !mac, altKey: false, shiftKey: true, ...over,
+        preventDefault() { prevented = true; } } as unknown as KeyboardEvent;
+      handlers.get("keydown")?.f(e);
+      return prevented;
+    };
+    return { posts, handlers, stop, press };
+  };
+
+  it("forwards only the keys the shell keeps here, by name, and keeps them from the page", () => {
+    const { posts, press } = setupLab(["Mod+Shift+H"]);
+    expect(press("KeyH")).toBe(true);
+    expect(press("KeyG")).toBe(false); // not kept here (its lab is off, or the app uses it): the app's own
+    expect(posts).toEqual([{ type: "shell.labkey", payload: { combo: "Mod+Shift+H" } }]);
+  });
+  it("leaves the app first claim: a key it took, a script's press, a composing press; one message for a held key", () => {
+    const { posts, press, handlers } = setupLab(["Mod+Shift+G", "Mod+Shift+H"], false);
+    expect(handlers.get("keydown")?.capture).toBeUndefined(); // the bubble phase, after the app's own listeners
+    expect(press("KeyG", { defaultPrevented: true })).toBe(false);
+    expect(press("KeyG", { isTrusted: false })).toBe(false);
+    expect(press("KeyG", { isComposing: true })).toBe(false);
+    expect(press("KeyG")).toBe(true);
+    expect(press("KeyG", { repeat: true })).toBe(true);
+    expect(posts).toEqual([{ type: "shell.labkey", payload: { combo: "Mod+Shift+G" } }]);
+  });
+  it("listens for nothing with an empty list, and stopping takes the listener off", () => {
+    expect(setupLab([]).handlers.size).toBe(0);
+    const { handlers, stop } = setupLab(["Mod+Shift+G"]);
+    expect(handlers.size).toBe(1);
+    stop();
+    expect(handlers.size).toBe(0);
+  });
+  it("does nothing without a window", () => {
+    expect(() => installLabKeys({ post() {} }, {} as Document, ["Mod+Shift+G"])()).not.toThrow();
+  });
+});
+
+describe("shell.keys in a frame", () => {
+  it("installs a listener for exactly the list the shell sends, and none for an empty or malformed one", async () => {
+    const shell = makeShell();
+    const handlers = new Set<(e: KeyboardEvent) => void>();
+    // A stand-in document: its window's keydown listeners are what counts; the SDK's other listeners land on no-ops.
+    const doc = { addEventListener() {}, removeEventListener() {}, defaultView: {
+      navigator: { platform: "Linux x86_64" },
+      addEventListener: (t: string, f: (e: KeyboardEvent) => void) => { if (t === "keydown") handlers.add(f); },
+      removeEventListener: (_t: string, f: (e: KeyboardEvent) => void) => { handlers.delete(f); },
+    } } as unknown as Document;
+    const mini = createMini({ bridge: shell.bridge, fetch: makeFetch(() => ({ json: {} })).fetch, root: null, document: doc });
+    // The layout editor cannot start on a stand-in document and says so; that is not this test's business.
+    const quiet = vi.spyOn(console, "error").mockImplementation(() => {});
+    await mini.ready();
+    quiet.mockRestore();
+    const settle = () => new Promise((r) => setTimeout(r, 0));
+    const forwarded = () => shell.fromApp.filter((m) => m.type === "shell.labkey").map((m) => m.combo);
+    const press = (code: string) => {
+      const e = { isTrusted: true, defaultPrevented: false, isComposing: false, repeat: false, key: code.slice(3), code, metaKey: false, ctrlKey: true, altKey: false, shiftKey: true, preventDefault() {} } as unknown as KeyboardEvent;
+      for (const f of [...handlers]) f(e);
+    };
+    const before = handlers.size; // the reserved shortcuts' own listener
+    shell.send({ type: "shell.keys", keys: ["Mod+Shift+G", "Mod+K", "Mod+Shift+G"] });
+    await settle();
+    expect(handlers.size).toBe(before + 1);
+    press("KeyG"); press("KeyH");
+    await settle();
+    expect(forwarded()).toEqual(["Mod+Shift+G"]);
+    shell.send({ type: "shell.keys", keys: ["Mod+Shift+H"] });
+    await settle();
+    expect(handlers.size).toBe(before + 1); // replaced, not added
+    press("KeyG"); press("KeyH");
+    await settle();
+    expect(forwarded()).toEqual(["Mod+Shift+G", "Mod+Shift+H"]);
+    shell.send({ type: "shell.keys", keys: "Mod+Shift+H" });
+    await settle();
+    expect(handlers.size).toBe(before);
+    press("KeyH");
+    await settle();
+    expect(forwarded()).toEqual(["Mod+Shift+G", "Mod+Shift+H"]);
+    shell.close();
   });
 });
