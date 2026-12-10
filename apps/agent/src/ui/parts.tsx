@@ -29,6 +29,7 @@ import { Markdown } from "./markdown";
 import { PlanCard, ReviewCard } from "./PlanReviewCards";
 import { exploreCounts, familySummary, groupSegments, groupSteps, stepFamily, stepsSpan, truncationLabel, type StepGroup } from "./run/model";
 import { LiveDur, RunClock, isLiveRun } from "./run/RunClock";
+import { runSummaryLine } from "./run/summary";
 import { ledgerParams, markWords, useTrustMarks, type TrustMark } from "./trustMark";
 
 export { TodoList, TodoStrip, attIcon, dur, kTokens, openInEditor, openModelSettings, openRequests, openRun, openView, toast, todoProgress, useCtl } from "./common";
@@ -660,18 +661,22 @@ export interface RunHooks {
   menu?: (run: Run, reply: string) => ComponentChildren;
 }
 
-/** The line under a finished run: how long it took, what it cost, which model, and the way to its trace. */
+/**
+ * The line under a finished run: how many steps it took, how long, and what it changed (AGT-02, `runSummaryLine`: "4 steps ·
+ * 3.3 s · nothing changed on your Mac"), then what it cost, which model, and the way to its trace.
+ */
 function RunFooter({ run, c, menu }: { run: Run; c: Controller; menu?: ComponentChildren }) {
   const t = run.tokens;
   const tries = run.attempts?.length ?? 0;
+  const summary = runSummaryLine(run, (c.state as Controller["state"] | undefined)?.runs, dur);
   const meta = [
-    run.endedAt ? dur(run.endedAt - run.startedAt) : "",
     t && (t.inputTokens || t.outputTokens) ? `${kTokens(t.inputTokens)} in / ${kTokens(t.outputTokens)} out${t.cachedInputTokens ? ` (${kTokens(t.cachedInputTokens)} cached)` : ""}` : "",
     run.model ?? "",
   ].filter(Boolean);
   return (
     <div class="run-foot" style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "var(--sp-2)", fontSize: "var(--fs-meta)", color: "var(--muted)" }}>
-      {meta.length > 0 && <span class="num">{meta.join(" · ")}</span>}
+      <span class="num run-summary">{summary}</span>
+      {meta.length > 0 && <span class="num">· {meta.join(" · ")}</span>}
       {run.dryRun && <Pill kind="warn">Dry run</Pill>}
       {run.escalatedAt && <span class="run-escalated" title={run.escalationReason ? `Escalated to the primary model: ${run.escalationReason}` : "Escalated to the primary model"}><Pill kind="agent" icon="zap">Escalated</Pill></span>}
       {tries > 1 && <Pill kind="neutral" icon="refresh">{tries} attempts</Pill>}

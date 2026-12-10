@@ -3464,3 +3464,32 @@ Same switch (`labs.baton`), still off by default; the Agent may do nothing new, 
   nothing extra and reads as New tab; making it open a blank tab too would change a fresh profile's first start, so it is
   left. The mock's New tab line ("A search field and the next few things you might do") belongs to ACC-23's start page,
   not built here. Not looked at in a running Mini window.
+
+## Flow AGT-02: Ask and watch a run, the live step and the run footer (`agent.html#flow=AGT-02`; on by default, no Labs entry)
+
+- Already on main: streaming, the step list with tool names, the island's live line (platform/common.ts `islandText`) and
+  a footer under a finished run with its time, tokens and model. Missing were the two parts below.
+- Built, the live row: the sidebar's row for a running run names the step it is on, the same title the step list shows and
+  the island carries, as one line of plain words shortened to 48 characters with an ellipsis ("Comparing 212 rows…").
+  Between steps, before the first one, or when the Agent has no copy of the run, it says "Working…" as before; waiting
+  and interrupted rows keep "Needs your approval" and "Interrupted". The title goes on the Agent's existing sidebar
+  channel (`mini.sidebar.set`), only for a run the person started (not a bot's trigger, webhook or handoff, not a
+  sub-agent) that may share what it does (`runMayShare`: not walled in a Room, a private tab or Incognito).
+- Built, the footer: under a finished run the existing footer now leads with "4 steps · 3.3 s · nothing changed on your
+  Mac", then the tokens and model as before. What changed comes only from the run's record: files written (`Run.files`,
+  each counted once), tabs opened (`browser.open`, `browser.tab.new`), messages sent (`send_publish` steps), actions on
+  pages (browser clicks and typing; moving or scrolling a page does not count), memories saved, and any other write that
+  took effect; sub-agent runs are counted when their records are loaded. Simulated, refused, failed and blocked steps are
+  left out. "Nothing changed" is said only when the record shows none and nothing in it is unknown; a local agent's own
+  work, a write whose effect is unknown (`unsettled`, cut off or stopped) or a sub-task whose record is not here makes it
+  "changes not known", or the counted changes plus "maybe more".
+- On by default: it lives entirely in the Agent app, needs nothing from the Rust host, sends nothing new off the device
+  (the step title already reaches the shell through the island), and gives the agent nothing new.
+- Code: apps/agent/src/ui/run/summary.ts (`liveStepTitle`, `liveRowTitle`, `runChanges`, `changesLine`,
+  `runSummaryLine`), ui/sidebar.ts (`chatEntries` takes the runs; `publishSidebar` passes them), ui/parts.tsx
+  (`RunFooter`).
+- Tests: apps/agent/test/run-summary.test.ts (the step title, shortening, plain words, the fallbacks, person-started and
+  shareable runs only, the sidebar row and its update through `publishSidebar`; each kind of change, what does not count,
+  the unknown cases, sub-agent runs; the footer line), apps/agent/test/run-footer.test.tsx (the footer in the thread, with
+  the time said once and none while the run is going).
+- Left: the mock's "Receipt ready" chip after the answer is not part of this. Not looked at in a running Mini window.
