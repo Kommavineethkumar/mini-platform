@@ -16,13 +16,15 @@ export interface BarChange {
   removed: number;
   /** Paragraphs that changed only in a real figure (a price, a fare). */
   changed: number;
+  /** How many of them the person has not seen yet (core/lookAgainSeen.ts); absent = all. */
+  unseen?: number;
 }
 
 /** Most rows looked up per list: the bar shows six, the band up to eight. */
 export const BAR_LOOKUPS = 8;
 
-/** How many changes: paragraphs added, removed and changed together. */
-export const barCount = (c: BarChange): number => c.added + c.removed + c.changed;
+/** How many changes are not seen yet: paragraphs added, removed and changed together, less those already seen. */
+export const barCount = (c: BarChange): number => c.unseen ?? c.added + c.removed + c.changed;
 
 /** The row's chip: "2 changes since Tue", "1 change since 09:41", "3 changes since yesterday". */
 export function barChipText(c: BarChange, now: number, locale?: string): string {

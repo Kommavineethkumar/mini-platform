@@ -8,6 +8,7 @@ import { appById, openView, toast } from "../../state/store";
 import { EntryIcon, EntryRow, type MenuAt } from "./rows";
 import { sidebarCommand } from "./commands";
 import { dropOnFolder, leave, overFolder, sbDrop } from "./dnd";
+import { KinLooseOffers, kinTidyHint } from "./kinLoose";
 
 const AGENT = "dev.mini.agent";
 
@@ -27,7 +28,9 @@ export function PileThumbs({ p }: { p: Pile }) {
 /** Tidy: hand the loose tabs to the Agent app to sort into piles (Stacks and Thread). */
 export function tidyLoose(loose: readonly SbEntry[], piles: readonly Pile[]) {
   if (!appById.value.get(AGENT)?.enabled) { toast("Install the Agent app to tidy tabs into piles.", { icon: "agent" }); return; }
-  openView({ appId: AGENT, viewId: "panel", params: { prompt: tidyPrompt(loose, piles), send: true, source: "sidebar" } });
+  // Kin (lab): the sets of loose tabs that came from one another go with the prompt, by tab id, so they stay together.
+  const prompt = [tidyPrompt(loose, piles), ...kinTidyHint(loose)].join("\n");
+  openView({ appId: AGENT, viewId: "panel", params: { prompt, send: true, source: "sidebar" } });
 }
 
 /** A pile backed by an app group (`g:<appId>:<groupId>`) takes dropped tabs of that app. */
@@ -88,6 +91,7 @@ export function StacksList({ onMenu }: { onMenu: (m: MenuAt) => void }) {
           <button type="button" class="sb-tidy" onClick={tidy} aria-label="Tidy: ask the agent to sort loose tabs into piles"><Icon name="wand" size={13} />Tidy</button>
         </div>
       )}
+      {s.loose.length > 1 && <KinLooseOffers loose={s.loose} canShow={false} />}
       {!top && s.loose.length > 1 && (
         <div class="sb-loose">
           <span class="t">Sort these into piles by task</span>

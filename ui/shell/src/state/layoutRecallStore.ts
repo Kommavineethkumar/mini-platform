@@ -9,7 +9,7 @@ import { coreLabsFrom, labRecall } from "./labs";
 import type { ShellLayout, ViewItem } from "./layout";
 import {
   NOT_IT_KEY, RECALL_DWELL_MS, RECALL_KEY, RECALL_TITLES_KEY, captureRecall, stripRecallTitles, emptyRecall, markNotIt, noteRecall, parseNotIt, parseRecall, pruneRecall, recallApps, recallParams as recallParamsOf, recallToSaved,
-  recallWhen, touchRecall, type NotItMarks, type RecallEntry, type RecallRecord, type RecallWhere,
+  recallWhen, touchRecall, type NotItMarks, type RecallEntry, type RecallRecord, type RecallView, type RecallWhere,
 } from "./layoutRecall";
 import { PREVIEW } from "./packPreview";
 import { thingLabel } from "./recallBeside";
@@ -17,7 +17,8 @@ import { blocks, leftOutPhrase, listed, mayNeedCheck, presenceMessage, recallPre
 import { recallSubset, viewsOf } from "./recallMatch";
 import { currentRoom } from "./roomsStore";
 import { bundleEnv, savedLayoutFor } from "./savedLayouts";
-import { activeWorkspaceId, appById, contexts, focusView, isRuntimeWindow, itemTitle, layout, maxPanes, openView, recordLayout, replaceLayout, titles, toast, undoLayout } from "./store";
+import { activeWorkspaceId, appById, contexts, focusView, focusedId, isRuntimeWindow, itemTitle, layout, maxPanes, newItemId, openView, recordLayout, replaceLayout, titles, toast, undoLayout } from "./store";
+import { lockedPanes } from "./paneLocks";
 import { orderedWorkspaces } from "./workspaceStepModel";
 
 function read(): RecallRecord {
@@ -199,13 +200,21 @@ export function restoreRecalled(id: string, now = Date.now(), picks?: readonly n
   return true;
 }
 
+/** Where a recalled thing opens: beside the pane you are in (a new column), or here, in that pane's place. */
+export type RecallOpenWhere = "beside" | "here";
+
 /**
  * "Things I had" (state/recallBeside.ts): open one recorded view again, the thing found by what stood beside it. It opens
  * as a new view beside the pane you are in (its kept site, note or file path; never page text), after an undo step, so
  * "Undo" on the toast puts the panes back as they were. The same thing already on screen is only focused. False when the
  * entry or its app is gone.
+ *
+ * `where` "here" (the hub's "the answer reopens in the pane you are in"; Open here, or Shift+Return): it takes the place of
+ * the focused column instead, at that column's width. The view it replaces is closed like any replaced view (its frame is
+ * kept alive for a while) and Undo on the toast brings it back. A pane lent to you view only, the dock, or no focused
+ * column at all is never replaced: the thing opens beside, and the toast says why when you asked for here.
  */
-export function openRecalledThing(id: string, index: number, now = Date.now(), presence?: readonly Presence[]): boolean {
+export function openRecalledThing(id: string, index: number, now = Date.now(), presence?: readonly Presence[], where: RecallOpenWhere = "beside"): boolean {
   const e = recallRecord(now).entries.find((x) => x.id === id);
   const v = e ? viewsOf(e)[index] : undefined;
   if (!e || !v) { toast("That is no longer in your layout history.", { icon: "warn" }); return false; }
@@ -217,13 +226,45 @@ export function openRecalledThing(id: string, index: number, now = Date.now(), p
   const same = JSON.stringify(v.params ?? {});
   const open = layout.peek().items.find((i) => i.appId === v.appId && i.viewId === v.viewId && JSON.stringify(recallParamsOf(i) ?? {}) === same);
   if (open) { focusView(open.id); toast(`${label} is already open.`, { icon: "check" }); return true; }
+  const when = recallWhen(e.until, now).replace(/^(Today|Yesterday)/, (m) => m.toLowerCase());
+  let instead = "";
+  if (where === "here") {
+    const r = replaceFocused(v);
+    if (r.ok) {
+      toast(`Opened ${label} here, in place of ${r.replaced}, from ${when}.`, { icon: "check", action: "Undo", onAction: () => { undoLayout(); } });
+      return true;
+    }
+    instead = ` ${r.why}`;
+  }
   const before = layout.peek();
   recordLayout();
   const opened = openView({ appId: v.appId, viewId: v.viewId, ...(v.params ? { params: { ...v.params } } : {}), placement: "beside", newInstance: true });
   // Nothing changed on screen (it opened in a window of its own, or not at all): take back the undo step just added.
   if (layout.peek() === before) { undoLayout(); return !!opened; }
-  toast(`Opened ${label}, from ${recallWhen(e.until, now).replace(/^(Today|Yesterday)/, (m) => m.toLowerCase())}.`, { icon: "check", action: "Undo", onAction: () => { undoLayout(); } });
+  toast(`Opened ${label}, from ${when}.${instead}`, { icon: "check", action: "Undo", onAction: () => { undoLayout(); } });
   return true;
+}
+
+/**
+ * Put view `v` in the focused column's place, through `replaceLayout` (an undo step first; the replaced view is closed like
+ * any replaced view, so its frame is parked and Undo brings it back). Refused, with the reason the toast gives, when no
+ * column has the focus, the focus is in the dock, the column is lent to you view only, or the app has no such view.
+ */
+function replaceFocused(v: RecallView): { ok: true; replaced: string } | { ok: false; why: string } {
+  const l = layout.peek();
+  const target = l.items.find((i) => i.id === focusedId.peek() && i.slot === "pane");
+  if (!target) return { ok: false, why: "No pane had the focus, so it opened beside." };
+  if (lockedPanes.peek().has(target.id)) return { ok: false, why: "The pane you are in is lent to you view only, so it opened beside it." };
+  const app = appById.peek().get(v.appId);
+  if (!app?.manifest.views.some((x) => x.id === v.viewId)) return { ok: false, why: "That view can't take a pane's place, so it opened beside." };
+  const item: ViewItem = {
+    id: newItemId(), appId: v.appId, viewId: v.viewId, slot: "pane",
+    ...(target.col !== undefined ? { col: target.col } : {}), ...(target.size !== undefined ? { size: target.size } : {}),
+    ...(v.params ? { params: { ...v.params } } : {}),
+  };
+  const replaced = itemTitle(target).app || target.appId;
+  replaceLayout({ ...l, items: l.items.map((i) => (i === target ? item : i)) }, [target], item.id);
+  return { ok: true, replaced };
 }
 
 // ------------------------------------------------------------------ is it still there?

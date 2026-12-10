@@ -45,6 +45,29 @@ export const isHyperCode = (v: unknown): v is string => typeof v === "string" &&
 
 export const isShellKey = (v: unknown): v is ShellKey => typeof v === "string" && (SHELL_KEYS as readonly string[]).includes(v);
 
+// Lab keys: a few of the shell's own keys belong to a lab and act on the window only while that lab is on: ⌘⇧G (Ctrl+Shift+G
+// elsewhere) for the cue sheet (`labs.cuesheet`) and ⌘⇧H (Ctrl+Shift+H) for the Commons (`labs.commons`). Like Glide's chord
+// they are not reserved: the shell says which of them it keeps right now with `shell.keys {keys}`, per frame, and only then
+// does a frame's runtime (sdk/js/src/shellKeys.ts `installLabKeys`) forward a press of one as `shell.labkey {combo}`. With the
+// lab off, or in an app that keeps the key for itself, the frame is not told about it and the key is the app's own.
+
+/** The lab keys a frame may forward, in the shell's shortcut-table spelling. */
+export const LAB_KEYS = ["Mod+Shift+G", "Mod+Shift+H"] as const;
+export type LabKey = (typeof LAB_KEYS)[number];
+export const isLabKey = (v: unknown): v is LabKey => typeof v === "string" && (LAB_KEYS as readonly string[]).includes(v);
+
+/**
+ * Which lab key `e` is, or null. By the physical key (`code`), so the keyboard layout and Shift do not change it, as the shell's
+ * own handler reads these keys (frame/Frame.tsx). `mac`: ⌘ is the modifier, with no Control; Ctrl with no ⌘ elsewhere.
+ */
+export function labKeyOf(e: Pick<KeyboardEvent, "code" | "metaKey" | "ctrlKey" | "altKey" | "shiftKey">, mac: boolean): LabKey | null {
+  const mod = mac ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey;
+  if (!mod || !e.shiftKey || e.altKey) return null;
+  if (e.code === "KeyG") return "Mod+Shift+G";
+  if (e.code === "KeyH") return "Mod+Shift+H";
+  return null;
+}
+
 // Glide (the shell's lab `labs.glide`): hold Control and tap Tab to glide between the open views. Unlike the combos
 // above it is a held chord, and it belongs to the shell only while the lab is on: the shell says so with `shell.chords`,
 // and only then does a frame's runtime listen for it (sdk/js/src/shellKeys.ts `installGlideKeys`) and forward what

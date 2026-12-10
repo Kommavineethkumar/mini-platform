@@ -15,7 +15,7 @@ import { dedupedApps } from "../../state/appListStore";
 import { UpdateButton } from "../../frame/UpdateButton";
 import { offerFromEntry } from "../../state/updatesModel";
 import { labGrow, labStreet } from "../../state/labs";
-import { forgetGrow, growTiles, snoozeGrowNudge } from "../../state/growStore";
+import { forgetGrow, growPreview, growTiles, snoozeGrowNudge } from "../../state/growStore";
 import { loadUsage, usageInfo } from "../../state/usage";
 import "./library.css";
 import { Garden } from "./Garden";
@@ -115,7 +115,7 @@ export function LibraryPage(props: PageProps) {
             <Button size="sm" kind={growView === "garden" ? "" : "ghost"} pressed={growView === "garden"} onClick={() => setGrowView("garden")}>Garden</Button>
             <Button size="sm" kind={growView === "list" ? "" : "ghost"} pressed={growView === "list"} onClick={() => setGrowView("list")}>List</Button>
           </fieldset>}
-          {growOn && growView === "garden" ? (installedApps.length ? <Garden list={installedApps} tiles={growTiles.value} counting={usageInfo.value?.enabled !== false}
+          {growOn && growView === "garden" ? (installedApps.length ? <Garden list={installedApps} tiles={growTiles.value} preview={growPreview} counting={usageInfo.value?.enabled !== false}
             onOpen={openSettings} onRemove={(id) => props.navigate("library", { appId: id, ask: "uninstall", at: Date.now() })}
             onNotNow={snoozeGrowNudge} onStartOver={forgetGrow} /> : installedEmpty) :
           <Table rows={installedApps}

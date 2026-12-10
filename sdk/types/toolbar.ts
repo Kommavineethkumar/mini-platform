@@ -100,6 +100,8 @@ export interface ToolbarLens {
 
 export interface ToolbarState {
   v: 1;
+  /** Exact active tab for hosted address actions; null means no tab. Older apps omit it. */
+  tabId?: string | null;
   url: string;
   /** What the pill shows while idle: the domain (or the page's name for a built-in page). Empty on a blank tab. */
   text: string;
@@ -244,6 +246,7 @@ export function parseToolbarState(raw: unknown): ToolbarState | null {
     tabs: typeof r.tabs === "number" && Number.isFinite(r.tabs) ? Math.max(0, Math.min(9999, Math.round(r.tabs))) : 0,
     items: unique, menu,
   };
+  if (r.tabId === null || (typeof r.tabId === "string" && r.tabId.length <= TOOLBAR_LIMITS.id && ID.test(r.tabId))) state.tabId = r.tabId;
   const engine = str(r.engine, 40); if (engine) state.engine = engine;
   if (r.hosted === true) state.hosted = true;
   if (r.hostedTabs === true) state.hostedTabs = true;

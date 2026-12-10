@@ -40,6 +40,11 @@ evidence.e2e.mjs
 focus.e2e.mjs
 health-ui.e2e.mjs
 health.e2e.mjs
+# Added 2026-12-10 with the Agent harness work: calls every tool the Agent can see, on a throwaway profile with
+# seeded data. The calls go through the real host's tool router; 222 worker actions and 48 window-view actions
+# are each asserted ok, refused as designed, or skipped with a reason. No model is involved. Passed three
+# real-binary runs in a row, about 5 min each.
+host-tools.e2e.mjs
 idp-onboarding.e2e.mjs
 # Needs git on PATH and the packed Portal app (packages/dev.mini.portal.minipkg, which `pnpm build` writes).
 knowledge-ui.e2e.mjs

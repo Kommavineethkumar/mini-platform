@@ -227,6 +227,16 @@ impl Roots {
                 return self.resolve(p);
             }
         };
+        // A granted folder's parent lies outside the roots, yet the folder itself is a path the app may
+        // name (`stat` on `${workspace}`; `remove` refuses it with its own message). A symlink is left
+        // to the parent check below, so the link is what gets inspected and never its target.
+        if std::fs::symlink_metadata(p).is_ok_and(|md| !md.file_type().is_symlink()) {
+            if let Ok(c) = p.canonicalize() {
+                if self.is_root(&c) {
+                    return Ok((c, true));
+                }
+            }
+        }
         let parent = p.parent().ok_or_else(outside)?;
         let (pc, _) = self.resolve(parent)?;
         let full = pc.join(name);

@@ -22,6 +22,17 @@ export function recordOpen(appId: string): void {
   api.usageRecord(appId).catch(() => { /* counting is best effort */ });
   for (const tap of openTaps) { try { tap(appId); } catch { /* a listener's failure is its own */ } }
 }
+/** Listeners told of each use of an app's widget (Apps that grow counts it toward the app's tile while its lab is on). */
+export const widgetTaps = new Set<(appId: string) => void>();
+
+/**
+ * The person used one of an app's widgets: expanded it in the sidebar, opened its details or ran one of its buttons. Only the
+ * listeners on this device hear of it (nothing goes to the host, which keeps no widget counter); ignored while usage counting is off.
+ */
+export function recordWidgetUse(appId: string): void {
+  if (!counting()) return;
+  for (const tap of widgetTaps) { try { tap(appId); } catch { /* a listener's failure is its own */ } }
+}
 /** An action was pressed by the person (top bar, palette). */
 export function recordAction(appId: string, actionId: string): void {
   if (counting()) api.usageRecord(appId, actionId).catch(() => { /* best effort */ });

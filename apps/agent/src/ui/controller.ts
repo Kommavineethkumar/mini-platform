@@ -84,7 +84,7 @@ import type { ReapplyResult } from "../core/replay";
 import { forgetRewind, parseReplayLaunch, previewReplay, replayLocked, replayOn, replayStepIn, rewindToMessage, undoRewind, type ReplayHost, type ReplayPreview, type RewindChoice, type RewindOutcome, type UndoOutcome } from "./replayModel";
 import type { ChangeScope } from "./changes";
 import { validBranch, worktreeBranchName, worktreeConversation } from "../core/worktree";
-import { MAX_PASTED, WASH_KEEP_MS, liveWashes, rootRunId, sentRecipients, stainItems, stainOn, swapChoices, takeBackWash, unwashValue, vouchPicked, vouchedForHost, washableBy, washedForHost, vouchValue, washKey, washValue, type KnownRecipients, type VouchSaid, type WashEntry, type WashRecord } from "../core/stain-wash";
+import { MAX_PASTED, WASH_KEEP_MS, liveWashes, rootRunId, sentRecipients, stainItems, stainOn, swapChoices, takeBackWash, unwashValue, vouchPicked, vouchedForHost, washableBy, washedForHost, vouchValue, washKey, washShelf, washValue, type KnownRecipients, type ShelfAddress, type VouchSaid, type WashEntry, type WashRecord } from "../core/stain-wash";
 import { stainForHost } from "../core/stain";
 import { STAIN_SENT_KEY, cleanStainSent, forgetStainSent, loadStainPeople, rememberStainSent, stainAddress, stainPeopleKey, stainSentIn, type StainSentEntry } from "./stainKnown";
 import { STAIN_KEPT_KEY, cleanStainKept, forgetStainKeptChat, keepRunStain, keptRecords, type StainKeptEntry } from "./stainKept";
@@ -855,6 +855,35 @@ export class Controller {
       this.set({ models, modelProviders, model, modelsLoaded: true, modelsError: undefined });
     } catch (e) {
       this.set({ models: [], modelProviders: [], modelsLoaded: true, modelsError: errMessage(e) });
+    }
+  }
+
+  private windowsLearning = false;
+
+  /**
+   * Fills in context windows the host could not give when the list was loaded. A local server only knows a model's
+   * window once it has loaded it, which a run makes it do. Nothing else of the list or the composer's choice changes,
+   * and a host that cannot answer leaves the list as it was.
+   */
+  private async learnWindows() {
+    if (this.windowsLearning || this.modelsLoading || !this.state.models.some((m) => m.contextWindow === undefined)) return;
+    this.windowsLearning = true;
+    try {
+      const fresh = asModels(await this.mini.model.models());
+      if (this.disposed || this.modelsLoading) return;
+      let learned = false;
+      const models = this.state.models.map((m) => {
+        if (m.contextWindow !== undefined) return m;
+        const contextWindow = fresh.find((f) => f.id === m.id && f.provider === m.provider)?.contextWindow;
+        if (contextWindow === undefined) return m;
+        learned = true;
+        return { ...m, contextWindow };
+      });
+      if (learned) this.set({ models });
+    } catch {
+      // The list stays as it was; the next run that ends asks again.
+    } finally {
+      this.windowsLearning = false;
     }
   }
 
@@ -3541,11 +3570,38 @@ export class Controller {
    */
   stainSwapChoices(runId: string, stepId: string, key: string): string[] {
     const item = this.stainItem(runId, stepId, key);
+    return item && this.stainSwapTarget(runId, stepId, key) ? swapChoices(item.value, this.stainKnown(runId)) : [];
+  }
+
+  /**
+   * The waiting request and marked address that a swap of the value `key` would ask the host about, or undefined: the step
+   * waits on the host, the value is an address, and it was not swapped on this request already.
+   */
+  private stainSwapTarget(runId: string, stepId: string, key: string): { request: string; from: string } | undefined {
+    const item = this.stainItem(runId, stepId, key);
     const step = this.state.runs[runId]?.steps.find((s) => s.id === stepId);
-    if (!item || !step?.request || step.status !== "waiting") return [];
+    if (!item || !step?.request || step.status !== "waiting") return undefined;
     const from = stainAddress(item.value);
-    if (!from || this.stainSwapsOf(step.request).some((s) => s.from === from)) return [];
-    return swapChoices(item.value, this.stainKnown(runId));
+    if (!from || this.stainSwapsOf(step.request).some((s) => s.from === from)) return undefined;
+    return { request: step.request, from };
+  }
+
+  /**
+   * Stain (labs), wash by drop: the person's clean addresses the card's shelf offers to pick up and drop on a marked address
+   * of this waiting step (`washShelf`). Empty unless at least one marked address on the step can take a drop (it is not
+   * washable and not swapped yet, see `stainCanDrop`), or with the lab off.
+   */
+  stainShelf(runId: string, stepId: string): ShelfAddress[] {
+    const step = this.state.runs[runId]?.steps.find((s) => s.id === stepId);
+    if (!step?.stain || !stainOn(this.mini.settings)) return [];
+    if (!stainItems(step.stain).some((i) => { const k = washKey(i.value); return !!k && this.stainCanDrop(runId, stepId, k); })) return [];
+    return washShelf(this.stainKnown(runId));
+  }
+
+  /** Stain (labs): whether a marked value of a waiting step can take a drop: an address that is not washable and not swapped yet. */
+  stainCanDrop(runId: string, stepId: string, key: string): boolean {
+    const item = this.stainItem(runId, stepId, key);
+    return !!item && !washableBy(item.value, this.stainKnown(runId)) && !!this.stainSwapTarget(runId, stepId, key);
   }
 
   /** Stain (labs): the swaps the host made on a request, as the person picked them on this card (memory only). */
@@ -3561,15 +3617,41 @@ export class Controller {
    * (`stainSwapChoices`, checked again here). False when nothing was swapped.
    */
   async swapStain(runId: string, stepId: string, key: string, to: string): Promise<boolean> {
-    if (!stainOn(this.mini.settings)) return false;
-    const item = this.stainItem(runId, stepId, key);
-    const request = this.state.runs[runId]?.steps.find((s) => s.id === stepId)?.request;
-    const from = item ? stainAddress(item.value) : undefined;
-    if (!request || !from || !this.stainSwapChoices(runId, stepId, key).includes(to)) return false;
+    if (!stainOn(this.mini.settings) || !this.stainSwapChoices(runId, stepId, key).includes(to)) return false;
+    return this.askSwap(runId, stepId, key, to);
+  }
+
+  /**
+   * Stain (labs), wash by drop (moonshots.html#stain: "Pick up Ops desk from Contacts and drop it on any copy"): the person
+   * dropped one of their clean addresses from the card's shelf on a marked address. The same ask as Swap for…: the host puts
+   * `to` in every place the call carries the marked address, rebuilds its card and binds Allow once to the new input, and
+   * still asks. Only from the card (StainValues); no action, tool, command or worker path calls it. `to` must be on the
+   * shelf (`stainShelf`, checked again here) and the value must take a drop (`stainCanDrop`). False when nothing was swapped.
+   */
+  async dropStain(runId: string, stepId: string, key: string, to: string): Promise<boolean> {
+    if (!stainOn(this.mini.settings) || !this.stainCanDrop(runId, stepId, key)) return false;
+    if (!this.stainShelf(runId, stepId).some((a) => a.address === to)) return false;
+    return this.askSwap(runId, stepId, key, to);
+  }
+
+  /** Swaps the host is being asked for (request and marked address), so one marked address is asked about once at a time. */
+  private readonly stainSwapFlight = new Set<string>();
+
+  /** Ask the host to swap the marked address `key` of a waiting step for `to`, one of the person's clean addresses. */
+  private async askSwap(runId: string, stepId: string, key: string, to: string): Promise<boolean> {
+    const target = this.stainSwapTarget(runId, stepId, key);
+    if (!target) return false;
+    const { request, from } = target;
+    // One ask at a time for a marked address: a second press or drop while the host answers the first asks nothing.
+    const flight = `${request}\n${from}`;
+    if (this.stainSwapFlight.has(flight)) return false;
+    this.stainSwapFlight.add(flight);
     try {
       await this.mini.cap("actions.invoke", "swap", { request, from, to });
     } catch {
       return false;
+    } finally {
+      this.stainSwapFlight.delete(flight);
     }
     if (this.disposed) return false;
     const have = this.stainSwapsOf(request);
@@ -5803,6 +5885,9 @@ export class Controller {
     if (wasRunning !== st.running) {
       this.announce();
       this.schedulePoll(true);
+      // A local server only knows a model's window once it has loaded it, which the run that just ended made it do:
+      // ask again, so the next run in this chat knows when to compact.
+      if (!st.running && this.state.modelsLoaded && this.runOptions(id).contextWindow === undefined) void this.learnWindows();
     }
     // (Last: what this change settled above, `settlePending` and `settleUnbound`, is done before a waiter looks.)
     for (const wake of this.sessionWaiters.splice(0)) wake();

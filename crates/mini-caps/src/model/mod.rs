@@ -28,8 +28,10 @@
 //!   `overloaded` / rate-limit error before any output is tried again after 2, 6 and 15 s, or the provider's
 //!   `Retry-After` when longer (not beyond 60 s). The wait ends at once when the caller goes away.
 //! * `models` lists `contextWindow` per model: the provider's `contextWindows` / `contextWindow`, else a table of
-//!   well-known families ([`context`]).
+//!   well-known families ([`context`]). An Ollama model the provider list gives no window for reports the window the
+//!   server has loaded it with ([`loaded`]), once it has been loaded.
 pub mod context;
+pub mod loaded;
 pub mod policy;
 pub mod retry;
 pub mod speak;
@@ -49,12 +51,16 @@ use wire::*;
 const KV_NS: &str = "core:models";
 const ANTHROPIC_VERSION: &str = "2023-06-01";
 const MAX_ERROR_BODY: u64 = 64 * 1024;
+/// Where an Ollama provider without a `baseUrl` is reached.
+const OLLAMA_DEFAULT_URL: &str = "http://127.0.0.1:11434";
 
 #[derive(Default)]
 pub struct ModelCap {
     pub retry: retry::RetryPolicy,
     /// Tokens used per agent run, for the org's `models.maxTokensPerRun`.
     pub runs: std::sync::Arc<policy::RunTokens>,
+    /// The windows local Ollama servers have loaded their models with, for `models`.
+    pub loaded: std::sync::Arc<loaded::LoadedWindows>,
 }
 
 impl ModelCap {
@@ -429,10 +435,7 @@ fn plan_for(p: &Provider, model: &str, req: &Request, env: &dyn HostEnv) -> Mini
                 push("authorization", format!("Bearer {k}"));
             }
             (
-                format!(
-                    "{}/api/chat",
-                    p.base_url.as_deref().unwrap_or("http://127.0.0.1:11434")
-                ),
+                format!("{}/api/chat", p.base_url.as_deref().unwrap_or(OLLAMA_DEFAULT_URL)),
                 {
                     let body = ollama_body(req, model, p.configured_window(model));
                     if body.get("think").is_some() {
@@ -799,6 +802,7 @@ impl Capability for ModelCap {
     fn call(&self, call: CapCall) -> BoxFuture<'static, MiniResult<CapOutput>> {
         let retry = self.retry.clone();
         let runs = self.runs.clone();
+        let loaded = self.loaded.clone();
         Box::pin(async move {
             // The organization's policy (and, in an org with a portal gateway, its gateway providers) applies to every op.
             // These are synchronous store reads: off the async threads.
@@ -818,15 +822,34 @@ impl Capability for ModelCap {
                     let default = select_with(&providers, routing.as_ref(), &Request::default(), org_default.as_ref())
                         .ok()
                         .map(|(p, m)| (p.id.clone(), m));
+                    // What each Ollama server has loaded, for the models the provider list gives no window for.
+                    let ask: Vec<(String, String, Option<String>)> = providers
+                        .iter()
+                        .filter(|p| p.kind == Kind::Ollama && p.models.iter().any(|m| p.configured_window(m).is_none()))
+                        .map(|p| {
+                            let base = p.base_url.clone().unwrap_or_else(|| OLLAMA_DEFAULT_URL.to_string());
+                            (p.id.clone(), base, p.credential(call.env.as_ref()).ok().flatten())
+                        })
+                        .collect();
+                    let loaded_by_provider: BTreeMap<String, BTreeMap<String, u64>> = if ask.is_empty() {
+                        BTreeMap::new()
+                    } else {
+                        blocking(move || Ok(ask.into_iter().map(|(id, base, key)| (id, loaded.of(&base, key.as_deref()))).collect())).await?
+                    };
+                    let loaded_by_provider = &loaded_by_provider;
                     let models: Vec<Value> = providers
                         .iter()
                         .flat_map(|p| {
                             let default = default.clone();
                             p.models.iter().map(move |m| {
+                                let window = p
+                                    .configured_window(m)
+                                    .or_else(|| loaded_by_provider.get(&p.id).and_then(|w| loaded::window_for(w, m)))
+                                    .or_else(|| context::known_window(m));
                                 let mut row = json!({
                                     "provider": p.id, "kind": p.kind.as_str(), "id": m,
                                     "default": default.as_ref().map(|(dp, dm)| dp == &p.id && dm == m).unwrap_or(false),
-                                    "contextWindow": p.window_of(m),
+                                    "contextWindow": window,
                                 });
                                 if let Some(name) = &p.name {
                                     if p.kind == Kind::LocalAgent {

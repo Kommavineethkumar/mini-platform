@@ -59,7 +59,7 @@ import { entries as sidebarEntries } from "../state/sidebar";
 import { sidebarCommand } from "./sidebar/commands";
 import { BUILTIN_SNIPPETS, SYMBOLS, expandSnippet, readSnippets, saveSnippets, type Snippet } from "./palette/content";
 import { buildSystemItems, buildTilingItems, formatRelativeTime, type SystemCommandId } from "./palette/system";
-import { RECALL_CLUE, RECALL_PREFIX, isRecallRow, recallClueItems, recallPaletteItems, recallThingItems } from "./recallCommands";
+import { RECALL_CLUE, RECALL_PREFIX, isRecallRow, isRecallThingRow, recallClueItems, recallHereCommand, recallPaletteItems, recallThingItems } from "./recallCommands";
 import { intentTilePaletteItems } from "./intentTileCommands";
 import { RecallClue, RecallNarrowHint } from "./RecallClue";
 import { refreshRecallForFloating } from "../state/layoutRecallStore";
@@ -908,13 +908,14 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
     runWith(row, fs, initialValues(fs), opts);
   };
 
-  /** The confirm step's Run: the person's second press runs exactly what the first one showed. */
+  /** The confirm step's Run: the person's second press runs exactly what the first one showed. `asked`: Recipes by doing keeps
+   *  it as a step that asks again at every run, never as one that skips the question. */
   const runConfirmed = () => {
     const c = confirm;
     if (!c) return;
     close();
-    if (standalone) { dispatchPalettePayload({ kind: "action", actionId: c.action.id, title: c.action.title, input: c.input }); return; }
-    const ran = runAction(c.action, c.input, c.itemId.startsWith(UNDO_PREFIX) ? { undoId: c.itemId.slice(UNDO_PREFIX.length) } : {});
+    if (standalone) { dispatchPalettePayload({ kind: "action", actionId: c.action.id, title: c.action.title, input: c.input, asked: true }); return; }
+    const ran = runAction(c.action, c.input, c.itemId.startsWith(UNDO_PREFIX) ? { undoId: c.itemId.slice(UNDO_PREFIX.length), asked: true } : { asked: true });
     // A pasted line that ran: Mini points at the control on screen that runs the same action (PastedHand.tsx). It only shows.
     if (isPastedRow(c.itemId)) {
       const run = { appId: c.action.appId, actionId: c.action.id, title: c.action.title, input: c.input };
@@ -1162,6 +1163,14 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
         else askAgent(text);
       }
     }
+    // Half-remembered (labs.recall): Shift+Return on a "Things I had" row opens the thing here, in the focused pane's place.
+    else if (e.key === "Enter" && e.shiftKey && cur && isRecallThingRow(cur)) {
+      e.preventDefault();
+      const command = recallHereCommand((cur.data as { command: string }).command);
+      close();
+      if (standalone) dispatchPalettePayload({ kind: "command", command });
+      else runCommand(command);
+    }
     else if (e.key === "Enter") { e.preventDefault(); run(cur, { fromList: true }); }
     else if (e.key === "Tab" && !e.shiftKey && fields.length) { e.preventDefault(); firstField.current?.focus(); }
     else if (e.key === "Tab" && !e.shiftKey && isRecallRow(cur)) { e.preventDefault(); setClue(true); }
@@ -1377,7 +1386,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
           <div class="muted">{why.join(" ")}</div>
         </div>
       )}
-      {isRecallRow(cur) && <RecallNarrowHint onNarrow={() => setClue(true)} />}
+      {isRecallRow(cur) && <RecallNarrowHint onNarrow={() => setClue(true)} thing={isRecallThingRow(cur)} />}
       {preview && <div class="pal-preview-note muted" style={{ fontSize: textPx(12.5) }}>Preview: {preview.label}. Nothing changes until you press Return.</div>}
       {appPreview && (
         <div class="pal-app-preview" data-action={appPreview.actionId}>

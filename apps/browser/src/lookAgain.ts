@@ -4,9 +4,11 @@
 // start-up, so a switch turned off while Mini was closed forgets too).
 //
 // The chip: once a page's text is read and kept, if it holds changes the person has not seen (pendingChanges), the tab gets a
-// change note and the address bar shows "Changed since Tue: …". Opening the diff panel is what counts as seeing the changes: the
-// baseline moves forward then, never on a reload or on time spent on the page, so the chip comes back on every visit until the
-// person has looked. The note stays on the tab for the rest of the visit, so the panel can be opened again.
+// change note and the address bar shows "Changed since Tue: …". Seeing the changes moves the baseline forward, change by change
+// (core/lookAgainSeen.ts): a change counts as seen when its row in the diff panel has been on screen or it was the current mark in
+// the page, and the baseline moves only once every change has been seen, never on a reload or on time spent on the page. Until
+// then the chip comes back on every visit, saying how many are not seen yet ("Mark all as seen" in the panel settles the rest).
+// The note stays on the tab for the rest of the visit, so the panel can be opened again.
 //
 // The never-store list: on top of the built-in hosts (core/lookAgain.ts), the panel's "Never keep this site" puts the page's site
 // on the person's own list in storage.kv (NEVER_KV_KEY) and forgets what was kept from it. The list is read again before each
@@ -28,6 +30,7 @@ import {
   type DiffEntry, type NeverList, type SnapshotKv, type SnapshotStore,
 } from "./core/lookAgain";
 import { COMPOSED_FORMAT, LOOK_FETCH_SCRIPT } from "./core/lookAgainCompose";
+import { addSeen, changeIds, unseenCount } from "./core/lookAgainSeen";
 import { clearMarksScript, type MarkPassage } from "./core/lookAgainMarks";
 import { extractFromHtml } from "./core/reader";
 import type { ReturnState } from "./core/lookAgainPlace";
@@ -151,8 +154,12 @@ export interface ChangeNote {
   /** Paragraphs that changed only in a real figure (a price, a fare), shown inline. */
   changed: number;
   entries: DiffEntry[];
-  /** The panel was opened: the baseline has moved forward. */
+  /** Every change has been seen: the baseline has moved forward. */
   seen: boolean;
+  /** Ids of the changes among `entries` seen so far (core/lookAgainSeen.ts); absent = none. */
+  seenIds?: string[];
+  /** How many of `entries` are not seen yet; absent = all of them. */
+  unseen?: number;
 }
 /** Change notes by tab id. Empty with the switch off. */
 export const changeNotes = signal<Record<string, ChangeNote>>({});
@@ -174,21 +181,37 @@ export function noteFor(tab: Pick<Tab, "id" | "url"> | null | undefined): Change
   return n && normalisePageUrl(tab.url) === n.url ? n : undefined;
 }
 
-/** Open a tab's diff panel; this is what moves the baseline forward (the person has now seen the changes). */
+/** Open a tab's diff panel. The rows it shows count as seen as they come on screen (ui/LookAgain.tsx, markChangesSeen). */
 export function openChanges(tabId: string): void {
-  if (!acknowledgeChanges(tabId)) return;
+  if (!changeNotes.peek()[tabId] || !lookAgainOn.peek()) return;
   changePanel.value = tabId;
 }
 
 /**
- * The person has seen a tab's changes (the panel opened, or the changes marked in the page): the baseline moves forward, once.
- * False when the tab has no note or the switch is off.
+ * The person has seen some of a tab's changes (`ids`, core/lookAgainSeen.ts): their rows were on screen in the panel, or they were
+ * stepped to in the page. Once every change has been seen the note is seen and the baseline moves forward. Answers whether the
+ * note changed.
+ */
+export function markChangesSeen(tabId: string, ids: readonly string[]): boolean {
+  const n = changeNotes.peek()[tabId];
+  if (!n || n.seen || !lookAgainOn.peek() || !ids.length) return false;
+  const seenIds = addSeen(n.entries, n.seenIds ?? [], ids);
+  if (seenIds.length === (n.seenIds?.length ?? 0)) return false;
+  const unseen = unseenCount(n.entries, seenIds);
+  changeNotes.value = { ...changeNotes.peek(), [tabId]: { ...n, seenIds, unseen, seen: unseen === 0 } };
+  void snapshots().markSeen(n.url, n.profile, n.at, seenIds).catch(() => null);
+  return true;
+}
+
+/**
+ * "Mark all as seen": every change of a tab's note counts as seen and the baseline moves forward, once. False when the tab has no
+ * note or the switch is off.
  */
 export function acknowledgeChanges(tabId: string): boolean {
   const n = changeNotes.peek()[tabId];
   if (!n || !lookAgainOn.peek()) return false;
   if (n.seen) return true;
-  changeNotes.value = { ...changeNotes.peek(), [tabId]: { ...n, seen: true } };
+  changeNotes.value = { ...changeNotes.peek(), [tabId]: { ...n, seen: true, seenIds: changeIds(n.entries), unseen: 0 } };
   void snapshots().acknowledge(n.url, n.profile, n.at).catch(() => {});
   return true;
 }
@@ -455,7 +478,10 @@ async function noteChanges(tabId: string, url: string, profile: string | undefin
   const c = pendingChanges(await snapshots().read(url, profile));
   const tab = current(tabId);
   if (!c || !tab || !lookAgainOn.peek() || normalisePageUrl(tab.url) !== url || (tab.profile ?? "") !== (profile ?? "")) return;
-  const note: ChangeNote = { url, ...(profile ? { profile } : {}), since: c.since, at: c.at, added: c.added, removed: c.removed, changed: c.changed, entries: c.entries, seen: false };
+  const note: ChangeNote = {
+    url, ...(profile ? { profile } : {}), since: c.since, at: c.at, added: c.added, removed: c.removed, changed: c.changed, entries: c.entries, seen: false,
+    ...(c.seen.length ? { seenIds: c.seen } : {}), unseen: c.unseen,
+  };
   changeNotes.value = { ...changeNotes.peek(), [tabId]: note };
 }
 

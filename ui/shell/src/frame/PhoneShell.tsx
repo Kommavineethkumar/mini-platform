@@ -1,6 +1,7 @@
 // The shell at phone widths (Labs, `labs.phoneshell`; mobile.html#phone-shell, with Pocket Mini's fan brought into the
 // shell): the views. `PhoneStrip` stands above the one pane on screen (Panes.tsx draws it in place of the pane switcher):
-// the sidebar sheet, the previous and next pane, the room's panes by name, and Rooms. `PaneFanMount` is the commands
+// the sidebar sheet, the previous and next pane, the room's panes by name, and Rooms (the home screen, frame/PhoneHome.tsx).
+// `PaneFanMount` is the commands
 // button under the thumb and the fan it opens. Both draw nothing unless `phoneMode` (store.ts) is on, which it never is
 // with the lab off. The pure part is state/phoneShell.ts, the live part state/phoneShellStore.ts. Styles: phoneShell.css.
 //
@@ -19,9 +20,8 @@ import { usageCounts } from "../state/rank";
 import { initialValues, schemaToFields, type Field, type FormValues } from "../state/schema";
 import { failToast, focusView, focused, itemTitle, paletteOpen, phoneMode, sidebarSheet, toast } from "../state/store";
 import { loadUsage, usageInfo } from "../state/usage";
-import { openRoomsSheet, roomsSheetOpen } from "../state/tabletRoomsStore";
 import { arcPoints, arcStep, fanButtonLabel, optionsPoint, fanStops, positionLine, positionWords, stopHint, stripKey, type FanCommand, type FanStop } from "../state/phoneShell";
-import { fanOpen, phoneHand, setPhoneHand, stepPane } from "../state/phoneShellStore";
+import { fanOpen, goPhoneHome, phoneHand, phoneHome, setPhoneHand, stepPane } from "../state/phoneShellStore";
 import { palettePins } from "./palette/pins";
 import { isRisky } from "./palette/barRows";
 import { confirmWhy, fullAction, paneActions, planRun, runAction, runsAsLine } from "./paneRun";
@@ -32,8 +32,9 @@ import "./phoneShell.css";
 
 /**
  * Above the one pane on screen: the sidebar, the previous pane, the room's panes by name (the one on screen says where it
- * is: "Notes · 1 of 2"), the next pane, and Rooms. ← → on a pane's name step as the arrows do (the mock's "focus the
- * panes and use ← →"); Escape there opens Rooms (the mock's "Esc goes back to Rooms").
+ * is: "Notes · 1 of 2"), the next pane, and Rooms, which goes back to the home screen. ← → on a pane's name step as the
+ * arrows do (the mock's "focus the panes and use ← →"); Escape there goes back to the home screen too (the mock's "Esc goes
+ * back to Rooms").
  */
 export function PhoneStrip({ steps, shown }: { steps: readonly ViewItem[]; shown: ViewItem | null }) {
   const at = shown ? steps.findIndex((s) => s.id === shown.id) : -1;
@@ -59,7 +60,7 @@ export function PhoneStrip({ steps, shown }: { steps: readonly ViewItem[]; shown
               aria-label={positionWords(name, i, n)} onClick={() => focusView(it.id)}
               onKeyDown={(e) => {
                 const k = (e as KeyboardEvent).key;
-                if (k === "Escape") { e.preventDefault(); e.stopPropagation(); openRoomsSheet(); return; }
+                if (k === "Escape") { e.preventDefault(); e.stopPropagation(); goPhoneHome(); return; }
                 const d = stripKey(k);
                 if (!d) return;
                 e.preventDefault();
@@ -73,7 +74,7 @@ export function PhoneStrip({ steps, shown }: { steps: readonly ViewItem[]; shown
       <button type="button" class="ph-btn" aria-label="Next pane" title="Next pane" disabled={at < 0 || at >= n - 1} onClick={() => step(1, false)}>
         <Icon name="right" size={16} />
       </button>
-      <button type="button" class="ph-btn ph-rooms" aria-haspopup="dialog" aria-expanded={roomsSheetOpen.value} title="Rooms" onClick={() => { openRoomsSheet(); }}>
+      <button type="button" class="ph-btn ph-rooms" aria-haspopup="dialog" aria-expanded={phoneHome.value} title="Rooms" onClick={() => { goPhoneHome(); }}>
         <Icon name="columns" size={16} /><span>Rooms</span>
       </button>
     </div>
@@ -88,9 +89,10 @@ interface PaneCommand extends FanCommand { action: ActionInfo }
 const needsInput = (a: ActionInfo): boolean => schemaToFields(a.input).some((f) => f.required);
 const toCommand = (a: ActionInfo): PaneCommand => ({ id: a.id, title: a.title, ...(a.description ? { description: a.description } : {}), needsInput: needsInput(a), asks: isRisky(a), action: a });
 
-/** Mounted with the other overlays (frame/FrameOverlays.tsx): only in the phone mode, in the shell's own layout. */
+/** Mounted with the other overlays (frame/FrameOverlays.tsx): only in the phone mode, in the shell's own layout, and not
+ *  over the home screen (no pane is in front there). */
 export function PaneFanMount() {
-  if (!phoneMode.value || layoutMode.value !== "shell") return null;
+  if (!phoneMode.value || layoutMode.value !== "shell" || phoneHome.value) return null;
   return <PaneFan />;
 }
 
@@ -236,7 +238,7 @@ function PaneFan() {
             <fieldset class="pf-panel pf-confirm" aria-label={`Confirm ${view.action.title}`} aria-describedby="pf-confirm-why" onKeyDown={onKey}>
               <div id="pf-confirm-why" class="pf-why"><Icon name={view.action.sideEffect === "destructive" ? "danger" : "warn"} size={14} />{confirmWhy(view.action)} Run it?</div>
               <div class="pf-acts">
-                <Button kind={view.action.sideEffect === "destructive" ? "danger" : "primary"} size="sm" onClick={() => { const c = view; close(); void runAction(c.action, c.input); }}>Run {view.action.title}</Button>
+                <Button kind={view.action.sideEffect === "destructive" ? "danger" : "primary"} size="sm" onClick={() => { const c = view; close(); void runAction(c.action, c.input, { asked: true }); }}>Run {view.action.title}</Button>
                 <Button size="sm" onClick={() => setView({ kind: "stops" })}>Back</Button>
               </div>
             </fieldset>

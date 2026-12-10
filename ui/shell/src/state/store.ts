@@ -200,8 +200,12 @@ export const sidebarShown = computed(() => sidebarMode.value === "full" || sideb
 export const coarsePointer = signal(typeof window !== "undefined" && !!window.matchMedia?.("(pointer: coarse)").matches);
 /** Rooms on a tablet (labs.tabletrooms, state/tabletRooms.ts): the window is tablet-sized or touch-first, and the lab is on. */
 export const tabletMode = computed(() => tabletModeFor({ on: labTabletRooms.value, width: winW.value, coarse: coarsePointer.value }));
-/** Columns a split may hold here. In the tablet mode a split holds three: two side by side and the slide-over (Panes.tsx). */
-export const maxPanes = computed(() => (tabletMode.value ? TABLET_COLS : maxPanesFor(winW.value)));
+/**
+ * Columns a split may hold here. In the tablet mode a split holds three: two side by side and the slide-over (Panes.tsx).
+ * At phone widths (labs.phoneshell) a split holds three too, shown one at a time, so entering a room keeps all its panes
+ * to step through rather than folding it to the one a phone-wide window would otherwise hold.
+ */
+export const maxPanes = computed(() => (tabletMode.value || phoneMode.value ? TABLET_COLS : maxPanesFor(winW.value)));
 
 // ------------------------------------------------------------------ theme
 export type ThemePref = "light" | "dark" | "system";

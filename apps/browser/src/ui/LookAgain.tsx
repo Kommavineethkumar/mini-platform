@@ -3,7 +3,10 @@
 // the whole label ("Changed since Tue: 2 paragraphs added, 1 removed"); pressing it opens the panel, a named region that takes
 // focus, lists the added paragraphs (marked), the removed ones (struck) and the paragraphs whose price or fare changed (the new
 // text with "€22 → €24" inline) in reading order, and closes on Escape or its close button, handing focus back to the chip.
-// Opening it is what moves the page's baseline forward (src/lookAgain.ts). The panel's "Never keep this site" puts the site on
+// Each row counts as seen once it has been on screen in the panel (core/lookAgainSeen.ts `rowsOnScreen`, checked when the panel
+// opens and as it scrolls); the page's baseline moves forward once every change has been seen (src/lookAgain.ts). Rows seen on an
+// earlier look say "Seen", the chip counts what is "not seen yet", and "Mark all as seen" settles the rest (a list longer than
+// the panel shows, removed text that is never marked). The panel's "Never keep this site" puts the site on
 // the never-store list and forgets what was kept from it; a short status with Undo then stands where the chip was.
 //
 // Marks in the page (src/lookAgainMarks.ts): "Show in page" in the panel, or the pin button beside the chip, marks the added and
@@ -24,10 +27,11 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import { Button, Chip, Icon, IconButton } from "@mini/kit";
 import { LOOK_AGAIN_LABEL, LOOK_AGAIN_TITLE, changeLabel, sinceWord, siteOf, type ChangedEntry, type DiffEntry } from "../core/lookAgain";
 import { markablePassages, stepLine } from "../core/lookAgainMarks";
+import { changeIds, rowsOnScreen } from "../core/lookAgainSeen";
 import { returnLabel, returnQuietText, returnTitle } from "../core/lookAgainPlace";
 import {
-  changePanel, closeChanges, dismissPlaceReturn, hasKeptReading, keepSiteAgain, lookingAgainFor, marksFor, neverKeepSite, neverNotice, noteFor,
-  openChanges, placeReturnFor, type LookingAgain, type PageMarks, type PlaceReturn,
+  acknowledgeChanges, changePanel, closeChanges, dismissPlaceReturn, hasKeptReading, keepSiteAgain, lookingAgainFor, markChangesSeen, marksFor, neverKeepSite,
+  neverNotice, noteFor, openChanges, placeReturnFor, type LookingAgain, type PageMarks, type PlaceReturn,
 } from "../lookAgain";
 import { clearMarks, showMarks, stepMarks } from "../lookAgainMarks";
 import { dismissLookAgain, reloadOrLookAgain } from "../lookAgainReload";
@@ -219,8 +223,24 @@ export function LookAgainPanel({ tab, now = Date.now }: { tab: PageTab; now?: ()
   const open = !!note && !!tab && changePanel.value === tab.id;
   const ref = useRef<HTMLElement>(null);
   const [problem, setProblem] = useState(false);
+  // The changes already seen when this panel opened (on an earlier look): their rows say "Seen".
+  const [earlier, setEarlier] = useState<ReadonlySet<string> | null>(null);
+  const tabId = tab?.id;
+  const at = note?.at;
   useEffect(() => { if (open) ref.current?.focus(); }, [open]);
   useEffect(() => { if (!open) setProblem(false); }, [open]);
+  useEffect(() => { setEarlier(open ? new Set(note?.seenIds ?? []) : null); }, [open, tabId, at]);
+  /** The rows on screen now count as seen. */
+  const look = () => {
+    const box = ref.current;
+    const n = tab ? noteFor(tab) : undefined;
+    if (!box || !n || !tab || n.seen) return;
+    const items = [...box.querySelectorAll<HTMLElement>("li.la-item")];
+    const on = rowsOnScreen(box.getBoundingClientRect(), items.map((li) => li.getBoundingClientRect()));
+    const ids = changeIds(n.entries);
+    markChangesSeen(tab.id, items.flatMap((li, i) => (on[i] ? [ids[Number(li.dataset.change)]] : [])).filter((id): id is string => !!id));
+  };
+  useEffect(() => { if (open) look(); }, [open, tabId, at]);
   if (!open || !note || !tab) return null;
 
   const t = now();
@@ -237,8 +257,12 @@ export function LookAgainPanel({ tab, now = Date.now }: { tab: PageTab; now?: ()
   };
   const shown = note.entries.slice(0, MAX_SHOWN);
   const more = note.entries.length - shown.length;
+  const ids = changeIds(note.entries);
+  const unseen = note.seen ? 0 : note.unseen ?? note.entries.length;
+  const allSeen = () => { acknowledgeChanges(tab.id); setTimeout(() => ref.current?.focus(), 0); };
   return (
     <section ref={ref} class="la-panel" role="region" aria-label={`Changes since ${sinceWord(note.since, t)}`} tabIndex={-1} data-mini-region="look-again" data-mini-region-label="Changes since you last looked"
+      onScroll={look}
       onKeyDown={(e) => {
         if (e.key !== "Escape") return;
         e.preventDefault(); e.stopPropagation();
@@ -256,19 +280,21 @@ export function LookAgainPanel({ tab, now = Date.now }: { tab: PageTab; now?: ()
       {marks && (marks.problem ? <MarksProblem tabId={tab.id} marks={marks} where="panel" /> : <MarkSteps tabId={tab.id} marks={marks} where="panel" />)}
       <ol class="la-list">
         {shown.map((e, i) => (
-          <li key={i} class={`la-item la-${e.kind}${current === i ? " la-cur" : ""}`} aria-current={current === i ? "true" : undefined}>
+          <li key={i} data-change={i} class={`la-item la-${e.kind}${current === i ? " la-cur" : ""}${earlier?.has(ids[i]) ? " la-seen" : ""}`} aria-current={current === i ? "true" : undefined}>
             <span class="la-mark" aria-hidden="true">{e.kind === "added" ? "+" : e.kind === "removed" ? "−" : "~"}</span>
             {e.kind === "changed"
               ? <Changed entry={e} />
               : e.kind === "added"
                 ? <ins><span class="sr-only">Added: </span>{e.text}</ins>
                 : <del><span class="sr-only">Removed: </span>{e.text}</del>}
+            {earlier?.has(ids[i]) && <span class="la-seen-t">Seen</span>}
           </li>
         ))}
       </ol>
       {more > 0 && <p class="la-more">And {more} more {more === 1 ? "change" : "changes"}.</p>}
       <div class="la-foot">
         <p class="la-foot-t">Timestamps, dates, counters and very short lines are left out. Text is kept on this device only.</p>
+        {unseen > 0 && <Button size="sm" kind="ghost" icon="check" class="la-all" title="Count every change as seen, so Mini remembers this version of the page" onClick={allSeen}>Mark all as seen</Button>}
         {site && <Button size="sm" kind="ghost" icon="eyeoff" class="la-never" title={`Mini stops keeping the text of pages from ${site} and forgets what it kept`} onClick={() => void never()}>Never keep this site</Button>}
       </div>
       {problem && <p class="la-more" role="alert">Browser couldn’t save that. Try again.</p>}

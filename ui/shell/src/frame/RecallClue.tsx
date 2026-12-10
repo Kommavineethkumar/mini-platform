@@ -332,10 +332,11 @@ export function RecallClue({ seed, onBack, onPick }: { seed: string; onBack: () 
 }
 
 /** In the palette's detail panel for a "Layouts I had" row: the way into the clue form. */
-export function RecallNarrowHint({ onNarrow }: { onNarrow: () => void }) {
+export function RecallNarrowHint({ onNarrow, thing = false }: { onNarrow: () => void; thing?: boolean }) {
   return (
     <div class="rcl-hint">
       <div class="muted">Not sure? Narrow it down by the apps that were open, roughly when, and the room, or sketch where it was. Press <Kbd>⇥</Kbd>.</div>
+      {thing && <div class="muted"><Kbd>↵</Kbd> opens it beside the pane you are in. <Kbd>⇧↵</Kbd> opens it here, in that pane's place.</div>}
       <div><Button size="sm" icon="search" onClick={onNarrow}>Narrow it down…</Button></div>
     </div>
   );

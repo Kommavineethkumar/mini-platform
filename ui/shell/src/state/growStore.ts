@@ -1,19 +1,20 @@
 // Apps that grow, the shell's side (lab `labs.grow`; the model is state/grow.ts). While the lab is on it keeps, on this device only,
 // how often each installed app is opened (the same opens the host counts for AK10, through `openTaps`) and how long one of its
-// views has the person's focus while Mini's window is in front, and which apps are installed. With the lab off it notes nothing
-// and Library is unchanged.
+// views has the person's focus while Mini's window is in front, how often one of its widgets is used (`widgetTaps`: a sidebar
+// widget expanded, its details opened or one of its buttons run), and which apps are installed. With the lab off it notes nothing
+// and Library is unchanged. `growPreview` (the Garden's "Weeks from now") only reads the record.
 //
 // What it never does: remove, disable or hide an app, or send anything anywhere. Nothing is noted while Mini is locked or when app
 // use counting is turned off. A wilted tile only offers "Remove it?"; the press opens the app's own Uninstall and its confirmation.
 import { computed, effect, signal } from "@preact/signals";
 import { lockedNow } from "./audience";
 import {
-  GROW_KEY, emptyGrow, growTile, noteDwell, noteInstalled, noteOpen, parseGrow, pruneGrow, resumeGrow, snoozeNudge,
-  type GrowState, type GrowTile,
+  GROW_KEY, emptyGrow, growTile, noteDwell, noteInstalled, noteOpen, noteWidget, parseGrow, projectTile, pruneGrow, resumeGrow, snoozeNudge,
+  type GrowApp, type GrowAppFacts, type GrowState, type GrowTile, type HostCount,
 } from "./grow";
 import { labGrow } from "./labs";
 import { appById, focused } from "./store";
-import { openTaps, usageInfo } from "./usage";
+import { openTaps, usageInfo, widgetTaps } from "./usage";
 import { visibleInterval } from "./visibleInterval";
 
 /** How often focus time is credited while the window can be seen. */
@@ -59,8 +60,10 @@ export function growNoting(): boolean {
   return labGrow.peek() && !lockedNow.peek() && counting();
 }
 
-/** The tiles for the installed apps, by app id. Empty with the lab off. */
-export const growTiles = computed<ReadonlyMap<string, GrowTile>>(() => {
+type TileOf = (app: GrowAppFacts, rec: GrowApp | undefined, since: number, now: number, host?: HostCount) => GrowTile;
+
+/** A tile for every installed app, by app id, drawn by `tile`. Empty with the lab off. Reads the signals, so a caller re-runs on change. */
+function tilesWith(tile: TileOf): Map<string, GrowTile> {
   const out = new Map<string, GrowTile>();
   if (!labGrow.value) return out;
   const s = growState.value;
@@ -70,13 +73,24 @@ export const growTiles = computed<ReadonlyMap<string, GrowTile>>(() => {
   for (const a of appById.value.values()) {
     if (a.id === CORE) continue;
     const opens = host.get(a.id);
-    out.set(a.id, growTile(
+    out.set(a.id, tile(
       { id: a.id, opens: (a.manifest.views ?? []).length > 0, required: a.required === true, dev: a.source === "dev" },
       s.apps[a.id], s.since, now, opens && info ? { opens, windowDays: info.windowDays } : undefined,
     ));
   }
   return out;
-});
+}
+
+/** The tiles for the installed apps, by app id. Empty with the lab off. */
+export const growTiles = computed<ReadonlyMap<string, GrowTile>>(() => tilesWith(growTile));
+
+/**
+ * "Weeks from now": the tiles as they would look `weeks` weeks ahead if use went on as it is (state/grow.ts `projectTile`). A
+ * preview only: it reads the record and changes, notes and stores nothing. 0 weeks is the live garden.
+ */
+export function growPreview(weeks: number): ReadonlyMap<string, GrowTile> {
+  return weeks <= 0 ? growTiles.value : tilesWith((app, rec, since, now, host) => projectTile(app, rec, since, now, weeks, host));
+}
 
 /** "Not now" on a wilted app's nudge: it stays quiet for six weeks, or until the app is used again. */
 export function snoozeGrowNudge(appId: string): void {
@@ -116,6 +130,10 @@ export function wireGrow(): void {
   const tap = (appId: string) => { if (appId !== CORE && growNoting()) update((s) => noteOpen(s, appId, Date.now())); };
   openTaps.add(tap);
   stops.push(() => openTaps.delete(tap));
+  // A widget used counts toward its app too, at a lower weight than an open (state/grow.ts `noteWidget`).
+  const widgetTap = (appId: string) => { if (appId !== CORE && growNoting()) update((s) => noteWidget(s, appId, Date.now())); };
+  widgetTaps.add(widgetTap);
+  stops.push(() => widgetTaps.delete(widgetTap));
   // While the lab is on: focus time is timed, and the tiles look at the clock. With it off none of this is listening or ticking.
   let stopWatch: (() => void) | null = null;
   const watch = (): (() => void) => {

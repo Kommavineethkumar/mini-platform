@@ -4,8 +4,12 @@
 // the person's press there starts removal, through the app's own Uninstall and its confirmation. Every tile says why it is the
 // size it is in one sentence, so size is never the only signal.
 //
-// The record is kept on this device only (localStorage `GROW_KEY`): per app, a few day buckets of opens and focused seconds, the
-// last time it was used, when Mini first saw it installed, and a "Not now" until. No titles, pages or content, nothing sent.
+// The record is kept on this device only (localStorage `GROW_KEY`): per app, a few day buckets of opens, focused seconds and widget
+// uses (a widget of the app expanded, its details opened or one of its buttons run, at a lower weight than an open), the last time
+// it was used, when Mini first saw it installed, and a "Not now" until. No titles, pages or content, nothing sent.
+//
+// "Weeks from now" (`projectTile`) is a preview only: it works out from the record how the tiles would look if use went on as it
+// is, and changes, notes and stores nothing.
 // Updates never reset growth: the record is keyed by app id and only a fresh install (an id that was not installed before) starts over.
 
 export const GROW_KEY = "mini.grow";
@@ -28,10 +32,14 @@ export const GROW = {
   maxDwellSec: 60,
   /** Focused minutes worth one open in the size score. */
   minutesPerOpen: 5,
+  /** Widget uses worth one open in the size score: using a widget counts, but less than opening the app. */
+  widgetsPerOpen: 4,
+  /** How far ahead "Weeks from now" looks. */
+  previewWeeks: 8,
 } as const;
 
-/** One day of use: the day's local midnight, opens, focused seconds. */
-export type GrowDay = [day: number, opens: number, secs: number];
+/** One day of use: the day's local midnight, opens, focused seconds, and widget uses (left out while there are none). */
+export type GrowDay = [day: number, opens: number, secs: number, widgets?: number];
 
 export interface GrowApp {
   days: GrowDay[];
@@ -78,7 +86,7 @@ export function parseGrow(raw: string | null, now: number): GrowState {
       if (!id || !a || typeof a !== "object") continue;
       const r = a as Record<string, unknown>;
       const days = Array.isArray(r.days)
-        ? (r.days as unknown[]).filter((d): d is GrowDay => Array.isArray(d) && d.length === 3 && d.every(num) && (d[1] as number) >= 0 && (d[2] as number) >= 0)
+        ? (r.days as unknown[]).filter((d): d is GrowDay => Array.isArray(d) && (d.length === 3 || d.length === 4) && d.every(num) && d.slice(1).every((x) => (x as number) >= 0))
         : [];
       apps[id] = {
         days,
@@ -93,6 +101,15 @@ export function parseGrow(raw: string | null, now: number): GrowState {
   return { since, apps, known };
 }
 
+/** The widget uses of a day (0 for a day written before widget use was counted). */
+export const widgetsOf = (d: GrowDay): number => d[3] ?? 0;
+
+/** A day with more added to it; the widget count is written only once there is one, so older days read back unchanged. */
+function bump(d: GrowDay, opens: number, secs: number, widgets: number): GrowDay {
+  const w = widgetsOf(d) + widgets;
+  return w > 0 ? [d[0], d[1] + opens, d[2] + secs, w] : [d[0], d[1] + opens, d[2] + secs];
+}
+
 function touch(s: GrowState, id: string, now: number, add: (d: GrowDay) => GrowDay, used: boolean): GrowState {
   const cur = s.apps[id] ?? { days: [], seen: now };
   const day = dayOf(now);
@@ -105,14 +122,22 @@ function touch(s: GrowState, id: string, now: number, add: (d: GrowDay) => GrowD
 
 /** The person opened one of the app's views. */
 export function noteOpen(s: GrowState, id: string, now: number): GrowState {
-  return touch(s, id, now, (d) => [d[0], d[1] + 1, d[2]], true);
+  return touch(s, id, now, (d) => bump(d, 1, 0, 0), true);
 }
 
 /** The app had the person's focus for `secs` seconds (capped per tick). */
 export function noteDwell(s: GrowState, id: string, secs: number, now: number): GrowState {
   const add = Math.min(Math.max(0, Math.round(secs)), GROW.maxDwellSec);
   if (!add) return s;
-  return touch(s, id, now, (d) => [d[0], d[1], d[2] + add], true);
+  return touch(s, id, now, (d) => bump(d, 0, add, 0), true);
+}
+
+/**
+ * The person used one of the app's widgets: expanded it, opened its details or ran one of its buttons. It counts toward the app's
+ * size at a quarter of an open (`widgetsPerOpen`), and as use, so an app kept only for its widget does not wilt.
+ */
+export function noteWidget(s: GrowState, id: string, now: number): GrowState {
+  return touch(s, id, now, (d) => bump(d, 0, 0, 1), true);
 }
 
 /**
@@ -211,6 +236,8 @@ export function duration(secs: number): string {
 }
 
 const weeksText = (w: number) => (w === 1 ? "a week" : `${w} weeks`);
+/** "a", "a and b", "a, b and c". */
+const andList = (xs: readonly string[]) => (xs.length < 2 ? xs.join("") : `${xs.slice(0, -1).join(", ")} and ${xs[xs.length - 1]}`);
 const daysText = (d: number) => (d <= 0 ? "today" : d === 1 ? "yesterday" : `${d} days ago`);
 
 function sizeOf(score: number): GrowSize {
@@ -226,8 +253,9 @@ export function growTile(app: GrowAppFacts, rec: GrowApp | undefined, since: num
   const from = dayOf(now) - (GROW.windowDays - 1) * DAY;
   let opens = 0;
   let secs = 0;
-  for (const d of rec?.days ?? []) if (d[0] >= from) { opens += d[1]; secs += d[2]; }
-  const localScore = opens + secs / 60 / GROW.minutesPerOpen;
+  let widgets = 0;
+  for (const d of rec?.days ?? []) if (d[0] >= from) { opens += d[1]; secs += d[2]; widgets += widgetsOf(d); }
+  const localScore = opens + secs / 60 / GROW.minutesPerOpen + widgets / GROW.widgetsPerOpen;
   const hostOpens = host && host.opens > 0 ? host.opens : 0;
   const useHost = hostOpens > localScore;
   const score = useHost ? hostOpens : localScore;
@@ -248,12 +276,20 @@ export function growTile(app: GrowAppFacts, rec: GrowApp | undefined, since: num
 
   let why: string;
   if (useHost && host) why = `you opened it ${times(hostOpens)} in the last ${host.windowDays} days`;
-  else if (opens > 0 && secs >= 60) why = `you opened it ${times(opens)} and used it for ${duration(secs)} in the last ${GROW.windowDays} days`;
-  else if (opens > 0) why = `you opened it ${times(opens)} in the last ${GROW.windowDays} days`;
-  else if (secs > 0) why = `you used it for ${duration(secs)} in the last ${GROW.windowDays} days`;
-  else why = "";
+  else {
+    const did = [
+      ...(opens > 0 ? [`opened it ${times(opens)}`] : []),
+      ...((opens > 0 ? secs >= 60 : secs > 0) ? [`used it for ${duration(secs)}`] : []),
+      ...(widgets > 0 ? [`used its widgets ${times(widgets)}`] : []),
+    ];
+    why = did.length ? `you ${andList(did)} in the last ${GROW.windowDays} days` : "";
+  }
 
-  const unused = byUse ? `you haven't opened it in ${weeksText(weeks)}` : `Mini hasn't seen you open it in the ${weeksText(weeks)} since ${sinceWhat}`;
+  // Once a widget of the app has been used, idle time counts from the last use of either, and the sentence says so.
+  const viaWidgets = (rec?.days ?? []).some((d) => widgetsOf(d) > 0);
+  const unused = byUse
+    ? `you haven't ${viaWidgets ? "used it or its widgets" : "opened it"} in ${weeksText(weeks)}`
+    : `Mini hasn't seen you open it in the ${weeksText(weeks)} since ${sinceWhat}`;
   let sentence: string;
   if (stage === "wilted") sentence = `${SIZE_WORD[size]} and wilted because ${unused}.`;
   else if (stage === "fading") sentence = why ? `${SIZE_WORD[size]} because ${why}, and fading because ${unused}.` : `${SIZE_WORD[size]} and fading because ${unused}.`;
@@ -266,3 +302,68 @@ export function growTile(app: GrowAppFacts, rec: GrowApp | undefined, since: num
 
 /** The nudge on a wilted tile. */
 export const nudgeText = (weeks: number) => `You haven't opened this in ${weeksText(weeks)}. Remove it?`;
+
+// --- Weeks from now (a preview) ---------------------------------------------------------------------------------------------
+/** Midnight of the day `n` days after the day of `t` (noon in between, so a daylight-saving change never lands on the wrong day). */
+const dayAfter = (t: number, n: number): number => dayOf(dayOf(t) + n * DAY + DAY / 2);
+
+/** How often the app was used lately, in words: "about 3 days a week", "about one day a month". */
+function rateText(activeDays: number, watchedDays: number): string {
+  const perWeek = (activeDays * 7) / watchedDays;
+  if (perWeek >= 6.5) return "about every day";
+  if (perWeek >= 1) { const n = Math.round(perWeek); return n === 1 ? "about one day a week" : `about ${n} days a week`; }
+  const n = Math.max(1, Math.round((activeDays * GROW.windowDays) / watchedDays));
+  return n === 1 ? "about one day a month" : `about ${n} days a month`;
+}
+
+/**
+ * How the tile would look `weeks` weeks from `now` if use went on as it is ("Weeks from now" in the Garden). A preview only: it
+ * reads the record and returns a tile, and changes, notes and stores nothing.
+ *
+ * "As it is" is the pattern of the last 30 days, repeated: the days the app was used are spread evenly over the days Mini watched
+ * it, each with that window's average opens, focused time and widget uses, starting after the last day it was used. An app not
+ * used in the window stays unused, so it fades and wilts on the same clock as the live tile. The host's own counters are taken
+ * as they are now. At 0 weeks the tile is the live one; a preview never offers removal.
+ */
+export function projectTile(app: GrowAppFacts, rec: GrowApp | undefined, since: number, now: number, weeks: number, host?: HostCount): GrowTile {
+  const w = Math.max(0, Math.min(GROW.previewWeeks, Math.round(weeks)));
+  if (w === 0) return growTile(app, rec, since, now, host);
+  const at = now + w * 7 * DAY;
+  const when = `in ${w === 1 ? "1 week" : `${w} weeks`}`;
+  if (!app.opens) {
+    return { ...growTile(app, rec, since, at, host), nudge: false, sentence: `Would be medium ${when}, as now: it has no window to open, so it neither grows nor wilts.` };
+  }
+  const from = dayOf(now) - (GROW.windowDays - 1) * DAY;
+  const active = (rec?.days ?? []).filter((d) => d[0] >= from && (d[1] > 0 || d[2] > 0 || widgetsOf(d) > 0));
+  // The days Mini could have seen it used in the window: from when it began watching (or the install), at most the window.
+  const watchedFrom = Math.max(since, rec?.seen ?? since, from);
+  const watchedDays = Math.max(1, Math.min(GROW.windowDays, Math.round((dayOf(now) - dayOf(watchedFrom)) / DAY) + 1));
+  let days = rec?.days ?? [];
+  let last = rec?.last;
+  if (active.length) {
+    const n = active.length;
+    const avg = (f: (d: GrowDay) => number) => active.reduce((a, d) => a + f(d), 0) / n;
+    const opens = avg((d) => d[1]), secs = avg((d) => d[2]), widgets = avg(widgetsOf);
+    const gap = Math.max(1, watchedDays / n);
+    const anchor = Math.max(...active.map((d) => d[0]));
+    const end = dayOf(at);
+    const more: GrowDay[] = [];
+    for (let k = 1; ; k++) {
+      const day = dayAfter(anchor, Math.round(k * gap));
+      if (day > end) break;
+      more.push(widgets > 0 ? [day, opens, secs, widgets] : [day, opens, secs]);
+    }
+    days = [...days, ...more];
+    if (more.length) last = Math.max(last ?? 0, more[more.length - 1][0]);
+  }
+  // The preview's record: the same app with the repeated days added and no "Not now" (a preview never offers removal anyway).
+  const { snooze: _quiet, ...kept } = rec ?? { days: [], seen: since };
+  const t = growTile(app, rec ? { ...kept, days, ...(last === undefined ? {} : { last }) } : undefined, since, at, host);
+  const used = active.length > 0 || (host?.opens ?? 0) > 0;
+  const what = `${SIZE_WORD[t.size].toLowerCase()}${t.stage === "wilted" ? " and wilted" : t.stage === "fading" ? " and fading" : ""}`;
+  const how = used
+    ? ` if you keep using it as you do now${active.length ? `, ${rateText(active.length, watchedDays)}` : `, opened ${times(host?.opens ?? 0)} in the last ${host?.windowDays ?? 0} days`}`
+    : " if it stays unopened";
+  const idle = t.stage === "wilted" || t.stage === "fading" ? `: unused for ${weeksText(t.weeks)} by then` : "";
+  return { ...t, nudge: false, sentence: `Would be ${what} ${when}${how}${idle}.` };
+}

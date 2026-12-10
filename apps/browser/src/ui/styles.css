@@ -191,6 +191,8 @@ button.omni-ind:hover { color: var(--ink); background: var(--hover); }
 .ask-where.at-page::before { top: auto; bottom: calc(var(--sp-15) * -1); left: calc(var(--ask-tip) - var(--sp-25) / 2); }
 .ask-from { position: relative; display: flex; align-items: flex-start; gap: var(--sp-15); margin-top: var(--sp-15); padding: var(--sp-15) var(--sp-2); border-radius: var(--r-md); background: var(--info-wash); font-size: var(--fs-sm); overflow-wrap: anywhere; }
 .ask-cell .ask-frame, .ask-cell .ask-from { margin-top: 0; }
+/* Round twenty-nine: the page is held while the request waits; one quiet line under where it asked from says so. */
+.ask-held { margin-top: var(--sp-1); font-size: var(--fs-sm); }
 /* The mark a task's yes leaves in the address: one small icon per permission, opening site information. */
 .ask-mark { flex: none; display: inline-flex; align-items: center; gap: var(--sp-05); padding: var(--sp-05) var(--sp-15); border: 0; border-radius: var(--r-sm); background: var(--fill2); color: var(--muted); cursor: pointer; }
 .ask-mark:hover { color: var(--ink); background: var(--hover); }
@@ -504,6 +506,10 @@ input[type="range"].rng { flex: 1; accent-color: var(--ink); }
 .la-chip-wrap .la-steps-miss { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 220px; }
 .la-panel > .la-steps { align-self: flex-start; }
 .la-cur { box-shadow: inset 0 0 0 1px var(--focus-ring); }
+/* Look again, seen change by change: a row seen on an earlier look, and "Mark all as seen". */
+.la-seen { background: none; }
+.la-seen-t { flex: none; margin-left: auto; color: var(--muted); font-size: var(--fs-meta); }
+.la-all { flex: none; }
 @media (max-width: 520px) { .la-chip { max-width: 120px; } .la-done-t { max-width: 120px; } }
 @media (prefers-contrast: more) { .la-item { border-left-width: 3px; } .la-removed del, .la-swap del { color: var(--ink); } }
 /* Look again, the links on a page: "3 linked pages changed" by the address bar and its list (ui/LookAgainLinks.tsx). */

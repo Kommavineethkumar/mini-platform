@@ -230,20 +230,8 @@ export function editDistance(a: string, b: string): number {
 export function swapChoices(value: string, known: KnownRecipients, max = MAX_SWAPS): string[] {
   const key = washKey(value);
   if (!key || !isEmail(key) || washableBy(value, known)) return [];
-  const typed = known.typed ? [...normalizeStain(known.typed).matchAll(EMAIL_ANY)].map((m) => m[0]) : [];
-  const pool = [
-    ...(known.own ?? []),
-    ...(known.contacts ?? []).map((c) => c?.address),
-    ...(known.members ?? []).map((m) => m?.address),
-    ...(known.sent ?? []),
-    ...(known.sentBefore ?? []),
-    ...typed,
-  ];
-  const clean = new Set<string>();
-  for (const a of pool) {
-    const n = typeof a === "string" ? normalizeStain(a).toLowerCase() : "";
-    if (isEmail(n) && n !== key && washableBy(n, known)) clean.add(n);
-  }
+  const clean = cleanAddresses(known);
+  clean.delete(key);
   const [local, domain] = key.split("@") as [string, string];
   const rank = (a: string) => {
     const [l, d] = a.split("@") as [string, string];
@@ -286,6 +274,59 @@ export function sentRecipients(runs: readonly Pick<Run, "steps">[]): string[] {
     }
   }
   return [...out];
+}
+
+/**
+ * The person's clean addresses, lower case: what `washableBy` accepts as an address (their own, contacts, workspace
+ * members, addresses they allowed a send to before, and addresses they typed in their own message, not pasted).
+ */
+function cleanAddresses(known: KnownRecipients): Set<string> {
+  const typed = known.typed ? [...normalizeStain(known.typed).matchAll(EMAIL_ANY)].map((m) => m[0]) : [];
+  const pool = [
+    ...(known.own ?? []),
+    ...(known.contacts ?? []).map((c) => c?.address),
+    ...(known.members ?? []).map((m) => m?.address),
+    ...(known.sent ?? []),
+    ...(known.sentBefore ?? []),
+    ...typed,
+  ];
+  const clean = new Set<string>();
+  for (const a of pool) {
+    const n = typeof a === "string" ? normalizeStain(a).toLowerCase() : "";
+    if (isEmail(n) && washableBy(n, known)) clean.add(n);
+  }
+  return clean;
+}
+
+/** The most of the person's clean addresses the card's shelf holds. */
+export const MAX_SHELF = 8;
+
+/** One of the person's clean addresses on the card's shelf, with why it is clean. */
+export interface ShelfAddress {
+  address: string;
+  source: WashSource;
+  /** Plain words for why: "in your contacts as Ops desk". */
+  label: string;
+}
+
+const SHELF_ORDER: Record<WashSource, number> = { yours: 0, contact: 1, member: 2, sent: 3, typed: 4 };
+
+/**
+ * Wash by drop (moonshots.html#stain: "Pick up Ops desk from Contacts and drop it on any copy"): the person's clean
+ * addresses the card offers to pick up and drop on a marked address, at most `max`. Their own addresses first, then
+ * contacts, workspace members, sends they allowed before and addresses in their own message; alphabetical within each.
+ * The same addresses `swapChoices` ranks, so a drop can only ever put one of the person's own trusted addresses in place of
+ * a page's; the host still asks, with only Allow once and Don't allow.
+ */
+export function washShelf(known: KnownRecipients, max = MAX_SHELF): ShelfAddress[] {
+  const out: ShelfAddress[] = [];
+  for (const address of cleanAddresses(known)) {
+    const w = washableBy(address, known);
+    if (w) out.push({ address, source: w.source, label: w.label });
+  }
+  return out
+    .sort((x, y) => SHELF_ORDER[x.source] - SHELF_ORDER[y.source] || (x.address < y.address ? -1 : x.address > y.address ? 1 : 0))
+    .slice(0, Math.max(0, max));
 }
 
 /** The stained values of a flag, with where each came from. Steps saved before `items` existed fall back to `values`. */
