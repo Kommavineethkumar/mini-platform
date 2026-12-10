@@ -35,6 +35,7 @@ const NOT_ALLOWED: &str = "Okay. Not allowed.";
 const NOTHING_RUNNING: &str = "Nothing is running.";
 const STOP_WAITING: &str = "Dropped the messages that were waiting.";
 const STOP_RUNNING: &str = "I can't stop the answer I'm working on from here. Open Mini to stop it.";
+const STOP_RUNNING_DROPPED: &str = "I can't stop the answer I'm working on from here. Open Mini to stop it. Dropped the messages that were waiting.";
 
 const HOUR_MS: i64 = 60 * 60 * 1000;
 /// How long a chat's offer lasts when its request names no expiry of its own.
@@ -423,7 +424,8 @@ fn route(inner: &mut Inner, message: Inbound, now: i64) -> Step {
             let (waiting, running) = inner.chats.get(&message.chat_id).map_or((false, false), |chat| (!chat.queue.is_empty(), chat.current));
             drop_chat(inner, &message.chat_id);
             return Step::Reply(match (running, waiting) {
-                (true, _) => STOP_RUNNING,
+                (true, true) => STOP_RUNNING_DROPPED,
+                (true, false) => STOP_RUNNING,
                 (false, true) => STOP_WAITING,
                 (false, false) => NOTHING_RUNNING,
             });
@@ -588,6 +590,10 @@ async fn answer(link: &Link, chat_id: &str, job: Job, stop: &mut watch::Receiver
     let conversation = {
         let inner = lock(&link.slot.inner);
         inner.state.connected(&message.sender.id)?;
+        // Off means off: a message that was waiting when the channel was turned off is not asked.
+        if !inner.state.enabled {
+            return None;
+        }
         conversation.unwrap_or_else(|| inner.state.conversations.get(chat_id).cloned())
     };
     let result = {
@@ -607,6 +613,10 @@ async fn answer(link: &Link, chat_id: &str, job: Job, stop: &mut watch::Receiver
         let mut inner = lock(&link.slot.inner);
         // Disconnected while the agent ran: the answer is not theirs to have.
         inner.state.connected(&message.sender.id)?;
+        // Turned off while the agent ran: a channel that is off sends nothing.
+        if !inner.state.enabled {
+            return None;
+        }
         match result {
             AskResult::Answer { text, conversation_id } => {
                 // Kept unless `/new` cleared the conversation while this ran.
@@ -1217,6 +1227,47 @@ mod tests {
         accept(&rig.link, batch([message("3", "owner", "three")])).await;
         idle(&rig).await;
         assert_eq!(rig.runner.asked().len(), 1);
+    }
+
+    #[tokio::test]
+    async fn a_channel_turned_off_mid_answer_sends_nothing_and_asks_nothing_more() {
+        let (runner, gate) = gated();
+        let rig = rig_with(runner).await;
+        pair(&rig, "owner").await;
+        let sent = rig.adapter.sent().len();
+        accept(&rig.link, batch([message("1", "owner", "one"), message("2", "owner", "two")])).await;
+        until("the first ask", || rig.runner.asked().len() == 1).await;
+        rig.channels.configure("fake", None, Some(false)).await.unwrap();
+        gate.add_permits(10);
+        idle(&rig).await;
+        assert_eq!(rig.runner.asked(), vec![("one".to_owned(), None)], "a waiting message ran after the channel was turned off");
+        assert_eq!(rig.adapter.sent().len(), sent, "a channel that is off sent an answer");
+    }
+
+    #[tokio::test]
+    async fn stop_during_an_answer_says_the_waiting_messages_were_dropped() {
+        let (runner, gate) = gated();
+        let rig = rig_with(runner).await;
+        pair(&rig, "owner").await;
+        accept(&rig.link, batch([message("1", "owner", "one"), message("2", "owner", "two")])).await;
+        until("the first ask", || rig.runner.asked().len() == 1).await;
+        accept(&rig.link, batch([message("3", "owner", "/stop")])).await;
+        until("the reply to /stop", || rig.adapter.sent().iter().any(|text| text == STOP_RUNNING_DROPPED)).await;
+        gate.add_permits(10);
+        idle(&rig).await;
+        assert_eq!(rig.runner.asked(), vec![("one".to_owned(), None)], "a dropped message ran");
+
+        // With nothing waiting, it says only that it cannot stop the answer.
+        let (runner, gate) = gated();
+        let rig = rig_with(runner).await;
+        pair(&rig, "owner").await;
+        accept(&rig.link, batch([message("1", "owner", "one")])).await;
+        until("the ask", || rig.runner.asked().len() == 1).await;
+        accept(&rig.link, batch([message("2", "owner", "/stop")])).await;
+        until("the reply to /stop", || rig.adapter.sent().iter().any(|text| text == STOP_RUNNING)).await;
+        assert!(!rig.adapter.sent().iter().any(|text| text == STOP_RUNNING_DROPPED));
+        gate.add_permits(10);
+        idle(&rig).await;
     }
 
     /// Turning a channel on can bring a day of backlog with it: what was sent long ago is not acted on now.
