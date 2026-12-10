@@ -9,8 +9,8 @@
 .isl-cc-t:disabled { opacity: var(--op-disabled); cursor: default; }
 .isl-cc-t:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 /* The hint: shown while the island has keyboard focus or is being pressed, so a press and hold is never a secret. */
-.isl-cc-hint { display: none; flex: none; padding: 0 var(--sp-25) 0 0; color: var(--muted); font-size: var(--fs-meta); white-space: nowrap; pointer-events: none; }
-.island-wrap:has(.island:focus-visible) .isl-cc-hint, .island-wrap[data-cc-press] .isl-cc-hint { display: inline; }
+.island-wrap .isl-cc-hint { display: none; flex: none; padding: 0 var(--sp-25) 0 0; color: var(--muted); font-size: var(--fs-meta); white-space: nowrap; pointer-events: none; }
+.island-wrap[data-cc-press] .isl-cc-hint, .island-wrap:has(.island:focus-visible) .isl-cc-hint { display: inline; }
 .island-wrap[data-cc-press="pressing"] .island { background: var(--press); }
 @keyframes isl-cc-in { from { opacity: 0; transform: scale(.96); } to { opacity: 1; transform: none; } }
 :root[data-motion="reduced"] .isl-cc { animation: none; }

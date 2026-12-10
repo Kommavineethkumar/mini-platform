@@ -83,8 +83,10 @@ export const ccDeps: CcDeps = {
   route: (op, key) => { routeAct(routeEnv, op, key, undefined, activityState.peek(), islandEntries.peek(), audienceContext.peek()); },
 };
 let deps: CcDeps = ccDeps;
+/** Bumped when the deps are swapped, so what the controls read is read again. */
+const depsAt = signal(0);
 /** Test hook: swap what the controls read and call. */
-export function setCcDepsForTest(d: Partial<CcDeps> | null): void { deps = d ? { ...ccDeps, ...d } : ccDeps; }
+export function setCcDepsForTest(d: Partial<CcDeps> | null): void { deps = d ? { ...ccDeps, ...d } : ccDeps; depsAt.value++; }
 
 // ---------------------------------------------------------------- state
 
@@ -100,10 +102,13 @@ export const ccNote = signal("");
 export const ccBusy = signal(false);
 
 /** The control centre's switches now. */
-export const ccControls = computed<Control[]>(() => controlsFor({
-  mic: deps.micOn(), voiceAvailable: deps.voiceAvailable(), dnd: deps.dnd(), quietHour: deps.quietHour(), presenting: deps.presenting(),
-  runs: deps.runs(), pausedHere: ccPaused.value,
-}));
+export const ccControls = computed<Control[]>(() => {
+  void depsAt.value;
+  return controlsFor({
+    mic: deps.micOn(), voiceAvailable: deps.voiceAvailable(), dnd: deps.dnd(), quietHour: deps.quietHour(), presenting: deps.presenting(),
+    runs: deps.runs(), pausedHere: ccPaused.value,
+  });
+});
 
 let holdTimer: ReturnType<typeof setTimeout> | null = null;
 let from: { x: number; y: number } | null = null;
@@ -204,7 +209,7 @@ async function resumeAll(): Promise<void> {
   const left = new Set<string>();
   try {
     const res = await Promise.all(ids.map((id) => deps.pause(id, true).catch(() => null)));
-    res.forEach((r, i) => { if (!r || r.status !== "ok") { failed++; const id = ids[i]; if (id) left.add(id); } });
+    res.forEach((r, i) => { if (r?.status !== "ok") { failed++; const id = ids[i]; if (id) left.add(id); } });
   } finally {
     // One press brings them back: a run that could not be resumed stays in the list for another try.
     ccPaused.value = left;
