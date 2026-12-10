@@ -13,7 +13,7 @@ import { recordAction } from "./usage";
 import { appById, confirmDlg, eventTaps, focused, openView, paletteOpen, failToast, toast, winW } from "./store";
 import { lockedNow } from "./audience";
 import { planPress, stripCapacity } from "./topbarActionsModel";
-import { labDeskTab } from "./labSignals";
+import { labDeskTab, labRecdo } from "./labSignals";
 import type { ActionSeen } from "./recdo";
 import { noteTopbarAction } from "./recdoStore";
 
@@ -118,12 +118,13 @@ export async function pressTopbarAction(appId: string, a: TopbarAction): Promise
     try {
       const r = await api.invoke({ action: a.action, input: plan.input });
       recordAction(appId, a.action); // AK10: a count, nothing else
-      // Tab for the desk (labs.desktab) hears a top-bar press as a step, the way it hears the command bar's.
-      if (labDeskTab.peek()) void noteTopbarAction(seenOf(appId, a.action), plan.input, r.status, !!plan.confirm);
+      // Tab for the desk (labs.desktab) hears a top-bar press as a step, the way it hears the command bar's, and a recipe being
+      // recorded (labs.recdo) keeps it, a confirmed press as a step that asks again (state/recdoStore.ts).
+      if (labDeskTab.peek() || labRecdo.peek()) void noteTopbarAction(seenOf(appId, a.action), plan.input, r.status, !!plan.confirm);
       if (r.status === "pending") toast(`${app.manifest.name} needs your approval to ${a.title.toLowerCase()}. Open Requests to decide.`, { icon: "warn" });
       else if (r.status === "denied") toast(r.error.message || `${app.manifest.name} could not do that.`, { icon: "warn" });
     } catch (e) {
-      if (labDeskTab.peek()) void noteTopbarAction(seenOf(appId, a.action), plan.input, "error", !!plan.confirm);
+      if (labDeskTab.peek() || labRecdo.peek()) void noteTopbarAction(seenOf(appId, a.action), plan.input, "error", !!plan.confirm);
       failToast(e);
     } finally {
       const next = new Set(running.value);

@@ -232,15 +232,7 @@ export async function noteRecdoAction(a: ActionSeen, input: Record<string, unkno
     } catch { /* the lookup failed: the key names still keep secrets out */ }
   }
   tellTaps(seen, input, status, at, { from: "bar" });
-  let rec = recdoRecording.peek();
-  if (!rec) return;
-  if (status !== "ok" && status !== "pending") {
-    rec = noteLeft(rec, `“${(seen.title ?? seen.id).slice(0, 80)}” did not run, so it was left out.`);
-  } else {
-    const r = captureAction(seen, input, at);
-    rec = "event" in r ? addEvent(rec, r.event) : noteLeft(rec, r.left);
-  }
-  recdoRecording.value = rec;
+  recordAction(seen, input, status, at, false);
 }
 
 const seenFrom = (info: ActionInfo): ActionSeen => ({ appId: info.appId, appName: info.appName, id: info.id, title: info.title, sideEffect: info.sideEffect, schema: info.input });
@@ -250,12 +242,13 @@ function tellTaps(seen: ActionSeen, input: Record<string, unknown>, status: Invo
 }
 
 /**
- * An action the person ran from a top-bar action button (state/topbarActions.ts), with its result. Only the taps hear it (Tab for
- * the desk, while its lab is on); a recipe recording keeps to the command bar as before. `asked`: the press went through the
- * strip's own confirm step first.
+ * An action the person ran from a top-bar action button (state/topbarActions.ts), with its result. The taps hear it (Tab for the
+ * desk), and a recording keeps it with the same rules as a command-bar step: only when it ran or waits for approval, and never a
+ * password, card or code field. `asked`: the press went through the strip's own confirm step first, so it is recorded as a step
+ * that asks again at every run of the recipe, never as one that skips the question.
  */
 export async function noteTopbarAction(a: ActionSeen, input: Record<string, unknown>, status: InvokeResponse["status"] | "error", asked: boolean): Promise<void> {
-  if (!actionTaps.size) return;
+  if (!recdoRecording.peek() && !actionTaps.size) return;
   const at = deps.now();
   let seen = a;
   if (seen.schema === undefined || !seen.appId) {
@@ -266,6 +259,20 @@ export async function noteTopbarAction(a: ActionSeen, input: Record<string, unkn
     } catch { /* the key names still keep secrets out */ }
   }
   tellTaps(seen, input, status, at, { from: "topbar", ...(asked ? { asked: true } : {}) });
+  recordAction(seen, input, status, at, asked);
+}
+
+/** Keep an action in the recording, if one is on: one that ran or waits for approval; one that did not is said to be left out. */
+function recordAction(seen: ActionSeen, input: Record<string, unknown>, status: InvokeResponse["status"] | "error", at: number, ask: boolean): void {
+  let rec = recdoRecording.peek();
+  if (!rec) return;
+  if (status !== "ok" && status !== "pending") {
+    rec = noteLeft(rec, `“${(seen.title ?? seen.id).slice(0, 80)}” did not run, so it was left out.`);
+  } else {
+    const r = captureAction(seen, input, at, { ask });
+    rec = "event" in r ? addEvent(rec, r.event) : noteLeft(rec, r.left);
+  }
+  recdoRecording.value = rec;
 }
 
 /** The person's Save: an ordinary recipe through Recipes' own save action. Returns whether it was saved (or waits for a yes). */

@@ -2,8 +2,10 @@
 // hour"; CRITIQUE's consolidation: "the desk scene is a skin of The next thing"). The start page (the first empty pane)
 // becomes a quiet scene of a desk whose light follows the hour on this device's clock: morning light, afternoon, the
 // evening lamp, night. The things on the desk are real: the one next thing (state/nextThing.ts) as a note, today's next
-// Schedule event as a card, a kept Cairn stone, the season on now as a wall calendar (labs.seasons), and the pane the
-// Ambient rim lights (labs.rim) as the laptop. Each opens with one press; nothing runs on its own.
+// Schedule event as a card, the rest of today's Schedule as sticky notes (with Mise en place or The next thing on), a kept
+// Cairn stone, a mug when a break is due, the season on now as a wall calendar (labs.seasons), the pane the Ambient rim
+// lights (labs.rim) as the laptop, and the Agent as a plant (idle, working, waiting on you). Each opens with one press;
+// nothing runs on its own.
 //
 // Pure: no DOM, no signals, no network. The store (state/deskHourStore.ts) gathers the inputs; frame/DeskHour.tsx draws.
 import { LATE_MS, type MiseEvent } from "./mise";
@@ -77,10 +79,21 @@ export interface DeskStone { id: string; title: string; app: string; state: "dra
 /** The pane the Ambient rim lights most (state/rim.ts). */
 export interface DeskRim { paneId: string; app: string; kind: RimKind }
 
+/** One of today's Schedule items, as a sticky note. A private one is never named. */
+export interface DeskSticky { eventId: string; start: number; when: string; title: string; private: boolean }
+/** Why a break is due: a long stretch at the desk, or a focus block that just ended. `minutes`: how long it ran. */
+export interface DeskBreak { why: "stretch" | "focus"; minutes: number }
+/** The Agent, as the plant: idle, working on a run, or waiting on you (a run waits, or it asked something). */
+export type AgentMood = "idle" | "working" | "waiting";
+export interface DeskAgent { mood: AgentMood; /** The run a press opens (the waiting one first), when there is one. */ runId?: string }
+
 export type DeskObject =
+  | { kind: "plant"; mood: AgentMood; runId?: string }
   | { kind: "note"; thing: NextThing }
   | { kind: "event"; eventId: string; start: number; when: string; title: string; private: boolean }
+  | { kind: "stickies"; notes: DeskSticky[] }
   | { kind: "stone"; stoneId: string; title: string; app: string }
+  | { kind: "mug"; why: DeskBreak["why"]; minutes: number }
   | { kind: "calendar"; season: string; day: string }
   | { kind: "laptop"; paneId: string; app: string; rim: RimKind };
 
@@ -96,6 +109,12 @@ export interface DeskInput {
   season: string | null;
   /** The lit panes on screen (empty with the rim off). */
   rims: readonly DeskRim[];
+  /** Schedule's events for the sticky notes: the read Mise en place or The next thing already makes (empty with both off). */
+  due?: readonly MiseEvent[];
+  /** A break that is due now (state `breakDue`), or null. */
+  rest?: DeskBreak | null;
+  /** The Agent, or null when no Agent app is installed. */
+  agent?: DeskAgent | null;
   /** "14:00" in the person's clock. */
   time: (t: number) => string;
 }
@@ -129,6 +148,84 @@ export function strongestRim(rims: readonly DeskRim[]): DeskRim | null {
   return best;
 }
 
+/** At most this many sticky notes: Schedule's widget hands over four rows, one of which is often the event's card. */
+export const MAX_STICKIES = 3;
+
+/**
+ * Today's other items, as sticky notes: still to come (or begun up to 10 minutes ago), today on this device's clock, soonest
+ * first, leaving out the ids already on the desk (the event's card, the note's meeting).
+ */
+export function dueToday(events: readonly MiseEvent[], now: number, skip: ReadonlySet<string>): MiseEvent[] {
+  const today = dayKey(now);
+  const seen = new Set<string>();
+  return events
+    .filter((e) => {
+      if (skip.has(e.id) || seen.has(e.id) || e.start < now - LATE_MS || dayKey(e.start) !== today) return false;
+      seen.add(e.id);
+      return true;
+    })
+    .sort((a, b) => a.start - b.start || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
+    .slice(0, MAX_STICKIES);
+}
+
+// ------------------------------------------------------------------ the mug: a break, after a long stretch
+
+/** A stretch at the desk this long and a break is due. */
+export const BREAK_AFTER_MIN = 90;
+/** A gap this long between the desk's minute ticks (the window out of sight, Mini locked, or away) ends a stretch. */
+export const STRETCH_GAP_MS = 5 * 60_000;
+/** A focus block at least this long earns a break when it ends. */
+export const FOCUS_BREAK_MIN = 25;
+/** After a focus block ends, the mug stays this long (unless the break is taken first). */
+export const FOCUS_BREAK_SHOWS_MS = 20 * 60_000;
+
+/** A stretch at the desk: when it began and when it was last seen going on. */
+export interface Stretch { start: number; last: number }
+
+/**
+ * The stretch after one more minute at the desk. `away` (the window out of sight, Mini locked, or Glance-safe's idle mark)
+ * ends it; a gap longer than `STRETCH_GAP_MS` since it was last seen means it ended in between, so a new one starts now.
+ */
+export function stepStretch(s: Stretch | null, now: number, away: boolean): Stretch | null {
+  if (away) return null;
+  if (!s || now - s.last > STRETCH_GAP_MS || now < s.start) return { start: now, last: now };
+  return now === s.last ? s : { start: s.start, last: now };
+}
+
+export interface BreakInput {
+  now: number;
+  stretch: Stretch | null;
+  /** When the person last took a break from the mug (a focus block that ended before that does not count again). */
+  takenAt: number | null;
+  /** The focus block that ended last (Focus dims the world, with its lab on), or null. */
+  focus: { startedAt: number; endedAt: number } | null;
+  /** A focus block is running now: no mug in the middle of it. */
+  focusing: boolean;
+}
+
+/** Is a break due now, and why: a focus block that just ended first, else a long stretch. Null when not. */
+export function breakDue(b: BreakInput): DeskBreak | null {
+  if (b.focusing) return null;
+  const f = b.focus;
+  if (f && f.endedAt <= b.now && b.now - f.endedAt <= FOCUS_BREAK_SHOWS_MS && (b.takenAt === null || b.takenAt < f.endedAt)) {
+    const minutes = Math.round((f.endedAt - f.startedAt) / 60_000);
+    if (minutes >= FOCUS_BREAK_MIN) return { why: "focus", minutes };
+  }
+  const s = b.stretch;
+  if (s && s.last >= b.now - STRETCH_GAP_MS) {
+    const minutes = Math.floor((b.now - s.start) / 60_000);
+    if (minutes >= BREAK_AFTER_MIN) return { why: "stretch", minutes };
+  }
+  return null;
+}
+
+/** "1 h 40 min", "50 min", "2 h". */
+export function lengthWords(minutes: number): string {
+  const h = Math.floor(minutes / 60), m = minutes % 60;
+  if (!h) return `${m} min`;
+  return m ? `${h} h ${m} min` : `${h} h`;
+}
+
 /** "at 14:00", "now", "started 5 minutes ago". */
 export function whenOf(start: number, now: number, time: (t: number) => string): string {
   const d = Math.round((start - now) / 60_000);
@@ -137,27 +234,52 @@ export function whenOf(start: number, now: number, time: (t: number) => string):
   return `started ${-d} ${d === -1 ? "minute" : "minutes"} ago`;
 }
 
-/** The things on the desk now, left to right: the note, the event, the stone, the calendar, the laptop. Each at most once. */
+/** The event id a meeting note stands for ("event:<id>:<start>"), or null. */
+const noteEvent = (n: NextThing | null): string | null => (n?.kind === "meeting" && n.key.startsWith("event:") ? n.key.slice(6, n.key.lastIndexOf(":")) : null);
+
+/**
+ * The things on the desk now, left to right: the plant, the note, the event, the sticky notes, the stone, the mug, the
+ * calendar, the laptop. Each at most once, and one thing is never two objects.
+ */
 export function deskObjects(i: DeskInput): DeskObject[] {
   const out: DeskObject[] = [];
+  if (i.agent) out.push({ kind: "plant", mood: i.agent.mood, ...(i.agent.runId ? { runId: i.agent.runId } : {}) });
   const n = i.next;
   if (n) out.push({ kind: "note", thing: n });
+  const shown = new Set<string>();
+  const met = noteEvent(n);
+  if (met) shown.add(met);
   const e = todaysNext(i.events, i.now);
   // The note already is this meeting: one object for one thing.
-  if (e && !(n?.kind === "meeting" && n.key.startsWith(`event:${e.id}:`))) {
+  if (e && !shown.has(e.id)) {
     out.push({ kind: "event", eventId: e.id, start: e.start, when: whenOf(e.start, i.now, i.time), title: e.private ? "A private event" : e.title, private: !!e.private });
+    shown.add(e.id);
+  }
+  const due = dueToday(i.due ?? [], i.now, shown);
+  if (due.length) {
+    out.push({ kind: "stickies", notes: due.map((d) => ({ eventId: d.id, start: d.start, when: whenOf(d.start, i.now, i.time), title: d.private ? "A private event" : d.title, private: !!d.private })) });
   }
   const s = keptStone(i.stones);
   if (s && !(n?.act.kind === "stone" && n.act.stoneId === s.id)) out.push({ kind: "stone", stoneId: s.id, title: s.title, app: s.app });
+  if (i.rest) out.push({ kind: "mug", why: i.rest.why, minutes: i.rest.minutes });
   if (i.season) out.push({ kind: "calendar", season: i.season, day: new Date(i.now).toLocaleDateString([], { weekday: "long" }) });
   const r = strongestRim(i.rims);
   if (r) out.push({ kind: "laptop", paneId: r.paneId, app: r.app, rim: r.kind });
   return out;
 }
 
+/** The plant's words for the Agent's mood. */
+export const MOOD_WORD: Record<AgentMood, string> = { idle: "Idle", working: "Working", waiting: "Waiting on you" };
+
+/** A sticky note's name, for its button. */
+export const stickyLabel = (t: DeskSticky): string => `Due today: ${t.title}, ${t.when}. Opens Schedule.`;
+
 /** The object's name, for its button: what it is and what a press does. */
 export function objectLabel(o: DeskObject): string {
   switch (o.kind) {
+    case "plant": return `The Agent, as a plant: ${MOOD_WORD[o.mood]}. ${o.runId ? (o.mood === "waiting" ? "Opens the run that waits on you." : "Opens the run it is working on.") : "Opens the Agent."}`;
+    case "stickies": return `Due today: ${o.notes.length === 1 ? "1 sticky note" : `${o.notes.length} sticky notes`}.`;
+    case "mug": return `A mug: a break is due, ${o.why === "focus" ? `after your ${lengthWords(o.minutes)} focus block` : `after ${lengthWords(o.minutes)} at the desk`}. Take it; the desk counts again from now.`;
     case "note": return `Note: ${o.thing.title}. ${o.thing.because}`;
     case "event": return `Today's next event, ${o.title}, ${o.when}. Opens Schedule.`;
     case "stone": return `Kept stone: ${o.title} in ${o.app}. Reopens it where you left it.`;
@@ -166,7 +288,7 @@ export function objectLabel(o: DeskObject): string {
   }
 }
 
-const NOUN: Record<DeskObject["kind"], string> = { note: "a note", event: "today's next event", stone: "a kept stone", calendar: "the calendar", laptop: "the laptop" };
+const NOUN: Record<DeskObject["kind"], string> = { plant: "the plant", note: "a note", event: "today's next event", stickies: "sticky notes", stone: "a kept stone", mug: "a mug", calendar: "the calendar", laptop: "the laptop" };
 
 /** "a, b and c". */
 function list(items: readonly string[]): string {

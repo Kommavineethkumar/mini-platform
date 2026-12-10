@@ -18,7 +18,7 @@ import {
 } from "../../state/roomsStore";
 import { placeInView } from "../../state/drift";
 import { driftSort } from "../../state/driftStore";
-import { DriftToggle, useDriftOrder } from "./DriftOrder";
+import { DriftToggle, useDriftMotion, useDriftOrder } from "./DriftOrder";
 import { appName, folded, toggleFold } from "../../state/sidebar";
 import { keyOf, pilesOf, type SbEntry } from "../../state/sidebarModel";
 import type { PaneName } from "../../state/threadModel";
@@ -171,6 +171,8 @@ export function RoomsList({ onMenu }: { onMenu: (m: MenuAt) => void }) {
   const [showAll, setShowAll] = useState(false);
   const shown = showAll ? ordered : ordered.slice(0, LIST_ROWS);
   const more = others.length - shown.length;
+  // Rooms that drift: rows that change place slide there, and the focused row keeps the focus (DriftOrder.tsx).
+  const flip = useDriftMotion(shown.map((r) => r.id), drift.box);
   const [active, setActive] = useState<string | null>(null);
   const curRow = active && shown.some((r) => r.id === active) ? active : shown[0]?.id ?? null;
   const focusRow = (id: string) => { setActive(id); requestAnimationFrame(() => document.querySelector<HTMLElement>(`[data-room-row="${id}"]`)?.focus()); };
@@ -212,7 +214,7 @@ export function RoomsList({ onMenu }: { onMenu: (m: MenuAt) => void }) {
     const fork = forkLine(r);
     const meta = `${fork ? `${fork}. ` : ""}${roomSummary(r)}. Last here ${ago(r.visitedAt).toLowerCase()}.`;
     return (
-      <RoomRow key={r.id} r={r} meta={meta} why={drift.why[r.id]} tab={curRow === r.id ? 0 : -1} editing={editing === r.id} onDone={() => setEditing(null)} onKey={rowKey(r, k)}
+      <RoomRow key={r.id} r={r} meta={meta} why={drift.why[r.id]} flip={flip} tab={curRow === r.id ? 0 : -1} editing={editing === r.id} onDone={() => setEditing(null)} onKey={rowKey(r, k)}
         onRename={() => setEditing(r.id)} />
     );
   };
@@ -302,7 +304,7 @@ export function RoomsList({ onMenu }: { onMenu: (m: MenuAt) => void }) {
   );
 }
 
-function RoomRow({ r, meta, why, tab, editing, onDone, onKey, onRename }: { r: Room; meta: string; why?: string | undefined; tab: number; editing: boolean; onDone: () => void; onKey: (ev: KeyboardEvent) => void; onRename: () => void }) {
+function RoomRow({ r, meta, why, flip, tab, editing, onDone, onKey, onRename }: { r: Room; meta: string; why?: string | undefined; flip?: boolean; tab: number; editing: boolean; onDone: () => void; onKey: (ev: KeyboardEvent) => void; onRename: () => void }) {
   const [over, setOver] = useState(false);
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
   const run = (f: () => void) => () => { setMenu(null); f(); };
@@ -310,7 +312,7 @@ function RoomRow({ r, meta, why, tab, editing, onDone, onKey, onRename }: { r: R
   const pass = paperDropFor(r.id);
   const passHot = !!pass && paperHot.value === r.id;
   return (
-    <div class="rm-row" role="option" aria-selected="false" aria-label={`${r.name}, ${meta}${why ? ` Moved up: ${why}.` : ""}`} tabIndex={tab} data-room-row={r.id} data-over={over || passHot ? "" : undefined} data-why={why ? "" : undefined}
+    <div class="rm-row" role="option" aria-selected="false" aria-label={`${r.name}, ${meta}${why ? ` Moved up: ${why}.` : ""}`} tabIndex={tab} data-room-row={r.id} data-flip-key={flip ? r.id : undefined} data-over={over || passHot ? "" : undefined} data-why={why ? "" : undefined}
       data-drop={pass} data-pp-drop={pass ? (passHot ? "hot" : "") : undefined}
       style={{ "--rm-color": roomColor(r) }}
       onClick={() => { if (!editing && !menu) enterRoom(r.id); }}

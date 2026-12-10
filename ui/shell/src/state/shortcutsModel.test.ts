@@ -117,6 +117,11 @@ describe("bindings and dispatch", () => {
       expect(hyper.filter((h) => reserved.has(h!))).toEqual([]);
       // Zoom out to the desk's key is nobody else's: not the system's, the Browser's or text editing's.
       expect(reserved.has(canonical(DEFAULT_KEYS["zoomout.toggle"]!, os)!)).toBe(false);
+      // Standing in the Commons' key likewise: nobody else's, and no other default's.
+      const commons = canonical(DEFAULT_KEYS["commons.toggle"] ?? "", os);
+      expect(commons).toBe("Mod+Shift+H");
+      expect(reserved.has(commons ?? "")).toBe(false);
+      expect(keys.filter((k) => k === commons)).toHaveLength(1);
     }
   });
 });
@@ -145,6 +150,15 @@ describe("recording", () => {
     expect(checkChord("Hyper+W", "toggleSidebar", "hyper", {}, win)).toMatchObject({ kind: "reserved", owner: "Windows" });
     expect(checkChord("Hyper+W", "toggleSidebar", "hyper", {}, macH).kind).toBe("ok");
     expect(checkChord("Super+K", "closeView", "key", {}, win)).toMatchObject({ kind: "reserved" });
+  });
+
+  it("Standing in the Commons holds ⌘⇧H (Ctrl+Shift+H), under Layout, where it can be moved like any key", () => {
+    expect(checkChord("Mod+Shift+H", "closeView", "key", {}, mac)).toEqual({ kind: "taken", chord: "Mod+Shift+H", by: { cmd: "commons.toggle", slot: "key" } });
+    expect(checkChord("Ctrl+Shift+H", "closeView", "key", {}, win)).toEqual({ kind: "taken", chord: "Mod+Shift+H", by: { cmd: "commons.toggle", slot: "key" } });
+    expect(DEFAULT_KEYS["commons.toggle"]).toBe("Mod+Shift+H");
+    expect(formatChord("Mod+Shift+H", "mac")).toBe("⇧⌘H");
+    expect(formatChord("Mod+Shift+H", "windows")).toBe("Ctrl+Shift+H");
+    expect(buildCatalog([], () => true, []).find((e) => e.cmd === "commons.toggle")).toMatchObject({ group: "Layout", title: "Stand in the Commons, or go back to the panes" });
   });
 
   it("names the action that holds a taken chord, so it can be moved", () => {
