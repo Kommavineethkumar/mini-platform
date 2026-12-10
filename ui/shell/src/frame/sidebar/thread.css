@@ -112,7 +112,7 @@
 .th-pill { width: calc(100% - 16px); min-height: max(30px, var(--hit-sm, 24px)); display: flex; align-items: center; gap: var(--sp-15); margin: var(--sp-15) var(--sp-2) 0; padding: 0 var(--sp-2); border: 0; border-radius: var(--r-md); background: var(--sb-fill); color: var(--sb-label2); font-size: calc(12px * var(--text-scale, 1)); font-weight: var(--fw-medium); text-align: left; }
 .th-pill:hover { background: var(--sb-fill2); color: var(--sb-label); }
 .th-pill .grow { flex: 1; min-width: 0; }
-.th-list .sb-loose .t[aria-expanded] { cursor: pointer; }
+.th-list .sb-loose .t[aria-expanded] { cursor: default; }
 
 /* Tabs lens: filter by typing (TAB-14). */
 .sb-filter { margin: var(--sp-1) var(--sp-4); }

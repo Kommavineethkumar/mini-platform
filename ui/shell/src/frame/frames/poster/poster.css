@@ -60,7 +60,7 @@
   padding: calc(20px + var(--po-traffic)) var(--sp-5) 0; container-type: inline-size;
   background: var(--c); color: var(--k); font-family: var(--po-font); transition: background-color .35s, color .35s;
 }
-:root[data-frame="poster"] .po-field button { margin: 0; border: 0; border-radius: 0; background: none; color: inherit; font: inherit; cursor: pointer; }
+:root[data-frame="poster"] .po-field button { margin: 0; border: 0; border-radius: 0; background: none; color: inherit; font: inherit; cursor: default; }
 :root[data-frame="poster"] .po-num { display: block; min-height: 1em; font-size: 15cqi; font-weight: 800; line-height: 1; letter-spacing: -.06em; }
 :root[data-frame="poster"] .po-head { min-height: calc(21cqi * .86); display: flex; align-items: flex-start; justify-content: space-between; gap: var(--sp-2); margin-top: var(--sp-3); }
 :root[data-frame="poster"] .po-name { margin: 0; min-width: 0; font-size: 21cqi; font-weight: 800; line-height: .86; letter-spacing: -.065em; overflow-wrap: anywhere; }

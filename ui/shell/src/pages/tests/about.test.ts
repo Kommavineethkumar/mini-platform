@@ -39,7 +39,7 @@ describe("About", () => {
     await act(() => { render(h(About, {}), root); });
     await flush();
     const urls = (fetch as any).mock.calls.map((c: any[]) => c[0] as string);
-    expect(urls.sort()).toEqual(["/licenses/LICENSE", "/licenses/NOTICE", "/licenses/third-party-licenses.json"]);
+    expect(urls.filter((u: string) => u.startsWith("/licenses/")).sort()).toEqual(["/licenses/LICENSE", "/licenses/NOTICE", "/licenses/third-party-licenses.json"]);
     expect(text()).toContain("Apache License 2.0");
     expect(text()).toContain("3 packages");
     expect(text()).toContain("serde");

@@ -15,7 +15,7 @@
   position: absolute; left: var(--tide-x, 50%); bottom: var(--tide-h); transform: translateX(-50%); pointer-events: auto;
   min-height: var(--hit-sm); padding: 0 var(--sp-25); border: 0; border-radius: var(--r-sm) var(--r-sm) 0 0;
   background: var(--pop); color: var(--muted); font: inherit; font-size: var(--fs-meta); font-variant-numeric: tabular-nums;
-  box-shadow: 0 0 0 1px var(--hair); cursor: pointer;
+  box-shadow: 0 0 0 1px var(--hair); cursor: default;
   transition: bottom var(--dur-slow) var(--ease);
 }
 .tide-count:hover, .tide.open .tide-count { color: var(--ink); }

@@ -2,8 +2,8 @@
   {
     "packageId": "dev.mini.agent",
     "version": "1.10.0",
-    "sha256": "43374e801606c1cc8618a0b55966f8e1ac876b9c043ffdc480943655340b5200",
-    "size": 983014,
+    "sha256": "b2edb52eaa2e14046f3e3cc7e0df53d6b7b4b766df31a0ba1d999ecea77c7adc",
+    "size": 1055664,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.agent",
@@ -47,6 +47,16 @@
           "slots": [
             "pane",
             "full-page"
+          ],
+          "default": "full-page"
+        },
+        {
+          "id": "nightcrew",
+          "keepAlive": true,
+          "title": "The night crew",
+          "slots": [
+            "full-page",
+            "pane"
           ],
           "default": "full-page"
         },
@@ -2570,6 +2580,10 @@
               "task": {
                 "type": "string",
                 "description": "Run id."
+              },
+              "card": {
+                "type": "boolean",
+                "description": "Also return the run's card for the paired phone: its title, its plan's step titles with the current one, and progress (no page or file content)."
               }
             },
             "required": [
@@ -2599,6 +2613,44 @@
               },
               "steps": {
                 "type": "integer"
+              },
+              "card": {
+                "type": "object",
+                "description": "With card: true. The run's title, from (plan, todo or none), steps ({title, state}), current, done, total, waiting, lastAction (an action id) and private.",
+                "properties": {
+                  "title": {
+                    "type": "string"
+                  },
+                  "from": {
+                    "type": "string",
+                    "enum": [
+                      "plan",
+                      "todo",
+                      "none"
+                    ]
+                  },
+                  "steps": {
+                    "type": "array"
+                  },
+                  "current": {
+                    "type": "integer"
+                  },
+                  "done": {
+                    "type": "integer"
+                  },
+                  "total": {
+                    "type": "integer"
+                  },
+                  "waiting": {
+                    "type": "boolean"
+                  },
+                  "lastAction": {
+                    "type": "string"
+                  },
+                  "private": {
+                    "type": "boolean"
+                  }
+                }
               }
             }
           },
@@ -3649,7 +3701,7 @@
           "key": "hooks",
           "type": "string",
           "title": "Hooks",
-          "description": "Version 1 hook configuration as JSON. User hooks run before .mini/hooks.json project hooks.",
+          "description": "Personal hooks as version 1 JSON. Personal hooks run before .mini/hooks.json project hooks. Fix invalid JSON before starting a new turn; the current turn stays read-only.",
           "default": ""
         },
         {
@@ -3915,6 +3967,13 @@
           "default": false
         },
         {
+          "key": "labsNightCrew",
+          "type": "boolean",
+          "title": "Labs: The night crew",
+          "description": "Three named colleagues work through a board of tasks while you are away, within a token budget you set, and leave a standup with what needs you at the top. They only read what you already let the Agent read; anything that needs your yes waits for you. Nothing runs until you press Run the night. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
           "key": "crewConcurrency",
           "type": "number",
           "title": "Crew: sub-agents at once",
@@ -3953,8 +4012,8 @@
   {
     "packageId": "dev.mini.browser",
     "version": "1.6.0",
-    "sha256": "cc0143849b7e1ea65e79e6cdb8c174f35b8de0bdda625f711406f11ce9bcb826",
-    "size": 379284,
+    "sha256": "9de960c38835406d00ba1f224d387d58c35597e3a670e145e2c17a03fe4d6da8",
+    "size": 439920,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.browser",
@@ -4050,6 +4109,11 @@
               "incognito": {
                 "type": "boolean",
                 "description": "Open the page in a private agent tab that keeps no cookies or history after it closes. Use it for a task that must leave nothing behind."
+              },
+              "kinFrom": {
+                "type": "string",
+                "maxLength": 200,
+                "description": "Filled in by Mini with the chat this task runs in, so the sidebar can show which chat a new agent tab came from. Leave it out."
               }
             },
             "required": [
@@ -6085,7 +6149,7 @@
         },
         {
           "id": "condense",
-          "reason": "Shorten an article in Reader when you pinch it (Labs). Only the shortening reaches your model, and only when you ask."
+          "reason": "Shorten an article in Reader when you pinch it, or rewrite it for you when you ask (Labs). Only the article reaches your model, and only when you ask."
         },
         {
           "id": "storage.kv",
@@ -6227,10 +6291,24 @@
           "default": false
         },
         {
+          "key": "labsRewrite",
+          "type": "boolean",
+          "title": "Labs: The web, rewritten for you",
+          "description": "In Reader, ask Mini to rewrite the article shorter, plainer or for a goal you type. Every sentence points to the passage it came from, what it left out is listed and can be put back, and anything it can't find in the page is not shown as fact. Uses your model the way Pinch to shorten does, or the page's own sentences on this device when there is no model. Never on a private tab, and nothing is saved. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
           "key": "labsLens",
           "type": "boolean",
           "title": "Labs: Engine as a lens",
           "description": "A colour ring around the address says which engine draws this tab. Turn the lens to reopen the tab in another engine this computer can run, with one sentence on what changes, and tick to remember it for the site. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
+          "key": "labsExtHole",
+          "type": "boolean",
+          "title": "Labs: The extension-shaped hole",
+          "description": "On a Chrome Web Store or Firefox Add-ons listing, a dashed piece in the toolbar says what the extension does and which part of Mini does the same job. Mini reads only the listing you opened and never installs or runs extension code. Off by default; also in Settings › Labs.",
           "default": false
         }
       ],
@@ -6243,8 +6321,8 @@
   {
     "packageId": "dev.mini.builder",
     "version": "1.1.0",
-    "sha256": "dd2b07e1fddedb159fc4651a8df2a2be157e4abdb71b0459ff36a881d88b737c",
-    "size": 254144,
+    "sha256": "6b05bad8e410d9cb386cfe675a27cb9850b29b3b4cadbe40c787d0c8f63878b4",
+    "size": 271359,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.builder",
@@ -6428,8 +6506,8 @@
   {
     "packageId": "dev.mini.canvas",
     "version": "0.2.0",
-    "sha256": "cb8cf50068492d7bef45fbe5088f331f0f7320191e1cdcc5a08b6b801b02fca3",
-    "size": 185098,
+    "sha256": "fd76f17d091d1ef07048001f1adf5079628c2970aa7c2edb888ce71b6af2d26f",
+    "size": 202051,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.canvas",
@@ -6612,8 +6690,8 @@
   {
     "packageId": "dev.mini.capital",
     "version": "0.1.0",
-    "sha256": "8797720ba4bd5f863a0644e80120812cc372faece5cb4009add9d1e7e6339b04",
-    "size": 111173,
+    "sha256": "f6109ec7d2e4ce250c89d4132d7d108fe11a8c0c7e7ee5f827bdcce3b57d3120",
+    "size": 125951,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.capital",
@@ -6666,7 +6744,7 @@
           "key": "labsCapitalWords",
           "type": "boolean",
           "title": "Labs: Capital in plain sentences",
-          "description": "Above the numbers on 7-Day Patterns, a few plain sentences say what changed since the week before and what stands out, each number one tap from the figure it rests on. Worked out on this device from the hours Capital already keeps; it only reads, and gives no advice. Off by default; also in Settings › Labs.",
+          "description": "Above the numbers on 7-Day Patterns, a few plain sentences say what changed since the week before and what stands out, each number one tap from the figure it rests on and each sentence one tap from the rows it was built from. Show both, the sentences alone or the numbers alone; in a narrow pane the numbers fold under the sentences. Worked out on this device from the hours Capital already keeps; it only reads, and gives no advice. Off by default; also in Settings › Labs.",
           "default": false
         }
       ],
@@ -7336,8 +7414,8 @@
   {
     "packageId": "dev.mini.checkin",
     "version": "0.1.0",
-    "sha256": "662aa1239f39ec6bad1fd3206a7d5602a6394843580dd56206f18c930c8a1dc5",
-    "size": 125400,
+    "sha256": "1fb4446d99c2eb4dc619331bb358c4c4c724c9542ef5a11227f149025651ea8e",
+    "size": 138964,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.checkin",
@@ -7547,7 +7625,7 @@
         {
           "id": "checkin.check.run.v1",
           "title": "Run a recurring project check",
-          "description": "Runs this week's window of a recurring project check once. Publishes only inside Mini, as a project update, and only after the owner approved.",
+          "description": "Runs this week's window or retries the explicitly selected failed period of a recurring project check. Publishes only inside Mini, as a project update, and only after the owner approved.",
           "input": {
             "type": "object",
             "properties": {
@@ -7556,6 +7634,9 @@
               },
               "scheduledFor": {
                 "type": "number"
+              },
+              "retryPeriod": {
+                "type": "string"
               },
               "trigger": {
                 "type": "string",
@@ -7587,6 +7668,9 @@
                 "type": "string"
               },
               "period": {
+                "type": "string"
+              },
+              "reviewedScopeHash": {
                 "type": "string"
               }
             },
@@ -7706,8 +7790,8 @@
   {
     "packageId": "dev.mini.creative",
     "version": "0.1.0",
-    "sha256": "2f5e4ae297aeac3783209df097ce3dbf7472b77f73d13c6822476e9bfb8bf645",
-    "size": 127906,
+    "sha256": "39be83d7c9ac8a19f61538ec1264c6e073d86f17ad2103013625e49876b2c4a9",
+    "size": 140664,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.creative",
@@ -7760,8 +7844,8 @@
   {
     "packageId": "dev.mini.dashboard",
     "version": "1.3.0",
-    "sha256": "23c1be8e83859a5dba8f9a285a5634ebd66ecaba14426e3c5d4718cc17bbbd42",
-    "size": 203420,
+    "sha256": "d70ac2247805d488a37fd98e6ed8e54c381716d0a354ca634d4f083d5e26ae67",
+    "size": 221684,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.dashboard",
@@ -8142,8 +8226,8 @@
   {
     "packageId": "dev.mini.editor",
     "version": "1.1.0",
-    "sha256": "63ca2b472eed17d3115c2c056f85c0a8b1cea9dc814ab687175fbaafeeb45f64",
-    "size": 401749,
+    "sha256": "b6cdd2f93292816a0be7823abfb438c11a05537e2905d0e271e8ed15d9196c37",
+    "size": 418530,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.editor",
@@ -8574,8 +8658,8 @@
   {
     "packageId": "dev.mini.engine.chromium",
     "version": "0.2.0",
-    "sha256": "237597c88c717209eb43223b4937060d38c1e5b41a70993784d62eb5ec950142",
-    "size": 100749,
+    "sha256": "b31f0d9c1fc1e500cae4dd3681ea80430d47cb8ede02739b0f6ef1492bc06f5e",
+    "size": 113408,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.engine.chromium",
@@ -8667,8 +8751,8 @@
   {
     "packageId": "dev.mini.files",
     "version": "1.0.0",
-    "sha256": "28ae71d8cb8b351b92ef18f194398321bf4cf9ab0d8bd368182159c1976ef38e",
-    "size": 128502,
+    "sha256": "27a230ee3c572fa8b50bb4c63f6958bbdf5d1947ca4ec7d7d5afe5d087638b2d",
+    "size": 147055,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.files",
@@ -8810,6 +8894,10 @@
           "output": {
             "type": "object"
           },
+          "preview": {
+            "kind": "text",
+            "template": "Writes {path}; the file as it is now is kept as a checkpoint first"
+          },
           "sideEffect": "local",
           "handler": "worker"
         },
@@ -8833,6 +8921,10 @@
           },
           "output": {
             "type": "object"
+          },
+          "preview": {
+            "kind": "text",
+            "template": "Creates {path}"
           },
           "sideEffect": "local",
           "handler": "worker"
@@ -8859,6 +8951,10 @@
           "output": {
             "type": "object"
           },
+          "preview": {
+            "kind": "text",
+            "template": "Renames {path} to {name}, in the same folder"
+          },
           "sideEffect": "local",
           "handler": "worker"
         },
@@ -8881,6 +8977,10 @@
           },
           "output": {
             "type": "object"
+          },
+          "preview": {
+            "kind": "text",
+            "template": "Keeps a checkpoint of {path} as it is now"
           },
           "sideEffect": "local",
           "handler": "worker"
@@ -8961,6 +9061,10 @@
           "output": {
             "type": "object"
           },
+          "preview": {
+            "kind": "text",
+            "template": "Puts back checkpoint {id}; the file as it is now is kept as a checkpoint first"
+          },
           "sideEffect": "local",
           "handler": "worker"
         },
@@ -9015,6 +9119,10 @@
           "output": {
             "type": "object"
           },
+          "preview": {
+            "kind": "text",
+            "template": "Bookmarks the folder {path}"
+          },
           "sideEffect": "local",
           "handler": "worker"
         },
@@ -9034,6 +9142,10 @@
           },
           "output": {
             "type": "object"
+          },
+          "preview": {
+            "kind": "text",
+            "template": "Removes the bookmark for the folder {path}"
           },
           "sideEffect": "local",
           "handler": "worker"
@@ -9208,8 +9320,8 @@
   {
     "packageId": "dev.mini.focus",
     "version": "0.1.0",
-    "sha256": "7f496a3c243ffde234a8b11dbeedfe61ea28834016cffc2f25f0736ce89abca3",
-    "size": 104058,
+    "sha256": "164a35074e0205457ac6b449dac2786d0345a5fa398a3aa5fe29bd0278a90414",
+    "size": 117026,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.focus",
@@ -9603,8 +9715,8 @@
   {
     "packageId": "dev.mini.island",
     "version": "1.0.0",
-    "sha256": "555e35a76b9c2274ac98c6c22e12e95039cc3b8fc77f5baa0cefafc1f20ed571",
-    "size": 118973,
+    "sha256": "5fdde29f2f12d4d5bb29e6770443d34f45a7b5164d7acd892da05482a45b0c3f",
+    "size": 132455,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.island",
@@ -9688,8 +9800,8 @@
   {
     "packageId": "dev.mini.moldable",
     "version": "0.2.0",
-    "sha256": "ddba08be497c47eb5c72b70f50e91b1a5e041c1e7eb48eee5688720f3d92bf69",
-    "size": 188281,
+    "sha256": "2f276b5d4839e15356d0c4f274b5b95bbf9439cf27abbc30e35d506274e505e5",
+    "size": 217999,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.moldable",
@@ -10134,6 +10246,15 @@
           }
         }
       ],
+      "settings": [
+        {
+          "key": "labsMoldTalk",
+          "type": "boolean",
+          "title": "Labs: Moldable by talking",
+          "description": "In Tools, say how a saved table view should change (put a column first, sort, hide rows, mark overdue rows red). Moldable proposes each part as its own change with a before and after, and nothing changes until you accept a part; every accepted change can be undone. Worked out on this computer from a few fixed rules, with no network and no model, and it says plainly what it did not understand. Off by default; also in Settings › Labs.",
+          "default": false
+        }
+      ],
       "roles": [
         "desktop",
         "server"
@@ -10144,8 +10265,8 @@
   {
     "packageId": "dev.mini.notes",
     "version": "1.4.0",
-    "sha256": "c57d06a50ce81e5a6cb42f192944784e0a70ac5df3215983f65e448f76a635f9",
-    "size": 184202,
+    "sha256": "7ea7c7ec1c5912f7bfc269c61a1609c8a2e3a9764de099d44dc96660489abb35",
+    "size": 218654,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.notes",
@@ -10204,6 +10325,10 @@
               "app": {
                 "type": "string",
                 "description": "App the capture was sent from"
+              },
+              "kinFrom": {
+                "type": "string",
+                "description": "Kin: the sending app's own sidebar entry the capture came from, such as a Browser tab, kept as a cites link only when another app sent it. From an agent run, Mini fills in the chat the run belongs to, kept as a made link; leave it out. Ids only"
               }
             },
             "required": [
@@ -10218,6 +10343,21 @@
               },
               "note": {
                 "type": "object"
+              },
+              "undo": {
+                "type": "object",
+                "description": "How to take this change back: one of Notes' own actions and its input, with what it does in a line. Mini's bar offers it on the person's press.",
+                "properties": {
+                  "action": {
+                    "type": "string"
+                  },
+                  "input": {
+                    "type": "object"
+                  },
+                  "title": {
+                    "type": "string"
+                  }
+                }
               }
             },
             "required": [
@@ -10337,6 +10477,21 @@
             "properties": {
               "note": {
                 "type": "object"
+              },
+              "undo": {
+                "type": "object",
+                "description": "How to take this change back: one of Notes' own actions and its input, with what it does in a line. Mini's bar offers it on the person's press.",
+                "properties": {
+                  "action": {
+                    "type": "string"
+                  },
+                  "input": {
+                    "type": "object"
+                  },
+                  "title": {
+                    "type": "string"
+                  }
+                }
               }
             },
             "required": [
@@ -10372,6 +10527,11 @@
               "expectedWorkspace": {
                 "type": "string",
                 "description": "Reject the write if the active workspace has changed"
+              },
+              "expectedUpdatedAt": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "Leave the note alone if it changed after this time (an undo's guard)"
               }
             },
             "required": [
@@ -10383,6 +10543,21 @@
             "properties": {
               "deleted": {
                 "type": "boolean"
+              },
+              "undo": {
+                "type": "object",
+                "description": "How to take this change back: one of Notes' own actions and its input, with what it does in a line. Mini's bar offers it on the person's press.",
+                "properties": {
+                  "action": {
+                    "type": "string"
+                  },
+                  "input": {
+                    "type": "object"
+                  },
+                  "title": {
+                    "type": "string"
+                  }
+                }
               }
             },
             "required": [
@@ -10509,6 +10684,11 @@
               "expectedWorkspace": {
                 "type": "string",
                 "description": "Reject the write if the active workspace has changed"
+              },
+              "expectedUpdatedAt": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "Leave the note alone if it changed after this time (an undo's guard)"
               }
             },
             "required": [
@@ -10524,6 +10704,21 @@
               },
               "restored": {
                 "type": "boolean"
+              },
+              "undo": {
+                "type": "object",
+                "description": "How to take this change back: one of Notes' own actions and its input, with what it does in a line. Mini's bar offers it on the person's press.",
+                "properties": {
+                  "action": {
+                    "type": "string"
+                  },
+                  "input": {
+                    "type": "object"
+                  },
+                  "title": {
+                    "type": "string"
+                  }
+                }
               }
             },
             "required": [
@@ -10772,7 +10967,8 @@
             "text": "{$.title}\n\n{$.text}",
             "url": "$.url",
             "sourceTitle": "$.sourceTitle",
-            "app": "$.app"
+            "app": "$.app",
+            "kinFrom": "$.kinFrom"
           }
         }
       ],
@@ -10791,7 +10987,7 @@
         },
         {
           "id": "shell.sidebar",
-          "reason": "Show your pinned notes in Mini's sidebar",
+          "reason": "Show your pinned and recently edited notes in Mini's sidebar",
           "privacy": "private"
         }
       ],
@@ -10832,8 +11028,8 @@
   {
     "packageId": "dev.mini.portal",
     "version": "0.3.0",
-    "sha256": "e62d22981f18faeb642d2ac3b71490a5a71076e67679a206630bbf83d98336ae",
-    "size": 495831,
+    "sha256": "9fffe41b47635ea121ececac1a77871c31f22e22a8386bc33ba6cc47aabe0c42",
+    "size": 531053,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.portal",
@@ -10985,7 +11181,7 @@
           "key": "labsFloor",
           "type": "boolean",
           "title": "Labs: The org at a glance",
-          "description": "Show your organisation as a floor plan: teams as rooms, members in them, agents as small figures, shared compute and the AI Gateway along the wall, with who has a request waiting, which agent run is going and which team is over budget. Admins see it on Overview, everyone else on Home, each only what their role already sees. Pressing anything opens its Portal section; nothing is changed or sent. Off by default; also in Settings › Labs.",
+          "description": "Show your organisation as a floor plan: teams as rooms, members in them, agents as small figures, shared compute and the AI Gateway along the wall, with who has a request waiting, which agent run is going and which team is over budget. Admins see it on Overview, everyone else on Home, each only what their role already sees. Pressing anything opens its Portal section. Admins who may edit policies also get a tray of draft agent rules to drop on a team for a dry run, which never saves, publishes or applies the rule (Portal cannot replay a rule against one team's past yet, so the dry run says what is missing). Nothing is changed or sent. Off by default; also in Settings › Labs.",
           "default": false
         }
       ],
@@ -11193,8 +11389,8 @@
   {
     "packageId": "dev.mini.reader",
     "version": "1.1.0",
-    "sha256": "cac8b54ce7fd3d7da402ee45adfc6ad387546a36a460e35795bf1d572f6a7aac",
-    "size": 697238,
+    "sha256": "1e409109840f0c14220253e75dc9c84a67525a3a94fa411addd765b26de3866d",
+    "size": 710672,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.reader",
@@ -11758,8 +11954,8 @@
   {
     "packageId": "dev.mini.recipes",
     "version": "1.3.2",
-    "sha256": "00ded50dfe6b6a7cf1c202c4b35b9d0aeb675c1314f33375fa8a75e0341be79e",
-    "size": 152625,
+    "sha256": "c647d272b2f406212dc78a9474d29d3b375bef02b7f1b24c5b3fe5b7b71d8197",
+    "size": 167503,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.recipes",
@@ -11860,6 +12056,13 @@
               "tzOffsetMinutes": {
                 "type": "integer",
                 "description": "Minutes east of UTC for dates in templates"
+              },
+              "confirmed": {
+                "type": "array",
+                "items": {
+                  "type": "integer"
+                },
+                "description": "Indexes of the steps that ask first which the person said yes to for this run (taken only from the person or Recipes' own view)"
               }
             },
             "required": [
@@ -12496,6 +12699,11 @@
         {
           "id": "schedule",
           "reason": "Run your routines on time."
+        },
+        {
+          "id": "shell.sidebar",
+          "reason": "Show your running and recently run recipes in Mini's sidebar",
+          "privacy": "private"
         }
       ],
       "settings": [
@@ -12521,8 +12729,8 @@
   {
     "packageId": "dev.mini.remote",
     "version": "1.0.0",
-    "sha256": "14a0a6053477e16a597407eb9b132873acf08a09d554e34c6aada538c86e1d61",
-    "size": 147773,
+    "sha256": "7ff34087a59aef77143e79eefa2d627e7efedb610ddfe9e57cbac3ffe803d6fa",
+    "size": 177514,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.remote",
@@ -12819,6 +13027,13 @@
           "title": "Show request details on a paired phone",
           "description": "Turn off and the phone says only that something needs you. Review asks for Face ID or your fingerprint before it shows what the request does.",
           "default": true
+        },
+        {
+          "key": "labsPocket",
+          "type": "boolean",
+          "title": "Labs: Pocket Mini",
+          "description": "On a phone, one button under your thumb fans out the commands you most likely want next for the app Remote follows, on an arc; the last stop searches every command the bar offers. It mirrors for a left hand and can dock to the bar. It runs only what the bar already offers. Off by default; also in Settings › Labs.",
+          "default": false
         }
       ],
       "roles": [
@@ -12845,8 +13060,8 @@
   {
     "packageId": "dev.mini.schedule",
     "version": "0.1.0",
-    "sha256": "3177d3bb247312c519ce64c53b15da4f745edb36eb342821f6882d2ad9a4a2ce",
-    "size": 134872,
+    "sha256": "fda37db9036e6c9a9bf7ced40cdb9284a84b2a69309aaa3a63e918ff53f4777c",
+    "size": 151856,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.schedule",
@@ -12917,7 +13132,7 @@
         {
           "id": "next",
           "title": "Up next",
-          "description": "What is running and what comes next on your schedule. Titles of Only me events (and of a local workspace's events) stay hidden when Mini is locked.",
+          "description": "What is running and what comes next on your schedule; with the River lab on, the next two islands of today and the free time between them. Titles of Only me events (and of a local workspace's events) stay hidden when Mini is locked.",
           "action": "schedule.widget.next.v1",
           "sizes": [
             "s",
@@ -12981,7 +13196,7 @@
           "key": "labsRiver",
           "type": "boolean",
           "title": "Labs: The day as a river",
-          "description": "A River view of one day: events are stones, free time is open water labelled in plain words, overlaps show as a narrowing, and you can drop a Team board task into open water to plan it as an Only me block on this device, with an undo. Nobody is invited or told. Off by default; also in Settings › Labs.",
+          "description": "A River view of one day, running down or across (remembered on this device; a narrow pane runs down): events are stones, check-ins (events of ten minutes or less) float on it as buoys, Team board tasks due that day stand on the bank as flags at their due time (or at the end of the day), free time is open water labelled in plain words, overlaps show as a narrowing, a narrow pane and the Up next widget show the next two islands and the water between them, and you can drop a Team board task into open water to plan it as an Only me block on this device, with an undo. Nobody is invited or told. Off by default; also in Settings › Labs.",
           "default": false
         }
       ],
@@ -12995,8 +13210,8 @@
   {
     "packageId": "dev.mini.sysmon",
     "version": "1.1.1",
-    "sha256": "171c0aedc19fbf2b139cf3e2695ef8e9c00ce537bba2e7b5e7bf27aa718d023f",
-    "size": 164467,
+    "sha256": "f29167c8d243a473695707b0cc60198ff74e1626c81cadfa80d13d075e9b438a",
+    "size": 177858,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.sysmon",
@@ -13366,8 +13581,8 @@
   {
     "packageId": "dev.mini.teamboard",
     "version": "1.1.1",
-    "sha256": "56ac22ed3702c246efe4e9fadf3f634f81cd1849052a43b5326ad1ea659ae642",
-    "size": 232876,
+    "sha256": "810c37826c7cafb4c9c8aba49ab2e36470000c9d1be39782ef5f6733403b9341",
+    "size": 250907,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.teamboard",
@@ -13611,18 +13826,15 @@
         {
           "id": "teamboard.project.people.v1",
           "title": "List the people on a project",
-          "description": "Lists the people who can be assigned tasks on a project (id, name, email).",
+          "description": "Lists the people who can be assigned tasks on a project, or on the current board when no project is named (id, name, email).",
           "input": {
             "type": "object",
             "properties": {
               "project": {
                 "type": "string",
-                "description": "Project id"
+                "description": "Project id (from teamboard.projects.list.v1). Leave out for the current board; a personal board has no projects."
               }
-            },
-            "required": [
-              "project"
-            ]
+            }
           },
           "output": {
             "type": "object",
@@ -14115,8 +14327,8 @@
   {
     "packageId": "dev.mini.terminal",
     "version": "1.4.0",
-    "sha256": "17cdc744c052525ea880dcd612647a29c88b1eab85b8b0046583231dec0d4238",
-    "size": 310688,
+    "sha256": "542654cee9ef17f611850eb0a74609c8b777c04dbb1dc6c82589600c4cea0e6a",
+    "size": 335650,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.terminal",
@@ -14189,12 +14401,16 @@
             ]
           },
           "sideEffect": "local",
-          "handler": "ui"
+          "handler": "ui",
+          "preview": {
+            "kind": "text",
+            "template": "Opens a new shell session in Terminal"
+          }
         },
         {
           "id": "terminal.sessions.v1",
           "title": "List terminal sessions",
-          "description": "Lists open shell sessions with their folder, process id and whether they are still running.",
+          "description": "Lists open shell sessions with their folder, process id and whether they are still running, and the coding agent running in each (Claude Code, Codex and so on) with what it is doing.",
           "input": {
             "type": "object",
             "properties": {}
@@ -14231,6 +14447,47 @@
                         "integer",
                         "null"
                       ]
+                    },
+                    "agent": {
+                      "type": "object",
+                      "description": "The coding agent running in this session, when there is one.",
+                      "properties": {
+                        "id": {
+                          "type": "string"
+                        },
+                        "label": {
+                          "type": "string"
+                        },
+                        "status": {
+                          "type": "string",
+                          "enum": [
+                            "working",
+                            "waiting",
+                            "done",
+                            "failed",
+                            "cancelled",
+                            "unknown"
+                          ]
+                        },
+                        "reason": {
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "enum": [
+                            "permission",
+                            "question",
+                            "input",
+                            null
+                          ]
+                        },
+                        "title": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        }
+                      }
                     }
                   }
                 }
@@ -14320,7 +14577,11 @@
             }
           },
           "sideEffect": "local",
-          "handler": "ui"
+          "handler": "ui",
+          "preview": {
+            "kind": "text",
+            "template": "Clears the active session's screen and scrollback; the shell keeps running"
+          }
         },
         {
           "id": "terminal.input.v1",
@@ -14372,7 +14633,11 @@
             ]
           },
           "sideEffect": "local",
-          "handler": "worker"
+          "handler": "worker",
+          "preview": {
+            "kind": "text",
+            "template": "Types “{data}” into a terminal session"
+          }
         }
       ],
       "topbar": {
@@ -14472,6 +14737,102 @@
                 "on": "app:session.ended",
                 "when": "exit=0",
                 "minIntervalSec": 60
+              }
+            ]
+          },
+          {
+            "id": "agent-waiting",
+            "kind": "generic",
+            "title": "{agent} needs you",
+            "subtitle": "{session}",
+            "priority": "high",
+            "tint": "warn",
+            "icon": "zap",
+            "privacy": "private",
+            "expiresSec": 900,
+            "compact": {
+              "icon": "zap",
+              "text": "{agent} needs you",
+              "tint": "warn"
+            },
+            "expanded": {
+              "body": "{what}",
+              "rows": [
+                {
+                  "label": "Session",
+                  "value": "{session}"
+                }
+              ]
+            },
+            "triggers": [
+              {
+                "id": "waiting",
+                "on": "app:agent.waiting",
+                "minIntervalSec": 30
+              }
+            ]
+          },
+          {
+            "id": "agent-failed",
+            "kind": "generic",
+            "title": "{agent} failed",
+            "subtitle": "{session}",
+            "priority": "high",
+            "tint": "danger",
+            "icon": "zap",
+            "privacy": "private",
+            "expiresSec": 900,
+            "compact": {
+              "icon": "zap",
+              "text": "{agent} failed",
+              "tint": "danger"
+            },
+            "expanded": {
+              "body": "{what}",
+              "rows": [
+                {
+                  "label": "Session",
+                  "value": "{session}"
+                }
+              ]
+            },
+            "triggers": [
+              {
+                "id": "failed",
+                "on": "app:agent.failed",
+                "minIntervalSec": 30
+              }
+            ]
+          },
+          {
+            "id": "agent-done",
+            "kind": "generic",
+            "title": "{agent} finished",
+            "subtitle": "{session}",
+            "priority": "normal",
+            "tint": "ok",
+            "icon": "zap",
+            "privacy": "private",
+            "expiresSec": 300,
+            "compact": {
+              "icon": "check",
+              "text": "{agent} finished",
+              "tint": "ok"
+            },
+            "expanded": {
+              "body": "{what}",
+              "rows": [
+                {
+                  "label": "Session",
+                  "value": "{session}"
+                }
+              ]
+            },
+            "triggers": [
+              {
+                "id": "done",
+                "on": "app:agent.done",
+                "minIntervalSec": 30
               }
             ]
           }
@@ -14642,7 +15003,7 @@
           "key": "commandMarks",
           "type": "boolean",
           "title": "Command marks",
-          "description": "With shell integration (OSC 133), mark each prompt so Cmd+Up and Cmd+Down jump between commands, and flag commands that failed.",
+          "description": "With shell integration on, mark each prompt so Cmd+Up and Cmd+Down jump between commands, and flag commands that failed.",
           "default": true
         },
         {
@@ -14651,6 +15012,41 @@
           "title": "Labs: Co-pilot terminal",
           "description": "As you type, a grey suggestion completes the command from your own history in Terminal or a short built-in list; press the right arrow to fill it in. A plain line says what the command will do, with a warning on destructive ones such as rm -rf or a force push. Nothing runs until you press Enter, and nothing leaves this computer. Off by default; also in Settings › Labs.",
           "default": false
+        },
+        {
+          "key": "labsTermDrop",
+          "type": "boolean",
+          "title": "Labs: Drop files to paste paths",
+          "description": "Drop files on a terminal to paste their paths at the prompt, quoted for the shell and separated by spaces. Nothing runs until you press Enter, and the files themselves are never read or sent anywhere. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
+          "key": "shellIntegration",
+          "type": "boolean",
+          "title": "Shell integration",
+          "description": "Lets Terminal see where each command starts and ends, so it can mark commands, jump between prompts and notice coding agents. It only adds hooks for zsh, bash and fish while the session runs, and edits none of your files. Sessions that are already open keep what they started with until you reopen them.",
+          "default": true
+        },
+        {
+          "key": "agentDetect",
+          "type": "boolean",
+          "title": "Recognise coding agents",
+          "description": "Shows when a coding agent such as Claude Code, Codex or Gemini CLI is running in a session and what it is doing, on the tab and in the sidebar. Off: sessions look the way they always have, and nothing is notified.",
+          "default": true
+        },
+        {
+          "key": "agentNotifyWaiting",
+          "type": "boolean",
+          "title": "Notify when an agent needs me",
+          "description": "Shows an alert when a coding agent is waiting for your permission or your answer and you are looking elsewhere.",
+          "default": true
+        },
+        {
+          "key": "agentNotifyDone",
+          "type": "boolean",
+          "title": "Notify when an agent finishes",
+          "description": "Shows an alert when a coding agent finishes or stops with an error and you are looking elsewhere. Quick replies in the tab in front stay quiet.",
+          "default": true
         }
       ],
       "roles": [
@@ -14751,8 +15147,8 @@
   {
     "packageId": "dev.mini.vault",
     "version": "1.1.0",
-    "sha256": "28ab65aa9491d92a374408ba54a1f13c5879b6d1d1af7a97df283b3d568dda34",
-    "size": 109003,
+    "sha256": "b5a700ba068abd110343cc6378c520f8450dda7358faaa8d0553f8bac79cc0e3",
+    "size": 121859,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.vault",
@@ -14864,8 +15260,8 @@
   {
     "packageId": "dev.mini.voice",
     "version": "2.1.0",
-    "sha256": "0045decb4e9c55e080350cb0cb9e20a64589f37f2ac9df987a336ccb042d6041",
-    "size": 147261,
+    "sha256": "9e70f6cc0653aa21685007f562ca233e4d336d2a179daac6f59a1c2665b8780b",
+    "size": 160002,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.voice",

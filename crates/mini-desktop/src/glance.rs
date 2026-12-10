@@ -42,6 +42,18 @@ pub fn tray_mark(counts: GlanceCounts, audience: Option<&str>) -> TrayMark {
     }
 }
 
+/// The Dock tile's badge for these counts: the number of requests waiting, as the tray mark's source of truth, and
+/// `None` (no badge) when nothing waits or the person asked not to be disturbed. Past 99 it reads `99+`.
+pub fn dock_badge(counts: GlanceCounts, audience: Option<&str>) -> Option<String> {
+    if audience == Some("dnd") || counts.requests == 0 {
+        None
+    } else if counts.requests > 99 {
+        Some("99+".to_string())
+    } else {
+        Some(counts.requests.to_string())
+    }
+}
+
 /// The latest accepted model.
 #[derive(Debug, Default)]
 pub struct GlanceCache {
@@ -77,6 +89,11 @@ impl GlanceCache {
                 .map_or(0, |n| u32::try_from(n).unwrap_or(u32::MAX))
         };
         GlanceCounts { requests: read("requests"), urgent: read("urgent"), activities: read("activities") }
+    }
+
+    /// The Dock badge for the latest model.
+    pub fn badge(&self) -> Option<String> {
+        dock_badge(self.counts(), self.latest.as_ref().and_then(|m| m.get("audience")).and_then(Value::as_str))
     }
 
     /// The tray mark for the latest model.
@@ -115,6 +132,16 @@ mod tests {
     fn no_mark_while_do_not_disturb() {
         assert_eq!(cache("dnd", 3, 2).mark(), TrayMark::None);
         assert_eq!(tray_mark(GlanceCounts { requests: 1, urgent: 0, activities: 0 }, None), TrayMark::Waiting);
+    }
+
+    #[test]
+    fn dock_badge_counts_waiting_requests() {
+        assert_eq!(GlanceCache::default().badge(), None, "before the first model");
+        assert_eq!(cache("open", 0, 0).badge(), None, "activities alone are not a reason");
+        assert_eq!(cache("open", 3, 1).badge().as_deref(), Some("3"));
+        assert_eq!(cache("locked", 1, 0).badge().as_deref(), Some("1"), "a count is not content");
+        assert_eq!(cache("open", 100, 0).badge().as_deref(), Some("99+"));
+        assert_eq!(cache("dnd", 3, 2).badge(), None, "no badge while Do Not Disturb");
     }
 
     #[test]

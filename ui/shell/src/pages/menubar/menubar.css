@@ -65,7 +65,7 @@
 }
 
 button.mb-stat {
-  cursor: pointer;
+  cursor: default;
 }
 
 button.mb-stat:hover {
@@ -257,7 +257,7 @@ button.mb-stat:hover {
   color: inherit;
   font: inherit;
   text-align: left;
-  cursor: pointer;
+  cursor: default;
 }
 
 .mb-act-main:focus-visible {

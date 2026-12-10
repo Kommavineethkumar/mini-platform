@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "preact/hooks";
+import { useCallback, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { Rotation } from "../core";
 import type { PdfDocument } from "../pdf";
 import { clearPrint, printPages } from "./print";
@@ -87,13 +87,13 @@ export function usePrint(input: PrintInput): PrintJob {
 
   // Another document, or the PDF closed: the job is dropped and whatever it left in the page goes.
   const first = useRef(true);
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (first.current) { first.current = false; return; }
     cancel();
     clearPrint();
   }, [input.generation, input.doc === null]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     mounted.current = true;
     return () => { mounted.current = false; halt(); clearPrint(); };
   }, []);
