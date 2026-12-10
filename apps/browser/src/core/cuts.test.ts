@@ -1,6 +1,6 @@
 // X-ray cuts (Labs, BRW-20): per page site, the other sites its pages load nothing from. Pure.
 import { describe, expect, it } from "vitest";
-import { cutsFor, MAX_CUTS, pageSiteOf, readCuts, withCut } from "./cuts";
+import { cutsFor, MAX_CUTS, MAX_PAUSED, pageSiteOf, readCuts, readPaused, withCut, withPaused } from "./cuts";
 
 describe("X-ray cuts", () => {
   it("keeps only well-formed sites when reading the saved map, never a page's own site", () => {
@@ -31,5 +31,19 @@ describe("X-ray cuts", () => {
     for (let i = 0; i < MAX_CUTS + 2; i++) many = withCut(many, "news.test", `s${i}.test`, true);
     expect(cutsFor(many, "news.test")).toHaveLength(MAX_CUTS);
     expect(cutsFor(many, "news.test")[0], "the oldest go first").toBe("s2.test");
+  });
+
+  it("reads and changes the list of page sites whose cuts are paused", () => {
+    expect(readPaused(null)).toEqual([]);
+    expect(readPaused({ "news.test": true })).toEqual([]);
+    expect(readPaused(["news.test", "news.test", "Bad Site", 3, "shop.test"])).toEqual(["news.test", "shop.test"]);
+    expect(withPaused(["shop.test"], "news.test", true)).toEqual(["shop.test", "news.test"]);
+    expect(withPaused(["shop.test", "news.test"], "news.test", true), "once").toEqual(["shop.test", "news.test"]);
+    expect(withPaused(["shop.test", "news.test"], "shop.test", false)).toEqual(["news.test"]);
+    expect(withPaused(["shop.test"], "not a site", true)).toEqual(["shop.test"]);
+    let many: string[] = [];
+    for (let i = 0; i < MAX_PAUSED + 1; i++) many = withPaused(many, `s${i}.test`, true);
+    expect(many).toHaveLength(MAX_PAUSED);
+    expect(many[0], "the oldest go first").toBe("s1.test");
   });
 });
