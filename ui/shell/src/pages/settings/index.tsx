@@ -146,6 +146,11 @@ export function SettingsPage(props: PageProps) {
   useEffect(() => setSection(fromRoute), [fromRoute]);
   // A search result can name a row: the page opens on its section, scrolls to the row and lights it up (once, however it was reached).
   const [jump, setJump] = useState<{ section: string; row: string; n: number } | null>(() => (props.params?.row ? { section: fromRoute, row: String(props.params.row), n: 0 } : null));
+  // A row named by a link from another section (Privacy's "Where your data lives" → About) arrives as a new route, not a search pick.
+  const routeRow = props.params?.row ? String(props.params.row) : "";
+  useEffect(() => {
+    if (routeRow) setJump((j) => (j && j.section === fromRoute && j.row === routeRow ? j : { section: fromRoute, row: routeRow, n: Date.now() }));
+  }, [fromRoute, routeRow]);
   const body = useRef<HTMLDivElement>(null);
   useNavScrollCue(body);
   const go = (s: string, row?: string) => {

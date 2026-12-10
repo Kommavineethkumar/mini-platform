@@ -3,6 +3,7 @@
 // window): Thread (the default: Day, Stacks and Tabs lenses, adapting to the open app and the split panes), Arc-style
 // ("Browser"), Day and Stacks, then Tab Zero and Sites. Around them: the workspace switcher, search, apps, the sidebar
 // panel slot, the run card and the footer. Styles: sidebar.css.
+import { anchorOf, slowUse } from "../state/firstHints";
 import { batch } from "@preact/signals";
 import { UpdateButton } from "./UpdateButton";
 import { SidebarStatus } from "./SidebarStatus";
@@ -313,7 +314,7 @@ export function Sidebar({ sheet, peek, onPeekEnter, onPeekCancel, onPeekLeave, o
 
       {rail ? (
         <div class="sb-top" data-mini-region="shell.sidebar.top" data-mini-region-label="Search and apps">
-          <IconButton icon="search" label="Search, open or ask" onClick={() => { paletteOpen.value = true; }} />
+          <IconButton icon="search" label="Search, open or ask" onClick={(e) => { paletteOpen.value = true; slowUse("palette", anchorOf(e.currentTarget as Element)); }} />
           <div class="app-row" role="toolbar" aria-label="Apps">
             {rail_.shown.map((a) => <AppButton key={a.id} a={a} rail />)}
             <button type="button" class="app-btn" aria-label={hiddenLabel(rail_.hidden.length)} title={shortcutTitle("All apps", "Mod+Shift+A")} aria-haspopup="dialog" aria-expanded={launcherOpen.value} onClick={openLauncher}>{allBtn(rail_.hidden.length)}</button>
@@ -324,7 +325,12 @@ export function Sidebar({ sheet, peek, onPeekEnter, onPeekCancel, onPeekLeave, o
         </div>
       ) : (
         <div class="sb-top" data-mini-region="shell.sidebar.top" data-mini-region-label="Search and apps">
-          <button type="button" class="search-pill" onClick={() => { sidebarSheet.value = false; paletteOpen.value = true; }} aria-label={shortcutTitle("Search, open or ask", "Mod+K")}>
+          <button type="button" class="search-pill" onClick={(e) => {
+            // From the floating sheet the pill leaves with the sheet, so there is nothing for a hint to stand by.
+            const sheet = sidebarSheet.peek();
+            sidebarSheet.value = false; paletteOpen.value = true;
+            if (!sheet) slowUse("palette", anchorOf(e.currentTarget));
+          }} aria-label={shortcutTitle("Search, open or ask", "Mod+K")}>
             <Icon name="search" size={13} /><span class="t">Search, open or ask</span><span class="kbd">{formatShortcut("Mod+K")}</span>
           </button>
           {lay === "day" && <DayHeader />}
