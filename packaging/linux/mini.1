@@ -20,6 +20,21 @@ mini \- desktop workspace with mini apps, a headless host, a Portal server and a
 .B mini call
 \fIaction\fR [\fIjson\fR] [\fB\-\-as\-agent\fR \fINAME\fR] [\fB\-\-no\-wait\fR]
 .br
+.B mini ask
+\fIprompt\fR... [\fB\-\-chat\fR \fIID\fR] [\fB\-\-mode\fR \fIask\fR|\fIread\fR|\fIfull\fR] [\fB\-\-plan\fR|\fB\-\-review\fR] [\fB\-\-model\fR \fIM\fR] [\fB\-\-max\-steps\fR \fIN\fR] [\fB\-\-dry\-run\fR] [\fB\-\-json\fR] [\fB\-\-no\-wait\fR] [\fB\-\-as\-agent\fR \fINAME\fR]
+.br
+.B mini runs
+[\fBget\fR|\fBstop\fR|\fBpause\fR|\fBresume\fR \fIid\fR | \fBsteer\fR \fIid\fR \fItext\fR...] [\fB\-\-limit\fR \fIN\fR] [\fB\-\-json\fR] [\fB\-\-as\-agent\fR \fINAME\fR]
+.br
+.B mini usage
+[\fB\-\-limit\fR \fIN\fR] [\fB\-\-days\fR \fIN\fR] [\fB\-\-json\fR] [\fB\-\-as\-agent\fR \fINAME\fR]
+.br
+.B mini chats
+[\fB\-\-limit\fR \fIN\fR] [\fB\-\-json\fR] [\fB\-\-as\-agent\fR \fINAME\fR]
+.br
+.B mini requests
+[\fBwait\fR \fIid\fR [\fB\-\-timeout\fR \fISECS\fR] [\fB\-\-as\-agent\fR \fINAME\fR]] [\fB\-\-json\fR]
+.br
 .B mini app install
 \fIfile.minipkg\fR [\fB\-\-scope\fR \fIuser\fR|\fIworkspace\fR] [\fB\-\-yes\fR]
 .br
@@ -45,8 +60,42 @@ Print the last lines of Mini's log file (200 by default, secrets removed), or wi
 .B call
 Invoke an action on the running host.
 .TP
+.B ask
+Ask Mini's agent on the running host and print its answer. The run and chat ids go to standard error;
+\fB\-\-chat\fR continues a chat. A prompt of \fB\-\fR is read from standard input.
+.TP
+.B runs
+List the agent's recent runs, or with \fBget\fR, \fBstop\fR, \fBpause\fR, \fBresume\fR or \fBsteer\fR act on the
+run named by \fIid\fR.
+.TP
+.B usage
+Add up the token counts of the most recent runs (200 at most), in total and per model.
+.TP
+.B chats
+List the agent's chats.
+.TP
+.B requests
+List the requests waiting for your decision, or with \fBwait\fR wait for the decision on one of them. Decisions are
+made in the Mini window only.
+.TP
 .B app install
 Install a packaged app after showing what it asks for.
+.SH AGENT COMMANDS
+\fBask\fR, \fBruns\fR, \fBusage\fR, \fBchats\fR, \fBrequests\fR and \fBcall\fR use the token of the person
+who runs them, so on their own they act as that person and Mini does not ask for approval. With
+\fB\-\-as\-agent\fR \fINAME\fR the host treats the call as an external agent of that name, and the person's agent
+mode, rules and approvals apply. A program that is not the person should pass it on every command, with the same name.
+.SH EXIT STATUS
+.TP
+.B 0
+Done.
+.TP
+.B 1
+Error. The message is on standard error.
+.TP
+.B 2
+The call waits for your approval in the Mini window. The request id is on standard error; \fBmini requests wait\fR
+\fIid\fR waits for the decision, after which the same command is run again.
 .SH ENVIRONMENT
 .TP
 .B MINI_HOME
