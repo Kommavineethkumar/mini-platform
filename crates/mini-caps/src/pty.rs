@@ -1617,7 +1617,7 @@ mod meta_tests {
         assert_eq!(*set(&report("state=working:msg=")), status(ProgramState::Working));
         // An over-long report is dropped without eating what follows.
         let mut long = b"\x1b]7501;state=working:msg=".to_vec();
-        long.extend(std::iter::repeat(b'A').take(OSC_MAX * 2));
+        long.extend(vec![b'A'; OSC_MAX * 2]);
         long.extend(b"\x07\x1b]7501;state=idle\x07");
         assert_eq!(*set(&sc.feed(&long)), status(ProgramState::Idle));
         // Titles, folders and command marks in the same chunk are read as before.
