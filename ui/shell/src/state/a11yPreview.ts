@@ -84,7 +84,7 @@ export function changeLabel(field: A11yField, s: A11ySettings, osReduced = false
   switch (field) {
     case "textSize": return s.textSize === "default" ? "Default text size" : `${TEXT_LABEL[s.textSize]} text`;
     case "motion": return s.motion === "system" ? `Motion as your system (${effectiveMotion("system", osReduced)})` : s.motion === "reduced" ? "Reduce motion" : s.motion === "off" ? "Motion off" : "Full motion";
-    case "transparency": return s.transparency === "reduced" ? "Reduce transparency" : "Transparency as your system";
+    case "transparency": return s.transparency === "reduced" ? "Reduce transparency" : s.transparency === "full" ? "Keep transparency" : "Transparency as your system";
     case "contrast": return s.contrast === "more" ? "Increase contrast" : "Contrast as your system";
     case "targets": return s.targets === "large" ? "Bigger targets" : "Standard targets";
     case "filter": return s.filter === "greyscale" ? "Greyscale" : "No colour filter";

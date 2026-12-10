@@ -230,7 +230,11 @@
 :root[data-frame="island"]:is([data-transparency="reduced"], [data-contrast="more"]) :is(.is-isle, .is-tag) {
   background-color: var(--raised); -webkit-backdrop-filter: none; backdrop-filter: none; box-shadow: 0 0 0 1px var(--hair);
 }
-@media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
+/* Mini's "Off" (html[data-transparency="full"]) cancels the system's Reduce Transparency only; the :where() guard adds no specificity. */
+@media (prefers-reduced-transparency: reduce) {
+  :root[data-frame="island"] :is(.is-isle, .is-tag):where(:not(:root[data-transparency="full"] *)) { background-color: var(--raised); -webkit-backdrop-filter: none; backdrop-filter: none; box-shadow: 0 0 0 1px var(--hair); }
+}
+@media (prefers-contrast: more) {
   :root[data-frame="island"] :is(.is-isle, .is-tag) { background-color: var(--raised); -webkit-backdrop-filter: none; backdrop-filter: none; box-shadow: 0 0 0 1px var(--hair); }
 }
 
@@ -258,7 +262,10 @@
 :root[data-frame="island"][data-pointer="coarse"]:is([data-fo-glass="false"], [data-transparency="reduced"], [data-contrast="more"]) .is-tag::before {
   background: var(--raised); -webkit-backdrop-filter: none; backdrop-filter: none; box-shadow: 0 0 0 1px var(--hair);
 }
-@media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
+@media (prefers-reduced-transparency: reduce) {
+  :root[data-frame="island"][data-pointer="coarse"] .is-tag:where(:not(:root[data-transparency="full"] *))::before { background: var(--raised); -webkit-backdrop-filter: none; backdrop-filter: none; box-shadow: 0 0 0 1px var(--hair); }
+}
+@media (prefers-contrast: more) {
   :root[data-frame="island"][data-pointer="coarse"] .is-tag::before { background: var(--raised); -webkit-backdrop-filter: none; backdrop-filter: none; box-shadow: 0 0 0 1px var(--hair); }
 }
 

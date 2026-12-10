@@ -21,8 +21,8 @@
 // rejected whole there, so everything is checked here first.
 import { computed, effect, signal } from "@preact/signals";
 import type { GlassPanelReport } from "./bridgeMsg";
-import { batterySaver, effectiveLook, glassClarity, glassFog, glassMotion, glassReflection, glassStyle, glassTint, glassTintStrength, glassWallpaper, lookPref, setGlassSupported, transparencyReduced, type GlassReflection, type GlassStyle, type GlassTint } from "./glass";
-import { probeGlassMachine } from "./glassCapability";
+import { effectiveLook, glassClarity, glassFog, glassMotion, glassReflection, glassStyle, glassTint, glassTintStrength, glassWallpaper, lookPref, liquidBlocked, setGlassSupported, type GlassReflection, type GlassStyle, type GlassTint } from "./glass";
+import { probeGlassMachine, setLowPowerMode } from "./glassCapability";
 import { chromeRatio, foggedAlpha, hostility, parseBackdrop, regionTone, withTint, type Backdrop, type Size } from "./glassFog";
 import { isDesktop, postDesktop } from "./occlusion";
 import { sameRect, shellZoom, toWindowRect, type Rect } from "../frame/rect";
@@ -261,17 +261,19 @@ export function configMessage(p: { look: "classic" | "liquid"; reduceTransparenc
 }
 
 /**
- * The desktop's answer to `config`: `{supported, enabled, increaseContrast?}`. `increaseContrast` is the system
- * setting as AppKit reports it (absent from older hosts: false).
+ * The desktop's answer to `config`: `{supported, enabled, increaseContrast?, lowPower?}`. `increaseContrast` is the
+ * system setting as AppKit reports it (absent from older hosts: false). `lowPower` is macOS Low Power Mode, kept only
+ * when the host sent it, so an answer without it leaves what is known alone.
  */
-export function parseGlassState(raw: unknown): { supported: boolean; enabled: boolean; increaseContrast: boolean; backdrop?: Backdrop } | null {
+export function parseGlassState(raw: unknown): { supported: boolean; enabled: boolean; increaseContrast: boolean; lowPower?: boolean; backdrop?: Backdrop } | null {
   if (!raw || typeof raw !== "object") return null;
   const m = raw as Record<string, unknown>;
   if (typeof m.supported !== "boolean" || typeof m.enabled !== "boolean") return null;
   if (m.increaseContrast !== undefined && typeof m.increaseContrast !== "boolean") return null;
+  if (m.lowPower !== undefined && typeof m.lowPower !== "boolean") return null;
   // `backdrop` (glassFog.ts): the wallpaper the desktop draws, sampled. A malformed one is left out, not the answer.
   const backdrop = parseBackdrop(m.backdrop);
-  return { supported: m.supported, enabled: m.enabled, increaseContrast: m.increaseContrast === true, ...(backdrop ? { backdrop } : {}) };
+  return { supported: m.supported, enabled: m.enabled, increaseContrast: m.increaseContrast === true, ...(typeof m.lowPower === "boolean" ? { lowPower: m.lowPower } : {}), ...(backdrop ? { backdrop } : {}) };
 }
 
 // ───────────────────────────── live state ─────────────────────────────
@@ -312,6 +314,7 @@ export function receiveGlassState(raw: unknown): boolean {
   if (!s) return false;
   setGlassSupported(s.supported);
   contrastNative.value = s.increaseContrast;
+  if (s.lowPower !== undefined) setLowPowerMode(s.lowPower);
   const wallpaper = glassWallpaper.peek();
   sampled.value = s.backdrop && wallpaper ? { wallpaper, backdrop: s.backdrop } : null;
   if (s.enabled && !glassNativeEnabled.value) forgetSent(); // freshly on: send the whole list again
@@ -744,7 +747,7 @@ export function installGlassBridge(opts: { dark: () => boolean }): void {
 
   effect(() => {
     postDesktop(configMessage({
-      look: lookPref.value, reduceTransparency: transparencyReduced.value || batterySaver.value, wallpaper: glassWallpaper.value,
+      look: lookPref.value, reduceTransparency: liquidBlocked.value, wallpaper: glassWallpaper.value,
       reflection: glassReflection.value, motionFull: glassMotion.value === "full", reduceMotion: reduceMotion.value,
     }));
   });

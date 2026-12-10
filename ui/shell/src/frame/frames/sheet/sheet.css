@@ -374,9 +374,10 @@
   :root[data-frame="sheet"]:not([data-motion="full"]) .mt-bar[data-busy] .mt-well::after,
   :root[data-frame="sheet"]:not([data-motion="full"]) .mt-bar[data-busy] .mt-field::after { animation: none; }
 }
-/* The grain is a blend layer: off under reduced transparency, as in forced colours. */
+/* The grain is a blend layer: off under reduced transparency, as in forced colours, unless Mini's "Off" (data-transparency="full")
+   keeps the glass; the :where() guard adds no specificity. */
 @media (prefers-reduced-transparency: reduce) {
-  :root[data-frame="sheet"] .mt-under::before, :root[data-frame="sheet"] .mt-sheet::before { display: none; }
+  :root[data-frame="sheet"]:where(:not([data-transparency="full"])) :is(.mt-under, .mt-sheet)::before { display: none; }
 }
 
 /* ───────────── forced colours: borders and system colours, no texture ───────────── */

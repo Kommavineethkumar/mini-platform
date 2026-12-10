@@ -348,7 +348,7 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
   /**
    * Text size, density and Reduce transparency chosen in the shell (CONTRACT § 5 `appearance`): `textScale` is written as
    * `--text-scale` on the root (the kit's type tokens are multiples of it), `density: "compact"` as `data-density="compact"`
-   * and `transparency: "reduced"` as `data-transparency="reduced"`, the attributes the kit reads; null removes each, so the
+   * and `transparency: "reduced"` or `"full"` as `data-transparency`, the attributes the kit reads; null removes each, so the
    * design size, comfortable density and the system's own transparency setting stand. A field that is absent or not one of
    * those values leaves what the root has.
    */
@@ -364,7 +364,7 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
     const d = parseDensity(m.density);
     if (d === "compact") root.setAttribute("data-density", "compact"); else if (d === null) root.removeAttribute("data-density");
     const t = parseTransparency(m.transparency);
-    if (t === "reduced") root.setAttribute("data-transparency", "reduced"); else if (t === null) root.removeAttribute("data-transparency");
+    if (t === "reduced" || t === "full") root.setAttribute("data-transparency", t); else if (t === null) root.removeAttribute("data-transparency");
   }
 
   /**

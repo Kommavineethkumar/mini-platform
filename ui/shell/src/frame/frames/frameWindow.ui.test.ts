@@ -36,7 +36,8 @@ function mount(def: FrameDef, mini: { desktop: boolean; platform: string; token:
 
 const press = (el: Element, init: MouseEventInit = {}) => el.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true, ...init }));
 const DRAG = JSON.stringify({ type: "window", op: "startDrag" });
-const ZOOM = JSON.stringify({ type: "window", op: "zoom" });
+// A double press asks for the user's title-bar double-click action (the desktop reads the OS setting).
+const ZOOM = JSON.stringify({ type: "window", op: "titleDoubleClick" });
 
 beforeEach(() => {
   vi.stubGlobal("fetch", vi.fn(() => new Promise(() => {})));

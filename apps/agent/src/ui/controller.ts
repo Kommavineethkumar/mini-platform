@@ -1583,7 +1583,8 @@ export class Controller {
   private async restoreReview(convId: string | undefined): Promise<void> {
     if (this.state.contextReview?.convId !== convId) this.set({ contextReview: undefined });
     const nav = this.navSeq;
-    const live = () => !this.disposed && nav === this.navSeq;
+    const displayed = this.state.contextReview;
+    const live = () => !this.disposed && nav === this.navSeq && this.state.contextReview === displayed;
     try {
       const saved = await this.platform.store.get<ContextDraft>(K.contextDraft(convId ?? "new"));
       if (!saved || !Array.isArray(saved.preview?.items) || !live()) return;

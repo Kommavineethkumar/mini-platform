@@ -73,8 +73,9 @@
     var(--x-desk);
 }
 @media (forced-colors: active) { :root[data-frame="tint"] .shell { background: Canvas; } }
+/* Mini's "Off" (data-transparency="full") cancels the system's Reduce Transparency; the :where() guard adds no specificity. */
 @media (prefers-reduced-transparency: reduce) {
-  :root[data-frame="tint"] .shell { background: linear-gradient(var(--shell-tint), var(--shell-tint)), radial-gradient(95% 75% at 0% 0%, var(--x-tint-a), transparent 72%), radial-gradient(80% 70% at 100% 0%, var(--x-tint-b), transparent 72%), radial-gradient(100% 80% at 55% 100%, var(--x-tint-c), transparent 72%), var(--x-desk); }
+  :root[data-frame="tint"]:where(:not([data-transparency="full"])) .shell { background: linear-gradient(var(--shell-tint), var(--shell-tint)), radial-gradient(95% 75% at 0% 0%, var(--x-tint-a), transparent 72%), radial-gradient(80% 70% at 100% 0%, var(--x-tint-b), transparent 72%), radial-gradient(100% 80% at 55% 100%, var(--x-tint-c), transparent 72%), var(--x-desk); }
 }
 
 /* ───────────── the stage: cards on the tint ───────────── */

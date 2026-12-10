@@ -10,7 +10,7 @@ import {
   transparencyReduced, type GlassMotion, type GlassStyle, type GlassTint, type Look, type ReflectionPreset,
 } from "../../state/glass";
 import { glassContrast, glassContrastMeasured } from "../../state/glassBridge";
-import { glassHere, type GlassMaterial } from "../../state/glassCapability";
+import { glassHere, lowPowerMode, type GlassMaterial } from "../../state/glassCapability";
 import { TEXT_MIN } from "../../state/glassFog";
 import { Setting, SettingGroup } from "./SettingsUi";
 
@@ -22,6 +22,7 @@ function lookSub(): string {
   if (!glassSupported.value) return "Liquid Glass needs macOS 26 or later.";
   if (lookPref.value === "liquid" && reduceTransparency.value) return "Classic while Reduce transparency is on in macOS.";
   if (lookPref.value === "liquid" && transparencyReduced.value) return "Classic while Reduce transparency is on in Mini.";
+  if (lookPref.value === "liquid" && lowPowerMode.value) return "Classic while Low Power Mode is on.";
   if (lookPref.value === "liquid" && batterySaver.value) return "Classic while your battery is low.";
   return "Classic, or Liquid Glass.";
 }

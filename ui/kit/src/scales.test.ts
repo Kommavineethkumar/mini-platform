@@ -143,6 +143,10 @@ describe("nothing declared before the scales has changed", () => {
     // redeclares --sys-accent six times: light and dark, from the default blue, AccentColor and WebKit's keyword.
     const more: Record<string, number> = { "--sys-accent": 6 };
     for (const k of ["--row", "--hit", "--hit-sm", "--hit-lg", "--icon-hit", "--field-h", "--menu-row", "--seg-h", "--on-accent"]) more[k] = 1;
+    // The solid-materials block is written twice: once for the system's Reduce Transparency, which Mini's "Off" choice
+    // (html[data-transparency="full"]) can cancel, and once for Increase Contrast and forced colours, which it cannot.
+    for (const k of ["--mat-thin", "--mat-regular", "--mat-chrome", "--mat-rim", "--mat-thin-filter", "--mat-regular-filter", "--mat-chrome-filter",
+      "--blur", "--ns-glass", "--ns-glass-pill", "--ns-composer-bg", "--ns-glass-filter", "--ns-stage-glow"]) more[k] = (more[k] ?? 0) + 1;
     const grown = [...old].filter(([k, c]) => (now.get(k) ?? 0) !== c + (more[k] ?? 0)).map(([k]) => k);
     expect(grown).toEqual([]);
   });

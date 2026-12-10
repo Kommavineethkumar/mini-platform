@@ -90,6 +90,8 @@ export const CONNECT_ERROR_ID = "connect-error";
 
 /** Form state and submit for connecting an account; shared by the dialog and onboarding. */
 export function useConnect(initial: Partial<ConnectForm> | undefined, onDone: (message: string, res: unknown) => void) {
+  const editVersion = useRef(0);
+  const composing = useRef(false);
   const [f, setF] = useState<ConnectForm>({ mode: "signin", portal: "", email: "", password: "", name: "", invite: "", ...initial });
   const [errs, setErrs] = useState<ReturnType<typeof validateConnect>>({});
   const [busy, setBusy] = useState(false);
@@ -114,6 +116,7 @@ export function useConnect(initial: Partial<ConnectForm> | undefined, onDone: (m
     return () => window.removeEventListener("online", on);
   }, []);
   const set = (patch: Partial<ConnectForm>) => {
+    editVersion.current++;
     setF((x) => {
       const next = { ...x, ...patch };
       if (next.portal !== x.portal) { delete next.setupCode; delete next.recoveryCode; }
@@ -124,7 +127,8 @@ export function useConnect(initial: Partial<ConnectForm> | undefined, onDone: (m
     setFailure(undefined);
   };
   const go = async () => {
-    if (attempt.current.pending) return;
+    if (attempt.current.pending || composing.current) return;
+    editVersion.current++;
     const e = validateConnect(f);
     setErrs(e);
     if (Object.keys(e).length) { askFocus("invalid"); return; }
@@ -187,7 +191,7 @@ export function useConnect(initial: Partial<ConnectForm> | undefined, onDone: (m
     el?.focus();
     if (focusReq.field === "password") el?.select();
   }, [focusReq]);
-  return { f, set, errs, go, busy, stopped, cancel, root, error: failure?.message, detail: failure?.detail, atFault: atFault(failure?.field) };
+  return { f, set, errs, go, busy, stopped, cancel, root, editVersion, composing, error: failure?.message, detail: failure?.detail, atFault: atFault(failure?.field) };
 }
 
 /** Visible progress while the portal is checked: a spinner and Cancel at once, and a longer-wait line after a few seconds. */
@@ -207,7 +211,9 @@ export function ConnectFields({ c, onSubmit }: { c: ReturnType<typeof useConnect
   const go = onSubmit ?? c.go;
   const inv = parseInvite(f.invite);
   return (
-    <div ref={c.root} style={{ display: "contents" }}>
+    <div ref={c.root} style={{ display: "contents" }}
+      onCompositionStart={() => { c.composing.current = true; }}
+      onCompositionEnd={() => { c.composing.current = false; }}>
       <Segmented<ConnectForm["mode"]> label="How to connect" value={f.mode} onChange={(m) => set({ mode: m })} items={[{ value: "signin", label: "Sign in" }, { value: "invite", label: "I have an invite" }, { value: "create", label: "Create an account" }, { value: "recover", label: "Recover account" }]} />
       {f.mode === "invite" && <Field label="Invite link or token" name="invite" invalid={c.atFault.includes("invite")} describedBy={CONNECT_ERROR_ID} onEnter={go} value={f.invite} onInput={(v) => { const p = parseInvite(v); set({ invite: v, ...(p?.portalUrl ? { portal: p.portalUrl } : {}) }); }} placeholder="https://acme.mini.host/invite/..." error={errs.invite} mono autoFocus />}
       <Field label="Portal address" name="portal" invalid={c.atFault.includes("portal")} describedBy={CONNECT_ERROR_ID} onEnter={go} value={f.portal} onInput={(v) => set({ portal: v })} placeholder="acme.mini.host" error={errs.portal} mono autoFocus={f.mode !== "invite"}

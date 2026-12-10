@@ -45,17 +45,24 @@ html.mini-vibrant .shell .pane:not([data-bare]) > .phead {
   backdrop-filter: none;
 }
 html.mini-vibrant .shell .slot-empty { background: var(--fill); }
+/* Increase Contrast outranks Mini's "Off": the desktop drops the forced glass and the shell paints solid. Same declarations as the first three rules of the next block; keep them in step. */
+@media (prefers-contrast: more), (forced-colors: active) {
+  html.mini-vibrant[data-transparency="full"] body, html.mini-vibrant[data-transparency="full"] .shell { background: var(--side); background-image: none; }
+  html.mini-vibrant[data-transparency="full"] .shell .pane:not([data-bare]) { background: var(--ground); }
+  html.mini-vibrant[data-transparency="full"] .shell .pane:not([data-bare]) > .phead { background: color-mix(in srgb, var(--side) 78%, var(--raised)); }
+}
+/* Mini's "Off" (html[data-transparency="full"]) cancels the system's Reduce Transparency; the :where() guard adds no specificity. */
 @media (prefers-reduced-transparency: reduce) {
-  html.mini-vibrant body, html.mini-vibrant .shell { background: var(--side); background-image: none; }
-  html.mini-vibrant .shell .pane:not([data-bare]) { background: var(--ground); }
-  html.mini-vibrant .shell .pane:not([data-bare]) > .phead { background: color-mix(in srgb, var(--side) 78%, var(--raised)); }
-  html.mini-vibrant.mini-macos[data-sidebar-transparency] body { background: transparent; }
-  html.mini-vibrant.mini-macos[data-sidebar-transparency] .shell {
+  html.mini-vibrant:where(:not([data-transparency="full"])) body, html.mini-vibrant:where(:not([data-transparency="full"])) .shell { background: var(--side); background-image: none; }
+  html.mini-vibrant:where(:not([data-transparency="full"])) .shell .pane:not([data-bare]) { background: var(--ground); }
+  html.mini-vibrant:where(:not([data-transparency="full"])) .shell .pane:not([data-bare]) > .phead { background: color-mix(in srgb, var(--side) 78%, var(--raised)); }
+  html.mini-vibrant.mini-macos[data-sidebar-transparency]:where(:not([data-transparency="full"])) body { background: transparent; }
+  html.mini-vibrant.mini-macos[data-sidebar-transparency]:where(:not([data-transparency="full"])) .shell {
     background: linear-gradient(var(--shell-tint, transparent), var(--shell-tint, transparent)),
       color-mix(in srgb, var(--side) calc(100% - var(--sidebar-transparency)), transparent);
   }
-  html.mini-vibrant.mini-macos[data-sidebar-transparency] .shell .pane:not([data-bare]) { background: transparent; }
-  html.mini-vibrant.mini-macos[data-sidebar-transparency] .shell .pane:not([data-bare]) > .phead {
+  html.mini-vibrant.mini-macos[data-sidebar-transparency]:where(:not([data-transparency="full"])) .shell .pane:not([data-bare]) { background: transparent; }
+  html.mini-vibrant.mini-macos[data-sidebar-transparency]:where(:not([data-transparency="full"])) .shell .pane:not([data-bare]) > .phead {
     background: color-mix(in srgb, var(--raised) 38%, transparent);
   }
 }
