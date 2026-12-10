@@ -7,6 +7,8 @@ mod net;
 mod process;
 #[cfg(unix)]
 mod pty;
+#[cfg(unix)]
+mod pty_agent;
 mod vault;
 
 mod totp;

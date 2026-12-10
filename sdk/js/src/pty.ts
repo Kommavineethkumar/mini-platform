@@ -8,6 +8,29 @@ export interface PtySpawnOptions {
   args?: string[];
   /** A name the person gave this terminal (shown instead of the shell's title). */
   name?: string;
+  /** Load Mini's shell integration into zsh, bash or fish, so the session reports its commands (`command`, `agent`).
+   * The person's own startup files still run and are not edited. Other programs start as without it. Default false. */
+  shellIntegration?: boolean;
+  /** Command lines to count as coding agents besides the known ones (see `PtyAgentPattern`). */
+  agentPatterns?: PtyAgentPattern[];
+}
+/** `pattern` is matched against the whole command line: a glob when it has `*`, `?` or `[`, else the start of the line
+ * (up to a space). `agent` is a known agent id, any other name to show, or null for "this is not an agent".
+ * At most 32 are used, each up to 200 characters; a malformed one is ignored. */
+export interface PtyAgentPattern { pattern: string; agent: string | null }
+/** The coding agent running in a terminal (docs/terminal-agent-protocol.md). */
+export interface PtyAgent {
+  /** A known agent's id (`claude`, `codex`, ...), else the name a pattern or the agent gave (lower case, no spaces), else `unknown`. */
+  id: string;
+  label: string;
+  status: "working" | "waiting" | "done" | "failed" | "cancelled";
+  /** Why it waits; null unless `status` is `waiting`. */
+  reason: "permission" | "question" | "input" | null;
+  title: string | null; tool: string | null; detail: string | null; error: string | null;
+  /** True once the agent has sent a protocol event itself; until then the status is inferred. */
+  rich: boolean;
+  /** When `status` last changed and when the agent started (ms since epoch). */
+  since: number; startedAt: number;
 }
 export interface PtySession {
   id: string; pid?: number; cwd?: string; shell?: string; title?: string; cols?: number; rows?: number;
@@ -19,6 +42,10 @@ export interface PtySession {
   /** Shell integration (OSC 133): the last command's exit code and whether one is running now. */
   lastExitCode?: number | null; commandRunning?: boolean;
   bells?: number; lastOutputAt?: number | null;
+  /** The command running now, when shell integration named it; else null. Terminal text: do not store it unsealed. */
+  command?: string | null;
+  /** The coding agent that command started, if any. Changes arrive as the `pty.agent` event. */
+  agent?: PtyAgent | null;
   [k: string]: unknown;
 }
 
@@ -49,8 +76,8 @@ export interface PtyApi {
   info(id: string): Promise<PtySession>;
   /** Name a session (`null` or "" clears it). */
   rename(id: string, name: string | null): Promise<PtySession>;
-  /** Report the folder or title from the view's own shell-integration parsing. */
-  update(id: string, meta: { cwd?: string; title?: string }): Promise<PtySession>;
+  /** Report the folder or title from the view's own shell-integration parsing, or replace the session's agent patterns. */
+  update(id: string, meta: { cwd?: string; title?: string; agentPatterns?: PtyAgentPattern[] }): Promise<PtySession>;
   /** Recent scrollback as plain text (ANSI stripped), for export or search. */
   snapshot(id: string, maxBytes?: number): Promise<PtySnapshot>;
   connect(id: string): PtyConnection;

@@ -6,7 +6,7 @@ import { render } from "preact";
 import { act } from "preact/test-utils";
 import { BoardBotsBar } from "../src/BoardBotsBar";
 import { FeedbackPanel, type FeedbackProps, type FeedbackRoom } from "../src/FeedbackPanel";
-import { newReply, newThread, type Note, type Reply, type ReplyId, type Thread, type ThreadId, type ThreadView } from "../src/feedback";
+import { newReply, newThread, resolution, type Note, type Reply, type ReplyId, type Thread, type ThreadId, type ThreadView } from "../src/feedback";
 import type { BoardBot, TagStatus } from "../src/boardBots";
 import type { BoardBotsView } from "../src/useBoardBots";
 
@@ -121,6 +121,32 @@ describe("Tag a bot on the board, in Comments", () => {
     await act(() => { reply().click(); });
     expect(el.querySelector<HTMLTextAreaElement>('textarea[aria-label="Reply to You"]')?.value).toBe(draft);
     expect(room.update).not.toHaveBeenCalled();
+  });
+
+  it("keeps a reply unsent when a teammate resolves its thread before the view updates", async () => {
+    const open = newThread(FRAME, ME, "First pass", 1);
+    const entry = { id: T, value: open, seq: 1 };
+    const room = fakeRoom([entry]);
+    const el = mount(undefined, [], room);
+    const reply = must([...el.querySelectorAll("button")].find(b => b.textContent === "Reply"));
+    await act(() => { reply.click(); });
+    const area = must(el.querySelector<HTMLTextAreaElement>('textarea[aria-label="Reply to You"]'));
+    const draft = "Try the alternate layout";
+    await type(area, draft);
+    const form = must(area.closest("form"));
+    const submit = () => form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+    entry.value = { ...open, ...resolution({ id: "usr_asha", name: "Asha" }, 2) };
+    entry.seq++;
+    await act(async () => { submit(); });
+    expect(room.update).not.toHaveBeenCalled();
+    expect(area.value).toBe(draft);
+    expect(el.textContent).toContain("This thread is no longer open for replies.");
+
+    entry.value = { ...open, ...resolution(null, 3) };
+    entry.seq++;
+    await act(async () => { submit(); });
+    expect(room.update).toHaveBeenCalledExactlyOnceWith(expect.any(String), expect.objectContaining({ thread: T, text: draft }));
+    expect(el.textContent).not.toContain("This thread is no longer open for replies.");
   });
 
   it("asks for my bots when adding one, and removes one", async () => {

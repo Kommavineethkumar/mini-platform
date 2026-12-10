@@ -214,7 +214,7 @@ it("keeps address suggestions focused until focus actually leaves the address co
   try {
     const onGo = vi.fn();
     const outside = document.createElement("button");
-    (root.parentElement ?? document.body).append(outside);
+    document.body.append(outside);
     try {
       await show("https://example.com/current", onGo);
       await act(() => { input().focus(); });

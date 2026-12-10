@@ -237,7 +237,20 @@ body { overflow: hidden; }
 .term .tab.bell .dot { background: var(--warn, #e5a00d); }
 .term :is(.tab, .srow).ended .dot { background: var(--faint); animation: none; }
 @keyframes term-pulse { 50% { opacity: .35; } }
-@media (prefers-reduced-motion: reduce) { .term :is(.tab, .srow).busy .dot { animation: none; } }
+/* A coding agent in the tab: its two-letter mark, and a status mark that never relies on colour alone (each has its own
+   shape and an accessible name). Waiting is the strongest; a finished turn is a quiet check. */
+.term .tab .tagent { flex: none; font: 600 9.5px/1 var(--mono); letter-spacing: .02em; color: var(--muted); padding: var(--sp-05) var(--sp-1); border-radius: var(--r-xs); background: var(--fill2); }
+.term .tab[aria-selected="true"] .tagent { color: var(--ink2); }
+.term .tab .tstat { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 12px; height: 12px; color: var(--muted); }
+.term .tab .tstat.working::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--accent, #3b82f6); animation: term-pulse 1.2s ease-in-out infinite; }
+.term .tab .tstat.waiting::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--warn, #e5a00d); box-shadow: 0 0 0 2px color-mix(in srgb, var(--warn, #e5a00d) 30%, transparent); }
+.term .tab .tstat.done { color: var(--ok, #30a46c); }
+.term .tab .tstat.failed { color: var(--bad, #e5484d); }
+.term .tab .tstat.cancelled { color: var(--faint); }
+.term .tab.agent-waiting .tlabel { font-weight: 600; }
+.agadd { margin-top: var(--sp-3); }
+.plist .prow .agpat { font-family: var(--mono); font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+@media (prefers-reduced-motion: reduce) { .term :is(.tab, .srow).busy .dot, .term .tab .tstat.working::before { animation: none; } }
 .term .bcast { font-size: var(--fs-meta); font-weight: var(--fw-semibold); color: var(--warn, #b07a00); padding: var(--sp-05) var(--sp-15); border-radius: 5px; background: var(--fill2); margin-right: var(--sp-1); }
 
 .term .pane-term.split { outline: 1px solid var(--hair); outline-offset: -1px; }
