@@ -11,7 +11,7 @@ import { Chat } from "../src/ui/Chat";
 import { SHORTCUTS, paletteCommands, shortcutFor } from "../src/ui/CommandPalette";
 import { Controller } from "../src/ui/controller";
 import { exportFileName } from "../src/ui/export";
-import { DiffView, ExploreBatch, Queue, StepList, StepRow, TodoList, chatMarkdown, exploreCounts, groupSegments, groupSteps, openInEditor, runMarkdown, truncationLabel, unknownSlash } from "../src/ui/parts";
+import { DiffView, ExploreBatch, OutputNote, Queue, StepList, StepRow, TodoList, chatMarkdown, exploreCounts, groupSegments, groupSteps, openInEditor, runMarkdown, truncationLabel, unknownSlash } from "../src/ui/parts";
 import { turnBranches } from "../src/ui/run/branches";
 
 function stub() {
@@ -264,6 +264,30 @@ describe("3 · Full output viewer", () => {
     await key(document, "Escape");
     expect(viewer()).toBeNull();
     expect(document.activeElement).toBe(open);
+  });
+
+  it("does not auto-open another Agent step when the viewer module arrives late", async () => {
+    let arrive!: () => void;
+    const fetching = new Promise<void>(resolve => { arrive = resolve; });
+    vi.doMock(VIEWER, async () => { await fetching; return vi.importActual(VIEWER); });
+    const { c } = await setup();
+    const old = tool("one", "terminal.run.v1", { title: "Old step", outputRef: "out:r1:one" });
+    const next = tool("two", "terminal.run.v1", { title: "New step", outputRef: "out:r1:two" });
+    await c.store.kv.set("out:r1:two", "new output");
+    const show = (step: Step) => act(() => render(<OutputNote step={step} shown={0} c={c} />, root));
+    const open = () => root.querySelector<HTMLButtonElement>('button[aria-haspopup="dialog"]');
+    try {
+      await show(old);
+      await click(open());
+      expect(open()?.textContent).toBe("Opening…");
+      await show(next);
+      await act(async () => { arrive(); await import("../src/ui/run/OutputViewer"); });
+      expect(byLabel("Full output of New step")).toBeNull();
+      expect(open()?.textContent).toBe("View full output");
+      await click(open());
+      const sheet = await until(() => byLabel("Full output of New step"));
+      expect((await until(() => sheet.querySelector(".out-text"))).textContent).toBe("new output");
+    } finally { arrive(); }
   });
 
   it("says when the viewer could not be fetched, and the same button tries again", async () => {
@@ -802,4 +826,28 @@ it("never mixes two Agent outputs when the selected step changes during a page r
     expect(visible("New")).toBe("new output");
     expect(store.set).not.toHaveBeenCalled();
   } finally { late(oldText); }
+});
+
+it("counts each rapid Agent output match navigation and leaves composition keys alone", async () => {
+  const { OutputViewer } = await import("../src/ui/run/OutputViewer");
+  const log = "match A\nmatch B\nmatch C\nmatch D";
+  const store = { get: async <T,>() => log as T, set: vi.fn(async () => {}) };
+  await act(() => render(<OutputViewer store={store} outputRef="out:fixture:keys" title="Match navigation" onClose={() => {}} />, root));
+  const sheet = () => byLabel("Full output of Match navigation");
+  const search = () => byLabel<HTMLInputElement>("Search the full output", sheet()!)!;
+  const current = () => sheet()?.querySelector('.out-match[aria-current="true"] .t')?.textContent;
+  const key = (init: KeyboardEventInit = {}) => search().dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true, ...init }));
+  await type(search(), "match");
+  await vi.waitFor(() => expect(current()).toBe("match A"));
+  await act(() => { key({ isComposing: true }); key({ keyCode: 229 }); });
+  expect(current()).toBe("match A");
+  await act(() => {
+    key();
+    byLabel<HTMLButtonElement>("Next match", sheet()!)!.click();
+    key();
+  });
+  expect(current()).toBe("match D");
+  await act(() => { key({ shiftKey: true }); key({ shiftKey: true }); });
+  expect(current()).toBe("match B");
+  expect(store.set).not.toHaveBeenCalled();
 });

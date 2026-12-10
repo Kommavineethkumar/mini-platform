@@ -221,7 +221,9 @@ function Field() {
 
   const pick = (e: SbEntry) => { send({ type: "pick" }); void activate(e); };
   const group = (l: ChromeList) => <Group key={l.kind} list={l} currentKey={currentKey} add={adds.get(l.kind) ?? null} onPick={pick} />;
-  const appName = focusedApp?.app.manifest.name ?? "";
+  // A built-in page (Settings, Library, Themes, Requests) has no block in the dock; the field still names it, in the page's own title.
+  const appName = focusedApp?.app.manifest.name ?? (f ? itemTitle(f).app : "");
+  const Name = appName ? "h2" : "div";
 
   return (
     <nav ref={nav} class="po-field" data-window-drag="" {...trafficProps()} data-pair={pair(appId)} aria-label="Apps and lists" data-mini-region="shell.sidebar" data-mini-region-label="Apps"
@@ -229,7 +231,8 @@ function Field() {
       <span class="po-num" aria-hidden="true">{n === null ? "" : twoDigit(n)}</span>
       <div class="po-head">
         {/* --po-len lets the narrow band fit the name to its box (poster.css): the mock's clamp alone cut "Dashboard" to "Dashb…". */}
-        <h2 class="po-name" style={{ "--po-len": String([...appName].length) }}><span class="po-nm" data-cut-tip="">{appName}</span></h2>
+        {/* With nothing open there is no name: the box stays (the band's height) but is no heading, so no empty heading is announced. */}
+        <Name class="po-name" style={{ "--po-len": String([...appName].length) }}><span class="po-nm" data-cut-tip="">{appName}</span></Name>
         <button ref={btn} type="button" class="po-lbtn" aria-expanded={narrow ? open : undefined} aria-controls={bodyId}
           aria-label={open ? "Close the lists" : "Open the lists"} onClick={() => send({ type: "toggle" })}>
           {open ? "Close" : "Lists"}

@@ -163,7 +163,7 @@ function StepOutput({ store, outputRef, title, totalChars, onClose }: OutputView
   };
   const step = (d: number) => {
     const n = currentFound?.matches.length ?? 0;
-    if (n) setActive((active + d + n) % n);
+    if (n) setActive(index => (index + d + n) % n);
   };
 
   const total = page?.total ?? 0;
@@ -184,7 +184,7 @@ function StepOutput({ store, outputRef, title, totalChars, onClose }: OutputView
           <input ref={searchInput} class="inp" type="search" aria-label="Search the full output" placeholder="Search the full output" value={query} spellcheck={false} autoComplete="off" style={{ flex: 1, minWidth: 0 }}
             onInput={(e) => { queryRevision.current++; setFailedJump(undefined); setQuery(e.currentTarget.value); }}
             onKeyDown={(e) => {
-              if (e.key !== "Enter" || e.isComposing) return;
+              if (e.key !== "Enter" || e.isComposing || e.keyCode === 229) return;
               e.preventDefault();
               step(e.shiftKey ? -1 : 1);
             }} />
