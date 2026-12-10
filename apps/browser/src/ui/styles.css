@@ -115,6 +115,9 @@ button.omni-ind:hover { color: var(--ink); background: var(--hover); }
 @media (prefers-reduced-motion: reduce) { .loadbar span, .loadbar { transition: none; } }
 
 .page-note { display: flex; align-items: center; justify-content: center; }
+/* Pre-mended: the three-part card over the page area (PageNotes.tsx FailedNote), scrolled when the pane is short. */
+.page-note.premended { padding: var(--sp-4); overflow: auto; }
+.page-note.premended > .mini-error-card { width: 100%; max-width: 520px; }
 
 .quiet-toasts { position: absolute; left: 50%; bottom: 12px; transform: translateX(-50%); z-index: 6; display: flex; flex-direction: column; gap: var(--sp-15); align-items: center; pointer-events: none; }
 .quiet-toast { pointer-events: auto; display: flex; align-items: center; gap: var(--sp-3); min-height: 32px; padding: 0 var(--sp-15) 0 var(--sp-3); border-radius: var(--r-md); background: var(--ink-fill); color: var(--on-ink); font-size: 12.5px; box-shadow: var(--pop-shadow); animation: mini-rise var(--t-move) var(--e-move); max-width: 440px; }
@@ -516,6 +519,10 @@ input[type="range"].rng { flex: 1; accent-color: var(--ink); }
 .la-before-none, .la-before-new { color: var(--muted); }
 .la-before-band { flex: none; display: flex; align-items: flex-start; gap: var(--sp-15); padding: var(--sp-15) var(--sp-2) var(--sp-15) var(--sp-3); border-bottom: 1px solid var(--hair); background: var(--side); color: var(--muted); font-size: var(--fs-sm); }
 .la-before-band > .la-before { flex: 1; }
+.la-before-gap { min-width: 0; }
+.la-before-band > .la-before-gap { flex: 1; }
+.la-before-gap del.la-before-t { text-decoration-color: var(--muted); }
+.la-before-w { margin: 0; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .la-before-band .ib { width: 24px; height: 24px; flex: none; }
 @media (max-width: 520px) { .la-chip { max-width: 120px; } .la-done-t { max-width: 120px; } }
 @media (prefers-contrast: more) { .la-item { border-left-width: 3px; } .la-removed del, .la-swap del { color: var(--ink); } }

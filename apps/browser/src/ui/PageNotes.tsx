@@ -1,4 +1,6 @@
-import { Button, EmptyPanel } from "@mini/kit";
+import { Button, EmptyPanel, FailureCard } from "@mini/kit";
+import { pageFailure, type PageFailureButton } from "../core/pageFailure";
+import { premendedOn } from "../premended";
 
 /** A card over the page area: the page failed to open, or another Browser view holds it. */
 export function PageNote({ icon, title, children, action, secondary }: { icon: string; title: string; children?: unknown; action?: { label: string; run(): void }; secondary?: { label: string; run(): void } }) {
@@ -13,8 +15,21 @@ export function PageNote({ icon, title, children, action, secondary }: { icon: s
   );
 }
 
-/** A page that did not open: why, and a way forward. When an engine other than Built-in could not open it, Built-in is offered for this tab. */
-export function FailedNote({ failed, engineName, offerBuiltIn, onRetry, onBuiltIn }: { failed: string; engineName?: string; offerBuiltIn: boolean; onRetry(): void; onBuiltIn(): void }) {
+/** A page that did not open: why, and a way forward. When an engine other than Built-in could not open it, Built-in is offered for this tab.
+ *  With Pre-mended on (the shell's word, premended.ts), the three-part card instead: what happened, what is safe, the one thing
+ *  to do (core/pageFailure.ts). Its buttons are the same two ways forward, each only on a press. */
+export function FailedNote({ failed, engineName, offerBuiltIn, onRetry, onBuiltIn, url, crashedAgain }: { failed: string; engineName?: string; offerBuiltIn: boolean; onRetry(): void; onBuiltIn(): void; url?: string; crashedAgain?: boolean }) {
+  if (premendedOn.value) {
+    const online = typeof navigator !== "undefined" && typeof navigator.onLine === "boolean" ? navigator.onLine : undefined;
+    const f = pageFailure({ failed, url, engineName, offerBuiltIn, crashedAgain, online });
+    const run = (b: PageFailureButton) => ({ label: b.label, icon: b.fix === "builtin" ? undefined : "refresh", onClick: b.fix === "builtin" ? onBuiltIn : onRetry });
+    return (
+      <div class="int page-note premended" data-failure={f.kind}>
+        <FailureCard class="mini-error-card" title={f.title} happened={f.happened} safe={f.safe} todo={f.todo} tone={f.tone} level={2}
+          action={f.action && run(f.action)} secondary={f.secondary && run(f.secondary)} details={f.details} />
+      </div>
+    );
+  }
   return (
     <PageNote icon="warn" title={engineName ? `${engineName} could not open this page` : "This page didn't open"}
       action={{ label: "Try again", run: onRetry }} secondary={offerBuiltIn ? { label: "Open in Built-in", run: onBuiltIn } : undefined}>

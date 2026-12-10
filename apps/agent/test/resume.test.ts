@@ -141,6 +141,7 @@ describe("resuming interrupted runs", () => {
     const disk = cloneStore(p.store);
     const before = await new AgentStore(disk).getRun(runId);
     expect(before?.status).toBe("waiting");
+    if (!before?.resume) throw new Error("Expected the waiting run with its resume record");
     expect(before?.steps.find((step) => step.toolUseId === "call-1")).toMatchObject({ status: "waiting", request: "req_original" });
     release.resolve();
     await original;
@@ -154,14 +155,14 @@ describe("resuming interrupted runs", () => {
       const bulk: Conversation = { id: "newer-runs", title: "Newer runs", createdAt: 1, updatedAt: 1, items: [], history: [] };
       await reopened.saveConversation(bulk);
       for (let i = 1; i <= newer; i++) {
-        await reopened.saveRun({ ...before!, id: `newer-${i}`, conversationId: bulk.id,
-          startedAt: before!.startedAt + i, status: "done", resume: undefined });
+        await reopened.saveRun({ ...before, id: `newer-${i}`, conversationId: bulk.id,
+          startedAt: before.startedAt + i, status: "done", resume: undefined });
       }
       const recent = await reopened.listRuns();
       expect(recent).toHaveLength(newer);
       expect(recent.some(run => run.id === runId)).toBe(false);
     }
-    const now = before!.resume!.heartbeatAt + 30_001;
+    const now = before.resume.heartbeatAt + 30_001;
     expect((await findInterruptedRuns(reopened, now)).map((run) => run.id)).toEqual([runId]);
     expect(await findInterruptedRuns(new AgentStore(disk), now)).toEqual([]);
     if (newer) expect(await reopened.listRuns()).toHaveLength(newer);
@@ -742,7 +743,8 @@ it.skipIf(!process.env.MINI_P774_HOST)("reopens older Agent history and lets onl
     let contenders = 0;
     const scriptedClient = async () => {
       const adapter = (await openStore(next, workspace)).kv;
-      const cas = adapter.compareExchange!.bind(adapter);
+      if (!adapter.compareExchange) throw new Error("Expected a store with compare-and-swap");
+      const cas = adapter.compareExchange.bind(adapter);
       const scripted = Object.assign(new FakePlatform({
         actions: [action("files.change.v1", "local")],
         script: [[text("Completed after restarting."), done()]],

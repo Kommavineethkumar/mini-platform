@@ -5,6 +5,7 @@ import type { ISearchOptions, SearchAddon } from "@xterm/addon-search";
 import { Unicode11Addon } from "@xterm/addon-unicode11";
 import { WebLinksAddon } from "@xterm/addon-web-links";
 import { Terminal, type IMarker } from "@xterm/xterm";
+import type { PaneNow } from "./callType";
 import { copilotView, type CopilotView } from "./copilot";
 import { dragLabel, readDropped, type Dropped } from "./drop";
 import { CopilotOverlay, type CellGeometry } from "./copilotOverlay";
@@ -541,6 +542,25 @@ export class LiveSession {
     if (this.ended || !text) return;
     this.term.paste(text);
     this.term.focus();
+  }
+
+  /**
+   * Copy as call (callType.ts): what this pane is doing now, for a `mini call` line Mini offers to type here. `agent` is the
+   * view's word (it follows the host's agent recognition). Reads only; types nothing.
+   */
+  callTypeNow(agent: boolean): PaneNow {
+    const buf = this.term.buffer.active;
+    const prompt = buf.getLine(buf.baseY + buf.cursorY)?.translateToString(true) ?? "";
+    const typed = this.tracker.current;
+    return {
+      exists: true,
+      accepting: this.accepting,
+      fullscreen: buf.type === "alternate",
+      running: this.marks.running,
+      agent,
+      secret: isSecretPrompt(prompt),
+      typed: typed === null || typed.length > 0,
+    };
   }
 
   async copy(quiet = false): Promise<void> {

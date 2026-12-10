@@ -25,6 +25,10 @@ import { startAskArm } from "./askArm";
 import { startAskEarly } from "./askEarly";
 import { startHighlightsLive } from "./highlightsLive";
 import { startDuplicate } from "./duplicate";
+import { watchPremended } from "./premended";
+
+// The shell says whether Pre-mended is on (premended.ts) right after the handshake, before the view loads: listen first.
+watchPremended(mini);
 
 // The layout editor's page script is loaded lazily only when site layout editing starts (~40 KB off boot chunk).
 setRuntimeSource(() => import("@mini/sdk/layout-edit.iife?raw").then((m) => m.default));
