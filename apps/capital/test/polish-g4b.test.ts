@@ -23,6 +23,6 @@ describe("capital field styling", () => {
   it("lays the backup export and import controls in one gapped row, and primary-styles Share", () => {
     expect(read("../src/BackupView.tsx")).toContain('<div class="actions">');
     expect(css).toMatch(/\.actions \{ display: flex; flex-wrap: wrap;[^}]*gap: var\(--sp-2\)/);
-    expect(read("../src/PromoteDialog.tsx")).toContain('<button class="primary">Share</button>');
+    expect(read("../src/PromoteDialog.tsx")).toMatch(/<button class="primary"[^>]*>\{busy \? "Sharing…" : "Share"\}<\/button>/);
   });
 });
