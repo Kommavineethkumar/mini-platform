@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.agent",
   "name": "Agent",
-  "version": "1.10.0",
+  "version": "1.11.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -3142,6 +3142,79 @@
     }
   ],
   "settings": [
+    {
+      "key": "lookBackdrop",
+      "type": "enum",
+      "title": "Look: Backdrop",
+      "description": "What sits behind the chat: plain, or the dithered forest artwork.",
+      "options": [
+        "plain",
+        "forest"
+      ],
+      "default": "plain"
+    },
+    {
+      "key": "lookAccent",
+      "type": "enum",
+      "title": "Look: Accent",
+      "description": "The colour that marks the agent. Shell follows Mini's accent.",
+      "options": [
+        "agent",
+        "shell",
+        "blue",
+        "green",
+        "violet",
+        "rose"
+      ],
+      "default": "agent"
+    },
+    {
+      "key": "lookWidth",
+      "type": "enum",
+      "title": "Look: Conversation width",
+      "description": "How wide the conversation and the message box may grow.",
+      "options": [
+        "narrow",
+        "regular",
+        "wide",
+        "full"
+      ],
+      "default": "regular"
+    },
+    {
+      "key": "lookDensity",
+      "type": "enum",
+      "title": "Look: Density",
+      "description": "Space between the parts of a conversation.",
+      "options": [
+        "compact",
+        "regular",
+        "roomy"
+      ],
+      "default": "regular"
+    },
+    {
+      "key": "lookMessages",
+      "type": "enum",
+      "title": "Look: Your messages",
+      "description": "Your messages as bubbles on the right, or flat on the left.",
+      "options": [
+        "bubble",
+        "flat"
+      ],
+      "default": "bubble"
+    },
+    {
+      "key": "lookSide",
+      "type": "enum",
+      "title": "Look: Chat list side",
+      "description": "Which side the chat list is on. The inspector takes the other.",
+      "options": [
+        "left",
+        "right"
+      ],
+      "default": "left"
+    },
     { "key": "commands", "type": "string", "title": "Command files", "description": "Profile command files as a JSON list of {filename, content}.", "default": "" },
     { "key": "agents", "type": "string", "title": "Agent files", "description": "Profile agent files as a JSON list of {filename, content}. Each content is Markdown with frontmatter.", "default": "" },
     { "key": "hooks", "type": "string", "title": "Hooks", "description": "Personal hooks as version 1 JSON. Personal hooks run before .mini/hooks.json project hooks. Fix invalid JSON before starting a new turn; the current turn stays read-only.", "default": "" },

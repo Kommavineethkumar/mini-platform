@@ -1,0 +1,52 @@
+/* The Agent's look (settings `look*`, core/look.ts): each choice is a data-ag-* attribute on the root. agent.css keeps
+   the defaults; this sheet holds only what a choice changes. The accent presets are the one place colours are named
+   outside the kit: each sets the kit's four agent tokens, light and dark. */
+
+/* ---- accent */
+:root[data-ag-accent="shell"] { --agent: var(--accent); --agent-ink: var(--accent); }
+:root[data-ag-accent="blue"] { --agent: #1f5fd1; --agent-ink: #1a4fb0; }
+:root.dark[data-ag-accent="blue"] { --agent: #7aa7ff; --agent-ink: #9dbdff; }
+:root[data-ag-accent="green"] { --agent: #1f8a4c; --agent-ink: #17663a; }
+:root.dark[data-ag-accent="green"] { --agent: #4cc27d; --agent-ink: #7fd9a3; }
+:root[data-ag-accent="violet"] { --agent: #7a4fd6; --agent-ink: #5f38b3; }
+:root.dark[data-ag-accent="violet"] { --agent: #a98bff; --agent-ink: #c2adff; }
+:root[data-ag-accent="rose"] { --agent: #d1325f; --agent-ink: #a8254a; }
+:root.dark[data-ag-accent="rose"] { --agent: #ff7096; --agent-ink: #ff9ab4; }
+:root[data-ag-accent]:not([data-ag-accent="agent"]) {
+  --agent-wash: color-mix(in srgb, var(--agent) 11%, transparent);
+  --agent-line: color-mix(in srgb, var(--agent) 38%, transparent);
+}
+
+/* ---- density */
+:root[data-ag-density="compact"] .ag-thread { gap: var(--sp-2); padding-top: var(--sp-3); padding-bottom: var(--sp-4); }
+:root[data-ag-density="compact"] .msg-agent { line-height: 1.45; }
+:root[data-ag-density="compact"] .msg-user { padding: var(--sp-15) var(--sp-3); line-height: 1.4; }
+:root[data-ag-density="roomy"] .ag-thread { gap: var(--sp-5); padding-top: var(--sp-6); }
+:root[data-ag-density="roomy"] .msg-agent { line-height: 1.65; }
+
+/* ---- conversation width */
+:root[data-ag-width="narrow"] .ag-main .ag-thread, :root[data-ag-width="narrow"] .ag-main .composer-inner { max-width: 620px; }
+:root[data-ag-width="wide"] .ag-main .ag-thread, :root[data-ag-width="wide"] .ag-main .composer-inner { max-width: 940px; }
+:root[data-ag-width="full"] .ag-main .ag-thread, :root[data-ag-width="full"] .ag-main .composer-inner { max-width: none; }
+
+/* ---- messages: flat puts a person's words on the left, under a rule in the agent's colour */
+:root[data-ag-messages="flat"] .msg-user {
+  align-self: stretch; max-width: none; background: transparent;
+  border-radius: 0; border-left: 2px solid var(--agent-line); padding: var(--sp-05) 0 var(--sp-05) var(--sp-3);
+}
+
+/* ---- side: the chat list on the right, the inspector on the left (the narrow drawer stays where it is) */
+:root[data-ag-side="right"] .ag-shell:not(.list-drawer) { flex-direction: row-reverse; }
+:root[data-ag-side="right"] .ag-shell:not(.list-drawer) .ag-list { border-right: 0; border-left: 1px solid var(--hair); }
+:root[data-ag-side="right"] .ag-shell:not(.list-drawer) .ag-inspector { border-left: 0; border-right: 1px solid var(--hair); }
+
+/* ---- plain backdrop: no artwork, so the new-chat page draws on the kit's ground with the page inks */
+.ag-hero.ag-plain { --on-art: var(--ink); --on-art-2: var(--muted); --on-art-coral: var(--agent-ink);
+  --hero-glass: var(--sheet); --hero-glass-filter: none; --hero-chip: var(--raised); --hero-rim: var(--hair); --hero-top: transparent; }
+.ag-hero.ag-plain .pick.hero-ib, .ag-hero.ag-plain .hero-skills-h, .ag-hero.ag-plain .ag-head .crumb,
+.ag-hero.ag-plain .ag-head .crumb-sep, .ag-hero.ag-plain .ag-head .title { filter: none; text-shadow: none; }
+.ag-hero.ag-plain .ag-head .ib, .ag-hero.ag-plain .ag-head .ib:hover:not(:disabled),
+.ag-hero.ag-plain .ag-head .ag-follow, .ag-hero.ag-plain .ag-head .ag-follow:hover:not(:disabled) { background: transparent; }
+.ag-hero.ag-plain .ag-head .ag-follow.on { color: var(--agent-ink); }
+.ag-hero.ag-plain .composer.hero { box-shadow: 0 0 0 1px var(--hair), var(--card-shadow); }
+.ag-hero.ag-plain .composer.hero:focus-within { box-shadow: 0 0 0 1.5px var(--agent-line), var(--card-shadow); }

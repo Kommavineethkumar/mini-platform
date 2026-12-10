@@ -29,6 +29,7 @@ import { RunView } from "../src/ui/RunView";
 import { Tasks } from "../src/ui/Tasks";
 import { REFRESH_MIN_MS, UNSENT_EVENT, UnsentStore } from "../src/ui/unsent";
 import { action } from "./fake";
+import { applyLook } from "../src/ui/look";
 
 type KvCapArg = { key: string; expected: { present: boolean; value?: unknown }; replacement: { present: boolean; value?: unknown }; context?: { project?: string; [k: string]: unknown } };
 
@@ -1525,6 +1526,18 @@ describe("a view drawn before its controller has loaded", () => {
 });
 
 describe("the hero card of a new chat", () => {
+  // The artwork is a choice now (settings `lookBackdrop`); these cover it switched on.
+  beforeEach(() => { applyLook({ lookBackdrop: "forest" }); });
+  afterEach(() => { applyLook({}); });
+
+  it("draws a new chat and its thread on the plain ground unless the forest backdrop is chosen", async () => {
+    applyLook({});
+    const { c } = await setup({ actions: [action("notes.list.v1")] });
+    await show(c);
+    expect(root.querySelector("main")!.className).toContain("ag-hero ag-plain");
+    expect(root.querySelector(".ag-dither")).toBeNull();
+    expect(document.documentElement.dataset.agBackdrop).toBe("plain");
+  });
   const skill = (name: string, shadowed = false) => ({ id: `profile:${name}`, name, description: `Runs ${name}`, source: "profile", shadowed });
 
   const chipTexts = () => [...root.querySelectorAll<HTMLButtonElement>(".hero-chip")].map((b) => b.textContent);
@@ -3377,6 +3390,9 @@ describe("the unsent list's bounded refresh (no announcement reaches the view)",
 });
 
 describe("the Night Shift backdrop behind a new chat and an open thread", () => {
+  // The artwork is a choice now (settings `lookBackdrop`); these cover it switched on.
+  beforeEach(() => { applyLook({ lookBackdrop: "forest" }); });
+  afterEach(() => { applyLook({}); });
   /** Paint a variant and read it back: alpha at a point, the palette colours in use, and the mean painted brightness. */
   function painted(variant: "hero" | "thread", cols = 360, rows = 300) {
     const px = new Uint8ClampedArray(cols * rows * 4);
