@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { apps, layout } from "../state/store";
-import { BUILDER_APP, builderLaunch, closeBuilderLaunch } from "../state/builderHook";
+import { BUILDER_APP, builderLaunch, builderRequest, closeBuilder, closeBuilderLaunch, openBuilder } from "../state/builderHook";
 import { PALETTE_COMMANDS, paletteCommands, runCommand } from "./commands";
 import { BuilderDialog } from "./BuilderDialog";
 
@@ -74,5 +74,22 @@ describe("Open visual Builder", () => {
     const item = layout.value.items.find((i) => i.appId === BUILDER_APP);
     expect(item).toBeDefined();
     expect(item!.params).toEqual({ source: "palette" });
+  });
+});
+
+describe("an app to build, when the Builder could not be opened", () => {
+  const sentence = "A small app with a button for each of these: Search notes (Notes) and New event (Schedule)";
+  afterEach(() => closeBuilder());
+  it("shows the sentence to copy, and opens the Builder with it once the Builder is there", async () => {
+    expect(openBuilder({ app: BUILDER_APP, appName: "Builder", sentence, from: "suggestion" })).toBe("dialog");
+    await show();
+    expect(document.querySelector("[data-testid='builder-sentence']")?.textContent).toContain(sentence);
+    expect(document.querySelector("[data-testid='builder-prefill']")).toBeNull();
+    expect([...document.querySelectorAll("button")].map((b) => b.textContent?.trim())).toEqual(expect.arrayContaining(["Copy sentence", "Find Builder in Library"]));
+    apps.value = [app(BUILDER_APP)];
+    await act(async () => {});
+    await press("Open Builder");
+    expect(builderRequest.value).toBeNull();
+    expect(layout.value.items.find((i) => i.appId === BUILDER_APP)?.params).toEqual({ prefill: sentence, from: "suggestion", source: "suggestion" });
   });
 });

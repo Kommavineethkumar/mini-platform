@@ -1,7 +1,8 @@
 // Widget suggestions (docs/design/app-kinds.md § 7.3 B, AK10, D29; CONTRACT § 3.7 "Suggestions"). Pure, no imports.
 //
 // An app can suggest one of its widgets (`mini.widgets.suggest`, or a `relevance` rule on a `widget` surface) and Mini can suggest one
-// from local usage counters. Only the host shows them (the Suggested shelf), only the person adds. The shell applies the limits
+// from local usage counters. From the same counters Mini can also suggest a small app to build, for a few actions of different
+// apps the person keeps pressing. Only the host shows them (the Suggested shelf), only the person adds. The shell applies the limits
 // (`ui/shell/src/state/suggestionsModel.ts`); the numbers are the twin of `mini_contract::suggestions::limits`.
 
 export const SUGGESTION_LIMITS = {
@@ -20,14 +21,20 @@ export const SUGGESTION_LIMITS = {
   usageOpens: 8,
   usageActions: 5,
   usageWindowDays: 7,
+  /** Usage: this many actions pressed that often, from at least `usageAppApps` apps, suggest building a small app for them. */
+  usageAppActions: 3,
+  usageAppApps: 2,
 } as const;
 
 export type SuggestionSource = "app" | "usage";
-/** `add`: an installed widget the person can place. `build`: no widget fits yet; "Build one" opens the Builder prefilled. */
+/** `add`: an installed widget the person can place. `build`: no widget fits yet, or (with `steps`) no app does; "Build one" opens the Builder prefilled. */
 export type SuggestionKind = "add" | "build";
 /** What the person can do with a card. */
 export type SuggestionOp = "add" | "build" | "notNow" | "neverApp" | "neverUsage";
 export const SUGGESTION_OPS: readonly SuggestionOp[] = ["add", "build", "notNow", "neverApp", "neverUsage"];
+
+/** One action a suggested app would bring together, by its titles. */
+export interface SuggestionStep { appName: string; actionTitle: string }
 
 /** What a shelf draws: names and a reason, never an item of the app's data (glance level). */
 export interface SuggestionCard {
@@ -42,6 +49,8 @@ export interface SuggestionCard {
   /** `build`: the action the widget would show. */
   action?: string;
   actionTitle?: string;
+  /** `build`, for an app instead of a widget: the actions it would bring together. `app` is then the Builder. */
+  steps?: SuggestionStep[];
   /** At most 80 characters. */
   reason: string;
   createdAt: number;
