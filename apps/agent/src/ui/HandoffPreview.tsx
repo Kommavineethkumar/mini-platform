@@ -184,6 +184,7 @@ export function HandoffPreview({ mini, params }: { mini: Pick<Mini, "context" | 
       const confirmed = action === "prepare" ? next?.instruction === text
         : reply?.preparation === null && reply.canceledSuccessorId === data.preparation?.successorId;
       if (!confirmed) throw new Error("Portal did not confirm this change.");
+      setModels(null); setChoice(""); setModelError("");
       setState({ data: { ...data, preparation: next } });
       if (action === "prepare") setInstruction("");
     } catch {
