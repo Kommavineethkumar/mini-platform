@@ -1146,9 +1146,22 @@ export function closeRuntimeWindow() {
 }
 
 /** Views left for another window: not closed (no recents), their frames end here, their handoff goes with them. */
+/**
+ * Views moving between this window and another, for whoever follows a pane across windows (state/seamTether.ts, Living
+ * seams' tether): `left` with the items that went (`letGo`), `came` with the items they arrived as (`absorbViews`, a
+ * pop-out's Move back in main.tsx). Called after the move; a listener must not change the layout.
+ */
+export const paneMoves: { left: ((items: readonly ViewItem[]) => void)[]; came: ((items: readonly ViewItem[]) => void)[] } = { left: [], came: [] };
+/** Tell `paneMoves.came` that the views now at `ids` came from another window. */
+export function viewsCameBack(ids: readonly string[]): void {
+  const items = ids.map((id) => findItem(layout.peek(), id)).filter((i): i is ViewItem => !!i);
+  if (items.length) for (const f of paneMoves.came) f(items);
+}
+
 function letGo(items: readonly ViewItem[]) {
   const still = items.filter((i) => findItem(layout.value, i.id));
   if (!still.length) return;
+  for (const f of paneMoves.left) f(still);
   hooks.framesClosed(still);
   batch(() => {
     const t = { ...titles.value };
@@ -1191,6 +1204,7 @@ export function absorbViews(m: AbsorbMsg): number[] {
     lastAbsorbed.value = { ids: r.ids, from: first?.slot === "dock" ? "dock" : first?.slot === "sidebar-panel" ? "side" : m.edge === "left" ? "left" : "right" };
     absorbCount.value++;
   });
+  viewsCameBack(r.ids);
   return r.accepted.map((a) => ok[a]!.k);
 }
 
