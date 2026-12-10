@@ -359,12 +359,12 @@ export function App() {
     return () => ro?.disconnect();
   }, [tabs, activeTab, edgeCue]);
 
-  const refresh = useCallback(async (prefetched?: Promise<PtySession[]>) => {
+  const refresh = useCallback(async (prefetched?: { asked: number; list: Promise<PtySession[]> }) => {
     // Refreshes overlap (events, the poll, actions), and their answers can arrive out of order: one asked before a session
     // went away must not be applied after one asked since, or it brings the gone session back as a tab and attaches to it.
-    const asked = ++refreshAsked.current;
+    const asked = prefetched?.asked ?? ++refreshAsked.current;
     try {
-      const list = await (prefetched ?? mini.pty.list());
+      const list = await (prefetched?.list ?? mini.pty.list());
       if (asked < refreshApplied.current) return sessionsRef.current;
       refreshApplied.current = asked;
       // The host keeps a session this view hung up listed until its process has exited (so it still counts as live);
@@ -786,7 +786,7 @@ export function App() {
       params && typeof params === "object" && "sessionId" in params && typeof params.sessionId === "string"
         ? params.sessionId : undefined;
     let requestedSession = sessionParam(mini.view.params);
-    const update = async (prefetched?: Promise<PtySession[]>) => {
+    const update = async (prefetched?: Parameters<typeof refresh>[0]) => {
       if (!ready || dead) return;
       if (initialized) {
         const list = await refresh();
@@ -820,8 +820,8 @@ export function App() {
     void (async () => {
       // Kick off PTY listing in parallel with critical KV reads (layout + profiles) and font loading.
       // Attach a no-op catch handler so a rejection before `refresh()` awaits it never fires unhandledrejection.
-      const initialList = mini.pty.list() as Promise<PtySession[]>;
-      initialList.catch(() => {});
+      const initialList = { asked: ++refreshAsked.current, list: mini.pty.list() as Promise<PtySession[]> };
+      initialList.list.catch(() => {});
       // Defer non-critical snippets and history reads so they never block initial PTY attach.
       void kvGet<unknown>(SNIPPETS_KEY).then((snip) => { if (!dead) setSnippets(readSnippets(snip)); });
       void kvGet<unknown>(AGENT_COMMANDS_KEY).then((raw) => { if (dead) return; patternsRef.current = readPatterns(raw); setPatterns(patternsRef.current); });
@@ -869,7 +869,8 @@ export function App() {
     const offAgent = mini.on("pty.agent", (e) => {
       if (!settingsRef.current.agentDetect) return;
       const id = String(e.id);
-      if (!sessionsRef.current.some((session) => session.id === id && !session.ended)) return;
+      // During boot the first list is still in flight. Buffer its newer events, but only that list can admit a session.
+      if (restored.current && !sessionsRef.current.some((session) => session.id === id && !session.ended)) return;
       const agent = parseAgent(e.agent);
       agentEvents.current.set(id, { asked: refreshAsked.current, agent });
       const next = applyAgent(sessionsRef.current, id, agent);

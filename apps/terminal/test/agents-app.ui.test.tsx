@@ -248,3 +248,21 @@ it("does not let an in-flight terminal list replace a newer agent status", async
   await vi.waitFor(() => expect(frontTab().querySelector(".tstat")?.getAttribute("aria-label")).toBe("Claude Code is working: Read"));
   expect(fixture.trigger).not.toHaveBeenCalled();
 });
+
+it("keeps agent status events that arrive during the first terminal list", async () => {
+  let release!: (rows: Record<string, unknown>[]) => void;
+  const pending = new Promise<Record<string, unknown>[]>(resolve => { release = resolve; });
+  fixture.sessions = [shell("one", { agent: agent() })];
+  fixture.list.mockImplementation(async () => [...fixture.sessions]);
+  fixture.list.mockImplementationOnce(() => pending);
+  document.body.append(root);
+  await act(() => { render(<App />, root); });
+  await vi.waitFor(() => expect(fixture.list).toHaveBeenCalledTimes(1));
+  expect(tabs()).toHaveLength(0);
+  await say("one", agent({ status: "waiting", reason: "question", since: 9_000 }));
+  await say("missing", agent({ title: "Must not create a terminal tab" }));
+  await act(async () => { release(fixture.sessions); await pending; });
+  await vi.waitFor(() => expect(tabs()).toHaveLength(1));
+  expect(frontTab().querySelector(".tstat")?.getAttribute("aria-label")).toBe("Claude Code is waiting for your answer");
+  expect(root.textContent).not.toContain("Must not create a terminal tab");
+});
