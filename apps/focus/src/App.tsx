@@ -201,6 +201,9 @@ export function App() {
     try {
       if (workspace.current !== mini.context?.workspace) throw new Error(WORKSPACE_CHANGED);
       await mini.call(`focus.session.${name}.v1`, { ...input, expectedWorkspace: workspace.current });
+      // Recipes by doing (labs): the person started a block from this screen, so a recipe being recorded may keep it as a step,
+      // with the same input the action takes (never the workspace guard). The shell keeps it only while recording; it runs nothing.
+      if (name === "start") mini.actions?.did?.("focus.session.start.v1", { ...input });
       if (!alive.current || version !== generation.current) return;
       setError("");
       if (name === "start") setCelebration("");
