@@ -391,7 +391,7 @@ describe("shell.keys in a frame", () => {
     const doc = { addEventListener() {}, removeEventListener() {}, defaultView: {
       navigator: { platform: "Linux x86_64" },
       addEventListener: (t: string, f: (e: KeyboardEvent) => void) => { if (t === "keydown") handlers.add(f); },
-      removeEventListener: (t: string, f: (e: KeyboardEvent) => void) => { handlers.delete(f); },
+      removeEventListener: (_t: string, f: (e: KeyboardEvent) => void) => { handlers.delete(f); },
     } } as unknown as Document;
     const mini = createMini({ bridge: shell.bridge, fetch: makeFetch(() => ({ json: {} })).fetch, root: null, document: doc });
     // The layout editor cannot start on a stand-in document and says so; that is not this test's business.
