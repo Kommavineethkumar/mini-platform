@@ -25,7 +25,17 @@ export interface BoxShape {
   x: number; y: number; w: number; h: number; rot: number;
   fill: Fill; stroke: Fill;
   text?: string;
+  /**
+   * Set on a node of a mind map (mindTree.ts), and only there. The tree itself is not stored: it is read from the
+   * connectors between the marked shapes. `dir` is where the map grows and counts on its root only (none: both sides);
+   * `folded` hides the branch under the node. A build that does not know the field keeps it and draws plain shapes.
+   */
+  mind?: MindMark;
 }
+
+export const MIND_DIRS = ["both", "right", "left", "down", "up"] as const;
+export type MindDir = (typeof MIND_DIRS)[number];
+export interface MindMark { dir?: MindDir; folded?: boolean }
 
 export type Side = "top" | "right" | "bottom" | "left";
 export const SIDES: readonly Side[] = ["top", "right", "bottom", "left"];
@@ -116,7 +126,14 @@ export function validShape(id: string, value: unknown): string | null {
   if (![s.x, s.y, s.w, s.h, s.rot].every(finite) || s.w! < 0 || s.h! < 0) return "the geometry is not numbers";
   if (!FILLS.includes(s.fill as Fill) || !FILLS.includes(s.stroke as Fill)) return "unknown fill";
   if (s.text !== undefined && (typeof s.text !== "string" || s.text.length > MAX_TEXT)) return "the text is too long";
+  if (s.mind !== undefined && !validMind(s.mind)) return "the mind map mark is {dir?, folded?}";
   return null;
+}
+
+function validMind(m: unknown): boolean {
+  if (!m || typeof m !== "object" || Array.isArray(m)) return false;
+  const { dir, folded } = m as Record<string, unknown>;
+  return (dir === undefined || MIND_DIRS.includes(dir as MindDir)) && (folded === undefined || typeof folded === "boolean");
 }
 
 /** One op. Returns the same doc when the op does nothing (create over an existing id, update or delete of a missing one). */

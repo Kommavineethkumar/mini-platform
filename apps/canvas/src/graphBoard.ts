@@ -267,7 +267,7 @@ export function graphToBoard(graph: Graph, target: BoardTarget, opts: LayoutOpti
 }
 
 /** The sides a branch leaves its parent and enters its child by: across the gap between them, sideways before up or down. */
-function branchSides(parent: Box, child: Box): { from: Side; to: Side } {
+export function branchSides(parent: Box, child: Box): { from: Side; to: Side } {
   if (child.x >= parent.x + parent.w) return { from: "right", to: "left" };
   if (child.x + child.w <= parent.x) return { from: "left", to: "right" };
   return child.y >= parent.y ? { from: "bottom", to: "top" } : { from: "top", to: "bottom" };
@@ -275,6 +275,7 @@ function branchSides(parent: Box, child: Box): { from: Side; to: Side } {
 
 /**
  * A mind map as shapes: a box per node where the tidy layout puts it, and a plain line from each parent to each child.
+ * Every box carries the `mind` mark and the root says where the map grows, so the board reads it back as a mind map (mindTree.ts).
  * Nodes folded away under a collapsed one are not drawn (and are counted in `losses.folded`). `groups` is empty.
  */
 export function treeToBoard(tree: TreeNode, target: BoardTarget, opts: MindMapOptions = {}): PlaceResult {
@@ -287,6 +288,7 @@ export function treeToBoard(tree: TreeNode, target: BoardTarget, opts: MindMapOp
   const measure = target.measure;
   const sizeOf = opts.sizeOf ?? ((n: TreeNode): Size => n.size ?? nodeSize(n.label, n.shape ?? "rect", measure));
   const layout = layoutMindMap(tree, { ...opts, sizeOf });
+  const direction = opts.direction ?? "right";
   const shift = shiftOf(layout.bounds, target), off = { x: -shift.x, y: -shift.y };
   const w = writer();
   w.losses.folded = walkTree(tree).length - cost.nodes;
@@ -305,7 +307,8 @@ export function treeToBoard(tree: TreeNode, target: BoardTarget, opts: MindMapOp
     if (!b) continue;
     const id = target.nextId(), kind = kindOfNode(node.shape);
     nodes.set(node.id, id);
-    w.ops.push({ op: "create", id, shape: box(kind, { id: target.parent, pos: pos(target.parent) }, b, off, fillOfNode(kind, node.color), w.text(node.label)) });
+    const made = box(kind, { id: target.parent, pos: pos(target.parent) }, b, off, fillOfNode(kind, node.color), w.text(node.label));
+    w.ops.push({ op: "create", id, shape: { ...made, mind: node === tree && direction !== "both" ? { dir: direction } : {} } });
     top.push(id);
   }
   for (const { node, parent } of seen) {
