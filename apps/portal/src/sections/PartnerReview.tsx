@@ -150,7 +150,27 @@ function ScopedPartnerShares({ account, orgId }: { account: string; orgId: strin
       row.title === item.title && row.recipient === item.recipient && row.state === item.state && item.state !== "revoked");
   if (res.data === null) return <Note icon="info">This portal version does not run partner review yet. Ask your operator to update it.</Note>;
 
-  const pilot = (enabled: boolean) => wrap(() => run({ done: enabled ? "Partner review is on" : "Partner review is off; every share stops opening" }, () => api.setPartnerPilot(orgId, enabled), res.reload));
+  const pilot = async (enabled: boolean) => {
+    const matches = () => latest.current?.pilot.canEdit === true && latest.current.pilot.enabled !== enabled;
+    if (reviewing.current || !current() || !matches()) return;
+    const controller = new AbortController();
+    reviewing.current = controller;
+    try {
+      await wrap(async () => {
+        const ok = await confirmDialog({
+          title: enabled ? "Turn on partner review for this organisation?" : "Turn off partner review for this organisation?",
+          body: enabled ? "Eligible partner shares can be opened again, subject to the organisation’s policy." : "This stops every partner share from opening. The sharing records stay in place.",
+          confirmLabel: enabled ? "Turn on" : "Turn off",
+          danger: !enabled, signal: controller.signal,
+        });
+        if (!ok || controller.signal.aborted || !current() || !matches()) return;
+        await run({ done: enabled ? "Partner review is on" : "Partner review is off; every share stops opening" },
+          () => api.setPartnerPilot(orgId, enabled), () => { if (current()) return res.reload(); });
+      });
+    } finally {
+      if (reviewing.current === controller) reviewing.current = undefined;
+    }
+  };
   const revoke = async (row: ShareRecord, recall: string) => {
     if (reviewing.current || !current() || !stillListed(row, recall)) return;
     const controller = new AbortController();
