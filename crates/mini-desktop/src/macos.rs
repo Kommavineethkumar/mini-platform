@@ -1056,17 +1056,27 @@ pub fn title_double_click() -> TitleDoubleClick {
     title_double_click_from(action.as_deref(), miniaturize)
 }
 
-/// Turn off AppKit's autofill heuristic controller for this app, which other apps with custom text input report
-/// makes typing lag on macOS 26. Registered (not set), so a value the user or an admin sets explicitly still wins
-/// and nothing is written to disk. Call before the event loop runs, so it is in place before launch finishes.
+/// Register [`launch_defaults`]: AppKit's autofill heuristic controller off (other apps with custom text input report
+/// it makes typing lag on macOS 26) and continuous spell checking on. Registered (not set), so a value the user or an
+/// admin sets explicitly still wins and nothing is written to disk. Call before the event loop runs, so it is in
+/// place before launch finishes.
 pub fn register_launch_defaults() {
-    // Unmeasured for WKWebView: Mini has no reproduction of the lag; this follows the reports from native text views.
-    let key = NSString::from_str("NSAutoFillHeuristicControllerEnabled");
-    let off = NSNumber::new_bool(false);
-    let value: &AnyObject = &off;
-    let defaults = NSDictionary::from_slices(&[&*key], &[value]);
+    let (keys, numbers): (Vec<_>, Vec<_>) = launch_defaults().iter().map(|(k, v)| (NSString::from_str(k), NSNumber::new_bool(*v))).unzip();
+    let key_refs: Vec<&NSString> = keys.iter().map(|k| &**k).collect();
+    let values: Vec<&AnyObject> = numbers.iter().map(|n| &***n as &AnyObject).collect();
+    let defaults = NSDictionary::from_slices(&key_refs, &values);
     // SAFETY: every value is an NSNumber, a property-list type, which is all `registerDefaults:` accepts.
     unsafe { NSUserDefaults::standardUserDefaults().registerDefaults(&defaults) };
+}
+
+/// The boolean defaults registered at launch. `WebContinuousSpellCheckingEnabled` is the key WebKit reads for "Check
+/// Spelling While Typing": it is off in a WKWebView until someone turns it on in the context menu, so without it
+/// the red underlines and the spelling suggestions never appear. Registered, so the person's own choice in the
+/// Spelling and Grammar menu (which writes the key) still wins.
+fn launch_defaults() -> [(&'static str, bool); 2] {
+    // The autofill heuristic is unmeasured for WKWebView: Mini has no reproduction of the lag; this follows the
+    // reports from native text views.
+    [("NSAutoFillHeuristicControllerEnabled", false), ("WebContinuousSpellCheckingEnabled", true)]
 }
 
 /// Put the traffic lights on the sidebar's first row (`pop`: on a pop-out's slim title bar): grow the title bar
@@ -1624,6 +1634,13 @@ mod tests {
         assert_eq!(title_double_click_from(Some("None"), true), TitleDoubleClick::Nothing);
         assert_eq!(title_double_click_from(None, true), TitleDoubleClick::Minimize);
         assert_eq!(title_double_click_from(None, false), TitleDoubleClick::Zoom);
+    }
+
+    #[test]
+    fn launch_defaults_turn_spell_checking_on_and_the_autofill_heuristic_off() {
+        let d = launch_defaults();
+        assert!(d.contains(&("WebContinuousSpellCheckingEnabled", true)));
+        assert!(d.contains(&("NSAutoFillHeuristicControllerEnabled", false)));
     }
 
     #[test]

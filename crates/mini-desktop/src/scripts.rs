@@ -175,7 +175,7 @@ pub fn shell_init_script_for(win: &WindowInit<'_>, token: &str, host_url: &str, 
     ));
     s.push_str(&ipc_nonce_script_for(platform, ipc_nonce));
     if !dev {
-        s.push_str("window.addEventListener('contextmenu', function (e) { e.preventDefault(); }, true);");
+        s.push_str(&context_menu_script(platform));
     }
     if platform == "windows" {
         // WRY adds initialization scripts to every frame on Windows, whatever the builder says. The token and
@@ -184,6 +184,20 @@ pub fn shell_init_script_for(win: &WindowInit<'_>, token: &str, host_url: &str, 
     }
     s
 }
+
+/// The shell's own `contextmenu` listener for release builds: the engine's default menu never shows over chrome. On
+/// macOS editable text and selected text keep WKWebView's system menu (spelling, Look Up, Cut/Copy/Paste, Services);
+/// elsewhere the menu is suppressed everywhere, as before.
+pub fn context_menu_script(platform: &str) -> String {
+    if platform == "macos" {
+        format!("\n{}\n", TEXT_CONTEXT_MENU_JS)
+    } else {
+        "window.addEventListener('contextmenu', function (e) { e.preventDefault(); }, true);".to_string()
+    }
+}
+
+/// The macOS decision of which right-clicks get the system menu (`assets/shell/text-context-menu.js`, tested there).
+const TEXT_CONTEXT_MENU_JS: &str = include_str!("../../../assets/shell/text-context-menu.js");
 
 /// Run `js` only in the top-level document. (Reading `window.top` is allowed from any frame, also a
 /// sandboxed one; comparing the two references reveals nothing.)
@@ -938,6 +952,10 @@ console.log(JSON.stringify({ src: swept(() => { f.src = "about:blank"; }), srcdo
         assert!(prod.contains(", kind: \"local\" }) });"));
         assert!(prod.contains("contextmenu"));
         assert!(prod.contains("mini-vibrant") && prod.contains("\"mini-macos\""));
+        // macOS keeps the system menu for editable and selected text; the other platforms suppress it everywhere
+        assert!(prod.contains("wantsSystemMenu") && !prod.contains("function (e) { e.preventDefault(); }, true);"));
+        assert!(context_menu_script("linux").contains("e.preventDefault()") && !context_menu_script("linux").contains("wantsSystemMenu"));
+        assert!(context_menu_script("windows").contains("'contextmenu'"));
         let dev = shell_init_script("t", "h", "linux", true, "nonce123", false);
         assert!(!dev.contains("contextmenu"));
         assert!(!dev.contains("mini-vibrant") && dev.contains("vibrant: false"));
