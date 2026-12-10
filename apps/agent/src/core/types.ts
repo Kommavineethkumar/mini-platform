@@ -1044,6 +1044,12 @@ export interface WaitResult {
    * Ignored for any other status, or when `result` is present (the result is what ran).
    */
   execution?: "not_run";
+  /**
+   * Stain (labs): with `execution: "not_run"`, the input the approval covers when the host rewrote the request while it
+   * waited (the person swapped a page's address for one of theirs on the card, `actions.invoke/swap`). The caller invokes
+   * with this input, not the one it first sent: the approval is bound to it, and the first input would ask again.
+   */
+  input?: Record<string, unknown>;
   note?: string;
 }
 

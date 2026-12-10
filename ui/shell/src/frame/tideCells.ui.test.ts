@@ -17,7 +17,9 @@ vi.mock("./sidebar/commands", () => ({ sidebarCommand: vi.fn() }));
 const decide = vi.hoisted(() => vi.fn(async () => undefined));
 vi.mock("../api/client", async (importOriginal) => {
   const mod = await importOriginal<typeof import("../api/client")>();
-  return { ...mod, api: new Proxy(mod.api, { get: (t, k) => (k === "decide" ? decide : Reflect.get(t, k)) }) };
+  // The toast decides through `decideShown`, which lives in the client module and calls its own `api`: replace `decide` there.
+  (mod.api as { decide: unknown }).decide = decide;
+  return mod;
 });
 
 import { labTide, labTideSnooze } from "../state/labSignals";
@@ -109,7 +111,7 @@ describe("a request's four cells in its toast, under Tide", () => {
     act(() => { vi.advanceTimersByTime(CLICK_GUARD_MS); });
     draw();
     press("a", "Approve");
-    expect(decide).toHaveBeenCalledWith("a", "allow_once");
+    expect(decide).toHaveBeenCalledWith("a", "allow_once", undefined);
   });
 
   it("Deny is never guarded", () => {
@@ -117,7 +119,7 @@ describe("a request's four cells in its toast, under Tide", () => {
     pendingRequests.value = [ask("a")];
     draw();
     press("a", "Deny");
-    expect(decide).toHaveBeenCalledWith("a", "deny");
+    expect(decide).toHaveBeenCalledWith("a", "deny", undefined);
   });
 
   it("guards again when another request slides into a place under the pointer", () => {
@@ -136,7 +138,7 @@ describe("a request's four cells in its toast, under Tide", () => {
     act(() => { vi.advanceTimersByTime(CLICK_GUARD_MS); });
     draw();
     press("a", "Approve");
-    expect(decide).toHaveBeenCalledWith("a", "allow_once");
+    expect(decide).toHaveBeenCalledWith("a", "allow_once", undefined);
   });
 
   it("a cell that does not fit or is unknown: no cells, and Review in place of a yes", () => {
@@ -176,7 +178,7 @@ describe("a request's four cells in its toast, under Tide", () => {
     expect(req("a").detail).toBeUndefined();
     expect(req("long").actions?.map((a) => a.label)).toEqual(["Deny", "Approve"]);
     press("a", "Approve");
-    expect(decide).toHaveBeenCalledWith("a", "allow_once");
+    expect(decide).toHaveBeenCalledWith("a", "allow_once", undefined);
   });
 });
 
