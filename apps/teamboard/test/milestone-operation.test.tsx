@@ -82,3 +82,27 @@ it("saves the current milestone fields together even before repaint", async () =
     root.remove();
   }
 });
+
+it("does not resend unchanged milestone fields over a teammate's newer edits", async () => {
+  const root = document.body.appendChild(document.createElement("div"));
+  const original: Milestone = { id: "one", title: "Initial title", description: "Initial notes", dueDate: "2040-04-05", status: "open" };
+  let saved = { ...original };
+  const save = vi.fn<BoardApi["updateMilestone"]>(async (_id, patch) => { saved = { ...saved, ...patch }; return saved; });
+  const api = { ...boardApi({ request: vi.fn() }, { account: "acct", workspace: "work", project: "proj" }), updateMilestone: save };
+  const show = () => act(() => render(<MilestoneManager milestones={[saved]} tasks={[]} doneColumn={undefined} api={api} canWrite focus="one"
+    onClose={() => {}} onChanged={() => {}} onOpenTask={() => {}} />, root));
+  try {
+    await show();
+    const title = root.querySelector<HTMLInputElement>("#ms-title")!;
+    await act(() => { title.value = "My title"; title.dispatchEvent(new Event("input", { bubbles: true })); });
+    saved = { ...saved, description: "Teammate’s notes", dueDate: "2040-04-12", status: "closed" };
+    await show();
+    const submit = [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === "Save")!;
+    await act(async () => { submit.click(); });
+    expect(save).toHaveBeenCalledExactlyOnceWith("one", { title: "My title" });
+    expect(saved).toMatchObject({ title: "My title", description: "Teammate’s notes", dueDate: "2040-04-12", status: "closed" });
+  } finally {
+    await act(() => render(null, root));
+    root.remove();
+  }
+});

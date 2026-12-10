@@ -2,7 +2,7 @@ import { useRef, useState } from "preact/hooks";
 import { Button, DateField, Dialog, EmptyPanel, ErrorNote, Icon, Pill, Sheet } from "@mini/kit";
 import { explain } from "./core";
 import type { Milestone, Task } from "./core";
-import type { BoardApi } from "./portal";
+import type { BoardApi, MilestonePatch } from "./portal";
 import { isDay, milestoneProgress, orderMilestones, shortDay } from "./plan";
 import { focusOnMount, ProgressMark } from "./parts";
 
@@ -61,6 +61,7 @@ function MilestoneForm({ milestone, tasks, doneColumn, api, canWrite, onBack, on
     title: milestone?.title ?? "", description: milestone?.description ?? "", due: milestone?.dueDate ?? "",
     status: milestone?.status ?? "open",
   }));
+  const initialDraft = useRef(draft);
   const currentDraft = useRef(draft);
   const edit = (patch: Partial<typeof draft>) => {
     currentDraft.current = { ...currentDraft.current, ...patch };
@@ -82,18 +83,25 @@ function MilestoneForm({ milestone, tasks, doneColumn, api, canWrite, onBack, on
   const mine = milestone ? tasks.filter((t) => t.milestoneId === milestone.id) : [];
   const p = milestone ? milestoneProgress(milestone, tasks, doneColumn) : null;
 
-  const canSave = ({ title, description, due, status }: typeof draft) => !!title.trim() &&
-    (!milestone || title.trim() !== milestone.title || description !== (milestone.description ?? "") ||
-      (due || null) !== (milestone.dueDate ?? null) || status !== milestone.status);
+  const changes = ({ title, description, due, status }: typeof draft): MilestonePatch => {
+    const initial = initialDraft.current;
+    return {
+      ...(title.trim() !== initial.title.trim() ? { title: title.trim() } : {}),
+      ...(description !== initial.description ? { description } : {}),
+      ...(due !== initial.due ? { dueDate: due || null } : {}),
+      ...(status !== initial.status ? { status } : {}),
+    };
+  };
+  const canSave = (value: typeof draft) => !!value.title.trim() && (!milestone || Object.keys(changes(value)).length > 0);
   const ready = canSave(draft) && !saving;
 
   const save = async () => {
     const submitted = currentDraft.current;
     if (!canWrite || !canSave(submitted) || operation.current) return;
-    const { title, description, due, status } = submitted;
+    const { title, description, due } = submitted;
     begin();
     try {
-      if (milestone) await api.updateMilestone(milestone.id, { title: title.trim(), description, dueDate: due || null, status });
+      if (milestone) await api.updateMilestone(milestone.id, changes(submitted));
       else await api.createMilestone({ title: title.trim(), ...(description.trim() ? { description } : {}), ...(due ? { dueDate: due } : {}) });
       onChanged();
       onBack();
