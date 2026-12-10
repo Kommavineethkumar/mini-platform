@@ -472,11 +472,17 @@ export function repairHistory(history: ModelMessage[]): void {
  * everything that follows the run (memory, the bot claim) is done.
  */
 export async function runTurn(p: AgentPlatform, input: TurnInput): Promise<TurnResult> {
+  return runLinkedTurn(p, input, new AbortController());
+}
+
+// An external agent can act on behalf of a delegate. Its parent and siblings must stop before
+// the parent can retry the work or release a bot claim. This signal lives only for this run tree.
+async function runLinkedTurn(p: AgentPlatform, input: TurnInput, providerLoss: AbortController): Promise<TurnResult> {
   const deadline = new AbortController();
-  const link = anySignal(input.signal, deadline.signal);
+  const link = anySignal(input.signal, deadline.signal, providerLoss.signal);
   const timer = p.deadlineAt === undefined ? undefined : setTimeout(() => deadline.abort(), Math.max(0, p.deadlineAt - Date.now() - 5_000));
   let result: TurnResult;
-  try { result = await dispatchTurn(withWorkLease(p, input.options.work), { ...input, signal: link.signal }); }
+  try { result = await dispatchTurn(withWorkLease(p, input.options.work), { ...input, signal: link.signal }, providerLoss); }
   finally { clearTimeout(timer); link.dispose(); }
   if (!input.options.parent) {
     p.emit({ type: "settled", conversationId: result.conversation.id, runId: result.run.id, status: result.run.status });
@@ -489,7 +495,7 @@ export async function runTurn(p: AgentPlatform, input: TurnInput): Promise<TurnR
   return result;
 }
 
-async function dispatchTurn(p: AgentPlatform, input: TurnInput): Promise<TurnResult> {
+async function dispatchTurn(p: AgentPlatform, input: TurnInput, providerLoss: AbortController): Promise<TurnResult> {
   // Only bot chats are enabled behind the durable cross-context claim. Subagents use separate histories.
   const existing = !input.options.parent && input.conversationId ? await new AgentStore(p.store).getConversation(input.conversationId) : undefined;
   if (input.reviewedEdit && (!existing ||
@@ -509,7 +515,8 @@ async function dispatchTurn(p: AgentPlatform, input: TurnInput): Promise<TurnRes
   // A sandbox run (Bot Playground, Test Bench) never writes the real chat, so it takes no claim on it either.
   if (!bot || input.options.ephemeral === true) {
     if (existing) await input.admission?.checkAdmission(existing);
-    return team ? teamTurn(p, await teamInput(p, input, existing), ordinaryTurn) : ordinaryTurn(p, input);
+    const turn = (platform: AgentPlatform, next: TurnInput) => ordinaryTurn(platform, next, providerLoss);
+    return team ? teamTurn(p, await teamInput(p, input, existing), turn) : turn(p, input);
   }
   const cas = p.store.compareExchange?.bind(p.store);
   if (!cas) throw new Error("This host cannot safely run bots: atomic storage is unavailable.");
@@ -758,14 +765,16 @@ async function dispatchTurn(p: AgentPlatform, input: TurnInput): Promise<TurnRes
   // ends, so nothing proves this holder's effects have stopped: the claim is left unsealed (`botOutcomeUnknown`). So is
   // a side-effect approval request the run stopped waiting on, unless the host confirms it withdrawn.
   const seal = (reason: ClaimSealReason) => new AgentStore(p.store).sealRunClaim(input.conversationId!, owner.id, reason).catch(() => false);
-  const settleRequests = () => settlePendingRequests().catch(() => { uncertain = true; });
+  const settleRequests = async () => {
+    await settlePendingRequests().catch(() => { uncertain = true; });
+    if (providerLoss.signal.aborted) uncertain = true;
+  };
   const stageInitialRun = (initialRun: Run | undefined) => writeClaim((claim) => {
     const { initialRun: _saved, ...rest } = claim;
     return initialRun ? { ...rest, initialRun } : rest;
   });
   const turnUnderClaim = (platform: AgentPlatform, turn: TurnInput) =>
-    ordinaryTurn(platform, turn, (turn.reviewedEdit || turn.admission?.runId === owner.id) && !turn.resume ? stageInitialRun : undefined,
-      () => { uncertain = true; });
+    ordinaryTurn(platform, turn, providerLoss, (turn.reviewedEdit || turn.admission?.runId === owner.id) && !turn.resume ? stageInitialRun : undefined);
   let result: TurnResult;
   try {
     result = await (team ? teamTurn(platform, await teamInput(platform, { ...input, runId: owner.id }, claimed), turnUnderClaim) : turnUnderClaim(platform, { ...input, runId: owner.id }));
@@ -839,7 +848,9 @@ async function settleJournal(store: KvStore, cas: Cas, convId: string, journalId
   }
 }
 
-async function ordinaryTurn(p: AgentPlatform, input: TurnInput, stageInitialRun?: (run: Run | undefined) => Promise<void>, onProviderUnknown?: () => void): Promise<TurnResult> {
+const PROVIDER_LOST = "The external agent's outcome is unknown. Check what changed before retrying.";
+
+async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: AbortController, stageInitialRun?: (run: Run | undefined) => Promise<void>): Promise<TurnResult> {
   const now = () => (p.now ? p.now() : Date.now());
   const newId = (x: string) => (p.newId ? p.newId(x) : defaultId(x));
   const store = new AgentStore(p.store);
@@ -1516,6 +1527,11 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, stageInitialRun?
   const finish = async (status: RunStatus, reason: string, error?: string): Promise<TurnResult> => {
     finishing = true;
     await settleChildren(status !== "done");
+    if (providerLoss.signal.aborted) {
+      status = "error";
+      reason = "provider_outcome_unknown";
+      error = PROVIDER_LOST;
+    }
     execution?.stop();
     run.status = status;
     run.reason = reason;
@@ -1964,7 +1980,11 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, stageInitialRun?
   /** This run's token budget, shared by the sub-agents it runs at once (see `BudgetPool`). */
   const budgetPool = new BudgetPool(() => run.budget ?? 0, () => tokensUsed());
   /** What a child borrows from this run: platform, options, guard, snapshot recorder, signal and rules. */
-  const childHost = (): ChildRunHost => ({ platform: p, runTurn, options: { ...opts, outputRefs: [...knownOutputRefs], spilledCalls, hooks: { ...opts.hooks, inheritedProjectInstructions: projectInfo } }, parentRunId: runId, guard, recorder, signal, scope: runContext, permissionRules, rootConversationId: run.rootConversationId ?? conv?.id });
+  const childHost = (): ChildRunHost => ({
+    platform: p, runTurn: (platform, child) => runLinkedTurn(platform, child, providerLoss),
+    options: { ...opts, outputRefs: [...knownOutputRefs], spilledCalls, hooks: { ...opts.hooks, inheritedProjectInstructions: projectInfo } },
+    parentRunId: runId, guard, recorder, signal, scope: runContext, permissionRules, rootConversationId: run.rootConversationId ?? conv?.id,
+  });
   /** Record a sub-agent's report as delivered to this run. */
   const deliver = (stepId: string, subRunId: string, spec: Pick<SubAgentSpec, "roleSpec" | "botId">, status: RunStatus, summary: string) => {
     const d: SubagentDelivery = { stepId, subRunId, ...(spec.roleSpec ? { role: spec.roleSpec.id } : {}), ...(spec.botId ? { botId: spec.botId } : {}), status, state: "delivered", summary: summary.replace(/\s+/g, " ").slice(0, 300), at: now() };
@@ -3183,6 +3203,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, stageInitialRun?
         mStep.providerAttemptId = globalThis.crypto.randomUUID();
         await execution?.dispatchProvider(mStep.providerAttemptId, req.provider, req.model);
         assertWorkLease(opts.work);
+        if (providerLoss.signal.aborted) return await finish("error", "provider_outcome_unknown", PROVIDER_LOST);
         // A steering message stops this reply at once; the run goes on with the new message (H2).
         reply = new AbortController();
         const link = anySignal(signal, reply.signal);
@@ -3220,14 +3241,13 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, stageInitialRun?
         // A lost reply, cancellation or silent end of stream does not prove an external action
         // stopped. Never steer, retry or release a bot claim as if the operation had settled.
         if (externalAgent && !(failure instanceof CostLimit) && (failure !== undefined || !asm.done || link.signal.aborted || asm.stopReason === "cancelled")) {
-          onProviderUnknown?.();
-          const message = "The external agent's outcome is unknown. Check what changed before retrying.";
+          providerLoss.abort();
           mStep.status = "error";
           mStep.endedAt = now();
-          mStep.error = message;
+          mStep.error = PROVIDER_LOST;
           mStep.unsettled = true;
-          island("needs", message);
-          return await finish("error", "provider_outcome_unknown", message);
+          island("needs", PROVIDER_LOST);
+          return await finish("error", "provider_outcome_unknown", PROVIDER_LOST);
         }
         if (failure instanceof CostLimit) { mStep.status = "stopped"; mStep.endedAt = now(); return await finish("stopped", failure.reason, failure.detail); }
         if (failure === undefined) break;

@@ -6,7 +6,7 @@ import { runTurn } from "../src/core/loop";
 import { discardInterruptedRun, findInterruptedRuns, OWNER_TIMEOUT_MS, resumeRun } from "../src/core/resume";
 import { AgentStore, K, MemoryKv } from "../src/core/store";
 import type { ModelChunk, Run } from "../src/core/types";
-import { done, FakePlatform, opts, text } from "./fake";
+import { action, done, FakePlatform, opts, text, tool } from "./fake";
 
 const report: ModelChunk = { type: "agent_tool", id: "external", title: "Update file", kind: "edit", status: "completed" };
 
@@ -129,4 +129,42 @@ it("never sends a provider request if its dispatch checkpoint failed", async () 
   expect(failed).toBe(true);
   expect(run.status).toBe("error");
   expect(p.requests).toHaveLength(0);
+});
+
+it.each(["delegate", "delegate_parallel"])("holds the parent bot and stops further requests when a %s child loses its provider reply", async (name) => {
+  const child = { task: "Check the file", model: "acp_fixture::local" };
+  const parallel = name === "delegate_parallel";
+  const p = new FakePlatform({
+    actions: [action("files.list.v1"), action("files.read.v1")],
+    script: [
+      [tool("d", name, parallel ? { tasks: [child, { task: "Check the folder" }] } : child), done("tool_use")],
+      [report],
+      [text("Finished."), done()],
+      [text("Must not continue."), done()],
+    ],
+  });
+  await new AgentStore(p.store).saveConversation({ id: "bot", bot: true, title: "Bot", createdAt: 1, updatedAt: 1, items: [], history: [] });
+  const result = await runTurn(p, { text: "Check", conversationId: "bot", options: opts({ origin: "worker" }) });
+  expect(result.run.steps.some(step => step.virtual === "delegate" || step.virtualKind === "fanout")).toBe(true);
+  expect(result.run.reason).toBe("provider_outcome_unknown");
+  expect(result.botOutcomeUnknown).toBe(true);
+  expect(result.botAcknowledged).toBe(false);
+  expect((await p.store.get<{ id: string }>(K.lock("bot")))?.id).toBe(result.run.id);
+  expect(p.requests.length).toBeLessThanOrEqual(parallel ? 3 : 2);
+});
+
+it("allows a bot to use a child's completed provider reply and release its claim", async () => {
+  const p = new FakePlatform({
+    script: [
+      [tool("d", "delegate", { task: "Check the file", model: "acp_fixture::local" }), done("tool_use")],
+      [report, text("Checked."), done()],
+      [text("Finished."), done()],
+    ],
+  });
+  await new AgentStore(p.store).saveConversation({ id: "bot", bot: true, title: "Bot", createdAt: 1, updatedAt: 1, items: [], history: [] });
+  const result = await runTurn(p, { text: "Check", conversationId: "bot", options: opts({ origin: "worker" }) });
+  expect(p.requests[1].provider).toBe("acp_fixture");
+  expect(result.run.status).toBe("done");
+  expect(result.botAcknowledged).toBe(true);
+  expect(await p.store.get(K.lock("bot"))).toBeUndefined();
 });
