@@ -1,5 +1,5 @@
 // Shared data model. Pure types, used by the UI and the worker.
-import type { MorePlace, Spot } from "./place";
+import type { GivenPlace, MorePlace, Spot } from "./place";
 
 export interface Tab {
   id: string;
@@ -48,6 +48,11 @@ export interface Tab {
    * `gone` the one most recently forgotten, so Undo can bring it back for a short while.
    */
   home?: { url: string; title: string; spot?: Spot; moved?: boolean; more?: MorePlace[]; gone?: { place: MorePlace; at: number } };
+  /**
+   * Pins as places: the place this tab gave up last (unpinned, or swapped by "Pin this page instead"), kept on this device for a
+   * minute so Mini's Undo can bring it back (core/place.ts `givePlace`). Never published; never on a private or agent tab.
+   */
+  given?: GivenPlace;
 }
 
 export interface Group { id: string; name: string; color: string; collapsed: boolean }

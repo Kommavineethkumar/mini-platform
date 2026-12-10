@@ -14,6 +14,8 @@ describe("sidebar entries", () => {
 });
 
 import worker from "../src/worker";
+import type { WorkerCtx } from "@mini/sdk/worker";
+import type { SidebarEntry } from "@mini/types";
 import { fakeCtx } from "./fake-ctx";
 
 describe("worker publishes pinned notes", () => {
@@ -88,5 +90,58 @@ describe("the worker publishes cites", () => {
     expect(published.at(-1).find((x: any) => x.id === plan)).not.toHaveProperty("from");
     await w["notes.update.v1"]({ id: plan, text: "Plan\nRead [[Durable queues]] first" }, f.ctx);
     expect(published.at(-1).find((x: any) => x.id === plan).from).toEqual([{ rel: "cites", id: dq }]);
+  });
+});
+
+describe("Kin: a note saved from a Browser tab cites that tab (CONTRACT § 3.4 `cites`, `create.note` `kinFrom`)", () => {
+  it("keeps the source only when the host delivered it from another app, ids only", async () => {
+    const { captureSource } = await import("../src/worker");
+    const browser = { kind: "app", appId: "dev.mini.browser" };
+    expect(captureSource(" t7 ", browser)).toEqual({ appId: "dev.mini.browser", id: "t7" });
+    expect(captureSource("t7", { kind: "user" })).toBeUndefined();
+    expect(captureSource("t7", { kind: "agent", runId: "r", appId: "dev.mini.agent" })).toBeUndefined();
+    expect(captureSource("t7", { kind: "app", appId: "dev.mini.notes" })).toBeUndefined();
+    expect(captureSource("", browser)).toBeUndefined();
+    expect(captureSource(7, browser)).toBeUndefined();
+    expect(captureSource("x".repeat(257), browser)).toBeUndefined();
+    expect(captureSource(undefined, browser)).toBeUndefined();
+  });
+
+  it("publishes the tab first, before the notes it links, at most three, and the host keeps it unchanged", async () => {
+    const { checkEntryKin } = await import("@mini/types");
+    const tab = { appId: "dev.mini.browser", id: "t7" };
+    const e = sidebarEntries([
+      n("cap", "Ring buffers\n[[A]] [[B]] [[C]]", { pinned: true, updatedAt: 9, source: tab }),
+      ...["A", "B", "C"].map((t, i) => n(t.toLowerCase(), t, { pinned: true, updatedAt: i + 1 })),
+    ]);
+    const cap = e.find((x) => x.id === "cap");
+    if (!cap) throw new Error("the capture has no row");
+    expect(cap.from).toEqual([{ rel: "cites", id: "t7", appId: "dev.mini.browser" }, { rel: "cites", id: "a" }, { rel: "cites", id: "b" }]);
+    expect(checkEntryKin(cap)).toEqual({ ok: true, from: cap.from });
+    // An unpinned capture has no row, so it cites nothing in the sidebar.
+    expect(sidebarEntries([n("loose", "Ring buffers", { source: tab })])).toEqual([]);
+  });
+
+  it("stores the source on a capture from the Browser and publishes it once the note is pinned; a person's note keeps none", async () => {
+    const f = fakeCtx();
+    const published: SidebarEntry[][] = [];
+    const base = f.ctx.cap.bind(f.ctx);
+    f.ctx.cap = (async (capability: string, op: string, args?: unknown) => {
+      if (capability === "shell.sidebar") { const { entries } = args as { entries: SidebarEntry[] }; published.push(entries); return { count: entries.length }; }
+      return base(capability, op, args);
+    }) as WorkerCtx["cap"];
+    const w = worker;
+    f.ctx.actor = { kind: "app", appId: "dev.mini.browser" };
+    const { id, note } = await w["notes.create.v1"]({ text: "Ring buffers\nhttps://example.test/rb\n\nquote", kinFrom: "t7" }, f.ctx);
+    expect(note.source).toEqual({ appId: "dev.mini.browser", id: "t7" });
+    expect(published).toEqual([]);
+    f.ctx.actor = { kind: "user" };
+    await w["notes.update.v1"]({ id, pinned: true }, f.ctx);
+    expect(published.at(-1)?.find((x) => x.id === id)?.from).toEqual([{ rel: "cites", id: "t7", appId: "dev.mini.browser" }]);
+    // Editing the text keeps where it was saved from.
+    await w["notes.update.v1"]({ id, text: "Ring buffers, rewritten" }, f.ctx);
+    expect(published.at(-1)?.find((x) => x.id === id)?.from).toEqual([{ rel: "cites", id: "t7", appId: "dev.mini.browser" }]);
+    const own = await w["notes.create.v1"]({ text: "Mine", kinFrom: "t7", pinned: true }, f.ctx);
+    expect(own.note).not.toHaveProperty("source");
   });
 });

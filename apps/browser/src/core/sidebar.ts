@@ -7,7 +7,7 @@ import type { TabAction } from "./tabs";
 import type { Group, Tab, TabsState } from "./types";
 import { engineActions, shortName, type EngineMenuCtx } from "../engines/model";
 import { hostOf, pageTitle } from "./url";
-import { atPlace, canAddPlace, canRestorePlace, hasSpot, isAway, isMoved, morePlaceNames, morePlaces, placeName, type Spot } from "./place";
+import { UNDO_PLACE, atPlace, canAddPlace, canRestorePlace, canTakeBackPlace, hasSpot, isAway, isMoved, morePlaceNames, morePlaces, placeName, type Spot } from "./place";
 import { ASKING_BADGE } from "./askPulse";
 
 export interface SidebarAction { id: string; label: string; destructive?: boolean }
@@ -291,8 +291,11 @@ export type Effect =
 export interface Plan {
   actions: TabAction[];
   effects: Effect[];
-  /** What the command answers besides `ok` (a stack from kin answers its new group's id and the tabs it holds). */
-  result?: { groupId: string; ids: string[] };
+  /**
+   * What the command answers besides `ok`: a stack from kin answers its new group's id and the tabs it holds; unpinning a place
+   * or "Pin this page instead" answers `undo`, the action that brings the place back for a minute (`undoPlace`).
+   */
+  result?: { groupId?: string; ids?: string[]; undo?: string };
 }
 
 const str = (v: unknown, what: string, max = 200): string => {
@@ -448,13 +451,22 @@ export function planAction(s: TabsState, t: Tab, action: string, env: PlanEnv, a
   switch (action) {
     // Pinning keeps where the person is on the page as the place's spot (quietly: a sleeping page has none to read).
     case "pin": if (t.agent) throw new CommandError("conflict", "Agent tabs can't be pinned."); return { actions: [{ type: "pin", id: t.id, pinned: true }], effects: t.private ? [] : [{ kind: "spot", id: t.id, quiet: true }] };
-    case "unpin": return one({ type: "pin", id: t.id, pinned: false });
+    // Unpinning ends the place; it is kept a minute, and the answer names the way to bring it back (Mini offers Undo).
+    case "unpin": {
+      const place = t.pinned && !t.private && !t.agent && !!t.home;
+      return { actions: [{ type: "pin", id: t.id, pinned: false, now: env.now }], effects: [], ...(place ? { result: { undo: UNDO_PLACE } } : {}) };
+    }
+    case UNDO_PLACE:
+      if (!canTakeBackPlace(t, env.now)) throw new CommandError("conflict", "That place can't be brought back now.");
+      return { actions: [{ type: "placeBack", id: t.id, now: env.now }], effects: [] };
     case "home": {
       if (!t.home || !isAway(t)) throw new CommandError("conflict", "This tab is already at the page it was pinned on.");
       const spot = t.home.spot;
       return { actions: [{ type: "activate", id: t.id, now: env.now }], effects: [{ kind: "home", id: t.id, url: t.home.url, ...(spot ? { spot } : {}) }, { kind: "activate", id: t.id }] };
     }
-    case "rehome": if (!t.pinned || t.private) throw new CommandError("conflict", "Only a pinned tab keeps a page."); return { actions: [{ type: "rehome", id: t.id }], effects: [{ kind: "spot", id: t.id, quiet: true }] };
+    case "rehome":
+      if (!t.pinned || t.private) throw new CommandError("conflict", "Only a pinned tab keeps a page.");
+      return { actions: [{ type: "rehome", id: t.id, now: env.now }], effects: [{ kind: "spot", id: t.id, quiet: true }], ...(isAway(t) ? { result: { undo: UNDO_PLACE } } : {}) };
     case "place": {
       if (!t.home?.spot || !atPlace(t)) throw new CommandError("conflict", "This tab keeps no spot on the page it shows.");
       return { actions: [{ type: "activate", id: t.id, now: env.now }], effects: [{ kind: "place", id: t.id, spot: t.home.spot }, { kind: "activate", id: t.id }] };

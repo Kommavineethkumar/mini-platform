@@ -217,7 +217,7 @@ async function perform(e: Effect): Promise<void> {
 }
 
 /** One sidebar command from the shell. Returns what the shell gets back in `commandResult`. */
-export async function handleSidebarCommand(name: string, args: unknown): Promise<{ ok: true; groupId?: string; ids?: string[] }> {
+export async function handleSidebarCommand(name: string, args: unknown): Promise<{ ok: true; groupId?: string; ids?: string[]; undo?: string }> {
   // Another Browser view may have changed the tab list since this one looked.
   await refreshTabs().catch(() => {});
   let plan;

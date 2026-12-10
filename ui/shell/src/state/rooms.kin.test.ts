@@ -256,6 +256,22 @@ describe("found by the Agent and cited by Notes (the shapes those apps publish)"
     expect(kinMarkLabel(kinGraph([plan], []).of(K("plan", N)))).toBe("1 related");
   });
 
+  it("a page saved to Notes: the tab is cited in the note, and the note cites the tab (apps/notes `sourceLinks`)", () => {
+    const B = "dev.mini.browser";
+    const tab: SbEntry = { appId: B, id: "t7", kind: "tab", title: "Ring buffers", url: "https://example.com/rb", lastActiveAt: 900 };
+    const saved: SbEntry = { appId: N, id: "n1", kind: "item", title: "Ring buffer notes", lastActiveAt: 990, from: [{ rel: "cites", id: "t7", appId: B }, { rel: "cites", id: "dq" }] };
+    const g = kinGraph([tab, saved, dq], []);
+    expect(g.of(K("t7", B)).map((r) => [r.key, kinRelLabel(r)])).toEqual([[K("n1", N), "cites it"]]);
+    expect(kinMarkLabel(g.of(K("t7", B)))).toBe("Cited in Ring buffer notes");
+    expect(kinMarkLabel(g.of(K("n1", N)))).toBe("Cites Ring buffers, 2 related");
+    expect(kinMarkLabel(g.of(K("dq", N)))).toBe("Cited in Ring buffer notes");
+    expect(kinAnnouncement(g.of(K("t7", B)))).toBe("Showing 1 related: 1 cites it");
+    // A private citer is never named.
+    const [citer] = g.of(K("t7", B));
+    if (!citer) throw new Error("the tab has no citer");
+    expect(kinMarkLabel([{ ...citer, private: true, title: null }])).toBe("1 related");
+  });
+
   it("one thread runs across apps: the chat found a page, a note cites it", () => {
     const cite: SbEntry = { ...plan, from: [{ rel: "cites", id: "found:r1:p0", appId: A }] };
     const t = kinGraph([chat, found, cite], []).thread(K("plan", N));

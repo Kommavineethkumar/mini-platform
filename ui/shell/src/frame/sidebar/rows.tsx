@@ -7,6 +7,7 @@ import { folded, now, toggleFold } from "../../state/sidebar";
 import { domainOf, keyOf, snoozeChoices, type Node, type SbEntry } from "../../state/sidebarModel";
 import type { PaneName } from "../../state/threadModel";
 import { sidebarCommand } from "./commands";
+import { runRowAction } from "./placeUndo";
 import { Spark } from "./Spark";
 import { dropOnRow, endDrag, frontTab, keyMove, leave, overRow, pairTabs, pairTabWithAgent, sbDrag, sbDrop, startDrag, tabOf } from "./dnd";
 import { labPair } from "../../state/labSignals";
@@ -176,7 +177,7 @@ export function EntryMenu({ m, onClose, onSnooze, snooze }: { m: MenuAt; onClose
       {front && <MenuItem icon="beside" onClick={() => { onClose(); pairTabs(e, front); }}>Split with {front.title}</MenuItem>}
       {toAgent && <MenuItem icon="agent" onClick={() => { onClose(); pairTabWithAgent(tabOf(e), e); }}>Ask the Agent beside it</MenuItem>}
       {acts.length > 0 && <MenuSep />}
-      {acts.map((a) => <MenuItem key={a.id} danger={a.destructive} onClick={() => { onClose(); void sidebarCommand(e, "action", { action: a.id }); }}>{a.label}</MenuItem>)}
+      {acts.map((a) => <MenuItem key={a.id} danger={a.destructive} onClick={() => { onClose(); void runRowAction(e, a.id); }}>{a.label}</MenuItem>)}
       {(snooze || e.kind === "tab") && <><MenuSep /><MenuItem icon="clock" onClick={() => { onClose(); onSnooze({ ...m, snooze: true }); }}>Snooze…</MenuItem></>}
       {(e.kind === "tab" || e.kind === "session") && <MenuItem icon="x" onClick={() => { onClose(); void sidebarCommand(e, "close"); }}>Close</MenuItem>}
     </Popover>
