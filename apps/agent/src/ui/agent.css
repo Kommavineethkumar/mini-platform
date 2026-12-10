@@ -1315,6 +1315,19 @@ button.todo-strip:hover { background: var(--hover); }
 @keyframes ag-shade-wave { to { height: 100%; } }
 @media (prefers-reduced-motion: reduce) { .ag-shade-now, .ag-shade-pulse, .ag-shade-wave i { animation: none; } }
 
+/* Labs: Live board (labsLiveBoard): the strip that says which board a task is drawn on, where it stands, and its controls. */
+.bd-strip { display: flex; flex-direction: column; gap: var(--sp-1); background: var(--raised); box-shadow: var(--card-shadow); border-radius: var(--r-2xl); padding: var(--sp-2) var(--sp-25); font-size: var(--fs-meta); color: var(--muted); }
+.bd-strip.ask { background: transparent; box-shadow: none; padding: 0 var(--sp-25); }
+.bd-head { display: flex; align-items: baseline; gap: var(--sp-2); min-width: 0; }
+.bd-line { min-width: 0; color: var(--ink); font-size: var(--fs-body); }
+.bd-dot { flex: none; width: 8px; height: 8px; border-radius: var(--r-round); background: var(--hair2); }
+.bd-dot.drawing, .bd-dot.waiting { background: var(--agent); }
+.bd-dot.paused, .bd-dot.refused, .bd-dot.missing, .bd-dot.failed { background: var(--warn-ink); }
+.bd-dot.done { background: var(--ok); }
+.bd-note { display: flex; align-items: center; gap: var(--sp-1); color: var(--warn-ink); }
+.bd-acts { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); }
+.bd-toggle { display: inline-flex; align-items: center; gap: var(--sp-1); }
+
 /* Labs: Porthole (labsPorthole): a card for the run, with its plan, a window onto where it acts, and Stop. */
 .ph-card { background: var(--raised); box-shadow: var(--card-shadow); border-radius: var(--r-2xl); padding: var(--sp-2) var(--sp-25); animation: ph-in var(--dur-base, .18s) var(--ease, ease-out); }
 .ph-head { display: flex; align-items: center; gap: var(--sp-2); min-width: 0; }

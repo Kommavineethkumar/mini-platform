@@ -23,6 +23,7 @@ import { ContextStrip, DictateButton, Listening, NowStrip, ToolChips, useDictati
 import { useLook } from "./look";
 import { runningPlaceholder } from "./shadesModel";
 import { PortholeCard, usePorthole } from "./Porthole";
+import { BoardStrip } from "./BoardStrip";
 
 /** The context review above the composer, fetched when a review is first shown: a chat without one never loads it. */
 const LazyContextReviewPanel = lazyModule(() => import("./ContextReviewPanel").then((m) => m.ContextReviewPanel));
@@ -873,6 +874,8 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
   }, []);
   const notes = (
     <>
+      {/* Labs: Live board (off by default): which board the task is drawn on, where it stands, and its controls. */}
+      <BoardStrip c={c} s={s} />
       {porthole ? <PortholeCard c={c} s={s} fallback={<TodoList items={c.todoItems()} />} /> : <TodoList items={c.todoItems()} />}
       {s.ensemble && !shades && (
         <div class="ensemble-badge" role="status">

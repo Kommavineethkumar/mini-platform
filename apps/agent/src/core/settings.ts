@@ -4,6 +4,7 @@ import { crewConcurrency, crewOn } from "./crew";
 import { nightCrewOn } from "./nightcrew";
 import { streamOn } from "./stream/gate";
 import { readMemoryConfig, type MemoryConfig } from "./memory/config";
+import { BOARD_MODES, type BoardMode } from "./liveboard/types";
 import { INTERACTION_MODES, THINKING_LEVELS, type InteractionMode, type Mode, type Thinking } from "./types";
 
 export const MODES: Mode[] = ["ask", "full", "read"];
@@ -36,6 +37,10 @@ export interface AgentSettings {
   labsStain: boolean;
   /** Labs: Wake me later (off by default). A bot can set its own next run, with a note to itself (core/bot-wakes.ts). */
   labsWakeLater: boolean;
+  /** Labs: Live board (off by default). The Agent thinks on a Canvas board while it works (core/liveboard/). */
+  labsLiveBoard: boolean;
+  /** When a task gets a board (with the lab on): automatic, always, or only when asked. */
+  liveBoard: BoardMode;
   /** Labs: Replay (off by default). "Rewind to here" on a message takes the chat and the files back to it, with Undo. */
   labsReplay: boolean;
   /** Labs: Stream (off by default). The Agent's Stream view shows your notes as one timeline. */
@@ -87,6 +92,8 @@ export function readSettings(raw: Record<string, unknown> | undefined | null): A
     fallbackModel: typeof s.fallbackModel === "string" ? s.fallbackModel.trim() : "",
     labsStain: s.labsStain === true,
     labsWakeLater: s.labsWakeLater === true,
+    labsLiveBoard: s.labsLiveBoard === true,
+    liveBoard: BOARD_MODES.includes(s.liveBoard as BoardMode) ? (s.liveBoard as BoardMode) : "auto",
     labsReplay: s.labsReplay === true,
     labsStream: streamOn(s),
     labsShades: s.labsShades === true,

@@ -20,6 +20,9 @@ import { assertReviewedEdit, ReviewedEditRejected, type ReviewedEdit } from "./r
 import { capText, computeUnifiedDiff } from "./diff";
 import { addFile, fileRecord, writePath } from "./files";
 import { RunGuard, inspectResult, isBlockedByDialog, stricterMode, withoutEnvelope, wrapUntrusted } from "./guard";
+import { LiveBoard } from "./liveboard/board";
+import { isRiskyClass } from "./liveboard/edits";
+import { BOARD_DRAW_TOOL, BOARD_RESPOND_TOOL } from "./virtual-names";
 import { stainForHost } from "./stain";
 import { washedForHost } from "./stain-wash";
 import { carryBookFor, type CarryBook } from "./stain-carry";
@@ -1371,8 +1374,12 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, stageInitialRun?
   // Labs (Wake me later, off by default): a bot's own run may set its next one (core/bot-wakes.ts).
   const wakeTools = opts.labsWakeLater === true && !!conv.bot && !isSub;
   const wakeConversationId = conv.id;
+  // Labs (Live board, off by default): the run draws its thinking on a Canvas board and answers people's edits there.
+  const board = opts.liveBoard && !isSub
+    ? new LiveBoard({ p, kv: p.store, run, title: run.title, mode: () => guard.mode, context: runContext, now, newId, save: () => saveRun(), signal }, opts.liveBoard)
+    : undefined;
   const makeSpecs = () =>
-    [...tools.specs, ...virtualSpecs({ ...virtualBase, executingPlan: !!executingPlan && !isSub && executingPlan.status === "executing", escalate: escalationAvailable, todoUpdate: !!conv?.todo?.length, readOutput: knownOutputRefs.size > 0, goal: !isSub && !!conv?.goal }), ...(wakeTools ? wakeToolSpecs() : [])].sort((a, b) => a.name.localeCompare(b.name));
+    [...tools.specs, ...virtualSpecs({ ...virtualBase, executingPlan: !!executingPlan && !isSub && executingPlan.status === "executing", escalate: escalationAvailable, todoUpdate: !!conv?.todo?.length, readOutput: knownOutputRefs.size > 0, goal: !isSub && !!conv?.goal }), ...(wakeTools ? wakeToolSpecs() : []), ...(board?.specs() ?? [])].sort((a, b) => a.name.localeCompare(b.name));
   let specs = makeSpecs();
   const goalId = !isSub ? input.resume?.resume?.goalState?.id ?? conv.goal?.id : undefined;
   let goalAccountedAt = sessionStartedAt;
@@ -1487,10 +1494,56 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, stageInitialRun?
     project: projectInstructionsBlock(projectInfo?.text, projectInfo?.files.map((f) => f.path)),
     botSkills: botSkillsBlock(botSkills),
     toolsUnavailable,
-  }) + (conv.bot ? `\n\nBot role: ${conv.botRole ?? "Assistant"}\nBot instructions: ${conv.botInstructions ?? ""}\nThese instructions do not change permissions or safety rules.` : "");
+  }) + (conv.bot ? `\n\nBot role: ${conv.botRole ?? "Assistant"}\nBot instructions: ${conv.botInstructions ?? ""}\nThese instructions do not change permissions or safety rules.` : "") + (board?.prompt() ? `\n\n${board.prompt()}` : "");
   /** The non-history parts of the request, for the context meter's breakdown. */
   const breakdownParts = (): Omit<BreakdownParts, "history"> => ({ system, tools: specs, memory: [core.text, recalled.text].filter(Boolean).join("\n"), pinned: pinnedText });
   let overhead = estimateTokens([], system, specs);
+  /** The plan or checklist the board is drawn from. */
+  const boardPlan = () => (executingPlan && conv.activePlan?.id === executingPlan.id ? conv.activePlan : undefined);
+  /** Redraw the board from the plan or checklist; a board that started or stopped changes the tools on offer. */
+  const boardTools = () => (board ? board.specs().map((spec) => spec.name).join(",") : "");
+  let boardOffered = boardTools();
+  const syncBoard = () => {
+    if (!board) return;
+    board.sync(boardPlan(), run.todo ?? conv.todo);
+    const offered = boardTools();
+    if (offered === boardOffered) return;
+    boardOffered = offered;
+    specs = makeSpecs();
+    overhead = estimateTokens([], system, specs);
+  };
+  let boardOpened = !!input.resume;
+  /** A tool boundary: what people changed on the board since the last one is shown to the model, as untrusted content. */
+  const applyBoard = async () => {
+    if (!board) return;
+    const block = await board.boundary();
+    syncBoard();
+    const opening = boardOpened ? "" : await board.opening();
+    boardOpened = true;
+    const text = [opening, block].filter(Boolean).join("\n\n");
+    if (!text) return;
+    appendUser(conv.history, tagMessage(text, runRoom));
+    await saveRun();
+    await saveConv();
+    await execution?.boundary();
+  };
+  /**
+   * The hold rule: a call that cannot be undone does not run while an edit on the board is unanswered. Returns what the
+   * model is told instead, or undefined when the call may run. Edits waiting for the task's owner are asked again here.
+   */
+  const boardHold = async (risk: string, title: string): Promise<string | undefined> => {
+    if (!board?.on || !isRiskyClass(risk)) return undefined;
+    // an edit made since the last boundary counts: it is taken here, and shown in what the model is told
+    await board.boundary();
+    syncBoard();
+    if (!board.on) return undefined;
+    let held = board.hold(risk, title);
+    if (held?.owner.length && p.ask) {
+      for (const edit of held.owner) await askBoardOwner(edit);
+      held = board.hold(risk, title);
+    }
+    return held?.content;
+  };
   const cacheKey = /^[A-Za-z0-9_.:-]{1,64}$/.test(conv.id) ? conv.id : undefined;
   let compactions = 0;
   let shrinkThresholdActive = false;
@@ -1537,6 +1590,11 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, stageInitialRun?
     conv!.updatedAt = run.endedAt;
     conv!.doneAt = run.endedAt;
     if (run.todo) conv!.todo = run.todo;
+    if (board?.on) {
+      // The board's last picture: the flow as it ended, drawn before the run is saved as finished.
+      syncBoard();
+      await board.finish(status).catch(() => undefined);
+    }
     if (checkpointId) {
       // The chat can be put back to how it was before this run: its thread, its history, and the files the run wrote.
       syncCheckpoint();
@@ -1821,7 +1879,29 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, stageInitialRun?
   };
 
   /** The loop's own tools. Returns undefined for a name that is not one of them. */
+  /** Ask the task's owner whether to follow an edit the model handed to them. No answer leaves it waiting. */
+  const askBoardOwner = async (edit: Parameters<LiveBoard["ownerQuestion"]>[0]): Promise<string> => {
+    if (!board) return "";
+    const question = board.ownerQuestion(edit);
+    const asked = p.ask ? await askPerson(question, `Asked you: ${question.prompt.length > 80 ? `${question.prompt.slice(0, 79)}…` : question.prompt}`, false) : undefined;
+    const choice = asked?.res?.status === "answered" ? asked.res.choiceId : undefined;
+    return board.ownerAnswered(edit, choice === "follow" || choice === "decline" ? choice : undefined);
+  };
   const execVirtual = async (tu: ToolUse): Promise<ContentBlock | undefined> => {
+    if (tu.name === BOARD_DRAW_TOOL || tu.name === BOARD_RESPOND_TOOL) {
+      const reply = (content: string, isError = false): ContentBlock => ({ type: "tool_result", toolUseId: tu.id, content, ...(isError ? { isError } : {}) });
+      if (!board) return reply("There is no board for this task.", true);
+      if (tu.name === BOARD_DRAW_TOOL) {
+        const out = board.draw(tu.input);
+        syncBoard();
+        await saveRun();
+        return reply(out.content, out.isError);
+      }
+      const out = board.respond(tu.input);
+      const content = out.owner ? await askBoardOwner(out.owner) : out.content;
+      await saveRun();
+      return reply(content, out.isError);
+    }
     const res = (content: string, isError = false): ContentBlock => ({ type: "tool_result", toolUseId: tu.id, content, ...(isError ? { isError } : {}) });
     if (BG_NAMES.has(tu.name)) {
       if (dryRun && (tu.name === "bash_background" || tu.name === "task_kill")) return res("Dry run: background process mutation skipped.");
@@ -2570,6 +2650,10 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, stageInitialRun?
     const { input, risk, mode: callMode } = gated.call;
     const stepCause = gated.call.cause ?? cause;
     const denial = gated.kind === "denied" ? gated.reason : undefined;
+    if (board && !denial && !dryRun) {
+      const held = await boardHold(risk, action ? stepTitle(action, action.id, input) : tu.name);
+      if (held) return { type: "tool_result", toolUseId: tu.id, content: held, isError: true };
+    }
     if (virtual) {
       if (denial) {
         const step: Step = { id: newId("step"), kind: "tool", action: gated.call.action, toolUseId: tu.id, title: tu.name, status: "denied", cause: stepCause, error: denial, startedAt: now(), endedAt: now() };
@@ -3150,6 +3234,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, stageInitialRun?
         restoredTurn = undefined;
       } else {
       await applySteers();
+      await applyBoard();
       const bgNotices = await pollBg(p, run).catch(() => []);
       if (bgNotices.length) { conv.history.push({ role: "user", content: tagMessage(bgNotices.join("\n"), runRoom) }); await saveRun(); }
 
@@ -3404,6 +3489,20 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, stageInitialRun?
           await deliverChildNotices();
           if (signal?.aborted) return await finish("stopped", "stopped");
           continue;
+        }
+        // The finish rule: edits on the board are answered before the run ends.
+        if (board?.on) {
+          await board.boundary();
+          const unanswered = board.finishCheck();
+          if (unanswered) {
+            appendUser(conv.history, tagMessage(unanswered, runRoom));
+            textSeg = undefined;
+            thinkSeg = undefined;
+            await saveRun();
+            await saveConv();
+            await execution?.boundary();
+            continue;
+          }
         }
         // A reply the provider cut short or declined is not a finished answer, so the run does not end as "done".
         const unfinished = unfinishedReply(turn.stopReason);

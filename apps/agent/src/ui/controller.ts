@@ -51,6 +51,9 @@ import { MAX_CUSTOMS_NOTE, type CustomsStop, cleanCustomsNote, cleanStop, crossi
 import { copyText } from "./copy";
 import type { MemoryContext, MemoryType, SaveResult, ScopeKind } from "../core/memory/types";
 import { readSettings } from "../core/settings";
+import { liveBoardOptions, requestBoard } from "../core/liveboard";
+import { boardStatus } from "../core/liveboard/view";
+import { boardPane, CANVAS_APP, CONTINUE_TEXT, hasChoice, runLive, type BoardChoice } from "./boardModel";
 import { nightCrewOn } from "../core/nightcrew";
 import { parseSlash, skillAttachment } from "../core/skills";
 import { matchesRunSkillRead } from "../core/skillUse";
@@ -162,7 +165,7 @@ export type GoalModelReview = {
   chatId: string; goalId: string; revision?: string; scope: string; navigation: number;
   from: string; to: string; fromLabel: string; toLabel: string; limits: string;
 };
-type SendOptions = { literal?: boolean; how?: FollowUp; attachments?: ContextAttachment[]; fromDraft?: boolean; contextReview?: ContextReview };
+type SendOptions = { literal?: boolean; how?: FollowUp; attachments?: ContextAttachment[]; fromDraft?: boolean; contextReview?: ContextReview; /** Live board (labs): board choices for this message's run; absent, the composer's are used. */ board?: BoardChoice };
 const sameSettings = (c: Conversation, edits: BotSettings) => (Object.keys(edits) as (keyof BotSettings)[]).every((k) => JSON.stringify(c[k] ?? null) === JSON.stringify(edits[k] ?? null));
 
 /** The name of the app's own host event (`app.event`) by which a pane tells the others a run started, ended or was steered. */
@@ -490,6 +493,8 @@ export class Controller {
     const chosenModel = conv?.bot && conv.botModel ? conv.botModel : this.state.model;
     const pm = parseModelKey(chosenModel);
     const cfg = readSettings(this.mini.settings);
+    // Labs (Live board): with the switch on, each run is told the setting (Automatic, Always, Only when I ask); off adds nothing.
+    const liveBoard = liveBoardOptions(cfg);
     const mode = conv?.bot && conv.botMode ? stricterMode(this.state.mode, conv.botMode) : this.state.mode;
     // The chat's rules, pins and plan come from the open copy; a run in another chat reads its own from storage.
     const full = this.state.conv && (!conversationId || this.state.conv.id === conversationId) ? this.state.conv : undefined;
@@ -504,6 +509,7 @@ export class Controller {
       labsGenUi: cfg.labsGenUi,
       // Labs (Wake me later): a bot's run here may set its next one; the host takes the change at once
       ...(cfg.labsWakeLater ? { labsWakeLater: true, onBotWakesChanged: async () => { await registerBotSchedules(this.mini); } } : {}),
+      ...(liveBoard ? { liveBoard } : {}),
       fanoutConcurrency: cfg.fanoutConcurrency,
       maxSteps: this.maxSteps(),
       thinking: this.state.thinking,
@@ -2590,7 +2596,11 @@ export class Controller {
     // (Its id is its attempt's, so the session's queue and steering messages name the record that keeps each.)
     // An `@bot` chip hands this message to that bot (with its instructions and limits).
     const target = attachments.find((a) => a.kind === "bot" && a.refId && a.refId !== convId)?.refId;
-    const sent = sess.send(t, attachments, journalId ? "queue" : opts.how, { id: journalId ?? attempt?.id, ...(target ? { targetBotId: target } : {}), ...(opts.contextReview ? { contextReview: opts.contextReview } : {}), snapshotInteractionMode: sendMode }, admit);
+    // Labs (Live board): what the person chose for this run (draw it, which board, the task it continues from).
+    const board = this.boardOptions(opts.board ?? this.state.boardChoice);
+    const sent = sess.send(t, attachments, journalId ? "queue" : opts.how, { id: journalId ?? attempt?.id, ...(target ? { targetBotId: target } : {}), ...(opts.contextReview ? { contextReview: opts.contextReview } : {}), ...(board ? { liveBoard: board } : {}), snapshotInteractionMode: sendMode }, admit);
+    // The composer's board choice was for this message; the next one starts from the setting again.
+    if (board && !opts.board && this.state.boardChoice) this.set({ boardChoice: undefined });
     // Where this went: a new chat's session may have been given its chat while a skill was read (`bind` moved its draft,
     // chips and draft version there), so it is that chat's now and is not a waiting new chat again.
     const to = convId ?? this.chatOf(sess);
@@ -3926,6 +3936,81 @@ export class Controller {
   /** "Don't remember" for one chat: nothing in it is recalled or saved. */
   async setMemoryOff(id: string, off: boolean) {
     await this.patchConv(id, { memoryOff: off });
+  }
+
+  // ---- Labs: Live board (core/liveboard/, ui/boardModel.ts, ui/BoardStrip.tsx) ----
+
+  /** The run options for a person's board choice, or none: the lab is off, or nothing was chosen (the setting decides). */
+  private boardOptions(choice: BoardChoice | undefined) {
+    if (!hasChoice(choice)) return undefined;
+    return liveBoardOptions(readSettings(this.mini.settings), {
+      ...(choice.draw ? { draw: true } : {}),
+      ...(choice.board ? { board: choice.board } : {}),
+      ...(choice.continueFrom ? { continueFrom: choice.continueFrom } : {}),
+    });
+  }
+
+  /** The composer's "Draw this on a board" and the board picker: kept for the next message, then cleared. */
+  setBoardChoice(patch: BoardChoice) {
+    const next: BoardChoice = { ...this.state.boardChoice, ...patch };
+    if (!next.draw) delete next.draw;
+    if (!next.board?.ws) delete next.board;
+    this.set({ boardChoice: hasChoice(next) ? next : undefined });
+  }
+
+  /** "Draw this on a board" (`draw`) or "Close board" (`close`) for a task that is going: taken at its next step. */
+  async askBoard(runId: string, cmd: "draw" | "close"): Promise<boolean> {
+    const run = this.state.runs[runId] ?? (await this.loadRun(runId));
+    if (!run || !runLive(run)) { this.note(cmd === "draw" ? "That task has ended, so it cannot start a board." : "That task has ended; its board is no longer drawn."); return false; }
+    const board = cmd === "draw" ? this.state.boardChoice?.board : undefined;
+    try {
+      await requestBoard(this.platform.store, runId, { cmd, at: Date.now(), ...(board ? { board } : {}) });
+    } catch (e) {
+      this.note(`${cmd === "draw" ? "The board could not be started" : "The board could not be closed"}: ${errMessage(e)}`);
+      return false;
+    }
+    // Asking to draw again lets the pane open once more for this task.
+    if (cmd === "draw") this.boardShown.delete(runId);
+    return true;
+  }
+
+  /** "Continue from this board": a follow-up task that reads the earlier one's frame as it stands and links back to it. */
+  async continueFromBoard(runId: string, text = ""): Promise<boolean> {
+    const run = this.state.runs[runId] ?? (await this.loadRun(runId));
+    if (!run || !boardStatus(run)?.frame) { this.note("That task left nothing on a board to continue from."); return false; }
+    if (this.state.conv?.id !== run.conversationId) await this.open(run.conversationId);
+    const why = this.turnBlocked(run.conversationId);
+    if (why) { this.set({ error: why }); return false; }
+    const board = boardStatus(run)?.board;
+    return (await this.send(text.trim() || CONTINUE_TEXT, { literal: true, attachments: [], how: "queue", board: { continueFrom: runId, draw: true, ...(board ? { board } : {}) } })) === true;
+  }
+
+  /** The tasks whose board pane this view already opened: once each, so closing the pane does not bring it back. */
+  private readonly boardShown = new Set<string>();
+
+  /**
+   * Open the task's board in a pane beside the chat. `auto`: the view's own opening when a board starts, done once for
+   * each task. Returns false when nothing was opened (already opened once, no board, or Canvas is not there); the shell
+   * decides whether the pane really opens and does not answer, so true means it was asked.
+   */
+  openBoard(runId: string, auto = false): boolean {
+    const b = boardStatus(this.state.runs[runId]);
+    if (!b || (auto && (!b.on || b.closed || !b.frame || this.boardShown.has(runId)))) return false;
+    if (auto) this.boardShown.add(runId);
+    // Canvas answering "unavailable" also means its pane is closed, which opening it mends (spec 10.2); only a Canvas
+    // that offers no actions at all is taken as not installed.
+    const absent = this.state.actions.length > 0 && !this.state.actions.some((a) => a.appId === CANVAS_APP);
+    if (absent) {
+      if (!auto) this.note("The board cannot be opened: Canvas is not installed.");
+      return false;
+    }
+    try {
+      this.mini.ui.openView(boardPane(b.link, b.board) as never);
+      return true;
+    } catch {
+      if (!auto) this.note("The board can only be opened inside Mini.");
+      return false; // outside the shell
+    }
   }
 
   /**
