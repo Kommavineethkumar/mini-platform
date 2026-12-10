@@ -13,6 +13,7 @@
 # and, if PowerShell 7 is installed (or MINI_PWSH points at it), tools/test-install.ps1 for install.ps1.
 # shellcheck disable=SC2015 # `cond && ok || bad`: ok and bad never fail, so this is an if/else
 # shellcheck disable=SC2086 # $extra_env is a list of NAME=value words on purpose
+# shellcheck disable=SC2016 # single quotes hold $ and ` on purpose: fake scripts, and paths with those characters
 set -u
 
 here=$(cd "$(dirname "$0")" && pwd)
@@ -86,6 +87,11 @@ make_release "$rel2" 1.2.4
 rel_unlaunchable=$work/rel-unlaunchable; rel_wrong_version=$work/rel-wrong-version
 make_release "$rel_unlaunchable" 1.2.5 '#!/nonexistent-mini-runtime'
 make_release "$rel_wrong_version" 1.2.6 $'#!/bin/sh\necho "mini 1.2.1"'
+# a mini that writes down what it was started with (one line for the count, then one per argument)
+rel_links=$work/rel-links
+make_release "$rel_links" 1.2.7 '#!/bin/sh
+[ "${1:-}" = --version ] && { echo "mini 1.2.7"; exit 0; }
+printf "%s\n" "$#" "$@" > "$MINI_TEST_LINK_LOG"'
 
 # run_install: sets $out and $rc. Uses $home as HOME and MINI_RELEASE_BASE=$base unless the caller set others.
 run_install() {
@@ -260,8 +266,46 @@ STUB
   run_install --prefix "$work/pfx with space"
   check "--prefix with a space installs there" test -x "$work/pfx with space/bin/mini"
   check "space in the path is quoted in the desktop entry" grep -q "^Exec=\"$work/pfx with space/bin/mini\" %u\$" "$work/pfx with space/share/applications/mini.desktop"
+  # TryExec is a plain path. In quotes it names a file that does not exist, and the launcher drops the whole entry:
+  # no menu item and no handler for mini:// links (seen with gio 2.88 on Ubuntu 26.04).
+  check "space in the path is not quoted in TryExec" grep -qxF "TryExec=$work/pfx with space/bin/mini" "$work/pfx with space/share/applications/mini.desktop"
   run_install --prefix "$work/pfx with space" --uninstall
   check "--prefix uninstall" test ! -e "$work/pfx with space/bin/mini"
+
+  # every character the Desktop Entry Specification treats specially, in one folder name
+  local odd="$work/o'brien \"q\" \$x \\y \`z 50%"
+  run_install --prefix "$odd"
+  [ $rc -eq 0 ] && ok "a prefix full of special characters installs" || bad "a prefix full of special characters installs" "$out"
+  check "Exec quotes and escapes the path" grep -qxF "Exec=\"$work/o'brien "'\\"q\\" \\$x \\\\y \\`z 50%%/bin/mini" %u' "$odd/share/applications/mini.desktop"
+  check "TryExec only doubles the backslash" grep -qxF "TryExec=$work/o'brien \"q\" \$x "'\\y `z 50%/bin/mini' "$odd/share/applications/mini.desktop"
+  check "a % in the path is warned about" grep -q 'has a % in it' <<<"$out"
+  run_install --prefix "$odd" --uninstall
+
+  links_open_for_real
+}
+
+# A mini:// link opened the way another program opens one, on a real Linux with GLib's `gio`: the installed entry must
+# be found as the handler and must start the installed mini with the link as its one argument, untouched.
+links_open_for_real() {
+  if [ "$(/usr/bin/uname -s 2>/dev/null || uname -s)" != Linux ] || ! command -v gio >/dev/null 2>&1 ||
+     ! command -v update-desktop-database >/dev/null 2>&1; then
+    echo "  skip  opening a mini:// link for real (needs Linux with gio and update-desktop-database)"; return
+  fi
+  local link='mini://open?app=dev.mini.canvas&view=main&go=me:1,me:2' name pfx log tries
+  base=$rel_links
+  for name in plain 'with space' "o'brien" 'q"uote' 'dollar$sign' 'back\slash' 'tick`mark' 'semi;colon&amp'; do
+    pfx="$work/links-$shell/$name"; log="$work/link.log"; rm -f "$log"
+    run_install --prefix "$pfx"
+    if command -v desktop-file-validate >/dev/null 2>&1; then
+      check "link [$name]: the desktop entry is valid" desktop-file-validate "$pfx/share/applications/mini.desktop"
+    fi
+    env -i PATH="$PATH" HOME="$home" XDG_DATA_HOME="$pfx/share" MINI_TEST_LINK_LOG="$log" gio open "$link" >/dev/null 2>&1
+    tries=0
+    while [ ! -s "$log" ] && [ $tries -lt 50 ]; do sleep 0.1; tries=$((tries + 1)); done
+    [ "$(cat "$log" 2>/dev/null)" = "1"$'\n'"$link" ] && ok "link [$name]: gio open starts mini with the link" ||
+      bad "link [$name]: gio open starts mini with the link" "$(grep -E '^(Exec|TryExec)=' "$pfx/share/applications/mini.desktop"; cat "$log" 2>&1)"
+    run_install --prefix "$pfx" --uninstall
+  done
 }
 
 # ------------------------------------------------------------------ macOS
