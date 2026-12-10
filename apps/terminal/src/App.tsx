@@ -258,14 +258,15 @@ export function App() {
 
   const newLive = useCallback((scheme?: SchemeId, cwd?: string): LiveSession =>
     new LiveSession(screen.current!, { dark: mini.theme === "dark", settings: settingsRef.current, os: OS, hooks: hooks(), ...(scheme ? { scheme } : {}), ...(cwd ? { cwd } : {}) }), [hooks]);
-  const link = (id: string) => new PtyLink(mini.wsUrl(`/api/v1/ws/pty/${encodeURIComponent(id)}`));
+  /** A socket to a host session. `after` is the stream position this view's screen has reached, so the host sends only what followed. */
+  const link = (id: string, after?: number | null) => new PtyLink(mini.wsUrl(`/api/v1/ws/pty/${encodeURIComponent(id)}`, after != null ? { after } : undefined));
   /** Sessions this view closed. The host forgets them, but a list fetched before the close can still name one: never bring it back. */
   const closedIds = useRef(new Set<string>());
   /** The newest `refresh` asked, and the newest whose answer was applied. */
   const refreshAsked = useRef(0);
   const refreshApplied = useRef(0);
   /** A lost socket is reopened to the same id; the host's session list tells "gone" from "host unreachable". */
-  const recover = (id: string) => ({ open: () => link(id), exists: async () => (await mini.pty.list()).some((p) => String(p.id) === id) });
+  const recover = (id: string) => ({ open: () => link(id, live.current.get(id)?.resumeAt), exists: async () => (await mini.pty.list()).some((p) => String(p.id) === id) });
 
   /** Attach (or reattach) to a host session: the host replays its scrollback on connect. */
   const attach = useCallback((id: string) => {
