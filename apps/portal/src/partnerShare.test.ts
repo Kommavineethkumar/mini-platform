@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
-import { ShareWithPartner } from "./sections/PartnerReview";
+import { OpenPartnerShare, ShareWithPartner } from "./sections/PartnerReview";
 import { describe, expect, it, vi } from "vitest";
 import { deliveryLabel, findReference, normList, normOpened, normPreview, normRecord, openErrorText } from "./partnerShare";
 
@@ -60,6 +60,7 @@ describe("words", () => {
 
 const shareFixture = vi.hoisted(() => ({
   confirm: vi.fn(),
+  open: vi.fn(),
   create: vi.fn(async () => ({})),
   preview: vi.fn(async (_org: string, input: { recipient: string }) => ({
     recipient: { address: input.recipient, portal: "partner.test" }, allowed: true, blockers: [],
@@ -69,7 +70,7 @@ const shareFixture = vi.hoisted(() => ({
   })),
 }));
 vi.mock("./session", () => ({ useSession: () => ({ account: "account", org: { id: "org" } }) }));
-vi.mock("./portal", async original => ({ ...(await original<object>()), getAccount: () => "account", previewPartnerShare: shareFixture.preview, createPartnerShare: shareFixture.create }));
+vi.mock("./portal", async original => ({ ...(await original<object>()), getAccount: () => "account", previewPartnerShare: shareFixture.preview, createPartnerShare: shareFixture.create, openPartnerShare: shareFixture.open }));
 vi.mock("./kitx", async original => ({ ...(await original<object>()), confirmDialog: shareFixture.confirm, toast: vi.fn() }));
 
 it.each(["edit", "cancel", "confirm"] as const)("checks the exact partner share review after %s", async (action) => {
@@ -110,6 +111,31 @@ it.each(["edit", "cancel", "confirm"] as const)("checks the exact partner share 
     }
   } finally {
     answer(false);
+    await act(() => render(null, root));
+    root.remove();
+  }
+});
+
+it("keeps a delayed partner snapshot out of the newly selected share", async () => {
+  const old = "mini-share:partner.test/psh_old";
+  const next = "mini-share:partner.test/psh_next";
+  const opened = (title: string) => normOpened({ share: { title, id: title, origin: "partner.test", kind: "note", content: "fixture", readOnly: true } });
+  let finish!: (value: ReturnType<typeof opened>) => void;
+  const pending = new Promise<ReturnType<typeof opened>>(resolve => { finish = resolve; });
+  shareFixture.open.mockReset().mockImplementation((reference: string) => reference === old ? pending : Promise.resolve(opened("New snapshot")));
+  const root = document.body.appendChild(document.createElement("div"));
+  const show = (initial: string) => act(() => render(h(OpenPartnerShare, { initial, Body: () => null }), root));
+  try {
+    await show(old);
+    await vi.waitFor(() => expect(shareFixture.open).toHaveBeenCalledWith(old));
+    await show(next);
+    await vi.waitFor(() => expect(root.textContent).toContain("New snapshot"));
+    await act(async () => { finish(opened("Old snapshot")); await pending; });
+    expect(root.textContent).toContain("New snapshot");
+    expect(root.textContent).not.toContain("Old snapshot");
+    expect(shareFixture.open.mock.calls).toEqual([[old], [next]]);
+  } finally {
+    finish(opened("Old snapshot"));
     await act(() => render(null, root));
     root.remove();
   }

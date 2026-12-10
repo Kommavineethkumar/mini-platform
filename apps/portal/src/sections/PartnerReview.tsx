@@ -2,7 +2,7 @@
 // preview of who receives a project snapshot and exactly what leaves, the sharing record and revoke; on the
 // recipient's portal, opening a reference read-only. The origin checks every open; nothing is kept here.
 import type { ComponentChildren } from "preact";
-import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
+import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Button, Dialog, Field, KV, Pill, Section, TextArea, Toggle, ago } from "@mini/kit";
 import * as api from "../portal";
 import { Async, EmptyState, ErrorState, Note, confirmDialog, run, toast, useBusy, useResource } from "../kitx";
@@ -188,22 +188,52 @@ export function OpenPartnerShare({ initial, Body }: { initial?: string; Body: Bo
   const [ref, setRef] = useState(initial ?? "");
   const [opened, setOpened] = useState<OpenedShare | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [busy, wrap] = useBusy();
-  const open = (raw: string) => wrap(async () => {
-    const reference = findReference(raw) ?? raw.trim();
+  const [busy, setBusy] = useState(false);
+  const currentRef = useRef(ref);
+  const attempt = useRef(0);
+  const pending = useRef(false);
+  useLayoutEffect(() => () => { attempt.current++; }, []);
+  const select = (raw: string) => {
+    attempt.current++;
+    pending.current = false;
+    currentRef.current = raw;
+    setRef(raw);
+    setBusy(false);
+    setOpened(null);
     setError(null);
-    try { setOpened(await api.openPartnerShare(reference)); }
-    catch (e) { setOpened(null); setError(openErrorText(shareCode(e), (e as Error).message)); }
-  });
+  };
+  const open = async () => {
+    const raw = currentRef.current;
+    const reference = findReference(raw) ?? raw.trim();
+    if (!reference || pending.current) return;
+    pending.current = true;
+    const id = ++attempt.current;
+    const account = api.getAccount();
+    const isCurrent = () => attempt.current === id && api.getAccount() === account;
+    setBusy(true);
+    setOpened(null);
+    setError(null);
+    try {
+      const result = await api.openPartnerShare(reference);
+      if (isCurrent()) setOpened(result);
+    } catch (e) {
+      if (isCurrent()) setError(openErrorText(shareCode(e), (e as Error).message));
+    } finally {
+      if (attempt.current === id) { pending.current = false; setBusy(false); }
+    }
+  };
   // A reference that arrived through the nav (the "Open" link in a message) opens straight away.
-  useEffect(() => { if (initial) { setRef(initial); void open(initial); } }, [initial]);
+  useLayoutEffect(() => {
+    select(initial ?? "");
+    if (initial) void open();
+  }, [initial]);
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-35)" }}>
       <Section title="Open a partner share" sub="Paste the reference from the message. The sender's portal checks it each time you open it.">
         <div style={{ display: "flex", gap: "var(--sp-2)", alignItems: "flex-end" }}>
-          <div style={{ flex: 1 }}><Field ariaLabel="Share reference" value={ref} onInput={setRef} mono placeholder="mini-share:portal.example.com/psh_…" /></div>
-          <Button kind="primary" disabled={busy || !ref.trim()} onClick={() => open(ref)}>{opened ? "Open again" : "Open"}</Button>
+          <div style={{ flex: 1 }}><Field ariaLabel="Share reference" value={ref} onInput={select} mono placeholder="mini-share:portal.example.com/psh_…" /></div>
+          <Button kind="primary" disabled={busy || !ref.trim()} onClick={open}>{opened ? "Open again" : "Open"}</Button>
         </div>
       </Section>
       {error && <ErrorState error={error} />}
