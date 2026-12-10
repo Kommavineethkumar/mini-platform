@@ -36,13 +36,16 @@ afterEach(() => {
 
 const edge = () => root.querySelector<HTMLElement>(".sb-edge");
 const sheet = () => root.querySelector<HTMLElement>(".sidebar.sheet");
-function hoverEdge() { act(() => { edge()!.dispatchEvent(new MouseEvent("mouseenter")); vi.advanceTimersByTime(PEEK_DELAY_MS); }); }
+function must<T>(x: T | null | undefined, what: string): T { if (x == null) throw new Error(`${what} is not on screen`); return x; }
+const edgeEl = () => must(edge(), "the edge");
+const sheetEl = () => must(sheet(), "the sheet");
+function hoverEdge() { act(() => { edgeEl().dispatchEvent(new MouseEvent("mouseenter")); vi.advanceTimersByTime(PEEK_DELAY_MS); }); }
 
 describe("edge reveal", () => {
   it("slides the hidden sidebar over the panes after a short rest, without a scrim and without taking focus", () => {
     expect(root.querySelector(".sidebar:not(.sheet)")).toBeNull();
-    expect(edge()!.getAttribute("aria-hidden")).toBe("true");
-    act(() => { edge()!.dispatchEvent(new MouseEvent("mouseenter")); vi.advanceTimersByTime(PEEK_DELAY_MS - 1); });
+    expect(edgeEl().getAttribute("aria-hidden")).toBe("true");
+    act(() => { edgeEl().dispatchEvent(new MouseEvent("mouseenter")); vi.advanceTimersByTime(PEEK_DELAY_MS - 1); });
     expect(sheet()).toBeNull();
     act(() => { vi.advanceTimersByTime(1); });
     expect(sheet()).not.toBeNull();
@@ -51,20 +54,20 @@ describe("edge reveal", () => {
     expect(document.activeElement).toBe(outside);
     // An overlay: the sidebar stays hidden, so the panes keep their room.
     expect(sidebarHidden.value).toBe(true);
-    expect(root.querySelector<HTMLElement>(".shell")!.style.getPropertyValue("--sbw")).toBe("0px");
+    expect(must(root.querySelector<HTMLElement>(".shell"), "the shell").style.getPropertyValue("--sbw")).toBe("0px");
   });
 
   it("does not reveal when the pointer passes by quickly", () => {
-    act(() => { edge()!.dispatchEvent(new MouseEvent("mouseenter")); vi.advanceTimersByTime(PEEK_DELAY_MS / 2); });
-    act(() => { edge()!.dispatchEvent(new MouseEvent("mouseleave", { relatedTarget: document.body })); vi.advanceTimersByTime(PEEK_DELAY_MS * 3); });
+    act(() => { edgeEl().dispatchEvent(new MouseEvent("mouseenter")); vi.advanceTimersByTime(PEEK_DELAY_MS / 2); });
+    act(() => { edgeEl().dispatchEvent(new MouseEvent("mouseleave", { relatedTarget: document.body })); vi.advanceTimersByTime(PEEK_DELAY_MS * 3); });
     expect(sheet()).toBeNull();
   });
 
   it("goes away when the pointer moves away", () => {
     hoverEdge();
-    act(() => { edge()?.dispatchEvent(new MouseEvent("mouseleave", { relatedTarget: sheet() })); sheet()!.dispatchEvent(new MouseEvent("mouseenter")); });
+    act(() => { edge()?.dispatchEvent(new MouseEvent("mouseleave", { relatedTarget: sheet() })); sheetEl().dispatchEvent(new MouseEvent("mouseenter")); });
     expect(sheet()).not.toBeNull();
-    act(() => { sheet()!.dispatchEvent(new MouseEvent("mouseleave", { relatedTarget: document.body })); });
+    act(() => { sheetEl().dispatchEvent(new MouseEvent("mouseleave", { relatedTarget: document.body })); });
     expect(sheet()).toBeNull();
     expect(sidebarPeeking.value).toBe(false);
   });
@@ -78,7 +81,7 @@ describe("edge reveal", () => {
 
   it("reveals at once on a press of the edge, keeping focus where it was", () => {
     const down = new MouseEvent("mousedown", { bubbles: true, cancelable: true, button: 0 });
-    act(() => { edge()!.dispatchEvent(down); });
+    act(() => { edgeEl().dispatchEvent(down); });
     expect(down.defaultPrevented).toBe(true);
     expect(sheet()).not.toBeNull();
     expect(document.activeElement).toBe(outside);
@@ -87,7 +90,7 @@ describe("edge reveal", () => {
   });
 
   it("ignores a right-button press", () => {
-    act(() => { edge()!.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true, button: 2 })); });
+    act(() => { edgeEl().dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true, button: 2 })); });
     expect(sheet()).toBeNull();
   });
 });
@@ -132,7 +135,7 @@ describe("when it is off", () => {
   }
 
   it("stops a reveal already on its way", () => {
-    act(() => { edge()!.dispatchEvent(new MouseEvent("mouseenter")); vi.advanceTimersByTime(PEEK_DELAY_MS / 2); });
+    act(() => { edgeEl().dispatchEvent(new MouseEvent("mouseenter")); vi.advanceTimersByTime(PEEK_DELAY_MS / 2); });
     act(() => { presenting.value = true; vi.advanceTimersByTime(PEEK_DELAY_MS * 2); });
     expect(sheet()).toBeNull();
   });
@@ -146,7 +149,7 @@ describe("when it is off", () => {
 
   it("does not peek from the rail while presenting", () => {
     act(() => { sidebarHidden.value = false; sidebarCollapsed.value = true; presenting.value = true; });
-    act(() => { root.querySelector<HTMLElement>(".sidebar.rail")!.dispatchEvent(new MouseEvent("mouseenter")); vi.advanceTimersByTime(PEEK_DELAY_MS * 2); });
+    act(() => { must(root.querySelector<HTMLElement>(".sidebar.rail"), "the rail").dispatchEvent(new MouseEvent("mouseenter")); vi.advanceTimersByTime(PEEK_DELAY_MS * 2); });
     expect(sheet()).toBeNull();
   });
 
@@ -163,20 +166,20 @@ describe("right to left", () => {
   it("reveals from the right edge and slides in from that side", () => {
     act(() => { document.documentElement.setAttribute("dir", "rtl"); sidebarHidden.value = false; });
     act(() => { sidebarHidden.value = true; });
-    expect(edge()!.getAttribute("data-edge")).toBe("right");
+    expect(edgeEl().getAttribute("data-edge")).toBe("right");
     hoverEdge();
-    expect(sheet()!.getAttribute("data-edge")).toBe("right");
+    expect(sheetEl().getAttribute("data-edge")).toBe("right");
   });
 
   it("uses the left edge otherwise", () => {
-    expect(edge()!.getAttribute("data-edge")).toBe("left");
+    expect(edgeEl().getAttribute("data-edge")).toBe("left");
     hoverEdge();
-    expect(sheet()!.getAttribute("data-edge")).toBe("left");
+    expect(sheetEl().getAttribute("data-edge")).toBe("left");
   });
 
   it("a sheet opened on purpose is not tagged as a peek", () => {
     act(() => peekSidebar());
-    expect(sheet()!.hasAttribute("data-edge")).toBe(false);
+    expect(sheetEl().hasAttribute("data-edge")).toBe(false);
   });
 });
 
