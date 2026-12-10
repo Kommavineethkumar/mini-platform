@@ -175,32 +175,37 @@ describe("the Agent's rows", () => {
     expect(isWorkingRow(chat("c1", { agent: true }))).toBe(true);
   });
   it("latches the chat when its run ends and the run row goes; the vanished run latches nothing", () => {
-    const going = [chat("c1", { agent: true }), run("r1", { agent: true, loading: true }, { parentId: "c1" })];
-    const done = [chat("c1", { agent: false })];
+    const working = run("r1", { agent: true, loading: true }, { parentId: "c1" });
+    const going = [chat("c1", { agent: true }), working];
+    const ended = chat("c1", { agent: false });
+    const done = [ended];
     const l = steps(going, done);
-    const c = keyOf(done[0]!);
+    const c = keyOf(ended);
     expect(l.unseen).toEqual({ [c]: T0 + MIN });
     // The run's "working" time stays until it ages out: nothing reads a key with no row.
-    expect(l.working).toEqual({ [keyOf(going[1]!)]: T0 });
+    expect(l.working).toEqual({ [keyOf(working)]: T0 });
     expect(map(done, l).get(c)?.cls).toBe("unseen");
   });
   it("puts the chat above a waiting run in needs, with the run's time, and does not latch it for its own unread", () => {
     const waitingRun = run("r1", { agent: true }, { parentId: "c1", lastActiveAt: T0 - MIN });
-    const list = [chat("c1", { agent: true, unread: true }, { lastActiveAt: T0 - 9 * MIN }), waitingRun, chat("c2", { agent: true })];
+    const above = chat("c1", { agent: true, unread: true }, { lastActiveAt: T0 - 9 * MIN });
+    const other = chat("c2", { agent: true });
+    const list = [above, waitingRun, other];
     const l = stepLedger(EMPTY_LEDGER, list, NONE, NONE, T0);
     expect(l.unseen).toEqual({});
-    expect(l.working).toEqual({ [keyOf(list[2]!)]: T0 });
+    expect(l.working).toEqual({ [keyOf(other)]: T0 });
     const m = map(list, l);
-    expect(m.get(keyOf(list[0]!))).toEqual({ cls: "needs", rank: 0, at: T0 - MIN });
+    expect(m.get(keyOf(above))).toEqual({ cls: "needs", rank: 0, at: T0 - MIN });
     expect(m.get(keyOf(waitingRun))).toEqual({ cls: "needs", rank: 0, at: T0 - MIN });
-    expect(m.get(keyOf(list[2]!))?.cls).toBe("working");
+    expect(m.get(keyOf(other))?.cls).toBe("working");
   });
   it("passes needs to the parent of a run an approval names, in the same app only", () => {
     const asking = run("r1", { agent: true, loading: true }, { parentId: "c1" });
     const sameIdElsewhere = e("dev.other", "c1", { kind: "chat" });
-    const list = [chat("c1", { agent: true }), asking, sameIdElsewhere];
+    const parent = chat("c1", { agent: true });
+    const list = [parent, asking, sameIdElsewhere];
     const m = map(list, EMPTY_LEDGER, requestRowKeys([request("r1")], list, T0));
-    expect(m.get(keyOf(list[0]!))?.cls).toBe("needs");
+    expect(m.get(keyOf(parent))?.cls).toBe("needs");
     expect(m.get(keyOf(sameIdElsewhere))).toBe(IDLE_ATTENTION);
   });
   it("gives every listed row a class, and a private parent none from its child", () => {
@@ -299,8 +304,9 @@ describe("withUnseen", () => {
     expect(withUnseen(list, ledger({ unseen: { [keyOf(already)]: T0 } }))).toBe(list);
   });
   it("never touches a redacted or private row", () => {
-    const list = [e(BROWSER, "t1", { redacted: true }), e(BROWSER, "t2", { private: true })];
-    expect(withUnseen(list, ledger({ unseen: { [keyOf(list[0]!)]: T0, [keyOf(list[1]!)]: T0 } }))).toBe(list);
+    const redacted = e(BROWSER, "t1", { redacted: true }), hidden = e(BROWSER, "t2", { private: true });
+    const list = [redacted, hidden];
+    expect(withUnseen(list, ledger({ unseen: { [keyOf(redacted)]: T0, [keyOf(hidden)]: T0 } }))).toBe(list);
   });
 });
 
