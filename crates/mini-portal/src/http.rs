@@ -981,7 +981,7 @@ pub fn router(state: PortalState) -> Router {
         .merge(project_access_request::routes())
         .merge(p32_document_review::routes())
         .merge(knowledge::routes())
-        .merge(webhook_inbox::routes())
+        .merge(webhook_inbox::routes(&state))
         .merge(crate::federation::share::api())
         .merge(crate::federation::partner_orders::api())
         .fallback(not_found);

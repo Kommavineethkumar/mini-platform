@@ -902,10 +902,12 @@ Delivery is at least once: a host that crashes between reading and acknowledging
 
 No authentication: the unguessable key in the path (32 random bytes, base64url, 43 characters) is the whole credential.
 
+Both routes are limited per client address before the key is looked up and before any body is read, so a caller over that limit gets the same `429 rate_limited` with `Retry-After` whether or not the key is anyone's. The client address is derived as for sign-in: the peer address of the connection, or the last `X-Forwarded-For` entry when `MINI_PORTAL_TRUST_PROXY=1`. Behind a reverse proxy set that variable, or every sender shares the proxy's one address and this limit; never set it on a portal that is reached directly, where the header is the caller's own. The limit is twice the per-inbox one, so a platform delivering to one inbox from one address meets the inbox's limit first, and one that delivers from many addresses hardly meets this one at all.
+
 | Route | |
 | --- | --- |
-| `POST /portal/v1/hooks/{key}` | One delivery. `200` with an empty body when stored, **and equally when the key is nobody's** (the body is then read and discarded). `413 too_large` (`detail: {code: "body_too_large", maxBytes}`) over 3 MiB; `408` when the body takes more than 15 s to arrive; `429 rate_limited` with `Retry-After` over the inbox's rate; `503` with `Retry-After: 60` and `error.code: "webhook_inbox_full"` when the inbox is full. Nothing is stored for any refusal. |
-| `GET /portal/v1/hooks/{key}?hub.mode=subscribe&hub.verify_token=…&hub.challenge=…` | The registration handshake of Meta-style platforms. Answers `200 text/plain` with the challenge (at most 256 bytes) when `hub.verify_token` is the inbox's verify token; anything else, an unknown key included, is the same `403 forbidden`. Attempts count against the inbox's rate. |
+| `POST /portal/v1/hooks/{key}` | One delivery. `200` with an empty body when stored, **and equally when the key is nobody's**. A body sent to a key that is nobody's is not kept, and past 64 KiB it is not read: the answer is given from `Content-Length` (`200`, or `413` over 3 MiB) without waiting for the body. The answer to any body over 64 KiB, stored or not, carries `Connection: close`. A body without `Content-Length` (chunked) is counted to its end in both cases. `413 too_large` (`detail: {code: "body_too_large", maxBytes}`) over 3 MiB; `408` when the body takes more than 15 s to arrive; `429 rate_limited` with `Retry-After` over the caller's or the inbox's rate; `503` with `Retry-After: 60` and `error.code: "webhook_inbox_full"` when the inbox is full. Nothing is stored for any refusal. |
+| `GET /portal/v1/hooks/{key}?hub.mode=subscribe&hub.verify_token=…&hub.challenge=…` | The registration handshake of Meta-style platforms. Answers `200 text/plain` with the challenge (at most 256 bytes) when `hub.verify_token` is the inbox's verify token; anything else, an unknown key included, is the same `403 forbidden`. Attempts count against the caller's rate and the inbox's. |
 
 ### Limits
 
@@ -917,6 +919,8 @@ No authentication: the unguessable key in the path (32 random bytes, base64url, 
 | Waiting bytes per inbox (bodies and kept headers) | 8 MiB |
 | Age of a waiting delivery | 7 days, then it is dropped (hidden at once, removed by the sweep) |
 | Rate per inbox, deliveries and handshakes together | a burst of 120, then 5 a second (`RateLimits::webhook_inbox`) |
+| Rate per client address, over every key, known or not | a burst of 240, then 10 a second (`RateLimits::webhook_caller`) |
+| Body answered on a kept-alive connection | 64 KiB; over it the connection closes after the answer |
 | Drain page | 50 by default, 100 at most, 4 MiB of bodies |
 | Long-poll wait | 25 s; 4 waiting requests per inbox |
 

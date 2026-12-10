@@ -54,6 +54,9 @@ pub const MIN_VERIFY_TOKEN_BYTES: usize = 16;
 pub const MAX_VERIFY_TOKEN_BYTES: usize = 256;
 /// A handshake challenge longer than this is not echoed.
 pub const MAX_CHALLENGE_BYTES: usize = 256;
+/// A body over this closes the connection once it is answered, whoever's the address is. Past it the portal does
+/// not read a body sent to an address that is nobody's, and an unread body cannot be followed by another request.
+pub const MAX_KEEP_ALIVE_BODY_BYTES: usize = 64 * 1024;
 /// What a sender is told to wait when the inbox is full.
 pub const FULL_RETRY_AFTER_SECS: u64 = 60;
 

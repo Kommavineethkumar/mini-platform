@@ -2,7 +2,8 @@
 //!
 //! `/me/webhook-inboxes*` is the owner's side and takes the portal's ordinary bearer token. `/hooks/{key}` is the
 //! public side: whoever knows the address may call it, nothing it is sent is trusted, and nothing it is sent is
-//! logged or repeated in an answer.
+//! logged or repeated in an answer. Its callers are limited twice: per client address before anything is looked up
+//! or read (`Class::WebhookCaller`, as the sign-in routes are), then per inbox once the key turned out to be one's.
 
 use super::{too_large_response, ApiError, ApiResult, Auth, JsonIn, PortalState, Q};
 use crate::ratelimit::Class;
@@ -10,6 +11,7 @@ use crate::service::webhook_inbox::{self as svc, Received};
 use axum::body::Body;
 use axum::extract::{DefaultBodyLimit, Path, RawQuery, State};
 use axum::http::{header, HeaderMap, HeaderValue, StatusCode};
+use axum::middleware;
 use axum::response::{IntoResponse, Response};
 use axum::routing::{delete, get, post};
 use axum::{Json, Router};
@@ -22,13 +24,16 @@ use std::time::Duration;
 /// How long a sender has to finish sending a body.
 const BODY_TIMEOUT: Duration = Duration::from_secs(15);
 
-pub(super) fn routes() -> Router<PortalState> {
+pub(super) fn routes(state: &PortalState) -> Router<PortalState> {
+    // Before the handler, so before the key is looked up and before a byte of body is read: what a throttled caller
+    // is told cannot depend on whether the key is anyone's.
+    let per_caller = middleware::from_fn_with_state((state.clone(), Class::WebhookCaller), super::rate_limit);
     Router::new()
         .route("/me/webhook-inboxes", get(list).post(create).layer(DefaultBodyLimit::max(4096)))
         .route("/me/webhook-inboxes/{id}", delete(remove))
         .route("/me/webhook-inboxes/{id}/deliveries", get(deliveries))
         .route("/me/webhook-inboxes/{id}/ack", post(ack).layer(DefaultBodyLimit::max(1024)))
-        .route("/hooks/{key}", get(verify).post(receive))
+        .route("/hooks/{key}", get(verify).post(receive).route_layer(per_caller))
 }
 
 // ---------------------------------------------------------------- the owner's side
@@ -109,9 +114,45 @@ fn full() -> Response {
     res
 }
 
-/// The body, up to [`svc::MAX_BODY_BYTES`], or the refusal to send. With `keep` off it is counted and discarded, so
-/// an address that is nobody's is refused an oversized body exactly as a real one is.
-async fn read_body(body: Body, keep: bool) -> Result<Vec<u8>, Box<Response>> {
+/// The answer ends the connection. Sent after every body over [`svc::MAX_KEEP_ALIVE_BODY_BYTES`], read or not, so
+/// that the header says nothing about whose the address is.
+fn closing(mut res: Response) -> Response {
+    res.headers_mut().insert(header::CONNECTION, HeaderValue::from_static("close"));
+    res
+}
+
+fn body_too_large() -> Response {
+    let message = format!("A webhook body can be at most {} bytes.", svc::MAX_BODY_BYTES);
+    closing(too_large_response(message, Some(json!({"code": "body_too_large", "maxBytes": svc::MAX_BODY_BYTES}))))
+}
+
+/// The answer to a delivery whose key is nobody's: what a stored delivery of that size gets, for as little of the
+/// body as that takes.
+///
+/// A body that announces its length is answered from the announcement. Up to [`svc::MAX_KEEP_ALIVE_BODY_BYTES`] it
+/// is read and discarded, because the next request on the connection starts where it ends. Past that nothing is
+/// read at all and the connection is closed, which is the only correct thing to do with an unread body; a real
+/// inbox closes it after a body of that size too. A body with no announced length (chunked) is still counted to its
+/// end, bounded by [`svc::MAX_BODY_BYTES`] and [`BODY_TIMEOUT`]: only its end tells `200` from `413`, and
+/// answering early would tell an address from a guess by the status.
+///
+/// What still differs is time, and what follows from it: no row is written, the answer to a large body does not
+/// wait for the body, and so a sender that announces a large body and never finishes it is not told `408`.
+async fn nobodys(declared: Option<u64>, body: Body) -> Response {
+    match declared {
+        Some(n) if n > svc::MAX_BODY_BYTES as u64 => body_too_large(),
+        Some(n) if n > svc::MAX_KEEP_ALIVE_BODY_BYTES as u64 => closing(accepted()),
+        _ => match read_body(body, false).await {
+            Ok((_, seen)) if seen > svc::MAX_KEEP_ALIVE_BODY_BYTES => closing(accepted()),
+            Ok(_) => accepted(),
+            Err(refused) => *refused,
+        },
+    }
+}
+
+/// The body, up to [`svc::MAX_BODY_BYTES`], and its length; or the refusal to send. With `keep` off it is counted
+/// and discarded.
+async fn read_body(body: Body, keep: bool) -> Result<(Vec<u8>, usize), Box<Response>> {
     let read = async {
         let mut stream = body.into_data_stream();
         let (mut out, mut seen) = (Vec::new(), 0usize);
@@ -119,14 +160,13 @@ async fn read_body(body: Body, keep: bool) -> Result<Vec<u8>, Box<Response>> {
             let chunk = chunk.map_err(|_| Box::new(ApiError(MiniError::invalid("The request body could not be read.")).into_response()))?;
             seen += chunk.len();
             if seen > svc::MAX_BODY_BYTES {
-                let message = format!("A webhook body can be at most {} bytes.", svc::MAX_BODY_BYTES);
-                return Err(too_large_response(message, Some(json!({"code": "body_too_large", "maxBytes": svc::MAX_BODY_BYTES}))).into());
+                return Err(body_too_large().into());
             }
             if keep {
                 out.extend_from_slice(&chunk);
             }
         }
-        Ok(out)
+        Ok((out, seen))
     };
     match tokio::time::timeout(BODY_TIMEOUT, read).await {
         Ok(r) => r,
@@ -141,23 +181,21 @@ async fn receive(State(s): State<PortalState>, Path(key): Path<String>, headers:
         Err(e) => return ApiError(e).into_response(),
     };
     let Some(inbox) = found else {
-        return match read_body(body, false).await {
-            Ok(_) => accepted(),
-            Err(refused) => *refused,
-        };
+        let declared = headers.get(header::CONTENT_LENGTH).and_then(|v| v.to_str().ok()).and_then(|v| v.parse::<u64>().ok());
+        return nobodys(declared, body).await;
     };
     // Before the body is read: a flood costs a lookup each, not a buffer each.
     if let Err(limited) = s.inner.limiter.check(Class::WebhookInbox, &inbox.id) {
         return limited.into_response();
     }
-    let bytes = match read_body(body, true).await {
-        Ok(bytes) => bytes,
+    let (bytes, seen) = match read_body(body, true).await {
+        Ok(read) => read,
         Err(refused) => return *refused,
     };
     let kept = svc::stored_headers(|name| headers.get(name).and_then(|v| v.to_str().ok()));
     let hub = &s.inner.webhook_inbox;
     let (id, limits) = (inbox.id.clone(), hub.limits());
-    match s.store.write(move |tx| svc::receive(tx, &id, &kept, &bytes, &limits, now_ms())).await {
+    let answer = match s.store.write(move |tx| svc::receive(tx, &id, &kept, &bytes, &limits, now_ms())).await {
         Ok(Received::Stored(_)) => {
             hub.wake(&inbox.id);
             accepted()
@@ -166,6 +204,12 @@ async fn receive(State(s): State<PortalState>, Path(key): Path<String>, headers:
         Ok(Received::Gone) => accepted(),
         Ok(Received::Full) => full(),
         Err(e) => ApiError(e).into_response(),
+    };
+    // As `nobodys` does for a body it left unread.
+    if seen > svc::MAX_KEEP_ALIVE_BODY_BYTES {
+        closing(answer)
+    } else {
+        answer
     }
 }
 

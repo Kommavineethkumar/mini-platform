@@ -8,7 +8,7 @@ mod common;
 use base64::Engine;
 use common::*;
 use mini_portal::ratelimit::{Bucket, RateLimits};
-use mini_portal::service::webhook_inbox::{Limits, MAX_AGE_MS, MAX_BODY_BYTES, MAX_INBOXES_PER_ACCOUNT, STORED_HEADERS};
+use mini_portal::service::webhook_inbox::{Limits, MAX_AGE_MS, MAX_BODY_BYTES, MAX_INBOXES_PER_ACCOUNT, MAX_KEEP_ALIVE_BODY_BYTES, STORED_HEADERS};
 use serde_json::{json, Value};
 use std::time::{Duration, Instant};
 
@@ -355,8 +355,10 @@ fn an_oversized_body_is_refused_and_not_stored() {
     assert_eq!(hook_post(&p, &path, &over[..MAX_BODY_BYTES], &[]).status, 200);
     let got = drain(&p, &c.rahul, &id);
     assert_eq!((seqs(&got), got[0]["bodyBytes"].as_u64()), (vec![1], Some(MAX_BODY_BYTES as u64)));
-    // The same answer whether or not the address is anyone's.
-    assert_eq!(hook_post(&p, "/portal/v1/hooks/AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA", &over, &[]).status, 413);
+    // The same answer whether or not the address is anyone's. An address that is nobody's answers from the announced
+    // length and reads none of the body, so a client that insists on sending it all first finds the connection gone:
+    // this one announces it and listens.
+    assert_eq!(bare_post(&p, NOBODYS, over.len(), b"").status, 413);
 }
 
 #[test]
@@ -508,4 +510,158 @@ fn deliveries_survive_a_restart() {
     assert_eq!(hook_get(&p, &format!("{path}?hub.mode=subscribe&hub.verify_token={VERIFY}&hub.challenge=abc")).text(), "abc");
     assert_eq!(hook_post(&p, &path, b"after", &[]).status, 200);
     assert_eq!(seqs(&drain(&p, &token, &id)), vec![2, 3]);
+}
+
+// ---------------------------------------------------------------- the per-caller limit and the unread body
+
+const NOBODYS: &str = "/portal/v1/hooks/AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA";
+
+/// Everything a caller can see of an answer, less the date.
+#[derive(Debug, PartialEq)]
+struct Whole {
+    status: u16,
+    headers: Vec<(String, String)>,
+    body: Vec<u8>,
+}
+
+impl Whole {
+    fn header(&self, name: &str) -> Option<&str> {
+        self.headers.iter().find(|(k, _)| k == name).map(|(_, v)| v.as_str())
+    }
+}
+
+fn whole(res: Result<ureq::http::Response<ureq::Body>, ureq::Error>) -> Whole {
+    let res = res.expect("request");
+    let mut headers: Vec<(String, String)> =
+        res.headers().iter().filter(|(k, _)| k.as_str() != "date").map(|(k, v)| (k.as_str().to_lowercase(), v.to_str().unwrap().to_string())).collect();
+    headers.sort();
+    Whole { status: res.status().as_u16(), headers, body: res.into_body().with_config().limit(64 * 1024 * 1024).read_to_vec().unwrap() }
+}
+
+/// A delivery from the address `caller`, as the portal's own reverse proxy would report it.
+fn post_from(p: &TestPortal, caller: &str, path: &str, body: &[u8]) -> Whole {
+    whole(p.agent.post(&format!("{}{path}", origin(p))).header("x-forwarded-for", caller).send(body))
+}
+
+fn get_from(p: &TestPortal, caller: &str, path_and_query: &str) -> Whole {
+    whole(p.agent.get(&format!("{}{path_and_query}", origin(p))).header("x-forwarded-for", caller).call())
+}
+
+/// A `POST` over a bare socket that declares `declared` bytes of body and sends only `sent`, then reads until the
+/// portal closes the connection. Panics when no answer comes within five seconds.
+fn bare_post(p: &TestPortal, path: &str, declared: usize, sent: &[u8]) -> Whole {
+    use std::io::{Read, Write};
+    let origin = origin(p);
+    let addr = origin.trim_start_matches("http://");
+    let mut s = std::net::TcpStream::connect(addr).unwrap();
+    s.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+    write!(s, "POST {path} HTTP/1.1\r\nHost: {addr}\r\nContent-Length: {declared}\r\n\r\n").unwrap();
+    s.write_all(sent).unwrap();
+    let mut answer = Vec::new();
+    s.read_to_end(&mut answer).expect("an answer, then the end of the connection");
+    let split = answer.windows(4).position(|w| w == b"\r\n\r\n").expect("a response head");
+    let head = String::from_utf8_lossy(&answer[..split]).into_owned();
+    let mut lines = head.split("\r\n");
+    let status = lines.next().and_then(|l| l.split(' ').nth(1)).and_then(|s| s.parse().ok()).expect("a status line");
+    let mut headers: Vec<(String, String)> =
+        lines.filter_map(|l| l.split_once(':')).map(|(k, v)| (k.to_lowercase(), v.trim().to_string())).filter(|(k, _)| k != "date").collect();
+    headers.sort();
+    Whole { status, headers, body: answer[split + 4..].to_vec() }
+}
+
+fn caller_limits(burst: u32) -> RateLimits {
+    RateLimits { webhook_caller: Bucket::new(burst, Duration::from_secs(60)), trust_proxy: true, ..RateLimits::default() }
+}
+
+#[test]
+fn a_flood_from_one_caller_is_throttled_whatever_the_key() {
+    let p = start();
+    let c = crew(&p);
+    let (id, path) = inbox(&p, &c.rahul);
+    state(&p).set_rate_limits(caller_limits(5));
+    // Keys that are nobody's: nothing to count them against but the caller.
+    for i in 0..5 {
+        assert_eq!(post_from(&p, "198.51.100.1", NOBODYS, b"guess").status, 200, "request {i}");
+    }
+    let unknown = post_from(&p, "198.51.100.1", NOBODYS, b"one too many");
+    assert_eq!(unknown.status, 429, "{}", String::from_utf8_lossy(&unknown.body));
+    assert!(unknown.header("retry-after").and_then(|s| s.parse::<u64>().ok()).is_some_and(|s| s >= 1), "{:?}", unknown.headers);
+    // The same flood at a real inbox is cut off at the same request, long before the inbox's own 120.
+    for i in 0..5 {
+        assert_eq!(post_from(&p, "198.51.100.2", &path, b"real").status, 200, "request {i}");
+    }
+    let known = post_from(&p, "198.51.100.2", &path, b"one too many");
+    assert_eq!(known, unknown, "a throttled caller cannot tell an address from a guess");
+    assert!(!String::from_utf8_lossy(&known.body).contains("one too many"));
+    assert_eq!(seqs(&drain(&p, &c.rahul, &id)), vec![1, 2, 3, 4, 5]);
+    // Someone else is not held up by either.
+    assert_eq!(post_from(&p, "198.51.100.3", &path, b"real").status, 200);
+    assert_eq!(post_from(&p, "198.51.100.3", NOBODYS, b"guess").status, 200);
+}
+
+#[test]
+fn handshakes_and_deliveries_share_a_callers_budget() {
+    let p = start();
+    let c = crew(&p);
+    let (_, path) = inbox(&p, &c.rahul);
+    state(&p).set_rate_limits(caller_limits(4));
+    let handshake = format!("?hub.mode=subscribe&hub.verify_token={VERIFY}&hub.challenge=1");
+    assert_eq!(get_from(&p, "198.51.100.1", &format!("{path}{handshake}")).status, 200);
+    assert_eq!(get_from(&p, "198.51.100.1", &format!("{NOBODYS}{handshake}")).status, 403);
+    assert_eq!(post_from(&p, "198.51.100.1", &path, b"real").status, 200);
+    assert_eq!(post_from(&p, "198.51.100.1", NOBODYS, b"guess").status, 200);
+    let known = get_from(&p, "198.51.100.1", &format!("{path}{handshake}"));
+    let unknown = get_from(&p, "198.51.100.1", &format!("{NOBODYS}{handshake}"));
+    assert_eq!(known.status, 429);
+    assert!(known.header("retry-after").is_some(), "{:?}", known.headers);
+    assert_eq!(known, unknown);
+    assert_eq!(post_from(&p, "198.51.100.1", &path, b"real"), known, "a delivery is refused as a handshake is");
+    assert_eq!(get_from(&p, "198.51.100.2", &format!("{path}{handshake}")).status, 200);
+}
+
+/// Without a trusted proxy the caller is the peer address, and the header a caller sets itself buys nothing.
+#[test]
+fn a_caller_cannot_rename_itself_with_a_header() {
+    let p = start();
+    state(&p).set_rate_limits(RateLimits { trust_proxy: false, ..caller_limits(2) });
+    assert_eq!(post_from(&p, "198.51.100.1", NOBODYS, b"guess").status, 200);
+    assert_eq!(post_from(&p, "198.51.100.2", NOBODYS, b"guess").status, 200);
+    assert_eq!(post_from(&p, "198.51.100.3", NOBODYS, b"guess").status, 429);
+}
+
+#[test]
+fn a_large_body_to_an_unknown_key_is_answered_unread() {
+    let p = start();
+    let c = crew(&p);
+    let (id, path) = inbox(&p, &c.rahul);
+    let large = vec![b'a'; MAX_KEEP_ALIVE_BODY_BYTES + 1];
+    // Nothing of the megabyte it announced was sent, and the answer is already there.
+    let asked = Instant::now();
+    let unknown = bare_post(&p, NOBODYS, 1024 * 1024, b"");
+    assert!(asked.elapsed() < Duration::from_secs(3), "{:?}", asked.elapsed());
+    assert_eq!((unknown.status, unknown.body.len()), (200, 0));
+    // An unread body cannot be followed by a second request, so the connection ends; it ends as well after a real
+    // delivery of that size, and nothing else in the answer differs.
+    assert_eq!(unknown.header("connection"), Some("close"));
+    let known = bare_post(&p, &path, large.len(), &large);
+    assert_eq!(known, unknown);
+    assert_eq!(body_of(&drain(&p, &c.rahul, &id)[0]), large);
+    // Over the cap the refusal is the same too, and for an unknown key it needs none of the body.
+    let asked = Instant::now();
+    let unknown = bare_post(&p, NOBODYS, MAX_BODY_BYTES + 1, b"");
+    assert!(asked.elapsed() < Duration::from_secs(3), "{:?}", asked.elapsed());
+    let known = whole(p.agent.post(&format!("{}{path}", origin(&p))).send(&vec![b'a'; MAX_BODY_BYTES + 1][..]));
+    assert_eq!((unknown.status, unknown.header("connection")), (413, Some("close")));
+    assert_eq!(known, unknown);
+}
+
+#[test]
+fn an_ordinary_delivery_keeps_its_connection_whatever_the_key() {
+    let p = start();
+    let c = crew(&p);
+    let (_, path) = inbox(&p, &c.rahul);
+    let body = vec![b'a'; MAX_KEEP_ALIVE_BODY_BYTES];
+    let (known, unknown) = (post_from(&p, "198.51.100.1", &path, &body), post_from(&p, "198.51.100.1", NOBODYS, &body));
+    assert_eq!((known.status, known.header("connection")), (200, None));
+    assert_eq!(known, unknown);
 }
