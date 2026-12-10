@@ -2,7 +2,7 @@
 // preview of who receives a project snapshot and exactly what leaves, the sharing record and revoke; on the
 // recipient's portal, opening a reference read-only. The origin checks every open; nothing is kept here.
 import type { ComponentChildren } from "preact";
-import { useEffect, useState } from "preact/hooks";
+import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Button, Dialog, Field, KV, Pill, Section, TextArea, Toggle, ago } from "@mini/kit";
 import * as api from "../portal";
 import { Async, EmptyState, ErrorState, Note, confirmDialog, run, toast, useBusy, useResource } from "../kitx";
@@ -30,32 +30,65 @@ export function ShareWithPartner({ snap, onClose }: { snap: SnapshotMeta; onClos
   const [note, setNote] = useState("");
   const [preview, setPreview] = useState<{ for: string; p: SharePreview } | null>(null);
   const [busy, wrap] = useBusy();
-  const input = () => ({ snapshotId: snap.id, recipient: recipient.trim(), ...(note.trim() ? { note: note.trim() } : {}) });
-  const key = JSON.stringify(input());
+  const live = useRef(false);
+  const working = useRef(false);
+  const revision = useRef(0);
+  const confirmation = useRef<AbortController>();
+  const scope = JSON.stringify([s.account, s.org.id, snap.id]);
+  const latestScope = useRef(scope);
+  latestScope.current = scope;
+  useLayoutEffect(() => {
+    live.current = true;
+    return () => { live.current = false; confirmation.current?.abort(); };
+  }, [scope]);
+  const edit = () => { revision.current++; setPreview(null); confirmation.current?.abort(); };
+  const close = () => { live.current = false; confirmation.current?.abort(); onClose(); };
+  const request = { snapshotId: snap.id, recipient: recipient.trim(), ...(note.trim() ? { note: note.trim() } : {}) };
+  const key = JSON.stringify([scope, request]);
   const current = preview && preview.for === key ? preview.p : null;
+  const reviewedRevision = revision.current;
+  const isCurrent = () => live.current && latestScope.current === scope && revision.current === reviewedRevision && api.getAccount() === s.account;
+  const one = async (task: () => Promise<void>) => {
+    if (working.current || !isCurrent()) return;
+    working.current = true;
+    try { await wrap(task); }
+    finally { working.current = false; }
+  };
 
-  const look = () => wrap(async () => {
-    try { setPreview({ for: key, p: await api.previewPartnerShare(s.org.id, input()) }); }
-    catch (e) { setPreview(null); toast((e as Error).message, "error"); }
+  const look = () => one(async () => {
+    try {
+      const p = await api.previewPartnerShare(s.org.id, request);
+      if (isCurrent()) setPreview({ for: key, p });
+    } catch (e) {
+      if (isCurrent()) { setPreview(null); toast((e as Error).message, "error"); }
+    }
   });
-  const share = () => wrap(async () => {
+  const share = () => one(async () => {
     if (!current?.allowed) return;
-    const ok = await confirmDialog({ title: `Share with ${current.recipient.address}?`, body: current.cannotRecall, confirmLabel: "Share read-only" });
-    if (!ok) return;
-    if (await run({ done: "Shared. The reference is on its way." }, () => api.createPartnerShare(s.org.id, input()))) onClose();
+    const controller = new AbortController();
+    confirmation.current = controller;
+    try {
+      const ok = await confirmDialog({ title: `Share with ${current.recipient.address}?`, body: current.cannotRecall, confirmLabel: "Share read-only", signal: controller.signal });
+      if (!ok || controller.signal.aborted || !isCurrent()) return;
+      if (await run({ done: "Shared. The reference is on its way." }, () => api.createPartnerShare(s.org.id, request))) {
+        if (isCurrent()) close();
+      }
+    } finally {
+      if (confirmation.current === controller) confirmation.current = undefined;
+    }
   });
 
   return (
-    <Dialog title="Share with a partner" sub={`${snap.title} · read-only, one named person on another portal`} width={600} onClose={onClose}
+    <Dialog title="Share with a partner" sub={`${snap.title} · read-only, one named person on another portal`} width={600} onClose={close}
       footer={<>
-        <Button onClick={onClose}>Cancel</Button>
+        <Button onClick={close}>Cancel</Button>
         <span style={{ flex: 1 }} />
         <Button disabled={busy || !recipient.trim()} onClick={look}>Preview</Button>
         <Button kind="primary" disabled={busy || !current?.allowed} onClick={share}>Share</Button>
       </>}>
-      <Field label="Partner" value={recipient} onInput={setRecipient} mono placeholder="user:usr_…@partner.example.com"
+      <Field label="Partner" value={recipient} onInput={value => { edit(); setRecipient(value); }} mono placeholder="user:usr_…@partner.example.com"
         hint="Their address on their own portal. Only this person can open it, and only read-only." />
-      <TextArea label="Note" value={note} onInput={setNote} rows={2} maxLength={1000} placeholder="Optional, for example which section to look at" />
+      <TextArea label="Note" value={note} onInput={value => { edit(); setNote(value); }} rows={2} maxLength={1000} placeholder="Optional, for example which section to look at" />
       {!current ? <Note icon="eye">Preview first: you see the recipient and exactly what leaves before anything is sent.</Note> : <PreviewBody p={current} />}
     </Dialog>
   );
@@ -96,16 +129,62 @@ function PreviewBody({ p }: { p: SharePreview }) {
 // ---------------------------------------------------------------- origin: the sharing record
 
 export function PartnerShares() {
-  const s = useSession();
-  const res = useResource(() => api.partnerShares(s.org.id), [s.org.id]);
+  const { account, org } = useSession();
+  return <ScopedPartnerShares key={JSON.stringify([account, org.id])} account={account} orgId={org.id} />;
+}
+
+function ScopedPartnerShares({ account, orgId }: { account: string; orgId: string }) {
+  const res = useResource(() => api.partnerShares(orgId), [orgId]);
   const [busy, wrap] = useBusy();
+  const reviewing = useRef<AbortController>();
+  const live = useRef(false);
+  const latest = useRef(res.data);
+  latest.current = res.data;
+  useLayoutEffect(() => {
+    live.current = true;
+    return () => { live.current = false; reviewing.current?.abort(); };
+  }, []);
+  const current = () => live.current && api.getAccount() === account;
+  const stillListed = (row: ShareRecord, recall: string) => latest.current?.cannotRecall === recall &&
+    latest.current.shares.some(item => row.id === item.id && row.snapshotId === item.snapshotId &&
+      row.title === item.title && row.recipient === item.recipient && row.state === item.state && item.state !== "revoked");
   if (res.data === null) return <Note icon="info">This portal version does not run partner review yet. Ask your operator to update it.</Note>;
 
-  const pilot = (enabled: boolean) => wrap(() => run({ done: enabled ? "Partner review is on" : "Partner review is off; every share stops opening" }, () => api.setPartnerPilot(s.org.id, enabled), res.reload));
-  const revoke = (r: ShareRecord, recall: string) => wrap(async () => {
-    const ok = await confirmDialog({ title: `Stop ${r.recipient} opening “${r.title}”?`, body: recall, confirmLabel: "Revoke", danger: true });
-    if (ok) await run({ done: "Revoked. The next open is refused." }, () => api.revokePartnerShare(s.org.id, r.id), res.reload);
-  });
+  const pilot = async (enabled: boolean) => {
+    const matches = () => latest.current?.pilot.canEdit === true && latest.current.pilot.enabled !== enabled;
+    if (reviewing.current || !current() || !matches()) return;
+    const controller = new AbortController();
+    reviewing.current = controller;
+    try {
+      await wrap(async () => {
+        const ok = await confirmDialog({
+          title: enabled ? "Turn on partner review for this organisation?" : "Turn off partner review for this organisation?",
+          body: enabled ? "Eligible partner shares can be opened again, subject to the organisation’s policy." : "This stops every partner share from opening. The sharing records stay in place.",
+          confirmLabel: enabled ? "Turn on" : "Turn off",
+          danger: !enabled, signal: controller.signal,
+        });
+        if (!ok || controller.signal.aborted || !current() || !matches()) return;
+        await run({ done: enabled ? "Partner review is on" : "Partner review is off; every share stops opening" },
+          () => api.setPartnerPilot(orgId, enabled), () => { if (current()) return res.reload(); });
+      });
+    } finally {
+      if (reviewing.current === controller) reviewing.current = undefined;
+    }
+  };
+  const revoke = async (row: ShareRecord, recall: string) => {
+    if (reviewing.current || !current() || !stillListed(row, recall)) return;
+    const controller = new AbortController();
+    reviewing.current = controller;
+    try {
+      await wrap(async () => {
+        const ok = await confirmDialog({ title: `Stop ${row.recipient} opening “${row.title}”?`, body: recall, confirmLabel: "Revoke", danger: true, signal: controller.signal });
+        if (!ok || !current() || controller.signal.aborted || !stillListed(row, recall)) return;
+        await run({ done: "Revoked. The next open is refused." }, () => api.revokePartnerShare(orgId, row.id), () => { if (current()) return res.reload(); });
+      });
+    } finally {
+      if (reviewing.current === controller) reviewing.current = undefined;
+    }
+  };
 
   return (
     <Async res={res}>
@@ -155,22 +234,52 @@ export function OpenPartnerShare({ initial, Body }: { initial?: string; Body: Bo
   const [ref, setRef] = useState(initial ?? "");
   const [opened, setOpened] = useState<OpenedShare | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [busy, wrap] = useBusy();
-  const open = (raw: string) => wrap(async () => {
-    const reference = findReference(raw) ?? raw.trim();
+  const [busy, setBusy] = useState(false);
+  const currentRef = useRef(ref);
+  const attempt = useRef(0);
+  const pending = useRef(false);
+  useLayoutEffect(() => () => { attempt.current++; }, []);
+  const select = (raw: string) => {
+    attempt.current++;
+    pending.current = false;
+    currentRef.current = raw;
+    setRef(raw);
+    setBusy(false);
+    setOpened(null);
     setError(null);
-    try { setOpened(await api.openPartnerShare(reference)); }
-    catch (e) { setOpened(null); setError(openErrorText(shareCode(e), (e as Error).message)); }
-  });
+  };
+  const open = async () => {
+    const raw = currentRef.current;
+    const reference = findReference(raw) ?? raw.trim();
+    if (!reference || pending.current) return;
+    pending.current = true;
+    const id = ++attempt.current;
+    const account = api.getAccount();
+    const isCurrent = () => attempt.current === id && api.getAccount() === account;
+    setBusy(true);
+    setOpened(null);
+    setError(null);
+    try {
+      const result = await api.openPartnerShare(reference);
+      if (isCurrent()) setOpened(result);
+    } catch (e) {
+      if (isCurrent()) setError(openErrorText(shareCode(e), (e as Error).message));
+    } finally {
+      if (attempt.current === id) { pending.current = false; setBusy(false); }
+    }
+  };
   // A reference that arrived through the nav (the "Open" link in a message) opens straight away.
-  useEffect(() => { if (initial) { setRef(initial); void open(initial); } }, [initial]);
+  useLayoutEffect(() => {
+    select(initial ?? "");
+    if (initial) void open();
+  }, [initial]);
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-35)" }}>
       <Section title="Open a partner share" sub="Paste the reference from the message. The sender's portal checks it each time you open it.">
         <div style={{ display: "flex", gap: "var(--sp-2)", alignItems: "flex-end" }}>
-          <div style={{ flex: 1 }}><Field ariaLabel="Share reference" value={ref} onInput={setRef} mono placeholder="mini-share:portal.example.com/psh_…" /></div>
-          <Button kind="primary" disabled={busy || !ref.trim()} onClick={() => open(ref)}>{opened ? "Open again" : "Open"}</Button>
+          <div style={{ flex: 1 }}><Field ariaLabel="Share reference" value={ref} onInput={select} mono placeholder="mini-share:portal.example.com/psh_…" /></div>
+          <Button kind="primary" disabled={busy || !ref.trim()} onClick={open}>{opened ? "Open again" : "Open"}</Button>
         </div>
       </Section>
       {error && <ErrorState error={error} />}

@@ -1,4 +1,8 @@
-import { describe, expect, it } from "vitest";
+// @vitest-environment happy-dom
+import { h, render } from "preact";
+import { act } from "preact/test-utils";
+import { OpenPartnerShare, PartnerShares, ShareWithPartner } from "./sections/PartnerReview";
+import { describe, expect, it, vi } from "vitest";
 import { deliveryLabel, findReference, normList, normOpened, normPreview, normRecord, openErrorText } from "./partnerShare";
 
 describe("findReference", () => {
@@ -52,4 +56,154 @@ describe("words", () => {
     expect(openErrorText("share_unavailable", "f")).toMatch(/not available/);
     expect(openErrorText("other", "fallback")).toBe("fallback");
   });
+});
+
+const shareFixture = vi.hoisted(() => ({
+  confirm: vi.fn(),
+  account: "account",
+  list: vi.fn(),
+  revoke: vi.fn(async () => ({})),
+  setPilot: vi.fn(async () => ({})),
+  open: vi.fn(),
+  create: vi.fn(async () => ({})),
+  preview: vi.fn(async (_org: string, input: { recipient: string }) => ({
+    recipient: { address: input.recipient, portal: "partner.test" }, allowed: true, blockers: [],
+    leavesNow: { to: input.recipient, body: "preview only" },
+    leavesOnEachOpen: { title: "Fixture", kind: "note", bytes: 1 },
+    staysHome: [], cannotRecall: "Already copied text cannot be recalled.",
+  })),
+}));
+vi.mock("./session", () => ({ useSession: () => ({ account: shareFixture.account, org: { id: "org" } }) }));
+vi.mock("./portal", async original => ({ ...(await original<object>()), getAccount: () => shareFixture.account, previewPartnerShare: shareFixture.preview, createPartnerShare: shareFixture.create, openPartnerShare: shareFixture.open, partnerShares: shareFixture.list, revokePartnerShare: shareFixture.revoke, setPartnerPilot: shareFixture.setPilot }));
+vi.mock("./kitx", async original => ({ ...(await original<object>()), confirmDialog: shareFixture.confirm, toast: vi.fn() }));
+
+it.each(["edit", "cancel", "confirm"] as const)("checks the exact partner share review after %s", async (action) => {
+  shareFixture.preview.mockClear(); shareFixture.create.mockClear(); shareFixture.confirm.mockReset();
+  let answer!: (choice: boolean) => void;
+  const held = new Promise<boolean>(resolve => { answer = resolve; });
+  shareFixture.confirm.mockReturnValue(held);
+  const root = document.body.appendChild(document.createElement("div"));
+  const close = vi.fn();
+  const button = (label: string) => {
+    const item = [...document.body.querySelectorAll("button")].find(item => item.textContent?.trim() === label);
+    if (!item) throw new Error("Missing button " + label);
+    return item;
+  };
+  try {
+    await act(() => render(h(ShareWithPartner, {
+      snap: { id: "snapshot", kind: "note", title: "Fixture", authorId: "owner", createdAt: 1 }, onClose: close,
+    }), root));
+    const fields = [...document.body.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>("input, textarea")];
+    const [recipient, note] = fields;
+    if (!recipient || !note) throw new Error("Missing share fields");
+    const type = (field: typeof recipient, value: string) => { field.value = value; field.dispatchEvent(new Event("input", { bubbles: true })); };
+    await act(() => { type(recipient, "user:usr_fixture@partner.test"); type(note, "Reviewed note"); });
+    await act(async () => { button("Preview").click(); });
+    await vi.waitFor(() => expect(button("Share").disabled).toBe(false));
+    await act(() => { const share = button("Share"); share.click(); if (action === "confirm") share.click(); });
+    await act(async () => {
+      if (action === "edit") type(note, "New private wording");
+      if (action === "cancel") button("Cancel").click();
+      answer(true);
+      await held;
+    });
+    if (action === "confirm") {
+      expect(shareFixture.confirm).toHaveBeenCalledTimes(1);
+      expect(shareFixture.create).toHaveBeenCalledExactlyOnceWith("org", { snapshotId: "snapshot", recipient: "user:usr_fixture@partner.test", note: "Reviewed note" });
+    } else {
+      expect(shareFixture.create).not.toHaveBeenCalled();
+    }
+  } finally {
+    answer(false);
+    await act(() => render(null, root));
+    root.remove();
+  }
+});
+
+it("keeps a delayed partner snapshot out of the newly selected share", async () => {
+  const old = "mini-share:partner.test/psh_old";
+  const next = "mini-share:partner.test/psh_next";
+  const opened = (title: string) => normOpened({ share: { title, id: title, origin: "partner.test", kind: "note", content: "fixture", readOnly: true } });
+  let finish!: (value: ReturnType<typeof opened>) => void;
+  const pending = new Promise<ReturnType<typeof opened>>(resolve => { finish = resolve; });
+  shareFixture.open.mockReset().mockImplementation((reference: string) => reference === old ? pending : Promise.resolve(opened("New snapshot")));
+  const root = document.body.appendChild(document.createElement("div"));
+  const show = (initial: string) => act(() => render(h(OpenPartnerShare, { initial, Body: () => null }), root));
+  try {
+    await show(old);
+    await vi.waitFor(() => expect(shareFixture.open).toHaveBeenCalledWith(old));
+    await show(next);
+    await vi.waitFor(() => expect(root.textContent).toContain("New snapshot"));
+    await act(async () => { finish(opened("Old snapshot")); await pending; });
+    expect(root.textContent).toContain("New snapshot");
+    expect(root.textContent).not.toContain("Old snapshot");
+    expect(shareFixture.open.mock.calls).toEqual([[old], [next]]);
+  } finally {
+    finish(opened("Old snapshot"));
+    await act(() => render(null, root));
+    root.remove();
+  }
+});
+
+it.each(["switch account", "unmount", "confirm"] as const)("keeps the partner revoke review scoped when the user will %s", async mode => {
+  shareFixture.account = "account";
+  shareFixture.confirm.mockReset();
+  shareFixture.revoke.mockClear();
+  shareFixture.list.mockResolvedValue(normList({
+    pilot: { enabled: true }, shares: [{ id: "psh_fixture", recipient: "user:usr_fixture@partner.test", title: "Fixture", state: "live" }],
+  }));
+  let answer!: (choice: boolean) => void;
+  const held = new Promise<boolean>(resolve => { answer = resolve; });
+  shareFixture.confirm.mockReturnValue(held);
+  const root = document.body.appendChild(document.createElement("div"));
+  const revoke = () => [...root.querySelectorAll("button")].find(button => button.textContent === "Revoke");
+  try {
+    await act(() => render(h(PartnerShares, {}), root));
+    await vi.waitFor(() => expect(revoke()).toBeTruthy());
+    await act(() => { const target = revoke(); target?.click(); if (mode === "confirm") target?.click(); });
+    if (mode === "switch account") shareFixture.account = "other";
+    if (mode === "unmount") await act(() => render(null, root));
+    await act(async () => { answer(true); await held; });
+    if (mode === "confirm") {
+      expect(shareFixture.confirm).toHaveBeenCalledTimes(1);
+      expect(shareFixture.revoke).toHaveBeenCalledExactlyOnceWith("org", "psh_fixture");
+    } else {
+      expect(shareFixture.revoke).not.toHaveBeenCalled();
+    }
+  } finally {
+    shareFixture.account = "account";
+    answer(false);
+    await act(() => render(null, root));
+    root.remove();
+  }
+});
+
+it.each(["cancel", "confirm", "switch"] as const)("reviews disabling organisation-wide partner access before %s", async mode => {
+  shareFixture.account = "account";
+  shareFixture.confirm.mockReset();
+  shareFixture.setPilot.mockClear();
+  shareFixture.list.mockResolvedValue(normList({ pilot: { enabled: true, canEdit: true }, shares: [] }));
+  let answer!: (choice: boolean) => void;
+  const held = new Promise<boolean>(resolve => { answer = resolve; });
+  shareFixture.confirm.mockReturnValue(held);
+  const root = document.body.appendChild(document.createElement("div"));
+  const toggle = () => root.querySelector<HTMLButtonElement>('[role="switch"]');
+  try {
+    await act(() => render(h(PartnerShares, {}), root));
+    await vi.waitFor(() => expect(toggle()?.disabled).toBe(false));
+    expect(toggle()?.getAttribute("aria-checked")).toBe("true");
+    await act(() => { toggle()?.click(); toggle()?.click(); });
+    expect(shareFixture.setPilot).not.toHaveBeenCalled();
+    expect(shareFixture.confirm).toHaveBeenCalledTimes(1);
+    expect(shareFixture.confirm.mock.calls[0]?.[0]?.body).toContain("every partner share");
+    if (mode === "switch") shareFixture.account = "other";
+    await act(async () => { answer(mode !== "cancel"); await held; });
+    if (mode === "confirm") expect(shareFixture.setPilot).toHaveBeenCalledExactlyOnceWith("org", false);
+    else expect(shareFixture.setPilot).not.toHaveBeenCalled();
+  } finally {
+    shareFixture.account = "account";
+    answer(false);
+    await act(() => render(null, root));
+    root.remove();
+  }
 });

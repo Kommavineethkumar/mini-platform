@@ -91,7 +91,7 @@
 :root[data-frame="wall"] .wall-app[data-new] .wall-sh { stroke: var(--wall-butter); opacity: 1; }
 :root[data-frame="wall"] .wall-upd { position: absolute; top: 0; right: 0; }
 
-:root[data-frame="wall"] .wall-run { flex: 1; min-height: 0; padding: 0 var(--sp-25) var(--sp-3); overflow-y: auto; scrollbar-width: none; }
+:root[data-frame="wall"] .wall-run { flex: 1; min-height: 0; padding: var(--sp-1) var(--sp-25) var(--sp-3); margin-top: calc(-1 * var(--sp-1)); scroll-padding-block: var(--sp-15); overflow-y: auto; scrollbar-width: none; }
 :root[data-frame="wall"] .wall-run[data-more="true"] {
   -webkit-mask-image: linear-gradient(to bottom, currentColor calc(100% - var(--wall-row)), transparent);
   mask-image: linear-gradient(to bottom, currentColor calc(100% - var(--wall-row)), transparent);
@@ -176,7 +176,7 @@
   :root[data-frame="wall"] .wall { width: var(--wall-rail); }
   :root[data-frame="wall"] .wall-apps,
   :root[data-frame="wall"][data-pointer="coarse"] .wall-apps { grid-template-columns: 1fr; margin-bottom: var(--sp-2); padding: 0 var(--sp-25); }
-  :root[data-frame="wall"] .wall-run { padding: 0 var(--sp-25) var(--sp-25); }
+  :root[data-frame="wall"] .wall-run { padding: var(--sp-1) var(--sp-25) var(--sp-25); }
   :root[data-frame="wall"] .wall-h { justify-content: center; padding: 0; }
   :root[data-frame="wall"] .wall-h > span { display: none; }
   :root[data-frame="wall"] .wall-h:not(:has(.wall-add)) { height: 1px; margin: var(--sp-1) var(--sp-2) var(--sp-25); background: rgba(255, 255, 255, .2); }
@@ -290,3 +290,37 @@
 :root[data-frame="wall"] .wall-row:not(:has([aria-current="true"])):has(.wall-hit:active), :root[data-frame="wall"] .wall-me:active { background: var(--wall-press); }
 :root[data-frame="wall"] :is(.wall-add, .wall-x):active::after { background: var(--wall-press); }
 :root[data-frame="wall"] .wall-key:active::after { background: color-mix(in srgb, var(--wall-key-ink) 32%, transparent); }
+/* The restored-session strip (styles.css .resume-strip) sits above .main and frames.css moves .main down to make room for it, but
+   the paper clips what overflows it (--frame-clip), so on the wall the strip was clipped away: 36px of bare wall above the paper,
+   with an invisible "Don't show this" button in it. Here the paper keeps its place and the strip is its first row, under the
+   paper's rounded top; the panes and the narrow pane switcher start below it. */
+:root[data-frame="wall"] .shell.shell .main.main.has-resume { --frame-resume: 0px; }
+:root[data-frame="wall"] .shell .main.has-resume:not(.has-banddock) .resume-strip { top: 0; }
+:root[data-frame="wall"] .shell .main.has-resume:not(.has-banddock) > .panes { top: var(--resume-h, 36px); }
+:root[data-frame="wall"] .shell .main.has-resume:not(.has-banddock) > .panes[data-switch] { top: calc(var(--resume-h, 36px) + var(--ps-h) + var(--sp-1)); }
+:root[data-frame="wall"] .shell .main.has-resume:not(.has-banddock) > .pane-switch { top: var(--resume-h, 36px); }
+/* Widgets (kit widgets.css) draw their accent text, rings and count chips in a fixed orange (#e4501c light, #ff6a33 dark) unless
+   the pack gives --wgl-/--wgd-accent: that orange is 3.5:1 on Shapes's pale widget fill, under the 4.5:1 text needs. Use the
+   pack's own accent and the colour that reads on it. */
+:root[data-frame="wall"] { --wgl-accent: var(--accent); --wgd-accent: var(--accent); --wgl-on-accent: var(--on-accent); --wgd-on-accent: var(--on-accent); }
+/* More apps than the wall has room for (a one-column rail at 44px a cell passes an 800px window at seventeen): the list scrolls in
+   its own box, below the window buttons, with the lists and the footer keeping a place of their own. It used to overflow, pushing
+   the lists and the footer (account, Inbox, palette) out of the window where nothing could reach them. A scroll box clips outlines,
+   so it carries 6px of padding all round (a focus ring reaches 4px out) and takes the same back in negative margins: the cells stay
+   where they were. The box shrinks no further than two cells and the lists keep two rows. */
+/* biome-ignore lint/style/noDescendingSpecificity: rule order is part of the shipped cascade; reordering was not shown cascade-neutral on this visual release */
+:root[data-frame="wall"] .wall-apps {
+  --wall-apps-pad: var(--sp-15);
+  flex: 0 1 auto; min-height: calc(var(--wall-row, 36px) * 2); overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none;
+  padding-block: var(--wall-apps-pad); scroll-padding-block: var(--wall-apps-pad);
+  margin-block: calc(-1 * var(--wall-apps-pad)) calc(var(--sp-35) - var(--wall-apps-pad));
+}
+@media (max-width: 860px) {
+  :root[data-frame="wall"] .wall-apps { margin-block: calc(-1 * var(--wall-apps-pad)) calc(var(--sp-2) - var(--wall-apps-pad)); }
+}
+:root[data-frame="wall"] .wall-apps::-webkit-scrollbar { display: none; }
+:root[data-frame="wall"] .wall-apps[data-more="true"] {
+  -webkit-mask-image: linear-gradient(to bottom, currentColor calc(100% - var(--wall-row, 36px)), transparent);
+  mask-image: linear-gradient(to bottom, currentColor calc(100% - var(--wall-row, 36px)), transparent);
+}
+:root[data-frame="wall"] .wall-run { min-height: calc(var(--wall-row, 36px) * 2); }
