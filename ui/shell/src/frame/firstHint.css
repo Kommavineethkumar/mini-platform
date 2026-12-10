@@ -1,0 +1,21 @@
+/* First-run hints (flow ONB-22, frame/FirstHint.tsx): one line beside the control it is about, with the faster key. */
+.first-hint {
+  position: fixed; left: 0; top: 0; z-index: 62; /* style-ok: above the palette (61) whose button it can be about, below menus (70) and toasts (80) */
+  display: inline-flex; align-items: center; gap: var(--sp-2); max-width: min(360px, calc(100vw - var(--sp-4)));
+  padding: var(--sp-1) var(--sp-1) var(--sp-1) var(--sp-25); border-radius: var(--r-lg);
+  background: var(--raised); color: var(--ink); box-shadow: var(--pop-shadow); font-size: var(--fs-sm); line-height: 1.35;
+  visibility: hidden; -webkit-app-region: no-drag;
+}
+.first-hint[data-placed] { visibility: visible; animation: first-hint-in var(--dur-enter) var(--ease); }
+.first-hint > svg { flex: none; color: var(--muted); }
+.first-hint-text { min-width: 0; }
+.first-hint-keys { display: inline-flex; gap: var(--sp-05); vertical-align: baseline; }
+.first-hint-close { --icon-hit: 24px; }
+.first-hint-close:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+@keyframes first-hint-in { from { opacity: 0; transform: translateY(var(--first-hint-rise, 4px)); } to { opacity: 1; transform: none; } }
+.first-hint[data-side="above"] { --first-hint-rise: -4px; }
+.first-hint[data-side="left"], .first-hint[data-side="right"] { --first-hint-rise: 0px; }
+/* Reduced motion: no slide, a plain fade (the in-app setting, or the system's unless the person picked full motion). */
+:root[data-motion="reduced"] .first-hint[data-placed] { animation-name: first-hint-fade; }
+@media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .first-hint[data-placed] { animation-name: first-hint-fade; } }
+@keyframes first-hint-fade { from { opacity: 0; } to { opacity: 1; } }

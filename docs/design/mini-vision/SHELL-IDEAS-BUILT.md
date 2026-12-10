@@ -2893,3 +2893,135 @@ Same switch (`labs.baton`), still off by default; the Agent may do nothing new, 
   rows equal to findBindings group by group, the live count and the empty line, Escape), test/app-keys.test.tsx (the whole App:
   ? opens with focus in the field, Escape closes and gives focus back to More, keys typed in the field do nothing in the Reader,
   ? in another field opens nothing, More → Keyboard shortcuts, the query empty again on reopening).
+
+## Flow ONB-22: First-run hints (`start.html#flow=ONB-22`; on by default, no Labs entry)
+
+- What was there on main (BUILD.md's "Missing" was right): no hint, coachmark or seen state. Rehearsal (labs.rehearse, off by
+  default) offers "the faster way next time" inside its own list, which is not this flow.
+- Built: the first time the person opens or closes the sidebar with the top bar's button, splits with the top bar's 2 or 3
+  pane buttons or a theme frame's split button, or opens search with the sidebar's search pill, the rail's search button or
+  a theme frame's search button, a one-line hint shows the faster key: "Show or hide the sidebar with ⌘\", "Split into two
+  panes with ⌘2", "Open search from anywhere with ⌘K". The key is read from the shortcuts model by command (`keyFor` on
+  `toggleSidebar`, `layoutColumns.2`, `togglePalette`), so a key moved in Settings › Shortcuts is the key shown, and a command
+  left with no key shows no hint. It stands beside its control and off pane bodies and an open palette (`placeHint` tries
+  below, right, above, left and takes the first side that covers nothing; when none is free it takes the side that covers
+  least and holds occlusion while it does). It goes when the person uses the key or gesture (⌘\, ⌘S on macOS, ⌘⌥\, ⌘K, ⇧⌘K,
+  ⌘2/⌘3, Ctrl+Alt+\, a moved key or Hyper chord through the shortcuts dispatch, or a Browser tab dropped on a pane edge),
+  presses its close button, or after 8 seconds (held while the pointer or focus is on it). One shows at a time; another
+  waits its turn. Each is marked seen once it is on screen, so it shows at most once on this device, and a key used before
+  any slow use retires its hint without it ever showing. Settings › General › Don't show tips turns them all off. It never
+  takes focus, is announced once through the shell's polite announcer ("Tip: show or hide the sidebar with Command
+  Backslash."), has a named close button, fades in without the slide under reduced motion, and shows nothing while Mini is
+  locked, presenting or shielded by Glance-safe (one on screen goes, and the ones waiting are dropped).
+- On by default: it fully works in the shell, needs nothing from the Rust host (memory is this device's localStorage,
+  `mini.firstHints`), sends nothing anywhere and gives the agent nothing.
+- Code: ui/shell/src/state/firstHintsModel.ts (pure: hints, memory, verdict, the line, `placeHint`), state/firstHints.ts
+  (signals, queue, timer, `slowUse`/`fastUse`, `wireFirstHints`), frame/FirstHint.tsx and firstHint.css (the chip), the hooks
+  in frame/TopBand.tsx, frame/Sidebar.tsx, frame/frames/actions.tsx (`useSplit`, `openPalette`), frame/frames/tint/TintFrame.tsx,
+  frame/Frame.tsx (keys, mount, wire), frame/Panes.tsx (tab drop), state/shortcuts.ts (`keyRunTaps`),
+  pages/settings/General.tsx and search.ts. Tests: state/firstHintsModel.test.ts, frame/firstHint.ui.test.ts,
+  pages/tests/firstHints.wiring.ui.test.ts, frame/popups.audit.test.ts (registered).
+- Not done: the mock's "shown up to 3 times, fading after 8 seconds" became shown once, as the brief asks; there is no "Show
+  tips again" button (the brief asks for the one switch). Splitting from the frame menu's pane items, "Open beside" and the
+  palette's commands is not counted as a slow use (no control stays on screen to stand by). The hint's occlusion reason is not
+  in `LIFTABLE_REASONS`, so in the rare case it must cover a native page the page is shown as a snapshot rather than lifted.
+  Not looked at in a running Mini window.
+
+## Flow UPD-07: Data location and uninstall (`settings.html#flow=UPD-07`; on by default, no Labs entry)
+
+- What was there on main: nothing of the flow in About or Privacy. The host already reports the profile folder in
+  `GET /api/v1/status` (`profile`, which is `$MINI_HOME` when set, else the platform's usual place, per
+  `default_profile_dir` in crates/mini-host/src/lib.rs), and Developer showed it as a bare value. It also reports the log
+  folder (`GET /api/v1/diagnostics/logs` → `dir`) and can open that folder (`POST /api/v1/diagnostics/logs/reveal`). It has no
+  route that opens the profile folder and none that deletes data.
+- Built: Settings › About › Where your data lives. The profile folder as the host reports it, with Copy path and one line on
+  where it came from: the usual place for the platform, or "not the usual place, so it was chosen when Mini started, with
+  MINI_HOME or --profile" (the host does not say whether MINI_HOME is set, so the page never claims it). The log folder, with
+  Copy path and Show in folder through the existing reveal route. "Uninstalling Mini" says the installers' uninstall and moving
+  the app away both keep the folder. "Deleting your data" says there is no Delete data button, gives plain steps to remove the
+  folder by hand for macOS, Windows or Linux (read from the folder's own path where it can, else the shell's platform; over
+  Relay, words that fit macOS and Linux both), and says what is lost. With no path reported, the section says so and shows no
+  path. Privacy and data has a "Where your data lives" line at the top, in every protection state, whose Show in About opens
+  the section and lights it; Settings now lights a row named by a route change too, not only by a search pick. Search finds
+  "where your data lives", "data folder", "profile folder", "MINI_HOME", "log folder", "uninstall" and "delete data".
+- On by default: it uses only what the host already reports, needs nothing new from the Rust host, sends nothing off the
+  device (Copy path writes to the local clipboard; the log folder is read from the local host) and gives the agent nothing.
+- Code: ui/shell/src/pages/settings/dataLocationModel.ts (the words: `folderOs`, `isUsualPlace`, `profileSource`,
+  `removeSteps`), AboutData.tsx (`DataLocation`), About.tsx (mounts it), Privacy.tsx (`DataLocationLink`), index.tsx (the
+  route-row jump), search.ts. Tests: dataLocationModel.test.ts (11), aboutData.ui.test.ts (12: the reported path, its source,
+  Copy path and its failure, Show in folder only on the log row and its error, no log row, uninstall and no Delete button, no
+  path, Relay, Privacy's link, the route-row jump; the log folder is not asked for when no profile path was reported), search.test.ts (the About rows are indexed).
+- Left: the host routes this page waits on. (1) A shell-only route that opens the profile folder, so the profile row gets Show
+  in folder. (2) A delete-data route; when it exists, Delete data needs a typed confirmation naming the folder and saying what is
+  lost (the mock's "Delete everything Mini kept?"). (3) A field in status saying whether MINI_HOME (or --profile) chose the
+  folder, so the page can say it rather than infer "not the usual place". (4) The folder's size, which the mock shows and the
+  shell has no route for.
+
+## Flow PTL-15: Workspaces for a member (`portal.html#flow=PTL-15`; on by default, no Labs entry)
+
+- What was there on main (BUILD.md's "Missing" was stale): a member who is not an organisation admin already got
+  `MemberWorkspaces` in apps/portal/src/sections/WorkspacesHome.tsx, with Mine (role chip, people and project counts, Open) and
+  Available, and Request access through the Portal's `POST /workspaces/{ws}/access-requests` for the workspaces that
+  `GET /orgs/{org}/workspace-access` names, with "Request goes to …", a toast, one write per press and a read-only retry when the
+  access read fails. Opening a workspace shows the shared detail view, where admin controls already depended on the role.
+- Built (the gaps): a sent request now reads as pending, chip "Pending" and "Pending with Priya Nair" (or "… a workspace admin"),
+  from this page's own request or the Portal's `available[].request`. It can be withdrawn: Withdraw (named "Withdraw your request
+  to join <name>") asks first, then uses the Portal's existing `POST …/access-requests/{id}/withdraw` (the client already in
+  myRequests.ts, shared with My requests); the row goes back to Needs access with Request access, and a request the admins
+  already decided (409) says so and rereads both lists, so an approval shows under Mine. The request id comes from the POST's
+  reply or the access read (`AccessOption.requestId`); a Portal that names no id gets no Withdraw button. Each row says what the
+  workspace is for, how many people and projects it has and who leads it, from what the workspace list already returns
+  (`workspaceFacts`: description, counts, lead). A workspace the list shows without a role for the member gets Request access
+  and Withdraw on its own row instead of a second row. Its lists are named for screen readers ("Workspaces you are in",
+  "Workspaces you can ask to join"); every control is a native button.
+- Left as the API has it, not added: for a workspace the member cannot see, `workspace-access` gives only its name, slug and up to
+  three approver names, on purpose (PORTAL_API.md: "Counts, projects and members stay hidden"), so those rows show who decides
+  but not what the workspace is for or how many are in it. Showing that would need a Portal change and a privacy decision; this
+  flow does not make one.
+- On by default, no Labs entry: a core flow, needs nothing from the Rust host (the Portal routes and the server code exist and
+  are tested in crates/mini-portal/tests/workspace_access.rs), sends nothing new off the device (the same two Portal calls My
+  requests and this page already made, only when the member presses), and gives the agent nothing.
+- Code: apps/portal/src/sections/WorkspacesHome.tsx (`workspaceFacts`, `askState`, `MemberWorkspaces`),
+  apps/portal/src/workspaceAccess.ts (`requestId` on `AccessOption` and from `requestWorkspaceAccess`, `pendingWords`).
+- Tests: apps/portal/src/workspaces-home-ui.test.ts (pending after a request and after a reload, withdraw after confirming and
+  asking again, a cancelled withdrawal sends nothing, withdrawing a request just sent with the returned id, a decided request's
+  409 rereads both lists, description, counts and lead, Request access on a listed workspace without a duplicate row, list and
+  button names, the loading line, no admin controls for a member who opens a workspace) and
+  apps/portal/src/workspace-access-ui.test.ts (`pendingWords`, `requestId` kept only for a pending request with an id).
+- Also left: not looked at in a running Mini. The mock's "Requested ✓" reads "Pending" here, as in My requests.
+
+## Add-on performance warning (`portal.html`, flow LIB-15, DECISIONS D32; core Labs `addonperf`, off by default)
+
+- What was there on main (BUILD.md's "Missing" was right): no add-on frame count, no Add-ons section in an app's settings, no
+  note in the Library and no way to open System Monitor on an app's add-ons. The Library's sheet already listed an app's
+  add-ons under "Works with", and an app's Enabled switch (`api.enable`) was the only way to turn one off.
+- Built: when three or more add-on frames are open at once in one host app, a quiet warning (`role="note"`, not announced)
+  says how many are running there ("3 add-ons are running in Editor at once", or "4 add-on frames from 2 add-ons …") and that
+  each uses its own memory and processor time. It shows in two places: the host's Library sheet (`AppDetail`), with a Turn off
+  button per add-on, and the host's settings under a new Add-ons section (`AppSettings`), which lists every add-on installed
+  for that host with its open frames and its Enabled switch. Both turn an add-on off through the same `api.enable(id, false)`
+  path Library › Installed uses (it has no confirm of its own); a managed add-on cannot be turned off there. "Open System
+  Monitor" (shown only while System Monitor is installed and on) opens Diagnostics with view params
+  `{ addOns: { host, hostName, apps: [{ id, name }] } }`: System Monitor opens on Numbers (also with its pond lab on), says
+  which add-ons, marks their parts of Mini in Processes in colour and in words, brings the first into view, and says plainly
+  when Mini reports no separate numbers for them. Below three nothing shows, and nothing is ever refused.
+- The count is the shell's own bookkeeping: frame/bridge.ts mirrors its registry of live frames (item id → app id) into
+  state/liveFrames.ts, a leaf signal, on each register and unregister. A frame counts for a host when its app's kind is
+  `plugin` and its manifest `extends` that host; the slim app rows leave `extends` out, so the add-ons' own manifests are read
+  from the local host (`GET /apps/{id}`), once per installed version. Nothing is measured anew, nothing leaves the device, and
+  the agent gets nothing new. The count is per window, as D32 says.
+- Off by default (core Labs `addonperf`): the shell does not mount add-on frames in a host's slots yet. That is AK21 (plugin
+  UI slots, a sandboxed frame per add-on with its own token and CSP), which needs the Rust host, so today only an add-on's own
+  settings page is ever a mounted add-on frame and the warning cannot be reached in a running Mini. Turn it on by default once
+  AK21 mounts slot frames through `registerFrame`; the count needs no change.
+- Code: ui/shell/src/state/addOnLoad.ts (`hostLoad`, `addOnWarning`, `monitorParams`, `refreshAddOnHosts`), state/liveFrames.ts,
+  frame/bridge.ts (`noteLiveFrames`), pages/library/AddOnLoad.tsx (`AddOnWarningNote`, `HostAddOns`), AppDetail.tsx,
+  AppSettings.tsx, index.tsx; state/labs.ts + labSignals.ts (`labAddonPerf`), pages/settings/search.ts; apps/sysmon/src/core/addOns.ts,
+  ui/Diagnostics.tsx, ui/App.tsx, main.tsx, styles.css (`.addon-mark`).
+- Tests: ui/shell/src/state/addOnLoad.test.ts (who counts for which host, the words at and below three, the hand-off, reading
+  `extends` once per version and dropping removed apps), frame/bridge.liveFrames.test.ts (the mirror follows register and
+  unregister), pages/library/addOnLoad.ui.test.ts (appears at the third frame, quiet, nothing with the lab off, the System
+  Monitor link and its params, Turn off and its error, the settings section's rows and switch), state/labs.ui.test.ts;
+  apps/sysmon/test/addOns.test.tsx (the hand-off read strictly, rows marked, the note and closing it, Numbers with the pond on).
+- Left: AK21 itself; an Add-ons order and pause reasons in the settings section (app-kinds.md § 5.1) wait for plugin pausing
+  (§ 4.2); a pop-out window counts its own frames, and the Library in the main window does not see them.

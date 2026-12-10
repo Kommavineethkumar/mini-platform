@@ -48,6 +48,10 @@ export async function saveShortcutPrefs(p: ShortcutPrefs): Promise<boolean> {
   catch (e) { shortcutPrefs.value = before; failToast(e); return false; }
 }
 
+/** Told the command a key press ran (a moved key or a Hyper chord), after it runs: first-run hints retire on it (state/firstHints.ts). */
+export const keyRunTaps = new Set<(cmd: string) => void>();
+const tapKeyRun = (cmd: string): void => { for (const t of keyRunTaps) t(cmd); };
+
 /** Run what a chord is bound to: a shell command, or `open:<appId>` to open that app. */
 export function runBinding(cmd: string): void {
   if (cmd.startsWith("open:")) { openView({ appId: cmd.slice(5) }); return; }
@@ -65,7 +69,7 @@ export function shortcutKey(e: KeyboardEvent): "run" | "pass" | "default" {
   const d = dispatchFor(chord, activeBindings.peek(), shortcutOs);
   if (d.kind === "run") {
     e.preventDefault(); e.stopPropagation();
-    if (!e.repeat) runBinding(d.cmd); // a held key repeats: one press, one action
+    if (!e.repeat) { runBinding(d.cmd); tapKeyRun(d.cmd); } // a held key repeats: one press, one action
     return "run";
   }
   return d.kind;
@@ -78,6 +82,7 @@ export function runForwardedHyper(code: string): boolean {
   const d = dispatchFor(chord, activeBindings.peek(), shortcutOs);
   if (d.kind !== "run") return false;
   runBinding(d.cmd);
+  tapKeyRun(d.cmd);
   return true;
 }
 
