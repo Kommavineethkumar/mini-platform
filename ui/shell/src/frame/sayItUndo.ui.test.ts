@@ -6,6 +6,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
+import { isApplePlatform } from "@mini/kit";
 import type { InvokeRequest, InvokeResponse } from "@mini/types";
 import { api } from "../api/client";
 import { labSayIt } from "../state/labs";
@@ -15,9 +16,9 @@ import {
   confirmSayIt, followSayVoice, openSayIt, resetSayItForTests, sayDone, sayNote, sayUndo, setSayDeps, undoSayIt, wireSayIt,
 } from "../state/sayItStore";
 import { SAYIT_UNDO_MS, type SayRan, type SayReverse } from "../state/sayItUndo";
-import { apps, layout } from "../state/store";
+import { apps, layout, paletteOpen } from "../state/store";
 import { runCommand } from "./commands";
-import { SayItMount } from "./SayItBar";
+import { SayItMount, sayUndoBlocked } from "./SayItBar";
 import { SAYIT_PALETTE_COMMANDS, SAYIT_UNDO } from "./sayItCommands";
 import { runReverse, runStep } from "./sayItRun";
 
@@ -101,7 +102,7 @@ describe("Say it: Undo for 10 minutes", () => {
     mount();
     const done = document.querySelector(".si-done");
     expect(done?.textContent).toMatch(/Done: Open Notes\./);
-    expect(done?.textContent).toMatch(/Put the list back, then Close Notes\. Say “undo that”, for 10 more minutes\./);
+    expect(done?.textContent).toMatch(/Put the list back, then Close Notes\. Say “undo that” or press \S+Z, for 10 more minutes\./);
     await act(async () => { byText("Undo")?.click(); await Promise.resolve(); await Promise.resolve(); });
     expect(undone).toEqual([restore(), PANE]);
     expect(sayDone.value).toBeNull();
@@ -181,6 +182,85 @@ describe("Say it: Undo for 10 minutes", () => {
     await speak("ask the agent to tidy my notes");
     await act(async () => { confirmSayIt(); await Promise.resolve(); });
     expect(sayDone.value).toBeNull();
+  });
+});
+
+describe("Say it: ⌘Z while the Done line offers Undo", () => {
+  const MAC = isApplePlatform();
+  /** ⌘Z on a Mac, Ctrl+Z elsewhere, pressed where the keyboard is now. Answers whether the shell took it. */
+  const undoKey = async (o: KeyboardEventInit = {}) => {
+    const t = (document.activeElement ?? document.body) as HTMLElement;
+    const e = new KeyboardEvent("keydown", { key: "z", code: "KeyZ", metaKey: MAC, ctrlKey: !MAC, bubbles: true, cancelable: true, ...o });
+    await act(async () => { t.dispatchEvent(e); await Promise.resolve(); await Promise.resolve(); });
+    return e.defaultPrevented;
+  };
+  const shown = async (left: SayRan[] = [{ title: "Open Notes", reverse: PANE }]) => {
+    await didOpenNotes(left);
+    openSayIt();
+    mount();
+  };
+  afterEach(() => { paletteOpen.value = false; });
+
+  it("runs that Undo, once, while the keyboard is on the bar's words", async () => {
+    await shown([{ title: "Open Notes", reverse: PANE }, { title: "Add a line", reverse: restore() }]);
+    expect(document.activeElement?.classList.contains("si-words")).toBe(true);
+    expect(await undoKey()).toBe(true);
+    expect(undone).toEqual([restore(), PANE]);
+    expect(sayNote.value).toBe("Undone: Put the list back, then Close Notes.");
+    // Used up: the Done line is gone and the key is left alone.
+    expect(document.querySelector(".si-done")).toBeNull();
+    expect(await undoKey()).toBe(false);
+    expect(undone).toHaveLength(2);
+  });
+
+  it("is the key alone: not with Shift or Alt, not the other platform's modifier, not a held key", async () => {
+    await shown();
+    expect(await undoKey({ shiftKey: true })).toBe(false);
+    expect(await undoKey({ altKey: true })).toBe(false);
+    expect(await undoKey({ metaKey: !MAC, ctrlKey: MAC })).toBe(false);
+    expect(await undoKey({ repeat: true })).toBe(false);
+    expect(await undoKey({ key: "y", code: "KeyY" })).toBe(false);
+    expect(undone).toEqual([]);
+  });
+
+  it("leaves ⌘Z to a field, the command bar, another dialog or an app frame", async () => {
+    await shown();
+    // A chip the person types in: ⌘Z undoes their typing there.
+    const chip = document.createElement("input");
+    document.querySelector(".si-body")?.appendChild(chip);
+    chip.focus();
+    expect(await undoKey()).toBe(false);
+    chip.remove();
+    (document.querySelector(".si-words") as HTMLElement).focus();
+    // The command bar.
+    paletteOpen.value = true;
+    expect(await undoKey()).toBe(false);
+    paletteOpen.value = false;
+    // Another dialog over the bar.
+    const dlg = document.createElement("div");
+    dlg.setAttribute("role", "dialog");
+    document.body.appendChild(dlg);
+    expect(await undoKey()).toBe(false);
+    dlg.remove();
+    // An app frame has the keyboard (the shell would not even hear the key there).
+    const frame = document.createElement("iframe");
+    const active = vi.spyOn(document, "activeElement", "get").mockReturnValue(frame);
+    expect(sayUndoBlocked()).toBe(true);
+    active.mockRestore();
+    expect(undone).toEqual([]);
+    expect(sayUndoBlocked()).toBe(false);
+    expect(await undoKey()).toBe(true);
+    expect(undone).toEqual([PANE]);
+  });
+
+  it("does nothing when no Undo is offered, or with the lab off", async () => {
+    await shown([{ title: "Undo layout change", reverse: "it is one of Mini's own commands, which keep their own undo (such as Undo layout change)" }]);
+    expect(await undoKey()).toBe(false);
+    act(() => { render(null, root); });
+    await shown();
+    act(() => { labSayIt.value = false; });
+    expect(await undoKey()).toBe(false);
+    expect(undone).toEqual([]);
   });
 });
 
