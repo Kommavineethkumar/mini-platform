@@ -14,7 +14,7 @@ export const basename = (p: string) => p.replace(/\/+$/, "").split("/").pop() ||
 /** `~/mini`-style short folder name for titles. */
 export function shortCwd(cwd: string | undefined, home?: string): string {
   if (!cwd) return "";
-  if (home && (cwd === home || cwd.startsWith(home + "/"))) return "~" + cwd.slice(home.length);
+  if (home && (cwd === home || cwd.startsWith(`${home}/`))) return `~${cwd.slice(home.length)}`;
   return cwd;
 }
 
