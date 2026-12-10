@@ -268,6 +268,27 @@ describe("adding a project profile", () => {
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 
+  it("does not add a Browser profile from a closed review", async () => {
+    context.account = "first";
+    const onClose = vi.fn(), onMade = vi.fn();
+    const view = () => h(AddProfileDialog, { onClose, onMade });
+    projectChoices.mockResolvedValueOnce([choice("old", "Old project")]);
+    await show(view());
+    const add = button("Old project");
+    const close = [...root.querySelectorAll("button")].find(b => b.textContent === "Close");
+    if (!close) throw new Error("Missing Close button");
+    await act(() => { close.click(); add.click(); close.click(); });
+    expect(ensureProfile).not.toHaveBeenCalled();
+    expect(onMade).not.toHaveBeenCalled();
+    expect(onClose).toHaveBeenCalledTimes(1);
+    await show(null);
+    projectChoices.mockResolvedValueOnce([choice("new", "New project")]);
+    await show(view());
+    await act(async () => button("New project").click());
+    expect(ensureProfile).toHaveBeenCalledExactlyOnceWith({ id: "new", name: "New project", orgName: "Example" });
+    expect(onMade).toHaveBeenCalledExactlyOnceWith("prj-new");
+  });
+
   it("does not create a profile from old choices before the new account paints", async () => {
     context.account = "first";
     projectChoices.mockResolvedValueOnce([choice("old", "Old project")]);

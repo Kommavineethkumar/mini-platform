@@ -101,7 +101,11 @@ function AddProfileReview({ account, onClose, onMade }: { account?: string; onCl
     });
   }, [account]);
   const open = (choices ?? []).filter((c) => !profiles.value.some((p) => p.projectId === c.projectId));
-  const close = () => { if (!pending.current) onClose(); };
+  const close = () => {
+    if (pending.current || !current()) return;
+    live.current = false;
+    onClose();
+  };
   const make = async (c: ProjectChoice) => {
     if (!current() || pending.current || profiles.value.some(p => p.projectId === c.projectId)) return;
     pending.current = true;
