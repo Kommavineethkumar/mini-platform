@@ -506,6 +506,14 @@ input[type="range"].rng { flex: 1; accent-color: var(--ink); }
 .la-cur { box-shadow: inset 0 0 0 1px var(--focus-ring); }
 @media (max-width: 520px) { .la-chip { max-width: 120px; } .la-done-t { max-width: 120px; } }
 @media (prefers-contrast: more) { .la-item { border-left-width: 3px; } .la-removed del, .la-swap del { color: var(--ink); } }
+/* Look again, the links on a page: "3 linked pages changed" by the address bar and its list (ui/LookAgainLinks.tsx). */
+.lal-chip { flex: none; }
+.lal-row { display: flex; align-items: baseline; gap: var(--sp-2); width: 100%; padding: var(--sp-1) var(--sp-2); border: 0; border-left: 2px solid var(--accent); border-radius: var(--r-xs); background: transparent; color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
+.lal-row:hover { background: var(--sel); }
+.lal-row:focus-visible { outline: none; box-shadow: inset 0 0 0 var(--bw-md) var(--focus-ring); }
+.lal-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lal-count { flex: none; color: var(--muted); font-size: var(--fs-meta); }
+@media (forced-colors: active) { .lal-row { border-left-color: CanvasText; } }
 /* Typeset Reader (Labs, `labsTypeset`): the article as a typeset page. Sizes come from core/typeset.ts as custom properties
    (--ts-base, --ts-lh and the scale's steps), so every length here is a multiple of the page's rhythm unit (--ts-lh). */
 .reader.typeset { font-size: var(--ts-base); --ts-margin: calc(var(--ts-base) * 12); --ts-gutter: calc(var(--ts-base) * 2); --ts-rule: color-mix(in srgb, currentColor 22%, transparent); }

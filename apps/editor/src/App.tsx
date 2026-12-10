@@ -114,7 +114,12 @@ export function App() {
   const diskReviewRequest = useRef(0);
   const [diskReview, setDiskReview] = useState<{ path: string; disk: string; draft: string } | null>(null);
   const [creating, setCreating] = useState(false);
-  const [confirmClose, setConfirmClose] = useState<string | null>(null);
+  const [confirmClose, paintConfirmClose] = useState<{ path: string } | null>(null);
+  const closeReview = useRef<typeof confirmClose>(null);
+  const setConfirmClose = useCallback((review: typeof confirmClose) => {
+    closeReview.current = review;
+    paintConfirmClose(review);
+  }, []);
   const cursor = useMemo(() => createCursorTracker(), []);
   const [sel, setSel] = useState<{ from: number; to: number } | null>(null);
   const [saving, setSaving] = useState<Set<string>>(new Set());
@@ -559,8 +564,17 @@ export function App() {
     if (!t) return;
     const buffer = stateOf(path), baseline = saved.current.get(path);
     const dirty = buffer && baseline ? !buffer.doc.eq(baseline) : t.dirty;
-    if (dirty) setConfirmClose(path);
+    if (dirty) setConfirmClose({ path });
     else doClose(path);
+  };
+
+  const resolveClose = (review: NonNullable<typeof confirmClose>, choice: "cancel" | "discard" | "save") => {
+    if (closeReview.current !== review) return;
+    setConfirmClose(null);
+    if (choice === "cancel" || saves.current.size > 0 || !tabsRef.current.some(tab => tab.path === review.path)) return;
+    if (choice === "discard") { doClose(review.path); return; }
+    if (activeRef.current !== review.path) activate(review.path);
+    if (activeRef.current === review.path) void save(true).then(clean => { if (clean) doClose(review.path); });
   };
 
   /** Whether the buffer of `path` differs from what was last saved or loaded, as of this instant (the tab's flag can lag a keystroke behind). */
@@ -1187,7 +1201,7 @@ export function App() {
   const dirtyPaths = useMemo(() => new Set(tabs.filter((t) => t.dirty).map((t) => t.path)), [tabs]);
   const onTreeOpen = useCallback((p: string) => { void openFile(p).catch(() => {}); if (compactRef.current) setShowTree(false); }, [openFile]);
   const dirtyTab = tab?.dirty;
-  const closingName = tabs.find((t) => t.path === confirmClose)?.name ?? "file";
+  const closingName = tabs.find((t) => t.path === confirmClose?.path)?.name ?? "file";
   const crumbs = tab ? (tab.draft ? [tab.name] : tab.path.split("/")) : [];
   const cp = checkpoint && tab && checkpoint.path === tab.path ? checkpoint : null;
   const diffRows = diffBase === "saved" ? unsaved : cp && "rows" in cp ? cp.rows : [];
@@ -1361,9 +1375,9 @@ export function App() {
         </Dialog>
       )}
       {confirmClose && (
-        <Dialog title={`Save changes to ${closingName}?`} sub="Your edits will be lost if you don't save them." width={420} onClose={() => setConfirmClose(null)}
-          footer={<><Button kind="danger" onClick={() => { const p = confirmClose; setConfirmClose(null); doClose(p); }}>Don't save</Button><Button onClick={() => setConfirmClose(null)}>Cancel</Button>
-            <Button kind="primary" onClick={() => { const p = confirmClose; setConfirmClose(null); void (async () => { if (activeRef.current !== p) activate(p); if (await save(true)) doClose(p); })(); }}>Save</Button></>}>
+        <Dialog title={`Save changes to ${closingName}?`} sub="Your edits will be lost if you don't save them." width={420} onClose={() => resolveClose(confirmClose, "cancel")}
+          footer={<><Button kind="danger" onClick={() => resolveClose(confirmClose, "discard")}>Don't save</Button><Button onClick={() => resolveClose(confirmClose, "cancel")}>Cancel</Button>
+            <Button kind="primary" onClick={() => resolveClose(confirmClose, "save")}>Save</Button></>}>
           <span class="muted">{closingName}</span>
         </Dialog>
       )}

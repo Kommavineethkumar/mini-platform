@@ -37,7 +37,7 @@ export type NotesActions = {
   "notes.search.v1": { input: { query: string; limit?: number }; output: { notes: SearchHit[] } };
   "notes.update.v1": { input: { id: string; text?: string; pinned?: boolean; expectedWorkspace?: string }; output: { note: NoteView; undo?: UndoHint } };
   "notes.delete.v1": { input: { id: string; permanent?: boolean; expectedWorkspace?: string; expectedTrashedAt?: number; expectedUpdatedAt?: number }; output: { deleted: boolean; undo?: UndoHint } };
-  "notes.restore.v1": { input: { id: string; expectedWorkspace?: string }; output: { note: NoteView; restored: boolean } };
+  "notes.restore.v1": { input: { id: string; expectedWorkspace?: string }; output: { note: NoteView; restored: boolean; undo?: UndoHint } };
   "notes.trash.list.v1": { input: { limit?: number } | undefined; output: { notes: NoteView[] } };
   "notes.widget.pinned.v1": { input: { limit?: number } | undefined; output: PinnedWidget };
   "notes.widget.recent.v1": { input: { limit?: number } | undefined; output: PinnedWidget };
@@ -59,6 +59,10 @@ export const undoCreate = (n: Pick<Note, "id" | "text" | "updatedAt">): UndoHint
 /** The undo of a move to Trash: take the note out again. */
 export const undoTrash = (n: Pick<Note, "id" | "text">): UndoHint =>
   ({ action: "notes.restore.v1", input: { id: n.id }, title: `Take “${titleOf(n.text)}” out of Trash` });
+
+/** The undo of taking a note out of Trash: move it back, while it is as it came out. */
+export const undoRestore = (n: Pick<Note, "id" | "text" | "updatedAt">): UndoHint =>
+  ({ action: "notes.delete.v1", input: { id: n.id, expectedUpdatedAt: n.updatedAt }, title: `Move “${titleOf(n.text)}” back to Trash` });
 
 /**
  * The undo of a change to a note's text: restore the newest kept version that holds the text before the change, while

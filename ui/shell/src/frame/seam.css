@@ -61,6 +61,12 @@
 
 @media (forced-colors: active) { .seam-line { background: Highlight; } .seam-badge { border-color: ButtonText; } .seam-mark[data-quiet] :is(.seam-line, .seam-badge) { opacity: 1; } .seam-ledger :is(.lg-go, .lg-undo, .lg-clear, .lg-take) { color: LinkText; } .seam-mark[data-changed] .seam-badge::after { background: Highlight; } }
 
+/* The dock's top edge (round twenty-six): the mark lies along the horizontal hairline in the dock's grip row, its count at
+   the left end and its ledger opening upward over the panes above (the dock is often short). */
+.seam-mark[data-edge="dock"] .seam-line { top: 0; bottom: auto; left: 0; right: 0; width: auto; height: 1px; }
+.seam-mark[data-edge="dock"] .seam-badge { top: 0; left: var(--sp-12); translate: 0 -50%; }
+.seam-mark[data-edge="dock"] .seam-ledger { top: auto; bottom: var(--sp-4); left: var(--sp-12); }
+
 /* Stacked panes (styles.css reflow) have no grips, so no seams either. */
 @media (max-width: 1110px) { .shell:not(.nosb) .panes[data-cols="3"] > .seam-mark { display: none; } }
 @media (max-width: 830px) { .shell:not(.nosb) .panes[data-cols="2"] > .seam-mark { display: none; } }

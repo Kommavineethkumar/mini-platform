@@ -23,7 +23,7 @@ import { RECALL_DWELL_MS, clueLine, recallApps } from "../state/layoutRecall";
 import { besideRecall } from "../state/recallBeside";
 import { clueWords, fuzzyRecall } from "../state/recallMatch";
 import { shapeLabel } from "../state/savedLayouts";
-import { notItMarks, openRecalledThing, recallAppName, recallRecord, restoreRecalled } from "../state/layoutRecallStore";
+import { notItMarks, openRecalledThing, recallAppName, recallRecord, restoreRecalled, withRecallPresence } from "../state/layoutRecallStore";
 import { openOnStage } from "../state/stageMode";
 import { paletteOpen } from "../state/store";
 
@@ -107,7 +107,9 @@ export function runRecallCommand(name: string): boolean {
   const [id, pickText] = name.slice(RECALL_PREFIX.length).split("@");
   const picks = pickText !== undefined ? pickText.split(",").filter((x) => /^\d$/.test(x)).map(Number) : undefined;
   paletteOpen.value = false;
-  openOnStage(() => { restoreRecalled(id!, Date.now(), picks); });
+  // Each kept note, file and folder is looked up first (state/recallCheck.ts): one that is gone is left out and named.
+  const rid = id as string;
+  withRecallPresence(rid, picks, (presence) => openOnStage(() => { restoreRecalled(rid, Date.now(), picks, presence); }));
   return true;
 }
 
@@ -135,6 +137,8 @@ export function runRecallThingCommand(name: string): boolean {
   const id = m?.[1];
   if (!m || !id) return false;
   paletteOpen.value = false;
-  openOnStage(() => { openRecalledThing(id, Number(m[2])); });
+  const n = Number(m[2]);
+  // A note in Trash, a deleted note or a moved file says so instead of opening an empty pane (state/recallCheck.ts).
+  withRecallPresence(id, [n], (presence) => openOnStage(() => { openRecalledThing(id, n, Date.now(), presence); }));
   return true;
 }
