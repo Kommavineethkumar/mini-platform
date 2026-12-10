@@ -1,7 +1,11 @@
 // Circle it in Notes, the view's half (ink.ts holds the blocks and the rules): which block is under a point of this frame,
-// and the four commands the shell sends (`ink.at`, `ink.pick`, `ink.cut`, `ink.uncut`). Nothing here runs by itself:
-// `ink.at` only reads, and the shell sends `ink.pick` or `ink.cut` only after the person pressed Do it on what Mini read.
-import { BLOCK_NOUN, blockAtLine, blockAtOffset, blockId, blockLabel, cutBlock, findBlock, noteBlocks, uncutBlock, type CutPiece, type NoteBlock } from "./ink";
+// and the commands the shell sends (`ink.at`, `ink.pick`, `ink.cut`, `ink.uncut`, and for an arrow's cable `ink.follow`
+// and `ink.follow.read`). Nothing here runs by itself: `ink.at` and the follows only read, and the shell sends `ink.pick`,
+// `ink.cut` or `ink.follow` only after the person pressed Do it on what Mini read.
+import { BLOCK_NOUN, blockAtLine, blockAtOffset, blockForRange, blockId, blockLabel, cutBlock, findBlock, followRange, noteBlocks, uncutBlock, type CutPiece, type NoteBlock } from "./ink";
+
+/** Blocks followed at once (one per cable an arrow plugged); past this the oldest stops being followed. */
+export const FOLLOW_MAX = 16;
 
 export interface Band { top: number; bottom: number }
 
@@ -94,9 +98,21 @@ export interface InkBlockInfo { id: string; label: string; noun: string }
 
 const rec = (v: unknown): Record<string, unknown> => (typeof v === "object" && v !== null ? (v as Record<string, unknown>) : {});
 
-/** The four commands, over `d`. Cuts are remembered here, by token, for as long as Notes is open. */
+/** The commands, over `d`. Cuts and followed blocks are remembered here, by token, for as long as Notes is open. */
 export function makeInkActs(d: InkDeps) {
   const cuts = new Map<string, { noteId: string; piece: CutPiece }>();
+  /** Followed blocks: the note, its text when last looked at, and where the block was in it (null once it was deleted). */
+  type Follow = { noteId: string; seen: string; start: number; end: number; gone?: boolean };
+  const follows = new Map<string, Follow>();
+  /** Carry a followed block from the text it was last seen in to `text`. Each edit is one stretch, so look at each. */
+  const advance = (f: Follow, text: string): NoteBlock | null => {
+    if (f.gone) return null;
+    const r = followRange(f.seen, text, f.start, f.end);
+    const b = r ? blockForRange(text, r) : null;
+    if (!b) { f.gone = true; return null; }
+    f.seen = text; f.start = b.start; f.end = b.end;
+    return b;
+  };
   let seq = 0;
   const gone: InkAnswer = { ok: false, reason: "That part of the note changed or is gone, so Notes left it alone." };
   const info = (b: NoteBlock): InkBlockInfo => ({ id: blockId(b), label: blockLabel(b), noun: BLOCK_NOUN[b.kind] });
@@ -142,6 +158,39 @@ export function makeInkActs(d: InkDeps) {
       cuts.set(token, { noteId: id, piece });
       d.announce(`Cut the ${BLOCK_NOUN[b.kind]} “${blockLabel(b, 40)}”.`);
       return { ok: true, token };
+    },
+    /**
+     * Start following a block for a cable an arrow plugged: answers a token and the block's text now. Reads only. The
+     * block is then followed through the note's edits (`read`), wherever text before it moves and however it changes.
+     */
+    follow(input: unknown): InkAnswer {
+      const id = d.noteId(), i = rec(input);
+      const b = id && typeof i.id === "string" ? findBlock(d.text(), i.id) : null;
+      if (!id || !b) return gone;
+      const token = `follow${++seq}`;
+      follows.set(token, { noteId: id, seen: d.text(), start: b.start, end: b.end });
+      while (follows.size > FOLLOW_MAX) follows.delete(follows.keys().next().value as string);
+      return { ok: true, token, text: plainBlock(b) };
+    },
+    /**
+     * The followed block's text now. `{ok: false, gone: true}` when it was deleted (or Notes no longer follows it); plain
+     * `{ok: false}` while another note is open, so the shell waits. Reads only.
+     */
+    read(input: unknown): InkAnswer | { ok: false; reason: string; gone: true } {
+      const i = rec(input);
+      const f = typeof i.token === "string" ? follows.get(i.token) : undefined;
+      if (!f) return { ok: false, gone: true, reason: "Notes no longer follows that paragraph." };
+      if (d.noteId() !== f.noteId) return { ok: false, reason: "The note it follows is not open in this pane." };
+      const b = advance(f, d.text());
+      if (!b) { follows.delete(i.token as string); return { ok: false, gone: true, reason: "The paragraph it followed was deleted." }; }
+      return { ok: true, text: plainBlock(b) };
+    },
+    /** The open note's text changed (Notes calls this after each edit): followed blocks in it move with the edit. */
+    track(): void {
+      const id = d.noteId();
+      if (!id || !follows.size) return;
+      const text = d.text();
+      for (const f of follows.values()) if (f.noteId === id && f.seen !== text) advance(f, text);
     },
     /** Put a cut block back where it was, while the same note is open. */
     uncut(input: unknown): InkAnswer {

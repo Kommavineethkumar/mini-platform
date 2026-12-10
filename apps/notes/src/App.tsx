@@ -12,7 +12,7 @@ import { isSpot, resolveSpot, spotAt, spotKey, spotNote, type NoteSpot } from ".
 import { readSpotPosition, showSpot } from "./placeView";
 import { NoteRow } from "./NoteRow";
 import { CABLE_IN, CABLE_UNDO, appendLine, cableRefusal, cableText, removeLine, type CableState } from "./cables";
-import { INK_AT, INK_CUT, INK_PICK, INK_UNCUT } from "./ink";
+import { INK_AT, INK_CUT, INK_FOLLOW, INK_FOLLOW_READ, INK_PICK, INK_UNCUT } from "./ink";
 import { makeInkActs } from "./inkView";
 import { makeNotesDuplicate, type DuplicateDeps } from "./duplicate";
 import { afterSteps, alsoOnLine, surfaceOf, surfaceSteps, type SurfaceState, type SurfaceStep } from "@mini/types/oneSurface";
@@ -839,6 +839,8 @@ export function App() {
     edit: (next) => onInputRef.current(next),
     announce: (t) => announce(t),
   });
+  // Each edit of the open note moves the paragraphs an arrow's cable follows (one edited stretch at a time).
+  useEffect(() => { inkActs.current?.track(); }, [draft]);
   useEffect(() => {
     const ink = () => inkActs.current;
     const offs = [
@@ -846,6 +848,9 @@ export function App() {
       mini.handle(INK_PICK, (input: unknown) => ink()?.pick(input) ?? { ok: false, reason: "Notes is not ready." }),
       mini.handle(INK_CUT, (input: unknown) => ink()?.cut(input) ?? { ok: false, reason: "Notes is not ready." }),
       mini.handle(INK_UNCUT, (input: unknown) => ink()?.uncut(input) ?? { ok: false, reason: "Notes is not ready." }),
+      // An arrow's cable follows its paragraph as it changes (Patch cables): the shell asks for it now and then. Reads only.
+      mini.handle(INK_FOLLOW, (input: unknown) => ink()?.follow(input) ?? { ok: false, reason: "Notes is not ready." }),
+      mini.handle(INK_FOLLOW_READ, (input: unknown) => ink()?.read(input) ?? { ok: false, reason: "Notes is not ready." }),
     ];
     return () => { for (const off of offs) off(); };
   }, []);

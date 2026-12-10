@@ -1622,11 +1622,10 @@ Companion's own command bar, so it lives in Remote's phone view (apps/remote, `M
   (docs/CONTRACT.md "Ink commands"). No Rust change, no host op. Nothing leaves the device; nothing widens what an app or the
   Agent may do; a cable plugged by an arrow is the same as one plugged by the ports and keeps every cable rule.
 - Missing: not yet tried with a real pen against a running Mini, and pen behaviour per engine is unverified (WebKit's stylus
-  scrolling, Chromium's pen text selection); the tap-through caret uses `caretPositionFromPoint` where it exists; blocks only in
-  Notes (other apps' structure is not read); the arrow carries a Selected text cable, not one that follows the block as it
-  changes; the Browser takes no input, so an arrow into it only says so; pages the Browser draws natively sit above the trace;
-  ⌘Z does not undo an ink command (Undo in the prompt does); no palm rejection beyond pen-only; a loop cannot yet ask the Agent
-  about the block.
+  scrolling, Chromium's pen text selection); the tap-through caret uses `caretPositionFromPoint` where it exists; blocks in
+  Notes and the Editor only (see the follow-up below; other apps' structure is not read); the Browser takes no input, so an
+  arrow into it only says so; pages the Browser draws natively sit above the trace; no palm rejection beyond pen-only. (Asking
+  the Agent about a block, ⌘Z and a cable that follows its block were closed by the follow-up below.)
 - Code: sdk/types/ink.ts (messages, parser, control selector), sdk/types/index.ts, sdk/js/src/ink.ts and mini.ts;
   apps/notes/src/ink.ts, inkView.ts, markdown.tsx (`data-block-line`), App.tsx (handlers); ui/shell/src/state/circleit.ts
   (classifier), circleitStore.ts (prompt, proposals, `wireCircleIt`), frame/CircleIt.tsx and circleIt.css, circleItCommands.ts,
@@ -1634,6 +1633,39 @@ Companion's own command bar, so it lives in Remote's phone view (apps/remote, `M
   pages/settings/Labs.tsx, pages/settings/search.ts.
 - Tests: sdk/js/test/ink.test.ts; apps/notes/test/ink.test.ts and ink.ui.test.tsx; ui/shell/src/state/circleit.test.ts,
   circleitStore.ui.test.ts, frame/CircleIt.ui.test.ts, state/labs.ui.test.ts, frame/bridgeTypes.test.ts.
+- Follow-up (the gaps above, same switch, still off by default):
+  - Ask the Agent: a loop's prompt offers "Ask the Agent about this". On that press only, the shell reads the block
+    (`ink.pick {select: false}`) and opens the Agent with `view.params {prefill, source: "ink"}`: "About this, from my note:"
+    and the block quoted line by line (at most 4000 characters), as the person's own draft. The Agent treats `"ink"` like
+    `"cable"` and `"customs"`: a draft only, never sent, whatever the hand-off says (apps/agent/src/core/launch.ts
+    `DRAFT_ONLY`). Nothing is picked or selected by asking.
+  - Undo after: a cut, plug or unplug's Undo stays offered for 30 s (`UNDO_KEEP_MS`) after its prompt closes or another
+    prompt takes its place: a small Undo where the prompt was (never takes the keyboard), "Undo the last pen command" in the
+    command bar, and ⌘Z (Ctrl+Z) in the shell's own window while the focus is not in a text field, editable area or an app's
+    frame. Not while another question is up (it is answered first). Turning the lab off forgets it.
+  - Following cable: an arrow now plugs a Patch cable from the paragraph itself (output port `"block"`, which only an arrow
+    plugs and which is drawn from the pane's Selected text port). Notes follows the paragraph through each edit
+    (`ink.follow`, `ink.follow.read`, read only; one edited stretch per edit, so text moving above it and words changing in
+    it are both followed); the shell looks every 2 s while the cable is live, carries a change once two looks agree, and
+    first takes back what the cable carried last, so the Agent's draft (or the note's line) holds the paragraph as it is now.
+    A deleted paragraph unplugs its cable. All JS (shell + Notes), no Rust; every cable rule (rate gate, hold, view-only,
+    never sent) holds.
+  - The Editor: loops and strikes (and their typed twins, and Ask the Agent) work on the Editor's paragraphs (runs of lines
+    up to an empty line; a single one is a "line"), through CodeMirror's own hit-test (`posAtCoords`); a cut is one CodeMirror
+    change, so the Editor's own ⌘Z undoes it too. Arrows still start in Notes only.
+  - Code: ui/shell/src/state/circleitStore.ts (alt press, kept Undo, `inkUndoKey`, `INK_BLOCK_APPS`, block cable),
+    frame/CircleIt.tsx and circleIt.css (`.ink-alt`, `.ink-undo`), frame/circleItCommands.ts (`circleit.undo`),
+    state/cables.ts (`"block"`, `portAnchor`), state/cablesStore.ts (`carryBlock`, `pollBlocks`), frame/CableLayer.tsx;
+    apps/notes/src/ink.ts (`followRange`, `blockForRange`), inkView.ts (`follow`, `read`, `track`), App.tsx;
+    apps/editor/src/ink.ts (new), App.tsx; apps/agent/src/core/launch.ts.
+  - Tests: ui/shell/src/state/circleitStore.ui.test.ts, frame/CircleIt.ui.test.ts, state/cables.test.ts;
+    apps/notes/test/ink.test.ts and ink.ui.test.tsx; apps/editor/test/ink.test.ts; apps/agent/test/launch.test.ts.
+  - Still missing: ⌘Z while the focus is inside an app's frame is that app's own (frames do not forward ⌘Z), so after the
+    prompt closes and focus goes back to the pane, the small Undo or the command bar is the way; the small Undo sits under
+    pages the Browser draws natively; an arrow from the Editor (a following cable from a file) is not offered; a following
+    cable whose take-back fails because the person edited the draft adds the new words after it rather than replacing; two
+    separate edits that reach Notes as one change (a sync from elsewhere) are followed as one stretch, which can lose the
+    paragraph; still untried with a real pen against a running Mini.
 
 ## Baton (`moonshots.html`, the grounded set: one writer per pane with agent edits held and rebased; core Labs `baton`, off by default)
 
