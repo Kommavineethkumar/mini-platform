@@ -70,15 +70,34 @@ pub(crate) fn clean(text: &str) -> String {
         .collect()
 }
 
+/// Host text that keeps its lines, such as the agent's answer: line feeds and tabs stay, every other control
+/// character becomes a space.
+pub(crate) fn clean_text(text: &str) -> String {
+    text.chars()
+        .map(|c| {
+            if c.is_control() && c != '\n' && c != '\t' {
+                ' '
+            } else {
+                c
+            }
+        })
+        .collect()
+}
+
+/// The host reads `x-mini-as-agent` as visible ASCII, trims it, and ignores the header when that fails or leaves
+/// nothing. An ignored header means the call runs as the person, with no approval. So a name the host would drop
+/// is refused here: 1 to 60 printable ASCII characters, starting and ending with one that is not a space.
 pub(crate) fn valid_agent_name(name: &str) -> bool {
-    (1..=60).contains(&name.chars().count()) && !name.chars().any(char::is_control)
+    (1..=60).contains(&name.len())
+        && name.bytes().all(|b| (0x20..=0x7e).contains(&b))
+        && name.trim() == name
 }
 
 /// The value of `--as-agent`, checked before anything is sent.
 pub(crate) fn agent_name(p: &mut lexopt::Parser) -> Result<String> {
     let name = p.value()?.string()?;
     if !valid_agent_name(&name) {
-        bail!("--as-agent requires a name of 1 to 60 characters without control characters");
+        bail!("--as-agent requires a name of 1 to 60 printable ASCII characters that does not start or end with a space");
     }
     Ok(name)
 }
@@ -236,7 +255,7 @@ pub fn ask(mut p: lexopt::Parser) -> Result<()> {
         return Ok(());
     }
     match output["text"].as_str() {
-        Some(text) => println!("{text}"),
+        Some(text) => println!("{}", clean_text(text)),
         None => print_json(&output),
     }
     let status = ask_status_line(&output);
@@ -409,7 +428,7 @@ pub fn runs(mut p: lexopt::Parser) -> Result<()> {
         return Ok(());
     }
     if let Some(text) = output["text"].as_str() {
-        println!("{text}");
+        println!("{}", clean_text(text));
     }
     let mut status = format!("run: {}", clean(output["runId"].as_str().unwrap_or(id)));
     if let Some(state) = output["status"].as_str() {
@@ -788,10 +807,29 @@ mod tests {
     #[test]
     fn agent_name_validation() {
         assert!(valid_agent_name("Demo"));
-        assert!(valid_agent_name(&"é".repeat(60)));
+        assert!(valid_agent_name("Demo Bot 2"));
+        assert!(valid_agent_name(&"a".repeat(60)));
         assert!(!valid_agent_name(""));
         assert!(!valid_agent_name(&"a".repeat(61)));
         assert!(!valid_agent_name("a\nb"));
+        assert!(!valid_agent_name("a\tb"));
+        // The host drops a header it cannot read as ASCII or that trims to nothing, and the call would then run
+        // as the person.
+        assert!(!valid_agent_name(" "));
+        assert!(!valid_agent_name("   "));
+        assert!(!valid_agent_name(" Demo"));
+        assert!(!valid_agent_name("Demo "));
+        assert!(!valid_agent_name("Zo\u{eb}"));
+        assert!(!valid_agent_name("\u{a0}"));
+        assert!(!valid_agent_name("a\u{7f}b"));
+    }
+
+    #[test]
+    fn clean_text_keeps_lines_and_drops_escapes() {
+        assert_eq!(
+            clean_text("one\n\ttwo\r\n\u{1b}[2Jthree\u{9b}"),
+            "one\n\ttwo \n [2Jthree "
+        );
     }
 
     #[test]

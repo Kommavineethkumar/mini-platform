@@ -627,7 +627,7 @@ fn call(mut p: lexopt::Parser) -> Result<()> {
     while let Some(arg) = p.next()? {
         match arg {
             Long("profile") => profile = Some(p.value()?.into()),
-            Long("as-agent") => as_agent = Some(p.value()?.string()?),
+            Long("as-agent") => as_agent = Some(agentcmd::agent_name(&mut p)?),
             Long("no-wait") => wait = false,
             Value(v) if action.is_none() => action = Some(v.string()?),
             Value(v) if input.is_none() => input = Some(v.string()?),

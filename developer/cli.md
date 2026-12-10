@@ -78,7 +78,7 @@ In plain output, run titles, model names, status, error and note text from the h
 
 The command line holds the person's token (`runtime.json` in the profile). A plain `mini ask`, `mini runs stop` or `mini call` therefore runs as the person, and Mini does not ask people about their own actions: no agent mode, no approval card. Explicit deny rules still apply.
 
-A program that is not the person, such as an external agent, passes `--as-agent NAME` (1 to 60 characters) on every command, with the same name each time. The host then treats the call as that external agent, so the person's agent mode, rules and approvals apply to it. `ask`, `runs` and its subcommands, `usage`, `chats`, `requests wait` and the browser shortcuts accept it. `requests` (the list), `activity`, `skills` and `repl` refuse it: those are the person's.
+A program that is not the person, such as an external agent, passes `--as-agent NAME` (1 to 60 printable ASCII characters, not starting or ending with a space) on every command, with the same name each time. The host then treats the call as that external agent, so the person's agent mode, rules and approvals apply to it. `ask`, `runs` and its subcommands, `usage`, `chats`, `requests wait` and the browser shortcuts accept it. `requests` (the list), `activity`, `skills` and `repl` refuse it: those are the person's.
 
 This is advice, not a boundary. Any process that can read `runtime.json` holds the person's token and can leave the flag out. An agent that should be held to its own identity and grants connects through `mini mcp` instead ([Actions and agents](actions-and-agents.md)).
 

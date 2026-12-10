@@ -471,17 +471,36 @@ fn as_agent_sends_header() {
     refused_locally(&["requests", "--as-agent", "Demo"], "`requests wait` only");
     refused_locally(&["skills", "--as-agent", "Demo"], "--as-agent");
     refused_locally(&["activity", "--as-agent", "Demo"], "--as-agent");
-    refused_locally(&["ask", "hi", "--as-agent", ""], "1 to 60 characters");
+    refused_locally(&["ask", "hi", "--as-agent", ""], "1 to 60 printable ASCII");
     let long = "a".repeat(61);
-    refused_locally(&["ask", "hi", "--as-agent", &long], "1 to 60 characters");
+    refused_locally(
+        &["ask", "hi", "--as-agent", &long],
+        "1 to 60 printable ASCII",
+    );
     refused_locally(
         &["runs", "stop", "r1", "--as-agent", &long],
-        "1 to 60 characters",
+        "1 to 60 printable ASCII",
     );
     refused_locally(
         &["open", "https://example.com", "--as-agent", &long],
-        "1 to 60 characters",
+        "1 to 60 printable ASCII",
     );
+    // The host ignores a header that is blank after trimming or is not ASCII, and the call would then run as the
+    // person. These names must be refused, on `mini call` too.
+    for name in [" ", "   ", " Demo", "Demo ", "Zo\u{eb}", "\u{a0}"] {
+        refused_locally(
+            &["ask", "hi", "--as-agent", name],
+            "1 to 60 printable ASCII",
+        );
+        refused_locally(
+            &["requests", "wait", "req_1", "--as-agent", name],
+            "1 to 60 printable ASCII",
+        );
+        refused_locally(
+            &["call", "agent.runs.list.v1", "--as-agent", name],
+            "1 to 60 printable ASCII",
+        );
+    }
 }
 
 #[test]
@@ -529,4 +548,21 @@ fn repl_pending_does_not_kill_the_session() {
     let calls = calls.lock().unwrap();
     assert_eq!(calls.len(), 1, "the held call is the last one sent");
     assert_eq!(calls[0]["body"]["action"], "browser.navigate.v1");
+}
+
+#[test]
+fn answers_keep_lines_but_not_escape_sequences() {
+    let text = "line one\n\tline two\u{1b}[2J\u{7}";
+    let answer = json!({"status":"ok","output":{"text": text, "runId":"r1", "status":"done"}});
+    let (profile, _calls, server) = mock(2, &[(INVOKE, answer)]);
+    for command in [&["ask", "hi"][..], &["runs", "get", "r1"]] {
+        let output = mini(profile.path(), command);
+        assert!(output.status.success(), "{}", stderr(&output));
+        assert_eq!(
+            stdout(&output),
+            "line one\n\tline two [2J \n",
+            "{command:?}"
+        );
+    }
+    server.join().unwrap();
 }
