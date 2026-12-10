@@ -15,6 +15,9 @@
 //
 // Pure: it talks to the browser only through `PopupEnv`, so the tests drive it with a fake window and document.
 
+/** Marks an element (an inline editor inside a menu) whose own Escape handling comes first: the manager leaves that key to it. */
+export const OWN_ESCAPE = "[data-own-escape]";
+
 export type PopupReason = "escape" | "outside" | "focus" | "blur" | "hidden" | "resize" | "navigation" | "native-click" | "replaced" | "script";
 
 /** The bits of an element the manager needs. */
@@ -102,6 +105,10 @@ export function createPopupManager(env: PopupEnv) {
   const onKey = (ev: Event) => {
     const k = ev as KeyboardEvent;
     if (k.key !== "Escape" || !entries.length) return;
+    // A field inside a menu that answers Escape itself (an inline rename, marked `data-own-escape`) cancels its own edit and
+    // the menu stays open; the next Escape, from anywhere else, closes the menu as usual.
+    const t = k.target as FocusableLike | null;
+    if (t && typeof t.closest === "function" && t.closest(OWN_ESCAPE)) return;
     // Before any dialog or page handler: Escape closes the menu on top and nothing else.
     k.preventDefault(); k.stopPropagation();
     closeAll("escape");

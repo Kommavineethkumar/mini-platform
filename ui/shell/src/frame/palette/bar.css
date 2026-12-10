@@ -107,3 +107,19 @@
   overflow-y: auto;
 }
 .pal-answer-lines li { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* A confirm step (SRC-06) where the detail is hidden (a narrow window; the floating palette is 680 px wide): the detail comes
+   up over the foot of the list while it asks, since the step's own press is the only way the row runs. */
+@media (max-width: 760px) {
+  .pal-body { position: relative; }
+  .pal-detail.asking {
+    display: flex;
+    position: absolute;
+    inset: auto 0 0;
+    width: auto;
+    max-height: 80%;
+    border-left: 0;
+    border-top: var(--bw) solid var(--hair);
+    background: var(--sheet);
+  }
+}

@@ -63,8 +63,8 @@ export const ASK_VEIL_SHADOW = "0 0 0 20000px rgba(12,14,20,.22)";
  * clicks as before. The wheel is let through, so the page still scrolls. It lives in the outline's own layer, so it goes exactly
  * with it (answered, given up, tab closed or navigated, switch off, or the 65 s backstop). Never on a tab an agent run drives
  * (its clicks would vanish without a word), and never with no outline (a request anchored at the address holds nothing).
- * Keys are not held: the card takes focus whenever it may (round twenty-six). It is best effort: the page's own listeners at the
- * window still see a press arrive, at Mini's layer rather than at any of its elements. It decides nothing and answers nothing.
+ * Round thirty-seven holds the keys too (ASK_HELD_KEYS below). It is best effort: the page's own listeners at the window still
+ * see a press arrive, at Mini's layer rather than at any of its elements. It decides nothing and answers nothing.
  * The engine's page layer holds the same way for an outline whose key starts with ASK_HOLD_KEY (askDraw), no new op or argument.
  */
 export const ASK_HOLD_KEY = "hold:";
@@ -73,9 +73,26 @@ export const ringKeyOf = (requestId: string, hold: boolean): string => (hold ? `
 /** True when a request's outline holds the page: only on a tab no agent run drives (prompts.ts `agent`). */
 export const holdsPage = (p: { agent?: boolean }): boolean => !p.agent;
 /** The card's line while the page is held. */
-export const ASK_HELD_LINE = "The rest of the page waits for your answer. It still scrolls.";
+export const ASK_HELD_LINE = "The rest of the page waits for your answer, typing included. It still scrolls.";
 /** The pointer events the hold keeps from the page. The wheel is not one of them: the page still scrolls. */
 export const ASK_HELD_EVENTS = ["pointerdown", "pointerup", "mousedown", "mouseup", "click", "dblclick", "auxclick", "contextmenu", "touchstart"] as const;
+/**
+ * Round thirty-seven, holding keys behind the card (LABS-BUILT's "Not built: holding keys behind the card"). The card takes focus
+ * only while the Browser's window has it and nothing else in the pane does (round twenty-six), so a person who had been typing in
+ * the page, or who clicked what asked, still types into the page while the request waits. While the page is held, the person's
+ * own keys (trusted events only) that land anywhere but on what asked are held too, at the window in the capture phase: the
+ * default is prevented and the page's later listeners never see them, and a key press pulses the outline once like a held click.
+ * What asked still takes Enter and Space, so it can be used from the keyboard. Let through: Tab and Shift+Tab (to move to what
+ * asked, or out of the page), a modifier alone, and Ctrl or Cmd shortcuts other than Enter (Mini's own and the system's: copy,
+ * new tab, close tab), so the hold never traps the person. Paste, cut and text insertion outside what asked are held with the
+ * keys, since they put text into the page the same way. Events the page makes itself are never held. It goes exactly with the
+ * outline (answered, given up, tab closed or navigated, switch off, 65 s backstop); its listeners take themselves off on the next
+ * key after that. Never on a tab an agent run drives, like the pointer hold. Best effort: a listener the page added at the window
+ * before the request still sees the key first, and an input method's composition can't always be held. It answers nothing.
+ */
+export const ASK_HELD_KEYS = ["keydown", "keypress", "keyup", "beforeinput", "paste", "cut"] as const;
+/** Keys the hold always lets through: moving focus, and a modifier on its own. */
+export const ASK_PASSED_KEYS = ["Tab", "Shift", "Control", "Alt", "Meta", "AltGraph", "CapsLock", "Fn", "OS"] as const;
 // style-ok: the pulse a held press gives the outline, drawn inside third-party pages, where Mini's tokens do not exist
 const PULSE_SHADOW = `0 0 0 10px rgba(10,132,255,.42),${ASK_VEIL_SHADOW}`;
 // style-ok: drawn inside third-party pages, where Mini's tokens do not exist
@@ -155,6 +172,17 @@ if(DRAW){
     var held=function(e){if(e.type!=='touchstart'&&e.cancelable)e.preventDefault();e.stopPropagation();if(e.type===(window.PointerEvent?'pointerdown':'mousedown'))pulse();};
     var EV=${lit(ASK_HELD_EVENTS)};
     for(var q=0;q<4;q++){var pane=document.createElement('div');pane.style.cssText=${lit(PANE_CSS)};pane.setAttribute('data-hold','');for(var v=0;v<EV.length;v++)pane.addEventListener(EV[v],held,{passive:false});root.appendChild(pane);panes.push(pane);}
+    var KEYS=${lit(ASK_HELD_KEYS)},PASS=${lit(ASK_PASSED_KEYS)};
+    var within=function(e){var p=[];try{p=e.composedPath();}catch(x){}if(!p.length)p=[e.target];for(var i=0;i<p.length;i++)if(p[i]===el)return true;return false;};
+    var unkey=function(){for(var u=0;u<KEYS.length;u++)window.removeEventListener(KEYS[u],keyHeld,true);};
+    var keyHeld=function(e){
+      if(!host.isConnected||!alive()){unkey();return;}
+      if(!e.isTrusted||within(e))return;
+      if(typeof e.key==='string'){if(PASS.indexOf(e.key)>=0)return;if((e.ctrlKey||e.metaKey)&&!e.altKey&&e.key!=='Enter')return;}
+      if(e.cancelable)e.preventDefault();e.stopImmediatePropagation();
+      if(e.type==='keydown'&&!e.repeat)pulse();
+    };
+    for(var kq=0;kq<KEYS.length;kq++)window.addEventListener(KEYS[kq],keyHeld,true);
   }
   var hold=function(b){
     if(!panes.length)return;

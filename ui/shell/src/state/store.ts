@@ -186,7 +186,7 @@ export const sidebarWidth = signal<number>(Math.max(200, Math.min(320, storedSid
 export const sidebarResizing = signal(false);
 export const winW = signal(window.innerWidth);
 export const winH = signal(window.innerHeight);
-export const confirmDlg = signal<{ title: string; body: string; confirm: string; danger?: boolean; run: () => void | Promise<void>; /** Called when the person cancels or closes the dialog. */ cancel?: () => void } | null>(null);
+export const confirmDlg = signal<{ title: string; body: string; /** Shown under the body as a list, one line each (Quit's running work). */ list?: readonly string[]; confirm: string; danger?: boolean; run: () => void | Promise<void>; /** Called when the person cancels or closes the dialog. */ cancel?: () => void } | null>(null);
 
 export type SidebarMode = "full" | "rail" | "hidden";
 /** The shell at phone widths (labs.phoneshell, state/phoneShell.ts): the lab is on and the window is narrower than a phone.
@@ -1648,6 +1648,15 @@ async function loadActiveContext(my: number, onlyIfChanged: boolean, reopen: boo
   return "loaded";
 }
 
+/**
+ * The "New tab" start page (flow ACC-22): show the Browser, then ask it for a blank tab, as ⌘T does (the frame's
+ * `browser.newTab` command, which also puts the cursor in the address field). Loaded late: frame/appCommand reaches the store.
+ */
+function openNewTabStart(appId: string): void {
+  const id = openView({ appId });
+  if (id) void import("../frame/appCommand").then((m) => m.notifyView(id, "browser.newTab")).catch(() => {});
+}
+
 let contextSwitch = Promise.resolve();
 let switchingContext = false;
 
@@ -2018,6 +2027,7 @@ export async function init() {
       const target = startTarget(start, (id) => appById.value.has(id));
       if (target?.kind === "library") openCore("library");
       else if (target?.kind === "app") openView({ appId: target.appId });
+      else if (target?.kind === "newtab") openNewTabStart(target.appId);
     }
   } catch (e) {
     started = false;

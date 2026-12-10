@@ -1560,6 +1560,22 @@
   // An outline key with this prefix holds the page's pointer input while the request waits (askDraw); the wheel is not held.
   var ASK_HOLD_KEY = 'hold:';
   var ASK_HELD_EVENTS = ['pointerdown', 'pointerup', 'mousedown', 'mouseup', 'click', 'dblclick', 'auxclick', 'contextmenu', 'touchstart'];
+  // Round thirty-seven: the person's own keys are held too while the page is held, unless they land on what asked (apps/browser
+  // core/askAnchor.ts ASK_HELD_KEYS, ASK_PASSED_KEYS). Tab, a modifier alone and Ctrl or Cmd shortcuts other than Enter go through.
+  var ASK_HELD_KEYS = ['keydown', 'keypress', 'keyup', 'beforeinput', 'paste', 'cut'];
+  var ASK_PASSED_KEYS = ['Tab', 'Shift', 'Control', 'Alt', 'Meta', 'AltGraph', 'CapsLock', 'Fn', 'OS'];
+  /** Whether the outline `g` holds this key event: trusted, not on what asked, and not one of the keys let through. */
+  function askKeyHeld(g, e) {
+    if (!g?.held || !e.isTrusted) return false;
+    var path = safe(() => e.composedPath(), null) || [e.target];
+    if (!path.length) path = [e.target];
+    for (let i = 0; i < path.length; i++) if (path[i] === g.el) return false;
+    if (typeof e.key === 'string') {
+      if (ASK_PASSED_KEYS.indexOf(e.key) >= 0) return false;
+      if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key !== 'Enter') return false;
+    }
+    return true;
+  }
   var ASK_GLYPH_ALIAS = { location: 'geolocation', 'audio-capture': 'microphone', 'video-capture': 'camera', screen: 'display-capture' };
   function askOwnLayer(n) {
     if (askState.ring && n === askState.ring.host) return true;
@@ -1579,6 +1595,8 @@
   function onAskPress(e) {
     if (!e.isTrusted || !askState.armed) return;
     if (e.type === 'keydown' && e.key !== 'Enter' && e.key !== ' ') return;
+    // A key the hold keeps from the page is never remembered as the control the person used (round thirty-seven).
+    if (e.type === 'keydown' && askKeyHeld(askState.ring, e)) return;
     var el = askControl(e);
     if (!el) return;
     askState.el = weak(el);
@@ -1608,6 +1626,7 @@
     var g = askState.ring;
     if (!g) return 0;
     try { g.host.remove(); } catch (_e) { /* ignore */ }
+    if (g.unkey) g.unkey();
     askState.ring = null;
     return 1;
   }
@@ -1694,6 +1713,7 @@
     // them goes no further and pulses the outline once. What asked stays clear, the wheel goes through, and the panes go with
     // the outline. Only presses are held; nothing is read from them.
     var panes = [];
+    var pulseOnce = () => {};
     if (typeof key === 'string' && key.indexOf(ASK_HOLD_KEY) === 0) {
       const halo = '0 0 0 4px rgba(10,132,255,.28),0 0 0 20000px rgba(12,14,20,.22)';
       const big = '0 0 0 10px rgba(10,132,255,.42),0 0 0 20000px rgba(12,14,20,.22)';
@@ -1708,6 +1728,7 @@
         e.stopPropagation();
         if (e.type === (globalThis.PointerEvent ? 'pointerdown' : 'mousedown')) pulse();
       };
+      pulseOnce = pulse;
       for (let q = 0; q < 4; q++) {
         const pane = document.createElement('div');
         pane.style.cssText = 'position:fixed;left:0;top:0;width:0;height:0;pointer-events:auto;background:transparent;cursor:default';
@@ -1732,8 +1753,20 @@
       set(panes[3], r, y, W - r, d - y);
     };
     root.appendChild(host);
-    var g = { host: host, key: key || '', end: Date.now() + ASK_RING_MS, el: el, kind: kind || 'element', name: name || '', held: panes.length > 0 };
+    var g = { host: host, key: key || '', end: Date.now() + ASK_RING_MS, el: el, kind: kind || 'element', name: name || '', held: panes.length > 0, pulse: pulseOnce, unkey: null };
     askState.ring = g;
+    if (g.held) {
+      // Round thirty-seven: the keys wait too, at the window in the capture phase, and go with the outline (askRingDown).
+      const keyHeld = (e) => {
+        if (askState.ring !== g) { g.unkey(); return; }
+        if (!askKeyHeld(g, e)) return;
+        if (e.cancelable) e.preventDefault();
+        e.stopImmediatePropagation();
+        if (e.type === 'keydown' && !e.repeat) g.pulse();
+      };
+      g.unkey = () => { for (let u = 0; u < ASK_HELD_KEYS.length; u++) globalThis.removeEventListener(ASK_HELD_KEYS[u], keyHeld, true); g.unkey = null; };
+      for (let k = 0; k < ASK_HELD_KEYS.length; k++) globalThis.addEventListener(ASK_HELD_KEYS[k], keyHeld, true);
+    }
     var raf = globalThis.requestAnimationFrame || ((f) => setTimeout(f, 100));
     var place = () => {
       if (askState.ring !== g) return;

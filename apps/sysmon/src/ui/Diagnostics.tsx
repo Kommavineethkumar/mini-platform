@@ -163,7 +163,7 @@ export function Diagnostics({ live, actions, appVersion, pond = false, addOns = 
 
   return (
     <main class="sm page">
-      <header class="page-h">
+      <header class="page-h" data-mini-region="page-head" data-mini-region-label="Diagnostics header">
         <div>
           {/* Inside Mini the shell already names this view; the heading is kept for standalone use only. */}
           {!inShell() && <h1>Diagnostics</h1>}

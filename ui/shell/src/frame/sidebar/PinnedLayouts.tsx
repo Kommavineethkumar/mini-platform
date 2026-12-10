@@ -4,7 +4,7 @@
 import { useState } from "preact/hooks";
 import { Icon, MenuItem, MenuSep, Popover } from "@mini/kit";
 import { openOnStage } from "../../state/stageMode";
-import { applySavedLayout, deleteSavedLayout, layoutHint, pinnedLayouts, togglePinLayout, updateSavedLayout, isLayoutActive, type SavedLayout } from "../../state/savedLayouts";
+import { applySavedLayout, deleteSavedLayoutUndoable, layoutHint, pinnedLayouts, togglePinLayout, updateSavedLayout, isLayoutActive, type SavedLayout } from "../../state/savedLayouts";
 import { SavedGlyph } from "../LayoutPicker";
 
 type At = { s: SavedLayout; x: number; y: number } | null;
@@ -18,7 +18,7 @@ function LayoutMenu({ at, onClose }: { at: NonNullable<At>; onClose: () => void 
       <MenuItem icon="refresh" onClick={run(() => updateSavedLayout(s.id))}>{s.kind === "bundle" ? "Update with current views" : "Update with current layout"}</MenuItem>
       <MenuItem icon="pin" onClick={run(() => togglePinLayout(s.id))}>Unpin from sidebar</MenuItem>
       <MenuSep />
-      <MenuItem icon="trash" danger onClick={run(() => deleteSavedLayout(s.id))}>Delete</MenuItem>
+      <MenuItem icon="trash" danger onClick={run(() => deleteSavedLayoutUndoable(s.id))}>Delete</MenuItem>
     </Popover>
   );
 }

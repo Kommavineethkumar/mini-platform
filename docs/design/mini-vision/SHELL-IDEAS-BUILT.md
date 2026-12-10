@@ -3312,3 +3312,155 @@ Same switch (`labs.baton`), still off by default; the Agent may do nothing new, 
 - Left: no Delete (above). The compare view shows answers as their reply text, not steps or tool calls, and does not line
   up turns across the two sides. A run opened on its own (the Run view) has no ⋯ menu, only the thread does. The hub mock's
   one-line summaries per side are not written (that would need the model). Not looked at in a running Mini window.
+
+## Flow SRC-15: Frecency and pinned results in the palette (`command.html#flow=SRC-15`; on by default, no new Labs entry)
+
+- Already on main (LABS-BUILT, "The bar knows the pane, the remaining search flows"): frecency counts from the host's usage
+  counters rank similar matches (`state/rank.ts`), pinned results lead the bar under "Pinned" in the order they were pinned
+  (all of them with nothing typed, only strong matches while typing), the detail's "Pin to the top" / "Unpin from the top"
+  button, and the quiet "Used N times on this device" line beside it (`frame/palette/pins.ts`). Kept on this device
+  (`mini.palette.pins`, ids only), up to 9.
+- Built, the row menu: a right click on a pinnable row (command, page, app, view, action), or the menu key or Shift+F10 on the
+  selected one, opens a kit `Popover` menu at the row with one entry, "Pin “Title” to the top" or "Unpin “Title”", showing
+  the pin key. Choosing it pins or unpins and the selection follows the row; focus comes back to the field, so the keys go
+  on working. Typing puts an open menu away. Rows that cannot be pinned (a sum, clipboard, snippets) keep the ordinary
+  right click.
+- Built, the pin key: ⌘⇧P (Ctrl+Shift+P elsewhere) pins or unpins the selected row, read from the physical key, and the
+  window never sees it. The ⌘/ sheet lists "Pin or unpin the selected result" and "Open the selected result's menu" under
+  Palette while the bar lab is on. The chord is held by nothing in the shell, the Hyper layer or the palette.
+- Built, Settings › General › Pinned in the command bar: the pins in pin order by the bar's own titles (read from the
+  palette's list, loaded with its module), each with Unpin; Unpin all with two or more; a pin whose result is not listed
+  now shows the name in its id and "Not in the bar right now", and can still be taken off. Found by search ("pinned
+  results", "unpin", "palette pins").
+- On by default: the flow follows "The bar knows the pane" (labs.bar, already on by default), where pinned results have always
+  lived; it fully works in the shell, needs nothing from the Rust host, sends nothing off the device (pins are ids in this
+  device's storage, the counts are the host's existing local ones) and gives the agent nothing new. No new Labs entry.
+- Code: ui/shell/src/frame/palette/pins.ts (`unpinPalette`, `clearPalettePins`, `PIN_KEY`, `isPinKey`, `isRowMenuKey`,
+  `pinMenuLabel`, `pinName`), frame/Palette.tsx (`flipPin`, the row menu, the keys), frame/Overlays.tsx (`PIN_ROWS`),
+  pages/settings/PalettePins.tsx, pages/settings/General.tsx, pages/settings/search.ts.
+- Tests: frame/palette/barRows.test.ts (unpin one or all, the pin key, the menu key, the menu wording, Settings names),
+  frame/palette.flows.ui.test.ts (SRC-15: the pin key pins and unpins and the window never sees it; Shift+F10 menu pins; a
+  right click on a pinned row offers Unpin; unpinnable rows keep the ordinary right click and typing puts the menu away;
+  with the lab off neither key does anything), pages/settings/palettePins.ui.test.ts (pin order and titles, Unpin, Unpin
+  all, the group in General only with the lab on, the ⌘/ sheet rows, no chord clash), pages/settings/search.test.ts.
+- Left: pins and the menu are in the window's bar only, not the floating palette (as before), and only while "The bar knows
+  the pane" is on. The mock's "Hide from recents" entry and its weekly usage chart are not built (the host keeps day counts,
+  and there is no hide list). "Used N times" shows for actions and apps, the ids the host counts. BUILD.md's SRC-15 row still
+  says Partial. Not looked at in a running Mini window.
+
+## Flows SHL-15 and SHL-19: rename a saved layout, and Undo after delete or apply (`shell.html#flow=SHL-15`, `#flow=SHL-19`; on by default, no Labs entry)
+
+- What was there on main: saved layouts applied, pinned, updated and deleted from the band's layout picker and the sidebar;
+  `renameSavedLayout` existed with no control for it; Delete removed a layout with no way back; applying a saved or received
+  layout went into the layout history (Undo layout change) but its toast offered no Undo; a bundle that skipped an app said
+  only how many ("One app in … was skipped"), and a received one said it twice.
+- Built, Rename: a Rename button on each row of Saved layouts turns the row into a field holding the name. Enter (or the
+  Rename button) saves; Escape cancels and leaves the picker open, with focus back on that row's Rename. An empty name
+  ("A layout needs a name. Type one, or press Escape to keep the old one.") or one another saved layout has, letter case
+  aside ("Another saved layout is already called “Review bench”. Pick a different name."), is refused in words under the
+  field (an alert, tied to the field with aria-describedby). So the field can own Escape inside a menu, the kit's popup
+  manager now leaves Escape to an element marked `data-own-escape` (ui/kit/src/popup.ts `OWN_ESCAPE`); every other Escape
+  still closes the menu.
+- Built, Delete with Undo: Delete in the picker and in a pinned layout's sidebar menu removes it at once and says
+  "Deleted “Name”." with Undo for 10 seconds, which puts it back as it was (same id, name, pin, contents and place in the
+  list). Undo never evicts another layout when the list has filled up since; it says so instead.
+- Built, Apply with Undo: applying a saved layout (picker, sidebar, palette, Quick Style) or a received one (Shared with me)
+  says "Applied “Name”." or "Applied Tomas Reyes’s “Review bench”." with Undo for 10 seconds. Undo puts the arrangement from
+  before back only while nothing has changed since: the panes are still exactly what the layout made and no other layout
+  change was recorded; otherwise it says "The panes changed since, so nothing was put back." A layout that changed nothing
+  has no Undo. A received layout's sidebar and top bar keep their own Undo toast, as before. A team layout applying itself
+  (fixed, or Use team layout) gets no panes-only Undo, since its follow choice and other parts go with it.
+- Built, skipped apps named: the same toast names each app a bundle could not open ("Notes and Terminal aren’t installed
+  here, so they were skipped."), from the app's manifest name or, when it is not installed, from its id. A received layout's
+  "N panes skipped" note is no longer repeated in a second toast.
+- On by default: it is a core flow that fully works in the shell, needs nothing from the Rust host, sends nothing off the
+  device (saved layouts stay in this device's storage; nothing new goes to the Portal) and gives the agent nothing new.
+- Code: ui/shell/src/state/savedLayouts.ts (`renameProblem`, `renameSavedLayoutChecked`, `restoreSavedAt`,
+  `deleteSavedLayoutUndoable`, `restoreSavedLayout`, `showApplied`, `undoApplied`, `appLabelFromId`, `skippedSentence`),
+  state/sharedLayouts.ts (`applyBundle(d, from)`, `applyArrangementNow` through `showApplied`), frame/LayoutPicker.tsx
+  (`RenameField`, Rename and Delete buttons), frame/layoutPicker.css (`.lp-rename`), frame/sidebar/PinnedLayouts.tsx (Delete
+  with Undo), ui/kit/src/popup.ts (`OWN_ESCAPE`).
+- Tests: ui/shell/src/state/layoutNamesUndo.test.ts (refusals, restoring a place, naming skipped apps, rename, Delete and
+  its Undo, a full list, Apply and its Undo, Undo refused after a move or a close, no Undo when nothing changed, a received
+  layout naming its sender and a skipped app once), ui/shell/src/frame/layoutNames.ui.test.ts (Rename with Enter, refusals
+  under the field, Escape keeps the picker open, Delete and Undo from the picker and the sidebar, Apply and Undo from the
+  picker and from Shared with me), ui/kit/src/popup.test.ts (the Escape opt-out), and the skipped-app expectation in
+  state/savedLayouts.test.ts now reads the named sentence.
+- Left: the mock's "Install Terminal first?" step (applying a layout that needs a missing app offers to install it) is not
+  built; the layout still applies without that app and now names it. The picker keeps its row of icon buttons rather than
+  the mock's ⋯ menu, and the sidebar's menu has no Rename yet. Recipe launches still count the apps they left out. Not looked
+  at in a running Mini window.
+
+## Flows SRC-13 and SRC-06: Quit while work is running, and confirming risky bar rows (`command.html#flow=SRC-13`, `#flow=SRC-06`; on by default, no Labs entry)
+
+- What was there on main: Quit Mini in the bar quit at once. A risky action (one that sends data out or deletes) had a
+  confirm step in its form, but only with the lab "The bar knows the pane" on and never in the floating palette; commands
+  of Mini's own that throw something away (Forget this hour or today's tape, Cancel recording, Clear Clipboard History) and
+  quick verbs ran on the first press.
+- Built, SRC-13: choosing Quit Mini in the window's bar while an Agent run, a download or an app's tracked job is running
+  opens the shell's confirm dialog: "Quit Mini?", "Two things are still running. Quitting stops them.", one line for each
+  (as the island names it, at most five, then "and N more"), Cancel and a danger Quit anyway. Only Quit anyway quits; with
+  nothing running Quit quits at once as before. What counts is only what the shell already knows: the island's list and the
+  sidebar's live runs, merged as the Pointer tail merges them; approvals, timers, media, voice and plain notices are left out.
+- Built, SRC-06: the confirm step is the core flow, in every bar, whatever the lab says, and in the floating palette too
+  (its 680 px window hides the detail, so the detail comes up over the foot of the list while it asks). The same one-line
+  step ("… Run it?", its own button, Back; Escape backs out; moving or typing puts it away) now also covers a command or
+  system command the shell already marks as throwing something away (`commandRisky`, the mark voice uses), naming what it
+  does from its own line and that it may not be undone, a quick verb whose action sends data out or deletes (Add a board
+  task: the Board's create action is `external`), and a search hit's own Run (a recipe, a bot) when its action is risky.
+  Ordinary rows run as before. Confirms only add a step; nothing new can run.
+- On by default: both are core flows that fully work end to end in the shell, need nothing from the Rust host (Quit still
+  sends the same `menubar.action quit`), send nothing off the device and give the agent nothing new.
+- Code: ui/shell/src/state/quitAsk.ts (`runningWorkFrom`, `quitQuestion`, `quitOrAsk`), frame/palette/quit.ts
+  (`quitFromBar`, loaded on the press so the bar's chunk keeps its old module graph; if it cannot load, Quit quits as before), frame/palette/barRows.ts (`commandAsks`, `commandAskSentence`), frame/Palette.tsx (`runSystem`, the `ask`
+  step, `confirmRisky: true`, Escape), frame/palette/bar.css (`.pal-detail.asking`), state/store.ts (`confirmDlg.list`),
+  frame/Overlays.tsx (`ConfirmDialog` list).
+- Tests: ui/shell/src/state/quitAsk.test.ts, frame/palette/barRows.test.ts (`commandAsks`, `commandAskSentence`),
+  frame/palette.confirms.ui.test.ts (quit at once, ask with Cancel and Quit anyway, timers and media are not work, the
+  floating palette; Clear Clipboard History, a tape command, Back, Escape, moving rows, lab off, floating palette), and two
+  tests updated for the new behaviour: palette.flows.ui.test.ts (with the lab off a risky action now asks) and
+  palette.omni.ui.test.ts (Add a board task asks before it runs).
+- Left: the floating palette cannot see what runs in the window (activities reach the main window only), so its Quit still
+  quits at once; asking there would need the host to pass the running list or bring the main window forward. Quit from the
+  menu bar popover and the app menu (⌘Q) is the host's and does not ask. The clipboard scope's own "Clear clipboard
+  history" buttons still clear on the press. BUILD.md's two rows still say Partial (that file is generated). Not looked at
+  in a running Mini window.
+
+## Flows ACC-10 and ACC-22: say which workspace you switched to, and a New tab start page (`start.html#flow=ACC-10`, `#flow=ACC-22`; on by default, no Labs entry)
+
+- Found on main: Next and Previous workspace were already palette commands with default keys (Ctrl+Shift+] and
+  Ctrl+Shift+[ on every platform, plus Alt+Shift+Arrow outside text fields and a two-finger swipe on the sidebar), and
+  the keys were in Settings › Shortcuts. Missing: anything after the switch said where you landed; the ⌘/ sheet named the
+  keys only as fixed words; the switcher menu had no Next or Previous. Settings › General › Start page had no New tab, and
+  the organisation-locked row read "Your organization decides…".
+- Built, ACC-10: every step (key, palette, switcher menu, swipe) goes through `stepWorkspace`, which, once the switch has
+  landed, raises one toast that names the workspace now open, which way the step went and the key that goes back, as the
+  mock writes it: "Atlas · Next workspace. Press Ctrl+Shift+[ to go back." (⌃⇧[ on a Mac). The key is the person's own
+  binding now, and the sentence is left out when they removed it. Quick steps replace the toast rather than stack one per
+  workspace; a failed switch says only why (the existing failure toast). Toasts sit in a polite live region, so a screen
+  reader hears it without being cut off. The switcher menu gains Next workspace and Previous workspace (with their keys,
+  only when there is more than one workspace), and the ⌘/ sheet lists both by their keys as they are now. The mock's
+  ⌃⌥←/→ is kept as Ctrl+Shift+[/]: Ctrl+Alt+Arrow is already pane arrangement.
+- Built, ACC-22: the start page choice gains New tab (after the Dashboard, only when the Browser is installed). At start it
+  opens the Browser and asks it for a blank tab, as ⌘T does (the frame's `browser.newTab` command). Choosing any start page
+  says "Saved. Mini opens there next time." Locked by an organisation, the row reads as the mock has it: "Set by your
+  organisation", "Your admin chose this. You can still open a new tab any time.", and beside it a lock with the
+  organisation and its choice ("Fieldwork Studio · Dashboard").
+- On by default: a core flow that fully works in the shell, needs nothing from the Rust host (the host already stores any
+  start page string, and keeps refusing a change while the organisation locks it), sends nothing off the device and gives
+  the agent nothing new.
+- Code: ui/shell/src/state/workspaceStepModel.ts (`switchedWords`, `backCommand`), state/workspaceStep.ts (the toast),
+  frame/sidebar/WorkspaceMenu.tsx (Next and Previous), frame/Overlays.tsx (sheet rows), state/startPage.ts (`NEW_TAB_START`,
+  `startLabel`, `lockedStartLine`, the `newtab` target), state/store.ts (`openNewTabStart` at boot),
+  pages/settings/General.tsx (the option, the Saved toast, the locked copy), pages/settings/search.ts ("New tab start page").
+- Tests: state/workspaceStep.test.ts and state/startPage.test.ts (the words, the option order, the target, the locked
+  line); frame/workspaceSwitch.ui.test.ts (palette Next and Previous with the toast, an organisation's workspace, the polite
+  region, replacing, a moved and a removed key, a failed switch, one workspace, the switcher menu, the ⌘/ sheet);
+  pages/tests/settings.live.test.ts (New tab offered and saved with the toast, none without the Browser, the locked copy);
+  state/storeBootstrap.test.ts (New tab opens the Browser and asks for a blank tab; nothing without the Browser);
+  frame/palette.keyboard.ui.test.ts now expects the two workspace keys on the ⌘/ sheet; search.test.ts the new words.
+- Left: the native menu bar (Rust host) has no Next or Previous workspace item; the menu here is the sidebar's switcher.
+  The host's `home` (a fresh profile with no Dashboard, or an organisation's `newtab` over a Dashboard choice) still opens
+  nothing extra and reads as New tab; making it open a blank tab too would change a fresh profile's first start, so it is
+  left. The mock's New tab line ("A search field and the next few things you might do") belongs to ACC-23's start page,
+  not built here. Not looked at in a running Mini window.
