@@ -3,6 +3,9 @@
 // More menu's Pin and "Remember this spot", or a row's menu in Mini's sidebar). Going back moves the view, and the page
 // view's zoom, and nothing else: the document, its comments and its reviews are never touched. No action reads or writes
 // the spot, and nothing of it goes into the entry.
+// More places in one PDF: once its first spot is kept, "Keep another place in this PDF" (the row's menu, or More › Keep another
+// place here) keeps up to three more, each its own "Back to Spec, page 12"; forgetting one, and unpinning, answer with what
+// Mini's Undo can bring back (place.ts `forgetMorePlace`, `withoutPin`).
 import { useEffect, useRef, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
 import type { Fit } from "./core";
@@ -11,8 +14,9 @@ import { hostPath } from "./policy";
 import type { ReaderSession } from "./session";
 import type { PageScrollerHandle } from "./view/PageScroller";
 import {
-  OpenedFrom, loadPlaces, pinnable, placeStateOf, resolveSpot, savePlaces, sidebarEntries, spotAt, spotNote, withoutPin, withoutSpot, withPin,
-  type PinStatus, type Places, type PdfSpot,
+  MAX_MORE_PLACES, OpenedFrom, UNDO_PLACE, addMorePlace, forgetMorePlace, loadPlaces, morePlaceStates, pinnable, placeIdOk, placeStateOf,
+  resolveSpot, restoreMorePlace, sameSpot, savePlaces, sidebarEntries, spotAt, spotNote, undoPin, withoutPin, withoutSpot, withPin,
+  type MorePlaceState, type PinStatus, type Places, type PdfSpot,
 } from "./place";
 
 /** How long going back waits for a changed document's text to be read, to find the kept page by its words. */
@@ -44,11 +48,16 @@ const sleep = (ms: number) => new Promise<void>((ok) => setTimeout(ok, ms));
 const workspaceNow = (): string | undefined => { try { return mini.context?.workspace || undefined; } catch { return undefined; } };
 const sidebarApi = () => { try { return mini.sidebar; } catch { return undefined; } };
 const kvApi = () => { try { return mini.kv; } catch { return undefined; } };
+/** Refuse a press with `conflict` (the shell says why); the kept places are left as they are. */
+const refuse = (message: string): never => { throw Object.assign(new Error(message), { code: "conflict" }); };
+/** What the More menu needs to know of a pinned PDF: whether it keeps a first spot, and how many more places. */
+export interface PinInfo { spot: boolean; more: number }
+const infoOf = (places: Places): ReadonlyMap<string, PinInfo> => new Map(places.pins.map((p) => [p.path, { spot: !!p.spot, more: p.more?.length ?? 0 }]));
 
 export function usePlaces(d: PlacesDeps) {
   const deps = useRef(d); deps.current = d;
-  /** The PDFs pinned in this workspace, for the More menu's Pin item. */
-  const [pins, setPins] = useState<ReadonlySet<string>>(() => new Set());
+  /** The PDFs pinned in this workspace, for the More menu's Pin and Keep another place items. */
+  const [pins, setPins] = useState<ReadonlyMap<string, PinInfo>>(() => new Map());
   const pinsRef = useRef(pins); pinsRef.current = pins;
   /** Place changes run one at a time, so two presses never read and write the kept places over each other. */
   const turn = useRef<Promise<unknown>>(Promise.resolve());
@@ -59,13 +68,13 @@ export function usePlaces(d: PlacesDeps) {
 
   const inTurn = <T,>(fn: () => Promise<T>): Promise<T> => { const run = turn.current.then(fn, fn); turn.current = run.catch(() => {}); return run; };
 
-  /** How a pinned PDF stands: the file read again from the folder (size and modified time), never opened. */
-  const statusOf = async (path: string, spot: PdfSpot | undefined): Promise<PinStatus> => {
+  /** The file as it is in the folder (size and modified time), never opened: `missing`, or null when it could not be read just now. */
+  const stampOf = async (path: string): Promise<{ size: number; mtime: number } | "missing" | null> => {
     try {
       const st = await mini.fs.stat(hostPath(path)) as { exists?: boolean; kind?: string; size: number; mtime: number };
       if (st.exists === false || st.kind === "dir") return "missing";
-      return placeStateOf(spot, { size: st.size, mtime: Number.isFinite(st.mtime) ? Math.max(0, Math.floor(st.mtime)) : 0 });
-    } catch (e) { return (e as { code?: unknown })?.code === "not_found" ? "missing" : placeStateOf(spot, null); }
+      return { size: st.size, mtime: Number.isFinite(st.mtime) ? Math.max(0, Math.floor(st.mtime)) : 0 };
+    } catch (e) { return (e as { code?: unknown })?.code === "not_found" ? "missing" : null; }
   };
 
   /** Publish every pinned PDF to Mini's sidebar. Never fails: the sidebar is a view. */
@@ -73,21 +82,28 @@ export function usePlaces(d: PlacesDeps) {
     const mine = ++publishSeq.current, sb = sidebarApi();
     if (!sb) return;
     const status = new Map<string, PinStatus>();
-    await Promise.all(places.pins.map(async (p) => { status.set(p.path, await statusOf(p.path, p.spot)); }));
+    const more = new Map<string, MorePlaceState[]>();
+    await Promise.all(places.pins.map(async (p) => {
+      const now = await stampOf(p.path);
+      status.set(p.path, now === "missing" ? "missing" : placeStateOf(p.spot, now));
+      more.set(p.path, morePlaceStates(p, now === "missing" ? null : now));
+    }));
     if (mine !== publishSeq.current || workspaceNow() !== ws) return;
     const from = kin.current.ws === ws ? kin.current.from.of : undefined;
-    try { await sb.set(sidebarEntries(places, (p) => status.get(p.path) ?? null, from)); } catch { /* the next change publishes again */ }
+    try {
+      await sb.set(sidebarEntries(places, (p) => status.get(p.path) ?? null, from, (p) => more.get(p.path) ?? morePlaceStates(p, null)));
+    } catch { /* the next change publishes again */ }
   };
 
   /** Read this workspace's places, show which PDFs are pinned, and publish them (only once something was ever pinned here). */
   const refresh = () => {
     const ws = workspaceNow(), kv = kvApi();
-    if (!ws || !kv) { setPins(new Set()); return Promise.resolve(); }
+    if (!ws || !kv) { setPins(new Map()); return Promise.resolve(); }
     return inTurn(async () => {
       let r: Awaited<ReturnType<typeof loadPlaces>>;
       try { r = await loadPlaces(kv, ws); } catch { return; }
       if (workspaceNow() !== ws) return;
-      setPins(new Set(r.places.pins.map((p) => p.path)));
+      setPins(infoOf(r.places));
       if (r.stored) await publish(r.places, ws);
     });
   };
@@ -102,7 +118,7 @@ export function usePlaces(d: PlacesDeps) {
       const next = change(places);
       await savePlaces(kv, ws, next);
       if (workspaceNow() !== ws) return next;
-      setPins(new Set(next.pins.map((p) => p.path)));
+      setPins(infoOf(next));
       await publish(next, ws);
       return next;
     });
@@ -173,17 +189,26 @@ export function usePlaces(d: PlacesDeps) {
     return null;
   };
 
-  /** Back to where you were in `id`: open it if need be, then put the view on the kept spot, or its page in a changed PDF. */
-  const goBack = async (id: string): Promise<unknown> => {
+  /**
+   * Back to where you were in `id` (or to its more place `moreId`): open it if need be, then put the view on the kept spot, or its
+   * page in a changed PDF.
+   */
+  const goBack = async (id: string, moreId?: string): Promise<unknown> => {
     const ws = workspaceNow(), kv = kvApi();
     if (!await openPlace(id)) return { done: false };
     const { session } = deps.current;
     const generation = session.state.generation;
     let spot: PdfSpot | undefined;
-    try { spot = kv && ws ? (await inTurn(() => loadPlaces(kv, ws))).places.pins.find((p) => p.path === id)?.spot : undefined; } catch { spot = undefined; }
+    try {
+      const pin = kv && ws ? (await inTurn(() => loadPlaces(kv, ws))).places.pins.find((p) => p.path === id) : undefined;
+      spot = moreId ? pin?.more?.find((m) => m.id === moreId)?.spot : pin?.spot;
+    } catch { spot = undefined; }
     const stamp = session.fileStamp();
     if (session.state.generation !== generation || workspaceNow() !== ws || !stamp) return { done: false };
-    if (!spot) return { done: true, found: "none" };
+    if (!spot) {
+      if (moreId) deps.current.tell("This place is no longer kept in this PDF.");
+      return { done: true, found: "none" };
+    }
     const pages = session.state.pages;
     let model = session.state.model;
     const changed = resolveSpot(spot, { ...stamp, pages }).found !== "exact";
@@ -212,12 +237,67 @@ export function usePlaces(d: PlacesDeps) {
     return { done: true, found: at.found };
   };
 
+  /**
+   * Keep another place where the person is in the open pinned PDF `path` (the row's "Keep another place in this PDF", or More ›
+   * Keep another place here). Refused, with why, when the PDF is not open or pinned, has no first spot, already keeps four
+   * places, or already keeps one here.
+   */
+  const keepMore = async (path: string): Promise<string> => {
+    const pdf = openPdf();
+    if (!pdf || pdf.path !== path) throw new Error("Open this PDF first, then keep another place in it.");
+    if (!pinsRef.current.has(path)) throw new Error("Pin this PDF first: a pin is a place.");
+    const spot = spotHere(path);
+    if (!spot) throw new Error("Couldn't keep a place in this PDF. Try again.");
+    const placeId = Math.random().toString(36).slice(2, 10) || "p";
+    const next = await changePlaces((p) => {
+      const pin = p.pins.find((x) => x.path === path);
+      if (!pin) return refuse("Pin this PDF first: a pin is a place.");
+      if (!pin.spot) return refuse("Remember a spot in this PDF first, then keep another place.");
+      if ((pin.more?.length ?? 0) >= MAX_MORE_PLACES) return refuse(`This PDF already keeps ${MAX_MORE_PLACES + 1} places. Forget one to keep another.`);
+      if (sameSpot(pin.spot, spot) || pin.more?.some((m) => sameSpot(m.spot, spot))) return refuse("This PDF already keeps a place here.");
+      return addMorePlace(p, path, placeId, spot) ?? refuse("Couldn't keep another place in this PDF. Try again.");
+    });
+    const pin = next.pins.find((x) => x.path === path);
+    const named = pin ? morePlaceStates(pin, null).find((m) => m.id === placeId)?.name : undefined;
+    deps.current.tell(`Mini will bring you back here too, as ${named ?? `page ${spot.page}`}`);
+    return placeId;
+  };
+  const addPlace = async () => {
+    const pdf = openPdf();
+    if (!pdf) return;
+    try { await keepMore(pdf.path); } catch (e) { deps.current.problem(explain(e)); }
+  };
+
   /** The place actions on a pinned PDF's row (CONTRACT § 3.4), each the person's press in the sidebar. */
   const placeAction = async (id: string, action: string): Promise<unknown> => {
     if (action === "place") return goBack(id);
+    const moreId = /^place:([a-z0-9]{1,40})$/i.exec(action)?.[1];
+    if (moreId) return goBack(id, moreId);
+    if (action === "addPlace") return { done: true, placeId: await keepMore(id) };
+    const forgetId = /^(?:movedPlace|forgetPlace):([a-z0-9]{1,40})$/i.exec(action)?.[1];
+    if (forgetId && placeIdOk(forgetId)) {
+      await changePlaces((p) => forgetMorePlace(p, id, forgetId) ?? refuse("This place is no longer kept in this PDF."));
+      return { done: true };
+    }
+    const restoreId = /^restorePlace:([a-z0-9]{1,40})$/i.exec(action)?.[1];
+    if (restoreId) {
+      await changePlaces((p) => restoreMorePlace(p, id, restoreId) ?? refuse("That place can't be brought back now."));
+      return { done: true };
+    }
+    if (action === UNDO_PLACE) {
+      let title = "";
+      await changePlaces((p) => { title = p.given?.pin.path === id ? p.given.pin.title : ""; return undoPin(p, id) ?? refuse("That place can't be brought back now."); });
+      deps.current.tell(`Pinned ${title.trim() || "this PDF"} to the sidebar again`);
+      return { done: true };
+    }
     if (action === "spot") { await keepSpot(id); return { done: true }; }
     if (action === "forgetSpot") { await changePlaces((p) => withoutSpot(p, id)); return { done: true }; }
-    if (action === "unpin") { await changePlaces((p) => withoutPin(p, id)); return { done: true }; }
+    if (action === "unpin") {
+      // A pin is a place: unpinning gives it up, with its spot and more places, kept a minute so Mini's Undo can bring it back.
+      let had = false;
+      await changePlaces((p) => { had = p.pins.some((x) => x.path === id); return withoutPin(p, id); });
+      return had ? { done: true, undo: UNDO_PLACE } : { done: true };
+    }
     return { done: false };
   };
 
@@ -248,11 +328,15 @@ export function usePlaces(d: PlacesDeps) {
   }, []);
 
   const pdf = openPdf();
+  const info = pdf ? pins.get(pdf.path) : undefined;
   return {
     /** The open PDF can be pinned (a workspace file). */
     canPin: !!pdf,
     /** The open PDF is pinned. */
-    pinned: !!pdf && pins.has(pdf.path),
+    pinned: !!info,
+    /** Another place can be kept in the open PDF: it is pinned, keeps a first spot, and has room for one more. */
+    canAddPlace: !!info?.spot && info.more < MAX_MORE_PLACES,
+    addPlace,
     /** Kin: the sidebar row id of the PDF open now, read at the moment of asking, only while it is pinned (a row). */
     rowNow: (): string | undefined => { const p = openPdf(); return p && pinsRef.current.has(p.path) ? p.path : undefined; },
     togglePin,

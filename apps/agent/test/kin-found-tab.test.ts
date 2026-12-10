@@ -1,7 +1,8 @@
 // Kin, "the Agent run that found it": a tab the Agent opens names the chat whose run opened it (core/kinFound.ts), filled in
-// by the guard on browser.navigate.v1, never by the model.
+// by the guard on browser.navigate.v1, never by the model. The same guard names the chat on a note or file a run creates (`made`).
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { RunGuard } from "../src/core/guard";
+import { KIN_FROM_ACTIONS, RunGuard } from "../src/core/guard";
 import { chatKinOfRun, runMayName } from "../src/core/kinFound";
 import { runTurn } from "../src/core/loop";
 import type { ActionInfo } from "../src/core/types";
@@ -82,6 +83,50 @@ describe("RunGuard.scope fills in kinFrom on a note the run creates (Kin `made`)
     });
     const r = await runTurn(p, { text: "go", options: opts() });
     expect(p.invocations[0].input).toMatchObject({ text: "Plan", kinFrom: r.conversation.id });
+  });
+});
+
+describe("RunGuard.scope fills in kinFrom on a file the run writes with the Editor (Kin `made`)", () => {
+  const g = () => new RunGuard("full", undefined);
+  const write: ActionInfo = { ...action("editor.write.v1", "local", "editor"), input: { type: "object", properties: { path: { type: "string" }, content: { type: "string" }, createDirs: { type: "boolean" }, kinFrom: { type: "string" } } } };
+  const oldWrite: ActionInfo = { ...write, input: { type: "object", properties: { path: { type: "string" }, content: { type: "string" } } } };
+  const readFile: ActionInfo = { ...action("editor.read.v1", "none", "editor"), input: { type: "object", properties: { path: { type: "string" }, kinFrom: { type: "string" } } } };
+
+  it("is one of the actions whose kinFrom the guard fills in", () => {
+    expect(KIN_FROM_ACTIONS.has("editor.write.v1")).toBe(true);
+    expect(KIN_FROM_ACTIONS.has("editor.read.v1")).toBe(false);
+  });
+
+  it("puts the chat on editor.write.v1 over anything the model wrote", () => {
+    expect(g().scope(write, { path: "a.ts", content: "x" }, "run1", "Task", "c1")).toEqual({ path: "a.ts", content: "x", kinFrom: "c1" });
+    expect(g().scope(write, { path: "a.ts", content: "x", kinFrom: "someone-else" }, "run1", "Task", "c1")).toEqual({ path: "a.ts", content: "x", kinFrom: "c1" });
+  });
+
+  it("takes out what the model wrote when the run may name no chat (a Room, private or Incognito run)", () => {
+    expect(g().scope(write, { path: "a.ts", content: "x", kinFrom: "c9" }, "run1", "Task")).toEqual({ path: "a.ts", content: "x" });
+  });
+
+  it("leaves an Editor that does not take it, and other Editor actions, as they were", () => {
+    expect(g().scope(oldWrite, { path: "a.ts", content: "x" }, "run1", "Task", "c1")).toEqual({ path: "a.ts", content: "x" });
+    expect(g().scope(readFile, { path: "a.ts", kinFrom: "x" }, "run1", "Task", "c1")).toEqual({ path: "a.ts", kinFrom: "x" });
+  });
+
+  it("the Editor's own manifest declares kinFrom on editor.write.v1", () => {
+    const m = JSON.parse(readFileSync(new URL("../../editor/manifest.json", import.meta.url), "utf8")) as { actions: { id: string; input?: { properties?: Record<string, { type?: string }>; required?: string[] } }[] };
+    const w = m.actions.find((a) => a.id === "editor.write.v1");
+    expect(w?.input?.properties?.kinFrom).toMatchObject({ type: "string" });
+    expect(w?.input?.required).not.toContain("kinFrom");
+  });
+
+  it("a run's write names the chat the run belongs to, never what the model wrote", async () => {
+    const p = new FakePlatform({
+      actions: [write],
+      script: [[tool("t1", "editor__write__v1", { path: "a.ts", content: "x", kinFrom: "made-up" }), done("tool_use")], [text("ok"), done()]],
+      invoke: () => ({ status: "ok", output: { path: "a.ts", bytes: 1 } }),
+    });
+    const r = await runTurn(p, { text: "go", options: opts() });
+    const call = p.invocations.find((i) => i.action === "editor.write.v1");
+    expect(call?.input).toMatchObject({ path: "a.ts", kinFrom: r.conversation.id });
   });
 });
 

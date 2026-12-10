@@ -1401,6 +1401,12 @@ button.todo-strip:hover { background: var(--hover); }
 .stain-drop.armed { box-shadow: inset 0 0 0 var(--bw) var(--warn); outline: var(--bw) dashed var(--warn); outline-offset: 1px; }
 .stain-drop.over { background: var(--sel-strong); }
 @media (forced-colors: active) { .stain-chip[aria-pressed="true"], .stain-drop.over { outline: 1px solid Highlight; } }
+/* One value, several places: where else the run put a marked value, each copy with the same small hatch, under the row. */
+.stain-copies { flex-basis: 100%; display: flex; flex-direction: column; gap: var(--sp-1); padding-inline-start: var(--sp-4); }
+.stain-copy-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-1); }
+.stain-copy { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-15); }
+.stain-copy-line { flex: 1; min-width: 0; }
+.stain-copy-note { color: var(--ink2); }
 .stain-pick { color: var(--ink2); }
 .stain-pick.exact { color: var(--ok-ink); }
 /* Labs: Pinch to shorten (labsZoom): the region adds no box of its own, and the length control rides at the top of the thread. */

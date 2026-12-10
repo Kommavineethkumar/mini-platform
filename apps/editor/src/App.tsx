@@ -17,7 +17,7 @@ import { Reviews, parseReview, wrongProject, type Review } from "./review";
 import type { ResultTarget, SearchOptions } from "./search";
 import { SessionStore, toSession } from "./session";
 import { wrapLinesOn } from "./settings";
-import { type FileSpot, type MorePlaceState, OpenedFrom, type Places, type PinStatus, MAX_MORE_PLACES, UNDO_PLACE, addMorePlace, forgetMorePlace, loadPlaces, morePlaceStates, pinnable, placeStateOf, resolveSpot, restoreMorePlace, sameSpot, savePlaces, sidebarEntries, spotAt, spotNote, undoPin, withPin, withoutPin, withoutSpot } from "./place";
+import { type FileSpot, type MadeFile, type MorePlaceState, OpenedFrom, type Places, type PinStatus, MAX_MORE_PLACES, UNDO_PLACE, addMorePlace, forgetMorePlace, loadPlaces, madeKey, morePlaceStates, pinnable, placeStateOf, readMade, resolveSpot, restoreMorePlace, sameSpot, savePlaces, sidebarEntries, spotAt, spotNote, undoPin, withFork, withPin, withoutFork, withoutMade, withoutPin, withoutSpot } from "./place";
 import { type DirState, Tree } from "./Tree";
 import { makeEditorDuplicate, type DuplicateDeps } from "./duplicate";
 import { createSeamFollow, editorSeamRefusal, FileRefs, landSeams, placeSeams, SEAM_SOURCE, SEAM_UNDO, SEAM_UPDATE, seamTarget, sourceChangedSeam, sourceSeams, swapChange, undoChange } from "./seams";
@@ -703,6 +703,7 @@ export function App() {
       // create refuses existing files, so a snippet never silently overwrites workspace content.
       await mini.cap("host.fs", "create", { path: toHostPath(path), content: state.doc.toString(), createDirs: true });
       if (seq !== contextSeq.current || activeSaveAs.current?.token !== token) return;
+      void forgetMakers(new Set([path])); // the person made this file: a maker kept for a file once at this path is not its own
       if (copy) {
         setSaveAs(null); refreshTree(); mini.ui.toast(`Saved a copy as ${basename(path)}`);
         return;
@@ -828,11 +829,36 @@ export function App() {
     return spotAt(v.state.doc.toString(), from, to);
   };
 
+  /**
+   * Kin `made`: forget which Agent chat made the files in `paths` (gone from the folder, or made anew here by the person). The
+   * worker keeps them in their own key (`madeKey`); a compare-and-swap where the host has one, so a maker it keeps meanwhile
+   * stays. Never fails.
+   */
+  const forgetMakers = (paths: ReadonlySet<string>, ws = wsRef.current): Promise<void> => {
+    const kv = mini.kv;
+    if (!kv || !paths.size) return Promise.resolve();
+    const key = madeKey(ws);
+    return (async () => {
+      for (let i = 0; i < 5; i++) {
+        const raw = await kv.get(key, ws);
+        const cur = readMade(raw), next = withoutMade(cur, paths);
+        if (next.length === cur.length) return;
+        const value = next.length ? { v: 1, made: next } : undefined;
+        const swapped = kv.compareExchange ? await kv.compareExchange(key, raw, value, ws) : undefined;
+        if (swapped) return;
+        if (swapped === undefined) { await (value ? kv.set(key, value, ws) : kv.delete(key, ws)); return; }
+      }
+    })().catch(() => {});
+  };
+
   /** Publish every pinned file to Mini's sidebar, saying of each whether its kept spot is still in it. Never fails: the sidebar is a view. */
   const publishPlaces = async (places: Places, seq: number) => {
     const mine = ++publishSeq.current;
     const sb = mini.sidebar;
     if (!sb) return;
+    const ws = wsRef.current, kv = mini.kv;
+    // Kin `made`: the Agent chats whose runs created files here (the worker keeps them, worker.ts `makerOf`).
+    const madeRead: Promise<MadeFile[]> = places.pins.length && kv ? Promise.resolve().then(() => kv.get(madeKey(ws), ws)).then(readMade, () => []) : Promise.resolve([]);
     const status = new Map<string, PinStatus>();
     const more = new Map<string, MorePlaceState[]>();
     await Promise.all(places.pins.map(async (p) => {
@@ -846,8 +872,12 @@ export function App() {
         known(text);
       } catch (e) { if ((e as { code?: unknown })?.code === "not_found") status.set(p.path, "missing"); else known(null); }
     }));
+    const made = new Map((await madeRead).map((m) => [m.path, m] as const));
     if (!live(seq) || mine !== publishSeq.current) return;
-    try { await sb.set(sidebarEntries(places, (p) => status.get(p.path) ?? null, openedFrom.current.of, (p) => more.get(p.path) ?? morePlaceStates(p, null))); } catch { /* the next change publishes again */ }
+    // A pinned file that is gone no longer has the maker it had: one made at its path later is another file.
+    const gone = new Set(places.pins.filter((p) => status.get(p.path) === "missing" && made.has(p.path)).map((p) => p.path));
+    if (gone.size) { for (const p of gone) made.delete(p); void forgetMakers(gone, ws); }
+    try { await sb.set(sidebarEntries(places, (p) => status.get(p.path) ?? null, openedFrom.current.of, (p) => more.get(p.path) ?? morePlaceStates(p, null), (path) => made.get(path))); } catch { /* the next change publishes again */ }
   };
 
   /** Read this workspace's places, show which files are pinned, and publish them (only once something was ever pinned here). */
@@ -1043,7 +1073,7 @@ export function App() {
       return { path: t.draft ? null : p, name: t.name, lang: t.lang, text: st.doc.toString() };
     },
     exists: async (path) => (await fsx.stat(path).catch((e: unknown) => { if ((e as { code?: string })?.code === "not_found") return { exists: false }; throw e; })).exists !== false,
-    create: async (path, text) => { await mini.cap("host.fs", "create", { path: toHostPath(path), content: text, createDirs: true }); },
+    create: async (path, text) => { await mini.cap("host.fs", "create", { path: toHostPath(path), content: text, createDirs: true }); void forgetMakers(new Set([path])); },
     read: async (path) => {
       const st = await fsx.stat(path).catch((e: unknown) => { if ((e as { code?: string })?.code === "not_found") return null; throw e; });
       return !st || st.exists === false || st.kind === "dir" ? null : fsx.read(path);
@@ -1051,6 +1081,8 @@ export function App() {
     unsaved: (path) => isEdited(path) || !!store.load(wsRef.current, path),
     remove: (path) => mini.fs.remove(toHostPath(path)),
     changed: () => { if (mounted.current) refreshTree(); },
+    // Kin `forked`: kept with this workspace's places, so a pinned copy names the pinned file it was copied from.
+    forked: async (copy, original) => { if (mini.kv) await changePlaces((p) => (original ? withFork(p, copy, original) : withoutFork(p, copy))); },
   };
   const dupActs = useMemo(() => makeEditorDuplicate(() => dupDeps.current as DuplicateDeps), []);
   useEffect(() => {

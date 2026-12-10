@@ -27,6 +27,7 @@ import { carriedRead, carriedSet } from "./customs-carried";
 import { DEFAULT_MEMORY_CONFIG, MemoryEngine, customsAsk, customsNote, isHallway, roomFields, roomOfContext, runDream, stopKey, type CustomsStop, type MemoryContext } from "./memory";
 import { movedWords, resultsStop, tagMessage, tagReply, tagResults, walledHistory } from "./customs-results";
 import { UNKNOWN_ROOM, isNotesAction, notesCallStop, notesCustomsNote, readNotesRooms, recordNoteWrite, wallNotesOutput } from "./customs-notes";
+import { UNKNOWN_FILES_ROOM, filesCallStop, filesCustomsNote, isFilesAction, readFilesRooms, recordFileWrite, wallFilesOutput, type FilesHere } from "./customs-files";
 import { simulateDryRunTool } from "./permissions";
 import { OUTPUT_REF, readOutputForModel, readStepOutput, inheritedSpillNote, repeatedSpillNote, spillHeader, spillOutput } from "./output-spill";
 import { isProjectInstructionPath, loadProjectInstructions, projectTokens } from "./project-context";
@@ -1299,6 +1300,9 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, stageInitialRun?
   // action's output), or a reply the assistant made there, reaches the model only as a customs note; the run records one stop per Room, which only the person can let across.
   // No Room (the lab off): nothing is held back.
   const runRoom = roomOfContext(run.context);
+  // Round thirty-eight: where the run is, for the walls on workspace files (its Room, and its workspace when known).
+  const runWorkspace = (run.context as { workspace?: unknown } | undefined)?.workspace;
+  const filesHere: FilesHere | undefined = runRoom ? { room: runRoom, ...(typeof runWorkspace === "string" && runWorkspace ? { workspace: runWorkspace } : {}) } : undefined;
   const walled = (history: readonly ModelMessage[]) => walledHistory(history, runRoom?.id).messages;
   if (runRoom && !isSub) {
     for (const w of walledHistory(conv.history, runRoom.id).rooms) {
@@ -2630,6 +2634,25 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, stageInitialRun?
         return { type: "tool_result", toolUseId: tu.id, content: `Customs: ${notesCustomsNote(nstop, { refused: true })}` };
       }
     }
+    // Round thirty-eight: the same for a workspace file (Files or the Editor) a run wrote in another Room: a read, a write,
+    // a rename (of it or a folder holding it), a checkpoint of it, or a checkpoint its write made, is not sent at all.
+    if (filesHere && !simulated && !reattach && isFilesAction(action)) {
+      const fstop = filesCallStop(await readFilesRooms(p.store), action.id, input, filesHere);
+      if (fstop) {
+        const t = now();
+        const step: Step = { id: newId("step"), kind: "tool", action: action.id, toolUseId: tu.id, title: "Kept at the border", input: {}, cause: stepCause, status: "ok", summary: "Kept at the border", risk, startedAt: t, endedAt: t };
+        if (fstop.room !== UNKNOWN_FILES_ROOM && !customsShown.has(stopKey(fstop))) {
+          customsShown.add(stopKey(fstop));
+          step.customs = fstop;
+        }
+        run.steps.push(step);
+        run.segments.push({ type: "step", stepId: step.id });
+        textSeg = undefined;
+        thinkSeg = undefined;
+        await saveRun();
+        return { type: "tool_result", toolUseId: tu.id, content: `Customs: ${filesCustomsNote(fstop, { refused: true })}` };
+      }
+    }
     // The site a task began on is the one it may act on freely; a sensitive step elsewhere asks first, once per site (H6b).
     guard.noteTarget(action.id, input);
     if (guard.firstSite && !run.firstSite) run.firstSite = guard.firstSite;
@@ -2801,6 +2824,16 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, stageInitialRun?
         }
         await recordNoteWrite(p.store, action.id, input, res.output, runRoom, now());
       }
+      // Round thirty-eight: workspace files a run wrote in another Room are taken out of what Files and the Editor return
+      // (counted per Room, never their names), and a file this run writes in a Room is recorded as kept there.
+      if (filesHere && !simulated && isFilesAction(action)) {
+        const wall = wallFilesOutput(await readFilesRooms(p.store), res.output, filesHere);
+        if (wall.stops.length) {
+          res = { ...res, output: wall.output };
+          notesKept = [...notesKept, ...wall.stops];
+        }
+        await recordFileWrite(p.store, action.id, input, res.output, filesHere, now());
+      }
       step.status = "ok";
       lastChange = !simulated && action.sideEffect !== "none" ? callKey : undefined;
       step.summary = summarize(res.output);
@@ -2871,12 +2904,13 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, stageInitialRun?
         }
       }
       for (const ns of notesKept) {
-        content += `\nCustoms: ${notesCustomsNote(ns)}`;
-        if (ns.room === UNKNOWN_ROOM || customsShown.has(stopKey(ns))) continue;
+        const file = ns.kind === "files";
+        content += `\nCustoms: ${file ? filesCustomsNote(ns) : notesCustomsNote(ns)}`;
+        if (ns.room === (file ? UNKNOWN_FILES_ROOM : UNKNOWN_ROOM) || customsShown.has(stopKey(ns))) continue;
         if (!step.customs) {
           customsShown.add(stopKey(ns));
           step.customs = ns;
-        } else customsBorder(ns, `${ns.count === 1 ? "a note" : `${ns.count} notes`} in Notes from ${ns.roomName ?? "another room"}`);
+        } else customsBorder(ns, file ? `${ns.count === 1 ? "a workspace file" : `${ns.count} workspace files`} from ${ns.roomName ?? "another room"}` : `${ns.count === 1 ? "a note" : `${ns.count} notes`} in Notes from ${ns.roomName ?? "another room"}`);
       }
       // Labs (Stain): a value copied from a page into Mini earlier, read back from Mini now, is marked again; and a write into
       // Mini that carries marked values is remembered, so they come back marked in a later run.

@@ -90,6 +90,7 @@ import type { ChangeScope } from "./changes";
 import { validBranch, worktreeBranchName, worktreeConversation } from "../core/worktree";
 import { MAX_PASTED, WASH_KEEP_MS, liveWashes, rootRunId, sentRecipients, stainItems, stainOn, swapChoices, takeBackWash, unwashValue, vouchPicked, vouchedForHost, washableBy, washedForHost, vouchValue, washKey, washShelf, washValue, type KnownRecipients, type ShelfAddress, type VouchSaid, type WashEntry, type WashRecord } from "../core/stain-wash";
 import { stainForHost } from "../core/stain";
+import { stainCopies, type StainCopies } from "../core/stain-copies";
 import { STAIN_SENT_KEY, cleanStainSent, forgetStainSent, loadStainPeople, rememberStainSent, stainAddress, stainPeopleKey, stainSentIn, type StainSentEntry } from "./stainKnown";
 import { STAIN_KEPT_KEY, cleanStainKept, forgetStainKeptChat, keepRunStain, keptRecords, type StainKeptEntry } from "./stainKept";
 import { KeptStainList, pageStorage } from "./stainStorage";
@@ -3152,6 +3153,8 @@ export class Controller {
     if (stop.kind === "results") return await this.bringResultsAcross(run, stop, room, say, fail);
     // Round thirty-five: a note in Notes is never brought across; the one way is to ask in its Room.
     if (stop.kind === "notes") return fail("A note in Notes is not brought across. Ask in its room instead.");
+    // Round thirty-eight: nor is a workspace file; it belongs to the workspace, and the person can open it themselves.
+    if (stop.kind === "files") return fail("A workspace file is not brought across. Ask in its room instead.");
     const ctx = this.bringContext(run, room);
     say("bringing");
     try {
@@ -3183,7 +3186,7 @@ export class Controller {
     const run = this.state.runs[runId] ?? (await this.store.getRun(runId).catch(() => undefined));
     const stop = cleanStop(run?.steps.find((s) => s.id === stepId)?.customs);
     const room = roomOfContext(run?.context);
-    if (!run || !stop || !room || stop.kind === "results" || stop.kind === "notes" || stop.room === room.id || isHallway(room.id)) return false;
+    if (!run || !stop || !room || stop.kind === "results" || stop.kind === "notes" || stop.kind === "files" || stop.room === room.id || isHallway(room.id)) return false;
     const r = await this.memory.peekAcross(stop.itemId, this.bringContext(run, room), { author: "person", chatId: run.conversationId }).catch((e) => ({ status: "refused" as const, reason: errMessage(e) }));
     if (r.status !== "ok") {
       this.set({ customs: { ...this.state.customs, [stepId]: { state: "failed", text: r.reason } } });
@@ -3648,6 +3651,51 @@ export class Controller {
   /** Stain (labs): the swaps the host made on a request, as the person picked them on this card (memory only). */
   stainSwapsOf(request: string): { from: string; to: string }[] {
     return this.state.stainSwapped?.[request] ?? [];
+  }
+
+  /**
+   * Stain (labs, moonshots.html#stain "One value, three places"): where else the run (its lead run and sub-agents) put the
+   * marked value `key` of a step: a note or another of Mini's apps it wrote it into, another send that waits on it
+   * (`stainCopies`). Words for the card only. Nothing with the lab off.
+   */
+  stainCopiesOf(runId: string, stepId: string, key: string): StainCopies {
+    const item = this.stainItem(runId, stepId, key);
+    if (!item) return { copies: [], more: 0 };
+    const runs = this.state.runs;
+    const root = rootRunId(runId, runs);
+    const tree = Object.values(runs).filter((r): r is Run => !!r && rootRunId(r.id, runs) === root);
+    return stainCopies(item.value, tree, stepId);
+  }
+
+  /**
+   * Stain (labs): the address the person swapped the marked address `key` of a waiting step for, when the same swap can be
+   * asked for on another waiting send of the run that carries it (`there`): that send waits on the host's stained request,
+   * its copy takes a drop (not washable, not swapped yet) and the address is one its card would offer (Swap for… or the
+   * shelf). Undefined otherwise.
+   */
+  stainSwapThere(runId: string, stepId: string, key: string, there: { runId: string; stepId: string }): string | undefined {
+    if (!stainOn(this.mini.settings)) return undefined;
+    const item = this.stainItem(runId, stepId, key);
+    const step = this.state.runs[runId]?.steps.find((s) => s.id === stepId);
+    const from = item ? stainAddress(item.value) : undefined;
+    if (!from || !step?.request || step.status !== "waiting") return undefined;
+    const to = this.stainSwapsOf(step.request).find((s) => s.from === from)?.to;
+    if (!to) return undefined;
+    const copy = this.stainCopiesOf(runId, stepId, key).copies.find((c) => c.how === "waiting" && c.runId === there.runId && c.stepId === there.stepId);
+    if (!copy || !this.stainCanDrop(copy.runId, copy.stepId, key)) return undefined;
+    const offered = this.stainSwapChoices(copy.runId, copy.stepId, key).includes(to) || this.stainShelf(copy.runId, copy.stepId).some((a) => a.address === to);
+    return offered ? to : undefined;
+  }
+
+  /**
+   * Stain (labs): the person's press of "Swap there too" on a copy row: ask the host for the same swap on another waiting
+   * send of the run (`stainSwapThere`, checked again here), as Swap for… would on that send's own card. The host rewrites
+   * that call and still asks there, Allow once or Don't allow; Undo swap on that send puts it back. Only from the card
+   * (StainValues); no action, tool, command or worker path calls it. False when nothing was swapped.
+   */
+  async swapStainThere(runId: string, stepId: string, key: string, there: { runId: string; stepId: string }): Promise<boolean> {
+    const to = this.stainSwapThere(runId, stepId, key, there);
+    return to ? this.askSwap(there.runId, there.stepId, key, to) : false;
   }
 
   /**

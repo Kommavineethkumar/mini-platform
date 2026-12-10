@@ -1,6 +1,7 @@
 // Labs: X-ray, cut a site (BRW-20, browse.html#xray "cut a thread"). Per page site, the other sites its pages load
 // nothing from. Pure: reading the saved map, adding and lifting a cut, and the hosts the engine is told to block.
 import { registrableDomain } from "./prompts";
+import { ownerOf } from "./xrayOwners";
 
 /** Page sites remembered; the oldest go first past this. */
 export const MAX_CUT_PAGES = 500;
@@ -64,3 +65,35 @@ export function withPaused(list: readonly string[], page: string, on: boolean): 
 
 /** Hosts one page can be told to block (the engine's limit). Each cut site goes as is: the engine also blocks the hosts under it. */
 export const MAX_HOSTS = 200;
+
+// ---- Cut on every site (BRW-20, content blocking): a site the person cut on one site, then chose to cut everywhere.
+
+/** Sites cut on every site, remembered; the oldest go first past this. */
+export const MAX_EVERYWHERE = 100;
+
+/** The saved list of sites cut on every site; anything else reads as none. */
+export function readEverywhere(raw: unknown): string[] {
+  if (!Array.isArray(raw)) return [];
+  return [...new Set(raw.filter(isSite))].slice(-MAX_EVERYWHERE);
+}
+
+/** The list with `site` cut on every site (or lifted). */
+export function withEverywhere(list: readonly string[], site: string, on: boolean): string[] {
+  if (!isSite(site)) return [...list];
+  const rest = list.filter((s) => s !== site);
+  return on ? [...rest, site].slice(-MAX_EVERYWHERE) : rest;
+}
+
+/** Whether Mini's list says one company runs both sites (Google runs doubleclick.net and youtube.com). */
+export function sameCompany(a: string, b: string): boolean {
+  const x = ownerOf(a)?.company;
+  return !!x && x === ownerOf(b)?.company;
+}
+
+/** Which sites cut on every site hold on pages of `page`: never the page's own site, and never a site the same company
+ *  runs, which is that company's own (`spared`), so cutting Google's ads everywhere does not break youtube.com. */
+export function everywhereFor(list: readonly string[], page: string): { applied: string[]; spared: string[] } {
+  if (!page) return { applied: [], spared: [] };
+  const mine = list.filter((s) => s !== page);
+  return { applied: mine.filter((s) => !sameCompany(s, page)), spared: mine.filter((s) => sameCompany(s, page)) };
+}

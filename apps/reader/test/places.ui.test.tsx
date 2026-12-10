@@ -95,7 +95,7 @@ const host = document.createElement("div");
 const must = <T,>(x: T | null | undefined): T => { if (x == null) throw new Error("expected a value"); return x; };
 const flush = async () => { for (let i = 0; i < 4; i++) await act(async () => { await new Promise((r) => setTimeout(r, 10)); }); };
 const kept = () => kvHost.data.get(`ws-a|${placesKey("ws-a")}`) as { pins: { path: string; title: string; spot?: Record<string, unknown> }[] } | undefined;
-const lastRows = () => must(sidebar.set.mock.calls.at(-1))[0] as { id: string; title: string; subtitle?: string; actions: { id: string }[] }[];
+const lastRows = () => must(sidebar.set.mock.calls.at(-1))[0] as { id: string; title: string; subtitle?: string; actions: { id: string; label: string }[] }[];
 /** A sidebar command as the shell sends it: outside `act`, so the Reader renders while it works, as it does in Mini. */
 const command = async (cmd: string, args: { id: string; action?: string }) => {
   let result: { out: unknown } | { err: unknown } | null = null;
@@ -148,7 +148,7 @@ it("pins the open PDF with its spot, and goes back to the page, the point and th
   expect(fx.toasts.at(-1)).toMatch(/^Pinned .* to the sidebar$/);
   const rows = lastRows();
   expect(rows.map((r) => [r.id, r.subtitle])).toEqual([["papers/paper.pdf", "papers"]]);
-  expect(must(rows[0]).actions.map((a) => a.id)).toEqual(["place", "unpin", "spot"]);
+  expect(must(rows[0]).actions.map((a) => a.id)).toEqual(["place", "unpin", "spot", "addPlace"]);
   expect(JSON.stringify(rows)).not.toMatch(/Durable|"y"/); // nothing of the spot is in the entry
 
   // The person reads on and zooms in; going back puts the zoom and the point back.
@@ -217,6 +217,54 @@ it("opens a pinned PDF from its row, marks one that left the folder, and gives t
   expect(lastRows()[0]?.subtitle).toBe("Not in the folder now · papers");
   expect(fx.handled.every((id) => /^reader\./.test(id))).toBe(true);
   expect(fx.handled.some((id) => /place|pin|spot/i.test(id))).toBe(false);
+}, 30_000);
+
+it("keeps more places in one PDF, each its own way back, and forgetting one or unpinning can be undone", async () => {
+  await open("papers/paper.pdf");
+  expect(item("Keep another place here")).toBeUndefined(); // only once the PDF is pinned with a spot
+  stub.at = { page: 2, y: 0.25 };
+  await press("Pin to the sidebar");
+  // A second place on the same page as the first is refused with why; further down it is another place.
+  await press("Keep another place here");
+  expect(must(kept()?.pins[0]).spot).toMatchObject({ page: 2 });
+  expect((must(kept()?.pins[0]) as { more?: unknown[] }).more).toBeUndefined();
+  stub.at = { page: 4, y: 0.6 };
+  await press("Keep another place here");
+  expect(fx.toasts.at(-1)).toMatch(/^Mini will bring you back here too, as .*, page 4$/);
+  let actions = must(lastRows()[0]).actions;
+  const back = must(actions.find((a) => a.id.startsWith("place:")));
+  expect(back.label).toMatch(/^Back to .*, page 4$/);
+  const id = back.id.slice("place:".length);
+  // From the row's menu too, at another page; the same place twice keeps nothing new.
+  stub.at = { page: 5, y: 0.1 };
+  expect(await command("action", { id: "papers/paper.pdf", action: "addPlace" })).toMatchObject({ done: true });
+  await expect(command("action", { id: "papers/paper.pdf", action: "addPlace" })).rejects.toMatchObject({ code: "conflict" });
+  actions = must(lastRows()[0]).actions;
+  expect(actions.filter((a) => a.id.startsWith("place:"))).toHaveLength(2);
+
+  // Going back to the page 4 place from another PDF opens this one there, at the point and the zoom.
+  await open("other.pdf");
+  stub.scrollToPage.mockClear();
+  expect(await command("action", { id: "papers/paper.pdf", action: `place:${id}` })).toEqual({ done: true, found: "exact" });
+  expect(stub.scrollToPage).toHaveBeenLastCalledWith(4, { y: 0.6 });
+
+  // Forgetting it keeps it a minute: Mini's Undo brings it back.
+  expect(await command("action", { id: "papers/paper.pdf", action: `forgetPlace:${id}` })).toEqual({ done: true });
+  expect(must(lastRows()[0]).actions.some((a) => a.id === `place:${id}`)).toBe(false);
+  expect(await command("action", { id: "papers/paper.pdf", action: `restorePlace:${id}` })).toEqual({ done: true });
+  expect(must(lastRows()[0]).actions.some((a) => a.id === `place:${id}`)).toBe(true);
+
+  // Unpinning answers with Undo; Undo pins it again with its first spot and both more places.
+  const before = structuredClone(must(kept()?.pins[0]));
+  expect(await command("action", { id: "papers/paper.pdf", action: "unpin" })).toEqual({ done: true, undo: "undoPlace" });
+  expect(lastRows()).toEqual([]);
+  expect(await command("action", { id: "papers/paper.pdf", action: "undoPlace" })).toEqual({ done: true });
+  expect(kept()?.pins[0]).toEqual(before);
+  expect(fx.toasts.at(-1)).toMatch(/^Pinned .* to the sidebar again$/);
+  // Only once: a second Undo has nothing to bring back.
+  await expect(command("action", { id: "papers/paper.pdf", action: "undoPlace" })).rejects.toMatchObject({ code: "conflict" });
+  // The document was only read, never written.
+  expect(fx.calls.map((c) => c.id).filter((c) => !/^reader\.(library\.list|progress\.save|prefs\.(get|save))\.v1$/.test(c))).toEqual([]);
 }, 30_000);
 
 it("a PDF from the computer is not a place", async () => {

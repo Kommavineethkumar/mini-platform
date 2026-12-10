@@ -340,7 +340,7 @@ describe("round twenty-nine: the page waits for the answer", () => {
     const evalPage = vi.fn(async (s: string) => { scripts.push(s); return scripts.length === 1 ? { ...element, held: true } : 1; });
     await mount(h(PermissionBar, { prompt: ask({ requestId: "w1" }), extra: 0, privateTab: false, tab: tab(), evalPage }));
     expect(scripts[0]).toContain("HOLD=true");
-    expect(root.querySelector("[data-cell='where'] .ask-held")?.textContent).toBe("The rest of the page waits for your answer. It still scrolls.");
+    expect(root.querySelector("[data-cell='where'] .ask-held")?.textContent).toBe("The rest of the page waits for your answer, typing included. It still scrolls.");
     // The page script's outline is found by the request id alone, so its clear and renewal are unchanged.
     await act(() => { Live.dropTabPrompts("t1"); });
     expect(scripts.at(-1)).toContain('var ID="w1"');

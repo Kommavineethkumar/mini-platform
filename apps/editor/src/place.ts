@@ -57,6 +57,8 @@ export interface Places {
   pins: PinnedFile[];
   /** The pin given up last by Unpin (with its spot and more places), kept for PLACE_UNDO_MS so Undo can pin it again. */
   given?: { pin: PinnedFile; at: number };
+  /** Copies Passing paper made (Kin `forked`, `ForkedFile`). */
+  forks?: ForkedFile[];
 }
 /** Another place kept in a pinned file, by an id of the Editor's own (letters and digits). */
 export interface MorePlace { id: string; spot: FileSpot }
@@ -67,6 +69,29 @@ export const MAX_MORE_PLACES = 3;
 export const PLACE_UNDO_MS = 60_000;
 /** The action Mini's Undo sends after Unpin gave a place up (CONTRACT § 3.4, "Giving a place back"). */
 export const UNDO_PLACE = "undoPlace";
+/**
+ * Kin `forked`: a file Passing paper's Copy made (`view.duplicate`, duplicate.ts) and the file it was copied from, both workspace
+ * paths the Editor chose itself when the person pressed Copy, never from the request. Kept with the places so the copy names its
+ * original for as long as it lives; the published link needs both to be pinned rows (`sidebarEntries`).
+ */
+export interface ForkedFile { path: string; from: string; /** When the copy was made (ms). */ at: number }
+/** Copies remembered per workspace (the oldest goes first). */
+export const MAX_FORKS = 100;
+
+/**
+ * Kin `made`: a file an Agent run created through `editor.write.v1`, and the run's chat (`id`, the entry id the Agent's guard
+ * put in `kinFrom`) in the app the host stamped as the caller (`appId`). Written by the worker only (`makerOf` in worker.ts),
+ * in a key of its own beside the places (`madeKey`), so a write never lands over a press in the view or the other way round.
+ * The view reads it when it publishes, and drops a file's maker once the file is gone (`withoutMade`).
+ */
+export interface MadeFile { path: string; appId: string; id: string; /** When the run created it (ms). */ at: number }
+export const MADE_PREFIX = "mini.editor.made.v1:";
+export const madeKey = (workspace: string): string => `${MADE_PREFIX}${encodeURIComponent(workspace)}`;
+/** Files whose maker is remembered per workspace (the oldest goes first). */
+export const MAX_MADE = 200;
+/** The host's limit on a Kin id or app id (crates/mini-host/src/sidebar.rs). */
+const MAX_KIN_ID_BYTES = 200;
+const kinIdOk = (s: unknown): s is string => typeof s === "string" && !!s && s === s.trim() && bytes(s) <= MAX_KIN_ID_BYTES && !/\p{Cc}/u.test(s);
 
 const whole = (n: unknown): n is number => typeof n === "number" && Number.isInteger(n) && n >= 1;
 const bytes = (s: string) => new TextEncoder().encode(s).length;
@@ -136,6 +161,7 @@ function readPin(p: Partial<PinnedFile> | null | undefined): PinnedFile | null {
 export function readPlaces(raw: unknown): Places {
   const v = raw as { v?: unknown; pins?: unknown; given?: unknown } | null | undefined;
   if (!v || typeof v !== "object" || v.v !== 1 || !Array.isArray(v.pins)) return { v: 1, pins: [] };
+  const forks = readForks((v as { forks?: unknown }).forks);
   const seen = new Set<string>();
   const pins: PinnedFile[] = [];
   for (const raw of v.pins as Partial<PinnedFile>[]) {
@@ -147,12 +173,65 @@ export function readPlaces(raw: unknown): Places {
   const g = v.given as { pin?: Partial<PinnedFile>; at?: unknown } | null | undefined;
   const at = g && typeof g === "object" && isTime(g.at) ? g.at : null;
   const given = at !== null ? readPin(g?.pin) : null;
-  return { v: 1, pins: pins.slice(-MAX_PINS), ...(given && at !== null ? { given: { pin: given, at } } : {}) };
+  return { v: 1, pins: pins.slice(-MAX_PINS), ...(given && at !== null ? { given: { pin: given, at } } : {}), ...(forks.length ? { forks } : {}) };
 }
+
+/** Kept copies read back defensively: both paths ones a row could carry, never a file copied from itself, the newest per copy. */
+function readForks(raw: unknown): ForkedFile[] {
+  if (!Array.isArray(raw)) return [];
+  const out: ForkedFile[] = [];
+  for (const f of raw as Partial<ForkedFile>[]) {
+    if (!f || typeof f.path !== "string" || typeof f.from !== "string" || !pinnable(f.path) || !pinnable(f.from) || f.path === f.from || typeof f.at !== "number") continue;
+    const at = out.findIndex((x) => x.path === f.path);
+    if (at >= 0) out.splice(at, 1);
+    out.push({ path: f.path, from: f.from, at: f.at });
+  }
+  return out.slice(-MAX_FORKS);
+}
+
+/** The forks kept with `places`, as a spread: none when there are none. */
+const keepForks = (places: Places) => (places.forks?.length ? { forks: places.forks } : {});
+
+/** The places remembering that `path` is a copy of `from` (Passing paper's Copy); a path that could not be a row is left out. */
+export function withFork(places: Places, path: string, from: string, now = Date.now()): Places {
+  if (!pinnable(path) || !pinnable(from) || path === from) return places;
+  const forks = [...(places.forks ?? []).filter((f) => f.path !== path), { path, from, at: now }].slice(-MAX_FORKS);
+  return { ...places, forks };
+}
+
+/** The places forgetting that `path` is a copy (the copy was taken back). */
+export function withoutFork(places: Places, path: string): Places {
+  const forks = (places.forks ?? []).filter((f) => f.path !== path);
+  const { forks: _old, ...rest } = places;
+  return forks.length ? { ...rest, forks } : rest;
+}
+
+/** Kept makers read back defensively: a path a row could carry and ids the host could take, the newest per file. */
+export function readMade(raw: unknown): MadeFile[] {
+  const v = raw as { v?: unknown; made?: unknown } | null | undefined;
+  if (!v || typeof v !== "object" || v.v !== 1 || !Array.isArray(v.made)) return [];
+  const out: MadeFile[] = [];
+  for (const m of v.made as Partial<MadeFile>[]) {
+    if (!m || typeof m.path !== "string" || !pinnable(m.path) || !kinIdOk(m.appId) || !kinIdOk(m.id) || typeof m.at !== "number") continue;
+    const at = out.findIndex((x) => x.path === m.path);
+    if (at >= 0) out.splice(at, 1);
+    out.push({ path: m.path, appId: m.appId, id: m.id, at: m.at });
+  }
+  return out.slice(-MAX_MADE);
+}
+
+/** The makers remembering that an Agent run's chat `maker` created `path`; a path or id that could not be a link is left out. */
+export function withMade(made: readonly MadeFile[], path: string, maker: { appId: string; id: string }, now = Date.now()): MadeFile[] {
+  if (!pinnable(path) || !kinIdOk(maker.appId) || !kinIdOk(maker.id)) return [...made];
+  return [...made.filter((m) => m.path !== path), { path, appId: maker.appId, id: maker.id, at: now }].slice(-MAX_MADE);
+}
+
+/** The makers forgetting the files in `paths` (they are gone from the folder). */
+export const withoutMade = (made: readonly MadeFile[], paths: ReadonlySet<string>): MadeFile[] => made.filter((m) => !paths.has(m.path));
 
 /** `places` with its pins replaced (at most MAX_PINS), keeping the pin given up last (for Undo) unless `given` says otherwise (null: none). */
 const withPins = (places: Places, pins: PinnedFile[], given: Places["given"] | null = places.given): Places =>
-  ({ v: 1, pins: pins.slice(-MAX_PINS), ...(given ? { given } : {}) });
+  ({ v: 1, pins: pins.slice(-MAX_PINS), ...(given ? { given } : {}), ...keepForks(places) });
 
 /** The places with `path` pinned (its spot replaced when one is given), newest pin last, at most MAX_PINS. Its more places stay. */
 export function withPin(places: Places, path: string, spot: FileSpot | null, now = Date.now()): Places {
@@ -354,8 +433,11 @@ export function placeActions(place: PlaceState, more: readonly MorePlaceState[] 
 
 /** A pinned file as an entry in Mini's sidebar (`shell.sidebar`, kind `item`). Structural type: no imports from the sdk. */
 export interface FileEntry { id: string; kind: "item"; title: string; subtitle?: string; lastActiveAt: number; actions: { id: string; label: string }[]; from?: FileKin[] }
-/** Kin (CONTRACT § 3.4 `from`): where a pinned file was opened from this session, another app's row. Ids only. */
-export interface FileKin { rel: "opened"; id: string; appId?: string }
+/**
+ * Kin (CONTRACT § 3.4 `from`): where a pinned file was opened from this session, another app's row (`opened`), the pinned
+ * file a copy was made from (`forked`, same app), or the Agent chat whose run created it (`made`, that app). Ids only.
+ */
+export interface FileKin { rel: "opened" | "forked" | "made"; id: string; appId?: string }
 
 /** How a pinned file stands now: its place state, or `missing` when the file is no longer in the folder. */
 export type PinStatus = PlaceState | "missing";
@@ -363,23 +445,33 @@ export type PinStatus = PlaceState | "missing";
 /**
  * Pinned files, newest pin first, for the sidebar's "Editor" section. The title is the file's name (with its folder when two
  * pins share a name); the subtitle its folder, led by "Your spot here moved" when the file lost the kept spot. Never the spot.
- * `kinOf` gives the rows another app opened the file from (Kin), carried as the row's `from`.
+ * `kinOf` gives the rows another app opened the file from (Kin), carried as the row's `from`. A copy Passing paper made names
+ * the file it was copied from first (`forked`), only while both are in the folder and that file is pinned too: a file unpinned,
+ * deleted or moved has no row the sidebar could name, so the link goes. A file an Agent run created names that run's chat next
+ * (`made`, from `madeOf`), while the file is in the folder, as a pinned note Notes keeps does. At most 3 links in all.
  */
 export function sidebarEntries(
   places: Places,
   statusOf: (p: PinnedFile) => PinStatus = () => null,
   kinOf: (path: string) => readonly FileKin[] | undefined = () => undefined,
   moreOf: (p: PinnedFile) => readonly MorePlaceState[] = (p) => morePlaceStates(p, null),
+  madeOf: (path: string) => Pick<MadeFile, "appId" | "id"> | undefined = () => undefined,
 ): FileEntry[] {
   const pins = [...places.pins].reverse();
   const names = new Map<string, number>();
   for (const p of pins) names.set(basename(p.path), (names.get(basename(p.path)) ?? 0) + 1);
+  const statuses = new Map(pins.map((p) => [p.path, statusOf(p)] as const));
+  const forkOf = new Map((places.forks ?? []).map((f) => [f.path, f.from] as const));
   return pins.map((p) => {
     const name = basename(p.path), dir = dirname(p.path);
-    const status = statusOf(p);
+    const status = statuses.get(p.path) ?? null;
     const where = dir || "Workspace folder";
     const sub = status === "missing" ? `Not in the folder now · ${where}` : status === "moved" ? `Your spot here moved · ${where}` : where;
-    const from = kinOf(p.path);
+    const original = forkOf.get(p.path);
+    const forked: FileKin[] = original && original !== p.path && status !== "missing" && statuses.has(original) && statuses.get(original) !== "missing" ? [{ rel: "forked", id: original }] : [];
+    const maker = status === "missing" ? undefined : madeOf(p.path);
+    const made: FileKin[] = maker && kinIdOk(maker.appId) && kinIdOk(maker.id) ? [{ rel: "made", id: maker.id, appId: maker.appId }] : [];
+    const from = [...forked, ...made, ...(kinOf(p.path) ?? [])].slice(0, 3);
     return {
       id: p.path, kind: "item" as const,
       title: (names.get(name) ?? 0) > 1 && dir ? `${name} · ${dir}` : name,
