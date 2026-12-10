@@ -98,8 +98,9 @@ async fn ack(State(s): State<PortalState>, Auth(c): Auth, Path(id): Path<String>
 
 // ---------------------------------------------------------------- the public side
 
-/// What a sender is told when its delivery was taken, and equally when the address is nobody's: an address cannot
-/// be told from a guess by posting to it.
+/// What a sender is told when its delivery was taken, and equally when the address is nobody's. Only this answer is
+/// the same for both: a real inbox can still be told from a guess by its per-inbox `429` and `503` and by timing on
+/// large bodies, so the address's 32 random bytes are what protect it.
 fn accepted() -> Response {
     StatusCode::OK.into_response()
 }
