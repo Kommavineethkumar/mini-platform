@@ -33,7 +33,9 @@
       }
     }
   } catch {}
-  // ...and the accent and density (state/appearance.ts checks the values again once it loads).
+  // ...and the accent and density (state/appearance.ts checks the values again once it loads). This cannot import the
+  // settings' records (state/appearanceSettings.ts), so the keys, values, defaults and attributes are repeated here by
+  // hand; appearanceSettings.test.ts runs this script and fails when they differ.
   try {
     const a = JSON.parse(localStorage.getItem("mini.accent") || '"system"');
     if (/^(blue|violet|pink|red|orange|green|graphite)$/.test(a)) document.documentElement.setAttribute("data-accent", a);
