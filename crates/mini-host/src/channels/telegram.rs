@@ -5,7 +5,8 @@
 //! here drops the request URL and redacts the token from anything the server said. What a failed download
 //! said is not repeated at all.
 use super::adapter::{
-    Attachment, AttachmentKind, Batch, BoxFut, ChannelAdapter, ChannelError, Identity, Inbound, Sender, MAX_RETRY_AFTER, RECEIVED_EMOJI,
+    is_media_type, Attachment, AttachmentKind, Batch, BoxFut, ChannelAdapter, ChannelError, FileOut, Identity, Inbound, Sender, MAX_RETRY_AFTER,
+    RECEIVED_EMOJI,
 };
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -19,6 +20,8 @@ const REQUEST_TIMEOUT: Duration = Duration::from_secs(40);
 const DEFAULT_RETRY: Duration = Duration::from_secs(5);
 const MAX_DESCRIPTION_CHARS: usize = 200;
 /// The longest `file_path` taken from `getFile`. Telegram's are a folder and a file name.
+/// The longest caption Telegram takes with a file.
+const MAX_CAPTION_CHARS: usize = 1024;
 const MAX_FILE_PATH: usize = 512;
 
 pub struct Telegram {
@@ -50,6 +53,16 @@ impl Telegram {
 
     /// Call one Bot API method and return its `result`.
     async fn call(&self, token: &str, method: &str, body: Value) -> Result<Value, ChannelError> {
+        self.request(token, method, |post| post.json(&body)).await
+    }
+
+    /// Post to one Bot API method, with the body `fill` gives the request, and return its `result`.
+    async fn request(
+        &self,
+        token: &str,
+        method: &str,
+        fill: impl FnOnce(reqwest::RequestBuilder) -> reqwest::RequestBuilder,
+    ) -> Result<Value, ChannelError> {
         let http = self.http.as_ref().ok_or_else(|| ChannelError::Transient("HTTP client unavailable".into()))?;
         let mut url =
             reqwest::Url::parse(&self.base).map_err(|_| ChannelError::Transient("bad Telegram base URL".into()))?;
@@ -62,7 +75,7 @@ impl Telegram {
         let failed = |error: reqwest::Error| {
             ChannelError::Transient(redact(&format!("Telegram {method} request failed: {}", error.without_url()), token))
         };
-        let response = http.post(url).json(&body).send().await.map_err(failed)?;
+        let response = fill(http.post(url)).send().await.map_err(failed)?;
         let status = response.status();
         let bytes = response.bytes().await.map_err(failed)?;
         let reply: Reply = serde_json::from_slice(&bytes).unwrap_or_default();
@@ -188,6 +201,19 @@ impl ChannelAdapter for Telegram {
         true
     }
 
+    fn sends_files(&self) -> bool {
+        true
+    }
+
+    /// `sendDocument`, so the file arrives as the file it is, whatever its type.
+    fn send_file<'a>(&'a self, token: &'a str, chat_id: &'a str, file: FileOut<'a>) -> BoxFut<'a, ()> {
+        Box::pin(async move {
+            let (boundary, body) = document_form(chat_id, &file);
+            let kind = format!("multipart/form-data; boundary={boundary}");
+            self.request(token, "sendDocument", |post| post.header(reqwest::header::CONTENT_TYPE, kind).body(body)).await.map(drop)
+        })
+    }
+
     /// The id is Telegram's `message_id`, which is unique within the chat.
     fn send_returning_id<'a>(&'a self, token: &'a str, chat_id: &'a str, text: &'a str) -> BoxFut<'a, Option<String>> {
         Box::pin(async move {
@@ -250,6 +276,37 @@ impl ChannelAdapter for Telegram {
             self.download(token, &path, max_bytes).await
         })
     }
+}
+
+/// The `multipart/form-data` body of a `sendDocument` call, and its boundary: 128 random bits, so nothing in
+/// the file can be taken for it. Written here because reqwest is built without its `multipart` feature.
+///
+/// The name and type came out of a run. In the part's headers the name loses its quotes, backslashes and
+/// control characters, and a type that is not a bare `type/subtype` becomes `application/octet-stream`, so
+/// neither can end its line and start a header or a part of its own.
+fn document_form(chat_id: &str, file: &FileOut<'_>) -> (String, Vec<u8>) {
+    let random: [u8; 16] = rand::random();
+    let boundary = random.iter().fold(String::from("mini-"), |mut boundary, byte| {
+        boundary.push_str(&format!("{byte:02x}"));
+        boundary
+    });
+    let plain = |text: &str| text.chars().map(|c| if c.is_control() || matches!(c, '"' | '\\') { '_' } else { c }).collect::<String>();
+    let mime = if is_media_type(file.mime) { file.mime } else { "application/octet-stream" };
+    let mut body = Vec::with_capacity(file.bytes.len() + 512);
+    let mut field = |name: &str, value: &str| {
+        body.extend_from_slice(format!("--{boundary}\r\nContent-Disposition: form-data; name=\"{name}\"\r\n\r\n{value}\r\n").as_bytes());
+    };
+    field("chat_id", &plain(chat_id));
+    if let Some(caption) = file.caption {
+        field("caption", &caption.chars().take(MAX_CAPTION_CHARS).collect::<String>());
+    }
+    let name = plain(file.name);
+    body.extend_from_slice(
+        format!("--{boundary}\r\nContent-Disposition: form-data; name=\"document\"; filename=\"{name}\"\r\nContent-Type: {mime}\r\n\r\n").as_bytes(),
+    );
+    body.extend_from_slice(file.bytes);
+    body.extend_from_slice(format!("\r\n--{boundary}--\r\n").as_bytes());
+    (boundary, body)
 }
 
 /// An id `send_returning_id` returned: Telegram's `message_id`, a number.
@@ -406,7 +463,7 @@ struct User {
 mod tests {
     use super::super::adapter::CredentialField;
     use super::*;
-    use axum::{body::{Body, Bytes}, extract::{Path, State}, http::StatusCode, response::Response, routing::{get, post}, Json, Router};
+    use axum::{body::{Body, Bytes}, extract::{Path, State}, http::{HeaderMap, StatusCode}, response::Response, routing::{get, post}, Json, Router};
     use std::{collections::HashMap, sync::{Arc, Mutex}};
 
     const TOKEN: &str = "123456789:AAH-secret_bot_token_value";
@@ -454,8 +511,16 @@ mod tests {
             async fn handle(
                 State(fake): State<Fake>,
                 Path((bot, method)): Path<(String, String)>,
-                Json(body): Json<Value>,
+                headers: HeaderMap,
+                body: Bytes,
             ) -> (StatusCode, Json<Value>) {
+                // A JSON call is recorded as its body; an upload as its content type and its body as text.
+                let kind = headers.get("content-type").and_then(|value| value.to_str().ok()).unwrap_or("").to_owned();
+                let body = if kind.starts_with("multipart/") {
+                    json!({ "contentType": kind, "body": String::from_utf8_lossy(&body) })
+                } else {
+                    serde_json::from_slice(&body).unwrap_or(Value::Null)
+                };
                 fake.calls.lock().unwrap().push((bot, method.clone(), body));
                 let (status, reply) = fake
                     .replies
@@ -886,6 +951,61 @@ mod tests {
         // A reply with no id in it: the message was sent, and cannot be edited.
         fake.reply("sendMessage", 200, ok(json!(true)));
         assert_eq!(telegram.send_returning_id(TOKEN, "500", "hi").await.unwrap(), None);
+    }
+
+    /// The boundary and the body of the one upload made to `method`.
+    fn upload(fake: &Fake, method: &str) -> (String, String) {
+        let call = fake.body(method);
+        let boundary = call["contentType"].as_str().unwrap().strip_prefix("multipart/form-data; boundary=").unwrap().to_owned();
+        (boundary, call["body"].as_str().unwrap().to_owned())
+    }
+
+    #[tokio::test]
+    async fn send_file_uploads_the_document_with_its_name_type_and_caption() {
+        let fake = Fake::default();
+        fake.reply("sendDocument", 200, ok(json!({ "message_id": 78 })));
+        let telegram = fake.serve().await;
+        assert!(telegram.sends_files());
+        let file = FileOut { name: "notes.md", mime: "text/markdown", bytes: b"# notes\r\nline two", caption: Some("as asked") };
+        telegram.send_file(TOKEN, "500", file).await.unwrap();
+        let (boundary, body) = upload(&fake, "sendDocument");
+        assert!(boundary.len() >= 32 && boundary.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-'), "{boundary}");
+        let expected = format!(
+            "--{boundary}\r\nContent-Disposition: form-data; name=\"chat_id\"\r\n\r\n500\r\n\
+             --{boundary}\r\nContent-Disposition: form-data; name=\"caption\"\r\n\r\nas asked\r\n\
+             --{boundary}\r\nContent-Disposition: form-data; name=\"document\"; filename=\"notes.md\"\r\nContent-Type: text/markdown\r\n\r\n\
+             # notes\r\nline two\r\n--{boundary}--\r\n"
+        );
+        assert_eq!(body, expected);
+    }
+
+    /// The name and type came from a run: neither can add a header or a part of its own.
+    #[tokio::test]
+    async fn a_file_name_or_type_cannot_reshape_the_upload() {
+        let fake = Fake::default();
+        fake.reply("sendDocument", 200, ok(json!({ "message_id": 78 })));
+        let telegram = fake.serve().await;
+        let file = FileOut { name: "a\"\r\nX-Evil: 1\r\n\r\n.txt", mime: "text/plain\r\nX-Evil: 2", bytes: b"x", caption: None };
+        telegram.send_file(TOKEN, "500", file).await.unwrap();
+        let (boundary, body) = upload(&fake, "sendDocument");
+        assert!(!body.contains("\nX-Evil"), "{body}");
+        assert!(body.contains("filename=\"a___X-Evil: 1____.txt\"\r\nContent-Type: application/octet-stream\r\n\r\nx\r\n"), "{body}");
+        assert!(!body.contains("name=\"caption\""));
+        assert_eq!(body.matches(&format!("--{boundary}")).count(), 3, "two parts and the end");
+    }
+
+    #[tokio::test]
+    async fn a_refused_upload_is_an_error_without_the_token() {
+        let fake = Fake::default();
+        fake.reply("sendDocument", 413, json!({ "ok": false, "error_code": 413, "description": format!("Request Entity Too Large at /bot{TOKEN}/sendDocument") }));
+        let telegram = fake.serve().await;
+        let file = FileOut { name: "big.bin", mime: "application/octet-stream", bytes: b"x", caption: None };
+        let error = telegram.send_file(TOKEN, "500", file).await.unwrap_err();
+        assert!(error.to_string().contains("Too Large"), "{error}");
+        assert!(!error.to_string().contains(TOKEN) && !error.to_string().contains("AAH-secret"), "{error}");
+        let nowhere = Telegram::with_base("http://127.0.0.1:1");
+        let file = FileOut { name: "big.bin", mime: "application/octet-stream", bytes: b"x", caption: None };
+        secret_free(&nowhere.send_file(TOKEN, "500", file).await.unwrap_err());
     }
 
     fn photo(id: &str, size: Option<u64>) -> Attachment {

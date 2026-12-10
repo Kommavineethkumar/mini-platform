@@ -139,6 +139,25 @@ impl std::fmt::Debug for Webhook {
     }
 }
 
+/// One file to send to a chat ([`ChannelAdapter::send_file`]).
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct FileOut<'a> {
+    /// A file name with no folder in it.
+    pub name: &'a str,
+    /// `type/subtype`, or `application/octet-stream` when nothing better is known.
+    pub mime: &'a str,
+    pub bytes: &'a [u8],
+    /// Text to show with the file, where the platform has such a thing.
+    pub caption: Option<&'a str>,
+}
+
+/// Whether `mime` is a bare `type/subtype` of the characters a media type is made of: nothing that could end a
+/// header line or start a parameter.
+pub fn is_media_type(mime: &str) -> bool {
+    let part = |part: &str| !part.is_empty() && part.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'+' | b'-' | b'_'));
+    mime.len() <= 100 && mime.split_once('/').is_some_and(|(kind, subtype)| part(kind) && part(subtype))
+}
+
 /// Never carries the bot token: adapters strip it before building a `Transient`.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum ChannelError {
@@ -278,6 +297,23 @@ pub trait ChannelAdapter: Send + Sync {
         Box::pin(async move { Err(ChannelError::Transient(format!("{} messages cannot be deleted: not supported", self.name()))) })
     }
 
+    /// Whether [`send_file`](Self::send_file) works here. The default is `false`: a file a run wrote is
+    /// then not read at all, and the chat is told its name and that it waits in Mini.
+    fn sends_files(&self) -> bool {
+        false
+    }
+
+    /// Send one file to `chat_id` as a document. The default refuses: not supported.
+    ///
+    /// The bridge calls it after the text of an answer, once for each file the run wrote (at most 5 of at
+    /// most 4 MiB each), only for the connected account whose message started the run, and gives up on a
+    /// call after 60 seconds. `file` came out of a run: its name and type are plain text already
+    /// ([`is_media_type`] holds for the type), but put neither into a header or an address unescaped. An
+    /// error names the file in the chat as waiting in Mini; never put a credential in it.
+    fn send_file<'a>(&'a self, _token: &'a str, _chat_id: &'a str, _file: FileOut<'a>) -> BoxFut<'a, ()> {
+        Box::pin(async move { Err(ChannelError::Transient(format!("{} files cannot be sent: not supported", self.name()))) })
+    }
+
     /// Show the chat that an answer is being written. A courtesy: return `Ok(())` if the platform has no
     /// such thing. Dropped by the bridge after 3 seconds.
     fn typing<'a>(&'a self, token: &'a str, chat_id: &'a str) -> BoxFut<'a, ()>;
@@ -372,6 +408,7 @@ mod tests {
         assert_eq!(bare.account_label(), "Bare ID");
         assert!(!bare.silent_to_strangers());
         assert!(!bare.edits());
+        assert!(!bare.sends_files());
         bare.session_ended();
         assert_eq!(bare.webhook(), None);
     }
