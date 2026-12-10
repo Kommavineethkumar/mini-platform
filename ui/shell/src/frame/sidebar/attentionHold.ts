@@ -12,25 +12,45 @@ function holdList(el: HTMLElement): Hold {
   let pointer = false;
   let focus = el.contains(document.activeElement);
   let drag = false;
+  /** Mini's window gave the keyboard to another window. A pointer left parked over the list is then nobody aiming at a row. */
+  let left = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
   const settle = () => {
     clearTimeout(timer);
-    if (pointer || focus || drag) setListEngaged(true);
+    // A hidden window settles the order at once, as the Drift list does (DriftOrder.tsx); coming back holds it again.
+    if (document.visibilityState === "hidden") setListEngaged(false);
+    else if (!left && (pointer || focus || drag)) setListEngaged(true);
     else timer = setTimeout(() => setListEngaged(false), ATTENTION_RELEASE_MS);
   };
-  const enter = () => { pointer = true; settle(); };
+  const enter = () => { pointer = true; left = false; settle(); };
   const exit = () => { pointer = false; settle(); };
-  const fin = () => { focus = true; settle(); };
+  // The pointer was already on the list when the hold began, or the person is back at it after the window lost the keyboard.
+  const move = () => { if (!pointer || left) enter(); };
+  const fin = () => { focus = true; left = false; settle(); };
   const fout = (ev: FocusEvent) => {
     const to = ev.relatedTarget as Node | null;
     if (to && el.contains(to)) return;
     focus = false;
     settle();
   };
+  // A focused row that is closed sends no focusout (WebKit, Firefox): without this the list would be held for good.
+  const gone = new MutationObserver(() => {
+    if (!focus || el.contains(document.activeElement)) return;
+    focus = false;
+    settle();
+  });
+  // With the document still focused the keyboard went into an app's frame, and the person is still in Mini.
+  const blur = () => { if (!document.hasFocus() && !left) { left = true; settle(); } };
+  const back = () => { if (left) { left = false; settle(); } };
   el.addEventListener("pointerenter", enter);
   el.addEventListener("pointerleave", exit);
+  el.addEventListener("pointermove", move, { passive: true });
   el.addEventListener("focusin", fin);
   el.addEventListener("focusout", fout);
+  gone.observe(el, { childList: true, subtree: true });
+  window.addEventListener("blur", blur);
+  window.addEventListener("focus", back);
+  document.addEventListener("visibilitychange", settle);
   if (focus) setListEngaged(true);
   return {
     // The browser sends no pointer events during a drag, so the drag itself says the person is aiming at a row.
@@ -39,8 +59,13 @@ function holdList(el: HTMLElement): Hold {
       clearTimeout(timer);
       el.removeEventListener("pointerenter", enter);
       el.removeEventListener("pointerleave", exit);
+      el.removeEventListener("pointermove", move);
       el.removeEventListener("focusin", fin);
       el.removeEventListener("focusout", fout);
+      gone.disconnect();
+      window.removeEventListener("blur", blur);
+      window.removeEventListener("focus", back);
+      document.removeEventListener("visibilitychange", settle);
       setListEngaged(false);
     },
   };

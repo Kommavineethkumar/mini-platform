@@ -139,6 +139,15 @@ describe("the ledger", () => {
     const held = ledger({ unseen: { old: T0 - UNSEEN_TTL_MS - 1, kept: T0 - UNSEEN_TTL_MS }, working: { old: T0 - WORKING_TTL_MS - 1, kept: T0 - WORKING_TTL_MS }, read: { old: T0 - UNSEEN_TTL_MS - 1 } });
     expect(stepLedger(held, [], NONE, NONE, T0)).toEqual({ unseen: { kept: T0 - UNSEEN_TTL_MS }, working: { kept: T0 - WORKING_TTL_MS }, read: {} });
   });
+  it("does not age the time of a row that still works, nor a seen mark its app still shows", () => {
+    const long = chat("c1", { agent: true }), shown = chat("c2", { unread: true });
+    const held = ledger({ working: { [keyOf(long)]: T0 - WORKING_TTL_MS - 1 }, read: { [keyOf(shown)]: T0 - UNSEEN_TTL_MS - 1 } });
+    // Dropping either would write it back on the next step: the working time anew, the seen mark as a fresh latch.
+    expect(stepLedger(held, [long, shown], NONE, NONE, T0)).toBe(held);
+    // Once the row stops working it has finished; once the app drops its mark the seen mark goes.
+    const after = stepLedger(held, [chat("c1"), chat("c2")], NONE, NONE, T0);
+    expect(after).toEqual({ working: {}, unseen: { [keyOf(long)]: T0 }, read: {} });
+  });
   it("returns the same object when nothing changed", () => {
     const list = [chat("c1", { loading: true }), e(BROWSER, "t1")];
     const first = stepLedger(EMPTY_LEDGER, list, NONE, NONE, T0);

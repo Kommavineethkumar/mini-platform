@@ -203,6 +203,19 @@ describe("with the lab on", () => {
     expect([cls(AGENT, "c1"), cls(AGENT, "c2"), cls(AGENT, "c3")]).toEqual(["working", "unseen", "working"]);
   });
 
+  it("starts a hold from the classes as they are now, not from a draw made before nothing was drawing them", () => {
+    sidebarEntries.value = [chat("c1", { loading: true }), chat("c2")];
+    expect([cls(AGENT, "c1"), cls(AGENT, "c2")]).toEqual(["working", "idle"]);
+    // Nothing reads the classes for a while (the Day lens, another layout, Mini locked): c2 starts working unseen by any draw.
+    sidebarEntries.value = [chat("c1", { loading: true }), chat("c2", { loading: true })];
+    setListEngaged(true);
+    expect([cls(AGENT, "c1"), cls(AGENT, "c2")]).toEqual(["working", "working"]);
+    // And from there it holds.
+    sidebarEntries.value = [chat("c1", { loading: true }), chat("c2", { loading: true }), chat("c3", { loading: true })];
+    sidebarEntries.value = [chat("c1", { loading: true }), chat("c2"), chat("c3")];
+    expect(cls(AGENT, "c2")).toBe("working");
+  });
+
   it("keeps the latch of a row this window no longer lists: a detached window's scope, another workspace", () => {
     finishBehind();
     inFront = true;

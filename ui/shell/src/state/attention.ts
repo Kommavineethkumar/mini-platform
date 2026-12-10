@@ -118,6 +118,8 @@ export function stepLedger(
   const drop = (map: Record<string, number>, k: string) => { if (Object.hasOwn(map, k)) { delete map[k]; changed = true; } };
 
   const needs = waiting(entries, asked);
+  /** Keys a listed row still stands behind: it works now, or its app still shows the mark the person saw. These do not age. */
+  const live = new Set<string>();
   for (const e of entries) {
     if (isHidden(e)) continue;
     const k = keyOf(e);
@@ -125,6 +127,7 @@ export function stepLedger(
     const works = !waits && isWorkingRow(e);
     const worked = stored(prev.working, k) !== undefined;
     const unread = !!e.state?.unread;
+    if (works || unread) live.add(k);
     // Working bookkeeping.
     if (works && !worked) put(working, k, now);
     if (!works) drop(working, k);
@@ -140,12 +143,14 @@ export function stepLedger(
     }
   }
   // Age, for every key (a row that is not listed here may be in another workspace or window, so absence removes nothing).
-  const expire = (map: Record<string, number>, ttl: number) => {
-    for (const [k, at] of Object.entries(map)) if (!Number.isFinite(at) || now - at > ttl) drop(map, k);
+  // A row that has worked for longer than the TTL keeps its first time (dropping it would only write it back on the next step,
+  // with a new time, every other step), and a seen mark its app still shows is not forgotten (it would latch again).
+  const expire = (map: Record<string, number>, ttl: number, keep?: ReadonlySet<string>) => {
+    for (const [k, at] of Object.entries(map)) if (!Number.isFinite(at) || (now - at > ttl && !keep?.has(k))) drop(map, k);
   };
-  expire(working, WORKING_TTL_MS);
+  expire(working, WORKING_TTL_MS, live);
   expire(unseen, UNSEEN_TTL_MS);
-  expire(read, UNSEEN_TTL_MS);
+  expire(read, UNSEEN_TTL_MS, live);
   return changed ? { working, unseen, read } : prev;
 }
 

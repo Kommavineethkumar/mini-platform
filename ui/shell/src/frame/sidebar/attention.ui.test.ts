@@ -144,6 +144,70 @@ describe("the Tabs lens", () => {
     expect(titles().indexOf("News")).toBeLessThan(titles().indexOf("Plan"));
   });
 
+  it("lets go when the focused row is closed: no focusout is sent for a row that is gone", async () => {
+    act(() => { labAttention.value = true; });
+    act(() => render(h(List, { stacks: false }), root));
+    const before = titles();
+    act(() => { item(tab("Reading"))?.querySelector<HTMLElement>(".sb-r")?.focus(); });
+    expect(nav().contains(document.activeElement)).toBe(true);
+    act(() => { sidebarEntries.value = rows().map((e) => (e.id === "News" ? { ...e, state: { agent: true, loading: true } } : e)); });
+    expect(titles()).toEqual(before);
+    // The focused row closes. Its element leaves the document, and the focus with it.
+    act(() => { sidebarEntries.value = rows().filter((e) => e.id !== "Reading").map((e) => (e.id === "News" ? { ...e, state: { agent: true, loading: true } } : e)); });
+    expect(nav().contains(document.activeElement)).toBe(false);
+    // The list's change is reported after the render, not inside it.
+    await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+    expect(titles()).toEqual(before.filter((t) => t !== "Reading"));
+    act(() => { vi.advanceTimersByTime(ATTENTION_RELEASE_MS); });
+    expect(titles()).toEqual(["Deploy", "Needs your approval", "Done", "News", "Plan"]);
+  });
+
+  it("lets go of a pointer left parked on the list when another window takes the keyboard, and holds again when the person is back", () => {
+    act(() => { labAttention.value = true; });
+    act(() => render(h(List, { stacks: false }), root));
+    const before = titles();
+    const working = (id: string) => rows().map((e) => (e.id === id ? { ...e, state: { agent: true, loading: true } } : e));
+    act(() => { nav().dispatchEvent(new Event("pointerenter")); });
+    // `document.hasFocus()` is false here: the person went to another window, the pointer stayed where it was.
+    act(() => { window.dispatchEvent(new Event("blur")); });
+    act(() => { sidebarEntries.value = working("News"); });
+    act(() => { vi.advanceTimersByTime(ATTENTION_RELEASE_MS - 1); });
+    expect(titles()).toEqual(before);
+    act(() => { vi.advanceTimersByTime(1); });
+    const away = ["Deploy", "Needs your approval", "Done", "News", "Plan", "Reading"];
+    expect(titles()).toEqual(away);
+    // Back, moving the pointer that never left: held again.
+    act(() => { nav().dispatchEvent(new Event("pointermove")); });
+    act(() => { sidebarEntries.value = rows(); });
+    act(() => { vi.advanceTimersByTime(ATTENTION_RELEASE_MS * 2); });
+    expect(titles()).toEqual(away);
+    act(() => { nav().dispatchEvent(new Event("pointerleave")); });
+    act(() => { vi.advanceTimersByTime(ATTENTION_RELEASE_MS); });
+    // News stopped working with nobody looking: it is latched, the newest of the unseen rows.
+    expect(titles()).toEqual(["Deploy", "Needs your approval", "News", "Done", "Plan", "Reading"]);
+  });
+
+  it("keeps holding when the keyboard goes into an app's frame, and settles at once when the window is hidden", () => {
+    act(() => { labAttention.value = true; });
+    act(() => render(h(List, { stacks: false }), root));
+    const before = titles();
+    act(() => { nav().dispatchEvent(new Event("pointerenter")); });
+    vi.spyOn(document, "hasFocus").mockReturnValue(true);
+    act(() => { window.dispatchEvent(new Event("blur")); });
+    act(() => { sidebarEntries.value = rows().map((e) => (e.id === "News" ? { ...e, state: { agent: true, loading: true } } : e)); });
+    act(() => { vi.advanceTimersByTime(ATTENTION_RELEASE_MS * 2); });
+    expect(titles()).toEqual(before);
+    const hidden = vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
+    act(() => { document.dispatchEvent(new Event("visibilitychange")); });
+    expect(titles()).toEqual(["Deploy", "Needs your approval", "Done", "News", "Plan", "Reading"]);
+    // Shown again with the pointer still there: held.
+    hidden.mockReturnValue("visible");
+    act(() => { document.dispatchEvent(new Event("visibilitychange")); });
+    act(() => { sidebarEntries.value = rows(); });
+    act(() => { vi.advanceTimersByTime(ATTENTION_RELEASE_MS * 2); });
+    expect(titles()).toEqual(["Deploy", "Needs your approval", "Done", "News", "Plan", "Reading"]);
+  });
+
   it("stops holding when the lab is turned off with the pointer still on the list", () => {
     act(() => { labAttention.value = true; });
     act(() => render(h(List, { stacks: false }), root));

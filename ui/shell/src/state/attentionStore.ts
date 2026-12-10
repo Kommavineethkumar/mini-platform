@@ -143,7 +143,12 @@ export function wireAttention(): void {
 
 /** The pointer, the focus or a drag is on the list: its rows keep the class they were drawn with. */
 const listEngaged = signal(false);
-export function setListEngaged(on: boolean): void { listEngaged.value = on; }
+export function setListEngaged(on: boolean): void {
+  // Coming to the list holds the classes as they are now. With nothing drawing them (the Day lens, another layout, Mini
+  // locked or presenting) the last draw can be long out of date, so they are worked out once more before the hold starts.
+  if (on && !listEngaged.peek()) attentionMap.peek();
+  listEngaged.value = on;
+}
 
 /** The classes the lists were last drawn with, to hold them while the person is at the list. */
 let drawn: ReadonlyMap<string, Attention> = new Map();
