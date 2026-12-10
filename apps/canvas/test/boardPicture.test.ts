@@ -4,7 +4,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { boardPicture, pictureView, PICTURE_MAX } from "../src/boardPicture";
 import type { Palette } from "../src/render";
-import type { BoxShape as Shape, ShapeId } from "../src/model";
+import type { BoxShape as Shape, Connector, ShapeId } from "../src/model";
 import { Layout } from "../src/spatial";
 
 const A = "s:1" as ShapeId, B = "s:2" as ShapeId;
@@ -67,6 +67,29 @@ describe("drawing the picture", () => {
       const [, two, three] = numbers.map((c) => c.args[1] as number);
       expect((three ?? 0) - (two ?? 0)).toBe(26);
     } finally { spy.mockRestore(); }
+  });
+
+  it("draws a dashed connector dashed and a thick one twice as wide, and a plain one neither", () => {
+    const C = "s:3" as ShapeId;
+    const drawnWith = (line?: Connector["line"]) => {
+      const c: Connector = { kind: "connector", parent: { id: "root", pos: "c" }, from: { shape: A, side: "right" }, to: { shape: B, side: "left" }, route: "straight", fromHead: "none", toHead: "none", stroke: "neutral", ...(line ? { line } : {}) };
+      const { g, calls } = recorder();
+      const spy = vi.spyOn(document, "createElement").mockImplementation(() => ({ width: 0, height: 0, getContext: () => g, toDataURL: () => "data:image/png;base64,AAAA" }) as unknown as HTMLElement);
+      try {
+        const doc = new Map<ShapeId, Shape | Connector>([[A, shape({ x: 100, y: 100 })], [B, shape({ x: 400, y: 100, parent: { id: "root", pos: "b" } })], [C, c]]);
+        expect(boardPicture(new Layout(doc), pal, [{ n: 1, shape: A }])).not.toBeNull();
+      } finally { spy.mockRestore(); }
+      const dashes = calls.filter((x) => x.op === "setLineDash").map((x) => x.args[0] as number[]).filter((d) => d.length);
+      return { dashes, widths: calls.filter((x) => x.op === "=lineWidth").map((x) => x.args[0] as number) };
+    };
+    const plain = drawnWith(), dashed = drawnWith("dashed"), thick = drawnWith("thick");
+    expect(dashed.dashes.length).toBe(plain.dashes.length + 1);
+    expect(thick.dashes).toEqual(plain.dashes);
+    expect(dashed.widths).toEqual(plain.widths);
+    const changed = thick.widths.map((w, i) => [plain.widths[i], w]).filter(([was, now]) => was !== now);
+    expect(thick.widths).toHaveLength(plain.widths.length);
+    expect(changed).toHaveLength(1);
+    expect(changed[0]?.[1]).toBe((changed[0]?.[0] ?? 0) * 2);
   });
 
   it("gives nothing for shapes that are gone, an engine without a 2D canvas, or an export that fails", () => {

@@ -51,12 +51,19 @@ export type Route = "elbow" | "straight";
 export const ROUTES: readonly Route[] = ["elbow", "straight"];
 export type Head = "none" | "arrow";
 export const HEADS: readonly Head[] = ["none", "arrow"];
+/** How a connector's line is drawn when it is not plain. A plain line stores no `line` at all. */
+export type Line = "dashed" | "thick";
+export const LINES: readonly Line[] = ["dashed", "thick"];
 
 /**
  * A line between two ends, one room entry like any shape, so undo, sync and validation are the same. It stores no
  * geometry of the shapes it joins: where it runs is derived from their boxes as drawn (connector.ts), so moving a shape
  * writes nothing here. Each end and each head is its own field: the portal merges an entry field by field, and two
  * people re-attaching different ends both keep their change.
+ *
+ * `line` came in 0.3.0 and is written only on a dashed or thick connector, so a plain one is stored exactly as 0.2.0
+ * stored it. A 0.2.0 build refuses a connector that carries `line` (its `validConnector` allows no key it does not
+ * know): it does not draw that connector and cannot select or change it, and it leaves the entry in the room untouched.
  */
 export interface Connector {
   kind: "connector";
@@ -65,6 +72,8 @@ export interface Connector {
   route: Route;
   fromHead: Head; toHead: Head;
   stroke: Fill;
+  /** Absent: a plain line. */
+  line?: Line;
   text?: string;
 }
 export type Shape = BoxShape | Connector;
@@ -93,8 +102,8 @@ const SHAPE_ID = /^[a-z0-9]{1,16}:\d{1,9}$/;
 export const isShapeId = (s: unknown): s is ShapeId => typeof s === "string" && SHAPE_ID.test(s);
 const finite = (n: unknown): n is number => typeof n === "number" && Number.isFinite(n);
 
-const CONNECTOR_KEYS: ReadonlySet<string> = new Set(["kind", "parent", "from", "to", "route", "fromHead", "toHead", "stroke", "text"]);
-const LINE_ONLY: ReadonlySet<string> = new Set(["from", "to", "route", "fromHead", "toHead"]);
+const CONNECTOR_KEYS: ReadonlySet<string> = new Set(["kind", "parent", "from", "to", "route", "fromHead", "toHead", "stroke", "line", "text"]);
+const LINE_ONLY: ReadonlySet<string> = new Set(["from", "to", "route", "fromHead", "toHead", "line"]);
 /** Whether a shape of this kind stores `key`: a connector has no box or fill, a box has no ends. */
 export const hasField = (s: Shape, key: string): boolean => (isConnector(s) ? CONNECTOR_KEYS.has(key) : !LINE_ONLY.has(key));
 const own = (o: object) => Object.keys(o).sort().join();
@@ -116,6 +125,7 @@ function validConnector(id: string, c: Record<string, unknown>): string | null {
   if (!ROUTES.includes(c.route as Route)) return "unknown route";
   if (!HEADS.includes(c.fromHead as Head) || !HEADS.includes(c.toHead as Head)) return "unknown arrowhead";
   if (c.stroke === "none" || !FILLS.includes(c.stroke as Fill)) return "unknown stroke";
+  if (c.line !== undefined && !LINES.includes(c.line as Line)) return "unknown line style";
   if (c.text !== undefined && (typeof c.text !== "string" || c.text.length > MAX_TEXT)) return "the text is too long";
   return null;
 }

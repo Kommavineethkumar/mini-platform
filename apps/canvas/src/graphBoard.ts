@@ -4,9 +4,9 @@
 // from whoever calls, and a diagram that does not fit the room is refused whole, never written in part.
 //
 // What the board cannot say is written as the nearest thing it can, and counted (`Losses`): a connector has two heads
-// ("none", "arrow") and one line, so a circle or cross head is an arrow, a dashed or thick line is a plain one, and a
-// hidden edge (it shapes the layout and is not drawn) writes nothing. An edge from a node to itself writes nothing
-// either: a connector joins two different shapes (model.ts `validConnector`).
+// ("none", "arrow"), so a circle or cross head is an arrow, and a hidden edge (it shapes the layout and is not drawn)
+// writes nothing. An edge from a node to itself writes nothing either: a connector joins two different shapes (model.ts
+// `validConnector`). A dashed or thick line is kept as the connector's `line`.
 import { capacity } from "./collab";
 import { between } from "./fractional";
 import { layoutGraph, type LayoutOptions } from "./graph/layout";
@@ -71,8 +71,6 @@ export interface BoardTarget {
 export interface Losses {
   /** Circle and cross heads, drawn as arrows. */
   heads: number;
-  /** Dashed and thick lines, drawn plain. */
-  lines: number;
   /** Hidden edges, left out. */
   hidden: number;
   /** Edges from a node to itself, left out. */
@@ -112,14 +110,13 @@ export interface Refused {
 
 export type PlaceResult = PlacedDiagram | Refused;
 
-const noLosses = (): Losses => ({ heads: 0, lines: 0, hidden: 0, loops: 0, folded: 0, clipped: 0 });
+const noLosses = (): Losses => ({ heads: 0, hidden: 0, loops: 0, folded: 0, clipped: 0 });
 
-/** Whether anything was lost, and the words for it ("2 line styles drawn plain, 1 hidden edge left out"), or "". */
+/** Whether anything was lost, and the words for it ("2 arrowheads drawn as arrows, 1 hidden edge left out"), or "". */
 export function lossWords(l: Losses): string {
   const n = (count: number, one: string, many: string) => (count ? [`${count} ${count === 1 ? one : many}`] : []);
   return [
     ...n(l.heads, "arrowhead drawn as an arrow", "arrowheads drawn as arrows"),
-    ...n(l.lines, "line style drawn plain", "line styles drawn plain"),
     ...n(l.hidden, "hidden edge left out", "hidden edges left out"),
     ...n(l.loops, "self-loop left out", "self-loops left out"),
     ...n(l.folded, "folded node left out", "folded nodes left out"),
@@ -247,11 +244,6 @@ export function graphToBoard(graph: Graph, target: BoardTarget, opts: LayoutOpti
     if (!from || !to) return;
     if (e.head === "circle" || e.head === "cross") w.losses.heads++;
     if (e.tail === "circle" || e.tail === "cross") w.losses.heads++;
-    // A line style is lost on purpose: `Connector` has no field for it, and one cannot be added safely. `validConnector`
-    // refuses any key outside `CONNECTOR_KEYS`, so a connector carrying a `dash` written by a new build would be refused
-    // by every teammate still on an older one, and that write would not reach them. Adding it needs a room version or
-    // a build that tolerates unknown connector keys first.
-    if (e.line === "dashed" || e.line === "thick") w.losses.lines++;
     // It lives in the innermost frame both ends share, so it moves with that frame and paints over its members.
     const around = chain(groupOf.get(e.to)), shared = chain(groupOf.get(e.from)).find((g) => around.includes(g));
     const parent = home(shared), sides = layout.edges[i], id = target.nextId();
@@ -259,6 +251,8 @@ export function graphToBoard(graph: Graph, target: BoardTarget, opts: LayoutOpti
       kind: "connector", parent: { id: parent, pos: pos(parent) },
       from: { shape: from, side: sides?.fromSide ?? "auto" }, to: { shape: to, side: sides?.toSide ?? "auto" },
       route: "elbow", fromHead: headOfArrow(e.tail ?? "none"), toHead: headOfArrow(e.head ?? "arrow"), stroke: CONNECTOR_STROKE,
+      // Written only when it is not plain: a build from before `line` refuses a connector that carries the key.
+      ...(e.line === "dashed" || e.line === "thick" ? { line: e.line } : {}),
       ...(e.label ? { text: w.text(e.label) } : {}),
     };
     w.ops.push({ op: "create", id, shape: line });
@@ -417,6 +411,7 @@ export function boardToGraph(doc: Doc, tree: Tree, ids: Iterable<ShapeId>): Boar
     edges.push({
       from, to, ...(label ? { label } : {}),
       ...(s.toHead === "none" ? { head: "none" as const } : {}), ...(s.fromHead === "arrow" ? { tail: "arrow" as const } : {}),
+      ...(s.line ? { line: s.line } : {}),
     });
     const a = centre(s.from.shape), b = centre(s.to.shape);
     runs.push({ x: b.x - a.x, y: b.y - a.y });

@@ -98,6 +98,14 @@ describe("connectors", () => {
     expect(out.filter((l) => l.startsWith("<polygon"))).toHaveLength(1);
     expect(out[3]).toMatch(/^<polygon points="300,25 /);
   });
+  it("draws a dashed line dashed and a thick line twice as wide, arrowhead included", () => {
+    const dashed = body(svg(two(line({ line: "dashed" }))));
+    expect(dashed[2]).toBe('<polyline points="100,25 300,25" fill="none" stroke="#999999" stroke-width="1.5" stroke-dasharray="6 4.5" stroke-linejoin="round" stroke-linecap="round"/>');
+    expect(dashed[3]).not.toContain("stroke-dasharray");
+    const thick = body(svg(two(line({ line: "thick" }))));
+    expect(thick[2]).toBe('<polyline points="100,25 300,25" fill="none" stroke="#999999" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>');
+    expect(thick[3]).toMatch(/^<polygon points="300,25 .* stroke-width="3" /);
+  });
   it("writes its label on a patch of ground at the middle", () => {
     const out = body(svg(two(line({ text: "yes" }))));
     expect(out.at(-2)).toBe('<rect x="184" y="14.6" width="32" height="20.8" fill="#101010"/>');

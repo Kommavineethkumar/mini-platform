@@ -114,25 +114,31 @@ describe("a graph onto the board", () => {
     const p = placed(graphToBoard(graph, onto().target));
     const doc = applied(EMPTY, p);
     expect(p.lines.map((id) => { const c = lineAt(doc, id); return [c.fromHead, c.toHead]; })).toEqual([["arrow", "arrow"], ["none", "none"], ["arrow", "arrow"]]);
-    expect(p.losses).toEqual({ heads: 2, lines: 2, hidden: 1, loops: 1, folded: 0, clipped: 0 });
-    expect(lossWords(p.losses)).toBe("2 arrowheads drawn as arrows, 2 line styles drawn plain, 1 hidden edge left out, 1 self-loop left out");
+    expect(p.losses).toEqual({ heads: 2, hidden: 1, loops: 1, folded: 0, clipped: 0 });
+    expect(lossWords(p.losses)).toBe("2 arrowheads drawn as arrows, 1 hidden edge left out, 1 self-loop left out");
     expect(lossWords(placed(graphToBoard({ nodes: graph.nodes, edges: [] }, onto().target)).losses)).toBe("");
     expect(headOfArrow("cross")).toBe("arrow");
     expect(headOfArrow("none")).toBe("none");
   });
 
-  it("keeps counting dashed and thick lines as lost, since a connector cannot carry a line style safely", () => {
+  it("keeps a dashed or thick line as the connector's `line`, and writes nothing on a plain one", () => {
     const graph: Graph = {
       nodes: [{ id: "a", label: "A", shape: "rect" }, { id: "b", label: "B", shape: "rect" }],
-      edges: [{ from: "a", to: "b", line: "dashed" }, { from: "a", to: "b", line: "thick" }, { from: "a", to: "b" }],
+      edges: [{ from: "a", to: "b", line: "dashed" }, { from: "a", to: "b", line: "thick" }, { from: "a", to: "b" }, { from: "a", to: "b", line: "solid" }],
     };
     const p = placed(graphToBoard(graph, onto().target));
     const doc = applied(EMPTY, p);
-    expect(p.losses.lines).toBe(2);
-    expect(p.lines.map((id) => Object.keys(lineAt(doc, id)).sort().join())).toEqual(Array(3).fill("from,fromHead,kind,parent,route,stroke,to,toHead"));
-    // The reason: a build as old as this one refuses a connector with any key it does not know, so a `dash` would be refused.
-    const c = { ...lineAt(doc, p.lines[0]), dash: "dashed" };
-    expect(validShape(p.lines[0], c)).toBe("a connector has no dash");
+    expect(lossWords(p.losses)).toBe("");
+    expect(p.lines.map((id) => lineAt(doc, id).line)).toEqual(["dashed", "thick", undefined, undefined]);
+    // A plain connector is stored exactly as the build before `line` stored it, so that build still reads it.
+    const plain = "from,fromHead,kind,parent,route,stroke,to,toHead", styled = "from,fromHead,kind,line,parent,route,stroke,to,toHead";
+    expect(p.lines.map((id) => Object.keys(lineAt(doc, id)).sort().join())).toEqual([styled, styled, plain, plain]);
+    for (const id of p.lines) expect(validShape(id, lineAt(doc, id))).toBeNull();
+    expect(validShape(p.lines[0], { ...lineAt(doc, p.lines[0]), line: "dotted" })).toBe("unknown line style");
+    expect(validShape(p.lines[0], { ...lineAt(doc, p.lines[0]), line: "solid" })).toBe("unknown line style");
+    expect(validShape(p.lines[0], { ...lineAt(doc, p.lines[0]), dash: "dashed" })).toBe("a connector has no dash");
+    // And back: the graph read off the board says the same styles.
+    expect(boardToGraph(doc, buildTree(doc), doc.keys()).graph.edges.map((e) => e.line)).toEqual(["dashed", "thick", undefined, undefined]);
   });
 
   it("makes a frame per group with its members inside, nested as the groups are", () => {

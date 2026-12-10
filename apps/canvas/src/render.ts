@@ -124,14 +124,21 @@ function trace(g: CanvasRenderingContext2D, pts: readonly { x: number; y: number
   for (const [i, p] of pts.entries()) { if (i) g.lineTo(p.x, p.y); else g.moveTo(p.x, p.y); }
 }
 
+/** How many plain widths a connector's line is drawn at: a thick one is twice a plain one. */
+export const lineWeight = (line: Connector["line"]): number => (line === "thick" ? 2 : 1);
+/** A dashed connector's dash and gap, in line widths, on the canvas and in an exported SVG alike. */
+export const LINE_DASH: readonly number[] = [4, 3];
+
 /** A connector along its line: the stroke, an arrowhead at each end that has one, and its label on a patch of ground at the middle. */
-function drawConnector(g: CanvasRenderingContext2D, c: Pick<Connector, "stroke" | "fromHead" | "toHead" | "text">, line: ConnectorPath, pal: Palette, zoom: number, editing: boolean) {
-  const { stroke } = pal.fills[c.stroke], pts = line.points;
+function drawConnector(g: CanvasRenderingContext2D, c: Pick<Connector, "stroke" | "fromHead" | "toHead" | "text" | "line">, line: ConnectorPath, pal: Palette, zoom: number, editing: boolean) {
+  const { stroke } = pal.fills[c.stroke], pts = line.points, width = Math.max(1.5, 1 / zoom) * lineWeight(c.line);
   g.save();
-  g.strokeStyle = stroke; g.fillStyle = stroke; g.lineWidth = Math.max(1.5, 1 / zoom); g.lineJoin = "round"; g.lineCap = "round";
+  g.strokeStyle = stroke; g.fillStyle = stroke; g.lineWidth = width; g.lineJoin = "round"; g.lineCap = "round";
   g.beginPath();
   trace(g, pts);
+  if (c.line === "dashed") g.setLineDash(LINE_DASH.map((n) => n * width));
   g.stroke();
+  g.setLineDash([]);
   for (const end of ["from", "to"] as const) {
     const barbs = c[`${end}Head`] === "arrow" ? arrowhead(pts, end) : null, tip: Pt | undefined = end === "to" ? pts[pts.length - 1] : pts[0];
     if (!barbs || !tip) continue;

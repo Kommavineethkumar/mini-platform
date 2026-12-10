@@ -12,7 +12,7 @@
 // shape drawn inside its box. A kind with no entry is left out of the picture; it never throws.
 import { arrowhead } from "./connector";
 import { isConnector, type BoxKind, type BoxShape, type Connector, type Doc, type Rect, type ShapeId } from "./model";
-import { capOf, TEXT_SIZE, type Palette } from "./render";
+import { capOf, LINE_DASH, lineWeight, TEXT_SIZE, type Palette } from "./render";
 import { exportScene, type ExportScene, type ExportScope } from "./exportScope";
 import { HEX_INSET, type Layout } from "./spatial";
 import { FRAME_LABEL, LINE, wrapLines, type TextMeasure } from "./textLayout";
@@ -201,10 +201,11 @@ function connectorSvg(c: Connector, id: ShapeId, cx: SvgContext): string {
   const line = cx.layout.path(id), stroke = shown(cx.palette.fills[c.stroke]?.stroke);
   if (!line || !stroke) return "";
   const pts = line.points, at = (p: { x: number; y: number }) => `${num(p.x)},${num(p.y)}`;
-  const out = [`<polyline points="${pts.map(at).join(" ")}" fill="none" ${paint("stroke", stroke)} stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/>`];
+  const width = 1.5 * lineWeight(c.line), dash = c.line === "dashed" ? ` stroke-dasharray="${LINE_DASH.map((n) => num(n * width)).join(" ")}"` : "";
+  const out = [`<polyline points="${pts.map(at).join(" ")}" fill="none" ${paint("stroke", stroke)} stroke-width="${num(width)}"${dash} stroke-linejoin="round" stroke-linecap="round"/>`];
   for (const end of ["from", "to"] as const) {
     const barbs = c[`${end}Head`] === "arrow" ? arrowhead(pts, end) : null, tip = end === "to" ? pts[pts.length - 1] : pts[0];
-    if (barbs && tip) out.push(`<polygon points="${[tip, ...barbs].map(at).join(" ")}" ${paint("fill", stroke)} ${paint("stroke", stroke)} stroke-width="1.5" stroke-linejoin="round"/>`);
+    if (barbs && tip) out.push(`<polygon points="${[tip, ...barbs].map(at).join(" ")}" ${paint("fill", stroke)} ${paint("stroke", stroke)} stroke-width="${num(width)}" stroke-linejoin="round"/>`);
   }
   if (c.text) {
     const w = cx.text.width(c.text, TEXT_SIZE) + 8, h = TEXT_SIZE * LINE, ground = shown(cx.palette.ground);
