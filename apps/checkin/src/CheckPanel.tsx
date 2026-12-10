@@ -22,10 +22,13 @@ const PAUSED: Record<string, string> = { owner: "Paused by you", owner_access_lo
 const zone = () => { try { return Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC"; } catch { return "UTC"; } };
 const call = <T,>(action: string, input: unknown) => mini.call(action, input) as Promise<T>;
 
-function runMessage(result: RunResult | undefined): string {
+function runMessage(result: RunResult | undefined, retryPeriod?: string): string {
   if (result?.retryUnavailable) return "This run is no longer eligible for retry. Nothing was started.";
   if (result?.unknown) return "This check no longer exists.";
-  if (result?.duplicate) return "This week already has a run. No new run was started.";
+  if (retryPeriod !== undefined && result?.run?.period !== retryPeriod) return `Could not confirm the retry for ${retryPeriod}.`;
+  if (result?.duplicate) return retryPeriod
+    ? `${retryPeriod} already has a run. No new run was started.`
+    : "This week already has a run. No new run was started.";
   const run = result?.run;
   switch (run?.status) {
     case "published": if (run.publication?.updateId) return "Published to the project."; break;
@@ -108,7 +111,12 @@ function ScopedCheckPanel({ project }: { project: string }) {
       <p>{when.rule}. {when.next ? <>Next run: <span class="num">{when.next}</span>.</> : "Not scheduled while paused."}</p>
       <p class="muted">Owner: {c.owner.name}. Publishes to the project's updates for {c.scope.audience.length} members ({c.scope.audience.map(m => m.name).join(", ")}). {c.approval ? "" : "The first digest waits for your approval."}</p>
       <div class="actions">
-        <Button disabled={busy} onClick={() => void run(() => call("checkin.check.pause.v1", { checkId: c.id, paused: c.status === "active" }), c.status === "active" ? "Check paused." : "Check resumed.")}>{c.status === "active" ? "Pause" : "Resume"}</Button>
+        <Button disabled={busy} onClick={() => void run(async () => {
+          const paused = c.status === "active";
+          const result = await call<{ note?: string }>("checkin.check.pause.v1", { checkId: c.id, paused });
+          if (result?.note) return (paused ? "Pause saved. " : "Resume saved. ") + result.note;
+          return paused ? "Check paused." : "Check resumed.";
+        })}>{c.status === "active" ? "Pause" : "Resume"}</Button>
         <Button disabled={busy} onClick={() => void run(async () => runMessage(await call<RunResult>("checkin.check.run.v1", { checkId: c.id, trigger: "manual" })))}>Run this week now</Button>
         <Button disabled={busy} onClick={() => {
           if (active.current && !inFlight.current) reviewRemoval({ checkId: c.id });
@@ -158,7 +166,7 @@ function ScopedCheckPanel({ project }: { project: string }) {
             return "Could not confirm publication for this run.";
           })}>Approve and publish</Button>
         </div> : null}
-        {(r.status === "failed" || r.status === "publishing") && r.failure?.retryable ? <Button disabled={busy} onClick={() => void run(async () => runMessage(await call<RunResult>("checkin.check.run.v1", { checkId: c.id, trigger: "retry", retryPeriod: r.period })))}>Retry</Button> : null}
+        {(r.status === "failed" || r.status === "publishing") && r.failure?.retryable ? <Button disabled={busy} onClick={() => void run(async () => runMessage(await call<RunResult>("checkin.check.run.v1", { checkId: c.id, trigger: "retry", retryPeriod: r.period }), r.period))}>Retry</Button> : null}
         {r.publication ? <p class="muted">Published {new Date(r.publication.publishedAt).toLocaleString()}{r.publication.created ? "" : " (already published; not posted again)"}.</p> : null}
       </details>; })}
     </article>)}
@@ -189,9 +197,10 @@ function ScopedCheckPanel({ project }: { project: string }) {
         <Button kind="primary" disabled={busy} onClick={() => {
           if (!review || review.revision !== edits.current) return;
           void run(async () => {
-            await call("checkin.check.save.v1", { ...review.input, previewHash: review.preview.scopeHash });
+            const result = await call<{ note?: string }>("checkin.check.save.v1", { ...review.input, previewHash: review.preview.scopeHash });
             if (active.current) setReview((current) => current === review ? null : current);
-          }, "Scheduled. The first digest will wait for your approval.");
+            return result?.note ? "Check saved. " + result.note : "Scheduled. The first digest will wait for your approval.";
+          });
         }}>Schedule</Button>
       </section> : null}
     </div>}

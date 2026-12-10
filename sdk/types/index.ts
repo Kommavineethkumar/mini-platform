@@ -362,8 +362,8 @@ export interface InvokeRequest {
  */
 /**
  * A stained call (TRUST-HOST.md Part 2): text from the sites `from` that would reach `to`. `washed` and `vouched` are words on
- * the host's card from Mini's Agent (a vouch also leaves a one-day "Vouched by you" ledger record once the person allows the
- * send once); neither changes what the card offers.
+ * the host's card from Mini's Agent (a vouch or a wash also leaves a one-day "Vouched by you" or "Washed by you" ledger
+ * record once the person allows the send once); neither changes what the card offers.
  */
 export interface TrustStain {
   from: string[]; to?: string; washed?: { count: number; of: number }; vouched?: { count: number; of: number };
@@ -466,10 +466,11 @@ export interface TrustLine {
    */
   agentIds?: TrustLineAgentIds;
   /**
-   * A vouch record (`source: "vouch"`, Labs Stain): "Vouched by you from <from>" for one send to `to`, kept for a day. A record,
-   * never a yes: it covers no call, and striking it forgets it (it cannot be restored).
+   * A vouch record (`source: "vouch"`, Labs Stain): "Vouched by you from <from>" (or "Washed by you", or both) for one send to
+   * `to`, kept for a day. `count`/`of` are the vouch, left out when the person only washed; `washed` the wash, left out when
+   * there was none. A record, never a yes: it covers no call, and striking it forgets it (it cannot be restored).
    */
-  vouch?: { from: string[]; to?: string; count: number; of: number };
+  vouch?: { from: string[]; to?: string; count?: number; of?: number; washed?: { count: number; of: number } };
 }
 
 /** One Agent ID Mini issued: `agent/<name>`, its scope and workspace, and when (never the grant or its id). */
