@@ -4,7 +4,7 @@ import type { GitStatus, GitWorktreeAdded } from "@mini/types";
 import type { WorkerCtx } from "@mini/sdk/worker";
 import { asSkillBody, asSkills, skillContext } from "../core/skills";
 import type { AgentPlatform, CompleteRequest, InvokeExtra, InvokeResponse, Mode, ModelChunk, Run, WaitResult, RunContext } from "../core/types";
-import { answerOf, askAndWait, asActions, asWaitStatus, batchKvReader, islandText } from "./common";
+import { answerOf, askAndWait, asActions, asWaitStatus, batchKvReader, islandText, swappedInputOf } from "./common";
 
 /** Host-side wait for a person's decision per invoke (the runtime caps the whole call at the action timeout). */
 const INVOKE_WAIT_MS = 120_000;
@@ -95,7 +95,9 @@ export function createWorkerPlatform(ctx: WorkerCtx, o: { invokeWaitMs?: number 
         // The invoke that raised this request held the call for `waitMs` and, on Mini's host, ended with that `pending`
         // answer: an approval decided later is only recorded on the request (used up by the next matching invoke), never
         // run by that ended invocation. So `allowed` without a result means the action has not run (`WaitResult.execution`).
-        return { status, decision: typeof req?.decision === "string" ? req.decision : undefined, answer: answerOf(req), result, ...(status === "allowed" && !result ? { execution: "not_run" as const } : {}) };
+        // Stain (labs): a request whose address the person swapped on the card binds its approval to the rewritten input.
+        const swapped = swappedInputOf(req);
+        return { status, decision: typeof req?.decision === "string" ? req.decision : undefined, answer: answerOf(req), result, ...(status === "allowed" && !result ? { execution: "not_run" as const } : {}), ...(status === "allowed" && !result && swapped ? { input: swapped } : {}) };
       } catch (e) {
         if ((e as { code?: string })?.code !== "not_found") throw e;
         // `not_found` does not say whether this host has no wait op (docs/CHANGE_REQUESTS.md) or no such request: either

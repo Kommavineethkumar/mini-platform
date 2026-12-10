@@ -667,8 +667,9 @@ export const api = {
   forgiveLeash: (lineId: string, body: LeashForgiveBody) => req<{ line: TrustLine }>("POST", `/api/v1/trust/${encodeURIComponent(lineId)}/leash/forgive`, body),
   requests: (status: "pending" | "all" = "pending") => req<ApprovalRequest[]>("GET", `/api/v1/requests${q({ status })}`),
   /** `via`: the surface the person decided on when it was not the main window; the host keeps it as `detail.decidedVia`. */
-  decide: (id: string, decision: Decision, limits?: unknown, note?: string, answer?: QuestionAnswer, via?: "menubar" | "island") =>
-    req<ApprovalRequest>("POST", `/api/v1/requests/${id}/decide`, { decision, limits, note, ...(answer ? { answer } : {}), ...(via ? { via } : {}) }),
+  /** `seenSwaps`: how many Stain swaps the surface showed (`seenSwapsOf`); the host takes a yes on a swapped send only with it. */
+  decide: (id: string, decision: Decision, limits?: unknown, note?: string, answer?: QuestionAnswer, via?: "menubar" | "island", seenSwaps?: number) =>
+    req<ApprovalRequest>("POST", `/api/v1/requests/${id}/decide`, { decision, limits, note, ...(answer ? { answer } : {}), ...(via ? { via } : {}), ...(seenSwaps !== undefined ? { seenSwaps } : {}) }),
   mcpServers: () => req<McpServersResponse>("GET", "/api/v1/mcp/servers"),
   /** Agent IDs (Labs): the issuer, the documents to publish and the recent grants. */
   agentIds: () => req<AgentIdsStatus>("GET", "/api/v1/mcp/agent-ids"),
@@ -823,3 +824,18 @@ for (const k of HAND_HELD) {
 }
 
 export type Api = typeof api;
+
+/**
+ * Labs Stain: how many times the person swapped an address on this waiting send, as the surface shows it now. A swap rewrites
+ * the send, so the host takes a yes only from a surface that passes the same count (`decide`'s `seenSwaps`).
+ */
+export function seenSwapsOf(r: { detail?: unknown }): number | undefined {
+  const n = (r.detail as { stainSwaps?: unknown } | undefined)?.stainSwaps;
+  return typeof n === "number" && Number.isInteger(n) && n > 0 ? n : undefined;
+}
+
+/** `api.decide` for a request a surface shows: it passes the Stain swaps that surface showed, and nothing more when there are none. */
+export function decideShown(r: { id: string; detail?: unknown }, decision: Decision, limits?: unknown): Promise<ApprovalRequest> {
+  const n = seenSwapsOf(r);
+  return n === undefined ? api.decide(r.id, decision, limits) : api.decide(r.id, decision, limits, undefined, undefined, undefined, n);
+}

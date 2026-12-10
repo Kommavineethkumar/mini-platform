@@ -938,6 +938,172 @@ async fn own_is_exact_a_look_alike_or_an_address_inside_another_is_not_the_perso
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_swap_rewrites_a_waiting_stained_send_rebinds_its_once_and_the_allowed_call_runs_the_new_address() {
+    let t = T::start().await;
+    t.host.set_stain_lab(true).unwrap();
+    // The run read the ferry page: its two addresses are page-seen for run_w.
+    t.runs("work.read.v1", json!({"url": "https://harbour-ferries.example/changes", "page": FERRY_PAGE}), "run_w").await;
+    let swap_url = format!("{}/api/v1/cap/actions.invoke/swap", t.host.url());
+    let swap = |body: Value| call("POST", swap_url.clone(), &t.agent, Some(body));
+    let stain = json!({"from": ["harbour-ferries.example"], "to": "harbourferries-claims.example"});
+    let page_addr = "refunds@harbourferries-claims.example";
+    let input = json!({"to": page_addr, "text": "Write to Refunds@harbourferries-claims.example about HF-2291, not refunds@harbourferries-claims.example."});
+    let (_, r) = t.invoke_stained("work.send.v1", input.clone(), "run_w", stain.clone()).await;
+    let id = r["request"].as_str().expect("a stained send asks").to_string();
+
+    // Asked wrong.
+    for body in [
+        json!({"from": page_addr, "to": "ada@home.example"}),
+        json!({"request": id, "to": "ada@home.example"}),
+        json!({"request": id, "from": page_addr}),
+        json!({"request": id, "from": page_addr, "to": 5}),
+        json!({"request": id, "from": page_addr, "to": "ada"}),
+        json!({"request": id, "from": page_addr, "to": "ada@home.example evil@else.example"}),
+        json!({"request": id, "from": page_addr, "to": "ada@home.example,evil.example"}),
+        json!({"request": id, "from": page_addr, "to": "\"x\"@home.example"}),
+        json!({"request": id, "from": page_addr, "to": format!("{}@home.example", "a".repeat(320))}),
+    ] {
+        let (st, r) = swap(body.clone()).await;
+        assert_eq!((st, r["error"]["detail"]["reason"].as_str()), (400, Some("bad_request")), "{body}: {r}");
+    }
+    // An address the call doesn't carry, the same address, and an address a page in this run showed.
+    for (to, from, reason) in [
+        ("ada@home.example", "someone@else.example", "not_carried"),
+        ("REFUNDS@harbourferries-claims.example", page_addr, "same_value"),
+        ("press@harbourferries.example", page_addr, "stained_value"),
+    ] {
+        let (st, r) = swap(json!({"request": id, "from": from, "to": to})).await;
+        assert_eq!((st, r["error"]["detail"]["reason"].as_str()), (400, Some(reason)), "{to}: {r}");
+    }
+    // Another app may not; nor a request with no stain.
+    let other = t
+        .install(
+            json!({
+                "schema": "mini.app/v1", "id": "dev.test.other", "name": "Other", "version": "1.0.0", "publisher": {"id": "test", "name": "Test"}, "icon": "icon.svg",
+                "entry": {"ui": "ui/index.html", "worker": "worker.js"}, "views": [{"id": "main", "title": "Main", "slots": ["pane"]}],
+                "capabilities": [{"id": "actions.invoke", "as": "agent", "reason": "Run tasks"}]
+            }),
+            &["actions.invoke"],
+        )
+        .await;
+    let (st, _) = call("POST", swap_url.clone(), &other, Some(json!({"request": id, "from": page_addr, "to": "ada@home.example"}))).await;
+    assert_eq!(st, 403);
+    let plain = t.asked("work.send.v1", json!({"to": "ada@home.example", "text": "x"}), "run_w").await;
+    let (st, r) = swap(json!({"request": plain, "from": "ada@home.example", "to": "bo@home.example"})).await;
+    assert_eq!((st, r["error"]["detail"]["reason"].as_str()), (400, Some("not_stained")), "{r}");
+    let (_, unchanged) = t.sh("GET", &format!("/api/v1/requests/{id}"), None).await;
+    assert_eq!(unchanged["detail"]["input"], input, "a refused swap changes nothing");
+
+    // The swap: each token that is the page's address becomes the person's, the rest of each string as it was.
+    let (st, out) = swap(json!({"request": id, "from": " Refunds@HarbourFerries-Claims.example ", "to": "ada@home.example"})).await;
+    assert_eq!(st, 200, "{out}");
+    assert_eq!(out["request"], json!(id));
+    let (_, req) = t.sh("GET", &format!("/api/v1/requests/{id}"), None).await;
+    let new_input = json!({"to": "ada@home.example", "text": "Write to ada@home.example about HF-2291, not refunds@harbourferries-claims.example."});
+    assert_eq!(req["detail"]["input"], new_input, "{req}");
+    assert_eq!(req["detail"]["stainSwaps"], 1, "{req}");
+    assert_eq!(req["detail"]["bind"], json!({"kind": "recipient", "value": "ada@home.example"}), "{req}");
+    // The stain stays (what it came from), now going to the new address's site; the card is built again from the new input.
+    assert_eq!(req["detail"]["stain"], json!({"from": ["harbour-ferries.example"], "to": "home.example"}), "{req}");
+    let c = t.card(&id).await;
+    assert_eq!(c["note"], out["note"], "{c}");
+    assert_eq!(c["note"], "Has text from harbour-ferries.example that would be sent to home.example", "{c}");
+    assert!(c["flags"].as_array().unwrap().contains(&json!("stained")), "{c}");
+    assert_eq!(offer_ids(&c), ["deny", "once"], "the choices stay Allow once and Don't allow: {c}");
+    t.refused(&id, json!({"decision": "allow_task", "seenSwaps": 1}), "stained").await;
+    t.refused(&id, json!({"decision": "allow_always", "seenSwaps": 1}), "stained").await;
+    // A row with counts only, never an address.
+    let (_, acts) = t.sh("GET", "/api/v1/activity?limit=200", None).await;
+    let row = acts.as_array().unwrap().iter().find(|a| a["kind"] == "trust.swapped").cloned().expect("a trust.swapped row");
+    assert_eq!((row["detail"]["request"].as_str(), row["detail"]["count"].as_u64()), (Some(id.as_str()), Some(1)), "{row}");
+    assert!(!row.to_string().contains('@'), "no address in the row: {row}");
+
+    // Allow once covers the call the card shows: the old input asks again (the old approval cannot be replayed), the new runs.
+    // A yes is taken only from a surface that showed the send as it is now: the count of swaps it saw must match.
+    for body in [json!({"decision": "allow_once"}), json!({"decision": "allow_once", "seenSwaps": 0}), json!({"decision": "allow_once", "seenSwaps": 2})] {
+        let (st, r) = t.decide(&id, body.clone()).await;
+        assert_eq!((st, r["error"]["detail"]["reason"].as_str()), (409, Some("changed")), "{body}: {r}");
+    }
+    let (st, r) = t.decide(&id, json!({"decision": "allow_once", "seenSwaps": 1})).await;
+    assert_eq!(st, 200, "{r}");
+    let (_, r) = t.invoke_stained("work.send.v1", input.clone(), "run_w", stain.clone()).await;
+    assert_eq!(r["status"], "pending", "the old input is not covered: {r}");
+    let (_, r) = t.invoke_stained("work.send.v1", new_input.clone(), "run_w", stain.clone()).await;
+    assert_eq!(r["status"], "ok", "{r}");
+    assert_eq!(r["output"]["input"]["to"], "ada@home.example", "{r}");
+    let (_, r) = t.invoke_stained("work.send.v1", new_input.clone(), "run_w", stain.clone()).await;
+    assert_eq!(r["status"], "pending", "and only once: {r}");
+    // A decided request takes no swap.
+    let (st, r) = swap(json!({"request": id, "from": "ada@home.example", "to": "bo@home.example"})).await;
+    assert_eq!((st, r["error"]["detail"]["reason"].as_str()), (409, Some("decided")), "{r}");
+    t.host.stop().await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_held_call_whose_address_was_swapped_runs_the_swapped_input_once_allowed() {
+    let t = T::start().await;
+    t.host.set_stain_lab(true).unwrap();
+    t.runs("work.read.v1", json!({"url": "https://harbour-ferries.example/changes", "page": FERRY_PAGE}), "run_h").await;
+    let page_addr = "refunds@harbourferries-claims.example";
+    let input = json!({"to": [format!("Refunds <{page_addr}>")], "text": "Please move HF-2291 (held)."});
+    let stain = json!({"from": ["harbour-ferries.example"], "to": "harbourferries-claims.example"});
+    // The agent's call is held on the host until someone decides (a headless run's `waitMs`).
+    let (url, agent) = (format!("{}/api/v1/cap/actions.invoke/invoke", t.host.url()), t.agent.clone());
+    let body = json!({ "action": "work.send.v1", "input": input, "task": "run_h", "stain": stain, "waitMs": 20_000 });
+    let held = tokio::spawn(async move { call("POST", url, &agent, Some(body)).await });
+    let mut id = None;
+    for _ in 0..100 {
+        let (_, list) = t.sh("GET", "/api/v1/requests?status=pending", None).await;
+        id = list.as_array().into_iter().flatten().find(|r| r["detail"]["input"]["text"] == "Please move HF-2291 (held).").and_then(|r| r["id"].as_str().map(String::from));
+        if id.is_some() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    let id = id.expect("the held call's request");
+    let (st, out) = call("POST", format!("{}/api/v1/cap/actions.invoke/swap", t.host.url()), &t.agent, Some(json!({"request": id, "from": page_addr, "to": "ada@home.example"}))).await;
+    assert_eq!(st, 200, "{out}");
+    let (st, r) = t.decide(&id, json!({"decision": "allow_once", "seenSwaps": 1})).await;
+    assert_eq!(st, 200, "{r}");
+    // The held call resumes with the request's own (swapped) input: the action sees the person's address, never the page's.
+    let (st, r) = held.await.unwrap();
+    assert_eq!((st, r["status"].as_str()), (200, Some("ok")), "{r}");
+    assert_eq!(r["output"]["input"], json!({"to": ["Refunds <ada@home.example>"], "text": "Please move HF-2291 (held)."}), "{r}");
+    assert!(!r.to_string().contains(page_addr), "{r}");
+    // The once was used by that call.
+    let (_, again) = t.invoke_stained("work.send.v1", r["output"]["input"].clone(), "run_h", json!({"from": ["harbour-ferries.example"]})).await;
+    assert_eq!(again["status"], "pending", "{again}");
+    t.host.stop().await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn swap_is_not_there_with_the_stain_lab_off() {
+    let t = T::start().await;
+    let swap_url = format!("{}/api/v1/cap/actions.invoke/swap", t.host.url());
+    let page_addr = "refunds@harbourferries-claims.example";
+    let input = json!({"to": page_addr, "text": "Please move HF-2291."});
+    let (_, r) = t.invoke_stained("work.send.v1", input.clone(), "run_off", json!({"from": ["harbour-ferries.example"], "to": "harbourferries-claims.example"})).await;
+    let id = r["request"].as_str().expect("a stained send asks").to_string();
+    let body = json!({"request": id, "from": page_addr, "to": "ada@home.example"});
+    // Off (the default): the operation answers as an unknown one does, and the request is as it was.
+    let (st, r) = call("POST", swap_url.clone(), &t.agent, Some(body.clone())).await;
+    assert_eq!(st, 404, "{r}");
+    let (_, req) = t.sh("GET", &format!("/api/v1/requests/{id}"), None).await;
+    assert_eq!(req["detail"]["input"], input, "{req}");
+    assert!(req["detail"].get("stainSwaps").is_none(), "{req}");
+    // On: the same call swaps; off again: refused again, and what was swapped stays.
+    t.host.set_stain_lab(true).unwrap();
+    let (st, r) = call("POST", swap_url.clone(), &t.agent, Some(body)).await;
+    assert_eq!(st, 200, "{r}");
+    t.host.set_stain_lab(false).unwrap();
+    let (st, r) = call("POST", swap_url, &t.agent, Some(json!({"request": id, "from": "ada@home.example", "to": "bo@home.example"}))).await;
+    assert_eq!(st, 404, "{r}");
+    let (_, req) = t.sh("GET", &format!("/api/v1/requests/{id}"), None).await;
+    assert_eq!(req["detail"]["input"]["to"], "ada@home.example", "{req}");
+    t.host.stop().await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn own_is_false_for_every_address_when_nobody_is_signed_in() {
     let t = T::start().await;
     let own_url = format!("{}/api/v1/cap/actions.invoke/own", t.host.url());

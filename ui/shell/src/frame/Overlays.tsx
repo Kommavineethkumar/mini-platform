@@ -3,7 +3,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/ho
 import type { ComponentChildren, ComponentType } from "preact";
 import { Banner, Button, Dialog, ErrorNote, Field, Kbd, MenuItem, MenuSep, Pill, Popover, ToastStack, UNDO_WINDOW_MS, formatShortcut, type StackToast, textPx } from "@mini/kit";
 import type { ApprovalRequest, Actor, Decision, QuestionAnswer } from "@mini/types";
-import { api, explain } from "../api/client";
+import { api, decideShown, explain } from "../api/client";
 import { PASSWORD_NOTE, QUESTION_TEXT_MAX, buildAnswer, looksSecret, questionOf } from "../pages/requests/logic";
 import { appMenu, finishAppMenu } from "../state/appMenu";
 import { getPages } from "../state/pages";
@@ -102,7 +102,7 @@ export function requestToasts(tide = false, now = Date.now(), cells = false): St
   return rows
     .map(([r, card]) => {
       const decide = async (d: Decision) => {
-        try { await api.decide(r.id, d); await refreshRequests(); toast(d === "deny" ? `Declined: ${r.summary}` : `Allowed once: ${r.summary}`, { icon: d === "deny" ? "x" : "check", private: true }); }
+        try { await decideShown(r, d); await refreshRequests(); toast(d === "deny" ? `Declined: ${r.summary}` : `Allowed once: ${r.summary}`, { icon: d === "deny" ? "x" : "check", private: true }); }
         catch (e) { const no = decideRefusal(e); if (no) toast(no.text, { icon: "warn" }); else failToast(e); }
       };
       const review = () => { reviewRequestId.value = r.id; };
@@ -357,7 +357,7 @@ function ActionReview({ r, close }: { r: ApprovalRequest; close: () => void }) {
   const decide = async (d: Decision, limits?: Record<string, unknown>) => {
     setBusy(true); setErr("");
     try {
-      await api.decide(r.id, d, limits); await refreshRequests();
+      await decideShown(r, d, limits); await refreshRequests();
       toast(d === "deny" ? `Denied. ${card.who.name} was told no.` : d === "allow_always" ? "Allowed for a while. You can strike it in Settings." : "Allowed.", { private: true, icon: d === "deny" ? "x" : "check" });
       close();
     } catch (e) {

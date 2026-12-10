@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { SOURCE_SIDE, StainTable, stainFlag, stainForHost, type StainFlag } from "../src/core/stain";
 import {
-  MAX_WASHES, WASH_KEEP_MS, pickMatches, rootRunId, sourceWords, tickedText, vouchPicked, vouchedForHost, washedForHost, sentRecipients, stainItems, stainOn, unwashValue, viewStain, vouchValue, washKey, washValue, washableBy, type KnownRecipients, type WashRecord,
+  MAX_WASHES, WASH_KEEP_MS, editDistance, pickMatches, swapChoices, rootRunId, sourceWords, tickedText, vouchPicked, vouchedForHost, washedForHost, sentRecipients, stainItems, stainOn, unwashValue, viewStain, vouchValue, washKey, washValue, washableBy, type KnownRecipients, type WashRecord,
 } from "../src/core/stain-wash";
 import type { Run, Step } from "../src/core/types";
 
@@ -243,5 +243,46 @@ describe("Vouch from the source (Labs: Stain)", () => {
     // an address is the same address in any case; a look-alike is not
     expect(pickMatches("Refunds@Harbourferries-Claims.example", "refunds@harbourferries-claims.example")).toBe(true);
     expect(pickMatches("refunds@harbourferries-claims.exarnple", "refunds@harbourferries-claims.example")).toBe(false);
+  });
+});
+
+describe("the Swap menu's choices (Labs: Stain, swap)", () => {
+  const known: KnownRecipients = {
+    own: ["Me@Ours.example"],
+    contacts: [{ name: "Ops desk", address: "ops@harbourferries-claims.example" }],
+    members: [{ name: "Priya", address: "priya@acme.example" }],
+    sent: ["refund@harbourferries-claims.example"],
+    sentBefore: ["refunds@acme.example"],
+    typed: "Ask zed@else.example about it",
+  };
+
+  it("measures the edit distance between two strings", () => {
+    expect(editDistance("refunds", "refunds")).toBe(0);
+    expect(editDistance("refunds", "refund")).toBe(1);
+    expect(editDistance("kitten", "sitting")).toBe(3);
+    expect(editDistance("", "ops")).toBe(3);
+  });
+
+  it("offers the person's clean addresses, same domain first, then the nearest local part, at most three", () => {
+    expect(swapChoices("refunds@harbourferries-claims.example", known)).toEqual([
+      "refund@harbourferries-claims.example",
+      "ops@harbourferries-claims.example",
+      "refunds@acme.example",
+    ]);
+    expect(swapChoices("Refunds@HarbourFerries-Claims.example", known, 10)).toEqual([
+      "refund@harbourferries-claims.example",
+      "ops@harbourferries-claims.example",
+      "refunds@acme.example",
+      "zed@else.example",
+      "me@ours.example",
+      "priya@acme.example",
+    ]);
+  });
+
+  it("offers nothing for a washable value, a value that is not an address, or with nothing clean known", () => {
+    expect(swapChoices("ops@harbourferries-claims.example", known)).toEqual([]);
+    expect(swapChoices("HF-2291-ZQ81-PLM", known)).toEqual([]);
+    expect(swapChoices("refunds@harbourferries-claims.example", {})).toEqual([]);
+    expect(swapChoices("refunds@harbourferries-claims.example", { contacts: [{ name: "x", address: "not an address" }] })).toEqual([]);
   });
 });
