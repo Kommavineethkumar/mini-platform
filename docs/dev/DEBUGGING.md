@@ -131,3 +131,7 @@ MINI_ENGINE_LOCAL_DEV_MINI_ENGINE_CHROMIUM=/usr/bin/google-chrome target/debug/m
 ## When you file a bug
 
 Include: `mini --version`; OS and version; how you ran it (desktop, `serve`, which flags); the steps; the **Activity** lines for the failing call; and the host log with `RUST_LOG=debug` around it. Remove tokens, secrets and personal data first.
+
+## Timing a workspace switch
+
+Every workspace switch leaves a `mini:context-switch` measure on the shell's performance timeline, with the time the host took to resolve the target, activate it and refresh the shell as `mini:context-switch:resolve`, `:activate` and `:refresh`. In the shell's DevTools, run `performance.getEntriesByName("mini:context-switch")` after a switch; `detail` carries `ok` and the three durations in milliseconds. Only the latest switch is kept. Read these numbers before adding any warm-up or cache to the switch path.

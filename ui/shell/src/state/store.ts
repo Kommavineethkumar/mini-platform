@@ -54,6 +54,7 @@ import { noteRestore } from "./restoreFocus";
 import { glassSnapshot, materialField, syncGlassPrefs } from "./glass";
 import { parseOpenContext } from "./bridgeMsg";
 import { PREVIEW } from "./packPreview";
+import { startSwitchTimer } from "./switchTiming";
 
 // ------------------------------------------------------------------ small persistence helpers
 const ls = {
@@ -1664,16 +1665,23 @@ let switchingContext = false;
 export function switchContext(target: Context | ((tree: ContextsTree) => Context | undefined)): Promise<void> {
   contextSwitch = contextSwitch.then(async () => {
     switchingContext = true;
+    const timer = startSwitchTimer();
+    let ok = false;
     try {
       const c = typeof target === "function" ? target(await api.contexts()) : target;
+      timer.phase("resolve");
       if (!c) return;
       flushSave();
       await api.setActive(c);
+      timer.phase("activate");
       await refreshContexts();
+      timer.phase("refresh");
+      ok = true;
     } catch (e) {
       failToast(e);
     } finally {
       switchingContext = false;
+      timer.finish(ok);
     }
   });
   return contextSwitch;
