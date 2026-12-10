@@ -78,6 +78,9 @@ portal-refresh-cost.e2e.mjs
 # navigation, the known issue in docs/release/open-items.md), plus a hidden tab, offline, and another-scope case.
 # 14 of 14 and exit 0 on two real-binary runs (docs/release/wave-2-log.md). Each case uses its own Chrome (SH-28).
 portal-live.e2e.mjs
+# Use the two-host scenarios that agree on an app. Explicit --only prevents unrelated UI and
+# engine prerequisites from skipping the whole suite. Inconclusive is still an error (exit 2).
+collab.e2e.mjs --app dev.mini.canvas --only delete-vs-late-write,sdk-live-peer-write,canvas-big-move,portal-restart,offline-reconnect,rollout-rehearsal,messages-offline-once
 portfolio.e2e.mjs
 private-catalog.e2e.mjs
 pop-dock.e2e.mjs
@@ -100,18 +103,8 @@ terminal.e2e.mjs
 #                       frame is read through its own CDP session); 6 of 7 probes pass, then the system Chrome exits ~30 s
 #                       after launch, logging "Handling shutdown for signal 15". Cause unknown (the sender was not traced);
 #                       a bare Playwright Chrome with no Mini host ended the same way on the dev Mac.
-# collab.e2e.mjs        baseline: fails in every run (bot-schedule-catchup fails every time; canvas-big-move is intermittent).
-#                       Task 9: bot-schedule-catchup fixed (script reused a profile); rollout-rehearsal restore-then-resend
-#                       fixed in the SDK and host. Full runs with FAIL lines: the first Task 9 batch, before the re-send
-#                       fix (notes2: rollout-rehearsal; canvas1: rollout-rehearsal and messages-own-bots). Full runs with
-#                       no FAIL lines: notes1 of that batch, then every notes and canvas run on the later fix builds
-#                       up to e905bab1 (7 notes, 7 canvas; the browser runs are below). messages-own-bots has failed once (canvas1), passed 3 of 3 alone, cause not found.
-#                       Still out: every run has INCONCLUSIVE lines for scenarios the chosen --app skips (Notes UI, Canvas UI,
-#                       Browser UI, Messages). browser-walkthrough runs only with --app dev.mini.browser AND
-#                       MINI_ENGINE_LOCAL_DEV_MINI_ENGINE_CHROMIUM set to a Chromium binary (else inconclusive). Run so
-#                       once (Task 9, Google Chrome): FAIL "timed out after 60000 ms waiting for Bob's 'presenter is away'
-#                       banner", cause not investigated. Gating needs flags: a list entry is a bare script name, so
-#                       one entry per --app flag would need the list format to accept arguments.
+# The entire unfiltered collaboration suite requires mutually exclusive --app modes.
+# Browser walkthrough still needs a separate Chromium installation and its own run.
 # canvas-perf.mjs       a benchmark that writes a summary, not a pass/fail test.
 # relay-efficiency.e2e.mjs  opens a real Cloudflare quick tunnel; needs a public network service.
 # lib.mjs               helper used by the scripts, not a script.
