@@ -18,8 +18,8 @@ import { DEFAULT_PROFILE, exportName, exportText, readProfiles, readSnippets, sn
 import { PtyLink } from "./ptylink";
 import { BarDryRunView, useBarDryRun } from "./BarDryRun";
 import { textLines } from "./barPreview";
-import { type SessionView, applyAgent, dotState, endedAlert, explainIntent, linkData, orderSessions, promptJumpHint, sameAgent, sidebarEntries, subline, watched } from "./sessions";
-import { NO_WATCH, parseAgent, readPatterns, tabAgent, unseenIds, watchAgents, type AgentPattern } from "./agents";
+import { type SessionView, applyAgent, dotState, endedAlert, explainIntent, linkData, orderSessions, promptJumpHint, sameAgent, sidebarEntries, subline, watched, withAgent } from "./sessions";
+import { NO_WATCH, parseAgent, readPatterns, tabAgent, unseenIds, watchAgents, type AgentInfo, type AgentPattern } from "./agents";
 import { fontStack, osOf, readSettings, zoomFont, type TermSettings } from "./settings";
 import { resolvePath, type FileLink } from "./shellint";
 import { SCHEME_IDS, followPackGround, type SchemeId } from "./theme";
@@ -229,12 +229,32 @@ export function App() {
   }, []);
   const [patterns, setPatterns] = useState<AgentPattern[]>([]);
   const patternsRef = useRef(patterns);
+  const [patternsState, setPatternsState] = useState<"loading" | "ready" | "unavailable">("loading");
+  const [patternsRead, setPatternsRead] = useState(0);
   const [agentsOpen, setAgentsOpen] = useState(false);
-  const savePatterns = (next: AgentPattern[]) => {
+  useEffect(() => {
+    let active = true;
+    setPatternsState("loading");
+    void mini.kv.get<unknown>(AGENT_COMMANDS_KEY).then((raw) => {
+      if (!active) return;
+      patternsRef.current = readPatterns(raw);
+      setPatterns(patternsRef.current);
+      setPatternsState("ready");
+    }, () => { if (active) setPatternsState("unavailable"); });
+    return () => { active = false; };
+  }, [patternsRead]);
+  const savePatterns = async (next: AgentPattern[]) => {
     const list = readPatterns(next);
+    try {
+      await mini.kv.set(AGENT_COMMANDS_KEY, list);
+    } catch (error) {
+      // A lost reply is not evidence the settings were lost. Verify the exact list without writing again.
+      const saved = await mini.kv.get<unknown>(AGENT_COMMANDS_KEY).catch(() => undefined);
+      if (!Array.isArray(saved) || saved.length !== list.length ||
+          !list.every((entry, i) => saved[i]?.pattern === entry.pattern && saved[i]?.agent === entry.agent)) throw error;
+    }
     patternsRef.current = list;
     setPatterns(list);
-    void kvSet(AGENT_COMMANDS_KEY, list);
     // Sessions that are already open learn the new list too; an older host that cannot take it is left alone.
     for (const s of sessionsRef.current) if (!s.ended) void mini.pty.update(s.id, { agentPatterns: list }).catch(() => {});
   };
@@ -293,6 +313,7 @@ export function App() {
   /** The newest `refresh` asked, and the newest whose answer was applied. */
   const refreshAsked = useRef(0);
   const refreshApplied = useRef(0);
+  const agentEvents = useRef(new Map<string, { asked: number; agent: AgentInfo | null }>());
   /** A lost socket is reopened to the same id; the host's session list tells "gone" from "host unreachable". */
   const recover = (id: string) => ({ open: () => link(id), exists: async () => (await mini.pty.list()).some((p) => String(p.id) === id) });
 
@@ -358,12 +379,12 @@ export function App() {
     return () => ro?.disconnect();
   }, [tabs, activeTab, edgeCue]);
 
-  const refresh = useCallback(async (prefetched?: Promise<PtySession[]>) => {
+  const refresh = useCallback(async (prefetched?: { asked: number; list: Promise<PtySession[]> }) => {
     // Refreshes overlap (events, the poll, actions), and their answers can arrive out of order: one asked before a session
     // went away must not be applied after one asked since, or it brings the gone session back as a tab and attaches to it.
-    const asked = ++refreshAsked.current;
+    const asked = prefetched?.asked ?? ++refreshAsked.current;
     try {
-      const list = await (prefetched ?? mini.pty.list());
+      const list = await (prefetched?.list ?? mini.pty.list());
       if (asked < refreshApplied.current) return sessionsRef.current;
       refreshApplied.current = asked;
       // The host keeps a session this view hung up listed until its process has exited (so it still counts as live);
@@ -373,7 +394,17 @@ export function App() {
         if (!s) closedIds.current.delete(id);
         else if (s.status !== "running") void mini.pty.kill(id).catch(() => {});
       }
-      const ordered = orderSessions((list as PtySession[]).filter((s) => !closedIds.current.has(s.id)), { agents: settingsRef.current.agentDetect });
+      const agentsEnabled = settingsRef.current.agentDetect;
+      const ordered = orderSessions((list as PtySession[]).filter((s) => !closedIds.current.has(s.id)), { agents: agentsEnabled })
+        .map((session) => {
+          const event = agentEvents.current.get(session.id);
+          // An event that arrived during this request is newer than its snapshot, only for that session's agent.
+          return agentsEnabled && event && event.asked >= asked ? withAgent(session, event.agent) : session;
+        });
+      const currentIds = new Set(ordered.filter((s) => !s.ended).map((s) => s.id));
+      for (const [id, event] of agentEvents.current) {
+        if (!currentIds.has(id) || event.asked < asked) agentEvents.current.delete(id);
+      }
       setSessions((cur) => (cur && sameSessions(cur, ordered) ? cur : ordered));
       sessionsRef.current = ordered;
       const ids = ordered.map((s) => s.id);
@@ -775,7 +806,7 @@ export function App() {
       params && typeof params === "object" && "sessionId" in params && typeof params.sessionId === "string"
         ? params.sessionId : undefined;
     let requestedSession = sessionParam(mini.view.params);
-    const update = async (prefetched?: Promise<PtySession[]>) => {
+    const update = async (prefetched?: Parameters<typeof refresh>[0]) => {
       if (!ready || dead) return;
       if (initialized) {
         const list = await refresh();
@@ -809,11 +840,10 @@ export function App() {
     void (async () => {
       // Kick off PTY listing in parallel with critical KV reads (layout + profiles) and font loading.
       // Attach a no-op catch handler so a rejection before `refresh()` awaits it never fires unhandledrejection.
-      const initialList = mini.pty.list() as Promise<PtySession[]>;
-      initialList.catch(() => {});
+      const initialList = { asked: ++refreshAsked.current, list: mini.pty.list() as Promise<PtySession[]> };
+      initialList.list.catch(() => {});
       // Defer non-critical snippets and history reads so they never block initial PTY attach.
       void kvGet<unknown>(SNIPPETS_KEY).then((snip) => { if (!dead) setSnippets(readSnippets(snip)); });
-      void kvGet<unknown>(AGENT_COMMANDS_KEY).then((raw) => { if (dead) return; patternsRef.current = readPatterns(raw); setPatterns(patternsRef.current); });
       if (settingsRef.current.persistHistory) {
         void kvGet<unknown>(HISTORY_KEY).then((hist) => { if (!dead) history.restore(hist); });
       }
@@ -852,12 +882,17 @@ export function App() {
       if (prev.persistHistory && !next.persistHistory) void kvDelete(HISTORY_KEY);
       if (!prev.persistHistory && next.persistHistory) void kvSet(HISTORY_KEY, history.toJSON());
       // Recognition turned on or off: read the sessions again so agents appear or go at once.
-      if (prev.agentDetect !== next.agentDetect) void refresh();
+      if (prev.agentDetect !== next.agentDetect) { agentEvents.current.clear(); void refresh(); }
     });
     // The host says at once when an agent changes state; the poll only catches up on what an older host never sends.
     const offAgent = mini.on("pty.agent", (e) => {
       if (!settingsRef.current.agentDetect) return;
-      const next = applyAgent(sessionsRef.current, String(e.id), parseAgent(e.agent));
+      const id = String(e.id);
+      // During boot the first list is still in flight. Buffer its newer events, but only that list can admit a session.
+      if (restored.current && !sessionsRef.current.some((session) => session.id === id && !session.ended)) return;
+      const agent = parseAgent(e.agent);
+      agentEvents.current.set(id, { asked: refreshAsked.current, agent });
+      const next = applyAgent(sessionsRef.current, id, agent);
       if (next === sessionsRef.current) return;
       sessionsRef.current = next;
       setSessions(next);
@@ -1162,7 +1197,13 @@ export function App() {
       )}
 
       {profilesOpen && <ProfileDialog profiles={profiles} onSave={saveProfiles} onClose={() => setProfilesOpen(false)} />}
-      {agentsOpen && <AgentCommandsDialog patterns={patterns} onSave={savePatterns} onClose={() => setAgentsOpen(false)} />}
+      {agentsOpen && (patternsState === "ready"
+        ? <AgentCommandsDialog patterns={patterns} onSave={savePatterns} onClose={() => setAgentsOpen(false)} />
+        : <Dialog title="Agent commands" width={420} onClose={() => setAgentsOpen(false)}
+            footer={<><Button onClick={() => setAgentsOpen(false)}>Close</Button>
+              {patternsState === "unavailable" && <Button kind="primary" onClick={() => setPatternsRead((n) => n + 1)}>Retry</Button>}</>}>
+            <p role="status">{patternsState === "loading" ? "Loading saved agent commands…" : "Mini couldn’t read your saved agent commands. Nothing was changed."}</p>
+          </Dialog>)}
 
       {newMenu && (
         <Popover x={newMenu.x} y={newMenu.y} width={260} onClose={() => setNewMenu(null)} label="New tab from a profile">

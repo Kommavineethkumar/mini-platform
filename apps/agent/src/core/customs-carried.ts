@@ -186,7 +186,8 @@ export function keptOut(stops: readonly unknown[]): CarriedFrom[] {
       f.results += s.count ?? 0;
       f.replies += s.replies ?? 0;
       f.messages += s.messages ?? 0;
-    } else f.notes++;
+    } else if (s.kind === "notes") f.notes += s.count ?? 1;
+    else f.notes++;
   }
   return [...out.values()].filter((f) => total(f) > 0);
 }

@@ -46,5 +46,21 @@ export function withCut(map: Cuts, page: string, site: string, cut: boolean): Cu
   return list.length ? { ...rest, [page]: list } : rest;
 }
 
+/** Page sites whose cuts are paused, remembered; the oldest go first past this. */
+export const MAX_PAUSED = 500;
+
+/** The saved list of page sites whose cuts are paused (BRW-20 "turned off for this site only"); anything else reads as none. */
+export function readPaused(raw: unknown): string[] {
+  if (!Array.isArray(raw)) return [];
+  return [...new Set(raw.filter(isSite))].slice(-MAX_PAUSED);
+}
+
+/** The paused list with `page` paused (or resumed). */
+export function withPaused(list: readonly string[], page: string, on: boolean): string[] {
+  if (!isSite(page)) return [...list];
+  const rest = list.filter((s) => s !== page);
+  return on ? [...rest, page].slice(-MAX_PAUSED) : rest;
+}
+
 /** Hosts one page can be told to block (the engine's limit). Each cut site goes as is: the engine also blocks the hosts under it. */
 export const MAX_HOSTS = 200;

@@ -8,9 +8,11 @@
 // What an entry keeps: which app and view stood in each column and the dock, how the columns were split, the workspace
 // and room it was in, and when. Never page text. A view's title only when the person turned on "Keep titles too" in
 // Settings › Privacy (`recallTitle`), and never for a private view, the Vault, or a mail, sign-in, bank or health page.
-// A private view keeps nothing but its app and view ids.
+// A private view keeps nothing but its app and view ids. Who: the id of the app that sent or handed a view over, when the
+// host or the shell stamped it (state/recallWho.ts), never a person or what was handed over.
 import { CORE, type Mode, type ShellLayout, type ViewItem } from "./layout";
 import { captureLayout, normalizeWeights, type SavedLayout } from "./savedLayouts";
+import { senderOf } from "./recallWho";
 
 /** A layout has to stand this long before it is recorded, so passing arrangements (a drag, a quick swap) leave nothing. */
 export const RECALL_DWELL_MS = 10_000;
@@ -28,6 +30,11 @@ export interface RecallView {
   appId: string; viewId: string; /** The app's name when it was recorded (never a page title). */ app: string; params?: RecallParams;
   /** The title the view showed, kept only with "Keep titles too" on (`recallTitle` decides what may be kept). */
   title?: string;
+  /**
+   * The app that put the view on screen, when the host or the shell stamped it (an intent's sender, a hand-off's caller):
+   * an app id only, never for a private view (state/recallWho.ts `senderOf`).
+   */
+  by?: string;
 }
 export interface RecallPane extends RecallView { col: number }
 export interface RecallDock extends RecallView { size: number; span: "first" | "all" }
@@ -43,6 +50,8 @@ export interface RecallEntry {
   weights: number[];
   panes: RecallPane[];
   dock?: RecallDock;
+  /** Recorded since who is kept: a view here with no `by` was opened by the person (state/recallWho.ts). */
+  who?: true;
   /** What makes two layouts "the same" for de-duplication: shape, apps and views, workspace and room (not sizes to the pixel, not params). */
   sig: string;
 }
@@ -131,7 +140,8 @@ export function recallSig(e: Pick<RecallEntry, "mode" | "weights" | "panes" | "d
  * The entry a layout makes, or null when it has nothing worth recalling (no column and no docked view). `name` gives
  * an app's name for a view (the shell passes the manifest name; never a live page title).
  */
-export function captureRecall(l: ShellLayout, o: { maxCols: Mode; now: number; where: RecallWhere; name: (i: ViewItem) => string; id: string; /** With "Keep titles too" on: the title a view shows now. */ title?: (i: ViewItem) => string | undefined }): RecallEntry | null {
+export function captureRecall(l: ShellLayout, o: { maxCols: Mode; now: number; where: RecallWhere; name: (i: ViewItem) => string; id: string; /** With "Keep titles too" on: the title a view shows now. */ title?: (i: ViewItem) => string | undefined;
+  /** Keep who put each view on screen (`by`, and the entry's `who`): the layout record does, Desk Tape does not. */ who?: boolean }): RecallEntry | null {
   const s = captureLayout(l, o.maxCols, { id: o.id, name: "recall", kind: "bundle", pinned: false, now: o.now });
   const byView = (appId: string, viewId: string, slot: ViewItem["slot"]) => l.items.find((i) => i.slot === slot && i.appId === appId && i.viewId === viewId);
   const view = (appId: string, viewId: string, slot: ViewItem["slot"]): RecallView => {
@@ -139,7 +149,8 @@ export function captureRecall(l: ShellLayout, o: { maxCols: Mode; now: number; w
     const params = recallParams(item);
     const app = o.name(item);
     const title = o.title ? recallTitle(item, o.title(item), app) : undefined;
-    return { appId, viewId, app, ...(params ? { params } : {}), ...(title ? { title } : {}) };
+    const by = !o.who || isPrivateView(item) ? undefined : senderOf(item);
+    return { appId, viewId, app, ...(params ? { params } : {}), ...(title ? { title } : {}), ...(by ? { by } : {}) };
   };
   const panes = (s.panes ?? []).map((p) => ({ col: p.col, ...view(p.appId, p.viewId, "pane") }));
   const dock = s.dock?.appId && s.dock.viewId ? { ...view(s.dock.appId, s.dock.viewId, "dock"), size: s.dock.size, span: s.dock.span } : undefined;
@@ -148,7 +159,7 @@ export function captureRecall(l: ShellLayout, o: { maxCols: Mode; now: number; w
     id: o.id, at: o.now, until: o.now, workspace: o.where.workspace,
     ...(o.where.workspaceName ? { workspaceName: o.where.workspaceName } : {}),
     ...(o.where.room ? { room: o.where.room } : {}),
-    mode: s.mode, weights: s.weights.map((w) => Math.round(w * 1000) / 1000), panes, ...(dock ? { dock } : {}),
+    mode: s.mode, weights: s.weights.map((w) => Math.round(w * 1000) / 1000), panes, ...(dock ? { dock } : {}), ...(o.who ? { who: true as const } : {}),
   };
   return { ...base, sig: recallSig(base) };
 }
@@ -187,7 +198,7 @@ export function touchRecall(r: RecallRecord, sig: string, now: number): RecallRe
 const SAFE = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
 const str = (v: unknown, max = 200) => (typeof v === "string" && v.length <= max ? v : undefined);
 /** One stored view, re-checked (ids, the app's name, params through the same privacy rules). Desk Tape reads its record with it too. */
-export function parseRecallView(v: unknown, keep: { titles?: boolean } = {}): RecallView | null {
+export function parseRecallView(v: unknown, keep: { titles?: boolean; who?: boolean } = {}): RecallView | null {
   if (!v || typeof v !== "object") return null;
   const o = v as Record<string, unknown>;
   const appId = str(o.appId, 128), viewId = str(o.viewId, 128), app = str(o.app) ?? "";
@@ -195,7 +206,10 @@ export function parseRecallView(v: unknown, keep: { titles?: boolean } = {}): Re
   const params = recallParams({ viewId, params: o.params });
   // Only the layout record keeps titles (Desk Tape never does), and a stored one is checked again by the same rules.
   const title = keep.titles ? recallTitle({ appId, viewId, params: o.params }, str(o.title, RECALL_TITLE_MAX + 1), app) : undefined;
-  return { appId, viewId, app, ...(params ? { params } : {}), ...(title ? { title } : {}) };
+  // Who (the layout record only): an app id other than the view's own, never kept for a private view.
+  const by = keep.who ? str(o.by, 128) : undefined;
+  const who = by && SAFE.test(by) && by !== appId && by !== CORE && !isPrivateView({ viewId, params: o.params }) ? by : undefined;
+  return { appId, viewId, app, ...(params ? { params } : {}), ...(title ? { title } : {}), ...(who ? { by: who } : {}) };
 }
 /** Read a stored record defensively: anything malformed is dropped, the rest re-checked (privacy rules included). */
 export function parseRecall(raw: unknown): RecallRecord {
@@ -208,10 +222,10 @@ export function parseRecall(raw: unknown): RecallRecord {
     if (!id || typeof at !== "number" || typeof until !== "number" || !(mode === 1 || mode === 2 || mode === 3)) continue;
     const weights = Array.isArray(o.weights) && o.weights.every((w) => typeof w === "number" && w > 0) ? (o.weights as number[]) : [];
     const panes = (Array.isArray(o.panes) ? o.panes : []).flatMap((p) => {
-      const v = parseRecallView(p, { titles: true }); const col = (p as { col?: unknown })?.col;
+      const v = parseRecallView(p, { titles: true, who: true }); const col = (p as { col?: unknown })?.col;
       return v && typeof col === "number" && col >= 0 && col < 3 ? [{ col, ...v }] : [];
     });
-    const dv = o.dock ? parseRecallView(o.dock, { titles: true }) : null;
+    const dv = o.dock ? parseRecallView(o.dock, { titles: true, who: true }) : null;
     const d = o.dock as { size?: unknown; span?: unknown } | undefined;
     const dock = dv ? { ...dv, size: typeof d?.size === "number" ? d.size : 220, span: d?.span === "all" ? "all" as const : "first" as const } : undefined;
     if (!panes.length && !dock) continue;
@@ -220,6 +234,7 @@ export function parseRecall(raw: unknown): RecallRecord {
       ...(str(o.workspaceName) ? { workspaceName: str(o.workspaceName)! } : {}),
       ...(str(o.room) ? { room: str(o.room)! } : {}),
       mode, weights: weights.length === mode ? weights : normalizeWeights(Array.from({ length: mode }, () => 1)), panes, ...(dock ? { dock } : {}),
+      ...(o.who === true ? { who: true as const } : {}),
     } as Omit<RecallEntry, "sig">;
     out.push({ ...base, sig: recallSig(base) });
   }

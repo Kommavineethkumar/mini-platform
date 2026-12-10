@@ -411,13 +411,18 @@ function CustomsStopRow({ step, c }: { step: Step; c?: Controller }) {
   const hallway = !!runId && isHallway(roomOfContext(c?.state.runs[runId]?.context)?.id);
   // Round twenty-six: a run no Agent window started (a schedule, a bot, another app's ask) keeps to the hallway too.
   const background = hallway && !!runId && c?.state.runs[runId]?.origin === "worker";
+  // Round thirty-five: notes in Notes a run wrote in another Room are never brought across (they are Notes', not the
+  // Agent's); the one way is to ask in that Room.
+  const notes = stop.kind === "notes";
   return (
-    <div class="step-customs" role="group" aria-label={stop.kind === "results" ? "Customs: tool results kept in another room" : "Customs: kept in another room"}
+    <div class="step-customs" role="group" aria-label={results ? "Customs: tool results kept in another room" : notes ? "Customs: notes in Notes kept in another room" : "Customs: kept in another room"}
       style={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: "var(--sp-15)", margin: "var(--sp-05) 0 var(--sp-15) 26px" /* style-ok: lines up with the step row's indent above */, fontSize: "var(--fs-meta)" }}>
       <Pill kind="warn" icon="lock">Customs</Pill>
       <span class="muted">{customsChipText(stop)}</span>
       {hallway
         ? <span class="muted">{background ? BACKGROUND_WALL : "The hallway reads only what belongs to no room."}</span>
+        : notes
+        ? null
         : st?.state === "brought" || (results && admitted)
         ? <>
             <span role="status">{st?.text ?? "Already in this room."}</span>

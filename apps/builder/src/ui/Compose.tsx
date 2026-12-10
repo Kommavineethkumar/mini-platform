@@ -5,6 +5,8 @@ import { AUTO_GRANTED, CAPABILITY_IDS, COMMON, LEAST_PRIVILEGE, review, takesFol
 import { parseHosts, patchCapability, toggleCapability, toggleSurface } from "../core/edit";
 import { isReservedId, surfaceTitle, suggestId } from "../core/validate";
 import type { Draft, Issue, SurfaceId } from "../core/types";
+import { useTouch } from "../core/touch";
+import { TouchMap } from "./TouchMap";
 
 type Set = (next: Draft) => void;
 
@@ -139,6 +141,8 @@ export function Permissions({ draft, set }: { draft: Draft; set: Set }) {
 
 /** The install review as the person will see it: one line per permission, in Mini's own words, with the app's reason. */
 export function ReviewCard({ draft }: { draft: Draft }) {
+  // With What it can touch on (the shell's word), the install review is the map, so Builder shows the map it will draw.
+  if (useTouch()) return <TouchMap draft={draft} />;
   const asks = draft.capabilities.filter((c) => !AUTO_GRANTED.includes(c.id));
   const quiet = draft.capabilities.filter((c) => AUTO_GRANTED.includes(c.id));
   return (

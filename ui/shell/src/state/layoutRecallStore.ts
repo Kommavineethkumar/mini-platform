@@ -82,7 +82,7 @@ const newId = (now: number) => `rc_${now.toString(36)}${(++seq).toString(36)}`;
 function capture(l: ShellLayout, now: number): RecallEntry | null {
   // Only the title the app itself reported for the view (never a page's text), and only with "Keep titles too" on.
   const title = keepRecallTitles() ? (i: ViewItem) => titles.peek()[i.id]?.title : undefined;
-  return captureRecall(l, { maxCols: maxPanes.peek(), now, where: where(), name: (i) => itemTitle(i).app, id: newId(now), ...(title ? { title } : {}) });
+  return captureRecall(l, { maxCols: maxPanes.peek(), now, where: where(), name: (i) => itemTitle(i).app, id: newId(now), who: true, ...(title ? { title } : {}) });
 }
 
 // ------------------------------------------------------------------ "Keep titles too" (Settings › Privacy)

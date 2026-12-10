@@ -340,3 +340,58 @@ select.inp { padding-right: var(--sp-2); }
 .budget progress::-moz-progress-bar {
   background: var(--accent);
 }
+
+/* ---- What it can touch (Labs `labs.touch`): the install review drawn as the map a person will see (ui/TouchMap.tsx) */
+.bd-touch {
+  --bd-touch-tile-min: 128px;
+  --bd-touch-lit-fill: color-mix(in srgb, var(--accent) 11%, var(--raised));
+  --bd-touch-lit-line: color-mix(in srgb, var(--accent) 65%, transparent);
+  --bd-touch-amber-line: color-mix(in srgb, var(--warn-ink) 65%, transparent);
+  display: grid; gap: var(--sp-2); min-width: 0; padding: var(--sp-25);
+  border-radius: var(--r-in); background: var(--wash); border: 1px solid var(--hair);
+  container: bd-touch / inline-size;
+}
+.bd-touch .cap-t { padding: 0; flex: 1; }
+.bd-touch-head { display: flex; align-items: center; gap: var(--sp-2); flex-wrap: wrap; }
+.bd-touch-legend { display: flex; gap: var(--sp-25); flex-wrap: wrap; font-size: var(--fs-meta); color: var(--muted); }
+.bd-touch-key { display: inline-block; width: 9px; height: 9px; margin-right: var(--sp-1); border-radius: var(--r-sm); background: var(--fill2); vertical-align: -1px; }
+.bd-touch-key[data-k="lit"] { background: color-mix(in srgb, var(--accent) 40%, transparent); }
+.bd-touch-key[data-k="amber"] { background: var(--warn-ink); }
+.bd-touch-key[data-k="missing"] { background: none; box-shadow: inset 0 0 0 1px var(--danger-ink); }
+.bd-touch-summary, .bd-touch-code, .bd-touch-foot { margin: 0; font-size: var(--fs-sm); overflow-wrap: anywhere; }
+.bd-touch-code { color: var(--ink2); }
+.bd-touch-areas { display: flex; flex-direction: column; gap: var(--sp-2); }
+.bd-touch-area-h { font-size: var(--fs-meta); font-weight: var(--fw-semibold); color: var(--muted); margin: 0 0 var(--sp-1); }
+.bd-touch-tiles { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(var(--bd-touch-tile-min), 1fr)); gap: var(--sp-1); }
+.bd-touch-tile {
+  display: flex; align-items: center; gap: var(--sp-1); min-width: 0;
+  padding: var(--sp-15) var(--sp-2); border-radius: var(--r-md);
+  background: var(--fill); color: var(--faint); box-shadow: inset 0 0 0 1px var(--hair); font-size: var(--fs-sm);
+}
+.bd-touch-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: var(--fw-medium); }
+.bd-touch-tile[data-state="lit"] { background: var(--bd-touch-lit-fill); color: var(--ink); box-shadow: inset 0 0 0 1px var(--bd-touch-lit-line); }
+.bd-touch-tile[data-state="lit"][data-amber] { background: var(--warn-wash); box-shadow: inset 0 0 0 1px var(--bd-touch-amber-line); }
+.bd-touch-tile[data-state="lit"][data-amber] svg { color: var(--warn-ink); }
+.bd-touch-tile[data-missing] { color: var(--ink2); outline: 1px dashed var(--danger-ink); outline-offset: -1px; }
+.bd-touch-tag { flex: none; padding: 0 var(--sp-1); border-radius: var(--r-sm); font-size: var(--fs-meta); font-weight: var(--fw-semibold); line-height: 1.6; background: var(--fill2); color: var(--muted); }
+.bd-touch-tag[data-k="missing"] { background: var(--danger-wash); color: var(--danger-ink); }
+.bd-touch-says { padding: var(--sp-2) var(--sp-25); border-radius: var(--r-lg); background: var(--fill); box-shadow: inset 0 0 0 1px var(--hair); }
+.bd-touch-says-h { font-weight: var(--fw-semibold); font-size: var(--fs-sm); margin-bottom: var(--sp-1); }
+.bd-touch-says ul { list-style: none; margin: 0; padding: 0; }
+.bd-touch-says ul li { display: flex; gap: var(--sp-2); align-items: flex-start; padding: var(--sp-1) 0; border-top: 1px solid var(--hair); font-size: var(--fs-sm); }
+.bd-touch-says ul li:first-child { border-top: 0; }
+.bd-touch-says-text { display: flex; flex-direction: column; gap: var(--sp-05); min-width: 0; overflow-wrap: anywhere; }
+.bd-touch-notes { font-size: var(--fs-meta); }
+.bd-touch-dot { width: 8px; height: 8px; flex: none; margin-top: var(--sp-15); border-radius: var(--r-round); background: var(--accent); }
+.bd-touch-dot[data-amber] { background: var(--warn-ink); }
+/* The compact form: Builder in a narrow pane gets two columns of one-line tiles. */
+@container bd-touch (max-width: 359.98px) {
+  .bd-touch-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (forced-colors: active) {
+  .bd-touch { border: 1px solid CanvasText; }
+  .bd-touch-tile { border: 1px solid CanvasText; }
+  .bd-touch-tile[data-state="lit"] { border: 2px solid Highlight; }
+  .bd-touch-tile[data-state="dim"] { border-style: dotted; }
+  .bd-touch-tile[data-missing] { border-style: dashed; }
+}

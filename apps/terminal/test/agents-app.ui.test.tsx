@@ -11,6 +11,8 @@ const fixture = vi.hoisted(() => ({
   sessions: [] as Record<string, unknown>[],
   settings: {} as Record<string, unknown>,
   kv: {} as Record<string, unknown>,
+  agentCommandsRead: undefined as Promise<unknown> | undefined,
+  agentCommandsWrite: vi.fn(async (_value: unknown) => {}),
   on: new Map<string, (payload: never) => void>(),
   panes: new Set<string>(),
   list: vi.fn(),
@@ -29,7 +31,7 @@ vi.mock("@mini/sdk", () => ({
     handle: () => () => {},
     onActive: (notify: (value: boolean) => void) => { notify(true); return () => {}; },
     pty: { snapshot: vi.fn(), rename: vi.fn(), spawn: fixture.spawn, list: fixture.list, kill: vi.fn(), update: fixture.update },
-    kv: { get: async (key: string) => fixture.kv[key], set: async () => {}, delete: async () => {} },
+    kv: { get: async (key: string) => key === "agent-commands/v1" && fixture.agentCommandsRead ? fixture.agentCommandsRead : fixture.kv[key], set: async (key: string, value: unknown) => { if (key === "agent-commands/v1") await fixture.agentCommandsWrite(value); }, delete: async () => {} },
     actions: { list: async () => [] }, ui: { setTitle: () => {}, toast: fixture.toast, toastError: vi.fn() },
     activities: { trigger: fixture.trigger },
     sidebar: { set: fixture.sidebar, on: () => () => {} },
@@ -75,6 +77,8 @@ afterEach(async () => {
   fixture.on.clear();
   fixture.settings = {};
   fixture.kv = {};
+  fixture.agentCommandsRead = undefined;
+  fixture.agentCommandsWrite.mockReset();
   for (const f of [fixture.list, fixture.spawn, fixture.update, fixture.trigger, fixture.sidebar, fixture.toast]) f.mockClear();
 });
 
@@ -224,4 +228,120 @@ it("a prompt jump with nothing to jump to points at the setting when shell integ
   expect(promptJumpHint(false)).toBe("Prompt jumps need shell integration. Turn it on in Terminal's settings, then open a new session.");
   expect(promptJumpHint(true)).toMatch(/^No prompts are marked in this session yet\./);
   expect(promptJumpHint(true) + promptJumpHint(false)).not.toMatch(/OSC|133|PTY/);
+});
+
+it("does not let an in-flight terminal list replace a newer agent status", async () => {
+  await start([shell("one", { agent: agent() })]);
+  const refresh = () => {
+    const handler = fixture.on.get("params") as ((payload: { sessionId: string }) => void) | undefined;
+    must(handler, "params handler")({ sessionId: "one" });
+  };
+  let release!: (rows: Record<string, unknown>[]) => void;
+  const pending = new Promise<Record<string, unknown>[]>(resolve => { release = resolve; });
+  fixture.list.mockImplementationOnce(() => pending);
+  const oldCount = fixture.list.mock.calls.length;
+  await act(() => { refresh(); });
+  expect(fixture.list.mock.calls.length).toBe(oldCount + 1);
+  await say("one", agent({ status: "waiting", reason: "question", since: 9_000 }));
+  expect(frontTab().querySelector(".tstat")?.getAttribute("aria-label")).toBe("Claude Code is waiting for your answer");
+  await act(async () => { release([shell("one", { agent: agent() })]); await pending; });
+  expect(frontTab().querySelector(".tstat")?.getAttribute("aria-label")).toBe("Claude Code is waiting for your answer");
+
+  fixture.sessions = [shell("one", { agent: agent({ status: "working", tool: "Read", since: 10_000 }) })];
+  await act(async () => { refresh(); });
+  await vi.waitFor(() => expect(frontTab().querySelector(".tstat")?.getAttribute("aria-label")).toBe("Claude Code is working: Read"));
+  expect(fixture.trigger).not.toHaveBeenCalled();
+});
+
+it("keeps agent status events that arrive during the first terminal list", async () => {
+  let release!: (rows: Record<string, unknown>[]) => void;
+  const pending = new Promise<Record<string, unknown>[]>(resolve => { release = resolve; });
+  fixture.sessions = [shell("one", { agent: agent() })];
+  fixture.list.mockImplementation(async () => [...fixture.sessions]);
+  fixture.list.mockImplementationOnce(() => pending);
+  document.body.append(root);
+  await act(() => { render(<App />, root); });
+  await vi.waitFor(() => expect(fixture.list).toHaveBeenCalledTimes(1));
+  expect(tabs()).toHaveLength(0);
+  await say("one", agent({ status: "waiting", reason: "question", since: 9_000 }));
+  await say("missing", agent({ title: "Must not create a terminal tab" }));
+  await act(async () => { release(fixture.sessions); await pending; });
+  await vi.waitFor(() => expect(tabs()).toHaveLength(1));
+  expect(frontTab().querySelector(".tstat")?.getAttribute("aria-label")).toBe("Claude Code is waiting for your answer");
+  expect(root.textContent).not.toContain("Must not create a terminal tab");
+});
+
+it("waits for the saved agent commands before showing an editable list", async () => {
+  let release!: (value: unknown) => void;
+  const pending = new Promise<unknown>(resolve => { release = resolve; });
+  fixture.agentCommandsRead = pending;
+  await start([shell("one")]);
+  await act(async () => { labelled("New tab from a profile").click(); });
+  await act(async () => { labelled("Agent commands…").click(); });
+  expect(document.querySelector('input[placeholder="my-agent"]')).toBeNull();
+  expect(document.body.textContent).toContain("Loading saved agent commands");
+  expect(fixture.update).not.toHaveBeenCalled();
+
+  await act(async () => { release([{ pattern: "existing", agent: "codex" }]); await pending; });
+  const input = must(document.querySelector<HTMLInputElement>('input[placeholder="my-agent"]'), "the pattern field");
+  expect(document.querySelector(".prow")?.textContent).toContain("existing");
+  await act(() => { input.value = "new-agent"; input.dispatchEvent(new Event("input", { bubbles: true })); });
+  await act(() => { labelled("Add").click(); labelled("Save").click(); });
+  await vi.waitFor(() => expect(fixture.update).toHaveBeenCalledExactlyOnceWith("one", { agentPatterns: [{ pattern: "existing", agent: "codex" }, { pattern: "new-agent", agent: null }] }));
+});
+
+it("retries an unreadable agent command list without changing existing commands", async () => {
+  fixture.agentCommandsRead = Promise.reject(new Error("Fixture storage unavailable"));
+  void fixture.agentCommandsRead.catch(() => {});
+  await start([shell("one")]);
+  await act(async () => { labelled("New tab from a profile").click(); });
+  await act(async () => { labelled("Agent commands…").click(); });
+  expect(document.body.textContent).toContain("Nothing was changed.");
+  expect(document.querySelector('input[placeholder="my-agent"]')).toBeNull();
+  fixture.agentCommandsRead = undefined;
+  fixture.kv = { "agent-commands/v1": [{ pattern: "restore-me", agent: "codex" }] };
+  await act(async () => { labelled("Retry").click(); });
+  await vi.waitFor(() => expect(document.querySelector(".prow")?.textContent ?? "").toContain("restore-me"));
+  expect(fixture.update).not.toHaveBeenCalled();
+});
+
+it("keeps an unconfirmed agent command save open and applies it only after a successful retry", async () => {
+  let refuse!: (error: Error) => void;
+  const pending = new Promise<void>((_ok, reject) => { refuse = reject; });
+  fixture.agentCommandsWrite.mockImplementationOnce(() => pending);
+  await start([shell("one")]);
+  await act(async () => { labelled("New tab from a profile").click(); });
+  await act(async () => { labelled("Agent commands…").click(); });
+  const input = must(document.querySelector<HTMLInputElement>('input[placeholder="my-agent"]'), "the pattern field");
+  await act(() => { input.value = "new-agent"; input.dispatchEvent(new Event("input", { bubbles: true })); });
+  await act(() => { labelled("Add").click(); });
+  const save = labelled("Save");
+  await act(() => { save.click(); save.click(); labelled("Cancel").click(); });
+  expect(fixture.agentCommandsWrite).toHaveBeenCalledExactlyOnceWith([{ pattern: "new-agent", agent: null }]);
+  expect(fixture.update).not.toHaveBeenCalled();
+  expect(document.querySelector(".prow")?.textContent).toContain("new-agent");
+  await act(async () => { refuse(new Error("Fixture storage unavailable")); await pending.catch(() => {}); });
+  await vi.waitFor(() => expect(document.body.textContent).toContain("Mini couldn’t confirm the save. Your edits are still here."));
+  expect(document.querySelector(".prow")?.textContent).toContain("new-agent");
+  await act(async () => { labelled("Save").click(); });
+  expect(fixture.agentCommandsWrite).toHaveBeenCalledTimes(2);
+  expect(fixture.update).toHaveBeenCalledExactlyOnceWith("one", { agentPatterns: [{ pattern: "new-agent", agent: null }] });
+  await vi.waitFor(() => expect(document.querySelector('input[placeholder="my-agent"]')).toBeNull());
+});
+
+it("recovers a recorded agent command save without writing again after a lost reply", async () => {
+  fixture.agentCommandsWrite.mockImplementationOnce(async value => {
+    fixture.kv["agent-commands/v1"] = value;
+    throw new Error("Fixture lost the reply after saving");
+  });
+  await start([shell("one")]);
+  await act(async () => { labelled("New tab from a profile").click(); });
+  await act(async () => { labelled("Agent commands…").click(); });
+  await vi.waitFor(() => expect(document.querySelector('input[placeholder="my-agent"]')).not.toBeNull());
+  const input = must(document.querySelector<HTMLInputElement>('input[placeholder="my-agent"]'), "the pattern field");
+  await act(() => { input.value = "recorded-agent"; input.dispatchEvent(new Event("input", { bubbles: true })); });
+  await act(() => { labelled("Add").click(); labelled("Save").click(); });
+  await vi.waitFor(() => expect(fixture.update).toHaveBeenCalledExactlyOnceWith("one", { agentPatterns: [{ pattern: "recorded-agent", agent: null }] }));
+  await vi.waitFor(() => expect(document.querySelector('input[placeholder="my-agent"]')).toBeNull());
+  expect(fixture.agentCommandsWrite).toHaveBeenCalledExactlyOnceWith([{ pattern: "recorded-agent", agent: null }]);
 });
