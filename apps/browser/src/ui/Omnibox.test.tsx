@@ -290,13 +290,13 @@ it("keeps an in-pane address focused when Escape is held after dismissing sugges
   await act(() => field.focus());
   await type("unfinished");
   await vi.waitFor(() => expect(shownRows().length).toBeGreaterThan(0));
-  const escape = (repeat: boolean) => field.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", repeat, bubbles: true, cancelable: true }));
-  await act(() => { escape(false); });
+  const pressEscape = (repeat: boolean) => field.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", repeat, bubbles: true, cancelable: true }));
+  await act(() => { pressEscape(false); });
   expect(shownRows()).toEqual([]);
-  await act(() => { escape(true); escape(true); });
+  await act(() => { pressEscape(true); pressEscape(true); });
   expect(document.activeElement).toBe(field);
   expect(field.value).toBe("unfinished");
-  await act(() => { escape(false); });
+  await act(() => { pressEscape(false); });
   expect(document.activeElement).not.toBe(field);
   expect(navigate).not.toHaveBeenCalled();
 });
