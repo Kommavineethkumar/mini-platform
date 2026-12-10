@@ -1,0 +1,192 @@
+// Deep links (openLink.ts): what a `mini://open` link may open, and everything it may not.
+import { describe, expect, it } from "vitest";
+import { LINK_MAX_LENGTH, LINK_MAX_PARAMS, LINK_MAX_VALUE, LINK_PARAMS, looksLikeMiniLink, parseOpenLink, type LinkApp, type LinkRefusal } from "./openLink";
+
+const CANVAS = "dev.mini.canvas", NOTES = "dev.mini.notes", OFF = "dev.mini.reader", BARE = "dev.mini.worker";
+const app = (id: string, name: string, o: Partial<LinkApp> = {}): [string, LinkApp] => [id, {
+  id, enabled: true, manifest: { name, views: [{ id: "main" }, { id: "side" }], entry: { ui: "ui/index.html" } }, ...o,
+}];
+const INSTALLED = new Map<string, LinkApp>([
+  app(CANVAS, "Canvas"),
+  app(NOTES, "Notes"),
+  app(OFF, "Reader", { enabled: false }),
+  app(BARE, "Worker", { manifest: { name: "Worker", views: [] } }),
+]);
+const parse = (text: unknown) => parseOpenLink(text, INSTALLED);
+const refused = (text: unknown): LinkRefusal | "opened" => { const r = parse(text); return r.ok ? "opened" : r.code; };
+const link = (q: string) => `mini://open?${q}`;
+
+describe("a link Mini opens", () => {
+  it("reads the link Canvas copies: app, view and the shape to go to", () => {
+    expect(parse(link("app=dev.mini.canvas&view=main&go=s1:2"))).toEqual({ ok: true, appId: CANVAS, appName: "Canvas", viewId: "main", params: { go: "s1:2" } });
+  });
+  it("reads several shapes and a copy board", () => {
+    const r = parse(link("app=dev.mini.canvas&view=main&go=s1:2,ab12:40&board=copy-1.a_b"));
+    expect(r).toMatchObject({ ok: true, params: { go: "s1:2,ab12:40", board: "copy-1.a_b" } });
+  });
+  it("reads the longest link Canvas makes (24 shapes)", () => {
+    const ids = Array.from({ length: 24 }, (_, i) => `abcdefghijklmnop:${100000000 + i}`).join(",");
+    const r = parse(link(`app=dev.mini.canvas&view=main&go=${ids}&board=${"b".repeat(64)}`));
+    expect(r).toMatchObject({ ok: true, params: { go: ids } });
+  });
+  it("reads the escaped spelling too (a mail client that encodes : and ,)", () => {
+    expect(parse(link("app=dev.mini.canvas&view=main&go=s1%3A2%2Cs1%3A3"))).toMatchObject({ ok: true, params: { go: "s1:2,s1:3" } });
+  });
+  it("opens the app's first view when the link names none, and takes the params in any order", () => {
+    expect(parse(link("go=s1:2&app=dev.mini.canvas"))).toMatchObject({ ok: true, viewId: "main", params: { go: "s1:2" } });
+  });
+  it("opens an app that lists no link params when the link carries none", () => {
+    expect(parse(link("app=dev.mini.notes&view=side"))).toEqual({ ok: true, appId: NOTES, appName: "Notes", viewId: "side", params: {} });
+  });
+  it("forgives the space around a pasted link, the scheme's case, and the slash some senders add", () => {
+    expect(refused("  \n mini://open?app=dev.mini.canvas&go=s1:2 \n")).toBe("opened");
+    expect(refused("MINI://Open?app=dev.mini.canvas&go=s1:2")).toBe("opened");
+    expect(refused("mini://open/?app=dev.mini.canvas&go=s1:2")).toBe("opened");
+  });
+  it("hands on a plain object with only the listed names", () => {
+    const r = parse(link("app=dev.mini.canvas&go=s1:2"));
+    expect(r.ok && Object.keys(r.params)).toEqual(["go"]);
+  });
+});
+
+describe("a link Mini refuses", () => {
+  it.each([
+    ["https://example.com/?app=dev.mini.canvas", "not_a_link"],
+    ["http://open?app=dev.mini.canvas", "not_a_link"],
+    ["javascript:alert(1)//mini://open?app=dev.mini.canvas", "not_a_link"],
+    ["mini:open?app=dev.mini.canvas", "not_a_link"],
+    ["mini://settings", "not_a_link"],
+    ["mini://open", "not_a_link"],
+    ["mini://open/extra?app=dev.mini.canvas", "not_a_link"],
+    ["mini://open@evil.example?app=dev.mini.canvas", "not_a_link"],
+    ["mini://open:80?app=dev.mini.canvas", "not_a_link"],
+    ["mini://evil.example/open?app=dev.mini.canvas", "not_a_link"],
+    ["mini://open.evil.example?app=dev.mini.canvas", "not_a_link"],
+    ["see mini://open?app=dev.mini.canvas&go=s1:2", "not_a_link"],
+    ["", "not_a_link"],
+  ])("wrong scheme or shape: %s", (text, code) => { expect(refused(text)).toBe(code); });
+
+  it.each([null, undefined, 7, {}, ["mini://open?app=dev.mini.canvas"]])("something that is not text: %s", (v) => { expect(refused(v)).toBe("not_a_link"); });
+
+  it("an app that is not installed, switched off, or has nothing to open", () => {
+    expect(refused(link("app=dev.mini.nothere"))).toBe("unknown_app");
+    expect(refused(link("app=dev.mini.reader"))).toBe("app_off");
+    expect(refused(link("app=dev.mini.worker"))).toBe("no_ui");
+  });
+  it("an installed app with no UI entry", () => {
+    const noUi = new Map([app("dev.mini.headless", "Headless", { manifest: { name: "Headless", views: [{ id: "main" }] } })]);
+    expect(parseOpenLink(link("app=dev.mini.headless"), noUi)).toMatchObject({ ok: false, code: "no_ui" });
+  });
+  it("a link with no app, an empty one, or one that could not be an app id", () => {
+    expect(refused(link("view=main&go=s1:2"))).toBe("no_app");
+    expect(refused(link("app=&view=main"))).toBe("bad_app");
+    expect(refused(link("app=core"))).toBe("bad_app");
+    expect(refused(link("app=Dev.Mini.Canvas"))).toBe("bad_app");
+    expect(refused(link("app=../dev.mini.canvas"))).toBe("bad_app");
+    expect(refused(link("app=__proto__"))).toBe("bad_app");
+    expect(refused(link("app=dev.mini.canvas%20"))).toBe("bad_app");
+  });
+  it("a view the app does not declare, or that could not be a view id", () => {
+    expect(refused(link("app=dev.mini.canvas&view=admin"))).toBe("unknown_view");
+    expect(refused(link("app=dev.mini.canvas&view=Main"))).toBe("unknown_view");
+    expect(refused(link("app=dev.mini.canvas&view="))).toBe("bad_view");
+    expect(refused(link("app=dev.mini.canvas&view=main/../side"))).toBe("bad_view");
+    expect(refused(link("app=dev.mini.canvas&view=constructor"))).toBe("unknown_view");
+  });
+  it("a param the app does not take from a link", () => {
+    expect(refused(link("app=dev.mini.canvas&go=s1:2&surfaceShape=s1:2"))).toBe("param_refused");
+    expect(refused(link("app=dev.mini.canvas&slot=window"))).toBe("param_refused");
+    expect(refused(link("app=dev.mini.canvas&context=other"))).toBe("param_refused");
+    expect(refused(link("app=dev.mini.canvas&routedTo=x"))).toBe("param_refused");
+    expect(refused(link("app=dev.mini.canvas&constructor=x"))).toBe("param_refused");
+    expect(refused(link("app=dev.mini.canvas&toString=x"))).toBe("param_refused");
+    expect(refused(link("app=dev.mini.notes&note=1"))).toBe("param_refused");
+    expect(refused(link("app=dev.mini.notes&url=https://example.com"))).toBe("param_refused");
+  });
+  it("a value that is not the shape its param has", () => {
+    expect(refused(link("app=dev.mini.canvas&go="))).toBe("bad_value");
+    expect(refused(link("app=dev.mini.canvas&go=S1:2"))).toBe("bad_value");
+    expect(refused(link("app=dev.mini.canvas&go=s1:2,"))).toBe("bad_value");
+    expect(refused(link("app=dev.mini.canvas&go=s1:2;drop"))).toBe("bad_value");
+    expect(refused(link("app=dev.mini.canvas&go=<script>"))).toBe("bad_value");
+    expect(refused(link("app=dev.mini.canvas&go=s1:2&board=a/b"))).toBe("bad_value");
+    expect(refused(link(`app=dev.mini.canvas&go=s1:2&board=${"b".repeat(65)}`))).toBe("bad_value");
+    expect(refused(link(`app=dev.mini.canvas&go=${Array.from({ length: 25 }, (_, i) => `s1:${i}`).join(",")}`))).toBe("bad_value");
+  });
+  it("a name said twice, however it is spelled", () => {
+    expect(refused(link("app=dev.mini.canvas&app=dev.mini.notes"))).toBe("repeated");
+    expect(refused(link("app=dev.mini.canvas&view=main&view=side"))).toBe("repeated");
+    expect(refused(link("app=dev.mini.canvas&go=s1:2&go=s1:3"))).toBe("repeated");
+    expect(refused(link("app=dev.mini.canvas&%61pp=dev.mini.notes"))).toBe("repeated");
+    expect(refused(link("app=dev.mini.canvas&go=s1:2&%67%6f=s1:3"))).toBe("repeated");
+  });
+  it("too much: the whole link, one value, or the number of params", () => {
+    expect(refused(link(`app=dev.mini.canvas&go=${"s1:2,".repeat(LINK_MAX_LENGTH / 5)}s1:2`))).toBe("too_long");
+    expect(refused(`${" ".repeat(LINK_MAX_LENGTH * 2)}${link("app=dev.mini.canvas")}`)).toBe("too_long");
+    expect(refused(link(`app=dev.mini.canvas&go=${"1".repeat(LINK_MAX_VALUE + 1)}`))).toBe("bad_value");
+    const many = Array.from({ length: LINK_MAX_PARAMS + 1 }, (_, i) => `p${i}=1`).join("&");
+    expect(refused(link(`app=dev.mini.canvas&${many}`))).toBe("too_many");
+    expect(refused(link(`app=dev.mini.canvas&view=main&${many}&q=1`))).toBe("too_many");
+  });
+  it("encoded tricks", () => {
+    // An encoded & does not start a second param: it stays inside the value, which is then not an app id.
+    expect(refused(link("app=dev.mini.canvas%26view=admin"))).toBe("bad_app");
+    expect(refused(link("app=dev.mini.canvas&go=s1:2%26board=x"))).toBe("bad_value");
+    // Double encoding is not decoded twice.
+    expect(refused(link("app=dev.mini.canvas&go=s1%253A2"))).toBe("bad_value");
+    // Escapes that are not escapes, and bytes that are not text.
+    expect(refused(link("app=dev.mini.canvas&go=s1:2%"))).toBe("malformed");
+    expect(refused(link("app=dev.mini.canvas&go=%zz"))).toBe("malformed");
+    expect(refused(link("app=dev.mini.canvas&go=s1:2%00"))).toBe("bad_value");
+    expect(refused(link("app=dev.mini.canvas&go=s1:2%0Aapp=dev.mini.notes"))).toBe("bad_value");
+    expect(refused(link("app=dev.mini.canvas&go=s1:2%E2%80%AE"))).toBe("bad_value");
+    expect(refused(link("app=dev.mini.canvas&go=%FF"))).toBe("bad_value");
+    // An encoded name that is not a name.
+    expect(refused(link("app=dev.mini.canvas&%5F%5Fproto%5F%5F=x"))).toBe("malformed");
+    expect(refused(link("app=dev.mini.canvas&go%5B%5D=s1:2"))).toBe("malformed");
+    // + is a space in a query, so it is never part of an id.
+    expect(refused(link("app=dev.mini.canvas&go=s1:2+s1:3"))).toBe("bad_value");
+  });
+  it("text hidden in the link: a fragment, inner space, or characters that do not show", () => {
+    expect(refused(link("app=dev.mini.canvas&go=s1:2#app=dev.mini.notes"))).toBe("malformed");
+    expect(refused(link("app=dev.mini.canvas&go=s1:2 and more"))).toBe("malformed");
+    expect(refused(link("app=dev.mini.canvas&go=s1:2\nmini://open?app=dev.mini.notes"))).toBe("malformed");
+    expect(refused(link("app=dev.mini.canvas&go=s1:2\u202e"))).toBe("malformed");
+    expect(refused(link("app=dev.mini.canvas\u0000"))).toBe("malformed");
+    expect(refused("mini://open?")).toBe("malformed");
+  });
+  it("says why in words a person can act on, without repeating hostile text", () => {
+    const r = parse(link("app=dev.mini.canvas&%3Cimg%3E=1&%3Cimg%3E=2"));
+    // A name that could not be a param name is refused before anything else is said about it.
+    expect(r).toMatchObject({ ok: false, code: "malformed" });
+    expect(!r.ok && r.reason).not.toContain("<");
+    const p = parse(link("app=dev.mini.canvas&go=%3Cimg%3E"));
+    expect(p).toMatchObject({ ok: false, code: "bad_value" });
+    expect(!p.ok && p.reason).not.toContain("<");
+    const u = parse(link("app=dev.mini.nothere"));
+    expect(!u.ok && u.reason).toBe("No app here is called dev.mini.nothere. Get it in the Library, then open the link again.");
+  });
+  it("never throws, whatever it is given", () => {
+    for (const t of ["mini://open?%", "mini://open?=", "mini://open?&&&", "mini://open?app", `mini://open?${"a=1&".repeat(5000)}`, "mini://open?app=dev.mini.canvas&go=\ud800"]) {
+      expect(() => parse(t)).not.toThrow();
+      expect(parse(t).ok).toBe(false);
+    }
+  });
+});
+
+describe("which text is a Mini link at all", () => {
+  it("anything that starts with the scheme, so a bad one gets an answer rather than a web search", () => {
+    expect(looksLikeMiniLink(" mini://open?app=x")).toBe(true);
+    expect(looksLikeMiniLink("MINI://nope")).toBe(true);
+    expect(looksLikeMiniLink("mini call notes.new")).toBe(false);
+    expect(looksLikeMiniLink("minimal")).toBe(false);
+    expect(looksLikeMiniLink("https://example.com/mini://open")).toBe(false);
+  });
+});
+
+describe("the list of params a link may carry", () => {
+  it("names Canvas only, with a pattern for each param", () => {
+    expect(Object.keys(LINK_PARAMS)).toEqual([CANVAS]);
+    expect(Object.keys(LINK_PARAMS[CANVAS] ?? {}).sort()).toEqual(["board", "go"]);
+  });
+});
