@@ -1050,6 +1050,18 @@ async fn a_full_scope_relay_session_cannot_set_up_read_or_use_a_channel() {
         assert_eq!((st, r["error"]["code"].as_str()), (403, Some("forbidden")), "relay session {what}: {r}");
         assert_eq!(r["error"]["detail"]["reason"], json!("surface_not_allowed"), "relay session {what}: {r}");
     }
+    // An app opened in that session is the session's too: its token inherits the session, and what the app was granted
+    // on this computer is not for a remote browser to use.
+    let local = t.channel_app("dev.test.both", &["channels.read", "channels.send"]).await;
+    let (st, r) = t.post("/api/v1/apps/dev.test.both/token", &relay, json!({ "instance": "remote" })).await;
+    assert_eq!(st, 200, "{r}");
+    let remote = r["token"].as_str().unwrap().to_string();
+    for (what, (st, r)) in [("list", t.get(CHANNELS, &remote).await), ("send", t.post(CHANNELS_SEND, &remote, json!({ "text": "hello" })).await)] {
+        assert_eq!((st, r["error"]["detail"]["reason"].as_str()), (403, Some("surface_not_allowed")), "an app in a relay session, {what}: {r}");
+    }
+    for (what, (st, r)) in [("list", t.get(CHANNELS, &local).await), ("send", t.post(CHANNELS_SEND, &local, json!({ "text": "hello" })).await)] {
+        assert_eq!(st, 200, "the same app on this computer, {what}: {r}");
+    }
     let (_, r) = t.get(CHANNELS, &t.shell).await;
     assert_eq!((&r["channels"][0]["hasToken"], &r["channels"][0]["enabled"]), (&json!(false), &json!(false)), "{r}");
     t.host.stop().await.unwrap();
