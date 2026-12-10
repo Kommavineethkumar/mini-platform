@@ -206,8 +206,8 @@ export function ReceivedPartnerResultPanel({ account, org, recipientId, conversa
     }
     return saved;
   }
-  async function decideRevision(expected?: api.PartnerResultVersion, dismiss = false) {
-    if (actionLock.current || !sameWorkspace()) return;
+  async function decideRevision(reviewed: number, expected?: api.PartnerResultVersion, dismiss = false) {
+    if (reviewed !== version.current || actionLock.current || !sameWorkspace()) return;
     let marker = typeof revisionPending === "object" ? revisionPending : undefined;
     if (dismiss && (!marker || marker.nonce !== dismissibleRevision)) return;
     if (expected ? revisionPending || expected.version !== 2 || expected.reviewState !== "awaitingReview" ||
@@ -534,9 +534,9 @@ export function ReceivedPartnerResultPanel({ account, org, recipientId, conversa
     {decision && <p role="status">{seenRevision.current ? "Original result approval" : "Result approval"} recorded for agreement revision {decision.agreement.revision}. No work started.</p>}
     {typeof revisionPending === "object" && <>
       <p role="status">A previous approval for version 2 is unconfirmed.</p>
-      <Button size="sm" disabled={deciding || busy || opening} onClick={() => void decideRevision()}>Check revised result approval</Button>
+      <Button size="sm" disabled={deciding || busy || opening} onClick={() => void decideRevision(reviewed)}>Check revised result approval</Button>
       {dismissibleRevision === revisionPending.nonce && <Button size="sm" disabled={deciding || busy || opening}
-        onClick={() => void decideRevision(undefined, true)}>Dismiss local revision approval check</Button>}
+        onClick={() => void decideRevision(reviewed, undefined, true)}>Dismiss local revision approval check</Button>}
     </>}
     {confirmedRevision && <p role="status">Version 2 approval recorded · {fmtTime(confirmedRevision.at)}. No work started.</p>}
     {revised && <Section title={`Revised result · Version 2 · Agreement revision ${revised.agreement.revision}`}
@@ -552,7 +552,7 @@ export function ReceivedPartnerResultPanel({ account, org, recipientId, conversa
           {revisionPending === "unavailable" && <p role="status">The private revision approval check is unavailable. Reopen this message to check again.</p>}
           {!revisionPending && revised.reviewState === "awaitingReview" && !revisedOpen.resultAccepted &&
             confirmedRevision?.digest !== revised.resultDigest && <Button size="sm" kind="primary" disabled={busy || deciding || opening || !sameWorkspace()}
-              onClick={() => void decideRevision(revised)}>Review revised result approval</Button>}
+              onClick={() => void decideRevision(reviewed, revised)}>Review revised result approval</Button>}
         </Section>}
       </> : <p role="status">This revised artifact is no longer available. The agreement is unchanged.</p>}
     </Section>}
