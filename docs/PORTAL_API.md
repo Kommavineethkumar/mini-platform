@@ -876,6 +876,54 @@ Content-Type: application/json
 * The host keeps the wait as `detail.retryAfterMs` on the `MiniError` it returns to its caller (bounded to 1 s – 15 min, 30 s when the header is missing), and asks nothing of that org's feed until it has passed. An app that calls the portal through `portal.api` gets `{status: 429, body}`; the header is not forwarded, so it should wait at least 30 s before it tries again.
 * Clients should add jitter and must not retry in a tight loop.
 
+## Webhook inboxes
+
+Some platforms (WhatsApp Business first) deliver only by calling a public HTTPS webhook, and a desktop host has no public address. A person makes an **inbox** on the portal, registers its address with the platform, and their host drains what arrived (`service::webhook_inbox`, `http/webhook_inbox.rs`, tests in `tests/webhook_inbox.rs` and `tests/webhook_inbox_logs.rs`).
+
+The portal is a mailbox and nothing more: it stores each request body byte for byte with two of its headers, and never parses, verifies, logs or indexes one. Whether a delivery is authentic is for the host to decide, which has the app secret and gets the exact bytes the signature was made over.
+
+### Owner routes
+
+Ordinary bearer authentication (`Authorization: Bearer <session token>`, the same token every `/me/*` route takes). An inbox belongs to the account that made it, not to an org: nobody else, an org owner or the portal operator included, can list, read, acknowledge or delete it. Another person's inbox id answers `404 not_found`, the same as one that does not exist.
+
+| Route | |
+| --- | --- |
+| `POST /me/webhook-inboxes {verifyToken, label?}` | Makes an inbox. `verifyToken` is 16 to 256 bytes of text without control characters, chosen by the caller; `label` is at most 80 characters. Returns `{inbox, path, url}`: `path` is `/portal/v1/hooks/<key>` and `url` is that path on the portal's public origin, or `null` when the portal was started without `--public-url`. **The address is in this answer and nowhere afterwards** (only its SHA-256 is stored, and the verify token's). `400 invalid_input` for a bad field (the message never quotes what was sent); `409 conflict` with `detail: {code: "webhook_inbox_limit", max: 4}` at four inboxes. Body cap 4 KiB. |
+| `GET /me/webhook-inboxes` | `{inboxes: [inbox], max: 4}`, oldest first. |
+| `DELETE /me/webhook-inboxes/{id}` | `{ok: true}`. Removes the inbox and every delivery in it; a drain waiting on it returns `404`. The address then answers like one that never existed. |
+| `GET /me/webhook-inboxes/{id}/deliveries?waitMs=&limit=` | `{deliveries: [delivery], more, ackedSeq, lastSeq}`: the oldest waiting deliveries in `seq` order. **Reading removes nothing.** `limit` defaults to 50 and is clamped to 1 – 100; a page also stops before the delivery that would take its bodies past 4 MiB (it always holds at least one), and `more` says whether anything was left out. With `waitMs` and an empty inbox the request waits for the first delivery, at most **25 000 ms** (larger values are clamped), then answers with what there is, possibly nothing. At most 4 requests wait on one inbox at a time; a fifth is `429 rate_limited`. |
+| `POST /me/webhook-inboxes/{id}/ack {upTo}` | `{acked, ackedSeq}`. Removes every delivery with `seq <= upTo`. Sending it again, or sending an older number, removes nothing and is `200` (`acked: 0`). A number past the inbox's `lastSeq` is `400 invalid_input` with `detail: {code: "ack_past_last", lastSeq}` and removes nothing. Body cap 1 KiB. |
+
+`inbox` is `{id, label, createdAt, lastSeq, ackedSeq, lastReceivedAt, pending, pendingBytes}`. `delivery` is `{seq, receivedAt, headers, bodyBytes, bodyBase64}`: `seq` counts up from 1 per inbox and is never reused; `receivedAt` is unix milliseconds; `headers` is an object of lower-case names holding only `content-type` and `x-hub-signature-256` when they were sent (a value over 512 bytes is dropped whole, never cut); `bodyBase64` is the raw request body in standard base64 **with** padding.
+
+Delivery is at least once: a host that crashes between reading and acknowledging reads the same deliveries again, so it must tolerate a repeat (remember the last `seq` it handled). The intended loop is drain, handle, `ack` the highest `seq` handled, drain again with `waitMs`.
+
+### Public routes
+
+No authentication: the unguessable key in the path (32 random bytes, base64url, 43 characters) is the whole credential.
+
+| Route | |
+| --- | --- |
+| `POST /portal/v1/hooks/{key}` | One delivery. `200` with an empty body when stored, **and equally when the key is nobody's** (the body is then read and discarded). `413 too_large` (`detail: {code: "body_too_large", maxBytes}`) over 3 MiB; `408` when the body takes more than 15 s to arrive; `429 rate_limited` with `Retry-After` over the inbox's rate; `503` with `Retry-After: 60` and `error.code: "webhook_inbox_full"` when the inbox is full. Nothing is stored for any refusal. |
+| `GET /portal/v1/hooks/{key}?hub.mode=subscribe&hub.verify_token=…&hub.challenge=…` | The registration handshake of Meta-style platforms. Answers `200 text/plain` with the challenge (at most 256 bytes) when `hub.verify_token` is the inbox's verify token; anything else, an unknown key included, is the same `403 forbidden`. Attempts count against the inbox's rate. |
+
+### Limits
+
+| | |
+| --- | --- |
+| Inboxes per account | 4 |
+| Body of one delivery | 3 MiB |
+| Waiting deliveries per inbox | 1000 |
+| Waiting bytes per inbox (bodies and kept headers) | 8 MiB |
+| Age of a waiting delivery | 7 days, then it is dropped (hidden at once, removed by the sweep) |
+| Rate per inbox, deliveries and handshakes together | a burst of 120, then 5 a second (`RateLimits::webhook_inbox`) |
+| Drain page | 50 by default, 100 at most, 4 MiB of bodies |
+| Long-poll wait | 25 s; 4 waiting requests per inbox |
+
+A full inbox refuses the new delivery and keeps the old ones: the sender is told `503` and retries, where dropping the oldest would lose a message without anyone being told.
+
+Creating and deleting an inbox are audited (`webhook_inbox.create`, `webhook_inbox.delete`, no detail). Deliveries are not: a delivery's body, headers, verify token and address are never written to the log, an audit row, an event or an error message.
+
 ## Recover a committed message receipt
 
 `GET /orgs/{org}/conversations/{id}/messages/receipts/{clientId}` returns `{receipt: {messageId, conversationId, clientId, from, seq, at}}` for the signed-in person's own matching committed message, only while it remains visible in that conversation. The host forwards the same read as `GET /api/v1/messages/conversations/{id}/messages/receipts/{clientId}?account=&org=` under the usual messaging grant. Use an opaque ASCII ID (letters, digits, hyphen and underscore, up to 128 bytes). The receipt has no message content, does not move the read marker and cannot send a message. A missing receipt is not proof that an earlier request will never arrive.

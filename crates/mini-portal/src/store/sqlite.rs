@@ -11,6 +11,7 @@ mod p106_service_rehearsals;
 mod p59_escalation;
 mod workspace_access;
 mod project_access_request;
+mod webhook_inbox;
 
 use super::{Backend, CountTable, OrgTaskQuery, PacketReservation, PacketRevision, PreparedPacket, PlaybookRef, PlaybookRow, PlaybookSuccessor, PortfolioDependency, PortfolioReview, PortfolioRow, PortfolioShare, RolloutPromotionOutcome, Tx, WalkthroughShareReceipt};
 use crate::model::*;
@@ -1523,6 +1524,9 @@ CREATE TABLE IF NOT EXISTS template_creation_operations(
     // card offered a task yes (TRUST-SPEC.md 5.11, plan row 12). Never a lasting rule (T7). The column is added by a hook,
     // so the migration runs again harmlessly over a database that has it.
     Migration { name: "agent_request_allowed_for", hooks: &[agent_request_allowed_for_column], sql: "SELECT 1;" },
+    // Webhook inboxes: a public address the portal answers for a host that has none, and the deliveries waiting for
+    // that host to drain (`service::webhook_inbox`).
+    Migration { name: "webhook_inboxes", hooks: &[], sql: webhook_inbox::SCHEMA },
 ];
 
 fn template_creation_closed_column(c: &Connection) -> MiniResult<()> {

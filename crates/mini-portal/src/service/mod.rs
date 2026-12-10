@@ -45,6 +45,7 @@ pub mod snapshots;
 pub mod playbooks;
 pub mod review_coverage;
 pub mod research_packets;
+pub mod webhook_inbox;
 pub mod webhooks;
 pub mod agent_services;
 pub mod shared_action_fixture;

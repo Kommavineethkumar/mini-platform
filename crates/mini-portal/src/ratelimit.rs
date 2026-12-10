@@ -54,6 +54,8 @@ pub enum Class {
     FedRecipient,
     /// Conversations one portal (or org here) opens in one org.
     FedNewConversation,
+    /// Requests to one webhook inbox's public address (`/portal/v1/hooks/{key}`), per inbox, whoever sends them.
+    WebhookInbox,
 }
 
 impl Class {
@@ -70,6 +72,7 @@ impl Class {
             Class::FedOrg => "fed-org",
             Class::FedRecipient => "fed-recipient",
             Class::FedNewConversation => "fed-new-conversation",
+            Class::WebhookInbox => "webhook-inbox",
         }
     }
 }
@@ -91,6 +94,8 @@ pub struct RateLimits {
     pub fed_org: Bucket,
     pub fed_recipient: Bucket,
     pub fed_new_conversation: Bucket,
+    /// Per inbox: a burst of 120, then five a second. One person's chat is a few requests a minute.
+    pub webhook_inbox: Bucket,
     /// Trust the last `X-Forwarded-For` entry as the client address (only behind your own reverse proxy).
     pub trust_proxy: bool,
 }
@@ -111,6 +116,7 @@ impl Default for RateLimits {
             fed_org: Bucket::new(600, Duration::from_millis(100)),
             fed_recipient: Bucket::new(60, Duration::from_secs(1)),
             fed_new_conversation: Bucket::new(30, Duration::from_secs(20)),
+            webhook_inbox: Bucket::new(120, Duration::from_millis(200)),
             trust_proxy: false,
         }
     }
@@ -144,6 +150,7 @@ impl RateLimits {
             Class::FedOrg => self.fed_org,
             Class::FedRecipient => self.fed_recipient,
             Class::FedNewConversation => self.fed_new_conversation,
+            Class::WebhookInbox => self.webhook_inbox,
         }
     }
 }
