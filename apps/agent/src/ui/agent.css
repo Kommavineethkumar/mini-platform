@@ -1045,24 +1045,24 @@ button.todo-strip:hover { background: var(--hover); }
 .ag-art-thread {
   --cushion: color-mix(in srgb, var(--ground) 78%, transparent);
   --cushion-raised: color-mix(in srgb, var(--raised) 84%, transparent);
+  --cushion-msg: color-mix(in srgb, var(--ground) 94%, transparent);
+  --cushion-msg-raised: color-mix(in srgb, var(--raised) 95%, transparent);
   --cushion-filter: blur(14px) saturate(1.25);
   --cushion-rim: var(--ns-glass-border);
 }
 .ag-art-thread .ag-head { background: var(--cushion); -webkit-backdrop-filter: var(--cushion-filter); backdrop-filter: var(--cushion-filter); border-bottom-color: var(--cushion-rim); }
-.ag-art-thread :is(.msg-agent, .msg-user, .steer-note, .think-body, .run-stopped, .run-failed, .halted-card),
-.ag-art-thread .note-line > span,
-.ag-art-thread .think summary {
-  -webkit-backdrop-filter: var(--cushion-filter); backdrop-filter: var(--cushion-filter);
-}
-.ag-art-thread .msg-agent { background: var(--cushion); box-shadow: 0 0 0 1px var(--cushion-rim); border-radius: var(--r-2xl); padding: var(--sp-25) var(--sp-35); margin-inline: -14px; }
-.ag-art-thread :is(.msg-user, .steer-note) { background: var(--cushion-raised); box-shadow: 0 0 0 1px var(--cushion-rim); }
-.ag-art-thread .note-line > span { padding: var(--sp-05) var(--sp-25); border-radius: var(--r-pill); background: var(--cushion); }
-.ag-art-thread .think summary { background: var(--cushion); }
+/* Only the fixed top bar blurs what is behind it. A long thread has a cushion per message, and a backdrop blur per
+   message is re-sampled on every scrolled frame, so the messages use a denser fill and no blur: the same reading
+   surface, drawn once. */
+.ag-art-thread .msg-agent { background: var(--cushion-msg); box-shadow: 0 0 0 1px var(--cushion-rim); border-radius: var(--r-2xl); padding: var(--sp-25) var(--sp-35); margin-inline: -14px; }
+.ag-art-thread :is(.msg-user, .steer-note) { background: var(--cushion-msg-raised); box-shadow: 0 0 0 1px var(--cushion-rim); }
+.ag-art-thread .note-line > span { padding: var(--sp-05) var(--sp-25); border-radius: var(--r-pill); background: var(--cushion-msg); }
+.ag-art-thread .think summary { background: var(--cushion-msg); }
 .ag-art-thread .think summary:hover { background: color-mix(in srgb, var(--ground) 70%, var(--ink) 8%); }
-.ag-art-thread .think-body { background: var(--cushion); border-radius: 0 var(--r-lg) var(--r-lg) 0; padding-right: var(--sp-3); }
-.ag-art-thread .run-stopped { background: var(--cushion); border-radius: var(--r-lg); padding: var(--sp-1) var(--sp-25); }
+.ag-art-thread .think-body { background: var(--cushion-msg); border-radius: 0 var(--r-lg) var(--r-lg) 0; padding-right: var(--sp-3); }
+.ag-art-thread .run-stopped { background: var(--cushion-msg); border-radius: var(--r-lg); padding: var(--sp-1) var(--sp-25); }
 /* A failed run is one danger box over the artwork: the cushion carries the danger tint, the note inside draws no second box. */
-.ag-art-thread .run-failed { background: linear-gradient(var(--danger-wash), var(--danger-wash)), var(--cushion); border-radius: var(--r-lg); padding: 0 var(--sp-15) 0 0; }
+.ag-art-thread .run-failed { background: linear-gradient(var(--danger-wash), var(--danger-wash)), var(--cushion-msg); border-radius: var(--r-lg); padding: 0 var(--sp-15) 0 0; }
 /* The kit's ErrorNote paints its own wash inline, so this one rule needs !important: without it the note's wash stacked on the box's and the row showed a seam at the Retry button. */
 /* biome-ignore lint/complexity/noImportantStyles: !important here overrides inline or higher-specificity styles; this release keeps the shipped cascade and removing it was not shown visually neutral */
 .ag-art-thread .run-failed > [role="alert"] { background: transparent !important; }
@@ -1193,19 +1193,19 @@ button.todo-strip:hover { background: var(--hover); }
 }
 
 /* Thread cushions turn solid wherever the hero's glass does. */
-:root[data-transparency="reduced"] .ag-art-thread { --cushion: var(--ground); --cushion-raised: var(--raised); --cushion-filter: none; }
+:root[data-transparency="reduced"] .ag-art-thread { --cushion: var(--ground); --cushion-raised: var(--raised); --cushion-msg: var(--ground); --cushion-msg-raised: var(--raised); --cushion-filter: none; }
 /* Two blocks with the same declarations: only the system's Reduce Transparency yields to Mini's "Off". Keep them in step. */
 @media (prefers-reduced-transparency: reduce) {
-  :root:where(:not([data-transparency="full"])) .ag-art-thread { --cushion: var(--ground); --cushion-raised: var(--raised); --cushion-filter: none; }
+  :root:where(:not([data-transparency="full"])) .ag-art-thread { --cushion: var(--ground); --cushion-raised: var(--raised); --cushion-msg: var(--ground); --cushion-msg-raised: var(--raised); --cushion-filter: none; }
 }
 @media (prefers-contrast: more), (forced-colors: active) {
-  :root .ag-art-thread { --cushion: var(--ground); --cushion-raised: var(--raised); --cushion-filter: none; }
+  :root .ag-art-thread { --cushion: var(--ground); --cushion-raised: var(--raised); --cushion-msg: var(--ground); --cushion-msg-raised: var(--raised); --cushion-filter: none; }
 }
 @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
-  :root .ag-art-thread { --cushion: var(--ground); --cushion-raised: var(--raised); }
+  :root .ag-art-thread { --cushion: var(--ground); --cushion-raised: var(--raised); --cushion-msg: var(--ground); --cushion-msg-raised: var(--raised); }
 }
 @supports not (color: color-mix(in srgb, red 50%, transparent)) {
-  :root .ag-art-thread { --cushion: var(--ground); --cushion-raised: var(--raised); }
+  :root .ag-art-thread { --cushion: var(--ground); --cushion-raised: var(--raised); --cushion-msg: var(--ground); --cushion-msg-raised: var(--raised); }
 }
 @media (forced-colors: active) {
   .ag-art-thread .msg-agent, .ag-art-thread .composer:not(.hero) { border: 1px solid CanvasText; }
