@@ -124,6 +124,8 @@ function keepAfterClose(): void {
 }
 
 function show(p: Omit<InkPrompt, "id">, act: (() => Promise<void>) | null = null, undo: (() => Promise<void>) | null = null, alt: (() => Promise<void>) | null = null): void {
+  // The lab went off while Mini was working: what lands now says nothing and keeps no Undo (the lab is absent).
+  if (!labCircleIt.peek()) return;
   if (infoTimer) { clearTimeout(infoTimer); infoTimer = null; }
   doIt = act; altIt = alt;
   const next = { ...p, id: ++seq, ...(undo ? { undo: true } : {}) };
