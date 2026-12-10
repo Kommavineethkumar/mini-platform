@@ -1,15 +1,20 @@
 // Activity (A5): summary cards, filterable table, event sheet, JSON export.
+import type { ComponentChildren } from "preact";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { redactSecrets } from "../common/redact";
-import type { ActivityEvent } from "@mini/types";
-import { Button, Empty, ErrorCard, ErrorNote, Field, HeatGrid, Icon, KV, PageHead, Pill, SegBar, Segmented, Select, Sheet, Stat, Table, textPx } from "@mini/kit";
+import type { ActionInfo, ActivityEvent } from "@mini/types";
+import { Button, Empty, ErrorCard, ErrorNote, Field, HeatGrid, Icon, KV, PageHead, Pill, SegBar, Segmented, Select, Sheet, Stat, Table, formatShortcut, textPx } from "@mini/kit";
 import { api } from "../../api/client";
 import { actorGroup, actorIcon, actorLabel, actorSub } from "../common/actors";
 import { appNames, useApps, useContexts } from "../common/data";
 import { DenialCard } from "../common/DenialCard";
 import { denialTarget, readDenial } from "../common/denial";
 import { orgName } from "../common/scopes";
-import { labPremended } from "../../state/labSignals";
+import { labCopyCall, labPremended } from "../../state/labSignals";
+import { isWindowCall } from "../../state/windowCalls";
+import { copyCallLine, toggleCalls, useCallsShown } from "../../frame/callView";
+import { SHOW_CALLS_KEY } from "../../frame/palette/callToggle";
+import { activityCall, callOrigin, type KnownAction } from "./calls";
 import { clock, dayHeading, fullTime, plural } from "../common/format";
 import { useLoad, useVisiblePoll, useWatch } from "../common/hooks";
 import { activityTick } from "../../state";
@@ -35,6 +40,15 @@ export function ActivityPage(props: PageProps) {
   useWatch(() => activityTick.value, () => { clearTimeout(reloadTimer.current); reloadTimer.current = setTimeout(refresh, 150); });
   useVisiblePoll(refresh, FALLBACK_POLL_MS);
   useEffect(() => () => clearTimeout(reloadTimer.current), []);
+  // Copy as call (labs.copycall): the log is the call stream. Each action call can give its `mini call` line (placeholders from
+  // the catalog's input schema, never what it was given) and says where it came from when Mini knows. Nothing here runs a call.
+  const callOn = labCopyCall.value;
+  const callsShown = useCallsShown();
+  const catalog = useLoad(() => (callOn ? api.actions() : Promise.resolve([] as ActionInfo[])), [callOn, apps.data?.length]);
+  const actionOf = (appId: string, id: string): KnownAction | undefined =>
+    catalog.data?.find((a) => a.appId === appId && a.id === id) ?? apps.data?.find((x) => x.id === appId)?.manifest.actions?.find((a) => a.id === id);
+  const callOf = (e: ActivityEvent) => (callOn ? activityCall(e, actionOf) : null);
+  const originOf = (e: ActivityEvent) => (callOn ? callOrigin(e, isWindowCall) : null);
   const routeId = typeof props.params?.id === "string" && props.params.id ? (props.params.id as string) : typeof props.params?.sub === "string" && props.params.sub ? (props.params.sub as string) : undefined;
   useEffect(() => { if (routeId) setSel(routeId); }, [routeId]);
 
@@ -53,6 +67,8 @@ export function ActivityPage(props: PageProps) {
   const why = labPremended.value && selected && !denial ? whyFailed(selected) : undefined;
   const whyFix = why?.fix;
   const total = sum.allowed + sum.denied;
+  const selCall = selected ? callOf(selected) : null;
+  const selOrigin = selected ? originOf(selected) : null;
 
   const appOptions = [{ value: "", label: "Any app" }, ...[...new Set(all.map((e) => e.appId).filter(Boolean) as string[])].map((id) => ({ value: id, label: names[id] ?? id }))];
 
@@ -92,6 +108,7 @@ export function ActivityPage(props: PageProps) {
           <Select width={160} value={app} onChange={setApp} options={appOptions} />
           <Select width={150} value={range} onChange={setRange} options={[{ value: "today", label: "Today" }, { value: "7d", label: "Last 7 days" }, { value: "30d", label: "Last 30 days" }, { value: "90d", label: "Last 90 days" }]} />
           <span style={{ flex: 1 }} />
+          {callOn && <Button icon="term" pressed={callsShown} title={`Show each action call's command line (${formatShortcut(SHOW_CALLS_KEY)})`} onClick={() => { toggleCalls(); }}>{callsShown ? "Hide calls" : "Show calls"}</Button>}
           <Button icon="download" disabled={!rows.length} onClick={doExport}>Export JSON</Button>
         </div>
 
@@ -101,8 +118,20 @@ export function ActivityPage(props: PageProps) {
               empty={<Empty icon="chart" title={all.length ? "No events match" : "No activity yet"} sub={all.length ? "Try a wider time range or clear the search." : "Everything agents and apps do is recorded here."} action={all.length ? <Button onClick={() => { setQ(""); setActor("all"); setApp(""); setRange("90d"); }}>Clear filters</Button> : undefined} />}
               columns={[
                 { key: "t", title: "Time", width: 110, render: (e) => <span class="num muted" title={fullTime(e.at)}>{dayHeading(e.at) === "Today" ? clock(e.at) : `${dayHeading(e.at)} ${clock(e.at)}`}</span> },
-                { key: "who", title: "Who", width: 170, render: (e) => <span style={{ display: "inline-flex", alignItems: "center", gap: "var(--sp-2)" }}><span style={{ color: actorGroup(e.actor) === "agent" ? "var(--agent)" : "var(--muted)", display: "flex" }}><Icon name={actorIcon(e.actor)} size={14} /></span>{actorLabel(e.actor, names)}</span> },
-                { key: "what", title: "What", render: (e) => <span title={e.summary}>{e.summary}</span> },
+                { key: "who", title: "Who", width: 170, render: (e) => {
+                  const tag = originOf(e)?.tag;
+                  return <span style={{ display: "inline-flex", alignItems: "center", gap: "var(--sp-2)" }}><span style={{ color: actorGroup(e.actor) === "agent" ? "var(--agent)" : "var(--muted)", display: "flex" }}><Icon name={actorIcon(e.actor)} size={14} /></span>{actorLabel(e.actor, names)}{tag && <span class="muted" data-call-origin={originOf(e)?.kind} style={{ fontSize: "var(--fs-meta)" }}>{tag}</span>}</span>;
+                } },
+                { key: "what", title: "What", render: (e) => {
+                  const call = callsShown ? callOf(e) : null;
+                  if (!call) return <span title={e.summary}>{e.summary}</span>;
+                  return (
+                    <span style={{ display: "flex", flexDirection: "column", minWidth: 0 }}>
+                      <span title={e.summary}>{e.summary}</span>
+                      <code class="mono" data-testid="activity-call-line" style={{ fontSize: "var(--fs-meta)", color: "var(--ink)", wordBreak: "break-all", whiteSpace: "normal" }}>{call.line}</code>
+                    </span>
+                  );
+                } },
                 { key: "dec", title: "Result", width: 160, render: (e) => {
                   const r = resultView(e);
                   // Pre-mended, STA-21: a read Mini refused while locked was not a failure, so the list says so.
@@ -129,7 +158,18 @@ export function ActivityPage(props: PageProps) {
             ["Result", why?.pill ?? resultView(selected).text],
             ...(selected.task ? [["Run", <span class="mono">{selected.task}</span>] as [string, any]] : []),
             ...(selected.context?.workspace ? [["Workspace", selected.context.workspace] as [string, any]] : []),
+            ...(selOrigin ? [["Called from", <span data-call-origin={selOrigin.kind}>{selOrigin.words}</span>] as [string, ComponentChildren]] : []),
           ]} />
+          {selCall && (
+            <div data-testid="activity-call">
+              <div class="cap" style={{ marginBottom: "var(--sp-15)" }}>Run it from a terminal</div>
+              <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)" }}>
+                <code id="activity-call-line" class="mono" style={{ flex: 1, minWidth: 0, fontSize: textPx(11.5), wordBreak: "break-all", userSelect: "text" }}>{selCall.line}</code>
+                <Button size="sm" icon="copy" label={`Copy the call line for ${selCall.title}`} describedBy="activity-call-line" onClick={() => copyCallLine(selCall.line)}>Copy</Button>
+              </div>
+              <div class="muted" style={{ fontSize: "var(--fs-meta)", marginTop: "var(--sp-1)" }}>Values are placeholders, so the line holds nothing this call was given.</div>
+            </div>
+          )}
           {denial && <DenialCard denial={denial} title="Why it was not allowed" level={3}
             onOpen={(line, to) => props.navigate("settings", denialTarget({ line, to }))} orgNameOf={(id) => orgName(tree.data, id)} context={selected.context} />}
           {why && (

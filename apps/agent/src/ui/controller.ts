@@ -77,6 +77,7 @@ import type { Address, GitDiff, GitStatus } from "@mini/types";
 import { reviewRequest } from "./askBridge";
 import { readOnDisk, worldAt, type DiskRead, type WorldAt, type WorldCache, type WorldCut } from "../core/replay-world";
 import { checkTakeBack, stepTakeBackScope, takeBackStep, undoTakeBack, type StepTakeBack } from "../core/replay-step";
+import { checkRewindToStep, rewindToStep, rewindToStepScope, undoRewindToStep, type RewindToStep } from "../core/replay-to-step";
 import { runInverse, stepInverseScope, wayBack, type InverseOutcome, type StepInverse, type StepInverseScope } from "../core/replay-inverse";
 import type { UndoHint } from "../core/undo-hint";
 import type { ReapplyResult } from "../core/replay";
@@ -4535,6 +4536,38 @@ export class Controller {
   async replayUndoStep(conv: Conversation, scope: StepTakeBack, changed: readonly string[]): Promise<ReapplyResult> {
     if (replayLocked(this.state) || this.state.conv?.id !== conv.id) return { changed: [], skipped: [], errors: ["Wait for the run to finish first."] };
     return undoTakeBack(this.platform, conv, scope, changed);
+  }
+
+  /**
+   * Replay's "Rewind files to here" at a step, checked first: every file a later step of the chat changed, as it was
+   * right after that step, and what stays (outside Mini, no kept copy, files changed since). Reads only.
+   */
+  async replayToStepCheck(conv: Conversation, stepId: string): Promise<{ ok: true; scope: RewindToStep; plan: RewindFilesResult } | { ok: false; reason: string }> {
+    if (!this.replayEnabled()) return { ok: false, reason: "Replay is off." };
+    const r = rewindToStepScope(conv, this.state.runs, stepId);
+    if (!r.ok) return r;
+    return { ok: true, scope: r.scope, plan: await checkRewindToStep(this.platform, conv, r.scope) };
+  }
+
+  /**
+   * Put the chat's files back as they were right after a step, on the person's press: each file checked on disk first
+   * and left alone if it changed since. The chat and its turns stay as they are.
+   */
+  async replayToStep(conv: Conversation, stepId: string): Promise<{ ok: true; scope: RewindToStep; result: RewindFilesResult } | { ok: false; reason: string }> {
+    if (!this.replayEnabled()) return { ok: false, reason: "Replay is off." };
+    if (this.state.conv?.id !== conv.id) return { ok: false, reason: "Open this chat first." };
+    if (replayLocked(this.state)) return { ok: false, reason: "Wait for the run to finish first." };
+    const r = rewindToStepScope(this.state.conv, this.state.runs, stepId);
+    if (!r.ok) return r;
+    if (!r.scope.files.length) return { ok: false, reason: "No file a later step changed can go back." };
+    return { ok: true, scope: r.scope, result: await rewindToStep(this.platform, this.state.conv, r.scope) };
+  }
+
+  /** Undo a rewind to a step: the files it put back (`changed`) are written again as the chat left them, if still untouched. */
+  async replayUndoToStep(conv: Conversation, scope: RewindToStep, changed: readonly string[]): Promise<ReapplyResult> {
+    if (!this.replayEnabled()) return { changed: [], skipped: [], errors: ["Replay is off."] };
+    if (replayLocked(this.state) || this.state.conv?.id !== conv.id) return { changed: [], skipped: [], errors: ["Wait for the run to finish first."] };
+    return undoRewindToStep(this.platform, conv, scope, changed);
   }
 
   /**

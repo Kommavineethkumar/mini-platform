@@ -40,8 +40,10 @@ import { commonsOpen } from "../state/commonsStore";
 import { Commons } from "./Commons";
 import { deskHourOn } from "../state/deskHourStore";
 import { recordSeam, seamPairsNow, tabDropSeam } from "../state/seamsSession";
-import { dividerSeams, dockNames, dockSeam } from "../state/seamDivider";
+import { dividerSeams, dockNames, dockSeam, seamReach } from "../state/seamDivider";
+import { seamDragFrom } from "../state/seamsCrossed";
 import { SeamMark } from "./SeamMark";
+import { SeamReach } from "./SeamReach";
 import { CablePorts } from "./CablePorts";
 import { CableLayer } from "./CableLayer";
 import { externalPaneDrag, externalPaneHover, lastAttached, paneDropHint } from "./sidebar/dnd";
@@ -722,6 +724,8 @@ export function Panes() {
   const dockEdgeNames = dock && dockEdge
     ? dockNames({ id: dock.id, name: itemTitle(dock).app }, dockAbove.flatMap((p, column) => (p ? [{ id: p.id, name: itemTitle(p).app, column }] : [])), spanAll ? vis : 1)
     : {};
+  // The drag glow: while a pane's frame drags something, the seams a drop from it could cross are lit.
+  const reach = seamsOn ? seamReach(seamDragFrom.value, slots.slice(0, vis), dock ?? null, dockAbove) : null;
 
   return (
     <>
@@ -748,6 +752,8 @@ export function Panes() {
         <SeamMark key={`seam:${sm.left}|${sm.right}`} seam={sm} leftName={nameOf(sm.index)} rightName={nameOf(sm.index + 1)} shown={rendered}
           style={{ gridColumn: 2 * sm.index + 2, gridRow: spanAll ? "1" : "1 / -1" }} />
       ))}
+      {reach?.dividers.map((i) => <SeamReach key={`reach:${i}`} style={{ gridColumn: 2 * i + 2, gridRow: spanAll ? "1" : "1 / -1" }} />)}
+      {dock && dv && reach?.dock && <SeamReach key="reach:dock" edge="dock" style={{ gridColumn: spanAll ? "1 / -1" : 1, gridRow: 2 }} />}
       {/* Patch cables (labs): the cables plugged between panes, over them. Not while a pane, tab or sidebar row is dragged. */}
       {dragId === null && !tabDrag.value && !extOn && <CableLayer />}
       {/* Rooms on a tablet (labs.tabletrooms): the slide-over's tab, and its Pin in and Close when it is out. */}

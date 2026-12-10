@@ -14,6 +14,9 @@
 // picked (frame/paperDrop.ts); nothing crosses until Hand across is pressed.
 // Round eighteen: a Give with "Keep a copy for me" to a room or a window asks the app the same way, on the same press; the holder
 // gets the pane as it was, and the giver's pane turns to the duplicate. With none, the kept copy opens the same item, as before.
+// Round twenty-eight, "put it beside my Sheet": with a Room picked, "Where in Client Birch" lists the spots the pane can land
+// (state/paperRooms.ts `landingSpots`), each named after the pane it sits beside; the first is picked, which is where a pass
+// went before. A spot is always empty or new: nothing of the room's is covered.
 import { useEffect, useRef, useState } from "preact/hooks";
 import { Banner, Button, Icon, MenuItem, MenuSep, Segmented, Toggle, useFocusScope, useOverlayHold, Checkbox, Radio } from "@mini/kit";
 import "./layoutPicker.css";
@@ -21,7 +24,8 @@ import "./shareLayout.css";
 import "./passingPaper.css";
 import { labPaper } from "../state/labs";
 import type { ViewItem } from "../state/layout";
-import { itemTitle, toast } from "../state/store";
+import { apps, itemTitle, toast } from "../state/store";
+import { landingSpots, spotKey, type LandingSpot } from "../state/paperRooms";
 import type { Person } from "../state/sharedLayouts";
 import {
   MODE_WORDS, askPending, canAskBack, crossedOpen, endLend, entryText, giverKeeps, holderMayEdit, holderRoomId, holderWindowId, isActiveLend, isRoomHolder, isWindowHolder, lendEnd,
@@ -41,6 +45,9 @@ export const PREVIEW_LINE = "Passing to a person is a preview: nothing is sent, 
 export const DEVICE_LINE = "Passing to a room happens at once, on this device. Nothing leaves it.";
 /** The line over the other windows a pane can be lent to. */
 export const WINDOWS_LINE = "A pane opens in another window beside its panes, at once, while that window is in no room. Nothing leaves this device.";
+
+/** An app's name, for the spots a pane can land beside. */
+const appName = (appId: string) => apps.peek().find((a) => a.id === appId)?.manifest.name ?? "a pane";
 
 /** A pane's name as the log shows it: the view's own title, else the app's name. */
 export function paneName(item: ViewItem): string {
@@ -113,6 +120,8 @@ function PassDialog() {
     return r ? roomHolder(r) : null;
   });
   const [msg, setMsg] = useState<string | null>(null);
+  /** The picked spot in the picked room, by `spotKey`; null: the room's first spot. */
+  const [spotPick, setSpotPick] = useState<string | null>(null);
   const [copying, setCopying] = useState(false);
   /** While the app makes its copy the dialog stays: a Copy the person pressed either lands or says why not. */
   const busy = useRef(false);
@@ -136,6 +145,13 @@ function PassDialog() {
   const typed = q.trim();
   const offerName = typed.length > 0 && !people.some((p) => p.name.toLowerCase() === typed.toLowerCase());
   const standing = paneStanding(paperView.value, d.pane.key, Date.now());
+  const roomPicked = who ? holderRoomId(who) : null;
+  const target = roomPicked ? others.find((r) => r.id === roomPicked) : undefined;
+  const spots = target ? landingSpots(target, appName) : [];
+  const spot: LandingSpot | undefined = spots.find((x) => spotKey(x.spot) === spotPick) ?? spots[0];
+  // The notice names the spot only when the person picked one other than where a pass goes by itself.
+  const at = spot ? { spot: spot.spot, ...(spot !== spots[0] ? { where: spot.label } : {}) } : {};
+  const pickWho = (h: Holder) => { setWho(h); setMsg(null); setSpotPick(null); };
   const blocked = standing.given ? `You gave this pane to ${standing.given.holder.name}. It is theirs now.`
     : standing.lend && mode !== "copy" ? `Lent to ${standing.lend.holder.name} now. End the lend in What crossed first, or send a copy.` : null;
 
@@ -154,7 +170,7 @@ function PassDialog() {
     }
     const roomId = holderRoomId(who);
     if (roomId) {
-      const rr = passToRoom({ itemId: d.pane.key, title: d.pane.title, mode, roomId, canEdit, until: mode === "lend" ? endTime(ends, now) : undefined, keepCopy: mode === "give" && keepCopy }, now);
+      const rr = passToRoom({ itemId: d.pane.key, title: d.pane.title, mode, roomId, canEdit, until: mode === "lend" ? endTime(ends, now) : undefined, keepCopy: mode === "give" && keepCopy, ...at }, now);
       if (!rr.ok) { setMsg(rr.message); return; }
       close();
       return;
@@ -172,14 +188,14 @@ function PassDialog() {
    */
   const copyAcross = async (windowId: string | null, roomTo: string | null, how: "copy" | "give" = "copy") => {
     const base = { itemId: d.pane.key, title: d.pane.title, mode: how };
-    const problem = passProblem(windowId ? { ...base, windowId } : { ...base, roomId: roomTo as string });
+    const problem = passProblem(windowId ? { ...base, windowId } : { ...base, roomId: roomTo as string, ...at });
     if (problem) { setMsg(problem); return; }
     busy.current = true; setCopying(true); setMsg(null);
     const copy = await askDuplicate(d.pane.key, d.pane.appId, d.params).catch(() => null);
     busy.current = false; setCopying(false);
     const made = copy ? (how === "copy" ? { copy } : { kept: copy }) : {};
     const extra = how === "give" ? { keepCopy: true, ...made } : made;
-    const r = windowId ? passToWindow({ ...base, windowId, ...extra }) : passToRoom({ ...base, roomId: roomTo as string, ...extra });
+    const r = windowId ? passToWindow({ ...base, windowId, ...extra }) : passToRoom({ ...base, roomId: roomTo as string, ...extra, ...at });
     if (!r.ok) { setMsg(copy ? `${r.message} “${copy.title}” was already made and stays in the app.` : r.message); return; }
     close();
   };
@@ -217,9 +233,20 @@ function PassDialog() {
             <div class="sl-people" role="radiogroup" aria-label="Rooms">
               {others.map((r) => {
                 const h = roomHolder(r);
-                return <label key={r.id} class="sl-opt"><input type="radio" name="pp-who" checked={who?.userId === h.userId} onChange={() => { setWho(h); setMsg(null); }} />{r.name}</label>;
+                return <label key={r.id} class="sl-opt"><input type="radio" name="pp-who" checked={who?.userId === h.userId} onChange={() => pickWho(h)} />{r.name}</label>;
               })}
             </div>
+            {target && spots.length > 1 && (
+              <>
+                <div class="sl-h" id="pp-where-h">Where in {target.name}</div>
+                <div class="sl-people" role="radiogroup" aria-labelledby="pp-where-h" data-pp-where="">
+                  {spots.map((x) => {
+                    const k = spotKey(x.spot);
+                    return <Radio key={k} name="pp-where" checked={spot ? spotKey(spot.spot) === k : false} onChange={() => { setSpotPick(k); setMsg(null); }} label={x.label} />;
+                  })}
+                </div>
+              </>
+            )}
           </>
         ) : (
           <div class="lp-empty">No other rooms yet. Save another arrangement as a room to pass panes between rooms.</div>
@@ -232,7 +259,7 @@ function PassDialog() {
             <div class="sl-people" role="radiogroup" aria-label="Windows">
               {windows.map((w) => {
                 const h = windowHolder({ windowId: w.windowId, name: windowName(w) });
-                return <label key={w.windowId} class="sl-opt"><input type="radio" name="pp-who" checked={who?.userId === h.userId} onChange={() => { setWho(h); setMsg(null); }} />{h.name}</label>;
+                return <label key={w.windowId} class="sl-opt"><input type="radio" name="pp-who" checked={who?.userId === h.userId} onChange={() => pickWho(h)} />{h.name}</label>;
               })}
             </div>
           </>
@@ -243,7 +270,7 @@ function PassDialog() {
         <input class="lp-input" type="search" aria-label="Find a person" placeholder="Name or email" value={q} onInput={(e) => setQ((e.currentTarget as HTMLInputElement).value)} />
         <div class="sl-people" role="radiogroup" aria-label="People">
           {people.map((p) => (
-            <Radio key={p.userId} name="pp-who" checked={who?.userId === p.userId} onChange={() => { setWho(p); setMsg(null); }} label={p.name} />
+            <Radio key={p.userId} name="pp-who" checked={who?.userId === p.userId} onChange={() => pickWho(p)} label={p.name} />
           ))}
           {offerName && (
             <Radio name="pp-who" checked={who?.userId === LOCAL_PREFIX + typed} onChange={() => setWho({ userId: LOCAL_PREFIX + typed, name: typed })} label={typed} sub="just a name, for this preview" />

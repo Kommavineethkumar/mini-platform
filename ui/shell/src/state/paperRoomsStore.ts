@@ -52,10 +52,10 @@ import { columns, dockOf, findItem, type Mode, type ViewItem } from "./layout";
 import { paneKeyOf, viewAt, type PaneKey } from "./rooms";
 import { currentRoom, currentRoomId, enterRoom, roomsState, updateRoom, UNDO_MS } from "./roomsStore";
 import { apps, closeView, deliverParams, isAuxiliaryWindow, layout, maxPanes, openView, peerWindows, setLayout, toast } from "./store";
-import { cleanPassedParams, findPlaced, placeInRoom, removeFromRoom, sourceParams } from "./paperRooms";
+import { cleanPassedParams, findPlaced, placeInRoom, removeFromRoom, sourceParams, type Spot } from "./paperRooms";
 import {
   askForBack, askPending, clearPlace, giveBack, holderSees, isActiveLend, keepForNow, landPass, passPane, rebindPass, recordGiveBack, settlePaper, holderMayEdit, paper, placedLive, recordPass,
-  roomHolder, undoCopied, undoGiven, windowHolder, type Holder, type PanePass, type PanePlace, type PassMode, type WindowPlace,
+  roomHolder, shiftPlaces, undoCopied, undoGiven, windowHolder, type Holder, type PanePass, type PanePlace, type PassMode, type WindowPlace,
 } from "./passingPaper";
 import type { DiscardAnswer } from "@mini/types/viewDuplicate";
 import { browserSelf, selfWindowId, type RuntimePeer } from "./runtimeBus";
@@ -140,6 +140,9 @@ export interface RoomPassInput {
   copy?: CopyOf;
   /** A give with `keepCopy` only: the duplicate the app made for the giver. Absent: the kept copy opens the same item. */
   kept?: CopyOf;
+  /** Round twenty-eight: where in the room it lands (`landingSpots`), and that spot's words for the notice. Absent: as before. */
+  spot?: Spot;
+  where?: string;
 }
 
 /** The app's name, for "Copy of Queue notes is still in Notes." */
@@ -237,7 +240,7 @@ function prepareRoom(i: RoomPassInput, now: number): Prepared<{ target: ReturnTy
   if (!item) return fail("That pane is no longer open.");
   if (borrowed.peek().has(item.id)) return fail("This pane is lent to this room. Only the room it came from can pass it on.");
   const params = i.mode === "copy" && i.copy ? i.copy.params : item.params;
-  const placed = placeInRoom(target, { appId: item.appId, viewId: item.viewId, params }, now);
+  const placed = placeInRoom(target, { appId: item.appId, viewId: item.viewId, params }, now, i.spot);
   if (!placed.ok) return fail(placed.message);
   const cur = currentRoom.peek();
   const key = cur ? paneKeyOf(l, item.id, maxPanes.peek() as Mode) : null;
@@ -257,7 +260,7 @@ function recordProblem(item: ViewItem, title: string, mode: PassMode, holder: Ho
  * Whether a pass to a room or a window would go through, without changing anything: asked before the app is asked to make a
  * duplicate for a Copy, so nothing is made for a pass that would be refused.
  */
-export function passProblem(i: { itemId: string; title: string; mode: PassMode } & ({ roomId: string } | { windowId: string }), now = Date.now()): string | null {
+export function passProblem(i: { itemId: string; title: string; mode: PassMode; spot?: Spot } & ({ roomId: string } | { windowId: string }), now = Date.now()): string | null {
   if ("roomId" in i) {
     const p = prepareRoom(i, now);
     return p.ok ? recordProblem(p.item, i.title, i.mode, roomHolder(p.target), now) : p.message;
@@ -285,11 +288,14 @@ export function passToRoom(i: RoomPassInput, now = Date.now()): { ok: true; pass
   }, now);
   if (!r.ok) return fail(r.message);
   updateRoom(target.id, () => placed.room);
+  // A column put in beside a pane moved the panes after it along: the record's other keys for that room follow them.
+  if (placed.place.inserted) shiftPlaces(target.id, Number(placed.place.key.slice(1)), 1, r.pass.id);
   const what = r.pass.pane.title;
+  const at = i.where ? `, ${i.where.charAt(0).toLowerCase()}${i.where.slice(1)}` : "";
   if (i.mode === "give") {
     const back = !i.keepCopy ? takeOff(item, l) : null;
     if (kept) keepDuplicate(r.pass.id, item, kept);
-    const said = kept ? `Gave ${what} to ${target.name}. You kept “${kept.title}”.` : i.keepCopy ? `Gave ${what} to ${target.name}. You kept a copy. ${SAME_ITEM}` : `Gave ${what} to ${target.name}.`;
+    const said = kept ? `Gave ${what} to ${target.name}${at}. You kept “${kept.title}”.` : i.keepCopy ? `Gave ${what} to ${target.name}${at}. You kept a copy. ${SAME_ITEM}` : `Gave ${what} to ${target.name}${at}.`;
     toast(said, {
       icon: "users", action: "Undo", ttl: UNDO_MS,
       onAction: () => {
@@ -299,9 +305,9 @@ export function passToRoom(i: RoomPassInput, now = Date.now()): { ok: true; pass
       },
     });
   } else if (copy) {
-    toast(`Copied ${what} into ${target.name} as “${copy.title}”.`, { private: true, icon: "users", action: "Undo", ttl: UNDO_MS, onAction: undoCopyNotice(r.pass, copy, target.name) });
+    toast(`Copied ${what} into ${target.name}${at} as “${copy.title}”.`, { private: true, icon: "users", action: "Undo", ttl: UNDO_MS, onAction: undoCopyNotice(r.pass, copy, target.name) });
   } else {
-    const said = i.mode === "lend" ? `Lent ${what} to ${target.name}.` : `Copied ${what} into ${target.name}. ${SAME_ITEM}`;
+    const said = i.mode === "lend" ? `Lent ${what} to ${target.name}${at}.` : `Copied ${what} into ${target.name}${at}. ${SAME_ITEM}`;
     toast(said, { icon: "users", action: "Go there", onAction: () => { enterRoom(target.id); } });
   }
   reconcilePaper(now);
@@ -361,6 +367,19 @@ export function reconcilePaper(now = Date.now()): void {
   expiry = next < Infinity ? setTimeout(() => reconcilePaper(), Math.min(Math.max(0, next - now) + 20, 86_400_000)) : undefined;
 }
 
+/**
+ * Take a passed pane out of its room (`removeFromRoom`). When it went in as a column beside a pane and is still there, the panes
+ * after it move back, and the record's other keys for that room move with them. Whether the room changed.
+ */
+function takeOutOfRoom(place: PanePlace, passId: string, now: number): boolean {
+  const room = roomsState.peek().rooms.find((r) => r.id === place.roomId);
+  const col = /^c\d$/.test(place.key) ? Number(place.key.slice(1)) : -1;
+  const closes = !!room && !!place.inserted && !!place.grew && col >= 0 && room.layout.mode > 1 && col < room.layout.mode - 1 && findPlaced(room, place) === place.key;
+  const did = updateRoom(place.roomId, (r) => removeFromRoom(r, place, now));
+  if (did && closes) shiftPlaces(place.roomId, col + 1, -1, passId);
+  return !!did;
+}
+
 /** The lab came back: a lend still in force whose pane `standDown` took out of its room goes in again, as it first went in. */
 function takeUpPaused(passes: readonly PanePass[], now: number): void {
   const paused = readMap(PAUSED_KEY);
@@ -397,7 +416,7 @@ function standDown(now: number): void {
     if (place && !place.cleared) {
       const id = held.get(p.id);
       if (id !== undefined && findItem(layout.peek(), id)) closeView(id);
-      if (updateRoom(place.roomId, (r) => removeFromRoom(r, place, now))) { paused[p.id] = true; took = true; }
+      if (takeOutOfRoom(place, p.id, now)) { paused[p.id] = true; took = true; }
     } else if (p.window) closeShown(p.id, holdsHere(p.window));
   }
   held.clear(); followed.clear();
@@ -427,7 +446,7 @@ function placeHere(hid: string, place: PanePlace, live: boolean, roomId: string 
     const id = held.get(hid);
     held.delete(hid); followed.delete(hid);
     if (id !== undefined && findItem(layout.peek(), id)) closeView(id);
-    if (forward && !place.cleared) { updateRoom(place.roomId, (r) => removeFromRoom(r, place, now)); clearPlace(hid); }
+    if (forward && !place.cleared) { takeOutOfRoom(place, hid, now); clearPlace(hid); }
     return;
   }
   if (place.roomId !== roomId) { held.delete(hid); followed.delete(hid); return; }
@@ -450,7 +469,9 @@ function placeHere(hid: string, place: PanePlace, live: boolean, roomId: string 
   if (key === "dock" ? !dockOf(l) : key.startsWith("c") && Number(key.slice(1)) < maxCols && (columns(l).length < l.mode || l.mode < Math.min(3, maxCols))) {
     // Passed in while this window shows the room (another window pressed Hand across): put it on screen here too.
     const params = room ? sourceParams(room, { key, appId: place.appId, viewId: place.viewId })?.params : undefined;
-    const id = openView({ appId: place.appId, viewId: place.viewId, params, newInstance: true, ...(key === "dock" ? { slot: "dock" as const } : { slot: "pane" as const, column: Number(key.slice(1)), placement: "beside" as const }) });
+    // A column put in beside a pane goes in between, as in the room; any other goes in its own column.
+    const where = key === "dock" ? { slot: "dock" as const } : place.inserted ? { slot: "pane" as const, index: Number(key.slice(1)) } : { slot: "pane" as const, column: Number(key.slice(1)), placement: "beside" as const };
+    const id = openView({ appId: place.appId, viewId: place.viewId, params, newInstance: true, ...where });
     if (id) held.set(hid, id); else gone.add(hid);
   }
 }

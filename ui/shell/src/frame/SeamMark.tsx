@@ -31,6 +31,11 @@
 //
 // A screen reader hears each new crossing of a drawn seam once ("Link dropped from Browser into Notes."), kinds only,
 // several close together spoken as one: the hub's live region.
+//
+// The bead (round twenty-eight): the same new crossing also sends one small dot across the seam the way it went (left to
+// right, right to left, down into the dock or up out of it), so the traffic has a direction at a glance. It is drawn only
+// for a crossing that just happened, never for history a mark shows again, and not at all under reduced motion; the glow
+// and the ledger stay. Kinds only, like everything here.
 import type { RefObject } from "preact";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Icon } from "@mini/kit";
@@ -108,6 +113,11 @@ export function goToSource(row: Pick<LedgerRow, "source" | "place">): void {
 /** One crossing's kind in words, for Undo's label. */
 const CONTENT_WORD: Record<LedgerRow["content"], string> = { text: "text", link: "link", file: "file", image: "picture" };
 
+/** Which way the bead runs for a crossing from `side`: out of the left pane runs right, out of the dock runs up. */
+export function beadDirection(side: LedgerRow["side"]): "ltr" | "rtl" | "up" | "down" {
+  return side === "left" ? "ltr" : side === "right" ? "rtl" : side === "dock" ? "up" : "down";
+}
+
 /** A crossing this recent is news for the live region; an older one is history the mark only shows. */
 const HEARD_WITHIN_MS = 3000;
 
@@ -169,7 +179,9 @@ export function SeamMark({ seam, leftName = "", rightName = "", names = {}, styl
   // drawn for older crossings, after a layout change, says nothing). Several close together are spoken once, the latest.
   const newest = rows[0];
   const recent = !!newest && Math.abs(Date.now() - newest.at) < HEARD_WITHIN_MS;
-  const heard = fresh && (was === undefined || seam.count > was) && recent && newest && !newest.undone ? `${words.rowOf(newest)} into ${words.nameOf(newest.target)}.` : "";
+  const isNews = fresh && (was === undefined || seam.count > was) && recent && !!newest && !newest.undone;
+  const heard = isNews && newest ? `${words.rowOf(newest)} into ${words.nameOf(newest.target)}.` : "";
+  const bead = isNews && newest ? beadDirection(newest.side) : null;
   useEffect(() => { if (heard) announce(heard, { key: "seams", coalesceMs: 800 }); }, [heard, seam.count]);
   // A change where something came from is news: the seam stays awake until it is taken or the crossing is undone.
   const quiet = useQuiet(seam.lastAt) && !open && changed === 0;
@@ -248,6 +260,8 @@ export function SeamMark({ seam, leftName = "", rightName = "", names = {}, styl
       data-changed={changed ? "" : undefined} onKeyDown={(e) => onKey(e as KeyboardEvent)}>
       {/* Keyed on the count: a new crossing draws the line afresh, which plays its one glow. */}
       <span key={seam.count} class={`seam-line${fresh ? " fresh" : ""}`} aria-hidden="true" />
+      {/* The bead: one dot across the seam the way the newest crossing went; keyed on the count so each crossing plays once. */}
+      {bead && <span key={`bead:${seam.count}`} class="seam-bead" data-dir={bead} aria-hidden="true" />}
       <button ref={badgeRef} type="button" class="seam-badge" aria-label={`Seam between ${words.between}: ${seam.count} crossed this session${changed ? `, ${changed} changed where ${changed === 1 ? "it" : "they"} came from` : ""}`}
         aria-describedby={`${id}-line`} aria-expanded={open} aria-controls={id}
         data-open={open ? "" : undefined}
