@@ -22,6 +22,12 @@ const CODE_MS = 9 * 60_000;
 const at = (handle: string) => (handle.startsWith("@") ? handle : `@${handle}`);
 const who = (account: ChannelAccount) => account.name || (account.handle ? at(account.handle) : "Unnamed account");
 const when = (since: string) => new Date(since).toLocaleString();
+/**
+ * What tells one account from another: its handle if it has one beside a name, then the platform's own id for it. The
+ * name and the handle are whatever the sender chose, so two accounts can show the same ones; the id is the platform's.
+ */
+const identity = (channel: Channel, account: ChannelAccount) =>
+  `${account.name && account.handle ? `${at(account.handle)} · ` : ""}${channel.name} ID ${account.id}`;
 const stacked = { flexDirection: "column", alignItems: "stretch", gap: "var(--sp-2)" } as const;
 const side = { display: "flex", alignItems: "center", gap: "var(--sp-2)", flexWrap: "wrap", justifyContent: "flex-end" } as const;
 
@@ -72,12 +78,16 @@ function ChannelCard({ channel, reload, blocked }: { channel: Channel; reload: (
   });
   const remove = () => { setAsking(false); return run(() => api.removeChannel(channel.id)); };
 
+  const tokenField = <>
+    <Field label="Bot token" type="password" value={token} disabled={disabled} onInput={setToken} onEnter={() => { if (token.trim()) void save(); }}
+      hint={TOKEN_HINTS[channel.id] ?? `Paste the bot token for ${channel.name} here`} />
+    <div style={side}><Button kind="primary" disabled={disabled || !token.trim()} onClick={() => void save()}>Save</Button></div>
+  </>;
+
   if (!channel.hasToken) {
     return <SettingGroup id={`channel-${channel.id}`} title={channel.name}>
       <div class="set-row" style={stacked}>
-        <Field label="Bot token" type="password" value={token} disabled={disabled} onInput={setToken} onEnter={() => { if (token.trim()) void save(); }}
-          hint={TOKEN_HINTS[channel.id] ?? `Paste the bot token for ${channel.name} here`} />
-        <div style={side}><Button kind="primary" disabled={disabled || !token.trim()} onClick={() => void save()}>Save</Button></div>
+        {tokenField}
         <ErrorNote error={act.error} />
       </div>
     </SettingGroup>;
@@ -98,6 +108,8 @@ function ChannelCard({ channel, reload, blocked }: { channel: Channel; reload: (
       <ErrorNote error={channel.error} />
       <ErrorNote error={act.error} />
     </div>}
+    {/* The error says to paste a new token: this is where. */}
+    {channel.state === "error" && <div class="set-row" style={stacked}>{tokenField}</div>}
     <Setting id={`channel-${channel.id}-pair`} title="Connect your account"
       sub={channel.enabled ? "Make a one-time code, then send it to your bot from the account you want to connect." : `Turn ${channel.name} on to pair an account.`}
       control={<Button disabled={disabled || !channel.enabled} onClick={() => void pairUp()}>Pair an account</Button>} />
@@ -108,7 +120,7 @@ function ChannelCard({ channel, reload, blocked }: { channel: Channel; reload: (
     </div>}
     {pending.map((account) => (
       <Setting key={account.id} title={<>{who(account)} <Pill kind="warn">Waiting for you</Pill></>}
-        sub={<>{account.name && account.handle ? `${at(account.handle)} · ` : ""}Sent your code {when(account.since)}<br />Connect it only if this account is yours.</>}
+        sub={<>{identity(channel, account)} · Sent your code {when(account.since)}<br />Connect it only if this account is yours: its {channel.name} ID must match the one your bot sent you in the chat.</>}
         control={<div style={side}>
           <Button kind="primary" disabled={disabled} onClick={() => void run(() => api.connectChannelAccount(channel.id, account.id))}>Connect</Button>
           <Button disabled={disabled} onClick={() => void run(() => api.disconnectChannelAccount(channel.id, account.id))}>Don't connect</Button>
@@ -116,7 +128,7 @@ function ChannelCard({ channel, reload, blocked }: { channel: Channel; reload: (
     ))}
     {connected.map((account) => (
       <Setting key={account.id} title={<>{who(account)} <Pill kind="ok">Connected</Pill></>}
-        sub={<>{account.name && account.handle ? `${at(account.handle)} · ` : ""}Connected {when(account.since)}</>}
+        sub={<>{identity(channel, account)} · Connected {when(account.since)}</>}
         control={<Button disabled={disabled} onClick={() => void run(() => api.disconnectChannelAccount(channel.id, account.id))}>Disconnect</Button>} />
     ))}
     {asking && (

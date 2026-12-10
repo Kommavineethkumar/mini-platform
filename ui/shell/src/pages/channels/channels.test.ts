@@ -215,4 +215,29 @@ describe("Channels settings", () => {
     await click("Pair an account");
     expect(root.textContent).toContain("This channel already has five accounts.");
   });
+
+  it("shows every account's numeric id, and tells the owner to check a pending one against the chat", async () => {
+    // Both chose the owner's name; only the id tells them apart.
+    channels = [ready({ accounts: [
+      { id: "123456789", handle: "vinny", name: "Vinny", state: "pending", since: new Date().toISOString() },
+      { id: "987654321", name: "Vinny", state: "connected", since: new Date().toISOString() },
+    ] })];
+    await mount();
+    expect(root.textContent).toContain("Telegram ID 123456789");
+    expect(root.textContent).toContain("Telegram ID 987654321");
+    expect(root.textContent).toContain("Connect it only if this account is yours: its Telegram ID must match the one your bot sent you in the chat.");
+  });
+
+  it("takes a new token when the saved one stopped working, and only then", async () => {
+    channels = [ready()];
+    await mount();
+    expect(() => field("Bot token")).toThrow();
+    only().state = "error"; only().error = "Telegram rejected the bot token. Paste a new one in Settings."; await changed();
+    expect(button("Save").disabled).toBe(true);
+    await input("Bot token", `  ${TOKEN} `);
+    await click("Save");
+    expect(api.setChannel).toHaveBeenCalledWith("telegram", { token: TOKEN });
+    expect(root.innerHTML).not.toContain(TOKEN);
+    expect(() => field("Bot token")).toThrow();
+  });
 });
