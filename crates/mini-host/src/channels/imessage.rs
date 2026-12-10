@@ -8,6 +8,15 @@
 //! is why [`ChannelAdapter::silent_to_strangers`] is true. Reading the database needs Full Disk Access for
 //! Mini; sending needs the Automation permission for Messages, which macOS asks for on the first send.
 //!
+//! Nothing sent can be changed afterwards, and no file is sent ([`ChannelAdapter::edits`] and
+//! [`ChannelAdapter::sends_files`] stay false). Messages can be asked to send a file with its path passed
+//! as an argument, as the text is, but the rest cannot be made safe and dependable from here: the bytes
+//! would have to be written to a file first, `osascript` returns when Messages has taken the request and
+//! not when it has read the file, and nothing says when it has, so a file removed afterwards may be removed
+//! before it is sent and one removed late enough to be sure is one left behind; Messages is sandboxed and
+//! may not read a folder only the owner's own programs can; and a file sent to the owner's own address
+//! comes back as a file received, which the echo memory, keyed on text, would not know for its own.
+//!
 //! Only `unavailable` differs by platform. The rest compiles and is tested everywhere, and off macOS is
 //! never reached because a channel that is unavailable cannot be turned on.
 
@@ -668,6 +677,13 @@ mod tests {
         assert!(adapter.silent_to_strangers());
         assert!(adapter.database.ends_with("Library/Messages/chat.db"));
         assert!(!adapter.setup_help().ends_with('.') && !adapter.setup_help().contains('\n'));
+    }
+
+    /// Neither can be done dependably through Messages: see the notes at the top of the file.
+    #[test]
+    fn it_edits_nothing_and_sends_no_files() {
+        let adapter = IMessage::new();
+        assert!(!adapter.edits() && !adapter.sends_files());
     }
 
     #[cfg(target_os = "macos")]
