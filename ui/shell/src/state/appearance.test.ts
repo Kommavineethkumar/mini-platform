@@ -8,7 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { contrastRatio } from "@mini/kit";
 import {
   ACCENTS, APPEARANCE_GRACE_MS, BUILTIN_LOOKS, LOOKS_KEY, LOOKS_MAX, accentFromSettings, accentPref, applyAppearance, contrastFromSettings, contrastPref, deleteLook, densityFromSettings, densityPref, looksFromSettings,
-  parseLook, saveLook, setAccent, setAppearanceDepsForTests, setContrast, setDensity, setTransparency, syncAppearance, transparencyFromSettings, transparencyPref, userLooks, type Look,
+  parseLook, saveLook, setAccent, setAppearanceDepsForTests, setContrast, setDensity, setReduceTransparency, setTransparency, syncAppearance, transparencyFromSettings, transparencyPref, userLooks, type Look,
 } from "./appearance";
 
 const fields: Omit<Look, "id" | "name"> = { theme: "dark", accent: "pink", density: "compact", textSize: "large", motion: "reduced", tint: "green" };
@@ -51,6 +51,21 @@ describe("choosing and syncing", () => {
     expect([accentPref.value, densityPref.value, transparencyPref.value, contrastPref.value]).toEqual(["red", "compact", "reduced", "more"]);
   });
 
+  it("switches Reduce transparency off to what it was before: the system, or the person's Off", () => {
+    setTransparency("system");
+    setReduceTransparency(true);
+    expect(transparencyPref.value).toBe("reduced");
+    setReduceTransparency(false);
+    expect(transparencyPref.value).toBe("system");
+    setTransparency("full");
+    setReduceTransparency(true);
+    expect(transparencyPref.value).toBe("reduced");
+    setReduceTransparency(false);
+    expect(transparencyPref.value).toBe("full");
+    setReduceTransparency(false); // already off: Off stays
+    expect(transparencyPref.value).toBe("full");
+    setTransparency("system");
+  });
   it("keeps the choice on this device when the host refuses the key", async () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     setAppearanceDepsForTests({ save: async () => { throw new Error("unknown key"); }, now: () => t });

@@ -12,7 +12,7 @@
 // media queries (`prefers-reduced-transparency`, `prefers-contrast`) to decide.
 // The person's Looks (`appearance.looks`, named bundles; state/looks.ts applies them) are kept here too, validated on read.
 // Leaf module: it imports no store, so the store can import it.
-import { signal } from "@preact/signals";
+import { effect, signal } from "@preact/signals";
 import { api } from "../api/client";
 
 export type Accent = "system" | "blue" | "violet" | "pink" | "red" | "orange" | "green" | "graphite";
@@ -178,6 +178,17 @@ export function setTransparency(t: Transparency): void {
   transparencyPref.value = t;
   applyAll();
   choose(TRANSPARENCY_KEY, TRANSPARENCY_LS, t);
+}
+/**
+ * What the choice was the last time it was not "reduced": "system", or the person's "full" (Off). A two-state switch
+ * (the Look panel's) goes back to it, so switching Reduce transparency on and off again does not drop an "Off" chosen
+ * in Settings. Kept for this window's life only: after a restart with "reduced" saved, off means "system".
+ */
+let transparencyAtRest: Exclude<Transparency, "reduced"> = "system";
+effect(() => { const t = transparencyPref.value; if (t !== "reduced") transparencyAtRest = t; });
+/** The two-state form of [`setTransparency`]: on is "reduced", off is whatever it was before. */
+export function setReduceTransparency(on: boolean): void {
+  setTransparency(on ? "reduced" : transparencyAtRest);
 }
 /** No attribute to apply: the window's backdrop is the desktop's (state/windowBackdrop.ts tells it). */
 export function setWindowBackdrop(b: WindowBackdrop): void {
