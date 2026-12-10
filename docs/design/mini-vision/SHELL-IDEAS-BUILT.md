@@ -3181,3 +3181,29 @@ Same switch (`labs.baton`), still off by default; the Agent may do nothing new, 
   Remove (re-add from the site menu); the list shows the current workspace's rules (the store is per workspace) and refreshes
   when Settings opens, not while a Browser adds a rule; over Relay `capAs` is not relayed, so the list says it could not read
   the rules; screen 74's "this call needs Chromium" banner is not part of these flows.
+
+## Flow SHL-25: Start in the strip (`shell.html#flow=SHL-25`; on by default, no Labs entry)
+
+- What was there on main (BUILD.md's "Partial" was right): the logic. `resolveStage` returns `launcher-strip` when the window
+  has no panes and `startInStrip` is on (ui/shell/src/state/stageModeModel.ts), and `wireStageMode` reads the core setting
+  `shell.startInStrip` when the window starts (state/stageMode.ts) and asks the desktop for the 300 px strip. Nothing in
+  Settings could set it, and the host emits no `settings.changed` for a core-settings save, so the stage reads it once, at start.
+- Built: Settings › General has a Window group with the mock's row, "Start in the launcher strip", whose one line says "Open
+  Mini as a 300 px strip when it has no panes to restore. From the next start." Its "?" says what the strip is, that a window
+  that restores panes opens in full, and names the setting. The switch reads `shell.startInStrip` flat or nested (anything but
+  `true` is off) and writes it through the same read-modify-write as every core setting (`useCoreSettings().save`), keeping a
+  nested `shell` object's other keys; a failed save is said on the page and the switch stays where the host has it. Settings
+  search finds "Window", "Start in the strip", "Start in the launcher strip", "Launcher strip", "Strip" and "Open as a strip"
+  and lights up the row (`start-in-strip`).
+- On by default: it fully works with what the host already stores (any dotted key is accepted by `PUT /api/v1/settings`), needs
+  nothing new from the Rust host, sends nothing off the device and gives the agent nothing (a person-only Settings row; no
+  action or capability added). The setting itself stays off until the person turns it on.
+- Code: ui/shell/src/pages/settings/General.tsx (the Window group), search.ts (words and the row anchor).
+- Tests: ui/shell/src/pages/settings/startInStrip.ui.test.ts (9: the row, its line and help, flat and nested reads, non-true is
+  off, on and off writes, nested shape kept, a failed save, and a fresh start after the switch went on or off opening an empty
+  window as the strip or in full through `wireStageMode`), search.test.ts (the new anchors; the row-index check covers the row).
+- Left: the change applies from the next start, not at once (the host sends no `settings.changed` for a core-settings save, and
+  turning it on while Settings is open would have no empty window to change anyway). The mock's second row, "Show the
+  restored-session strip", is SHL-28's and is not a setting today, so it is not here. The mock calls the place Settings ›
+  Window; it is a Window group inside General rather than a section of its own. The window's last position and screen
+  (the mock's third step) are the desktop's, not checked here. Not looked at in a running Mini window.
