@@ -1410,6 +1410,21 @@ export async function writeWorkspaceLayout(workspace: string, l: ShellLayout) {
   else await api.saveLayout(workspace, toLayout(l));
 }
 
+/** A workspace's saved layout as stored (the one on screen for the open workspace), or null when it has none or it cannot be read. */
+export async function readWorkspaceLayout(workspace: string): Promise<Layout | null> {
+  if (contexts.peek()?.active?.workspace === workspace) return toLayout(layout.peek());
+  const rsid = layoutScope();
+  const local = rsid ? ls.get<Layout | null>(relayLayoutKey(rsid, workspace), null) : null;
+  return local ?? (await api.layout(workspace).catch(() => null));
+}
+
+/** Store a layout as read by `readWorkspaceLayout` for another workspace (Settings › Workspaces › Add back, flow ACC-08). */
+export async function writeWorkspaceStoredLayout(workspace: string, l: Layout) {
+  const rsid = layoutScope();
+  if (rsid) ls.set(relayLayoutKey(rsid, workspace), l);
+  else await api.saveLayout(workspace, l);
+}
+
 function layoutWithMovedView(raw: Layout | null, item: ViewItem): Layout {
   const next = lOpen(fromLayout(raw), { appId: item.appId, viewId: item.viewId, slot: item.slot, params: item.params, newInstance: true }, { placement: "beside" });
   if (!next.id || next.closed.length) throw new Error("The destination layout has no room for that view.");
