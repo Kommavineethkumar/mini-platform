@@ -19,7 +19,7 @@ pub const REVOKED_NS: &str = "core:trust-revoked";
 /// kv namespace of lines that reached their end: `<lineId>` → `{ line, endedAt, until }`.
 pub const ENDED_NS: &str = "core:trust-ended";
 /// kv namespace of vouch records (moonshots.html#stain): `<requestId>` → `{ line, until }`. A stained call the person vouched
-/// for and allowed once leaves "Vouched by you from <source>" in the ledger for a day (rule 8: a record that is not a lasting
+/// for (or washed) and allowed once leaves "Vouched by you from <source>" (or "Washed by you") in the ledger for a day (rule 8: a record that is not a lasting
 /// yes still ends). It covers nothing: the send it was for has happened, and the next stained call asks again.
 pub const VOUCH_NS: &str = "core:trust-vouch";
 /// How long a vouch record stays in the ledger.
@@ -123,21 +123,26 @@ pub struct TrustLine {
     /// line's agent and that server. Read-only, worked out on read; never a grant.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub agent_ids: Option<LineAgentIds>,
-    /// A vouch record (`source: "vouch"`): the sites the vouched text came from, where it went and how many of the send's
-    /// marked values the person vouched for. A record of one send, never a grant.
+    /// A vouch record (`source: "vouch"`): the sites the text came from, where it went and how many of the send's marked
+    /// values the person vouched for, and washed. A record of one send, never a grant.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub vouch: Option<LineVouch>,
 }
 
-/// What a vouch record says: "Vouched by you from <from>", for the one send to `to`.
+/// What a vouch record says: "Vouched by you from <from>" (or "Washed by you", or both), for the one send to `to`.
+/// `count`/`of` are the vouch, left out when the person only washed; `washed` the wash, left out when there was none.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct LineVouch {
     pub from: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub to: Option<String>,
-    pub count: u32,
-    pub of: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub count: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub of: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub washed: Option<mini_contract::StainWashed>,
 }
 
 /// One Agent ID Mini issued (from `wag::recent`): who, which scope and workspace, when. Never the grant or its id.
@@ -547,16 +552,19 @@ pub(crate) fn line_from_harness(line: &crate::harness::Line) -> TrustLine {
     }
 }
 
-/// A stained call from the Agent was allowed once after the person vouched for some of its marked values on that step: keep
-/// "Vouched by you from <source>" in the ledger for [`VOUCH_MS`]. Only a person's own Allow once on Mini makes one (an org
-/// admin's decision in the Portal does not), only for a call by an agent running a task (any other caller's count is
-/// dropped when the call comes in), and only once per request. It changes no rule and covers no later call.
+/// A stained call from the Agent was allowed once after the person vouched for some of its marked values on that step, or
+/// washed some: keep "Vouched by you from <source>" (or "Washed by you", or both) in the ledger for [`VOUCH_MS`]. Only a
+/// person's own Allow once on Mini makes one (an org admin's decision in the Portal does not), only for a call by an agent
+/// running a task (any other caller's counts are dropped when the call comes in), and only once per request. It changes no
+/// rule and covers no later call. A wash is kept as the same record (id `vouch:<request>`, source "vouch") with its counts.
 pub fn vouched(state: &HostState, r: &ApprovalRequest, now: i64) -> MiniResult<Option<TrustLine>> {
     if r.decision != Some(Decision::AllowOnce) || r.decided_by.as_deref() != Some("user") || !matches!(r.actor, Actor::Agent { .. }) {
         return Ok(None);
     }
     let Some(stain) = r.detail.get("stain").filter(|v| !v.is_null()).and_then(|v| mini_contract::Stain::parse_stored(v).ok()) else { return Ok(None) };
-    let Some(v) = stain.vouched else { return Ok(None) };
+    if stain.vouched.is_none() && stain.washed.is_none() {
+        return Ok(None);
+    }
     if state.store.kv_get(VOUCH_NS, &r.id)?.is_some() {
         return Ok(None);
     }
@@ -594,7 +602,13 @@ pub fn vouched(state: &HostState, r: &ApprovalRequest, now: i64) -> MiniResult<O
         session: None,
         ended_at: None,
         agent_ids: None,
-        vouch: Some(LineVouch { from: stain.from.clone(), to: stain.to.clone(), count: v.count, of: v.of }),
+        vouch: Some(LineVouch {
+            from: stain.from.clone(),
+            to: stain.to.clone(),
+            count: stain.vouched.map(|v| v.count),
+            of: stain.vouched.map(|v| v.of),
+            washed: stain.washed,
+        }),
     };
     state.store.kv_set(VOUCH_NS, &r.id, &json!({ "line": line, "until": until }))?;
     state.log(
@@ -602,14 +616,31 @@ pub fn vouched(state: &HostState, r: &ApprovalRequest, now: i64) -> MiniResult<O
         r.app_id.as_deref(),
         "trust.vouched",
         r.action.as_deref(),
-        format!("Vouched by you from {}: {}", stain.from.join(", "), r.summary),
+        format!("{} by you from {}: {}", vouch_words(&stain), stain.from.join(", "), r.summary),
         "ok",
-        json!({ "line": id, "from": stain.from, "to": stain.to, "count": v.count, "of": v.of, "createdFrom": { "requestId": r.id } }),
+        json!({
+            "line": id,
+            "from": stain.from,
+            "to": stain.to,
+            "count": stain.vouched.map(|v| v.count),
+            "of": stain.vouched.map(|v| v.of),
+            "washed": stain.washed,
+            "createdFrom": { "requestId": r.id },
+        }),
         r.task.as_deref(),
         None,
     );
     state.emit(Event::new("trust.changed", json!({ "line": id })));
     Ok(Some(line))
+}
+
+/// What the person did on a vouch record's send: "Vouched", "Washed" or "Vouched and washed".
+fn vouch_words(stain: &mini_contract::Stain) -> &'static str {
+    match (stain.vouched.is_some(), stain.washed.is_some()) {
+        (true, true) => "Vouched and washed",
+        (false, true) => "Washed",
+        _ => "Vouched",
+    }
 }
 
 /// One at a time for the two calls that read a waiting request, change it and write it back whole ([`vouch_on_request`],
@@ -1296,7 +1327,7 @@ pub fn restore(state: &HostState, line_id: &str) -> MiniResult<TrustLine> {
         }
         // A vouch was for one send that has happened: there is nothing to put back.
         "vouch" => {
-            return Err(MiniError::new(ErrorCode::Conflict, "A vouch was for one send, so there is nothing to put back.")
+            return Err(MiniError::new(ErrorCode::Conflict, "This record was for one send, so there is nothing to put back.")
                 .with_detail(json!({ "reason": "vouch_cannot_restore" })))
         }
         "rule" | "grant" => {
