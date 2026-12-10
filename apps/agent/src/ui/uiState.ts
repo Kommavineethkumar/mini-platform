@@ -338,6 +338,9 @@ export interface UiState {
   stainSwapped?: Record<string, { from: string; to: string }[]>;
   /** Customs (labs): whether the shell tells this window a Room (or the hallway), which it does only while the lab is on. The run page's "It carries" panel shows only then. */
   customsLab?: boolean;
+  /** Live board (labs): what the person chose for the next message's run (the composer's "Draw this on a board" and the
+   *  board picker). Cleared once that message is sent. */
+  boardChoice?: import("./boardModel").BoardChoice;
   /** Real workspaces and projects a chat can be scoped to (the project picker). Null until loaded, or when the host cannot list them. */
   contexts: ProjectChoice[] | null;
   /** Ensemble (2×2 verify): the next message is answered by two teams of two and compared (`team:`). */
