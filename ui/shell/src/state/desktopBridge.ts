@@ -205,6 +205,9 @@ export const dispatchPalettePayload = (payload: Record<string, unknown>) =>
   postDesktop({ type: "palette.dispatch", payload });
 export const tileActiveWindow = (op: TileOp) => postDesktop({ type: "window.tile", op });
 export const launchSystemApp = (path: string) => postDesktop({ type: "system.launchApp", path });
+/** Call from a `dragstart` handler on items that are real files: starts a native file drag (macOS) so Finder and other apps receive
+ *  them. Paths are workspace-relative or absolute; the desktop refuses anything outside the active workspace's folder. */
+export const startFileDrag = (paths: string[]) => postDesktop({ type: "drag.files", paths });
 export const clearClipboardHistory = () => {
   clipboardHistory.value = [];
   postDesktop({ type: "clipboard.clear" });

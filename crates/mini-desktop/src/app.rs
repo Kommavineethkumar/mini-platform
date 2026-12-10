@@ -37,6 +37,8 @@ const RUNTIME_STOP_WAIT: Duration = Duration::from_secs(1);
 /// the bounded waits (the 2 s state flush, [`HOST_STOP_WAIT`], [`RUNTIME_STOP_WAIT`]); it catches only an unbounded
 /// step (a view or window that never closes), so an exit can never hang.
 const QUIT_DEADLINE: Duration = Duration::from_secs(10);
+/// A `mini://` link that arrives this soon after launch (it may be the one that launched Mini) waits for the shell to load.
+const STARTUP_LINK_GRACE: Duration = Duration::from_secs(4);
 /// How often the host is asked, with no event, whether apps that own pages are still allowed to. A fallback: the janitor
 /// checks at once after `apps.changed`, a revoked grant or a policy change (`cap::janitor_wakes`), and a page of such an
 /// app can do nothing through the host meanwhile anyway.
@@ -266,6 +268,8 @@ pub(crate) enum UserEvent {
     /// Low Power Mode went on or off.
     #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     DisplayOptions,
+    /// A validated `mini://` link, to act on now (one that arrived during startup is held back until the shell can hear it).
+    DeepLink(crate::deeplink::DeepLink),
     Quit,
 }
 
@@ -767,6 +771,8 @@ fn run_inner(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnce(R
     let mut wakes = WakeCount::new(Instant::now());
     let mut last_normal = saved;
     let mut dirty = false;
+    #[cfg(target_os = "macos")]
+    let mut dock_badge: Option<String> = None;
     let mut magnet_state = magnet::Tracker::default();
     let mut pending_sends = PendingSends::default();
     let mut shortcuts: Option<crate::shortcuts::Shortcuts> = None;
@@ -1025,6 +1031,14 @@ fn run_inner(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnce(R
                                 tracing::debug!("the shell published a glance model that was refused");
                             }
                             bgrt.set_mark(native.glance_mark());
+                            #[cfg(target_os = "macos")]
+                            if desktop_services {
+                                let badge = native.glance_badge();
+                                if badge != dock_badge {
+                                    crate::macos::set_dock_badge(badge.as_deref());
+                                    dock_badge = badge;
+                                }
+                            }
                             native.sync_island(target);
                         }
                         ShellIpc::GlanceAct { id, act } if native.is_glance_presenter(&win) => {
@@ -1100,6 +1114,19 @@ fn run_inner(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnce(R
                             }
                         }
                         ShellIpc::ClipboardClear => native.clear_clipboard(),
+                        // A drag of real files out of the window, only of files in the active workspace's folder.
+                        ShellIpc::DragFiles { .. } if !desktop_services => {}
+                        ShellIpc::DragFiles { paths } => {
+                            let folder = finisher.running.as_ref().and_then(|r| r.current_workspace()).and_then(|workspace| env.workspace_folder(&mini_contract::Context { account: None, org: None, workspace, project: None }));
+                            match crate::dragout::validate(&paths, folder.as_deref()) {
+                                Ok(files) => {
+                                    if !native.begin_file_drag(&win, &files) {
+                                        tracing::debug!("a file drag did not start (no mouse button down, or not supported here)");
+                                    }
+                                }
+                                Err(why) => tracing::debug!(?why, "a file drag was refused"),
+                            }
+                        }
                         // Opening starts a link and an endpoint: off the main thread, answered by `EnvironmentOpened`.
                         // A switch that changes what the main window remembers is saved at the next tick, not only on a move.
                         ShellIpc::EnvironmentSwitch { id } => {
@@ -1314,12 +1341,40 @@ fn run_inner(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnce(R
                 }
             }
             Event::UserEvent(UserEvent::DisplayOptions) => native.display_options_changed(),
+            // macOS: another app, a web page or `open` handed Mini a link (also the one that launched it). Untrusted: only
+            // allow-listed routes are acted on, and each only navigates (`deeplink`).
+            Event::Opened { urls } if desktop_services => {
+                for link in urls.iter().filter_map(|u| crate::deeplink::parse(u.as_str())) {
+                    let wait = STARTUP_LINK_GRACE.saturating_sub(started.elapsed());
+                    if wait.is_zero() {
+                        let _ = proxy.send_event(UserEvent::DeepLink(link));
+                    } else {
+                        // The shell is not listening yet: say it again once it is.
+                        let later = Mutex::new(proxy.clone());
+                        let _ = std::thread::Builder::new().name("mini-deeplink".into()).spawn(move || {
+                            std::thread::sleep(wait);
+                            let _ = later.lock().unwrap_or_else(|e| e.into_inner()).send_event(UserEvent::DeepLink(link));
+                        });
+                    }
+                }
+            }
+            Event::UserEvent(UserEvent::DeepLink(link)) => {
+                bgrt.open(&native, target);
+                native.focus_main();
+                if let Some(open) = link.view_open() {
+                    sink.emit(HostEvent::new("view.open", open));
+                }
+            }
             Event::UserEvent(UserEvent::Screen { activated }) => {
                 if activated {
                     native.poll_clipboard_now();
                 }
             }
             Event::UserEvent(UserEvent::Quit) | Event::WindowEvent { event: WindowEvent::CloseRequested, .. } => {
+                #[cfg(target_os = "macos")]
+                if dock_badge.take().is_some() {
+                    crate::macos::set_dock_badge(None);
+                }
                 last_normal = native.main_state(last_normal);
                 finisher.finish(&mut native, last_normal);
                 exit = true;
