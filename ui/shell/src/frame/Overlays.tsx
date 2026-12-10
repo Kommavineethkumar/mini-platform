@@ -19,7 +19,7 @@ import { labCopyCall, labCueSheet, labTide, labTideLine, labTideSnooze } from ".
 import { CUE_SHORTCUT } from "./cueSheetCommands";
 import { SHOW_CALLS_KEY } from "./palette/callToggle";
 import { TideLine } from "./TideLine";
-import { clearSnoozes, snoozeRequest, snoozeState, snoozedRequests, waitText } from "../state/requestSnooze";
+import { EXPIRY_SOON_MS, EXPIRY_WATCH_MS, clearSnoozes, expiryOf, expiryText, snoozeLabel, snoozeRequest, snoozeState, snoozedRequests, waitText } from "../state/requestSnooze";
 import { TideCells, clearShown, guardArmed, guardEnds, noteShown, toastLine } from "./tideCells";
 import { noticeSourceMark, sourceSub } from "./tideSource";
 import { quietActive, quietHeldRequests } from "../state/quietSignals";
@@ -77,8 +77,11 @@ const asMs = (t: number) => (t < 1e12 ? t * 1000 : t);
 /** `tide`: the Tide lab is on (command.html#tide). A request's toast then can't be put away (no close button, swipe or
  *  Esc): it is answered, or snoozed (Snooze, state/requestSnooze.ts), and its line says how long it has waited. A snoozed
  *  request is raised again when its snooze ends, and no request's toast lapses with age.
+ *  A snooze never outlasts the request: it ends two minutes before the request expires, says so ("Snooze 6 min"), and is
+ *  not offered when less than a minute of it would be left (state/requestSnooze.ts `snoozeEnd`).
  *  `cells`: Tide itself is on. A request's toast then shows its card's four cells in the Line form (frame/tideCells.tsx),
- *  and allows once in place only when it shows them, with the card's click-through guard on Approve. */
+ *  and allows once in place only when it shows them, with the card's click-through guard on Approve. Its line also says
+ *  when the request expires once that is near ("expires in 4 min"); it only shows. */
 export function requestToasts(tide = false, now = Date.now(), cells = false): StackToast[] {
   const open = reviewRequestId.value;
   const gone = dismissedRequests.value;
@@ -127,11 +130,18 @@ export function requestToasts(tide = false, now = Date.now(), cells = false): St
         ? [{ label: "Deny", run: () => decide("deny") }, { label: "Approve", kind: "primary", run: approve, disabled: guarded }]
         : [{ label: question ? "Answer" : "Review", kind: "primary", run: review }];
       // Snooze only takes the toast away for a while: the request stays pending, in the island and on the Requests page.
-      const snooze = { label: "Snooze", kind: "ghost" as const, run: () => snoozeRequest(r.id, pendingRequests.peek().map((x) => x.id)) };
+      // It never runs past the request's own expiry, and is not offered when the request expires too soon for one.
+      const snoozeWords = tide ? snoozeLabel(now, r.expiresAt) : null;
+      const snooze = snoozeWords
+        ? [{ label: snoozeWords, kind: "ghost" as const, run: () => { snoozeRequest(r.id, pendingRequests.peek().map((x) => x.id), Date.now(), r.expiresAt); } }]
+        : [];
+      // Tide: how soon it expires, once that is near (not while someone else may be looking: the reduced line stays as it is).
+      const soon = cells && !seen.reduced ? expiryText(now, r.expiresAt) : undefined;
+      const line2 = [sub, tide ? waitText(now - asMs(r.createdAt)) : "", soon ?? ""].filter(Boolean).join(" · ");
       return {
         id: `req:${r.id}`, kind: "needs", icon: r.kind === "agent_connect" ? "link" : "agent", attention: true,
-        text: seen.text, sub: tide ? `${sub} · ${waitText(now - asMs(r.createdAt))}` : sub,
-        actions: tide ? [snooze, ...answer] : answer,
+        text: seen.text, sub: line2,
+        actions: tide ? [...snooze, ...answer] : answer,
         ...(line ? { detail: <TideCells line={line} /> } : {}),
         ...(tide ? { dismissible: false } : {}),
       } satisfies StackToast;
@@ -161,16 +171,30 @@ export function Toasts() {
       ...(tide && t.ttl ? { duration: t.ttl } : {}),
     };
   });
-  // Under Tide a request's line says how long it has waited: read again each 30 s while one is pending.
+  // Under Tide a request's line says how long it has waited and how soon it expires: read again each 30 s while one is
+  // pending (the Snooze button's length follows the same clock).
   const [now, setNow] = useState(() => Date.now());
   const asks = tide && labTideSnooze.value; // Requests wait for an answer (labs.tidesnooze)
-  const waiting = asks && pendingRequests.value.length > 0;
+  // Requests wait for an answer: the wait line moves while any request is pending. Under Tide alone only the expiry line
+  // moves, so the clock ticks only while a request expires within EXPIRY_SOON_MS, and before that one wake is set for the
+  // moment the soonest enters that window (when it is due within EXPIRY_WATCH_MS).
+  const pend = pendingRequests.value;
+  const soonest = tide ? Math.min(...pend.map((r) => expiryOf(r.expiresAt) ?? Infinity)) : Infinity;
+  const clock = Date.now();
+  const nearing = soonest > clock && soonest - clock <= EXPIRY_SOON_MS;
+  const waiting = (asks && pend.length > 0) || nearing;
   useEffect(() => {
     if (!waiting) return;
     setNow(Date.now());
     const h = setInterval(() => setNow(Date.now()), 30_000);
     return () => clearInterval(h);
   }, [waiting]);
+  const enters = !waiting && Number.isFinite(soonest) && soonest - EXPIRY_SOON_MS > clock && soonest - EXPIRY_SOON_MS - clock <= EXPIRY_WATCH_MS ? soonest : null;
+  useEffect(() => {
+    if (enters == null) return;
+    const h = setTimeout(() => setNow(Date.now()), Math.max(0, enters - EXPIRY_SOON_MS - Date.now()) + 50);
+    return () => clearTimeout(h);
+  }, [enters]);
   // Lab off: no snooze is kept and no wake timer is left running (turning it back on raises the requests again).
   useEffect(() => { if (!asks) clearSnoozes(); }, [asks]);
   useEffect(() => { if (!tide) clearShown(); }, [tide]);

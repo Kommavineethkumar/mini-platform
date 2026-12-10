@@ -5,12 +5,11 @@
 // Values come from the action's input schema as placeholders (`"<title>"`, `<count>`), never from anything typed in the
 // palette's form, so a copied line holds no names, paths or secrets.
 import type { ActionInfo } from "@mini/types";
+import { isSecretKey, looksSecret, scrubSecrets, shellWord } from "@mini/types/callLine";
 import type { Field } from "../../state/schema";
 
 /** Quote a word for a POSIX shell only when it needs it (action ids are dotted words and never do). */
-export function shellWord(s: string): string {
-  return /^[\w.:@/+-]+$/.test(s) ? s : `'${s.replace(/'/g, `'\\''`)}'`;
-}
+export { shellWord };
 
 /** The placeholder for one input field: strings and choices in quotes, everything else bare, so the type shows. */
 export function placeholder(f: Field): string {
@@ -51,43 +50,5 @@ export function controlCallLine(actionId: string, fields: readonly Field[], fixe
   return `mini call ${shellWord(actionId)}${parts.length ? ` ${shellWord(`{${parts.join(",")}}`)}` : ""}`;
 }
 
-/** Words in a field's name that mark its value as a secret (a password, a token, a card number, a one-time code). */
-const SECRET_WORDS = new Set(["password", "passwd", "passphrase", "passcode", "pwd", "secret", "token", "credential", "credentials", "auth", "authorization", "cookie", "otp", "cvv", "cvc", "pin", "card", "ssn", "iban"]);
-const SECRET_JOINED = /apikey|privatekey|accesskey|secretkey|cardnumber|clientsecret/;
-
-/** Is a field named `key` one whose value must never be written into a line? Read by its words, so "pinned" is not "pin". */
-export function isSecretKey(key: string): boolean {
-  const words = key.replace(/([a-z0-9])([A-Z])/g, "$1 $2").toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
-  return words.some((w) => SECRET_WORDS.has(w)) || SECRET_JOINED.test(words.join(""));
-}
-
-/** Luhn's check, so a long number that is not a card number (an id, a count) stays. */
-function luhn(digits: string): boolean {
-  let sum = 0;
-  for (let i = 0; i < digits.length; i++) {
-    let d = Number(digits[digits.length - 1 - i]);
-    if (i % 2) { d *= 2; if (d > 9) d -= 9; }
-    sum += d;
-  }
-  return sum % 10 === 0;
-}
-
-/** Does this value read as a secret by its shape: a card number, a signed token, a well-known key prefix, a long random string? */
-export function looksSecret(v: unknown): boolean {
-  if (typeof v === "number") return Number.isInteger(v) && looksSecret(String(v));
-  if (typeof v !== "string") return false;
-  const s = v.trim();
-  const digits = s.replace(/[\s-]/g, "");
-  if (/^\d{13,19}$/.test(digits) && /^[\d\s-]+$/.test(s) && luhn(digits)) return true;
-  if (/^eyJ[\w-]+\.[\w-]+\./.test(s)) return true;
-  if (/^(sk|pk|rk)[-_](live|test)?[-_]?[\w]{16,}$|^gh[pousr]_\w{20,}$|^xox[abprs]-[\w-]{10,}$|^AKIA[0-9A-Z]{16}$/.test(s)) return true;
-  return s.length >= 32 && !/\s/.test(s) && /^[\w+/=-]+$/.test(s) && /\d/.test(s) && /[a-z]/.test(s) && /[A-Z]/.test(s);
-}
-
-/** `v` with every secret inside it (by its key or its shape) turned into a placeholder, at any depth. */
-export function scrubSecrets(v: unknown, key?: string): unknown {
-  if ((key !== undefined && isSecretKey(key)) || looksSecret(v)) return `<${key ?? "secret"}>`;
-  if (Array.isArray(v)) return v.map((x) => scrubSecrets(x, key));
-  if (v && typeof v === "object") return Object.fromEntries(Object.entries(v as Record<string, unknown>).map(([k, x]) => [k, scrubSecrets(x, k)]));
-  return v;
-}
+// The secret checks are shared with the Dashboard's own tiles (@mini/types/callLine), so every line hides the same values.
+export { isSecretKey, looksSecret, scrubSecrets };

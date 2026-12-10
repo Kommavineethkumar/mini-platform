@@ -11,7 +11,8 @@ export function ActionTileView({ inst }: { inst: Instance }) {
   const ran = store.ran.value[inst.id];
   const appName = store.decls.value.find((d) => d.appId === t.app)?.appName ?? t.app.split(".").pop() ?? t.app;
   return (
-    <div class="act-tile">
+    // `data-call-tile`: Copy as call (labs.copycall, copyCall.tsx) finds this tile's button and writes the line it runs.
+    <div class="act-tile" data-call-tile={inst.id}>
       <Button kind="primary" icon="zap" disabled={ran?.text === "Running" || inst.id === "preview"} onClick={() => void store.pressTile(inst.id)}>{t.label}</Button>
       <div class="muted act-sub">{appName}</div>
       <div class={`act-ran${ran && !ran.ok ? " bad-t" : ""}`} role="status" aria-live="polite">{ran ? <>{ran.ok ? <Icon name="check" size={12} /> : <Icon name="warn" size={12} />} {ran.text}</> : null}</div>

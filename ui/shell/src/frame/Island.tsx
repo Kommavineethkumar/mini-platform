@@ -16,7 +16,7 @@ import { glanceAudience } from "../state/glanceSafeStore";
 import { presenter } from "../state/islandWire";
 import { appById, dismissedRequests, islandEntries, islandOpen, launchable, livePending, reviewRequestId, navigate } from "../state/store";
 import { labTide, labTideSnooze } from "../state/labSignals";
-import { snoozeRequest } from "../state/requestSnooze";
+import { snoozeLabel, snoozeRequest } from "../state/requestSnooze";
 import { getPages } from "../state/pages";
 import { micActive, micBridge } from "./micRuntime";
 import { startVoice, voiceAvailable } from "./voice/start";
@@ -109,6 +109,9 @@ function Card() {
   const pending = livePending.value.filter((r) => asks || !dismissedRequests.value.has(r.id)).slice(0, 4);
   const more = livePending.value.length - pending.length;
   const now = activityNow.value;
+  /** Snooze never runs past the request's expiry ("Snooze 6 min"), and is not offered when it expires too soon. */
+  // Read from the wall clock: the activity clock only moves with activity.
+  const snoozeWords = (r: { expiresAt?: number | null }) => snoozeLabel(Date.now(), r.expiresAt);
   return (
     <>
       <div class="isl-scrim" aria-hidden="true" onClick={() => { islandOpen.value = false; }} />
@@ -126,7 +129,7 @@ function Card() {
             <NeedsRing><Breath still size={7} /></NeedsRing>
             <span class="s"><b>Needs you:</b> {glanceRequest({ summary: r.summary, actor: r.appId ? nameOf(r.appId) : "Mini", kindLabel: r.kind }, glanceAudience.value).text}</span>
             {asks
-              ? <Button size="sm" onClick={() => { snoozeRequest(r.id, livePending.peek().map((x) => x.id)); islandOpen.value = false; }}>Snooze</Button>
+              ? snoozeWords(r) && <Button size="sm" onClick={() => { if (snoozeRequest(r.id, livePending.peek().map((x) => x.id), Date.now(), r.expiresAt)) islandOpen.value = false; }}>{snoozeWords(r)}</Button>
               : <Button size="sm" onClick={() => { dismissedRequests.value = new Set([...dismissedRequests.value, r.id]); }}>Not now</Button>}
             <Button size="sm" kind="primary" onClick={() => { islandOpen.value = false; reviewRequestId.value = r.id; }}>Review</Button>
           </div>
