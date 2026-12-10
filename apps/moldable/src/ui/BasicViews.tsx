@@ -1,7 +1,7 @@
 // The five views that need no drawing: text, code, list, table and tree. Composite widgets use one tab stop and arrow keys.
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Icon } from "@mini/kit";
-import { groupName, groupRuns, groupSize } from "../core/molds";
+import { cellBar, groupName, groupRuns, groupSize } from "../core/molds";
 import { preview, typeName, type Row, type Tone, type TreeNode, type ViewSpec } from "../core/views";
 import { LIMIT, press, useLimit, useRoving } from "./lists";
 
@@ -49,8 +49,26 @@ export function ListView({ rows, onInspect }: { rows: Row[]; onInspect: Inspect 
 
 const toneClass = (tone?: Tone): string => (tone ? ` mo-tone mo-tone-${tone}` : "");
 
-/** `groupBy`: rows grouped by a change made by talking, each group under a header with its value and its count. */
-export function TableView({ columns, rows, groupBy, groups, onInspect }: Spec<"table"> & { onInspect: Inspect }) {
+/**
+ * A cell as a table draws it: a column drawn as bars (a change made by talking) gets a small bar before its number. The bar is
+ * only drawing; the number stays as text, so it reads the same without the bar.
+ */
+export function Cell({ table, column, cell }: { table: Pick<Spec<"table">, "bars">; column: string; cell: string }) {
+  const share = table.bars?.length ? cellBar(table, column, cell) : undefined;
+  if (share === undefined) return <>{cell}</>;
+  return (
+    <span class="mo-cellbar">
+      <span class="mo-cellbar-track" aria-hidden="true"><span class="mo-cellbar-fill" style={{ inlineSize: `${Math.round(share * 1000) / 10}%` }} /></span>
+      <span class="mo-cellbar-n">{cell}</span>
+    </span>
+  );
+}
+
+/**
+ * `groupBy`: rows grouped by a change made by talking, each group under a header with its value and its count. `bars`: number
+ * columns drawn as small bars in their cells.
+ */
+export function TableView({ columns, rows, groupBy, groups, bars, onInspect }: Spec<"table"> & { onInspect: Inspect }) {
   const [sort, setSort] = useState<{ col: number; dir: 1 | -1 } | null>(null);
   const { limit, more } = useLimit();
   const sorted = useMemo(() => {
@@ -67,7 +85,7 @@ export function TableView({ columns, rows, groupBy, groups, onInspect }: Spec<"t
   const shown = sorted.slice(0, limit);
   const line = (row: Spec<"table">["rows"][number], i: number) => (
     <tr {...roving.item(i)} class={`mo-item${toneClass(row.tone)}`} {...press(() => onInspect(row.value, row.cells[0] ?? ""))}>
-      {row.cells.map((cell, k) => <td>{k === 0 && row.note && <RowNote tone={row.tone} note={row.note} />}{cell}</td>)}
+      {row.cells.map((cell, k) => <td>{k === 0 && row.note && <RowNote tone={row.tone} note={row.note} />}<Cell table={{ bars }} column={columns[k] ?? ""} cell={cell} /></td>)}
     </tr>
   );
   let at = 0;
