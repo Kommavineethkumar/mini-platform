@@ -110,13 +110,13 @@ class ProjectHooksReadOnly extends Error {
 }
 
 const configurationError = (error: unknown) =>
-  `The hooks configuration could not be loaded (${error instanceof Error ? error.message : String(error)}), so only read-only tools run until it is fixed.`;
+  `The hooks configuration could not be loaded (${error instanceof Error ? error.message : String(error)}). This turn stays read-only. Fix the configuration issue, then start a new turn.`;
 
 export async function loadHooks(p: AgentPlatform, context: Parameters<typeof configuredHooks>[2], existing?: AgentHooks,
   waitForProjectApproval = false,
 ): Promise<AgentHooks | undefined> {
   const userRaw = await p.hookSettings?.();
-  const user = userRaw === undefined || userRaw === null || userRaw === "" ? undefined : parseHooksAt(userRaw, "Personal hooks");
+  const user = userRaw === undefined || userRaw === null || userRaw === "" ? undefined : parseHooksAt(userRaw, "Personal hooks (Agent settings > Hooks)");
   const personalOnly = (reason: string) => {
     const personal = mergeHookConfigs(user);
     return new ProjectHooksReadOnly(personal.length ? configuredHooks(personal, p, context, existing) : existing, reason);

@@ -218,6 +218,9 @@ describe("broken hooks config", () => {
     const error = r.run.steps.find((s) => s.action === "files.write.v1")?.error;
     expect(error).toMatch(/hooks configuration could not be loaded/);
     expect(error).toMatch(/personal hooks.*invalid JSON/i);
+    expect(error).toContain("Agent settings");
+    expect(error).toContain("This turn stays read-only");
+    expect(error).toContain("start a new turn");
     expect(error).not.toContain("{ not json");
   });
 });
