@@ -108,7 +108,12 @@ function ScopedCheckPanel({ project }: { project: string }) {
       <p>{when.rule}. {when.next ? <>Next run: <span class="num">{when.next}</span>.</> : "Not scheduled while paused."}</p>
       <p class="muted">Owner: {c.owner.name}. Publishes to the project's updates for {c.scope.audience.length} members ({c.scope.audience.map(m => m.name).join(", ")}). {c.approval ? "" : "The first digest waits for your approval."}</p>
       <div class="actions">
-        <Button disabled={busy} onClick={() => void run(() => call("checkin.check.pause.v1", { checkId: c.id, paused: c.status === "active" }), c.status === "active" ? "Check paused." : "Check resumed.")}>{c.status === "active" ? "Pause" : "Resume"}</Button>
+        <Button disabled={busy} onClick={() => void run(async () => {
+          const paused = c.status === "active";
+          const result = await call<{ note?: string }>("checkin.check.pause.v1", { checkId: c.id, paused });
+          if (result?.note) return (paused ? "Pause saved. " : "Resume saved. ") + result.note;
+          return paused ? "Check paused." : "Check resumed.";
+        })}>{c.status === "active" ? "Pause" : "Resume"}</Button>
         <Button disabled={busy} onClick={() => void run(async () => runMessage(await call<RunResult>("checkin.check.run.v1", { checkId: c.id, trigger: "manual" })))}>Run this week now</Button>
         <Button disabled={busy} onClick={() => {
           if (active.current && !inFlight.current) reviewRemoval({ checkId: c.id });
@@ -189,9 +194,10 @@ function ScopedCheckPanel({ project }: { project: string }) {
         <Button kind="primary" disabled={busy} onClick={() => {
           if (!review || review.revision !== edits.current) return;
           void run(async () => {
-            await call("checkin.check.save.v1", { ...review.input, previewHash: review.preview.scopeHash });
+            const result = await call<{ note?: string }>("checkin.check.save.v1", { ...review.input, previewHash: review.preview.scopeHash });
             if (active.current) setReview((current) => current === review ? null : current);
-          }, "Scheduled. The first digest will wait for your approval.");
+            return result?.note ? "Check saved. " + result.note : "Scheduled. The first digest will wait for your approval.";
+          });
         }}>Schedule</Button>
       </section> : null}
     </div>}

@@ -250,3 +250,30 @@ it("keeps the weekly check on Cancel and removes it only after one fresh confirm
   expect(removals()).toEqual([["checkin.check.remove.v1", { checkId: "chk1" }]]);
   expect(host.textContent).toContain("Check removed.");
 });
+
+it("distinguishes a saved Weekly Check from a failed host schedule update", async () => {
+  let saved = false;
+  const scheduleWarning = "The host schedule was not updated: scheduler unavailable";
+  mocks.call.mockImplementation(async (action: string) => {
+    if (action === "checkin.check.list.v1") return saved ? listed : { checks: [] };
+    if (action === "checkin.check.preview.v1") return {
+      check, gathered, digest: { title: "Weekly check", body: "## Overdue", health: "at_risk" },
+      audience: check.scope.audience, scopeHash: "reviewed", when: { rule: "Every Monday at 09:00", next: "Mon 30 Nov" }, definitions: {},
+    };
+    if (action === "checkin.check.save.v1") { saved = true; return { check, note: scheduleWarning }; }
+    if (action === "checkin.check.pause.v1") return { check: { ...check, status: "paused" }, note: scheduleWarning };
+    throw new Error("Unexpected call: " + action);
+  });
+  await act(() => render(<CheckPanel ctx={ctx} />, host));
+  await flush();
+  await act(() => button("Preview").click());
+  await flush();
+  await act(() => button("Schedule").click());
+  await flush();
+  expect(host.querySelector('[aria-live="polite"]')?.textContent).toBe("Check saved. " + scheduleWarning);
+  expect(button("Schedule")).toBeUndefined();
+  await act(() => button("Pause").click());
+  await flush();
+  expect(host.querySelector('[aria-live="polite"]')?.textContent).toBe("Pause saved. " + scheduleWarning);
+  expect(mocks.call.mock.calls.filter(([action]) => action === "checkin.check.save.v1")).toHaveLength(1);
+});
