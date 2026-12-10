@@ -251,7 +251,7 @@
   animation: leaf-scrawl 1.8s linear infinite;
 }
 :root[data-frame="leaf"] .leaf-bar { display: flex; margin: 0 var(--sp-6); }
-:root[data-frame="leaf"] .leaf-field { display: flex; align-items: center; gap: var(--sp-05); box-sizing: border-box; min-width: 0; flex: 1; height: 44px; border-bottom: 1px solid var(--leaf-rule); transition: border-color var(--t-swap), box-shadow .15s; }
+:root[data-frame="leaf"] .leaf-field { display: flex; align-items: center; gap: var(--sp-05); box-sizing: border-box; min-width: 0; flex: 1; height: 44px; border-bottom: 1px solid var(--leaf-rule); transition: border-color var(--t-swap), box-shadow var(--t-swap); }
 :root[data-frame="leaf"] .leaf-field:has(.bb-text:focus-visible, .bb-pill.open) { border-bottom-color: var(--ink); box-shadow: inset 0 calc(-1 * var(--bw-strong)) 0 var(--ink); } /* inset: the stage below covers anything drawn under the field */
 
 @media (max-width: 390px) {

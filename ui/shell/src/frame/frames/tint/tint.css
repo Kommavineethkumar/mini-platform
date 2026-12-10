@@ -232,7 +232,7 @@
 :root[data-frame="tint"] .tint-lead:active { transform: scale(.96); }
 :root[data-frame="tint"] .tint-glyph {
   display: grid; place-items: center; flex: none; width: 22px; height: 22px; padding: var(--sp-1); box-sizing: border-box; border-radius: var(--tint-r-glyph);
-  background: var(--sys-accent); color: var(--on-accent); box-shadow: var(--tint-glow); stroke-width: 1.7; transition: background var(--t-swap), box-shadow .22s;
+  background: var(--sys-accent); color: var(--on-accent); box-shadow: var(--tint-glow); stroke-width: 1.7; transition: background var(--t-swap), box-shadow var(--t-swap);
 }
 :root[data-frame="tint"] .tint-glyph > * { width: 14px; height: 14px; }
 :root[data-frame="tint"] .tint-lead[data-aside] .tint-glyph { background: var(--tint-press); color: var(--ink2); box-shadow: none; }

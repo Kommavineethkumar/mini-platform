@@ -7,7 +7,8 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
 const here = dirname(fileURLToPath(import.meta.url));
-const COLOUR = new Set(["color", "background", "background-color", "border-color", "fill", "stroke", "outline-color"]);
+const COLOUR = new Set(["color", "background", "background-color", "border-color", "fill", "stroke", "outline-color", "box-shadow", "all"]);
+// opacity is left out on purpose: a hover-revealed close button fades in as reveal motion, not as a state colour change.
 const FILES = readdirSync(here, { withFileTypes: true })
   .filter((d) => d.isDirectory())
   .flatMap((d) => readdirSync(join(here, d.name)).filter((f) => f.endsWith(".css")).map((f) => join(d.name, f)));

@@ -216,7 +216,7 @@
 /* the one place you type: the band's address pill drawn as the mock's well */
 :root[data-frame="wall"] .wall-field .bb-pill {
   box-sizing: border-box; height: 44px; max-width: 560px; padding: 0 var(--sp-15) 0 var(--sp-4); border: 0; border-radius: var(--r-pill);
-  background: var(--field); color: var(--ink); box-shadow: none; transition: background var(--t-swap), box-shadow .15s;
+  background: var(--field); color: var(--ink); box-shadow: none; transition: background var(--t-swap), box-shadow var(--t-swap);
 }
 :root[data-frame="wall"] .wall-field .bb-pill:is(.open, :has(.bb-text:focus-visible)) { background: var(--raised); box-shadow: 0 0 0 2px var(--sys-accent); }
 

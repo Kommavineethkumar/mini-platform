@@ -76,7 +76,7 @@
 :root[data-frame="island"] .is-orb { grid-area: orb; --hit: 44px; border-radius: var(--r-round); }
 :root[data-frame="island"] .is-orb i {
   position: relative; width: 28px; height: 28px; border-radius: var(--r-round); overflow: hidden; background: var(--is-orb); box-shadow: var(--is-orb-shadow);
-  transition: scale .35s var(--is-ease), box-shadow .2s;
+  transition: scale .35s var(--is-ease), box-shadow var(--t-swap);
 }
 :root[data-frame="island"] .is-orb i::before {
   content: ""; position: absolute; inset: 0; border-radius: var(--r-round); opacity: 0; transition: opacity .5s;
