@@ -37,6 +37,7 @@ import { heldTabs as profileHeld, newTabIdentity, profiles } from "../profileSta
 import { Omnibox, type OmniApi } from "./Omnibox";
 import type { ReaderPrefs } from "./Reader";
 import { LoadBar } from "./LoadBar";
+import { BarDryRunView, useBarDryRun, type BarLike } from "./BarDryRun";
 import { activeLoad, activeShellPage } from "../pageSelectors";
 import { incomingPacketRevision } from "../packetRevisionLink";
 import { walkthroughOn } from "./walkthroughState";
@@ -61,7 +62,7 @@ import { askWhereOn } from "../askWhere";
 import { AccessBar, ControlBar, PersonalTabBar } from "./ControlBar";
 import { FailedNote, PageNote, StartingNote } from "./PageNotes";
 import { crashedAgain } from "../core/pageFailure";
-import { blockedTabs } from "../orgPolicy";
+import { blockedTabs, blockFor } from "../orgPolicy";
 import { Popup, SiteTile, anchorBelow, titleOf } from "./common";
 import { TabStrip } from "./TabStrip";
 import { EngineItems, EngineProgress } from "./EngineControl";
@@ -714,6 +715,23 @@ export function Main() {
     },
   };
 
+  // The bar knows the pane (labs `labs.bar`): a dry run of one of the Browser's own actions, drawn from what this view holds now.
+  const dryRun = useBarDryRun(() => {
+    const t = activeTab.peek();
+    const r = t ? readerFor(t.id) : undefined;
+    const id = newTabIdentity.peek();
+    return {
+      tab: t ? { id: t.id, url: t.url, title: t.title, private: t.private } : null,
+      reader: r ? (r.state === "ready" ? "open" : "loading") : null,
+      loading: !!(t && pages.peek()[t.id]?.loading),
+      bookmarks: bookmarks.peek(),
+      tabs: tabs.peek().tabs,
+      newTabProfile: id.kind === "project" ? labelOf(id, profiles.peek()).label : "Personal",
+      blocked: (url: string) => blockFor(url, { agent: false }),
+      now: Date.now(),
+    };
+  }, (mini as unknown as { bar?: BarLike }).bar);
+
   return (
     <div class="br" onDragOver={allowTabDrop} onDrop={(e) => void dropTab(e).catch(toastErr)} onKeyDown={(e) => { if (e.key === "Escape" && find.open && !menu && !findComposing.current && !e.isComposing && e.keyCode !== 229) closeFind(); }}>
       {!hosted.on && !onlyElement && <div class="br-bar" data-mini-region="toolbar" data-mini-region-label="Toolbar">
@@ -851,6 +869,9 @@ export function Main() {
           ))}
         </div>
       </div>
+
+      {/* The bar knows the pane: a dry run of the action chosen in the command bar, under the page (a native page would cover it). */}
+      {dryRun && <BarDryRunView run={dryRun} />}
 
       {/* Downloads land (Labs): a finished download lands here, under the page, with the shelf. Nothing with the switch off. */}
       <DownloadLanding />
