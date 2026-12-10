@@ -170,12 +170,13 @@ it("filters the Tabs lens by typing, keeping recency order and counting the matc
 // ---------------------------------------------------------------- TAB-14: filter by typing (state/tabFilter.ts)
 
 describe("the Tabs lens filter (TAB-14)", () => {
-  const field = () => root.querySelector<HTMLInputElement>('input[aria-label="Filter tabs"]')!;
+  const must = <T,>(x: T | null | undefined, what: string): T => { if (x == null) throw new Error(`${what} is not there`); return x; };
+  const field = () => must(root.querySelector<HTMLInputElement>('input[aria-label="Filter tabs"]'), "The filter field");
   const type = (v: string) => act(() => { const i = field(); i.value = v; i.dispatchEvent(new Event("input", { bubbles: true })); });
   const key = (el: Element, k: string, extra: KeyboardEventInit = {}) => act(() => { el.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true, ...extra })); });
   const status = () => root.querySelector<HTMLElement>('.sb-filter + [role="status"]');
   const shown = () => [...root.querySelectorAll<HTMLElement>(".sb-item[data-entry] .sb-r .t")].map((el) => el.textContent);
-  const button = (title: string) => rowOf(title)?.querySelector<HTMLElement>(".sb-r");
+  const button = (title: string) => must(rowOf(title)?.querySelector<HTMLElement>(".sb-r"), title);
 
   beforeEach(() => {
     lensByApp.value = { browser: "tabs" };
@@ -220,6 +221,9 @@ describe("the Tabs lens filter (TAB-14)", () => {
 
   it("Escape clears the field first, then leaves it for the row in front", () => {
     act(() => render(h(Both, {}), root));
+    // The field keeps its Escapes: nothing further up (a sheet, the layout editor) takes them too.
+    const outside = vi.fn();
+    document.addEventListener("keydown", outside);
     field().focus();
     type("mail");
     key(field(), "Escape");
@@ -228,6 +232,8 @@ describe("the Tabs lens filter (TAB-14)", () => {
     expect(document.activeElement).toBe(field());
     key(field(), "Escape");
     expect(document.activeElement).toBe(button("Docs"));
+    document.removeEventListener("keydown", outside);
+    expect(outside).not.toHaveBeenCalled();
   });
 
   it("clears when the person leaves the Tabs lens", () => {
@@ -244,7 +250,7 @@ describe("the Tabs lens filter (TAB-14)", () => {
     act(() => render(h(Both, {}), root));
     expect(root.querySelector('[aria-label="Clear filter"]')).toBeNull();
     type("doc");
-    act(() => root.querySelector<HTMLButtonElement>('[aria-label="Clear filter"]')!.click());
+    act(() => must(root.querySelector<HTMLButtonElement>('[aria-label="Clear filter"]'), "Clear filter").click());
     expect(field().value).toBe("");
     expect(document.activeElement).toBe(field());
     expect(root.querySelector('[aria-label="Clear filter"]')).toBeNull();
@@ -256,16 +262,16 @@ describe("the Tabs lens filter (TAB-14)", () => {
     type("example.com");
     key(field(), "ArrowDown");
     expect(document.activeElement).toBe(button("Docs"));
-    key(button("Docs")!, "ArrowDown");
+    key(button("Docs"), "ArrowDown");
     expect(document.activeElement).toBe(button("Mail"));
-    key(button("Mail")!, "ArrowDown");
+    key(button("Mail"), "ArrowDown");
     expect(document.activeElement).toBe(button("Mail"));
-    key(button("Mail")!, "ArrowUp");
+    key(button("Mail"), "ArrowUp");
     expect(document.activeElement).toBe(button("Docs"));
-    key(button("Docs")!, "ArrowUp");
+    key(button("Docs"), "ArrowUp");
     expect(document.activeElement).toBe(field());
     key(field(), "ArrowDown");
-    key(button("Docs")!, "Escape");
+    key(button("Docs"), "Escape");
     expect(document.activeElement).toBe(field());
     expect(field().value).toBe("example.com");
   });
@@ -284,7 +290,7 @@ describe("the Tabs lens filter (TAB-14)", () => {
     expect(sidebarCommand).not.toHaveBeenCalled();
     // A match is a button: Enter presses it, which opens the tab.
     type("mail");
-    act(() => button("Mail")!.click());
+    act(() => button("Mail").click());
     expect(sidebarCommand).toHaveBeenCalledWith(expect.objectContaining({ id: "Mail" }), "activate");
   });
 
@@ -300,7 +306,7 @@ describe("the Tabs lens filter (TAB-14)", () => {
       key(field(), "m");
       expect(paletteOpen.value).toBe(false);
       // The pill still opens the palette, as before.
-      act(() => root.querySelector<HTMLButtonElement>(".search-pill")!.click());
+      act(() => must(root.querySelector<HTMLButtonElement>(".search-pill"), "The search pill").click());
       expect(paletteOpen.value).toBe(true);
     } finally {
       sidebarLayout.value = DEFAULT_LAYOUT; paletteOpen.value = false; sidebarSheet.value = false; vi.unstubAllGlobals();

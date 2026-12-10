@@ -393,6 +393,17 @@ export function ThreadList({ onMenu }: { onMenu: (m: MenuAt) => void }) {
     );
   };
 
+  // The Tabs lens's keys (TAB-14: the filter field and the arrow keys through the rows, `listKey` below), listened to on the
+  // list itself like Kin's and before it, so an Escape the filter field takes does not also put a kin thread away.
+  const tabKeys = useRef<(ev: KeyboardEvent) => void>(() => {});
+  useEffect(() => {
+    const el = root.current;
+    if (!el) return;
+    const onKey = (ev: KeyboardEvent) => tabKeys.current(ev);
+    el.addEventListener("keydown", onKey);
+    return () => el.removeEventListener("keydown", onKey);
+  }, []);
+
   // K on a focused row shows (or hides) its kin; Escape puts everything back. Listened to on the list itself, so the rows
   // stay the shared EntryRow.
   useEffect(() => {
@@ -560,14 +571,16 @@ export function ThreadList({ onMenu }: { onMenu: (m: MenuAt) => void }) {
   const rowButtons = () => [...(root.current?.querySelectorAll<HTMLElement>(".sb-item > .sb-r") ?? [])].filter((b) => !b.closest(".rm-kin"));
   /** In the Tabs lens, ↑ and ↓ step through the rows; ↑ on the first row, or Escape on a row while filtering, goes back to the
    * field. Alt+↑ / Alt+↓ still move a row (rows.tsx), and Enter or Space on a row opens it, as anywhere. */
+  const fieldKeys = useRef<(ev: KeyboardEvent) => void>(() => {});
   const listKey = (ev: KeyboardEvent) => {
     if (lens !== "tabs" || ev.defaultPrevented || ev.isComposing || ev.ctrlKey || ev.metaKey || ev.altKey || ev.shiftKey) return;
     const t = ev.target as HTMLElement;
+    if (t.closest?.(".sb-filter")) { fieldKeys.current(ev); return; }
     if (!t.classList?.contains("sb-r") || t.closest(".rm-kin")) return;
     const field = filterInput();
     if (ev.key === "Escape") {
       if (!tabQuery || !field || kinShown.peek()) return;
-      ev.preventDefault(); ev.stopPropagation();
+      ev.preventDefault(); ev.stopImmediatePropagation();
       field.focus();
       return;
     }
@@ -580,6 +593,8 @@ export function ThreadList({ onMenu }: { onMenu: (m: MenuAt) => void }) {
     else if (at > 0) rows[at - 1]?.focus();
     else field?.focus();
   };
+
+  tabKeys.current = listKey;
 
   // ---- Tabs: one list, newest first, a dot for the stack
   const tabsView = (m: NonNullable<typeof tabs>) => {
@@ -611,10 +626,10 @@ export function ThreadList({ onMenu }: { onMenu: (m: MenuAt) => void }) {
     };
     const clearFilter = () => { setTabQuery(""); filterInput()?.focus(); };
     /** Escape clears the field, and a second Escape leaves it (to the row in front, else the first row); ↓ moves into the rows. */
-    const filterKey = (ev: KeyboardEvent) => {
-      if (ev.isComposing || ev.ctrlKey || ev.metaKey || ev.altKey || ev.shiftKey || !(ev.target as HTMLElement).matches?.("input")) return;
+    fieldKeys.current = (ev: KeyboardEvent) => {
+      if (!(ev.target as HTMLElement).matches?.("input")) return;
       if (ev.key === "Escape") {
-        ev.preventDefault(); ev.stopPropagation();
+        ev.preventDefault(); ev.stopImmediatePropagation();
         if (tabQuery) { setTabQuery(""); return; }
         const rows = rowButtons();
         const front = rows.find((b) => b.closest<HTMLElement>("[data-entry]")?.dataset.entry === sel) ?? rows[0];
@@ -622,14 +637,14 @@ export function ThreadList({ onMenu }: { onMenu: (m: MenuAt) => void }) {
       } else if (ev.key === "ArrowDown") {
         const first = rowButtons()[0];
         if (!first) return;
-        ev.preventDefault(); ev.stopPropagation();
+        ev.preventDefault();
         first.focus();
       }
     };
     const floatedTitles = lifted ? m.rows.filter((r) => lifted.has(keyOf(r.entry))).map((r) => r.entry.title) : [];
     return (
       <>
-        <div class="sb-filter" onKeyDown={filterKey}>
+        <div class="sb-filter">
           <Field type="search" icon="search" ariaLabel="Filter tabs" placeholder="Filter tabs" value={tabQuery} onInput={setTabQuery} onEnter={openFirst}
             trailing={tabQuery ? <button type="button" class="sb-filter-x" aria-label="Clear filter" title="Clear filter" onClick={clearFilter}><Icon name="x" size={11} stroke={1.7} /></button> : undefined} />
         </div>
@@ -667,7 +682,7 @@ export function ThreadList({ onMenu }: { onMenu: (m: MenuAt) => void }) {
   // at the top, so "Show kin for this tab" from the palette always shows something.
   const away = shownKey && !drawn.has(shownKey) ? list.find((e) => keyOf(e) === shownKey) : undefined;
   return (
-    <div class="th-list" ref={root} onKeyDown={listKey} data-lens={lens} data-kin={shownKey ? "" : undefined} style={{ "--th-accent": accentVar(v.appId) }}>
+    <div class="th-list" ref={root} data-lens={lens} data-kin={shownKey ? "" : undefined} style={{ "--th-accent": accentVar(v.appId) }}>
       {away && <KinThread entry={away} list={kinThread} here={here} />}
       {body}
     </div>
