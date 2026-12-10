@@ -5,7 +5,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import type { ActionInfo } from "@mini/types";
 import type { PaletteItem } from "../../state/rank";
 import { SEL_FIND_ID, SEL_OPEN_ID, SEL_OWN_CAP, SEL_QUERY_MAX, SEL_WEB_ID, askWithSelection, becomeItems, cleanSelection, digitPick, isRisky, noMatchOrder, nothingMatches, riskSentence, selectionItems, SELECTION_MAX, selectionKey, selectionQuery, selectionUrl, shortSelection, webItem, webSearchUrl } from "./barRows";
-import { PINS_KEY, PIN_CAP, isPinnable, palettePins, pinnedLead, reloadPalettePins, strongMatch, togglePalettePin, usedLine } from "./pins";
+import { PINS_KEY, PIN_CAP, clearPalettePins, isPinKey, isPinnable, isRowMenuKey, palettePins, pinMenuLabel, pinName, pinnedLead, reloadPalettePins, strongMatch, togglePalettePin, unpinPalette, usedLine } from "./pins";
 
 const A = (id: string, sideEffect = "local") => ({ id, title: id, sideEffect, appId: "x", appName: "X" }) as unknown as ActionInfo;
 const row = (id: string, title: string, kind: PaletteItem["kind"] = "action", keywords?: string[]): PaletteItem => ({ id, kind, title, keywords });
@@ -91,6 +91,38 @@ describe("pins", () => {
     expect(usedLine(undefined)).toBeNull();
     expect(usedLine(1)).toBe("Used once on this device");
     expect(usedLine(7)).toBe("Used 7 times on this device");
+  });
+  it("takes one pin off, or all of them, and keeps the rest in order on this device", () => {
+    for (const id of ["app:a", "action:b", "command:c"]) togglePalettePin(id);
+    unpinPalette("action:b");
+    unpinPalette("action:gone");
+    expect(palettePins.value).toEqual(["app:a", "command:c"]);
+    expect(JSON.parse(localStorage.getItem(PINS_KEY) ?? "null")).toEqual(["app:a", "command:c"]);
+    clearPalettePins();
+    expect(palettePins.value).toEqual([]);
+    expect(JSON.parse(localStorage.getItem(PINS_KEY) ?? "null")).toEqual([]);
+  });
+  it("reads the pin key from the physical key, with Shift and the command key only", () => {
+    const k = (o: Partial<KeyboardEvent>) => ({ key: "P", code: "KeyP", shiftKey: true, altKey: false, ...o }) as KeyboardEvent;
+    expect(isPinKey(k({}), true)).toBe(true);
+    expect(isPinKey(k({ key: "π" }), true)).toBe(true);
+    expect(isPinKey(k({ code: "", key: "p" }), true)).toBe(true);
+    expect(isPinKey(k({}), false)).toBe(false);
+    expect(isPinKey(k({ shiftKey: false, key: "p" }), true)).toBe(false);
+    expect(isPinKey(k({ altKey: true }), true)).toBe(false);
+    expect(isPinKey(k({ code: "KeyO", key: "O" }), true)).toBe(false);
+  });
+  it("opens a row's menu on the menu key or Shift+F10", () => {
+    expect(isRowMenuKey({ key: "ContextMenu", shiftKey: false } as KeyboardEvent)).toBe(true);
+    expect(isRowMenuKey({ key: "F10", shiftKey: true } as KeyboardEvent)).toBe(true);
+    expect(isRowMenuKey({ key: "F10", shiftKey: false } as KeyboardEvent)).toBe(false);
+  });
+  it("words the menu entry and names a pin for Settings", () => {
+    expect(pinMenuLabel("Terminal", false)).toBe("Pin “Terminal” to the top");
+    expect(pinMenuLabel("Terminal", true)).toBe("Unpin “Terminal”");
+    const titles = new Map([["app:t", "Terminal"]]);
+    expect(pinName("app:t", titles)).toEqual({ name: "Terminal", listed: true });
+    expect(pinName("action:notes.archive.v1", titles)).toEqual({ name: "notes.archive.v1", listed: false });
   });
 });
 

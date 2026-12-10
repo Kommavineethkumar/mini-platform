@@ -15,9 +15,10 @@ import { findItem } from "../state/layout";
 import { occlude, snapshotSrc, snapshots } from "../state/occlusion";
 import { intersects, toWindowRect } from "./rect";
 import { quickStyleOpen } from "../state/quickStyle";
-import { labCopyCall, labCueSheet, labTide, labTideLine, labTideSnooze } from "../state/labSignals";
+import { labBar, labCopyCall, labCueSheet, labTide, labTideLine, labTideSnooze } from "../state/labSignals";
 import { CUE_SHORTCUT } from "./cueSheetCommands";
 import { SHOW_CALLS_KEY } from "./palette/callToggle";
+import { PIN_KEY } from "./palette/pins";
 import { TideLine } from "./TideLine";
 import { EXPIRY_SOON_MS, EXPIRY_WATCH_MS, clearSnoozes, expiryOf, expiryText, snoozeLabel, snoozeRequest, snoozeState, snoozedRequests, waitText } from "../state/requestSnooze";
 import { TideCells, clearShown, guardArmed, guardEnds, noteShown, toastLine } from "./tideCells";
@@ -254,6 +255,8 @@ export const SHORTCUTS: [string, [string, Keys][]][] = [
 ];
 /** Palette rows that only exist with a lab on: "Copy as call" (labs.copycall) adds its show-calls chord. */
 export const COPY_CALL_ROWS: [string, Keys][] = [["Show or hide call lines (Copy as call)", sc(SHOW_CALLS_KEY)]];
+/** Pinned results (SRC-15) live in the window's bar, so they are listed while "The bar knows the pane" (labs.bar) is on. */
+export const PIN_ROWS: [string, Keys][] = [["Pin or unpin the selected result", sc(PIN_KEY)], ["Open the selected result's menu", "Shift+F10, the menu key, or a right click"]];
 /** "Cue sheet" (labs.cuesheet) adds its own key: open the sheet, then the next cue. */
 export const CUE_SHEET_ROWS: [string, Keys][] = [["Cue sheet: open, then next cue (in a Room)", sc(CUE_SHORTCUT)]];
 /** The sheet's rows, with `palette` added to the Palette group. */
@@ -268,7 +271,7 @@ export function findShortcuts(query: string, palette: [string, Keys][] = []): [s
 }
 export function ShortcutsSheet() {
   const [query, setQuery] = useState("");
-  const groups = findShortcuts(query, [...(labCopyCall.value ? COPY_CALL_ROWS : []), ...(labCueSheet.value ? CUE_SHEET_ROWS : [])]);
+  const groups = findShortcuts(query, [...(labBar.value ? PIN_ROWS : []), ...(labCopyCall.value ? COPY_CALL_ROWS : []), ...(labCueSheet.value ? CUE_SHEET_ROWS : [])]);
   void activeBindings.value; // keys the person moved show where they are now (Settings › Shortcuts)
   /** A default key as it is now: moved, removed, or still the default. */
   const keyNow = (k: string): ComponentChildren => {

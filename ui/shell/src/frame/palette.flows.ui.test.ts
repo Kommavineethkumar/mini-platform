@@ -15,7 +15,8 @@ import { lassoSelection } from "../state/lasso";
 import { layoutMode } from "../state/layoutModeModel";
 import { shellStageMode, stageRequested } from "../state/stageMode";
 import { usageInfo } from "../state/usage";
-import { PINS_KEY, palettePins } from "./palette/pins";
+import { formatShortcut } from "@mini/kit";
+import { PINS_KEY, PIN_KEY, palettePins } from "./palette/pins";
 import { tapActionsSeen } from "../state/recdoStore";
 import { Palette } from "./Palette";
 
@@ -309,6 +310,106 @@ describe("SRC-15: pinned commands", () => {
     await mount();
     expect(sections()).not.toContain("Pinned");
     expect(root.querySelector(".pal-pin-line")).toBeNull();
+  });
+
+  const menuItems = () => [...document.querySelectorAll<HTMLButtonElement>('[role="menu"] [role="menuitem"]')];
+  const pinKey = (o: KeyboardEventInit = {}) => press("P", { code: "KeyP", shiftKey: true, metaKey: true, ctrlKey: true, ...o });
+
+  it("the pin key pins the selected row and pins it again off, and the window never sees the key", async () => {
+    await mount();
+    await type("digest");
+    await arrowTo("Send the digest");
+    const windowKeys = vi.fn();
+    window.addEventListener("keydown", windowKeys);
+    await pinKey();
+    window.removeEventListener("keydown", windowKeys);
+    expect(windowKeys).not.toHaveBeenCalled();
+    await flush();
+    expect(palettePins.value).toEqual(["action:mail.send.v1"]);
+    expect(sections()[0]).toBe("Pinned");
+    expect(selected()).toBe("Send the digest");
+    expect(document.activeElement).toBe(field());
+    await pinKey();
+    await flush();
+    expect(palettePins.value).toEqual([]);
+    expect(sections()).not.toContain("Pinned");
+    expect(root.querySelector('[role="status"][aria-live="polite"]')?.textContent).toContain("Unpinned Send the digest.");
+  });
+
+  it("the pin key needs Shift and the command key, and leaves rows that cannot be pinned alone", async () => {
+    await mount();
+    await type("digest");
+    await arrowTo("Send the digest");
+    await press("p", { code: "KeyP", metaKey: true, ctrlKey: true });
+    await pinKey({ altKey: true });
+    await flush();
+    expect(palettePins.value).toEqual([]);
+    await type("2+3");
+    expect(rows()[0]).not.toBe("Send the digest");
+    await pinKey();
+    await flush();
+    expect(palettePins.value).toEqual([]);
+  });
+
+  it("Shift+F10 opens the selected row's menu; its Pin entry pins the row and the field keeps the keys", async () => {
+    await mount();
+    await type("archive");
+    expect(selected()).toBe("Archive old notes");
+    await press("F10", { shiftKey: true });
+    await flush();
+    expect(menuItems().map((b) => b.querySelector(".t")?.textContent)).toEqual(["Pin “Archive old notes” to the top"]);
+    expect(menuItems()[0]?.querySelector(".mi-k")?.textContent).toBe(formatShortcut(PIN_KEY));
+    expect(document.querySelector('[role="menu"]')?.getAttribute("aria-label")).toBe("Archive old notes options");
+    act(() => { menuItems()[0]?.click(); });
+    await flush();
+    expect(menuItems()).toHaveLength(0);
+    expect(palettePins.value).toEqual(["action:notes.archive.v1"]);
+    expect(sections()[0]).toBe("Pinned");
+  });
+
+  it("a right click on a pinned row offers Unpin, which takes it out from under Pinned", async () => {
+    localStorage.setItem(PINS_KEY, JSON.stringify(["action:notes.archive.v1"]));
+    await mount();
+    const row = [...root.querySelectorAll<HTMLElement>('[role="option"]')].find((r) => r.querySelector(".tl .a")?.textContent === "Archive old notes");
+    expect(row).toBeTruthy();
+    const ev = new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 200, clientY: 150 });
+    act(() => { row?.dispatchEvent(ev); });
+    await flush();
+    expect(ev.defaultPrevented).toBe(true);
+    expect(menuItems()[0]?.querySelector(".t")?.textContent).toBe("Unpin “Archive old notes”");
+    expect(document.activeElement === field() || document.querySelector('[role="menu"]')?.contains(document.activeElement)).toBe(true);
+    act(() => { menuItems()[0]?.click(); });
+    await flush();
+    expect(palettePins.value).toEqual([]);
+    expect(sections()).not.toContain("Pinned");
+  });
+
+  it("rows that cannot be pinned keep the ordinary right click, and typing puts an open menu away", async () => {
+    await mount();
+    await type("2+3");
+    const calc = root.querySelector<HTMLElement>('[role="option"]');
+    expect(calc).toBeTruthy();
+    const ev = new MouseEvent("contextmenu", { bubbles: true, cancelable: true });
+    act(() => { calc?.dispatchEvent(ev); });
+    expect(ev.defaultPrevented).toBe(false);
+    expect(menuItems()).toHaveLength(0);
+    await type("archive");
+    await press("ContextMenu");
+    await flush();
+    expect(menuItems()).toHaveLength(1);
+    await type("archive o");
+    expect(menuItems()).toHaveLength(0);
+  });
+
+  it("with the lab off, the pin key and the menu key do nothing", async () => {
+    labBar.value = false;
+    await mount();
+    await type("archive");
+    await pinKey();
+    await press("F10", { shiftKey: true });
+    await flush();
+    expect(palettePins.value).toEqual([]);
+    expect(menuItems()).toHaveLength(0);
   });
 });
 

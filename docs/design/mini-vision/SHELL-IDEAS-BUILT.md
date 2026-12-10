@@ -3312,3 +3312,38 @@ Same switch (`labs.baton`), still off by default; the Agent may do nothing new, 
 - Left: no Delete (above). The compare view shows answers as their reply text, not steps or tool calls, and does not line
   up turns across the two sides. A run opened on its own (the Run view) has no ⋯ menu, only the thread does. The hub mock's
   one-line summaries per side are not written (that would need the model). Not looked at in a running Mini window.
+
+## Flow SRC-15: Frecency and pinned results in the palette (`command.html#flow=SRC-15`; on by default, no new Labs entry)
+
+- Already on main (LABS-BUILT, "The bar knows the pane, the remaining search flows"): frecency counts from the host's usage
+  counters rank similar matches (`state/rank.ts`), pinned results lead the bar under "Pinned" in the order they were pinned
+  (all of them with nothing typed, only strong matches while typing), the detail's "Pin to the top" / "Unpin from the top"
+  button, and the quiet "Used N times on this device" line beside it (`frame/palette/pins.ts`). Kept on this device
+  (`mini.palette.pins`, ids only), up to 9.
+- Built, the row menu: a right click on a pinnable row (command, page, app, view, action), or the menu key or Shift+F10 on the
+  selected one, opens a kit `Popover` menu at the row with one entry, "Pin “Title” to the top" or "Unpin “Title”", showing
+  the pin key. Choosing it pins or unpins and the selection follows the row; focus comes back to the field, so the keys go
+  on working. Typing puts an open menu away. Rows that cannot be pinned (a sum, clipboard, snippets) keep the ordinary
+  right click.
+- Built, the pin key: ⌘⇧P (Ctrl+Shift+P elsewhere) pins or unpins the selected row, read from the physical key, and the
+  window never sees it. The ⌘/ sheet lists "Pin or unpin the selected result" and "Open the selected result's menu" under
+  Palette while the bar lab is on. The chord is held by nothing in the shell, the Hyper layer or the palette.
+- Built, Settings › General › Pinned in the command bar: the pins in pin order by the bar's own titles (read from the
+  palette's list, loaded with its module), each with Unpin; Unpin all with two or more; a pin whose result is not listed
+  now shows the name in its id and "Not in the bar right now", and can still be taken off. Found by search ("pinned
+  results", "unpin", "palette pins").
+- On by default: the flow follows "The bar knows the pane" (labs.bar, already on by default), where pinned results have always
+  lived; it fully works in the shell, needs nothing from the Rust host, sends nothing off the device (pins are ids in this
+  device's storage, the counts are the host's existing local ones) and gives the agent nothing new. No new Labs entry.
+- Code: ui/shell/src/frame/palette/pins.ts (`unpinPalette`, `clearPalettePins`, `PIN_KEY`, `isPinKey`, `isRowMenuKey`,
+  `pinMenuLabel`, `pinName`), frame/Palette.tsx (`flipPin`, the row menu, the keys), frame/Overlays.tsx (`PIN_ROWS`),
+  pages/settings/PalettePins.tsx, pages/settings/General.tsx, pages/settings/search.ts.
+- Tests: frame/palette/barRows.test.ts (unpin one or all, the pin key, the menu key, the menu wording, Settings names),
+  frame/palette.flows.ui.test.ts (SRC-15: the pin key pins and unpins and the window never sees it; Shift+F10 menu pins; a
+  right click on a pinned row offers Unpin; unpinnable rows keep the ordinary right click and typing puts the menu away;
+  with the lab off neither key does anything), pages/settings/palettePins.ui.test.ts (pin order and titles, Unpin, Unpin
+  all, the group in General only with the lab on, the ⌘/ sheet rows, no chord clash), pages/settings/search.test.ts.
+- Left: pins and the menu are in the window's bar only, not the floating palette (as before), and only while "The bar knows
+  the pane" is on. The mock's "Hide from recents" entry and its weekly usage chart are not built (the host keeps day counts,
+  and there is no hide list). "Used N times" shows for actions and apps, the ids the host counts. BUILD.md's SRC-15 row still
+  says Partial. Not looked at in a running Mini window.

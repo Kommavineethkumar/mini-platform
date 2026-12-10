@@ -5,7 +5,7 @@
 // WAI-ARIA combobox + listbox (Z1).
 import { effect } from "@preact/signals";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { AppIcon, Banner, BotAvatar, Button, Icon, IconButton, Kbd, Pill, Segmented, Tile, formatShortcut, modKey, modPressed, platformKind, popups, useExit, useFocusScope, textPx, longTip } from "@mini/kit";
+import { AppIcon, Banner, BotAvatar, Button, Icon, IconButton, Kbd, MenuItem, Pill, Popover, Segmented, Tile, formatShortcut, modKey, modPressed, platformKind, popups, useExit, useFocusScope, textPx, longTip } from "@mini/kit";
 import type { ActionInfo } from "@mini/types";
 import { loadUsage, usageInfo } from "../state/usage";
 import { api } from "../api/client";
@@ -41,7 +41,7 @@ import { BUILTIN_PACKS, applyThemePack, installedPacks, isUserPack, packById, th
 import { reelDelay, reelKinds, reelOwner, reelPhase, reelPillText, reelStops, reelWindow, rollReel, type ReelSource, type ReelStop } from "./palette/reel";
 import { ghostLineBox, rowAppPreview, type AppPreview } from "./palette/appPreview";
 import { askPanePreview, endPanePreview, panePreviewAsk, panePreviewShown } from "./palette/panePreview";
-import { PINNED_GROUP_KEY, isPinnable, palettePins, pinnedLead, reloadPalettePins, togglePalettePin, usedLine } from "./palette/pins";
+import { PINNED_GROUP_KEY, PIN_KEY, isPinKey, isPinnable, isRowMenuKey, palettePins, pinMenuLabel, pinnedLead, reloadPalettePins, togglePalettePin, usedLine } from "./palette/pins";
 import { whyHere } from "./palette/barWhy";
 import { SELECTION_GROUP_KEY, SEL_FIND_ID, SEL_OPEN_ID, becomeItems, cleanSelection, digitPick, isRisky, noMatchOrder, nothingMatches, riskSentence, selectionItems, shortSelection, webItem, type BarSelection } from "./palette/barRows";
 import { lassoSelection } from "../state/lasso";
@@ -460,6 +460,14 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
   const [said, setSaid] = useState("");
   /** A row that moved (pinned or unpinned): the selection follows it to its new place. */
   const follow = useRef<string | null>(null);
+  /** A pinnable row's menu (SRC-15): a right click on the row, or the menu key / Shift+F10 on the selected one. */
+  const [rowMenu, setRowMenu] = useState<{ item: PaletteItem; x: number; y: number } | null>(null);
+  /** Pin or unpin a row: it moves under "Pinned" (or back), the selection follows it, and a screen reader hears what happened. */
+  const flipPin = (item: PaletteItem) => {
+    const now = togglePalettePin(item.id);
+    follow.current = item.id;
+    setSaid(now ? `Pinned ${item.title}. It now leads the bar.` : `Unpinned ${item.title}.`);
+  };
 
   // Focus before the first paint so keys typed right after ⌘K / ⇧⌘K are not lost. What had focus first gets it back when
   // the palette closes (Escape, ⌘K again, or a command that opens nothing); a result that opens a view moves focus into
@@ -745,7 +753,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
   useEffect(() => { setValues(pastedForm ? pastedForm.values : initialValues(fields)); setErrors({}); }, [cur?.id, fetched !== null, pastedForm]);
   // A confirm step belongs to its row: moving to another row or typing puts it away.
   useEffect(() => { setConfirm((c) => (c && c.itemId === cur?.id ? c : null)); }, [cur?.id]);
-  useEffect(() => { setConfirm(null); setSaid(""); }, [q]);
+  useEffect(() => { setConfirm(null); setSaid(""); setRowMenu(null); }, [q]);
   // The confirm step takes focus on its Run button, so a second Return (or Space) is the press that runs it.
   useEffect(() => { if (confirm) confirmBox.current?.querySelector<HTMLElement>("button")?.focus(); }, [confirm]);
   // Opened from the toast's Undo (lab on): the undo leads and its confirm step is up, so the next press is the one that
@@ -1147,6 +1155,14 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
     const field = e.currentTarget as HTMLInputElement | null;
     const fieldSel = !!field && field.selectionStart !== field.selectionEnd;
     if (callOn && isCopyCallKey(e, plat, showCalls && cur?.kind === "action", fieldSel)) { e.preventDefault(); if (!locked) copyCall(cur); return; }
+    // SRC-15: ⌘⇧P (Ctrl+Shift+P elsewhere) pins or unpins the selected row; the menu key or Shift+F10 opens its menu.
+    if (pinsOn && isPinnable(cur) && cur && isPinKey(e, modPressed(e))) { e.preventDefault(); e.stopPropagation(); flipPin(cur); return; }
+    if (pinsOn && isPinnable(cur) && cur && isRowMenuKey(e)) {
+      e.preventDefault(); e.stopPropagation();
+      const r = document.getElementById(optionId(cur.id))?.getBoundingClientRect();
+      setRowMenu({ item: cur, x: r ? r.left + 40 : 0, y: r ? r.bottom : 0 });
+      return;
+    }
     // Reel: ⌥↑ / ⌥↓ roll where to look.
     if (reelOn && e.altKey && !e.metaKey && !e.ctrlKey && (e.key === "ArrowUp" || e.key === "ArrowDown")) { e.preventDefault(); roll(e.key === "ArrowUp" ? -1 : 1); return; }
     // ⌘1 to ⌘9 (lab on) pick a row; kept from the window's ⌘1 to ⌘3, which set the number of panes.
@@ -1387,7 +1403,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
           <div class="pal-pin-line">
             {used && <span class="muted">{used}</span>}
             <Button size="sm" icon="pin" label={on ? `Unpin ${cur.title} from the top of the bar` : `Pin ${cur.title} to the top of the bar`}
-              onClick={() => { const now = togglePalettePin(cur.id); follow.current = cur.id; setSaid(now ? `Pinned ${cur.title}. It now leads the bar.` : `Unpinned ${cur.title}.`); }}>
+              title={`${on ? "Unpin" : "Pin"} (${formatShortcut(PIN_KEY)}), or right-click the row`} onClick={() => flipPin(cur)}>
               {on ? "Unpin from the top" : "Pin to the top"}
             </Button>
           </div>
@@ -1510,6 +1526,11 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
                       style={card || themeRow ? { "--reel-delay": reelDelay(flat.indexOf(it)) } : undefined} role="option" aria-selected={selected} aria-setsize={flat.length} aria-posinset={flat.indexOf(it) + 1} tabIndex={-1}
                       aria-describedby={descId}
                       onMouseMove={() => { const i = flat.indexOf(it); if (i !== sel) setSel(i); }}
+                      onContextMenu={pinsOn && isPinnable(it) ? (ev) => {
+                        // The menu gives focus back to the field when it closes, so the keys go on working there.
+                        ev.preventDefault(); setSel(flat.indexOf(it)); input.current?.focus();
+                        setRowMenu({ item: it, x: ev.clientX, y: ev.clientY });
+                      } : undefined}
                       onClick={() => { const i = flat.indexOf(it); setSel(i); if (it.kind === "action") { const fs = schemaToFields((it.data as ActionInfo).input); if (fs.length) { setTimeout(() => firstField.current?.focus(), 0); return; } } run(it); }}>
                       {themeRow
                         ? <span class={`pal-reel-swatch${swatch ? "" : " mini"}`} aria-hidden="true">{(swatch ?? []).map((c, i) => <i key={i} style={{ background: c }} />)}</span>
@@ -1536,6 +1557,15 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
             {!flat.length && <div class="pal-empty" role="status">{q ? `Nothing matches "${q}".` : "Nothing to show yet."}{agent && q ? <div style={{ marginTop: "var(--sp-2)" }}><Button size="sm" onClick={() => { const text = q; close(); if (standalone) dispatchPalettePayload({ kind: "agent", text }); else askAgent(text); }}>Ask the agent instead</Button></div> : null}</div>}
           </div>
           {detail}
+          {rowMenu && (() => {
+            const m = rowMenu;
+            const on = pinIds.includes(m.item.id);
+            return (
+              <Popover x={m.x} y={m.y} width={280} label={`${m.item.title} options`} onClose={() => setRowMenu(null)}>
+                <MenuItem icon="pin" shortcut={formatShortcut(PIN_KEY)} onClick={() => { setRowMenu(null); flipPin(m.item); }}>{pinMenuLabel(m.item.title, on)}</MenuItem>
+              </Popover>
+            );
+          })()}
           </>}
         </div>
         <div class="pal-foot" id="pal-hints" data-incomplete={incomplete ? "" : undefined}>
