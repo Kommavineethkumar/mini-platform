@@ -1636,8 +1636,30 @@ pub async fn invoke_for_intent(state: &S, sender: Actor, req: InvokeRequest) -> 
     invoke_inner(state, sender, req, None, true, None, None).await
 }
 
+/// Answer a keyed call from the receipt of the call that already holds its key (receipts.rs): a `conflict` denial that
+/// names the original invocation, logged like any other denial.
+fn replayed(state: &HostState, actor: &Actor, app: &InstalledApp, def: &ActionDef, answer: (MiniError, String), task: Option<&str>, ctx: Option<&Context>) -> InvokeResponse {
+    let (error, original) = answer;
+    let reason = error.detail.as_ref().map(|d| d["reason"].clone()).unwrap_or(Value::Null);
+    state.log(
+        actor,
+        Some(&app.id),
+        "action.denied",
+        Some(&def.id),
+        format!("Not run again: {}", summarize(app, def, actor)),
+        "denied",
+        json!({ "invocation": original, "replayed": true, "reason": reason }),
+        task,
+        ctx,
+    );
+    InvokeResponse::Denied { error, invocation: original }
+}
+
 async fn invoke_inner(state: &S, actor: Actor, req: InvokeRequest, mode: Option<String>, via_intent: bool, via: Option<&'static str>, caller: Option<&InstalledApp>) -> MiniResult<InvokeResponse> {
     let actor = effective_actor(state, actor, req.task.as_deref(), caller)?;
+    if let Some(key) = req.idempotency_key.as_deref() {
+        crate::receipts::validate_key(key)?;
+    }
     let ctx = match req.context.as_ref() {
         Some(ctx) if !matches!(actor, Actor::User | Actor::System) => {
             known_context(state, ctx)?.ok_or_else(|| MiniError::forbidden("That action's workspace or project is no longer available."))?
@@ -1838,6 +1860,20 @@ async fn invoke_inner(state: &S, actor: Actor, req: InvokeRequest, mode: Option<
         approved_by = Some(format!("rule:{id}"));
         trust_use = approved_by.clone();
     }
+    // Idempotent retries (receipts.rs): a keyed call of an action that changes something is answered from its receipt
+    // and goes no further, so a retry takes no allowance and raises no second approval. A denied call leaves no
+    // receipt and is denied again as usual.
+    let receipt = match req.idempotency_key.as_deref() {
+        Some(key) if def.side_effect != SideEffect::None => {
+            Some((crate::receipts::caller(&actor), key, crate::receipts::Receipt::pending(&def.id, input_hash(&req.input), &ctx, &invocation, now_ms())))
+        }
+        _ => None,
+    };
+    if let (Some((caller, key, new)), false) = (&receipt, matches!(verdict, Verdict::Deny(_))) {
+        if let Some(found) = crate::receipts::find(state, caller, key)? {
+            return Ok(replayed(state, &actor, &app, &def, crate::receipts::replay(state, caller, key, found, new), task, log_ctx));
+        }
+    }
     match verdict {
         Verdict::Allow => {}
         Verdict::Deny(error) => {
@@ -1977,8 +2013,23 @@ async fn invoke_inner(state: &S, actor: Actor, req: InvokeRequest, mode: Option<
         }
     }
 
+    // The receipt is written here and nowhere earlier, so only a call that runs holds its key. Of two calls racing
+    // with one key, one runs and the other is answered from the winner's receipt.
+    let running = match &receipt {
+        Some((caller, key, new)) => match crate::receipts::claim(state, caller, key, new)? {
+            Ok(in_flight) => Some(in_flight),
+            Err(found) => return Ok(replayed(state, &actor, &app, &def, crate::receipts::replay(state, caller, key, found, new), task, log_ctx)),
+        },
+        None => None,
+    };
     let started = now_ms();
     let result = execute(state, &app, &def, req.input.clone(), actor.clone(), ctx.clone(), req.task.clone(), &invocation).await;
+    if let Some((caller, key, pending)) = &receipt {
+        let error_code = result.as_ref().err().and_then(|e| serde_json::to_value(e.code).ok()).and_then(|v| v.as_str().map(String::from));
+        crate::receipts::finish(state, caller, key, pending, if result.is_ok() { "ok" } else { "error" }, error_code.as_deref());
+    }
+    // If this future is dropped while the action runs (the client went away), the receipt stays pending.
+    drop(running);
     let mut detail = json!({
         "invocation": invocation,
         "sideEffect": side_effect_str(def.side_effect),

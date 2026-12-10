@@ -411,6 +411,7 @@ pub async fn execute_remote_command_for(
                 wait_ms: 15_000,
                 stain: None,
                 claim: None,
+                idempotency_key: None,
             };
             let via = if via_paired { Some("remote") } else { None };
             let agent_prompt = is_agent_prompt_action(&req.action);

@@ -408,6 +408,7 @@ async fn actions_invoke(state: &S, app: &InstalledApp, call: CapCall) -> MiniRes
                 // Trust (TRUST-HOST.md Part 2): checked by the dispatcher; a stained call is never covered by a rule or a task yes.
                 stain: call.args.get("stain").filter(|v| !v.is_null()).cloned(),
                 claim: None,
+                idempotency_key: call.args.get("idempotencyKey").and_then(|v| v.as_str()).map(String::from),
             };
             // External agents acting through the app keep their identity; otherwise the calling app.
             let actor = match &call.actor {

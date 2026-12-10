@@ -1671,6 +1671,8 @@ export interface ResumeTool {
   name: string;
   input: unknown;
   readOnly?: boolean;
+  /** The retry key the call is sent with (core/invoke-key.ts). A checkpoint from a build before keys has none. */
+  idempotencyKey?: string;
   state: "intent" | "dispatched";
   dispatchedAt?: number;
   result?: Extract<ContentBlock, { type: "tool_result" }>;
@@ -1857,9 +1859,13 @@ export type StartFreshResult = { ok: true; past: BotPastChatSummary; conversatio
 
 // ---------------------------------------------------------------- Labs: Stain (core/stain.ts)
 
-/** What else goes with an `actions.invoke` (TRUST-HOST.md Part 2): a stained call's `stain`, in the shape the host accepts. */
+/**
+ * What else goes with an `actions.invoke`: a stained call's `stain`, in the shape the host accepts (TRUST-HOST.md Part 2),
+ * and the call's retry key (core/invoke-key.ts), with which the host never runs a side-effecting action twice.
+ */
 export interface InvokeExtra {
   stain?: TrustStain;
+  idempotencyKey?: string;
 }
 
 export interface RunOptions {

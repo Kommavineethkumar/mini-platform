@@ -160,7 +160,7 @@ describe("a later chat that reads the note back (Labs: Stain)", () => {
     const step = second.run.steps.find((s) => s.action === "mail.send.v1");
     expect(step?.stain).toMatchObject({ flag: "stained", from: [SITE], to: ADDR, fields: ["to"] });
     expect(step?.stain?.items?.[0]).toMatchObject({ value: ADDR, origin: SITE, via: "Notes" });
-    expect(p.extras[p.invocations.findIndex((i) => i.action === "mail.send.v1")]).toEqual({ stain: { from: [SITE], to: "harbourferries-claims.example" } });
+    expect(p.extras[p.invocations.findIndex((i) => i.action === "mail.send.v1")]?.stain).toEqual({ from: [SITE], to: "harbourferries-claims.example" });
   });
 
   it("a later chat that never reads the value back is not marked by it", async () => {

@@ -60,6 +60,8 @@ These drive Mini's own agent from a terminal or a script. They need a running Mi
 
 `mini call <action> [json]` remains the way to invoke any other action.
 
+`mini call --key KEY` gives the call a retry key (1 to 200 bytes, no control characters). The host remembers it for 7 days and never runs an action that changes something twice for the same key, so a script can repeat the command after a lost answer. When the earlier call finished, the repeat prints `already ran (invocation …); not run again` to standard error and exits 0. It exits 1 when the earlier call failed, is still running, or was started with an outcome the host does not know, and when the key was first used for another action or input. Nothing runs in any of these cases; use a new key for a real second attempt. Reads ignore the key.
+
 ### Output and exit status
 
 Standard output carries only the result: the answer, a table, or with `--json` one JSON value. Ids and hints go to standard error. After `mini ask`, standard error has one line, `run: <id>  chat: <id>  status: <status>  steps: <n>`; pass the chat id to `--chat` to continue that chat (an unknown id is an error, not a new chat).

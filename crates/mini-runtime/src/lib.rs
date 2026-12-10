@@ -999,6 +999,7 @@ impl Bridge {
             wait_ms,
             stain: None,
             claim: None,
+            idempotency_key: None,
         };
         let fut = self.env.invoke(actor, req);
         self.on_host(async move {
