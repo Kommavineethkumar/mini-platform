@@ -1833,7 +1833,7 @@ describe("Comments on frames", () => {
     const self = teamScope("member");
     mocks.kv = local;
     for (let i = 1; i <= 25; i++) {
-      await local.set("canvas-feedback-draft:" + JSON.stringify([self.key, "usr_me", FEEDBACK_ROOM, `old:${1000 + i}`]), { text: `Private draft ${i}` });
+      await local.set(`canvas-feedback-draft:${JSON.stringify([self.key, "usr_me", FEEDBACK_ROOM, `old:${1000 + i}`])}`, { text: `Private draft ${i}` });
     }
     await mount(self);
     await tick(40);
@@ -1857,7 +1857,7 @@ describe("Comments on frames", () => {
     const local = fakeKv();
     const self = teamScope("member");
     mocks.kv = local;
-    const draftKey = (i: number) => "canvas-feedback-draft:" + JSON.stringify([self.key, "usr_me", FEEDBACK_ROOM, `old:${1000 + i}`]);
+    const draftKey = (i: number) => `canvas-feedback-draft:${JSON.stringify([self.key, "usr_me", FEEDBACK_ROOM, `old:${1000 + i}`])}`;
     for (let i = 1; i <= 25; i++) await local.set(draftKey(i), { text: `Private removed draft ${i}` });
     const notes = await notesOf();
     await mount(self);
