@@ -12,7 +12,7 @@ const apiMocks = vi.hoisted(() => ({
   remove: vi.fn(), restore: vi.fn(), trash: vi.fn(async () => [] as unknown[]), revisions: vi.fn(async () => [] as unknown[]), restoreRevision: vi.fn(),
 }));
 vi.mock("../src/api", () => ({ api: apiMocks, explain: (e: unknown) => String((e as Error)?.message ?? e) }));
-const sdk = vi.hoisted(() => ({ listeners: new Map<string, Set<(e: unknown) => void>>(), stored: { value: undefined as unknown } }));
+const sdk = vi.hoisted(() => ({ listeners: new Map<string, Set<(e: unknown) => void>>(), stored: { value: undefined as unknown }, kept: new Map<string, unknown>() }));
 vi.mock("@mini/sdk", () => ({
   mini: {
     context: { workspace: "local:ws_1" }, settings: {}, view: { params: { noteId: "n_1" }, slot: "pane" },
@@ -23,11 +23,17 @@ vi.mock("@mini/sdk", () => ({
       return () => { set.delete(cb); };
     },
     handle: () => () => {}, sidebar: { on: () => () => {} }, ui: { setTitle: vi.fn(), toast: vi.fn(), openView: vi.fn() },
-    kv: { get: vi.fn(async () => sdk.stored.value), set: vi.fn(async () => {}), delete: vi.fn(async () => {}) },
+    // The note itself is `stored.value`; any other key (Baton's kept list, `held:<id>`) lives in `kept`.
+    kv: {
+      get: vi.fn(async (key: string) => (key.startsWith("note:") ? sdk.stored.value : sdk.kept.get(key))),
+      set: vi.fn(async (key: string, value: unknown) => { if (!key.startsWith("note:")) sdk.kept.set(key, value); }),
+      delete: vi.fn(async (key: string) => { sdk.kept.delete(key); }),
+    },
   },
 }));
 import { App } from "../src/App";
 import { batonLab } from "../src/batonLab";
+import { heldFrom, packHeld, unpackHeld } from "../src/baton";
 
 if (!globalThis.ResizeObserver) globalThis.ResizeObserver = class { observe() {} disconnect() {} unobserve() {} } as unknown as typeof ResizeObserver;
 const host = document.createElement("div");
@@ -58,6 +64,7 @@ describe("Baton in Notes", () => {
     apiMocks.list.mockResolvedValue([PLAN]);
     apiMocks.update.mockClear();
     sdk.stored.value = undefined;
+    sdk.kept.clear();
     batonLab.set(true);
     await act(async () => { render(<App />, host); });
     await tick();
@@ -209,10 +216,128 @@ describe("Baton in Notes", () => {
     toast.mockClear();
     await act(async () => { batonLab.set(false); });
     await tick();
-    expect(toast).toHaveBeenCalledWith("1 Agent edit was set aside, not put in. It is in that note's History.");
+    expect(toast).toHaveBeenCalledWith("1 Agent edit was set aside, not put in. It waits with that note on this device, and is in its History.");
     expect(textarea().value).toBe(PLAN.text);
     expect(host.querySelector("[data-testid=baton-marker]")).toBeNull();
     expect(host.querySelector("[data-testid=baton-review]")).toBeNull();
+  });
+});
+
+describe("Baton: words, a reload and History", () => {
+  beforeEach(async () => {
+    apiMocks.list.mockResolvedValue([PLAN]);
+    apiMocks.update.mockClear();
+    apiMocks.revisions.mockResolvedValue([]);
+    sdk.stored.value = undefined;
+    sdk.kept.clear();
+    batonLab.set(true);
+    await act(async () => { render(<App />, host); });
+    await tick();
+  });
+  afterEach(() => { render(null, host); batonLab.set(false); sdk.listeners.clear(); });
+
+  it("lays the Agent's word into a line the person changed when they changed different words, and takes it on a press", async () => {
+    await type("Plan\nmilk and honey\neggs\ntea");
+    await agentWrites("Plan\nwhole milk\neggs\ntea");
+    await act(async () => { (host.querySelector("[data-testid=baton-marker]") as HTMLButtonElement).click(); });
+    await tick();
+    expect(host.querySelector("[data-testid=baton-clash]")).toBeNull();
+    const item = must(host.querySelector("[data-testid=baton-clean]"), "the edit");
+    expect(item.textContent).toMatch(/Yours/);
+    expect(item.querySelector("ins")?.textContent).toBe("whole milk and honey");
+    expect(item.textContent).toMatch(/changed different words here, so both are kept/);
+    // Nothing is in the note before the press.
+    expect(textarea().value).toBe("Plan\nmilk and honey\neggs\ntea");
+    await act(async () => { button("Take").click(); });
+    await tick();
+    expect(textarea().value).toBe("Plan\nwhole milk and honey\neggs\ntea");
+  });
+
+  it("still shows a clash with both versions when both changed the same word", async () => {
+    await type("Plan\nmilk\nsix eggs\ntea");
+    await agentWrites("Plan\nmilk\nbrown eggs\ntea");
+    await act(async () => { (host.querySelector("[data-testid=baton-marker]") as HTMLButtonElement).click(); });
+    await tick();
+    expect(host.querySelector("[data-testid=baton-clean]")).toBeNull();
+    expect(host.querySelector("[data-testid=baton-clash] ins")?.textContent).toBe("brown eggs");
+  });
+
+  it("keeps the held list beside the note on this device, and removes it once it is taken or dropped", async () => {
+    await agentWrites("Plan\nmilk\nfree-range eggs\ntea\njam");
+    const kept = unpackHeld(sdk.kept.get("held:n_1"));
+    expect(kept?.held.map((h) => h.lines)).toEqual([["free-range eggs"], ["jam"]]);
+    expect(kept?.agentLast).toBe("Plan\nmilk\nfree-range eggs\ntea\njam");
+    await act(async () => { button("Take").click(); });
+    await tick();
+    expect(unpackHeld(sdk.kept.get("held:n_1"))?.held.map((h) => h.lines)).toEqual([["jam"]]);
+    await act(async () => { button("Drop").click(); });
+    await tick();
+    expect(sdk.kept.has("held:n_1")).toBe(false);
+    expect(textarea().value).toBe("Plan\nmilk\nfree-range eggs\ntea");
+  });
+
+  it("brings the held edits back after the pane reloads, and they can still be taken", async () => {
+    await agentWrites("Plan\nmilk\nfree-range eggs\ntea");
+    expect(sdk.kept.has("held:n_1")).toBe(true);
+    // The pane goes away and comes back (a reload): the note was put back to the person's text, unstamped.
+    render(null, host);
+    sdk.listeners.clear();
+    sdk.stored.value = { ...PLAN, updatedAt: 6_000 };
+    await act(async () => { render(<App />, host); });
+    await tick();
+    expect(textarea().value).toBe(PLAN.text);
+    expect(said("baton-marker")).toBe("1 Agent edit waiting");
+    expect(host.querySelector("[data-testid=baton-clean] ins")?.textContent).toBe("free-range eggs");
+    await act(async () => { button("Take").click(); });
+    await tick();
+    expect(textarea().value).toBe("Plan\nmilk\nfree-range eggs\ntea");
+    expect(sdk.kept.has("held:n_1")).toBe(false);
+  });
+
+  it("reads back nothing that is not a held list, and with the lab off reads nothing at all", async () => {
+    render(null, host);
+    sdk.listeners.clear();
+    sdk.kept.set("held:n_1", { v: 1, texts: ["x"], edits: [{ id: "bad id!", b: 0, start: 0, end: 0, lines: [] }], at: 1 });
+    await act(async () => { render(<App />, host); });
+    await tick();
+    expect(host.querySelector("[data-testid=baton-marker]")).toBeNull();
+    render(null, host);
+    sdk.listeners.clear();
+    batonLab.set(false);
+    sdk.kept.set("held:n_1", packHeld(heldFrom(PLAN.text, "Plan\nmilk\nfree-range eggs\ntea", () => "k1"), null));
+    const get = (await import("@mini/sdk")).mini.kv.get as ReturnType<typeof vi.fn>;
+    get.mockClear();
+    await act(async () => { render(<App />, host); });
+    await tick();
+    expect(get).not.toHaveBeenCalledWith("held:n_1", expect.anything());
+    expect(host.querySelector("[data-testid=baton-strip]")).toBeNull();
+  });
+
+  it("names the Agent's held text in the note's History as \"held, from the Agent\"", async () => {
+    const agent = "Plan\nmilk\nfree-range eggs\ntea";
+    await agentWrites(agent);
+    apiMocks.revisions.mockResolvedValue([
+      { id: "r_agent", text: agent, at: 5_000, savedAt: 5_100, title: "Plan", words: 5 },
+      { id: "r_old", text: "Plan\nmilk", at: 1_000, savedAt: 2_000, title: "Plan", words: 2 },
+    ]);
+    await act(async () => { button("History").click(); });
+    await tick();
+    const slider = must(host.querySelector('.mk-rewind [role="slider"]') as HTMLElement | null, "slider");
+    await act(async () => { slider.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowLeft", bubbles: true })); });
+    await tick();
+    expect(host.querySelector(".mk-rewind-sum")?.textContent).toMatch(/held, from the Agent$/);
+    await act(async () => { slider.dispatchEvent(new KeyboardEvent("keydown", { key: "Home", bubbles: true })); });
+    await tick();
+    expect(host.querySelector(".mk-rewind-sum")?.textContent).not.toMatch(/held, from the Agent/);
+    // Once it is dropped (from the note as it is now) it is no longer held, and History stops saying so.
+    await act(async () => { slider.dispatchEvent(new KeyboardEvent("keydown", { key: "End", bubbles: true })); });
+    await tick();
+    await act(async () => { button("Drop").click(); });
+    await tick();
+    await act(async () => { slider.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowLeft", bubbles: true })); });
+    await tick();
+    expect(host.querySelector(".mk-rewind-sum")?.textContent).toMatch(/^5 words/);
+    expect(host.querySelector(".mk-rewind-sum")?.textContent).not.toMatch(/held, from the Agent/);
   });
 });
 

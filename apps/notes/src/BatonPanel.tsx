@@ -54,7 +54,17 @@ export function BatonReview({ items, canUndo, onTake, onDrop, onUseTheirs, onTak
         {items.map((item) => (
           <li key={item.id} class={`baton-item ${item.kind}`} data-testid={`baton-${item.kind}`}>
             <span class="baton-where">{item.kind === "clash" ? `Clash at line ${item.at + 1}` : `Line ${item.at + 1}`}</span>
-            {item.kind === "clean" ? (
+            {item.kind === "clean" && item.words ? (
+              <>
+                <Lines lines={item.remove} label="Yours" kind="mine" />
+                <Lines lines={item.insert} label="Together" kind="theirs" />
+                <p class="baton-note">You and the Agent changed different words here, so both are kept.</p>
+                <div class="baton-acts">
+                  <button type="button" class="btn sm" onClick={() => onTake(item)}>Take</button>
+                  <button type="button" class="btn sm ghost" onClick={() => onDrop(item.id)}>Drop</button>
+                </div>
+              </>
+            ) : item.kind === "clean" ? (
               <>
                 {item.remove.length > 0 && <Lines lines={item.remove} label="Was" kind="was" />}
                 {item.insert.length > 0 && <Lines lines={item.insert} label="The Agent's" kind="theirs" />}
