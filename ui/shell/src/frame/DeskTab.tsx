@@ -6,6 +6,9 @@
 // Tab and Esc are taken only while a ghost shows, only without modifiers, and never while the command bar or a dialog is open or a
 // text field has the keyboard. Keys pressed inside an app's pane stay with the app (the shell never sees them), so then the ghost
 // says to use its buttons, which the command bar also lists.
+//
+// Right after a move, the Done line offers Undo only when every step of it has a reverse the shell knows (state/deskTabUndo.ts);
+// ⌘Z (Ctrl+Z elsewhere) does the same while it shows, under the same key rules. Otherwise it says the move can't be undone.
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Button, isApplePlatform } from "@mini/kit";
 import { stepWords } from "../state/deskTab";

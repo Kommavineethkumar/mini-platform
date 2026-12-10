@@ -1689,7 +1689,9 @@ the open note; the person's first keystroke takes the pen back.
   same fields and pages in the same Browser pane, the second time within 5 minutes and both within 15. A value is carried on only
   the way the person carried it, by local rules and no model: the same again; a number by the same step; a day (YYYY-MM-DD) by the
   same number of days; the one number inside a text or an address (`Row 9`, `Row 10`; `/issues/41`, `/issues/42`; `?page=2`),
-  leading zeros kept; or the next row of a list the shell already shows (an app's sidebar rows, by address or title, never a
+  leading zeros kept; a letter (a, b, c / A, B, C, same case, same step, never past z) or a weekday (Mon, Tue / Monday, Tuesday,
+  written the same way, round the week), alone or as the one word that changed in a text (`Part A`, `Part B`; `Standup Mon`,
+  `Standup Tue`); or the next row of a list the shell already shows (an app's sidebar rows, by address or title, never a
   private or redacted row), and nothing past its end. Anything else, or a move where nothing moved on, is not offered.
 - Where it learns from: the shell's own record, not a recorder of its own. Recipes by doing's hook for actions run from the
   command bar (`noteRecdoAction`) now hands every action to taps (`tapActionsSeen`), and its desk watcher (which pages opened in
@@ -1711,9 +1713,9 @@ the open note; the person's first keystroke takes the pen back.
   pages (macOS), never while something that needs pictures holds, so a page is never frozen into a picture for as long as a ghost
   shows.
 - Missing: copy and paste between panes (the shell sees only that a crossing happened, never what, so "copy a row's value, paste
-  it into the next line" works only when both halves are app actions run from the command bar); actions done inside an app's own
-  screen (the same gap as Recipes by doing); top-bar action buttons as steps; letters and weekdays as sequences; Undo of a
-  finished move; on Windows and Linux a ghost over a native page sits under the page (use the command bar). Seen in a
+  it into the next line" works only when both halves are app actions run from the command bar or the top bar); actions done
+  inside an app's own screen (the same gap as Recipes by doing); on Windows and Linux a ghost over a native page sits under the
+  page (use the command bar). Top-bar steps, letters and weekdays, and Undo came in the follow-up below. Seen in a
   running Mini (`tools/e2e/labs-round15-b.e2e.mjs`, headless Chrome): off leaves no ghost and no command bar rows; the ghost
   after the same save twice; Tab staying with an app frame and with the ghost's own buttons; one Tab, one move, a held Tab no
   more; Esc ignoring; a reload forgetting the log; off taking a standing ghost away. Not live: a move that waits for approval,
@@ -1724,6 +1726,35 @@ the open note; the person's first keystroke takes the pen back.
   registered in commands.ts); `tapActionsSeen` and `createDeskWatch` in state/recdoStore.ts; Labs entry in state/labs.ts, signal
   in state/labSignals.ts, search words in pages/settings/search.ts. Tests: state/deskTab.test.ts, frame/deskTab.ui.test.ts,
   state/labs.ui.test.ts, frame/popups.audit.test.ts (the ghost registered), and the Recipes by doing tests unchanged.
+
+### Tab for the desk, the follow-up: top-bar steps, letters and weekdays, Undo
+- Same switch (`labs.desktab`), still off by default; nothing new is stored, sent or widened.
+- Top-bar action buttons are steps. A press of the focused app's strip (`pressTopbarAction`, state/topbarActions.ts) is handed,
+  with its input and result, to the same taps the command bar feeds (`noteTopbarAction` in state/recdoStore.ts, only while the
+  lab is on), named as the app's own action, so a move can mix a command-bar run and a top-bar press, and Tab repeats it through
+  the ordinary action path. A press that went through the strip's confirm step (a declared `confirm`, or a destructive or external
+  action) is never repeated without that step: it breaks the move. A recipe recording keeps to the command bar, as before.
+- Letters and weekdays are sequences (`nextWord` in state/deskTab.ts; see "What a move is" above).
+- Undo of a finished move (state/deskTabUndo.ts, pure; `undoDeskTab` in state/deskTabStore.ts). Right after Tab finishes, the Done
+  line offers Undo (a button, ⌘Z or Ctrl+Z while the line shows, and "Undo the repeated move" in the command bar) only when every
+  step of the move has a reverse the shell knows: a page Tab opened in a tab of its own is closed again (the Browser's own Close
+  tab, `sidebar.close`, on the one new tab at that page, or the one new tab of that pane; never a tab that was already open, nor
+  one since made private, pinned or handed to an agent), and an action whose answer carries the app's own `undo` (CONTRACT "Undo
+  from the bar", checked by the bar's `undoOf`) runs that undo, but only when the app lists it and it passes the same `refusal`
+  as every step Tab runs. So an undo that deletes, sends or approves is never run by Tab: Notes' undo of a new note (Move to
+  Trash) is refused, and that move says it can't be undone. Otherwise the Done line says "It can't be undone: …" and offers
+  nothing. Reverses run last step first, each checked again just before it runs; an action's goes through the host's ordinary
+  path, so approvals apply. The line with Undo stands for 8 s (`UNDO_MS`) instead of 2.5 s, and goes as soon as the person runs
+  another action; ⌘Z is taken only while it shows, never from a text field, a pane, the command bar or a dialog. After an Undo
+  the log starts afresh, so the move just taken back is not offered again.
+- Passing paper as steps: not built, by the brief's own condition. Passing paper (`labs.paper`) passes whole panes to a Room, a
+  window or a person and logs that in What crossed; it never moves text between panes or tells the shell what text crossed, so
+  there is no give or copy between panes for Tab to hear. Nothing reads the system clipboard.
+- Not seen in a running Mini yet (unit and UI tests only): the top-bar press, Undo by ⌘Z, and the close of a real Browser tab.
+- Code: state/deskTab.ts (`nextWord`), state/deskTabUndo.ts, state/deskTabStore.ts (`deskTabUndo`, `undoDeskTab`, `closeTab`
+  dep), state/recdoStore.ts (`noteTopbarAction`, `ActionHow`), state/topbarActions.ts, frame/DeskTab.tsx (`deskTabUndoKey`, the
+  Done line's Undo), frame/deskTabCommands.ts (`desktab.undo`). Tests: state/deskTab.test.ts, state/deskTabUndo.test.ts,
+  frame/deskTabUndo.ui.test.ts, and the earlier ones unchanged.
 
 ## Standing in the Commons, the flat fallback (`frontier.html#standing-room`; the hub's "Bets worth placing": prove it flat first)
 - Switch: Settings › Labs › Standing in the Commons (`labs.commons`, signal `labCommons`), off by default. Shell only: no Rust,

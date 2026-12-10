@@ -231,7 +231,7 @@ describe("Undo of a finished move", () => {
     await moveOnce();
     expect(deskTabUndo.value).toEqual({ ok: false, why: "Notes no longer lists the action that takes back “Add a line”" });
     resetDeskTabForTests();
-    setDeskTabDeps({ invoke: async (r) => ({ status: "ok", output: { undo: { action: "notes.revisions.restore.v1", input: { password: "hunter2" } } }, invocation: "i" }) as InvokeResponse, now: () => clock, announce: () => {}, toast: () => 1 });
+    setDeskTabDeps({ invoke: async () => ({ status: "ok", output: { undo: { action: "notes.revisions.restore.v1", input: { password: "hunter2" } } }, invocation: "i" }) as InvokeResponse, now: () => clock, announce: () => {}, toast: () => 1 });
     wireDeskTab();
     await moveOnce();
     expect(deskTabUndo.value?.ok).toBe(false);
