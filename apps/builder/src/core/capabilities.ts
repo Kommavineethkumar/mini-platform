@@ -101,6 +101,8 @@ const USES: Record<string, RegExp> = {
   "host.metrics": /["']host\.metrics["']/,
   "system.read": /["']system\.read["']/,
   "collab.messages": /["']collab\.messages["']|\bmini\.messages\b/,
+  "channels.read": /["']channels\.read["']|\bmini\.channels\.list\b/,
+  "channels.send": /["']channels\.send["']|\bmini\.channels\.send\b/,
 };
 
 /** The capabilities the code reaches for (a plain reading of `ctx.cap("…")`, `mini.cap("…")` and the `mini.*` helpers). */
