@@ -6,7 +6,7 @@
 // script that returns a few meta tags); nothing is fetched and nothing is installed or run. What was read lives in memory for that
 // tab while it shows that listing, and goes when the tab moves on, closes, or the switch goes off.
 import { computed, effect, signal } from "@preact/signals";
-import { listingOf, LISTING_READ_SCRIPT, matchListing, readListing, sameListing, type Listing, type ListingLink, type Match } from "./core/extHole";
+import { listingOf, LISTING_READ_SCRIPT, matchListing, readListing, sameListing, stillLoading, type Listing, type ListingLink, type Match } from "./core/extHole";
 import type { Tab } from "./core/types";
 import { settings, tabs } from "./state";
 
@@ -54,7 +54,11 @@ const put = (tabId: string, h: HoleRead | null) => {
 /**
  * Read the listing in this tab's page, once per listing. `run` runs a script in the tab's page (pages.ts `evalIn`). A page that
  * will not run it, or answers for another address, leaves only the name from the title or the address; that is said plainly.
+ * A page that answers while it is still arriving is asked again a few times (only while the panel waits), so a half-loaded
+ * listing is never kept as the reading.
  */
+export const READ_TRIES = 8;
+export const READ_WAIT_MS = 250;
 export async function readHole(tab: HoleTab, run: (script: string) => Promise<unknown>): Promise<HoleRead | undefined> {
   const link = holeLink(tab);
   if (!link) return undefined;
@@ -62,12 +66,19 @@ export async function readHole(tab: HoleTab, run: (script: string) => Promise<un
   if (had) return had;
   const mine = ++seq;
   put(tab.id, { link, state: "reading", seq: mine });
+  // The tab moved on, the switch went off, or a newer read started: this answer is dropped.
+  const stale = () => { const now = holes.peek()[tab.id]; return !now || now.seq !== mine || !extHoleOn.peek(); };
   let raw: unknown = null;
-  try { raw = await run(LISTING_READ_SCRIPT); } catch { raw = null; }
-  const now = holes.peek()[tab.id];
-  // The tab moved on, the switch went off, or a newer read started: drop this answer.
-  if (!now || now.seq !== mine || !extHoleOn.peek()) return undefined;
-  const listing = readListing(raw, link, tab.title);
+  for (let i = 0; i < READ_TRIES; i++) {
+    try { raw = await run(LISTING_READ_SCRIPT); } catch { raw = null; }
+    if (stale()) return undefined;
+    if (!stillLoading(raw) || i === READ_TRIES - 1) break;
+    await new Promise((r) => setTimeout(r, READ_WAIT_MS));
+    if (stale()) return undefined;
+  }
+  // The title the tab has now: the one it had when the piece was pressed may be the page before.
+  const title = tabs.peek().tabs.find((t) => t.id === tab.id)?.title ?? tab.title;
+  const listing = readListing(raw, link, title);
   const done: HoleRead = { link, state: "ready", listing, match: matchListing(listing), seq: mine };
   put(tab.id, done);
   return done;

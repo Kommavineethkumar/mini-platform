@@ -7,7 +7,7 @@ const settings = signal({ labsExtHole: true });
 const tabs = signal<{ tabs: { id: string; url: string; title: string; agent: boolean; control?: "agent" | "person" }[] }>({ tabs: [] });
 vi.mock("./state", () => ({ settings, tabs }));
 
-const { emptyHole, extHoleOn, fillHole, holeFor, holeLink, holes, pruneHoles, readHole, resetExtHoleForTests, startExtHole } = await import("./extHole");
+const { emptyHole, extHoleOn, fillHole, holeFor, holeLink, holes, pruneHoles, readHole, READ_TRIES, READ_WAIT_MS, resetExtHoleForTests, startExtHole } = await import("./extHole");
 const { LISTING_READ_SCRIPT } = await import("./core/extHole");
 
 const URL_A = "https://chromewebstore.google.com/detail/ublock-origin/cjpalhdlnbpafiamejdnhcphjbkeiagm";
@@ -62,6 +62,52 @@ describe("reading the listing", () => {
   it("a page that will not run the script leaves the name from the title, said plainly", async () => {
     const h = await readHole(tab, async () => { throw new Error("cross-origin"); });
     expect(h?.listing).toMatchObject({ name: "uBlock Origin", fromPage: false, description: "" });
+  });
+
+  it("asks a page that is still arriving again, and never keeps the page before's name for it", async () => {
+    vi.useFakeTimers();
+    try {
+      // The tab's title is still the listing it came from; the new page has answered before its head arrived.
+      tab = { ...tab, title: "Dark Reader – Get this Extension for Firefox" };
+      tabs.value = { tabs: [tab] };
+      const run = vi.fn()
+        .mockResolvedValueOnce({ url: URL_A, title: "", ogTitle: "", ogDescription: "", categories: [], loading: true })
+        .mockResolvedValue(page());
+      const p = readHole(tab, run);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(holeFor(tab)?.state).toBe("reading");
+      await vi.advanceTimersByTimeAsync(READ_WAIT_MS);
+      expect((await p)?.listing).toMatchObject({ name: "uBlock Origin", fromPage: true });
+      expect(run).toHaveBeenCalledTimes(2);
+    } finally { vi.useRealTimers(); }
+  });
+
+  it("gives up on a page that never finishes arriving: named from the address, and said to be unread", async () => {
+    vi.useFakeTimers();
+    try {
+      tab = { ...tab, title: "Dark Reader – Get this Extension for Firefox" };
+      tabs.value = { tabs: [tab] };
+      const run = vi.fn(async () => ({ url: URL_A, title: "", ogTitle: "", ogDescription: "", categories: [], loading: true }));
+      const p = readHole(tab, run);
+      await vi.advanceTimersByTimeAsync(READ_TRIES * READ_WAIT_MS);
+      expect((await p)?.listing).toMatchObject({ name: "Ublock Origin", fromPage: false, description: "" });
+      expect(run).toHaveBeenCalledTimes(READ_TRIES);
+      expect(vi.getTimerCount()).toBe(0);
+    } finally { vi.useRealTimers(); }
+  });
+
+  it("stops asking once the switch goes off while it waits", async () => {
+    vi.useFakeTimers();
+    try {
+      const run = vi.fn(async () => ({ url: URL_A, loading: true }));
+      const p = readHole(tab, run);
+      await vi.advanceTimersByTimeAsync(0);
+      settings.value = { labsExtHole: false };
+      await vi.advanceTimersByTimeAsync(READ_TRIES * READ_WAIT_MS);
+      expect(await p).toBeUndefined();
+      expect(run).toHaveBeenCalledTimes(1);
+      expect(vi.getTimerCount()).toBe(0);
+    } finally { vi.useRealTimers(); }
   });
 
   it("drops an answer that comes after the tab moved on or the switch went off", async () => {

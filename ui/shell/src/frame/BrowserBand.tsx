@@ -353,7 +353,7 @@ function ItemButton({ view, it }: { view: BandView; it: ToolbarItem }) {
   const tip = it.shortcut ? `${it.title} (${formatShortcut(it.shortcut)})` : it.title;
   return (
     <span class="bb-it">
-      <button type="button" class={`ib bb-btn${it.text ? " chip" : ""}${it.active ? " on" : ""}`} aria-label={it.title} aria-pressed={it.active ? "true" : undefined} title={tip} disabled={it.disabled} data-item={it.id}
+      <button type="button" class={`ib bb-btn${it.text ? " chip" : ""}${it.active ? " on" : ""}${it.hollow ? " hollow" : ""}`} aria-label={it.title} aria-pressed={it.active ? "true" : undefined} title={tip} disabled={it.disabled} data-item={it.id}
         onClick={(e) => press(view, it.id, e.currentTarget as Element)}>
         <Icon name={it.icon} size={it.text ? 12 : 15} />
         {it.text && <span class="num">{it.text}</span>}

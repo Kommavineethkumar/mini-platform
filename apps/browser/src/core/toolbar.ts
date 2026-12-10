@@ -83,7 +83,7 @@ export function toolbarItems(i: ToolbarInput): ToolbarItem[] {
     { id: "zoom", name: "Zoom", title: `Zoom ${pct} percent. Reset zoom`, icon: "search", default: "band", text: `${pct}%`, live: i.web && i.zoom !== 1 },
     downloads,
     { id: "engine", name: "Engine options", title: "Engine options", icon: "cpu", default: "menu", text: i.engineName.slice(0, 16) },
-    ...(i.extHole ? [{ id: EXT_HOLE_ITEM, name: "Extension hole", title: i.extHole.label.slice(0, 120), icon: "puzzle", default: "band", text: (i.extHole.filled ?? "Extension").slice(0, 16) } as ToolbarItem] : []),
+    ...(i.extHole ? [{ id: EXT_HOLE_ITEM, name: "Extension hole", title: i.extHole.label.slice(0, 120), icon: "puzzle", default: "band", text: (i.extHole.filled ?? "Extension").slice(0, 16), ...(i.extHole.filled ? {} : { hollow: true }) } as ToolbarItem] : []),
   ];
   return list.map((x) => (x.live === false ? x : lean(x)));
 }
