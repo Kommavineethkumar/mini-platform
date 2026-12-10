@@ -338,6 +338,26 @@ it("does not close voting after closing the workshop during the review read", as
   expect(b.button("Remove your vote for: An idea teammates can vote on")).not.toBeNull();
 });
 
+it("does not queue opening the vote while Canvas is offline", async () => {
+  const net = relay();
+  const { a, b } = await startWorkshop(net);
+  await b.addIdea("Keep the draft private until voting opens");
+  const open = must(a.button("Open review and vote"), "open review");
+  const update = vi.spyOn(a.room, "update");
+  const workshop = net.room(WORKSHOP_ROOM);
+  await act(() => { workshop.status("offline"); open.click(); });
+  expect(update).not.toHaveBeenCalled();
+  expect(a.button("Open review and vote")?.disabled).toBe(true);
+  expect(a.text()).toContain("Reconnect to open voting.");
+  await act(() => workshop.status("live"));
+  await tick();
+  expect(sessionIn(net)?.stage).toBe("collect");
+  expect(b.ideas()).toEqual([]);
+  await a.click("Open review and vote");
+  await vi.waitFor(() => expect(b.ideas()).toEqual(["Keep the draft private until voting opens"]));
+  expect(update).toHaveBeenCalledTimes(1);
+});
+
 it("recovers only the author's private drafts after the facilitator starts another workshop", async () => {
   const net = relay();
   const { a, b, board } = await startWorkshop(net);
