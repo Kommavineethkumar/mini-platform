@@ -73,6 +73,10 @@ const key = async (el: Element | Document, k: string, o: KeyboardEventInit = {})
 const click = async (el: Element | null | undefined) => { expect(el).toBeTruthy(); await act(async () => { (el as HTMLElement).click(); await Promise.resolve(); }); };
 const btn = (text: string, within: ParentNode = document) => [...within.querySelectorAll("button")].find((b) => b.textContent?.trim() === text);
 const byLabel = <T extends Element = HTMLElement>(label: string, within: ParentNode = document) => within.querySelector<T>(`[aria-label="${label}"]`);
+const must = <T,>(v: T | undefined | null, what = "value"): T => {
+  if (v == null) throw new Error(`missing ${what}`);
+  return v;
+};
 const need = <T,>(value: T | null | undefined, what: string): T => {
   if (value == null) throw new Error(`missing ${what}`);
   return value;
@@ -753,11 +757,11 @@ it("stops reading pages for a search jump when full output closes", async () => 
     .mockResolvedValueOnce(output).mockResolvedValueOnce(output).mockReturnValueOnce(pending);
   const store = { get: <T,>() => read() as Promise<T>, set: vi.fn(async () => {}) };
   const show = (ref: string) => act(() => render(<OutputViewer store={store} outputRef={ref} title="Pending jump" onClose={() => {}} />, root));
-  const sheet = () => byLabel("Full output of Pending jump")!;
+  const sheet = () => must(byLabel("Full output of Pending jump"), "the full output sheet");
   try {
     await show("out:fixture:old");
     await vi.waitFor(() => expect(sheet().querySelector(".out-text")?.textContent).toBe(output.slice(0, 20_000)));
-    await type(byLabel<HTMLInputElement>("Search the full output", sheet())!, "target");
+    await type(must(byLabel<HTMLInputElement>("Search the full output", sheet()), "the output search field"), "target");
     await vi.waitFor(() => expect(sheet().querySelector(".out-match")?.textContent).toContain("target on the next page"));
     await click(sheet().querySelector(".out-match"));
     await vi.waitFor(() => expect(read).toHaveBeenCalledTimes(3));
@@ -782,12 +786,12 @@ it("keeps the latest match selected when an older jump finishes late", async () 
   const read = vi.fn(async () => output).mockResolvedValueOnce(output).mockResolvedValueOnce(output).mockReturnValueOnce(pending);
   const store = { get: <T,>() => read() as Promise<T>, set: vi.fn(async () => {}) };
   await act(() => render(<OutputViewer store={store} outputRef="out:fixture:matches" title="Two matches" onClose={() => {}} />, root));
-  const sheet = () => byLabel("Full output of Two matches")!;
+  const sheet = () => must(byLabel("Full output of Two matches"), "the full output sheet");
   const matches = () => [...sheet().querySelectorAll(".out-match")];
   const focus = () => sheet().querySelector(".out-focus")?.textContent;
   try {
     await vi.waitFor(() => expect(sheet().querySelector(".out-text")?.textContent).toBe(output.slice(0, 20_000)));
-    await type(byLabel<HTMLInputElement>("Search the full output", sheet())!, "target");
+    await type(must(byLabel<HTMLInputElement>("Search the full output", sheet()), "the output search field"), "target");
     await vi.waitFor(() => expect(matches()).toHaveLength(2));
     await click(matches()[1]);
     await vi.waitFor(() => expect(read).toHaveBeenCalledTimes(3));

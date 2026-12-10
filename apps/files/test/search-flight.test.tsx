@@ -129,8 +129,8 @@ it("retries a failed Files search without changing the query", async () => {
   await act(async () => { pending[0]?.fail(new Error("Fixture scan failed")); await vi.advanceTimersByTimeAsync(0); });
   expect(host.textContent).toContain("Fixture scan failed");
   const retry = [...host.querySelectorAll("button")].find(b => b.textContent?.trim() === "Retry search");
-  expect(retry).toBeTruthy();
-  await act(() => { retry!.click(); retry!.click(); });
+  if (!retry) throw new Error("expected the Retry search button");
+  await act(() => { retry.click(); retry.click(); });
   expect(input().value).toBe("draft");
   expect(host.textContent).toContain("Searching files");
   expect(host.textContent).not.toContain("Fixture scan failed");
