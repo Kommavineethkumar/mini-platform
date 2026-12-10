@@ -3026,7 +3026,7 @@ Same switch (`labs.baton`), still off by default; the Agent may do nothing new, 
 - Left: AK21 itself; an Add-ons order and pause reasons in the settings section (app-kinds.md § 5.1) wait for plugin pausing
   (§ 4.2); a pop-out window counts its own frames, and the Library in the main window does not see them.
 
-## Flows ENG-07 and ENG-08: Engine per site in Settings, and the old-engine warning (`browse.html#flow=ENG-07`, `#flow=ENG-08`; on by default, no Labs entry)
+## Flows ENG-07 and ENG-08: Engine per site in Settings, and the old-engine warning (`browse.html#flow=ENG-07`, `#flow=ENG-08`; ENG-08 on by default, ENG-07 list behind labs.enginesites, off)
 
 - What was there on main: ENG-07's rule store, menu items ("Always open {host} in …", "Stop opening {host} in …") and lookup
   order (tab choice → site rule → default) in the Browser (apps/browser/src/engines/model.ts, registry.ts; the rules live in
@@ -3052,6 +3052,10 @@ Same switch (`labs.baton`), still off by default; the Agent may do nothing new, 
   number, and without the host's words nothing shows.
 - On by default: it uses only routes the host already has, sends nothing off the device (the rules and the engine list are read
   from the local host), and gives the agent nothing: the list is person-only Settings UI, no action or capability was added.
+- Lab: the ENG-07 list sits behind Labs › "Engine per site, in Settings" (`labs.enginesites`, off). To share one store with the
+  Browser's site menu, Settings takes a Browser token and reads and edits the Browser's own storage as the Browser. The data stays
+  on the device, but the shell acting inside an app's private storage is a new pattern, so it waits for a look before it ships on.
+  With the lab off nothing is read. The ENG-08 warning is on for everyone.
 - Code: ui/shell/src/pages/settings/engineSites.ts (`readSiteRules`, `siteRuleRows`, `browserRulesIo`, `removeSiteRule`),
   engineLogic.ts (`stalenessOf`, `stalePill`, `staleAdvice`), engine.tsx (`SiteRulesGroup`, the row banner and chip, the default
   card, the dialog note), api/client.ts (the stale fields on `EngineInfo`, `capAs`), search.ts; apps/browser/src/engines/registry.ts

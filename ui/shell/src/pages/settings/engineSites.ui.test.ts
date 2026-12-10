@@ -7,6 +7,7 @@ import type { EngineInfo } from "../../api/client";
 import { api } from "../../api/client";
 import { Engine, SwitchDialog } from "./engine";
 import type { SiteRulesIo } from "./engineSites";
+import { labEngineSites } from "../../state/labSignals";
 
 const MB = 1024 * 1024;
 const system = (o: Partial<EngineInfo> = {}): EngineInfo => ({ id: "system", family: "webkit", label: "System", builtIn: true, installed: true, downloaded: true, available: true, features: { devtools: true }, ...o });
@@ -18,10 +19,11 @@ let root: HTMLDivElement;
 beforeEach(() => {
   root = document.createElement("div");
   document.body.appendChild(root);
+  labEngineSites.value = true;
   vi.stubGlobal("WebSocket", class { close() {} });
   vi.stubGlobal("navigator", { ...navigator, userAgent: "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)" });
 });
-afterEach(() => { render(null, root); root.remove(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
+afterEach(() => { labEngineSites.value = false; render(null, root); root.remove(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
 // Settings loads the engines first, then the site rules: let both rounds of effects run.
 const settle = async () => { for (let i = 0; i < 3; i++) await act(async () => { await new Promise((r) => setTimeout(r, 20)); }); };
@@ -56,6 +58,17 @@ function store(start: Record<string, string> | undefined) {
 const page = (o: Record<string, unknown> = {}) => ({ toast: vi.fn(), navigate: vi.fn(), openApp: vi.fn(), params: {}, ...o });
 
 describe("Engine per site (ENG-07)", () => {
+  it("shows no site list, and reads nothing from the Browser, while the lab is off", async () => {
+    labEngineSites.value = false;
+    mockApi([system(), chromium()]);
+    const io = store({ "meet.example": "system" });
+    const read = vi.spyOn(io, "get");
+    await act(() => { render(h(Engine, page({ siteRulesIo: io })), root); });
+    await settle();
+    expect(root.querySelector('[data-testid="engine-sites"]')).toBeNull();
+    expect(read).not.toHaveBeenCalled();
+  });
+
   it("lists every site rule with its engine, and removes one in the Browser's store", async () => {
     mockApi([system(), chromium()]);
     const io = store({ "meet.example": "system", "harbourline.example": "dev.mini.engine.chromium" });

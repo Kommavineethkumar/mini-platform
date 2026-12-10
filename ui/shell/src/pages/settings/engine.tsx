@@ -6,6 +6,7 @@ import { bytes } from "../common/format";
 import { useAction, useLoad } from "../common/hooks";
 import type { PageProps } from "../common/shell";
 import { ConfirmDialog, ErrorState, Loading } from "../common/ui";
+import { labEngineSites } from "../../state/labSignals";
 import { useCoreSettings } from "./core";
 import { engineBus, switchWatcher } from "./engineLive";
 import {
@@ -139,7 +140,7 @@ export function Engine(props: PageProps & { siteRulesIo?: SiteRulesIo }) {
               </div>
             </SettingGroup>
 
-            <SiteRulesGroup io={rulesIo} engines={engines} toast={props.toast} />
+            {labEngineSites.value && <SiteRulesGroup io={rulesIo} engines={engines} toast={props.toast} />}
 
             <SettingGroup id="engine-ask-group">
               <Setting id="engine-ask" title="Ask before opening a tab in another engine"
