@@ -1,0 +1,113 @@
+// The surfaces of one conversation. A message either applies whole or changes nothing: the next state is
+// built aside, validated, and only then swapped in, so a reader never sees half of an update.
+import { basicCatalog, type Catalog } from "./catalog";
+import { isObject, setAt } from "./pointer";
+import type { ComponentDef, Json, JsonObject } from "./types";
+import { addComponents, validateSurface } from "./validate";
+
+/** One surface as it stands. Every change makes a new object; nothing in it is mutated afterwards. */
+export interface SurfaceState {
+  readonly surfaceId: string;
+  readonly catalogId: string;
+  /** Empty until the first components arrive; a surface without "root" draws nothing. */
+  readonly components: ReadonlyMap<string, ComponentDef>;
+  readonly dataModel: JsonObject;
+}
+
+export type ApplyResult = { ok: true; surfaceId: string } | { ok: false; errors: string[] };
+
+export interface SurfaceStore {
+  /** Apply one A2UI agent-to-renderer message (parsed JSON of any shape). On failure nothing has changed. */
+  apply(message: unknown): ApplyResult;
+  get(surfaceId: string): SurfaceState | undefined;
+  ids(): string[];
+  /** A local write from an input, at an RFC 6901 pointer. False when the surface or the path does not exist. */
+  setData(surfaceId: string, path: string, value: Json): boolean;
+  /** Called after every change; returns the unsubscribe function. */
+  subscribe(listener: () => void): () => void;
+}
+
+const KINDS = ["createSurface", "updateComponents", "updateDataModel", "deleteSurface"];
+const fail = (...errors: string[]): ApplyResult => ({ ok: false, errors });
+
+export function createSurfaceStore(catalog: Catalog = basicCatalog): SurfaceStore {
+  const surfaces = new Map<string, SurfaceState>();
+  const listeners = new Set<() => void>();
+  const changed = () => {
+    for (const l of [...listeners]) l();
+  };
+
+  /** The state `kind` leads to (null: the surface goes away), or the sentences saying why it cannot. */
+  function next(kind: string, body: JsonObject, surfaceId: string): SurfaceState | null | string[] {
+    const now = surfaces.get(surfaceId);
+    if (kind === "createSurface") {
+      if (now) return [`Surface "${surfaceId}" already exists. Send updateComponents, or deleteSurface first.`];
+      if (body.catalogId !== undefined && body.catalogId !== catalog.id) return [`This renderer has one catalog. Use "catalogId":"${catalog.id}".`];
+      if (body.dataModel !== undefined && !isObject(body.dataModel)) return ['"dataModel" must be an object.'];
+      const components = new Map<string, ComponentDef>();
+      const errors = body.components === undefined ? [] : addComponents(components, body.components);
+      const state = { surfaceId, catalogId: catalog.id, components, dataModel: body.dataModel ?? {} };
+      return errors.length ? errors : check(state);
+    }
+    if (!now) return [`Surface "${surfaceId}" does not exist. Send createSurface first.`];
+    if (kind === "deleteSurface") return null;
+    if (kind === "updateComponents") {
+      const components = new Map(now.components);
+      const errors = addComponents(components, body.components);
+      return errors.length ? errors : check({ ...now, components });
+    }
+    if (body.value === undefined) return ['updateDataModel needs a "value". null deletes what is at the path.'];
+    if (body.path !== undefined && typeof body.path !== "string") return ['"path" must be a JSON Pointer such as "/items/0".'];
+    const written = setAt(now.dataModel, body.path ?? "", body.value);
+    if (written === undefined) return [`Nothing can be written at "path":${JSON.stringify(body.path)}. Use a JSON Pointer such as "/items/0" that runs through objects and lists.`];
+    // null for the whole model empties it, as null anywhere else deletes.
+    const dataModel = written ?? {};
+    return isObject(dataModel) ? check({ ...now, dataModel }) : ["The whole data model must be an object."];
+  }
+
+  function check(state: SurfaceState): SurfaceState | string[] {
+    const errors = validateSurface(state.components, state.dataModel, catalog);
+    return errors.length ? errors : state;
+  }
+
+  function apply(message: unknown): ApplyResult {
+    if (!isObject(message) || message.version !== "1.0") return fail('A message must be an object with "version":"1.0".');
+    const keys = Object.keys(message).filter((k) => k !== "version");
+    const kind = keys[0];
+    const body = message[kind];
+    if (keys.length !== 1 || !KINDS.includes(kind) || !isObject(body)) return fail(`A message must hold exactly one of ${KINDS.join(", ")}, as an object.`);
+    const surfaceId = body.surfaceId;
+    if (typeof surfaceId !== "string" || !surfaceId) return fail(`${kind} needs a "surfaceId".`);
+    const state = next(kind, body, surfaceId);
+    if (Array.isArray(state)) return fail(...state);
+    if (state) surfaces.set(surfaceId, state);
+    else surfaces.delete(surfaceId);
+    changed();
+    return { ok: true, surfaceId };
+  }
+
+  return {
+    apply(message) {
+      // Parsed JSON cannot throw here; a hand-built value can (a cycle, or nesting deep enough to exhaust the stack).
+      try {
+        return apply(message);
+      } catch {
+        return fail("The message could not be read. Send plain JSON.");
+      }
+    },
+    get: (surfaceId) => surfaces.get(surfaceId),
+    ids: () => [...surfaces.keys()],
+    setData(surfaceId, path, value) {
+      const now = surfaces.get(surfaceId);
+      const dataModel = now && setAt(now.dataModel, path, value);
+      if (!now || !isObject(dataModel)) return false;
+      surfaces.set(surfaceId, { ...now, dataModel });
+      changed();
+      return true;
+    },
+    subscribe(listener) {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+  };
+}

@@ -78,3 +78,29 @@ it("ignores input, match stepping and option clicks after closing the current Fi
   await act(() => button("Next match").click());
   expect(step).toHaveBeenCalledExactlyOnceWith(1);
 });
+
+
+it("distinguishes an invalid Terminal regex from a valid search with no matches", async () => {
+  const step = vi.fn();
+  const display = (query: string) => act(() => render(<FindBar state={{ ...FIND_CLOSED, open: true, regex: true, query }}
+    focusTick={0} onStep={step} onClose={() => {}} onChange={() => {}} />, root));
+  await display("[");
+  const input = root.querySelector("input");
+  const next = root.querySelector<HTMLButtonElement>('button[aria-label="Next match"]');
+  if (!input || !next) throw new Error("Missing Terminal Find controls");
+  expect(root.textContent).toContain("Invalid regular expression");
+  expect(root.textContent).not.toContain("No results");
+  expect(input.getAttribute("aria-invalid")).toBe("true");
+  expect(next.disabled).toBe(true);
+  await act(() => {
+    next.click();
+    input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+  });
+  expect(step).not.toHaveBeenCalled();
+  await display("[a]");
+  expect(root.textContent).toContain("No results");
+  expect(input.getAttribute("aria-invalid")).not.toBe("true");
+  expect(next.disabled).toBe(false);
+  await act(() => next.click());
+  expect(step).toHaveBeenCalledExactlyOnceWith(1);
+});

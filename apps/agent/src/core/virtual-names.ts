@@ -7,6 +7,8 @@ export const GOAL_GET = "goal_get";
 export const GOAL_UPDATE = "goal_update";
 export const GOAL_COMPLETE = "goal_complete";
 export const ASK_TOOL = "ask_user";
+/** Labs (generative UI): show the person a surface in the chat (core/surface.ts). */
+export const SHOW_UI_TOOL = "show_ui";
 export const DELEGATE_TOOL = "delegate";
 export const DELEGATE_PARALLEL_TOOL = "delegate_parallel";
 export const READ_OUTPUT_TOOL = "read_output";

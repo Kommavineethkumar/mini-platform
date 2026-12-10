@@ -82,6 +82,10 @@ describe("auto-lock decisions", () => {
     expect(idleLabel(7)).toBe("7 minutes");
     expect(unlockHint({ hasPassphrase: true })).toContain("passphrase or your recovery key");
     expect(unlockHint({ hasPassphrase: false })).toContain("Add a passphrase");
+    const touch = (enabled: boolean, available = true) => ({ hasPassphrase: true, hasOsSlot: true, touchId: { available, enabled, canUnlock: false } });
+    expect(unlockHint(touch(true))).toContain("Touch ID");
+    expect(unlockHint(touch(false))).not.toContain("Touch ID");
+    expect(unlockHint(touch(true, false))).not.toContain("Touch ID");
   });
 });
 

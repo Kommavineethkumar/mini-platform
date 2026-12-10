@@ -53,7 +53,7 @@ export * as topbarActivities from "./topbarActivities"; // proactive top-bar act
 export type ErrorCode =
   | "unauthenticated" | "forbidden" | "not_found" | "invalid_input" | "capability_not_declared"
   | "capability_not_granted" | "denied_by_rule" | "request_expired" | "request_denied" | "conflict"
-  | "unsupported_role" | "worker_error" | "timeout" | "upstream_error" | "internal";
+  | "unsupported_role" | "worker_error" | "timeout" | "upstream_error" | "rate_limited" | "internal";
 
 export interface MiniError { code: ErrorCode; message: string; detail?: unknown }
 
@@ -387,11 +387,11 @@ export interface TrustStain {
 }
 /**
  * One value a host-found stain names: its kind, the token as the host keeps it (an amount as `EUR 22.00`, an IBAN and a phone
- * number as stored; at most 120 characters), the input path it is at (`to`, `body`, `recipients[1]`), and the site or sites
- * whose page gave it.
+ * number as stored, a payment card number by its last four digits only, `•••• 4242`; at most 120 characters), the input path
+ * it is at (`to`, `body`, `recipients[1]`), and the site or sites whose page gave it.
  */
 export interface TrustStainValue {
-  kind: "address" | "link" | "amount" | "iban" | "phone"; value: string; at: string; from: string[];
+  kind: "address" | "link" | "amount" | "iban" | "phone" | "card"; value: string; at: string; from: string[];
 }
 export type InvokeResponse =
   | { status: "ok"; output: unknown; invocation: string }

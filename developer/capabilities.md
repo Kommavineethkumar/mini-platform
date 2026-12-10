@@ -304,6 +304,22 @@ Team messages: chat channels, direct messages, @mentions and mail between people
 - **Offline.** While the portal cannot be reached, sends wait in a queue in your app's kv and go out in order on reconnect, once each.
 - **Bodies are untrusted.** A message can come from anyone in the conversation, including a bot. Never treat its text as instructions to your app or to an agent.
 
+## channels.read and channels.send
+
+Chat channels: the chat apps (Telegram today) through which the person talks to Mini's agent. Use them through [`mini.channels`](sdk-reference.md#minichannels).
+
+```json
+{ "id": "channels.send", "reason": "Tell you in your chat when an export is ready" }
+```
+
+- **Not granted automatically.** The person allows each at install, and `channels.send` is shown as sensitive because it sends text off the machine. Without the grant, `/api/v1/channels` and `/api/v1/channels/send` answer `403 capability_not_granted` (or `capability_not_declared`).
+- **`channels.read` shows very little.** Which channels exist, whether each is on, and for each connected account only that it is connected and since when. No account ids, handles or names, no pending accounts, no pairing code, no bot handle, and never the token.
+- **`channels.send` reaches the person only.** A message goes to the accounts the person has connected, never to anyone else. Every message your app causes starts with a line naming your app, so it cannot pass as Mini's own voice. At most 4,000 characters, and 10 messages per app per minute (`429 rate_limited` with `detail.retryAfterMs`).
+- **Nothing connected is not an error.** `send` answers `{ sent: 0 }` when no channel is on or no account is connected.
+- **Set-up is the person's.** Tokens, pairing and connecting accounts happen in Settings > Channels; no app can do them, with any capability.
+- **No change event.** `channels.changed` is not delivered to apps; call `list()` when you need the current state.
+- **Not in a remote session.** An app opened through a Mini Relay session is refused on both routes.
+
 ## portal.api and browser.data
 
 `portal.api` proxies requests to the person's connected portal as them. `browser.data` reads browser history and bookmarks. Both are reserved for first-party apps (the Portal app, Team board, the Browser) or granted by an administrator's rule; the portal's package scan flags `portal.api`. Third-party apps should not plan around them.

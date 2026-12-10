@@ -8,7 +8,6 @@
 <meta name="color-scheme" content="light dark" />
 <title>Mini</title>
 <link rel="icon" href="data:," />
-<link rel="preload" href="/shared/v1/fonts/GoogleSans-Variable-Latin.woff2" as="font" type="font/woff2" crossorigin />
 <script>
   var BOOT_PACKS = /*__MINI_BOOT_PACKS__*/{};
   // Avoid a flash: apply the remembered theme before the bundle loads.
@@ -66,6 +65,21 @@
     bs.innerHTML = `${desk && de.classList.contains("mini-macos") ? '<div class="frame-band" data-traffic=""></div>' : ""}<main class="main"><div class="panes"><div class="slot-empty"></div></div></main>`;
     document.body.appendChild(bs);
   }
+</script>
+<script>
+  // Tell the desktop the first frame is committed, so it shows its window (built hidden) on a drawn page and not a blank one: two
+  // animation frames after the stand-in above is in the DOM. A page in a hidden window gets no animation frames, so a short timer
+  // says it too; the desktop also shows the window on its own after a timeout if neither ever comes (this script failed).
+  (() => {
+    let sent = false;
+    const send = () => {
+      if (sent) return;
+      sent = true;
+      try { if (window.__MINI__?.desktop && window.ipc) window.ipc.postMessage(JSON.stringify({ type: "window", op: "firstPaint" })); } catch {}
+    };
+    requestAnimationFrame(() => requestAnimationFrame(send));
+    setTimeout(send, 120);
+  })();
 </script>
 <div id="root"></div>
 <script type="module" src="/src/main.tsx"></script>

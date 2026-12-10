@@ -8,6 +8,7 @@ import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { readSettings } from "../src/core/settings";
 import type { Run, Step } from "../src/core/types";
+import { applyLook } from "../src/ui/look";
 import { Composer } from "../src/ui/parts";
 import { AFTERWORD_MS } from "../src/ui/Shades";
 import { afterword, dictationError, elapsed, nowLine, recognitionCtor, runningPlaceholder, shadesOn, stepName, withDictation } from "../src/ui/shadesModel";
@@ -204,6 +205,22 @@ describe("Shades in the composer", () => {
     expect(root.querySelector(".ag-shade-listen")).toBeNull();
     expect(root.querySelector('[aria-label^="Model:"]')).not.toBeNull();
     expect(input.value).toBe("Fix the cart");
+  });
+
+  it("offers dictation alone when the look's Dictation is on and the lab is off", async () => {
+    (window as unknown as Record<string, unknown>).webkitSpeechRecognition = FakeRecognition;
+    const { c, state } = setup({});
+    try {
+      await act(() => { applyLook({ lookDictation: "on" }); });
+      await show(c, state({ ...running(run([step({ id: "1", title: "Read cart.ts", status: "running" })])) }));
+      expect(root.querySelector(".ag-shade-now")).toBeNull();
+      await act(() => { (root.querySelector('[aria-label="Dictate"]') as HTMLButtonElement).click(); });
+      expect(root.querySelector(".ag-shade-listen")).not.toBeNull();
+      await act(() => { FakeRecognition.last?.say("hello"); });
+      expect((root.querySelector("textarea") as HTMLTextAreaElement).value).toBe("hello");
+    } finally {
+      await act(() => { applyLook({}); });
+    }
   });
 
   it("offers no dictation where the device has no speech recognition", async () => {

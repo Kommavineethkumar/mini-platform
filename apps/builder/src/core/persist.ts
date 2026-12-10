@@ -320,3 +320,17 @@ export class History<T> {
     this.current = next;
   }
 }
+
+/**
+ * Keep a draft made outside the studio (the `builder.draft.create.v1` action, which runs headless) the way `Store.save` keeps one:
+ * its payload first, then its row in the project list, then the pointer Builder opens on, so the draft is the one on screen the
+ * next time Builder opens. The list is read just before it is written, as an open Builder does on its own next save, so neither
+ * side drops the other's row.
+ */
+export async function addDraft(kv: KvLike, d: Draft & { projectId: string }, now = Date.now()): Promise<void> {
+  const key = `project:${d.projectId}`;
+  await kv.set(key, d);
+  const rest = parseProjects(await kv.get(PROJECTS)).filter((entry) => entry.id !== d.projectId);
+  await kv.set(PROJECTS, [...rest, { id: d.projectId, name: d.name, blueprint: d.blueprint, updatedAt: now }]);
+  await kv.set(CURRENT, key);
+}

@@ -1,13 +1,15 @@
 // H3 · Tasks: every run the agent has going (several at once), those waiting for a free slot, recent runs and 7-day usage.
 // AGT-11: the header's "7-day use", Remove (with Undo) on a queued row, opening a run in a pane with the shell's Undo
 // toast, and the section titles of the flow (In progress, Queued for a slot, Last 7 days).
-import { Bars, Button, Card, Empty, Icon, LinkButton, Pill, Skeleton, ago } from "@mini/kit";
+// AGT-09: a going run's Pause, Take over, Hand back and Stop sit in one row menu with a help sentence each (`RunMenu`).
+import { Bars, Button, Card, Empty, Icon, LinkButton, Pill, Popover, Skeleton, ago } from "@mini/kit";
 import type { ComponentChildren } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import type { RunSummary } from "../core/types";
 import type { Controller, UiState } from "./controller";
 import { inShell, openRunInPane } from "./common";
 import { StatusPill, dur, kTokens, useCtl } from "./parts";
+import { runControls, type RunControlId } from "./runControls";
 import { sevenDayUse, type QueuedTask } from "./uiState";
 
 const live = (r: RunSummary) => r.status === "running" || r.status === "waiting";
@@ -81,6 +83,46 @@ function RemovedRow({ c, id, title }: { c: Controller; id: string; title: string
   );
 }
 
+/**
+ * AGT-09 · The row menu of a run that is going: Pause (Resume, Cancel pause), Take over (Hand back) and Stop, each with
+ * the sentence that says what it does (`runControls`). Each item calls the control the row always had; Stop also stays on
+ * the row itself, as the Tasks flow draws it. Arrow keys, Home, End and Escape work as in every menu (kit `Popover`).
+ */
+function RunMenu({ c, r, pausing, onOpenChat }: { c: Controller; r: RunSummary; pausing: boolean; onOpenChat: () => void }) {
+  const [at, setAt] = useState<{ x: number; y: number } | null>(null);
+  const items = runControls(r, pausing);
+  const run = (id: RunControlId) => {
+    setAt(null);
+    if (id === "pause") void c.requestPause(r.id);
+    else if (id === "resume" || id === "cancel-pause") void c.requestResume(r.id);
+    else if (id === "take-over") void c.takeOver(r.id, r.conversationId).then(onOpenChat);
+    else if (id === "hand-back") void c.handBack(r.id);
+    else void c.requestStop(r.id);
+  };
+  const word = r.takenOver ? "Hand back" : r.paused ? "Resume" : "Control";
+  return (
+    <>
+      <Button size="sm" icon={r.takenOver ? "hand" : r.paused ? "pause" : "more"} haspopup="menu" expanded={!!at} label={`${word} ${r.title}`} title="Pause, take over or stop this run"
+        onClick={(e) => {
+          const b = (e.currentTarget as HTMLElement).getBoundingClientRect();
+          setAt(at ? null : { x: b.right - RUN_MENU_WIDTH, y: b.bottom + 4 });
+        }}>{word === "Control" ? word : `${word}…`}</Button>
+      {at && (
+        <Popover x={at.x} y={at.y} width={RUN_MENU_WIDTH} label={`Controls for ${r.title}`} onClose={() => setAt(null)}>
+          {items.map((it) => (
+            <button key={it.id} type="button" role="menuitem" class={`mi run-menu-item${it.id === "stop" ? " danger" : ""}`} onClick={() => run(it.id)}>
+              <span class="mi-ic"><Icon name={it.icon} size={14} /></span>
+              <span class="run-menu-text"><span class="run-menu-label">{it.label}</span><span class="run-menu-help">{it.help}</span></span>
+            </button>
+          ))}
+        </Popover>
+      )}
+    </>
+  );
+}
+
+const RUN_MENU_WIDTH = 300;
+
 function RunRow({ c, r, onOpenChat }: { c: Controller; r: RunSummary; onOpenChat: () => void }) {
   const going = live(r);
   const pending = useRef(false);
@@ -127,11 +169,8 @@ function RunRow({ c, r, onOpenChat }: { c: Controller; r: RunSummary; onOpenChat
           <Button size="sm" icon="play" kind="primary" disabled={!!recovery} onClick={() => void recover("resume")}>{recovery === "resume" ? "Resuming…" : "Resume"}</Button>
           <Button size="sm" kind="ghost" disabled={!!recovery} onClick={() => void recover("discard")}>{recovery === "discard" ? "Discarding…" : "Discard"}</Button>
         </>}
-        {going && !r.paused && !pausing && <Button size="sm" icon="pause" onClick={() => void c.requestPause(r.id)}>Pause</Button>}
-        {going && (r.paused || pausing) && !r.takenOver && <Button size="sm" icon="play" kind="primary" onClick={() => void c.requestResume(r.id)}>{pausing ? "Cancel pause" : "Resume"}</Button>}
-        {going && r.takenOver && <Button size="sm" icon="play" kind="primary" onClick={() => void c.handBack(r.id)} title="Give the run back: it carries on from where it paused">Hand back</Button>}
-        {going && !r.takenOver && <Button size="sm" onClick={() => void c.takeOver(r.id, r.conversationId).then(onOpenChat)} title="Pause the run, open its chat and bring its browser tab to the front so you can steer it yourself">Take over</Button>}
-        {going && <Button size="sm" icon="stop" onClick={() => void c.requestStop(r.id)}>Stop</Button>}
+        {going && <RunMenu c={c} r={r} pausing={pausing} onOpenChat={onOpenChat} />}
+        {going && <Button size="sm" icon="stop" label={`Stop ${r.title}`} onClick={() => void c.requestStop(r.id)}>Stop</Button>}
         {!going && <Button size="sm" kind="ghost" onClick={() => void open()}>Open chat</Button>}
         <Button size="sm" kind="ghost" title="Open this run in a pane" onClick={() => openRunInPane(c, r.id, r.title)}>Trace</Button>
       </div>

@@ -144,9 +144,10 @@ export interface Step {
   /**
    * Tools of the loop itself: `ask` is the model asking the person (H32); `delegate` runs a sub-agent (H19);
    * `fanout` runs parallel sub-agents under one step; `plan` and `review` record a plan or review artifact;
-   * `handoff` passes the task to another bot; `escalate` switches from triage to primary model.
+   * `handoff` passes the task to another bot; `escalate` switches from triage to primary model; `surface` shows the
+   * person a surface in the chat (Labs: generative UI).
    */
-  virtual?: "ask" | "delegate" | "plan" | "review" | "handoff";
+  virtual?: "ask" | "delegate" | "plan" | "review" | "handoff" | "surface";
   /** Sub-classification for loop steps (`"fanout"` for `delegate_parallel`, `"escalate"` for `escalate_model`). */
   virtualKind?: "fanout" | "escalate";
   /** The sub-agent run of a delegate step; its steps are grouped under this one. */
@@ -1267,6 +1268,8 @@ export interface RunOptions {
   /** In-memory overlay for bot working memory during sandbox / dry-run tests. */
   botStateOverlay?: Record<string, unknown>;
   permissionRules?: PermissionRule[];
+  /** This run's rules may only tighten: it takes the workspace's ask and deny rules, not its allow rules (core/workspace-rules.ts). */
+  rulesNarrowed?: boolean;
   pinnedContext?: PinnedContextItem[];
   /** The approved plan this run executes. */
   activePlan?: PlanArtifact;
@@ -1896,4 +1899,22 @@ export interface Step {
    * (core/customs-results.ts); the press lets them into the run's Room.
    */
   customs?: import("./memory/customs").CustomsStop;
+}
+
+// ---------------------------------------------------------------- Labs: generative UI (core/surface.ts)
+
+export interface RunOptions {
+  /** Labs (off by default, app setting `labsGenUi`): offer `show_ui` to a run a person started in a view. */
+  labsGenUi?: boolean;
+}
+export interface Step {
+  /** For a surface step: what `show_ui` showed and, once the person acted, what they did. */
+  surface?: import("./surface").SurfaceShown;
+}
+export interface AgentPlatform {
+  /**
+   * Labs (generative UI): wait for what the person does with a surface the view is showing. Rejects when `signal`
+   * aborts. Headless platforms omit it: nobody is there to look, so `show_ui` is not offered.
+   */
+  surfaceAction?(surfaceId: string, signal?: AbortSignal): Promise<import("./surface").SurfaceOutcome>;
 }

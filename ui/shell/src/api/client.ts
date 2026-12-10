@@ -184,6 +184,17 @@ export interface UpdateOfferWire {
   permissionsAdded: AddedPermission[]; whatsNew?: string | null; policy: UpdatePolicy; pinned?: string | null;
   error?: { message: string; at?: number; version?: string } | null; firstSeenAt?: number | null;
 }
+/** `GET /api/v1/app-update`: Mini's own version and the newer one the last check found (a notice and a link, never an install). */
+export interface AppUpdateStatus {
+  current: string;
+  /** False in a build without a release repository: nothing is ever requested. */
+  configured: boolean;
+  /** The scheduled check (setting `updates.app.check`). */
+  enabled: boolean;
+  checkedAt: number | null;
+  available: { version: string; url: string; prerelease: boolean; published: string | null } | null;
+  error: string | null;
+}
 export interface UpdatesPayload { updates: UpdateOfferWire[]; probation?: { appId: string; version: string }[]; checkedAt?: number }
 export interface VaultItemMeta { id: string; kind: "login" | "api_key" | "note" | "portal_token"; title: string; site?: string; username?: string; provider?: string; createdAt: number; updatedAt: number }
 export interface SessionInfo { appId: string; id: string; title: string; status: "running"; startedAt: number; kind?: string; cwd?: string }
@@ -316,6 +327,8 @@ export interface DataProtectionStatus {
   canUsePassphrase?: boolean; canUseRecovery?: boolean; canRetryOs?: boolean; keyringLost?: boolean;
   /** Lock when idle / asleep (DP9). `idleMinutes` 0 is off; `custom` is false while the defaults apply. */
   autoLock?: AutoLock;
+  /** Touch ID as an extra confirmation (macOS): this Mac can ask, the setting is on, and it can open a Mini locked on purpose. */
+  touchId?: { available: boolean; enabled: boolean; canUnlock: boolean };
   migration: { needed: boolean; unsealed: number; running: boolean; state?: { mode: string; done: boolean; fraction: number; sealed: number; total: number } | null };
 }
 export interface AutoLock { idleMinutes: number; onSleep: boolean; custom: boolean }
@@ -411,6 +424,18 @@ export type EnvironmentView = {
 };
 
 export interface HostStatus { version: string; role: string; profile: string; uptimeMs: number; relaySession?: string | null; portals: { id: string; url: string; status: string }[] }
+
+/** An account on a chat platform that reached a channel's bot. `since` is RFC 3339. */
+export interface ChannelAccount { id: string; handle?: string; name?: string; state: "pending" | "connected"; since: string }
+/** A chat platform the agent can be reached from ("telegram"). The bot token is never part of it; `hasToken` says one is stored. */
+export interface Channel {
+  id: string; name: string; state: "off" | "connecting" | "on" | "error"; error?: string; hasToken: boolean; enabled: boolean;
+  bot?: { handle: string }; accounts: ChannelAccount[];
+  /** A pairing code is live until `expiresAt` (RFC 3339). The code itself comes once, from `pairChannel`. */
+  pairing?: { expiresAt: string };
+}
+/** A one-time pairing code, returned only when it is made. `expiresAt` is RFC 3339. */
+export interface ChannelPairing { code: string; expiresAt: string }
 
 /**
  * `GET /api/v1/bootstrap`: what the shell reads for its first paint, in one round trip. Each part has the shape of its own
@@ -514,6 +539,14 @@ export const api = {
   relayLink: () => req<RelayLink>("GET", "/api/v1/relay/link"),
   setRelayLink: (body: { enabled: boolean; rotate?: boolean }) => req<RelayLink>("PUT", "/api/v1/relay/link", body),
 
+  // Channels: trusted shell controls; the bot token goes in and never comes back.
+  channels: () => req<{ channels: Channel[] }>("GET", "/api/v1/channels"),
+  setChannel: (id: string, body: { token?: string; enabled?: boolean }) => req<Channel>("PUT", `/api/v1/channels/${encodeURIComponent(id)}`, body),
+  removeChannel: (id: string) => req<unknown>("DELETE", `/api/v1/channels/${encodeURIComponent(id)}`),
+  pairChannel: (id: string) => req<ChannelPairing>("POST", `/api/v1/channels/${encodeURIComponent(id)}/pair`, {}),
+  connectChannelAccount: (id: string, accountId: string) => req<unknown>("POST", `/api/v1/channels/${encodeURIComponent(id)}/accounts/${encodeURIComponent(accountId)}/connect`, {}),
+  disconnectChannelAccount: (id: string, accountId: string) => req<unknown>("DELETE", `/api/v1/channels/${encodeURIComponent(id)}/accounts/${encodeURIComponent(accountId)}`),
+
   // apps and catalog
   apps: () => req<InstalledApp[]>("GET", "/api/v1/apps?context=current"),
   /** Slim app rows for `context` (default: the active one): the shell's `apps` list. */
@@ -556,6 +589,8 @@ export const api = {
   },
   confirmInstall: (reviewId: string, grants: string[]) => req<{ status: "installed"; app: InstalledApp }>("POST", "/api/v1/apps/install/confirm", { reviewId, grants }),
   // updates (AK6): the offers, one click to update, the per-app policy, and the shell's report that the new version started.
+  appUpdate: () => req<AppUpdateStatus>("GET", "/api/v1/app-update"),
+  appUpdateCheck: () => req<AppUpdateStatus>("POST", "/api/v1/app-update/check"),
   updates: () => req<UpdatesPayload>("GET", `/api/v1/updates${q({ context: "current" })}`),
   updateApp: async (id: string, o: { version?: string; scope?: { kind: string; id?: string }; expectedSource?: string; expectedSha256?: string } = {}): Promise<{ status: "updated"; app: InstalledApp } | { status: "review"; review: InstallReview }> => {
     const r = await req<any>("POST", `/api/v1/apps/${encodeURIComponent(id)}/update`, o);
@@ -782,7 +817,7 @@ export const api = {
   saveRouting: (r: Record<string, string>) => req("PUT", "/api/v1/models/routing", r),
   dpStatus: () => req<DataProtectionStatus>("GET", "/api/v1/data-protection/status"),
   dpSetup: (passphrase: string) => req<DataProtectionStatus>("POST", "/api/v1/data-protection/setup", { passphrase }),
-  dpUnlock: (b: { passphrase?: string; recoveryKey?: string; retryOs?: boolean }) => req<DataProtectionStatus>("POST", "/api/v1/data-protection/unlock", b),
+  dpUnlock: (b: { passphrase?: string; recoveryKey?: string; retryOs?: boolean; touchId?: boolean }) => req<DataProtectionStatus>("POST", "/api/v1/data-protection/unlock", b),
   dpRecoveryKey: () => req<{ pending: boolean; recovery?: RecoveryDoc }>("GET", "/api/v1/data-protection/recovery-key"),
   dpAcknowledge: () => req<DataProtectionStatus>("POST", "/api/v1/data-protection/recovery-key/acknowledge"),
   dpRegenerate: (rotate = true) => req<{ recovery: RecoveryDoc }>("POST", "/api/v1/data-protection/recovery-key/regenerate", { rotate }),
@@ -795,6 +830,8 @@ export const api = {
   dpRetentionAnswer: (choice: "keep" | "delete") => req<RetentionView>("POST", "/api/v1/data-protection/retention/answer", { choice }),
   /** Lock Mini now (DP9). `reason` is only for the activity log: the person pressed the button, or the idle timer / sleep did. */
   dpLock: (reason: "manual" | "idle" | "sleep" = "manual") => req<DataProtectionStatus>("POST", "/api/v1/data-protection/lock", { reason }),
+  /** Turns the Touch ID confirmation on or off; the host asks for Touch ID (or the account password) first. */
+  dpTouchId: (enabled: boolean) => req<DataProtectionStatus>("PUT", "/api/v1/data-protection/touch-id", { enabled }),
   dpAutoLock: (b: Partial<Pick<AutoLock, "idleMinutes" | "onSleep">>) => req<DataProtectionStatus>("PUT", "/api/v1/data-protection/auto-lock", b),
   /** An encrypted backup (DP8). Exactly one of `passphrase` / `recoveryKey`. `file` comes back as base64. */
   dpBackup: (b: { passphrase?: string; recoveryKey?: string; includeVault?: boolean }) => req<BackupResult>("POST", "/api/v1/data/backup", b),

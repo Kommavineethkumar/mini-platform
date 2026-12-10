@@ -89,7 +89,7 @@
 :root[data-frame="lamp"] .lamp-tb { position: relative; display: flex; align-items: center; flex: none; }
 :root[data-frame="lamp"] .lamp-hit {
   display: flex; align-items: center; height: var(--lamp-hit); padding: 0 var(--sp-1) 0 var(--sp-3); border: 0; background: none;
-  font: inherit; font-size: calc(12.5px * var(--text-scale, 1)); letter-spacing: normal; color: var(--x-dim); cursor: pointer; transition: color .2s;
+  font: inherit; font-size: calc(12.5px * var(--text-scale, 1)); letter-spacing: normal; color: var(--x-dim); cursor: default; transition: color .2s;
 }
 :root[data-frame="lamp"] .lamp-hit > span { display: block; max-width: 150px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; line-height: 1.15; }
 :root[data-frame="lamp"] .lamp-hit:is(:hover, :focus-visible, [aria-current="true"], .lamp-lone) { color: var(--ink); }

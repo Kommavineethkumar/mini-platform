@@ -2,7 +2,7 @@
    styles.css) and is a button, so it drops the button's own border and keeps the band's focus ring. */
 /* No box of its own, so an empty region adds no gap to the band's right-hand group. */
 .off-wrap { display: contents; }
-.off-chip { border: 0; font-family: inherit; cursor: pointer; }
+.off-chip { border: 0; font-family: inherit; cursor: default; }
 .off-chip:hover { background: color-mix(in srgb, var(--warn-ink) 16%, var(--warn-wash)); }
 .off-chip:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
 .off-panel { padding: var(--sp-1); }

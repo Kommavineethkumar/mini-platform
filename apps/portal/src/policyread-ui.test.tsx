@@ -95,21 +95,28 @@ describe("Policies editor with the lab on", () => {
       if (!found) throw new Error(`Missing policy action: ${label}`);
       return found;
     };
-    const toggle = root.querySelector<HTMLButtonElement>('button[role="switch"][aria-label="Read mode"]');
-    if (!toggle) throw new Error("Missing fixture policy switch");
+    // Under a full run's load the editor can still be settling, so click the switch only once it is ready, as the test above does.
+    await flush();
+    const toggle = await vi.waitFor(() => {
+      const found = root.querySelector<HTMLButtonElement>('button[role="switch"][aria-label="Read mode"]');
+      if (!found || found.disabled) throw new Error("Missing fixture policy switch");
+      return found;
+    }, { timeout: 3000 });
     await act(() => toggle.click());
+    // Publish… stays disabled until the switch counts as a change; under a full run's load that can be a beat late.
+    await vi.waitFor(() => expect(button("Publish…").disabled).toBe(false), { timeout: 3000 });
     await act(() => button("Publish…").click());
-    await vi.waitFor(() => button("Publish v3")); // the dialog's version comes after a read; under load it can be a beat late
-    await act(async () => { const stale = button("Publish v3"); button("Cancel").click(); stale.click(); });
+    // The dialog's version comes after a read; under a full run's load it can be late, so wait for it and keep the button found.
+    const stale = await vi.waitFor(() => button("Publish v3"), { timeout: 3000 });
+    await act(async () => { button("Cancel").click(); stale.click(); });
     await flush();
     expect(state.writes).toEqual([]);
 
     await act(() => button("Publish…").click());
-    await vi.waitFor(() => button("Publish v3"));
+    const publish = await vi.waitFor(() => button("Publish v3"), { timeout: 5000 });
     const note = root.querySelector<HTMLTextAreaElement>('textarea[placeholder="Why this changes"]');
     if (!note) throw new Error("Missing audit note");
     await act(async () => {
-      const publish = button("Publish v3");
       note.value = "Current fixture note";
       note.dispatchEvent(new Event("input", { bubbles: true }));
       publish.click();

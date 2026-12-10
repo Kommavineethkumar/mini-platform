@@ -1,0 +1,137 @@
+// AGT-02, ask and watch a run (docs/design/mini-vision/agent.html#flow=AGT-02): the two lines a run gives outside its step list.
+//   - The sidebar's live run row names the step the run is on ("Comparing 212 rows…"), the same step title the step list
+//     shows and the island carries (platform/common.ts `islandText`), shortened to fit; "Working…" when none is known.
+//   - The footer under a finished run says how many steps it took, how long, and what it changed ("4 steps · 3.3 s · nothing
+//     changed on your Mac"), from what the run already records: the files it wrote (`Run.files`), the tabs it opened, the
+//     messages it sent, actions on pages, memories it saved and any other write. "Nothing changed" only when the record shows none and nothing
+//     in it is unknown (a local agent's own work, a write whose effect is not known, a sub-task whose record is not here).
+// Pure, tested (test/run-summary.test.ts).
+import { cardLine, runMayShare } from "../../core/run-card";
+import type { Run, Step } from "../../core/types";
+
+/** The longest step title the sidebar's live row carries, ellipsis included. */
+export const LIVE_STEP_MAX = 48;
+/** The sidebar's live row when no step is known. */
+export const WORKING = "Working…";
+
+type LiveRun = Pick<Run, "status" | "steps" | "context" | "origin"> & Partial<Pick<Run, "triggerSource" | "parentRunId">>;
+
+/**
+ * The step a running run is on, as its sidebar row says it: the newest tool step while it runs (between steps the run is
+ * working out the next one, so none is known). Only for a run the person started (not a bot's trigger, a webhook, a handoff
+ * or a sub-agent) that may share what it does (`runMayShare`: not walled in a Room, a private tab or Incognito).
+ */
+export function liveStepTitle(run: LiveRun | undefined): string | undefined {
+  if (run?.status !== "running" || run.origin !== "ui" || run.triggerSource || run.parentRunId) return undefined;
+  const last = [...run.steps].reverse().find((s) => s.kind === "tool");
+  if (last?.status !== "running" || !runMayShare(run)) return undefined;
+  const t = cardLine(last.title, LIVE_STEP_MAX);
+  if (!t) return undefined;
+  return t.endsWith("…") ? t : `${t}…`;
+}
+
+/** The sidebar's live run row title for a running run: its step, else "Working…". */
+export const liveRowTitle = (run: LiveRun | undefined): string => liveStepTitle(run) ?? WORKING;
+
+// ---------------------------------------------------------------- what a run changed
+
+export interface RunChanges {
+  /** Files (notes, documents) the run created or replaced, each counted once. */
+  files: number;
+  /** Tabs it opened. */
+  tabs: number;
+  /** Messages it sent or posted. */
+  messages: number;
+  /** Clicks, typing and other actions on a page (a form may have been sent). */
+  pageActions: number;
+  /** Memories it saved (proposals waiting for the person are not saved). */
+  memories: number;
+  /** Any other write that took effect. */
+  other: number;
+  /** Something in the record may have changed things that are not counted above. */
+  unsure: boolean;
+}
+
+type ChangeRun = Pick<Run, "steps"> & Partial<Pick<Run, "files" | "id" | "memory">>;
+
+const TAB_OPEN = /^browser\.(open|tab\.new)\.v\d+$/;
+/** Moving a page the run already has does not change anything of the person's. */
+const PAGE_MOVE = /^browser\.(navigate|scroll|hover|wait_for)\.v\d+$/;
+const WRITES = new Set(["write_local", "write_external", "send_publish", "destructive", "credential"]);
+
+/** The sub-agent runs a step started. */
+const subRunsOf = (s: Step) => [s.subRunId, ...(s.children ?? []).map((k) => k.subRunId)].filter((x): x is string => !!x);
+
+/** What a run and the sub-agent runs it started changed, from their records. `runs` looks the sub-agent runs up. */
+export function runChanges(run: ChangeRun, runs: Readonly<Record<string, ChangeRun | undefined>> = {}): RunChanges {
+  const out: RunChanges = { files: 0, tabs: 0, messages: 0, pageActions: 0, memories: 0, other: 0, unsure: false };
+  const fileKeys = new Set<string>();
+  const seen = new Set<string>();
+  const visit = (r: ChangeRun) => {
+    if (r.id) { if (seen.has(r.id)) return; seen.add(r.id); }
+    const fileActions = new Set<string>();
+    out.memories += Math.max(0, r.memory?.saved ?? 0);
+    for (const f of r.files ?? []) {
+      fileActions.add(f.action);
+      fileKeys.add(`${f.app}\u0000${f.id ?? ""}\u0000${f.path ?? ""}\u0000${f.id || f.path ? "" : f.title ?? ""}`);
+    }
+    for (const s of r.steps) {
+      for (const id of subRunsOf(s)) {
+        const sub = runs[id];
+        if (sub) visit(sub);
+        else out.unsure = true;
+      }
+      if (s.kind === "model") continue;
+      if (s.simulated || s.blocked) continue;
+      // A local agent works with its own access: Mini cannot say what it changed.
+      if (s.kind === "agent") { if (s.risk !== "read" && (s.status === "ok" || s.status === "running")) out.unsure = true; continue; }
+      if (s.virtual || !s.action) continue;
+      const action = s.action;
+      const writes = !!s.risk && WRITES.has(s.risk);
+      // A write cut off part way (the run ended while it ran, or it was stopped) may have taken effect.
+      if (s.status !== "ok") { if (writes && (s.status === "running" || s.status === "stopped")) out.unsure = true; continue; }
+      if (s.unsettled && writes) out.unsure = true;
+      if (TAB_OPEN.test(action)) { out.tabs++; continue; }
+      if (!writes) continue;
+      if (s.risk === "send_publish") { out.messages++; continue; }
+      if (fileActions.has(action)) continue;
+      if (action.startsWith("browser.")) { if (!PAGE_MOVE.test(action)) out.pageActions++; continue; }
+      out.other++;
+    }
+  };
+  visit(run);
+  out.files = fileKeys.size;
+  return out;
+}
+
+const count = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+
+/** "2 files written, 1 tab opened", "nothing changed on your Mac", or a line that says the record is not complete. */
+export function changesLine(c: RunChanges): string {
+  const parts = [
+    c.files ? `${count(c.files, "file")} written` : "",
+    c.tabs ? `${count(c.tabs, "tab")} opened` : "",
+    c.messages ? `${count(c.messages, "message")} sent` : "",
+    c.pageActions ? count(c.pageActions, "action on a page", "actions on pages") : "",
+    c.memories ? `${count(c.memories, "memory", "memories")} saved` : "",
+    c.other ? count(c.other, "other change") : "",
+  ].filter(Boolean);
+  if (!parts.length) return c.unsure ? "changes not known" : "nothing changed on your Mac";
+  return `${parts.join(", ")}${c.unsure ? ", maybe more" : ""}`;
+}
+
+/** The steps the thread shows for a run: every step but the model's own turns. */
+export const stepCount = (run: Pick<Run, "steps">): number => run.steps.filter((s) => s.kind !== "model").length;
+
+/**
+ * The footer's first words for a finished run: "4 steps · 3.3 s · nothing changed on your Mac". The step count is left out
+ * for a run that took none, the time for one with no end. `dur` formats a length of time.
+ */
+export function runSummaryLine(run: ChangeRun & Pick<Run, "startedAt"> & Partial<Pick<Run, "endedAt">>, runs: Readonly<Record<string, ChangeRun | undefined>> | undefined, dur: (ms: number) => string): string {
+  const n = stepCount(run);
+  return [
+    n ? count(n, "step") : "",
+    run.endedAt ? dur(run.endedAt - run.startedAt) : "",
+    changesLine(runChanges(run, runs)),
+  ].filter(Boolean).join(" · ");
+}

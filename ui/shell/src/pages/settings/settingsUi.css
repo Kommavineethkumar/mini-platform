@@ -47,7 +47,7 @@
 /* Disclosures in Settings (Models › Models and usage, Relay › Advanced connection settings, licence texts): the kit's chevron,
    aligned with the row text, not the browser's black triangle. */
 /* biome-ignore lint/style/noDescendingSpecificity: rule order is part of the shipped cascade; reordering was not shown cascade-neutral on this visual release */
-.set-layout details > summary, .set-disc > summary { list-style: none; display: flex; align-items: center; gap: var(--sp-15); cursor: pointer; min-height: var(--row); color: var(--ink2); font-size: var(--fs-sm); font-weight: var(--fw-medium); border-radius: var(--r-xs); }
+.set-layout details > summary, .set-disc > summary { list-style: none; display: flex; align-items: center; gap: var(--sp-15); cursor: default; min-height: var(--row); color: var(--ink2); font-size: var(--fs-sm); font-weight: var(--fw-medium); border-radius: var(--r-xs); }
 /* biome-ignore lint/style/noDescendingSpecificity: rule order is part of the shipped cascade; reordering was not shown cascade-neutral on this visual release */
 .set-layout details > summary::-webkit-details-marker, .set-disc > summary::-webkit-details-marker { display: none; }
 /* biome-ignore lint/style/noDescendingSpecificity: rule order is part of the shipped cascade; reordering was not shown cascade-neutral on this visual release */

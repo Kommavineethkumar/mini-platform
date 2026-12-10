@@ -1,3 +1,4 @@
+import { readWorkspaceRules, withWorkspaceRules } from "./workspace-rules";
 import { parseAddress } from "@mini/types";
 import { execWakeTool, WAKE_CANCEL, WAKE_LIST, WAKE_SET, WAKE_TOOLS, wakeToolSpecs } from "./bot-wakes";
 import { costPlatform, CostLimit, addCost, validateCostOptions } from "./pricing";
@@ -49,6 +50,7 @@ import { repairToolName } from "./tool-repair";
 import { PROGRESSIVE_TOOL_THRESHOLD,actionNamespace, activateToolNamespaces, buildTools, filterActions, initialActiveTools, matchesAllowedAction, parseModelKey, progressiveCatalog, resolveTool, type ToolMap } from "./tools";
 import { AGENT_APP_ID, MAX_PROVENANCE_EXCERPT } from "./types";
 import { openWorkNote, outcomeUnknown, promiseNote, promisesAction, stepLimitNote, unresolvedLabels, unresolvedNotice, unresolvedSteps } from "./unresolved";
+import { actedResult, buildSurface, parseShowUi, pressedLabel, surfaceErrorText, surfaceStep, type SurfaceShown } from "./surface";
 import { MAX_SUBTASK_DEPTH } from "./work";
 import { assertWorkLease, withWorkLease } from "./work-lease";
 import { echoesOwnTask, hasOwnToolWork } from "./task-echo";
@@ -73,6 +75,7 @@ import {
   READ_ONLY_VIRTUAL,
   READ_OUTPUT_TOOL,
   SELF_NOTE_TOOLS,
+  SHOW_UI_TOOL,
   SUBMIT_PLAN,
   SUBMIT_REVIEW,
   SUBMIT_TASK_GRAPH,
@@ -251,6 +254,8 @@ const SEQUENTIAL_TOOLS = new Set([
 /** Checkpoints kept per chat, files per checkpoint, and characters of inline file previews over all of a chat's checkpoints. */
 const MAX_CHECKPOINTS = 10;
 const MAX_SNAPSHOT_FILES = 12;
+/** How many of a chat's last runs are searched for the surface a `show_ui` call changes. */
+const SURFACE_LOOKBACK = 20;
 const MAX_CHECKPOINT_TEXT_TOTAL = 120_000;
 /** Child progress saves the parent's run record at most this often (its live event is sent every time). */
 const CHILD_SAVE_INTERVAL_MS = 250;
@@ -498,6 +503,12 @@ async function runLinkedTurn(p: AgentPlatform, input: TurnInput, providerLoss: A
 async function dispatchTurn(p: AgentPlatform, input: TurnInput, providerLoss: AbortController): Promise<TurnResult> {
   // Only bot chats are enabled behind the durable cross-context claim. Subagents use separate histories.
   const existing = !input.options.parent && input.conversationId ? await new AgentStore(p.store).getConversation(input.conversationId) : undefined;
+  // The workspace's rules join the run's own here, once, for a top-level run: everything after this (hooks, file agents,
+  // the gate, team members, children) reads one list. A child keeps what its parent handed it, which may be narrower.
+  if (!input.options.parent) {
+    const shared = await readWorkspaceRules(p.store);
+    if (shared.length) input = { ...input, options: { ...input.options, permissionRules: withWorkspaceRules(input.options.permissionRules ?? existing?.permissionRules, shared, input.options.rulesNarrowed) } };
+  }
   if (input.reviewedEdit && (!existing ||
       input.resume || input.admission || input.journalId || input.options.ephemeral)) {
     throw new Error("This turn cannot replace an existing conversation.");
@@ -1358,7 +1369,9 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
   // A mail thread's chat runs as its bot: the bot's address, the bot's record of its mail.
   const mailBot = conv.mailOf ?? conv.workOf ?? conv.id;
   const mailFrom = conv.bot && !isSub && p.mail ? p.mail.address(mailBot) : undefined;
-  const virtualBase = { ask: !!p.ask, background: !!p.bgStart, delegate: (opts.childDepth ?? (isSub ? 1 : 0)) < 2, activate: progressive, bot: !!conv.bot, plan: interaction === "plan" && !isSub, review: interaction === "review" && !isSub, handoff: handoffAllowed, fanout, ...(mailFrom ? { mail: mailFrom } : {}), ...(opts.work && !isSub && conv.botMayAssign && p.work ? { assign: true } : {}) };
+  // Labs (generative UI, off by default): only a run a person started in a view has someone to look at a surface.
+  const surfaceUi = opts.labsGenUi === true && !!p.surfaceAction && !isSub && !conv.bot && !workRun && !opts.triggerSource && !dryRun && !ephemeral;
+  const virtualBase = { surface: surfaceUi, ask: !!p.ask, background: !!p.bgStart, delegate: (opts.childDepth ?? (isSub ? 1 : 0)) < 2, activate: progressive, bot: !!conv.bot, plan: interaction === "plan" && !isSub, review: interaction === "review" && !isSub, handoff: handoffAllowed, fanout, ...(mailFrom ? { mail: mailFrom } : {}), ...(opts.work && !isSub && conv.botMayAssign && p.work ? { assign: true } : {}) };
   const permissionRules = opts.permissionRules ?? conv.permissionRules;
   let escalationAvailable = canEscalate;
   // Spilled outputs the model may read back: this run's, the ones earlier turns of the chat showed it, and
@@ -1642,6 +1655,66 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
     }
   };
 
+  // ---- showing the person a surface (Labs: generative UI, core/surface.ts)
+  /** The surface `surfaceId` as this chat last showed it: in this run (with its step), else in one of its last runs. */
+  const shownSurface = async (surfaceId: string): Promise<{ surface: SurfaceShown; own?: Step } | undefined> => {
+    const own = surfaceStep(run.steps, surfaceId);
+    if (own) return { surface: own.surface, own };
+    for (const item of (conv?.items ?? []).filter((i) => i.kind === "run" && i.runId !== runId).slice(-SURFACE_LOOKBACK).reverse()) {
+      const earlier = item.kind === "run" ? surfaceStep((await store.getRun(item.runId))?.steps ?? [], surfaceId) : undefined;
+      if (earlier) return { surface: earlier.surface };
+    }
+    return undefined;
+  };
+  const showSurface = async (tu: ToolUse, shown: SurfaceShown, prior?: { own?: Step }): Promise<ContentBlock> => {
+    const res = (content: string, isError = false): ContentBlock => ({ type: "tool_result", toolUseId: tu.id, content, ...(isError ? { isError } : {}) });
+    // One card per surface: the step that showed it before, in this run, gives its copy up to the new one.
+    if (prior?.own?.surface) prior.own.surface = { ...prior.own.surface, components: [], dataModel: {}, replaced: true };
+    const step: Step = { id: newId("step"), kind: "tool", action: virtualActionId(SHOW_UI_TOOL), toolUseId: tu.id, virtual: "surface", title: `${prior ? "Updated" : "Showed"}: ${shown.title}`, surface: shown, status: shown.wait ? "running" : "ok", startedAt: now() };
+    run.steps.push(step);
+    run.segments.push({ type: "step", stepId: step.id });
+    textSeg = undefined;
+    thinkSeg = undefined;
+    const waitFor = p.surfaceAction?.bind(p);
+    if (!shown.wait || !waitFor) {
+      step.status = "ok";
+      step.endedAt = now();
+      await saveRun();
+      return res(JSON.stringify({ surfaceId: shown.surfaceId, status: "shown" }));
+    }
+    run.status = "waiting";
+    await saveRun();
+    island("needs", `${run.title} · waiting for you`);
+    try {
+      const outcome = await waitFor(shown.surfaceId, signal);
+      run.status = "running";
+      step.endedAt = now();
+      if (outcome.status === "acted") {
+        const label = pressedLabel(shown, outcome.dataModel, outcome.sourceComponentId);
+        step.surface = { ...shown, dataModel: outcome.dataModel, acted: { name: outcome.name, context: outcome.context, ...(label ? { label } : {}) } };
+        step.status = "ok";
+        step.summary = `Pressed ${label ?? outcome.name}`;
+      } else {
+        step.status = "denied";
+        step.error = "You closed it without choosing.";
+      }
+      await saveRun();
+      island("working", `${run.title} · ${toolSteps()} of ${maxSteps}`);
+      return outcome.status === "acted" ? res(actedResult(shown.surfaceId, outcome, outcome.dataModel)) : res("The person closed it without choosing. Carry on without it, or ask in plain text.", true);
+    } catch (e) {
+      run.status = "running";
+      step.endedAt = now();
+      if (signal?.aborted) {
+        step.status = "stopped";
+        return res("Stopped by the person before they chose.", true);
+      }
+      step.status = "error";
+      step.error = errMessage(e);
+      await saveRun();
+      return res(step.error, true);
+    }
+  };
+
   let quietCheckFinished = false;
   /** Run a bot working-memory tool against the bot's memory (real or sandboxed) and refresh what the model sees of it. */
   const botMemoryTool = async (name: string, input: unknown) => {
@@ -1910,6 +1983,15 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
       if (r?.status === "answered") return res(answerText(parsed as ParsedAsk, r));
       if (r?.status === "cancelled") return res(parsed.q.waitFor ? "The person cancelled. Do not retry; tell them what you could not finish." : "The person did not want to answer. Carry on without it or stop and say what you need.", true);
       return res("The person did not answer in time. Stop here and say what you were waiting for.", true);
+    }
+    if (tu.name === SHOW_UI_TOOL) {
+      if (!surfaceUi) return res("Nobody is looking at this run, so nothing can be shown. Answer in plain text.", true);
+      const parsed = parseShowUi(tu.input);
+      if ("error" in parsed) return res(parsed.error, true);
+      const prior = parsed.surfaceId ? await shownSurface(parsed.surfaceId) : undefined;
+      if (parsed.surfaceId && !prior) return res(`This chat has no surface "${parsed.surfaceId}". Leave surfaceId out to show a new one.`, true);
+      const built = buildSurface(parsed, prior?.surface.surfaceId ?? newId("ui"), prior?.surface);
+      return "errors" in built ? res(surfaceErrorText(built.errors), true) : showSurface(tu, built.shown, prior);
     }
     if (tu.name === SUBMIT_PLAN) {
       if (!virtualBase.plan) return res("submit_plan is only available in plan mode.", true);

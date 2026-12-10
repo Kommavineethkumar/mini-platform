@@ -126,8 +126,20 @@ export function FeedbackPanel(p: FeedbackProps) {
   const revisions = new Map(state.entries.map(entry => [entry.id, {
     seq: entry.seq, pending: "pending" in entry && entry.pending === true,
   }]));
+  const closed = useRef(false);
+  const close = () => {
+    if (closed.current) return;
+    closed.current = true;
+    p.onClose();
+  };
+  const resolving = useRef(new WeakMap<FeedbackRoom, Set<ThreadId>>());
+  const [, repaintResolution] = useState(0);
   const setResolved = async (v: ThreadView, seq: number | undefined, done: boolean) => {
-    if (!room || readOnly || room.status !== "live" || typeof seq !== "number" || !Number.isSafeInteger(seq)) return;
+    if (closed.current || !room || readOnly || room.status !== "live" || typeof seq !== "number" || !Number.isSafeInteger(seq)) return;
+    const pending = resolving.current.get(room) ?? new Set<ThreadId>();
+    if (pending.has(v.id)) return;
+    pending.add(v.id);
+    resolving.current.set(room, pending);
     setProblem(null);
     try {
       const current = room.get(v.id);
@@ -136,11 +148,15 @@ export function FeedbackPanel(p: FeedbackProps) {
         return;
       }
       // Use exactly the revision rendered with the button, not a merge against a newer copy.
+      repaintResolution(n => n + 1);
       await room.update(v.id, { ...v.value, ...resolution(done ? me : null, Date.now()) }, { ifSeq: seq });
     } catch (e) {
       if (liveRoom.current !== room || liveFocus.current !== focus) return;
       setProblem(e instanceof CollabConflictError ? "This thread changed. Review its current state before resolving or reopening it."
         : isCollabPermissionError(e) ? "Your access to this canvas is view only, so the thread was not updated." : explain(e));
+    } finally {
+      pending.delete(v.id);
+      if (liveRoom.current === room) repaintResolution(n => n + 1);
     }
   };
 
@@ -158,7 +174,7 @@ export function FeedbackPanel(p: FeedbackProps) {
         <span class="chat-title">{title}</span>
         <span class="group">
           {focus && <Button size="sm" kind="ghost" class="flush" onClick={() => p.onShow(null)}>All comments</Button>}
-          <IconButton icon="x" label="Close comments" onClick={p.onClose} />
+          <IconButton icon="x" label="Close comments" onClick={close} />
         </span>
       </header>
       <ErrorNote error={p.error ?? problem} />
@@ -173,7 +189,7 @@ export function FeedbackPanel(p: FeedbackProps) {
             {ordered.map((v) => (
               <ThreadItem key={v.id} view={v} overview={!focus} frameName={p.frameName} me={me} readOnly={readOnly} replying={replying === v.id}
                 {...(draftStorage && room ? { localReply: { room, storage: draftStorage } } : {})}
-                resolutionPending={revisions.get(v.id)?.pending === true}
+                resolutionPending={revisions.get(v.id)?.pending === true || (!!room && resolving.current.get(room)?.has(v.id) === true)}
                 {...(tags ? { tags } : {})} {...(p.tagBots?.status.get(v.id)?.length ? { tagStatus: p.tagBots.status.get(v.id) } : {})}
                 {...(p.pinnedName && v.value.shape ? { pinned: p.pinnedName(v.value.shape) } : {})}
                 resolutionReady={state.status === "live" && revisions.get(v.id)?.pending !== true && Number.isSafeInteger(revisions.get(v.id)?.seq)}
@@ -360,7 +376,7 @@ function ThreadItem(p: {
       {!p.readOnly && (
         <div class="fb-actions">
           {!v.value.resolved && !p.replying && <Button size="sm" kind="ghost" class="flush" onClick={() => p.onReplying(true)}>Reply</Button>}
-          <Button size="sm" kind="ghost" disabled={!p.resolutionReady} onClick={() => void p.onResolve(!v.value.resolved)}>{v.value.resolved ? "Reopen" : "Resolve"}</Button>
+          <Button size="sm" kind="ghost" disabled={!p.resolutionReady || p.resolutionPending} onClick={() => void p.onResolve(!v.value.resolved)}>{v.value.resolved ? "Reopen" : "Resolve"}</Button>
         </div>
       )}
       {editorKey && localKey && p.localReply

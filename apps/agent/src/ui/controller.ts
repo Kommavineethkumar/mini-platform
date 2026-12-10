@@ -1,3 +1,4 @@
+import { addWorkspaceRule, readWorkspaceRules, removeWorkspaceRule, withWorkspaceRules } from "../core/workspace-rules";
 import type { HeldReportReview } from "../core/work-run";
 import { Scheduler, nextRun, parseScheduleCommand } from "../core/scheduler";
 import { registerBotSchedules, startControllerScheduler } from "./controllerSchedules";
@@ -57,6 +58,7 @@ import { AgentStore, K, QUEUED_FRESH_MS, convSummary, runSummary, titleFrom } fr
 import { editTranscript } from "../core/reviewed-edit";
 import { parseGoalCommand } from "../core/templates";
 import { INTERACTION_MODES, type ActionInfo, type AgentEvent, type AgentPlatform, type BudgetQuestion, type ChatSchedule, type ContextAttachment, type Conversation, type ConversationSummary, type InteractionMode, type Mode, type ModelMessage, type PermissionRule, type PinnedContextItem, type PromptTemplate, type RewindFilesResult, type RewindPlanStep, type Run, type RunSummary, type Thinking, type TodoItem, type RunContext, type SkillInfo } from "../core/types";
+import { type SideAnswer, askAside, sideTranscript } from "../core/side-chat";
 import { asActions, asModels, asProviderGroups, modelKey, parseModelKey, windowFor } from "../platform/common";
 import { createUiPlatform } from "../platform/ui";
 import { createMailPort, type BotMailPort } from "../platform/mail";
@@ -76,6 +78,8 @@ import { rewindTo } from "./rewind";
 import type { ChangeSetActionResult, ChangeSetDeps } from "./changeSetActions";
 import type { Address, GitDiff, GitStatus } from "@mini/types";
 import { reviewRequest } from "./askBridge";
+import { actionMessage, type SurfaceActed, type SurfaceShown } from "../core/surface";
+import { createSurfaceWaits } from "./surfaceModel";
 import { readOnDisk, worldAt, type DiskRead, type WorldAt, type WorldCache, type WorldCut } from "../core/replay-world";
 import { checkTakeBack, stepTakeBackScope, takeBackStep, undoTakeBack, type StepTakeBack } from "../core/replay-step";
 import { checkRewindToStep, rewindToStep, rewindToStepScope, undoRewindToStep, type RewindToStep } from "../core/replay-to-step";
@@ -213,6 +217,8 @@ export type RestoreFilesResult = Pick<RewindFilesResult, "restored" | "errors"> 
 
 export class Controller {
   readonly store: AgentStore;
+  /** Labs (generative UI): the surfaces a run in this view waits on; their cards settle them (ui/SurfaceCard.tsx). */
+  readonly surfaceWaits = createSurfaceWaits(() => this.set({}));
   readonly memory: LazyMemoryEngine;
   /** The limit on runs at once, shared by every chat's session. */
   readonly slots: RunSlots;
@@ -372,6 +378,7 @@ export class Controller {
     this.progressPreviewScope = this.graphContextKey();
     const platform = createUiPlatform({ mini, token: init.token, hostUrl: init.hostUrl, onEvent: (e) => this.onEvent(e), onBudget: (q, signal) => this.askBudget(q, signal), mail: this.mailPort });
     platform.stainWashes = (runId) => this.stainRecord(runId);
+    platform.surfaceAction = (surfaceId, signal) => this.surfaceWaits.wait(surfaceId, signal);
     this.platform = platform;
     // Host storage where the SDK has it; `localStorage` only without (tests, the app run on its own).
     const stainKv = typeof (mini as { kv?: { get?: unknown } }).kv?.get === "function" ? platform.store : undefined;
@@ -494,6 +501,7 @@ export class Controller {
       model: pm.model,
       research: this.state.research,
       labsStain: cfg.labsStain,
+      labsGenUi: cfg.labsGenUi,
       // Labs (Wake me later): a bot's run here may set its next one; the host takes the change at once
       ...(cfg.labsWakeLater ? { labsWakeLater: true, onBotWakesChanged: async () => { await registerBotSchedules(this.mini); } } : {}),
       fanoutConcurrency: cfg.fanoutConcurrency,
@@ -2889,6 +2897,25 @@ export class Controller {
     this.set({ effort: saved, thinking: thinkingFor(saved) });
   }
 
+  // ---------------------------------------------------------------- Labs: generative UI (core/surface.ts)
+
+  /**
+   * The person acted on a surface no run waits on: it goes to the agent as their next message. Once that is out, the
+   * step of the finished run keeps what they did, so the card reads as answered when the chat is opened again.
+   */
+  async surfaceActed(runId: string, stepId: string, acted: SurfaceActed, dataModel: SurfaceShown["dataModel"]): Promise<boolean> {
+    const shown = this.state.runs[runId]?.steps.find((x) => x.id === stepId)?.surface;
+    if (!shown || shown.acted) return false;
+    if ((await this.send(actionMessage(shown, acted, dataModel), { literal: true, attachments: [] })) !== true) return false;
+    const run = this.state.runs[runId];
+    if (!run || run.status === "running" || run.status === "waiting") return true;
+    const next = { ...run, steps: run.steps.map((x) => (x.id === stepId && x.surface ? { ...x, surface: { ...x.surface, dataModel, acted } } : x)) };
+    this.set({ runs: { ...this.state.runs, [runId]: next } });
+    // The message is out either way; a save that fails only leaves the card as it was first shown.
+    await this.store.saveRun(next).catch(() => undefined);
+    return true;
+  }
+
   // ---------------------------------------------------------------- token budget
 
   private askBudget(q: BudgetQuestion, signal?: AbortSignal): Promise<"continue" | "stop"> {
@@ -2966,6 +2993,17 @@ export class Controller {
    * "Tidy now": one Dream pass over what this chat can see, whether or not one ran today. It follows the setting:
    * it changes notes when tidying is set to apply, and only suggests when it is set to ask first.
    */
+  /**
+   * A side question about the open chat: one request to the chat's model over what was said so far, with no tools.
+   * Nothing is saved or added to the chat.
+   */
+  async askAside(question: string, o: { signal?: AbortSignal; onText?: (text: string) => void } = {}): Promise<SideAnswer> {
+    if (!this.state.model) return { ok: false, error: "Add a model in Settings › Models first." };
+    const pm = parseModelKey(this.state.model);
+    const transcript = sideTranscript(this.state.conv?.items ?? [], this.state.runs);
+    return askAside((req, signal) => this.platform.complete(req, signal), { provider: pm.provider, model: pm.model, transcript, question, ...o });
+  }
+
   async tidyMemory(): Promise<void> {
     if (this.state.memory.tidying) return;
     const cfg = readSettings(this.mini.settings);
@@ -4866,6 +4904,19 @@ export class Controller {
     });
   }
 
+  /** Workspace-wide rules (core/workspace-rules.ts): every chat's runs in this workspace take them in, next to the chat's own. */
+  async refreshWorkspaceRules(): Promise<void> {
+    this.set({ workspaceRules: await readWorkspaceRules(this.platform.store) });
+  }
+
+  async addWorkspaceRule(rule: Omit<PermissionRule, "id" | "createdAt" | "scope">): Promise<void> {
+    this.set({ workspaceRules: await addWorkspaceRule(this.platform.store, rule, partId("rule")) });
+  }
+
+  async removeWorkspaceRule(id: string): Promise<void> {
+    this.set({ workspaceRules: await removeWorkspaceRule(this.platform.store, id) });
+  }
+
   async removePermissionRule(id: string): Promise<void> {
     await this.editConv((c) => {
       if (!c.permissionRules?.some((r) => r.id === id)) return false;
@@ -5137,7 +5188,7 @@ export class Controller {
       const list = await this.mini.kv.get<PromptTemplate[]>(TEMPLATES_KEY);
       if (Array.isArray(list)) this.set({ templates: list.filter((t) => t && typeof t.name === "string" && typeof t.body === "string") });
     } catch { /* Built-ins remain available. */ }
-    const result = await loadFileCommands(this.platform, { mode: this.state.mode, task: "Load slash commands", scope: context, rules: this.state.conv?.permissionRules });
+    const result = await loadFileCommands(this.platform, { mode: this.state.mode, task: "Load slash commands", scope: context, rules: withWorkspaceRules(this.state.conv?.permissionRules, await readWorkspaceRules(this.platform.store)) });
     if (generation !== this.templateLoad || this.disposed) return;
     this.set({ templates: [...result.commands, ...this.state.templates.filter(t => !t.id.startsWith("file:") && !result.commands.some(c => c.name === t.name))] });
     if (result.warnings.length) this.note(result.warnings.join("\n"));

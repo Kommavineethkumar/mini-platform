@@ -1,3 +1,4 @@
+import { readWorkspaceRules, withWorkspaceRules } from "../core/workspace-rules";
 import { Scheduler, nextRun, scheduleExpression } from "../core/scheduler";
 import { loadFileCommands } from "../core/file-commands";
 import { expandSlashTemplate } from "../core/skills";
@@ -85,7 +86,7 @@ export async function startControllerScheduler(h: ScheduleHost): Promise<Schedul
       // a bot's schedule is the host's (it goes through the bot's work gate in the worker), never fired from a view
       if (chat.bot) return;
       let text = schedule.prompt;
-      const files = await loadFileCommands(h.platform, { mode: h.state.mode, task: "Scheduled commands", rules: chat.permissionRules, scope: { ...h.runOptions(chat.id).context, project: chat.projectId ?? h.mini.context?.project } });
+      const files = await loadFileCommands(h.platform, { mode: h.state.mode, task: "Scheduled commands", rules: withWorkspaceRules(chat.permissionRules, await readWorkspaceRules(h.platform.store)), scope: { ...h.runOptions(chat.id).context, project: chat.projectId ?? h.mini.context?.project } });
       const expanded = expandSlashTemplate(text, files.commands);
       if (expanded) text = expanded.text;
       const goal = parseGoalCommand(text);

@@ -12,6 +12,7 @@ import { reviewRequest } from "./askBridge";
 import { BotFace, BotFaceOf } from "./BotFace";
 import { runStartedBy, type RunStarterContext } from "./bot";
 import { runCameFrom } from "./bots/startedWork";
+import { HaltedCard } from "./HaltedCard";
 import type { Controller, SavedRecipe } from "./controller";
 import { copyText, replyText } from "./copy";
 import { ChangeSetCard } from "./ChangeSetCard";
@@ -341,8 +342,7 @@ export function RunView({ c, runId }: { c: Controller; runId?: string }) {
         )}
         {run.todo && run.todo.length > 0 && <TodoList items={run.todo} expanded />}
         {run.error && <ErrorNote error={run.error} />}
-        {run.reason === "budget" && <div class="muted" style={{ fontSize: 12.5 }}>Stopped at the token budget ({(run.budget ?? 0).toLocaleString("en-US")} tokens).</div>}
-        {run.reason === "max_steps" && <div class="muted" style={{ fontSize: 12.5 }}>Stopped at the step limit ({run.maxSteps}).</div>}
+        {run.status === "stopped" && <HaltedCard run={run} />}
 
         <div>
           {tools.length === 0 ? <div class="muted" style={{ fontSize: "var(--fs-body)", padding: "var(--sp-2) 0" }}>No actions used{live ? " yet" : ""}.</div> : <div class="steps run-steps" role="group" aria-label={`${tools.length} steps`}><StepList steps={tools} c={c} trace marks={marks} /></div>}

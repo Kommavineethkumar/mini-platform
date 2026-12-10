@@ -211,6 +211,11 @@ impl DataProtection {
         Ok(())
     }
 
+    /// Locked on purpose with the key held by the OS keychain: the one state Touch ID may open (see `biometric.rs`).
+    pub fn locked_by_user_with_os_slot(&self) -> bool {
+        matches!(&*self.phase.lock().unwrap(), Phase::Locked { reason: LockReason::UserLocked, keyring: Some(k) } if k.has_slot(SlotKind::Os))
+    }
+
     fn locked_keyring(&self) -> MiniResult<Keyring> {
         match &*self.phase.lock().unwrap() {
             Phase::Locked { keyring: Some(k), .. } => Ok(k.clone()),
@@ -418,6 +423,7 @@ impl DataProtection {
             Phase::NeedsSetup { why } => ("needs_setup", json!({ "reason": "needs_passphrase", "why": why })),
         };
         v["state"] = json!(state);
+        v["touchId"] = crate::biometric::status_json(store, state == "locked" && v["reason"] == "user_locked" && v["hasOsSlot"] == true);
         v["autoLock"] = auto_lock(store, v["hasOsSlot"].as_bool());
         v["keystore"] = json!({ "backend": backend, "level": self.os.level().label(), "available": matches!(self.os.availability(), mini_seal::osstore::Availability::Available) });
         v["migration"] = json!({ "needed": unsealed > 0, "unsealed": unsealed, "columns": counts, "running": self.migration_guard().is_none(), "state": mig.map(|m| m.summary()) });
