@@ -1857,6 +1857,31 @@ describe("Comments on frames", () => {
     expect(notes.entries()).toHaveLength(1);
   });
 
+  it("does not read more private removed-frame drafts after hiding the list", async () => {
+    const local = fakeKv();
+    const self = teamScope("member");
+    mocks.kv = local;
+    for (let i = 1; i <= 25; i++) {
+      await local.set("canvas-feedback-draft:" + JSON.stringify([self.key, "usr_me", FEEDBACK_ROOM, `old:${1000 + i}`]), { text: `Private draft ${i}` });
+    }
+    await mount(self);
+    await tick(40);
+    await click(button("Comments"));
+    await vi.waitFor(() => expect(button("View drafts for removed frames")).toBeTruthy());
+    await click(button("View drafts for removed frames"));
+    await vi.waitFor(() => expect(button("More removed-frame drafts")).toBeTruthy());
+    const old = must(button("More removed-frame drafts"), "old More button");
+    const list = vi.spyOn(local, "list");
+    try {
+      await act(() => { must(button("Hide drafts for removed frames"), "Hide drafts").click(); old.click(); });
+      expect(list).not.toHaveBeenCalled();
+      expect(field("Saved comment for a removed frame")).toBeNull();
+      await click(button("View drafts for removed frames"));
+      await vi.waitFor(() => expect(button("More removed-frame drafts")).toBeTruthy());
+      expect(list).toHaveBeenCalledTimes(1);
+    } finally { list.mockRestore(); }
+  });
+
   it("retries the failed second page of private removed-frame drafts without changing them", async () => {
     const local = fakeKv();
     const self = teamScope("member");

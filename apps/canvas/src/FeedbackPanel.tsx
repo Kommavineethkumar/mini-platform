@@ -80,11 +80,16 @@ export function FeedbackPanel(p: FeedbackProps) {
   const liveScope = useRef(scope);
   liveScope.current = scope;
   const request = useRef(0);
+  const draftAction = useRef(0);
+  const reviewedDrafts = draftAction.current;
+  const closed = useRef(false);
   const [removalDrafts, setRemovalDrafts] = useState<{ scope: string; room: FeedbackRoom; page?: RemovedFrameDrafts; failedOffset?: number }>();
   const removal = removalDrafts?.scope === scope && removalDrafts?.room === room ? removalDrafts : undefined;
   useEffect(() => () => { request.current++; }, [scope, room]);
-  async function showRemovedDrafts(offset = 0) {
-    if (!prefix || !scope || !room || !draftStorage) return;
+  async function showRemovedDrafts(reviewed: number, offset = 0) {
+    if (reviewed !== draftAction.current || closed.current || liveFocus.current || liveScope.current !== scope ||
+        liveRoom.current !== room || !prefix || !scope || !room || !draftStorage) return;
+    draftAction.current++;
     const id = ++request.current;
     setRemovalDrafts({ scope, room });
     try {
@@ -126,10 +131,10 @@ export function FeedbackPanel(p: FeedbackProps) {
   const revisions = new Map(state.entries.map(entry => [entry.id, {
     seq: entry.seq, pending: "pending" in entry && entry.pending === true,
   }]));
-  const closed = useRef(false);
   const close = () => {
     if (closed.current) return;
     closed.current = true;
+    request.current++;
     p.onClose();
   };
   const resolving = useRef(new WeakMap<FeedbackRoom, Set<ThreadId>>());
@@ -213,11 +218,11 @@ export function FeedbackPanel(p: FeedbackProps) {
       {room && !readOnly && !focus && views.length > 0 && <p class="chat-note">Select a frame to add a comment.</p>}
       {scope && !focus && <section aria-label="Private drafts for removed frames" class="chat-note">
         {removal
-          ? <Button size="sm" kind="ghost" class="flush" onClick={() => { request.current++; setRemovalDrafts(undefined); }}>Hide drafts for removed frames</Button>
-          : <Button size="sm" kind="ghost" class="flush" onClick={() => void showRemovedDrafts()}>View drafts for removed frames</Button>}
+          ? <Button size="sm" kind="ghost" class="flush" onClick={() => { if (reviewedDrafts === draftAction.current) { draftAction.current++; request.current++; setRemovalDrafts(undefined); } }}>Hide drafts for removed frames</Button>
+          : <Button size="sm" kind="ghost" class="flush" onClick={() => void showRemovedDrafts(reviewedDrafts)}>View drafts for removed frames</Button>}
         {removal?.failedOffset !== undefined && <>
           <ErrorNote error="Mini could not read your saved drafts." />
-          <Button size="sm" kind="ghost" class="flush" onClick={() => void showRemovedDrafts(removal.failedOffset)}>Retry reading removed-frame drafts</Button>
+          <Button size="sm" kind="ghost" class="flush" onClick={() => void showRemovedDrafts(reviewedDrafts, removal.failedOffset)}>Retry reading removed-frame drafts</Button>
         </>}
         {removal && !removal.page && removal.failedOffset === undefined && <p role="status">Reading drafts on this device…</p>}
         {copyable && <div>
@@ -226,7 +231,7 @@ export function FeedbackPanel(p: FeedbackProps) {
             {pending ? "Delivery not confirmed" : "Only on this device"}
             <textarea class="inp" rows={2} aria-label="Saved comment for a removed frame" readOnly value={text} />
           </label>)}
-          {removal?.page?.nextOffset !== undefined && <Button size="sm" kind="ghost" onClick={() => void showRemovedDrafts(removal.page?.nextOffset)}>More removed-frame drafts</Button>}
+          {removal?.page?.nextOffset !== undefined && <Button size="sm" kind="ghost" onClick={() => void showRemovedDrafts(reviewedDrafts, removal.page?.nextOffset)}>More removed-frame drafts</Button>}
         </div>}
       </section>}
     </aside>
