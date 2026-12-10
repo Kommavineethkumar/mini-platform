@@ -9,6 +9,8 @@ pub const CODE_TTL: Duration = Duration::from_secs(9 * 60);
 const ALPHABET: &[u8; 31] = b"ABCDEFGHJKMNPQRSTUVWXYZ23456789";
 const CODE_LEN: usize = 8;
 const MAX_FAILURES: usize = 5;
+/// Senders whose wrong codes are remembered. Past this, the one whose last wrong code is oldest is forgotten.
+const MAX_TRACKED: usize = 1024;
 const FAILURE_WINDOW_MS: i64 = 60 * 60 * 1000;
 
 /// A freshly minted code. `display` is the only place the code itself ever exists.
@@ -47,12 +49,14 @@ impl Pairing {
         Minted { display: format!("MINI-{}-{}", &code[..4], &code[4..]), expires_at_ms }
     }
 
-    /// Case-insensitive; ignores `MINI-` and dashes. `Ok` spends the code.
+    /// Case-insensitive. `Ok` spends the code.
     ///
-    /// Text that is not code-shaped is `Wrong` without counting toward the lockout, so chatting before
-    /// pairing cannot lock the owner out. The fifth wrong code from one sender within an hour returns
-    /// `LockedOut`, and so does everything from that sender, a correct code included, until those
-    /// failures are an hour old.
+    /// A message is an attempt at the code only when it is written as one (`MINI-XXXX-XXXX` as Settings
+    /// shows it, or that without the `MINI-` or without the middle dash) and a code is live. Anything else
+    /// is `Wrong` without counting toward the lockout: chatting before pairing, or an ordinary eight-letter
+    /// word, cannot lock the owner out, and with no code live there is nothing to guess. The fifth wrong
+    /// code from one sender within an hour returns `LockedOut`, and so does everything from that sender, a
+    /// correct code included, until those failures are an hour old.
     pub fn redeem(&mut self, sender_id: &str, text: &str, now_ms: i64) -> Redeem {
         self.failures.retain(|_, times| {
             times.retain(|at| now_ms.saturating_sub(*at) < FAILURE_WINDOW_MS);
@@ -64,10 +68,19 @@ impl Pairing {
         let Some(code) = normalize(text) else {
             return Redeem::Wrong;
         };
-        if self.live_expiry(now_ms).is_some() && self.live.as_ref().is_some_and(|live| live.hash == hash_token(&code)) {
+        let Some(live) = self.live.as_ref().filter(|live| now_ms < live.expires_at_ms) else {
+            return Redeem::Wrong;
+        };
+        if live.hash == hash_token(&code) {
             self.live = None;
             self.failures.remove(sender_id);
             return Redeem::Ok;
+        }
+        if self.failures.len() >= MAX_TRACKED && !self.failures.contains_key(sender_id) {
+            let oldest = self.failures.iter().min_by_key(|(_, times)| times.last().copied().unwrap_or(i64::MIN)).map(|(sender, _)| sender.clone());
+            if let Some(oldest) = oldest {
+                self.failures.remove(&oldest);
+            }
         }
         let times = self.failures.entry(sender_id.to_owned()).or_default();
         times.push(now_ms);
@@ -78,7 +91,7 @@ impl Pairing {
         }
     }
 
-    /// True when `text` has the shape of a code (either `MINI-XXXX-XXXX` or the bare eight characters).
+    /// True when `text` is written as a code (see [`Pairing::redeem`]).
     pub fn looks_like_code(text: &str) -> bool {
         normalize(text).is_some()
     }
@@ -89,10 +102,20 @@ impl Pairing {
     }
 }
 
-/// The eight code characters, upper-cased, or `None` when `text` is not code-shaped.
+/// The eight code characters, upper-cased, or `None` when `text` is not written as a code: `MINI-XXXX-XXXX`,
+/// `XXXX-XXXX` or `MINI-XXXXXXXX`. The bare eight characters are not one. They would make every eight-letter
+/// word an attempt, or, uncounted, every guess a free one.
 fn normalize(text: &str) -> Option<String> {
     let upper = text.trim().to_ascii_uppercase();
-    let code: String = upper.strip_prefix("MINI-").unwrap_or(&upper).chars().filter(|c| *c != '-').collect();
+    let (prefixed, rest) = match upper.strip_prefix("MINI-") {
+        Some(rest) => (true, rest),
+        None => (false, upper.as_str()),
+    };
+    let code = match rest.split_once('-') {
+        Some((first, second)) if first.len() == CODE_LEN / 2 && second.len() == CODE_LEN / 2 => [first, second].concat(),
+        None if prefixed => rest.to_owned(),
+        _ => return None,
+    };
     (code.len() == CODE_LEN && code.bytes().all(|b| ALPHABET.contains(&b))).then_some(code)
 }
 
@@ -145,16 +168,85 @@ mod tests {
     }
 
     #[test]
-    fn redeem_accepts_the_bare_eight_characters() {
+    fn redeem_accepts_the_code_with_its_prefix_or_its_dash() {
+        for form in [|code: &str| format!("  mini-{code} "), |code: &str| format!("{}-{}", &code[..4], &code[4..])] {
+            let mut pairing = Pairing::default();
+            let minted = pairing.mint(0);
+            let typed = form(&raw(&minted));
+            assert_eq!(pairing.redeem("alice", &typed, 1), Redeem::Ok, "{typed}");
+        }
+    }
+
+    /// The eight characters alone are an ordinary word as far as anyone can tell, so they are not a code:
+    /// if they could be, every eight-letter guess would be a free one.
+    #[test]
+    fn the_bare_eight_characters_are_not_a_code_and_not_an_attempt() {
         let mut pairing = Pairing::default();
         let minted = pairing.mint(0);
-        assert_eq!(pairing.redeem("alice", &format!("  {} ", raw(&minted)), 1), Redeem::Ok);
+        for i in 0..20 {
+            assert_eq!(pairing.redeem("alice", &raw(&minted), i), Redeem::Wrong);
+        }
+        assert_eq!(pairing.live_expiry(30), Some(minted.expires_at_ms), "the bare characters spent the code");
+        assert_eq!(pairing.redeem("alice", &minted.display, 30), Redeem::Ok);
     }
 
     #[test]
-    fn looks_like_code_accepts_both_forms_and_nothing_else() {
+    fn eight_letter_words_do_not_count_toward_lockout() {
+        let mut pairing = Pairing::default();
+        let minted = pairing.mint(0);
+        for (i, word) in ["password", "PURCHASE", "thursday", "ABCDEFGH", "mustache"].iter().cycle().take(20).enumerate() {
+            assert_eq!(pairing.redeem("alice", word, i as i64), Redeem::Wrong);
+        }
+        assert_eq!(pairing.redeem("alice", &minted.display, 30), Redeem::Ok);
+    }
+
+    #[test]
+    fn a_code_shaped_message_counts_only_while_a_code_is_live() {
+        let mut pairing = Pairing::default();
+        // No code has been minted: nothing can be guessed, so nothing is counted.
+        for i in 0..20 {
+            assert_eq!(pairing.redeem("alice", "MINI-2222-2222", i), Redeem::Wrong);
+        }
+        let minted = pairing.mint(100);
+        assert_eq!(pairing.redeem("alice", &minted.display, 101), Redeem::Ok);
+        // Spent, and later expired: the same.
+        let ttl = CODE_TTL.as_millis() as i64;
+        pairing.mint(200);
+        for i in 0..20 {
+            assert_eq!(pairing.redeem("bob", "MINI-2222-2222", 200 + ttl + i), Redeem::Wrong);
+        }
+        let minted = pairing.mint(300 + ttl);
+        assert_eq!(pairing.redeem("bob", &minted.display, 301 + ttl), Redeem::Ok);
+    }
+
+    #[test]
+    fn the_senders_remembered_for_wrong_codes_are_bounded_and_the_oldest_go_first() {
+        let mut pairing = Pairing::default();
+        pairing.mint(0);
+        for i in 0..1_100 {
+            assert_eq!(pairing.redeem(&format!("sender-{i}"), "MINI-2222-2222", i), Redeem::Wrong);
+        }
+        assert_eq!(pairing.failures.len(), 1_024);
+        assert!(!pairing.failures.contains_key("sender-0") && !pairing.failures.contains_key("sender-75"));
+        assert!(pairing.failures.contains_key("sender-76") && pairing.failures.contains_key("sender-1099"));
+        // One already remembered is not evicted by its own next failure.
+        for i in 0..4 {
+            pairing.redeem("sender-76", "MINI-2222-2222", 2_000 + i);
+        }
+        assert_eq!(pairing.redeem("sender-76", "MINI-2222-2222", 2_010), Redeem::LockedOut);
+        assert_eq!(pairing.failures.len(), 1_024);
+    }
+
+    #[test]
+    fn looks_like_code_accepts_the_forms_settings_shows_and_nothing_else() {
         assert!(Pairing::looks_like_code("mini-abcd-efgh"));
-        assert!(Pairing::looks_like_code("ABCDEFGH"));
+        assert!(Pairing::looks_like_code("abcd-efgh"));
+        assert!(Pairing::looks_like_code("MINI-ABCDEFGH"));
+        assert!(!Pairing::looks_like_code("ABCDEFGH"));
+        assert!(!Pairing::looks_like_code("a-b-c-d-e-f-g-h"));
+        assert!(!Pairing::looks_like_code("abc-defgh"));
+        assert!(!Pairing::looks_like_code("MINI-ABCDE-FGH"));
+        assert!(!Pairing::looks_like_code("MINIABCD-EFGH"));
         assert!(Pairing::looks_like_code(" MINI-ABCD-EFGH\n"));
         assert!(!Pairing::looks_like_code("hello"));
         assert!(!Pairing::looks_like_code("MINI-ABCD"));

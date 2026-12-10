@@ -387,7 +387,7 @@ enum Step {
     /// Queued for the chat's worker; `start` when the chat has none.
     Queued { start: bool },
     /// A YES or NO to the request this chat was offered.
-    Decide { awaiting: Awaiting, allow: bool },
+    Decide { awaiting: Box<Awaiting>, allow: bool },
 }
 
 /// The rules of the inbound flow, in one place and without I/O. Only a connected sender's private
@@ -439,7 +439,7 @@ fn route(inner: &mut Inner, message: Inbound, now: i64) -> Step {
         }
         if chat.awaiting.as_ref().is_some_and(|awaiting| awaiting.message.sender.id == message.sender.id) {
             if let Some(awaiting) = chat.awaiting.take() {
-                return Step::Decide { awaiting, allow };
+                return Step::Decide { awaiting: Box::new(awaiting), allow };
             }
         }
     }
@@ -535,7 +535,8 @@ async fn inbound(link: &Link, message: Inbound) {
                 let start = {
                     let mut inner = lock(&link.slot.inner);
                     let chat = inner.chats.entry(chat_id.clone()).or_default();
-                    chat.queue.push_front(Job { message: awaiting.message, conversation: Some(awaiting.conversation) });
+                    let Awaiting { message, conversation, .. } = *awaiting;
+                    chat.queue.push_front(Job { message, conversation: Some(conversation) });
                     !std::mem::replace(&mut chat.working, true)
                 };
                 if start {

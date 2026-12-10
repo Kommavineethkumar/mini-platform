@@ -155,8 +155,8 @@ fn rfc3339(ms: i64) -> String {
     format!("{}T{:02}:{:02}:{:02}Z", leash::iso_day(ms), second / 3600, second / 60 % 60, second % 60)
 }
 
-/// One channel as the wire carries it. The owner sees all of it. An app sees neither the pairing nor who is
-/// connected: its accounts are the connected ones, each as `{ state, since }`.
+/// One channel as the wire carries it. The owner sees all of it. An app sees neither the pairing, nor who is
+/// connected, nor which bot the channel is: its accounts are the connected ones, each as `{ state, since }`.
 fn channel(snapshot: &Snapshot, owner: bool) -> ApiResult<Value> {
     let accounts = snapshot
         .accounts
@@ -177,7 +177,7 @@ fn channel(snapshot: &Snapshot, owner: bool) -> ApiResult<Value> {
         error: snapshot.error.as_deref(),
         has_token: snapshot.has_token,
         enabled: snapshot.enabled,
-        bot: snapshot.bot.as_deref().map(|handle| BotView { handle }),
+        bot: snapshot.bot.as_deref().filter(|_| owner).map(|handle| BotView { handle }),
         accounts,
         pairing: snapshot.pairing_expires_ms.filter(|_| owner).map(|ms| PairingView { expires_at: rfc3339(ms) }),
     };
@@ -555,7 +555,8 @@ mod tests {
         let owner = rig.listed(&rig.shell).await;
         assert_eq!(owner, json!({ "id": "fake", "name": "Fake", "state": "connecting", "hasToken": true, "enabled": true, "bot": { "handle": "mini_bot" }, "accounts": [], "pairing": { "expiresAt": minted["expiresAt"] } }));
         let seen = rig.listed(&app).await;
-        assert_eq!(seen, json!({ "id": "fake", "name": "Fake", "state": "connecting", "hasToken": true, "enabled": true, "bot": { "handle": "mini_bot" }, "accounts": [] }));
+        // Nor which bot it is: an app learns that a channel is on, not where to find it.
+        assert_eq!(seen, json!({ "id": "fake", "name": "Fake", "state": "connecting", "hasToken": true, "enabled": true, "accounts": [] }));
 
         // Someone typed the code: pending for the owner to judge, and none of an app's business.
         rig.types("acct-owner", &code).await;
