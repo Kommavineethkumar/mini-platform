@@ -762,7 +762,8 @@ async function dispatchTurn(p: AgentPlatform, input: TurnInput): Promise<TurnRes
     return initialRun ? { ...rest, initialRun } : rest;
   });
   const turnUnderClaim = (platform: AgentPlatform, turn: TurnInput) =>
-    ordinaryTurn(platform, turn, (turn.reviewedEdit || turn.admission?.runId === owner.id) && !turn.resume ? stageInitialRun : undefined);
+    ordinaryTurn(platform, turn, (turn.reviewedEdit || turn.admission?.runId === owner.id) && !turn.resume ? stageInitialRun : undefined,
+      () => { uncertain = true; });
   let result: TurnResult;
   try {
     result = await (team ? teamTurn(platform, await teamInput(platform, { ...input, runId: owner.id }, claimed), turnUnderClaim) : turnUnderClaim(platform, { ...input, runId: owner.id }));
@@ -836,7 +837,7 @@ async function settleJournal(store: KvStore, cas: Cas, convId: string, journalId
   }
 }
 
-async function ordinaryTurn(p: AgentPlatform, input: TurnInput, stageInitialRun?: (run: Run | undefined) => Promise<void>): Promise<TurnResult> {
+async function ordinaryTurn(p: AgentPlatform, input: TurnInput, stageInitialRun?: (run: Run | undefined) => Promise<void>, onProviderUnknown?: () => void): Promise<TurnResult> {
   const now = () => (p.now ? p.now() : Date.now());
   const newId = (x: string) => (p.newId ? p.newId(x) : defaultId(x));
   const store = new AgentStore(p.store);
@@ -3068,7 +3069,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, stageInitialRun?
       const agentTools = new Map<string, Step>();
       let agentPlan: Step | undefined;
       const agentStep = (action: string, title: string): Step => {
-        const step: Step = { id: newId("step"), kind: "agent", action, title, status: "running", startedAt: now() };
+        const step: Step = { id: newId("step"), kind: "agent", action, title, status: "running", startedAt: now(), providerAttemptId: mStep.providerAttemptId };
         run.steps.push(step);
         run.segments.push({ type: "step", stepId: step.id });
         textSeg = undefined;
@@ -3101,7 +3102,6 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, stageInitialRun?
         } else {
           return false;
         }
-        saveRunSoon();
         return true;
       };
       // The agent's session ends with the reply, so a call it never reported an end for stays unknown, not running.
@@ -3142,6 +3142,10 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, stageInitialRun?
           promptCacheKey: cacheKey,
           stream: true as const,
         };
+        // Dispatch is a durable boundary of its own. A failed checkpoint must never reach the
+        // provider or the model retry loop, even when no external report has arrived yet.
+        mStep.providerAttemptId = globalThis.crypto.randomUUID();
+        await execution?.dispatchProvider(mStep.providerAttemptId, req.provider, req.model);
         // A steering message stops this reply at once; the run goes on with the new message (H2).
         reply = new AbortController();
         const link = anySignal(signal, reply.signal);
@@ -3149,13 +3153,19 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, stageInitialRun?
         if (ownsSteers && control?.hasSteers()) reply.abort();
         let failure: unknown;
         let streamed = false;
+        // The host registers local agents under acp_* (agent_autoreg::model_providers).
+        // A headless adapter may lose its entire buffered stream, including the first report.
+        let externalAgent = req.provider?.startsWith("acp_") === true;
         try {
           for await (const chunk of pricedPlatform.complete(req, link.signal)) {
             if (link.signal.aborted) break;
             const type = (chunk as { type?: unknown }).type;
+            if (type === "agent_tool" || type === "agent_plan") externalAgent = true;
             // An agent that has reported work is under way: trying the reply again would make it do that work twice.
             if (noteAgentReport(chunk)) {
               streamed = true;
+              if (run.resume?.providerAttempt) run.resume.providerAttempt.state = "reported";
+              await saveRun();
               continue;
             }
             const delta = asm.push(chunk as never);
@@ -3169,6 +3179,18 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, stageInitialRun?
           offSteer();
           link.dispose();
           settleAgentTools();
+        }
+        // A lost reply, cancellation or silent end of stream does not prove an external action
+        // stopped. Never steer, retry or release a bot claim as if the operation had settled.
+        if (externalAgent && !(failure instanceof CostLimit) && (failure !== undefined || !asm.done || link.signal.aborted || asm.stopReason === "cancelled")) {
+          onProviderUnknown?.();
+          const message = "The external agent's outcome is unknown. Check what changed before retrying.";
+          mStep.status = "error";
+          mStep.endedAt = now();
+          mStep.error = message;
+          mStep.unsettled = true;
+          island("needs", message);
+          return await finish("error", "provider_outcome_unknown", message);
         }
         if (failure instanceof CostLimit) { mStep.status = "stopped"; mStep.endedAt = now(); return await finish("stopped", failure.reason, failure.detail); }
         if (failure === undefined) break;
