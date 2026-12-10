@@ -1,3 +1,4 @@
+import { readWorkspaceRules, withWorkspaceRules } from "./workspace-rules";
 import { parseAddress } from "@mini/types";
 import { execWakeTool, WAKE_CANCEL, WAKE_LIST, WAKE_SET, WAKE_TOOLS, wakeToolSpecs } from "./bot-wakes";
 import { costPlatform, CostLimit, addCost, validateCostOptions } from "./pricing";
@@ -491,6 +492,12 @@ export async function runTurn(p: AgentPlatform, input: TurnInput): Promise<TurnR
 async function dispatchTurn(p: AgentPlatform, input: TurnInput): Promise<TurnResult> {
   // Only bot chats are enabled behind the durable cross-context claim. Subagents use separate histories.
   const existing = !input.options.parent && input.conversationId ? await new AgentStore(p.store).getConversation(input.conversationId) : undefined;
+  // The workspace's rules join the run's own here, once, for a top-level run: everything after this (hooks, file agents,
+  // the gate, team members, children) reads one list. A child keeps what its parent handed it, which may be narrower.
+  if (!input.options.parent) {
+    const shared = await readWorkspaceRules(p.store);
+    if (shared.length) input = { ...input, options: { ...input.options, permissionRules: withWorkspaceRules(input.options.permissionRules ?? existing?.permissionRules, shared, input.options.rulesNarrowed) } };
+  }
   if (input.reviewedEdit && (!existing ||
       input.resume || input.admission || input.journalId || input.options.ephemeral)) {
     throw new Error("This turn cannot replace an existing conversation.");

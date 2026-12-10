@@ -126,8 +126,13 @@ export function FeedbackPanel(p: FeedbackProps) {
   const revisions = new Map(state.entries.map(entry => [entry.id, {
     seq: entry.seq, pending: "pending" in entry && entry.pending === true,
   }]));
+  const resolving = useRef(new WeakMap<FeedbackRoom, Set<ThreadId>>());
   const setResolved = async (v: ThreadView, seq: number | undefined, done: boolean) => {
     if (!room || readOnly || room.status !== "live" || typeof seq !== "number" || !Number.isSafeInteger(seq)) return;
+    const pending = resolving.current.get(room) ?? new Set<ThreadId>();
+    if (pending.has(v.id)) return;
+    pending.add(v.id);
+    resolving.current.set(room, pending);
     setProblem(null);
     try {
       const current = room.get(v.id);
@@ -141,6 +146,8 @@ export function FeedbackPanel(p: FeedbackProps) {
       if (liveRoom.current !== room || liveFocus.current !== focus) return;
       setProblem(e instanceof CollabConflictError ? "This thread changed. Review its current state before resolving or reopening it."
         : isCollabPermissionError(e) ? "Your access to this canvas is view only, so the thread was not updated." : explain(e));
+    } finally {
+      pending.delete(v.id);
     }
   };
 

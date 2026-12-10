@@ -125,6 +125,23 @@ describe("a project link with no profile here", () => {
     await vi.waitFor(() => expect(openIn).toHaveBeenCalledWith("https://site.test/doc", { kind: "personal" }, { openedBy }));
   });
 
+  it("retires both project link choices as soon as Cancel is clicked", async () => {
+    const onClose = vi.fn();
+    const ask = { projectId: "prj_new", reason: "no_profile" as const };
+    const view = () => h(LinkAskDialog, { ask, url: "https://project.test/doc", onClose });
+    const button = (label: RegExp) => [...root.querySelectorAll("button")].find(b => label.test(b.textContent ?? ""))!;
+    await show(view());
+    const cancel = button(/^Cancel$/), personal = button(/^Open in Personal$/), project = button(/^Make a profile/);
+    await act(() => { cancel.click(); personal.click(); project.click(); cancel.click(); });
+    expect(openIn).not.toHaveBeenCalled();
+    expect(ensureProfile).not.toHaveBeenCalled();
+    expect(onClose).toHaveBeenCalledTimes(1);
+    await show(null);
+    await show(view());
+    await act(async () => button(/^Open in Personal$/).click());
+    expect(openIn).toHaveBeenCalledExactlyOnceWith("https://project.test/doc", { kind: "personal" });
+  });
+
   it("claims one link destination and never opens a replaced link after setup", async () => {
     let ready!: (profile: Awaited<ReturnType<typeof ensureProfile>>) => void;
     const waiting = new Promise<Awaited<ReturnType<typeof ensureProfile>>>(resolve => { ready = resolve; });
@@ -186,6 +203,20 @@ describe("clear a project profile", () => {
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 
+  it("retires the old Browser profile clear as soon as Cancel is clicked", async () => {
+    const onClose = vi.fn();
+    await show(h(ClearProfileDialog, { profileKey: "prj-acme", onClose }));
+    const cancel = button("Cancel"), stale = button("Clear profile");
+    await act(() => { cancel.click(); stale.click(); cancel.click(); });
+    expect(clearProfile).not.toHaveBeenCalled();
+    expect(onClose).toHaveBeenCalledTimes(1);
+    await show(null);
+    await show(h(ClearProfileDialog, { profileKey: "prj-acme", onClose }));
+    await act(async () => button("Clear profile").click());
+    expect(clearProfile).toHaveBeenCalledExactlyOnceWith("prj-acme", { remove: false });
+    expect(onClose).toHaveBeenCalledTimes(2);
+  });
+
   it("preserves the checked option and requires an explicit retry after refusal", async () => {
     clearProfile.mockRejectedValueOnce(new Error("Unavailable"));
     const onClose = vi.fn();
@@ -235,6 +266,27 @@ describe("adding a project profile", () => {
     await act(async () => button("Next account").click());
     expect(ensureProfile).toHaveBeenLastCalledWith({ id: "three", name: "Next account", orgName: "Example" });
     expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not add a Browser profile from a closed review", async () => {
+    context.account = "first";
+    const onClose = vi.fn(), onMade = vi.fn();
+    const view = () => h(AddProfileDialog, { onClose, onMade });
+    projectChoices.mockResolvedValueOnce([choice("old", "Old project")]);
+    await show(view());
+    const add = button("Old project");
+    const close = [...root.querySelectorAll("button")].find(b => b.textContent === "Close");
+    if (!close) throw new Error("Missing Close button");
+    await act(() => { close.click(); add.click(); close.click(); });
+    expect(ensureProfile).not.toHaveBeenCalled();
+    expect(onMade).not.toHaveBeenCalled();
+    expect(onClose).toHaveBeenCalledTimes(1);
+    await show(null);
+    projectChoices.mockResolvedValueOnce([choice("new", "New project")]);
+    await show(view());
+    await act(async () => button("New project").click());
+    expect(ensureProfile).toHaveBeenCalledExactlyOnceWith({ id: "new", name: "New project", orgName: "Example" });
+    expect(onMade).toHaveBeenCalledExactlyOnceWith("prj-new");
   });
 
   it("does not create a profile from old choices before the new account paints", async () => {

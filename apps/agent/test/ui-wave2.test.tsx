@@ -29,6 +29,7 @@ import { RunView } from "../src/ui/RunView";
 import { Tasks } from "../src/ui/Tasks";
 import { REFRESH_MIN_MS, UNSENT_EVENT, UnsentStore } from "../src/ui/unsent";
 import { action } from "./fake";
+import { applyLook } from "../src/ui/look";
 
 type KvCapArg = { key: string; expected: { present: boolean; value?: unknown }; replacement: { present: boolean; value?: unknown }; context?: { project?: string; [k: string]: unknown } };
 
@@ -965,7 +966,7 @@ describe("6 · Continue, Retry and Edit & resend", () => {
     await seed(c, chat([user("m1", "Plan the trip"), runItem("i1", "r1"), user("m2", "Thanks"), runItem("i2", "r2")], [{ role: "user", content: "Plan the trip" }, assistant("…"), { role: "user", content: "Thanks" }, assistant("You're welcome.")], { lastRunId: "r2", lastStatus: "done" }), [run("r1", { status: "stopped", prompt: "Plan the trip", segments: [] }), run("r2", { prompt: "Thanks", segments: [{ type: "text", text: "You're welcome." }] })]);
     await show(c);
     expect(root.querySelectorAll('button[aria-label="Retry: send this message again"]').length).toBe(1); // on the last reply only
-    await act(async () => { root.querySelector<HTMLElement>(".run-stopped button")!.click(); });
+    await act(async () => { root.querySelector<HTMLElement>(".halted-card button")!.click(); });
     await idle(c);
     const saved = data.get("conv:conv_1") as Conversation;
     expect(saved.items.filter((i) => i.kind === "user").map((i) => (i as { text: string }).text)).toEqual(["Plan the trip", "Thanks", "Plan the trip"]);
@@ -1318,13 +1319,13 @@ describe("6 · Continue, Retry and Edit & resend", () => {
     const limited = run("r1", { status: "stopped", reason: "max_steps", maxSteps: 3, prompt: "Clean up the board", segments: [{ type: "text", text: "Stopped after 3 steps. Ask me to continue if you want me to keep going." }] });
     await seed(c, chat([user("m1", "Clean up the board"), runItem("i1", "r1")], [{ role: "user", content: "Clean up the board" }, assistant("…")], { lastRunId: "r1", lastStatus: "stopped" }), [limited]);
     await show(c);
-    expect(root.querySelector(".run-limit")!.textContent).toContain("Reached the step limit (3 steps).");
+    expect(root.querySelector(".halted-card")!.textContent).toContain("Reached the step limit (3 steps).");
     await act(async () => { btn("Continue")!.click(); });
     await idle(c);
     const saved = data.get("conv:conv_1") as Conversation;
     expect(saved.items.filter((i) => i.kind === "user").map((i) => (i as { text: string }).text)).toEqual(["Clean up the board", "Continue from where you left off."]);
     // An older step-limit run says so, without Continue.
-    expect(root.querySelector(".run-limit")!.textContent).toContain("Reached the step limit");
+    expect(root.querySelector(".halted-card")!.textContent).toContain("Reached the step limit");
     expect(btn("Continue")).toBeUndefined();
   });
 });
@@ -1646,6 +1647,18 @@ describe("a view drawn before its controller has loaded", () => {
 });
 
 describe("the hero card of a new chat", () => {
+  // The artwork is a choice now (settings `lookBackdrop`); these cover it switched on.
+  beforeEach(() => { applyLook({ lookBackdrop: "forest" }); });
+  afterEach(() => { applyLook({}); });
+
+  it("draws a new chat and its thread on the plain ground unless the forest backdrop is chosen", async () => {
+    applyLook({});
+    const { c } = await setup({ actions: [action("notes.list.v1")] });
+    await show(c);
+    expect(root.querySelector("main")!.className).toContain("ag-hero ag-plain");
+    expect(root.querySelector(".ag-dither")).toBeNull();
+    expect(document.documentElement.dataset.agBackdrop).toBe("plain");
+  });
   const skill = (name: string, shadowed = false) => ({ id: `profile:${name}`, name, description: `Runs ${name}`, source: "profile", shadowed });
 
   const chipTexts = () => [...root.querySelectorAll<HTMLButtonElement>(".hero-chip")].map((b) => b.textContent);
@@ -3498,6 +3511,9 @@ describe("the unsent list's bounded refresh (no announcement reaches the view)",
 });
 
 describe("the Night Shift backdrop behind a new chat and an open thread", () => {
+  // The artwork is a choice now (settings `lookBackdrop`); these cover it switched on.
+  beforeEach(() => { applyLook({ lookBackdrop: "forest" }); });
+  afterEach(() => { applyLook({}); });
   /** Paint a variant and read it back: alpha at a point, the palette colours in use, and the mean painted brightness. */
   function painted(variant: "hero" | "thread", cols = 360, rows = 300) {
     const px = new Uint8ClampedArray(cols * rows * 4);

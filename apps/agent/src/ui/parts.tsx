@@ -7,6 +7,7 @@ import { replyForZoom } from "./zoomModel";
 import { BotFaceOf } from "./BotFace";
 import type { ComponentChildren, JSX } from "preact";
 import { useEffect, useMemo, useReducer, useState } from "preact/hooks";
+import { useLook } from "./look";
 import type { FanoutChild, Mode, Run, Source, Step } from "../core/types";
 import { AskCard, RequestCard, RiskPill } from "./AskCard";
 import { pieceState, starterLive, type StartedState } from "./bots/startedWork";
@@ -17,6 +18,7 @@ import { ChatAnswerShare } from "./ChatAnswerShare";
 import { crewOn } from "../core/crew";
 import { CrewCard } from "./CrewCard";
 import { DiffView } from "./DiffView";
+import { HaltedCard } from "./HaltedCard";
 import { bringLabel, crossingLabel, customsChipText, sendBackLabel } from "../core/memory/customs";
 import { isHallway, roomOfContext } from "../core/memory/rooms";
 import { BACKGROUND_WALL } from "../core/customs-lab";
@@ -29,6 +31,7 @@ import { Markdown } from "./markdown";
 import { PlanCard, ReviewCard } from "./PlanReviewCards";
 import { exploreCounts, familySummary, groupSegments, groupSteps, stepFamily, stepsSpan, truncationLabel, type StepGroup } from "./run/model";
 import { LiveDur, RunClock, isLiveRun } from "./run/RunClock";
+import { runSummaryLine } from "./run/summary";
 import { ledgerParams, markWords, useTrustMarks, type TrustMark } from "./trustMark";
 
 export { TodoList, TodoStrip, attIcon, dur, kTokens, openInEditor, openModelSettings, openRequests, openRun, openView, toast, todoProgress, useCtl } from "./common";
@@ -559,7 +562,9 @@ export function StepsBlock({ steps, groups, run, c, compact }: { steps: Step[]; 
   // Pinch to shorten (labs): a shortened chat folds its steps; your own click wins until the next pinch.
   const zoomLevel = useZoomLevel();
   useEffect(() => setChosen(undefined), [zoomLevel]);
-  const open = compact || (chosen ?? zoomLevel === "full");
+  // Folded by choice (the look's Tool steps): a step that waits on the person still opens the block, so a request is never hidden.
+  const folded = useLook().steps === "folded" && !steps.some((s) => s.status === "waiting");
+  const open = compact || (chosen ?? (zoomLevel === "full" && !folded));
   const families = familySummary(steps);
   const live = steps.some((s) => s.status === "running" || s.status === "waiting");
   const marks = useTrustMarks(c.mini?.activity, run.id, steps);
@@ -662,24 +667,42 @@ export interface RunHooks {
   menu?: (run: Run, reply: string) => ComponentChildren;
 }
 
-/** The line under a finished run: how long it took, what it cost, which model, and the way to its trace. */
+/**
+ * The line under a finished run: how many steps it took, how long, and what it changed (AGT-02, `runSummaryLine`: "4 steps ·
+ * 3.3 s · nothing changed on your Mac"), then what it cost, which model, and the way to its trace.
+ */
 function RunFooter({ run, c, menu }: { run: Run; c: Controller; menu?: ComponentChildren }) {
   const t = run.tokens;
   const tries = run.attempts?.length ?? 0;
+  const summary = runSummaryLine(run, (c.state as Controller["state"] | undefined)?.runs, dur);
   const meta = [
-    run.endedAt ? dur(run.endedAt - run.startedAt) : "",
     t && (t.inputTokens || t.outputTokens) ? `${kTokens(t.inputTokens)} in / ${kTokens(t.outputTokens)} out${t.cachedInputTokens ? ` (${kTokens(t.cachedInputTokens)} cached)` : ""}` : "",
     run.model ?? "",
   ].filter(Boolean);
   return (
     <div class="run-foot" style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "var(--sp-2)", fontSize: "var(--fs-meta)", color: "var(--muted)" }}>
-      {meta.length > 0 && <span class="num">{meta.join(" · ")}</span>}
+      <span class="num run-summary">{summary}</span>
+      {meta.length > 0 && <span class="num">· {meta.join(" · ")}</span>}
       {run.dryRun && <Pill kind="warn">Dry run</Pill>}
       {run.escalatedAt && <span class="run-escalated" title={run.escalationReason ? `Escalated to the primary model: ${run.escalationReason}` : "Escalated to the primary model"}><Pill kind="agent" icon="zap">Escalated</Pill></span>}
       {tries > 1 && <Pill kind="neutral" icon="refresh">{tries} attempts</Pill>}
       <LinkButton onClick={() => openRun(c, run.id)}>Open trace</LinkButton>
       {menu}
     </div>
+  );
+}
+
+/** What a paused run's card offers (AGT-09): carry on (Resume, or Hand back after a take over), or Stop. Each is the
+ *  controller's existing control; a stand-in controller without them shows none. */
+function PausedActions({ run, c }: { run: Run; c: Controller }) {
+  if (typeof c.requestStop !== "function") return null;
+  return (
+    <>
+      {run.takenOver
+        ? <Button size="sm" kind="primary" icon="play" onClick={() => void c.handBack(run.id)}>Hand back</Button>
+        : <Button size="sm" kind="primary" icon="play" onClick={() => void c.requestResume(run.id)}>Resume</Button>}
+      <Button size="sm" icon="stop" onClick={() => void c.requestStop(run.id)}>Stop</Button>
+    </>
   );
 }
 
@@ -743,26 +766,20 @@ export function RunBody({ run, c, compact, by, onApprovePlan, onRevisePlan, onAp
           <Button size="sm" kind="ghost" onClick={() => void c.discardInterrupted(run.id)}>Discard</Button>
         </div>
       )}
-      {maxSteps && !live && (
-        <div class="run-limit" role="status">
-          <Icon name="clock" size={13} />
-          <span>Reached the step limit ({run.maxSteps} steps).</span>
-          <span style={{ flex: 1 }} />
-          {acts.latest && <Button size="sm" kind="primary" icon="play" onClick={() => void c.continueAfterMaxSteps(run.id)}>Continue</Button>}
-        </div>
-      )}
       {run.status === "error" && (
         <div class="run-failed">
           <ErrorNote error={`${by ? `${by.name}'s run` : "The run"} failed: ${run.error ?? "unknown error"}`} />
           {acts.can && <Button size="sm" icon="refresh" onClick={retry}>Retry</Button>}
         </div>
       )}
-      {run.status === "stopped" && !maxSteps && run.reason !== "budget" && (
-        <div class="run-stopped"><span class="muted">{run.reason === "cost_budget" || run.reason === "max_cost" ? "Stopped at the cost budget." : "Stopped."}</span>{acts.can && <Button size="sm" kind="ghost" icon="refresh" onClick={retry}>Retry</Button>}</div>
+      {run.status === "stopped" && (
+        <HaltedCard run={run} actions={<>
+          {maxSteps && acts.latest && <Button size="sm" kind="primary" icon="play" onClick={() => void c.continueAfterMaxSteps(run.id)}>Continue</Button>}
+          {!maxSteps && acts.can && <Button size="sm" kind="ghost" icon="refresh" onClick={retry}>Retry</Button>}
+          <Button size="sm" kind="ghost" onClick={() => openRun(c, run.id)}>Look at where it stopped</Button>
+        </>} />
       )}
-      {run.status === "stopped" && run.reason === "budget" && (
-        <div class="run-stopped"><span class="muted">Stopped at the token budget.</span>{acts.can && <Button size="sm" kind="ghost" icon="refresh" onClick={retry}>Retry</Button>}</div>
-      )}
+      {live && run.paused && <HaltedCard run={run} actions={<PausedActions run={run} c={c} />} />}
       {(reply || (acts.latest && run.status === "done")) && (
         <div class="msg-actions">
           {shareAnswer && !compact && !live && <ChatAnswerShare run={run} c={c} />}

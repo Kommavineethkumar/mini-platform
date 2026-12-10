@@ -2,6 +2,7 @@ import { Empty, Spinner } from "@mini/kit";
 import { CABLE_IN, CABLE_UNDO } from "./core/cable";
 import { mini } from "@mini/sdk";
 import "./ui/agent.css";
+import "./ui/look.css";
 import { render } from "preact";
 import { Chat } from "./ui/Chat";
 import { hasLaunch, parseLaunch } from "./core/launch";
@@ -13,6 +14,7 @@ import { answerSeams, watchSeams } from "./seams";
 import { watchPointParts } from "./pointParts";
 import { answerDuplicates } from "./duplicate";
 import { watchCopyCall } from "./ui/copyCall";
+import { watchLook } from "./ui/look";
 
 const root = document.getElementById("app")!;
 document.documentElement.classList.add("mini");
@@ -30,6 +32,8 @@ async function boot() {
   // Copy as call (labs): the shell says whether to show a tool step's `mini call` line. Listen before anything awaits, so its
   // word right after `init` is not missed.
   watchCopyCall(mini);
+  // The look (settings `look*`): on the root before any view draws, and followed from then on.
+  watchLook(mini, init.settings);
   const view = init.view?.id ?? viewParam ?? "main";
   // Change it by pointing: name the parts every view may show (the Run, Tasks and Stream views return early below).
   watchPointParts();

@@ -60,17 +60,22 @@ import { openUrl } from "../state/openUrl";
 import { readSetting } from "../state/store";
 import { entries as sidebarEntries } from "../state/sidebar";
 import { sidebarCommand } from "./sidebar/commands";
-import { BUILTIN_SNIPPETS, SYMBOLS, expandSnippet, readSnippets, saveSnippets, type Snippet } from "./palette/content";
+import { BUILTIN_SNIPPETS, SYMBOLS, expandSnippet, latestClipboard, readSnippets, saveSnippets, snippetFields, symbolMatches, type Snippet, type SymbolEntry } from "./palette/content";
+import { codePoint, symbolWords } from "./palette/symbols";
+import { caretSpot, deliverText, snippetSaid, symbolSaid, type CaretSpot, type Said } from "./palette/insert";
+import { SnippetFill } from "./palette/SnippetFill";
 import { buildSystemItems, buildTilingItems, formatRelativeTime, type SystemCommandId } from "./palette/system";
 import { RECALL_CLUE, RECALL_PREFIX, isRecallRow, isRecallThingRow, recallClueItems, recallHereCommand, recallPaletteItems, recallThingItems } from "./recallCommands";
 import { intentTilePaletteItems } from "./intentTileCommands";
 import { RecallClue, RecallNarrowHint } from "./RecallClue";
 import { refreshRecallForFloating } from "../state/layoutRecallStore";
 import {
-  clearClipboardHistory, clipboardHistory, closeFloatingPalette, dispatchPalettePayload,
+  clearClipboardHistory, clipboardHeld, clipboardKeep, closeFloatingPalette, dispatchPalettePayload, shownClipboard,
   launchSystemApp, paletteSession, requestPaletteReady, sendMenubarAction, systemApps,
   tileActiveWindow, type ClipboardEntry, type SystemApp, type TileOp,
 } from "../state/desktopBridge";
+import { heldLine } from "../state/clipKeep";
+import { loadClipKeep, setKeepClipboard } from "../state/clipKeepStore";
 import { shellAppActions } from "../state/nativeAppMenu";
 import { isDesktop } from "../state/popWindows";
 import "./palette.css";
@@ -165,6 +170,12 @@ async function copyText(text: string, showToast = true) {
 
 const SIDE_LABEL: Record<string, string> = { none: "Read only", local: "Local change", external: "Sends data out", destructive: "Destructive" };
 const SIDE_KIND: Record<string, "ok" | "neutral" | "warn" | "danger"> = { none: "ok", local: "neutral", external: "warn", destructive: "danger" };
+
+/** A palette row for one symbol: found by its name, aliases, group and code point (SRC-11). */
+export const symbolItem = (s: SymbolEntry): PaletteItem => ({
+  id: `symbol:${s.name}`, kind: "view", title: `${s.value} ${s.name}`, sub: `${s.group} · ${codePoint(s.value)}`,
+  keywords: symbolWords(s).slice(1), data: { symbol: s.value },
+});
 
 /** Everything the palette can search, derived from the store (pure given its inputs). */
 export function buildItems(actions: ActionInfo[]): PaletteItem[] {
@@ -303,6 +314,8 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
   const [editingSnippet, setEditingSnippet] = useState(false);
   const [snippetTitle, setSnippetTitle] = useState("");
   const [snippetText, setSnippetText] = useState("");
+  // A snippet's blanks (SRC-11), asked for in place of the list before it is used.
+  const [filling, setFilling] = useState<{ snippet: Snippet; fields: string[] } | null>(null);
   const [sel, setSel] = useState(0);
   // Half-remembered's clue form (labs.recall), open in place of the list.
   const [clue, setClue] = useState(false);
@@ -327,7 +340,10 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
 
   const session = paletteSession.value;
   const locked = standalone && session.locked;
-  const clipEntries = clipboardHistory.value;
+  // Clipboard history (SRC-10): only once "Keep clipboard history" is read and on; secret-looking copies never get here.
+  const clipEntries = shownClipboard.value;
+  const clipOff = clipboardKeep.value?.keep === false;
+  const clipHeld = clipboardHeld.value;
   const osApps = systemApps.value;
 
   const close = () => {
@@ -337,6 +353,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
       setReel("everywhere");
       setSel(0);
       setEditingSnippet(false);
+      setFilling(null);
       setClue(false);
       hideCalls();
       closeFloatingPalette();
@@ -366,6 +383,10 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
     if (isDesktop()) requestPaletteReady();
   }, []);
 
+  // "Keep clipboard history" is read each time the palette is shown: the floating palette's window stays alive while hidden
+  // and hears no settings change, so it skips the settings cache.
+  useEffect(() => { void loadClipKeep(standalone); }, [standalone, session.seq]);
+
   // Re-opening the floating palette clears previous query and focuses the search bar immediately.
   useEffect(() => {
     if (!standalone) return;
@@ -374,6 +395,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
     setReel("everywhere");
     setSel(0);
     setEditingSnippet(false);
+    setFilling(null);
     setClue(false);
     hideCalls();
     // Half-remembered (labs.recall) in the floating palette: the switch, the record and "Not it" are read afresh each time
@@ -480,8 +502,11 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
   // that view afterwards (`focusFrontView`), and a dialog a command opens returns focus there when it is cancelled.
   // Once Tab has moved the bar to another pane (lab on), that pane has the focus, so closing puts the keyboard in it.
   const tabbed = useRef(false);
+  // Where the person was typing when the palette opened (SRC-11): a picked snippet or symbol goes in there, at the caret.
+  const typingSpot = useRef<CaretSpot | null>(null);
   useLayoutEffect(() => {
     const opener = standalone ? null : focusOrigin();
+    typingSpot.current = caretSpot(opener);
     input.current?.focus();
     // Once Tab has moved the bar to another pane, that pane has the keyboard: closing puts it there.
     // A pop-up that replaced the palette (D-30: the two never share the screen) has the keyboard now: leave it there.
@@ -620,11 +645,10 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
         extra.push({ id: `snippet:${snippet.id}`, kind: "view", title: snippet.title, sub: snippet.text, keywords: ["snippet"], data: { snippet } });
       }
     }
-    if (scope === "all" || scope === "emoji") {
-      for (const symbol of SYMBOLS) {
-        extra.push({ id: `symbol:${symbol.name}`, kind: "view", title: `${symbol.value} ${symbol.name}`, sub: "Emoji & symbols", keywords: symbol.aliases, data: { symbol: symbol.value } });
-      }
-    }
+    // Emoji and symbols (SRC-11): the Emoji scope lists all of them; the All scope only a few strong matches for what is typed,
+    // so a few hundred symbols never crowd out the rest.
+    if (scope === "emoji") extra.push(...SYMBOLS.map(symbolItem));
+    else if (scope === "all" && query) extra.push(...symbolMatches(query).map(symbolItem));
 
     const standard = standardScope ? [] : rankItems(locked ? pool.filter((i) => i.kind !== "action") : pool, q, scope, 6, usage);
     const rankedExtra = rankItems(extra, q, "all", query || scope !== "all" ? extra.length : 3);
@@ -782,6 +806,8 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
     if (i >= 0 && i !== sel) setSel(i);
   });
   escape.current = () => {
+    // A snippet's blanks: Escape goes back to the list.
+    if (filling) { setFilling(null); input.current?.focus(); return; }
     // Escape backs out of a confirm step (in every bar: the step is never skipped, only put away), then clears, then closes.
     if (confirm) { setConfirm(null); input.current?.focus(); return; }
     if (ask) { setAsk(null); input.current?.focus(); return; }
@@ -819,7 +845,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
   const paneShownNow = panePreviewShown.value;
   const paneShown = paneShownNow && appPreview && paneAsk && paneShownNow.itemId === anchoredTo && paneShownNow.actionId === appPreview.actionId ? paneShownNow : null;
   const paneShownLine = paneShown && appPreview ? `${appPreview.appName} shows it in its pane${paneShown.label ? `: ${paneShown.label}` : ""}.` : null;
-  useEffect(() => { setSel(0); setClue(false); }, [q, scope, source]);
+  useEffect(() => { setSel(0); setClue(false); setFilling(null); }, [q, scope, source]);
   // Half-remembered switched off under an open clue form or sketch (Settings in another window): it goes with its rows.
   useEffect(() => { if (!recallOn) setClue(false); }, [recallOn]);
   const roll = (dir: 1 | -1) => { setRollDir(dir); setReel(rollReel(stops, source, dir)); };
@@ -1011,6 +1037,28 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
     run(it, { fromList: true });
   };
 
+  // Snippets and symbols (SRC-11): where the text goes. Into the field the person was typing in when the palette opened (not
+  // once Tab moved the bar to another pane, and never from the floating palette), else onto the clipboard as before.
+  const whereTextGoes = (): CaretSpot | null => (standalone || tabbed.current ? null : typingSpot.current);
+  const deliver = (text: string, said: Said) => {
+    const spot = whereTextGoes();
+    setFilling(null);
+    close();
+    // After the palette has gone and handed focus back, so the field takes the text as typing.
+    setTimeout(() => { void deliverText(spot, text, said, { copy: (t) => navigator.clipboard.writeText(t), toast }, standalone); }, 0);
+  };
+  const finishSnippet = (snippet: Snippet, values: Record<string, string> = {}) => {
+    const text = expandSnippet(snippet.text, new Date(), latestClipboard(clipEntries) ?? "", values);
+    if (!text) { setFilling(null); setSaid("That snippet came out empty. Nothing was used."); return; }
+    deliver(text, snippetSaid(snippet.title));
+  };
+  // A snippet with blanks asks for them first; `{clipboard}` fills from the clipboard history Mini already holds.
+  const pickSnippet = (snippet: Snippet) => {
+    const fields = snippetFields(snippet.text, latestClipboard(clipEntries) !== null);
+    if (fields.length) { setFilling({ snippet, fields }); return; }
+    finishSnippet(snippet);
+  };
+
   const run = (item: PaletteItem | undefined, opts: { fromList?: boolean; asked?: boolean } = {}) => {
     if (!item) return;
     // A command the shell marks as throwing something away asks once first (SRC-06); the confirm step's own press runs it.
@@ -1058,22 +1106,8 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
       }
       case "view": {
         const d = item.data as { appId?: string; viewId?: string; route?: string; command?: string; snippet?: Snippet; symbol?: string };
-        if (d.symbol) { close(); void copyText(d.symbol, !standalone); return; }
-        if (d.snippet) {
-          const snippet = d.snippet;
-          void (async () => {
-            try {
-              const clipboard = snippet.text.includes("{clipboard}") ? await navigator.clipboard.readText() : "";
-              const text = expandSnippet(snippet.text, new Date(), clipboard);
-              await navigator.clipboard.writeText(text);
-              close();
-              if (!standalone) toast("Snippet copied.", { icon: "copy" });
-            } catch {
-              if (!standalone) toast("Mini could not access the clipboard.", { icon: "warn" });
-            }
-          })();
-          return;
-        }
+        if (d.symbol) { deliver(d.symbol, symbolSaid(d.symbol)); return; }
+        if (d.snippet) { pickSnippet(d.snippet); return; }
         // "Open app…": stay in the palette, show every app (fuzzy search over all of them).
         if (d.command === "openApps") { setScope("apps"); setQ(""); input.current?.focus(); return; }
         // "Search this workspace…": the palette is that search already; clear the field and stay, in the "All" scope.
@@ -1540,9 +1574,15 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
             Mini is locked. Clipboard history and workspace data are hidden.
           </Banner>
         )}
-        {scope === "clipboard" && !locked && clipEntries.length > 0 && (
+        {scope === "clipboard" && !locked && clipOff && (
+          <Banner layout="bleed" icon="copy" role="status" action={<Button size="sm" onClick={() => { void setKeepClipboard(true); }}>Turn on</Button>}>
+            Clipboard history is off. Turn it on to keep your recent copies on this computer. Passwords, one-time codes and keys are never kept.
+          </Banner>
+        )}
+        {scope === "clipboard" && !locked && !clipOff && (clipEntries.length > 0 || clipHeld > 0) && (
           <div class="pal-extra-actions">
-            <Button size="sm" icon="trash" onClick={() => clearClipboardHistory()}>Clear clipboard history</Button>
+            {clipEntries.length > 0 && <Button size="sm" icon="trash" onClick={() => clearClipboardHistory()}>Clear clipboard history</Button>}
+            {clipHeld > 0 && <span class="muted pal-clip-held" role="status" style={{ fontSize: textPx(12) }}><Icon name="lock" size={12} /> {heldLine(clipHeld)}</span>}
           </div>
         )}
         {scope === "snippets" && <div class="pal-extra-actions"><Button size="sm" onClick={() => setEditingSnippet(!editingSnippet)}>New snippet</Button></div>}
@@ -1554,11 +1594,14 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
           catch { toast("Mini could not save that snippet.", { icon: "warn" }); }
         }}>
           <input class="inp" aria-label="Snippet name" placeholder="Snippet name" value={snippetTitle} onInput={(e) => setSnippetTitle(e.currentTarget.value)} />
-          <textarea class="inp" aria-label="Snippet text" placeholder="Text; use {date}, {time}, {datetime}, or {clipboard}" value={snippetText} onInput={(e) => setSnippetText(e.currentTarget.value)} />
+          <textarea class="inp" aria-label="Snippet text" placeholder="Text; {date}, {time} and {clipboard} fill in, and {name} or any {word} asks before it is used" value={snippetText} onInput={(e) => setSnippetText(e.currentTarget.value)} />
           <Button type="submit" size="sm">Save snippet</Button>
         </form>}
         <div class="pal-body">
-          {clue ? <RecallClue seed={q} onBack={() => { setClue(false); input.current?.focus(); }} onPick={(id) => {
+          {filling ? <SnippetFill key={filling.snippet.id} snippet={filling.snippet} fields={filling.fields} clipboard={latestClipboard(clipEntries) ?? ""}
+            target={whereTextGoes() ? "insert" : "copy"} onBack={() => { setFilling(null); input.current?.focus(); }}
+            onDone={(values) => finishSnippet(filling.snippet, values)} />
+          : clue ? <RecallClue seed={q} onBack={() => { setClue(false); input.current?.focus(); }} onPick={(id) => {
             close();
             // From the floating palette the main window restores it (its own undoable path and toast).
             if (standalone) dispatchPalettePayload({ kind: "command", command: `${RECALL_PREFIX}${id}` });

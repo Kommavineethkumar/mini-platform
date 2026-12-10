@@ -21,6 +21,7 @@ import { EFFORT_INFO, effortFor } from "./effort";
 import { IMAGE_ACCEPT, IMAGE_ERRORS, dragHasFiles, imageFiles, imageSrc } from "./images";
 import { lazyModule } from "./lazy";
 import { ContextStrip, DictateButton, Listening, NowStrip, ToolChips, useDictation, useShades } from "./Shades";
+import { useLook } from "./look";
 import { runningPlaceholder } from "./shadesModel";
 import { PortholeCard, usePorthole } from "./Porthole";
 
@@ -576,6 +577,9 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
   const running = s.session.running;
   // Labs: Shades (off by default): the box changes with the run (Shades.tsx).
   const shades = useShades(c);
+  // The microphone is a choice of its own (the look's Dictation), and comes with the Shades lab as before.
+  const look = useLook();
+  const mic = shades || look.dictation === "on";
   // Labs: Porthole (off by default): a card for the run, with its plan, where it acts, and Stop (Porthole.tsx).
   const porthole = usePorthole(c);
   const dict = useDictation((t) => {
@@ -920,7 +924,7 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
       <BudgetCard c={c} s={s} />
       {s.error && <ErrorNote error={s.error} />}
       {s.info && <div class="muted" role="status" style={{ fontSize: 12.5 }}>{s.info}</div>}
-      {shades && dict.error && <div class="muted" role="alert" style={{ fontSize: "var(--fs-sm)" }}>{dict.error}</div>}
+      {mic && dict.error && <div class="muted" role="alert" style={{ fontSize: "var(--fs-sm)" }}>{dict.error}</div>}
     </>
   );
   const pickImages = () => picker.current?.click();
@@ -987,7 +991,7 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
             value={text}
             disabled={noModels}
             title={shades && running ? (followUp === "steer" ? "Steers the run: it stops what it is saying and takes this in. Alt+Enter queues instead." : "Sent when this run is done. Alt+Enter steers the run instead.") : undefined}
-            placeholder={noModels ? "Add a model in Settings › Models to start" : shades && dict.listening ? "Listening…" : shades && running ? runningPlaceholder(followUp) : placeholder ?? (running ? (followUp === "steer" ? "Steer the run: it stops what it is saying and takes this in (Alt+Enter queues instead)" : "Reply, or ask something else (sent when this run is done; Alt+Enter steers instead)") : to ? `Message ${to}` : IMODE_INFO[imode].placeholder)}
+            placeholder={noModels ? "Add a model in Settings › Models to start" : mic && dict.listening ? "Listening…" : shades && running ? runningPlaceholder(followUp) : placeholder ?? (running ? (followUp === "steer" ? "Steer the run: it stops what it is saying and takes this in (Alt+Enter queues instead)" : "Reply, or ask something else (sent when this run is done; Alt+Enter steers instead)") : to ? `Message ${to}` : IMODE_INFO[imode].placeholder)}
             aria-expanded={menuLen > 0}
             onInput={(e) => {
               const el = e.target as HTMLTextAreaElement;
@@ -1040,7 +1044,7 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
             onChange={(e) => { const el = e.currentTarget; takeImages(imageFiles({ files: el.files }), "Image"); el.value = ""; }} />
           <div class="bar" style={{ rowGap: "var(--sp-1)" }} data-mini-region="composer/toolbar" data-mini-region-label="Message box toolbar">
             {!compact && !hero && <AttachPicker c={c} s={s} sources={sources} onPickImages={pickImages} onInsert={insert} />}
-            {shades && dict.listening ? <Listening d={dict} /> : <>
+            {mic && dict.listening ? <Listening d={dict} /> : <>
             {!compact && <InteractionModeSeg c={c} s={s} />}
             <ModePicker c={c} s={s} hero={!!hero} />
             <ModelPicker c={c} s={s} hero={!!hero} />
@@ -1053,7 +1057,7 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
             </>}
             <span style={{ flex: 1 }} />
             <ContextMeter c={c} s={s} />
-            {shades && !noModels && <DictateButton d={dict} onStart={() => dict.begin(text)} />}
+            {mic && !noModels && <DictateButton d={dict} onStart={() => dict.begin(text)} />}
             {!running && !s.contextReview && !!text.trim() && !text.trimStart().startsWith("/") && (
               <Button size="sm" kind="ghost" title="See what this run will read, remove items, then launch" disabled={noModels || !!s.failedSend} onClick={() => void c.reviewContext(text)}>Review context</Button>
             )}
