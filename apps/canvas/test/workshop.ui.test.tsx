@@ -1377,6 +1377,33 @@ describe("a facilitated workshop", () => {
     expect(board.tasks.map(task => task.title)).toEqual(["Revised follow-up", "An onboarding checklist"]);
   });
 
+  it("does not publish a Canvas decision while the input method is composing a follow-up", async () => {
+    const net = relay();
+    const board = fakeBoard();
+    const { a, b } = await startWorkshop(net, board);
+    await b.addIdea("An onboarding checklist");
+    await a.click("Open review and vote");
+    await vi.waitFor(() => expect(a.ideas()).toEqual(["An onboarding checklist"]));
+    await a.click("Close voting");
+    const selector = 'input[aria-label="Follow-up 1 title"]';
+    await a.type(selector, "Incomplete follow-up");
+    await a.choose('select[aria-label="Follow-up 1 owner"]', ben.id);
+    const field = must(a.host.querySelector<HTMLInputElement>(selector), "follow-up title");
+    const form = must(field.form, "publication form");
+    const submit = () => form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+    await act(() => { field.dispatchEvent(new Event("compositionstart", { bubbles: true })); submit(); });
+    await tick(40);
+    expect(board.tasks).toEqual([]);
+    expect(sessionIn(net)?.publication).toBeUndefined();
+    expect(field.value).toBe("Incomplete follow-up");
+
+    await a.type(selector, "Completed follow-up");
+    await act(() => { field.dispatchEvent(new Event("compositionend", { bubbles: true })); });
+    await a.click("Publish decision and tasks");
+    await vi.waitFor(() => expect(b.text()).toContain("Published to Teamboard"));
+    expect(board.tasks.map(task => task.title)).toEqual(["Completed follow-up", "An onboarding checklist"]);
+  });
+
   it("does not retry a workshop publication after cancelling the review", async () => {
     const net = relay();
     const board = fakeBoard();
@@ -1431,7 +1458,9 @@ describe("a facilitated workshop", () => {
 
     await a.click("Check publication");
     await vi.waitFor(() => expect(checks).toBe(1));
+    must(a.button("Stop checking"), "stop checking").focus();
     await a.click("Stop checking");
+    expect(document.activeElement).toBe(a.button("Check publication"));
     await a.click("Check publication");
     await vi.waitFor(() => expect(a.button("Review retry")).toBeTruthy());
     await act(async () => { failOld(new Error("Old receipt reply")); await old.catch(() => {}); });
@@ -1441,7 +1470,7 @@ describe("a facilitated workshop", () => {
     expect(board.tasks).toEqual([]);
   });
 
-  it("skips the receipt lookup if the facilitator stops while checking their Portal account", async () => {
+  it.each(["stops", "leaves the workshop"] as const)("skips the receipt lookup if the facilitator %s while checking their Portal account", async (mode) => {
     const net = relay();
     const board = fakeBoard();
     let holdAccount = false, started = false, receipts = 0, writes = 0;
@@ -1467,12 +1496,14 @@ describe("a facilitated workshop", () => {
     holdAccount = true;
     await a.click("Check publication");
     await vi.waitFor(() => expect(started).toBe(true));
-    await a.click("Stop checking");
+    if (mode === "stops") await a.click("Stop checking");
+    else await act(() => render(null, a.host));
     release();
     await tick(50);
     expect(receipts).toBe(0);
-    await a.click("Check publication");
-    await vi.waitFor(() => expect(a.button("Review retry")).toBeTruthy());
+    const current = mode === "stops" ? a : await join(net, "admin", asha, request);
+    await current.click("Check publication");
+    await vi.waitFor(() => expect(current.button("Review retry")).toBeTruthy());
     expect(receipts).toBe(1);
     expect(writes).toBe(1);
     expect(board.tasks).toEqual([]);
@@ -1527,6 +1558,10 @@ if (portalUrl) it("recovers one committed Canvas workshop through two sessions o
   let upstream = url;
   const editDuringCheck = process.env.MINI_P375_EDIT_DURING_CHECK === "1";
   const cancelRetry = process.env.MINI_P499_CANCEL_RETRY === "1";
+  const stopReceiptCheck = process.env.MINI_P712_STOP_RECEIPT_CHECK === "1";
+  const checkComposition = process.env.MINI_P717_COMPOSITION === "1";
+  let receiptHeld = false, resumeReceipt!: () => void;
+  const heldReceipt = new Promise<void>((resolve) => { resumeReceipt = resolve; });
   let reached = false;
   let release!: () => void;
   const held = new Promise<void>((resolve) => { release = resolve; });
@@ -1580,7 +1615,11 @@ if (portalUrl) it("recovers one committed Canvas workshop through two sessions o
     if (method === "GET" && path.startsWith(`/workspaces/${workspace}/workshop-publication/`)) {
       expect(body).toBeUndefined();
       checks.push(path);
-      return call<T>(facilitator, method, path, body, upstream);
+      const firstHeldCheck = stopReceiptCheck && checks.length === 1;
+      try { return await call<T>(facilitator, method, path, body, upstream); }
+      finally {
+        if (firstHeldCheck) { receiptHeld = true; await heldReceipt; }
+      }
     }
     expect(method).toBe("POST");
     expect(path).toBe(`/workspaces/${workspace}/workshop-publication`);
@@ -1607,6 +1646,21 @@ if (portalUrl) it("recovers one committed Canvas workshop through two sessions o
   await a.type('input[aria-label="Follow-up 1 title"]', "Write the checklist");
   await a.choose('select[aria-label="Follow-up 1 owner"]', bPerson.id);
   expect((await call<{ tasks: unknown[] }>(reviewer, "GET", boardPath)).tasks).toHaveLength(0);
+  if (checkComposition) {
+    const selector = 'input[aria-label="Follow-up 1 title"]';
+    await a.type(selector, "Unfinished private follow-up");
+    const field = must(a.host.querySelector<HTMLInputElement>(selector), "follow-up title");
+    const form = must(field.form, "publication form");
+    await act(() => {
+      field.dispatchEvent(new Event("compositionstart", { bubbles: true }));
+      form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+    });
+    await tick(40);
+    expect(sent).toHaveLength(0);
+    expect((await call<{ tasks: unknown[] }>(reviewer, "GET", boardPath)).tasks).toEqual([]);
+    await a.type(selector, followTitle);
+    await act(() => { field.dispatchEvent(new Event("compositionend", { bubbles: true })); });
+  }
   await a.click("Publish decision and tasks");
   if (editDuringCheck) {
     try {
@@ -1623,6 +1677,21 @@ if (portalUrl) it("recovers one committed Canvas workshop through two sessions o
   if (cancelRetry) {
     await vi.waitFor(() => expect(a.text()).toContain("Fixture withheld the first publication"));
     await a.click("Check publication");
+    if (stopReceiptCheck) {
+      try {
+        await vi.waitFor(() => expect(receiptHeld).toBe(true));
+        await a.click("Stop checking");
+        expect(a.button("Review retry")).toBeNull();
+        expect((await call<{ tasks: unknown[] }>(reviewer, "GET", boardPath)).tasks).toEqual([]);
+        await a.click("Check publication");
+        await vi.waitFor(() => expect(a.button("Review retry")).toBeTruthy());
+        expect(checks).toEqual([checks[0], checks[0]]);
+        expect(sent).toHaveLength(1);
+      } finally {
+        resumeReceipt();
+        await tick(40);
+      }
+    }
     await a.click("Review retry");
     const obsolete = must(a.button("Confirm retry"), "review confirm");
     await act(() => { must(a.button("Cancel retry"), "review cancel").click(); obsolete.click(); });

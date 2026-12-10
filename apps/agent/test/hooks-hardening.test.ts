@@ -225,6 +225,31 @@ describe("broken hooks config", () => {
   });
 });
 
+it("reloads repaired personal hooks only on the next turn", async () => {
+  const p = new FakePlatform({
+    actions: [action("notes.create.v1", "local"), action("notes.edit.v1", "local")],
+    script: [
+      [tool("before", "notes__create__v1", {}), done("tool_use")], [done()],
+      [tool("after", "notes__create__v1", {}), tool("denied", "notes__edit__v1", {}), done("tool_use")], [done()],
+    ],
+  });
+  let currentSettings = "{invalid personal fixture";
+  const readSettings = vi.fn(async () => currentSettings);
+  Object.assign(p, { hookSettings: readSettings });
+  const before = await runTurn(p, { text: "Save the draft", options: opts({ mode: "full" }) });
+  expect(before.run.steps.find(s => s.action === "notes.create.v1")?.error).toMatch(/This turn stays read-only/);
+  expect(p.invocations).toEqual([]);
+
+  currentSettings = JSON.stringify({ version: 1, events: {
+    PreToolUse: [{ id: "keep-original", actionPattern: "notes.edit.v1", handler: { kind: "builtin", name: "deny" } }],
+  } });
+  const after = await runTurn(p, { text: "Save a new fixture draft", options: opts({ mode: "full" }) });
+  expect(after.run.steps.find(s => s.action === "notes.create.v1")?.status).toBe("ok");
+  expect(after.run.steps.find(s => s.action === "notes.edit.v1")?.error).toMatch(/deny builtin/);
+  expect(p.invocations.map(call => call.action)).toEqual(["notes.create.v1"]);
+  expect(readSettings).toHaveBeenCalledTimes(2);
+});
+
 describe("hook review fixes", () => {
   const withRead = (fail: (path: string) => unknown) => new FakePlatform({
     actions: [action("files.read.v1"), action("files.write.v1", "local")],
