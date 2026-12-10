@@ -24,7 +24,10 @@ import { connectorBetween, duplicateOps, quickAddOps, reattachOps, type Dir } fr
 import { TEXT_SIZE, draw, readPalette, type Palette } from "./render";
 import { Layout, boxAtPoint, endAt, handleAt, hitTest, placedBounds, within, type Placed } from "./spatial";
 import { rectFrom, step, type Effect, type Input, type Mode, type Pt, type Tip, type Tool, type Viewport } from "./tools";
-import { applyLinear, invert } from "./transform";
+import { applyLinear, boxBounds, invert } from "./transform";
+import { alignOps, distributeOps, tidyTargets } from "./align";
+import { createSnapper, snapModeFor } from "./snap";
+import { TidyBar, useSnapKeys, useTidyKeys, type TidyAction } from "./Tidy";
 import { annotateLab, queueKey, target } from "./annotate";
 import { sentKey } from "./agentReplies";
 import { AnnotateLayer } from "./AnnotateLayer";
@@ -173,6 +176,9 @@ export function App() {
   const vpRef = useRef<Viewport>(HOME);
   const toolRef = useRef<Tool>("select");
   const selRef = useRef<ShapeId[]>([]);
+  // Snapping (snap.ts): one gesture's targets and guides, and the keys held that change it.
+  const snapper = useRef(createSnapper()).current;
+  const snapKeys = useSnapKeys();
   const history = useRef(emptyHistory());
   const client = useRef({ id: newClientId(), n: 0 });
   /** A drag or resize already wrote part of itself: the rest folds into the same undo step. */
@@ -346,6 +352,7 @@ export function App() {
       link: m.kind === "connecting" ? { path: m.id ? null : draftLine(m.fixed, m.tip), over: "shape" in m.tip ? m.tip.shape : null } : null,
       editing: m.kind === "editingText" ? m.id : null,
       handles: !roomRef.current?.readOnly && m.kind !== "dragging",
+      guides: snapper.guides(),
     }, vpRef.current, { w, h, dpr }, palette.current);
   };
   const paintRef = useRef(paint);
@@ -487,6 +494,13 @@ export function App() {
   const removeSelection = () => { const { doc, tree } = store.current; if (commit(removeOps(doc, tree, topLevel(tree, selRef.current)))) setSelection([]); };
   const reorderSelection = (side: "front" | "back") => { const { doc, tree } = store.current; commit(reorder(doc, tree, topLevel(tree, selRef.current), side)); };
   const nudge = (dx: number, dy: number) => { if (selRef.current.length) moveBy(selRef.current, dx, dy, true); };
+  // Align and distribute (align.ts): one commit each, so one undo step.
+  const tidy = (a: TidyAction) => {
+    if (mode.current.kind !== "idle") return;
+    const layout = store.current;
+    commit("align" in a ? alignOps(layout, selRef.current, a.align) : distributeOps(layout, selRef.current, a.distribute));
+  };
+  useTidyKeys(tidy, (t) => !t || t === document.body || t === canvasRef.current || !!layersRef.current?.contains(t));
 
   const apply = (e: Effect) => {
     switch (e.type) {
@@ -507,8 +521,10 @@ export function App() {
       tool: toolRef.current, selection: selRef.current, viewport: vpRef.current, now: performance.now(), readOnly: !roomRef.current || roomRef.current.readOnly,
       rectOf: (id) => layout.rectOf(id),
       within: (rect) => within(layout, rect),
+      snap: snapper.bind(layout, vpRef.current.zoom, snapModeFor(snapKeys.current)),
     });
     mode.current = r.mode;
+    if (r.mode.kind !== "dragging" && r.mode.kind !== "resizing") snapper.end();
     if (before.kind !== "editingText" && r.mode.kind === "editingText") { setDraft(store.current.doc.get(r.mode.id)?.text ?? ""); setEditing(r.mode.id); }
     else if (before.kind === "editingText" && r.mode.kind !== "editingText") setEditing(null);
     for (const e of r.effects) apply(e);
@@ -1148,6 +1164,7 @@ export function App() {
           <Button size="sm" kind="ghost" disabled={readOnly || !historyLen.undo} onClick={() => travel("undo")}>Undo</Button>
           <Button size="sm" kind="ghost" disabled={readOnly || !historyLen.redo} onClick={() => travel("redo")}>Redo</Button>
         </span>
+        {!readOnly && <TidyBar count={tidyTargets(store.current, selection).length} onAction={tidy} />}
         <span class="group">
           <IconButton icon="minus" label="Zoom out" onClick={() => zoomBy(1 / 1.25)} />
           <Button size="sm" kind="ghost" label={`Zoom to fit, now ${Math.round(vp.zoom * 100)}%`} onClick={fit}><span class="num">{Math.round(vp.zoom * 100)}%</span></Button>

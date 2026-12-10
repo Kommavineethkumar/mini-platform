@@ -1,0 +1,241 @@
+// Snapping for a move or a resize: the targets are collected once when the drag starts, in the space
+// of the frame the selection lives in, and every pointer move after that is a binary search over them.
+// Neighbours (edges and centres of siblings, and of the parent frame itself) win within a few screen
+// pixels; otherwise the leading edge lands on the grid. Nothing here touches the document.
+
+import { boxOf, topLevel, type ParentId, type Rect, type ShapeId } from "./model";
+import type { Layout } from "./spatial";
+import type { Ctx, Handle } from "./tools";
+import { apply, applyLinear, boxBounds, invert, isTranslation, localMatrix, type Mat } from "./transform";
+
+/** Grid pitch, in the units of the frame the selection lives in (canvas units at the root). */
+export const GRID = 8;
+/** How near, in screen pixels, an edge has to be to a neighbour's line to snap to it. */
+export const SNAP_PX = 6;
+
+/** "all": neighbours, then the grid. "grid": the grid only. "off": the pointer is followed exactly. */
+export type SnapMode = "all" | "grid" | "off";
+
+/** A guide line to draw, in canvas (world) coordinates. */
+export interface Guide { x1: number; y1: number; x2: number; y2: number }
+
+/** A line a selection can snap to: its coordinate on one axis and how far it reaches on the other. */
+export interface SnapLine { at: number; lo: number; hi: number }
+
+export interface SnapTargets {
+  /** The parent's space → canvas, to draw guides and to convert canvas offsets. */
+  space: Mat;
+  /** Vertical lines (an x each), sorted by `at`. */
+  xs: SnapLine[];
+  /** Horizontal lines (a y each), sorted by `at`. */
+  ys: SnapLine[];
+  grid: number;
+}
+
+export interface MoveSnap extends SnapTargets {
+  /** The selection's bounding box in the parent's space when the drag began. */
+  box: Rect;
+}
+
+export interface ResizeSnap extends SnapTargets {
+  /** The shape's box in the parent's space when the resize began. */
+  rect: Rect;
+}
+
+export interface Snapped { dx: number; dy: number; guides: Guide[] }
+
+const EPS = 1e-6;
+
+const addLine = (into: Map<number, SnapLine>, at: number, lo: number, hi: number) => {
+  const key = Math.round(at * 1000);
+  const had = into.get(key);
+  if (had) { had.lo = Math.min(had.lo, lo); had.hi = Math.max(had.hi, hi); }
+  else into.set(key, { at, lo, hi });
+};
+
+const sorted = (m: Map<number, SnapLine>) => [...m.values()].sort((a, b) => a.at - b.at);
+
+/** A shape's bounding box in its parent's space, its own rotation included. */
+const boxIn = (layout: Layout, id: ShapeId): Rect | undefined => {
+  const s = boxOf(layout.doc, id);
+  return s ? boxBounds(localMatrix(s), s.w, s.h) : undefined;
+};
+
+/** The lines siblings of `moving` (and the parent frame itself) offer, in `parent`'s space. */
+export function collectTargets(layout: Layout, parent: ParentId, moving: ReadonlySet<ShapeId>, grid = GRID): SnapTargets {
+  const xs = new Map<number, SnapLine>(), ys = new Map<number, SnapLine>();
+  const add = (b: Rect) => {
+    for (const x of [b.x, b.x + b.w / 2, b.x + b.w]) addLine(xs, x, b.y, b.y + b.h);
+    for (const y of [b.y, b.y + b.h / 2, b.y + b.h]) addLine(ys, y, b.x, b.x + b.w);
+  };
+  for (const id of layout.tree.children.get(parent) ?? []) {
+    if (moving.has(id)) continue;
+    const b = boxIn(layout, id);
+    if (b) add(b);
+  }
+  const frame = parent === "root" ? undefined : boxOf(layout.doc, parent);
+  if (frame) add({ x: 0, y: 0, w: frame.w, h: frame.h });
+  return { space: layout.space(parent), xs: sorted(xs), ys: sorted(ys), grid };
+}
+
+const NO_TARGETS = (grid: number): SnapTargets => ({ space: [1, 0, 0, 1, 0, 0], xs: [], ys: [], grid });
+
+/**
+ * Start snapping a move of `ids`. The top-level shapes of the selection must share a parent to snap to
+ * neighbours; a selection spread over several frames snaps to the canvas grid only.
+ */
+export function beginMove(layout: Layout, ids: readonly ShapeId[], grid = GRID): MoveSnap | null {
+  const top = topLevel(layout.tree, ids.filter((id) => layout.doc.has(id)));
+  if (!top.length) return null;
+  const parents = new Set(top.map((id) => layout.tree.parents.get(id) ?? "root"));
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  const grow = (b: Rect | undefined) => {
+    if (!b) return;
+    x0 = Math.min(x0, b.x); y0 = Math.min(y0, b.y); x1 = Math.max(x1, b.x + b.w); y1 = Math.max(y1, b.y + b.h);
+  };
+  if (parents.size === 1) {
+    for (const id of top) grow(boxIn(layout, id));
+    const [parent] = parents as unknown as [ParentId];
+    return { ...collectTargets(layout, parent, new Set(top), grid), box: { x: x0, y: y0, w: x1 - x0, h: y1 - y0 } };
+  }
+  for (const id of top) grow(layout.bounds(id));
+  return { ...NO_TARGETS(grid), box: { x: x0, y: y0, w: x1 - x0, h: y1 - y0 } };
+}
+
+/**
+ * Start snapping a resize of `id`. Null when its edges are not axis-aligned in its parent (the shape is
+ * rotated, or sits in a rotated frame): there is no edge to line up, so the resize follows the pointer.
+ */
+export function beginResize(layout: Layout, id: ShapeId, grid = GRID): ResizeSnap | null {
+  const s = boxOf(layout.doc, id);
+  if (!s || s.rot) return null;
+  const parent = layout.tree.parents.get(id) ?? "root";
+  if (!isTranslation(layout.space(parent))) return null;
+  return { ...collectTargets(layout, parent, new Set([id]), grid), rect: { x: s.x, y: s.y, w: s.w, h: s.h } };
+}
+
+/** The line nearest `v`, by binary search. */
+function nearest(lines: readonly SnapLine[], v: number): SnapLine | undefined {
+  if (!lines.length) return undefined;
+  let lo = 0, hi = lines.length - 1;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (lines[mid].at < v) lo = mid + 1; else hi = mid;
+  }
+  const after = lines[lo], before = lines[lo - 1];
+  return before && Math.abs(before.at - v) <= Math.abs(after.at - v) ? before : after;
+}
+
+/**
+ * How far to shift so one of `edges` meets a line (the smallest shift within `reach` wins), or, with no
+ * line near, so `edges[0]` meets the grid.
+ */
+function shiftFor(edges: readonly number[], lines: readonly SnapLine[], reach: number, grid: number, mode: SnapMode): number {
+  if (mode === "off") return 0;
+  if (mode === "all") {
+    let best: number | undefined;
+    for (const e of edges) {
+      const l = nearest(lines, e);
+      if (!l) continue;
+      const d = l.at - e;
+      if (Math.abs(d) <= reach && (best === undefined || Math.abs(d) < Math.abs(best))) best = d;
+    }
+    if (best !== undefined) return best;
+  }
+  return grid > 0 ? Math.round(edges[0] / grid) * grid - edges[0] : 0;
+}
+
+/** The guides for a box at rest: one per edge or centre that sits on a neighbour's line. */
+function guidesFor(t: SnapTargets, box: Rect, xEdges: readonly number[], yEdges: readonly number[]): Guide[] {
+  const out: Guide[] = [];
+  const seg = (ax: number, ay: number, bx: number, by: number) => {
+    const a = apply(t.space, { x: ax, y: ay }), b = apply(t.space, { x: bx, y: by });
+    out.push({ x1: a.x, y1: a.y, x2: b.x, y2: b.y });
+  };
+  for (const x of xEdges) {
+    const l = nearest(t.xs, x);
+    if (l && Math.abs(l.at - x) < 1e-3) seg(l.at, Math.min(l.lo, box.y), l.at, Math.max(l.hi, box.y + box.h));
+  }
+  for (const y of yEdges) {
+    const l = nearest(t.ys, y);
+    if (l && Math.abs(l.at - y) < 1e-3) seg(Math.min(l.lo, box.x), l.at, Math.max(l.hi, box.x + box.w), l.at);
+  }
+  return out;
+}
+
+const thirds = (from: number, size: number) => [from, from + size / 2, from + size];
+
+/**
+ * Snap a move. `dx, dy` is the pointer's offset in canvas coordinates since the drag began; the result
+ * is the offset to use instead, with the guides to show. `zoom` turns the pixel threshold into canvas units.
+ */
+export function snapMove(s: MoveSnap, dx: number, dy: number, zoom: number, mode: SnapMode = "all"): Snapped {
+  if (mode === "off") return { dx, dy, guides: [] };
+  const p = applyLinear(invert(s.space), { x: dx, y: dy });
+  const reach = SNAP_PX / zoom;
+  const px = p.x + shiftFor(thirds(s.box.x + p.x, s.box.w), s.xs, reach, s.grid, mode);
+  const py = p.y + shiftFor(thirds(s.box.y + p.y, s.box.h), s.ys, reach, s.grid, mode);
+  const box = { x: s.box.x + px, y: s.box.y + py, w: s.box.w, h: s.box.h };
+  const guides = mode === "all" ? guidesFor(s, box, thirds(box.x, box.w), thirds(box.y, box.h)) : [];
+  if (Math.abs(px - p.x) < EPS && Math.abs(py - p.y) < EPS) return { dx, dy, guides };
+  const d = applyLinear(s.space, { x: px, y: py });
+  return { dx: d.x, dy: d.y, guides };
+}
+
+/**
+ * Snap a resize by `handle`. `dx, dy` is the pointer's offset since the resize began; only the edges the
+ * handle drags are snapped, so the opposite edges stay where they are.
+ */
+export function snapResize(s: ResizeSnap, handle: Handle, dx: number, dy: number, zoom: number, mode: SnapMode = "all"): Snapped {
+  if (mode === "off") return { dx, dy, guides: [] };
+  const reach = SNAP_PX / zoom;
+  const r = s.rect;
+  const west = handle.includes("w"), east = handle.includes("e"), north = handle.includes("n"), south = handle.includes("s");
+  const ex = west ? r.x + dx : r.x + r.w + dx, ey = north ? r.y + dy : r.y + r.h + dy;
+  const sx = west || east ? dx + shiftFor([ex], s.xs, reach, s.grid, mode) : dx;
+  const sy = north || south ? dy + shiftFor([ey], s.ys, reach, s.grid, mode) : dy;
+  if (mode !== "all") return { dx: sx, dy: sy, guides: [] };
+  const xa = west ? r.x + sx : r.x, xb = east ? r.x + r.w + sx : r.x + r.w;
+  const ya = north ? r.y + sy : r.y, yb = south ? r.y + r.h + sy : r.y + r.h;
+  const box = { x: Math.min(xa, xb), y: Math.min(ya, yb), w: Math.abs(xb - xa), h: Math.abs(yb - ya) };
+  const guides = guidesFor(s, box, west ? [xa] : east ? [xb] : [], north ? [ya] : south ? [yb] : []);
+  return { dx: sx, dy: sy, guides };
+}
+
+/** Which snapping the held keys ask for: backtick turns it off, Cmd/Ctrl keeps the grid only. */
+export const snapModeFor = (keys: { mod: boolean; off: boolean }): SnapMode => (keys.off ? "off" : keys.mod ? "grid" : "all");
+
+/**
+ * One gesture's snapping, for the tool machine's `Ctx.snap`: the targets are collected on the gesture's
+ * first move (before anything is written) and kept until `end`.
+ */
+export interface Snapper {
+  /** The `Ctx.snap` for one pointer event, reading the layout only when a gesture starts. */
+  bind(layout: Layout, zoom: number, mode: SnapMode): NonNullable<Ctx["snap"]>;
+  /** The guides of the last snap, to draw. */
+  guides(): readonly Guide[];
+  /** The gesture is over: forget its targets and guides. */
+  end(): void;
+}
+
+const NO_GUIDES: readonly Guide[] = [];
+
+export function createSnapper(grid = GRID): Snapper {
+  let move: MoveSnap | null | undefined, resize: ResizeSnap | null | undefined;
+  let guides = NO_GUIDES;
+  const keep = (s: Snapped) => { guides = s.guides.length ? s.guides : NO_GUIDES; return { dx: s.dx, dy: s.dy }; };
+  return {
+    bind: (layout, zoom, mode) => ({
+      move(ids, dx, dy) {
+        if (move === undefined) move = beginMove(layout, ids, grid);
+        return move ? keep(snapMove(move, dx, dy, zoom, mode)) : { dx, dy };
+      },
+      resize(id, handle, dx, dy) {
+        if (resize === undefined) resize = beginResize(layout, id, grid);
+        return resize ? keep(snapResize(resize, handle, dx, dy, zoom, mode)) : { dx, dy };
+      },
+    }),
+    guides: () => guides,
+    end() { move = undefined; resize = undefined; guides = NO_GUIDES; },
+  };
+}

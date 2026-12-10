@@ -58,6 +58,11 @@ export interface Ctx {
   readOnly: boolean;
   rectOf(id: ShapeId): Rect | undefined;
   within(r: Rect): ShapeId[];
+  /** Snapping (snap.ts): each takes the pointer's offset since the gesture began and returns the one to use. */
+  snap?: {
+    move(ids: readonly ShapeId[], dx: number, dy: number): { dx: number; dy: number };
+    resize(id: ShapeId, handle: Handle, dx: number, dy: number): { dx: number; dy: number };
+  };
 }
 
 /** Durable writes during a long drag or resize: at most this often (design: "Live drags flood the numbered feed"). */
@@ -157,10 +162,11 @@ export function step(mode: Mode, e: Input, c: Ctx): { mode: Mode; effects: Effec
 
     case "dragging": {
       if (e.type === "move") {
-        const dx = e.at.x - mode.from.x, dy = e.at.y - mode.from.y;
+        const rawX = e.at.x - mode.from.x, rawY = e.at.y - mode.from.y;
         const slop = CLICK_SLOP / c.viewport.zoom;
-        const moved = mode.moved || Math.abs(dx) > slop || Math.abs(dy) > slop;
+        const moved = mode.moved || Math.abs(rawX) > slop || Math.abs(rawY) > slop;
         if (!moved) return none(mode);
+        const { dx, dy } = c.snap?.move(mode.ids, rawX, rawY) ?? { dx: rawX, dy: rawY };
         const effects: Effect[] = [];
         let { written, writtenAt } = mode;
         if (c.now - writtenAt >= WRITE_EVERY_MS && (dx !== written.x || dy !== written.y)) {
@@ -184,7 +190,9 @@ export function step(mode: Mode, e: Input, c: Ctx): { mode: Mode; effects: Effec
 
     case "resizing": {
       if (e.type === "move") {
-        const rect = resizeRect(mode.start, mode.handle, e.at.x - mode.from.x, e.at.y - mode.from.y);
+        const rawX = e.at.x - mode.from.x, rawY = e.at.y - mode.from.y;
+        const by = c.snap?.resize(mode.id, mode.handle, rawX, rawY) ?? { dx: rawX, dy: rawY };
+        const rect = resizeRect(mode.start, mode.handle, by.dx, by.dy);
         if (c.now - mode.writtenAt >= WRITE_EVERY_MS && !same(rect, mode.written)) {
           return { mode: { ...mode, rect, written: rect, writtenAt: c.now }, effects: [{ type: "resize", id: mode.id, rect, final: false }] };
         }

@@ -216,6 +216,8 @@ const mount = async (scope: CollabScope) => {
   mocks.collab = c.collab;
   await act(async () => { render(<App />, host); });
   await tick(40);
+  // These drags are about what is written and shared, to the pixel: backtick held turns snapping off (tidy.ui.test.tsx covers it).
+  document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "`", code: "Backquote", bubbles: true }));
   return c;
 };
 const teammate = async (name = "Asha", role: CollabRole = "member", id = `usr_${name.toLowerCase()}`) => {

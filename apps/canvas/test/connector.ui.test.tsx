@@ -106,9 +106,9 @@ describe("Connectors on the canvas", () => {
     // The new line is selected and the tool is back on Select, as after drawing any shape.
     expect(label()).toBe("Canvas with 3 shapes, 1 selected");
     // Moving a shape writes the shape only: the line follows from where its shapes are.
-    await drag([250, 90], [250, 300]);
+    await drag([250, 90], [250, 298]); // 208 down: a multiple of the grid, so snapping leaves it where it was dropped
     const after = await stored();
-    expect(after.get("me1:2")).toMatchObject({ x: 200, y: 210 });
+    expect(after.get("me1:2")).toMatchObject({ x: 200, y: 208 });
     expect(lines(after)).toEqual(lines(board));
   });
 
