@@ -14,8 +14,11 @@ import { showsLanes, toggleLanes } from "../../state/lanesStore";
 import { hallway, kinGraph, kinLabel, kinMarkLabel, kinRelLabel, paneKeyOf, panesShowing, roomFromArrangement, roomRows, LIST_ROWS, type KinGraph, type KinRelative, type PaneKey, type Room } from "../../state/rooms";
 import {
   acceptSuggestion, armRooms, currentRoom, deleteRoomWithUndo, dismissRoomSuggestion, enterRoom, hideKin, kinShown, leaveRoom, moveEntryToHallway, moveEntryToRoom, placeRoom, renameRoomTo,
-  roomEntries, roomFromStack, rooms, saveAsRoom, suggestion, toggleKin, unplaceRoom,
+  placeRooms, roomEntries, roomFromStack, rooms, saveAsRoom, suggestion, toggleKin, unplaceRoom,
 } from "../../state/roomsStore";
+import { placeInView } from "../../state/drift";
+import { driftSort } from "../../state/driftStore";
+import { DriftToggle, useDriftOrder } from "./DriftOrder";
 import { appName, folded, toggleFold } from "../../state/sidebar";
 import { keyOf, pilesOf, type SbEntry } from "../../state/sidebarModel";
 import type { PaneName } from "../../state/threadModel";
@@ -161,9 +164,11 @@ export function RoomsList({ onMenu }: { onMenu: (m: MenuAt) => void }) {
     </section>
   ) : null;
 
-  // ---- other rooms
+  // ---- other rooms. Rooms that drift (labs.drift): in Pull order the list is drawn (and walked) in DriftOrder's order.
+  const drift = useDriftOrder(others);
+  const ordered = drift.list;
   const [showAll, setShowAll] = useState(false);
-  const shown = showAll ? others : others.slice(0, LIST_ROWS);
+  const shown = showAll ? ordered : ordered.slice(0, LIST_ROWS);
   const more = others.length - shown.length;
   const [active, setActive] = useState<string | null>(null);
   const curRow = active && shown.some((r) => r.id === active) ? active : shown[0]?.id ?? null;
@@ -173,6 +178,14 @@ export function RoomsList({ onMenu }: { onMenu: (m: MenuAt) => void }) {
     const go = (to: number) => { const t = shown[Math.max(0, Math.min(shown.length - 1, to))]; if (t) focusRow(t.id); };
     if (ev.altKey && (ev.key === "ArrowUp" || ev.key === "ArrowDown")) {
       ev.preventDefault();
+      if (driftSort.peek() === "pull") {
+        // In Pull order a step is in the order drawn: every room above it and the room itself are placed as they show, so
+        // they stay put from now on, and the list is taken afresh at once (the person moved it, not the pull).
+        const ids = placeInView(ordered.map((x) => x.id), r.id, ev.key === "ArrowUp" ? -1 : 1, cur?.pinned ? [cur.id] : []);
+        if (ids) { placeRooms(ids); drift.resettle(); }
+        focusRow(r.id);
+        return;
+      }
       // Positions count the room you are in, which is drawn on top but keeps its place in the order.
       const at = list.findIndex((x) => x.id === r.id);
       placeRoom(r.id, at + (ev.key === "ArrowUp" ? -1 : 1));
@@ -198,7 +211,7 @@ export function RoomsList({ onMenu }: { onMenu: (m: MenuAt) => void }) {
     const fork = forkLine(r);
     const meta = `${fork ? `${fork}. ` : ""}${roomSummary(r)}. Last here ${ago(r.visitedAt).toLowerCase()}.`;
     return (
-      <RoomRow key={r.id} r={r} meta={meta} tab={curRow === r.id ? 0 : -1} editing={editing === r.id} onDone={() => setEditing(null)} onKey={rowKey(r, k)}
+      <RoomRow key={r.id} r={r} meta={meta} why={drift.why[r.id]} tab={curRow === r.id ? 0 : -1} editing={editing === r.id} onDone={() => setEditing(null)} onKey={rowKey(r, k)}
         onRename={() => setEditing(r.id)} />
     );
   };
@@ -244,8 +257,9 @@ export function RoomsList({ onMenu }: { onMenu: (m: MenuAt) => void }) {
         ) : null;
       })()}
 
+      {others.length > 1 && <DriftToggle />}
       {shown.length > 0 && (
-        <div class="rm-list" role="listbox" aria-label="Rooms">
+        <div class="rm-list" role="listbox" aria-label="Rooms" ref={drift.ref}>
           {shown.map(roomRow)}
           {more > 0 && (
             <button type="button" class="rm-all" aria-expanded="false" onClick={() => setShowAll(true)}>All rooms ({others.length + (cur ? 1 : 0)})</button>
@@ -287,12 +301,12 @@ export function RoomsList({ onMenu }: { onMenu: (m: MenuAt) => void }) {
   );
 }
 
-function RoomRow({ r, meta, tab, editing, onDone, onKey, onRename }: { r: Room; meta: string; tab: number; editing: boolean; onDone: () => void; onKey: (ev: KeyboardEvent) => void; onRename: () => void }) {
+function RoomRow({ r, meta, why, tab, editing, onDone, onKey, onRename }: { r: Room; meta: string; why?: string | undefined; tab: number; editing: boolean; onDone: () => void; onKey: (ev: KeyboardEvent) => void; onRename: () => void }) {
   const [over, setOver] = useState(false);
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
   const run = (f: () => void) => () => { setMenu(null); f(); };
   return (
-    <div class="rm-row" role="option" aria-selected="false" aria-label={`${r.name}, ${meta}`} tabIndex={tab} data-room-row={r.id} data-over={over ? "" : undefined}
+    <div class="rm-row" role="option" aria-selected="false" aria-label={`${r.name}, ${meta}${why ? ` Moved up: ${why}.` : ""}`} tabIndex={tab} data-room-row={r.id} data-over={over ? "" : undefined} data-why={why ? "" : undefined}
       style={{ "--rm-color": roomColor(r) }}
       onClick={() => { if (!editing && !menu) enterRoom(r.id); }}
       onKeyDown={(ev) => {
@@ -307,6 +321,7 @@ function RoomRow({ r, meta, tab, editing, onDone, onKey, onRename }: { r: Room; 
       <span class="rm-words">
         {editing ? <RenameField room={r} done={onDone} /> : <span class="nm" data-cut-tip="">{r.name}{r.pinned && <Icon name="pin" size={10} />}</span>}
         <span class="meta">{meta}</span>
+        {why && <span class="rm-why">{why}</span>}
       </span>
       {menu && (
         <Popover x={menu.x} y={menu.y} width={220} onClose={() => setMenu(null)} label={`${r.name} menu`}>
