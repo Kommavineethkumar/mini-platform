@@ -188,3 +188,27 @@ it.each([false, true])("waits for name composition before continuing onboarding 
   expect(connect).toHaveBeenCalledTimes(1);
   expect(connect.mock.calls[0]?.[0]).toMatchObject({ name: "Completed name" });
 });
+
+it("checks a team invite once for rapid Continue and ignores the response after Not now", async () => {
+  mockHost();
+  labDoor.value = true;
+  const connect = vi.spyOn(api, "connectAccount").mockImplementation(() => new Promise(() => {}));
+  let finish = (_value: Response) => {};
+  const pending = new Promise<Response>(resolve => { finish = resolve; });
+  const fetchFixture = vi.fn(async (url: string) => {
+    if (String(url).includes("/portal/v1/invites/")) return pending;
+    throw new TypeError("Failed to fetch");
+  });
+  vi.stubGlobal("fetch", fetchFixture);
+  await openJoin();
+  await fillAll();
+  const open = button("Continue");
+  if (!open) throw new Error("Missing invite preview control");
+  await act(() => { open.click(); open.click(); });
+  await click(button("Not now"));
+  await act(async () => { finish(new Response(JSON.stringify(PREVIEW), { status: 200 })); await pending; });
+  expect(previews()).toHaveLength(1);
+  expect(button("Accept and step inside")).toBeUndefined();
+  expect(input("invite").value).toBe(INVITE);
+  expect(connect).not.toHaveBeenCalled();
+});
