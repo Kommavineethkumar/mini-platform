@@ -1928,8 +1928,10 @@ async fn invoke_inner(state: &S, actor: Actor, req: InvokeRequest, mode: Option<
                     // Stain: the person swapped a page's address on the card while this call was held, so the input it was
                     // asked with is no longer the one they allowed. The call goes through the whole path again with the
                     // request's own input (rules, policy and stain checked anew), where the allow-once, bound to that input,
-                    // covers it once; the held input never runs.
-                    RequestStatus::Allowed if crate::trust::swapped(&decided) => {
+                    // covers it once; the held input never runs. What says so is the input the request is bound to, not only
+                    // the record's own count: a write that put an older record back (one read before the swap) leaves the
+                    // binding as the swap set it, and then the held input asks again instead of running.
+                    RequestStatus::Allowed if crate::trust::swapped(&decided) || state.store.request_input_hash(&decided.id)?.as_deref() != Some(hash.as_str()) => {
                         let again = InvokeRequest { input: decided.detail["input"].clone(), wait_ms: 0, ..req.clone() };
                         return run_swapped(state, actor, again, mode, via_intent, via, caller).await;
                     }

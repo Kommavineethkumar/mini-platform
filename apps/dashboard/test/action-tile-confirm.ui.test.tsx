@@ -33,7 +33,7 @@ it.each(["cancel", "replace review"] as const)("does not invoke a dashboard acti
     await act(() => { confirming.value = next; });
     expect(root.textContent).toContain(next.body);
     await act(async () => { const fresh = button(next.label); fresh.click(); fresh.click(); });
-    expect(runTile).toHaveBeenCalledExactlyOnceWith(next.id);
+    expect(runTile).toHaveBeenCalledExactlyOnceWith(next);
   } finally {
     await act(() => render(null, root));
     root.remove();

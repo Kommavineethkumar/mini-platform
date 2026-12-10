@@ -1077,6 +1077,33 @@ async fn a_held_call_whose_address_was_swapped_runs_the_swapped_input_once_allow
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn swap_is_not_there_with_the_stain_lab_off() {
+    let t = T::start().await;
+    let swap_url = format!("{}/api/v1/cap/actions.invoke/swap", t.host.url());
+    let page_addr = "refunds@harbourferries-claims.example";
+    let input = json!({"to": page_addr, "text": "Please move HF-2291."});
+    let (_, r) = t.invoke_stained("work.send.v1", input.clone(), "run_off", json!({"from": ["harbour-ferries.example"], "to": "harbourferries-claims.example"})).await;
+    let id = r["request"].as_str().expect("a stained send asks").to_string();
+    let body = json!({"request": id, "from": page_addr, "to": "ada@home.example"});
+    // Off (the default): the operation answers as an unknown one does, and the request is as it was.
+    let (st, r) = call("POST", swap_url.clone(), &t.agent, Some(body.clone())).await;
+    assert_eq!(st, 404, "{r}");
+    let (_, req) = t.sh("GET", &format!("/api/v1/requests/{id}"), None).await;
+    assert_eq!(req["detail"]["input"], input, "{req}");
+    assert!(req["detail"].get("stainSwaps").is_none(), "{req}");
+    // On: the same call swaps; off again: refused again, and what was swapped stays.
+    t.host.set_stain_lab(true).unwrap();
+    let (st, r) = call("POST", swap_url.clone(), &t.agent, Some(body)).await;
+    assert_eq!(st, 200, "{r}");
+    t.host.set_stain_lab(false).unwrap();
+    let (st, r) = call("POST", swap_url, &t.agent, Some(json!({"request": id, "from": "ada@home.example", "to": "bo@home.example"}))).await;
+    assert_eq!(st, 404, "{r}");
+    let (_, req) = t.sh("GET", &format!("/api/v1/requests/{id}"), None).await;
+    assert_eq!(req["detail"]["input"]["to"], "ada@home.example", "{req}");
+    t.host.stop().await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn own_is_false_for_every_address_when_nobody_is_signed_in() {
     let t = T::start().await;
     let own_url = format!("{}/api/v1/cap/actions.invoke/own", t.host.url());

@@ -2,6 +2,8 @@
 import { wireCables } from "../state/cablesStore";
 import { wireCircleIt } from "../state/circleitStore";
 import { CircleIt } from "./CircleIt";
+import { PointerTail } from "./PointerTail";
+import { wirePointerTail } from "../state/pointerTailStore";
 import { wireSurface } from "../state/oneSurfaceStore";
 import { wireTabletRooms } from "../state/tabletRoomsStore";
 import { labZoomOut, wireLabs } from "../state/labs";
@@ -12,6 +14,7 @@ import { wireMise } from "../state/miseStore";
 import { wireSayItRun } from "./sayItRun";
 import { wireRecdo } from "../state/recdoStore";
 import { wireDeskTab } from "../state/deskTabStore";
+import { wireCueSheet } from "../state/cueSheetStore";
 import { wireCallAgent } from "./callAgent";
 import { wireNextThing } from "../state/nextThingStore";
 import { wireDashWrite } from "../state/dashWriteStore";
@@ -299,7 +302,7 @@ const COVER_KEEPS = ".main, .frame-layer, .toasts, .sr-only, .vi-host, .vi-sessi
 export function Frame() {
   useGlobalKeys();
   useEffect(() => installFocusKeeper(), []);
-  useEffect(() => { wireLayoutMode(); wireStageMode(); wireLabs(); wireLayoutEdit(); wireFrameLink(); wireShellKeys(); wireLayoutRecall(); wireShortcuts(); wireCairn(); wireReceiptNote(); wireMise(); wireDeskTape(); wireThemeWipe(); wireSeasons(); wireQuiet(); wireKindFixes(); wireCables(); wireNextThing(); wireDashWrite(); wireGrow(); wireMaterials(); wireFocusDim(); wireSayItRun(); wireRecdo(); wireCallAgent(); wireSurface(); wireTabletRooms(); wireChromeOnDemand(); wireCircleIt(); wireBaton(); wireDeskTab(); }, []);
+  useEffect(() => { wireLayoutMode(); wireStageMode(); wireLabs(); wireLayoutEdit(); wireFrameLink(); wireShellKeys(); wireLayoutRecall(); wireShortcuts(); wireCairn(); wireReceiptNote(); wireMise(); wireDeskTape(); wireThemeWipe(); wireSeasons(); wireQuiet(); wireKindFixes(); wireCables(); wireNextThing(); wireDashWrite(); wireGrow(); wireMaterials(); wireFocusDim(); wireSayItRun(); wireRecdo(); wireCallAgent(); wireSurface(); wireTabletRooms(); wireChromeOnDemand(); wireCircleIt(); wireBaton(); wireDeskTab(); wirePointerTail(); wireCueSheet(); }, []);
   // The team's layout is read from the host and lands after the first screen either way: its wiring waits for a quiet
   // moment, so the app on screen has the main thread and the connections first.
   useEffect(() => whenIdle(wireSharedLayouts), []);
@@ -434,6 +437,8 @@ export function Frame() {
       <RemoteHandMount />
       {/* Circle it (labs): the pen's trace and the prompt that says what Mini read; nothing acts before Do it. */}
       <CircleIt />
+      {/* Pointer tail (labs): what is running, beside the pointer; hold it for Stop and Steer. */}
+      <PointerTail />
       <Overlays />
     </div>
   );

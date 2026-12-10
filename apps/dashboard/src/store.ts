@@ -13,9 +13,10 @@ import { addCommandCenter, presetDoc, presetOf, type PresetId } from "./core/pre
 import { NO_POLICY, chooseDoc, parsePolicy, parseTeamLayout, resolveInline, type DashPolicy, type TeamLayout } from "./core/orgPolicy";
 import { Scheduler, type Clock } from "./core/scheduler";
 import { SETUP_DISMISSED_KEY, SETUP_PROGRESS_KEY, readSetup, type PulseData, type SetupFlags, type SetupProgress } from "./core/setup";
-import type { ActionDef, ActionRef, CustomWidget, Doc, Instance, OpenTarget, Size, WidgetData, WidgetDecl } from "./core/types";
+import type { ActionDef, ActionRef, ActionTile, CustomWidget, Doc, Instance, OpenTarget, Size, WidgetData, WidgetDecl } from "./core/types";
 
 export interface Kv { get(key: string, expectedWorkspace?: string): Promise<unknown>; set(key: string, value: unknown, expectedWorkspace?: string): Promise<void>; delete?(key: string, expectedWorkspace?: string): Promise<void>; list?(prefix?: string, expectedWorkspace?: string): Promise<string[]> }
+type TileReview = { id: string; label: string; body: string; ref: ActionTile; workspace: string; epoch: number };
 export interface WState<T = unknown> {
   status: "loading" | "ok" | "error"; data?: T; error?: string; code?: string; at?: number; busy?: boolean;
   /** What the host's widget runtime says about the data (AK19): `stale` (older than two refresh periods) or `paused` (it overran its budget, with the reason). */
@@ -120,6 +121,7 @@ export class Store {
       this.say("Your previous dashboard has unsaved changes. Return to that workspace to retry saving them.");
     }
     this.loadedWorkspace = workspace;
+    this.confirming.value = null;
     this.scheduler.pause();
     if (this.saveTimer) { clearTimeout(this.saveTimer); this.saveTimer = null; }
     this.doc.value = null;
@@ -640,28 +642,38 @@ export class Store {
   }
 
   /** A pinned action is waiting for the person to confirm it (destructive actions ask every time). */
-  readonly confirming = signal<{ id: string; label: string; body: string } | null>(null);
+  readonly confirming = signal<TileReview | null>(null);
   /** The last result of each pinned action, shown on its tile. */
   readonly ran = signal<Record<string, { ok: boolean; text: string }>>({});
   private actionDefs: ActionDef[] | null = null;
 
   /** Press a pinned action. A `destructive` one asks first, every press; the host may ask again by its own rules. */
   async pressTile(instId: string): Promise<void> {
-    const inst = this.doc.value?.items.find((i) => i.id === instId);
-    if (!inst || inst.ref.t !== "action") return;
-    const r = inst.ref;
+    const workspace = this.workspace(), epoch = this.epoch;
+    const r = this.doc.value?.items.find(i => i.id === instId)?.ref;
+    if (workspace !== this.loadedWorkspace || r?.t !== "action") return;
     try { this.actionDefs ??= await this.host.actions(); } catch (e) { this.say(asDashError(e).message); return; }
+    if (!this.exactTile(instId, r, workspace, epoch)) return;
     const def = this.actionDefs.find((a) => a.id === r.action && (!a.appId || a.appId === r.app));
     if (!def) { this.setRan(instId, false, "That action is not available. Its app may be off or removed."); return; }
-    if (def.sideEffect === "destructive") { this.confirming.value = { id: instId, label: r.label, body: def.description ?? `${r.label} cannot be undone.` }; return; }
-    await this.runTile(instId);
+    if (def.sideEffect === "destructive") {
+      this.confirming.value = { id: instId, label: r.label, body: def.description ?? `${r.label} cannot be undone.`, ref: r, workspace, epoch };
+      return;
+    }
+    await this.invokeTile(instId, r);
   }
-  /** The person confirmed (or the action needed no confirmation). Runs as whoever is looking at this Dashboard. */
-  async runTile(instId: string): Promise<void> {
+  private exactTile(id: string, ref: ActionTile, workspace: string, epoch: number): boolean {
+    return this.workspace() === workspace && this.epoch === epoch &&
+      this.doc.value?.items.find(i => i.id === id)?.ref === ref;
+  }
+  /** Run only the action and workspace that were reviewed. */
+  async runTile(review: TileReview | null): Promise<void> {
+    if (!review || this.confirming.value !== review) return;
     this.confirming.value = null;
-    const inst = this.doc.value?.items.find((i) => i.id === instId);
-    if (!inst || inst.ref.t !== "action") return;
-    const r = inst.ref;
+    if (!this.exactTile(review.id, review.ref, review.workspace, review.epoch)) return;
+    await this.invokeTile(review.id, review.ref);
+  }
+  private async invokeTile(instId: string, r: ActionTile): Promise<void> {
     this.setRan(instId, true, "Running");
     try {
       await this.host.invokePerson(r.action, r.input ?? {});

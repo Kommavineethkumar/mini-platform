@@ -7,9 +7,10 @@ import { KIND_ICON, compactText, DEFAULT_VISIBLE } from "@mini/sdk/activities";
 import type { PresentedActivity } from "@mini/sdk/island";
 import { api } from "../api/client";
 import { ISLAND_LABEL } from "../state/island";
-import { activityNow, activityState, buildPresented, routeAct } from "../state/islandActivities";
+import { activityNow, activityState, routeAct } from "../state/islandActivities";
+import { nameOf, presented } from "../state/islandPresented";
 import { audienceContext } from "../state/audience";
-import { glanceRequest, shields } from "../state/glanceSafe";
+import { glanceRequest } from "../state/glanceSafe";
 import { glanceAudience } from "../state/glanceSafeStore";
 import { presenter } from "../state/islandWire";
 import { appById, dismissedRequests, islandEntries, islandOpen, launchable, livePending, reviewRequestId, navigate } from "../state/store";
@@ -18,26 +19,9 @@ import { snoozeRequest } from "../state/requestSnooze";
 import { getPages } from "../state/pages";
 import { micActive, micBridge } from "./micRuntime";
 import { startVoice, voiceAvailable } from "./voice/start";
-import { dock, pillW } from "./voice/hostState";
+import { dock, pillW, takeover } from "./voice/hostState";
 import { routeEnv } from "./voice/routeEnv";
-
-const nameOf = (id: string) => (id.startsWith("core") ? "Mini" : appById.value.get(id)?.manifest.name ?? id);
-/** While anyone else may be looking, a request says only who asks, and an app's own line (a page title, a step, a file) is just the app's
- *  name. Mini's own lines and the count of several requests stay: they carry no words from an app. */
-function forGlance(list: PresentedActivity[]): PresentedActivity[] {
-  const who = glanceAudience.value;
-  if (!shields(who)) return list;
-  return list.map((a) => {
-    if (a.legacy?.state === "needs") {
-      const id = a.legacy.requestId;
-      if (!id) return a;
-      const r = livePending.value.find((x) => x.id === id);
-      return { ...a, title: glanceRequest({ summary: a.title, actor: nameOf(r?.appId ?? a.appId), kindLabel: r?.kind ?? "Request" }, who).text, subtitle: undefined };
-    }
-    return a.appId.startsWith("core") ? a : { ...a, title: nameOf(a.appId), subtitle: undefined };
-  });
-}
-const presented = () => forGlance(buildPresented(activityState.value, islandEntries.value, nameOf, activityNow.value, audienceContext.value));
+import { tailShown } from "../state/pointerTailStore";
 
 const legacyState = (a: PresentedActivity) => a.legacy?.state ?? "";
 const label = (a: PresentedActivity) => (a.legacy ? ISLAND_LABEL[(legacyState(a) as keyof typeof ISLAND_LABEL)] ?? "Working" : ({ progress: "Working", timer: "Timer", recording: "Recording", media: "Playing", agent: "Agent", download: "Downloading", call: "On a call", generic: "Activity" } as const)[a.kind]);
@@ -159,10 +143,17 @@ export function IslandView() {
   const text = e ? `${label(e)}: ${e.title}` : "Mini is idle";
   const byApp = presenter.value === "app";
   const now = activityNow.value;
+  // Pointer tail (labs.pointertail): while the window is focused (and not on touch) the tail is the status, so the island's
+  // pill steps aside; Voice, "Mic in use" and the live region below stay. Unfocused, the island is the status again.
+  const tail = !byApp && tailShown.value;
+  // With the Island app presenting, its docked pill steps aside the same way (frame/voice/IslandHost.tsx); the shell's quiet
+  // Voice pill stands in for it, so Voice is still one press away.
+  const appTailed = byApp && tailShown.value && takeover.value === "rest" && dock.value.h <= 48;
+  const bare = byApp || (tail && !voice && !mic);
   return (
     <>
-      <div class="island-wrap" role="group" aria-label="Activity island" data-presenter={byApp ? "app" : "builtin"} style={byApp ? { background: "transparent", boxShadow: "none" } : undefined}
-        data-glass={byApp ? undefined : ""} data-glass-id={byApp ? undefined : "island"} data-glass-depth={byApp ? undefined : "1"}>
+      <div class="island-wrap" role="group" aria-label="Activity island" data-presenter={byApp ? "app" : "builtin"} data-tail={tail || undefined} style={bare ? { background: "transparent", boxShadow: "none" } : undefined}
+        data-glass={bare ? undefined : ""} data-glass-id={bare ? undefined : "island"} data-glass-depth={bare ? undefined : "1"}>
         {byApp
           // The Island app draws the pill in a box over this slot; the slot keeps the band's layout steady. Under Liquid
           // Glass the shell's own pills are glass capsules (liquid.css); the app's box is the app's to mark.
@@ -170,7 +161,7 @@ export function IslandView() {
             <>
               <div class="island-slot" aria-hidden="true" style={{ width: Math.max(pillW.value, 120), height: "var(--isl-h, 30px)" }} />
               {/* The app has nothing on show (it docks no box): the shell keeps a quiet pill here, the way into Voice. */}
-              {dock.value.w === 0 && voice && !mic && (
+              {(dock.value.w === 0 || appTailed) && voice && !mic && (
                 <button type="button" class="island rest" data-testid="island-rest" data-glass="" data-glass-id="island-rest" data-glass-depth="1" aria-label="Start voice" title="Start voice" onClick={() => startVoice("button")}
                   style={{ position: "absolute", left: "50%", top: "50%", transform: "translate(-50%, -50%)" }}>
                   <Icon name="mic" size={13} /><span class="rest-label">Voice</span>
@@ -180,7 +171,7 @@ export function IslandView() {
           )
           : (
             <>
-              <button type="button" class="island" aria-haspopup="dialog" aria-expanded={open} aria-label={`${text}. ${open ? "Close" : "Open"} activity`} onClick={() => { islandOpen.value = !open; }}>
+              {!tail && <button type="button" class="island" aria-haspopup="dialog" aria-expanded={open} aria-label={`${text}. ${open ? "Close" : "Open"} activity`} onClick={() => { islandOpen.value = !open; }}>
                 <Face a={e} now={now} />
                 {shown.length > 1 && (
                   <span class="isl-more" aria-hidden="true">
@@ -188,7 +179,7 @@ export function IslandView() {
                     {more > 0 && <span class="isl-n">+{more}</span>}
                   </span>
                 )}
-              </button>
+              </button>}
               {voice && <button type="button" class="voice" aria-label="Start voice" title="Start voice" onClick={() => startVoice("button")}><Icon name="mic" size={13} />{!e && <span>Voice</span>}</button>}
             </>
           )}

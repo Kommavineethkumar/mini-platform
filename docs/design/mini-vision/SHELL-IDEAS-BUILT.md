@@ -1770,3 +1770,154 @@ the open note; the person's first keystroke takes the pen back.
   frame/commonsCommands.ts; the switch in frame/Panes.tsx; palette in frame/commands.ts; Labs entry in state/labs.ts, signal in
   state/labSignals.ts, search words in pages/settings/search.ts. Tests: state/commons.test.ts, frame/commons.ui.test.ts,
   state/labs.ui.test.ts.
+
+## Pointer tail (`command.html`, "Pointer tail" and "One island (for an unfocused window)"; core Labs `pointertail`, off by default)
+- Switch: core lab `labs.pointertail` (signal `labPointerTail`, Settings › Labs › Pointer tail), off by default. Search finds it
+  by "Pointer tail", "Status at the pointer", "Unfurl the status" and "Stop and Steer".
+- What it does: while the window is focused and the pointer is a mouse or pen, the island's status moves to a small tail 16 px
+  beside the pointer (flipped at the window's edges), or under the caret's line while the person types (above it when there is
+  no room; never over it). It shows what is running: Agent runs (each run named, from the sidebar's run rows), downloads,
+  timers, voice and the other island activities, braided as up to three coloured strands with "+N" when several run, the top
+  one named. After 3 s of stillness, or when the pointer leaves the window, it parks at the edge of the pane the work is in,
+  nearest the work. While the pointer moves towards it, it stops following, so it can be caught.
+- Unfurl: press and hold the tail (450 ms, 8 px slop), Shift+Esc anywhere (also inside an app's frame, unless the app took
+  it), or "Unfurl the pointer tail" in the command bar. It becomes the kit's menu (Popover: above frames, holding occlusion so
+  a page the Browser draws natively steps aside; arrow keys, typeahead; Escape, Tab or a press elsewhere folds it): each
+  running thing with Stop (the sidebar run row's own Stop), Steer… for Agent runs, the
+  actions an activity declared (routed as the island routes them), Open, and Review for a waiting approval. Steer opens a
+  one-line box (role dialog, labelled, focus trapped, holding occlusion while open, up to 2000 characters) that sends the line through the Agent's own
+  `agent.run.steer.v1`, invoked as the person like any other action, so grants and approvals apply as before; a steer that
+  needs an approval says "This needs your approval. Open Requests to decide."; a run that already ended says so. Escape in the
+  box goes back to the menu, with focus on that run's Steer.
+- The tail approves nothing: a waiting approval is a mark whose only press (Review) opens the shell's normal approval card.
+- The island: with the lab on and the tail showing, the built-in island hides its status pill; the voice button, the
+  "Mic in use" chip and the screen-reader live region stay. When the Island app presents the island, its docked pill steps
+  aside the same way (laid out unseen, inert and aria-hidden, frame/voice/IslandHost.tsx) and the shell's quiet Voice pill
+  stands in for it; an open island card stays. Unfocused window, touch, coarse pointer or tablet mode: the island
+  is the status as before and the tail is not drawn. The folded tail is aria-hidden; screen readers keep the island's live
+  region. The tail takes no pointer but its own.
+- Reduced motion: no trailing, it jumps. Forced colors handled.
+- Frames: the shell cannot see the pointer over an app's frame, so the SDK (sdk/js/src/tail.ts) listens only while the shell
+  has sent `tail.watch {on: true}` and forwards positions only as `tail.at` (pointer at most every 32 ms, the caret's box,
+  pointer out, Shift+Esc); never text, keys or a password field's caret; touch and synthetic events ignored
+  (docs/CONTRACT.md "Pointer tail"). No Rust change, no host op. Nothing leaves the device; nothing widens what an app or the
+  Agent may do.
+- Missing: not yet tried against a running Mini window; the folded tail sits under a page the Browser draws natively (the menu and the Steer box make
+  it step aside), and the caret in native fields would need the host's accessibility API (Rust, out of scope); frames on an SDK that predates `tail.watch` give no pointer or
+  caret, so the tail parks over them; Stop has no Undo; Steer is for Agent runs only (other runs have Stop and Open).
+- Code: sdk/types/tail.ts (messages, parser), sdk/types/index.ts, sdk/js/src/tail.ts and mini.ts, sdk/js/package.json;
+  ui/shell/src/state/pointerTail.ts (pure model: items, braid, follow, caret, park, reaching), state/pointerTailStore.ts
+  (signals, hold, Stop, Steer, listeners, `wirePointerTail`), state/islandPresented.ts (shared with the island),
+  frame/PointerTail.tsx and pointerTail.css, frame/pointerTailCommands.ts, frame/commands.ts, frame/Island.tsx, Frame.tsx,
+  AppFrame.tsx (`tail.watch` at init), state/bridgeMsg.ts, labs.ts, labSignals.ts, pages/settings/search.ts.
+- Tests: sdk/js/test/tail.test.ts; ui/shell/src/state/pointerTail.test.ts, frame/pointerTail.ui.test.ts,
+  state/labs.ui.test.ts, frame/bridgeTypes.test.ts, frame/popups.audit.test.ts (the Steer box registered in FIXED).
+
+## Cue sheet (`apps.html#cue-sheet`; core Labs `cuesheet`, off by default)
+- Switch: Settings › Labs › Cue sheet (`labs.cuesheet`, signal `labCueSheet`), off by default. Shell only: no Rust, no network
+  of its own, nothing shared. It shows only inside a Room, with the lab on and Mini unlocked: a group at the foot of the sidebar
+  (Previous, "Cue 2/5 · title", Next) and a sheet that opens from it. Palette: "Open the cue sheet", "Next cue", "Previous
+  cue", "Add a cue from this desk", "Close the cue sheet", "Put my desk back" (listed only while the lab is on and you are in a
+  Room).
+- A cue is an arrangement: the desk (a bundle `SavedLayout`, captured with `captureLayout` as Mise en place does), the app
+  objects it brings up (a Team board card, a Canvas sticky, a note, Check-ins) and what the Agent is told for that cue (a
+  brief). "Add a cue from this desk" keeps the panes as they are now and the objects their views show; "Use the desk as it is
+  now" re-takes a cue's desk; a search over Team board cards and notes (the read-only cross search) adds more objects.
+- Running it: Next cue / Previous cue apply the cue's desk with `bundleLayout` + `replaceLayout` (one undo step, as Mise en
+  place) and then hand each object to a view of its app that the cue's desk already has (Team board `taskId`, Canvas
+  `surfaceShape`, Notes `noteId`); an object never opens a pane the cue did not keep. The desk before the first cue is kept,
+  and Close offers "Put my desk back". The Room's own layout autosaves as usual while a meeting runs.
+- Scrub: a slider over the cues reached in this meeting shows a replay (the cue as it was then, "As briefed then: …", and the
+  minutes written under it); the desk itself does not move while scrubbing, and Next/Previous wait until "Back to live".
+- Minutes: a plain list written per cue. Each line can name its source (one of the cue's objects); pressing the line opens the
+  source (re-targeting the app's view already on the desk, otherwise opening it beside). Lines can be edited and dropped.
+- The Agent: "Hand the brief to the Agent" opens the Agent panel with the brief in its message box and does not send it.
+  "Draft minutes with the Agent" is the only call, made only on that press: `agent.ask.v1` in read mode, review, dry run, with a
+  prompt that says to only read. Its answer becomes at most five draft lines under the cue, each with Keep, Edit or Drop; only
+  Keep puts a line in the minutes (marked as kept from the Agent's draft). Lasso already calls the same action on a press. The
+  cue's text goes to whatever model the person's Agent uses, as with any Agent question; nothing else leaves the device.
+- Kept on this device: `mini.cuesheet.v1.<workspace>`, one sheet per Room (at most 60 sheets, 24 cues, 200 minutes).
+- Follow the host: not built. The Team board does have a live path (org boards' presence room and the portal's change feed),
+  but sending cues over it would put this sheet on other people's Minis, which needs the owner's yes; the sheet stays the
+  person's own.
+- Missing: Follow the host (above); Check-ins has no deep link to one check-in and holds no votes (votes live in Canvas's
+  workshop), so a Check-ins object opens the app itself and "a Check-ins vote" is a Canvas sticky for now; scrubbing replays the
+  sheet, not the real desk; no keyboard shortcut of its own (palette only). Not yet looked at in a running Mini.
+- Code: ui/shell/src/state/cueSheet.ts (pure), state/cueSheetStore.ts, frame/CueSheet.tsx, frame/cueSheet.css,
+  frame/cueSheetCommands.ts; wired in frame/Sidebar.tsx, frame/FrameOverlays.tsx, frame/Frame.tsx, frame/commands.ts; Labs entry
+  in state/labs.ts, signal in state/labSignals.ts, search words in pages/settings/search.ts. Tests: state/cueSheet.test.ts,
+  frame/cueSheet.ui.test.ts, state/labs.ui.test.ts, frame/popups.audit.test.ts.
+
+## Rooms that drift (`rooms-spec.html#later`, "Beyond v1: rooms that drift"; core Labs `drift`, off by default)
+- Switch: Settings › Labs › Rooms that drift (`labs.drift`, signal `labDrift`), off by default. Shell only: no Rust, no model,
+  nothing sent. The Recency or Pull choice is kept on this device (`localStorage["mini.rooms.order.v1"]`, followed across
+  windows); with the lab off the list is in Recency order whatever was kept.
+- Where: the Rooms sidebar layout. Above the other rooms (once there are two or more), "Order by Recency | Pull" as two
+  pressed/unpressed buttons in a fieldset; Recency is always one press back. The palette has "Order rooms by pull" and "Order
+  rooms by recency" (only the one you are not in, only with the lab on and Rooms in the sidebar). Hidden while presenting or
+  while Mini is locked, and the list is in Recency order then.
+- What pulls (state/drift.ts `pullFacts`), only from what the shell already holds: a pending, unexpired approval request (an
+  Agent run's request goes to the room holding that run or its chat; any other app's goes to a room only when exactly one room
+  shows that app, never a guess between two), a run row waiting on you (`kind: "run"`, agent, not loading) that no approval
+  already counts, a row with something unread (a reply) that is not the chat of a run already counted, a Schedule event that
+  names the room (Mise en place's `titleFitsRoom`) from an hour before it starts until 15 minutes after, taken only from the
+  events Mise en place or The next thing already read (Drift reads nothing new), and the room's own visits today. Private and
+  redacted rows, and private events, are never read; the facts are counts, never a row's title.
+- Order (`pullOrder`): rooms that need you first (approvals and runs, then the soonest thing due, then replies), then rooms you
+  came back to at least 3 times today, then the rest; Recency decides between equals. Placed (pinned) rooms keep their slots.
+  Each row that moved up from its Recency place says why in one line under its summary ("Waiting on you: 1 approval, 1 reply",
+  "Design review starts in 10 minutes", "You came back 4 times today"), and its name says "Moved up: …". Rows pushed down by
+  them carry no line.
+- Never under the pointer (frame/sidebar/DriftOrder.tsx): the order is worked out when the list is opened (or Pull is picked)
+  and then held (`holdOrder`: drawn rows keep their order, a gone room leaves, a new one goes in at its fresh place) while the
+  pointer or the keyboard focus is on the list. Once both have been away for 20 seconds, or the window was hidden and shown
+  again, it follows the pull again until you come back. Keyboard order is the drawn order (the listbox walks the same array);
+  Alt+Up/Down in Pull places the rooms above and the moved room as they show (`placeInView`), so they stay put from then on.
+- Not done: no motion when rows move (they jump; a FLIP like the hub's mock is left out); "a reply in a pane" is the app's own
+  unread mark on its rows, so an app that does not publish one pulls nothing; the due item needs Mise en place or The next
+  thing on (their Schedule read); an approval from an app shown in two rooms pulls neither; not looked at in a running Mini.
+- Code: ui/shell/src/state/drift.ts (pure), state/driftStore.ts, frame/sidebar/DriftOrder.tsx, frame/sidebar/Rooms.tsx (the list
+  draws in DriftOrder's order), frame/sidebar/rooms.css, frame/roomsCommands.ts; Labs entry in state/labs.ts, signal in
+  state/labSignals.ts, search words in pages/settings/search.ts. Tests: state/drift.test.ts, state/driftStore.test.ts,
+  frame/sidebar/rooms.drift.ui.test.ts, state/labs.ui.test.ts.
+
+## The extension-shaped hole (`browse.html#extensions`, v1 only; PRODUCT.md BRW-19: "no extension engine in v1, but ship the designed v1 answer")
+- Switch: Browser app setting `labsExtHole` (Settings › Labs › The extension-shaped hole), off by default. It lives entirely in the
+  Browser; no host change, no new capability. Mini still runs no extension code: nothing is installed, loaded or run, and v2 (an
+  extension as a guest under the four-cell card) is not built.
+- The hole: with the switch on, a tab showing a Chrome Web Store listing (`chromewebstore.google.com/detail/…`, or the older
+  `chrome.google.com/webstore/detail/…`) or a Firefox Add-ons listing (`addons.mozilla.org/<locale>/firefox/addon/<slug>`) gets a
+  dashed piece in the Browser's own bar, after the Look again chip; in the shell's top band the same piece is a page item
+  (`exthole`, puzzle icon) whose press opens the same panel. Not on a store's home, search or category page, not on http, and not
+  while the Agent drives the tab.
+- Reading the listing: only when the person presses the piece, the Browser runs one short script in the page it already shows
+  (pages.ts `evalIn`): the page's title, its Open Graph title and description, its meta description and the text of its category
+  links, each capped. No request to the store or anything else, nothing kept; the answer counts only if the page is still the same
+  listing. A page that will not run it (the browser preview's cross-site frame) falls back to the tab's title or the address's slug,
+  and the panel says it couldn't read the listing.
+- Matching: a curated local table of 15 kinds (core/extHole.ts `KINDS`), keyed on words and common names in the listing's name
+  (weight 3), categories (2) and description (1), least score 2; no model. Ad and tracker blockers -> X-ray (with the third-party
+  cookie block, and "Mini does not hide ads"); password managers -> Vault; tab managers -> tab sleeping and Snooze (More); readers
+  -> Reader; dark mode -> Reader's dark theme, and Settings › Appearance; clippers -> Save Page/Selection to Notes (More);
+  read-later -> Bookmarks, and the Read later digest recipe; highlighters -> Gathered highlights; download managers -> Downloads
+  land; page monitors -> Look again, and the Watch a web page recipe; summarisers -> The web, rewritten for you, and the Summarise
+  this page recipe; user-agent and "open in another browser" -> Engine as a lens; translators -> nothing yet, said plainly.
+  Coupon finders, cashback and wallets are refused on purpose: named in the extension's name they win outright, and otherwise any
+  hit wins unless another kind scores higher; the panel says nothing in Mini changes prices, tries codes at checkout or pays.
+- The panel: one sentence on what the extension does (the kind's words, or the listing's own first sentence quoted when nothing
+  matched), then up to two offers ("Mini already does this", "A Labs idea does this", "A recipe does this") with Use this, and a
+  footer: nothing on this page installs here. Use this only opens or points: Vault or Recipes open in a pane (a recipe is shown,
+  never run), Bookmarks opens in a new tab, More / Site information / Downloads / the lens open as the Browser's own popups, and
+  Reader or an on lab says where to look. A Labs idea that is off says so and its button reads "Open Settings › Labs", which opens
+  Settings at that lab's row; it is never turned on from here. After Use this the piece is filled (solid, with the offer's name)
+  until "Take it out" or the tab leaves the listing.
+- Not built: v2 (guests); the hub's "top 200" map is a table of kinds plus common names, so a listing that names none of them gets
+  "No built-in for this yet"; Edge Add-ons and other stores; recipes the hole makes ("Make the recipe" in the hub) — it only opens
+  existing built-in recipes; the filled state is per tab in memory, not the hub's "Undo for 30 days". Not yet looked at in a
+  running Mini against the real store pages (their meta tags and category links are assumed from their current shape).
+- Code: apps/browser/src/core/extHole.ts (pure: listing addresses, read script, cleaning, the kinds table, matching, sentences),
+  src/extHole.ts (`extHoleOn`, `holeLink`, `readHole`, fill/empty, pruning), ui/ExtHole.tsx (`HolePiece`, `HolePanel`), Main.tsx
+  (`exthole` menu, the piece, the band item), core/toolbar.ts (`EXT_HOLE_ITEM`), the `.xh-*` rules in ui/styles.css; manifest
+  setting `labsExtHole`; Labs entry in ui/shell/src/state/labs.ts and search words in pages/settings/search.ts. Tests:
+  core/extHole.test.ts, extHole.test.ts, ui/ExtHole.test.tsx, ui/Main.exthole.test.ts, core/toolbar.test.ts,
+  settings.extHole.test.ts, ui/shell/src/state/labs.ui.test.ts.
