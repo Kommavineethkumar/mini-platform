@@ -5,7 +5,7 @@
 //! mini call <action> [json-input] [--as-agent NAME] [--no-wait] [--profile DIR]
 //! mini backup --out FILE.minibackup [--no-vault] [secret flags] | mini restore FILE.minibackup [secret flags]
 //! mini app install <file.minipkg> [--scope user|workspace|project] [--yes] [--profile DIR]
-//! mini app new <name> [--kind app|plugin|service|pack|extension] [--for HOST] [--surfaces widget,status] [--id ID] [--title T] [--publisher ID:NAME] [--dir DIR]
+//! mini app new <name> [--kind app|plugin|service|pack|extension] [--for HOST] [--surfaces widget,status] [--script] [--id ID] [--title T] [--publisher ID:NAME] [--dir DIR]
 //! mini app check [<folder>|<file.minipkg>] [--json]
 //! mini app schema [--out FILE|-]
 //! mini app pack <built-folder> [--out FILE]
@@ -50,7 +50,7 @@ const USAGE: &str = "Usage:
   mini restore FILE.minibackup [--passphrase-stdin|--passphrase-file F|--recovery-key-stdin|--recovery-key-file F] [--profile DIR]
                                                      add a backup's data to this computer (approve it in Mini)
   mini app install <file.minipkg> [--scope user|workspace|project] [--yes]
-  mini app new <name> [--kind app|plugin|service|pack|extension] [--for HOST-APP-ID] [--point ID] [--surfaces widget,status]
+  mini app new <name> [--kind app|plugin|service|pack|extension] [--for HOST-APP-ID] [--point ID] [--surfaces widget,status] [--script]
                       [--pack-type language|theme|skills] [--id ID] [--title T] [--publisher ID:NAME] [--dir DIR]
                                                      scaffold a new app, add-on (plugin), service, pack or browser extension
   mini app check [<folder>|<file.minipkg>] [--json] check a package the way an install would (same errors); exit 1 on error
@@ -781,6 +781,7 @@ fn app_new(mut p: lexopt::Parser) -> Result<()> {
             Long("point") => spec.point = Some(p.value()?.string()?),
             Long("surfaces") => spec.surfaces.extend(p.value()?.string()?.split(',').map(|s| s.trim().to_string()).filter(|s| !s.is_empty())),
             Long("pack-type") => spec.pack_type = Some(p.value()?.string()?),
+            Long("script") => spec.script = true,
             Value(v) if !named => {
                 spec.name = v.string()?;
                 named = true;
@@ -789,11 +790,12 @@ fn app_new(mut p: lexopt::Parser) -> Result<()> {
         }
     }
     if !named {
-        bail!("missing <name>\n\nusage: mini app new <name> [--kind app|plugin|service|pack|extension] [--for HOST-APP-ID] [--surfaces widget,status] [--id ID] [--title T] [--publisher ID:NAME] [--dir DIR]");
+        bail!("missing <name>\n\nusage: mini app new <name> [--kind app|plugin|service|pack|extension] [--for HOST-APP-ID] [--surfaces widget,status] [--script] [--id ID] [--title T] [--publisher ID:NAME] [--dir DIR]");
     }
     let kind = spec.kind.unwrap_or(mini_contract::AppKind::App);
     let (target, files) = appdev::scaffold(&spec, &dir)?;
     let next = match kind {
+        _ if spec.script => "Next: edit worker.js, then `mini app check <folder>` and `mini app pack <folder>`. There is nothing to install or build.",
         mini_contract::AppKind::Pack | mini_contract::AppKind::Extension => "Next: `mini app check <folder>`, build it (`pnpm build` inside a Mini checkout) and `mini app pack <folder holding manifest.json>`.",
         _ => "Next: `mini app check <folder>`, build it, then `mini app pack <folder holding manifest.json>` and `mini app install <file>`.",
     };

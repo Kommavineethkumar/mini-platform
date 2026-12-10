@@ -21,8 +21,11 @@
 | `--point <id>` | plugin, pack | The host's extension point; default `<host name>.extension` |
 | `--surfaces widget,status` | app, plugin, service | Adds a widget (an action that returns widget data, and a `widgets` entry) and/or a status item (an action that sets the top-bar status). `view` is implied for an app |
 | `--pack-type language\|theme\|skills` | pack | Default `language` |
+| `--script` | service | One plain `worker.js` plus `manifest.json`, `icon.svg` and a README: no `package.json`, no Vite, no `node_modules`. Check and pack the folder as it is. Not combined with `--surfaces` |
 
-Each template builds without edits and passes `mini app check`. Inside a Mini checkout, `pnpm install` and `pnpm --filter @mini-app/<name> build` produce `dist/`; services, plugins, packs and extensions build with `headless: true` (no UI), and files under `static/` are copied into the package as they are.
+A `--script` service has nothing to build: `mini app check <folder>` and `mini app pack <folder>` work on the folder you scaffolded, and the worker must stay one file with no `import` lines. Choose it for a small job on a timer; start a normal service when you want TypeScript, a test or more than one file.
+
+Each other template builds without edits and passes `mini app check`. Inside a Mini checkout, `pnpm install` and `pnpm --filter @mini-app/<name> build` produce `dist/`; services, plugins, packs and extensions build with `headless: true` (no UI), and files under `static/` are copied into the package as they are.
 
 ## check
 
