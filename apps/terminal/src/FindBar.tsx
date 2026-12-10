@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "preact/hooks";
 import { IconButton } from "@mini/kit";
+import { invalidFindRegex } from "./live";
 
 export interface FindState { open: boolean; query: string; caseSensitive: boolean; regex: boolean; index: number; count: number }
 export const FIND_CLOSED: FindState = { open: false, query: "", caseSensitive: false, regex: false, index: -1, count: 0 };
@@ -10,11 +11,6 @@ export function findLabel(f: Pick<FindState, "query" | "index" | "count">): stri
   if (f.count === 0) return "No results";
   return f.index >= 0 ? `${f.index + 1} of ${f.count}${f.count >= 2000 ? "+" : ""}` : `${f.count}`;
 }
-
-const invalidRegex = (regex: boolean, query: string) => {
-  if (!regex || !query) return false;
-  try { new RegExp(query); return false; } catch { return true; }
-};
 
 export function FindBar(props: {
   state: FindState;
@@ -44,7 +40,7 @@ export function FindBar(props: {
     props.onChange({ query });
   };
   useEffect(() => { input.current?.focus(); input.current?.select(); }, [props.focusTick]);
-  const invalid = invalidRegex(f.regex, f.query);
+  const invalid = invalidFindRegex(f.regex, f.query);
   const label = invalid ? "Invalid regular expression" : findLabel(f);
   return (
     <div class="findbar" role="search" aria-label="Find in terminal output">
@@ -71,7 +67,7 @@ export function FindBar(props: {
         }}
         onKeyDown={(e) => {
           if (closed.current || composing.current || e.isComposing || e.keyCode === 229) return;
-          if (e.key === "Enter") { e.preventDefault(); if (!e.repeat && !invalidRegex(f.regex, e.currentTarget.value)) step(e.shiftKey ? -1 : 1); }
+          if (e.key === "Enter") { e.preventDefault(); if (!e.repeat && !invalidFindRegex(f.regex, e.currentTarget.value)) step(e.shiftKey ? -1 : 1); }
           else if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); close(); }
         }}
       />
