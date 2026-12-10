@@ -26,7 +26,7 @@ function ScopedDevices({ s }: { s: ReturnType<typeof useSession> }) {
   latest.current = all;
   const waiting = all.filter((d) => d.status === "pending");
   const rows = f === "all" ? all : all.filter((d) => d.status === f);
-  const refresh = async () => { await res.reload(); await s.refreshBadges(); };
+  const refresh = async () => { await res.reload(); if (!scope.signal.aborted) await s.refreshBadges(); };
   const owner = (d: Device) => d.ownerName || s.nameOf(d.userId);
 
   const withDeviceAction = async (d: Device, action: () => Promise<unknown>) => {
@@ -45,11 +45,11 @@ function ScopedDevices({ s }: { s: ReturnType<typeof useSession> }) {
     }
   };
   const approve = (d: Device) => withDeviceAction(d, () =>
-    run({ done: `${d.name} approved` }, () => api.approveDevice(org, d.id), refresh));
+    run({ done: `${d.name} approved`, signal: scope.signal }, () => api.approveDevice(org, d.id), refresh));
   const revoke = async (d: Device) => {
     if (scope.signal.aborted || !manage || pendingDevices.current.has(d.id)) return;
     if (!(await confirmDialog({ title: `Revoke ${d.name}?`, body: `${owner(d)} is signed out of ${s.org.name} on this device. Their other devices are not affected.`, confirmLabel: "Revoke device", signal: scope.signal }))) return;
-    await withDeviceAction(d, () => run({ done: `${d.name} revoked` }, () => api.revokeDevice(org, d.id), refresh));
+    await withDeviceAction(d, () => run({ done: `${d.name} revoked`, signal: scope.signal }, () => api.revokeDevice(org, d.id), refresh));
   };
 
   return (

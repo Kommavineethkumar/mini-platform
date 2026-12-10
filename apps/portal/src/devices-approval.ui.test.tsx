@@ -163,3 +163,45 @@ it("requires a fresh review rather than revoking a device that was approved befo
     request.mockReset();
   }
 });
+
+it.each([true, false])("keeps a delayed device result out of a new Portal account (success: %s)", async (success) => {
+  const root = document.body.appendChild(document.createElement("div"));
+  const device = (name: string) => ({ id: "same-device", name, ownerName: "Teammate", userId: "member", os: "macOS", miniVersion: "1", status: "pending" });
+  let finish!: () => void;
+  const held = new Promise<void>(resolve => { finish = resolve; });
+  request.mockImplementation(async (account, method) => {
+    if (method === "GET") return { devices: [device(account === "fixture" ? "Old workspace laptop" : "New workspace laptop")] };
+    await held;
+    if (!success) throw new Error("Old workspace laptop denied");
+    return {};
+  });
+  const show = () => render(<><Devices /><ToastHost /></>, root);
+  const approvals = () => [...root.querySelectorAll<HTMLButtonElement>("button")].filter(b => b.textContent?.trim() === "Approve");
+  setAccount("fixture");
+  try {
+    await act(show);
+    await vi.waitFor(() => expect(approvals()).toHaveLength(2));
+    await act(() => approvals()[0].click());
+    expect(request.mock.calls.filter(([, method]) => method === "POST")).toHaveLength(1);
+    await act(() => {
+      scope.account = "other-account"; scope.org = "other-org"; scope.user = "other-admin";
+      setAccount(scope.account);
+      show();
+    });
+    await vi.waitFor(() => expect(root.textContent).toContain("New workspace laptop"));
+    const calls = request.mock.calls.length;
+    const badges = refreshBadges.mock.calls.length;
+    await act(async () => { finish(); await held; });
+    expect(request.mock.calls).toHaveLength(calls);
+    expect(refreshBadges.mock.calls).toHaveLength(badges);
+    expect(document.body.textContent).not.toContain("Old workspace laptop");
+    expect(approvals().every(b => !b.disabled)).toBe(true);
+  } finally {
+    finish();
+    await act(() => render(null, root));
+    root.remove();
+    scope.account = "fixture"; scope.org = "org"; scope.user = "admin";
+    setAccount("");
+    request.mockReset();
+  }
+});
