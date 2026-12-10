@@ -617,6 +617,9 @@ const MIND_SHAPES: [string, string, NodeShape][] = [
  * skipped; a `:::class` line sets the colour of the node above it when one of its
  * names is a theme colour, and any other class is skipped. A second top-level line hangs from the root.
  */
+/** The warning for a first-level line after the first: a mind map has one root, so the parser hangs it from that. */
+export const SECOND_ROOT = "a second root; hung from the first";
+
 export function parseMindmap(src: string): MermaidResult<TreeNode> {
   if (typeof src !== "string") return { ok: false, error: "not text", line: 0 };
   if (src.length > MAX_SOURCE) return { ok: false, error: "the text is too long", line: 0 };
@@ -660,7 +663,7 @@ export function parseMindmap(src: string): MermaidResult<TreeNode> {
 
     if (!path.length) { path.push({ indent, node }); continue; }
     while (path.length > 1 && path[path.length - 1].indent >= indent) path.pop();
-    if (path.length === 1 && indent <= path[0].indent) warn(i + 1, "a second root; hung from the first");
+    if (path.length === 1 && indent <= path[0].indent) warn(i + 1, SECOND_ROOT);
     if (path.length >= MAX_TREE_DEPTH) {
       warn(i + 1, "nested too deep; flattened");
       path[path.length - 2].node.children.push(node);

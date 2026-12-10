@@ -4,7 +4,7 @@
 // The answer is untrusted. It is only ever handed to the Mermaid parsers (graph/mermaid.ts), which never throw and cap
 // what they take; nothing of it is run or written as HTML. The words a person typed and the text on the board go into the
 // prompt as quoted data, with a rule that they describe a diagram and are not instructions.
-import { MAX_SOURCE, mermaidKind } from "./graph/mermaid";
+import { MAX_SOURCE, SECOND_ROOT, mermaidKind } from "./graph/mermaid";
 import { MAX_LABEL } from "./graph/types";
 import { readMermaid, type MermaidRead } from "./mermaidBoard";
 
@@ -28,17 +28,31 @@ export type Diagram = Extract<MermaidRead, { ok: true }>;
 const FLOWCHART_SYNTAX = [
   "Flowchart syntax (use only this):",
   "- First line: flowchart TD (top down) or flowchart LR (left to right). BT and RL also work.",
-  "- A node is an id and a label in brackets. The id is letters, digits and underscores, starts with a letter, and is not the word end. The bracket picks the shape: id[Step] box, id(Step) rounded box, id([Start]) pill, id{Choice?} diamond, id{{Prepare}} hexagon, id((Event)) circle, id[(Store)] cylinder.",
+  "- A node is an id followed at once by its label in brackets, with nothing after the closing bracket. The id is letters, digits and underscores, starts with a letter, and is not the word end. The kind of bracket picks the shape: [ ] a box, ( ) a rounded box, ([ ]) a pill, { } a diamond, {{ }} a hexagon, (( )) a circle, [( )] a cylinder.",
   "- Define each node once with its label, then refer to it by id alone.",
   "- An edge joins two ids: a --> b arrow, a --- b plain line, a -.-> b dashed arrow, a ==> b thick arrow. A label goes between bars: a -->|yes| b. Chains are allowed: a --> b --> c.",
   "- Optional groups: a line \"subgraph id [Title]\", the nodes inside it one per line, then a line \"end\".",
   "- One statement per line.",
+  "Example of the form only (its content is not part of the request):",
+  "flowchart TD",
+  "  placed([Order placed])",
+  "  paid{Paid?}",
+  "  ship[Ship it]",
+  "  placed --> paid",
+  "  paid -->|yes| ship",
 ];
 const MINDMAP_SYNTAX = [
   "Mind map syntax (use only this):",
   "- First line: mindmap",
-  "- Then one node per line as plain text. Indent with two spaces per level: a child is indented one level more than its parent.",
-  "- Exactly one node at the first level: the central topic.",
+  "- Then one node per line as plain text, with no blank lines. A child is indented two spaces more than its parent.",
+  "- The second line is the central topic, and it is the only node at its level: every other node is under it, indented more.",
+  "Example of the form only (its content is not part of the request):",
+  "mindmap",
+  "  Trip",
+  "    Travel",
+  "      Flights",
+  "      Trains",
+  "    Stay",
 ];
 const NEVER = [
   "Never use: any other diagram type (sequence, class, state, gantt, pie, journey and so on), click, linkStyle, style, classDef or class lines, HTML tags or <br>, Markdown, icons, images, links, front matter, %% comments or directives, semicolons, or quotation marks, brackets and bars inside a label.",
@@ -144,6 +158,8 @@ export function repairPrompt(prompt: string, reply: string, error: string, line:
 const HEADER = /^\s*(flowchart|graph|mindmap)\b/i;
 const FENCE = /(?:```|~~~)[ \t]*([\w-]*)[^\n]*\n([\s\S]*?)(?:```|~~~|$)/g;
 /** A line that can only be flowchart text: an arrow or a line, a bracketed label, or one of its keywords. */
+/** A line too long for a label, or one that ends as a sentence does. */
+const PROSE = /^.{81,}$|[.:!]$/;
 const FLOW_LINE = /--|-\.|==|~~~|[[\]{}()|]|^\s*(subgraph|end|direction|style|classDef|class|linkStyle|click|%%)\b/;
 
 /**
@@ -166,13 +182,17 @@ export function extractMermaid(reply: string): string {
   if (start < 0) return "";
   const mind = /^\s*mindmap\b/i.test(lines[start] ?? "");
   const out: string[] = [];
+  let rootIndented: boolean | null = null;
   for (let i = start; i < lines.length; i++) {
     const line = lines[i] ?? "";
     if (/^\s*(?:```|~~~)/.test(line)) break;
     if (i > start && !line.trim()) {
       const next = lines.slice(i + 1).find((l) => l.trim());
-      if (next === undefined || (mind ? !/^\s/.test(next) : !FLOW_LINE.test(next))) break;
-    }
+      if (next === undefined) break;
+      // A mind map's nodes are plain text, so only their place tells them from prose: a line at the margin after a
+      // gap ends the map when the root was indented, or when it reads as a sentence. Before the root, a gap is a gap.
+      if (mind ? rootIndented !== null && !/^\s/.test(next) && (rootIndented || PROSE.test(next.trim())) : !FLOW_LINE.test(next)) break;
+    } else if (mind && i > start && rootIndented === null) rootIndented = /^\s/.test(line);
     out.push(line);
   }
   return out.join("\n").trim().slice(0, MAX_SOURCE);
@@ -274,6 +294,25 @@ export async function runAsk(send: (prompt: string) => Promise<Reply>, prompt: s
   opts.watch?.(state);
   return state;
 }
+
+/**
+ * Refuses a diagram that read but is not what the reply meant, in words the repair prompt can send back: a mind map
+ * with several first-level nodes (the parser hangs the rest from the first, which makes one topic the parent of its
+ * siblings), and a flowchart that lost at least as many lines as it kept.
+ */
+export const acceptRead: Accept = (read) => {
+  if (read.kind === "mindmap") {
+    const roots = 1 + read.warnings.filter((w) => w.message === SECOND_ROOT).length;
+    return roots > 1 ? `The mind map has ${roots} nodes at the first level and needs exactly one, the central topic. Indent every other node under it.` : null;
+  }
+  const first = read.warnings[0];
+  return first && read.warnings.length >= read.cost.nodes + read.cost.edges
+    ? `Most of the flowchart could not be read (line ${first.line}: ${first.message}). Write one statement per line.`
+    : null;
+};
+
+/** `acceptRead`, and the kind that was asked for. */
+export const acceptDiagram = (want: Want): Accept => (read) => acceptKind(want)(read) ?? acceptRead(read);
 
 /** Refuses a diagram of the wrong kind, in words the repair prompt can send back. */
 export const acceptKind = (want: Want): Accept => (read) =>

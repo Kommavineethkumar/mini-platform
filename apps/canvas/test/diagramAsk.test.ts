@@ -2,7 +2,7 @@
 // Mermaid, and the one repair attempt before the person is shown the problem.
 import { describe, expect, it } from "vitest";
 import {
-  ASK_CHILDREN, ASK_NODES, CUT_OFF, LABS_DIAGRAM, MAX_ASK, NO_ANSWER, NO_DIAGRAM, TOO_LONG, acceptKind, childrenPrompt, diagramOn, extractMermaid,
+  ASK_CHILDREN, ASK_NODES, CUT_OFF, LABS_DIAGRAM, MAX_ASK, NO_ANSWER, NO_DIAGRAM, TOO_LONG, acceptDiagram, acceptKind, acceptRead, childrenPrompt, diagramOn, extractMermaid,
   generatePrompt, linesSoFar, onError, onReply, readReply, refinePrompt, repairPrompt, runAsk, startAsk, type Ask, type Reply, type ReplyChunk,
 } from "../src/diagramAsk";
 import { MAX_SOURCE } from "../src/graph/mermaid";
@@ -132,6 +132,72 @@ describe("reading the reply", () => {
       expect(typeof out).toBe("string");
       expect(out.length).toBeLessThanOrEqual(200_000);
       expect(() => readMermaid(out)).not.toThrow();
+    }
+  });
+
+  // The shapes below are replies a local model (Qwen2.5 7B) gave to these prompts.
+  it("keeps a mind map whose root sits at the margin after a blank line", () => {
+    const reply = "mindmap\n\nLaunch\n  Market\n    Trends\n  Team";
+    const read = readMermaid(extractMermaid(reply));
+    expect(read).toMatchObject({ ok: true, kind: "mindmap", tree: { label: "Launch" } });
+    if (read.ok && read.kind === "mindmap") expect(read.tree.children.map((c) => c.label)).toEqual(["Market", "Team"]);
+  });
+
+  it("keeps every margin-level topic of a mind map written in blocks, so that none is lost unseen", () => {
+    const out = extractMermaid("mindmap\n\nmarket\n  competition\n\nteam\n  hiring\n\nmoney\n  runway");
+    expect(out).toContain("team");
+    expect(out).toContain("runway");
+  });
+
+  it("still ends a mind map where prose starts after a gap", () => {
+    expect(extractMermaid(`${MIND}\n\nHope that helps.`)).toBe(MIND);
+    expect(extractMermaid("mindmap\nLaunch\n  Market\n\nLet me know if you want changes.")).toBe("mindmap\nLaunch\n  Market");
+  });
+});
+
+describe("what is accepted", () => {
+  const read = (src: string) => { const r = readMermaid(src); if (!r.ok) throw new Error(r.error); return r; };
+
+  it("refuses a mind map with several first-level nodes and counts them", () => {
+    const why = acceptRead(read("mindmap\n  grow revenue\n    upsell\n  cut churn\n    onboarding\n  ship v2"));
+    expect(why).toMatch(/3 nodes at the first level and needs exactly one/);
+    expect(acceptRead(read(MIND))).toBeNull();
+  });
+
+  it("refuses a flowchart that lost as many lines as it kept, and names the first", () => {
+    const why = acceptRead(read("flowchart LR Start[Start] Email[Send Email] Expired{Link expired?}"));
+    expect(why).toMatch(/Most of the flowchart could not be read \(line 1: /);
+    expect(acceptRead(read(FLOW))).toBeNull();
+  });
+
+  it("takes a flowchart with a stray line among many good ones", () => {
+    expect(acceptRead(read(`${FLOW}\nend`))).toBeNull();
+  });
+
+  it("asks once more for a single root, and takes the repair", () => {
+    const first = onReply(startAsk("p"), { text: "mindmap\n  a\n  b" }, acceptDiagram("auto"));
+    expect(first.step).toBe("asking");
+    if (first.step === "asking") expect(first.prompt).toMatch(/2 nodes at the first level/);
+    expect(onReply(first, { text: MIND }, acceptDiagram("auto"))).toMatchObject({ step: "ready", repaired: true });
+  });
+
+  it("still refuses the wrong kind first", () => {
+    expect(acceptDiagram("flowchart")(read(MIND))).toMatch(/flowchart \(first line/);
+  });
+});
+
+describe("the prompts' syntax", () => {
+  it("shows no word after a node's closing bracket, and gives each kind an example", () => {
+    const flow = generatePrompt("x", "flowchart"), mind = generatePrompt("x", "mindmap");
+    expect(flow).not.toMatch(/\] box|\) rounded box|\} diamond/);
+    expect(flow).toContain("nothing after the closing bracket");
+    expect(flow).toContain("  paid -->|yes| ship");
+    expect(mind).toContain("mindmap\n  Trip\n    Travel");
+    expect(mind).toContain("no blank lines");
+    // The examples are themselves readable, with nothing lost.
+    for (const [p, head] of [[flow, "flowchart TD"], [mind, "mindmap"]] as const) {
+      const ex = p.slice(p.indexOf(`${head}\n  `)).split("\n\n")[0] ?? "";
+      expect(readMermaid(ex)).toMatchObject({ ok: true, warnings: [] });
     }
   });
 });

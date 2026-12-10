@@ -16,7 +16,7 @@
 import type { ComponentChildren } from "preact";
 import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { commands, needsEditable, type CommandContext } from "./commands";
-import { MAX_CHILDREN, MAX_REPLY_TOKENS, acceptKind, childrenPrompt, generatePrompt, linesSoFar, readReply, refinePrompt, runAsk, type Ask, type Diagram, type Reply, type ReplyChunk, type Want } from "./diagramAsk";
+import { MAX_CHILDREN, MAX_REPLY_TOKENS, acceptDiagram, childrenPrompt, generatePrompt, linesSoFar, readReply, refinePrompt, runAsk, type Ask, type Diagram, type Reply, type ReplyChunk, type Want } from "./diagramAsk";
 import { DiagramPanel, type DiagramMode, type RefinePath } from "./DiagramPanel";
 import { changeWords, childrenGraph, refineBase, refineOps, type RefineBase, type RefineResult } from "./diagramRefine";
 import { canvasTextMeasure } from "./exportImage";
@@ -103,7 +103,7 @@ export function useDiagram(host: DiagramHost): DiagramFeature {
       : at.mode === "refine" ? (at.mind ? refinePrompt(at.mind.text, text, "mindmap") : refinePrompt(at.base?.text ?? "", text))
       : childrenPrompt(label);
     // A reply of the wrong kind is sent back once with the parser's words, then refused: a flowchart is never read as a mind map.
-    const accept = acceptKind(at.mode === "new" ? kind : at.mode === "refine" && !at.mind ? "flowchart" : "mindmap");
+    const accept = acceptDiagram(at.mode === "new" ? kind : at.mode === "refine" && !at.mind ? "flowchart" : "mindmap");
     void runAsk(send, prompt, { accept, live: () => run.current === mine, watch: setState });
   }, [drop]);
 
