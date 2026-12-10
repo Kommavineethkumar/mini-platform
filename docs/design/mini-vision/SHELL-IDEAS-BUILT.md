@@ -2893,3 +2893,36 @@ Same switch (`labs.baton`), still off by default; the Agent may do nothing new, 
   rows equal to findBindings group by group, the live count and the empty line, Escape), test/app-keys.test.tsx (the whole App:
   ? opens with focus in the field, Escape closes and gives focus back to More, keys typed in the field do nothing in the Reader,
   ? in another field opens nothing, More → Keyboard shortcuts, the query empty again on reopening).
+
+## Flow PTL-15: Workspaces for a member (`portal.html#flow=PTL-15`; on by default, no Labs entry)
+
+- What was there on main (BUILD.md's "Missing" was stale): a member who is not an organisation admin already got
+  `MemberWorkspaces` in apps/portal/src/sections/WorkspacesHome.tsx, with Mine (role chip, people and project counts, Open) and
+  Available, and Request access through the Portal's `POST /workspaces/{ws}/access-requests` for the workspaces that
+  `GET /orgs/{org}/workspace-access` names, with "Request goes to …", a toast, one write per press and a read-only retry when the
+  access read fails. Opening a workspace shows the shared detail view, where admin controls already depended on the role.
+- Built (the gaps): a sent request now reads as pending, chip "Pending" and "Pending with Priya Nair" (or "… a workspace admin"),
+  from this page's own request or the Portal's `available[].request`. It can be withdrawn: Withdraw (named "Withdraw your request
+  to join <name>") asks first, then uses the Portal's existing `POST …/access-requests/{id}/withdraw` (the client already in
+  myRequests.ts, shared with My requests); the row goes back to Needs access with Request access, and a request the admins
+  already decided (409) says so and rereads both lists, so an approval shows under Mine. The request id comes from the POST's
+  reply or the access read (`AccessOption.requestId`); a Portal that names no id gets no Withdraw button. Each row says what the
+  workspace is for, how many people and projects it has and who leads it, from what the workspace list already returns
+  (`workspaceFacts`: description, counts, lead). A workspace the list shows without a role for the member gets Request access
+  and Withdraw on its own row instead of a second row. Its lists are named for screen readers ("Workspaces you are in",
+  "Workspaces you can ask to join"); every control is a native button.
+- Left as the API has it, not added: for a workspace the member cannot see, `workspace-access` gives only its name, slug and up to
+  three approver names, on purpose (PORTAL_API.md: "Counts, projects and members stay hidden"), so those rows show who decides
+  but not what the workspace is for or how many are in it. Showing that would need a Portal change and a privacy decision; this
+  flow does not make one.
+- On by default, no Labs entry: a core flow, needs nothing from the Rust host (the Portal routes and the server code exist and
+  are tested in crates/mini-portal/tests/workspace_access.rs), sends nothing new off the device (the same two Portal calls My
+  requests and this page already made, only when the member presses), and gives the agent nothing.
+- Code: apps/portal/src/sections/WorkspacesHome.tsx (`workspaceFacts`, `askState`, `MemberWorkspaces`),
+  apps/portal/src/workspaceAccess.ts (`requestId` on `AccessOption` and from `requestWorkspaceAccess`, `pendingWords`).
+- Tests: apps/portal/src/workspaces-home-ui.test.ts (pending after a request and after a reload, withdraw after confirming and
+  asking again, a cancelled withdrawal sends nothing, withdrawing a request just sent with the returned id, a decided request's
+  409 rereads both lists, description, counts and lead, Request access on a listed workspace without a duplicate row, list and
+  button names, the loading line, no admin controls for a member who opens a workspace) and
+  apps/portal/src/workspace-access-ui.test.ts (`pendingWords`, `requestId` kept only for a pending request with an id).
+- Also left: not looked at in a running Mini. The mock's "Requested ✓" reads "Pending" here, as in My requests.
