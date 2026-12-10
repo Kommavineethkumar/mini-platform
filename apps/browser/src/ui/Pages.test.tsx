@@ -486,6 +486,33 @@ describe("StartPage", () => {
     } finally { saving.mockRestore(); }
   });
 
+  it("keeps a bookmark visible while removal is pending and preserves it on refusal", async () => {
+    const saved = { folders: [], items: [{ id: "bookmark", url: "https://fixture.test/stay", title: "Fixture bookmark", folder: null, addedAt: 1 }] };
+    S.bookmarks.value = saved;
+    await mini.kv.set("browser.bookmarks", saved);
+    await act(() => { render(<P.BookmarksPage onOpen={onOpen} />, root); });
+    let refuse!: (error: Error) => void;
+    const held = new Promise<void>((_, reject) => { refuse = reject; });
+    const write = vi.spyOn(mini.kv, "set").mockReturnValueOnce(held);
+    const remove = () => byLabel("Remove bookmark Fixture bookmark") as HTMLButtonElement | null;
+    try {
+      const savedControl = remove()!;
+      await act(() => { savedControl.click(); savedControl.click(); });
+      await vi.waitFor(() => expect(write).toHaveBeenCalledTimes(1));
+      expect(remove()?.disabled).toBe(true);
+      expect(S.bookmarks.value).toEqual(saved);
+      await act(async () => { refuse(new Error("Fixture refused the write")); await held.catch(() => {}); });
+      await vi.waitFor(() => expect(q('[role="alert"]')?.textContent).toContain("Couldn’t remove the bookmark"));
+      expect(S.bookmarks.value).toEqual(saved);
+      expect(remove()?.disabled).toBe(false);
+
+      await act(() => remove()!.click());
+      await vi.waitFor(() => expect(remove()).toBeNull());
+      expect(write).toHaveBeenCalledTimes(2);
+      expect(S.bookmarks.value.items).toEqual([]);
+    } finally { refuse(new Error("Cleanup")); void held.catch(() => {}); write.mockRestore(); }
+  });
+
   it("puts Import bookmarks… in the Bookmarks page header", async () => {
     await act(() => { render(<P.BookmarksPage onOpen={onOpen} />, root); });
     expect(btn("Import bookmarks…")).toBeTruthy();
