@@ -17,7 +17,7 @@ pub mod text;
 // [`shipped`] below. Each platform has its own place, with a line between, so people adding platforms at
 // the same time do not edit the same lines: put yours where its name is.
 
-// discord
+pub mod discord;
 
 pub mod imessage;
 
@@ -98,7 +98,7 @@ pub(crate) type Token = Arc<Zeroizing<String>>;
 #[rustfmt::skip]
 fn shipped() -> Vec<Arc<dyn ChannelAdapter>> {
     vec![
-        // discord
+        Arc::new(discord::Discord::new()),
 
         Arc::new(imessage::IMessage::new()),
 
