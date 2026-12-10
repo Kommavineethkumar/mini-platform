@@ -38,10 +38,14 @@ export async function startRealHost(binary, packageDir = resolve(here, "../../pa
     const at = out.length;
     proc = spawn(binary, ["serve", "--dev", "--port", String(port), "--profile", profile], { stdio: ["ignore", "pipe", "pipe"] });
     proc.stdout.on("data", (d) => { out += d; }); proc.stderr.on("data", (d) => { out += d; });
+    let spawnError;
+    proc.once("error", (error) => { spawnError = error; });
     const deadline = Date.now() + 20000;
     for (;;) {
       if (/Mini host running/.test(out.slice(at))) break;
-      if (proc.exitCode !== null || Date.now() > deadline) { proc.kill(); throw new Error(`mini serve did not start:\n${out.slice(at)}`); }
+      if (spawnError) throw new Error(`mini serve could not launch (${spawnError.code ?? "unknown error"})`, { cause: spawnError });
+      if (exited()) throw new Error(`mini serve stopped during startup (${proc.signalCode ?? `exit ${proc.exitCode}`}):\n${out.slice(at)}`);
+      if (Date.now() > deadline) throw new Error(`mini serve did not start within 20 seconds:\n${out.slice(at)}`);
       await new Promise((r) => setTimeout(r, 100));
     }
     return (await (await fetch(`${url}/api/v1/dev/shell-token`)).json()).token;
@@ -53,18 +57,27 @@ export async function startRealHost(binary, packageDir = resolve(here, "../../pa
     if (exited()) return;
     const gone = new Promise((r) => proc.once("exit", r));
     proc.kill("SIGTERM");
-    await Promise.race([gone, new Promise((r) => setTimeout(r, STOP_WAIT_MS))]);
+    let timeout;
+    try { await Promise.race([gone, new Promise((r) => { timeout = setTimeout(r, STOP_WAIT_MS); })]); }
+    finally { clearTimeout(timeout); }
     if (!exited()) throw new Error(`mini serve (pid ${proc.pid}) still running ${STOP_WAIT_MS} ms after SIGTERM; it did not quit cleanly:\n${out.slice(-2000)}`);
   };
-  let token = await launch();
+  let token, ws;
   const call = async (method, path, body) => {
     const r = await fetch(url + path, { method, headers: { Authorization: `Bearer ${token}`, "content-type": "application/json" }, body: body ? JSON.stringify(body) : undefined });
     const text = await r.text(); let json; try { json = JSON.parse(text); } catch { json = text; }
     if (!r.ok) throw new Error(`${method} ${path}: ${r.status} ${text.slice(0, 300)}`);
     return json;
   };
-  const ws = await call("POST", "/api/v1/local/workspaces", { name: "e2e", folder: workspace });
-  await call("PUT", "/api/v1/contexts/active", { workspace: ws.id });
+  try {
+    token = await launch();
+    ws = await call("POST", "/api/v1/local/workspaces", { name: "e2e", folder: workspace });
+    await call("PUT", "/api/v1/contexts/active", { workspace: ws.id });
+  } catch (error) {
+    if (proc?.pid && !exited()) await end();
+    rmSync(dir, { recursive: true, force: true });
+    throw error;
+  }
   const installed = new Set();
   const install = async (appId) => {
     if (installed.has(appId)) return; installed.add(appId);
