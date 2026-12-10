@@ -271,7 +271,7 @@ try {
       notesFrame = await frameTitled("Notes");
       await page.evaluate(() => {
         window.__dismissSaid = [];
-        window.addEventListener("message", (e) => { if (e.data?.mini === 1 && e.data.type === "shell.dismiss") window.__dismissSaid.push(Object.keys(e.data).sort().join(",") + ":" + e.data.by); });
+        window.addEventListener("message", (e) => { if (e.data?.mini === 1 && e.data.type === "shell.dismiss") window.__dismissSaid.push(`${Object.keys(e.data).sort().join(",")}:${e.data.by}`); });
       });
       await notesFrame.evaluate(() => {
         window.__heard = [];
