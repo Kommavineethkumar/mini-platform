@@ -1,0 +1,193 @@
+// @vitest-environment happy-dom
+// Settings › Browser engine, rendered: Engine per site (ENG-07) and the old-engine warning on the row and in the switch dialog (ENG-08).
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { h, render } from "preact";
+import { act } from "preact/test-utils";
+import type { EngineInfo } from "../../api/client";
+import { api } from "../../api/client";
+import { Engine, SwitchDialog } from "./engine";
+import type { SiteRulesIo } from "./engineSites";
+
+const MB = 1024 * 1024;
+const system = (o: Partial<EngineInfo> = {}): EngineInfo => ({ id: "system", family: "webkit", label: "System", builtIn: true, installed: true, downloaded: true, available: true, features: { devtools: true }, ...o });
+const chromium = (o: Partial<EngineInfo> = {}): EngineInfo => ({ id: "dev.mini.engine.chromium", family: "chromium", label: "Chromium", builtIn: false, installed: true, downloaded: true, version: "157.0.8103.38", diskBytes: 400 * MB, available: true, features: { extensions: "chrome", devtools: true }, ...o });
+const WARN = "This engine is 23 days behind Chrome's security updates. Update it when a new version is out.";
+const REFUSED = "This engine is 44 days behind Chrome's security updates, so Mini will not start it. Use Built-in, or update the engine.";
+
+let root: HTMLDivElement;
+beforeEach(() => {
+  root = document.createElement("div");
+  document.body.appendChild(root);
+  vi.stubGlobal("WebSocket", class { close() {} });
+  vi.stubGlobal("navigator", { ...navigator, userAgent: "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)" });
+});
+afterEach(() => { render(null, root); root.remove(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
+
+// Settings loads the engines first, then the site rules: let both rounds of effects run.
+const settle = async () => { for (let i = 0; i < 3; i++) await act(async () => { await new Promise((r) => setTimeout(r, 20)); }); };
+const buttonIn = (el: ParentNode, label: string) => [...el.querySelectorAll("button")].find((b) => b.textContent === label || b.getAttribute("aria-label") === label);
+const click = async (el: Element | undefined) => { expect(el).toBeDefined(); await act(() => { (el as HTMLElement).click(); }); };
+
+function mockApi(list: EngineInfo[]) {
+  vi.spyOn(api, "engines").mockResolvedValue(list);
+  vi.spyOn(api, "coreSettings").mockResolvedValue({});
+  vi.spyOn(api, "settings").mockResolvedValue({});
+  vi.spyOn(api, "saveSettings").mockResolvedValue(undefined as never);
+}
+
+/** The Browser's kv as the host keeps it, with compare-and-swap. */
+function store(start: Record<string, string> | undefined) {
+  let value: unknown = start;
+  const io: SiteRulesIo & { value(): unknown } = {
+    value: () => value,
+    get: vi.fn(async () => value),
+    swap: vi.fn(async (expected, next) => {
+      if (JSON.stringify(expected) !== JSON.stringify(value)) return false;
+      value = next;
+      return true;
+    }),
+    set: vi.fn(async (next) => { value = next; }),
+  };
+  return io;
+}
+
+const page = (o: Record<string, unknown> = {}) => ({ toast: vi.fn(), navigate: vi.fn(), openApp: vi.fn(), params: {}, ...o });
+
+describe("Engine per site (ENG-07)", () => {
+  it("lists every site rule with its engine, and removes one in the Browser's store", async () => {
+    mockApi([system(), chromium()]);
+    const io = store({ "meet.example": "system", "harbourline.example": "dev.mini.engine.chromium" });
+    const p = page({ siteRulesIo: io });
+    await act(() => { render(h(Engine, p), root); });
+    await settle();
+    const group = root.querySelector('[data-testid="engine-sites"]')!;
+    expect(group.textContent).toContain("Engine per site");
+    const rows = [...group.querySelectorAll("[data-site-rule]")];
+    expect(rows.map((r) => r.getAttribute("data-site-rule"))).toEqual(["harbourline.example", "meet.example"]);
+    expect(rows[0]!.textContent).toContain("Opens in Chromium");
+    expect(rows[1]!.textContent).toContain("Opens in Built-in");
+
+    await click(buttonIn(group, "Remove the rule for harbourline.example"));
+    await settle();
+    expect(io.value()).toEqual({ "meet.example": "system" });
+    expect([...root.querySelectorAll("[data-site-rule]")].map((r) => r.getAttribute("data-site-rule"))).toEqual(["meet.example"]);
+    expect(p.toast).toHaveBeenCalledWith("harbourline.example opens in the default engine again");
+  });
+
+  it("shows one plain line when there are no rules, and after the last one is removed", async () => {
+    mockApi([system(), chromium()]);
+    await act(() => { render(h(Engine, page({ siteRulesIo: store(undefined) })), root); });
+    await settle();
+    expect(root.querySelector('[data-testid="engine-sites-empty"]')!.textContent).toContain("No site has its own engine.");
+
+    render(null, root);
+    const io = store({ "a.example": "dev.mini.engine.chromium" });
+    await act(() => { render(h(Engine, page({ siteRulesIo: io })), root); });
+    await settle();
+    await click(buttonIn(root, "Remove the rule for a.example"));
+    await settle();
+    expect(io.value()).toEqual({});
+    expect(root.querySelector('[data-testid="engine-sites-empty"]')).not.toBeNull();
+  });
+
+  it("keeps a rule for an engine that is gone, so it can still be removed", async () => {
+    mockApi([system()]);
+    await act(() => { render(h(Engine, page({ siteRulesIo: store({ "old.example": "dev.mini.engine.chromium" }) })), root); });
+    await settle();
+    expect(root.querySelector('[data-site-rule="old.example"]')!.textContent).toContain("which is not on this computer any more");
+  });
+
+  it("says when the Browser's rules cannot be read, and tries again", async () => {
+    mockApi([system(), chromium()]);
+    const io = store({ "a.example": "system" });
+    (io.get as ReturnType<typeof vi.fn>).mockRejectedValueOnce(new Error("That app is not installed."));
+    await act(() => { render(h(Engine, page({ siteRulesIo: io })), root); });
+    await settle();
+    const group = root.querySelector('[data-testid="engine-sites"]')!;
+    expect(group.textContent).toContain("The Browser's site rules could not be read.");
+    await click(buttonIn(group, "Try again"));
+    await settle();
+    expect(root.querySelector('[data-site-rule="a.example"]')).not.toBeNull();
+  });
+
+  it("shows a removal that failed and keeps the rule listed", async () => {
+    mockApi([system(), chromium()]);
+    const io = store({ "a.example": "system" });
+    (io.swap as ReturnType<typeof vi.fn>).mockRejectedValueOnce(new Error("Storage is busy."));
+    await act(() => { render(h(Engine, page({ siteRulesIo: io })), root); });
+    await settle();
+    await click(buttonIn(root, "Remove the rule for a.example"));
+    await settle();
+    expect(root.querySelector('[data-site-rule="a.example"]')).not.toBeNull();
+    expect(root.querySelector('[data-testid="engine-sites"]')!.textContent).toContain("Storage is busy.");
+  });
+});
+
+describe("an old engine pack (ENG-08)", () => {
+  it("says on the row how far behind it is, in the host's words, with a way to updates", async () => {
+    mockApi([system(), chromium({ stale: "warn", staleDays: 23, warning: WARN })]);
+    const p = page({ siteRulesIo: store(undefined) });
+    await act(() => { render(h(Engine, p), root); });
+    await settle();
+    const row = root.querySelector('[data-engine="dev.mini.engine.chromium"]')!;
+    expect(row.getAttribute("data-status")).toBe("ready");
+    expect(row.querySelector('[data-testid="engine-stale-pill"]')!.textContent).toBe("23 days behind");
+    const banner = row.querySelector('[data-testid="engine-stale"]')!;
+    expect(banner.getAttribute("data-stale")).toBe("warn");
+    expect(banner.textContent).toContain(WARN);
+    expect(banner.textContent).toContain("Mini stops starting an engine more than 42 days behind.");
+    expect(buttonIn(row, "Switch to Chromium")).toBeDefined();
+    await click(buttonIn(banner, "See updates"));
+    expect(p.navigate).toHaveBeenCalledWith("library", { tab: "updates" });
+  });
+
+  it("marks the default engine when it is behind", async () => {
+    mockApi([system(), chromium({ current: true, stale: "warn", staleDays: 30, warning: WARN })]);
+    await act(() => { render(h(Engine, page({ siteRulesIo: store(undefined) })), root); });
+    await settle();
+    expect(root.querySelector('[data-testid="engine-current"]')!.textContent).toContain("Update soon");
+  });
+
+  it("shows a refused engine as the host reports it, with no second grey reason", async () => {
+    mockApi([system(), chromium({ available: false, reason: REFUSED, stale: "refused", staleDays: 44, warning: REFUSED })]);
+    await act(() => { render(h(Engine, page({ siteRulesIo: store(undefined) })), root); });
+    await settle();
+    const row = root.querySelector('[data-engine="dev.mini.engine.chromium"]')!;
+    expect(row.getAttribute("data-status")).toBe("unavailable");
+    expect(row.querySelector('[data-testid="engine-stale-pill"]')!.textContent).toBe("Refused · 44 days behind");
+    expect(row.textContent).not.toContain("Not available");
+    const banner = row.querySelector('[data-testid="engine-stale"]')!;
+    expect(banner.getAttribute("data-stale")).toBe("refused");
+    expect(row.textContent!.split(REFUSED).length - 1).toBe(1);
+    expect(buttonIn(row, "Switch to Chromium")).toBeUndefined();
+    expect(root.querySelector('[data-testid="engine-current-stale"]')).toBeNull();
+  });
+
+  it("offers Built-in when the refused engine is the default", async () => {
+    mockApi([system(), chromium({ current: true, available: false, reason: REFUSED, stale: "refused", staleDays: 44, warning: REFUSED })]);
+    const sw = vi.spyOn(api, "switchEngine").mockResolvedValue({ cookies: { moved: 0, skipped: 0 }, notMoved: [], warnings: [] });
+    const p = page({ siteRulesIo: store(undefined) });
+    await act(() => { render(h(Engine, p), root); });
+    await settle();
+    expect(root.querySelector('[data-testid="engine-current"]')!.textContent).toContain("Refused");
+    const card = root.querySelector('[data-testid="engine-current-stale"]')!;
+    expect(card.textContent).toContain("Chromium is the default, but Mini will not start it.");
+    expect(card.textContent).toContain(REFUSED);
+    await click(buttonIn(card, "Use Built-in"));
+    await settle();
+    expect(sw).toHaveBeenCalledWith("system", false);
+    expect(p.toast).toHaveBeenCalledWith("Using Built-in");
+  });
+
+  it("says it in the switch dialog too", async () => {
+    await act(() => { render(h(SwitchDialog, { from: system(), to: chromium({ stale: "warn", staleDays: 23, warning: WARN }), busy: false, onClose: vi.fn(), onConfirm: vi.fn() }), root); });
+    const note = document.querySelector('[data-testid="switch-stale"]')!;
+    expect(note.textContent).toContain(WARN);
+    expect(note.textContent).toContain("Look for an update in Library › Updates.");
+  });
+
+  it("adds nothing to the dialog for an engine the host says nothing about", async () => {
+    await act(() => { render(h(SwitchDialog, { from: system(), to: chromium(), busy: false, onClose: vi.fn(), onConfirm: vi.fn() }), root); });
+    expect(document.querySelector('[data-testid="switch-stale"]')).toBeNull();
+  });
+});

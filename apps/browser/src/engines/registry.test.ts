@@ -6,7 +6,7 @@ const set = vi.fn(async (key: string, value: unknown) => {
   if (typeof value === "object" && value) savedRules = value as Record<string, string>;
 });
 const listeners = new Map<string, (value: any) => void>();
-vi.mock("../mini", () => ({ engineAction: vi.fn(), hostGet, mini: { on: (event: string, fn: any) => { listeners.set(event, fn); return () => {}; }, kv: { get, set } } }));
+vi.mock("../mini", () => ({ engineAction: vi.fn(), hostGet, mini: { app: { id: "dev.mini.browser" }, context: { workspace: "local:me" }, on: (event: string, fn: any) => { listeners.set(event, fn); return () => {}; }, kv: { get, set } } }));
 const R = await import("./registry");
 it("updates progress and the global engine immediately from host events", () => {
   R.engines.value = [{ id: "chromium", family: "chromium", label: "Chromium", builtIn: false, installed: true, downloaded: false, available: true }];
@@ -54,4 +54,22 @@ it("merges queued site edits against persisted rules and ignores a stale load", 
   await stale;
   expect(R.siteRules.value).toEqual({ "existing.example": "system", "first.example": "chromium", "second.example": "firefox" });
   expect(savedRules).toEqual(R.siteRules.value);
+});
+
+it("re-reads the site rules when Settings removes one in the same store (ENG-07)", async () => {
+  savedRules = { "a.example": "chromium", "b.example": "chromium" };
+  await R.loadRules();
+  R.startEngineEvents();
+  savedRules = { "b.example": "chromium" };
+  listeners.get("storage.changed")!({ appId: "dev.mini.browser", workspace: "local:me", key: "browser.siteEngines" });
+  await vi.waitFor(() => expect(R.siteRules.value).toEqual({ "b.example": "chromium" }));
+});
+
+it("only takes its own site-rule key, app and workspace as a rules change", () => {
+  const ok = { appId: "dev.mini.browser", workspace: "local:me", key: "browser.siteEngines" };
+  expect(R.rulesChangedElsewhere(ok, "dev.mini.browser", "local:me")).toBe(true);
+  expect(R.rulesChangedElsewhere({ ...ok, key: "browser.tabs" }, "dev.mini.browser", "local:me")).toBe(false);
+  expect(R.rulesChangedElsewhere({ ...ok, appId: "dev.other" }, "dev.mini.browser", "local:me")).toBe(false);
+  expect(R.rulesChangedElsewhere({ ...ok, workspace: "local:work" }, "dev.mini.browser", "local:me")).toBe(false);
+  expect(R.rulesChangedElsewhere(null, "dev.mini.browser", "local:me")).toBe(false);
 });

@@ -3025,3 +3025,44 @@ Same switch (`labs.baton`), still off by default; the Agent may do nothing new, 
   apps/sysmon/test/addOns.test.tsx (the hand-off read strictly, rows marked, the note and closing it, Numbers with the pond on).
 - Left: AK21 itself; an Add-ons order and pause reasons in the settings section (app-kinds.md § 5.1) wait for plugin pausing
   (§ 4.2); a pop-out window counts its own frames, and the Library in the main window does not see them.
+
+## Flows ENG-07 and ENG-08: Engine per site in Settings, and the old-engine warning (`browse.html#flow=ENG-07`, `#flow=ENG-08`; on by default, no Labs entry)
+
+- What was there on main: ENG-07's rule store, menu items ("Always open {host} in …", "Stop opening {host} in …") and lookup
+  order (tab choice → site rule → default) in the Browser (apps/browser/src/engines/model.ts, registry.ts; the rules live in
+  the Browser's own storage.kv under `browser.siteEngines`, per workspace). Nothing in Settings read them, so a rule could only be
+  removed while on that site. ENG-08's host half: the engine row carries `stale` (`ok`/`warn`/`refused`), `staleDays` and
+  `warning` (past 21 days behind upstream Chrome), and past 42 days `available: false` with the refusal in `reason`
+  (crates/mini-host/src/engines/er1.rs, engines/mod.rs). The shell never read `stale`, `staleDays` or `warning`; a refused pack
+  showed only as a grey "Not available" row.
+- Built, ENG-07: Settings › Browser engine › Engine per site lists every rule by site ("harbourline.example · Opens in
+  Chromium"), with Remove for each, and one plain line when there are none (how to add one from the site menu). A rule whose
+  engine is no longer listed keeps its id and says the engine is not on this computer any more, so it can still be removed.
+  Settings reaches the same store the menus write: it mints a Browser token (`POST /apps/dev.mini.browser/token`, the route
+  frames already use) and calls `storage.kv` as the Browser (`api.capAs`). Remove is a compare-and-swap against the value just
+  read, so a rule the Browser saved at the same moment is kept (three tries, then a plain error, never an overwrite; a plain set
+  on a host without compareExchange). The Browser now re-reads its rules on `storage.changed` for that key in its workspace, so
+  open tabs follow at once. Search finds "engine per site", "site engine rules" and "always open this site in".
+- Built, ENG-08: the engine row shows the host's own count as a chip ("23 days behind"; "Refused · 44 days behind") and the
+  host's sentence in a warning banner with one plain line of what to do (past 21 days: it still starts, Mini stops starting an
+  engine more than 42 days behind, look in Library › Updates; past 42: look for an update, or make Built-in the default) and See
+  updates (Library › Updates). A refused row shows the host's reason once, in that banner, instead of the grey line. The default
+  engine reads "Update soon" or "Refused", and a refused default gets a card with See updates and Use Built-in. The switch dialog
+  repeats the warning for a stale pack. No age is worked out in the shell: without the host's `staleDays` the chip has no
+  number, and without the host's words nothing shows.
+- On by default: it uses only routes the host already has, sends nothing off the device (the rules and the engine list are read
+  from the local host), and gives the agent nothing: the list is person-only Settings UI, no action or capability was added.
+- Code: ui/shell/src/pages/settings/engineSites.ts (`readSiteRules`, `siteRuleRows`, `browserRulesIo`, `removeSiteRule`),
+  engineLogic.ts (`stalenessOf`, `stalePill`, `staleAdvice`), engine.tsx (`SiteRulesGroup`, the row banner and chip, the default
+  card, the dialog note), api/client.ts (the stale fields on `EngineInfo`, `capAs`), search.ts; apps/browser/src/engines/registry.ts
+  (`rulesChangedElsewhere` and the `storage.changed` listener).
+- Tests: ui/shell/src/pages/settings/engineSites.test.ts (17: reading and listing rules, removal with and without
+  compare-and-swap and under a concurrent save, the Browser token and kv calls, the stale words and chips, no invented age),
+  engineSites.ui.test.ts (11: the list, Remove, the empty line, a gone engine, read and remove errors, the warn and refused rows,
+  the refused default and Use Built-in, the dialog), search.test.ts (the new anchors), pages/tests/engines.ui.test.ts (fixtures
+  now answer the rules read); apps/browser/src/engines/registry.test.ts (re-read on the store's change, and only for its own key,
+  app and workspace).
+- Left: no in-place "Update Chromium" (the shell has no engine-update route; See updates opens Library › Updates); no Undo after
+  Remove (re-add from the site menu); the list shows the current workspace's rules (the store is per workspace) and refreshes
+  when Settings opens, not while a Browser adds a rule; over Relay `capAs` is not relayed, so the list says it could not read
+  the rules; screen 74's "this call needs Chromium" banner is not part of these flows.

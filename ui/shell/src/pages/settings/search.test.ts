@@ -57,6 +57,12 @@ describe("searchSettings", () => {
     expect(searchSettings(SECTIONS, "routing")[0]).toMatchObject({ value: "models", row: "routing" });
     expect(searchSettings(SECTIONS, "passwords")[0]).toMatchObject({ value: "vault", row: "vault-items" });
   });
+  it("jumps to the site engine rules and the engine rows (ENG-07, ENG-08)", () => {
+    const engine = [{ value: "engine", label: "Browser engine", icon: "globe" }];
+    expect(searchSettings(engine, "engine per site")[0]).toMatchObject({ value: "engine", row: "engine-sites" });
+    expect(searchSettings(engine, "site engine rules")[0]).toMatchObject({ value: "engine", row: "engine-sites" });
+    expect(searchSettings(engine, "engine too old")[0]).toMatchObject({ value: "engine", row: "engines-list" });
+  });
   it("searches app pages by their own keywords", () => {
     expect(searchSettings(SECTIONS, "sync")[0]).toMatchObject({ value: "page:dev.mini.notes/prefs", match: "Sync folder" });
   });
