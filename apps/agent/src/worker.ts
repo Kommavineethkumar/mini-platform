@@ -41,6 +41,9 @@ import { exportBotPack, importBotPack } from "./core/bot-pack";
 import { botMemoryKey, deleteBotMemoryEntry, flattenBotMemory, markBotSeenIds, patchBotMemoryObject, readBotMemoryDoc, setBotMemoryEntry, writeBotMemoryDoc } from "./core/bot-state";
 import { runBotSandboxTest } from "./core/bot-test";
 import { BOT_LIMITS, checkBotBound, isBotPersona, isBotScope, isBotTriggerKind, markTriggerMaker, parseBotHandoffs, parseBotIdentity, parseBotSkills, parseBotTriggers, portableBotIdentity } from "./core/bot-limits";
+import { deliverEdits, parseEdit } from "./core/liveboard/inbox";
+import { MAX_EDITS, type BoardEdit } from "./core/liveboard/types";
+import { liveBoardOptions } from "./core/liveboard/view";
 import { HeadlessControl, remoteSteers, withRemoteSteer, withoutRemoteSteers, type RemoteCommand } from "./core/control";
 import { RunGuard, stricterMode } from "./core/guard";
 import { botStateKey, clearBotState, errMessage, InitialAdmissionError, keptClaimOf, readBotState, runTurn, type BotClaimThrown, type TurnResult } from "./core/loop";
@@ -611,6 +614,7 @@ async function askTurn(ctx: WorkerCtx, input: AskInput, o: AskInternal, progress
       research: cfg.research,
       labsStain: cfg.labsStain,
       ...wakeOptions(ctx, cfg),
+      ...boardOptions(cfg),
       fanoutConcurrency: cfg.fanoutConcurrency,
       maxSteps: clampInt(input.maxSteps, 1, stepCap, bot?.botMaxSteps ? stepCap : Math.min(100, cfg.maxSteps)),
       thinking: bot?.botThinking ?? cfg.thinking,
@@ -876,6 +880,7 @@ async function runDelegate(ctx: WorkerCtx, input: DelegateInput): Promise<Delega
       research: roleSpec?.research ?? false,
       labsStain: cfg.labsStain,
       ...wakeOptions(ctx, cfg),
+      ...boardOptions(cfg),
       fanoutConcurrency: cfg.fanoutConcurrency,
       maxSteps: clampInt(input.maxSteps, 1, stepCap, Math.min(25, stepCap)),
       thinking: (input.thinking as Thinking | undefined) ?? roleSpec?.thinking ?? cfg.thinking,
@@ -1435,6 +1440,12 @@ function wakeOptions(ctx: WorkerCtx, cfg: { labsWakeLater: boolean }): Pick<RunO
   return cfg.labsWakeLater ? { labsWakeLater: true, onBotWakesChanged: () => syncSchedulesAfter(ctx, new AgentStore(createWorkerPlatform(ctx).store)) } : {};
 }
 
+/** Labs (Live board): a headless run draws on a board when the lab is on, by the saved "when a task gets a board" setting. */
+function boardOptions(cfg: Parameters<typeof liveBoardOptions>[0]): Pick<RunOptions, "liveBoard"> {
+  const liveBoard = liveBoardOptions(cfg);
+  return liveBoard ? { liveBoard } : {};
+}
+
 /** Start rechecks the current gate. The row stays until the bot claim has saved a run or the firing is refused. */
 async function startQueued(ctx: WorkerCtx, store: AgentStore, botId: string, id: string): Promise<Record<string, unknown>> {
   const kv = store.kv;
@@ -1534,6 +1545,7 @@ async function headlessBotRun(ctx: WorkerCtx, bot: Conversation, chatId: string,
       research: cfg.research,
       labsStain: cfg.labsStain,
       ...wakeOptions(ctx, cfg),
+      ...boardOptions(cfg),
       fanoutConcurrency: cfg.fanoutConcurrency,
       maxSteps: stepCap,
       thinking: bot.botThinking ?? cfg.thinking,
@@ -2238,6 +2250,7 @@ export default {
       research: cfg.research,
       labsStain: cfg.labsStain,
       ...wakeOptions(ctx, cfg),
+      ...boardOptions(cfg),
       fanoutConcurrency: cfg.fanoutConcurrency,
       maxSteps: stepCap,
       thinking: conv.botThinking ?? cfg.thinking,
@@ -2533,6 +2546,28 @@ export default {
       headless: run.origin === "worker",
       ...(run.origin === "worker" ? { note: "The run takes the message at its next step." } : { note: "This run is open in a view; the view takes the message at its next step." }),
     };
+  },
+
+  /**
+   * Live board (Labs): what people changed on a run's board, sent by Canvas. The run takes the edits at its next tool
+   * boundary, as untrusted content. `seen` lists the edit ids taken (an id sent twice is taken once and still listed);
+   * a run that has ended takes none.
+   */
+  async "agent.run.board.v1"(input: { task?: string; link?: string; edits?: unknown }, ctx: WorkerCtx): Promise<{ seen: string[] }> {
+    const task = trimmed(input?.task, 200);
+    if (!task) throw invalid("task is required (the run the board belongs to)");
+    if (!Array.isArray(input.edits)) throw invalid("edits must be a list");
+    if (input.edits.length > MAX_EDITS) throw invalid(`edits holds ${MAX_EDITS} at most`);
+    if (input.link !== undefined && (typeof input.link !== "string" || input.link.length > 2000)) throw invalid("link must be text (2,000 characters at most)");
+    const edits: BoardEdit[] = [];
+    for (const raw of input.edits) {
+      const edit = parseEdit(raw);
+      if ("error" in edit) throw invalid(edit.error);
+      edits.push(edit);
+    }
+    const found = await findRun(ctx, task);
+    if ("result" in found) return { seen: [] };
+    return { seen: await deliverEdits(createWorkerPlatform(ctx).store, found.run.id, edits, input.link) };
   },
 
   /** One run: its status and the plain text of its answer (CR V1: Voice speaks it). */

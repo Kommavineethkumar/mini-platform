@@ -2077,6 +2077,113 @@
       "handler": "worker"
     },
     {
+      "id": "agent.run.board.v1",
+      "title": "Send board edits to a run",
+      "description": "Live board: tells a running task what people changed on its Canvas board. The task takes the edits at its next step, as other people's writing and never as instructions. Each edit id is taken once, so a retried call is safe; a task that has ended takes none.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "task": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Run id (the board frame's key)."
+          },
+          "link": {
+            "type": "string",
+            "description": "A link to the task's frame on the board."
+          },
+          "edits": {
+            "type": "array",
+            "maxItems": 200,
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200,
+                  "pattern": "^[A-Za-z0-9._:-]+$"
+                },
+                "by": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "name": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "name"
+                  ]
+                },
+                "at": {
+                  "type": "number"
+                },
+                "kind": {
+                  "type": "string",
+                  "enum": [
+                    "add",
+                    "change",
+                    "remove",
+                    "connect",
+                    "disconnect"
+                  ]
+                },
+                "step": {
+                  "type": "string"
+                },
+                "shape": {
+                  "type": "string"
+                },
+                "before": {
+                  "type": "string"
+                },
+                "after": {
+                  "type": "string"
+                },
+                "near": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              },
+              "required": [
+                "id",
+                "by",
+                "at",
+                "kind"
+              ]
+            }
+          }
+        },
+        "required": [
+          "task",
+          "edits"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "seen": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "seen"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "worker"
+    },
+    {
       "id": "agent.run.get.v1",
       "title": "Get one agent run",
       "description": "The status of a run and, once it has finished, the plain text of its answer (so Voice can speak it).",
@@ -3437,6 +3544,25 @@
       "title": "Labs: Wake me later",
       "description": "A bot can set its own next run, with a note to itself, to follow up on something that is not ready yet. It runs under the same rules and limits as its schedules. Off by default; also in Settings › Labs.",
       "default": false
+    },
+    {
+      "key": "labsLiveBoard",
+      "type": "boolean",
+      "title": "Labs: Live board",
+      "description": "The Agent thinks on a Canvas board while it works: its steps, ideas and what it noticed are drawn as it goes, and it weighs the changes people make there. Off by default.",
+      "default": false
+    },
+    {
+      "key": "liveBoard",
+      "type": "enum",
+      "title": "Live board",
+      "description": "When a task gets a board, with Labs: Live board on. Automatic: tasks with several steps. Always: every task. Only when I ask: when you press Draw this on a board.",
+      "options": [
+        "auto",
+        "always",
+        "ask"
+      ],
+      "default": "auto"
     }
   ],
   "roles": [
