@@ -49,7 +49,7 @@ it("keeps downloading when cancellation is refused and allows one deliberate ret
   const cancel = vi.spyOn(wv, "cancelDownload").mockReturnValueOnce(pending).mockResolvedValueOnce({ ok: true });
   live.noteDownload({ downloadId: "active", state: "started", suggestedFilename: "in-progress.pdf" }, { wvId: "cr", private: true });
   await act(async () => { render(<DownloadsPopover x={0} y={0} onClose={() => {}} />, root); });
-  const control = (text: string) => [...document.body.querySelectorAll<HTMLButtonElement>("button")].find(b => b.textContent === text)!;
+  const control = (text: string) => [...document.body.querySelectorAll<HTMLButtonElement>("button")].find(b => b.textContent === text) as HTMLButtonElement;
   const button = control("Cancel");
   await act(() => { button.click(); button.click(); });
   expect(cancel).toHaveBeenCalledExactlyOnceWith("cr", "active");

@@ -54,14 +54,14 @@ it("does not copy from Agent full output after its sheet is closed", async () =>
   const onClose = vi.fn();
   const store = { get: async <T,>() => "fixture output" as T, set: vi.fn(async () => {}) };
   const show = (ref: string) => act(() => render(h(OutputViewer, { store, outputRef: ref, title: "Fixture", onClose }), pane));
-  const copy = () => pane.querySelector<HTMLButtonElement>('button[aria-label="Copy output"]')!;
+  const copy = () => pane.querySelector('button[aria-label="Copy output"]') as HTMLButtonElement;
   try {
     await show("out:fixture:old");
     await vi.waitFor(() => expect(copy()?.disabled).toBe(false));
     await act(() => { copy().click(); });
     expect(write).toHaveBeenCalledExactlyOnceWith("fixture output");
     await act(async () => {
-      Array.from(pane.querySelectorAll("button")).find(b => b.textContent === "Close")!.click();
+      (Array.from(pane.querySelectorAll("button")).find(b => b.textContent === "Close") as HTMLButtonElement).click();
       copy().click();
       deny(new Error("fixture clipboard denied"));
       await held.catch(() => {});
