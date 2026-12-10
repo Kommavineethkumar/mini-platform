@@ -280,8 +280,8 @@ export function recordDue(s: RecordState, now: number, l: Pick<HistoryLimits, "q
 
 /**
  * One editor records: of the people here who can write, the one whose id sorts first. The others keep the same watch
- * `standbyMs` behind, so a recorder who has stalled or just left is covered. (Two devices of one person both lead; the
- * second finds nothing left to record.)
+ * `standbyMs` behind, so a recorder who has stalled or just left is covered. (Two devices of one person both lead, and
+ * a standby can fall due as the recorder comes back: when both record at once, `twinOf` finds the second moment.)
  */
 export function leads(self: string, writers: readonly string[]): boolean {
   return writers.every((id) => self <= id);
@@ -405,6 +405,35 @@ const sameKeys = (a: Shape, b: Shape): boolean => {
   const kb = Object.keys(b).filter((k) => (b as unknown as Record<string, unknown>)[k] !== undefined).sort();
   return ka.length === kb.length && ka.every((k, i) => k === kb[i]);
 };
+
+/**
+ * The moment someone else recorded at the same time as `id`, when the room took theirs first: built on the same moment
+ * of the timeline, written before `id`, and holding the same board. Two recorders whose watches fall due together both
+ * name the same base before either hears the other, so the timeline would show one moment twice; the one written
+ * second finds the first here and hides its own. Null when there is none.
+ */
+export function twinOf(t: Timeline, id: MomentId): MomentId | null {
+  const mine = t.entries.get(id), doc = t.docAt(id);
+  if (!mine || !doc) return null;
+  /** The newest entry under this one that is on the timeline (carries and thinned moments are stepped over). */
+  const under = (e: HistoryEntry): MomentId | null => {
+    let at = e.value.base;
+    while (at !== null) {
+      const b = t.entries.get(at);
+      if (!b || b.value.hidden === undefined) break;
+      at = b.value.base;
+    }
+    return at;
+  };
+  const base = under(mine);
+  for (const m of t.moments) {
+    const e = t.entries.get(m.id);
+    if (!e || m.id === id || e.seq >= mine.seq || under(e) !== base) continue;
+    const theirs = t.docAt(m.id);
+    if (theirs && restoreOps(theirs, doc).length === 0) return m.id;
+  }
+  return null;
+}
 
 /**
  * The one transaction that makes the board `target` again: shapes since made are deleted, shapes since deleted come
