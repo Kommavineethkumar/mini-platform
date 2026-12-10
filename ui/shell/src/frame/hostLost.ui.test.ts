@@ -166,5 +166,5 @@ describe("the start screen follows the switch this device last read", () => {
     localStorage.clear();
     await start(undefined);
     expect(root.querySelector(".mini-error-card")).toBeNull();
-  }, 90_000); // two cold imports of the whole App: under a full run's load they took over 30 s
+  }, 30_000);
 });
