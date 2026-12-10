@@ -22,9 +22,9 @@ import {
 import { connectorPath } from "./connector";
 import { connectorBetween, duplicateOps, quickAddOps, reattachOps, type Dir } from "./connectorOps";
 import { TEXT_SIZE, draw, readPalette, type Palette } from "./render";
-import { Layout, boxAtPoint, endAt, handleAt, hitTest, placedBounds, within, type Placed } from "./spatial";
-import { rectFrom, step, type Effect, type Input, type Mode, type Pt, type Tip, type Tool, type Viewport } from "./tools";
-import { applyLinear, invert } from "./transform";
+import { Layout, boxAtPoint, endAt, handleAt, hitTest, ownBox, placedBounds, within, type Placed } from "./spatial";
+import { handleCursor, rectFrom, step, type Effect, type Handle, type Input, type Mode, type Pt, type Tip, type Tool, type Viewport } from "./tools";
+import { applyLinear, invert, turnOf } from "./transform";
 import { alignOps, distributeOps, tidyTargets } from "./align";
 import { createSnapper, snapModeFor } from "./snap";
 import { TidyBar, useSnapKeys, useTidyKeys, type TidyAction } from "./Tidy";
@@ -325,10 +325,13 @@ export function App() {
     }
     return changes.size ? layout.preview(changes) : new Map();
   };
-  /** A canvas rect as a shape's x, y, w, h in its parent's space. */
+  /**
+   * A shape's box as drawn on the canvas (`Layout.turned`, what a resize works on) as its x, y, w, h in its parent's
+   * space. A shape turns about its centre, so the centre is what is carried across: right whatever turns the shape or its frames.
+   */
   const localRect = (id: ShapeId, r: Rect): Rect => {
-    const layout = store.current, at = toLocal(layout, layout.tree.parents.get(id) ?? "root", r);
-    return { x: at.x, y: at.y, w: r.w, h: r.h };
+    const layout = store.current, c = toLocal(layout, layout.tree.parents.get(id) ?? "root", { x: r.x + r.w / 2, y: r.y + r.h / 2 });
+    return { x: c.x - r.w / 2, y: c.y - r.h / 2, w: r.w, h: r.h };
   };
   /** Comment markers sit on their frame's top-right corner as drawn, so they follow a drag or resize as it happens. */
   const pinsRef = useRef<HTMLDivElement>(null);
@@ -565,7 +568,7 @@ export function App() {
     const layout = store.current;
     const r = step(before, input, {
       tool: toolRef.current, selection: selRef.current, viewport: vpRef.current, now: performance.now(), readOnly: !roomRef.current || roomRef.current.readOnly,
-      rectOf: (id) => layout.rectOf(id),
+      rectOf: (id) => layout.turned(id),
       within: (rect) => within(layout, rect),
       snap: snapper.bind(layout, vpRef.current.zoom, snapModeFor(snapKeys.current)),
     });
@@ -650,17 +653,31 @@ export function App() {
     const only = sel.length === 1 ? sel[0] : undefined;
     // One selected connector has an end to drag at each tip instead of resize handles.
     const line = only === undefined ? undefined : layout.path(only);
-    const one = only === undefined || isConnector(layout.doc.get(only)) ? undefined : layout.bounds(only);
-    const handle = one && !readOnly ? handleAt(one, at.x, at.y, 6 / z) : null;
+    const handle = handleUnder(at)?.handle ?? null;
     const end = line && !readOnly ? endAt(line, at.x, at.y, 6 / z) : null;
     const over = toolRef.current === "connector" ? boxAtPoint(layout, at.x, at.y) : null;
     dispatch({ type: "down", at, screen, hit: hitTest(layout, at.x, at.y, 3 / z), handle, shift: e.shiftKey, pan: e.button === 1 || spaceDown.current, over, end });
   };
+  /** The resize handle of the one selected shape under a canvas point, and how far that shape is turned on the canvas. Handles sit on the shape's own corners and sides. */
+  function handleUnder(at: Pt): { handle: Handle; rot: number } | null {
+    const layout = store.current, sel = selRef.current;
+    const id = sel.length === 1 ? sel[0] : undefined;
+    if (id === undefined || !roomRef.current || roomRef.current.readOnly) return null;
+    const s = layout.doc.get(id), m = layout.transform(id);
+    if (!isBox(s) || !m) return null;
+    const handle = handleAt(ownBox(s), at.x, at.y, 6 / vpRef.current.zoom, m);
+    return handle ? { handle, rot: turnOf(m) } : null;
+  }
   const onPointerMove = (e: PointerEvent) => {
     const screen = local(e), at = toWorld(screen);
     sendCursor({ x: Math.round(at.x), y: Math.round(at.y) });
     const m = mode.current;
     if (m.kind !== "idle" && m.kind !== "editingText") dispatch({ type: "move", at, screen, over: m.kind === "connecting" ? boxAtPoint(store.current, at.x, at.y) : null });
+    // Over a handle, and for as long as it is dragged, the cursor shows which way it pulls; elsewhere the stylesheet's cursor for the tool.
+    const now = mode.current, grip = now.kind === "resizing" ? { handle: now.handle, rot: now.rot } : now.kind === "idle" ? handleUnder(at) : null;
+    const cursor = grip ? handleCursor(grip.handle, grip.rot) : "";
+    const el = canvasRef.current;
+    if (el && el.style.cursor !== cursor) el.style.cursor = cursor;
   };
   const onDblClick = (e: MouseEvent) => {
     if (readOnly) return;
@@ -1324,7 +1341,7 @@ export function App() {
       <div class="main">
         <div ref={stageRef} class="stage" data-mini-region="off">
           <canvas ref={canvasRef} tabIndex={0} role="img" aria-label={`Canvas with ${count} ${count === 1 ? "shape" : "shapes"}${selection.length ? `, ${selection.length} selected` : ""}`}
-            onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={() => dispatch({ type: "up" })} onPointerCancel={() => dispatch({ type: "cancel" })}
+            onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={() => { dispatch({ type: "up" }); if (canvasRef.current) canvasRef.current.style.cursor = ""; }} onPointerCancel={() => { dispatch({ type: "cancel" }); if (canvasRef.current) canvasRef.current.style.cursor = ""; }}
             onPointerLeave={() => sendCursor(null)} onDblClick={onDblClick} onWheel={onWheel} />
           {doorwayOn ? door.items.map((it) => {
             const p = it.peer, cx = p.cursor?.x, cy = p.cursor?.y;

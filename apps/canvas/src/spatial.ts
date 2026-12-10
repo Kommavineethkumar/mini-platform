@@ -5,7 +5,7 @@ import { boxesOf, connectorPath, distanceTo, type BoxAt, type ConnectorPath } fr
 import { buildTree, isConnector, type BoxShape, type Doc, type ParentId, type Rect, type Shape, type ShapeId, type Tree, type World } from "./model";
 import { mindForest } from "./mindTree";
 import type { Handle } from "./tools";
-import { IDENTITY, apply, boxBounds, invert, isTranslation, localMatrix, multiply, sameMat, type Mat, type Pt } from "./transform";
+import { IDENTITY, apply, boxBounds, invert, isTranslation, localMatrix, multiply, placementOf, sameMat, type Box, type Mat, type Pt } from "./transform";
 
 export const CELL = 256;
 /** How near a line a press must be to select it, in canvas units: at least this, or twice the caller's tolerance. */
@@ -111,6 +111,15 @@ export class Layout implements World {
     if (!s || isConnector(s)) return undefined;
     const at = apply(this.space(this.tree.parents.get(id) ?? "root"), s);
     return { x: at.x, y: at.y, w: s.w, h: s.h };
+  }
+
+  /**
+   * The shape's box as it is drawn: `x, y, w, h` on the canvas, turned by `rot` about its own centre, with the turn of
+   * every frame above it counted. What a resize works on (tools.ts `resizeTurned`); for a shape nothing turns it is `rectOf`.
+   */
+  turned(id: ShapeId): Box | undefined {
+    const s = this.doc.get(id), m = this.world.get(id);
+    return s && m && !isConnector(s) ? { ...placementOf(m, s.w, s.h), w: s.w, h: s.h } : undefined;
   }
 
   /** A connector's line in canvas coordinates, or undefined when it cannot be drawn (an end's shape is missing). */
@@ -252,16 +261,26 @@ export function endAt(line: ConnectorPath, px: number, py: number, slop: number)
   return near(line.to.p) ? "to" : near(line.from.p) ? "from" : null;
 }
 
-/** The eight resize handles of a box: corners and edge midpoints. */
-export function handlePoints(r: Rect): [Handle, number, number][] {
+/**
+ * The eight resize handles of a box: corners and edge midpoints. With `m` (a shape's world transform, and `r` its own
+ * box from 0, 0) they are where the shape's own corners and sides are on the canvas, turned with it.
+ */
+export function handlePoints(r: Rect, m: Mat = IDENTITY): [Handle, number, number][] {
   const mx = r.x + r.w / 2, my = r.y + r.h / 2, x1 = r.x + r.w, y1 = r.y + r.h;
-  return [["nw", r.x, r.y], ["n", mx, r.y], ["ne", x1, r.y], ["e", x1, my], ["se", x1, y1], ["s", mx, y1], ["sw", r.x, y1], ["w", r.x, my]];
+  const at: [Handle, number, number][] = [["nw", r.x, r.y], ["n", mx, r.y], ["ne", x1, r.y], ["e", x1, my], ["se", x1, y1], ["s", mx, y1], ["sw", r.x, y1], ["w", r.x, my]];
+  if (isTranslation(m) && !m[4] && !m[5]) return at;
+  return at.map(([h, x, y]) => { const p = apply(m, { x, y }); return [h, p.x, p.y]; });
 }
 
-export function handleAt(r: Rect, px: number, py: number, slop: number): Handle | null {
-  for (const [h, x, y] of handlePoints(r)) if (Math.abs(px - x) <= slop && Math.abs(py - y) <= slop) return h;
+/** The handle under a canvas point: each is a square `slop` either way, turned with the shape (`m`, as for `handlePoints`). */
+export function handleAt(r: Rect, px: number, py: number, slop: number, m: Mat = IDENTITY): Handle | null {
+  const p = isTranslation(m) ? { x: px - m[4], y: py - m[5] } : apply(invert(m), { x: px, y: py });
+  for (const [h, x, y] of handlePoints(r)) if (Math.abs(p.x - x) <= slop && Math.abs(p.y - y) <= slop) return h;
   return null;
 }
+
+/** The box a shape's handles sit on, from its own top-left corner: pass it with the shape's transform. */
+export const ownBox = (s: Pick<BoxShape, "w" | "h">): Rect => ({ x: 0, y: 0, w: s.w, h: s.h });
 
 /** Shapes wholly inside a marquee. */
 export function within(layout: Layout, r: Rect): ShapeId[] {

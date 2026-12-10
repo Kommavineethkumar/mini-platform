@@ -163,7 +163,8 @@ describe("snapping a drag on the canvas", () => {
   });
 
   describe("of a rotated shape", () => {
-    // A turned a quarter: its box on the canvas is the same square, so its east handle is where it was.
+    // A turned a quarter: its box on the canvas is the same square, and the handle on its right at (100, 50) is the shape's
+    // own north one. Pulling it right makes the shape taller along its own sides, and its other side stays at x = 0.
     beforeEach(async () => {
       const room = (await createCollabRoom<Shape, never>(host, "canvas", { validate: validShape, scope: "personal" })) as unknown as CanvasRoom;
       await room.batch([{ op: "set", id: "me1:1", value: rect({ rot: Math.PI / 2 }) }]);
@@ -181,7 +182,7 @@ describe("snapping a drag on the canvas", () => {
       expect(lines()).toEqual([]);
       await pointer("pointerup", 199, 50);
       await tick();
-      expect((await saved()).a).toEqual({ x: 0, y: 0, w: 200, h: 100 }); // 199 → 200; B's edge would have made it 203
+      expect((await saved()).a).toEqual({ x: 50, y: -50, w: 100, h: 200 }); // 199 → 200; B's edge would have made it 203
     });
 
     it("with backtick held follows the pointer exactly", async () => {
@@ -191,7 +192,8 @@ describe("snapping a drag on the canvas", () => {
       await pointer("pointermove", 199, 50);
       await pointer("pointerup", 199, 50);
       await tick();
-      expect((await saved()).a).toEqual({ x: 0, y: 0, w: 199, h: 100 });
+      // 199 tall puts the centre on a half; x and y are written whole, so the far side is within half a unit of where it was.
+      expect((await saved()).a).toEqual({ x: 50, y: -49, w: 100, h: 199 });
     });
   });
 });

@@ -6,7 +6,7 @@
 import { boxOf, topLevel, type ParentId, type Rect, type ShapeId } from "./model";
 import type { Layout } from "./spatial";
 import type { Ctx, Handle } from "./tools";
-import { IDENTITY, apply, applyLinear, boxBounds, invert, localMatrix, multiply, type Mat } from "./transform";
+import { IDENTITY, apply, applyLinear, boxBounds, invert, localMatrix, multiply, turnOf, type Mat } from "./transform";
 
 /** Grid pitch, in the units of the frame the selection lives in (canvas units at the root). */
 export const GRID = 8;
@@ -42,6 +42,8 @@ export interface ResizeSnap extends SnapTargets {
   rect: Rect;
   /** The shape is itself rotated: no neighbour lines (`xs`, `ys` are empty), only its size snaps, to the grid. */
   turned?: boolean;
+  /** For a `turned` shape, how far it is turned on the canvas, its frames' turns counted: the way its own sides run. */
+  rot?: number;
 }
 
 export interface Snapped { dx: number; dy: number; guides: Guide[] }
@@ -145,7 +147,7 @@ export function beginResize(layout: Layout, id: ShapeId, grid = GRID): ResizeSna
   if (!s) return null;
   const rect = { x: s.x, y: s.y, w: s.w, h: s.h };
   const parent = layout.tree.parents.get(id) ?? "root";
-  if (s.rot) return { space: layout.space(parent), xs: [], ys: [], grid, rect, turned: true };
+  if (s.rot) return { space: layout.space(parent), xs: [], ys: [], grid, rect, turned: true, rot: turnOf(layout.transform(id) ?? IDENTITY) };
   return { ...collectTargets(layout, parent, new Set([id]), grid), rect };
 }
 
@@ -224,21 +226,24 @@ const gridSize = (size: number, grid: number) => {
 };
 
 /**
- * Snap the resize of a rotated shape. The tool writes the size as the pointer's offset added to the width
- * (east, west) and height (south, north) the resize began with, so those are what land on the grid and the
- * opposite edge of the box stays where `resizeRect` holds it. No neighbour lines, and so no guides: a line
- * across the board would not be where anything snapped.
+ * Snap the resize of a rotated shape. The tool reads the pointer's offset along the shape's own sides
+ * (tools.ts `resizeTurned`) and adds it to the width (east, west) and height (south, north) the resize began
+ * with, so the offset is turned to those sides here, the sizes land on the grid, and it is turned back. The
+ * opposite side stays where `resizeTurned` holds it. No neighbour lines, and so no guides: a line across the
+ * board would not be where anything snapped.
  */
 function snapTurned(s: ResizeSnap, handle: Handle, dx: number, dy: number): Snapped {
+  const c = Math.cos(s.rot ?? 0), n = Math.sin(s.rot ?? 0);
+  const ox = c * dx + n * dy, oy = c * dy - n * dx;
   const along = (start: number, d: number, back: boolean) => {
     const size = back ? start - d : start + d;
     const snapped = gridSize(size, s.grid);
     return back ? start - snapped : snapped - start;
   };
-  const sx = handle.includes("w") ? along(s.rect.w, dx, true) : handle.includes("e") ? along(s.rect.w, dx, false) : dx;
-  const sy = handle.includes("n") ? along(s.rect.h, dy, true) : handle.includes("s") ? along(s.rect.h, dy, false) : dy;
-  const same = Math.abs(sx - dx) < EPS && Math.abs(sy - dy) < EPS;
-  return { dx: same ? dx : sx, dy: same ? dy : sy, guides: [] };
+  const sx = handle.includes("w") ? along(s.rect.w, ox, true) : handle.includes("e") ? along(s.rect.w, ox, false) : ox;
+  const sy = handle.includes("n") ? along(s.rect.h, oy, true) : handle.includes("s") ? along(s.rect.h, oy, false) : oy;
+  if (Math.abs(sx - ox) < EPS && Math.abs(sy - oy) < EPS) return { dx, dy, guides: [] };
+  return { dx: c * sx - n * sy, dy: n * sx + c * sy, guides: [] };
 }
 
 /**

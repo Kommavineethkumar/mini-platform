@@ -3,7 +3,7 @@
 import { arrowhead, type ConnectorPath } from "./connector";
 import { FILLS, isConnector, type BoxKind, type BoxShape, type Connector, type Fill, type Rect, type ShapeId } from "./model";
 import type { Guide } from "./snap";
-import { HEX_INSET, handlePoints, intersects, placedBounds, type Layout, type Placed } from "./spatial";
+import { HEX_INSET, handlePoints, intersects, ownBox, placedBounds, type Layout, type Placed } from "./spatial";
 import { FRAME_LABEL, LINE, wrapLines } from "./textLayout";
 import type { Viewport } from "./tools";
 import { isTranslation, type Mat, type Pt } from "./transform";
@@ -201,6 +201,15 @@ function outline(g: CanvasRenderingContext2D, r: Rect, color: string, zoom: numb
   g.restore();
 }
 
+/** The eight resize handles of `r`, in the space the context is drawing in (spatial.ts `handleAt` hit-tests the same squares). */
+function handles(g: CanvasRenderingContext2D, r: Rect, pal: Palette, zoom: number) {
+  const half = 4 / zoom;
+  for (const [, x, y] of handlePoints(r)) {
+    g.fillStyle = pal.ground; g.fillRect(x - half, y - half, half * 2, half * 2);
+    g.lineWidth = 1 / zoom; g.strokeStyle = pal.accent; g.strokeRect(x - half, y - half, half * 2, half * 2);
+  }
+}
+
 function grip(g: CanvasRenderingContext2D, p: Pt, pal: Palette, zoom: number) {
   g.beginPath(); g.arc(p.x, p.y, 5 / zoom, 0, Math.PI * 2);
   g.fillStyle = pal.ground; g.fill();
@@ -264,14 +273,19 @@ export function draw(g: CanvasRenderingContext2D, scene: Scene, vp: Viewport, si
       if (scene.handles && scene.selection.length === 1) for (const p of [line.from.p, line.to.p]) grip(g, p, pal, zoom);
       continue;
     }
-    outline(g, b, pal.accent, zoom, false);
-    if (scene.handles && scene.selection.length === 1) {
-      const r = 4 / zoom;
-      for (const [, x, y] of handlePoints(b)) {
-        g.fillStyle = pal.ground; g.fillRect(x - r, y - r, r * 2, r * 2);
-        g.lineWidth = 1 / zoom; g.strokeStyle = pal.accent; g.strokeRect(x - r, y - r, r * 2, r * 2);
-      }
+    const p = moved.get(id), s = p ? p.shape : doc.get(id), m = p ? p.m : layout.transform(id);
+    const resizable = scene.handles && scene.selection.length === 1;
+    if (s && m && !isConnector(s) && !isTranslation(m)) {
+      // A turned shape (or one in a turned frame): its own outline and handles, turned with it, so each handle is on the side or corner it resizes.
+      g.save();
+      g.transform(m[0], m[1], m[2], m[3], m[4], m[5]);
+      outline(g, ownBox(s), pal.accent, zoom, false);
+      if (resizable) handles(g, ownBox(s), pal, zoom);
+      g.restore();
+      continue;
     }
+    outline(g, b, pal.accent, zoom, false);
+    if (resizable) handles(g, b, pal, zoom);
   }
   if (scene.guides?.length) {
     g.save();
