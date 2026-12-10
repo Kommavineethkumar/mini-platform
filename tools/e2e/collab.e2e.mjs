@@ -3124,7 +3124,7 @@ async function browserWalkthrough() {
         // What Bob's side did instead: which pages his Browser asked the site for, and what his bar says (a refused or failed step is named there).
         const shotError = await vb.page.screenshot({ path: join(out, "browser-walkthrough-B-no-highlight.png"), timeout: 10000 }).then(() => "", (x) => String(x.message).split("\n")[0]);
         const asked = site.seen.filter((s) => !s.signedIn && s.t >= t0).map((s) => `${s.path}${s.search} +${s.t - t0}ms`);
-        const dialog = vb.f() ? (await vb.f().locator('[aria-label="Live walkthrough"]').first().innerText({ timeout: 2000 }).catch((x) => `(unreadable: ${String(x.message).split("\n")[0]})`)).replace(/\s+/g, " ").slice(0, 900) : "(no Browser frame)";
+        const dialog = vb.f() ? (await vb.f().locator('[aria-label="Live walkthrough"]').first().textContent({ timeout: 2000 }).catch((x) => `(unreadable: ${String(x.message).split("\n")[0]})`) ?? "").replace(/\s+/g, " ").slice(0, 900) : "(no Browser frame)";
         throw new Error(`${e.message} (Bob's requests since the invite: ${asked.join(", ") || "none"}; Bob's bar: ${await barText(vb)}; his walkthrough panel: ${dialog}${shotError ? `; screenshot failed: ${shotError}` : ""})`);
       });
     const hlText = new URLSearchParams(hl.search).get("t");
