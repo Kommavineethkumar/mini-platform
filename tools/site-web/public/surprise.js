@@ -19,12 +19,12 @@ if (surprise && reset && status) {
   surprise.hidden = false;
   surprise.addEventListener("click", () => {
     const palette = randomPalette();
-    apply(() => PALETTE_VARS.forEach((name) => root.style.setProperty(name, palette[name])));
+    apply(() => { for (const name of PALETTE_VARS) root.style.setProperty(name, palette[name]); });
     reset.hidden = false;
     status.textContent = "New colors applied.";
   });
   reset.addEventListener("click", () => {
-    apply(() => PALETTE_VARS.forEach((name) => root.style.removeProperty(name)));
+    apply(() => { for (const name of PALETTE_VARS) root.style.removeProperty(name); });
     reset.hidden = true;
     surprise.focus();
     status.textContent = "Original colors restored.";
