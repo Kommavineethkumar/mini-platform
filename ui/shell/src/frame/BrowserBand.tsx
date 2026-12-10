@@ -173,6 +173,7 @@ export function BandLeft(props: BandLeftProps) {
 function BandLeftForView({ view, fit, hidden, variant = "filled", part = "all" }: BandLeftProps) {
   const s = view.state;
   const [open, setOpen] = useState(false);
+  const [selectRequest, setSelectRequest] = useState(0);
   const pillRef = useRef<HTMLDivElement>(null);
   const seen = useRef(addressRequest.peek());
   const req = addressRequest.value;
@@ -180,7 +181,7 @@ function BandLeftForView({ view, fit, hidden, variant = "filled", part = "all" }
     // The navigation alone has no address panel to open (and would keep `open` set); the address instance answers the request.
     if (part === "nav" || req === seen.current) return;
     seen.current = req;
-    if (req.itemId === null || req.itemId === view.itemId) setOpen(true);
+    if (req.itemId === null || req.itemId === view.itemId) { setOpen(true); setSelectRequest(req.n); }
   }, [req]);
   const forward = fit?.forward ?? true;
   const pillW = fit?.pill ?? 260;
@@ -216,7 +217,7 @@ function BandLeftForView({ view, fit, hidden, variant = "filled", part = "all" }
         </div>}
         {part !== "nav" && <ChangesChip view={view} />}
       </div>
-      {open && part !== "nav" && <AddressPanel view={view} pill={pillRef} onClose={(focusPage) => { setOpen(false); if (focusPage) void toolbarCall(view.itemId, "toolbar.item", { id: "focusPage" }); }} />}
+      {open && part !== "nav" && <AddressPanel view={view} pill={pillRef} selectRequest={selectRequest} onClose={(focusPage) => { setOpen(false); if (focusPage) void toolbarCall(view.itemId, "toolbar.item", { id: "focusPage" }); }} />}
     </>
   );
 }
@@ -255,7 +256,7 @@ function addressGeometry(pill: HTMLElement | null): { left: number; width: numbe
   return width >= 320 ? { left, width } : null;
 }
 
-function AddressPanel({ view, pill, onClose }: { view: BandView; pill: RefObject<HTMLElement>; onClose: (focusPage: boolean) => void }) {
+function AddressPanel({ view, pill, selectRequest, onClose }: { view: BandView; pill: RefObject<HTMLElement>; selectRequest: number; onClose: (focusPage: boolean) => void }) {
   const s = view.state;
   const blank = !s.url || s.url === "mini://newtab";
   const box = useRef<HTMLDivElement>(null);
@@ -290,7 +291,10 @@ function AddressPanel({ view, pill, onClose }: { view: BandView; pill: RefObject
     const release = occlude("address");
     return () => { closed.current = true; release(); };
   }, []);
-  useEffect(() => { input.current?.focus(); input.current?.select(); }, []);
+  useEffect(() => {
+    if (closed.current || composing.current) return;
+    input.current?.focus(); input.current?.select();
+  }, [selectRequest]);
   useEffect(() => {
     if (!edited || !text.trim()) { seq.current++; setRows([]); return; }
     const n = ++seq.current;
