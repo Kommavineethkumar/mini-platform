@@ -178,7 +178,7 @@ describe("the Agent's window records the lab", () => {
     expect(m.record()).toBeUndefined();
   });
 
-  it("records on from a Room or the hallway, and off when the shell says none", async () => {
+  it("records on from a Room, the hallway or an unreadable payload, and off when the shell says none", async () => {
     const m = makeController({ id: "", name: "", hallway: true });
     await settle();
     expect(m.record()).toMatchObject({ on: true });
@@ -188,8 +188,12 @@ describe("the Agent's window records the lab", () => {
     m.room({ id: BIRCH.id, name: BIRCH.name });
     await settle();
     expect(m.record()).toMatchObject({ on: true });
-    // Something that is neither a Room nor the hallway is the lab off.
+    // A payload that is not a Room's is the hallway (memory/rooms.ts roomFromShell): the shell sends one only while the lab
+    // is on, so the lab stays on.
     m.room({ id: "not a room!" });
+    await settle();
+    expect(m.record()).toMatchObject({ on: true });
+    m.room(null);
     await settle();
     expect(m.record()).toMatchObject({ on: false });
   });
