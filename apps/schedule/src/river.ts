@@ -1,5 +1,5 @@
-// The day as a river (Labs, Schedule's own `labsRiver` setting, off by default). One day drawn as a single vertical river:
-// events are stones, free time is open water, "now" drifts down it, and a Team board task dropped into open water becomes a
+// The day as a river (Labs, Schedule's own `labsRiver` setting, off by default). One day drawn as a single river, down or across:
+// events are stones, free time is open water, "now" drifts along it, and a Team board task dropped into open water becomes a
 // block of time. Everything here is pure: RiverView.tsx draws from it and App.tsx writes the block.
 //
 // The river is a skin unless it says something a grid does not, so the value is in words: each stretch of open water is

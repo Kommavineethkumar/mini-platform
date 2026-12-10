@@ -685,8 +685,7 @@ this build puts the value in words and in one safe write.
   device (the Team board read is Schedule's existing overlay read).
 - Motion: the decorative flow in the water stops under prefers-reduced-motion, Mini's reduced motion setting and in a
   hidden frame; the drift of now is a transition only where motion is welcome.
-- Not built: check-ins as buoys and the horizontal layout of the hub sketch; the "next two islands" compact form for a
-  narrow pane (the pane layout stacks the list above the river instead); a week of rivers; Focus and Capital times in the
+- Not built at first (see the follow-up below for buoys, the river across and the next two islands): a week of rivers; Focus and Capital times in the
   river (they stay in Day/Week); choosing a block length other than an hour; touch long-press drag (pick + Plan here works
   on touch). Seen in a running Mini (tools/e2e/labs-app-misc.e2e.mjs, a personal workspace): off, on, stones, free time
   in words, Plan here, Undo, off again; and in a team workspace of a throwaway Portal, where the planned block is an
@@ -696,6 +695,47 @@ this build puts the value in words and in one safe write.
   `riverTasks`), RiverView.tsx, App.tsx (the River view, `planTask`, `undoPlanned`), manifest.json (`labsRiver`), the
   `.river-*` rules in styles.css; ui/shell/src/state/labs.ts and pages/settings/search.ts. Tests:
   apps/schedule/test/river.test.ts, river.ui.test.tsx; ui/shell/src/state/labs.ui.test.ts.
+
+### Follow-up: buoys, the river across and the next two islands (same lab, still off by default)
+
+- Check-ins as buoys: Schedule has no check-in item of its own and this build adds no new source, so a check-in is
+  Schedule's shortest kind of event: one that lasts ten minutes or less (`BUOY_MINUTES`; events are at least five). It sits
+  on the river as a buoy (a small bell marker at its start, in the bank beside the stones), not as a stone: it does not
+  break open water ("6 hours 45 minutes free after 1:1 with Ama" still reads as one stretch past a 12:30 check-in), never
+  narrows the river, and is not an island. Each buoy is a button named "Check-in: Post check-in at 12:30 PM, 10 minutes",
+  and the side list gains a "Check-ins" heading. The river never moves or changes a buoy; like a stone, pressing it opens
+  the usual event dialog. A check-in belongs to the day it starts on.
+- The river across: "River runs: Down | Across" at the top of the side list (a tab strip, arrow keys move it). Across, time
+  runs left to right at 2px a minute, the hours sit above, lanes of overlapping stones stack, the banks of a narrowing are
+  top and bottom, buoys float along the bottom edge and "now" is an upright line. Dropping a task reads the drop's left
+  offset instead of its top. The choice is kept in `storage.kv` under `schedule:riverLayout` on this device only. A narrow
+  pane (560px or less, the same width the pane layout already uses) always runs down and does not offer the choice.
+  Planning (drag, or pick and Plan here) and Undo are the same code in both directions. The decorative flow runs sideways
+  across and stops under the same reduced-motion, Mini-setting and hidden-frame rules (rules for `.river-view.across`
+  outrank the one that names the sideways flow); now's drift is a transition of top or left only where motion is welcome.
+- The next two islands: just now, the next two islands of today (events that are not check-ins; the one running now
+  counts as the first) and the water between them in words: "45 minutes free before Design review", "Design review and
+  1:1 with Ama overlap for 30 minutes", "30 minutes free between …", "… starts right after …", "Nothing after … today", or
+  "No islands left today. The rest of the river is yours." It is about now whatever day the river shows. In a narrow
+  pane it comes first and the whole day (tasks, Plan here, the river) is behind "Show the whole day"; an island opens the
+  usual dialog. Schedule already has a widget, so while the lab is on the Up next widget becomes "Next two islands" (the
+  worker reads `labsRiver` from its settings): its rows are the two islands, marked private as before, and its words
+  name no event ("45 minutes free before the next island", "30 minutes free between them"), so nothing more shows while
+  Mini is locked or shared. With the lab off the widget is Up next, unchanged.
+- Safety: nothing new is written except the layout choice on this device; no new source is read; the widget reads the
+  same local keys as before.
+- Not built: Due dates as flags on the river (the sketch's second marker row; tasks stay in the side list); calling
+  events check-ins by anything but their length (a 15-minute standup is an island); a check-in from the Check-in app's
+  own recurring checks (that would be a new source for Schedule); the compact form at another width than 560px; the
+  widget's gallery preview still shows Up next. packages/catalog.json is not repacked here.
+- Code: apps/schedule/src/river.ts (`isBuoy`, `buoysOf`, `buoyLabel`, `parseLayout`, `layoutFor`, `LAYOUT_KEY`,
+  `nextIslands`, `islandsWords`), RiverView.tsx (buoys, the across geometry, `NextIslands`), App.tsx (the remembered
+  direction, today's occurrences), widgets.ts (`islandsWidget`), worker.ts, manifest.json (setting and widget wording),
+  the `.river-buoy`, `.river-view.across`, `.river-compact` and `.river-isle` rules in styles.css; the Labs sentence in
+  ui/shell/src/state/labs.ts and search words in pages/settings/search.ts. Tests: apps/schedule/test/river.test.ts
+  (buoys, layout, islands, motion across), river.ui.test.tsx (buoy name and dialog, across with Plan here and Undo, the
+  remembered direction, the narrow pane, keyboard direction, drop across), widgets.test.ts (the islands widget and the
+  worker's switch).
 
 ## Memory as a notebook (`agent.html`; CRITIQUE row: ChatGPT/Claude memory manager. Injection hold is a good detail, not a new idea.)
 
