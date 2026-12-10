@@ -3464,3 +3464,36 @@ Same switch (`labs.baton`), still off by default; the Agent may do nothing new, 
   nothing extra and reads as New tab; making it open a blank tab too would change a fresh profile's first start, so it is
   left. The mock's New tab line ("A search field and the next few things you might do") belongs to ACC-23's start page,
   not built here. Not looked at in a running Mini window.
+
+## Flow AGT-09: Pause, cancel and take over a run, the Halted safely card (`agent.html#flow=AGT-09`; on by default, no Labs entry)
+
+- What was there on main (BUILD.md's "Partial" was right): Pause, Resume, Take over, Hand back and Stop as separate inline
+  buttons on a Tasks row and in the run page's header, and the composer's "Paused / You took this run over" note. A stopped
+  run said only "Stopped." (or "Stopped at the cost budget." / "Stopped at the token budget." / "Reached the step limit").
+- Built: (1) The Halted safely card under a stopped run in the thread, and on the run page in place of the old one-line
+  limit note. It says why it halted (the person's stop or which limit, from `Run.reason`), what it finished last ("It
+  finished “Move invoice-0912.pdf” and stopped before the next step."), and counts what was left from the run's own record:
+  an approved plan it carried out, else the model's checklist, else the last parallel batch of sub-agents ("5 of 11
+  checklist items are done; 6 are left.", the first three open items listed). Where nothing can be counted it names the step
+  it stopped at ("It finished step 3 of 4, … It was stopped during step 4, …"). "What went through" lists the changes that
+  did go through (`changesMade`, so reads, simulated and unsettled steps are not claimed). The title drops "safely" and a
+  warning line is added when a changing step was cut off half way, did not settle, or was stopped while it waited for an
+  approval someone may still give (that step's own error, from core/loop.ts, is quoted). The card keeps Retry, or Continue
+  on a step-limit stop, and adds "Look at where it stopped" (the trace in a pane). A paused or taken-over run shows the same
+  card while it holds ("… is holding before the next step"), with Resume or Hand back, and Stop, as the mock's last screen.
+  (2) A going run's Tasks row has one menu (Control, or "Resume…" / "Hand back…" while it holds) with Pause / Cancel pause /
+  Resume, Take over / Hand back and Stop, each with one help sentence under it; Stop also stays on the row, as the AGT-11
+  mock draws it. The menu is the kit `Popover` (arrow keys, Home, End, Escape, Tab out); every item calls the control the
+  row always had, and the palette's Stop (mod+.) and the sidebar's Stop run are unchanged. The run page header keeps its
+  inline buttons.
+- On by default: it fully works inside the Agent, needs nothing from the Rust host, sends nothing new off the device, and
+  gives the agent nothing new (the card only reads the run; the menu only regroups the existing controls).
+- Code: apps/agent/src/ui/halted.ts (`haltedSummary`, `haltedBatch`, `haltedWhy`), ui/HaltedCard.tsx, ui/parts.tsx
+  (`RunBody`, `PausedActions`), ui/RunView.tsx, ui/runControls.ts (`runControls`), ui/Tasks.tsx (`RunMenu`), ui/agent.css.
+  Tests: apps/agent/test/halted.test.ts (the words and the menu's controls), test/halted-ui.test.tsx (card in the thread and
+  on the run page, the row menu), test/ui-wave2.test.tsx (Retry and Continue now found in the card).
+- Left: the card cannot say "files" or "moved" as the mock does: it counts the plan, checklist or batch in their own words,
+  and changes by step title. A run that keeps no plan, checklist or batch has nothing to count as left, so the card names the
+  step it stopped at instead. A sub-agent's own steps are not looked into (a stopped delegate does not by itself drop
+  "safely"). The Tasks list's Recent rows have no card (a run summary does not carry the reason or steps); open the chat or
+  the trace. The run page header keeps inline buttons rather than the row menu. Not looked at in a running Mini window.
