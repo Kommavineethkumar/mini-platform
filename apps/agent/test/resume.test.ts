@@ -228,6 +228,82 @@ describe("resuming interrupted runs", () => {
     expect(results(p.requests[0].messages.at(-1)!.content)[0].content).toContain("previous dispatch had an unknown outcome");
   });
 
+  it("stores each side-effecting call's retry key with its intent and sends it", async () => {
+    const { p, runId, before } = await interrupted("dispatched", "local");
+    const key = before.resume?.pendingTool?.idempotencyKey;
+    expect(key).toMatch(new RegExp(`^${runId}:\\d+:call-1$`));
+    expect(before.resume?.pendingTools?.map((tool) => tool.idempotencyKey)).toEqual([key]);
+    // The call that was interrupted went out with that key.
+    expect(p.extras).toEqual([{ idempotencyKey: key }]);
+  });
+
+  it("sends the stored key again when an interrupted call is retried", async () => {
+    const { p, runId, before } = await interrupted("dispatched", "local");
+    p.answerWith(() => ({ status: "answered", choiceId: "retry" }));
+    await resumeRun(p, runId);
+    expect(p.invocations).toHaveLength(1);
+    expect(p.extras.at(-1)).toEqual({ idempotencyKey: before.resume?.pendingTool?.idempotencyKey });
+    expect(p.extras.at(-1)).toEqual(p.extras[0]);
+  });
+
+  it("sends the stored key when an undispatched intent runs after a restart", async () => {
+    const { p, runId, before } = await interrupted("intent", "local");
+    expect(before.resume?.pendingTool?.idempotencyKey).toBeTruthy();
+    await resumeRun(p, runId);
+    expect(p.invocations).toHaveLength(1);
+    expect(p.extras.at(-1)).toEqual({ idempotencyKey: before.resume?.pendingTool?.idempotencyKey });
+  });
+
+  it("reports a retried call the host already ran instead of running it again", async () => {
+    const { p, runId } = await interrupted("dispatched", "local");
+    p.answerWith(() => ({ status: "answered", choiceId: "retry" }));
+    p.invokeImpl = () => ({ status: "denied", invocation: "inv_first", error: { code: "conflict", message: "This call already ran once and finished. It was not run again.", detail: { reason: "already_ran", outcome: "ok" } } });
+    const result = await resumeRun(p, runId);
+    expect(result.run.status).toBe("done");
+    expect(p.invocations).toHaveLength(1);
+    const block = results(p.requests[0].messages.at(-1)!.content)[0];
+    expect(block.isError).toBeUndefined();
+    expect(block.content).toContain("This action already ran once and finished. It was not run again; do not repeat it.");
+    expect(result.run.steps.find((step) => step.toolUseId === "call-1" && step.status === "ok")).toMatchObject({ invocation: "inv_first", summary: "Already ran; not run again" });
+  });
+
+  it("reports a retried call that already ran and failed as an error", async () => {
+    const { p, runId } = await interrupted("dispatched", "local");
+    p.answerWith(() => ({ status: "answered", choiceId: "retry" }));
+    p.invokeImpl = () => ({ status: "denied", invocation: "inv_first", error: { code: "conflict", message: "This call already ran once and failed. It was not run again.", detail: { reason: "already_ran", outcome: "error", errorCode: "upstream_error" } } });
+    await resumeRun(p, runId);
+    expect(p.invocations).toHaveLength(1);
+    expect(results(p.requests[0].messages.at(-1)!.content)[0]).toMatchObject({ isError: true, content: expect.stringContaining("already ran once and failed (upstream_error)") });
+  });
+
+  it("leaves a call whose outcome the host does not know as a denial", async () => {
+    const { p, runId } = await interrupted("dispatched", "local");
+    p.answerWith(() => ({ status: "answered", choiceId: "retry" }));
+    p.invokeImpl = () => ({ status: "denied", invocation: "inv_first", error: { code: "conflict", message: "This call was started and Mini cannot tell whether it finished. It was not run again.", detail: { reason: "outcome_unknown", startedAt: 5 } } });
+    await resumeRun(p, runId);
+    expect(p.invocations).toHaveLength(1);
+    expect(results(p.requests[0].messages.at(-1)!.content)[0]).toMatchObject({ isError: true, content: expect.stringContaining("Denied (conflict)") });
+  });
+
+  it("sends no key for a checkpoint written before calls had keys", async () => {
+    const { p, runId, store } = await interrupted("dispatched", "local");
+    const run = need(await store.getRun(runId), "run");
+    for (const tool of run.resume?.pendingTools ?? []) delete tool.idempotencyKey;
+    if (run.resume?.pendingTool) delete run.resume.pendingTool.idempotencyKey;
+    await store.saveRun(run);
+    p.answerWith(() => ({ status: "answered", choiceId: "retry" }));
+    await resumeRun(p, runId);
+    expect(p.invocations).toHaveLength(1);
+    expect(p.extras.at(-1)).toBeUndefined();
+  });
+
+  it("sends no key with a read", async () => {
+    const { p, runId, before } = await interrupted("dispatched", "none");
+    expect(before.resume?.pendingTool?.idempotencyKey).toBeUndefined();
+    await resumeRun(p, runId);
+    expect(p.extras.every((extra) => extra === undefined)).toBe(true);
+  });
+
   it("keeps an unanswered uncertain action interrupted", async () => {
     const { p, runId, store } = await interrupted("dispatched", "local");
     p.answerWith(() => ({ status: "cancelled" }));

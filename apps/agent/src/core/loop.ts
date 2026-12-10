@@ -20,6 +20,7 @@ import { capText, computeUnifiedDiff } from "./diff";
 import { addFile, fileRecord, writePath } from "./files";
 import { RunGuard, inspectResult, isBlockedByDialog, stricterMode, withoutEnvelope, wrapUntrusted } from "./guard";
 import { stainForHost } from "./stain";
+import { invokeKey, replayOutcome } from "./invoke-key";
 import { washedForHost } from "./stain-wash";
 import { carryBookFor, type CarryBook } from "./stain-carry";
 import { type GoalProof, completeGoal, goalPrompt, shouldContinue, updateGoal } from "./goal";
@@ -2446,6 +2447,8 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, stageInitialRun?
   const heldRepeats = new Set<string>();
   // ---- one tool call
   /** `reattach`: the approval request an interrupted dispatch of this same call raised, to wait on instead of asking anew. */
+  // The retry key of each side-effecting call of the turn in hand, by tool-use id (core/invoke-key.ts).
+  const invokeKeys = new Map<string, string>();
   const execTool = async (tu: ToolUse, stopReason?: string, reattach?: { request: string; expiresAt?: number }): Promise<ContentBlock> => {
     if (isPlain(tu.input) && typeof tu.input._unparsed === "string") {
       const why = stopReason === "max_tokens" ? " The model hit max_tokens while producing the arguments." : "";
@@ -2561,7 +2564,9 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, stageInitialRun?
     // What the person washed earlier in the run goes with it: words on the host's card, never another choice.
     const hostStain = baseStain && washed ? { ...baseStain, washed } : baseStain;
     const invokeMode = stain && !hostStain ? stricterMode(callMode, "ask") : callMode;
-    const invokeExtra = hostStain ? { stain: hostStain } : undefined;
+    // The call's retry key goes with every invoke of it, so one the host already ran is not run again.
+    const idempotencyKey = simulated ? undefined : invokeKeys.get(tu.id);
+    const invokeExtra = hostStain || idempotencyKey ? { ...(hostStain ? { stain: hostStain } : {}), ...(idempotencyKey ? { idempotencyKey } : {}) } : undefined;
     const step: Step = { id: newId("step"), kind: "tool", action: action.id, toolUseId: tu.id, title: stepTitle(action, action.id, input), input: storable(input, 4000), cause: stepCause, status: "running", risk, startedAt: now(), ...(simulated ? { simulated: true } : {}), ...(stain ? { stain } : {}) };
     run.steps.push(step);
     run.segments.push({ type: "step", stepId: step.id });
@@ -2800,6 +2805,16 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, stageInitialRun?
         : content;
       return { type: "tool_result", toolUseId: tu.id, content: resultContent, ...(blocked ? { isError: true } : {}) };
     }
+    // The host had already run this very call (its retry key has a receipt): it says so instead of running it again.
+    const replayed = replayOutcome(res);
+    if (replayed) {
+      step.status = replayed.isError ? "error" : "ok";
+      if (replayed.isError) step.error = replayed.content;
+      else step.summary = "Already ran; not run again";
+      if (res.invocation) step.invocation = res.invocation;
+      await saveRun();
+      return { type: "tool_result", toolUseId: tu.id, content: replayed.content, ...(replayed.isError ? { isError: true } : {}) };
+    }
     if (res.status === "denied") {
       step.status = "denied";
       step.error = res.error?.message || "Not allowed.";
@@ -2984,10 +2999,13 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, stageInitialRun?
       let uses: ToolUse[];
       let steered = false;
       const recoveringTurn = !!restoredTurn;
+      invokeKeys.clear();
       if (restoredTurn) {
         turn = restoredTurn;
         uses = turn.toolUses;
         restoredTurn = undefined;
+        // The keys the interrupted turn's calls were first sent with, as stored: a call that already ran is not run again.
+        for (const tool of run.resume?.pendingTools ?? []) if (tool.idempotencyKey) invokeKeys.set(tool.toolUseId, tool.idempotencyKey);
       } else {
       await applySteers();
       const bgNotices = await pollBg(p, run).catch(() => []);
@@ -3162,9 +3180,17 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, stageInitialRun?
       if (turn.text || uses.length) conv.history.push({ role: "assistant", content: tagReply(blocks, runRoom) });
       // The history and every intent are durable before a tool can be dispatched.
       await saveConv();
+      // Each call that can change something gets its retry key here, before it can be dispatched. The turn is told apart
+      // by where its message sits in the history, which a resumed run reads back unchanged.
+      for (const u of uses) {
+        const tool = resolveTool(tools, u.name);
+        const key = tool && tool.sideEffect !== "none" ? invokeKey(runId, conv.history.length, u.id) : undefined;
+        if (key) invokeKeys.set(u.id, key);
+      }
       if (execution) await execution.boundary({ text: turn.text, stopReason: turn.stopReason }, uses.map((u) => ({
         toolUseId: u.id, name: u.name, action: resolveTool(tools, u.name)?.id ?? virtualActionId(u.name), input: u.input,
         readOnly: READ_ONLY_VIRTUAL.has(u.name) || resolveTool(tools, u.name)?.sideEffect === "none", state: "intent" as const,
+        ...(invokeKeys.has(u.id) ? { idempotencyKey: invokeKeys.get(u.id) } : {}),
       })));
       else await saveRun();
       }
