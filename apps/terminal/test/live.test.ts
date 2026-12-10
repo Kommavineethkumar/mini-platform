@@ -165,3 +165,27 @@ describe("paste stays with the original terminal pane", () => {
     expect(f.paste).toHaveBeenCalledExactlyOnceWith("first line\nsecond line");
   });
 });
+
+
+it.each(["new query", "closing Find"] as const)("does not search with stale Terminal input after %s while loading", async (action) => {
+  const findNext = vi.fn(() => true);
+  const addon = { findNext };
+  let ready!: (value: typeof addon) => void;
+  const searchReady = new Promise<typeof addon>(resolve => { ready = resolve; });
+  const pane = Object.assign(Object.create(LiveSession.prototype), {
+    findGeneration: 0, searchReady, scheme: undefined, dark: true,
+    term: { clearSelection: vi.fn() },
+  }) as LiveSession;
+  const old = pane.find("old query", { caseSensitive: false, regex: false });
+  let fresh: Promise<boolean> | undefined;
+  if (action === "closing Find") pane.clearFind();
+  else fresh = pane.find("fresh query", { caseSensitive: true, regex: false });
+  ready(addon);
+  expect(await old).toBe(false);
+  if (fresh) {
+    expect(await fresh).toBe(true);
+    expect(findNext).toHaveBeenCalledExactlyOnceWith("fresh query", expect.objectContaining({ caseSensitive: true }));
+  } else {
+    expect(findNext).not.toHaveBeenCalled();
+  }
+});

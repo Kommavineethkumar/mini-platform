@@ -252,6 +252,7 @@ export class LiveSession {
   exitCode: number | null = null;
   private disposed = false;
   private searchReady: Promise<SearchAddon | null> | null = null;
+  private findGeneration = 0;
   private offs: (() => void)[] = [];
   /** Listeners on the current link only; replaced when the session reattaches. */
   private connOffs: (() => void)[] = [];
@@ -835,13 +836,14 @@ export class LiveSession {
   }
   preloadFind(): void { void this.ensureSearch(); }
   async find(term: string, opts: { caseSensitive: boolean; regex: boolean }, dir: 1 | -1 = 1, incremental = false): Promise<boolean> {
+    const generation = ++this.findGeneration;
     if (!term) { this.search?.clearDecorations(); return false; }
     const addon = this.search ?? await this.ensureSearch();
-    if (!addon || this.disposed) return false;
+    if (!addon || this.disposed || generation !== this.findGeneration) return false;
     const so: ISearchOptions = { caseSensitive: opts.caseSensitive, regex: opts.regex, incremental, decorations: findColors(schemeIsDark(this.scheme, this.dark)) };
     try { return dir === 1 ? addon.findNext(term, so) : addon.findPrevious(term, so); } catch { return false; }
   }
-  clearFind(): void { this.search?.clearDecorations(); this.term.clearSelection(); }
+  clearFind(): void { this.findGeneration++; this.search?.clearDecorations(); this.term.clearSelection(); }
 
   /** Visible text plus recent scrollback, as plain text. */
   text(lines = 200): string { return bufferTail(this.term.buffer.active, lines); }
