@@ -160,6 +160,7 @@ export function HandoffPreview({ mini, params }: { mini: Pick<Mini, "context" | 
       setCloseReview(null); setUncertainClose(null);
       setState({ error: "The active project changed. Reopen the handoff from Portal." });
     });
+    setModels(null); setChoice(""); setInstruction(""); setModelError("");
     setState({}); setMutationError(null); setCloseReview(null); setUncertainClose(null);
     void loadHandoffPreview(mini, params).then((data) => { if (current()) setState({ data }); },
       (e) => { if (current()) setState({ error: e instanceof Error ? e.message : "Could not open the accepted handoff." }); });

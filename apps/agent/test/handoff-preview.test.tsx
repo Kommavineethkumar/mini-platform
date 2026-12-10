@@ -277,3 +277,31 @@ it("requires a fresh model choice after discarding and preparing a different han
     "/orgs/org/handoffs/accepted/continuation/cancel", "/orgs/org/handoffs/accepted/continuation/prepare",
   ]);
 });
+
+it("does not reuse the model choice when another accepted handoff opens in the same pane", async () => {
+  const request = vi.fn(async (_account: string, method: string, path: string) => {
+    if (method !== "GET") throw new Error("Unexpected write");
+    return path.includes("/second/") ? {
+      preview: { ...receipt.preview, handoffId: "second", task: "Review launch checklist" },
+      preparation: { ...preparation, successorId: "second-step" },
+    } : { ...receipt, preparation };
+  });
+  const catalog = vi.fn(async () => ({ textOnlyOnce: true, models: [{ id: "text", provider: "scripted", kind: "ollama" }] }));
+  const complete = vi.fn();
+  const mini = { context, on: () => () => {}, portal: { request }, model: { catalog, complete } };
+  const button = (label: string) => [...root.querySelectorAll("button")].find((b) => b.textContent === label);
+  await act(async () => { render(<HandoffPreview mini={mini as never} params={id} />, root); });
+  await vi.waitFor(() => expect(button("Choose model for this step")).toBeDefined());
+  await act(async () => { button("Choose model for this step")?.click(); });
+  const picker = need(root.querySelector("select"), "picker");
+  await act(() => { picker.value = "0"; picker.dispatchEvent(new Event("change", { bubbles: true })); });
+  expect(button("Start text-only step")?.disabled).toBe(false);
+  await act(async () => { render(<HandoffPreview mini={mini as never} params={{ ...id, handoffId: "second" }} />, root); });
+  await vi.waitFor(() => expect(root.textContent).toContain("Review launch checklist"));
+  expect(button("Start text-only step")).toBeUndefined();
+  await act(async () => { button("Choose model for this step")?.click(); });
+  expect(button("Start text-only step")?.disabled).toBe(true);
+  expect(catalog).toHaveBeenCalledTimes(2);
+  expect(complete).not.toHaveBeenCalled();
+  expect(request.mock.calls.every((c) => c[1] === "GET")).toBe(true);
+});
