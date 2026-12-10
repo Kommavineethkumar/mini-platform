@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { Doc, Shape, ShapeId } from "../src/model";
+import type { Doc, BoxShape as Shape, ShapeId } from "../src/model";
 import { GridIndex, Layout, hitTest, intersects, within } from "../src/spatial";
 
 const shape = (o: Partial<Shape> = {}): Shape => ({ kind: "rect", parent: { id: "root", pos: "V" }, x: 0, y: 0, w: 10, h: 10, rot: 0, fill: "accent", stroke: "accent", ...o });

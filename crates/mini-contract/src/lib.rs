@@ -472,6 +472,10 @@ pub struct ViewDef {
     /// Never discard this view's frame while it is hidden (CONTRACT § 5, "Frame lifecycle").
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub keep_alive: bool,
+    /// A `mini://open` link that arrives from outside Mini (the operating system hands it over after a click in
+    /// another program) may open this view. Off unless the view says so (CONTRACT § 5, "Links from outside Mini").
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub outside_links: bool,
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -1705,6 +1709,18 @@ mod tests {
         let v: ViewDef = serde_json::from_value(serde_json::json!({"id": "main", "title": "Terminal", "slots": ["pane"], "keepAlive": true})).unwrap();
         assert!(v.keep_alive);
         assert_eq!(serde_json::to_value(&v).unwrap()["keepAlive"], true);
+    }
+
+    /// CONTRACT § 5 "Links from outside Mini": off unless the view says so, and absent from what is written when off.
+    #[test]
+    fn view_outside_links_is_off_by_default_and_round_trips() {
+        let m = sample();
+        assert!(!m.views[0].outside_links);
+        assert!(serde_json::to_value(&m.views[0]).unwrap().get("outsideLinks").is_none());
+        let v: ViewDef = serde_json::from_value(serde_json::json!({"id": "main", "title": "Canvas", "slots": ["pane"], "outsideLinks": true})).unwrap();
+        assert!(v.outside_links);
+        assert_eq!(serde_json::to_value(&v).unwrap()["outsideLinks"], true);
+        assert!(serde_json::from_value::<ViewDef>(serde_json::json!({"id": "main", "title": "Canvas", "outsideLinks": "yes"})).is_err());
     }
 
     /// CONTRACT § 3 "Action previews": a valid preview is kept and round-trips (also flat in `ActionInfo`); an invalid one,

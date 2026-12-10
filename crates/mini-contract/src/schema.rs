@@ -65,7 +65,8 @@ pub fn manifest_json_schema() -> Value {
                     "id": { "type": "string" }, "title": { "type": "string" },
                     "slots": { "type": "array", "items": { "enum": crate::surfaces::view_slots() } },
                     "default": { "enum": crate::surfaces::view_slots() },
-                    "keepAlive": { "type": "boolean" }
+                    "keepAlive": { "type": "boolean" },
+                    "outsideLinks": { "type": "boolean", "description": "A mini://open link clicked outside Mini may open this view. Off when absent." }
                 }
             } },
             "actions": { "type": "array", "items": {

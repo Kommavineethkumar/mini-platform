@@ -1,9 +1,13 @@
 // Canvas 2D drawing of one frame: only the shapes the viewport can see (through the grid index), in paint order, then
 // selection, peers' selections, the marquee and the shape being drawn. Colours come from the theme's tokens.
-import { FILLS, type Fill, type Rect, type Shape, type ShapeId, type ShapeKind } from "./model";
-import { handlePoints, intersects, type Layout, type Placed } from "./spatial";
+import { NO_CLIP, cornersOf, sameClips, type Clip } from "./clip";
+import { arrowhead, type ConnectorPath } from "./connector";
+import { FILLS, isConnector, type BoxKind, type BoxShape, type Connector, type Fill, type Rect, type ShapeId } from "./model";
+import type { Guide } from "./snap";
+import { HEX_INSET, handlePoints, intersects, ownBox, placedBounds, type Layout, type Placed } from "./spatial";
+import { FRAME_LABEL, LINE, wrapLines } from "./textLayout";
 import type { Viewport } from "./tools";
-import { boxBounds, isTranslation, type Mat } from "./transform";
+import { isTranslation, type Mat, type Pt } from "./transform";
 
 export interface Palette {
   ground: string; ink: string; muted: string; accent: string; sel: string; font: string;
@@ -38,14 +42,17 @@ export interface Scene {
   selection: readonly ShapeId[];
   peers: readonly PeerMarks[];
   marquee: Rect | null;
-  draft: { kind: ShapeKind; rect: Rect } | null;
+  draft: { kind: BoxKind; rect: Rect } | null;
+  /** A connector being drawn, not in the doc yet: its line so far, and the shape its loose end would attach to. */
+  link?: { path: ConnectorPath | null; over: ShapeId | null } | null;
   /** The text shape under the text field: the field draws its text. */
   editing: ShapeId | null;
   handles: boolean;
+  /** Snap guides for the drag or resize in progress (snap.ts), in canvas coordinates. */
+  guides?: readonly Guide[];
 }
 
 export const TEXT_SIZE = 16;
-const LINE = 1.3;
 const layouts = new Map<string, string[]>();
 
 /** Lines of a text shape, wrapped to its width. Cached: text is laid out once and drawn every frame. */
@@ -57,15 +64,7 @@ function layout(g: CanvasRenderingContext2D, text: string, width: number): strin
     layouts.set(key, hit);
     return hit;
   }
-  const lines: string[] = [];
-  for (const para of text.split("\n")) {
-    let line = "";
-    for (const word of para.split(/(\s+)/)) {
-      const next = line + word;
-      if (line && g.measureText(next).width > width) { lines.push(line.trimEnd()); line = word.trimStart(); } else line = next;
-    }
-    lines.push(line);
-  }
+  const lines = wrapLines(text, width, (t) => g.measureText(t).width);
   if (layouts.size >= 2000) {
     let drop = Math.max(1, Math.floor(layouts.size * 0.25));
     for (const k of layouts.keys()) {
@@ -77,14 +76,87 @@ function layout(g: CanvasRenderingContext2D, text: string, width: number): strin
   return lines;
 }
 
-function path(g: CanvasRenderingContext2D, kind: ShapeKind, r: Rect) {
+/** How tall the caps of a cylinder are, as a share of its height (and never taller than half its width). */
+export const capOf = (r: Rect) => Math.min(r.h * 0.15, r.w / 2);
+
+/** The outline of a box shape. `spatial.ts` `contains` hit-tests the same outlines. */
+function path(g: CanvasRenderingContext2D, kind: BoxKind, r: Rect) {
+  const cx = r.x + r.w / 2, cy = r.y + r.h / 2, x1 = r.x + r.w, y1 = r.y + r.h;
   g.beginPath();
-  if (kind === "ellipse") g.ellipse(r.x + r.w / 2, r.y + r.h / 2, r.w / 2, r.h / 2, 0, 0, Math.PI * 2);
-  else g.rect(r.x, r.y, r.w, r.h);
+  switch (kind) {
+    case "ellipse": g.ellipse(cx, cy, r.w / 2, r.h / 2, 0, 0, Math.PI * 2); break;
+    case "diamond": g.moveTo(cx, r.y); g.lineTo(x1, cy); g.lineTo(cx, y1); g.lineTo(r.x, cy); g.closePath(); break;
+    case "hexagon": {
+      const inset = (r.w / 2) * HEX_INSET;
+      g.moveTo(r.x + inset, r.y); g.lineTo(x1 - inset, r.y); g.lineTo(x1, cy); g.lineTo(x1 - inset, y1); g.lineTo(r.x + inset, y1); g.lineTo(r.x, cy); g.closePath();
+      break;
+    }
+    case "pill": {
+      const rad = Math.min(r.w, r.h) / 2;
+      g.moveTo(r.x + rad, r.y); g.lineTo(x1 - rad, r.y); g.arc(x1 - rad, r.y + rad, rad, -Math.PI / 2, 0);
+      g.lineTo(x1, y1 - rad); g.arc(x1 - rad, y1 - rad, rad, 0, Math.PI / 2);
+      g.lineTo(r.x + rad, y1); g.arc(r.x + rad, y1 - rad, rad, Math.PI / 2, Math.PI);
+      g.lineTo(r.x, r.y + rad); g.arc(r.x + rad, r.y + rad, rad, Math.PI, Math.PI * 1.5); g.closePath();
+      break;
+    }
+    case "cylinder": {
+      const cap = capOf(r);
+      g.moveTo(r.x, r.y + cap); g.ellipse(cx, r.y + cap, r.w / 2, cap, 0, Math.PI, 0);
+      g.lineTo(x1, y1 - cap); g.ellipse(cx, y1 - cap, r.w / 2, cap, 0, 0, Math.PI); g.closePath();
+      break;
+    }
+    default: g.rect(r.x, r.y, r.w, r.h);
+  }
+}
+
+/** Text in the middle of a shape, wrapped to its width less a margin, cut off at its box. */
+function label(g: CanvasRenderingContext2D, text: string, box: Rect, pal: Palette) {
+  const pad = Math.min(12, box.w / 8), lines = layout(g, text, Math.max(1, box.w - pad * 2)), step = TEXT_SIZE * LINE;
+  g.save();
+  g.beginPath(); g.rect(box.x, box.y, box.w, box.h); g.clip();
+  g.fillStyle = pal.ink; g.textAlign = "center"; g.textBaseline = "middle";
+  const top = box.y + box.h / 2 - ((lines.length - 1) * step) / 2;
+  lines.forEach((line, i) => { g.fillText(line, box.x + box.w / 2, top + i * step); });
+  g.restore();
+}
+
+/** A line through these points, added to the current path. */
+function trace(g: CanvasRenderingContext2D, pts: readonly { x: number; y: number }[]) {
+  for (const [i, p] of pts.entries()) { if (i) g.lineTo(p.x, p.y); else g.moveTo(p.x, p.y); }
+}
+
+/** How many plain widths a connector's line is drawn at: a thick one is twice a plain one. */
+export const lineWeight = (line: Connector["line"]): number => (line === "thick" ? 2 : 1);
+/** A dashed connector's dash and gap, in line widths, on the canvas and in an exported SVG alike. */
+export const LINE_DASH: readonly number[] = [4, 3];
+
+/** A connector along its line: the stroke, an arrowhead at each end that has one, and its label on a patch of ground at the middle. */
+function drawConnector(g: CanvasRenderingContext2D, c: Pick<Connector, "stroke" | "fromHead" | "toHead" | "text" | "line">, line: ConnectorPath, pal: Palette, zoom: number, editing: boolean) {
+  const { stroke } = pal.fills[c.stroke], pts = line.points, width = Math.max(1.5, 1 / zoom) * lineWeight(c.line);
+  g.save();
+  g.strokeStyle = stroke; g.fillStyle = stroke; g.lineWidth = width; g.lineJoin = "round"; g.lineCap = "round";
+  g.beginPath();
+  trace(g, pts);
+  if (c.line === "dashed") g.setLineDash(LINE_DASH.map((n) => n * width));
+  g.stroke();
+  g.setLineDash([]);
+  for (const end of ["from", "to"] as const) {
+    const barbs = c[`${end}Head`] === "arrow" ? arrowhead(pts, end) : null, tip: Pt | undefined = end === "to" ? pts[pts.length - 1] : pts[0];
+    if (!barbs || !tip) continue;
+    g.beginPath(); g.moveTo(tip.x, tip.y); g.lineTo(barbs[0].x, barbs[0].y); g.lineTo(barbs[1].x, barbs[1].y); g.closePath(); g.fill();
+  }
+  if (c.text && !editing) {
+    g.font = `${TEXT_SIZE}px ${pal.font}`;
+    const w = g.measureText(c.text).width + 8, h = TEXT_SIZE * LINE;
+    g.fillStyle = pal.ground; g.fillRect(line.mid.x - w / 2, line.mid.y - h / 2, w, h);
+    g.fillStyle = pal.ink; g.textAlign = "center"; g.textBaseline = "middle";
+    g.fillText(c.text, line.mid.x, line.mid.y);
+  }
+  g.restore();
 }
 
 /** Draw `s` placed by its world transform `m`. An unturned shape is drawn straight at its world position. */
-function drawShape(g: CanvasRenderingContext2D, s: Shape, m: Mat, pal: Palette, zoom: number, editing: boolean) {
+function drawShape(g: CanvasRenderingContext2D, s: BoxShape, m: Mat, pal: Palette, zoom: number, editing: boolean) {
   g.save();
   const plain = isTranslation(m);
   if (!plain) g.transform(m[0], m[1], m[2], m[3], m[4], m[5]);
@@ -104,9 +176,18 @@ function drawShape(g: CanvasRenderingContext2D, s: Shape, m: Mat, pal: Palette, 
   }
   if (s.kind === "frame") {
     g.fillStyle = pal.muted;
-    g.font = `${12 / zoom}px ${pal.font}`;
+    g.font = `${FRAME_LABEL.size / zoom}px ${pal.font}`;
     g.textBaseline = "bottom";
-    g.fillText(s.text || "Frame", box.x, box.y - 4 / zoom);
+    g.fillText(s.text || FRAME_LABEL.fallback, box.x, box.y - FRAME_LABEL.gap / zoom);
+  }
+  if (s.kind === "cylinder" && s.stroke !== "none") {
+    // The front half of the top cap: what makes it read as a cylinder and not a rounded box.
+    const cap = capOf(box);
+    g.beginPath(); g.ellipse(box.x + box.w / 2, box.y + cap, box.w / 2, cap, 0, 0, Math.PI); g.stroke();
+  }
+  if (s.kind !== "text" && s.kind !== "frame" && s.text && !editing) {
+    g.font = `${TEXT_SIZE}px ${pal.font}`;
+    label(g, s.text, box, pal);
   }
   g.restore();
 }
@@ -119,6 +200,21 @@ function outline(g: CanvasRenderingContext2D, r: Rect, color: string, zoom: numb
   const pad = (dashed ? 4 : 0) / zoom;
   g.strokeRect(r.x - pad, r.y - pad, r.w + pad * 2, r.h + pad * 2);
   g.restore();
+}
+
+/** The eight resize handles of `r`, in the space the context is drawing in (spatial.ts `handleAt` hit-tests the same squares). */
+function handles(g: CanvasRenderingContext2D, r: Rect, pal: Palette, zoom: number) {
+  const half = 4 / zoom;
+  for (const [, x, y] of handlePoints(r)) {
+    g.fillStyle = pal.ground; g.fillRect(x - half, y - half, half * 2, half * 2);
+    g.lineWidth = 1 / zoom; g.strokeStyle = pal.accent; g.strokeRect(x - half, y - half, half * 2, half * 2);
+  }
+}
+
+function grip(g: CanvasRenderingContext2D, p: Pt, pal: Palette, zoom: number) {
+  g.beginPath(); g.arc(p.x, p.y, 5 / zoom, 0, Math.PI * 2);
+  g.fillStyle = pal.ground; g.fill();
+  g.lineWidth = 1.5 / zoom; g.strokeStyle = pal.accent; g.stroke();
 }
 
 function tag(g: CanvasRenderingContext2D, x: number, y: number, text: string, color: string, pal: Palette, zoom: number) {
@@ -143,45 +239,97 @@ export function draw(g: CanvasRenderingContext2D, scene: Scene, vp: Viewport, si
   g.fillStyle = pal.ground;
   g.fillRect(0, 0, size.w, size.h);
   const view: Rect = { x: vp.x, y: vp.y, w: size.w / zoom, h: size.h / zoom };
-  const boundsOf = (id: ShapeId): Rect | undefined => { const p = moved.get(id); return p ? boxBounds(p.m, p.shape.w, p.shape.h) : layout.bounds(id); };
+  const boundsOf = (id: ShapeId): Rect | undefined => { const p = moved.get(id); return p ? placedBounds(p) : layout.bounds(id); };
+  const lineOf = (id: ShapeId): ConnectorPath | null | undefined => { const p = moved.get(id); return p ? ("path" in p ? p.path : null) : layout.path(id); };
   const list: ShapeId[] = [];
-  for (const id of layout.index.query(view)) if (!moved.has(id) && intersects(layout.bounds(id)!, view)) list.push(id);
-  for (const id of moved.keys()) if (doc.has(id) && intersects(boundsOf(id)!, view)) list.push(id);
+  // By the part that shows: a shape a clipping frame hides altogether is not drawn at all.
+  for (const id of layout.seen(view)) { const b = moved.has(id) ? undefined : layout.visible(id); if (b && intersects(b, view)) list.push(id); }
+  for (const id of moved.keys()) { const b = doc.has(id) && !layout.hidden.has(id) ? boundsOf(id) : undefined; if (b && intersects(b, view)) list.push(id); }
   list.sort((a, b) => (tree.rank.get(a) ?? 0) - (tree.rank.get(b) ?? 0));
 
   g.setTransform(size.dpr * zoom, 0, 0, size.dpr * zoom, -vp.x * zoom * size.dpr, -vp.y * zoom * size.dpr);
+  // Shapes under the same clipping frames follow one another in paint order, so the canvas is cut once for each run
+  // of them and not once a shape. A shape drawn away from the doc brings its own list: none while it is in a hand.
+  let under: readonly Clip[] = NO_CLIP;
+  const cutTo = (want: readonly Clip[]) => {
+    if (sameClips(under, want)) return;
+    if (under.length) g.restore();
+    if (want.length) {
+      g.save();
+      for (const c of want) {
+        g.beginPath();
+        trace(g, cornersOf(c.m, c.w, c.h));
+        g.closePath();
+        g.clip();
+      }
+    }
+    under = want;
+  };
   for (const id of list) {
-    const p = moved.get(id);
-    drawShape(g, p ? p.shape : doc.get(id)!, p ? p.m : layout.transform(id)!, pal, zoom, id === scene.editing);
+    const p = moved.get(id), s = p ? p.shape : doc.get(id)!;
+    cutTo(p ? p.clips : layout.clipOf(id));
+    if (isConnector(s)) { const line = lineOf(id); if (line) drawConnector(g, s, line, pal, zoom, id === scene.editing); continue; }
+    drawShape(g, s, p ? p.m : layout.transform(id)!, pal, zoom, id === scene.editing);
   }
+  cutTo(NO_CLIP);
 
   for (const p of scene.peers) {
     const color = pal.peers[p.hue % 8]!;
     let first = true;
     for (const id of p.selection) {
       const b = boundsOf(id);
-      if (!b) continue;
+      if (!b || layout.hidden.has(id)) continue;
       outline(g, b, color, zoom, true);
       if (first) { tag(g, b.x - 4 / zoom, b.y - 4 / zoom, p.name, color, pal, zoom); first = false; }
     }
   }
   for (const id of scene.selection) {
-    const b = boundsOf(id);
-    if (!b) continue;
-    outline(g, b, pal.accent, zoom, false);
-    if (scene.handles && scene.selection.length === 1) {
-      const r = 4 / zoom;
-      for (const [, x, y] of handlePoints(b)) {
-        g.fillStyle = pal.ground; g.fillRect(x - r, y - r, r * 2, r * 2);
-        g.lineWidth = 1 / zoom; g.strokeStyle = pal.accent; g.strokeRect(x - r, y - r, r * 2, r * 2);
-      }
+    const b = boundsOf(id), line = lineOf(id);
+    if (!b || layout.hidden.has(id)) continue;
+    if (line) {
+      // A selected connector: its line again in the selection colour, and a round grip on each end to drag it elsewhere.
+      g.save(); g.strokeStyle = pal.accent; g.lineWidth = 3 / zoom; g.globalAlpha = 0.5; g.beginPath();
+      trace(g, line.points);
+      g.stroke(); g.restore();
+      if (scene.handles && scene.selection.length === 1) for (const p of [line.from.p, line.to.p]) grip(g, p, pal, zoom);
+      continue;
     }
+    const p = moved.get(id), s = p ? p.shape : doc.get(id), m = p ? p.m : layout.transform(id);
+    const resizable = scene.handles && scene.selection.length === 1;
+    if (s && m && !isConnector(s) && !isTranslation(m)) {
+      // A turned shape (or one in a turned frame): its own outline and handles, turned with it, so each handle is on the side or corner it resizes.
+      g.save();
+      g.transform(m[0], m[1], m[2], m[3], m[4], m[5]);
+      outline(g, ownBox(s), pal.accent, zoom, false);
+      if (resizable) handles(g, ownBox(s), pal, zoom);
+      g.restore();
+      continue;
+    }
+    outline(g, b, pal.accent, zoom, false);
+    if (resizable) handles(g, b, pal, zoom);
+  }
+  if (scene.guides?.length) {
+    g.save();
+    g.lineWidth = 1 / zoom; g.strokeStyle = pal.accent;
+    g.beginPath();
+    for (const l of scene.guides) { g.moveTo(l.x1, l.y1); g.lineTo(l.x2, l.y2); }
+    g.stroke();
+    g.restore();
   }
   if (scene.draft) {
     g.save(); g.setLineDash([4 / zoom, 4 / zoom]);
     path(g, scene.draft.kind, scene.draft.rect);
     g.lineWidth = 1 / zoom; g.strokeStyle = pal.accent; g.stroke();
     g.restore();
+  }
+  if (scene.link) {
+    const over = scene.link.over ? boundsOf(scene.link.over) : undefined, line = scene.link.path;
+    if (over) outline(g, over, pal.accent, zoom, true);
+    if (line) {
+      g.save(); g.setLineDash([4 / zoom, 4 / zoom]);
+      drawConnector(g, { stroke: "accent", fromHead: "none", toHead: "arrow" }, line, pal, zoom, false);
+      g.restore();
+    }
   }
   if (scene.marquee) {
     const m = scene.marquee;

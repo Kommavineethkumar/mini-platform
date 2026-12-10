@@ -448,6 +448,24 @@ Ctrl+W close the window and its page. Screenshots `1-page.png`, `2-palette.png`,
 page cannot change window: a new id, the old one gone), closes each window with Ctrl+W and asserts that the window, its page
 and nothing else went away and that WebKit logged no errors.
 
+`tools/desktop-edit-keys.sh` (macOS) checks the Edit menu's chords in the real window with a key pressed through the
+OS. It runs `examples/drive.rs` on Canvas, draws three shapes, presses Command-A and asserts that no page text is
+selected, that no selection popover opened and that Backspace then removes all three shapes; then it types into the
+shell's command bar, presses Command-A and asserts that the field's text is selected. The key is the driver's `oskey`
+op (`Ready::os_key`): a Quartz event posted to the driver's own process, so AppKit routes it like the keyboard (key
+equivalents, the menu bar, then the view with the keyboard) and no other app receives it. The driver's `key` op
+cannot stand in for it: it hands the key to the web view directly and passes with or without the menu bar's cooperation.
+
+```bash
+pnpm build && git checkout packages/catalog.json     # the shell and the packages
+cargo build -p mini-desktop --example drive
+tools/desktop-edit-keys.sh                           # or: tools/desktop-edit-keys.sh path/to/drive
+```
+
+It prints a line starting `SKIP:` and exits 0 when it cannot run: not macOS, macOS has not let the process post events
+(System Settings > Privacy & Security > Accessibility, for the terminal that runs it), or its window is not in front.
+It opens a window, so it is not part of `pnpm test` or `cargo test`.
+
 ## Smoke test (Linux)
 
 ```

@@ -12,7 +12,7 @@
        verifies SHA256SUMS with Minisign when a release key is configured, and checks the zip hash before extraction
     2. installs to %LOCALAPPDATA%\Programs\Mini (replacing an older copy of itself in one step)
     3. adds a Start menu shortcut, puts the folder on YOUR PATH (not the machine's), and registers an uninstall entry
-       under HKCU so Settings > Apps > Mini works
+       under HKCU so Settings > Apps > Mini works, and mini:// links so one clicked in another program opens in Mini
     4. checks for the WebView2 Runtime and, when missing, verifies Microsoft's signed Evergreen bootstrapper
        before running it. If automatic installation fails, the script prints Microsoft's download page.
   Running it again updates in place. It changes nothing system-wide and turns no Windows protection off.
@@ -44,7 +44,8 @@
   Do not make a Start menu shortcut.
 
 .PARAMETER NoRegister
-  Do not add Mini to Settings > Apps (the HKCU uninstall entry). uninstall.ps1 is still written next to mini.exe.
+  Do not add Mini to Settings > Apps (the HKCU uninstall entry) and do not register mini:// links.
+  uninstall.ps1 is still written next to mini.exe.
 
 .PARAMETER SkipWebView2
   Skip WebView2 Runtime detection and installation.
@@ -74,7 +75,12 @@ if (-not $TestAnyOs -and $env:OS -ne 'Windows_NT') { throw 'install.ps1 is for W
 $DefaultRepo = '@MINI_REPO@'
 $releaseKey = '@MINI_MINISIGN_PUBKEY@'
 
-$UninstallKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Mini'
+# What is registered for this user: the Settings > Apps entry and mini:// links (the keys packaging/windows/mini.nsi
+# writes too). MINI_TEST_REGISTRY_ROOT moves both for tools/test-install.ps1, which must not touch the real ones of
+# the person running the tests.
+$RegistryRoot = if ($env:MINI_TEST_REGISTRY_ROOT) { $env:MINI_TEST_REGISTRY_ROOT } else { 'HKCU:\Software' }
+$UninstallKey = "$RegistryRoot\Microsoft\Windows\CurrentVersion\Uninstall\Mini"
+$UrlKey = "$RegistryRoot\Classes\mini"
 $WebView2Client = '{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}'
 
 function Say {
@@ -156,10 +162,19 @@ function Remove-Mini {
     }
     if (-not $KeepPath) { Remove-UserPathEntry $Dir }
     if (-not $KeepRegistry) {
-        $keyPath = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Mini'
+        $root = if ($env:MINI_TEST_REGISTRY_ROOT) { $env:MINI_TEST_REGISTRY_ROOT } else { 'HKCU:\Software' }
+        $keyPath = "$root\Microsoft\Windows\CurrentVersion\Uninstall\Mini"
         if (Test-Path $keyPath) {
             $loc = (Get-ItemProperty -Path $keyPath -ErrorAction SilentlyContinue).InstallLocation
             if ($loc -and ((Normalize-Dir $loc) -ieq $Dir)) { Remove-Item -Path $keyPath -Recurse -Force }
+        }
+        # mini:// links, when they start the mini.exe in this folder (another install's handler is left alone)
+        $urlKey = "$root\Classes\mini"
+        $commandKey = Join-Path $urlKey 'shell\open\command'
+        if (Test-Path $commandKey) {
+            $command = (Get-Item -Path $commandKey).GetValue('')
+            $mine = '"' + (Join-Path $Dir 'mini.exe') + '"'
+            if ($command -and $command.StartsWith($mine, [StringComparison]::OrdinalIgnoreCase)) { Remove-Item -Path $urlKey -Recurse -Force }
         }
     }
     if (Test-Path -LiteralPath $Dir) {
@@ -432,6 +447,16 @@ try {
         New-ItemProperty -Path $UninstallKey -Name 'NoModify' -Value 1 -PropertyType DWord -Force | Out-Null
         New-ItemProperty -Path $UninstallKey -Name 'NoRepair' -Value 1 -PropertyType DWord -Force | Out-Null
         New-ItemProperty -Path $UninstallKey -Name 'EstimatedSize' -Value $sizeKb -PropertyType DWord -Force | Out-Null
+
+        # mini:// links: Windows starts this command for one clicked in another program, with the address as the one
+        # argument. A " in an address ends that argument early; mini.exe reads the first argument only.
+        $commandKey = Join-Path $UrlKey 'shell\open\command'
+        New-Item -Path $commandKey -Force | Out-Null
+        New-Item -Path (Join-Path $UrlKey 'DefaultIcon') -Force | Out-Null
+        Set-Item -Path $UrlKey -Value 'URL:Mini link'
+        New-ItemProperty -Path $UrlKey -Name 'URL Protocol' -Value '' -PropertyType String -Force | Out-Null
+        Set-Item -Path (Join-Path $UrlKey 'DefaultIcon') -Value "$exe,0"
+        Set-Item -Path $commandKey -Value "`"$exe`" `"%1`""
     }
 
     # ---- the window's engine

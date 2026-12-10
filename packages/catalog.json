@@ -1,14 +1,14 @@
 [
   {
     "packageId": "dev.mini.agent",
-    "version": "1.10.0",
-    "sha256": "b2edb52eaa2e14046f3e3cc7e0df53d6b7b4b766df31a0ba1d999ecea77c7adc",
-    "size": 1055664,
+    "version": "1.14.0",
+    "sha256": "2f89c369a51fe9b8854d66ff33705df586ce6d68ab3371d83c800bfc6cb933ad",
+    "size": 1092146,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.agent",
       "name": "Agent",
-      "version": "1.10.0",
+      "version": "1.14.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -3684,6 +3684,115 @@
       ],
       "settings": [
         {
+          "key": "lookBackdrop",
+          "type": "enum",
+          "title": "Look: Backdrop",
+          "description": "What sits behind the chat: plain, or the dithered forest artwork.",
+          "options": [
+            "plain",
+            "forest"
+          ],
+          "default": "plain"
+        },
+        {
+          "key": "lookAccent",
+          "type": "enum",
+          "title": "Look: Accent",
+          "description": "The colour that marks the agent. Shell follows Mini's accent.",
+          "options": [
+            "agent",
+            "shell",
+            "blue",
+            "green",
+            "violet",
+            "rose"
+          ],
+          "default": "agent"
+        },
+        {
+          "key": "lookWidth",
+          "type": "enum",
+          "title": "Look: Conversation width",
+          "description": "How wide the conversation and the message box may grow.",
+          "options": [
+            "narrow",
+            "regular",
+            "wide",
+            "full"
+          ],
+          "default": "regular"
+        },
+        {
+          "key": "lookDensity",
+          "type": "enum",
+          "title": "Look: Density",
+          "description": "Space between the parts of a conversation.",
+          "options": [
+            "compact",
+            "regular",
+            "roomy"
+          ],
+          "default": "regular"
+        },
+        {
+          "key": "lookMessages",
+          "type": "enum",
+          "title": "Look: Your messages",
+          "description": "Your messages as bubbles on the right, or flat on the left.",
+          "options": [
+            "bubble",
+            "flat"
+          ],
+          "default": "bubble"
+        },
+        {
+          "key": "lookSide",
+          "type": "enum",
+          "title": "Look: Chat list side",
+          "description": "Which side the chat list is on. The inspector takes the other.",
+          "options": [
+            "left",
+            "right"
+          ],
+          "default": "left"
+        },
+        {
+          "key": "lookSteps",
+          "type": "enum",
+          "title": "Look: Tool steps",
+          "description": "Whether a turn's tool steps are listed from the start, or folded to a one-line summary until opened. A step waiting on you always shows.",
+          "options": [
+            "open",
+            "folded"
+          ],
+          "default": "open"
+        },
+        {
+          "key": "lookDictation",
+          "type": "enum",
+          "title": "Look: Dictation",
+          "description": "A microphone in the message box that types what you say, where this device has speech recognition. Off by default.",
+          "options": [
+            "off",
+            "on"
+          ],
+          "default": "off"
+        },
+        {
+          "key": "lookListWidth",
+          "type": "number",
+          "title": "Look: Chat list width",
+          "description": "Width of the chat list in pixels, 180 to 420. Also set by dragging its edge.",
+          "default": 232
+        },
+        {
+          "key": "lookInspectorWidth",
+          "type": "number",
+          "title": "Look: Inspector width",
+          "description": "Width of the inspector in pixels, 260 to 560. Also set by dragging its edge.",
+          "default": 320
+        },
+        {
           "key": "commands",
           "type": "string",
           "title": "Command files",
@@ -4000,6 +4109,13 @@
           "title": "Labs: Wake me later",
           "description": "A bot can set its own next run, with a note to itself, to follow up on something that is not ready yet. It runs under the same rules and limits as its schedules. Off by default; also in Settings › Labs.",
           "default": false
+        },
+        {
+          "key": "labsGenUi",
+          "type": "boolean",
+          "title": "Labs: Answers you can press",
+          "description": "The Agent can put a small form, a set of choices or a short table in the chat, and what you press or fill in goes back to it as your answer. It is built only from Mini's own parts, so nothing in it can load or run anything. Off by default; also in Settings › Labs.",
+          "default": false
         }
       ],
       "roles": [
@@ -4012,8 +4128,8 @@
   {
     "packageId": "dev.mini.browser",
     "version": "1.6.0",
-    "sha256": "9de960c38835406d00ba1f224d387d58c35597e3a670e145e2c17a03fe4d6da8",
-    "size": 439920,
+    "sha256": "b99ddc91562a22b4adeacb8f161346dbb71fe24747345438a7c434d5f5e1a478",
+    "size": 453021,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.browser",
@@ -4078,6 +4194,10 @@
                 "type": "string"
               }
             }
+          },
+          "preview": {
+            "kind": "text",
+            "template": "Opens {url} in a new tab"
           },
           "sideEffect": "local",
           "handler": "ui"
@@ -5730,6 +5850,10 @@
               }
             }
           },
+          "preview": {
+            "kind": "text",
+            "template": "Bookmarks {url}"
+          },
           "sideEffect": "local",
           "handler": "worker"
         },
@@ -5841,6 +5965,10 @@
               }
             }
           },
+          "preview": {
+            "kind": "text",
+            "template": "Brings back the snoozed tabs whose time has come"
+          },
           "sideEffect": "local",
           "handler": "worker"
         },
@@ -5860,6 +5988,10 @@
               }
             }
           },
+          "preview": {
+            "kind": "text",
+            "template": "Opens a new tab on the start page"
+          },
           "sideEffect": "local",
           "handler": "ui"
         },
@@ -5878,6 +6010,10 @@
                 "type": "boolean"
               }
             }
+          },
+          "preview": {
+            "kind": "text",
+            "template": "Shows this page in Reader, or goes back to the page"
           },
           "sideEffect": "local",
           "handler": "ui"
@@ -6321,8 +6457,8 @@
   {
     "packageId": "dev.mini.builder",
     "version": "1.1.0",
-    "sha256": "6b05bad8e410d9cb386cfe675a27cb9850b29b3b4cadbe40c787d0c8f63878b4",
-    "size": 271359,
+    "sha256": "00905439c2b2cc563ee20f02063b60f087991ad48e6be21cf46ea6b0eb258323",
+    "size": 300243,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.builder",
@@ -6393,6 +6529,117 @@
             ]
           },
           "sideEffect": "none",
+          "handler": "worker"
+        },
+        {
+          "id": "builder.draft.create.v1",
+          "title": "Start an app draft",
+          "description": "Use this when the person asks for a new small app, tool, tracker, widget or bot to be made for them. It starts a draft in Builder from one sentence that describes the app, or from a name and a list of interface blocks, and says which words it made something from and which it could not make. It only writes a draft: nothing is installed, shared or published, and it works while Builder is closed. Tell the person to open Builder to look at the draft; installing it is their own press of Install and the install review. Do not use it to change an app or a draft that already exists.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "sentence": {
+                "type": "string",
+                "maxLength": 600,
+                "description": "What the app should do, in the person's own words. Builder picks the blueprint, the name and the surfaces from it."
+              },
+              "name": {
+                "type": "string",
+                "maxLength": 40,
+                "description": "The app's name. Needed when there is no sentence; with a sentence it replaces the name Builder would pick."
+              },
+              "blocks": {
+                "type": "array",
+                "maxItems": 12,
+                "description": "The page, top to bottom, when you want to lay it out yourself. Left out, the page is the blueprint's own.",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "type": "string",
+                      "enum": [
+                        "Hero",
+                        "Card",
+                        "Metric",
+                        "Button",
+                        "Form",
+                        "List",
+                        "Chart"
+                      ]
+                    },
+                    "text": {
+                      "type": "string",
+                      "maxLength": 200,
+                      "description": "The words the block shows. A List takes one item per line."
+                    }
+                  },
+                  "required": [
+                    "kind"
+                  ]
+                }
+              }
+            }
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "draftId": {
+                "type": "string",
+                "description": "The draft's id in Builder. It is not an installed app."
+              },
+              "name": {
+                "type": "string"
+              },
+              "understood": {
+                "type": "array",
+                "description": "The words Builder made something from, and what each made.",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "words": {
+                      "type": "string"
+                    },
+                    "made": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    }
+                  },
+                  "required": [
+                    "words",
+                    "made"
+                  ]
+                }
+              },
+              "notMade": {
+                "type": "array",
+                "description": "The words that asked for something Builder cannot make, each with the reason.",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "words": {
+                      "type": "string"
+                    },
+                    "reason": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "words",
+                    "reason"
+                  ]
+                }
+              }
+            },
+            "required": [
+              "draftId",
+              "name",
+              "understood",
+              "notMade"
+            ]
+          },
+          "sideEffect": "local",
           "handler": "worker"
         }
       ],
@@ -6494,6 +6741,13 @@
           "title": "Labs: From sentence to app",
           "description": "Start an app from one sentence: it forms beside the sentence, each phrase lights the part of the app it made (and says plainly what Builder could not make), and publishing is one review sheet of what it can touch and who gets it. Nothing is written or sent until you press Submit. Off by default; also in Settings › Labs.",
           "default": false
+        },
+        {
+          "key": "labsRapid",
+          "type": "boolean",
+          "title": "Labs: Rapid",
+          "description": "Start an app from one sentence and get several takes on it at once, side by side, each running in the preview. Builder makes them itself from its blueprints and page layouts, without a model, so they appear at once. Pick one to make it your draft, or ask for more like it. Nothing is written until you pick one. Off by default.",
+          "default": false
         }
       ],
       "roles": [
@@ -6505,14 +6759,14 @@
   },
   {
     "packageId": "dev.mini.canvas",
-    "version": "0.2.0",
-    "sha256": "fd76f17d091d1ef07048001f1adf5079628c2970aa7c2edb888ce71b6af2d26f",
-    "size": 202051,
+    "version": "0.3.0",
+    "sha256": "9ea17e3b8d171b33339a2a0af16b660ff9e47ad7e96543dd5c525b5bb315d967",
+    "size": 281043,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.canvas",
       "name": "Canvas",
-      "version": "0.2.0",
+      "version": "0.3.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -6533,7 +6787,8 @@
             "full-page",
             "pane"
           ],
-          "default": "full-page"
+          "default": "full-page",
+          "outsideLinks": true
         }
       ],
       "capabilities": [
@@ -6552,6 +6807,10 @@
         {
           "id": "actions.invoke",
           "reason": "Labs, off unless you turn them on: Tag a bot on the board (list your bots and ask the one you tag in a comment to answer in its thread), Review round (ask Mini's agent, in read and plan mode, to draw a frame's next version from its comments), and Comments to the Agent (read how the Agent's run for a comment you sent is going, and its answer)"
+        },
+        {
+          "id": "model",
+          "reason": "Labs, off unless you turn it on: Describe a diagram (your description, or the labels of the shapes you selected, goes to the model you chose in Settings › Models, which writes the diagram)"
         },
         {
           "id": "shell.views",
@@ -6678,6 +6937,13 @@
           "title": "Labs: Doorway",
           "description": "Teammates joining and leaving the board move like people: they step into the people here a beat apart with a ring in their colour, their pointer flies out of their chip onto the board and back into it when they go, pointers glide between updates, a dropped connection that comes back is a return, and what changed while you were away is told when you look again. Off by default; also in Settings › Labs.",
           "default": false
+        },
+        {
+          "key": "labsDiagram",
+          "type": "boolean",
+          "title": "Labs: Describe a diagram",
+          "description": "Describe a flowchart or mind map and the model you chose in Settings › Models drafts it; you preview it, then insert it as ordinary shapes. Select a diagram to refine it in place, or one shape to suggest ideas under it. Your description and the selected shapes' labels are sent to that model. Off by default.",
+          "default": false
         }
       ],
       "roles": [
@@ -6690,8 +6956,8 @@
   {
     "packageId": "dev.mini.capital",
     "version": "0.1.0",
-    "sha256": "f6109ec7d2e4ce250c89d4132d7d108fe11a8c0c7e7ee5f827bdcce3b57d3120",
-    "size": 125951,
+    "sha256": "80ed2299e214f68ee0fa02088d1ae95e6d4dafee4e05a9d2a8ee15339be75c7e",
+    "size": 126864,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.capital",
@@ -7414,8 +7680,8 @@
   {
     "packageId": "dev.mini.checkin",
     "version": "0.1.0",
-    "sha256": "1fb4446d99c2eb4dc619331bb358c4c4c724c9542ef5a11227f149025651ea8e",
-    "size": 138964,
+    "sha256": "62a84f75fa7be5bdb1d39e1895f3ba6915c0b5a42f7792a46163a51d202233b1",
+    "size": 139931,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.checkin",
@@ -7790,8 +8056,8 @@
   {
     "packageId": "dev.mini.creative",
     "version": "0.1.0",
-    "sha256": "39be83d7c9ac8a19f61538ec1264c6e073d86f17ad2103013625e49876b2c4a9",
-    "size": 140664,
+    "sha256": "fb0e633018e9e79c5d5c54089c87bc1f7aaa4858e10809b7ba154b2ea4048630",
+    "size": 141575,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.creative",
@@ -7844,8 +8110,8 @@
   {
     "packageId": "dev.mini.dashboard",
     "version": "1.3.0",
-    "sha256": "d70ac2247805d488a37fd98e6ed8e54c381716d0a354ca634d4f083d5e26ae67",
-    "size": 221684,
+    "sha256": "6a1106d4d42145ecfa713bb21d9aa180d6a68215cf0e6267138ae53618a1b2f0",
+    "size": 222722,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.dashboard",
@@ -8226,8 +8492,8 @@
   {
     "packageId": "dev.mini.editor",
     "version": "1.1.0",
-    "sha256": "b6cdd2f93292816a0be7823abfb438c11a05537e2905d0e271e8ed15d9196c37",
-    "size": 418530,
+    "sha256": "1a14e32fdff5b74ebcf047d803ca7f670b1cc17edfea0f2abb16a118fa110151",
+    "size": 422999,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.editor",
@@ -8404,6 +8670,10 @@
               "createDirs": {
                 "type": "boolean",
                 "description": "Create missing parent folders"
+              },
+              "kinFrom": {
+                "type": "string",
+                "description": "Kin: from an agent run, Mini fills in the chat the run belongs to, kept as a made link on a file this call creates; leave it out. Ids only"
               }
             },
             "required": [
@@ -8658,8 +8928,8 @@
   {
     "packageId": "dev.mini.engine.chromium",
     "version": "0.2.0",
-    "sha256": "b31f0d9c1fc1e500cae4dd3681ea80430d47cb8ede02739b0f6ef1492bc06f5e",
-    "size": 113408,
+    "sha256": "c3b2d5ee65ead7e9046259810d252d11687b6c282e61f19590428d890ad5d89c",
+    "size": 114322,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.engine.chromium",
@@ -8751,8 +9021,8 @@
   {
     "packageId": "dev.mini.files",
     "version": "1.0.0",
-    "sha256": "27a230ee3c572fa8b50bb4c63f6958bbdf5d1947ca4ec7d7d5afe5d087638b2d",
-    "size": 147055,
+    "sha256": "0320d9e718f785b34b2c98b647895d8aa5e86bac9c5d67ca4485c9cb3d8c5042",
+    "size": 148422,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.files",
@@ -9320,8 +9590,8 @@
   {
     "packageId": "dev.mini.focus",
     "version": "0.1.0",
-    "sha256": "164a35074e0205457ac6b449dac2786d0345a5fa398a3aa5fe29bd0278a90414",
-    "size": 117026,
+    "sha256": "b26c2cc8631c2f999bd82eb4dd7bcd2174a6a524260087ac04218a0ffa9a44dd",
+    "size": 117932,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.focus",
@@ -9715,8 +9985,8 @@
   {
     "packageId": "dev.mini.island",
     "version": "1.0.0",
-    "sha256": "5fdde29f2f12d4d5bb29e6770443d34f45a7b5164d7acd892da05482a45b0c3f",
-    "size": 132455,
+    "sha256": "171f6f254b9447d1cdc33f5f8a5dd69aa9d42513138f192e4ec78cee2103fd96",
+    "size": 133466,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.island",
@@ -9800,8 +10070,8 @@
   {
     "packageId": "dev.mini.moldable",
     "version": "0.2.0",
-    "sha256": "2f276b5d4839e15356d0c4f274b5b95bbf9439cf27abbc30e35d506274e505e5",
-    "size": 217999,
+    "sha256": "5aef2b660fd2761e19bddfb5bf807c6339d7a7c2659d92dd09107ac28495c697",
+    "size": 219002,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.moldable",
@@ -10265,8 +10535,8 @@
   {
     "packageId": "dev.mini.notes",
     "version": "1.4.0",
-    "sha256": "7ea7c7ec1c5912f7bfc269c61a1609c8a2e3a9764de099d44dc96660489abb35",
-    "size": 218654,
+    "sha256": "9934843c30111df53da6bc2fc997699180ff2e22d55eb1c4d6340272cfe11a85",
+    "size": 221352,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.notes",
@@ -11028,8 +11298,8 @@
   {
     "packageId": "dev.mini.portal",
     "version": "0.3.0",
-    "sha256": "9fffe41b47635ea121ececac1a77871c31f22e22a8386bc33ba6cc47aabe0c42",
-    "size": 531053,
+    "sha256": "343e147ba425c278ad09ee3726932437aa2a97db1eef3b790865d750a9fed2fd",
+    "size": 532955,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.portal",
@@ -11389,8 +11659,8 @@
   {
     "packageId": "dev.mini.reader",
     "version": "1.1.0",
-    "sha256": "1e409109840f0c14220253e75dc9c84a67525a3a94fa411addd765b26de3866d",
-    "size": 710672,
+    "sha256": "6313157ebcea28bb53f696ec7e904e7d7ed43441be039e0548ec2c9afef3f660",
+    "size": 713548,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.reader",
@@ -11954,8 +12224,8 @@
   {
     "packageId": "dev.mini.recipes",
     "version": "1.3.2",
-    "sha256": "c647d272b2f406212dc78a9474d29d3b375bef02b7f1b24c5b3fe5b7b71d8197",
-    "size": 167503,
+    "sha256": "f633031a14f306fdbdfb0facb9aa6454a7db0f7d4cca2f08f84590a9b2fffc61",
+    "size": 168464,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.recipes",
@@ -12729,8 +12999,8 @@
   {
     "packageId": "dev.mini.remote",
     "version": "1.0.0",
-    "sha256": "7ff34087a59aef77143e79eefa2d627e7efedb610ddfe9e57cbac3ffe803d6fa",
-    "size": 177514,
+    "sha256": "27bfac76ddffac748525fedcbe54669b540994a6dcadcd01d829902f08599270",
+    "size": 178434,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.remote",
@@ -13060,8 +13330,8 @@
   {
     "packageId": "dev.mini.schedule",
     "version": "0.1.0",
-    "sha256": "fda37db9036e6c9a9bf7ced40cdb9284a84b2a69309aaa3a63e918ff53f4777c",
-    "size": 151856,
+    "sha256": "312f17560d3f0a0f493b05be667d4506c19b4dcbc4cbf8b55615770b8b829ff6",
+    "size": 153051,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.schedule",
@@ -13210,8 +13480,8 @@
   {
     "packageId": "dev.mini.sysmon",
     "version": "1.1.1",
-    "sha256": "f29167c8d243a473695707b0cc60198ff74e1626c81cadfa80d13d075e9b438a",
-    "size": 177858,
+    "sha256": "5f1f4fca379696796069f97429c20d3e504ac5e0f5be0157d26946fd7dadc157",
+    "size": 178884,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.sysmon",
@@ -13581,8 +13851,8 @@
   {
     "packageId": "dev.mini.teamboard",
     "version": "1.1.1",
-    "sha256": "810c37826c7cafb4c9c8aba49ab2e36470000c9d1be39782ef5f6733403b9341",
-    "size": 250907,
+    "sha256": "09d04de3ac7b100c810fd720216c31e6d86ead6252a00f9f81567cffe3d992fe",
+    "size": 252283,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.teamboard",
@@ -14327,8 +14597,8 @@
   {
     "packageId": "dev.mini.terminal",
     "version": "1.4.0",
-    "sha256": "542654cee9ef17f611850eb0a74609c8b777c04dbb1dc6c82589600c4cea0e6a",
-    "size": 335650,
+    "sha256": "48151a529e311306368dd4ba29d528ccd0d708ce954df8b4436cc1dd26031fa4",
+    "size": 337261,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.terminal",
@@ -15147,8 +15417,8 @@
   {
     "packageId": "dev.mini.vault",
     "version": "1.1.0",
-    "sha256": "b5a700ba068abd110343cc6378c520f8450dda7358faaa8d0553f8bac79cc0e3",
-    "size": 121859,
+    "sha256": "010f634d54be1d68899d12bb6407587ba2703dae68298db75ae414b93b13da08",
+    "size": 122775,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.vault",
@@ -15260,8 +15530,8 @@
   {
     "packageId": "dev.mini.voice",
     "version": "2.1.0",
-    "sha256": "9e70f6cc0653aa21685007f562ca233e4d336d2a179daac6f59a1c2665b8780b",
-    "size": 160002,
+    "sha256": "2dbd9123210d0b056f8c1cb2f1822696e9e80d1b73b6ac0ac31a7472b7e635ca",
+    "size": 161178,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.voice",

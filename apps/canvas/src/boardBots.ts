@@ -8,7 +8,7 @@
 // Everything but the engine's I/O (passed in as `BoardBotsDeps`) is pure.
 import { botAddress } from "@mini/types";
 import { MAX_COMMENT, MAX_NAME, newReply, noteId, type Author, type Note, type ThreadId } from "./feedback";
-import type { Fill, Rect, Shape, ShapeId, ShapeKind, Tree } from "./model";
+import { KIND_NAME, isConnector, type BoxKind, type Fill, type Rect, type Shape, type ShapeId, type Tree } from "./model";
 
 /** The Canvas app's own Labs switch (manifest setting `labsTagBots`, off by default). */
 export const LABS_TAG_BOTS = "labsTagBots";
@@ -174,11 +174,9 @@ export interface MentionContext {
 }
 
 /** One shape in the frame as the bot reads it: where it sits inside the frame, its size, and its text. */
-export interface BoardShape { kind: ShapeKind; x: number; y: number; w: number; h: number; text?: string; fill?: Fill; rot?: number; pinned?: true }
+export interface BoardShape { kind: BoxKind; x: number; y: number; w: number; h: number; text?: string; fill?: Fill; rot?: number; pinned?: true }
 /** The frame a thread is on, as the bot reads it: its shapes top to bottom, and which one the comment is pinned to. */
 export interface BoardView { size: { w: number; h: number }; shapes: BoardShape[]; more?: number; pinned?: string }
-
-const KIND_NAME: Record<ShapeKind, string> = { rect: "Rectangle", ellipse: "Ellipse", text: "Text", frame: "Frame" };
 
 /**
  * The frame's contents for the bot: every shape inside it (nested frames too), with positions measured from the frame's
@@ -194,7 +192,8 @@ export function frameBoard(layout: { doc: ReadonlyMap<ShapeId, Shape>; tree: Pic
   const rows: { id: ShapeId; s: BoardShape }[] = [];
   for (const id of inside) {
     const sh = layout.doc.get(id), b = layout.bounds(id);
-    if (!sh || !b) continue;
+    // A connector is a line between two of these shapes, not a thing at a place: the bot's view leaves it out.
+    if (!sh || !b || isConnector(sh)) continue;
     const text = sh.text?.replace(/\s+/g, " ").trim();
     const rot = Math.round((sh.rot * 180) / Math.PI);
     rows.push({ id, s: {

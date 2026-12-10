@@ -51,6 +51,37 @@ function lightness(g: CanvasRenderingContext2D, color: string): number {
 }
 
 /**
+ * The ground a picture is painted on: the theme's own when it paints solid; plain white or near-black, whichever the
+ * text reads on, when the theme's ground is see-through (Liquid Glass). Uses, and clears, the context's top-left pixel.
+ */
+export function pictureGround(g: CanvasRenderingContext2D, pal: Palette): string {
+  // style-ok: a picture to send or save, not the interface; a see-through theme ground needs a solid one under the shapes.
+  return solid(g, pal.ground) ? pal.ground : lightness(g, pal.ink) > 128 ? "#1c1c1e" : "#ffffff";
+}
+
+/** What `paintBoard` shows: the board from `vp`, `w` by `h` CSS pixels, each `dpr` pixels of the canvas (1 when left out). */
+export interface PictureFrame { vp: Viewport; w: number; h: number; dpr?: number }
+
+/**
+ * A new canvas with the board drawn on it the way the canvas draws itself (render.ts `draw`), shapes only: no cursors,
+ * selections, handles or shapes in mid-drag. `ground` "solid" paints `pictureGround` under the shapes; "none" leaves
+ * the picture see-through where nothing is drawn. Null when this engine has no 2D canvas. Shared by the picture sent to
+ * the Agent and by PNG export (exportImage.ts).
+ */
+export function paintBoard(layout: Layout, pal: Palette, frame: PictureFrame, ground: "solid" | "none" = "solid"): { canvas: HTMLCanvasElement; g: CanvasRenderingContext2D; ground: string } | null {
+  if (typeof document === "undefined") return null;
+  const dpr = frame.dpr ?? 1;
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.max(1, Math.round(frame.w * dpr));
+  canvas.height = Math.max(1, Math.round(frame.h * dpr));
+  const g = canvas.getContext("2d");
+  if (!g) return null;
+  const under = ground === "none" ? "transparent" : pictureGround(g, pal);
+  draw(g, { layout, moved: new Map(), selection: [], peers: [], marquee: null, draft: null, editing: null, handles: false }, frame.vp, { w: frame.w, h: frame.h, dpr }, { ...pal, ground: under });
+  return { canvas, g, ground: under };
+}
+
+/**
  * The picture, as base64 PNG, or null when this engine has no 2D canvas or cannot export one. Shapes are drawn with the
  * theme's colours; a see-through ground is replaced by plain white or near-black, whichever the text reads on.
  */
@@ -59,16 +90,9 @@ export function boardPicture(layout: Layout, pal: Palette, marks: readonly { n: 
     const placed: PictureMark[] = [];
     for (const m of marks) { const rect = layout.bounds(m.shape); if (rect) placed.push({ n: m.n, rect }); }
     const view = pictureView(placed.map((m) => m.rect));
-    if (!view || typeof document === "undefined") return null;
-    const canvas = document.createElement("canvas");
-    canvas.width = view.w;
-    canvas.height = view.h;
-    const g = canvas.getContext("2d");
-    if (!g) return null;
-    // style-ok: a picture for the model, not the interface; a see-through theme ground needs a solid one under the shapes.
-    const ground = solid(g, pal.ground) ? pal.ground : lightness(g, pal.ink) > 128 ? "#1c1c1e" : "#ffffff";
-    const palette: Palette = { ...pal, ground };
-    draw(g, { layout, moved: new Map(), selection: [], peers: [], marquee: null, draft: null, editing: null, handles: false }, view.vp, { w: view.w, h: view.h, dpr: 1 }, palette);
+    const painted = view && paintBoard(layout, pal, view);
+    if (!view || !painted) return null;
+    const { canvas, g, ground } = painted;
     const { vp } = view, z = vp.zoom;
     g.setTransform(1, 0, 0, 1, 0, 0);
     const numbered = placed.length > 1;
