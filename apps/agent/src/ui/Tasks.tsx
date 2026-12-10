@@ -3,7 +3,7 @@
 // toast, and the section titles of the flow (In progress, Queued for a slot, Last 7 days).
 import { Bars, Button, Card, Empty, Icon, LinkButton, Pill, Skeleton, ago } from "@mini/kit";
 import type { ComponentChildren } from "preact";
-import { useEffect } from "preact/hooks";
+import { useEffect, useRef, useState } from "preact/hooks";
 import type { RunSummary } from "../core/types";
 import type { Controller, UiState } from "./controller";
 import { inShell, openRunInPane } from "./common";
@@ -83,6 +83,20 @@ function RemovedRow({ c, id, title }: { c: Controller; id: string; title: string
 
 function RunRow({ c, r, onOpenChat }: { c: Controller; r: RunSummary; onOpenChat: () => void }) {
   const going = live(r);
+  const pending = useRef(false);
+  const [recovery, setRecovery] = useState<"resume" | "discard">();
+  const recover = async (action: "resume" | "discard") => {
+    if (pending.current) return;
+    pending.current = true;
+    setRecovery(action);
+    try {
+      if (action === "resume") await c.resumeInterrupted(r.id);
+      else await c.discardInterrupted(r.id);
+    } finally {
+      pending.current = false;
+      setRecovery(undefined);
+    }
+  };
   const pausing = going && !r.paused && c.state.tasks.pausing.includes(r.id);
   const bot = c.state.convs?.find((x) => x.id === r.conversationId && x.bot);
   const open = async () => {
@@ -109,7 +123,10 @@ function RunRow({ c, r, onOpenChat }: { c: Controller; r: RunSummary; onOpenChat
       </div>
       {r.paused ? <Pill kind="neutral" icon="pause">{r.takenOver ? "Taken over" : "Paused"}</Pill> : pausing ? <Pill kind="neutral" icon="clock">{r.takenOver ? "Taking over…" : "Pausing…"}</Pill> : <StatusPill status={r.status} />}
       <div class="acts" style={{ flexWrap: "wrap" }}>
-        {r.status === "interrupted" && <><Button size="sm" icon="play" kind="primary" onClick={() => void c.resumeInterrupted(r.id)}>Resume</Button><Button size="sm" kind="ghost" onClick={() => void c.discardInterrupted(r.id)}>Discard</Button></>}
+        {r.status === "interrupted" && <>
+          <Button size="sm" icon="play" kind="primary" disabled={!!recovery} onClick={() => void recover("resume")}>{recovery === "resume" ? "Resuming…" : "Resume"}</Button>
+          <Button size="sm" kind="ghost" disabled={!!recovery} onClick={() => void recover("discard")}>{recovery === "discard" ? "Discarding…" : "Discard"}</Button>
+        </>}
         {going && !r.paused && !pausing && <Button size="sm" icon="pause" onClick={() => void c.requestPause(r.id)}>Pause</Button>}
         {going && (r.paused || pausing) && !r.takenOver && <Button size="sm" icon="play" kind="primary" onClick={() => void c.requestResume(r.id)}>{pausing ? "Cancel pause" : "Resume"}</Button>}
         {going && r.takenOver && <Button size="sm" icon="play" kind="primary" onClick={() => void c.handBack(r.id)} title="Give the run back: it carries on from where it paused">Hand back</Button>}

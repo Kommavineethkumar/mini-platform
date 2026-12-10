@@ -237,6 +237,35 @@ describe("1 · Tasks: loaded when it opens, refreshed by events, no timer while 
     expect(await c.store.listRuns()).toHaveLength(25);
   });
 
+  it("accepts only one action while an interrupted Tasks row is resuming", async () => {
+    const { c } = await setup();
+    const old = run("recover-once", { status: "interrupted", title: "Interrupted task", endedAt: undefined });
+    const conv = chat([user("what", "Earlier work"), runItem("answer", old.id)], [], { lastStatus: "interrupted", lastRunId: old.id });
+    old.resume = ExecutionCheckpoint.initial(old, conv, { mode: "ask", research: false, maxSteps: 25 });
+    await seed(c, conv, [old]);
+    let finish!: () => void;
+    const pending = new Promise<void>(resolve => { finish = resolve; });
+    const resume = vi.spyOn(c, "resumeInterrupted").mockReturnValue(pending);
+    const discard = vi.spyOn(c, "discardInterrupted").mockResolvedValue();
+    await act(() => render(<Tasks c={c} onOpenChat={() => {}} />, root));
+    const attention = () => root.querySelector('[aria-labelledby="tasks-needs-attention"]');
+    await vi.waitFor(() => expect(attention()?.textContent ?? "").toContain("Interrupted task"));
+    const button = (label: string) => need([...need(attention(), "needs attention").querySelectorAll("button")].find(x => x.textContent === label), label);
+    await act(() => {
+      button("Resume").click();
+      button("Resume").click();
+      button("Discard").click();
+    });
+    expect(resume).toHaveBeenCalledExactlyOnceWith(old.id);
+    expect(discard).not.toHaveBeenCalled();
+    expect(button("Resuming…").disabled).toBe(true);
+    expect(button("Discard").disabled).toBe(true);
+    await act(async () => { finish(); await pending; });
+    expect(button("Resume").disabled).toBe(false);
+    await act(() => { button("Discard").click(); });
+    expect(discard).toHaveBeenCalledExactlyOnceWith(old.id);
+  });
+
   it("refreshes once per burst of run events and leaves no timer behind; closed, it does nothing", async () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval"] });
     const interval = vi.spyOn(globalThis, "setInterval");
