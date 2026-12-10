@@ -46,13 +46,17 @@ export function AppDetail(props: {
   const rel = worksWith(e, props.all ?? []);
   const manifest = (e as { manifest?: Parameters<typeof insideApp>[0] }).manifest;
   const inside = manifest ? insideApp(manifest) : [];
-  const lab = labTouch.value && Boolean(e.capabilities);
+  // The host's catalogue gives what a listing asks for inside its manifest (an entry of its own `capabilities` is a
+  // Portal's); without reading it there, the map would never be drawn for any app in a running Mini.
+  const declared = (manifest as { capabilities?: unknown } | undefined)?.capabilities;
+  const asked: typeof caps | undefined = e.capabilities ?? (Array.isArray(declared) ? (declared as typeof caps).filter((c) => c && typeof c.id === "string") : undefined);
+  const lab = labTouch.value && Boolean(asked);
   // The installed copy's own asks, from the shell's app list, so an update can say what it no longer asks for.
   const installedApp = e.installed ? appsSignal.value.find((a) => a.id === e.packageId) : undefined;
   const update: ListingUpdate | undefined = lab && e.installed && e.updateAvailable
     ? { added: e.permissionsAdded, installed: installedApp?.manifest?.capabilities?.map((c) => c.id) }
     : undefined;
-  const mapLines = lab ? listingLines(caps, update) : [];
+  const mapLines = lab ? listingLines(asked ?? [], update) : [];
   const diff = lab ? listingSentences(mapLines, { version: e.version, installedVersion: e.installedVersion ?? installedApp?.version, update }) : [];
   // With the map on, the line above it says what an update adds, so "What is new" does not say it again.
   const asksMore = (e.permissionsAdded?.length ?? 0) > 0 && diff.length === 0;

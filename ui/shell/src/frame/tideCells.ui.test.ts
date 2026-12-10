@@ -155,6 +155,14 @@ describe("a request's four cells in its toast, under Tide", () => {
     expect(req("unknown").actions?.map((a) => a.label)).toEqual(["Review"]);
   });
 
+  it("a Cost that is known but does not fit is never drawn as Not stated beside Approve", () => {
+    labTide.value = true;
+    pendingRequests.value = [ask("cost", card({ cost: { text: "Sends every note in this workspace to a paid service", source: "mini" } }))];
+    draw();
+    expect(req("cost").detail).toBeUndefined();
+    expect(req("cost").actions?.map((a) => a.label)).toEqual(["Review"]);
+  });
+
   it("a high-risk card shows its cells but is still only reviewed", () => {
     labTide.value = true;
     pendingRequests.value = [ask("hi", card({ risk: "high" }))];

@@ -56,6 +56,11 @@ describe("recallTitle", () => {
     expect(recallTitle(v("dev.mini.browser", { url: "https://accounts.example.com/x" }), "Welcome")).toBeUndefined();
     expect(recallTitle(v("dev.mini.browser", { url: "https://atlas.example.com/plan" }), "Atlas plan")).toBe("Atlas plan");
   });
+  it("never keeps what a private tab shows in place of its page, or a title that names accounts", () => {
+    expect(recallTitle(v("dev.mini.browser"), "Private tab", "Browser")).toBeUndefined();
+    expect(recallTitle(v("dev.mini.browser"), "New private window")).toBeUndefined();
+    expect(recallTitle(v("dev.mini.browser"), "My Accounts - Contoso")).toBeUndefined();
+  });
 });
 
 describe("kept titles", () => {
@@ -85,6 +90,11 @@ describe("finding by title and shape", () => {
     const hits = fuzzyRecall(R, "atlas notes", NOW);
     expect(hits[0]?.entry.id).toBe(must(R.entries[1]).id);
     expect(hits[0]?.reason).toContain("“Atlas launch notes”");
+  });
+  it("a title in another script is found by its own words", () => {
+    const r = record([{ l: { mode: 2, items: [pane("f", "dev.mini.files"), pane("n", "dev.mini.notes")] }, at: day(1, 10), titles: { n: "Müller 会議メモ" } }]);
+    expect(fuzzyRecall(r, "müller", NOW)[0]?.reason).toContain("Müller");
+    expect(fuzzyRecall(r, "会議メモ", NOW)[0]?.reason).toContain("会議メモ");
   });
   it("a kept file's extension gives its shape", () => {
     const table = must(must(R.entries[1]).panes[0]);
@@ -156,5 +166,17 @@ describe("Keep titles too (the store)", () => {
     labRecall.value = false;
     setKeepRecallTitles(false);
     expect(storedTitles().flat()).toEqual([null, null, null, null]);
+  });
+
+  it("a store too full to take the bare record keeps no title: the stored copy goes", () => {
+    setKeepRecallTitles(true);
+    stand({ mode: 2, items: [pane("b", "dev.mini.browser"), pane("n", "dev.mini.notes")] });
+    expect(storedTitles()).toEqual([["Atlas plan", "Atlas launch notes"]]);
+    const full = vi.spyOn(localStorage, "setItem").mockImplementation(() => { throw new DOMException("full", "QuotaExceededError"); });
+    setKeepRecallTitles(false);
+    full.mockRestore();
+    expect(localStorage.getItem(RECALL_KEY)).toBeNull();
+    // This window still has the layouts, without their titles.
+    expect(must(recallRecord().entries[0]).panes.map((p) => p.title)).toEqual([undefined, undefined]);
   });
 });

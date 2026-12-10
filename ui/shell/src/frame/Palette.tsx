@@ -223,8 +223,20 @@ export function readBarSelection(focusedId: string | null | undefined): BarSelec
 /** Run `a` as the person. `undoId`: this run is the bar's undo of that change, which is then used up. Answers how it ended
  *  (the host's status), or undefined when the call failed. */
 async function runAction(a: ActionInfo, input: Record<string, unknown>, opts: { undoId?: string } = {}): Promise<string | undefined> {
+  const ws = activeWorkspaceId.peek(); // where it was asked: a slow action may answer after the person has changed workspace
+  if (opts.undoId) {
+    // Checked again on the press itself: the row or confirm step may have been up since before the 10 minutes ran out,
+    // the workspace changed, the lab went off or a newer change took the undo's place. A second press while the first
+    // is still on its way does nothing, so one undo never runs twice.
+    if (undoRunning === opts.undoId) return undefined;
+    const u = barUndo.peek();
+    if (!labBar.peek() || !u || u.id !== opts.undoId || !undoAction(u, [a], ws, Date.now())) {
+      toast("That can no longer be undone from here.", { icon: "warn" });
+      return undefined;
+    }
+    undoRunning = opts.undoId;
+  }
   try {
-    const ws = activeWorkspaceId.peek(); // where it was asked: a slow action may answer after the person has changed workspace
     const r = await api.invoke({ action: a.id, input });
     // An undo the person pressed is used up once it ran or waits for approval: it is never offered twice.
     if (opts.undoId && (r.status === "ok" || r.status === "pending")) forgetBarUndo(opts.undoId);
@@ -250,7 +262,10 @@ async function runAction(a: ActionInfo, input: Record<string, unknown>, opts: { 
     }
     return r.status;
   } catch (e) { failToast(e); return undefined; }
+  finally { if (opts.undoId && undoRunning === opts.undoId) undoRunning = null; }
 }
+/** The undo whose run has been sent and not yet answered (labs.bar), so a quick second press is not a second run. */
+let undoRunning: string | null = null;
 
 /** The toast's Undo: an undo that changes only Mini runs on this press; one that deletes opens the bar on its confirm step. */
 async function undoFromToast(u: BarUndo) {

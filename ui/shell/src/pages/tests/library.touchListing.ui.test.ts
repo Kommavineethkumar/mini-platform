@@ -38,6 +38,14 @@ const q = <T extends Element = HTMLElement>(s: string) => document.body.querySel
 const tile = (id: string) => q(`.cmap-tile[data-cap="${id}"]`);
 
 describe("a listing's map", () => {
+  it("draws the map for an entry as the host sends it: what it asks for inside its manifest", async () => {
+    labTouch.value = true;
+    await open({ ...entry(), capabilities: undefined, manifest: { capabilities: [{ id: "storage.kv" }, { id: "host.pty", reason: "Run your build" }] } } as unknown as RichEntry);
+    expect(must(q("[data-testid=capability-map]"), "the capability map").getAttribute("data-mode")).toBe("review");
+    expect(tile("host.pty")?.getAttribute("data-state")).toBe("lit");
+    expect(tile("net.fetch")?.getAttribute("data-state")).toBe("dim");
+  });
+
   it("shows the plain list with the lab off", async () => {
     await open(entry());
     expect(q("[data-testid=listing-touch]")).toBeNull();

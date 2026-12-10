@@ -56,7 +56,7 @@ export function wordFit(q: string, w: string): number {
   return 0;
 }
 
-const wordsOf = (s: string) => s.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
+const wordsOf = (s: string) => s.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean);
 
 // ------------------------------------------------------------------ kinds of thing ("the PDF", "a web page")
 
@@ -463,7 +463,7 @@ const and = (xs: readonly string[]) => (xs.length <= 1 ? xs.join("") : `${xs.sli
 const bare = (phrase: string) => phrase.replace(/^an? /, "");
 
 /** The words of a typed clue: lower case, split on anything that is not a letter, digit or colon. */
-export const clueWords = (query: string) => query.toLowerCase().split(/[^a-z0-9:]+/).filter(Boolean);
+export const clueWords = (query: string) => query.toLowerCase().split(/[^\p{L}\p{N}:]+/u).filter(Boolean);
 
 /**
  * The recorded layouts a half-remembered clue points to, best first, one per distinct layout (its best-fitting time, the

@@ -229,6 +229,29 @@ describe("one undo in the bar", () => {
     expect(sections()).not.toContain("Undo");
   });
 
+  it("a confirm step left open past the ten minutes runs nothing on its press", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    await runFromBar("Make a tidy copy");
+    await mount();
+    await undoKey();
+    await flush();
+    const run = must(button("Run Delete a note"), "Run");
+    vi.setSystemTime(Date.now() + UNDO_TTL_MS + 1);
+    act(() => run.click());
+    await flush();
+    expect(ran()).toEqual(["notes.tidy.v1"]);
+    expect(toasts.value.some((x) => x.text === "That can no longer be undone from here.")).toBe(true);
+  });
+
+  it("two quick presses of the toast's Undo run it once", async () => {
+    await runFromBar("Archive old notes");
+    const t = must(toasts.value.find((x) => x.text === "Archived 4 notes."), "toast");
+    await act(async () => { t.onAction?.(); t.onAction?.(); });
+    await flush();
+    expect(ran()).toEqual(["notes.archive.v1", "notes.unarchive.v1"]);
+    expect(barUndo.value).toBeNull();
+  });
+
   it("Forget keeps the change and drops the undo", async () => {
     await runFromBar("Archive old notes");
     await mount();
