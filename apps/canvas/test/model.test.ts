@@ -41,6 +41,19 @@ describe("applyOp", () => {
     expect(applyOp(d3, { op: "update", id: "a:1", patch: { x: 1 } })).toBe(d3); // a late edit does not bring it back
   });
 
+  it("a connector keeps a field this build does not know, through an edit and its undo, and still refuses a box's", () => {
+    const wire: Connector = { kind: "connector", parent: { id: "root", pos: "V" }, from: { x: 0, y: 0 }, to: { x: 5, y: 5 }, route: "straight", fromHead: "none", toHead: "arrow", stroke: "accent" };
+    const later = { ...wire, weight: 3 } as Connector;
+    expect(validShape("a:1", later)).toBeNull();
+    const edited = transact(new Map([["a:1", later]]), [{ op: "update", id: "a:1", patch: { route: "elbow" } }]);
+    expect(edited.doc.get("a:1")).toEqual({ ...later, route: "elbow" });
+    expect(applyOp(edited.doc, must(edited.inverse[0])).get("a:1")).toEqual(later);
+    for (const k of ["x", "y", "w", "h", "rot", "fill", "mind", "skip"]) expect(validShape("a:1", { ...wire, [k]: 1 })).toBe(`a connector has no ${k}`);
+    expect(validShape("a:1", { ...wire, line: "dotted" })).toBe("unknown line style");
+    // A box has always kept what it does not know.
+    expect(validShape("a:2", { ...shape(), weight: 3 })).toBeNull();
+  });
+
   it("an update whose value is undefined removes that key, and its inverse puts the key back or leaves it absent", () => {
     const wire: Connector = { kind: "connector", parent: { id: "root", pos: "V" }, from: { x: 0, y: 0 }, to: { x: 5, y: 5 }, route: "straight", fromHead: "none", toHead: "arrow", stroke: "accent" };
     const dashed: Connector = { ...wire, line: "dashed" };

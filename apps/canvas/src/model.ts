@@ -115,9 +115,16 @@ function validEnd(e: unknown): boolean {
   return own(v) === "x,y" && finite(v.x) && finite(v.y);
 }
 
-/** A connector is checked field by field and may carry nothing else: a box field left on one would be read as geometry by an older build. */
+/** What only a box stores. On a connector these are refused: left there, one would be read as geometry or a fill. */
+const BOX_ONLY: ReadonlySet<string> = new Set(["x", "y", "w", "h", "rot", "fill", "mind", "skip"]);
+
+/**
+ * A connector is checked field by field. A box's field on one is refused; a key this build does not know is let
+ * through and kept, as it is on a box, so that a field a later build adds does not make this one refuse the whole
+ * connector (DECISIONS D65). An unknown value of a field it does know is still refused.
+ */
 function validConnector(id: string, c: Record<string, unknown>): string | null {
-  for (const k of Object.keys(c)) if (!CONNECTOR_KEYS.has(k)) return `a connector has no ${k}`;
+  for (const k of Object.keys(c)) if (BOX_ONLY.has(k)) return `a connector has no ${k}`;
   if (!validEnd(c.from) || !validEnd(c.to)) return "an end is {shape, side} or {x, y}";
   const from = c.from as End, to = c.to as End;
   if (attached(from) && (from.shape === id || (attached(to) && to.shape === from.shape))) return "a connector joins two different shapes";

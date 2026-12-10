@@ -136,7 +136,6 @@ describe("a graph onto the board", () => {
     for (const id of p.lines) expect(validShape(id, lineAt(doc, id))).toBeNull();
     expect(validShape(p.lines[0], { ...lineAt(doc, p.lines[0]), line: "dotted" })).toBe("unknown line style");
     expect(validShape(p.lines[0], { ...lineAt(doc, p.lines[0]), line: "solid" })).toBe("unknown line style");
-    expect(validShape(p.lines[0], { ...lineAt(doc, p.lines[0]), dash: "dashed" })).toBe("a connector has no dash");
     // And back: the graph read off the board says the same styles.
     expect(boardToGraph(doc, buildTree(doc), doc.keys()).graph.edges.map((e) => e.line)).toEqual(["dashed", "thick", undefined, undefined]);
   });
