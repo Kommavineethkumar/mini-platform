@@ -1130,9 +1130,15 @@ export function App() {
     if (next === null || !edit) { announce("The note changed since. Look at the list again."); return; }
     batonWrite(next, [edit], said);
   };
+  const currentBatonBatch = () => {
+    if (!batonHere()) return false;
+    if (heldRef.current === held && draftRef.current === draft) return true;
+    announce("The note or waiting edits changed. Review the list again.");
+    return false;
+  };
   const batonTakeAll = () => {
-    if (!batonHere()) return;
-    const { text, taken } = takeAllClean(heldRef.current, draftRef.current);
+    if (!currentBatonBatch()) return;
+    const { text, taken } = takeAllClean(held, draft);
     if (!taken.length) return;
     batonWrite(text, heldRef.current.filter((h) => taken.includes(h.id)), `Took ${taken.length} of the Agent's edits.`);
   };
@@ -1732,7 +1738,9 @@ export function App() {
                   <BatonReview items={batonItems} canUndo={!!batonUndo && batonUndo.after === draft}
                     onTake={(item) => batonTake(item, "Took the Agent's edit.")} onUseTheirs={(item) => batonTake(item, "Used the Agent's lines there.")}
                     onDrop={(id) => batonDrop([id], "Dropped the Agent's edit. It is still in History.")}
-                    onTakeAll={batonTakeAll} onDropAll={() => batonDrop(heldRef.current.map((h) => h.id), "Dropped the Agent's edits. They are still in History.")}
+                    onTakeAll={batonTakeAll} onDropAll={() => {
+                      if (currentBatonBatch()) batonDrop(batonItems.map((item) => item.id), "Dropped the Agent's edits. They are still in History.");
+                    }}
                     onUndo={batonUndoTake} onClose={() => setBatonReview(false)} />
                 )}
                 {conflict && sel.kind === "note" && conflict.id === sel.id && <ConflictBanner conflict={conflict} onChoose={(c) => void settle(c)} error={conflictErr} />}
