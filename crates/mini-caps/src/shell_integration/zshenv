@@ -1,0 +1,20 @@
+# Mini shell integration, first step for zsh.
+# Mini started zsh with ZDOTDIR pointing at this folder, so zsh reads this file instead of your own .zshenv.
+
+# Put ZDOTDIR back first: your startup files, and any shell started from this one, see what they always saw.
+if [[ -n ${MINI_ORIG_ZDOTDIR+x} ]]; then
+  export ZDOTDIR=$MINI_ORIG_ZDOTDIR
+  unset MINI_ORIG_ZDOTDIR
+else
+  unset ZDOTDIR
+fi
+
+# Your own .zshenv, as zsh would have read it. zsh reads the rest (.zprofile, .zshrc, .zlogin) itself after this.
+if [[ -r ${ZDOTDIR:-$HOME}/.zshenv ]]; then
+  source "${ZDOTDIR:-$HOME}/.zshenv"
+fi
+
+# Mini's hooks, only for a shell a person types into.
+if [[ -o interactive && -r ${MINI_SHELL_INTEGRATION_DIR-}/mini.zsh ]]; then
+  source "$MINI_SHELL_INTEGRATION_DIR/mini.zsh"
+fi
