@@ -55,8 +55,9 @@ export function stepFrom<T extends StepItem>(steps: readonly T[], shownId: strin
   const at = Math.max(0, steps.findIndex((s) => s.id === shownId));
   const to = at + dir;
   if (to < 0) return { kind: "edge", edge: "first" };
-  if (to >= steps.length) return { kind: "edge", edge: "last" };
-  return { kind: "to", item: steps[to]!, index: to };
+  const item = steps[to];
+  if (to >= steps.length || !item) return { kind: "edge", edge: "last" };
+  return { kind: "to", item, index: to };
 }
 
 /** The strip's own line: "Notes · 1 of 2". */

@@ -71,6 +71,12 @@ const key = (el: HTMLElement, k: string) => act(() => { el.dispatchEvent(new Key
 /** Let the fan's own awaits (the full list, the run) settle. */
 const settle = async () => { for (let i = 0; i < 6; i++) await act(async () => { await Promise.resolve(); }); };
 const stops = () => [...document.querySelectorAll<HTMLElement>(".pf-stop")];
+/** Stop `i` of the open fan, or the test fails here. */
+function stop(i: number): HTMLElement {
+  const s = stops()[i];
+  if (!s) throw new Error(`no stop ${i}`);
+  return s;
+}
 const stopNamed = (name: string) => {
   const s = stops().find((b) => b.querySelector(".pf-name")?.textContent === name);
   if (!s) throw new Error(`no stop ${name}`);
@@ -260,15 +266,15 @@ describe("the commands fan", () => {
     expect(stops().map((s) => s.querySelector(".pf-name")?.textContent)).toEqual(["Find notes", "Remember something", "Share the note", "All commands for Notes"]);
     expect(q("fieldset.pf-stops").getAttribute("aria-label")).toBe("Commands for Notes");
     expect(document.activeElement).toBe(stops()[0]);
-    expect(stops()[1]!.textContent).toMatch(/Asks for details first/);
-    expect(stops()[2]!.textContent).toMatch(/Asks once before it runs/);
-    key(stops()[0]!, "ArrowUp");
+    expect(stop(1).textContent).toMatch(/Asks for details first/);
+    expect(stop(2).textContent).toMatch(/Asks once before it runs/);
+    key(stop(0), "ArrowUp");
     expect(document.activeElement).toBe(stops()[1]);
-    key(stops()[1]!, "ArrowLeft");
+    key(stop(1), "ArrowLeft");
     expect(document.activeElement).toBe(stops()[0]);
-    key(stops()[0]!, "ArrowLeft");
+    key(stop(0), "ArrowLeft");
     expect(document.activeElement).toBe(stops()[3]);
-    key(stops()[3]!, "Escape");
+    key(stop(3), "Escape");
     await act(async () => { await new Promise((r) => requestAnimationFrame(() => r(null))); });
     expect(fanOpen.value).toBe(false);
     expect(document.activeElement).toBe(button());
@@ -297,7 +303,9 @@ describe("the commands fan", () => {
     const run = q<HTMLButtonElement>("button", step);
     expect(document.activeElement).toBe(run);
     expect(run.textContent).toBe("Run Share the note");
-    click([...step.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent === "Back")!);
+    const back = [...step.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent === "Back");
+    if (!back) throw new Error("no Back");
+    click(back);
     expect(document.querySelector(".pf-confirm")).toBeNull();
     expect(stops()).toHaveLength(4);
     click(stopNamed("Share the note"));
@@ -360,13 +368,13 @@ describe("the commands fan", () => {
   it("moves to the left for a left hand, kept on this device, and the arc mirrors", async () => {
     draw();
     await openFan();
-    const firstRight = stops()[0]!.style.getPropertyValue("--pf-dx");
+    const firstRight = stop(0).style.getPropertyValue("--pf-dx");
     click(q(".pf-hand"));
     draw();
     expect(q(".phone-fan").dataset.hand).toBe("left");
     expect(localStorage.getItem(PHONE_HAND_KEY)).toBe("left");
-    expect(stops()[0]!.style.getPropertyValue("--pf-dx")).toBe(firstRight.startsWith("-") ? firstRight.slice(1) : `-${firstRight}`);
-    key(stops()[0]!, "ArrowLeft");
+    expect(stop(0).style.getPropertyValue("--pf-dx")).toBe(firstRight.startsWith("-") ? firstRight.slice(1) : `-${firstRight}`);
+    key(stop(0), "ArrowLeft");
     expect(document.activeElement).toBe(stops()[1]);
   });
 

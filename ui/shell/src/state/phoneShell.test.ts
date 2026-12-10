@@ -68,7 +68,7 @@ describe("the fan", () => {
     // Every stop is up and to the inside of the screen, within the radius.
     for (const p of right) { expect(p.dx).toBeLessThan(0); expect(p.dy).toBeLessThan(0); expect(Math.hypot(p.dx, p.dy)).toBeLessThanOrEqual(FAN_RADIUS + 1); }
     // Each stop rises at least a 44 px pill above the one before it.
-    for (let i = 1; i < right.length; i++) expect(right[i - 1]!.dy - right[i]!.dy).toBeGreaterThanOrEqual(44);
+    for (const [i, p] of right.slice(1).entries()) { expect((right[i]?.dy ?? 0) - p.dy).toBeGreaterThanOrEqual(44); }
     expect(left.map((p) => p.dx)).toEqual(right.map((p) => -p.dx));
     expect(left.map((p) => p.dy)).toEqual(right.map((p) => p.dy));
     expect(optionsPoint("left").dx).toBe(-optionsPoint("right").dx);

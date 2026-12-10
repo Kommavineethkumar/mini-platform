@@ -85,7 +85,7 @@ describe("which of the pane's commands lead", () => {
     const own = ownCommands(pool, "notes");
     expect(own).toHaveLength(BAR_OWN_CAP);
     expect(own.every((i) => (i.data as ActionInfo).appId === "notes")).toBe(true);
-    expect(own[0]!.id).toBe("action:notes.a0");
+    expect(own[0]?.id).toBe("action:notes.a0");
   });
   it("paneActions: pins first, then most used, then the catalog's order, never another app's", () => {
     const usage = new Map([["action:notes.a5", 4], ["action:notes.a2", 9], ["action:board.add", 50]]);
@@ -121,9 +121,9 @@ describe("runAction: the host decides, and the toast says what it decided", () =
     answer.next = { status: "pending", request: "req-1" };
     const a = act("share", "notes", { title: "Share", sideEffect: "external" });
     expect(await runAction(a, {})).toBe("pending");
-    const t = lastToast()!;
-    expect(t.text).toBe("Share is waiting for approval.");
-    t.onAction?.();
+    const t = lastToast();
+    expect(t?.text).toBe("Share is waiting for approval.");
+    t?.onAction?.();
     expect(reviewRequestId.value).toBe("req-1");
   });
   it("a refusal says what the host said, or that it was denied", async () => {

@@ -195,11 +195,11 @@ function PaneFan() {
     <div class="phone-fan" data-hand={hand} data-open={open ? "" : undefined}>
       {open && <div class="pf-scrim" aria-hidden="true" onClick={() => close()} />}
       {open && (
-        <div ref={box} id="phone-fan" class="pf-box" onKeyDown={onKey}>
+        <div ref={box} id="phone-fan" class="pf-box">
           {view.kind === "stops" && (
-            <fieldset class="pf-stops" aria-label={label}>
+            <fieldset class="pf-stops" aria-label={label} onKeyDown={onKey}>
               {stops.map((s, i) => {
-                const p = points[i]!;
+                const p = points[i] ?? { dx: 0, dy: 0 };
                 const name = s.kind === "bar" ? `All commands${appName && appId ? ` for ${appName}` : ""}` : s.command.title;
                 const hint = stopHint(s, appName ?? "this pane");
                 return (
@@ -218,7 +218,7 @@ function PaneFan() {
             </fieldset>
           )}
           {view.kind === "form" && (
-            <form class="pf-panel pf-form" aria-label={`Details for ${view.action.title}`} onSubmit={(e) => { e.preventDefault(); carryOut(view.action, view.fields, view.values); }}>
+            <form class="pf-panel pf-form" aria-label={`Details for ${view.action.title}`} onKeyDown={onKey} onSubmit={(e) => { e.preventDefault(); carryOut(view.action, view.fields, view.values); }}>
               <div class="pf-title">{view.action.title}</div>
               {view.fields.map((f) => (
                 <FieldInput key={f.key} f={f} idPrefix="pfan_" value={view.values[f.key] ?? ""} error={view.errors[f.key]}
@@ -233,7 +233,7 @@ function PaneFan() {
             </form>
           )}
           {view.kind === "confirm" && (
-            <fieldset class="pf-panel pf-confirm" aria-label={`Confirm ${view.action.title}`} aria-describedby="pf-confirm-why">
+            <fieldset class="pf-panel pf-confirm" aria-label={`Confirm ${view.action.title}`} aria-describedby="pf-confirm-why" onKeyDown={onKey}>
               <div id="pf-confirm-why" class="pf-why"><Icon name={view.action.sideEffect === "destructive" ? "danger" : "warn"} size={14} />{confirmWhy(view.action)} Run it?</div>
               <div class="pf-acts">
                 <Button kind={view.action.sideEffect === "destructive" ? "danger" : "primary"} size="sm" onClick={() => { const c = view; close(); void runAction(c.action, c.input); }}>Run {view.action.title}</Button>
