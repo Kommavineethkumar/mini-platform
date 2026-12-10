@@ -15,7 +15,7 @@ import type { CanvasRoom } from "./collab";
 import { commands } from "./commands";
 import { COPY_PREFIX } from "./duplicate";
 import {
-  HISTORY_COPY_PREFIX, HISTORY_ENTRY_MAX, HISTORY_LIMITS, HISTORY_ROOM, copyOps, hasRoom, leads, momentBytes, momentId, readTimeline, recordDue, recordEntries, restoreOps, storedMoment, thinStep, twinOf, validMoment,
+  HISTORY_COPY_PREFIX, HISTORY_ENTRY_MAX, HISTORY_LIMITS, HISTORY_ROOM, copyOps, hasRoom, leads, momentBytes, momentId, readTimeline, recordDue, recordEntries, restoreOps, storedMoment, thinStep, twinOf,
   type HistoryLimits, type Moment, type MomentId, type MomentNote,
 } from "./history";
 import { HistoryMode } from "./HistoryMode";

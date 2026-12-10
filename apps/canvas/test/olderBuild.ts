@@ -1,5 +1,5 @@
 // The shape validator of the Canvas build before a connector could carry `line` (commit 3d7ce6090), kept word for
-// word so tests can stand in for a teammate who has not updated: that build refuses a connector with any key it does
+// word (but for two casts the linter asks for) so tests can stand in for a teammate who has not updated: that build refuses a connector with any key it does
 // not know. Do not bring it up to date; it is a record of what an older build does.
 import { validPos } from "../src/fractional";
 import { FILLS, HEADS, MAX_TEXT, MIND_DIRS, ROUTES, SHAPE_KINDS, SIDES, attached, isShapeId, type BoxShape, type End, type Fill, type Head, type MindDir, type Route, type Side, type ShapeKind } from "../src/model";
@@ -40,7 +40,7 @@ export function olderValidShape(id: string, value: unknown): string | null {
   const p = s.parent;
   if (!p || typeof p !== "object" || !(p.id === "root" || isShapeId(p.id)) || !validPos(p.pos)) return "the parent is {id, pos}";
   if ((s.kind as ShapeKind) === "connector") return validConnector(id, s as Record<string, unknown>);
-  if (![s.x, s.y, s.w, s.h, s.rot].every(finite) || s.w! < 0 || s.h! < 0) return "the geometry is not numbers";
+  if (![s.x, s.y, s.w, s.h, s.rot].every(finite) || (s.w as number) < 0 || (s.h as number) < 0) return "the geometry is not numbers";
   if (!FILLS.includes(s.fill as Fill) || !FILLS.includes(s.stroke as Fill)) return "unknown fill";
   if (s.text !== undefined && (typeof s.text !== "string" || s.text.length > MAX_TEXT)) return "the text is too long";
   if (s.mind !== undefined && !validMind(s.mind)) return "the mind map mark is {dir?, folded?}";

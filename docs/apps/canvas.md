@@ -116,15 +116,18 @@ Select a connector to see a handle at each end. Drag a handle to a shape to atta
 
 Double-click a connector to type a label for it. The label is drawn at the middle of the line, and has the same 4000-character limit as other text.
 
-The route, the arrowheads and the colour are set in Inspect (the `Inspect` toolbar button, on with the Labs setting `Labs: Review round`). With one connector selected it has a `Line` section with three groups:
+The route, the arrowheads and the colour are set in Inspect (the `Inspect` toolbar button, on with the Labs setting `Labs: Review round`). With connectors selected it has a `Line` section. `Route`, `Start` and `End` are shown when exactly one connector is selected; `Line style` is shown for one connector or several:
 
 | Group | Choices |
 | --- | --- |
 | `Route` | `Elbow`, `Straight` |
 | `Start` | `None`, `Arrow` |
 | `End` | `None`, `Arrow` |
+| `Line style` | `Plain`, `Dashed`, `Thick` |
 
-The `Colours` section shows `Outline` for a connector: the line's colour. Choosing `None` leaves a connector's colour as it was, because a line with no colour could not be seen or picked again. A connector has no `Fill`, and no position or size fields. Inspect's `Label` field edits the label's text too.
+The `Colours` section shows `Outline` for a connector: the line's colour. Choosing `None` leaves a connector's colour as it was, because a line with no colour could not be seen or picked again. A connector has no `Fill`, and no position or size fields.
+
+`Line style` sets every selected connector at once, as one undo step; boxes in the same selection are left alone. When the selected connectors differ, the group is labelled `Line style, mixed` and no choice is marked until you pick one. A connector is dashed or thick, not both. On a view-only board the group is shown, as `Route` is, but choosing does nothing. Inspect's `Label` field edits the label's text too.
 
 ### What happens when things move, are deleted, copied or undone
 
@@ -455,7 +458,7 @@ Blank lines, `%%` comment lines and a leading `---` front-matter block before th
 
 Use the `Export` button on the toolbar, then `Copy as Mermaid`. The menu has a scope choice: `Selection`, `Frame` or `Whole board`. By default Canvas copies the selection if there is one, otherwise the whole board. `Copy as Mermaid` also appears in the command menu when the board has at least one shape. It works on a view-only board.
 
-On success the message is `Copied N shapes as Mermaid.` If some shapes could not be written it adds the count and the reason, for example `2 shapes were left out: 1 connector with a loose end and 1 text shape.` If the selection holds nothing that can be written, the message is `Nothing in the selection can be written as Mermaid.` On an empty board it is `Nothing to copy: the board has no shapes.` If the browser refuses the clipboard it is `Could not copy the Mermaid text here: the clipboard was refused.`
+On success the message is `Copied N shapes as Mermaid.` If some shapes could not be written it adds the count and the reason, for example `2 shapes were left out: 1 connector with a loose end and 1 text shape.` If mind map nodes that are folded were copied, their branches are written open and the message adds the count, for example `1 folded branch was written open.` If the selection holds nothing that can be written, the message is `Nothing in the selection can be written as Mermaid.` On an empty board it is `Nothing to copy: the board has no shapes.` If the browser refuses the clipboard it is `Could not copy the Mermaid text here: the clipboard was refused.`
 
 A mind map is copied as a flowchart of boxes and connectors. It does not come out as `mindmap` text.
 
@@ -492,7 +495,7 @@ Flowchart text into the board:
 | Direction `TB`, `TD`, `BT`, `LR`, `RL` | Used to lay the diagram out. Positions are chosen by Canvas, not copied from anywhere. `TD` is the same as `TB`. |
 | Connector `-->`, `---`, `==>`, `-.->`, `<-->` and longer versions | Drawn as an elbow connector. Arrowheads at the ends are kept. |
 | Circle (`o`) and cross (`x`) arrowheads | Drawn as ordinary arrows. Counted as `N arrowhead(s) drawn as an arrow`. |
-| Dashed and thick lines (`-.->`, `==>`) | Kept. The connector is drawn dashed, or twice as wide, on the board and in PNG and SVG exports. There is no control on the board for a connector's line style: it comes from Mermaid text or `Describe a diagram`, and it stays through moving, copying, duplicating and undo. |
+| Dashed and thick lines (`-.->`, `==>`) | Kept. The connector is drawn dashed, or twice as wide, on the board and in PNG and SVG exports. The style can be changed afterwards in Inspect (`Line style`), and it stays through moving, copying, duplicating and undo. |
 | Hidden links `~~~` | Left out. Counted as `N hidden edge(s) left out`. |
 | A node linked to itself | Left out. Counted as `N self-loop(s) left out`. |
 | Connector labels `-->|text|` and `-- text -->` | Kept. |
@@ -511,8 +514,9 @@ Mind map text into the board:
 | One node per line, nested by indentation | Becomes a real mind map (see Mind maps below). The first line is the root. |
 | Node shapes `[ ]`, `( )`, `(( ))`, `{{ }}`, `)) ((`, `) (` | Rectangle, pill, ellipse, hexagon, sticky and ellipse, in that order. |
 | A second top-level line | Hung from the root, with the warning `a second root; hung from the first`. |
-| Lines starting with `::` (icons and classes) and `%%` comments | Ignored without a message. |
-| Colours | Every node gets the default colour for its shape. Branch colours are not assigned. |
+| A `:::` line under a node | Sets that node's colour when one of its names is a board colour (`neutral`, `accent`, `ok`, `progress`, `danger`, `private`); the first such name is used. Any other class is ignored without a message. |
+| Lines starting with `::` (icons) and `%%` comments | Ignored without a message. |
+| Colours | A node without a colour class gets the default colour for its shape. Branch colours are not assigned. |
 | Direction | The map grows to the right. |
 
 Board out to Mermaid:
@@ -737,9 +741,9 @@ Select the shapes of a diagram (boxes, connectors, frames) and run `Refine diagr
 
 The model is shown the selection written as a flowchart and writes the whole flowchart back with your change made. Mini then compares the two. Shapes that stay keep their position, size and comments, and only a changed label or look is rewritten. New nodes are placed beside the kept node they are nearest to. Nodes the answer leaves out are deleted together with the connectors on them. The preview line reads `Applying:` followed by a count of what would change, or `The answer changes nothing.`. Press `Apply` to write it as one undoable change.
 
-A mind map is refined as a mind map. This applies when the selection is exactly one whole mind map (every node of it that is in view is selected, a folded branch comes with it, and nothing else is), or one branch of a mind map: a node and nodes below it, and nothing else. For a branch, the topmost selected node is the branch's root and everything below it is refined, folded nodes and nodes you did not select included; selecting a single node refines that node and all below it. A selection that includes the map's root is the whole map. The dialog says which it is before you send: `Sent as a mind map: the whole map is refined and stays a mind map.`, `Sent as a mind map: only this branch is sent and refined, and the rest of the map stays as it is.` or `Sent as a flowchart: new shapes are ordinary boxes, not mind-map nodes.` The model is shown the map, or only the branch with its top node as the root, written as a Mermaid mind map and writes it back whole. For a branch, the branch's root keeps its text, its place among its siblings and its side, whatever the answer calls its root; the rest of the map keeps its text, colours, folds and order, and moves only to make room. A node of the answer is matched to a node of the map by its text, among the children of a node that was matched; nodes left over on both sides are matched in order, as a rename. A matched node keeps its shape, its colour, whether it is folded and its connector. The rest of the old map is deleted and the rest of the new one is made by the mind map's own edits, so the new nodes are real mind map nodes. If a teammate changed the map while the request was out (for a branch: changed that branch; a change elsewhere in the map is kept and the refine goes ahead), nothing is written and the dialog says `This mind map was changed on the board while the request was out, so nothing was replaced. Ask again to refine the mind map as it is now.`
+A mind map is refined as a mind map. This applies when the selection is exactly one whole mind map (every node of it that is in view is selected, a folded branch comes with it, and nothing else is), or lies inside one mind map: one branch (a node and nodes below it) or several branches, and nothing else. For one branch, the topmost selected node is the branch's root and everything below it is refined, folded nodes and nodes you did not select included; selecting a single node refines that node and all below it. A selection that includes the map's root is the whole map. For several branches (two siblings without their parent, or nodes in different parts of the map) everything under their nearest common parent is sent and refined, including branches you did not pick; when that parent is the map's centre, the whole map is. The dialog says which it is before you send, naming that parent for several branches (`Sent as a mind map: you picked several branches, so everything under their nearest common parent "Plan" is sent and refined, including branches you did not pick. The rest of the map stays as it is.`). The other lines are `Sent as a mind map: the whole map is refined and stays a mind map.`, `Sent as a mind map: only this branch is sent and refined, and the rest of the map stays as it is.` or `Sent as a flowchart: new shapes are ordinary boxes, not mind-map nodes.` The model is shown the map, or only the branch with its top node as the root, written as a Mermaid mind map and writes it back whole. For a branch, the branch's root keeps its text, its place among its siblings and its side, whatever the answer calls its root; the rest of the map keeps its text, colours, folds and order, and moves only to make room. A node of the answer is matched to a node of the map by its text, among the children of a node that was matched; nodes left over on both sides are matched in order, as a rename. A matched node keeps its shape, its colour, whether it is folded and its connector. The rest of the old map is deleted and the rest of the new one is made by the mind map's own edits, so the new nodes are real mind map nodes. If a teammate changed the map while the request was out (for a branch: changed that branch; a change elsewhere in the map is kept and the refine goes ahead), nothing is written and the dialog says `This mind map was changed on the board while the request was out, so nothing was replaced. Ask again to refine the mind map as it is now.`
 
-Any other selection that includes mind map nodes (one branch of a map, two maps, a map and a sticky note, a frame) is refined as a flowchart, as described above.
+Any other selection that includes mind map nodes (nodes of two maps, a map and a sticky note, a frame) is refined as a flowchart, as described above.
 
 If a teammate changed or removed one of the selected shapes while you were waiting, nothing is written and you are told. Moving or resizing a shape does not count as such a change.
 
@@ -1083,19 +1087,19 @@ The dialog opens with the cursor in the `Mermaid text` box. `Enter` in that box 
 
 These things are not built on this branch.
 
-- A control on the board for a connector's line style. Dashed and thick lines come only from Mermaid text and `Describe a diagram`.
-- Refining several branches of a mind map at once as a mind map. Two siblings selected without their parent are refined as a flowchart.
+- Frames do not clip what is inside them. A shape that reaches past its frame's edge is drawn in full on the board, in PNG and SVG exports of the board or a selection, and while presenting. Only the single-frame export crops to the frame.
+- Resizing a rotated shape by a handle. The handles sit on the upright box around the shape, not on the shape's own corners, and the drag is read along the board's axes, not the shape's. Turn a rectangle a quarter turn (`Rotation` 90 in Inspect) and drag the handle in the middle of its right side sideways: the side that moves is one of the shape's long sides, so its other dimension changes. At 30° a corner drag also moves the opposite corner. A shape that is not rotated resizes correctly.
+- A mind map written as Mermaid mind map text keeps each node's text, shape and colour. A diamond or cylinder is written as a box, and a node's size, fold and side of the root are not written, because the format has nowhere to put them. This text is only used by `Describe a diagram`, which puts those back from the map on the board for every node it can match.
 - Linux and Windows handling of a `mini://` link clicked outside Mini is written but was not run; only macOS was tried in a built app.
 
 ## Older versions on the same board
 
-Canvas 0.3.0 added the line style of a connector. Canvas 0.2.0 does not know it and treats a dashed or thick connector as a malformed shape:
+Canvas 0.3.0 added the line style of a connector, stored only on a connector that is dashed or thick. Plain connectors are stored exactly as before.
 
-- It does not show the connector. The shapes it joined are shown as usual. The connector is not deleted and reappears in 0.3.0.
-- It cannot read a board history moment in which such a connector was added or changed. That moment and every later moment built on it are missing from its history list. When 0.2.0 thins the history it can delete those later moments once they are 24 hours old, for everyone.
-- Plain connectors are stored exactly as before and behave the same in both versions.
-
-Update everyone who shares a board to 0.3.0 before using dashed or thick lines on it.
+- Canvas 0.2.0 as released has no connectors and no board history. It does not show any connector, styled or plain, and leaves them where they are.
+- Canvas 0.3.0 keeps a connector field it does not know, so a field added by a later version does not hide the connector. It shows the connector without that property, and moving, editing, duplicating or undoing it keeps the field.
+- Board history in 0.3.0 leaves alone a moment it cannot read. That moment, and the moments built on it, are not listed; they are never thinned, rewritten or deleted by this version, however old. They still take up room: they count toward how much the history can hold, so a board with a lot of unread history records fewer new moments until everyone updates. The history panel says `Part of this board's history was recorded by a newer version of Canvas. It is kept, but not shown here. Update Canvas to see it.`
+- A pre-release build of this branch from before these two fixes (it also reported 0.2.0) hid a dashed or thick connector and could delete history moments built on one once they were 24 hours old. It was never released. Do not share a board between such a build and 0.3.0.
 
 ## Where this lives in the code
 
