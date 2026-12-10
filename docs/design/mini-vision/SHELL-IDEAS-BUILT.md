@@ -2926,3 +2926,33 @@ Same switch (`labs.baton`), still off by default; the Agent may do nothing new, 
   palette's commands is not counted as a slow use (no control stays on screen to stand by). The hint's occlusion reason is not
   in `LIFTABLE_REASONS`, so in the rare case it must cover a native page the page is shown as a snapshot rather than lifted.
   Not looked at in a running Mini window.
+
+## Flow UPD-07: Data location and uninstall (`settings.html#flow=UPD-07`; on by default, no Labs entry)
+
+- What was there on main: nothing of the flow in About or Privacy. The host already reports the profile folder in
+  `GET /api/v1/status` (`profile`, which is `$MINI_HOME` when set, else the platform's usual place, per
+  `default_profile_dir` in crates/mini-host/src/lib.rs), and Developer showed it as a bare value. It also reports the log
+  folder (`GET /api/v1/diagnostics/logs` → `dir`) and can open that folder (`POST /api/v1/diagnostics/logs/reveal`). It has no
+  route that opens the profile folder and none that deletes data.
+- Built: Settings › About › Where your data lives. The profile folder as the host reports it, with Copy path and one line on
+  where it came from: the usual place for the platform, or "not the usual place, so it was chosen when Mini started, with
+  MINI_HOME or --profile" (the host does not say whether MINI_HOME is set, so the page never claims it). The log folder, with
+  Copy path and Show in folder through the existing reveal route. "Uninstalling Mini" says the installers' uninstall and moving
+  the app away both keep the folder. "Deleting your data" says there is no Delete data button, gives plain steps to remove the
+  folder by hand for macOS, Windows or Linux (read from the folder's own path where it can, else the shell's platform; over
+  Relay, words that fit macOS and Linux both), and says what is lost. With no path reported, the section says so and shows no
+  path. Privacy and data has a "Where your data lives" line at the top, in every protection state, whose Show in About opens
+  the section and lights it; Settings now lights a row named by a route change too, not only by a search pick. Search finds
+  "where your data lives", "data folder", "profile folder", "MINI_HOME", "log folder", "uninstall" and "delete data".
+- On by default: it uses only what the host already reports, needs nothing new from the Rust host, sends nothing off the
+  device (Copy path writes to the local clipboard; the log folder is read from the local host) and gives the agent nothing.
+- Code: ui/shell/src/pages/settings/dataLocationModel.ts (the words: `folderOs`, `isUsualPlace`, `profileSource`,
+  `removeSteps`), AboutData.tsx (`DataLocation`), About.tsx (mounts it), Privacy.tsx (`DataLocationLink`), index.tsx (the
+  route-row jump), search.ts. Tests: dataLocationModel.test.ts (11), aboutData.ui.test.ts (12: the reported path, its source,
+  Copy path and its failure, Show in folder only on the log row and its error, no log row, uninstall and no Delete button, no
+  path, Relay, Privacy's link, the route-row jump; the log folder is not asked for when no profile path was reported), search.test.ts (the About rows are indexed).
+- Left: the host routes this page waits on. (1) A shell-only route that opens the profile folder, so the profile row gets Show
+  in folder. (2) A delete-data route; when it exists, Delete data needs a typed confirmation naming the folder and saying what is
+  lost (the mock's "Delete everything Mini kept?"). (3) A field in status saying whether MINI_HOME (or --profile) chose the
+  folder, so the page can say it rather than infer "not the usual place". (4) The folder's size, which the mock shows and the
+  shell has no route for.

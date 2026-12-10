@@ -7,6 +7,7 @@ import { status as statusSignal } from "../../state";
 import { useLoad } from "../common/hooks";
 import { Loading } from "../common/ui";
 import { SectionHead, Setting, SettingGroup } from "./SettingsUi";
+import { DataLocation } from "./AboutData";
 
 export interface LicenseComponent {
   kind: string; name: string; version: string; declaredLicense: string; licenseRelied?: string[]; repository?: string; homepage?: string;
@@ -124,6 +125,7 @@ export function About() {
           control={<Button onClick={() => setShow(show === "notice" ? undefined : "notice")}>{show === "notice" ? "Hide notice" : "Show notice"}</Button>} />
         {d && show && <pre style={{ whiteSpace: "pre-wrap", fontSize: textPx(11.5), margin: "0 0 var(--sp-35)", maxHeight: 360, overflow: "auto" }} data-name={show}>{show === "license" ? d.license : d.notice}</pre>}
       </SettingGroup>
+      <DataLocation />
       {notices.loading && !d ? <Loading rows={4} /> : null}
       <ErrorNote error={notices.error} />
       {d && <Licences data={d.third} />}
