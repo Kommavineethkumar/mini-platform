@@ -5873,10 +5873,14 @@ export class Controller {
     const older = await Promise.all(this.state.convs.filter(c => c.lastStatus === "interrupted" && c.lastRunId && !listed.has(c.lastRunId))
       .slice(0, 100).map(async chat => {
         if (!chat.lastRunId) return undefined;
-        const run = await this.store.getRun(chat.lastRunId).catch(() => undefined);
+        const run = await this.store.getRun(chat.lastRunId);
         return run?.status === "interrupted" && run.resume && run.conversationId === chat.id && !run.parentRunId ? runSummary(run) : undefined;
-      }));
+      })).catch(() => undefined);
     if (!active()) return;
+    if (!older) {
+      this.set({ tasks: { ...this.state.tasks, readError: true } });
+      return;
+    }
     const order = (r: RunSummary) => r.status === "running" || r.status === "waiting" ? 0 : r.status === "interrupted" ? 1 : 2;
     const sorted = [...top, ...older.filter(r => r !== undefined)].sort((a, b) => order(a) - order(b) || b.startedAt - a.startedAt).slice(0, 100);
     // A pause that was asked for stays "pausing" until the run's record says it holds; a run that ended is no longer pausing.
