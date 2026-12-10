@@ -153,13 +153,20 @@ function validMind(m: unknown): boolean {
   return (dir === undefined || MIND_DIRS.includes(dir as MindDir)) && (folded === undefined || typeof folded === "boolean");
 }
 
+/** The shape with `patch` laid over it. A field the patch sets to `undefined` is removed, not stored as `undefined` (an optional field, such as a connector's `line`, is cleared by absence). */
+function patched(cur: Shape, patch: Partial<Shape>): Shape {
+  const out: Record<string, unknown> = { ...cur, ...patch };
+  for (const k of Object.keys(patch)) if (out[k] === undefined) delete out[k];
+  return out as unknown as Shape;
+}
+
 /** One op. Returns the same doc when the op does nothing (create over an existing id, update or delete of a missing one). */
 export function applyOp(doc: Doc, op: DocOp): Doc {
   const cur = doc.get(op.id);
   if (op.op === "create" ? cur : !cur) return doc;
   const next = new Map(doc);
   if (op.op === "delete") next.delete(op.id);
-  else next.set(op.id, op.op === "create" ? op.shape : ({ ...cur!, ...op.patch } as Shape));
+  else next.set(op.id, op.op === "create" ? op.shape : patched(cur!, op.patch));
   return next;
 }
 

@@ -2,11 +2,12 @@ import { describe, expect, it } from "vitest";
 import { between, validPos } from "../src/fractional";
 import {
   applyOp, buildTree, emptyHistory, moveOps, record, removeOps, reorder, stepHistory, transact, validShape, withContents,
-  type BoxShape as Shape, type Doc, type DocOp, type ShapeId,
+  type BoxShape as Shape, type Connector, type Doc, type DocOp, type ShapeId,
 } from "../src/model";
 import { Layout, hitTest } from "../src/spatial";
 
 const shape = (o: Partial<Shape> = {}): Shape => ({ kind: "rect", parent: { id: "root", pos: "V" }, x: 0, y: 0, w: 10, h: 10, rot: 0, fill: "accent", stroke: "accent", ...o });
+const must = <T,>(v: T | undefined): T => { if (v === undefined) throw new Error("missing"); return v; };
 const docOf = (entries: [ShapeId, Shape][]): Doc => new Map(entries);
 
 describe("fractional index", () => {
@@ -38,6 +39,18 @@ describe("applyOp", () => {
     expect(d3.has("a:1")).toBe(false);
     expect(applyOp(d3, { op: "delete", id: "a:1" })).toBe(d3);
     expect(applyOp(d3, { op: "update", id: "a:1", patch: { x: 1 } })).toBe(d3); // a late edit does not bring it back
+  });
+
+  it("an update whose value is undefined removes that key, and its inverse puts the key back or leaves it absent", () => {
+    const wire: Connector = { kind: "connector", parent: { id: "root", pos: "V" }, from: { x: 0, y: 0 }, to: { x: 5, y: 5 }, route: "straight", fromHead: "none", toHead: "arrow", stroke: "accent" };
+    const dashed: Connector = { ...wire, line: "dashed" };
+    const cleared = transact(new Map([["a:1", dashed]]), [{ op: "update", id: "a:1", patch: { line: undefined } }]);
+    expect(Object.keys(must(cleared.doc.get("a:1")))).not.toContain("line");
+    expect(validShape("a:1", cleared.doc.get("a:1"))).toBeNull();
+    expect(applyOp(cleared.doc, must(cleared.inverse[0])).get("a:1")).toEqual(dashed);
+    const set = transact(new Map([["a:1", wire]]), [{ op: "update", id: "a:1", patch: { line: "thick" } }]);
+    const back = must(applyOp(set.doc, must(set.inverse[0])).get("a:1"));
+    expect(Object.keys(back)).toEqual(Object.keys(wire)); // absent again, not `line: undefined`
   });
 
   it("refuses malformed shapes from the room", () => {

@@ -12,7 +12,7 @@ import type { Change, Compare, Piece } from "./nextVersion";
 import { FILL_TOKENS } from "./render";
 import type { Draft } from "./useVersions";
 import {
-  FILL_LABEL, KIND_LABEL, NUMBER_FIELDS, fieldValue, isFill, numberPatch, patchOps, shapeName, shared, textPatch,
+  FILL_LABEL, KIND_LABEL, LINE_CHOICES, NUMBER_FIELDS, fieldValue, isFill, lineChoice, linePatch, numberPatch, patchOps, shapeName, shared, textPatch,
   type NumberField, type ShapePatch,
 } from "./review";
 
@@ -44,6 +44,7 @@ const emptyComment: CommentDraft = { text: "", pending: false };
 export function ReviewPanel(p: ReviewPanelProps) {
   const shapes = p.selection.map((id) => p.doc.get(id)).filter((s): s is Shape => !!s);
   const one = shapes.length === 1 ? shapes[0] : undefined;
+  const lines = shapes.filter(isConnector);
   const oneId = one ? p.selection.find((id) => p.doc.has(id)) : undefined;
   const [problem, setProblem] = useState<string | null>(null);
   // An open inspector keeps private drafts only for its current room and author.
@@ -71,7 +72,7 @@ export function ReviewPanel(p: ReviewPanelProps) {
               onCommit={(t) => { const r = textPatch(t); if ("problem" in r) setProblem(r.problem); else write(r.patch); }} />
           </Section>
         )}
-        {one && isConnector(one) && <LineEdit line={one} disabled={p.readOnly} onWrite={write} />}
+        {lines.length > 0 && <LineEdit lines={lines} disabled={p.readOnly} onWrite={write} />}
         {one && oneId && isBox(one) && (
           <Section title="Position and size">
             <div class="review-grid">
@@ -165,14 +166,17 @@ function TextEdit(p: { value: string; disabled: boolean; onCommit(text: string):
 const ROUTES: { value: Route; label: string }[] = [{ value: "elbow", label: "Elbow" }, { value: "straight", label: "Straight" }];
 const HEADS: { value: Head; label: string }[] = [{ value: "none", label: "None" }, { value: "arrow", label: "Arrow" }];
 
-/** A connector's own settings: how its line runs, and what each end is drawn with. */
-function LineEdit(p: { line: Connector; disabled: boolean; onWrite(patch: ShapePatch): void }) {
+/** The selected connectors' settings: how the line is drawn (for all of them), and for one connector how it runs and what each end is drawn with. */
+function LineEdit(p: { lines: Connector[]; disabled: boolean; onWrite(patch: ShapePatch): void }) {
   const set = (patch: ShapePatch) => { if (!p.disabled) p.onWrite(patch); };
+  const one = p.lines.length === 1 ? p.lines[0] : undefined;
+  const style = lineChoice(p.lines);
   return (
     <Section title="Line">
-      <Segmented label="Route" items={ROUTES} value={p.line.route} onChange={(route) => set({ route })} />
-      <Segmented label="Start" items={HEADS} value={p.line.fromHead} onChange={(fromHead) => set({ fromHead })} />
-      <Segmented label="End" items={HEADS} value={p.line.toHead} onChange={(toHead) => set({ toHead })} />
+      {one && <Segmented label="Route" items={ROUTES} value={one.route} onChange={(route) => set({ route })} />}
+      {one && <Segmented label="Start" items={HEADS} value={one.fromHead} onChange={(fromHead) => set({ fromHead })} />}
+      {one && <Segmented label="End" items={HEADS} value={one.toHead} onChange={(toHead) => set({ toHead })} />}
+      <Segmented label={style === "mixed" ? "Line style, mixed" : "Line style"} items={LINE_CHOICES} value={style ?? "plain"} onChange={(choice) => { if (choice !== "mixed") set(linePatch(choice)); }} />
     </Section>
   );
 }
