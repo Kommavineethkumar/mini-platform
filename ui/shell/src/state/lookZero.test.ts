@@ -20,6 +20,9 @@ function dusk(): ThemePack {
   return r.pack;
 }
 
+/** Listed by id, not read off BUILTIN_PACKS: Mist joins that list and must not change this golden. */
+const NINE = ["night", "shapes", "spine", "pearl", "dial", "pencil", "poster", "matte", "tint"] as const;
+
 const MODES = ["light", "dark"] as const;
 const FLAGS = [{ liquid: false, contrastMore: false }, { liquid: true, contrastMore: false }, { liquid: false, contrastMore: true }, { liquid: true, contrastMore: true }];
 
@@ -33,11 +36,21 @@ function dump(pack: ThemePack): unknown {
       // Nothing is chosen for the app: its own accent and contrast follow the global ones, the look is the pack's.
       messages: lookMessages("dev.app", mode, {}, "system", f.contrastMore ? "more" : "system", pack, f.liquid),
     }))),
+    // A chosen accent wins over the pack's own.
+    messagesBlue: MODES.flatMap((mode) => FLAGS.map((f) => ({
+      mode, ...f,
+      messages: lookMessages("dev.app", mode, {}, "blue", f.contrastMore ? "more" : "system", pack, f.liquid),
+    }))),
   };
 }
 
 function current(): Record<string, unknown> {
-  return Object.fromEntries([...BUILTIN_PACKS, dusk()].map((p) => [p.id, dump(p)]));
+  const nine = NINE.map((id) => {
+    const p = BUILTIN_PACKS.find((b) => b.id === id);
+    if (!p) throw new Error(`built-in theme ${id} is missing`);
+    return p;
+  });
+  return Object.fromEntries([...nine, dusk()].map((p) => [p.id, dump(p)]));
 }
 
 describe("look zero: the shell's pack output", () => {
@@ -56,6 +69,10 @@ describe("look zero: the shell's pack output", () => {
   });
 
   it("has no `look` in a format 1 pack's output", () => {
-    for (const v of Object.values(current())) expect(JSON.stringify((v as { messages: unknown }).messages)).not.toContain('"look"');
+    for (const v of Object.values(current())) {
+      const o = v as { messages: unknown; messagesBlue: unknown };
+      expect(JSON.stringify(o.messages)).not.toContain('"look"');
+      expect(JSON.stringify(o.messagesBlue)).not.toContain('"look"');
+    }
   });
 });
