@@ -9,6 +9,10 @@
 //! the platform declares, then fetched in [`answer`] under the same caps and handed to the agent with the
 //! caption as the prompt. The bytes are held in memory for that one call and nowhere else.
 //!
+//! Every ask carries a run id made here ([`new_run_id`]) and kept for the chat while the ask is in flight. It
+//! is how `/stop` cancels that run and no other, and how a long run's progress is read for the status message
+//! of a platform that can edit one ([`ChannelAdapter::edits`]).
+//!
 //! Approvals in chat: only a request the bridge's own `agent.ask.v1` call was handed back
 //! (`InvokeResponse::Pending`) is offered, because only that one is tied to the chat's message by the host
 //! itself. See [`HostRunner`] for why requests raised inside a run are not.
@@ -44,6 +48,9 @@ const NEW_CONVERSATION: &str = "Starting a fresh conversation.";
 const NOT_ALLOWED: &str = "Okay. Not allowed.";
 const NOTHING_RUNNING: &str = "Nothing is running.";
 const STOP_WAITING: &str = "Dropped the messages that were waiting.";
+const STOPPED: &str = "Stopped.";
+const STOPPED_DROPPED: &str = "Stopped. Dropped the messages that were waiting.";
+// Said when the agent could not carry out the cancel.
 const STOP_RUNNING: &str = "I can't stop the answer I'm working on from here. Open Mini to stop it.";
 const STOP_RUNNING_DROPPED: &str = "I can't stop the answer I'm working on from here. Open Mini to stop it. Dropped the messages that were waiting.";
 
@@ -76,6 +83,19 @@ const BACKOFF_MAX: Duration = Duration::from_secs(60);
 const AVAILABLE_AGAIN_EVERY: Duration = if cfg!(test) { Duration::from_millis(50) } else { Duration::from_secs(30) };
 /// Longest wait before the one retry of a rate-limited send.
 const MAX_SEND_WAIT: Duration = Duration::from_secs(30);
+
+const CANCEL_ACTION: &str = "agent.run.cancel.v1";
+const PROGRESS_ACTION: &str = "agent.run.get.v1";
+/// The longest `/stop` waits for the agent to take the cancel: the poll loop does not move meanwhile.
+const CANCEL_LIMIT: Duration = Duration::from_secs(10);
+/// How long a run takes before a chat that can be edited is sent a status message.
+const PROGRESS_AFTER: Duration = if cfg!(test) { Duration::from_millis(100) } else { Duration::from_secs(10) };
+/// The status message is edited at most this often, and only when it has something new to say.
+const PROGRESS_EVERY: Duration = if cfg!(test) { Duration::from_millis(40) } else { Duration::from_secs(5) };
+/// The longest one step of a status message may take: asking the agent, sending, editing or deleting.
+const STATUS_TIMEOUT: Duration = Duration::from_secs(3);
+/// What a status message that cannot be deleted is left saying.
+const PROGRESS_DONE: &str = "Done.";
 
 /// What `agent.ask.v1` takes as `attachments` (`ASK_FILE_LIMITS` in apps/agent/src/core/ask-files.ts, D63). The
 /// agent checks them again; they are checked here first so that nothing it would refuse is fetched.
@@ -147,6 +167,50 @@ pub struct Ask {
     pub conversation_id: Option<String>,
     /// The files that came with the message, within the agent's caps.
     pub files: Vec<FileIn>,
+    /// The id the run is to have ([`new_run_id`]): the bridge names the run, so it can ask after it and
+    /// stop it while the ask is in flight.
+    pub run_id: String,
+}
+
+/// A new run id, in the form `agent.ask.v1` takes (`^run_[a-z0-9]{12,60}$`): 96 random bits as 24 hex digits.
+fn new_run_id() -> String {
+    let bytes: [u8; 12] = rand::random();
+    bytes.iter().fold(String::from("run_"), |mut id, byte| {
+        id.push_str(&format!("{byte:02x}"));
+        id
+    })
+}
+
+/// How far a run in flight has come, as far as a chat is told.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Progress {
+    /// It waits for the person (an approval or a question).
+    pub waiting: bool,
+    /// How many tool steps it has taken.
+    pub steps: u64,
+}
+
+/// A run's progress out of what `agent.run.get.v1` returns; `None` once the run is no longer in flight.
+///
+/// Only `status` and the step count are read. What the run wrote, its plan's titles and the names of the
+/// actions it took are left where they are: a chat is told a count, in the bridge's own words.
+fn read_progress(output: &Value) -> Option<Progress> {
+    let waiting = match output.get("status").and_then(Value::as_str)? {
+        "running" => false,
+        "waiting" => true,
+        _ => return None,
+    };
+    Some(Progress { waiting, steps: output.get("steps").and_then(Value::as_u64).unwrap_or(0) })
+}
+
+/// The status message for a run in flight. Every word of it is written here.
+fn progress_line(progress: Option<Progress>) -> String {
+    match progress {
+        Some(Progress { waiting: true, .. }) => "Waiting for your answer.".to_owned(),
+        Some(Progress { steps: 1, .. }) => "Still working: 1 step so far.".to_owned(),
+        Some(Progress { steps, .. }) if steps > 1 => format!("Still working: {steps} steps so far."),
+        _ => "Still working\u{2026}".to_owned(),
+    }
 }
 
 /// What became of one chat message given to the agent.
@@ -166,6 +230,10 @@ pub trait Runner: Send + Sync {
     fn ask<'a>(&'a self, ask: Ask, channel: &'a str) -> RunFut<'a, AskResult>;
     /// Decide a request an `ask` returned as `Pending { offer: true }`: allow once, or deny.
     fn decide(&self, request: &str, allow: bool) -> Result<(), String>;
+    /// Stop the run an `ask` in flight was given as [`Ask::run_id`]. `false`: it was not stopped.
+    fn cancel<'a>(&'a self, run_id: &'a str) -> RunFut<'a, bool>;
+    /// How far the run of an `ask` in flight has come; `None` when that cannot be said.
+    fn progress<'a>(&'a self, run_id: &'a str) -> RunFut<'a, Option<Progress>>;
 }
 
 /// The real runner: `agent.ask.v1` through the dispatcher as the owner, the way Remote's `invoke_action`
@@ -198,6 +266,17 @@ impl HostRunner {
         self.state.emit(Event::new("app.event", event).for_app(crate::remote::AGENT_APP_ID));
     }
 
+    /// One of the agent's own actions, called as the owner the way `ask` is; its output if it ran. One that
+    /// would need a decision is not waited for.
+    async fn call(&self, action: &str, input: Value) -> Option<Value> {
+        let context = self.state.current_context().ok()?;
+        let request = InvokeRequest { action: action.into(), input, context: Some(context), task: None, wait_ms: 0, stain: None, claim: None };
+        match dispatch::invoke_via(&self.state, Actor::User, request, None, Some(VIA)).await {
+            Ok(InvokeResponse::Ok { output, .. }) => Some(output),
+            _ => None,
+        }
+    }
+
     /// The request the call was handed back, and whether a chat reply may decide it: low risk, the
     /// person's own to decide, and not a question (a chat line is not an answer form).
     fn pending(&self, request: String, expires_at_ms: i64) -> AskResult {
@@ -221,12 +300,12 @@ impl Runner for HostRunner {
             };
             let input = ask_input(&ask, channel);
             // The files are in `input` now, and go with it when the call is over.
-            let Ask { conversation_id, .. } = ask;
+            let Ask { conversation_id, run_id, .. } = ask;
             // `wait_ms: 0`: a call that needs the person's yes comes straight back as `Pending`, so the chat
             // can be told; the run itself is awaited however long it takes (the dispatcher's 600 s cap).
             let request =
                 InvokeRequest { action: ASK_ACTION.into(), input, context: Some(context), task: None, wait_ms: 0, stain: None, claim: None, idempotency_key: None };
-            self.follow("start", conversation_id.as_deref(), None);
+            self.follow("start", conversation_id.as_deref(), Some(&run_id));
             let response = dispatch::invoke_via(&self.state, Actor::User, request, None, Some(VIA)).await;
             let (conversation, run) = match &response {
                 Ok(InvokeResponse::Ok { output, .. }) => (output["conversationId"].as_str(), output["runId"].as_str()),
@@ -249,6 +328,17 @@ impl Runner for HostRunner {
             .map(drop)
             .map_err(|e| short(&e.message))
     }
+
+    fn cancel<'a>(&'a self, run_id: &'a str) -> RunFut<'a, bool> {
+        Box::pin(async move {
+            let output = self.call(CANCEL_ACTION, json!({ "task": run_id })).await;
+            output.is_some_and(|output| output.get("cancelled").and_then(Value::as_bool) == Some(true))
+        })
+    }
+
+    fn progress<'a>(&'a self, run_id: &'a str) -> RunFut<'a, Option<Progress>> {
+        Box::pin(async move { read_progress(&self.call(PROGRESS_ACTION, json!({ "task": run_id })).await?) })
+    }
 }
 
 /// What the chat is told when a run hit the dispatcher's 10 minute limit. In `ask` mode that is how a run ends
@@ -267,7 +357,7 @@ const RAN_TOO_LONG: &str = "it ran for 10 minutes, the longest Mini lets a run t
 /// `attachments` (D63): each file as `{name, mimeType, data}` with `data` its bytes as padded base64, the one
 /// form the agent takes. It is absent when the message had no file, so such an ask is what it always was.
 fn ask_input(ask: &Ask, channel: &str) -> Value {
-    let mut input = json!({ "prompt": ask.prompt, "triggerSource": format!("channel:{channel}"), "mode": "ask" });
+    let mut input = json!({ "prompt": ask.prompt, "runId": ask.run_id, "triggerSource": format!("channel:{channel}"), "mode": "ask" });
     if let Some(conversation) = &ask.conversation_id {
         input["conversationId"] = json!(conversation);
     }
@@ -443,6 +533,10 @@ pub(crate) struct Chat {
     current: bool,
     /// The message whose call waits for a YES or NO in this chat.
     awaiting: Option<Awaiting>,
+    /// The id of the run the worker is waiting on, from the moment the agent is asked until it answers.
+    run: Option<String>,
+    /// `/stop` cancelled that run: its closing line is not sent, the chat was already told.
+    cancelled: bool,
 }
 
 impl Chat {
@@ -570,6 +664,63 @@ impl Link {
         }
     }
 
+    /// Tell the chat how far run `run_id` has come: send the status message the first time, edit it after
+    /// that, and only when there is something new to say. A courtesy: each step is bounded by
+    /// [`STATUS_TIMEOUT`] and a failure is worth a debug line.
+    async fn report(&self, chat_id: &str, run_id: &str, status: &mut Option<Status>) {
+        let adapter = self.slot.adapter.as_ref();
+        let progress = tokio::time::timeout(STATUS_TIMEOUT, self.runner.progress(run_id)).await.ok().flatten();
+        let line = progress_line(progress);
+        if status.as_ref().is_some_and(|status| status.id.is_none() || status.line == line) {
+            return;
+        }
+        let Ok(Some(token)) = self.core.token(&self.slot).await else {
+            return;
+        };
+        match status {
+            None => {
+                let sent = tokio::time::timeout(STATUS_TIMEOUT, adapter.send_returning_id(&token, chat_id, &line)).await;
+                let id = match sent {
+                    Ok(Ok(id)) => id,
+                    // It may have been sent all the same, so it is not sent again.
+                    Ok(Err(e)) => {
+                        tracing::debug!(channel = adapter.id(), "could not send a status message: {e}");
+                        None
+                    }
+                    Err(_) => None,
+                };
+                *status = Some(Status { id, line });
+            }
+            Some(Status { id: Some(id), line: said }) => {
+                match tokio::time::timeout(STATUS_TIMEOUT, adapter.edit(&token, chat_id, id, &line)).await {
+                    Ok(Ok(())) => *said = line,
+                    Ok(Err(e)) => tracing::debug!(channel = adapter.id(), "could not edit a status message: {e}"),
+                    Err(_) => {}
+                }
+            }
+            Some(Status { id: None, .. }) => {}
+        }
+    }
+
+    /// The run is over: take the status message away, or failing that leave it saying so.
+    async fn settle(&self, chat_id: &str, status: Option<Status>) {
+        let Some(Status { id: Some(id), line }) = status else {
+            return;
+        };
+        let adapter = self.slot.adapter.as_ref();
+        let Ok(Some(token)) = self.core.token(&self.slot).await else {
+            return;
+        };
+        if matches!(tokio::time::timeout(STATUS_TIMEOUT, adapter.delete(&token, chat_id, &id)).await, Ok(Ok(()))) || line == PROGRESS_DONE {
+            return;
+        }
+        match tokio::time::timeout(STATUS_TIMEOUT, adapter.edit(&token, chat_id, &id, PROGRESS_DONE)).await {
+            Ok(Ok(())) => {}
+            Ok(Err(e)) => tracing::debug!(channel = adapter.id(), "could not close a status message: {e}"),
+            Err(_) => tracing::debug!(channel = adapter.id(), "closing a status message took too long"),
+        }
+    }
+
     /// Show the chat that an answer is being written. Only a courtesy, so it is never waited for: it runs
     /// on its own and is dropped if the platform has not answered in `TYPING_TIMEOUT`.
     fn typing(&self, chat_id: &str) {
@@ -601,6 +752,13 @@ impl Link {
     }
 }
 
+/// The status message of a run in flight: the platform's id for it (`None`: sent, or tried, and it cannot be
+/// edited) and what it says now.
+struct Status {
+    id: Option<String>,
+    line: String,
+}
+
 /// Wait for a "received" mark for at most `RECEIVED_TIMEOUT`. It is only a courtesy: a failure is worth one
 /// debug line (a `ChannelError` never carries a credential) and nothing else.
 async fn courtesy(channel: &'static str, mark: impl Future<Output = Result<(), ChannelError>>) {
@@ -623,6 +781,8 @@ enum Step {
     Queued { start: bool },
     /// A YES or NO to the request this chat was offered.
     Decide { awaiting: Box<Awaiting>, allow: bool },
+    /// `/stop` while the chat's own run `run` is in flight. `waiting`: queued messages were dropped with it.
+    Stop { run: String, waiting: bool },
 }
 
 /// The rules of the inbound flow, in one place and without I/O. Only a connected sender's private
@@ -669,8 +829,14 @@ fn route(inner: &mut Inner, message: Inbound, now: i64, quiet: bool) -> Step {
             return Step::Saved(NEW_CONVERSATION);
         }
         "/stop" => {
-            let (waiting, running) = inner.chats.get(&message.chat_id).map_or((false, false), |chat| (!chat.queue.is_empty(), chat.current));
+            let chat = inner.chats.get(&message.chat_id);
+            let (waiting, running) = chat.map_or((false, false), |chat| (!chat.queue.is_empty(), chat.current));
+            // The run this chat is waiting on, and no other: the id was made here and is kept with the chat.
+            let run = chat.filter(|chat| chat.current).and_then(|chat| chat.run.clone());
             drop_chat(inner, &message.chat_id);
+            if let Some(run) = run {
+                return Step::Stop { run, waiting };
+            }
             return Step::Reply(match (running, waiting) {
                 (true, true) => STOP_RUNNING_DROPPED,
                 (true, false) => STOP_RUNNING,
@@ -834,6 +1000,22 @@ async fn inbound(link: &Link, generation: u64, message: Inbound) {
             Ok(()) => link.reply(&chat_id, NOT_ALLOWED).await,
             Err(reason) => link.reply(&chat_id, &format!("That didn't work: {reason}")).await,
         },
+        Step::Stop { run, waiting } => {
+            let stopped = matches!(tokio::time::timeout(CANCEL_LIMIT, link.runner.cancel(&run)).await, Ok(true));
+            if stopped {
+                let mut inner = lock(&link.slot.inner);
+                if let Some(chat) = inner.chats.get_mut(&chat_id).filter(|chat| chat.run.as_deref() == Some(run.as_str())) {
+                    chat.cancelled = true;
+                }
+            }
+            let said = match (stopped, waiting) {
+                (true, true) => STOPPED_DROPPED,
+                (true, false) => STOPPED,
+                (false, true) => STOP_RUNNING_DROPPED,
+                (false, false) => STOP_RUNNING,
+            };
+            link.reply(&chat_id, said).await;
+        }
     }
 }
 
@@ -847,6 +1029,8 @@ async fn work(link: Link, chat_id: String) {
                 return;
             };
             chat.current = false;
+            chat.run = None;
+            chat.cancelled = false;
             match chat.queue.pop_front().filter(|_| !stopping(&stop)) {
                 Some(job) => {
                     chat.current = true;
@@ -907,25 +1091,46 @@ async fn answer(link: &Link, chat_id: &str, job: Job, stop: &mut watch::Receiver
         _ if !files.is_empty() => message.text.trim().to_owned(),
         _ => message.text.clone(),
     };
+    let run_id = new_run_id();
+    if let Some(chat) = lock(&link.slot.inner).chats.get_mut(chat_id) {
+        chat.run = Some(run_id.clone());
+    }
     let result = {
-        let asking = link.runner.ask(Ask { prompt, conversation_id: conversation.clone(), files }, link.slot.adapter.id());
+        let asking = link.runner.ask(Ask { prompt, conversation_id: conversation.clone(), files, run_id: run_id.clone() }, link.slot.adapter.id());
         tokio::pin!(asking);
         let mut typing = tokio::time::interval(TYPING_EVERY);
-        loop {
+        // Only a platform that can edit a message is sent one to edit; the others see "typing" as before.
+        let edits = link.slot.adapter.edits();
+        let mut progress = tokio::time::interval_at(tokio::time::Instant::now() + PROGRESS_AFTER, PROGRESS_EVERY);
+        progress.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+        let mut status = None;
+        let result = loop {
             tokio::select! {
                 biased;
                 _ = stop.changed() => return None,
                 result = &mut asking => break result,
+                _ = progress.tick(), if edits => {
+                    if still_connected(link, &message) {
+                        link.report(chat_id, &run_id, &mut status).await;
+                    }
+                }
                 _ = typing.tick() => link.typing(chat_id),
             }
-        }
+        };
+        link.settle(chat_id, status).await;
+        result
     };
     let (reply, save) = {
         let mut inner = lock(&link.slot.inner);
+        // The run is over, and `/stop` may have ended it: the chat was told so then.
+        let cancelled = inner.chats.get_mut(chat_id).is_some_and(|chat| {
+            chat.run = None;
+            std::mem::take(&mut chat.cancelled)
+        });
         // Disconnected while the agent ran: the answer is not theirs to have.
         inner.state.connected(&message.sender.id)?;
         // Turned off while the agent ran: a channel that is off sends nothing.
-        if !inner.state.enabled {
+        if !inner.state.enabled || cancelled {
             return None;
         }
         match result {
@@ -1190,6 +1395,14 @@ mod tests {
         keeps_elsewhere: std::sync::atomic::AtomicBool,
         /// When set, `forget` fails: what it keeps elsewhere cannot be reached.
         out_of_reach: std::sync::atomic::AtomicBool,
+        /// When set, the platform can edit a message it sent.
+        edits: std::sync::atomic::AtomicBool,
+        /// Every edit: the id of the message and its new text.
+        edited: Mutex<Vec<(String, String)>>,
+        /// The ids of the messages it deleted.
+        deleted: Mutex<Vec<String>>,
+        /// When set, a message cannot be deleted.
+        keeps_messages: std::sync::atomic::AtomicBool,
         /// The bytes `fetch` hands over for an attachment id. An id that is not here cannot be fetched.
         files: Mutex<std::collections::HashMap<String, Vec<u8>>>,
         /// Every attachment `fetch` was asked for, with the cap it was given.
@@ -1274,6 +1487,32 @@ mod tests {
                 Ok(())
             })
         }
+        fn edits(&self) -> bool {
+            self.edits.load(Ordering::SeqCst)
+        }
+        /// The id is the message's place among those sent: `m1` for the first.
+        fn send_returning_id<'a>(&'a self, _token: &'a str, chat_id: &'a str, text: &'a str) -> BoxFut<'a, Option<String>> {
+            Box::pin(async move {
+                let mut sent = lock(&self.sent);
+                sent.push((chat_id.to_owned(), text.to_owned()));
+                Ok(Some(format!("m{}", sent.len())))
+            })
+        }
+        fn edit<'a>(&'a self, _token: &'a str, _chat_id: &'a str, message_id: &'a str, text: &'a str) -> BoxFut<'a, ()> {
+            Box::pin(async move {
+                lock(&self.edited).push((message_id.to_owned(), text.to_owned()));
+                Ok(())
+            })
+        }
+        fn delete<'a>(&'a self, _token: &'a str, _chat_id: &'a str, message_id: &'a str) -> BoxFut<'a, ()> {
+            Box::pin(async move {
+                if self.keeps_messages.load(Ordering::SeqCst) {
+                    return Err(ChannelError::Transient("no deleting here".into()));
+                }
+                lock(&self.deleted).push(message_id.to_owned());
+                Ok(())
+            })
+        }
         fn typing<'a>(&'a self, _token: &'a str, _chat_id: &'a str) -> BoxFut<'a, ()> {
             Box::pin(async move {
                 if self.typing_hangs.load(Ordering::SeqCst) {
@@ -1317,6 +1556,17 @@ mod tests {
         /// When set, every `ask` waits here for a permit.
         gate: Option<Arc<Semaphore>>,
         decisions: Mutex<Vec<(String, bool)>>,
+        /// The run id each `ask` came with.
+        runs: Mutex<Vec<String>>,
+        /// The run ids `cancel` was asked to stop.
+        cancelled: Mutex<Vec<String>>,
+        /// When set, `cancel` stops nothing.
+        cannot_cancel: bool,
+        /// Wakes an `ask` waiting at the gate when its run is cancelled.
+        stopped: tokio::sync::Notify,
+        /// What `progress` says of a run in flight, and the run ids it was asked about.
+        progress: Mutex<Option<Progress>>,
+        progress_asked: Mutex<Vec<String>>,
     }
 
     impl FakeRunner {
@@ -1328,11 +1578,18 @@ mod tests {
     impl Runner for FakeRunner {
         fn ask<'a>(&'a self, ask: Ask, _channel: &'a str) -> RunFut<'a, AskResult> {
             Box::pin(async move {
-                let Ask { prompt, conversation_id, files } = ask;
+                let Ask { prompt, conversation_id, files, run_id } = ask;
                 lock(&self.asks).push((prompt.clone(), conversation_id.clone()));
                 lock(&self.files).push(files);
+                lock(&self.runs).push(run_id);
                 if let Some(gate) = &self.gate {
-                    gate.acquire().await.unwrap().forget();
+                    tokio::select! {
+                        permit = gate.acquire() => permit.unwrap().forget(),
+                        // As the agent ends a run that was cancelled.
+                        () = self.stopped.notified() => {
+                            return AskResult::Answer { text: STOPPED_RUN.into(), conversation_id: None };
+                        }
+                    }
                 }
                 let scripted = lock(&self.answers).pop_front();
                 scripted.unwrap_or_else(|| AskResult::Answer {
@@ -1346,6 +1603,32 @@ mod tests {
             lock(&self.decisions).push((request.to_owned(), allow));
             Ok(())
         }
+
+        fn cancel<'a>(&'a self, run_id: &'a str) -> RunFut<'a, bool> {
+            Box::pin(async move {
+                lock(&self.cancelled).push(run_id.to_owned());
+                if self.cannot_cancel {
+                    return false;
+                }
+                self.stopped.notify_one();
+                true
+            })
+        }
+
+        fn progress<'a>(&'a self, run_id: &'a str) -> RunFut<'a, Option<Progress>> {
+            Box::pin(async move {
+                lock(&self.progress_asked).push(run_id.to_owned());
+                *lock(&self.progress)
+            })
+        }
+    }
+
+    /// What the agent's answer says of a run that was stopped ([`read_output`]).
+    const STOPPED_RUN: &str = "The run was stopped before it answered.";
+
+    fn run_id_ok(id: &str) -> bool {
+        let rest = id.strip_prefix("run_").unwrap_or("");
+        (12..=60).contains(&rest.len()) && rest.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit())
     }
 
     struct Rig {
@@ -2056,30 +2339,172 @@ mod tests {
         assert_eq!(rig.adapter.sent().len(), sent, "a channel that is off sent an answer");
     }
 
+    /// `/stop` cancels the run the chat is waiting on, by the id the bridge gave it, and says so once: the
+    /// stopped run's own closing line is not sent after it.
     #[tokio::test]
-    async fn stop_during_an_answer_says_the_waiting_messages_were_dropped() {
-        let (runner, gate) = gated();
+    async fn stop_cancels_the_running_answer_and_drops_the_waiting_messages() {
+        let (runner, _gate) = gated();
         let rig = rig_with(runner).await;
         pair(&rig, "owner").await;
         accept(&rig.link, batch([message("1", "owner", "one"), message("2", "owner", "two")])).await;
         until("the first ask", || rig.runner.asked().len() == 1).await;
         accept(&rig.link, batch([message("3", "owner", "/stop")])).await;
-        until("the reply to /stop", || rig.adapter.sent().iter().any(|text| text == STOP_RUNNING_DROPPED)).await;
-        gate.add_permits(10);
         idle(&rig).await;
+        assert_eq!(*lock(&rig.runner.cancelled), *lock(&rig.runner.runs), "the run that was cancelled is the one that was asked");
+        assert_eq!(rig.adapter.sent().last().map(String::as_str), Some(STOPPED_DROPPED));
+        assert_eq!(rig.adapter.count(STOPPED_RUN), 0, "the stop was said twice");
         assert_eq!(rig.runner.asked(), vec![("one".to_owned(), None)], "a dropped message ran");
 
-        // With nothing waiting, it says only that it cannot stop the answer.
+        // With nothing waiting, it says only that it stopped. The chat goes on.
         let (runner, gate) = gated();
         let rig = rig_with(runner).await;
         pair(&rig, "owner").await;
         accept(&rig.link, batch([message("1", "owner", "one")])).await;
         until("the ask", || rig.runner.asked().len() == 1).await;
         accept(&rig.link, batch([message("2", "owner", "/stop")])).await;
-        until("the reply to /stop", || rig.adapter.sent().iter().any(|text| text == STOP_RUNNING)).await;
-        assert!(!rig.adapter.sent().iter().any(|text| text == STOP_RUNNING_DROPPED));
+        idle(&rig).await;
+        assert_eq!(rig.adapter.sent().last().map(String::as_str), Some(STOPPED));
+        gate.add_permits(10);
+        accept(&rig.link, batch([message("3", "owner", "two")])).await;
+        idle(&rig).await;
+        assert_eq!(rig.adapter.sent().last().map(String::as_str), Some("re: two"));
+        assert_eq!(lock(&rig.runner.cancelled).len(), 1);
+    }
+
+    /// The agent could not stop it: the chat is told where it can be stopped, and the answer still comes.
+    #[tokio::test]
+    async fn a_stop_the_agent_cannot_carry_out_says_to_open_mini() {
+        let (runner, gate) = gated();
+        let rig = rig_with(FakeRunner { cannot_cancel: true, ..runner }).await;
+        pair(&rig, "owner").await;
+        accept(&rig.link, batch([message("1", "owner", "one"), message("2", "owner", "two")])).await;
+        until("the first ask", || rig.runner.asked().len() == 1).await;
+        accept(&rig.link, batch([message("3", "owner", "/stop")])).await;
+        assert_eq!(rig.adapter.sent().last().map(String::as_str), Some(STOP_RUNNING_DROPPED));
         gate.add_permits(10);
         idle(&rig).await;
+        assert_eq!(rig.adapter.sent().last().map(String::as_str), Some("re: one"));
+        assert_eq!(rig.runner.asked().len(), 1, "a dropped message ran");
+    }
+
+    /// A chat stops its own run and no other: another connected account's `/stop` cancels nothing.
+    #[tokio::test]
+    async fn a_stop_in_another_chat_cancels_nothing() {
+        let (runner, gate) = gated();
+        let rig = rig_with(runner).await;
+        pair(&rig, "owner").await;
+        pair(&rig, "friend").await;
+        accept(&rig.link, batch([message("1", "owner", "one")])).await;
+        until("the ask", || rig.runner.asked().len() == 1).await;
+        accept(&rig.link, batch([message("2", "friend", "/stop"), message("3", "eve", "/stop")])).await;
+        assert_eq!((rig.adapter.count(NOTHING_RUNNING), rig.adapter.count(PRIVATE)), (1, 1));
+        assert_eq!(*lock(&rig.runner.cancelled), Vec::<String>::new());
+        gate.add_permits(10);
+        idle(&rig).await;
+        assert_eq!(rig.adapter.sent().last().map(String::as_str), Some("re: one"));
+    }
+
+    #[tokio::test]
+    async fn every_ask_carries_a_new_run_id_the_agent_takes() {
+        let rig = rig().await;
+        pair(&rig, "owner").await;
+        accept(&rig.link, batch([message("1", "owner", "one"), message("2", "owner", "two")])).await;
+        idle(&rig).await;
+        let runs = lock(&rig.runner.runs).clone();
+        assert_eq!(runs.len(), 2);
+        assert!(runs.iter().all(|id| run_id_ok(id)), "{runs:?}");
+        assert_ne!(runs[0], runs[1]);
+        assert!((0..200).all(|_| run_id_ok(&new_run_id())));
+    }
+
+    /// The status messages a chat was sent: everything that is not an answer or a pairing line.
+    fn statuses(rig: &Rig) -> Vec<String> {
+        rig.adapter.sent().into_iter().filter(|text| text.starts_with("Still working") || text.starts_with("Waiting")).collect()
+    }
+
+    /// A long run on a platform that can edit: one status message, edited as the run goes, gone when the
+    /// answer comes.
+    #[tokio::test]
+    async fn a_long_run_gets_one_status_message_that_is_edited_and_then_removed() {
+        let (runner, gate) = gated();
+        let rig = rig_with(runner).await;
+        rig.adapter.edits.store(true, Ordering::SeqCst);
+        pair(&rig, "owner").await;
+        let before = rig.adapter.sent().len();
+        accept(&rig.link, batch([message("1", "owner", "one")])).await;
+        until("the status message", || statuses(&rig).len() == 1).await;
+        assert_eq!(statuses(&rig), ["Still working\u{2026}"]);
+        let id = format!("m{}", before + 1);
+        *lock(&rig.runner.progress) = Some(Progress { waiting: false, steps: 3 });
+        until("the first edit", || lock(&rig.adapter.edited).len() == 1).await;
+        *lock(&rig.runner.progress) = Some(Progress { waiting: true, steps: 3 });
+        until("the second edit", || lock(&rig.adapter.edited).len() == 2).await;
+        // Nothing new to say: nothing is edited.
+        tokio::time::sleep(PROGRESS_EVERY * 4).await;
+        assert_eq!(*lock(&rig.adapter.edited), [(id.clone(), "Still working: 3 steps so far.".to_owned()), (id.clone(), "Waiting for your answer.".to_owned())]);
+        assert!(lock(&rig.runner.progress_asked).iter().all(|run| *run == lock(&rig.runner.runs)[0]), "asked about another run");
+        gate.add_permits(10);
+        idle(&rig).await;
+        assert_eq!(*lock(&rig.adapter.deleted), [id]);
+        assert_eq!(statuses(&rig).len(), 1, "one status message for one run");
+        assert_eq!(rig.adapter.sent().last().map(String::as_str), Some("re: one"));
+    }
+
+    #[tokio::test]
+    async fn a_status_message_that_cannot_be_deleted_is_edited_to_say_it_is_done() {
+        let (runner, gate) = gated();
+        let rig = rig_with(runner).await;
+        rig.adapter.edits.store(true, Ordering::SeqCst);
+        rig.adapter.keeps_messages.store(true, Ordering::SeqCst);
+        pair(&rig, "owner").await;
+        accept(&rig.link, batch([message("1", "owner", "one")])).await;
+        until("the status message", || statuses(&rig).len() == 1).await;
+        gate.add_permits(10);
+        idle(&rig).await;
+        assert_eq!(lock(&rig.adapter.edited).last().map(|(_, text)| text.clone()).as_deref(), Some(PROGRESS_DONE));
+        assert_eq!(rig.adapter.sent().last().map(String::as_str), Some("re: one"));
+    }
+
+    /// A platform that cannot edit is sent no status message however long the run takes, and a run that
+    /// answers before the threshold is sent none either.
+    #[tokio::test]
+    async fn no_status_message_without_editing_or_for_a_quick_answer() {
+        let (runner, gate) = gated();
+        let rig = rig_with(runner).await;
+        pair(&rig, "owner").await;
+        accept(&rig.link, batch([message("1", "owner", "one")])).await;
+        tokio::time::sleep(PROGRESS_AFTER * 3).await;
+        gate.add_permits(10);
+        idle(&rig).await;
+        assert_eq!(statuses(&rig), Vec::<String>::new());
+        assert_eq!(*lock(&rig.runner.progress_asked), Vec::<String>::new());
+
+        let rig = rig_with(FakeRunner::default()).await;
+        rig.adapter.edits.store(true, Ordering::SeqCst);
+        pair(&rig, "owner").await;
+        accept(&rig.link, batch([message("1", "owner", "one")])).await;
+        idle(&rig).await;
+        assert_eq!(statuses(&rig), Vec::<String>::new());
+        assert_eq!(rig.adapter.sent().last().map(String::as_str), Some("re: one"));
+    }
+
+    /// The status line is made of these words and a count, and of nothing the run wrote.
+    #[test]
+    fn a_status_line_says_only_a_count_and_whether_it_waits() {
+        assert_eq!(progress_line(None), "Still working\u{2026}");
+        assert_eq!(progress_line(Some(Progress { waiting: false, steps: 0 })), "Still working\u{2026}");
+        assert_eq!(progress_line(Some(Progress { waiting: false, steps: 1 })), "Still working: 1 step so far.");
+        assert_eq!(progress_line(Some(Progress { waiting: false, steps: 12 })), "Still working: 12 steps so far.");
+        assert_eq!(progress_line(Some(Progress { waiting: true, steps: 12 })), "Waiting for your answer.");
+
+        let running = json!({ "runId": "run_x", "status": "running", "steps": 4, "text": "secret words", "card": { "title": "rm -rf", "lastAction": "files.write.v1" } });
+        assert_eq!(read_progress(&running), Some(Progress { waiting: false, steps: 4 }));
+        assert_eq!(read_progress(&json!({ "status": "waiting" })), Some(Progress { waiting: true, steps: 0 }));
+        // A run that is over has no progress to report.
+        for status in ["done", "stopped", "error", "queued"] {
+            assert_eq!(read_progress(&json!({ "status": status, "steps": 4 })), None, "{status}");
+        }
+        assert_eq!(read_progress(&json!({})), None);
     }
 
     /// Turning a channel on can bring a day of backlog with it: what was sent long ago is not acted on now.
@@ -2610,10 +3035,10 @@ mod tests {
     /// Whatever agent mode the owner has set, a run a chat message started asks before anything with a side effect.
     #[test]
     fn a_chat_started_run_is_asked_for_in_ask_mode() {
-        let ask = |prompt: &str, conversation: Option<&str>, files| Ask { prompt: prompt.into(), conversation_id: conversation.map(str::to_owned), files };
+        let ask = |prompt: &str, conversation: Option<&str>, files| Ask { prompt: prompt.into(), conversation_id: conversation.map(str::to_owned), files, run_id: "run_abcdefabcdef".into() };
         let input = ask_input(&ask("pay the invoice", Some("c9"), Vec::new()), "fake");
-        assert_eq!(input, json!({ "prompt": "pay the invoice", "conversationId": "c9", "triggerSource": "channel:fake", "mode": "ask" }));
-        assert_eq!(ask_input(&ask("hello", None, Vec::new()), "fake"), json!({ "prompt": "hello", "triggerSource": "channel:fake", "mode": "ask" }));
+        assert_eq!(input, json!({ "prompt": "pay the invoice", "conversationId": "c9", "runId": "run_abcdefabcdef", "triggerSource": "channel:fake", "mode": "ask" }));
+        assert_eq!(ask_input(&ask("hello", None, Vec::new()), "fake"), json!({ "prompt": "hello", "runId": "run_abcdefabcdef", "triggerSource": "channel:fake", "mode": "ask" }));
     }
 
     /// Files go in the input as the agent takes them (D63): name, type and the bytes as padded base64, nothing else.
@@ -2623,7 +3048,7 @@ mod tests {
             FileIn { name: Some("cat.jpg".into()), mime: "image/jpeg".into(), bytes: vec![0xff, 0xd8, 0xff, 0xe0] },
             FileIn { name: None, mime: "text/plain".into(), bytes: b"hi".to_vec() },
         ];
-        let input = ask_input(&Ask { prompt: "look".into(), conversation_id: None, files }, "fake");
+        let input = ask_input(&Ask { prompt: "look".into(), conversation_id: None, files, run_id: new_run_id() }, "fake");
         assert_eq!(
             input["attachments"],
             json!([{ "name": "cat.jpg", "mimeType": "image/jpeg", "data": "/9j/4A==" }, { "mimeType": "text/plain", "data": "aGk=" }])
