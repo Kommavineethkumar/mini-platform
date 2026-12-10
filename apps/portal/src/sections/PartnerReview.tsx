@@ -216,7 +216,7 @@ function ScopedPartnerShares({ account, orgId }: { account: string; orgId: strin
       await wrap(async () => {
         const ok = await confirmDialog({
           title: enabled ? "Turn on partner review for this organisation?" : "Turn off partner review for this organisation?",
-          body: enabled ? "Eligible partner shares can be opened again, subject to the organisation’s policy." : "This stops every partner share from opening. The sharing records stay in place.",
+          body: enabled ? "Eligible partner shares can be opened again, subject to the organisation’s policy. Individually revoked shares stay revoked." : "This stops every partner share from opening. The sharing records stay in place.",
           confirmLabel: enabled ? "Turn on" : "Turn off",
           danger: !enabled, signal: controller.signal,
         });

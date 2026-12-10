@@ -308,3 +308,26 @@ it.each(["exact", "different", "still live"] as const)("reports a revocation onl
     root.remove();
   }
 });
+
+it("explains that turning partner review back on restores eligible shares but not individually revoked ones", async () => {
+  shareFixture.account = "account";
+  shareFixture.confirm.mockReset().mockResolvedValue(false);
+  shareFixture.setPilot.mockClear();
+  shareFixture.list.mockReset().mockResolvedValue(normList({ pilot: { enabled: false, canEdit: true }, shares: [] }));
+  const root = document.body.appendChild(document.createElement("div"));
+  const toggle = () => root.querySelector<HTMLButtonElement>('[role="switch"]');
+  try {
+    await act(() => render(h(PartnerShares, {}), root));
+    await vi.waitFor(() => expect(toggle()?.disabled).toBe(false));
+    expect(toggle()?.getAttribute("aria-checked")).toBe("false");
+    await act(async () => { toggle()?.click(); });
+    expect(shareFixture.confirm).toHaveBeenCalledTimes(1);
+    const body = shareFixture.confirm.mock.calls[0]?.[0]?.body;
+    expect(body).toContain("Eligible partner shares can be opened again");
+    expect(body).toContain("Individually revoked shares stay revoked.");
+    expect(shareFixture.setPilot).not.toHaveBeenCalled();
+  } finally {
+    await act(() => render(null, root));
+    root.remove();
+  }
+});

@@ -15,6 +15,7 @@ import { makeUi, type MiniUi } from "./ui";
 import { makeIsland } from "./island";
 import { makeGlass } from "./glass";
 import { makePoint, type MiniPoint } from "./pointParts";
+import { makeBar, type MiniBar } from "./barPreview";
 import { listenHand } from "./hand";
 import { makeDuplicate } from "./viewDuplicate";
 import { installSeamLift, makeSeam, type SeamUi } from "./seam";
@@ -40,6 +41,7 @@ import { installTail } from "./tail";
 import { installFaultReporter } from "./faults";
 import { makeCaptureArea, type CaptureAreaUi } from "./capture";
 import { scrollView, VIEW_SCROLL } from "./viewScroll";
+import { placeView, positionView, VIEW_POSITION, VIEW_POSITION_SET } from "./viewPosition";
 
 export interface MiniEventMap {
   theme: Theme;
@@ -442,6 +444,11 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
     // Naming parts watches the document; where there is no window yet (a test outside a DOM) there is none to watch.
     getDocument: () => (env || typeof window !== "undefined" ? getEnv().document : undefined),
   });
+  // The bar knows the pane: dry runs of this app's actions, drawn in its own pane while the command bar is open over it.
+  const barRt = makeBar({
+    onBridge: (type, cb) => { bridgeSubs.push([type, cb]); if (state && bridge) bridge.on(type, cb); },
+    post: (type, payload) => bridge?.post(type, payload),
+  });
 
   function wire(b: Bridge) {
     for (const [type, cb] of bridgeSubs) b.on(type, cb);
@@ -657,6 +664,17 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
     if (!h && name === VIEW_SCROLL) {
       // Passing paper's view-only lend: the SDK scrolls by itself, for every app (./viewScroll.ts).
       if (m.id) b.reply(m.id, "commandResult", { output: scrollView(getEnv().document, m.args) });
+      return;
+    }
+    if (!h && name === VIEW_POSITION) {
+      // Passing paper: where the pane was being read goes with it. The SDK reads it by itself, for every app (./viewPosition.ts).
+      if (m.id) b.reply(m.id, "commandResult", { output: positionView(getEnv().document) });
+      return;
+    }
+    if (!h && name === VIEW_POSITION_SET) {
+      // ...and the passed pane opens there, the first time another window shows it.
+      const output = await placeView(getEnv().document, m.args);
+      if (m.id) b.reply(m.id, "commandResult", { output });
       return;
     }
     if (!h) {
@@ -1040,6 +1058,8 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
     glass: makeGlass({ post: (panels) => bridge?.post("glass.panels", { panels }), getDocument: () => getEnv().document }),
     /** Name the app's parts for "Change it by pointing": `mini.point.parts({ "note-list": { label, section, row } })`. Optional. CONTRACT § 5, "Pointing at an app's parts". */
     point: { parts: (map) => pointRt.parts(map) } satisfies MiniPoint,
+    /** Draw a dry run of this app's own action in its pane while the command bar is open over it: `mini.bar.onPreview(({ action, input }) => end)`. Optional. CONTRACT § 5, "A dry run in the pane". */
+    bar: { onPreview: (h) => barRt.onPreview(h) } satisfies MiniBar,
     /** Answer the shell's Copy with a real duplicate: `mini.duplicate.handle(() => ({ params, title }))`. Optional. CONTRACT § 5, "Duplicating what a pane shows". */
     duplicate,
     /** One surface (labs): this app's item as the same object as another app's item: `mini.surface.put(place, text, to)`. Optional. CONTRACT § 5, "One surface". */

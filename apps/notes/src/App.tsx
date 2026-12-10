@@ -11,6 +11,7 @@ import { Markdown } from "./markdown";
 import { isSpot, resolveSpot, spotAt, spotKey, spotNote, type NoteSpot } from "./place";
 import { readSpotPosition, showSpot } from "./placeView";
 import { NoteRow } from "./NoteRow";
+import { BarDryRunView, useBarDryRun } from "./BarDryRun";
 import { CABLE_IN, CABLE_UNDO, appendLine, cableRefusal, cableText, removeLine, type CableState } from "./cables";
 import { INK_AT, INK_CUT, INK_FOLLOW, INK_FOLLOW_READ, INK_PICK, INK_UNCUT } from "./ink";
 import { makeInkActs } from "./inkView";
@@ -1539,6 +1540,8 @@ export function App() {
     const base: (NoteView & { snippet?: string })[] | null = inTrash ? trash : query.trim() ? (hits?.query === query ? hits.list : null) : notes;
     return base && tag && !inTrash ? base.filter((n) => hasTag(n, tag)) : base;
   }, [inTrash, trash, query, hits, notes, tag]);
+  // The bar knows the pane: what one of Notes' actions would do, drawn here while the command bar is open over Notes.
+  const dryRun = useBarDryRun(notes);
   const sections = useMemo(() => {
     const list = shown ?? [];
     if (query.trim() || inTrash) return [{ label: "", items: list }];
@@ -1844,6 +1847,7 @@ export function App() {
           <span class="muted">No note is titled “{createLink.title}” yet.</span>
         </Dialog>
       )}
+      {dryRun && <BarDryRunView run={dryRun} />}
     </div>
   );
 }

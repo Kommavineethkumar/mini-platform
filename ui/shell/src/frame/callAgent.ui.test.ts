@@ -6,7 +6,8 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createMini } from "@mini/sdk";
 import { labCopyCall } from "../state/labSignals";
 import { markReady, post, registerFrame } from "./bridge";
-import { COPYCALL_COMMAND, wireCallAgent } from "./callAgent";
+import { COPYCALL_COMMAND, DASHBOARD, wireCallAgent } from "./callAgent";
+import { callsToggled } from "./callView";
 
 const HOST = "http://127.0.0.1:7410";
 const AGENT = "dev.mini.agent";
@@ -19,11 +20,13 @@ function recorder(appId: string, itemId = `${appId}-1`) {
   const r = registerFrame({ itemId, appId, win, hostOrigin: HOST, handler: () => {} });
   regs.push(r);
   markReady(r.ctx);
-  return { ctx: r.ctx, calls: () => got.filter((m) => m.type === "command" && m.name === COPYCALL_COMMAND).map((m) => m.args) };
+  /** The frame says something to the shell, as its SDK or its own bridge would. */
+  const say = (data: Record<string, unknown>) => window.dispatchEvent(new MessageEvent("message", { data: { mini: 1, ...data }, source: win as unknown as MessageEventSource, origin: "null" }));
+  return { ctx: r.ctx, say, calls: () => got.filter((m) => m.type === "command" && m.name === COPYCALL_COMMAND).map((m) => m.args) };
 }
 
-beforeEach(() => { labCopyCall.value = false; wireCallAgent(); });
-afterEach(() => { regs.splice(0).forEach((r) => { r.unregister(); }); labCopyCall.value = false; });
+beforeEach(() => { labCopyCall.value = false; callsToggled.value = false; wireCallAgent(); });
+afterEach(() => { regs.splice(0).forEach((r) => { r.unregister(); }); labCopyCall.value = false; callsToggled.value = false; });
 
 describe("the shell tells the Agent", () => {
   it("on every change, and no other app", () => {
@@ -72,5 +75,46 @@ describe("the shell tells the Agent", () => {
     labCopyCall.value = true;
     await tick();
     expect(heard).toEqual([{ on: true }]);
+  });
+});
+
+describe("the shell tells the Dashboard, whose tiles are drawn in its own frame", () => {
+  it("whether the lab is on and whether calls are shown, on every change", () => {
+    const dash = recorder(DASHBOARD);
+    const agent = recorder(AGENT, "a-dash");
+    callsToggled.value = true; // the toggle with the lab off says nothing
+    expect(dash.calls()).toEqual([]);
+    labCopyCall.value = true;
+    expect(dash.calls()).toEqual([{ on: true, shown: true }]);
+    callsToggled.value = false;
+    expect(dash.calls()).toEqual([{ on: true, shown: true }, { on: true, shown: false }]);
+    labCopyCall.value = false;
+    expect(dash.calls()).toEqual([{ on: true, shown: true }, { on: true, shown: false }, { on: false, shown: false }]);
+    // The Agent keeps hearing only whether the lab is on.
+    expect(agent.calls()).toEqual([{ on: true }, { on: false }]);
+  });
+
+  it("a new Dashboard document hears the toggle once it is ready, only while the lab is on", () => {
+    callsToggled.value = true;
+    expect(recorder(DASHBOARD, "d-off").calls()).toEqual([]);
+    labCopyCall.value = true;
+    expect(recorder(DASHBOARD, "d-late").calls()).toEqual([{ on: true, shown: true }]);
+  });
+
+  it("follows the chord or Escape pressed in the Dashboard's frame, and nobody else's", () => {
+    const dash = recorder(DASHBOARD, "d-say");
+    const notes = recorder("dev.mini.notes", "n-say");
+    dash.say({ type: "calls.show", show: true });
+    expect(callsToggled.value).toBe(false); // the lab is off: nothing turns
+    labCopyCall.value = true;
+    notes.say({ type: "calls.show", show: true });
+    expect(callsToggled.value).toBe(false);
+    dash.say({ type: "calls.show", show: "yes" });
+    expect(callsToggled.value).toBe(false);
+    dash.say({ type: "calls.show", show: true });
+    expect(callsToggled.value).toBe(true);
+    expect(dash.calls().at(-1)).toEqual({ on: true, shown: true });
+    dash.say({ type: "calls.show", show: false });
+    expect(callsToggled.value).toBe(false);
   });
 });

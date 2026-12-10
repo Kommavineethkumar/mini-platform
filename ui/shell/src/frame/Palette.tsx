@@ -39,6 +39,7 @@ import { shellThemeHooks } from "../state/themeWipeShell";
 import { BUILTIN_PACKS, applyThemePack, installedPacks, isUserPack, packById, themePackPref, userPacks } from "../state/themePack";
 import { reelDelay, reelKinds, reelOwner, reelPhase, reelPillText, reelStops, reelWindow, rollReel, type ReelSource, type ReelStop } from "./palette/reel";
 import { ghostLineBox, rowAppPreview, type AppPreview } from "./palette/appPreview";
+import { askPanePreview, endPanePreview, panePreviewAsk, panePreviewShown } from "./palette/panePreview";
 import { PINNED_GROUP_KEY, isPinnable, palettePins, pinnedLead, reloadPalettePins, togglePalettePin, usedLine } from "./palette/pins";
 import { whyHere } from "./palette/barWhy";
 import { SELECTION_GROUP_KEY, SEL_FIND_ID, SEL_OPEN_ID, becomeItems, cleanSelection, digitPick, isRisky, noMatchOrder, nothingMatches, riskSentence, selectionItems, shortSelection, webItem, type BarSelection } from "./palette/barRows";
@@ -339,6 +340,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
       closeFloatingPalette();
       return;
     }
+    endPanePreview(); // a dry run in the pane goes before anything runs
     paletteOpen.value = false;
     paletteSeed.value = "";
   };
@@ -790,6 +792,16 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
     const box = paneAnchorRect(anchoredTo);
     return box ? ghostLineBox(box) : null;
   }, [appPreview, place, anchoredTo, barApp, wW, wH, lay]);
+  // A dry run in the pane (lab on, panePreview.ts): the pane's own app is asked to draw what the selected action would do,
+  // in its pane, from what was typed so far. Only for its own actions that declare a preview and change nothing outside it;
+  // the app answers whether it drew it, and Return still runs the action as before. Once it has, its drawing takes the
+  // ghost line's place along the pane's bottom edge (the bar covers the top), and the detail says so in the app's words.
+  const paneAsk = useMemo(() => (ghostLine && anchoredTo ? panePreviewAsk(cur, values, barApp) : null), [ghostLine, anchoredTo, cur, values, barApp]);
+  useEffect(() => { if (paneAsk && anchoredTo) askPanePreview(anchoredTo, paneAsk); else endPanePreview(); }, [paneAsk, anchoredTo]);
+  useEffect(() => () => endPanePreview(), []);
+  const paneShownNow = panePreviewShown.value;
+  const paneShown = paneShownNow && appPreview && paneAsk && paneShownNow.itemId === anchoredTo && paneShownNow.actionId === appPreview.actionId ? paneShownNow : null;
+  const paneShownLine = paneShown && appPreview ? `${appPreview.appName} shows it in its pane${paneShown.label ? `: ${paneShown.label}` : ""}.` : null;
   useEffect(() => { setSel(0); setClue(false); }, [q, scope, source]);
   // Half-remembered switched off under an open clue form or sketch (Settings in another window): it goes with its rows.
   useEffect(() => { if (!recallOn) setClue(false); }, [recallOn]);
@@ -1392,6 +1404,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
         <div class="pal-app-preview" data-action={appPreview.actionId}>
           <div class="lbl">Preview</div>
           <div class="pal-app-preview-text"><PreviewText p={appPreview} /></div>
+          {paneShownLine && <div class="pal-app-preview-pane">{paneShownLine}</div>}
           <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>Written by {appPreview.appName}, filled in by Mini from what you typed. Nothing runs until you press Return.</div>
         </div>
       )}
@@ -1414,7 +1427,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
             ))}
           </div>
         )}
-        {ghostLine && appPreview && (
+        {ghostLine && appPreview && !paneShown && (
           <div key={`${cur?.id}`} class="pal-ghost-line" data-preview-action={appPreview.actionId} style={{ left: `${ghostLine.left}px`, top: `${ghostLine.top}px`, width: `${ghostLine.width}px` }}>
             <span class="pal-ghost-line-cap">Preview · ↵ run · esc cancel</span>
             <span class="pal-ghost-line-text"><PreviewText p={appPreview} /></span>
@@ -1503,7 +1516,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
                       <span class="tl">{themeRow && <span class="pal-reel-owner">{themeRow.inUse ? `${themeRow.owner} · In use` : themeRow.owner}</span>}{card && <span class="pal-reel-owner"><AppIcon src={api.iconUrl(card.appId)} size={11} fallback={CROSS_ICON[card.kind]} />{reelOwner(card, actions)}</span>}<span class="a" title={longTip(it.title)}>{it.title}</span>{it.sub && <span class="b" title={longTip(it.sub, 40)}>{it.sub}</span>}
                         {call && <span class="pal-call" id={descId} aria-hidden="true">{call}</span>}
                         {!call && descId && preview && <span class="sr-only" id={descId}>Preview: {preview.label}. Nothing changes until you press Return.</span>}
-                        {!call && descId && !preview && appPreview && <span class="sr-only" id={descId}>Preview: {appPreview.filled.text}. Nothing runs until you press Return.</span>}
+                        {!call && descId && !preview && appPreview && <span class="sr-only" id={descId}>Preview: {appPreview.filled.text}.{paneShownLine ? ` ${paneShownLine}` : ""} Nothing runs until you press Return.</span>}
                       </span>
                       {barOn && modHeld && !call && flat.indexOf(it) < 9 ? <Kbd>{formatShortcut(`Mod+${flat.indexOf(it) + 1}`)}</Kbd> : selected && !call && <Kbd>↵</Kbd>}
                     </button>
