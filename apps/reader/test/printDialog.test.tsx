@@ -202,6 +202,26 @@ describe("PrintDialog: choosing", () => {
     expect(onCancel).not.toHaveBeenCalled();
   });
 
+  it("does not print from a canceled dialog when its old controls fire before repaint", async () => {
+    await type("2-3");
+    const stalePrint = printBtn();
+    const staleRange = field();
+    const cancel = button("Cancel");
+    if (!cancel) throw new Error("Missing Print cancel button");
+    await act(() => {
+      cancel.click();
+      stalePrint.click();
+      staleRange.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+    });
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(onPrint).not.toHaveBeenCalled();
+    await act(() => render(null, host));
+    await show();
+    await type("5-6");
+    await click(printBtn());
+    expect(onPrint).toHaveBeenCalledExactlyOnceWith([5, 6]);
+  });
+
   it("warns above PRINT_WARN_PAGES pages, not at it, for all pages and for a long range", async () => {
     const warn = "Printing 101 pages can take a while and use a lot of memory.";
     await show({ pages: PRINT_WARN_PAGES });

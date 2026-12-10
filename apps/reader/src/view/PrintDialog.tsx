@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Button, Dialog, Field, Icon, Radio } from "@mini/kit";
 import { PRINT_WARN_PAGES, pagesFor, type PrintChoice } from "./print";
 import type { PrintState } from "./usePrint";
@@ -35,7 +35,10 @@ export function PrintDialog({ page, pages, state, onPrint, onCancel, onClose, on
   const picked = pagesFor(choice, page, pages);
   const rangeError = kind === "range" && text.trim() !== "" && picked === null
     ? `Enter a page or a range like 3-7, from 1 to ${pages}.` : undefined;
+  const closed = useRef(false);
+  useLayoutEffect(() => () => { closed.current = true; }, []);
   const print = () => {
+    if (closed.current) return;
     const selected = currentKind.current;
     const pagesToPrint = pagesFor(selected === "range" ? { kind: selected, text: currentText.current } : { kind: selected }, page, pages);
     if (pagesToPrint) onPrint(pagesToPrint);
@@ -45,6 +48,10 @@ export function PrintDialog({ page, pages, state, onPrint, onCancel, onClose, on
   // The kit's Dialog hears Escape through the handler it was first given, so the one it gets never changes: it asks here.
   const leave = useRef(preparing ? onCancel : onClose);
   leave.current = preparing ? onCancel : onClose;
+  const close = () => {
+    closed.current = true;
+    leave.current();
+  };
 
   // Each phase replaces the body, and the button that had focus goes with it: put focus back inside the dialog.
   const body = useRef<HTMLDivElement>(null);
@@ -64,7 +71,7 @@ export function PrintDialog({ page, pages, state, onPrint, onCancel, onClose, on
         <span aria-hidden="true">Preparing page {n} of {state.total}</span>
       </div>
     );
-    footer = <Button kind="ghost" onClick={onCancel}>Cancel</Button>;
+    footer = <Button kind="ghost" onClick={close}>Cancel</Button>;
   } else if (state.phase === "unavailable" || state.phase === "failed") {
     const gone = state.phase === "unavailable";
     content = (
@@ -74,7 +81,7 @@ export function PrintDialog({ page, pages, state, onPrint, onCancel, onClose, on
       </div>
     );
     footer = <>
-      <Button kind="ghost" onClick={onClose}>Close</Button>
+      <Button kind="ghost" onClick={close}>Close</Button>
       {gone ? <Button kind="primary" onClick={onSaveCopy}>Save a copy</Button>
             : <Button kind="primary" onClick={onRetry}>Try again</Button>}
     </>;
@@ -94,13 +101,13 @@ export function PrintDialog({ page, pages, state, onPrint, onCancel, onClose, on
       )}
     </>;
     footer = <>
-      <Button kind="ghost" onClick={onClose}>Cancel</Button>
+      <Button kind="ghost" onClick={close}>Cancel</Button>
       <Button kind="primary" disabled={picked === null} onClick={print}>Print</Button>
     </>;
   }
 
   return (
-    <Dialog title="Print" width={420} onClose={() => leave.current()} footer={footer}>
+    <Dialog title="Print" width={420} onClose={close} footer={footer}>
       <div ref={body} class="print-body">{content}</div>
     </Dialog>
   );
