@@ -393,6 +393,9 @@ export async function resumeRun(p: AgentPlatform, runId: string, input: { option
   if (!cas) throw new Error("Atomic storage is required to resume a run safely.");
   const run = await store.getRun(runId);
   if (!run?.resume || run.status !== "interrupted") throw new Error("This run is not available to resume.");
+  // The portal may already have granted a different attempt ownership. The ordinary Resume
+  // path has no task renewal loop, even when this device still owns the local chat.
+  if (run.work || run.resume.options?.work) throw new Error("Return to the task to check its claim and start it again after reviewing any changes.");
   const conv = await store.getConversation(run.conversationId);
   if (!conv || conv.lastRunId !== runId) throw new Error("This chat has changed since the interruption; the run cannot replace its newer history.");
   if (conv.bot && await p.store.get(K.lock(conv.id))) throw new Error("Recover the bot's existing claim and any pending approvals before resuming this run.");

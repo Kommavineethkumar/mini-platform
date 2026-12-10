@@ -182,11 +182,24 @@ fn my_bot(assignee: &Value, me: &str) -> Option<String> {
     (owner == me && !me.is_empty() && !bot.is_empty() && !bot.contains(['@', '/'])).then(|| bot.to_string())
 }
 
+/// The stable profile prefix is only for feed routing. The suffix is fresh on every
+/// claim, including a takeover by the very same device. Keep within Portal's 64 bytes.
+fn claim_id(host: &str) -> String {
+    let id = new_id("attempt");
+    format!("v2:{}:{}", host.chars().take(36).collect::<String>(), &id[id.len() - 24..])
+}
+
+fn our_claim(by: &str, host: &str) -> bool {
+    by == host || by.strip_prefix("v2:").and_then(|s| s.strip_prefix(host)).and_then(|s| s.strip_prefix(':')).is_some_and(|tail| {
+        tail.len() == 24 && tail.bytes().all(|b| b.is_ascii_hexdigit())
+    })
+}
+
 /// What one fresh feed event means for the router: work for one of my bots, or mail that may be. Work this host itself gave
 /// back (`claimed → queued`, `byHost` this host) is not news to it: waking on it would claim the task again at once.
 fn wants(e: &OrgEvent, me: &str, host: &str) -> Option<Kind> {
     let mine = || e.detail["owner"].as_str() == Some(me) && my_bot(&e.detail["assignee"], me).is_some();
-    let own_give_back = || e.detail["from"].as_str() == Some("claimed") && e.detail["byHost"].as_str() == Some(host);
+    let own_give_back = || e.detail["from"].as_str() == Some("claimed") && e.detail["byHost"].as_str().is_some_and(|by| our_claim(by, host));
     match e.action.as_str() {
         "task.assigned" if mine() => Some(Kind::Tasks),
         "task.work" if mine() && e.detail["to"].as_str() == Some("queued") && !own_give_back() => Some(Kind::Tasks),
@@ -384,11 +397,12 @@ async fn pull_tasks(state: &S, acct: &AccountRow, org: &str) -> MiniResult<()> {
             break;
         }
         // Another of the owner's devices may claim it first: then this one leaves it.
-        if !move_work(state, acct, id, from, "claimed", &host, None).await? {
+        let attempt = claim_id(&host);
+        if !move_work(state, acct, id, from, "claimed", &attempt, None).await? {
             continue;
         }
         tracing::info!(task = id, bot = %bot, "claimed bot work");
-        let (state, acct, id, host, org) = (state.clone(), acct.clone(), id.to_string(), host.clone(), org.to_string());
+        let (state, acct, id, host, org) = (state.clone(), acct.clone(), id.to_string(), attempt, org.to_string());
         tokio::spawn(async move { run(&state, &acct, &org, &ctx, &id, &host).await });
     }
     if let Some(at) = next_look {
@@ -577,6 +591,17 @@ mod tests {
 
     /// The id is stored once and then served from memory; another profile has its own, and a restart reads the stored one.
     #[test]
+    fn each_claim_on_the_same_device_gets_a_distinct_portal_identity() {
+        let host = new_id("hst");
+        let first = claim_id(&host);
+        let second = claim_id(&host);
+        assert_ne!(first, second);
+        assert!(first.len() <= 64);
+        assert!(our_claim(&first, &host) && our_claim(&second, &host));
+        assert!(!our_claim(&first, &new_id("hst")));
+    }
+
+    #[test]
     fn the_host_id_is_made_once_per_profile_and_kept() {
         let build = |p: &std::path::Path| crate::HostBuilder::new(p).memory_keystore().port(0).ui_dir(None).build().unwrap().state;
         let (d1, d2) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
@@ -607,6 +632,7 @@ mod tests {
         let moved = |from: &str, to: &str, by: &str| ev("task.work", json!({"assignee": "bot:me/b", "owner": "me", "from": from, "to": to, "byHost": by}));
         assert_eq!(w(&moved("failed", "queued", "vw_1")), Some(Kind::Tasks), "the owner's Try again");
         assert_eq!(w(&moved("claimed", "queued", "hst_other")), Some(Kind::Tasks), "another device gave it back: this one may take it");
+        assert_eq!(w(&moved("claimed", "queued", &claim_id("hst_me"))), None);
         assert_eq!(w(&moved("running", "done", "hst_me")), None);
         assert_eq!(w(&ev("message.created", json!({"kind": "mail"}))), Some(Kind::Mail));
         assert_eq!(w(&ev("message.created", json!({"kind": "channel"}))), None);

@@ -49,6 +49,7 @@ import { PROGRESSIVE_TOOL_THRESHOLD,actionNamespace, activateToolNamespaces, bui
 import { AGENT_APP_ID, MAX_PROVENANCE_EXCERPT } from "./types";
 import { openWorkNote, outcomeUnknown, promiseNote, promisesAction, stepLimitNote, unresolvedLabels, unresolvedNotice, unresolvedSteps } from "./unresolved";
 import { MAX_SUBTASK_DEPTH } from "./work";
+import { assertWorkLease, withWorkLease } from "./work-lease";
 import { echoesOwnTask, hasOwnToolWork } from "./task-echo";
 import { extractToolImages, imageAttachment, userContent } from "./vision";
 import { chatKinOfRun } from "./kinFound";
@@ -229,7 +230,7 @@ const MAX_BATCH_FAILURES = 3;
 /** Calls the Browser refused because a page dialog was open do not use up the step limit, up to this many in one run (so a model that ignores the dialog still ends). */
 const MAX_BLOCKED_FREE = 10;
 const BROWSER_APP = "dev.mini.browser";
-const PRE_EXEC_REJECTIONS = new Set(["denied", "request_denied", "invalid_input", "invalid_argument", "not_found", "forbidden", "policy_blocked", "rate_limited"]);
+const PRE_EXEC_REJECTIONS = new Set(["denied", "request_denied", "invalid_input", "invalid_argument", "not_found", "forbidden", "policy_blocked", "rate_limited", "work_lease_lost"]);
 /**
  * Rejections of a wait on an approval request that prove its action never ran: it was denied or expired unanswered. Any
  * other failure (including `not_found`: a request already used up) may follow an approval the host acted on.
@@ -474,7 +475,7 @@ export async function runTurn(p: AgentPlatform, input: TurnInput): Promise<TurnR
   const link = anySignal(input.signal, deadline.signal);
   const timer = p.deadlineAt === undefined ? undefined : setTimeout(() => deadline.abort(), Math.max(0, p.deadlineAt - Date.now() - 5_000));
   let result: TurnResult;
-  try { result = await dispatchTurn(p, { ...input, signal: link.signal }); }
+  try { result = await dispatchTurn(withWorkLease(p, input.options.work), { ...input, signal: link.signal }); }
   finally { clearTimeout(timer); link.dispose(); }
   if (!input.options.parent) {
     p.emit({ type: "settled", conversationId: result.conversation.id, runId: result.run.id, status: result.run.status });
@@ -2504,6 +2505,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, stageInitialRun?
         approvedVirtual.add(tu.id);
       }
       await execution?.dispatched(tu.id);
+      assertWorkLease(opts.work);
       const v = await execVirtual({ ...tu, input });
       if (v) {
         const step = run.steps.find((s) => s.toolUseId === tu.id) ?? { id: tu.id, kind: "tool" as const, title: tu.name, status: "ok" as const, startedAt: now() };
@@ -3146,6 +3148,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, stageInitialRun?
         // provider or the model retry loop, even when no external report has arrived yet.
         mStep.providerAttemptId = globalThis.crypto.randomUUID();
         await execution?.dispatchProvider(mStep.providerAttemptId, req.provider, req.model);
+        assertWorkLease(opts.work);
         // A steering message stops this reply at once; the run goes on with the new message (H2).
         reply = new AbortController();
         const link = anySignal(signal, reply.signal);

@@ -1773,6 +1773,8 @@ export interface AgentPlatform { mail?: MailPort }
 /** The task a bot run was given. Its words are untrusted: the run is held to Ask, and in a chat of its own. */
 export interface WorkTrigger {
   taskId: string;
+  /** Links copies of this trigger to the claim being renewed in this process. */
+  leaseId?: string;
   /** The bot's own address: it reports as this. */
   bot: BotAddress;
   /** What the bot is called: its subtasks say they came via it. */

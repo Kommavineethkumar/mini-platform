@@ -8,6 +8,7 @@
 // headless in the worker (the host router) and in the Agent view (the owner's Start).
 import { addressParts, type BotAddress } from "@mini/types";
 import type { Conversation, KvStore, RunStatus, WorkTrigger } from "./types";
+import { registerLease } from "./work-lease";
 import { checkBotRateLimit } from "./bot-engine";
 import { sha256Hex } from "./store";
 import { TASK_ASSIGN_TOOL } from "./virtual-names";
@@ -132,29 +133,57 @@ async function finish(h: WorkHost, t: WorkTask, from: WorkState, host: string, v
   if (review) await h.portal.column(t.id, review, via.slice(0, 60)).catch(() => undefined);
 }
 
-/**
- * Renews this host's claim on `taskId` while a run goes on. The first renewal the portal refuses because another host holds
- * the task aborts `ac`: the run stops, and nothing of it is posted.
- */
-function keepClaim(h: WorkHost, taskId: string, host: string, ac: AbortController): { stop(): void; readonly lost: boolean } {
-  let lost = false;
-  let stopped = false;
+// Portal permits takeover after 15 minutes. Budget one minute for transport and clock
+// differences. Count from the request start, never the arrival of a delayed response.
+const CLAIM_WINDOW_MS = 14 * 60_000;
+function keepClaim(h: WorkHost, taskId: string, host: string, ac: AbortController, started: number) {
+  const clock = () => h.now?.() ?? Date.now();
+  let until = started + CLAIM_WINDOW_MS;
+  let lost = false, stopped = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
+  let deadline: ReturnType<typeof setTimeout> | undefined;
   const every = h.renewEveryMs ?? RENEW_EVERY_MS;
-  // a timeout chain, not an interval: the host's worker runtime has only setTimeout
+  const stop = () => {
+    stopped = true;
+    if (timer !== undefined) clearTimeout(timer);
+    if (deadline !== undefined) clearTimeout(deadline);
+  };
+  const expire = () => {
+    if (lost) return;
+    lost = true;
+    stop();
+    ac.abort();
+  };
+  const expired = () => {
+    if (clock() >= until) expire();
+    return lost;
+  };
+  // Independent of the renewal promise. A partition can leave it unresolved indefinitely.
+  const arm = () => {
+    if (deadline !== undefined) clearTimeout(deadline);
+    if (!expired()) deadline = setTimeout(expire, Math.max(0, until - clock()));
+  };
   const beat = async () => {
+    if (stopped || expired()) return;
+    const sent = clock();
     try {
       await h.portal.renew(taskId, host);
+      if (stopped || expired()) return;
+      until = sent + CLAIM_WINDOW_MS;
+      arm();
     } catch (e) {
-      if (moved(e)) { lost = true; ac.abort(); return; }
+      if (stopped) return;
+      if (moved(e)) { expire(); return; }
+      // A transient error is retried within the last confirmed window only.
     }
-    if (!stopped) timer = setTimeout(() => void beat(), every);
+    if (!stopped && !expired()) timer = setTimeout(() => void beat(), every);
   };
-  timer = setTimeout(() => void beat(), every);
-  return { stop: () => { stopped = true; if (timer !== undefined) clearTimeout(timer); }, get lost() { return lost; } };
+  arm();
+  if (!stopped) timer = setTimeout(() => void beat(), every);
+  return { stop, get lost() { return expired(); } };
 }
 
-const LOST = "Another device took the task back while it ran: nothing of this run was posted.";
+const LOST = "This device could no longer confirm its claim on the task. No report was posted.";
 const NOT_ACCEPTED = "Your rules for this bot say it never takes work like this (Bot Studio, Work rules).";
 
 /**
@@ -203,6 +232,7 @@ export async function runTask(h: WorkHost, taskId: string, host: string, o: { st
   }
   // The task as the run starts is what it runs on and what decides it: an edit since the claim counts.
   let now: WorkTask;
+  const sentAt = at();
   try {
     now = await h.portal.move(taskId, { from: "claimed", to: "running", host });
   } catch (e) {
@@ -220,7 +250,9 @@ export async function runTask(h: WorkHost, taskId: string, host: string, o: { st
   }
   const trigger: WorkTrigger = { taskId, bot: address, botName: bot.title, depth: now.depth, own: gate.from === "owner", workspaceId: now.workspaceId, projectId: now.projectId };
   const ac = new AbortController();
-  const claim = keepClaim(h, taskId, host, ac);
+  const claim = keepClaim(h, taskId, host, ac, sentAt);
+  if (claim.lost) return { outcome: "skipped", reason: LOST };
+  const release = registerLease(trigger, () => !claim.lost);
   let r: WorkRunResult;
   try {
     r = await h.run(bot, taskPrompt(now, address, bot.botMayAssign ? { assignTool: TASK_ASSIGN_TOOL } : {}), trigger, ac.signal);
@@ -228,6 +260,7 @@ export async function runTask(h: WorkHost, taskId: string, host: string, o: { st
     if (claim.lost) return { outcome: "skipped", reason: LOST };
     return fail("not_started", `The run could not start: ${errText(e)}`, running);
   } finally {
+    release();
     claim.stop();
   }
   if (claim.lost) return { outcome: "skipped", reason: LOST };
@@ -244,6 +277,7 @@ export async function runTask(h: WorkHost, taskId: string, host: string, o: { st
     const hash = reportHash(text);
     await h.kv.set(heldKey(taskId), { taskId, botId, runId: r.runId, text, hash, at: at() } satisfies HeldReport);
     try {
+      if (claim.lost) return { outcome: "skipped", reason: LOST };
       // the portal keeps it for the owner's devices alone, so any of them can show, edit and post it
       await h.portal.move(taskId, { from: "running", to: "waiting_owner", host, wait: "result", run: r.runId, reportHash: hash, report: { body: text, via: bot.title.slice(0, 60) } });
     } catch (e) {

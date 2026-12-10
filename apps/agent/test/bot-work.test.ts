@@ -380,6 +380,61 @@ describe("running a task", () => {
     expect(x.comments).toEqual([{ body: edited, from: BOT, via: "Triage" }]);
   });
 
+  it("stops when a renewal never returns, even before another device takes the work", async () => {
+    vi.useFakeTimers();
+    try {
+      const x = host(wt());
+      let notify!: () => void;
+      const started = new Promise<void>((resolve) => { notify = resolve; });
+      let finishRenew!: () => void;
+      x.h.portal.renew = () => new Promise<void>((resolve) => { finishRenew = resolve; });
+      let aborted = false;
+      x.h.run = (_b, _p, _t, signal) => new Promise((resolve) => {
+        signal.addEventListener("abort", () => {
+          aborted = true;
+          resolve({ runId: "old", status: "done", text: "Too late." });
+        });
+        notify();
+      });
+      const out = runTask(x.h, "t1", "h1");
+      await started;
+      await vi.advanceTimersByTimeAsync(13 * 60_000);
+      expect(aborted).toBe(false);
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect((await out).outcome).toBe("skipped");
+      finishRenew();
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(aborted).toBe(true);
+      expect(x.comments).toEqual([]);
+    } finally { vi.useRealTimers(); }
+  });
+
+  it("suppresses a result after sleep even when the timer has not fired", async () => {
+    let now = 0;
+    const x = host(wt());
+    x.h.now = () => now;
+    x.h.run = async () => {
+      now += 16 * 60_000;
+      return { runId: "old", status: "done", text: "Late." };
+    };
+    expect((await runTask(x.h, "t1", "h1")).outcome).toBe("skipped");
+    expect(x.comments).toEqual([]);
+  });
+
+  it("does not begin a run when its start acknowledgement arrives after the lease window", async () => {
+    let now = 0;
+    const x = host(wt());
+    x.h.now = () => now;
+    const move = x.h.portal.move;
+    x.h.portal.move = async (id, m) => {
+      const result = await move(id, m);
+      now += 16 * 60_000;
+      return result;
+    };
+    expect((await runTask(x.h, "t1", "h1")).outcome).toBe("skipped");
+    expect(x.runs).toEqual([]);
+  });
+
   it("renews its claim while the run goes on, and stops a run whose claim another device took back without posting it", async () => {
     // a long run (the owner answering approvals in the view): the claim is renewed, so no host takes it back as stale
     const slow = host(wt());
