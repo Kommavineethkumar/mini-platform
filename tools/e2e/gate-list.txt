@@ -106,6 +106,20 @@ terminal.e2e.mjs
 #                       fix (notes2: rollout-rehearsal; canvas1: rollout-rehearsal and messages-own-bots). Full runs with
 #                       no FAIL lines: notes1 of that batch, then every notes and canvas run on the later fix builds
 #                       up to e905bab1 (7 notes, 7 canvas; the browser runs are below). messages-own-bots has failed once (canvas1), passed 3 of 3 alone, cause not found.
+#                       2026-12-10, main at 1d7f32d2e and feat/canvas-whimsical, each built into its own target directory:
+#                       offline-reconnect failed every run on both (1 of 1 main, 1 of 1 branch, after 4 of 4 reported).
+#                       The script was stale, not the SDK: since 943aeba2c its queue helper lists the outbox rows in kv
+#                       key order, and a write that supersedes a queued one keeps the old row's key under a later id, so
+#                       the listing was never the replay order. It now sorts by record id as collabOutbox does: 4 of 4
+#                       alone (2 canvas, 2 default app), then passed in both full canvas runs.
+#                       board-review-workflow ended the whole process on both (unhandled waitForResponse timeout, no
+#                       summary): since 943aeba2c the task sheet's button is "Review completion" and opens a dialog whose
+#                       "Mark as done" sends the move, and the script still clicked "Save" and waited for a PATCH. Script
+#                       fixed: 3 of 3 alone (2 branch binary, 1 main binary), passed in both full canvas runs.
+#                       Still failing every run, on main with main's script and on the branch alike (2 full canvas runs
+#                       and 1 run of just these six on each binary), not investigated: board-review-settings,
+#                       canvas-ui-live, canvas-feedback, portal-messages-ui, bot-task-colleague, company-end-to-end.
+#                       canvas-big-move failed 1 of the 2 full runs (intermittent, as before).
 #                       Still out: every run has INCONCLUSIVE lines for scenarios the chosen --app skips (Notes UI, Canvas UI,
 #                       Browser UI, Messages). browser-walkthrough runs only with --app dev.mini.browser AND
 #                       MINI_ENGINE_LOCAL_DEV_MINI_ENGINE_CHROMIUM set to a Chromium binary (else inconclusive). Run so

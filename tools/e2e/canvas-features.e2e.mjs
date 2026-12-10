@@ -429,7 +429,8 @@ try {
     await command("Copy link to selection");
     let link = "";
     for (let i = 0; i < 20 && !/^mini:/.test(link); i++) { await page.waitForTimeout(200); link = await clipboardText(); }
-    assert.match(link, /^mini:\/\/open\?app=dev\.mini\.canvas&view=main&go=[a-z0-9]+:\d+$/);
+    // The link names the workspace it was copied in, so it opens this board for whoever follows it.
+    assert.match(link, /^mini:\/\/open\?app=dev\.mini\.canvas&view=main&go=[a-z0-9]+:\d+&ws=[A-Za-z0-9][A-Za-z0-9_.:/-]*(&prj=[A-Za-z0-9][A-Za-z0-9_./-]*)?$/);
     await canvas.focus();
     await page.keyboard.press("Escape");
     await waitLabel(/^Canvas with 2 shapes$/);
@@ -447,6 +448,26 @@ try {
     assert.equal(await label(), "Canvas with 2 shapes", "a refused link changes nothing");
     for (let i = 0; i < 3 && await scrim.count(); i++) { await page.keyboard.press("Escape"); await page.waitForTimeout(200); }
     assert.equal(await scrim.count(), 0, "Escape closes the palette");
+    // A link for a workspace the person is not in: the row offers it, choosing it opens nothing and says one sentence.
+    await paste(link.replace(/&ws=[^&]+(&prj=[^&]+)?/, "&ws=acct_e2e/ws_nobody"));
+    await page.getByRole("option").filter({ hasText: "Open Canvas at the linked place" }).waitFor();
+    await page.keyboard.press("Enter");
+    await page.getByText("That link is for a workspace you are not in.").first().waitFor();
+    assert.equal(await label(), "Canvas with 2 shapes", "a link for someone else's workspace changes nothing");
+    for (let i = 0; i < 3 && await scrim.count(); i++) { await page.keyboard.press("Escape"); await page.waitForTimeout(200); }
+    // A link to another board, with the Canvas open: a copy that is not on this device is never made, and the board stays.
+    await paste(`${link}&board=canvas.copy.e2enothere`);
+    await page.getByRole("option").filter({ hasText: "Open Canvas at the linked place" }).waitFor();
+    await page.keyboard.press("Enter");
+    let said = "";
+    for (let i = 0; i < 40 && !said; i++) {
+      await page.waitForTimeout(250);
+      const views = page.frames().filter((f) => !f.isDetached() && f.url().includes(`/apps/${APP}/`));
+      const found = await Promise.all(views.map(async (f) => (await f.getByText("That link is for a copy of a board that is not on this device.").count().catch(() => 0)) ? label(f).catch(() => "") : ""));
+      said = found.find(Boolean) ?? "";
+    }
+    assert.equal(said, "Canvas with 2 shapes", "the shared board stays, nothing selected, and the Canvas says the copy is not here");
+    for (let i = 0; i < 3 && await scrim.count(); i++) { await page.keyboard.press("Escape"); await page.waitForTimeout(200); }
     await paste(link);
     await page.getByRole("option").filter({ hasText: "Open Canvas at the linked place" }).waitFor();
     await page.keyboard.press("Enter");

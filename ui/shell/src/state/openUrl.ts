@@ -1,20 +1,38 @@
 // Open a link from the shell (palette rows and quicklinks, bookmarks, history, the Journal, Lasso): a web link in the
 // Browser app when it is installed, otherwise with the system (window.open, which the desktop host hands to the default
 // browser); a Mini deep link (`mini://open?app=…&view=…`, openLink.ts) in the app and view it names.
-import { appById, launchable, openView, toast } from "./store";
+import { activeContext, appById, contexts, launchable, openView, refreshContexts, toast, type OpenRequest } from "./store";
 import { surfaceAppFor } from "./layoutModeModel";
 import { safeUrl } from "./quicklinks";
-import { looksLikeMiniLink, parseOpenLink } from "./openLink";
+import { LINK_NOT_YOURS, linkContext, looksLikeMiniLink, parseOpenLink, type LinkPlace } from "./openLink";
 
 /**
  * Follow a Mini deep link: open (or focus) the view it names and hand it the link's params. A link Mini cannot use
- * opens nothing and says why. Only ever opens a view in the workspace the person is in.
+ * opens nothing and says why. A link that names no workspace opens in the one the person is in. One that names a
+ * workspace opens there (the store switches to it first, as for any `openView` with a context), and only when the
+ * person is in that workspace. False when the link was refused as read; a link for a workspace is answered once the
+ * person's workspaces are known.
  */
 export function openLink(text: string): boolean {
   const link = parseOpenLink(text, appById.value);
   if (!link.ok) { toast(link.reason, { icon: "warn" }); return false; }
-  openView({ appId: link.appId, viewId: link.viewId, ...(Object.keys(link.params).length ? { params: link.params } : {}) });
+  const req: OpenRequest = { appId: link.appId, viewId: link.viewId, ...(Object.keys(link.params).length ? { params: link.params } : {}) };
+  if (link.place) void openLinkAt(link.place, req); else openView(req);
   return true;
+}
+
+let placeSeq = 0;
+/** Open in the workspace a link names when it is one of the person's (their list is fetched once if it does not show it). */
+async function openLinkAt(place: LinkPlace, req: OpenRequest): Promise<void> {
+  const my = ++placeSeq;
+  let target = linkContext(contexts.value, activeContext.peek(), place);
+  if (!target) {
+    await refreshContexts().catch(() => {});
+    if (my !== placeSeq) return; // a later link won
+    target = linkContext(contexts.value, activeContext.peek(), place);
+  }
+  if (!target) { toast(LINK_NOT_YOURS, { icon: "warn" }); return; }
+  openView({ ...req, context: target });
 }
 
 export function openUrl(url: string, appId?: string): boolean {

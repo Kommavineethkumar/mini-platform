@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 import { boardCommands, frameCommands, registerAll, type BoardActions } from "../src/boardCommands";
 import { createRegistry, fuzzyScore, menuRows, needsEditableSelection, needsSelection, pushRecent, readRecents, RECENT_MAX, type Command, type CommandContext } from "../src/commands";
 import { boundsOfAll, fitViewport, worldBounds } from "../src/fit";
-import { decodeLink, encodeLink, linkOfParams, linkParams, LINK_MAX_TARGETS, resolveLink } from "../src/links";
+import { decodeLink, encodeLink, linkIsHere, linkOfParams, linkParams, linkTooMany, LINK_MAX_TARGETS, placeOf, planLink, resolveLink } from "../src/links";
 import { buildTree, transact, validShape, type Doc, type BoxShape, type Shape, type ShapeId } from "../src/model";
 import { slideAt, slideCount, slideOrder, slidesShown, slidesSkipped, startSlide, stepSlide, toggleSkip } from "../src/slides";
 import { Layout } from "../src/spatial";
@@ -200,32 +200,90 @@ describe("links", () => {
   it("round-trips a frame, a selection and a copy board", () => {
     const one = encodeLink([id("a1:7")]);
     expect(one).toBe("mini://open?app=dev.mini.canvas&view=main&go=a1:7");
-    expect(decodeLink(need(one))).toEqual({ ids: ["a1:7"], board: null });
+    expect(decodeLink(need(one))).toEqual({ ids: ["a1:7"], board: null, place: null });
     const many = encodeLink([id("a1:7"), id("b2:12")], "canvas.copy.abc");
-    expect(decodeLink(need(many))).toEqual({ ids: ["a1:7", "b2:12"], board: "canvas.copy.abc" });
+    expect(decodeLink(need(many))).toEqual({ ids: ["a1:7", "b2:12"], board: "canvas.copy.abc", place: null });
     expect(linkParams([id("a1:7"), id("b2:12")])).toEqual({ go: "a1:7,b2:12" });
   });
   it("has nothing to encode without a target, and caps how many a link carries", () => {
     expect(encodeLink([])).toBeNull();
     expect(encodeLink(["not an id" as ShapeId])).toBeNull();
-    const lots = Array.from({ length: LINK_MAX_TARGETS + 5 }, (_, i) => id(`a1:${i + 1}`));
-    expect(need(decodeLink(need(encodeLink(lots)))).ids).toHaveLength(LINK_MAX_TARGETS);
+    const most = Array.from({ length: LINK_MAX_TARGETS }, (_, i) => id(`a1:${i + 1}`));
+    expect(need(decodeLink(need(encodeLink(most)))).ids).toEqual(most);
+    // One more is no link at all: a link is never made short of what was asked for.
+    expect(encodeLink([...most, id("a1:99")])).toBeNull();
+    expect(linkParams([...most, id("a1:99")])).toBeNull();
+    expect(linkOfParams({ go: [...most, id("a1:99")].join(",") })).toBeNull();
   });
   it("reads no link from anything malformed or meant for another app", () => {
     for (const text of ["", "https://example.com/?go=a1:1", "mini://open?app=dev.mini.notes&view=main&go=a1:1", "mini://open?app=dev.mini.canvas&view=other&go=a1:1", "mini://open?app=dev.mini.canvas&go=", "mini://open?app=dev.mini.canvas&go=<script>"]) {
       expect(decodeLink(text)).toBeNull();
     }
     for (const params of [null, undefined, "go", [], {}, { go: 7 }, { go: "nope" }, { surfaceShape: "a1:1" }]) expect(linkOfParams(params)).toBeNull();
-    expect(linkOfParams({ go: "a1:1,bad id,a1:1,a1:2", board: "../x y" })).toEqual({ ids: ["a1:1", "a1:2"], board: null });
-    expect(linkOfParams({ go: ["a1:1", 4] })).toEqual({ ids: ["a1:1"], board: null });
+    // Strict, as the shell is: one bad piece and the whole is no link, rather than a link to somewhere else.
+    for (const params of [{ go: "a1:1,bad id,a1:2" }, { go: "a1:1", board: "../x y" }, { go: ["a1:1", 4] }, { go: "a1:1", ws: "/x" }, { go: "a1:1", prj: "prj_1" }, { go: "a1:1", ws: 7 }]) expect(linkOfParams(params)).toBeNull();
+    expect(linkOfParams({ go: "a1:1,a1:1,a1:2" })).toEqual({ ids: ["a1:1", "a1:2"], board: null, place: null });
+    expect(linkOfParams({ go: "a1:1", surfaceShape: "a1:2" })).toEqual({ ids: ["a1:1"], board: null, place: null });
   });
   it("resolves to what is still on the board, and says gone when the target was deleted", () => {
     const doc = docOf([["a1:1", shape()], ["a1:2", shape()]]);
-    expect(resolveLink({ ids: [id("a1:1"), id("a1:2")], board: null }, doc)).toEqual({ kind: "found", ids: ["a1:1", "a1:2"], missing: 0 });
-    expect(resolveLink({ ids: [id("a1:1"), id("a1:9")], board: null }, doc)).toEqual({ kind: "found", ids: ["a1:1"], missing: 1 });
-    expect(resolveLink({ ids: [id("a1:9")], board: null }, doc)).toEqual({ kind: "gone" });
+    expect(resolveLink({ ids: [id("a1:1"), id("a1:2")], board: null, place: null }, doc)).toEqual({ kind: "found", ids: ["a1:1", "a1:2"], missing: 0 });
+    expect(resolveLink({ ids: [id("a1:1"), id("a1:9")], board: null, place: null }, doc)).toEqual({ kind: "found", ids: ["a1:1"], missing: 1 });
+    expect(resolveLink({ ids: [id("a1:9")], board: null, place: null }, doc)).toEqual({ kind: "gone" });
     const after = transact(doc, [{ op: "delete", id: id("a1:1") }]).doc;
     expect(resolveLink(need(decodeLink(need(encodeLink([id("a1:1")])))), after)).toEqual({ kind: "gone" });
+  });
+
+  it("names the workspace and project it was copied in, and reads them back", () => {
+    const team = { workspace: "acct_1/ws_b", project: "prj_1" };
+    const link = need(encodeLink([id("a1:7")], null, team));
+    expect(link).toBe("mini://open?app=dev.mini.canvas&view=main&go=a1:7&ws=acct_1/ws_b&prj=prj_1");
+    expect(decodeLink(link)).toEqual({ ids: ["a1:7"], board: null, place: team });
+    const home = { workspace: "local:ws_home", project: null };
+    expect(linkParams([id("a1:7")], "canvas.copy.abc", home)).toEqual({ go: "a1:7", board: "canvas.copy.abc", ws: "local:ws_home" });
+    expect(decodeLink(need(encodeLink([id("a1:7")], "canvas.copy.abc", home)))).toEqual({ ids: ["a1:7"], board: "canvas.copy.abc", place: home });
+  });
+  it("reads where the Canvas is from its context, and nothing from one it cannot write into a link", () => {
+    expect(placeOf({ account: "acct_1", org: "org_b", workspace: "acct_1/ws_b", project: "acct_1/prj_1" })).toEqual({ workspace: "acct_1/ws_b", project: "prj_1" });
+    expect(placeOf({ workspace: "local:ws_home" })).toEqual({ workspace: "local:ws_home", project: null });
+    for (const c of [null, undefined, "x", {}, { workspace: "" }, { workspace: 7 }, { workspace: "has space" }, { workspace: "w".repeat(97) }]) expect(placeOf(c)).toBeNull();
+    // A place that cannot be written leaves a link with none, which opens wherever the reader is, as links always did.
+    expect(encodeLink([id("a1:7")], null, placeOf({ workspace: "has space" }))).toBe("mini://open?app=dev.mini.canvas&view=main&go=a1:7");
+  });
+  it("is for here when it names this place or none, and for elsewhere otherwise", () => {
+    const here = { workspace: "acct_1/ws_b", project: "prj_1" };
+    const t = (place: typeof here | { workspace: string; project: null } | null) => ({ ids: [id("a1:1")], board: null, place });
+    expect(linkIsHere(t(null), here)).toBe(true);
+    expect(linkIsHere(t(here), here)).toBe(true);
+    expect(linkIsHere(t({ workspace: "acct_1/ws_b", project: null }), here)).toBe(false);
+    expect(linkIsHere(t({ workspace: "acct_1/ws_c", project: "prj_1" }), here)).toBe(false);
+    expect(linkIsHere(t(here), null)).toBe(false);
+  });
+});
+
+describe("what Copy link does with a selection", () => {
+  const ids = (n: number, client = "a1") => Array.from({ length: n }, (_, i) => id(`${client}:${i + 1}`));
+  const none = () => null;
+  it("links the shapes themselves up to the most a link holds", () => {
+    expect(planLink([], none)).toEqual({ kind: "none" });
+    expect(planLink(ids(1), none)).toEqual({ kind: "shapes", ids: ids(1) });
+    expect(planLink(ids(LINK_MAX_TARGETS), none)).toEqual({ kind: "shapes", ids: ids(LINK_MAX_TARGETS) });
+    expect(planLink([id("a1:1"), id("a1:1"), id("a1:2")], none)).toEqual({ kind: "shapes", ids: ids(2) });
+  });
+  it("links the frame instead when a larger selection sits in one frame", () => {
+    const frame = id("f1:1");
+    expect(planLink(ids(LINK_MAX_TARGETS + 1), () => frame)).toEqual({ kind: "frame", frame, count: LINK_MAX_TARGETS + 1 });
+    // The frame itself may be among the selected.
+    expect(planLink([frame, ...ids(LINK_MAX_TARGETS)], (s) => (s === frame ? frame : frame))).toEqual({ kind: "frame", frame, count: LINK_MAX_TARGETS + 1 });
+  });
+  it("makes no link, and counts what was selected, when a larger selection has no one frame", () => {
+    expect(planLink(ids(LINK_MAX_TARGETS + 1), none)).toEqual({ kind: "too_many", count: LINK_MAX_TARGETS + 1 });
+    const two = (s: ShapeId) => (s === id("a1:1") ? id("f1:1") : id("f1:2"));
+    expect(planLink(ids(40), two)).toEqual({ kind: "too_many", count: 40 });
+    const loose = (s: ShapeId) => (s === id("a1:1") ? null : id("f1:1"));
+    expect(planLink(ids(40), loose)).toEqual({ kind: "too_many", count: 40 });
+    expect(linkTooMany(40)).toContain(String(LINK_MAX_TARGETS));
+    expect(linkTooMany(40)).toContain("40");
   });
 });
 
