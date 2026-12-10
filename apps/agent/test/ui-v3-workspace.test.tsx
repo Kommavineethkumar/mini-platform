@@ -904,3 +904,30 @@ it("ignores an old saved-output match after the search text changes before repai
   expect(sheet().querySelector(".out-focus")?.textContent).toBe("new target line");
   expect(store.set).not.toHaveBeenCalled();
 });
+
+it("moves Agent comparison to a remaining branch when the selected fork disappears", async () => {
+  const { BranchCompare } = await import("../src/ui/BranchCompare");
+  const { c } = await setup();
+  const conv = chat();
+  const former = { key: "chat:former", label: "Former fork", detail: "Former detail" };
+  const remaining = { key: "branch:remaining", label: "Remaining branch", detail: "A branch of this chat" };
+  const response = (choice: typeof former, message: string) => {
+    const right = [user(choice.key, message)];
+    return { key: choice.key, left: { label: "Open chat", items: [] }, right: { label: choice.label, items: right }, split: { shared: 0, left: [], right }, runs: {} };
+  };
+  const initial = response(former, "Content from the former fork");
+  let finish!: (value: typeof initial) => void;
+  const held = new Promise<typeof initial>(resolve => { finish = resolve; });
+  const compare = vi.spyOn(c, "loadBranchCompare").mockImplementation(name =>
+    name === former.key ? held : Promise.resolve(response(remaining, "Content from the remaining branch")));
+  const showChoices = (choices: (typeof former)[]) => act(() =>
+    render(<BranchCompare c={c} conv={conv} choices={choices} initial={former.key} onBack={() => {}} />, root));
+  await showChoices([former, remaining]);
+  expect(compare).toHaveBeenCalledExactlyOnceWith(former.key);
+  await showChoices([remaining]);
+  await vi.waitFor(() => expect(root.textContent).toContain("Content from the remaining branch"));
+  await act(async () => { finish(initial); await held; });
+  expect(root.textContent).not.toContain("Content from the former fork");
+  expect(root.textContent).toContain("Content from the remaining branch");
+  expect(compare.mock.calls).toEqual([[former.key], [remaining.key]]);
+});
