@@ -1,12 +1,14 @@
 // @vitest-environment happy-dom
 // Kin in the Editor: a file opened from another app's row (an Agent chat's "Open in Editor"), with the hand-off's sender
 // stamped by the shell, carries `opened` from that row once it is pinned (only a pinned file is a sidebar row). A source
-// the shell did not stamp is not a link. Session only: the remembered links go with the workspace.
+// the shell did not stamp is not a link. Session only: the remembered links go with the workspace. A file an Agent run
+// created (`editor.write.v1`, kept by the worker under `madeKey`) carries `made` from the run's chat once it is pinned.
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { App } from "../src/App";
 import { checkEntryKin, stampKinSource } from "@mini/types";
+import { madeKey, placesKey } from "../src/place";
 
 const mocks = vi.hoisted(() => ({ write: vi.fn(), stat: vi.fn(), read: vi.fn(), list: vi.fn(), send: vi.fn() }));
 const listeners = vi.hoisted(() => new Map<string, (data: unknown) => void>());
@@ -124,4 +126,46 @@ it("a link in a pinned file's Preview names its row in open.url", async () => {
   await vi.waitFor(() => expect(root.querySelector(".md a")).toBeTruthy());
   await click(".md a");
   expect(mocks.send).toHaveBeenLastCalledWith({ intent: "open.url", data: { url: "https://queues.example/paper", kinFrom: "notes.md" } });
+});
+
+// Kin `made`: the worker keeps the chat whose run created a file (made.test.ts); the view publishes it on the pinned file's row.
+const remount = async () => {
+  act(() => render(null, root)); vi.clearAllMocks();
+  await act(async () => { render(<App />, root); }); await flush();
+};
+const MADE = { v: 1, made: [{ path: "util.ts", appId: AGENT, id: "c1", at: 1 }] };
+
+it("a file an Agent run created carries made from the run's chat only once it is pinned, and the host's check keeps it", async () => {
+  kvHost.data.set(`ws-a|${madeKey("ws-a")}`, MADE);
+  await remount();
+  await click('.trow[title="util.ts"]');
+  await vi.waitFor(() => expect(root.querySelector(".cm-editor")).toBeTruthy());
+  expect(sidebar.set).not.toHaveBeenCalled(); // not pinned: no row
+  await click('button[aria-label="Pin this file"]');
+  const row = must(lastRows()[0]) as { id: string; from?: unknown };
+  expect(row).toMatchObject({ id: "util.ts", from: [{ rel: "made", id: "c1", appId: AGENT }] });
+  expect(checkEntryKin(row)).toEqual({ ok: true, from: [{ rel: "made", id: "c1", appId: AGENT }] });
+  // An opener comes after the maker on the same row.
+  await params(stampKinSource({ path: "util.ts", kinFrom: "c2" }, AGENT));
+  await vi.waitFor(() => expect((lastRows()[0] as { from?: unknown }).from).toEqual([{ rel: "made", id: "c1", appId: AGENT }, { rel: "opened", id: "c2", appId: AGENT }]));
+  // Another pinned file names no maker.
+  await click('.trow[title="b.txt"]');
+  await click('button[aria-label="Pin this file"]');
+  expect(lastRows().find((r) => r.id === "b.txt")).not.toHaveProperty("from");
+});
+
+it("a pinned file that is gone drops its maker, so a file made at its path later does not name that chat", async () => {
+  kvHost.data.set(`ws-a|${placesKey("ws-a")}`, { v: 1, pins: [{ path: "util.ts", at: 1 }] });
+  kvHost.data.set(`ws-a|${madeKey("ws-a")}`, MADE);
+  delete disk["util.ts"];
+  await remount();
+  await vi.waitFor(() => expect(sidebar.set).toHaveBeenCalled());
+  expect(must(lastRows()[0])).toMatchObject({ id: "util.ts", subtitle: expect.stringContaining("Not in the folder") });
+  expect(lastRows()[0]).not.toHaveProperty("from");
+  await vi.waitFor(() => expect(kvHost.data.has(`ws-a|${madeKey("ws-a")}`)).toBe(false));
+  disk["util.ts"] = CODE; // the person makes a file there again
+  await remount();
+  await vi.waitFor(() => expect(sidebar.set).toHaveBeenCalled());
+  expect(must(lastRows()[0]).subtitle).not.toContain("Not in the folder");
+  expect(lastRows()[0]).not.toHaveProperty("from");
 });
