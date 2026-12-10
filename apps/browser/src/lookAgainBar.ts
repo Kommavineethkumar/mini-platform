@@ -48,11 +48,11 @@ export function resetBarChanges(): void {
 export async function readChange(url: string, profile: string | undefined): Promise<BarChange | null> {
   const s = await snapshots().read(url, profile);
   if (!s) return null;
-  const mk = `${snapshotKey(url, profile)}:${s.latest.at}:${s.prev?.seen ?? 0}:${s.pending ? 1 : 0}:${s.streak ?? 0}`;
+  const mk = `${snapshotKey(url, profile)}:${s.latest.at}:${s.prev?.seen ?? 0}:${s.pending ? 1 : 0}:${s.streak ?? 0}:${s.seen?.length ?? 0}`;
   const hit = memo.get(mk);
   if (hit !== undefined) return hit;
   const p = pendingChanges(s);
-  const c = p ? { since: p.since, added: p.added, removed: p.removed, changed: p.changed } : null;
+  const c = p ? { since: p.since, added: p.added, removed: p.removed, changed: p.changed, unseen: p.unseen } : null;
   if (memo.size >= MEMO_MAX) {
     const oldest = memo.keys().next().value;
     if (oldest !== undefined) memo.delete(oldest);
@@ -92,7 +92,7 @@ export function tabChangeFor(tabId: string | undefined, field: FieldTab): BarCha
   const t = tabs.value.tabs.find((x) => x.id === tabId);
   if (!t || t.private || t.agent) return undefined;
   const n = noteFor(t);
-  return n && !n.seen ? { since: n.since, added: n.added, removed: n.removed, changed: n.changed } : undefined;
+  return n && !n.seen ? { since: n.since, added: n.added, removed: n.removed, changed: n.changed, ...(n.unseen !== undefined ? { unseen: n.unseen } : {}) } : undefined;
 }
 
 /** How long the band's rows wait for their counts: the rows are not held back by a slow read. */

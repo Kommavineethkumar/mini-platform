@@ -1557,6 +1557,9 @@
     'display-capture': 'M2 3h12v8H2zM6 14h4M8 11v3',
     allowed: 'M3.4 8.4l3 3 6.2-6.8',
   };
+  // An outline key with this prefix holds the page's pointer input while the request waits (askDraw); the wheel is not held.
+  var ASK_HOLD_KEY = 'hold:';
+  var ASK_HELD_EVENTS = ['pointerdown', 'pointerup', 'mousedown', 'mouseup', 'click', 'dblclick', 'auxclick', 'contextmenu', 'touchstart'];
   var ASK_GLYPH_ALIAS = { location: 'geolocation', 'audio-capture': 'microphone', 'video-capture': 'camera', screen: 'display-capture' };
   function askOwnLayer(n) {
     if (askState.ring && n === askState.ring.host) return true;
@@ -1686,8 +1689,50 @@
     // ASK_VEIL_SHADOW): one more spread of the same shadow, so it goes with the outline. It ignores the pointer like the outline.
     ring.style.cssText = 'position:fixed;left:0;top:0;box-sizing:border-box;border:2px solid rgba(10,132,255,.95);border-radius:8px;box-shadow:0 0 0 4px rgba(10,132,255,.28),0 0 0 20000px rgba(12,14,20,.22);pointer-events:none';
     shadow.appendChild(ring);
+    // Round twenty-nine: an outline whose key starts with `hold:` also holds the page's pointer input while the request waits
+    // (apps/browser core/askAnchor.ts ASK_HOLD_KEY). Four clear panes in this layer cover the page around what asked: a press on
+    // them goes no further and pulses the outline once. What asked stays clear, the wheel goes through, and the panes go with
+    // the outline. Only presses are held; nothing is read from them.
+    var panes = [];
+    if (typeof key === 'string' && key.indexOf(ASK_HOLD_KEY) === 0) {
+      const halo = '0 0 0 4px rgba(10,132,255,.28),0 0 0 20000px rgba(12,14,20,.22)';
+      const big = '0 0 0 10px rgba(10,132,255,.42),0 0 0 20000px rgba(12,14,20,.22)';
+      const pulse = () => {
+        try {
+          if (globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
+          if (ring.animate) ring.animate([{ boxShadow: halo }, { boxShadow: big }, { boxShadow: halo }], { duration: 700 });
+        } catch (_e) { /* ignore */ }
+      };
+      const held = (e) => {
+        if (e.type !== 'touchstart' && e.cancelable) e.preventDefault();
+        e.stopPropagation();
+        if (e.type === (globalThis.PointerEvent ? 'pointerdown' : 'mousedown')) pulse();
+      };
+      for (let q = 0; q < 4; q++) {
+        const pane = document.createElement('div');
+        pane.style.cssText = 'position:fixed;left:0;top:0;width:0;height:0;pointer-events:auto;background:transparent;cursor:default';
+        pane.setAttribute('data-hold', '');
+        for (let v = 0; v < ASK_HELD_EVENTS.length; v++) pane.addEventListener(ASK_HELD_EVENTS[v], held, { passive: false });
+        shadow.appendChild(pane);
+        panes.push(pane);
+      }
+    }
+    var holdAt = (b) => {
+      if (!panes.length) return;
+      var W = globalThis.innerWidth || 0;
+      var H = globalThis.innerHeight || 0;
+      var x = Math.max(0, Math.min(W, b.left - 4));
+      var y = Math.max(0, Math.min(H, b.top - 4));
+      var r = Math.max(x, Math.min(W, b.left + b.width + 4));
+      var d = Math.max(y, Math.min(H, b.top + b.height + 4));
+      var set = (p, l, t, w, h) => { p.style.left = `${l}px`; p.style.top = `${t}px`; p.style.width = `${w}px`; p.style.height = `${h}px`; };
+      set(panes[0], 0, 0, W, y);
+      set(panes[1], 0, d, W, H - d);
+      set(panes[2], 0, y, x, d - y);
+      set(panes[3], r, y, W - r, d - y);
+    };
     root.appendChild(host);
-    var g = { host: host, key: key || '', end: Date.now() + ASK_RING_MS, el: el, kind: kind || 'element', name: name || '' };
+    var g = { host: host, key: key || '', end: Date.now() + ASK_RING_MS, el: el, kind: kind || 'element', name: name || '', held: panes.length > 0 };
     askState.ring = g;
     var raf = globalThis.requestAnimationFrame || ((f) => setTimeout(f, 100));
     var place = () => {
@@ -1697,6 +1742,7 @@
       ring.style.transform = `translate(${b.left - 4}px,${b.top - 4}px)`;
       ring.style.width = `${b.width + 8}px`;
       ring.style.height = `${b.height + 8}px`;
+      holdAt(b);
       raf(place);
     };
     place();

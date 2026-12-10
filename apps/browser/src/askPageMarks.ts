@@ -26,8 +26,14 @@ export interface PageYes { scope: "once" | "task"; tabId: string; url: string; o
  * What the card found for a request and which path outlined it: `by` "engine" (the engine's page layer, `engine`) or "page" (the
  * tab's page script, `run`). `origin` is the asking origin, which the engine's renewal and mark calls carry.
  */
-export interface KeptMark { anchor: AskAnchor | null; by?: "engine" | "page"; run?: Run; engine?: Engine; origin?: string; yes?: PageYes }
-interface LastingMark { by: "engine" | "page"; run?: Run; engine?: Engine; yes: PageYes }
+export interface KeptMark { anchor: AskAnchor | null; by?: "engine" | "page"; run?: Run; engine?: Engine; origin?: string; key?: string; yes?: PageYes }
+interface LastingMark { by: "engine" | "page"; run?: Run; engine?: Engine; key?: string; yes: PageYes }
+
+/**
+ * The engine's key for a request's outline: the request id, or (round twenty-nine) `hold:` and the id when the outline also holds
+ * the page's pointer input (core/askAnchor.ts `ringKeyOf`). The page script's outline is always found by the request id.
+ */
+const ringOf = (id: string, k: { key?: string }) => k.key ?? id;
 
 const kept = new Map<string, KeptMark>();
 const lasting = new Map<string, LastingMark>();
@@ -38,7 +44,7 @@ const waiting = (requestId: string) => askWhereOn.peek() && prompts.peek().some(
 const quiet = (p: Promise<unknown> | undefined) => { void p?.catch(() => {}); };
 
 function clearOutline(id: string, k: KeptMark) {
-  if (k.engine) quiet(k.engine({ clear: true, key: id }));
+  if (k.engine) quiet(k.engine({ clear: true, key: ringOf(id, k) }));
   if (k.run) quiet(k.run(clearScript(id)));
 }
 
@@ -47,9 +53,10 @@ function leaveMark(id: string, k: KeptMark, yes: PageYes) {
   const perms = markPerms(yes.permission);
   const done = () => clearOutline(id, k);
   if (k.by === "engine" && k.engine && k.origin) {
-    const key = markKey(id, perms);
+    const ring = ringOf(id, k);
+    const key = markKey(ring, perms);
     if (!key) { done(); return; }
-    lasting.set(id, { by: "engine", engine: k.engine, ...(k.run ? { run: k.run } : {}), yes });
+    lasting.set(id, { by: "engine", engine: k.engine, ...(k.run ? { run: k.run } : {}), ...(ring !== id ? { key: ring } : {}), yes });
     k.engine({ origin: k.origin, pressedWithin: 0, draw: true, key }).catch(() => {}).finally(done);
   } else if (k.by === "page" && k.run) {
     lasting.set(id, { by: "page", run: k.run, yes });
@@ -59,7 +66,7 @@ function leaveMark(id: string, k: KeptMark, yes: PageYes) {
 
 function dropMark(id: string, m: LastingMark) {
   lasting.delete(id);
-  if (m.by === "engine" && m.engine) quiet(m.engine({ clear: true, key: markClearKey(id) }));
+  if (m.by === "engine" && m.engine) quiet(m.engine({ clear: true, key: markClearKey(ringOf(id, m)) }));
   if (m.run) quiet(m.run(clearMarkScript(id)));
 }
 
@@ -82,7 +89,7 @@ function sweep() {
 export function renewPageMarks(): void {
   for (const [id, k] of kept) {
     if (!k.anchor || !waiting(id)) continue;
-    if (k.by === "engine" && k.engine && k.origin) quiet(k.engine({ origin: k.origin, pressedWithin: 0, draw: true, key: id }));
+    if (k.by === "engine" && k.engine && k.origin) quiet(k.engine({ origin: k.origin, pressedWithin: 0, draw: true, key: ringOf(id, k) }));
     else if (k.run) quiet(k.run(renewScript(id)));
   }
 }
@@ -103,7 +110,7 @@ function watch() {
  * The card found `anchor` (or nothing) for this request and outlined it through the path `how.by` names: the tab's page script
  * (`run`) or the engine's page layer (`engine`, which also takes that outline down).
  */
-export function keepPageMark(requestId: string, anchor: AskAnchor | null, how: { by?: "engine" | "page"; run?: Run; engine?: Engine; origin?: string } = {}): void {
+export function keepPageMark(requestId: string, anchor: AskAnchor | null, how: { by?: "engine" | "page"; run?: Run; engine?: Engine; origin?: string; key?: string } = {}): void {
   const prior = kept.get(requestId);
   kept.set(requestId, { anchor, ...how, ...(prior?.yes ? { yes: prior.yes } : {}) });
   if (!watching) watch();

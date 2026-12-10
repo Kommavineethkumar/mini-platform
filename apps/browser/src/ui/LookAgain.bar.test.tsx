@@ -150,7 +150,7 @@ describe("the address bar's change counts", () => {
 
   it("a page whose changes were looked at wears nothing, and Enter only goes", async () => {
     await unseenChanges();
-    L.openChanges("t1");
+    L.acknowledgeChanges("t1");
     await settle();
     await visit("t1", OTHER, P("Somewhere"), P("Else"));
     await show();
@@ -191,6 +191,8 @@ describe("the address bar's change counts", () => {
     expect(onSwitch).toHaveBeenCalledWith("t2", true);
     expect(B.showTabChanges("t2")).toBe(true);
     expect(L.changePanel.value).toBe("t2");
+    // Once every change has been seen there is nothing left to show.
+    L.acknowledgeChanges("t2");
     expect(B.showTabChanges("t2")).toBe(false);
   });
 });
@@ -206,7 +208,7 @@ describe("the same counts for the shell's top band", () => {
     await unseenChanges();
     const out = await B.bandRowChanges(ROWS, tabOf("t1"));
     expect([...out.keys()]).toEqual([0]);
-    expect(out.get(0)).toEqual({ since: expect.any(Number), added: 1, removed: 1, changed: 0 });
+    expect(out.get(0)).toEqual({ since: expect.any(Number), added: 1, removed: 1, changed: 0, unseen: 2 });
   });
 
   it("gives nothing with the switch off, and reads nothing", async () => {
@@ -232,7 +234,7 @@ describe("the same counts for the shell's top band", () => {
     await unseenChanges("t2");
     setTab("t1", { url: OTHER });
     const out = await B.bandRowChanges([{ kind: "tab", url: STORY, tabId: "t2" }], tabOf("t1"));
-    expect(out.get(0)).toEqual({ since: expect.any(Number), added: 1, removed: 1, changed: 0 });
+    expect(out.get(0)).toEqual({ since: expect.any(Number), added: 1, removed: 1, changed: 0, unseen: 2 });
   });
 
   it("a read that fails leaves the row plain instead of failing the rows", async () => {
@@ -258,7 +260,8 @@ describe("opening at the change", () => {
     await settle();
     expect(g).toHaveBeenCalledTimes(1);
     expect(L.changePanel.value).toBe("t1");
-    expect(L.changeNotes.value.t1?.seen).toBe(true);
+    // The first mark is seen; the rest wait for the panel's rows or the next steps.
+    expect(L.changeNotes.value.t1?.seenIds).toHaveLength(1);
     expect(marks.some((m) => !!m?.some((p) => p.includes("Delta")))).toBe(true);
     expect(L.lookingAgain.value).toBeNull();
   });

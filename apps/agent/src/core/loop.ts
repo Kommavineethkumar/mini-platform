@@ -22,6 +22,7 @@ import { RunGuard, inspectResult, isBlockedByDialog, stricterMode, withoutEnvelo
 import { stainForHost } from "./stain";
 import { washedForHost } from "./stain-wash";
 import { type GoalProof, completeGoal, goalPrompt, shouldContinue, updateGoal } from "./goal";
+import { carriedSet } from "./customs-carried";
 import { DEFAULT_MEMORY_CONFIG, MemoryEngine, customsAsk, customsNote, isHallway, roomFields, roomOfContext, runDream, stopKey, type CustomsStop, type MemoryContext } from "./memory";
 import { movedWords, resultsStop, tagMessage, tagReply, tagResults, walledHistory } from "./customs-results";
 import { simulateDryRunTool } from "./permissions";
@@ -1292,6 +1293,9 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, stageInitialRun?
   run.memory = { used: core.ids.length + recalled.ids.length + memoryShown.profileItems.length, saved: 0, proposed: 0 };
   // Notebook (labs): which lines this run was shown, so the notebook can light them up. Kept on the run, on this device.
   if (memCfg.hold) run.memory.ids = [...new Set([...core.ids, ...recalled.ids, ...memoryShown.profileItems.map((m) => m.id)])].slice(0, 200);
+  // Customs (labs): what this run carries, by where each thing is kept (counts only), for the run's "It carries" panel.
+  // Only a run with a Room records it; it changes nothing the run reads.
+  if (runRoom) run.carrying = carriedSet(runRoom, conv.history, memoryActive && !contextBlocked ? [...memoryShown.coreItems, ...memoryShown.recalledItems, ...memoryShown.profileItems] : []);
   // The loop's own tools: the checklist, questions to the person, and (outside a sub-agent) delegation.
   let activeModel = opts.model;
   let activeProvider = opts.provider;

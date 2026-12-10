@@ -198,7 +198,7 @@ describe("linked pages that changed", () => {
     // Looked at elsewhere: the next reading of this page lists only what is still unseen.
     L.neverHosts.value = [];
     await visit("t1", FERN, P("Fern pot"), P("Price is €24"), P("Ships soon"));
-    L.openChanges("t1");
+    L.acknowledgeChanges("t1");
     await settle();
     await front();
     expect(must(chip()).textContent).toBe("1 linked page changed");

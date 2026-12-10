@@ -17,6 +17,8 @@
 // runs `recallThing:<id>/<n>`, which opens that view beside the pane you are in, with Undo.
 // The sketch (frame/RecallSketch.tsx): Tab on a "Things I had" row opens the clue form on "Sketch where it was", seeded
 // from the typed words; a thing picked there comes back as `recall:thing:<id>/<n>` and opens the same way.
+// Open here: Shift+Return on a "Things I had" row, or "Open here" (Shift+Return) in the sketch, adds `@here`, and the thing
+// takes the focused column's place instead of opening beside it (`openRecalledThing` "here"), with Undo on the toast.
 import type { PaletteItem } from "../state/rank";
 import { labRecall } from "../state/labs";
 import { RECALL_DWELL_MS, clueLine, recallApps } from "../state/layoutRecall";
@@ -36,6 +38,8 @@ export const RECALL_THING_ROWS = 3;
 export const RECALL_CLUE = "recallClue";
 /** A thing picked in the sketch: `recall:thing:<id>/<n>` (the clue form hands its picks to `recall:`). */
 export const RECALL_SKETCH_THING = "thing:";
+/** Added to a thing's command (`recallThing:<id>/<n>@here`, `recall:thing:<id>/<n>@here`): open it in the focused pane's place. */
+export const RECALL_HERE = "@here";
 /** Is this palette row one of Half-remembered's (a layout, a thing, or the "Layouts I had…" row)? Tab opens the clue form. */
 export const isRecallRow = (it: { id: string } | undefined): boolean => !!it && (it.id.startsWith(`command:${RECALL_PREFIX}`) || it.id.startsWith(`command:${RECALL_THING_PREFIX}`) || it.id === `command:${RECALL_CLUE}`);
 /** At most this many rows, one per distinct layout. */
@@ -130,15 +134,21 @@ export function recallThingItems(query: string, now = Date.now()): PaletteItem[]
   }));
 }
 
-/** Run `recallThing:<id>/<n>`. False for a name that is not one (or with the lab off). */
+/** Run `recallThing:<id>/<n>`, or `recallThing:<id>/<n>@here` to open it in the focused pane's place. False for a name that is not one (or with the lab off). */
 export function runRecallThingCommand(name: string): boolean {
   if (!name.startsWith(RECALL_THING_PREFIX) || !labRecall.peek()) return false;
-  const m = /^(.+)\/(\d)$/.exec(name.slice(RECALL_THING_PREFIX.length));
+  const m = /^(.+)\/(\d)(@here)?$/.exec(name.slice(RECALL_THING_PREFIX.length));
   const id = m?.[1];
   if (!m || !id) return false;
   paletteOpen.value = false;
   const n = Number(m[2]);
+  const where = m[3] ? "here" as const : "beside" as const;
   // A note in Trash, a deleted note or a moved file says so instead of opening an empty pane (state/recallCheck.ts).
-  withRecallPresence(id, [n], (presence) => openOnStage(() => { openRecalledThing(id, n, Date.now(), presence); }));
+  withRecallPresence(id, [n], (presence) => openOnStage(() => { openRecalledThing(id, n, Date.now(), presence, where); }));
   return true;
 }
+
+/** Is this palette row a "Things I had" row? Shift+Return on it opens the thing here, in the focused pane's place. */
+export const isRecallThingRow = (it: { id: string } | undefined): boolean => !!it && it.id.startsWith(`command:${RECALL_THING_PREFIX}`);
+/** The command that opens a "Things I had" row's thing here instead of beside. */
+export const recallHereCommand = (command: string): string => `${command}${RECALL_HERE}`;

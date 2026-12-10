@@ -5,7 +5,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Button, Checkbox, Dialog, Field, Icon, MenuItem, Pill } from "@mini/kit";
 import { ASK_GUARD_MS, embeddedAsker, originLabel, originParts, permissionKey, permissionPhrase, permissionsPhrase, siteOfAddress, type AuthPrompt, type DialogPrompt, type FilePrompt, type PermissionPrompt, type TaskTab } from "../core/prompts";
 import { askWhereOn, dropOnceAnswer, forgetTaskAnswer, noteOnceAnswer, noteTaskAnswer, onceAnswersOf, taskAnswersOf } from "../askWhere";
-import { ASK_ANCHOR_FRESH_MS, anchorLine, askFromOf, askedFromLine, anchorTip, cardAt, engineAnswered, locateScript, measureScript, permissionsOfKey, readAnchor, readMeasured, readRenewed, type AskAnchor, type AskFrom } from "../core/askAnchor";
+import { ASK_ANCHOR_FRESH_MS, ASK_HELD_LINE, anchorLine, holdsPage, ringKeyOf, askFromOf, askedFromLine, anchorTip, cardAt, engineAnswered, locateScript, measureScript, permissionsOfKey, readAnchor, readMeasured, readRenewed, type AskAnchor, type AskFrom } from "../core/askAnchor";
 import { keepPageMark, keptPageMark, noteYes } from "../askPageMarks";
 import { ASK_WHERE_UNKNOWN, askCostCell, askUndoCell, askWhatCell } from "../core/askCells";
 import { authHost } from "../core/url";
@@ -104,6 +104,8 @@ export type PageAnchor = (a: AnchorArgs) => Promise<unknown>;
 function usePageAnchor(ref: { current: HTMLElement | null }, prompt: PermissionPrompt, evalPage?: PageEval, anchorPage?: PageAnchor) {
   const [anchor, setAnchor] = useState<AskAnchor | null>(null);
   const [place, setPlace] = useState<{ left: number; tip: number } | null>(null);
+  // Round twenty-nine: on the person's own tab the outline also holds the page's pointer input while the request waits.
+  const hold = holdsPage(prompt);
   useEffect(() => {
     if (!evalPage && !anchorPage) return;
     let live = true;
@@ -124,7 +126,7 @@ function usePageAnchor(ref: { current: HTMLElement | null }, prompt: PermissionP
       const found = prior.anchor;
       // Measured again through the path that drew it: the engine renews its own outline and says where it is now (round
       // fourteen); the page script measures its own.
-      if (prior.by === "engine" && anchorPage) anchorPage({ origin: prompt.origin, pressedWithin: 0, draw: true, key: prompt.requestId }).then((raw) => show(readRenewed(raw, found))).catch(() => show(found));
+      if (prior.by === "engine" && anchorPage) anchorPage({ origin: prompt.origin, pressedWithin: 0, draw: true, key: prior.key ?? prompt.requestId }).then((raw) => show(readRenewed(raw, found))).catch(() => show(found));
       else if (run) run(measureScript(prompt.requestId)).then((raw) => show(readMeasured(raw, found))).catch(() => {});
       else show(found);
     } else {
@@ -134,20 +136,21 @@ function usePageAnchor(ref: { current: HTMLElement | null }, prompt: PermissionP
       // The engine's page layer first, where it is armed: it knows the control the person pressed, read from trusted presses
       // in the page's isolated world. The page-script guess is the fallback.
       let by: "engine" | "page" | undefined;
+      const key = ringKeyOf(prompt.requestId, hold);
       const find = async (): Promise<unknown> => {
         if (anchorPage) {
           try {
-            const r = await anchorPage({ origin: prompt.origin, pressedWithin: gesture ? age + ASK_ANCHOR_FRESH_MS : 0, draw: true, key: prompt.requestId });
+            const r = await anchorPage({ origin: prompt.origin, pressedWithin: gesture ? age + ASK_ANCHOR_FRESH_MS : 0, draw: true, key });
             if (engineAnswered(r)) { by = "engine"; return r; }
           } catch { /* an engine without the op: the page script below */ }
         }
         if (!run) return null;
         by = "page";
-        return run(locateScript(prompt.origin, prompt.requestId, { gesture, draw: true }));
+        return run(locateScript(prompt.origin, prompt.requestId, { gesture, draw: true, hold }));
       };
       find().then((raw) => {
         const a = readAnchor(raw);
-        keepPageMark(prompt.requestId, a, { ...(by ? { by } : {}), ...(run ? { run } : {}), ...(anchorPage ? { engine: anchorPage } : {}), origin: prompt.origin });
+        keepPageMark(prompt.requestId, a, { ...(by ? { by } : {}), ...(run ? { run } : {}), ...(anchorPage ? { engine: anchorPage } : {}), origin: prompt.origin, ...(key !== prompt.requestId ? { key } : {}) });
         show(a);
       }).catch(() => {});
     }
@@ -155,7 +158,7 @@ function usePageAnchor(ref: { current: HTMLElement | null }, prompt: PermissionP
     // another tab still has its button marked when the person comes back.
     return () => { live = false; };
   }, []);
-  return { anchor, place };
+  return { anchor, place, held: hold && !!anchor };
 }
 
 /**
@@ -178,6 +181,8 @@ function usePageAnchor(ref: { current: HTMLElement | null }, prompt: PermissionP
  * Cost (what the asking site gets) and Undo (how long each yes lasts and how to end it). Words only: the answers are unchanged.
  * Round twenty-six: the page behind the card waits under a soft veil with only what asked left clear (core/askAnchor.ts
  * ASK_VEIL_SHADOW, drawn with the outline), and the card never takes focus from a pane the person is in (cardMayTakeFocus).
+ * Round twenty-nine: on the person's own tab the veil also holds the page's pointer input while the request waits, with what asked
+ * left clear and the wheel let through (core/askAnchor.ts ASK_HOLD_KEY), and the Where cell says so. Never on a tab a run drives.
  */
 export function AskWhere({ prompt, extra, tab, privateTab = false, evalPage, anchorPage }: { prompt: PermissionPrompt; extra: number; tab?: TaskTab; privateTab?: boolean; evalPage?: PageEval; anchorPage?: PageAnchor }) {
   const ref = useRef<HTMLDivElement>(null);
@@ -252,6 +257,7 @@ export function AskWhere({ prompt, extra, tab, privateTab = false, evalPage, anc
             {framed && <div class="ask-frame"><Icon name="layers" size={13} /><span>Asked by an embedded frame from <b>{framed.frame}</b>, not by {framed.page} itself.{at.anchor?.kind === "frame" ? ` ${anchorLine(at.anchor, "you")}` : ""}</span></div>}
             {fromShown && at.anchor && <div class="ask-from"><Icon name="cursor" size={13} /><span>{anchorLine(at.anchor, taskTab.agent ? "the agent" : "you")}</span></div>}
             {!framed && !fromShown && <span class="muted">{ASK_WHERE_UNKNOWN}</span>}
+            {at.held && <div class="ask-held muted" data-held="">{ASK_HELD_LINE}</div>}
           </dd></div>
           <div class="ask-cell" data-cell="cost"><dt>Cost</dt><dd>{askCostCell(prompt, asker)}</dd></div>
           <div class="ask-cell" data-cell="undo"><dt>Undo</dt><dd><Icon name="history" size={12} /><span>{askUndoCell(taskSite, !!(prompt.waiting || taskTab.agent))}</span></dd></div>

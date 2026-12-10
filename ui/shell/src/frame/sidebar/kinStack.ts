@@ -42,7 +42,15 @@ let busy = false;
  */
 export async function makeKinStack(entry: SbEntry, list: readonly KinRelative[]): Promise<boolean> {
   const plan = stackPlanFor(entry, list);
-  if (!plan || busy) return false;
+  return plan ? stackTabs(plan) : false;
+}
+
+/**
+ * Put these Browser tabs in one new stack, named by the Browser after `plan.anchor` (the person pressed a stack button: on a
+ * pulled thread, or on a set of loose tabs from one thread). Same toast, Undo and checks either way.
+ */
+export async function stackTabs(plan: KinStackPlan): Promise<boolean> {
+  if (!labKin.peek() || busy || plan.tabs.length < 2) return false;
   busy = true;
   let made: { groupId: string; ids: string[] } | null = null;
   try {

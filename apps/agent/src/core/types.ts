@@ -1803,6 +1803,8 @@ export interface AgentPlatform { work?: WorkAssignPort }
 
 /** Prompt 35: what a run that went through a context review actually sent, left out, or why it did not start. */
 export interface Run { consumedContext?: import("./context-review").ConsumedContext }
+/** Customs (labs): what a run in a Room was given when it started, by where each thing is kept (core/customs-carried.ts). Counts only. */
+export interface Run { carrying?: import("./customs-carried").Carrying }
 
 /** Changes a finished run tried and that did not happen (`Send mail (denied)`), so its reply cannot pass them off as done. */
 export interface Run { unresolved?: string[] }

@@ -1,13 +1,15 @@
 // Look again (Labs), marks in the page: showing, stepping through and clearing the changed passages on the page itself. The script
 // and the pure rules are in core/lookAgainMarks.ts, the state (pageMarks) in src/lookAgain.ts, the controls in ui/LookAgain.tsx.
 //
-// Marking the changes counts as seeing them, like opening the diff: the baseline moves forward (acknowledgeChanges). The script runs
+// The current mark counts as seen (markChangesSeen): showing the marks sees the first, each step the one it lands on, and the
+// baseline moves forward once every change has been seen (core/lookAgainSeen.ts). The script runs
 // in the page through the evaluator the Browser handed Look again for that tab (pages.ts `evalIn`), so the passages go only to the
 // page they came from and never leave the device. Each step runs the script again from scratch, so a page that changed under the
 // marks is marked afresh; a step whose answer arrives after a newer change is dropped.
 import { clearMarksScript, markablePassages, marksScript, readMarksResult, stepIndex, type MarkPassage } from "./core/lookAgainMarks";
 import { normalisePageUrl } from "./core/lookAgain";
-import { acknowledgeChanges, changeNotes, dropMarks, evaluatorFor, lookAgainOn, pageMarks, type PageMarks } from "./lookAgain";
+import { changeIds } from "./core/lookAgainSeen";
+import { changeNotes, dropMarks, evaluatorFor, lookAgainOn, markChangesSeen, pageMarks, type PageMarks } from "./lookAgain";
 import { tabs } from "./state";
 
 let seq = 0;
@@ -45,11 +47,15 @@ async function run(next: Omit<PageMarks, "seq" | "busy">, send: MarkPassage[], i
     return false;
   }
   pageMarks.value = { tabId: next.tabId, url: next.url, total: next.total, passages: found, index: r.index, busy: false, seq: s };
+  // The mark that is current now, scrolled into view, has been seen.
+  const note = changeNotes.peek()[next.tabId];
+  const cur = found[r.index];
+  if (note && note.url === next.url && cur) { const id = changeIds(note.entries)[cur.entry]; if (id) markChangesSeen(next.tabId, [id]); }
   return true;
 }
 
 /**
- * Mark a tab's changed passages in its page and make the first one current (scrolled into view). Counts as seeing the changes.
+ * Mark a tab's changed passages in its page and make the first one current (scrolled into view); that one counts as seen.
  * Answers whether anything was marked.
  */
 export async function showMarks(tabId: string): Promise<boolean> {
@@ -59,7 +65,6 @@ export async function showMarks(tabId: string): Promise<boolean> {
   if (!tab || !url || !note || note.url !== url || !lookAgainOn.peek()) return false;
   const passages = markablePassages(note.entries);
   if (!passages.length) return false;
-  acknowledgeChanges(tabId);
   return run({ tabId, url, passages, index: 0, total: passages.length }, passages, 0);
 }
 

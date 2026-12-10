@@ -37,7 +37,7 @@ import { keptWords, type CustomsStop } from "./memory/customs";
 import { isHallway, writeRoom, type RoomTag } from "./memory/rooms";
 
 /** A block that can carry a Room: a tool result, the words and reasoning of an assistant turn, or the person's message. */
-type Walled_ = Extract<ContentBlock, { type: "tool_result" | "text" | "thinking" | "redacted_thinking" | "image" }>;
+export type Walled_ = Extract<ContentBlock, { type: "tool_result" | "text" | "thinking" | "redacted_thinking" | "image" }>;
 
 /** One Room a block was let into. `back`: when the person sent it back out (it is walled there again until let in anew). */
 export interface Admission {
@@ -63,7 +63,7 @@ const REPLY_TYPES = new Set<ContentBlock["type"]>(["text", "thinking", "redacted
 const MESSAGE_TYPES = new Set<ContentBlock["type"]>(["text", "image"]);
 
 /** Does this block carry a Room? A tool result anywhere, an assistant turn's words and reasoning, or the person's message. */
-function carriesRoom(b: ContentBlock, role: ModelMessage["role"]): b is Walled_ {
+export function carriesRoom(b: ContentBlock, role: ModelMessage["role"]): b is Walled_ {
   return b.type === "tool_result" || (role === "assistant" && REPLY_TYPES.has(b.type)) || (role === "user" && MESSAGE_TYPES.has(b.type));
 }
 
@@ -74,7 +74,7 @@ const isMessage = (b: ContentBlock, role: ModelMessage["role"]) => role === "use
 const admittedTo = (t: ResultRoom, room: string) => !!t.admitted?.some((a) => a.room === room && !a.back);
 
 /** May a run in `room` read this block? Its own Room, a Room the person let it into, or anything untagged. */
-function readableIn(t: ResultRoom, room: string): boolean {
+export function readableIn(t: ResultRoom, room: string): boolean {
   return !t.room || t.room === room || admittedTo(t, room);
 }
 

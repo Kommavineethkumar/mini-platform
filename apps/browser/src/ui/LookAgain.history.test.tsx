@@ -164,7 +164,7 @@ describe("History's change chips", () => {
     await visit("t1", STORY, P("Alpha"), P("Bravo"), P("Charlie"));
     t += DAY;
     await visit("t1", STORY, P("Alpha"), P("Delta"), P("Charlie"));
-    L.openChanges("t1");
+    L.acknowledgeChanges("t1");
     await settle();
     await show();
     expect(chips()).toEqual([]);
