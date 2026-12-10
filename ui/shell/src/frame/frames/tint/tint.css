@@ -169,7 +169,7 @@
 :root[data-frame="tint"] .tint-item, :root[data-frame="tint"] .tint-hit {
   display: flex; align-items: center; gap: var(--sp-25); flex: none; width: 100%; min-width: 0; box-sizing: border-box;
   height: var(--tint-row); padding: 0 var(--sp-25); border: 0; border-radius: var(--tint-r-md); background: transparent; color: var(--ink2);
-  font: inherit; font-size: var(--tint-fs-body); font-weight: var(--fw-regular); text-align: left; cursor: pointer;
+  font: inherit; font-size: var(--tint-fs-body); font-weight: var(--fw-regular); text-align: left; cursor: default;
   transition: background .14s, color .14s, transform .14s var(--tint-ease);
 }
 :root[data-frame="tint"] .tint-hit { flex: 1 1 0; }
@@ -227,7 +227,7 @@
   color: var(--ink); font: inherit; font-size: var(--tint-fs-sm); font-weight: var(--fw-semibold); white-space: nowrap;
   transition: background .14s, transform .14s var(--tint-ease);
 }
-:root[data-frame="tint"] button.tint-lead { cursor: pointer; }
+:root[data-frame="tint"] button.tint-lead { cursor: default; }
 :root[data-frame="tint"] .tint-lead:is(:hover, [aria-expanded="true"]) { background: var(--tint-hover); }
 :root[data-frame="tint"] .tint-lead:active { transform: scale(.96); }
 :root[data-frame="tint"] .tint-glyph {

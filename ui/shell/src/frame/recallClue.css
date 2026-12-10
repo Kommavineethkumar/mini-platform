@@ -8,7 +8,7 @@
 .rcl-row { display: grid; grid-template-columns: minmax(0, 9em) 1fr; gap: var(--sp-3); align-items: center; }
 .rcl-label { font-size: var(--fs-sm); color: var(--muted); }
 .rcl-chips { display: flex; flex-wrap: wrap; gap: var(--sp-15); }
-.rcl-chip { border: 0; border-radius: var(--r-pill); background: var(--fill); color: var(--ink); font: inherit; font-size: var(--fs-sm); padding: var(--sp-05) var(--sp-25); min-height: var(--hit-sm); cursor: pointer; }
+.rcl-chip { border: 0; border-radius: var(--r-pill); background: var(--fill); color: var(--ink); font: inherit; font-size: var(--fs-sm); padding: var(--sp-05) var(--sp-25); min-height: var(--hit-sm); cursor: default; }
 .rcl-chip:hover { background: var(--hover); }
 .rcl-chip[aria-pressed="true"] { background: var(--sel-strong); color: var(--ink); box-shadow: inset 0 0 0 1px var(--sel-strong-line); font-weight: var(--fw-medium); }
 .rcl-chip:focus-visible { outline: var(--focus-ring); outline-offset: 1px; }
@@ -16,7 +16,7 @@
 /* The clues give way before the results do: in a short window the form scrolls and what fits stays in view. */
 .rcl-list { flex: 1 0 auto; min-height: calc(var(--hit-sm) * 3); max-height: 100%; overflow-y: auto; padding: var(--sp-1) var(--sp-15) var(--sp-15); outline: none; }
 .rcl-list:focus-visible { box-shadow: inset 0 0 0 1px var(--focus-line); }
-.rcl-opt { display: flex; align-items: center; gap: var(--sp-25); padding: var(--sp-15) var(--sp-25); border-radius: var(--r-md); cursor: pointer; }
+.rcl-opt { display: flex; align-items: center; gap: var(--sp-25); padding: var(--sp-15) var(--sp-25); border-radius: var(--r-md); cursor: default; }
 .rcl-opt[aria-selected="true"] { background: var(--sel); }
 .rcl-opt:hover:not([aria-selected="true"]) { background: var(--hover); }
 .rcl-opt-main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
@@ -39,7 +39,7 @@
 .rcl-pick-map { display: flex; flex-direction: column; gap: var(--sp-1); }
 .rcl-pick-cols { display: flex; gap: var(--sp-1); }
 .rcl-pick-dock { display: flex; }
-.rcl-pane { flex: 1 1 0; min-width: 0; border: 0; border-radius: var(--r-md); background: var(--fill); color: var(--ink2); font: inherit; font-size: var(--fs-sm); padding: var(--sp-2) var(--sp-25); min-height: var(--hit-sm); cursor: pointer; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; box-shadow: inset 0 0 0 1px var(--hair); }
+.rcl-pane { flex: 1 1 0; min-width: 0; border: 0; border-radius: var(--r-md); background: var(--fill); color: var(--ink2); font: inherit; font-size: var(--fs-sm); padding: var(--sp-2) var(--sp-25); min-height: var(--hit-sm); cursor: default; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; box-shadow: inset 0 0 0 1px var(--hair); }
 .rcl-pane:hover { background: var(--hover); }
 .rcl-pane[aria-pressed="true"] { background: var(--sel-strong); color: var(--ink); box-shadow: inset 0 0 0 1px var(--sel-strong-line); font-weight: var(--fw-medium); }
 .rcl-pane:focus-visible { outline: var(--focus-ring); outline-offset: 1px; }
@@ -59,7 +59,7 @@
 .rsk-screen { display: flex; flex-direction: column; gap: var(--sp-1); padding: var(--sp-15); border: 0; margin: 0; min-width: auto; border-radius: var(--r-md); background: var(--fill2); max-width: 30em; }
 .rsk-cols { display: flex; gap: var(--sp-1); }
 .rsk-dock { display: flex; }
-.rsk-cell { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--sp-05); border: 0; border-radius: var(--r-md); background: var(--fill); color: var(--ink2); font: inherit; font-size: var(--fs-sm); padding: var(--sp-2) var(--sp-15); min-height: calc(var(--hit-sm) * 2); cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; box-shadow: inset 0 0 0 1px var(--hair); }
+.rsk-cell { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--sp-05); border: 0; border-radius: var(--r-md); background: var(--fill); color: var(--ink2); font: inherit; font-size: var(--fs-sm); padding: var(--sp-2) var(--sp-15); min-height: calc(var(--hit-sm) * 2); cursor: default; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; box-shadow: inset 0 0 0 1px var(--hair); }
 .rsk-dock .rsk-cell { min-height: var(--hit-sm); flex-direction: row; }
 .rsk-cell:hover { background: var(--hover); }
 .rsk-cell:focus-visible { outline: var(--focus-ring); outline-offset: 1px; }

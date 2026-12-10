@@ -20,7 +20,7 @@
   display: flex; justify-content: center; align-items: flex-start; border-bottom: 1px solid var(--hair); pointer-events: none;
   z-index: 6; /* style-ok: one above the band (styles.css .topband z-index 5), under the island card and menus */ }
 .cod-grip { pointer-events: auto; position: relative; width: 76px; height: 18px; margin: 0; padding: 0; border: 0; border-radius: 0 0 var(--r-lg) var(--r-lg);
-  background: var(--raised); box-shadow: 0 1px 0 var(--hair); display: grid; place-items: center; cursor: pointer; touch-action: none;
+  background: var(--raised); box-shadow: 0 1px 0 var(--hair); display: grid; place-items: center; cursor: default; touch-action: none;
   -webkit-app-region: no-drag; animation: cod-grip-in var(--dur-enter) var(--ease) backwards; }
 .cod-grip i { display: block; width: 34px; height: 4px; border-radius: var(--r-pill); background: var(--hair3); }
 .cod-grip:hover i, .cod-grip:focus-visible i { background: var(--sys-accent); }

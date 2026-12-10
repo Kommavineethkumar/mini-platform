@@ -93,7 +93,7 @@ export function Appearance(props: PageProps) {
           <Setting id="text-size" title="Text size" sub="Scales Mini's text on this device." help="Small is 90 %, Large 115 % and Larger 130 % of Mini's text; rows and buttons grow with it. It is kept on this device."
             control={<Segmented<TextSize> label="Text size" value={textSize} onChange={setTextSize} items={TEXT_SIZES.map((s) => ({ value: s.id, label: s.label }))} />} />
         </>}
-        <Setting id="font" title="Font" sub="The typeface Mini's text is set in, on this device." help="Google Sans comes with Mini. You can use your system's font instead, or one of the well-known fonts installed on this device. Code keeps its own monospaced font."
+        <Setting id="font" title="Font" sub="The typeface Mini's text is set in, on this device." help="Mini uses your system's font by default. You can switch to Google Sans, which comes with Mini, or to one of the well-known fonts installed on this device. Code keeps its own monospaced font."
           control={<Select<TextFont> ariaLabel="Font" value={textFont} onChange={setTextFont} options={fonts} width={220} />} />
         <ThemePackSetting />
         <Setting id="accent" title="Accent color" sub="Buttons, selection and focus rings." help={`System follows your Mac's accent colour. Each colour is tuned for light and dark so text on it stays readable. Also in the Look panel (${formatShortcut("Mod+Shift+L")}).`}

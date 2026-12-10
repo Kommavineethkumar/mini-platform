@@ -30,7 +30,7 @@
 .flk-count { font-size: var(--fs-sm); font-variant-numeric: tabular-nums; opacity: .85; }
 .flk-act { display: inline-flex; border-radius: var(--r-pill); }
 .flk-act:has(> .flk-btn:focus-visible) { outline: 2px solid currentColor; outline-offset: 2px; }
-.flk-btn { padding: var(--sp-05) var(--sp-25); border: 0; border-radius: var(--r-pill); background: var(--on-accent); color: var(--accent); font: inherit; font-weight: var(--fw-semibold); cursor: pointer; }
+.flk-btn { padding: var(--sp-05) var(--sp-25); border: 0; border-radius: var(--r-pill); background: var(--on-accent); color: var(--accent); font: inherit; font-weight: var(--fw-semibold); cursor: default; }
 .flk-btn:focus-visible { outline: none; }
 
 /* ───────────── the frames' voices ───────────── */
