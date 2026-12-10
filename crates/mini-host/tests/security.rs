@@ -728,3 +728,101 @@ async fn app_files_are_sandboxed_and_lying_zips_are_bad_input() {
     assert_eq!(st, 400, "{r}");
     t.host.stop().await.unwrap();
 }
+
+// ---------------------------------------------------------------- 12. a chat channel is a remote, never a key
+
+/// One action at each risk the card shows: an edit (low), a send to someone else (medium), a purge (high).
+fn chat_pkg(dir: &Path) -> PathBuf {
+    let s = json!({ "type": "string" });
+    pkg(
+        dir,
+        "chat",
+        manifest(
+            "dev.test.chat",
+            "test",
+            json!([
+                { "id": "chat.edit.v1", "title": "Edit", "sideEffect": "local", "handler": "worker", "input": { "type": "object", "properties": { "path": s, "text": s } } },
+                { "id": "chat.send.v1", "title": "Send", "sideEffect": "external", "handler": "worker", "input": { "type": "object", "properties": { "to": s, "text": s } } },
+                { "id": "chat.purge.v1", "title": "Purge", "sideEffect": "destructive", "handler": "worker", "input": { "type": "object", "properties": { "path": s } } }
+            ]),
+            json!([]),
+        ),
+    )
+}
+
+/// A host where the agent asks before every action, with the three-risk app installed. Returns the agent's token.
+async fn chat_host() -> (T, String) {
+    let t = start().await;
+    t.install(&chat_pkg(&t.pkgs), &[]).await;
+    let (st, r) = t.put("/api/v1/settings", &t.shell, json!({ "agent.mode": "ask" })).await;
+    assert_eq!(st, 200, "{r}");
+    let ext = t.external_token("Agent").await;
+    (t, ext)
+}
+
+impl T {
+    /// The agent calls `action` and is asked: returns the request id.
+    async fn asked(&self, agent: &str, action: &str, input: Value) -> String {
+        let (st, r) = self.post("/api/v1/actions/invoke", agent, json!({ "action": action, "input": input })).await;
+        assert_eq!(st, 202, "{action} {input} should ask: {r}");
+        r["request"].as_str().unwrap().to_string()
+    }
+    async fn decide_via(&self, id: &str, body: Value) -> (u16, Value) {
+        self.post(&format!("/api/v1/requests/{id}/decide"), &self.shell, body).await
+    }
+    async fn refused_via(&self, id: &str, body: Value, reason: &str) {
+        let (st, r) = self.decide_via(id, body.clone()).await;
+        assert_eq!((st, r["error"]["detail"]["reason"].as_str()), (400, Some(reason)), "{body}: {r}");
+    }
+    async fn rule_count(&self) -> usize {
+        let (st, r) = self.get("/api/v1/rules", &self.shell).await;
+        assert_eq!(st, 200, "{r}");
+        r.as_array().or_else(|| r["rules"].as_array()).map_or(0, Vec::len)
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_chat_channel_cannot_give_a_task_or_lasting_yes() {
+    let (t, agent) = chat_host().await;
+    // Low risk, where a channel may allow once: a longer yes is still refused, and nothing is decided or remembered.
+    let id = t.asked(&agent, "chat.edit.v1", json!({ "path": "/notes/a.md", "text": "x" })).await;
+    for decision in ["allow_task", "allow_task_site", "allow_task_where", "allow_always"] {
+        t.refused_via(&id, json!({ "decision": decision, "via": "channel" }), "once_only_here").await;
+    }
+    t.refused_via(&id, json!({ "decision": "allow_always", "via": "channel", "limits": { "expiresInMs": 86_400_000, "where": "site" } }), "once_only_here").await;
+    assert_eq!(t.rule_count().await, 0, "a refused yes from a chat made a rule");
+    // The request is still waiting: the same chat can say no to it.
+    let (st, r) = t.decide_via(&id, json!({ "decision": "deny", "via": "channel" })).await;
+    assert_eq!((st, r["status"].as_str(), r["detail"]["decidedVia"].as_str()), (200, Some("denied"), Some("channel")), "{r}");
+    t.host.stop().await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_chat_channel_cannot_allow_at_medium_or_high_risk() {
+    let (t, agent) = chat_host().await;
+    let medium = t.asked(&agent, "chat.send.v1", json!({ "to": "ada@example.com", "text": "hi" })).await;
+    let high = t.asked(&agent, "chat.purge.v1", json!({ "path": "/notes" })).await;
+    for id in [&medium, &high] {
+        t.refused_via(id, json!({ "decision": "allow_once", "via": "channel" }), "needs_full_card").await;
+    }
+    // Don't allow works from a chat at any risk, and the record says where it was decided.
+    for id in [&medium, &high] {
+        let (st, r) = t.decide_via(id, json!({ "decision": "deny", "via": "channel" })).await;
+        assert_eq!((st, r["status"].as_str(), r["detail"]["decidedVia"].as_str()), (200, Some("denied"), Some("channel")), "{r}");
+    }
+    t.host.stop().await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_chat_channel_allows_once_at_low_risk_and_the_record_says_so() {
+    let (t, agent) = chat_host().await;
+    let low = t.asked(&agent, "chat.edit.v1", json!({ "path": "/notes/a.md", "text": "x" })).await;
+    let (st, r) = t.decide_via(&low, json!({ "decision": "allow_once", "via": "channel" })).await;
+    assert_eq!(st, 200, "{r}");
+    assert_eq!((r["status"].as_str(), r["decision"].as_str(), r["detail"]["decidedVia"].as_str()), (Some("allowed"), Some("allow_once"), Some("channel")), "{r}");
+    assert_eq!(t.rule_count().await, 0, "allow once from a chat made a rule");
+    // The name of a chat app is not a surface: only `channel` is.
+    let other = t.asked(&agent, "chat.edit.v1", json!({ "path": "/notes/b.md", "text": "x" })).await;
+    t.refused_via(&other, json!({ "decision": "allow_once", "via": "telegram" }), "unknown_surface").await;
+    t.host.stop().await.unwrap();
+}
