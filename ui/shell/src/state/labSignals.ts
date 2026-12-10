@@ -142,3 +142,12 @@ export const labCueSheet = signal(false);
 
 /** Rooms that drift (labs.drift): the Room list can be ordered by Pull, rooms that need you or that you keep coming back to first, each moved row saying why. */
 export const labDrift = signal(false);
+
+/** One island as a controller (labs.islandcc): press and hold the island (or hold Enter on it) for a small control centre: Mic, Do Not Disturb, Presenting and Pause all (state/islandControlsStore.ts). */
+export const labIslandControls = signal(false);
+
+/** The run on the phone (labs.runcard): the Mac publishes a card for each running Agent run to the paired phone, with Stop and Steer chips (state/runCardStore.ts). */
+export const labRunCard = signal(false);
+
+/** A street, not a store (labs.street): Library › Apps as a street of shopfronts, approved apps on the high street (pages/library/Street.tsx). */
+export const labStreet = signal(false);

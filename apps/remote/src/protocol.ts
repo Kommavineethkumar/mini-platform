@@ -16,6 +16,7 @@ export interface RemoteBootstrapMeta {
 
 import type { SayDigest } from "./sayland";
 import type { HandDigest } from "./remotehand";
+import type { RunCardDigest } from "./runcard";
 
 // ------------------------------------------------------------------ Shell <-> Host Sync
 
@@ -290,6 +291,11 @@ export interface RemoteSnapshot {
    * on there (its presence is how the phone knows to show the Hand tab). Taken out of `shell.statusItems` (as `REMOTEHAND_STATUS`).
    */
   remotehand?: HandDigest | null;
+  /**
+   * The run on the phone (Labs, `labs.runcard`): a pinned card for each running Agent run, published by the Mac while the lab is on
+   * there (title, pane or app, step titles and progress only). Taken out of `shell.statusItems` (as `RUNCARD_STATUS`).
+   */
+  runcard?: RunCardDigest | null;
 }
 
 // ------------------------------------------------------------------ Commands

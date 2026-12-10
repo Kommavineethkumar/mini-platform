@@ -15,6 +15,8 @@ import { TouchBar } from "./TouchBar";
 import { Pocket, usePocketPrefs } from "./Pocket";
 import { Hand } from "./Hand";
 import { handCommand, type HandWire } from "../remotehand";
+import { RunCards } from "./RunCards";
+import { runCardCommand, type RunCardWire } from "../runcard";
 import { deviceName } from "../model";
 
 type Tab = "controls" | "needs" | "topbar" | "apps" | "capture" | "hand";
@@ -42,6 +44,8 @@ export function Mobile({ ctl, onPair }: { ctl: RemoteCtl; onPair?: () => void })
   const hand = phone && !!s.remotehand;
   const sendHand = useCallback((params: HandWire) => ctl.source.send(handCommand(params), null), [ctl.source]);
   const capture = phone && land.on;
+  // The run on the phone (labs.runcard): pinned run cards, only on a paired phone and only while the Mac publishes them.
+  const sendRunCard = useCallback((params: RunCardWire) => ctl.source.send(runCardCommand(params), null), [ctl.source]);
   const sys = (op: "set_dnd" | "set_presenting") => {
     ctl.haptic();
     const on = op === "set_dnd" ? !s.shell.dnd.enabled : !s.shell.presenting;
@@ -73,6 +77,7 @@ export function Mobile({ ctl, onPair }: { ctl: RemoteCtl; onPair?: () => void })
       <main class="m-body" role="tabpanel" aria-label={tabs.find((t) => t.id === shownTab)!.label}>
         {shownTab === "controls" && (
           <>
+            {phone && <RunCards digest={s.runcard ?? null} online={ctl.conn === "live" && s.hostOnline !== false} send={sendRunCard} haptic={ctl.haptic} />}
             <FocusedApp ctl={ctl} />
             <LiveOutput ctl={ctl} />
             <h2 class="m-h">Actions</h2>
