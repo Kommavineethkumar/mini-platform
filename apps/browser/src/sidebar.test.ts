@@ -319,7 +319,8 @@ describe("Labs, Ask from where it asked: a waiting permission card on the tab's 
 });
 
 describe("today's closed tabs in the sidebar (TAB-33, TAB-11)", () => {
-  const lastEntries = () => { const c = sidebarCalls().at(-1); return (c?.op === "set" ? c.args.entries : []) as any[]; };
+  type Pub = { id: string; title?: string };
+  const lastEntries = (): Pub[] => { const c = sidebarCalls().at(-1); return c?.op === "set" ? c.args.entries : []; };
   const publishAll = async () => { B.resetPublished(); await B.publishNow(); return lastEntries(); };
 
   it("publishes a tab closed today as a closed: entry after the live ones; a private tab closed leaves nothing", async () => {
@@ -344,7 +345,7 @@ describe("today's closed tabs in the sidebar (TAB-33, TAB-11)", () => {
     await open("keep");
     store.set("browser.closed", [{ url: "https://gone.example/", title: "Gone", closedAt: Date.now() - 60_000, openedAt: Date.now() - 600_000 }]);
     const [entry] = (await publishAll()).filter((e) => e.id.startsWith("closed:"));
-    const res = await cmd("sidebar.activate", { id: entry.id });
+    const res = await cmd("sidebar.activate", { id: entry?.id });
     const back = S.tabs.value.tabs.find((t) => t.url === "https://gone.example/");
     expect(res).toEqual({ ok: true, ids: [back?.id] });
     expect(S.tabs.value.activeId).toBe(back?.id);
@@ -352,7 +353,7 @@ describe("today's closed tabs in the sidebar (TAB-33, TAB-11)", () => {
     expect(store.get("browser.closed")).toEqual([]);
     expect((await publishAll()).some((e) => e.id.startsWith("closed:"))).toBe(false);
     // Pressed again (a stale row): nothing opens twice, and the shell is told why.
-    await expect(cmd("sidebar.activate", { id: entry.id })).rejects.toMatchObject({ code: "conflict" });
+    await expect(cmd("sidebar.activate", { id: entry?.id })).rejects.toMatchObject({ code: "conflict" });
     expect(S.tabs.value.tabs.filter((t) => t.url === "https://gone.example/")).toHaveLength(1);
   });
 
@@ -377,9 +378,9 @@ describe("today's closed tabs in the sidebar (TAB-33, TAB-11)", () => {
     store.set("browser.closed", [{ url: "https://c.example/", title: "C", closedAt: Date.now() - 1000 }]);
     const [e] = (await publishAll()).filter((x) => x.id.startsWith("closed:"));
     for (const [name, args] of [["sidebar.close", {}], ["sidebar.snooze", { until: Date.now() + 3_600_000 }], ["sidebar.move", { order: 0 }], ["sidebar.action", { action: "pin" }]] as const) {
-      await expect(cmd(name, { id: e.id, ...args })).rejects.toMatchObject({ code: "conflict" });
+      await expect(cmd(name, { id: e?.id, ...args })).rejects.toMatchObject({ code: "conflict" });
     }
-    expect((store.get("browser.closed") as any[])).toHaveLength(1);
+    expect(store.get("browser.closed")).toHaveLength(1);
   });
 
   it("picks up a tab another Browser view closed once the tab list changes", async () => {
@@ -390,6 +391,6 @@ describe("today's closed tabs in the sidebar (TAB-33, TAB-11)", () => {
     await S.dispatch({ type: "close", id: "a" });
     await B.publishNow();
     const up = sidebarCalls().filter((c) => c.op === "upsert").flatMap((c) => c.args.entries);
-    expect(up.some((e: any) => e.id.startsWith("closed:") && e.title === "Title a")).toBe(true);
+    expect(up.some((e: Pub) => e.id.startsWith("closed:") && e.title === "Title a")).toBe(true);
   });
 });

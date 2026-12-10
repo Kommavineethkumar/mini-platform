@@ -229,7 +229,7 @@ describe("Reopen from the core sidebar (TAB-33, TAB-11)", () => {
     expect(S.tabs.value.groups.map((g) => g.name)).toEqual(["Trip"]);
     expect(S.tabs.value.tabs.map((t) => [t.title, t.group])).toEqual(expect.arrayContaining([["C", "gone"], ["A", "gone"]]));
     expect(S.tabs.value.activeId).toBe(back[0]?.id);
-    expect((store.get(KV.closed) as any[]).map((e) => e.title)).toEqual(["B"]);
+    expect((store.get(KV.closed) as { title: string }[]).map((e) => e.title)).toEqual(["B"]);
     expect(T.closedCount.value).toBe(1);
     // The same press again finds nothing: nothing opens twice.
     expect(await T.reopenClosed([ids[0] ?? ""])).toEqual([]);

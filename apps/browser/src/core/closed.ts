@@ -104,6 +104,6 @@ export function takeClosed(list: readonly ClosedTab[], ids: readonly string[]): 
   const want = new Set(ids);
   const all = closedIds(list);
   const taken: ClosedTab[] = [], rest: ClosedTab[] = [];
-  list.forEach((e, i) => (want.has(all[i] ?? "") ? taken : rest).push(e));
+  list.forEach((e, i) => { (want.has(all[i] ?? "") ? taken : rest).push(e); });
   return { taken, rest };
 }

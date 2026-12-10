@@ -13,7 +13,7 @@
 
 import { columnSlots, dockOf, type ShellLayout, type ViewItem } from "./layout";
 import {
-  foldCutoff, hourLabel, keyOf, laterOf, nowLabel, pilesOf, present, startOfDay, timeOf,
+  colorOf, foldCutoff, hourLabel, keyOf, laterOf, nowLabel, pilesOf, present, startOfDay, timeOf,
   type EntryKind, type Pile, type SbEntry,
 } from "./sidebarModel";
 
@@ -123,7 +123,7 @@ export interface ThreadModel {
   /** Is one of them the tab on screen: the tray opens itself. */
   looseActive: boolean;
   later: Later;
-  /** Tabs touched per hour today, coloured by stack: the 24-hour ribbon behind the Now marker. */
+  /** Tabs touched per hour today, coloured by stack: the 24-hour ribbon behind the Now marker. Tabs closed today count at the hour they closed. */
   ribbon: RibbonHour[];
 }
 
@@ -134,9 +134,10 @@ export const LOOSE_COLOR = "var(--sb-label3)";
 
 /**
  * The open stack is the one the person picked (`chosen`, or `NO_PILE` for none), else the one holding the selected row, else
- * one holding an active row, else (when no loose tab is on screen) the newest.
+ * one holding an active row, else (when no loose tab is on screen) the newest. `closed` are today's closed tabs
+ * (state/sidebarHistory.ts): they are on the ribbon only, at the hour each one closed, in its stack's colour.
  */
-export function buildThread(entries: readonly SbEntry[], now: number, appName: (appId: string) => string = (a) => a, ctx: AppContext = NO_CONTEXT, chosen?: string | null): ThreadModel {
+export function buildThread(entries: readonly SbEntry[], now: number, appName: (appId: string) => string = (a) => a, ctx: AppContext = NO_CONTEXT, chosen?: string | null, closed: readonly SbEntry[] = []): ThreadModel {
   const live = listed(entries, now);
   const { piles, loose } = pilesOf(live, appName);
   const timed = piles
@@ -169,12 +170,12 @@ export function buildThread(entries: readonly SbEntry[], now: number, appName: (
     loose,
     looseActive: loose.some(isActive),
     later: laterOf(entries, now),
-    ribbon: ribbonOf(beads, loose, now),
+    ribbon: ribbonOf(beads, loose, now, closed),
   };
 }
 
 /** Today's hours up to now (at most 12), each with the tabs touched in it per stack. Empty when nothing was touched today. */
-function ribbonOf(beads: readonly Bead[], loose: readonly SbEntry[], now: number): RibbonHour[] {
+function ribbonOf(beads: readonly Bead[], loose: readonly SbEntry[], now: number, closed: readonly SbEntry[] = []): RibbonHour[] {
   const day = startOfDay(now);
   const perHour = new Map<number, Map<string, { color: string; n: number }>>();
   const add = (e: SbEntry, id: string, color: string) => {
@@ -189,6 +190,11 @@ function ribbonOf(beads: readonly Bead[], loose: readonly SbEntry[], now: number
   };
   for (const b of beads) for (const e of b.pile.entries) add(e, b.id, b.color);
   for (const e of loose) add(e, "loose", LOOSE_COLOR);
+  // A closed tab joins its group's stack (the same id and colour as `pilesOf` gives a group), else the loose tray.
+  for (const e of closed) {
+    if (e.group) { const id = `g:${e.appId}:${e.group.id}`; add(e, id, beads.find((b) => b.id === id)?.color ?? colorOf(id, e.group.color)); }
+    else add(e, "loose", LOOSE_COLOR);
+  }
   if (!perHour.size) return [];
   const last = new Date(now).getHours();
   const first = Math.max(Math.min(...perHour.keys()), last - 11);
