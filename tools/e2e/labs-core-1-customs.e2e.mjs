@@ -310,6 +310,42 @@ try {
     assert.ok(reqs.every((r) => !r.raw.includes("Pier 7 quokka")), "the note that was not brought did not reach the model");
   });
 
+  // Round twenty-four: the hallway is walled too. A run outside every Room reads only what belongs to no Room.
+  await check("Customs on: a run in the hallway does not hand the model a Room's note, by recall or by its id", async () => {
+    await leaveRoom();
+    await waitFor("the window to be outside every Room", async () => (await hereIs()) === null);
+    // A screen that still shows a Room's panes is taken back into that Room when it settles (Rooms, E12), so the hallway
+    // is a screen no Room shows: here, two columns.
+    await page.mouse.click(130, 700); // an empty stretch of the sidebar, so the key goes to the shell
+    await page.keyboard.press(process.platform === "darwin" ? "Meta+2" : "Control+2");
+    await settle(2500);
+    assert.equal(await hereIs(), null, "outside every Room once the screen settles");
+    const reqs = await say("recall: harbour berth", { calls: 1 });
+    assert.ok(reqs.every((r) => !r.raw.includes("Pier 7 quokka")), "Alpha room's note did not reach the model from the hallway");
+    const said = ((await (await agentFrame()).locator("#app").textContent()) ?? "").replace(/\s+/g, " ");
+    assert.match(said, /Kept in (Alpha|Beta) room\. The agent did not see it\./);
+    assert.match(said, /The hallway reads only what belongs to no room\./);
+    assert.doesNotMatch(said, /Bring it into this room/, "the hallway has no room to bring a note into");
+    const note = (await taggedNotes())[0];
+    const byId = await say(`read: ${note.id}`, { calls: 1 });
+    assert.ok(byId.every((r) => !r.raw.includes("Pier 7 quokka")), "nor when read by its id");
+    await snap(page, "customs-hallway");
+  });
+
+  await check("Customs on: the hallway keeps and reads what belongs to no Room, over a reload", async () => {
+    const kept = await say("remember: the ferry gate is Lantern 3 heron");
+    assert.ok(kept.some((r) => r.toolResults.some((t) => t.includes('"status": "saved"'))), "the Agent saved the note");
+    const mine = (await stored()).filter((n) => n.text === "the ferry gate is Lantern 3 heron");
+    assert.ok(mine.length > 0 && mine.every((n) => n.room === undefined), `a hallway note carries no Room: ${JSON.stringify((await stored()).map((n) => [n.text, n.room]))} ${JSON.stringify(kept.map((r) => r.toolResults))}`);
+    await page.reload();
+    await boot();
+    await openApp("Agent");
+    assert.equal(await hereIs(), null, "still outside every Room");
+    const reqs = await say("recall: ferry gate");
+    assert.ok(reqs.some((r) => r.toolResults.some((t) => t.includes("Lantern 3 heron"))), "the hallway reads its own note");
+    assert.ok(reqs.every((r) => !r.raw.includes("Pier 7 quokka")), "and still nothing of Alpha room's");
+  });
+
   await check("Customs off: nothing is tagged, and a run in Beta room reads Alpha's note as before", async () => {
     await setLab("customs", false);
     await openApp("Agent");
