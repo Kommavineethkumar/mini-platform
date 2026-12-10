@@ -1959,3 +1959,45 @@ the open note; the person's first keystroke takes the pen back.
   press; it would need a new `island.*` bridge message and an SDK change), so with the Island app presenting, the control
   centre opens from the command bar only. Per-platform
   surfaces (the notch, the Windows/Linux float, the tray) are the host's and were not touched.
+
+## The run on the phone (`mobile.html#live-run`, "The run as a Live Activity"; core Labs `runcard`, off by default)
+- Built as the Companion's web version only. The native iOS Live Activity, the island and the Android ongoing notification need a
+  native host that does not exist yet, so the card lives inside Remote on the paired phone (apps/remote), not on the lock screen.
+- Switch: core lab `labs.runcard` (signal `labRunCard`, Settings › Labs › The run on the phone), off by default. It gates both
+  ends, the same way Phone as a remote hand is wired: with it off the Mac asks the Agent nothing, publishes no cards, and ignores a
+  Stop or Steer that reaches it anyway; the phone then shows no card.
+- Phone (apps/remote): a pinned card above Controls for each running Agent run (at most 6): "Agent · <pane or app>", the current
+  step as the headline, a progress bar and percent, "Step 3 of 5" (or "Waiting for your approval on the Mac"), and the plan's steps
+  with the current one marked (`aria-current="step"`). Stop is two presses on purpose: Stop opens "Stop “<run>”? Edits so far stay
+  on the Mac." with Keep running and Stop run. Steer opens three fixed chips (Skip this step; Slower, ask me first; Wrap up now) and
+  the line "Open Mini to steer in your own words." There is no text box. Under the card the Mac's answer to this phone's own last
+  press: sent, stopping, ended, refused, or "That steer needs your approval first. Decide on the Mac; nothing was approved here."
+  Nothing on the card approves anything. The buttons are inert offline.
+- Mac (ui/shell): while the lab is on, in the desktop shell (not a Relay session), the store keeps a card for each live Agent run
+  the sidebar lists (the same rows Pointer tail and the sidebar's Stop use). While at least one is live it asks the Agent every
+  3 s through its read-only `agent.run.get.v1 {card: true}`; with no live run it asks nothing. A card is replaced only when a
+  step, the state or the words change, so the phone's card moves only on a step change. "Where" is the app whose action the run
+  used last, called "<App> pane" when that app is open in a pane.
+- From the phone, over the existing link (`focus_app core/runcard`, `openIfClosed: false`), and taken only when the host marked
+  it as from a paired phone (`via: "paired"`), in the desktop shell, for a run on a card now, once per press id:
+  Stop is the run's sidebar row's own Stop (`sidebar.action {action: "stop"}`); Steer sends the chip's own fixed words (never
+  words from the phone) through the Agent's existing `agent.run.steer.v1`, invoked as the person like any command-bar action, so
+  rules and approvals still apply; the press's id is the steer id, so a retry or a second Mini window delivers it once. A
+  pending (approval) answer is told to the phone as such.
+- What crosses to the phone: the run's title, the pane or app name, step titles (from an approved plan, else the model's
+  checklist) with their states, and counts. No page text, file content, tool input or output. A run that may not share (walled in
+  a Room, a private tab, Incognito: the Agent's `runMayShare`, now in core/run-card.ts), a private sidebar row, or any run while
+  Mini is locked and hides widgets when locked, goes as "A private run" with counts only. No new route, host op or Rust change.
+- Agent (apps/agent): `agent.run.get.v1` takes `card: true` and adds `card` (title, from, steps, current, done, total, waiting,
+  lastAction as an action id, private), built by core/run-card.ts; at most 12 steps, a window around the current one.
+- Missing: the native Live Activity / ongoing notification and lock-screen surfaces (no native host); headless runs the sidebar
+  does not list (CLI, routines) get no card; a run with neither a plan nor a checklist shows counts with no step titles; the Mac
+  polls (one read-only invoke per live run every 3 s) instead of hearing run changes pushed; each open Mini window keeps its own
+  cards and asks on its own; a phone paired with selected apps only cannot send core commands, so its card has no working
+  Stop or Steer (the host refuses them); "Undo for 10 min" from the hub mock is not offered (Stop keeps edits, it does not undo
+  them); not yet tried on a real phone against a running Mini.
+- Code: apps/agent/src/core/run-card.ts, worker.ts (`agent.run.get.v1`), manifest.json, ui/sidebar.ts (re-export);
+  apps/remote/src/runcard.ts (wire, digest, chips, words), ui/RunCards.tsx, ui/Mobile.tsx, model.ts, protocol.ts, styles.css
+  (`.rc-*`); ui/shell/src/state/runCard.ts (model), runCardStore.ts (store), remoteSync.ts and remoteSyncModel.ts (wire, publish),
+  labs.ts, labSignals.ts, pages/settings/search.ts. Tests: apps/agent/test/run-card.test.ts and lane-f5.test.ts;
+  apps/remote/test/runcard.test.tsx; ui/shell/src/state/runCardStore.ui.test.ts, remoteSync.test.ts, labs.ui.test.ts.

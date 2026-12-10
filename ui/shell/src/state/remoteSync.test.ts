@@ -212,6 +212,11 @@ vi.mock("./remoteHandStore", async () => {
   const { signal } = await import("@preact/signals");
   return { handDigest: signal(null), takeHandFromPhone: vi.fn(), endHand: vi.fn(), wireRemoteHand: vi.fn() };
 });
+// The run on the phone (labs.runcard) is its own store (runCardStore.ui.test.ts); here only what remoteSync hands it and publishes.
+vi.mock("./runCardStore", async () => {
+  const { signal } = await import("@preact/signals");
+  return { runCardDigest: signal(null), takeRunCardFromPhone: vi.fn(async () => {}), wireRunCard: vi.fn() };
+});
 vi.mock("../api/client", () => ({ req: transport.req }));
 vi.mock("../frame/appCommand", () => ({ appCommand: vi.fn(async () => null) }));
 vi.mock("../frame/voice/routeEnv", () => ({ routeEnv: {
@@ -352,6 +357,34 @@ describe("reactive bridge", () => {
     expect(hand.endHand).toHaveBeenCalledTimes(1);
     expect(store.openView).not.toHaveBeenCalled();
     (hand.handDigest as unknown as { value: unknown }).value = null;
+  });
+  it("hands a Stop or Steer from the phone's run card (focus_app core/runcard) to the run cards on the desktop only, opening nothing, and publishes them", async () => {
+    const { store, send } = await setup();
+    const cards = await import("./runCardStore");
+    expect(cards.wireRunCard).toHaveBeenCalledTimes(1);
+    const params = { runcard: 1, kind: "steer", run: "run_14", chip: "wrap", cmd: "c1" };
+    // Only the host's word that a paired phone sent it counts; the Remote pane on this Mac carries no such word.
+    send({ op: "focus_app", appId: "core", viewId: "runcard", params, openIfClosed: false });
+    send({ op: "focus_app", appId: "core", viewId: "runcard", params, openIfClosed: false, via: "host" });
+    expect(cards.takeRunCardFromPhone).not.toHaveBeenCalled();
+    send({ op: "focus_app", appId: "core", viewId: "runcard", params, openIfClosed: false, via: "paired" });
+    expect(cards.takeRunCardFromPhone).toHaveBeenCalledWith(params);
+    expect(store.openView).not.toHaveBeenCalled();
+    expect(store.focusView).not.toHaveBeenCalled();
+    const digest = { v: 1, runs: [{ id: "run_14", title: "Fix the rail", where: "Notes pane", steps: [], current: -1, done: 0, total: 0, state: "running", steer: true }], last: null };
+    (cards.runCardDigest as unknown as { value: unknown }).value = digest;
+    await vi.advanceTimersByTimeAsync(60);
+    expect(transport.req.mock.calls.at(-1)?.[2]).toMatchObject({ statusItems: [{ appId: "core.runcard", runcard: digest }] });
+    // A Mini Relay shell never takes one and never publishes one.
+    (store.relaySessionId as unknown as { value: string | null }).value = "mrs_1";
+    store.relayFollowHostApps.value = true;
+    await vi.advanceTimersByTimeAsync(60);
+    expect(transport.req.mock.calls.at(-1)?.[2]).toMatchObject({ statusItems: [] });
+    send({ op: "focus_app", appId: "core", viewId: "runcard", params, openIfClosed: false, via: "paired" });
+    send({ op: "focus_app", appId: "core", viewId: "runcard", params, targetRelaySession: "mrs_1", via: "paired" });
+    expect(cards.takeRunCardFromPhone).toHaveBeenCalledTimes(1);
+    expect(store.openView).not.toHaveBeenCalled();
+    (cards.runCardDigest as unknown as { value: unknown }).value = null;
   });
   it("isolates host and Mini Relay view commands unless Follow App Opens is enabled", async () => {
     const { store, send } = await setup();

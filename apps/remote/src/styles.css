@@ -393,3 +393,29 @@ textarea { resize: vertical; min-height: 64px; }
 .rh-last { margin: 0; min-height: 1.4em; font-size: var(--fs-sm); color: var(--muted); }
 .rh-last.st-refused, .rh-last.st-changed { color: var(--warn-ink); }
 .rh-last.st-clicked, .rh-last.st-caret { color: var(--ok-ink); }
+
+/* The run on the phone (Labs: labs.runcard): a pinned card for each running Agent run on the Mac, with its plan, progress, Steer
+   chips and a two-press Stop. The bar is the agent's own colour; Stop's second press is the only danger-filled control. */
+.rc { display: flex; flex-direction: column; gap: var(--sp-2); }
+.rc-card { gap: var(--sp-15); box-shadow: inset 3px 0 0 var(--agent), var(--card-shadow); /* style-ok: the agent-coloured edge, as .req marks risk */ }
+.rc-card.st-waiting { box-shadow: inset 3px 0 0 var(--warn-ink), var(--card-shadow); /* style-ok: the waiting edge, as .req marks risk */ }
+.rc-head { display: flex; align-items: center; gap: var(--sp-15); font-size: var(--fs-sm); color: var(--muted); }
+.rc-where { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rc-pct { color: var(--ink); font-weight: var(--fw-semibold); }
+.rc-title { font-size: var(--fs-body); overflow-wrap: anywhere; }
+.rc-bar { height: 6px; /* style-ok: a thin progress track, like .mini-bar */ border-radius: var(--r-pill); background: var(--tb-pill); overflow: hidden; }
+.rc-bar > i { display: block; height: 100%; border-radius: inherit; background: var(--agent); transition: width var(--dur-layout) var(--ease); }
+.rc-status { margin: 0; font-size: var(--fs-sm); color: var(--muted); }
+.rc-steps { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: var(--sp-05); font-size: var(--fs-sm); }
+.rc-step { display: grid; grid-template-columns: 1.2em 1fr; gap: var(--sp-1); color: var(--muted); }
+.rc-step.done { color: var(--faint); }
+.rc-step.done .rc-mark { color: var(--ok-ink); }
+.rc-step[aria-current="step"] { color: var(--ink); font-weight: var(--fw-semibold); }
+.rc-acts { display: flex; flex-wrap: wrap; gap: var(--sp-15); }
+.rc-panel { margin: 0; border: 0; min-width: 0; display: flex; flex-direction: column; gap: var(--sp-15); padding: var(--sp-2); border-radius: var(--r-lg); background: var(--tb-pill); }
+.rc-chips { display: flex; flex-wrap: wrap; gap: var(--sp-15); }
+.tb-btn.rc-stop { background: var(--danger); color: var(--on-accent); }
+.rc-last { margin: 0; min-height: 1.4em; font-size: var(--fs-sm); color: var(--muted); }
+.rc-last.st-approval, .rc-last.st-denied, .rc-last.st-ended, .rc-last.st-failed { color: var(--warn-ink); }
+.rc-last.st-steered, .rc-last.st-stopping { color: var(--ok-ink); }
+@media (prefers-reduced-motion: reduce) { .rc-bar > i { transition: none; } }
