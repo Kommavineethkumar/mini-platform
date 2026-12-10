@@ -1443,7 +1443,7 @@ describe("a facilitated workshop", () => {
     expect(board.tasks).toEqual([]);
   });
 
-  it("skips the receipt lookup if the facilitator stops while checking their Portal account", async () => {
+  it.each(["stops", "leaves the workshop"] as const)("skips the receipt lookup if the facilitator %s while checking their Portal account", async (mode) => {
     const net = relay();
     const board = fakeBoard();
     let holdAccount = false, started = false, receipts = 0, writes = 0;
@@ -1469,12 +1469,14 @@ describe("a facilitated workshop", () => {
     holdAccount = true;
     await a.click("Check publication");
     await vi.waitFor(() => expect(started).toBe(true));
-    await a.click("Stop checking");
+    if (mode === "stops") await a.click("Stop checking");
+    else await act(() => render(null, a.host));
     release();
     await tick(50);
     expect(receipts).toBe(0);
-    await a.click("Check publication");
-    await vi.waitFor(() => expect(a.button("Review retry")).toBeTruthy());
+    const current = mode === "stops" ? a : await join(net, "admin", asha, request);
+    await current.click("Check publication");
+    await vi.waitFor(() => expect(current.button("Review retry")).toBeTruthy());
     expect(receipts).toBe(1);
     expect(writes).toBe(1);
     expect(board.tasks).toEqual([]);

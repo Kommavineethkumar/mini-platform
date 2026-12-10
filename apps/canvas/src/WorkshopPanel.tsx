@@ -628,7 +628,11 @@ function Decide(p: { room: WorkshopRoom; session: Session; me: Person; people: r
   const clearRetryReview = () => { retryToken.current = undefined; setRetryReview(undefined); };
   const active = useRef<WorkshopRoom | null>(p.room);
   active.current = p.room;
-  useEffect(() => () => { active.current = null; }, []);
+  useLayoutEffect(() => () => {
+    active.current = null;
+    if (receiptCheck.current?.cancellable) receiptCheck.current.controller.abort();
+    receiptCheck.current = undefined;
+  }, []);
   const people = p.people;
   const scopeKey = p.room.scope.key;
   const base = boardBase(p.room.scope);
