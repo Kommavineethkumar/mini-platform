@@ -195,6 +195,38 @@ describe("the Widget Gallery", () => {
     expect(root.querySelectorAll("iframe")).toHaveLength(0);
   });
 
+  it("previews Schedule's Up next as the next two islands only while Schedule's River lab is on", async () => {
+    const preview = { kind: "timeline", title: "Up next", items: [{ id: "r", title: "Design review", subtitle: "Review", time: 1700000000000, icon: "eye" }] };
+    const SCHEDULE = app("dev.mini.schedule", "Schedule", [def("next", "Up next", { placements: ["sidebar", "dashboard"], preview })]);
+    apps.value = [NOTES, SCHEDULE];
+    vi.spyOn(api, "widgets").mockResolvedValue([info(NOTES, NOTES.manifest.widgets![0] as never, metric("12", "notes this week")), info(SCHEDULE, SCHEDULE.manifest.widgets![0] as never, preview)]);
+    let lab: Record<string, unknown> = {};
+    const settings = vi.spyOn(api, "settings").mockImplementation(async () => lab);
+    const chip = () => card("dev.mini.schedule/next").querySelector(".wg-chip-t")?.textContent;
+
+    await act(async () => { render(h(WidgetsPage, props()), root); });
+    await settle();
+    expect(chip()).toBe("Up next");
+    await act(async () => { card("dev.mini.schedule/next").querySelector<HTMLButtonElement>('[aria-label="Medium"]')!.click(); });
+    expect(card("dev.mini.schedule/next").textContent).toContain("Review");
+    expect(card("dev.mini.schedule/next").textContent).not.toContain("free before the next island");
+    expect(settings).toHaveBeenCalledWith("dev.mini.schedule");
+
+    await act(async () => { render(null, root); });
+    lab = { labsRiver: true };
+    await act(async () => { render(h(WidgetsPage, props()), root); });
+    await settle();
+    expect(chip()).toBe("Next two islands");
+    // At the medium size the rows show their words.
+    await act(async () => { card("dev.mini.schedule/next").querySelector<HTMLButtonElement>('[aria-label="Medium"]')!.click(); });
+    expect(card("dev.mini.schedule/next").textContent).toContain("45 minutes free before the next island");
+    // The card keeps the widget's own name; only its preview follows the lab. Nothing is run to draw it.
+    expect(card("dev.mini.schedule/next").querySelector(".wg-head .tt")?.textContent).toBe("Up next");
+    expect(card("dev.test.notes/recent").querySelector(".wg-chip-t")?.textContent).toBe("Recent notes");
+    expect(invoke).not.toHaveBeenCalled();
+    expect(read).not.toHaveBeenCalled();
+  });
+
   it("adds one widget to the sidebar and another to the Dashboard", async () => {
     await act(async () => { render(h(WidgetsPage, props()), root); });
     await settle();
