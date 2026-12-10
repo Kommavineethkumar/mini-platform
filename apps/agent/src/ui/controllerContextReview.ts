@@ -88,9 +88,9 @@ export async function refreshReview(h: ContextReviewHost): Promise<void> {
 }
 
 /** Launch the reviewed message. A reopened draft that no longer matches must be reviewed again first. */
-export async function launchReview(h: ContextReviewHost, onProblem: ContextReview["onProblem"] = "block"): Promise<boolean> {
+export async function launchReview(h: ContextReviewHost, onProblem: ContextReview["onProblem"] = "block", expected?: ContextReviewState): Promise<boolean> {
   const r = h.state.contextReview;
-  if (!r || r.error || !r.text.trim() || launching.has(r)) return false;
+  if (!r || (expected && expected !== r) || r.error || !r.text.trim() || launching.has(r)) return false;
   if (r.recheck && !r.recheck.clean) { h.set({ contextReview: { ...r, notice: "Something changed since this review was saved. Review again before launching." } }); return false; }
   launching.add(r);
   const draft = persisted.get(r);
@@ -105,9 +105,10 @@ export async function launchReview(h: ContextReviewHost, onProblem: ContextRevie
 }
 
 /** Close the review and forget its draft. */
-export async function discardReview(h: ContextReviewHost): Promise<void> {
-  opening.delete(h.platform);
+export async function discardReview(h: ContextReviewHost, expected?: ContextReviewState): Promise<void> {
   const r = h.state.contextReview;
+  if (expected && expected !== r) return;
+  opening.delete(h.platform);
   h.set({ contextReview: undefined });
   const draft = r && persisted.get(r);
   // Another view may have saved a replacement under this chat's key.

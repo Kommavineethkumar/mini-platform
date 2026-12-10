@@ -165,9 +165,9 @@ export function ContextReviewPanel({ c, s, onLaunched }: { c: Controller; s: UiS
         </div>
       )}
       <footer style={{ display: "flex", gap: "var(--sp-2)", marginTop: "var(--sp-2)", flexWrap: "wrap" }}>
-        <Button size="sm" kind="primary" disabled={stale} title={stale ? "Things changed since the review. Review again first." : undefined} onClick={() => void c.launchReview().then((ok) => { if (ok) onLaunched?.(r.text); })}>Launch</Button>
+        <Button size="sm" kind="primary" disabled={stale} title={stale ? "Things changed since the review. Review again first." : undefined} onClick={() => void c.launchReview(undefined, r).then((ok) => { if (ok) onLaunched?.(r.text); })}>Launch</Button>
         {stale && <Button size="sm" onClick={() => void c.refreshReview()}>Review again</Button>}
-        <Button size="sm" kind="ghost" onClick={() => void c.discardReview()}>Cancel review</Button>
+        <Button size="sm" kind="ghost" onClick={() => void c.discardReview(r)}>Cancel review</Button>
       </footer>
     </section>
   );

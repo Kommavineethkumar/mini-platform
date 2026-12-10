@@ -342,6 +342,35 @@ describe("controller review steps (Prompt 35)", () => {
     expect(p.store.set).toHaveBeenCalledTimes(2);
   });
 
+  it("old Agent review controls neither start nor cancel the replacement review before repaint", async () => {
+    const p = agentsHost({ current: "ALPHA-RULES" });
+    const { h, sent } = fakeHost(p, conv, [brief]);
+    const c = {
+      launchReview: (policy?: ContextReview["onProblem"], expected?: ContextReviewState) => reviews.launchReview(h, policy, expected),
+      discardReview: (expected?: ContextReviewState) => reviews.discardReview(h, expected),
+    };
+    const launched = vi.fn();
+    const show = () => render(<ContextReviewPanel c={c as never} s={h.state} onLaunched={launched} />, root);
+    const control = (label: string) => need([...root.querySelectorAll("button")].find(b => b.textContent === label), label);
+    await reviews.openReview(h, "Original request");
+    await act(show);
+    const oldLaunch = control("Launch");
+    const oldCancel = control("Cancel review");
+    await reviews.openReview(h, "Replacement request");
+    await act(async () => {
+      oldLaunch.click();
+      oldCancel.click();
+      await Promise.resolve();
+    });
+    expect(sent).toEqual([]);
+    expect(launched).not.toHaveBeenCalled();
+    expect(h.state.contextReview?.text).toBe("Replacement request");
+    await act(show);
+    await act(async () => { control("Launch").click(); await Promise.resolve(); });
+    await vi.waitFor(() => expect(launched).toHaveBeenCalledExactlyOnceWith("Replacement request"));
+    expect(sent.map(run => run.text)).toEqual(["Replacement request"]);
+  });
+
   it("a reopened draft whose file changed is marked and cannot launch until reviewed again", async () => {
     const body = { current: "ALPHA-RULES" };
     const p = agentsHost(body);
