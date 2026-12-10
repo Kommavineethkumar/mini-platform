@@ -420,6 +420,10 @@ fn offerable(request: &ApprovalRequest) -> bool {
 ///
 /// The event says which request; the request itself is read from the store, and its `task` must be exactly
 /// the run's id. A request of another run, of no run, or one already decided is nothing to this chat.
+///
+/// `task` is the caller's to choose, so it is not enough: the request's actor must be the Agent app acting as
+/// this run, which the dispatcher derives from the caller's own token ([`dispatch::effective_actor`]). Another
+/// app that names the run in `task` is itself, never the Agent app, and its request waits in Mini.
 fn raised_by(state: &S, event: &Event, run_id: &str) -> Option<Raised> {
     if event.kind != REQUEST_CREATED {
         return None;
@@ -430,6 +434,9 @@ fn raised_by(state: &S, event: &Event, run_id: &str) -> Option<Raised> {
     }
     let request = dispatch::get_request(state, announced.get("id")?.as_str()?).ok()?;
     if request.task.as_deref() != Some(run_id) || request.status != RequestStatus::Pending {
+        return None;
+    }
+    if !matches!(&request.actor, Actor::Agent { run_id: run, app_id } if run == run_id && app_id == crate::remote::AGENT_APP_ID) {
         return None;
     }
     Some(Raised { summary: short(&request.summary), offer: offerable(&request), expires_at_ms: request.expires_at, request: request.id })
@@ -3067,7 +3074,8 @@ mod tests {
         idle(&rig).await;
     }
 
-    /// The real runner: only a pending request whose `task` is exactly the run's id is passed on.
+    /// The real runner: only a pending request whose `task` is exactly the run's id, raised by the Agent app
+    /// acting as that run, is passed on.
     #[tokio::test]
     async fn the_host_runner_passes_on_only_requests_raised_by_that_run() {
         let dir = tempfile::tempdir().unwrap();
@@ -3075,16 +3083,24 @@ mod tests {
         let runner = HostRunner::new(host.state.clone());
         let run = new_run_id();
         let mut raised = runner.raised(&run);
-        let create = |risk, task: Option<&str>| {
-            let request = dispatch::new_request(RequestKind::Action, &Actor::User, None, Some("mail.send.v1"), None, "Send the invoice".into(), json!({}), risk, task);
+        let create_as = |actor: Actor, risk, task: Option<&str>| {
+            let request = dispatch::new_request(RequestKind::Action, &actor, None, Some("mail.send.v1"), None, "Send the invoice".into(), json!({}), risk, task);
             dispatch::create_request(&host.state, request).unwrap().id
         };
+        let agent = |run: &str| Actor::Agent { run_id: run.to_owned(), app_id: crate::remote::AGENT_APP_ID.to_owned() };
+        let create = |risk, task: Option<&str>| create_as(agent(task.unwrap_or("run_none")), risk, task);
         // Another run's, one longer by a character, one with no task: never this chat's.
         let other = new_run_id();
         create(Risk::Low, Some(&other));
         create(Risk::Low, Some(&format!("{run}0")));
         create(Risk::Low, Some(&run[..run.len() - 1]));
         create(Risk::Low, None);
+        // `task` is the caller's to choose. Another app that names this run (as an agent, as itself), an
+        // outside agent and the person's own call are not the Agent app's run: never this chat's either.
+        create_as(Actor::Agent { run_id: run.clone(), app_id: "dev.test.other".into() }, Risk::Low, Some(&run));
+        create_as(Actor::App { app_id: "dev.test.other".into() }, Risk::Low, Some(&run));
+        create_as(Actor::External { agent_id: "agent_1".into(), name: "Other".into() }, Risk::Low, Some(&run));
+        create_as(Actor::User, Risk::Low, Some(&run));
         let low = create(Risk::Low, Some(&run));
         let next = tokio::time::timeout(Duration::from_secs(5), raised.recv()).await.unwrap().unwrap();
         assert_eq!((next.request.as_str(), next.summary.as_str(), next.offer), (low.as_str(), "Send the invoice", true));
