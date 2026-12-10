@@ -4,7 +4,7 @@
 //
 // Read only. Nothing here saves, publishes or sends anything: it turns values already on screen into words, and compares a
 // draft with the published version so an admin can see which lines would loosen what members may do.
-import { AREAS, FIELDS, asStain, enforcerOf, enforcementNote, jsonToForm, stainToJson, type Enforcer, type FieldSpec, type PolicyArea, type RiskRule, type Values } from "./policy";
+import { AREAS, FIELDS, asStain, enforcerOf, enforcementNote, adminWaitMinutes, jsonToForm, stainCanon, type Enforcer, type FieldSpec, type PolicyArea, type RiskRule, type Values } from "./policy";
 
 /** The Portal app's own Labs switch (manifest setting `labsPolicyRead`, off by default; also in Settings › Labs). */
 export const POLICY_READ_SETTING = "labsPolicyRead";
@@ -79,7 +79,7 @@ const WRITERS: Record<string, Writer> = {
   "agent.stain": (v: unknown) => {
     const r = asStain(v);
     if (r.decision === "blocked") return { text: "The agent can't send text it took from a web page.", forYou: "The request is refused; nobody can approve it.", locks: true };
-    if (r.decision === "admin") return { text: `When the agent wants to send text it took from a web page, ${r.routeTo === "admins" ? "an admin" : "an approver"} must approve it first.`, forYou: `The agent waits; the request goes to ${r.routeTo === "admins" ? "admins" : "approvers"}, who may allow it once and aim to answer within ${minutes(r.slaMinutes)}.`, locks: true };
+    if (r.decision === "admin") return { text: `When the agent wants to send text it took from a web page, ${r.routeTo === "admins" ? "an admin" : "an approver"} must approve it first.`, forYou: `The agent waits; the request goes to ${r.routeTo === "admins" ? "admins" : "approvers"}, who may allow it once and aim to answer within ${minutes(adminWaitMinutes(r.slaMinutes))}.`, locks: true };
     return { text: "When the agent wants to send text it took from a web page, you decide each time." };
   },
   "agent.domains": (xs: string[]) => xs.length ? { text: `The agent may act only on ${list(xs)}.`, forYou: "On any other site it does nothing. You can still open any site yourself.", locks: true } : { text: "The agent may act on any site you let it." },
@@ -144,7 +144,7 @@ export function ruleSentence(r: RiskRule): Said {
   const who = r.appliesTo && r.appliesTo !== "Everyone" ? ` (for ${r.appliesTo})` : "";
   if (r.decision === "blocked") return { text: `Agents may never ${quote(r.action)}${who}.`, forYou: "The request is refused; nobody can approve it.", locks: true };
   if (r.decision === "member") return { text: `When an agent wants to ${quote(r.action)}${who}, you decide.` };
-  return { text: `When an agent wants to ${quote(r.action)}${who}, ${r.routeTo === "admins" ? "an admin" : "an approver"} must approve it first.`, forYou: `The agent waits; the request goes to ${r.routeTo === "admins" ? "admins" : "approvers"}, who aim to answer within ${minutes(r.slaMinutes)}.`, locks: true };
+  return { text: `When an agent wants to ${quote(r.action)}${who}, ${r.routeTo === "admins" ? "an admin" : "an approver"} must approve it first.`, forYou: `The agent waits; the request goes to ${r.routeTo === "admins" ? "admins" : "approvers"}, who aim to answer within ${minutes(adminWaitMinutes(r.slaMinutes))}.`, locks: true };
 }
 
 const fallback = (f: FieldSpec, v: unknown): Said => {
@@ -171,7 +171,7 @@ export function sentencesFromValues(area: PolicyArea, values: Values): PolicySen
     }
     const w = WRITERS[`${area}.${f.key}`];
     const s = w ? w(v) : fallback(f, v);
-    const isDefault = f.kind === "stain" ? same(stainToJson(v), stainToJson(f.default)) : same(v, f.default);
+    const isDefault = f.kind === "stain" ? same(stainCanon(v), stainCanon(f.default)) : same(v, f.default);
     // A lock means the organisation decided it; Mini's own default (guests start without Full mode) is not theirs.
     out.push({ ...base, id: `${area}.${f.key}`, text: s.text, forYou: s.forYou, locks: !!s.locks && !isDefault, isDefault });
   }

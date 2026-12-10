@@ -81,13 +81,28 @@ export function parseStain(raw: unknown): { rule: StainRule; known: boolean } {
   const sla = obj?.slaMinutes;
   return { known, rule: { decision: known ? (d as StainRule["decision"]) : "member", routeTo: obj?.routeTo === "admins" ? "admins" : "approvers", slaMinutes: typeof sla === "number" && Number.isInteger(sla) && sla > 0 ? sla : 30 } };
 }
+/** The rule in the form. `stored` is the value it was read from, kept so a save that does not touch the rule writes it back as it was. */
+export type StainValue = StainRule & { stored?: unknown };
 /** A form value (the rule, or a bare decision word) as the rule, unclamped so a half-typed SLA stays as typed. */
-export const asStain = (v: unknown): StainRule => typeof v === "string" ? { ...DEFAULT_STAIN, decision: parseStain(v).rule.decision } : { ...DEFAULT_STAIN, ...(v as Partial<StainRule> | undefined) };
-/** What is stored: the plain word unless Admin approves goes somewhere other than approvers in 30 minutes, so existing orgs keep their string. */
-export function stainToJson(v: unknown): string | StainRule {
+export const asStain = (v: unknown): StainValue => typeof v === "string" ? { ...DEFAULT_STAIN, decision: parseStain(v).rule.decision } : { ...DEFAULT_STAIN, ...(v as Partial<StainValue> | undefined) };
+/** The one spelling of a rule: the plain word unless Admin approves goes somewhere other than approvers in 30 minutes, so existing orgs keep their string. Two values with the same spelling are the same rule to the host. */
+export function stainCanon(v: unknown): string | StainRule {
   const r = asStain(v);
   return r.decision === "admin" && (r.routeTo !== DEFAULT_STAIN.routeTo || r.slaMinutes !== DEFAULT_STAIN.slaMinutes) ? { decision: "admin", routeTo: r.routeTo, slaMinutes: r.slaMinutes } : r.decision;
 }
+/** True while the form still holds the rule it read: nothing about it was edited, or every edit was undone. */
+export function stainUntouched(v: unknown): boolean {
+  const r = asStain(v);
+  return r.stored !== undefined && JSON.stringify(stainCanon(parseStain(r.stored).rule)) === JSON.stringify(stainCanon(r));
+}
+/** What is stored: the value as it was read while the rule is untouched (a draft about another rule must not respell this one), else its one spelling. */
+export function stainToJson(v: unknown): unknown {
+  return stainUntouched(v) ? asStain(v).stored : stainCanon(v);
+}
+/** How long this Mac really holds a request for the admins: `invoke` in crates/mini-host/src/dispatch.rs keeps it between 10 minutes and 24 hours whatever the rule says. */
+export const STAIN_SLA_MIN = 10, STAIN_SLA_MAX = 24 * 60;
+export const STAIN_SLA_ERROR = "The SLA must be a whole number of minutes, from 10 minutes to 24 hours (1440).";
+export const adminWaitMinutes = (slaMinutes: number): number => Math.min(STAIN_SLA_MAX, Math.max(STAIN_SLA_MIN, slaMinutes));
 
 /** What widgets may show to each audience (design § 7.4): a ceiling, never a raise. Mirrors `dashboard_audience` in crates/mini-host/src/policy.rs. */
 const AUDIENCE_LEVELS = [{ value: "full", label: "No limit" }, { value: "redacted", label: "Redacted" }, { value: "glance", label: "One line (glance)" }, { value: "hidden", label: "Hidden" }];
@@ -98,7 +113,7 @@ const AUDIENCE_FIELDS: FieldSpec[] = [
   { kind: "select", key: "audience.team", title: "Widgets on team dashboards and wall displays", sub: "Each viewer's data is fetched as that viewer; this limits how much a shared display shows.", options: AUDIENCE_LEVELS, default: "full" },
 ];
 
-export type FieldValue = boolean | number | string | string[] | RiskRule[] | StainRule;
+export type FieldValue = boolean | number | string | string[] | RiskRule[] | StainValue;
 export type Values = Record<string, FieldValue>;
 
 export type FieldSpec =
@@ -122,7 +137,7 @@ export const FIELDS: Record<PolicyArea, FieldSpec[]> = {
     { kind: "toggle", key: "allowRead", title: "Read mode", sub: "The agent may look but not change.", default: true },
     { kind: "toggle", key: "fullModeForGuests", title: "Full mode for guests", sub: "Off keeps guests in Ask or Read mode.", default: false },
     { kind: "rules", key: "highRisk", title: "High-risk actions", sub: "Who decides when an agent wants to do these.", default: [] },
-    { kind: "stain", key: "stain", title: "Text from web pages", sub: "When an agent wants to send text it took from a web page. Member decides keeps today's card with only Allow once; Admin approves sends it to your approvers or admins, who aim to answer within the SLA; Blocked refuses it.", default: DEFAULT_STAIN },
+    { kind: "stain", key: "stain", title: "Text from web pages", sub: "When an agent wants to send text it took from a web page. Member decides keeps today's card with only Allow once; Admin approves sends it to your approvers or admins, who aim to answer within the SLA (the request lapses after it); Blocked refuses it.", default: DEFAULT_STAIN },
     { kind: "tags", key: "domains", title: "Domains the agent may act on", sub: "Leave empty to allow any domain. Use *.example.com for subdomains. Applies to agents only: a person can still open any site.", placeholder: "*.example.com", default: [] },
   ],
   browser: [
@@ -237,7 +252,8 @@ export function jsonToForm(area: PolicyArea, json: unknown): FormState {
       case "stain": {
         const { rule, known } = parseStain(raw);
         if (raw !== undefined && !known) warnings.push(`"${f.title}" had an unexpected value and was reset.`);
-        values[f.key] = rule;
+        // A value the host understands is kept beside the rule; one it does not is reset, as the warning says.
+        values[f.key] = known ? { ...rule, stored: raw } : rule;
         break;
       }
       case "rules":
@@ -285,7 +301,8 @@ export function validate(area: PolicyArea, values: Values): Record<string, strin
       if (!((v as string[]) ?? []).length) errors[f.key] = "Pick at least one.";
     } else if (f.kind === "stain") {
       const r = asStain(v);
-      if (r.decision === "admin" && !(Number.isInteger(r.slaMinutes) && r.slaMinutes >= 1 && r.slaMinutes <= 10_080)) errors[f.key] = "The SLA must be between 1 minute and 7 days.";
+      // A rule already in force is not held against a draft about something else; an edited one must be a wait this Mac keeps.
+      if (r.decision === "admin" && !stainUntouched(r) && !(Number.isInteger(r.slaMinutes) && r.slaMinutes >= STAIN_SLA_MIN && r.slaMinutes <= STAIN_SLA_MAX)) errors[f.key] = STAIN_SLA_ERROR;
     } else if (f.kind === "rules") {
       const rules = (v as RiskRule[]) ?? [];
       const names = new Set<string>();
@@ -335,7 +352,7 @@ export function diffPolicy(area: PolicyArea, before: unknown, after: unknown): s
         else if (JSON.stringify(o) !== JSON.stringify(r)) lines.push(`~ ${ruleLine(r)}`);
       }
       for (const [k, r] of xr) if (!yr.has(k)) lines.push(`− ${r.action} (rule removed)`);
-    } else if (f.kind === "stain" ? JSON.stringify(stainToJson(x)) !== JSON.stringify(stainToJson(y)) : JSON.stringify(x) !== JSON.stringify(y)) {
+    } else if (f.kind === "stain" ? JSON.stringify(stainCanon(x)) !== JSON.stringify(stainCanon(y)) : JSON.stringify(x) !== JSON.stringify(y)) {
       lines.push(`~ ${f.title}: ${show(f, x)} → ${show(f, y)}`);
     }
   }

@@ -144,8 +144,24 @@ describe("Policies editor with the lab on", () => {
       await type("0");
       await act(() => { save().click(); });
       await flush();
-      expect(root.textContent).toContain("The SLA must be between 1 minute and 7 days.");
+      expect(root.textContent).toContain("The SLA must be a whole number of minutes, from 10 minutes to 24 hours (1440).");
       expect(state.writes).toEqual([]);
+      // An emptied field stays empty (it does not turn into 0) and is still refused.
+      await type("");
+      expect(sla()?.value).toBe("");
+      await act(() => { save().click(); });
+      await flush();
+      expect(root.querySelector('[role="alert"]')?.textContent).toContain("from 10 minutes to 24 hours");
+      expect(sla()?.getAttribute("aria-invalid")).toBe("true");
+      expect(state.writes).toEqual([]);
+      // Member decides and back: the route and the SLA come back as they were left.
+      await type("45");
+      await act(() => { decision.value = "member"; decision.dispatchEvent(new Event("change", { bubbles: true })); });
+      expect(route()).toBeNull();
+      await act(() => { decision.value = "admin"; decision.dispatchEvent(new Event("change", { bubbles: true })); });
+      expect(route()?.value).toBe("admins");
+      expect(sla()?.value).toBe("45");
+      expect(line("agent.stain")?.textContent).toContain("aim to answer within 45 minutes");
 
       await type("30");
       await act(() => { const el = need(route()); el.value = "approvers"; el.dispatchEvent(new Event("change", { bubbles: true })); });
