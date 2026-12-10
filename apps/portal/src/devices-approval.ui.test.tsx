@@ -2,12 +2,13 @@
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { expect, it, vi } from "vitest";
+import { ConfirmHost } from "./kitx";
 import { setAccount } from "./portal";
 import { Devices } from "./sections/Devices";
 
-const { request, refreshBadges } = vi.hoisted(() => ({ request: vi.fn(), refreshBadges: vi.fn(async () => {}) }));
+const { request, refreshBadges, scope } = vi.hoisted(() => ({ request: vi.fn(), refreshBadges: vi.fn(async () => {}), scope: { account: "fixture", org: "org", user: "admin" } }));
 vi.mock("./session", () => ({ useSession: () => ({
-  account: "fixture", org: { id: "org", name: "Fixture Portal" }, role: "admin", refreshBadges, nameOf: () => "Teammate",
+  account: scope.account, me: { user: { id: scope.user } }, org: { id: scope.org, name: "Fixture Portal" }, role: "admin", refreshBadges, nameOf: () => "Teammate",
 }) }));
 vi.mock("./host", async original => ({ ...await original<typeof import("./host")>(), mini: { portal: { request } } }));
 
@@ -42,6 +43,87 @@ it("approves a Portal device once across the table and waiting card", async () =
     await vi.waitFor(() => expect(root.textContent).toContain("No devices are waiting."));
   } finally {
     release();
+    await act(() => render(null, root));
+    root.remove();
+    setAccount("");
+    request.mockReset();
+  }
+});
+
+it("drops a confirmed revocation when the Portal scope changes before it sends", async () => {
+  const root = document.body.appendChild(document.createElement("div"));
+  const row = { id: "same-id", name: "Test laptop", ownerName: "Teammate", userId: "member", os: "macOS", miniVersion: "1", status: "approved" };
+  request.mockImplementation(async (_account, method) => method === "GET" ? { devices: [row] } : {});
+  const show = () => render(<><Devices /><ConfirmHost /></>, root);
+  const button = (label: string) => [...document.body.querySelectorAll<HTMLButtonElement>("button")].find(b => b.textContent?.trim() === label);
+  const click = (label: string) => act(() => button(label)!.click());
+  const posts = () => request.mock.calls.filter(([, method]) => method === "POST");
+  setAccount("fixture");
+  try {
+    await act(show);
+    await vi.waitFor(() => expect(button("Revoke")).toBeTruthy());
+    await click("Revoke");
+    const old = await vi.waitFor(() => {
+      const confirm = button("Revoke device");
+      expect(confirm).toBeTruthy();
+      return confirm!;
+    });
+    await act(async () => {
+      old.click();
+      scope.account = "other-account";
+      scope.org = "other-org";
+      scope.user = "other-admin";
+      setAccount(scope.account);
+      show();
+      await Promise.resolve();
+    });
+    expect(posts()).toEqual([]);
+    await vi.waitFor(() => expect(button("Revoke")).toBeTruthy());
+    await click("Revoke");
+    await click("Revoke device");
+    expect(posts()).toEqual([["other-account", "POST", "/orgs/other-org/devices/same-id/revoke", undefined]]);
+  } finally {
+    await act(() => render(null, root));
+    root.remove();
+    scope.account = "fixture"; scope.org = "org"; scope.user = "admin";
+    setAccount("");
+    request.mockReset();
+  }
+});
+
+it("does not approve or deny a device again while the denial is pending", async () => {
+  const root = document.body.appendChild(document.createElement("div"));
+  const row = { id: "waiting", name: "Fixture laptop", ownerName: "Teammate", userId: "member", os: "macOS", miniVersion: "1", status: "pending" };
+  let release!: () => void;
+  const held = new Promise<void>(resolve => { release = resolve; });
+  request.mockImplementation(async (_account, method, path) => {
+    if (method === "GET") return { devices: [row] };
+    if (path.endsWith("/revoke")) { await held; row.status = "revoked"; }
+    return {};
+  });
+  const buttons = (label: string) => [...document.body.querySelectorAll<HTMLButtonElement>("button")].filter(b => b.textContent?.trim() === label);
+  const click = (label: string) => act(() => buttons(label)[0].click());
+  const posts = () => request.mock.calls.filter(([, method]) => method === "POST").map(([, , route]) => route);
+  setAccount("fixture");
+  try {
+    await act(() => render(<><Devices /><ConfirmHost /></>, root));
+    await vi.waitFor(() => expect(buttons("Approve")).toHaveLength(2));
+    await click("Deny");
+    await click("Revoke device");
+    expect(posts()).toEqual(["/orgs/org/devices/waiting/revoke"]);
+    await act(() => { buttons("Approve").forEach(b => b.click()); buttons("Deny")[0].click(); });
+    expect(posts()).toEqual(["/orgs/org/devices/waiting/revoke"]);
+    expect(buttons("Approve").every(b => b.disabled)).toBe(true);
+    expect(buttons("Deny")[0].disabled).toBe(true);
+    expect(buttons("Revoke device")).toHaveLength(0);
+    await act(async () => { release(); await held; });
+    await vi.waitFor(() => expect(buttons("Approve again").length).toBe(1));
+    await click("Approve again");
+    expect(posts()).toEqual(["/orgs/org/devices/waiting/revoke", "/orgs/org/devices/waiting/approve"]);
+  } finally {
+    release();
+    // Retire a confirmation that would otherwise outlive the fixture on the old implementation.
+    if (buttons("Cancel").length) await click("Cancel");
     await act(() => render(null, root));
     root.remove();
     setAccount("");
