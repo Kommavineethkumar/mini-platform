@@ -1203,6 +1203,11 @@ it("P126 keeps original feedback readable after revocation without reopening the
   const reports = () => request.mock.calls.filter(([, , p]) => p.endsWith("/result-original-feedback"));
   expect(reports()).toHaveLength(0);
   if (!base) {
+    const stale = button("Read original feedback")!;
+    await act(() => { button("Close result details")!.click(); stale.click(); });
+    expect(reports()).toHaveLength(0);
+    expect(topic()).not.toContain(note);
+    await click("Check attached result");
     await click("Read original feedback");
     await click("Close result details");
     await click("Check attached result");
