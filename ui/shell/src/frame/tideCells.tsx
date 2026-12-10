@@ -3,8 +3,9 @@
 // "Cost · Undo glyph and word", the same two lines the island and the menu bar draw (`lineOf` in state/glanceModel.ts).
 // With Tide on, a toast allows once in place only when it shows these lines, so a yes from a toast is always a yes to cells
 // the person could read; a card with a cell that is unknown or does not fit offers Review instead. The Approve in a
-// toast also keeps the card's click-through guard (TRUST-SPEC 5.10): it does nothing for CLICK_GUARD_MS after the toast
-// appears, or after another request slides into its place under the pointer. Nothing here answers, hides or times a request.
+// toast also keeps the card's click-through guard (TRUST-SPEC 5.10): it is disabled for CLICK_GUARD_MS after the toast
+// appears, or after another request slides into its place under the pointer, as the card's own grant buttons are. Nothing
+// here answers, hides or times a request.
 import "./tideCells.css";
 import { fits, lineOf, type GlanceLine } from "../state/glanceModel";
 import { CLICK_GUARD_MS, UNDO_GLYPH, cardKey, type ApprovalCard } from "../state/trustModel";
@@ -55,6 +56,19 @@ export function noteShown(rows: readonly (readonly [string, ApprovalCard | undef
 export function guardArmed(id: string, now = Date.now()): boolean {
   const s = shown.get(id);
   return !!s && now - s.at >= CLICK_GUARD_MS;
+}
+
+/**
+ * When the next guard still running ends, or 0 when every toast shown may already act. The stack draws a guarded Approve
+ * disabled, so it has to draw again at this moment: nothing else would move it.
+ */
+export function guardEnds(now = Date.now()): number {
+  let end = 0;
+  for (const s of shown.values()) {
+    const e = s.at + CLICK_GUARD_MS;
+    if (e > now && (end === 0 || e < end)) end = e;
+  }
+  return end;
 }
 
 /** Forget every guard (tests, and when Tide goes off). */

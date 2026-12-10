@@ -18,7 +18,7 @@ import { labCopyCall, labTide, labTideLine, labTideSnooze } from "../state/labSi
 import { SHOW_CALLS_KEY } from "./palette/callToggle";
 import { TideLine } from "./TideLine";
 import { clearSnoozes, snoozeRequest, snoozeState, snoozedRequests, waitText } from "../state/requestSnooze";
-import { TideCells, clearShown, guardArmed, noteShown, toastLine } from "./tideCells";
+import { TideCells, clearShown, guardArmed, guardEnds, noteShown, toastLine } from "./tideCells";
 import { noticeSourceMark, sourceSub } from "./tideSource";
 import { quietActive, quietHeldRequests } from "../state/quietSignals";
 import { focusDimActive, focusHeldRequests, unionHeld } from "../state/focusDimSignals";
@@ -116,10 +116,13 @@ export function requestToasts(tide = false, now = Date.now(), cells = false): St
       // Tide: the four cells in the toast (never while someone else may be looking); a yes in place only beside them.
       const line = cells && !seen.reduced ? toastLine(card) : undefined;
       const quick = seen.inPlace && !!card && inPlace(card) && r.kind !== "install" && r.kind !== "update" && (!cells || !!line);
+      // The guard shows: Approve is disabled until it may act (TRUST-SPEC 5.10), so a press is never taken and dropped.
+      // `approve` still checks the clock itself, for a press that lands before the stack has drawn the button disabled.
+      const guarded = cells && !guardArmed(r.id, now);
       const approve = () => (cells && !guardArmed(r.id) ? undefined : decide("allow_once"));
       const sub = seen.reduced ? seen.sub : `${actorName(r.actor)} · ${KIND_LABEL[r.kind] ?? r.kind}${r.risk !== "low" ? ` · ${r.risk} risk` : ""}`;
       const answer: StackToast["actions"] = quick
-        ? [{ label: "Deny", run: () => decide("deny") }, { label: "Approve", kind: "primary", run: approve }]
+        ? [{ label: "Deny", run: () => decide("deny") }, { label: "Approve", kind: "primary", run: approve, disabled: guarded }]
         : [{ label: question ? "Answer" : "Review", kind: "primary", run: review }];
       // Snooze only takes the toast away for a while: the request stays pending, in the island and on the Requests page.
       const snooze = { label: "Snooze", kind: "ghost" as const, run: () => snoozeRequest(r.id, pendingRequests.peek().map((x) => x.id)) };
@@ -171,7 +174,17 @@ export function Toasts() {
   useEffect(() => { if (!tide) clearShown(); }, [tide]);
   void now; void snoozedRequests.value; // the clock moving, or a snooze ending, draws the requests again
   // Requests stay in front of plain notices (the last item is the front of the stack).
-  const items = [...plain, ...requestToasts(asks, Date.now(), tide)];
+  const drawnAt = Date.now();
+  const items = [...plain, ...requestToasts(asks, drawnAt, tide)];
+  // A guarded Approve is drawn disabled: draw again when the next guard ends, or it would stay that way. Only while one
+  // is drawn so (a toast with no Approve needs no timer). Keyed on the clock too, so a timer that fires a moment early
+  // is set again rather than leaving the button dead.
+  const guardEnd = items.some((t) => t.actions?.some((a) => a.disabled)) ? guardEnds(drawnAt) : 0;
+  useEffect(() => {
+    if (!guardEnd) return;
+    const h = setTimeout(() => setNow(Date.now()), Math.max(0, guardEnd - Date.now()));
+    return () => clearTimeout(h);
+  }, [guardEnd, now]);
   const n = items.length;
   // Toasts occlude native pages only when they actually overlap one (pages sit over `iframe[data-native]`).
   useLayoutEffect(() => {
