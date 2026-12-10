@@ -386,7 +386,9 @@ it.skipIf(!process.env.MINI_P69_RESULT_VISIT)("recipient reads exact result stat
   await vi.waitFor(() => expect(topic()).toContain(revision === 1 ? "The recipient accepted these terms." : "The sender accepted the revised terms."));
   expect(topic()).not.toContain("Launch packet");
   expect(request.mock.calls.filter(([, , p]) => p.endsWith("/result-status"))).toHaveLength(0);
-  await click("Check attached result");
+  const check = button("Check attached result");
+  if (!check || check.disabled) throw new Error("Missing result status check");
+  await act(() => { check.click(); check.click(); });
   if (mode === "unavailable-v2") {
     await vi.waitFor(() => expect(topic()).toContain("The attached result is no longer available. The agreement is unchanged."));
     expect(topic()).not.toContain("Launch packet");
@@ -436,7 +438,11 @@ it("opens a delayed artifact once and never repaints it after the result is clos
   });
   await show();
   await click("Check for partner proposal");
-  await click("Check attached result");
+  const check = button("Check attached result");
+  if (!check || check.disabled) throw new Error("Missing result status check");
+  await act(() => { check.click(); check.click(); });
+  expect(request.mock.calls.filter(([, , p]) => p.endsWith("/result-status")).map(c => c[3])).toEqual([{ conversationId, messageId }]);
+  await vi.waitFor(() => expect(button("Open attached artifact")?.disabled).toBe(false));
   const open = button("Open attached artifact");
   if (!open) throw new Error("Missing attached artifact button");
   await act(() => { open.click(); open.click(); });

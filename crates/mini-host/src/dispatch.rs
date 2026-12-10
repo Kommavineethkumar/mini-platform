@@ -1693,11 +1693,19 @@ async fn invoke_inner(state: &S, actor: Actor, req: InvokeRequest, mode: Option<
         let site = site_for_action(&def, &req.input);
         // Its declared amount (`card.cost.money`) is read as an amount field, beside `amount` and `price`.
         let money = def.card.as_ref().and_then(|c| c.cost.as_ref()).and_then(|c| c.money.as_ref());
-        let found = crate::stain_origins::found(state, &actor, task, &req.input, def.id.starts_with("browser.navigate."), site.as_deref(), money);
-        if !found.is_empty() {
+        let links_ok = def.id.starts_with("browser.navigate.");
+        // A stain the host finds by itself also names the values it matched (`stain.values`, with `more` past the first 8),
+        // so a surface with no list of its own (a guest's card) can show which of them came from a page. A declared stain
+        // keeps the caller's own words: the host only adds its sites.
+        let found = if stain.is_none() {
+            crate::stain_origins::found_values(state, &actor, task, &req.input, links_ok, site.as_deref(), money)
+        } else {
+            crate::stain_origins::Found { sites: crate::stain_origins::found(state, &actor, task, &req.input, links_ok, site.as_deref(), money), ..Default::default() }
+        };
+        if !found.sites.is_empty() {
             match stain.as_mut() {
                 Some(st) => {
-                    for h in found {
+                    for h in found.sites {
                         if st.from.len() < mini_contract::card::MAX_STAIN_FROM && !st.from.contains(&h) {
                             st.from.push(h);
                         }
@@ -1705,7 +1713,9 @@ async fn invoke_inner(state: &S, actor: Actor, req: InvokeRequest, mode: Option<
                 }
                 None => {
                     let to = site_for_action(&def, &req.input).or_else(|| where_for_action(&def, &req.input)).filter(|h| mini_contract::card::is_lower_host(h));
-                    stain = Some(Stain { from: found, to, washed: None, vouched: None, found_by: Some(mini_contract::STAIN_FOUND_BY_HOST.into()) });
+                    let values = (!found.values.is_empty()).then_some(found.values);
+                    let more = (values.is_some() && found.more > 0).then_some(found.more);
+                    stain = Some(Stain { from: found.sites, to, washed: None, vouched: None, found_by: Some(mini_contract::STAIN_FOUND_BY_HOST.into()), values, more });
                 }
             }
         }

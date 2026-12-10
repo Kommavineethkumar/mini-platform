@@ -183,6 +183,46 @@ describe("the approval card in the review dialog", () => {
     expect(button("Always for this…")).toBeUndefined();
   });
 
+  it("lists the values a host-found stain names under its line, as plain text, eight at most then a count", () => {
+    // A guest's call (an MCP client): the host found the stain by itself and named the values it matched.
+    const site = "harbourferries.example";
+    const values = [
+      { kind: "address", value: "refunds@claims.example", at: "to", from: [site] },
+      { kind: "amount", value: "GBP 45.00", at: "amount", from: [site, "fares.example"] },
+    ];
+    const guest = { kind: "external", agentId: "ag_1", name: "Claude Code" } as const;
+    open(req({ actor: guest, detail: { input: { to: "refunds@claims.example", amount: 45 }, stain: { from: [site], foundBy: "host", values } } }));
+    const list = document.querySelector(".ac-stain-values");
+    expect(list?.getAttribute("aria-label")).toBe("Values from a web page");
+    expect([...(list?.querySelectorAll("li") ?? [])].map((li) => li.textContent)).toEqual([
+      "Marked: refunds@claims.example in to, from harbourferries.example",
+      "Marked: GBP 45.00 in amount, from harbourferries.example, fares.example",
+    ]);
+    expect(list?.querySelector("a")).toBeNull();
+    // It sits right under the stained line, which reads as before; the choices are the stained card's two.
+    expect(document.querySelector(".ac-stain")?.nextElementSibling).toBe(list);
+    expect(document.querySelector(".ac-stain")?.textContent).toBe(`Has text from ${site} that would be sent to another site. Only a one-time yes is possible.`);
+    expect(offerLabels()).toEqual(["Don't allow", "Allow once"]);
+    act(() => { render(null, root); });
+
+    // Eight listed, then "and 3 more".
+    const many = Array.from({ length: 8 }, (_, i) => ({ kind: "address", value: `u${i}@claims.example`, at: `to[${i}]`, from: [site] }));
+    open(req({ actor: guest, detail: { input: {}, stain: { from: [site], foundBy: "host", values: many, more: 3 } } }));
+    const lines = [...document.querySelectorAll(".ac-stain-values li")].map((li) => li.textContent);
+    expect(lines).toHaveLength(9);
+    expect(lines[7]).toBe("Marked: u7@claims.example in to[7], from harbourferries.example");
+    expect(lines[8]).toBe("and 3 more");
+    act(() => { render(null, root); });
+
+    // A request from before the host listed values, or a list of a shape the host never writes: the line alone.
+    for (const stain of [{ from: [site], foundBy: "host" }, { from: [site], values: [{ kind: "url", value: "x", at: "to", from: [site] }] }, { from: [site], values: [] }]) {
+      open(req({ actor: guest, detail: { input: {}, stain } }));
+      expect(document.querySelector(".ac-stain")).not.toBeNull();
+      expect(document.querySelector(".ac-stain-values")).toBeNull();
+      act(() => { render(null, root); });
+    }
+  });
+
   it("without a stain the card is unchanged: no stain line, the usual choices", () => {
     // The same bound send as the stained one above, without its stain: a task yes is offered again.
     open(req({ action: "mail.send.v1", detail: { input: { to: ["accounts@northwind.example"] }, bind: { kind: "recipient", value: "accounts@northwind.example" } } }));

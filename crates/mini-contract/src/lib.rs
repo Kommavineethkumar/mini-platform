@@ -36,7 +36,7 @@ pub mod namespace; // the reserved first-party namespace `dev.mini.*` (ids and p
 pub mod card; // Trust: the approval card, the manifest hint `ActionDef.card`, stain, ledger-made line constraints
 pub mod action_preview; // CONTRACT § 3 "Action previews": the optional `ActionDef.preview` hint, kept only when valid
 pub use action_preview::ActionPreview;
-pub use card::{ActionCardHint, AmountMax, ApprovalCard, CardCell, CardFlag, Offer, OfferId, RuleConstraints, Stain, StainWashed, STAIN_FOUND_BY_HOST, UndoCell, UndoState};
+pub use card::{ActionCardHint, AmountMax, ApprovalCard, CardCell, CardFlag, Offer, OfferId, RuleConstraints, Stain, StainValue, StainValueKind, StainWashed, STAIN_FOUND_BY_HOST, UndoCell, UndoState};
 
 pub const MANIFEST_SCHEMA: &str = "mini.app/v1";
 pub const HOST_API_VERSION: &str = "v1";

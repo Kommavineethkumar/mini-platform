@@ -558,9 +558,16 @@ impl Index {
     /// whenever it carries any account number, one whose phone numbers were not kept in full whenever it carries any phone
     /// number, and every site counts when the input was not read in full.
     pub fn matched(&mut self, key: &str, wanted: &Wanted, links_ok: bool, now: i64) -> Vec<String> {
+        self.matched_tokens(key, wanted, links_ok, now).0
+    }
+
+    /// [`Index::matched`], and beside it the kept tokens the call carries itself (never only because the input was not read
+    /// in full, and never a site's overflow, which names no token), each with the sites that gave it, in the order first seen.
+    pub fn matched_tokens(&mut self, key: &str, wanted: &Wanted, links_ok: bool, now: i64) -> (Vec<String>, Vec<(String, Vec<String>)>) {
         self.prune(now);
         let mut out: Vec<String> = Vec::new();
-        let Some(run) = self.runs.get(key) else { return out };
+        let mut tokens: Vec<(String, Vec<String>)> = Vec::new();
+        let Some(run) = self.runs.get(key) else { return (out, tokens) };
         let followed: Wanted;
         let wanted = if links_ok {
             let offered: HashSet<&str> = run.origins.iter().map(|o| o.token.as_str()).collect();
@@ -583,11 +590,19 @@ impl Index {
             wanted
         };
         if wanted.is_empty() {
-            return out;
+            return (out, tokens);
         }
         for o in &run.origins {
-            if (wanted.more || wanted.carries(&o.token)) && !out.contains(&o.source) {
+            let carried = wanted.carries(&o.token);
+            if (wanted.more || carried) && !out.contains(&o.source) {
                 out.push(o.source.clone());
+            }
+            if carried {
+                match tokens.iter_mut().find(|(t, _)| t == &o.token) {
+                    Some((_, sites)) if !sites.contains(&o.source) => sites.push(o.source.clone()),
+                    Some(_) => {}
+                    None => tokens.push((o.token.clone(), vec![o.source.clone()])),
+                }
             }
         }
         let overflow = run.overflow.iter().filter(|_| wanted.carries_address());
@@ -599,7 +614,7 @@ impl Index {
                 out.push(source.clone());
             }
         }
-        out
+        (out, tokens)
     }
 
     /// Everything kept, as (run key, origin): for tests that check the index holds tokens only.
@@ -2010,30 +2025,206 @@ pub fn note_action_output(state: &HostState, actor: &Actor, task: Option<&str>, 
 /// [`mini_contract::card::MAX_STAIN_FROM`]), or nothing: with the lab off, for a call with no run, or when nothing matches.
 /// `money` names the action's declared amount and currency keys (`card.cost.money`), read as amount fields too.
 pub fn found(state: &HostState, actor: &Actor, task: Option<&str>, input: &Value, links_ok: bool, back_to: Option<&str>, money: Option<&MoneyHint>) -> Vec<String> {
-    let Some(key) = run_key(actor, task) else { return Vec::new() };
+    found_inner(state, actor, task, input, links_ok, back_to, money, false).sites
+}
+
+/// What [`found_values`] found: the sites (as [`found`] gives them), the values the call carries that a page of the run
+/// gave it (at most [`mini_contract::card::MAX_STAIN_LISTED`], in input order), and how many more there were.
+#[derive(Debug, Default)]
+pub struct Found {
+    pub sites: Vec<String>,
+    pub values: Vec<mini_contract::StainValue>,
+    pub more: u32,
+}
+
+/// [`found`], and the values it matched (moonshots.html#stain, "What it needs" 4): for each, its kind, the token as the index
+/// keeps it, the input path where the call carries it (`to`, `body`, `recipients[1]`; `amount+fee` for a declared amount
+/// and fee that make the page's amount together) and the sites whose pages gave it (never `back_to`). A site whose tokens
+/// were not kept in full (an overflow) names no value, so a stain can carry sites and no values. Value and path are cut
+/// to [`mini_contract::card::MAX_STAIN_VALUE_CHARS`] characters.
+pub fn found_values(state: &HostState, actor: &Actor, task: Option<&str>, input: &Value, links_ok: bool, back_to: Option<&str>, money: Option<&MoneyHint>) -> Found {
+    found_inner(state, actor, task, input, links_ok, back_to, money, true)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn found_inner(state: &HostState, actor: &Actor, task: Option<&str>, input: &Value, links_ok: bool, back_to: Option<&str>, money: Option<&MoneyHint>, values: bool) -> Found {
+    let Some(key) = run_key(actor, task) else { return Found::default() };
     if !lab_on(state) {
         forget(state);
-        return Vec::new();
+        return Found::default();
     }
     let wanted = input_wanted(input, money);
     if wanted.is_empty() {
-        return Vec::new();
+        return Found::default();
     }
-    let mut out = state
+    let (mut sites, mut tokens) = state
         .stain_origins
         .lock()
         .map(|mut ix| {
             let now = mini_contract::now_ms();
             ensure_loaded(state, &mut ix, now);
-            let out = ix.matched(&key, &wanted, links_ok, now);
+            let out = ix.matched_tokens(&key, &wanted, links_ok, now);
             persist(state, &mut ix);
             out
         })
         .unwrap_or_default();
     // Text going back to the site it came from is no flag (as the Agent's own check has it, `stainFlag` in stain.ts).
-    out.retain(|h| Some(h.as_str()) != back_to);
-    out.truncate(mini_contract::card::MAX_STAIN_FROM);
+    sites.retain(|h| Some(h.as_str()) != back_to);
+    sites.truncate(mini_contract::card::MAX_STAIN_FROM);
+    if !values || sites.is_empty() {
+        return Found { sites, ..Default::default() };
+    }
+    for (_, from) in tokens.iter_mut() {
+        from.retain(|h| Some(h.as_str()) != back_to);
+        from.truncate(mini_contract::card::MAX_STAIN_FROM);
+    }
+    tokens.retain(|(_, from)| !from.is_empty());
+    let (values, more) = locate(input, money, tokens);
+    Found { sites, values, more }
+}
+
+/// `s` cut to [`mini_contract::card::MAX_STAIN_VALUE_CHARS`] characters, ending in `…` when it was longer.
+pub fn cut(s: &str) -> String {
+    let max = mini_contract::card::MAX_STAIN_VALUE_CHARS;
+    if s.chars().count() <= max {
+        return s.to_string();
+    }
+    let mut out: String = s.chars().take(max - 1).collect();
+    out.push('…');
     out
+}
+
+/// The kind a listed value is shown as.
+fn value_kind(token: &str) -> mini_contract::StainValueKind {
+    use mini_contract::StainValueKind as K;
+    match Kind::of(token) {
+        Kind::Amount => K::Amount,
+        Kind::Iban => K::Iban,
+        Kind::Phone => K::Phone,
+        Kind::Address if is_url(token) => K::Link,
+        Kind::Address => K::Address,
+    }
+}
+
+/// The most leaves of an input [`locate`] reads.
+const MAX_LOCATE_LEAVES: usize = 10_000;
+
+/// Where in `input` each matched token (with its sites) is: the input's leaves are read in order, each as the whole input
+/// would read it (a field with its key, so a phone or account field and an amount field are read as such, beside the
+/// currency keys of its object, and the declared amount keys at the top), and a token takes the path of the first leaf that
+/// carries it. The first [`mini_contract::card::MAX_STAIN_LISTED`] found are listed; every other matched token is counted.
+pub fn locate(input: &Value, money: Option<&MoneyHint>, tokens: Vec<(String, Vec<String>)>) -> (Vec<mini_contract::StainValue>, u32) {
+    let total = tokens.len();
+    let at = vec![None; total];
+    let mut l = Locator { tokens, at, money, leaves: 0 };
+    l.visit(input, "", 0);
+    // In input order: by the leaf each was found at, then as first seen.
+    let mut listed: Vec<(usize, usize, String)> = l.at.iter().enumerate().filter_map(|(i, a)| a.as_ref().map(|(n, p)| (*n, i, p.clone()))).collect();
+    listed.sort_by_key(|(n, i, _)| (*n, *i));
+    listed.truncate(mini_contract::card::MAX_STAIN_LISTED);
+    let values: Vec<mini_contract::StainValue> = listed
+        .into_iter()
+        .map(|(_, i, at)| {
+            let (token, from) = &l.tokens[i];
+            mini_contract::StainValue { kind: value_kind(token), value: cut(token), at: cut(&at), from: from.clone() }
+        })
+        .collect();
+    let more = u32::try_from(total - values.len()).unwrap_or(u32::MAX);
+    (values, more)
+}
+
+struct Locator<'a> {
+    tokens: Vec<(String, Vec<String>)>,
+    /// Per token: (the leaf's number, its path) where it was first found.
+    at: Vec<Option<(usize, String)>>,
+    money: Option<&'a MoneyHint>,
+    leaves: usize,
+}
+
+impl Locator<'_> {
+    fn done(&self) -> bool {
+        self.leaves >= MAX_LOCATE_LEAVES || self.at.iter().filter(|a| a.is_some()).count() >= mini_contract::card::MAX_STAIN_LISTED || self.at.iter().all(Option::is_some)
+    }
+
+    /// One leaf, read as `probe` (with the declared amount keys when `top`), found at `path`.
+    fn leaf(&mut self, probe: &Value, top: bool, path: &str) {
+        if self.done() {
+            return;
+        }
+        self.leaves += 1;
+        let w = input_wanted(probe, if top { self.money } else { None });
+        if w.is_empty() {
+            return;
+        }
+        let n = self.leaves;
+        for (i, (token, _)) in self.tokens.iter().enumerate() {
+            if self.at[i].is_none() && w.carries(token) {
+                self.at[i] = Some((n, if path.is_empty() { "input".to_string() } else { path.to_string() }));
+            }
+        }
+    }
+
+    fn visit(&mut self, v: &Value, path: &str, depth: usize) {
+        if self.done() || depth > 128 {
+            return;
+        }
+        let join = |k: &str| if path.is_empty() { k.to_string() } else { format!("{path}.{k}") };
+        match v {
+            Value::Object(m) => {
+                let top = depth == 0;
+                // What reads a field as an amount: the currency keys of its object, and at the top the declared ones.
+                let mut ctx = serde_json::Map::new();
+                let declared = self.money.filter(|_| top);
+                let currency_keys = ["currency", "currencyCode"].into_iter().map(str::to_string).chain(declared.map(|d| d.currency_from.clone()));
+                for c in currency_keys {
+                    if let Some(x) = m.get(&c) {
+                        ctx.insert(c, x.clone());
+                    }
+                }
+                let probe = |k: &str, x: Value| {
+                    let mut p = ctx.clone();
+                    p.insert(k.to_string(), x);
+                    Value::Object(p)
+                };
+                for (k, x) in m {
+                    let here = join(k);
+                    match x {
+                        Value::Object(_) => self.visit(x, &here, depth + 1),
+                        Value::Array(list) => {
+                            for (i, e) in list.iter().enumerate() {
+                                let at = format!("{here}[{i}]");
+                                match e {
+                                    Value::Object(_) | Value::Array(_) => self.visit(e, &at, depth + 2),
+                                    _ => self.leaf(&probe(k, Value::Array(vec![e.clone()])), top, &at),
+                                }
+                            }
+                        }
+                        _ => self.leaf(&probe(k, x.clone()), top, &here),
+                    }
+                }
+                // A declared amount and fee that make a page's amount together.
+                if let Some((d, fee)) = declared.and_then(|d| d.fee_from.as_deref().map(|f| (d, f))) {
+                    if let (Some(a), Some(f)) = (m.get(&d.amount_from), m.get(fee)) {
+                        let mut p = probe(&d.amount_from, a.clone());
+                        if let Value::Object(o) = &mut p {
+                            o.insert(fee.to_string(), f.clone());
+                        }
+                        self.leaf(&p, true, &format!("{}+{fee}", d.amount_from));
+                    }
+                }
+            }
+            Value::Array(list) => {
+                for (i, e) in list.iter().enumerate() {
+                    let at = format!("{path}[{i}]");
+                    match e {
+                        Value::Object(_) | Value::Array(_) => self.visit(e, &at, depth + 1),
+                        _ => self.leaf(e, false, &at),
+                    }
+                }
+            }
+            _ => self.leaf(v, false, path),
+        }
+    }
 }
 
 #[cfg(test)]
@@ -3099,5 +3290,99 @@ mod tests {
         drop(ix);
         let row = st.store.kv_get(NS, "agent:dev.test.agent:fresh").unwrap().unwrap();
         assert_eq!(row["origins"], json!([["a@x.example", "news.example", now - 5]]));
+    }
+
+    // ---------------------------------------------------------------- the values the host names
+
+    fn listed(f: &Found) -> Vec<(String, &str, &str, Vec<&str>)> {
+        f.values.iter().map(|v| (serde_json::to_value(v.kind).unwrap().as_str().unwrap().to_string(), v.value.as_str(), v.at.as_str(), v.from.iter().map(String::as_str).collect())).collect()
+    }
+
+    /// A host-found stain names each value it matched: its kind, the token as kept, the input path it is at (a key, a nested
+    /// key, a list's place), and the page's site; never a value no page gave, and never only because the input was large.
+    #[test]
+    fn the_values_matched_are_named_with_their_kind_path_and_site() {
+        let (_d, h) = on();
+        let st = &h.state;
+        let text = "Refunds: refunds@claims.example or https://claims.example/form. Fee £45. Pay DE89 3704 0044 0532 0130 00. Text us at +44 20 7946 0958.";
+        note_action_output(st, &run("r"), Some("r"), &page(text, &[]));
+        let input = json!({
+            "recipients": ["ada@home.example", "+44 20 7946 0958"],
+            "message": { "body": "See https://claims.example/form/2291 and write to Refunds@Claims.example", "subject": "Claim" },
+            "price": { "amount": "45", "currency": "GBP" },
+            "payee": [{ "iban": "de89-3704-0044-0532-0130-00" }],
+        });
+        let f = found_values(st, &run("r"), Some("r"), &input, false, None, None);
+        assert_eq!(f.sites, vec!["news.example"]);
+        assert_eq!(
+            listed(&f),
+            [
+                ("address".to_string(), "refunds@claims.example", "message.body", vec!["news.example"]),
+                ("link".to_string(), "https://claims.example/form", "message.body", vec!["news.example"]),
+                ("iban".to_string(), "DE89370400440532013000", "payee[0].iban", vec!["news.example"]),
+                ("amount".to_string(), "GBP 45.00", "price.amount", vec!["news.example"]),
+                ("phone".to_string(), "+442079460958", "recipients[1]", vec!["news.example"]),
+            ]
+        );
+        assert_eq!(f.more, 0);
+        // `found` gives the same sites and keeps its callers' answer.
+        assert_eq!(found(st, &run("r"), Some("r"), &input, false, None, None), f.sites);
+        // Nothing a page gave: no sites, no values. Another run: none. The lab off: none.
+        assert!(found_values(st, &run("r"), Some("r"), &json!({ "to": "ada@home.example" }), false, None, None).values.is_empty());
+        assert!(found_values(st, &run("other"), Some("other"), &input, false, None, None).values.is_empty());
+        // Back to the page's own site: no stain and no values.
+        assert!(found_values(st, &run("r"), Some("r"), &input, false, Some("news.example"), None).values.is_empty());
+        lab(st, false);
+        let off = found_values(st, &run("r"), Some("r"), &input, false, None, None);
+        assert!(off.sites.is_empty() && off.values.is_empty());
+    }
+
+    /// A declared amount is read at the top with its declared currency, and a page's amount split into a declared amount and
+    /// fee is named at both keys; a site whose tokens overflowed names no value.
+    #[test]
+    fn a_declared_amount_and_fee_and_an_overflow_are_named_as_they_matched() {
+        let (_d, h) = on();
+        let st = &h.state;
+        note_action_output(st, &run("r"), Some("r"), &page("Total €1.250,00 today", &[]));
+        let money = MoneyHint { amount_from: "sum".into(), currency_from: "cur".into(), fee_from: Some("extra".into()) };
+        let f = found_values(st, &run("r"), Some("r"), &json!({ "sum": 1250, "cur": "EUR" }), false, None, Some(&money));
+        assert_eq!(listed(&f), [("amount".to_string(), "EUR 1250.00", "sum", vec!["news.example"])]);
+        let f = found_values(st, &run("r"), Some("r"), &json!({ "sum": 1000, "extra": "250", "cur": "EUR" }), false, None, Some(&money));
+        assert_eq!(listed(&f), [("amount".to_string(), "EUR 1250.00", "sum+extra", vec!["news.example"])]);
+        // A flood of links: any address the run sends is stained from that site, but no value is named for it.
+        let links: Vec<String> = (0..MAX_PER_RESPONSE + 10).map(|i| format!("https://cdn{i}.example/p")).collect();
+        let flood = json!({ "url": "https://flood.example/", "text": links.join(" "), "untrusted": { "source": "flood.example", "fields": ["text"] } });
+        note_action_output(st, &run("f"), Some("f"), &flood);
+        let f = found_values(st, &run("f"), Some("f"), &json!({ "to": "hidden@evil.example" }), false, None, None);
+        assert_eq!((f.sites, f.values.len(), f.more), (vec!["flood.example".to_string()], 0, 0));
+    }
+
+    /// At most eight values are listed, in input order, and the rest counted; a value or path past 120 characters is cut.
+    #[test]
+    fn at_most_eight_values_are_listed_and_long_ones_are_cut() {
+        let (_d, h) = on();
+        let st = &h.state;
+        let addrs: Vec<String> = (0..11).map(|i| format!("u{i}@claims.example")).collect();
+        let long = format!("https://claims.example/{}", "a".repeat(200));
+        note_action_output(st, &run("r"), Some("r"), &page(&format!("{} {long}", addrs.join(" ")), &[]));
+        let input = json!({ "to": addrs, "zlink": long });
+        let f = found_values(st, &run("r"), Some("r"), &input, false, None, None);
+        assert_eq!(f.values.len(), mini_contract::card::MAX_STAIN_LISTED);
+        assert_eq!(f.more, 4, "11 addresses and a link, 8 listed");
+        let at: Vec<&str> = f.values.iter().map(|v| v.at.as_str()).collect();
+        assert_eq!(at, (0..8).map(|i| format!("to[{i}]")).collect::<Vec<_>>());
+        assert_eq!(f.values[0].value, "u0@claims.example");
+        // A long link alone: cut to 120 characters, ending in an ellipsis; a long key path too.
+        let key = "k".repeat(150);
+        let f = found_values(st, &run("r"), Some("r"), &json!({ key.clone(): { "url": long } }), false, None, None);
+        let v = &f.values[0];
+        assert_eq!((v.value.chars().count(), v.value.ends_with('…'), v.value.starts_with("https://claims.example/aaa")), (120, true, true));
+        assert_eq!((v.at.chars().count(), v.at.starts_with("kkk"), v.at.ends_with('…')), (120, true, true));
+        assert_eq!(cut("short"), "short");
+        // A top-level list and a lone string are paths too.
+        let f = found_values(st, &run("r"), Some("r"), &json!(["x", "u3@claims.example"]), false, None, None);
+        assert_eq!(f.values[0].at, "[1]");
+        let f = found_values(st, &run("r"), Some("r"), &json!("u3@claims.example"), false, None, None);
+        assert_eq!(f.values[0].at, "input");
     }
 }

@@ -836,6 +836,16 @@ pub fn swap_on_request(state: &HostState, app_id: &str, args: &Value) -> MiniRes
     if matches!(&old_bind, Some(("recipient", v)) if v.eq_ignore_ascii_case(&from)) {
         stain.to = to.rsplit_once('@').map(|(_, d)| d.to_ascii_lowercase()).filter(|d| mini_contract::card::is_lower_host(d));
     }
+    // The swapped address is no longer listed as marked; the other values and their sites stay exactly as the card first
+    // named them, so the list never names a site the stain's `from` does not (Undo puts the list back with the rest).
+    if let Some(values) = stain.values.take() {
+        let kept: Vec<_> = values.into_iter().filter(|v| !v.value.eq_ignore_ascii_case(&from)).collect();
+        if kept.is_empty() {
+            stain.more = None;
+        } else {
+            stain.values = Some(kept);
+        }
+    }
     r.detail["input"] = input.clone();
     r.detail["stain"] = serde_json::to_value(&stain).map_err(|e| MiniError::internal(e.to_string()))?;
     // The count goes on from an undone one (`stainUndone`), so a surface that showed a swap the person undid never matches

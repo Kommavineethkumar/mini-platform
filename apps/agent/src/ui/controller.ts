@@ -1597,13 +1597,13 @@ export class Controller {
   /** Preview what a run of `text` (and the composer's chips) would read, before launching it. */
   reviewContext(text: string): Promise<void> { return this.reviewStep(undefined, (m, h) => m.openReview(h, text)); }
   /** Take an item out of the reviewed run, or put it back. */
-  toggleReviewItem(id: string): Promise<void> { return this.reviewStep(undefined, (m, h) => m.toggleItem(h, id)); }
+  toggleReviewItem(id: string, expected?: UiState["contextReview"]): Promise<void> { return this.reviewStep(undefined, (m, h) => m.toggleItem(h, id, expected)); }
   /** Review again against what a run would read now. */
-  refreshReview(): Promise<void> { return this.reviewStep(undefined, (m, h) => m.refreshReview(h)); }
+  refreshReview(expected?: UiState["contextReview"]): Promise<void> { return this.reviewStep(undefined, (m, h) => m.refreshReview(h, expected)); }
   /** Launch the reviewed message; `omit` leaves out (and records) reviewed items that changed instead of blocking. */
-  launchReview(onProblem?: ContextReview["onProblem"]): Promise<boolean> { return this.reviewStep(false, (m, h) => m.launchReview(h, onProblem)); }
+  launchReview(onProblem?: ContextReview["onProblem"], expected?: UiState["contextReview"]): Promise<boolean> { return this.reviewStep(false, (m, h) => m.launchReview(h, onProblem, expected)); }
   /** Close the review and forget its saved draft. */
-  discardReview(): Promise<void> { return this.reviewStep(undefined, (m, h) => m.discardReview(h)); }
+  discardReview(expected?: UiState["contextReview"]): Promise<void> { return this.reviewStep(undefined, (m, h) => m.discardReview(h, expected)); }
   /** Reopen the review of a run that a review blocked. */
   reviewRunAgain(run: Run): Promise<void> { return this.reviewStep(undefined, (m, h) => m.reviewRunAgain(h, run)); }
 

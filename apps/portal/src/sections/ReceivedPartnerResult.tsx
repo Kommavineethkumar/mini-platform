@@ -89,7 +89,8 @@ export function ReceivedPartnerResultPanel({ account, org, recipientId, conversa
     seenRevision.current = r.resultDigest;
     setRevised(r);
   }
-  async function check() {
+  async function check(reviewed: number) {
+    if (reviewed !== version.current) return;
     const current = ++version.current;
     setBusy(true); setResult(undefined); setOpened(undefined); setProblem(""); setChangeNote(undefined);
     setRevised(undefined); setRevisedOpen(undefined); setOriginalFeedback(undefined);
@@ -496,7 +497,7 @@ export function ReceivedPartnerResultPanel({ account, org, recipientId, conversa
   const shownFeedback = originalFeedback ?? changes;
   const reviewed = version.current;
   return <div>
-    <Button size="sm" disabled={busy || opening || deciding} onClick={() => void check()}>{busy ? "Checking attached result…" : "Check attached result"}</Button>{" "}
+    <Button size="sm" disabled={busy || opening || deciding} onClick={() => void check(reviewed)}>{busy ? "Checking attached result…" : "Check attached result"}</Button>{" "}
     {(busy || result || revised || problem) && <Button size="sm" disabled={deciding} onClick={clear}>Close result details</Button>}
     {!pendingChanges && (!seenRevision.current || stored) && <Button size="sm" disabled={busy || opening || deciding || pending === "loading"} onClick={() => void readDecision()}>{stored ? seenRevision.current ? "Check original result approval" : "Check recorded approval" : "Check result approval"}</Button>}
     {(pendingChanges || opened && !stored && !changes) && <Button size="sm" disabled={busy || opening || deciding} onClick={() => void readChanges()}>{seenRevision.current ? "Check changes to original result" : "Check recorded changes"}</Button>}

@@ -269,6 +269,7 @@ function AddressPanel({ view, pill, selectRequest, onClose }: { view: BandView; 
   const setSel = (index: number) => { selection.current = index; renderSelection(index); };
   const currentText = useRef(text);
   const composing = useRef(false);
+  const [composingText, setComposingText] = useState(false);
   const suggestedFor = useRef<string>();
   const closed = useRef(false);
   const moved = useRef(false);
@@ -296,14 +297,15 @@ function AddressPanel({ view, pill, selectRequest, onClose }: { view: BandView; 
     input.current?.focus(); input.current?.select();
   }, [selectRequest]);
   useEffect(() => {
-    if (!edited || !text.trim()) { seq.current++; setRows([]); return; }
+    if (composingText || !edited || !text.trim()) { seq.current++; setRows([]); return; }
     const n = ++seq.current;
     const t = setTimeout(async () => {
+      if (closed.current || composing.current || n !== seq.current) return;
       const out = await toolbarCall(view.itemId, "toolbar.suggest", { text });
       if (!closed.current && n === seq.current) { suggestedFor.current = text; setRows(parseSuggestions(out)); setSel(0); moved.current = false; }
     }, 50);
     return () => clearTimeout(t);
-  }, [text, edited]);
+  }, [text, edited, composingText]);
   useLayoutEffect(() => {
     const down = (e: PointerEvent) => { if (box.current && !box.current.contains(e.target as Node)) close(false); };
     // A click inside an app frame or a native Browser surface is not a pointer event in the shell document.
@@ -357,8 +359,17 @@ function AddressPanel({ view, pill, selectRequest, onClose }: { view: BandView; 
           aria-activedescendant={rows.length ? `bb-sug-${sel}` : undefined} spellcheck={false} autocomplete="off" autocapitalize="off"
           placeholder={s.private ? "Private tab: search or type an address" : "Search or type an address"} value={text}
           onInput={(e) => change(e.currentTarget.value)} onKeyDown={onKey}
-          onCompositionStart={() => { composing.current = true; }} onCompositionEnd={(e) => {
+          onCompositionStart={() => {
+            composing.current = true;
+            seq.current++;
+            suggestedFor.current = undefined;
+            moved.current = false;
+            setRows([]);
+            setSel(0);
+            setComposingText(true);
+          }} onCompositionEnd={(e) => {
             composing.current = false;
+            setComposingText(false);
             if (e.currentTarget.value !== currentText.current) change(e.currentTarget.value);
           }} />
       </div>
