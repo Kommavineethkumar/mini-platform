@@ -201,7 +201,15 @@ async function loadProjectHooks(p: AgentPlatform, context: Parameters<typeof con
           if (res?.status === "pending") throw personalOnly("Mini did not receive the approved project hooks file.");
         }
         if (res?.status === "ok") {
-          const text = contentOf(res.output);
+          const output = res.output;
+          let text = contentOf(output);
+          // Files returns a nested preview rather than Editor's top-level content. For JSON, use the unformatted source.
+          if (text === undefined && reader.id === "files.read.v1" && reader.appId === "dev.mini.files" &&
+            record(output) && output.path === path && record(output.preview)) {
+            const preview = output.preview;
+            if (preview.kind === "json" && typeof preview.source === "string") text = preview.source;
+            else if (preview.kind === "code" && preview.language === "JSON" && typeof preview.content === "string") text = preview.content;
+          }
           if (text === undefined) {
             if (deferred) throw personalOnly("Mini did not receive a valid project hooks file result.");
             throw new Error("Mini did not receive readable text from .mini/hooks.json.");

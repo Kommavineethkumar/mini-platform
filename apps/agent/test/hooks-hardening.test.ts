@@ -527,3 +527,34 @@ it.each([false, true])("distinguishes an unreadable successful hooks response fr
   if (!empty) expect(step("notes.create.v1")?.error).toContain("did not receive readable text from .mini/hooks.json");
   expect(p.invocations.filter(call => call.action === "files.read.v1" && (call.input as { path?: string }).path === ".mini/hooks.json")).toHaveLength(1);
 });
+
+it.each([true, false])("reads the Files worker's actual project hooks preview (valid=%s)", async valid => {
+  const { previewOf } = await import("../../files/src/core");
+  const path = ".mini/hooks.json";
+  const source = valid
+    ? JSON.stringify({ version: 1, events: { PreToolUse: [{ id: "no-edits", actionPattern: "notes.edit.v1", handler: { kind: "builtin", name: "deny" } }] } })
+    : "{not readable JSON";
+  const preview = previewOf(path, source);
+  // The valid worker response includes both rendered content and raw source; only source is authoritative for hooks.
+  if (valid) preview.content = "{}";
+  const reader = { ...action("files.read.v1"), appId: "dev.mini.files" };
+  const p = new FakePlatform({
+    actions: [reader, action("notes.create.v1", "local"), action("notes.edit.v1", "local")],
+    invoke: (_id, input) => (input as { path?: string }).path === path
+      ? { status: "ok", invocation: "files-hooks-fixture", output: { path, size: preview.size, preview } }
+      : { status: "ok", invocation: "other-fixture", output: { content: "" } },
+    script: [[tool("make", "notes__create__v1", {}), tool("edit", "notes__edit__v1", {}), done("tool_use")], [done()]],
+  });
+  const result = await runTurn(p, { text: "Fixture", options: opts({ mode: "full", context: { workspace: "local:fixture" } }) });
+  const make = result.run.steps.find(step => step.action === "notes.create.v1");
+  const edit = result.run.steps.find(step => step.action === "notes.edit.v1");
+  if (valid) {
+    expect(make?.status).toBe("ok");
+    expect(edit?.error).toMatch(/deny builtin/);
+  } else {
+    expect(make?.status).toBe("denied");
+    expect(make?.error).toMatch(/project hooks.*invalid JSON/i);
+    expect(make?.error).not.toContain(source);
+  }
+  expect(p.invocations.filter(call => (call.input as { path?: string }).path === path)).toHaveLength(1);
+});
