@@ -5,6 +5,7 @@
 // Magnetic layout (docs/design/magnetic-layout-and-runtimes.md § 3): grips rest on detents (25 / 33 / 50 / 67 / 75 %)
 // with catch/release hysteresis (Alt bypasses), a dragged pane can be inserted between columns, swapped, docked or
 // torn off into its own window, and every one of those has a keyboard/menu path through `state/arrange.ts`.
+import { fastUse } from "../state/firstHints";
 import { PaneRim, rimLabel } from "./Rim";
 import { focusDimActive, focusDimmed, focusLit, focusOnePane, paneDimmed } from "../state/focusDimSignals";
 import "./focusDim.css";
@@ -389,6 +390,8 @@ function TabDropZone({ target, label }: { target: TabDropTarget; label: string }
       const request = tabDropRequest(layout.value, tab, target);
       if (!request) return;
       openView(request);
+      // A tab dragged to the edge is the gesture first-run hints teach for a split (state/firstHints.ts).
+      if ("index" in target) fastUse("split");
       // Living seams (labs): a tab moved onto another pane is a crossing; a no-op with the lab off.
       const seam = tabDropSeam(tab, "instance" in target ? target.instance : undefined);
       if (seam) recordSeam(seam);
