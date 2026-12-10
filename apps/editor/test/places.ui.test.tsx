@@ -90,7 +90,7 @@ it("publishes nothing until a file is pinned, then the pinned file as a place", 
   const rows = lastRows();
   expect(rows).toHaveLength(1);
   expect(rows[0]).toMatchObject({ id: "util.ts", kind: "item", title: "util.ts", subtitle: "Workspace folder" });
-  expect(rows[0]?.actions.map((a) => a.id)).toEqual(["place", "unpin", "spot"]);
+  expect(rows[0]?.actions.map((a) => a.id)).toEqual(["place", "unpin", "spot", "addPlace"]);
   expect(JSON.stringify(rows)).not.toContain("sum += n"); // the spot stays in the Editor
   expect(toasts).toContain("Pinned util.ts to the sidebar");
 });
@@ -130,7 +130,7 @@ it("remembers a new spot only in the open, pinned file, and unpins from the side
   await click('.trow[title="b.txt"]');
   await expect(must(sidebar.handlers.get("action"))({ id: "util.ts", action: "spot" })).rejects.toThrow("Open this file first");
   await expect(must(sidebar.handlers.get("action"))({ id: "b.txt", action: "spot" })).rejects.toThrow("Pin this file first");
-  expect(await command("action", { id: "util.ts", action: "unpin" })).toEqual({ done: true });
+  expect(await command("action", { id: "util.ts", action: "unpin" })).toEqual({ done: true, undo: "undoPlace" });
   expect(kept()?.pins).toEqual([]);
   expect(lastRows()).toEqual([]);
   await click('.tab button.name'); // util.ts again
@@ -144,4 +144,62 @@ it("brings the pinned files back to the sidebar when the Editor opens again, wit
   await act(async () => { render(<App />, root); }); await flush();
   await vi.waitFor(() => expect(sidebar.set).toHaveBeenCalled());
   expect(lastRows()[0]).toMatchObject({ id: "util.ts", subtitle: "Not in the folder now · Workspace folder" });
+});
+
+// More places in one file, on the sidebar row's presses (place.ts, "more places"), and Unpin given back with Undo.
+const keptPin = () => must(kept()?.pins[0]) as { path: string; more?: { id: string; spot: { line: number } }[]; gone?: unknown };
+const caretAt = async (needle: string) => { const pos = view().state.doc.toString().indexOf(needle); await act(async () => { view().dispatch({ selection: { anchor: pos } }); }); };
+
+it("keeps another place in the open pinned file on a press, and goes back to it from another file", async () => {
+  await pinAtSum();
+  await caretAt("return sum");
+  const out = await command("action", { id: "util.ts", action: "addPlace" }) as { done: boolean; placeId: string };
+  expect(out.done).toBe(true);
+  expect(keptPin().more).toMatchObject([{ id: out.placeId, spot: { line: 5 } }]);
+  expect(toasts).toContain("Mini will bring you back here too, as util.ts, line 5");
+  await vi.waitFor(() => expect(lastRows()[0]?.actions.map((a) => a.id)).toEqual(["place", "unpin", "spot", "addPlace", `place:${out.placeId}`]));
+  expect(JSON.stringify(lastRows())).not.toContain("return sum");
+  // The same spot twice keeps nothing new.
+  await expect(must(sidebar.handlers.get("action"))({ id: "util.ts", action: "addPlace" })).rejects.toThrow("already keeps a place here");
+  await click('.trow[title="b.txt"]');
+  await expect(must(sidebar.handlers.get("action"))({ id: "util.ts", action: "addPlace" })).rejects.toThrow("Open this file first");
+  expect(await command("activate", { id: "util.ts" })).toEqual({ opened: true });
+  expect(await command("action", { id: "util.ts", action: `place:${out.placeId}` })).toEqual({ done: true, found: "exact" });
+  expect(caret().head).toBe(CODE.indexOf("return sum"));
+  // The first place is still its own way back.
+  expect(await command("action", { id: "util.ts", action: "place" })).toEqual({ done: true, found: "exact" });
+  expect(caret().head).toBe(CODE.indexOf("sum += n"));
+});
+
+it("forgets another place on a press and brings it back with Undo", async () => {
+  await pinAtSum();
+  await caretAt("return sum");
+  const { placeId } = await command("action", { id: "util.ts", action: "addPlace" }) as { placeId: string };
+  expect(await command("action", { id: "util.ts", action: `forgetPlace:${placeId}` })).toEqual({ done: true });
+  expect(keptPin().more ?? []).toEqual([]);
+  expect(lastRows()[0]?.actions.map((a) => a.id)).not.toContain(`place:${placeId}`);
+  expect(await command("action", { id: "util.ts", action: `place:${placeId}` })).toEqual({ done: true, found: "none" });
+  expect(toasts).toContain("This place is no longer kept in this file.");
+  expect(await command("action", { id: "util.ts", action: `restorePlace:${placeId}` })).toEqual({ done: true });
+  expect(keptPin().more?.map((m) => m.id)).toEqual([placeId]);
+  expect(lastRows()[0]?.actions.map((a) => a.id)).toContain(`place:${placeId}`);
+  await expect(must(sidebar.handlers.get("action"))({ id: "util.ts", action: `restorePlace:${placeId}` })).rejects.toThrow("can't be brought back now");
+});
+
+it("gives an unpinned file back with its places on Undo, never after it was pinned again by hand", async () => {
+  await pinAtSum();
+  await caretAt("return sum");
+  const { placeId } = await command("action", { id: "util.ts", action: "addPlace" }) as { placeId: string };
+  expect(await command("action", { id: "util.ts", action: "unpin" })).toEqual({ done: true, undo: "undoPlace" });
+  expect(lastRows()).toEqual([]);
+  expect(pinButton()?.getAttribute("aria-pressed")).toBe("false");
+  expect(await command("action", { id: "util.ts", action: "undoPlace" })).toEqual({ done: true });
+  expect(keptPin()).toMatchObject({ path: "util.ts", more: [{ id: placeId }] });
+  expect(lastRows()[0]?.actions.map((a) => a.id)).toContain(`place:${placeId}`);
+  expect(pinButton()?.getAttribute("aria-pressed")).toBe("true");
+  // Unpinned again, then pinned by hand on the toolbar: the new pin is the place, so Undo brings nothing back.
+  expect(await command("action", { id: "util.ts", action: "unpin" })).toEqual({ done: true, undo: "undoPlace" });
+  await click('button[aria-label="Pin this file"]');
+  await expect(must(sidebar.handlers.get("action"))({ id: "util.ts", action: "undoPlace" })).rejects.toThrow("can't be brought back now");
+  expect(keptPin().more).toBeUndefined();
 });

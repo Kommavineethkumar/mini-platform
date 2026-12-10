@@ -17,7 +17,7 @@ import { Reviews, parseReview, wrongProject, type Review } from "./review";
 import type { ResultTarget, SearchOptions } from "./search";
 import { SessionStore, toSession } from "./session";
 import { wrapLinesOn } from "./settings";
-import { type FileSpot, OpenedFrom, type Places, type PinStatus, loadPlaces, pinnable, placeStateOf, resolveSpot, savePlaces, sidebarEntries, spotAt, spotNote, withPin, withoutPin, withoutSpot } from "./place";
+import { type FileSpot, type MadeFile, type MorePlaceState, OpenedFrom, type Places, type PinStatus, MAX_MORE_PLACES, UNDO_PLACE, addMorePlace, forgetMorePlace, loadPlaces, madeKey, morePlaceStates, pinnable, placeStateOf, readMade, resolveSpot, restoreMorePlace, sameSpot, savePlaces, sidebarEntries, spotAt, spotNote, undoPin, withFork, withPin, withoutFork, withoutMade, withoutPin, withoutSpot } from "./place";
 import { type DirState, Tree } from "./Tree";
 import { makeEditorDuplicate, type DuplicateDeps } from "./duplicate";
 import { createSeamFollow, editorSeamRefusal, FileRefs, landSeams, placeSeams, SEAM_SOURCE, SEAM_UNDO, SEAM_UPDATE, seamTarget, sourceChangedSeam, sourceSeams, swapChange, undoChange } from "./seams";
@@ -703,6 +703,7 @@ export function App() {
       // create refuses existing files, so a snippet never silently overwrites workspace content.
       await mini.cap("host.fs", "create", { path: toHostPath(path), content: state.doc.toString(), createDirs: true });
       if (seq !== contextSeq.current || activeSaveAs.current?.token !== token) return;
+      void forgetMakers(new Set([path])); // the person made this file: a maker kept for a file once at this path is not its own
       if (copy) {
         setSaveAs(null); refreshTree(); mini.ui.toast(`Saved a copy as ${basename(path)}`);
         return;
@@ -828,24 +829,55 @@ export function App() {
     return spotAt(v.state.doc.toString(), from, to);
   };
 
+  /**
+   * Kin `made`: forget which Agent chat made the files in `paths` (gone from the folder, or made anew here by the person). The
+   * worker keeps them in their own key (`madeKey`); a compare-and-swap where the host has one, so a maker it keeps meanwhile
+   * stays. Never fails.
+   */
+  const forgetMakers = (paths: ReadonlySet<string>, ws = wsRef.current): Promise<void> => {
+    const kv = mini.kv;
+    if (!kv || !paths.size) return Promise.resolve();
+    const key = madeKey(ws);
+    return (async () => {
+      for (let i = 0; i < 5; i++) {
+        const raw = await kv.get(key, ws);
+        const cur = readMade(raw), next = withoutMade(cur, paths);
+        if (next.length === cur.length) return;
+        const value = next.length ? { v: 1, made: next } : undefined;
+        const swapped = kv.compareExchange ? await kv.compareExchange(key, raw, value, ws) : undefined;
+        if (swapped) return;
+        if (swapped === undefined) { await (value ? kv.set(key, value, ws) : kv.delete(key, ws)); return; }
+      }
+    })().catch(() => {});
+  };
+
   /** Publish every pinned file to Mini's sidebar, saying of each whether its kept spot is still in it. Never fails: the sidebar is a view. */
   const publishPlaces = async (places: Places, seq: number) => {
     const mine = ++publishSeq.current;
     const sb = mini.sidebar;
     if (!sb) return;
+    const ws = wsRef.current, kv = mini.kv;
+    // Kin `made`: the Agent chats whose runs created files here (the worker keeps them, worker.ts `makerOf`).
+    const madeRead: Promise<MadeFile[]> = places.pins.length && kv ? Promise.resolve().then(() => kv.get(madeKey(ws), ws)).then(readMade, () => []) : Promise.resolve([]);
     const status = new Map<string, PinStatus>();
+    const more = new Map<string, MorePlaceState[]>();
     await Promise.all(places.pins.map(async (p) => {
+      const known = (text: string | null) => { status.set(p.path, placeStateOf(text, p.spot)); more.set(p.path, morePlaceStates(p, text)); };
       const open = stateOf(p.path);
-      if (open) { status.set(p.path, placeStateOf(open.doc.toString(), p.spot)); return; }
+      if (open) { known(open.doc.toString()); return; }
       try {
         const st = await fsx.stat(p.path);
         if (st.exists === false || st.kind === "dir") { status.set(p.path, "missing"); return; }
-        const text = p.spot && st.size <= MAX_OPEN_BYTES ? await fsx.read(p.path).catch(() => null) : null;
-        status.set(p.path, placeStateOf(text, p.spot));
-      } catch (e) { status.set(p.path, (e as { code?: unknown })?.code === "not_found" ? "missing" : placeStateOf(null, p.spot)); }
+        const text = (p.spot || p.more?.length) && st.size <= MAX_OPEN_BYTES ? await fsx.read(p.path).catch(() => null) : null;
+        known(text);
+      } catch (e) { if ((e as { code?: unknown })?.code === "not_found") status.set(p.path, "missing"); else known(null); }
     }));
+    const made = new Map((await madeRead).map((m) => [m.path, m] as const));
     if (!live(seq) || mine !== publishSeq.current) return;
-    try { await sb.set(sidebarEntries(places, (p) => status.get(p.path) ?? null, openedFrom.current.of)); } catch { /* the next change publishes again */ }
+    // A pinned file that is gone no longer has the maker it had: one made at its path later is another file.
+    const gone = new Set(places.pins.filter((p) => status.get(p.path) === "missing" && made.has(p.path)).map((p) => p.path));
+    if (gone.size) { for (const p of gone) made.delete(p); void forgetMakers(gone, ws); }
+    try { await sb.set(sidebarEntries(places, (p) => status.get(p.path) ?? null, openedFrom.current.of, (p) => more.get(p.path) ?? morePlaceStates(p, null), (path) => made.get(path))); } catch { /* the next change publishes again */ }
   };
 
   /** Read this workspace's places, show which files are pinned, and publish them (only once something was ever pinned here). */
@@ -862,7 +894,7 @@ export function App() {
     });
   };
 
-  /** Change this workspace's places (a press: pin, unpin, keep or forget a spot), keep them, and publish them. */
+  /** Change this workspace's places (a press: pin, unpin, keep or forget a spot), keep them, and publish them. `change` may throw to refuse. */
   const changePlaces = (change: (p: Places) => Places) => {
     const seq = contextSeq.current, ws = wsRef.current, kv = mini.kv;
     return inTurn(async () => {
@@ -909,22 +941,69 @@ export function App() {
     try { await openFile(id); return true; } catch { return false; }
   };
 
+  /** Refuse a press with `conflict` (the shell says why); the kept places are left as they are. */
+  const refuse = (message: string): never => { throw Object.assign(new Error(message), { code: "conflict" }); };
+
   /** The place actions on a pinned file's row (CONTRACT § 3.4), each the person's press in the sidebar. */
   const placeAction = async (id: string, action: string): Promise<unknown> => {
     const seq = contextSeq.current, ws = wsRef.current, name = basename(id);
-    if (action === "place") {
+    // Another place in the file (place.ts, "more places"): its own spot, kept with the pin.
+    const moreId = /^place:[a-z0-9]{1,40}$/i.test(action) ? action.slice("place:".length) : null;
+    if (action === "place" || moreId) {
       if (activeRef.current !== id && !await openPlace(id)) return { done: false };
       const kv = mini.kv;
       let spot: FileSpot | undefined;
-      try { spot = kv ? (await inTurn(() => loadPlaces(kv, ws))).places.pins.find((p) => p.path === id)?.spot : undefined; } catch { spot = undefined; }
+      try {
+        const pin = kv ? (await inTurn(() => loadPlaces(kv, ws))).places.pins.find((p) => p.path === id) : undefined;
+        spot = moreId ? pin?.more?.find((m) => m.id === moreId)?.spot : pin?.spot;
+      } catch { spot = undefined; }
       if (!live(seq) || activeRef.current !== id || !view.current) return { done: false };
-      if (!spot) return { done: true, found: "none" };
+      if (!spot) {
+        if (moreId) mini.ui.toast("This place is no longer kept in this file.");
+        return { done: true, found: "none" };
+      }
       const r = resolveSpot(view.current.state.doc.toString(), spot);
       showSpot(id, r.pos, r.end);
       const note = spotNote(r);
       if (note) mini.ui.toast(note);
       if (r.found === "moved") void refreshPlaces();
       return { done: true, found: r.found };
+    }
+    if (action === "addPlace") {
+      if (activeRef.current !== id || !view.current) throw new Error("Open this file first, then keep another place in it.");
+      if (!pinsRef.current.has(id)) throw new Error("Pin this file first: a pin is a place.");
+      const spot = spotHere(id);
+      if (!spot) throw new Error("Couldn't keep a place in this file. Try again.");
+      const placeId = Math.random().toString(36).slice(2, 10) || "p";
+      const text = view.current.state.doc.toString();
+      const next = await changePlaces((p) => {
+        const pin = p.pins.find((x) => x.path === id);
+        if (!pin) return refuse("Pin this file first: a pin is a place.");
+        if (!pin.spot) return refuse("Remember a spot in this file first, then keep another place.");
+        if ((pin.more?.length ?? 0) >= MAX_MORE_PLACES) return refuse(`This file already keeps ${MAX_MORE_PLACES + 1} places. Forget one to keep another.`);
+        if (sameSpot(pin.spot, spot) || pin.more?.some((m) => sameSpot(m.spot, spot))) return refuse("This file already keeps a place here.");
+        return addMorePlace(p, id, placeId, spot) ?? refuse("Couldn't keep another place in this file. Try again.");
+      });
+      const pin = next.pins.find((x) => x.path === id);
+      const named = pin ? morePlaceStates(pin, text).find((m) => m.id === placeId)?.name : undefined;
+      mini.ui.toast(`Mini will bring you back here too, as ${named ?? name}`);
+      return { done: true, placeId };
+    }
+    const forgetId = /^(movedPlace|forgetPlace):([a-z0-9]{1,40})$/i.exec(action)?.[2];
+    if (forgetId) {
+      const placeId = forgetId;
+      await changePlaces((p) => forgetMorePlace(p, id, placeId) ?? refuse("This place is no longer kept in this file."));
+      return { done: true };
+    }
+    const restoreId = /^restorePlace:([a-z0-9]{1,40})$/i.exec(action)?.[1];
+    if (restoreId) {
+      await changePlaces((p) => restoreMorePlace(p, id, restoreId) ?? refuse("That place can't be brought back now."));
+      return { done: true };
+    }
+    if (action === UNDO_PLACE) {
+      await changePlaces((p) => undoPin(p, id) ?? refuse("That place can't be brought back now."));
+      mini.ui.toast(`Pinned ${name} to the sidebar again`);
+      return { done: true };
     }
     if (action === "spot") {
       if (activeRef.current !== id || !view.current) throw new Error("Open this file first, then remember a spot in it.");
@@ -936,7 +1015,12 @@ export function App() {
       return { done: true };
     }
     if (action === "forgetSpot") { await changePlaces((p) => withoutSpot(p, id)); return { done: true }; }
-    if (action === "unpin") { await changePlaces((p) => withoutPin(p, id)); return { done: true }; }
+    if (action === "unpin") {
+      // A pin is a place: unpinning gives it up, with its spot and more places, kept a minute so Mini's Undo can bring it back.
+      let had = false;
+      await changePlaces((p) => { had = p.pins.some((x) => x.path === id); return withoutPin(p, id); });
+      return had ? { done: true, undo: UNDO_PLACE } : { done: true };
+    }
     return { done: false };
   };
 
@@ -989,7 +1073,7 @@ export function App() {
       return { path: t.draft ? null : p, name: t.name, lang: t.lang, text: st.doc.toString() };
     },
     exists: async (path) => (await fsx.stat(path).catch((e: unknown) => { if ((e as { code?: string })?.code === "not_found") return { exists: false }; throw e; })).exists !== false,
-    create: async (path, text) => { await mini.cap("host.fs", "create", { path: toHostPath(path), content: text, createDirs: true }); },
+    create: async (path, text) => { await mini.cap("host.fs", "create", { path: toHostPath(path), content: text, createDirs: true }); void forgetMakers(new Set([path])); },
     read: async (path) => {
       const st = await fsx.stat(path).catch((e: unknown) => { if ((e as { code?: string })?.code === "not_found") return null; throw e; });
       return !st || st.exists === false || st.kind === "dir" ? null : fsx.read(path);
@@ -997,6 +1081,8 @@ export function App() {
     unsaved: (path) => isEdited(path) || !!store.load(wsRef.current, path),
     remove: (path) => mini.fs.remove(toHostPath(path)),
     changed: () => { if (mounted.current) refreshTree(); },
+    // Kin `forked`: kept with this workspace's places, so a pinned copy names the pinned file it was copied from.
+    forked: async (copy, original) => { if (mini.kv) await changePlaces((p) => (original ? withFork(p, copy, original) : withoutFork(p, copy))); },
   };
   const dupActs = useMemo(() => makeEditorDuplicate(() => dupDeps.current as DuplicateDeps), []);
   useEffect(() => {

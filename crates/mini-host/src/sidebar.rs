@@ -283,7 +283,7 @@ pub fn normalize(v: &Value) -> MiniResult<Value> {
 // ---------------------------------------------------------------- Kin (ROOMS-SPEC.md 3.8)
 
 /// Relations an entry may have to the entry it came from. Newer ones a host does not know are dropped, never refused.
-pub const KIN_RELS: &[&str] = &["opened", "found", "made", "cites"];
+pub const KIN_RELS: &[&str] = &["opened", "found", "made", "cites", "forked"];
 /// At most this many links on one entry; more are cut, newest (first) kept.
 pub const MAX_KIN_LINKS: usize = 3;
 const MAX_KIN_ID: usize = 200;
@@ -583,15 +583,21 @@ mod kin_tests {
         }
     }
 
-    /// `made` is kept like `found` (an Agent run's chat as the maker, by id, same app or named); `forked` is still dropped.
+    /// `made` and `forked` are kept like `found` (by id, same app or named; never to the entry itself, never on a private row);
+    /// a relation the host does not know (`copied`) is still dropped.
     #[test]
-    fn kin_keeps_made_like_found() {
-        assert!(KIN_RELS.contains(&"made") && KIN_RELS.contains(&"found") && !KIN_RELS.contains(&"forked"));
-        for rel in ["found", "made"] {
-            let e = json!({ "id": "n_1", "kind": "item", "title": "Plan", "from": [{ "rel": rel, "id": "c1", "appId": "dev.mini.agent" }, { "rel": "forked", "id": "x" }] });
+    fn kin_keeps_made_and_forked_like_found() {
+        for rel in ["found", "made", "forked"] {
+            assert!(KIN_RELS.contains(&rel), "{rel}");
+        }
+        assert!(!KIN_RELS.contains(&"copied"));
+        for rel in ["found", "made", "forked"] {
+            let e = json!({ "id": "n_1", "kind": "item", "title": "Plan", "from": [{ "rel": rel, "id": "c1", "appId": "dev.mini.agent" }, { "rel": "copied", "id": "x" }] });
             assert_eq!(check_entry_kin(&e).unwrap(), Some(vec![json!({ "rel": rel, "id": "c1", "appId": "dev.mini.agent" })]), "{rel}");
             let own = json!({ "id": "found:r1:f0", "kind": "item", "title": "a.ts", "from": [{ "rel": rel, "id": "c1" }] });
             assert_eq!(normalize(&own).unwrap()["from"], json!([{ "rel": rel, "id": "c1" }]), "{rel}");
+            let itself = json!({ "id": "c1", "kind": "item", "title": "Plan", "from": [{ "rel": rel, "id": "c1" }] });
+            assert_eq!(check_entry_kin(&itself).unwrap(), None, "{rel}");
             let private = json!({ "id": "n_1", "kind": "item", "title": "Plan", "private": true, "from": [{ "rel": rel, "id": "c1" }] });
             assert_eq!(check_entry_kin(&private).unwrap(), None, "{rel}");
         }

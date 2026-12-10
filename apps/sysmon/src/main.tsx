@@ -7,6 +7,7 @@ import { pondLab } from "./core/pond";
 import { addOnFocusFrom } from "./core/addOns";
 import { App, modeFor } from "./ui/App";
 import type { Actions } from "./ui/Diagnostics";
+import { watchPointParts } from "./pointParts";
 import "./styles.css";
 
 const root = document.getElementById("app")!;
@@ -43,6 +44,7 @@ mini.ready().then(() => {
     try { mini.ui?.setTitle?.(mode === "compact" ? "System status" : "Diagnostics", "System Monitor"); } catch { /* the title is a nicety */ }
   };
   renderView();
+  watchPointParts();
   mini.on("slot", renderView);
   // System Monitor as a pond (Labs): System Monitor's own `labsPond` setting, followed live.
   mini.on("settings", renderView);

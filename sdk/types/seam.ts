@@ -129,3 +129,67 @@ export const SEAM_SOURCE = "seam.source";
 export const SEAM_UPDATE = "seam.update";
 /** The longest passage a press carries; a longer one is refused rather than cut. */
 export const SEAM_TAKE_MAX = 20_000;
+
+// ---------------------------------------------------------------- quote the selection across the seam
+
+/**
+ * Quote the selection (round thirty-seven; the hub's "Quote the selection", "quoted with its source"). With the lab on, the
+ * Lasso card beside a text selection offers "Quote into Notes on the right" for each pane across a seam from it whose app
+ * takes a quote. Only the person's press runs it: the shell sends that pane, and no other, the command
+ * `seam.quote { text, title?, url?, from? }` (what was selected, the page's title and address, the name of the app it came
+ * from), which the app puts where the person is writing as a quote with its source line and answers
+ * `{ ok: true, landing? }` (a landing token, as for a paste, so the ledger's Undo can take it back out) or
+ * `{ ok: false, reason }`. The words pass through the shell for that press only: the seam log keeps the kind and the
+ * token, never the words, the title or the address. No manifest declares `seam.quote`, so only the shell sends it.
+ */
+export const SEAM_QUOTE = "seam.quote";
+/** The longest selection a quote carries (the Lasso's own limit); a longer one is refused rather than cut. */
+export const SEAM_QUOTE_MAX = 4000;
+/** The longest title, and app name, a quote's source line keeps; a longer one is cut at a word. */
+export const SEAM_QUOTE_TITLE_MAX = 120;
+
+export interface SeamQuote { text: string; title?: string; url?: string; from?: string }
+
+// biome-ignore lint/suspicious/noControlCharactersInRegex: control characters are exactly what is being dropped
+const QUOTE_HIDDEN = /[\u0000-\u0008\u000B-\u001F\u007F-\u009F\u200B-\u200F\u202A-\u202E\u2060-\u2064\u2066-\u2069\uFEFF]/g;
+
+/** One plain line of at most `max` characters, cut at a word; "" when there is none. */
+function quoteLine(raw: unknown, max: number): string {
+  if (typeof raw !== "string") return "";
+  const one = raw.replace(QUOTE_HIDDEN, " ").replace(/\s+/g, " ").trim();
+  if (one.length <= max) return one;
+  const cut = one.slice(0, max);
+  const at = cut.lastIndexOf(" ");
+  return `${(at > max / 3 ? cut.slice(0, at) : cut).replace(/[\s.,;:]+$/, "")}...`;
+}
+
+/**
+ * Where a quote came from, as an address fit to keep in a note: `http:` or `https:` only, without a user name, password,
+ * query or fragment (any of which can carry a session or a code), at most 2048 characters; null otherwise.
+ */
+export function quoteSourceUrl(raw: unknown): string | null {
+  if (typeof raw !== "string" || raw.length > 4096) return null;
+  let u: URL;
+  try { u = new URL(raw); } catch { return null; }
+  if (u.protocol !== "http:" && u.protocol !== "https:") return null;
+  if (!u.hostname) return null;
+  const out = `${u.protocol}//${u.host}${u.pathname === "/" ? "" : u.pathname}`;
+  return out.length <= 2048 ? out : null;
+}
+
+/**
+ * A clean quote, or null when it carries no text or more than SEAM_QUOTE_MAX characters. The text keeps its lines (hidden
+ * characters dropped, trimmed); the title and app name become one plain line each; the address is kept only as
+ * `quoteSourceUrl` allows. Any other field is dropped.
+ */
+export function parseSeamQuote(raw: unknown): SeamQuote | null {
+  if (!raw || typeof raw !== "object") return null;
+  const r = raw as Record<string, unknown>;
+  if (typeof r.text !== "string") return null;
+  const text = r.text.replace(/\r\n?/g, "\n").replace(QUOTE_HIDDEN, "").trim();
+  if (!text || text.length > SEAM_QUOTE_MAX) return null;
+  const title = quoteLine(r.title, SEAM_QUOTE_TITLE_MAX);
+  const from = quoteLine(r.from, 60);
+  const url = quoteSourceUrl(r.url);
+  return { text, ...(title ? { title } : {}), ...(url ? { url } : {}), ...(from ? { from } : {}) };
+}

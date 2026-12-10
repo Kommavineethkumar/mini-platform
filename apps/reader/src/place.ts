@@ -12,6 +12,10 @@
 // only by the view on the person's press (Pin, "Remember this spot", "Forget the moved spot", Unpin). No action reads or
 // writes that key, so the Agent never sees or moves a spot, and nothing of the spot is in the published entry. Pure: no
 // DOM, no host.
+//
+// More places (below): a pinned PDF keeps up to three more spots, each its own way back ("Back to Spec, page 12"), forgotten
+// with Undo, as the Editor does for a file and Notes for a note. Unpinning keeps what it gave up for a minute (`given`), so
+// Mini's Undo can pin the PDF again with its spots (`undoPin`, CONTRACT § 3.4 "Giving a place back").
 import { basename } from "./policy";
 import { ZOOM_MAX, ZOOM_MIN, type Fit } from "./core";
 
@@ -61,8 +65,28 @@ export interface PinnedPdf {
   /** When it was pinned (ms). */
   at: number;
   spot?: PdfSpot;
+  /** More places in the PDF ("Two pins on one page are two different places"), each its own way back. At most MAX_MORE_PLACES. */
+  more?: MorePlace[];
+  /** The more place forgotten last, kept for PLACE_UNDO_MS so Undo can bring it back. */
+  gone?: { place: MorePlace; at: number };
 }
-export interface Places { v: 1; pins: PinnedPdf[] }
+export interface Places {
+  v: 1;
+  pins: PinnedPdf[];
+  /** The pin given up last by Unpin (with its spot and more places), kept for PLACE_UNDO_MS so Undo can pin it again. */
+  given?: { pin: PinnedPdf; at: number };
+}
+/** Another place kept in a pinned PDF, by an id of the Reader's own (letters and digits). */
+export interface MorePlace { id: string; spot: PdfSpot }
+
+/** At most this many more places in one PDF (four in all with the first), as the Browser keeps on one page and the Editor in one file. */
+export const MAX_MORE_PLACES = 3;
+/** How long a forgotten place, or a pin given up by Unpin, can be brought back (Mini's toast offers Undo for less). */
+export const PLACE_UNDO_MS = 60_000;
+/** The action Mini's Undo sends after Unpin gave a place up (CONTRACT § 3.4, "Giving a place back"). */
+export const UNDO_PLACE = "undoPlace";
+/** The ids the Reader gives more places, as Mini's sidebar takes them after `place:` (ui/shell/src/state/places.ts). */
+export const placeIdOk = (id: unknown): id is string => typeof id === "string" && /^[a-z0-9]{1,40}$/i.test(id);
 
 const finite = (n: unknown): n is number => typeof n === "number" && Number.isFinite(n);
 const whole = (n: unknown): n is number => typeof n === "number" && Number.isInteger(n) && n >= 1;
@@ -114,41 +138,177 @@ export function isSpot(v: unknown): v is PdfSpot {
     && typeof s.words === "string" && s.words.length <= SPOT_WORDS && isMark(s.doc) && s.page <= s.doc.pages && finite(s.at);
 }
 
+const isTime = (n: unknown): n is number => finite(n) && n >= 0;
+const isMorePlace = (v: unknown): v is MorePlace =>
+  !!v && typeof v === "object" && !Array.isArray(v) && placeIdOk((v as MorePlace).id) && isSpot((v as MorePlace).spot);
+
+/** One stored pin read back defensively, or null when it is malformed. A malformed spot or more place is left out. */
+function readPin(v: unknown): PinnedPdf | null {
+  const p = v as Partial<PinnedPdf> | null | undefined;
+  if (!p || typeof p !== "object" || typeof p.path !== "string" || !pinnable(p.path) || !finite(p.at)) return null;
+  const title = typeof p.title === "string" ? p.title.slice(0, MAX_TITLE) : "";
+  const ids = new Set<string>();
+  const more = Array.isArray(p.more) ? p.more.filter((m): m is MorePlace => isMorePlace(m) && !ids.has(m.id) && !!ids.add(m.id)).slice(0, MAX_MORE_PLACES) : [];
+  const g = p.gone as { place?: unknown; at?: unknown } | null | undefined;
+  const gone = g && typeof g === "object" && isMorePlace(g.place) && isTime(g.at) && !ids.has(g.place.id) ? { place: g.place, at: g.at } : undefined;
+  return { path: p.path, title, at: p.at, ...(isSpot(p.spot) ? { spot: p.spot } : {}), ...(more.length ? { more } : {}), ...(gone ? { gone } : {}) };
+}
+
 /** A stored value read back defensively: a malformed pin is dropped, a malformed spot leaves the pin without one. */
 export function readPlaces(raw: unknown): Places {
-  const v = raw as { v?: unknown; pins?: unknown } | null | undefined;
+  const v = raw as { v?: unknown; pins?: unknown; given?: unknown } | null | undefined;
   if (!v || typeof v !== "object" || v.v !== 1 || !Array.isArray(v.pins)) return { v: 1, pins: [] };
   const seen = new Set<string>();
   const pins: PinnedPdf[] = [];
-  for (const p of v.pins as Partial<PinnedPdf>[]) {
-    if (!p || typeof p.path !== "string" || !pinnable(p.path) || seen.has(p.path) || !finite(p.at)) continue;
+  for (const raw of v.pins) {
+    const p = readPin(raw);
+    if (!p || seen.has(p.path)) continue;
     seen.add(p.path);
-    const title = typeof p.title === "string" ? p.title.slice(0, MAX_TITLE) : "";
-    pins.push({ path: p.path, title, at: p.at, ...(isSpot(p.spot) ? { spot: p.spot } : {}) });
+    pins.push(p);
   }
-  return { v: 1, pins: pins.slice(-MAX_PINS) };
+  const g = v.given as { pin?: unknown; at?: unknown } | null | undefined;
+  const given = g && typeof g === "object" && isTime(g.at) ? readPin(g.pin) : null;
+  return { v: 1, pins: pins.slice(-MAX_PINS), ...(given && g && isTime(g.at) ? { given: { pin: given, at: g.at } } : {}) };
 }
 
 /** The PDF being pinned: its workspace path and its title. */
 export interface PdfRef { path: string; title: string }
 
-/** The places with `pdf` pinned (its spot replaced when one is given), newest pin last, at most MAX_PINS. */
+/** `places` with its pins replaced (at most MAX_PINS), keeping the pin given up last (for Undo) unless `given` says otherwise (null: none). */
+const withPins = (places: Places, pins: PinnedPdf[], given: Places["given"] | null = places.given): Places =>
+  ({ v: 1, pins: pins.slice(-MAX_PINS), ...(given ? { given } : {}) });
+
+/** The places with `pdf` pinned (its spot replaced when one is given), newest pin last, at most MAX_PINS. Its more places stay. */
 export function withPin(places: Places, pdf: PdfRef, spot: PdfSpot | null, now = Date.now()): Places {
   if (!pinnable(pdf.path)) return places;
   const old = places.pins.find((p) => p.path === pdf.path);
   const rest = places.pins.filter((p) => p.path !== pdf.path);
   const keep = spot ?? old?.spot;
   const title = (pdf.title.trim() || old?.title || "").slice(0, MAX_TITLE);
-  const pin: PinnedPdf = { path: pdf.path, title, at: old?.at ?? now, ...(keep ? { spot: keep } : {}) };
-  return { v: 1, pins: [...rest, pin].slice(-MAX_PINS) };
+  const pin: PinnedPdf = {
+    path: pdf.path, title, at: old?.at ?? now, ...(keep ? { spot: keep } : {}),
+    ...(old?.more?.length ? { more: old.more } : {}), ...(old?.gone ? { gone: old.gone } : {}),
+  };
+  // Pinned again by hand: the place given up earlier is not this one any more, so its Undo has nothing to bring back.
+  return withPins(places, [...rest, pin], places.given?.pin.path === pdf.path ? null : places.given);
 }
 
-/** The places without `path` (a pin is a place: unpinning ends it, and the spot goes with it). */
-export const withoutPin = (places: Places, path: string): Places => ({ v: 1, pins: places.pins.filter((p) => p.path !== path) });
+/**
+ * The places without `path` (a pin is a place: unpinning ends it, and its spot and more places go with it). What was given up
+ * is kept as `given` until PLACE_UNDO_MS after `now`, so Mini's Undo can pin it again (`undoPin`).
+ */
+export function withoutPin(places: Places, path: string, now = Date.now()): Places {
+  const pin = places.pins.find((p) => p.path === path);
+  return withPins(places, places.pins.filter((p) => p.path !== path), pin ? { pin, at: now } : places.given);
+}
 
-/** The places with `path`'s spot dropped, the pin kept. */
+/** Was a place given up by Unpin that `undoPin` can still bring back for `path`. */
+export function canUndoPin(places: Places, path: string, now = Date.now()): boolean {
+  const g = places.given;
+  if (!g || g.pin.path !== path || places.pins.some((p) => p.path === path)) return false;
+  const age = now - g.at;
+  return age >= 0 && age <= PLACE_UNDO_MS;
+}
+
+/** Undo Unpin: `path` pinned again with the spot and more places it had, only within PLACE_UNDO_MS and while nothing pinned it since. Null otherwise. */
+export function undoPin(places: Places, path: string, now = Date.now()): Places | null {
+  if (!canUndoPin(places, path, now) || !places.given) return null;
+  return withPins(places, [...places.pins, places.given.pin], null);
+}
+
+/** The places with `path`'s spot dropped, the pin and its more places kept. */
 export const withoutSpot = (places: Places, path: string): Places =>
-  ({ v: 1, pins: places.pins.map((p) => (p.path === path ? { path: p.path, title: p.title, at: p.at } : p)) });
+  withPins(places, places.pins.map((p) => {
+    if (p.path !== path) return p;
+    const { spot: _spot, ...rest } = p;
+    return rest;
+  }));
+
+// ---------------------------------------------------------------- more places in one PDF
+//
+// "Two pins on one page are two different places" (design hub sidebar.html#places), for a PDF, as the Editor does for a file
+// (apps/editor/src/place.ts) and Notes for a note: once its first spot is kept, a pinned PDF keeps up to MAX_MORE_PLACES more,
+// each its own way back ("Back to Spec, page 12"). They are kept with the pin in the Reader's own storage on this device,
+// written only by the view on the person's press ("Keep another place in this PDF"); no action reads or writes them, so the
+// Agent never sees or moves one. Forgetting one keeps it as `gone` for PLACE_UNDO_MS, so Undo can bring it back.
+
+/** How close two points on one page must be to be one place (a share of the page's height or width). */
+const SAME_PLACE = 0.05;
+
+/** Do two spots name the same place (the same page of the same view, at nearly the same point): a second press there keeps nothing new. */
+export const sameSpot = (a: PdfSpot, b: PdfSpot): boolean =>
+  a.page === b.page && a.view === b.view && Math.abs(a.y - b.y) < SAME_PLACE && Math.abs((a.x ?? 0) - (b.x ?? 0)) < SAME_PLACE;
+
+const updatePin = (places: Places, path: string, fn: (p: PinnedPdf) => PinnedPdf | null): Places | null => {
+  const i = places.pins.findIndex((p) => p.path === path);
+  const cur = i < 0 ? undefined : places.pins[i];
+  const pin = cur ? fn(cur) : null;
+  if (!pin) return null;
+  const pins = places.pins.slice();
+  pins[i] = pin;
+  return withPins(places, pins);
+};
+
+/**
+ * Keep another place `id` at `spot` in the pinned PDF `path`. Null when the PDF is not pinned, has no first spot, already
+ * keeps MAX_MORE_PLACES more, or already keeps a place there (the first spot included), or when `id` is taken.
+ */
+export function addMorePlace(places: Places, path: string, id: string, spot: PdfSpot): Places | null {
+  return updatePin(places, path, (p) => {
+    const more = p.more ?? [];
+    if (!placeIdOk(id) || !p.spot || more.length >= MAX_MORE_PLACES || more.some((m) => m.id === id) || p.gone?.place.id === id) return null;
+    if (sameSpot(p.spot, spot) || more.some((m) => sameSpot(m.spot, spot))) return null;
+    return { ...p, more: [...more, { id, spot }] };
+  });
+}
+
+/** Forget the more place `id` in `path`; it is kept as `gone` until PLACE_UNDO_MS after `now`. Null when there is no such place. */
+export function forgetMorePlace(places: Places, path: string, id: string, now = Date.now()): Places | null {
+  return updatePin(places, path, (p) => {
+    const m = p.more?.find((x) => x.id === id);
+    if (!m) return null;
+    const more = (p.more ?? []).filter((x) => x.id !== id);
+    const { more: _more, ...rest } = p;
+    return { ...rest, ...(more.length ? { more } : {}), gone: { place: m, at: now } };
+  });
+}
+
+/** Undo `forgetMorePlace`: only the place just forgotten, within PLACE_UNDO_MS, while there is room. Null otherwise. */
+export function restoreMorePlace(places: Places, path: string, id: string, now = Date.now()): Places | null {
+  return updatePin(places, path, (p) => {
+    const g = p.gone;
+    const more = p.more ?? [];
+    if (!g || g.place.id !== id || now - g.at < 0 || now - g.at > PLACE_UNDO_MS || more.length >= MAX_MORE_PLACES) return null;
+    const { gone: _gone, ...rest } = p;
+    return { ...rest, more: [...more, g.place] };
+  });
+}
+
+/** What the sidebar says of one more place: its name ("Spec, page 12") and whether the PDF changed since it was kept. */
+export interface MorePlaceState { id: string; name: string; moved: boolean }
+
+/** Where on its page a point is, in words, to tell two places on one page apart. */
+const whereOnPage = (y: number) => (y < 1 / 3 ? "near the top" : y < 2 / 3 ? "halfway down" : "near the bottom");
+
+/**
+ * Each more place's name and state, in order. `now` is the file as it is (its size and modified time), or null when it could
+ * not be read just now: then nothing is said to have changed. A place on a page that another place of the PDF also keeps (the
+ * first spot included) says where on the page it is; two that would still read the same get a number.
+ */
+export function morePlaceStates(pin: PinnedPdf, now: { size: number; mtime: number; pages?: number } | null): MorePlaceState[] {
+  const title = pin.title.trim() || basename(pin.path);
+  const more = pin.more ?? [];
+  const pages = [...(pin.spot ? [pin.spot.page] : []), ...more.map((m) => m.spot.page)];
+  const shared = (page: number) => pages.filter((x) => x === page).length > 1;
+  const used = new Map<string, number>();
+  return more.map((m) => {
+    const s = m.spot;
+    const base = `${title}, page ${s.page}${shared(s.page) && s.view === "page" ? `, ${whereOnPage(s.y)}` : ""}`;
+    const n = (used.get(base) ?? 0) + 1;
+    used.set(base, n);
+    return { id: m.id, name: n === 1 ? base : `${base} ${n}`, moved: !!now && docChanged(s.doc, now) };
+  });
+}
 
 /** Is the document now `now` another one than the spot's mark says (a different size, modified time or page count)? */
 export function docChanged(was: DocMark, now: { size: number; mtime: number; pages?: number }): boolean {
@@ -224,14 +384,22 @@ export function placeStateOf(spot: unknown, now: { size: number; mtime: number; 
 /**
  * A pinned PDF's menu, with the same ids as a pinned note, file, board or tab so Mini's Places section reads them alike:
  * `place` goes back to the kept spot (in a changed document, to its page), `spot` keeps where the person is in the open
- * PDF, `forgetSpot` drops a spot the document changed under, `unpin` ends the place. Each acts only on the person's press.
+ * PDF, `forgetSpot` drops a spot the document changed under, `unpin` ends the place. More places in one PDF: `addPlace` keeps
+ * another where the person is, once the first spot is kept; each one kept is `place:<id>` ("Back to Spec, page 12"), and in a
+ * PDF that changed since it was kept also `movedPlace:<id>` ("Forget the moved place …"): going back still finds its page, as
+ * the first spot's does. Each acts only on the person's press.
  */
-export function placeActions(place: PlaceState): { id: string; label: string }[] {
+export function placeActions(place: PlaceState, more: readonly MorePlaceState[] = []): { id: string; label: string }[] {
   return [
     ...(place ? [{ id: "place", label: "Back to where you were" }] : []),
     { id: "unpin", label: "Unpin" },
     { id: "spot", label: "Remember this spot" },
+    ...(place === "kept" && more.length < MAX_MORE_PLACES ? [{ id: "addPlace", label: "Keep another place in this PDF" }] : []),
     ...(place === "moved" ? [{ id: "forgetSpot", label: "Forget the moved spot" }] : []),
+    ...more.flatMap((p) => [
+      { id: `place:${p.id}`, label: `Back to ${p.name}` },
+      ...(p.moved ? [{ id: `movedPlace:${p.id}`, label: `Forget the moved place ${p.name}` }] : []),
+    ]),
   ];
 }
 
@@ -252,6 +420,7 @@ const folderOf = (path: string) => path.slice(0, Math.max(0, path.lastIndexOf("/
  */
 export function sidebarEntries(
   places: Places, statusOf: (p: PinnedPdf) => PinStatus = (p) => placeStateOf(p.spot, null), kinOf: (path: string) => readonly PdfKin[] | undefined = () => undefined,
+  moreOf: (p: PinnedPdf) => readonly MorePlaceState[] = (p) => morePlaceStates(p, null),
 ): PdfEntry[] {
   return [...places.pins].reverse().map((p) => {
     const status = statusOf(p);
@@ -260,7 +429,7 @@ export function sidebarEntries(
     const subtitle = status === "missing" ? `Not in the folder now · ${where}` : status === "moved" ? `Changed since your spot · ${where}` : where;
     return {
       id: p.path, kind: "item" as const, title: p.title.trim() || basename(p.path), subtitle, lastActiveAt: p.at,
-      actions: placeActions(status === "missing" ? null : status),
+      actions: status === "missing" ? placeActions(null) : placeActions(status, moreOf(p)),
       ...(from?.length ? { from: [...from] } : {}),
     };
   });

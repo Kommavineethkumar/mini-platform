@@ -13,15 +13,21 @@ const live = (s?: string) => s === "running" || s === "waiting";
 /**
  * Pinned chats first, then newest first (archived chats are left out), and one `run` entry under each chat whose run
  * is still going. `running` is the chat this view drives, or every chat it has a run in (several can go at once). A pinned
- * chat is a place (core/place.ts): its row offers the place actions, by `place`'s word on its kept spot. Pure, tested.
+ * chat is a place (core/place.ts): its row offers the place actions, by `place`'s word on its kept spot. A chat copied from
+ * another (Passing paper's Copy, `view.duplicate`, or Fork: core/branch.ts `forkConversation` keeps `forkOf`) names that chat's
+ * row as Kin `forked` (CONTRACT § 3.4), ids only, while that chat has a row here too: one archived, deleted or past the list's
+ * end could not be named, so the link goes. Pure, tested.
  */
 export function chatEntries(convs: readonly ConversationSummary[], openId?: string, running?: string | ReadonlySet<string>, place: (c: ConversationSummary) => PlaceState = () => null): SidebarEntry[] {
   const out: SidebarEntry[] = [];
   const isRunning = (id: string) => (typeof running === "string" ? running === id : !!running?.has(id));
   const order = [...convs].filter((c) => !c.archived).sort((a, b) => Number(!!b.pinned) - Number(!!a.pinned) || b.updatedAt - a.updatedAt);
-  for (const c of order.slice(0, MAX_CHATS)) {
+  const shown = order.slice(0, MAX_CHATS);
+  const rows = new Set(shown.map((c) => c.id));
+  for (const c of shown) {
     const going = live(c.lastStatus) || isRunning(c.id);
     const interrupted = c.lastStatus === "interrupted" && !going;
+    const original = c.forkOf?.conversationId;
     out.push({
       id: c.id,
       kind: "chat",
@@ -32,6 +38,7 @@ export function chatEntries(convs: readonly ConversationSummary[], openId?: stri
         ...(c.pinned ? placeActions(place(c)) : [{ id: "pin", label: "Pin to top" }]),
         { id: "archive", label: "Archive" },
       ],
+      ...(original && original !== c.id && rows.has(original) ? { from: [{ rel: "forked" as const, id: original }] } : {}),
     });
     if ((going || interrupted) && c.lastRunId) {
       out.push({

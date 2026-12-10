@@ -25,6 +25,13 @@ describe("kinStack", () => {
     expect(kinStack(rows, [], K("c"))).toEqual(["a", "b", "c", "e", "d"].map((x) => K(x)));
   });
 
+  it("gathers a tab copy (`forked`) with the tab it copied, like an opened one", () => {
+    const rows = [tab("a"), tab("b", { from: [{ rel: "forked", id: "a" }], openedAt: 2000 }), tab("c", opened("b", 3000))];
+    const p = must(planOf(rows, "b"), "plan");
+    expect(p.anchor.id).toBe("a");
+    expect(p.tabs.map((t) => t.id)).toEqual(["a", "b", "c"]);
+  });
+
   it("reaches at most 3 steps back", () => {
     const rows = [tab("a"), tab("b", opened("a")), tab("c", opened("b")), tab("d", opened("c")), tab("e", opened("d"))];
     expect(must(planOf(rows, "e"), "plan").tabs.map((t) => t.id)).toEqual(["b", "c", "d", "e"]);

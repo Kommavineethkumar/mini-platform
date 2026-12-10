@@ -13,6 +13,9 @@
 // The Browser closes a tab only if it opened it here by `view.duplicate` and only while it is still on the page it was opened on
 // (the person has not gone anywhere else in it). It closes like the close button, so the tab can be reopened from recently closed.
 // Nothing here sends anything, and a duplicate never closes anything.
+//
+// Kin: the copy keeps the tab it was opened from (`Tab.forkedFrom`, the id of the tab in front, which the Browser reads itself and
+// never takes from the request) and its row publishes a `forked` link to that tab while it is open: "Copied from <its title>".
 import { looksSignedIn, normalisePageUrl, onNeverList } from "./lookAgain";
 import { isWebUrl } from "./url";
 import type { DiscardAnswer, DuplicateAnswer, DuplicateRequest } from "@mini/sdk";

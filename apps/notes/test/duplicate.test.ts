@@ -9,7 +9,7 @@ function setup(over: Partial<DuplicateDeps> = {}) {
   const deps: DuplicateDeps = {
     refusal: () => null,
     open: async () => ({ id: "n_1", text: notes.get("n_1") as string }),
-    create: vi.fn(async (text: string) => { const id = `n_copy${++seq}`; notes.set(id, text); return { id }; }),
+    create: vi.fn(async (text: string, _forkOf: string) => { const id = `n_copy${++seq}`; notes.set(id, text); return { id }; }),
     read: async (id) => notes.get(id) ?? null,
     trash: vi.fn(async (id: string) => { notes.delete(id); }),
     ...over,
@@ -37,12 +37,20 @@ describe("a duplicate for Passing paper", () => {
     expect(deps.trash).not.toHaveBeenCalled();
   });
 
+  it("names the note open here as the one the copy is forked from, never a note the request names", async () => {
+    const { dup, deps } = setup();
+    await dup.duplicate({ params: { noteId: "n_other" } });
+    expect(deps.create).toHaveBeenCalledWith("# Copy of Queue notes\nring buffers", "n_1");
+  });
+
   it("makes nothing with no note open or when Notes refuses (a team note, view only)", async () => {
     const none = setup({ open: async () => null });
     expect(await none.dup.duplicate({ params: null })).toBeNull();
     const team = setup({ refusal: () => "Copies are made only for notes on this device." });
     expect(await team.dup.duplicate({ params: { noteId: "n_1" } })).toBeNull();
+    // A Copy refused makes no note, so nothing is forked from anything.
     expect(team.deps.create).not.toHaveBeenCalled();
+    expect(none.deps.create).not.toHaveBeenCalled();
   });
 
   it("deletes the copy to Trash on discard only while it is unchanged", async () => {

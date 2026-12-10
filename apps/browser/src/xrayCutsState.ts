@@ -13,3 +13,7 @@ export const cutUnsupported = signal<ReadonlySet<string>>(new Set());
 export const paused = signal<readonly string[]>([]);
 /** Pauses made in private tabs: never saved. */
 export const privatePaused = signal<readonly string[]>([]);
+/** Sites cut on every site (saved), each moved here from one site's cuts on a press. */
+export const everywhere = signal<readonly string[]>([]);
+/** Sites cut on every site from a private tab: they hold in private tabs only, until the Browser closes. */
+export const privateEverywhere = signal<readonly string[]>([]);

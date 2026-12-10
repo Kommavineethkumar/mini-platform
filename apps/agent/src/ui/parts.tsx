@@ -92,7 +92,7 @@ export function ResultView({ value }: { value: unknown }) {
   if (img) return <img src={img} alt="Result" style={{ maxWidth: 240, maxHeight: 140, borderRadius: "var(--r-md)", boxShadow: "var(--canvas-shadow)" }} />;
   if (typeof value === "string") {
     const cut = value.length > RESULT_TEXT_CHARS;
-    return <div class="result"><pre>{cut ? value.slice(0, RESULT_TEXT_CHARS) + "…" : value}</pre>{cut && truncNote(RESULT_TEXT_CHARS, value.length)}</div>;
+    return <div class="result"><pre>{cut ? `${value.slice(0, RESULT_TEXT_CHARS)}…` : value}</pre>{cut && truncNote(RESULT_TEXT_CHARS, value.length)}</div>;
   }
   const o = value as Record<string, unknown>;
   const url = typeof o.url === "string" && /^https?:/.test(o.url) ? o.url : undefined;
@@ -414,9 +414,11 @@ function CustomsStopRow({ step, c }: { step: Step; c?: Controller }) {
   const background = hallway && !!runId && c?.state.runs[runId]?.origin === "worker";
   // Round thirty-five: notes in Notes a run wrote in another Room are never brought across (they are Notes', not the
   // Agent's); the one way is to ask in that Room.
-  const notes = stop.kind === "notes";
+  // Round thirty-eight: workspace files a run wrote in another Room are the workspace's, so they are not brought across either.
+  const files = stop.kind === "files";
+  const notes = stop.kind === "notes" || files;
   return (
-    <div class="step-customs" role="group" aria-label={results ? "Customs: tool results kept in another room" : notes ? "Customs: notes in Notes kept in another room" : "Customs: kept in another room"}
+    <div class="step-customs" role="group" aria-label={results ? "Customs: tool results kept in another room" : files ? "Customs: workspace files kept in another room" : notes ? "Customs: notes in Notes kept in another room" : "Customs: kept in another room"}
       style={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: "var(--sp-15)", margin: "var(--sp-05) 0 var(--sp-15) 26px" /* style-ok: lines up with the step row's indent above */, fontSize: "var(--fs-meta)" }}>
       <Pill kind="warn" icon="lock">Customs</Pill>
       <span class="muted">{customsChipText(stop)}</span>

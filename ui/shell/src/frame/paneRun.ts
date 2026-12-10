@@ -59,8 +59,8 @@ export type RunPlan =
 
 /**
  * Validate `values` against `fields` and decide. A pasted line always waits for the second press, even for an action
- * that never asks. With `confirmRisky` (the palette: the bar's lab is on; the fan: always), an action that sends data
- * out or deletes waits for it too.
+ * that never asks. With `confirmRisky` (the palette and the fan: always, SRC-06), an action that sends data out or deletes
+ * waits for it too.
  */
 export function planRun(a: Pick<ActionInfo, "sideEffect">, fields: Field[], values: FormValues, opts: { pasted?: boolean; confirmRisky: boolean }): RunPlan {
   const { input, errors } = coerceInput(fields, values);

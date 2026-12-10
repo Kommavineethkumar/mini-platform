@@ -19,6 +19,7 @@ import { effect, signal } from "@preact/signals";
 import { clearMarksScript, markablePassages, marksScript, readMarksResult, stepIndex, unseenMarkIndex, type MarkPassage } from "./core/lookAgainMarks";
 import { mayKeep, normalisePageUrl } from "./core/lookAgain";
 import { changeIds } from "./core/lookAgainSeen";
+import { stopIndex, stopsOf, unseenStopIndex } from "./core/lookAgainGaps";
 import {
   changeNotes, dropMarks, evaluatorFor, lookAgainListeners, lookAgainOn, lookingAgain, markChangesSeen, neverHosts, pageMarks, type ChangeNote, type PageMarks,
 } from "./lookAgain";
@@ -47,6 +48,9 @@ async function run(next: Omit<PageMarks, "seq" | "busy">, send: MarkPassage[], i
   const s = ++seq;
   const prev = pageMarks.peek();
   const quiet = next.quiet === true;
+  // A step to a removed paragraph: every mark drawn alike, the page scrolled to where it stood (core/lookAgainGaps.ts).
+  const gap = next.gap !== undefined ? next.gaps?.[next.gap] : undefined;
+  const gaps = next.gaps?.length ? { gaps: next.gaps } : {};
   // Another tab's marks go from its page first: one set at a time (the person left that page, so they may be kept for it).
   if (prev && prev.tabId !== next.tabId) dropMarks(prev.tabId, true, true);
   pageMarks.value = { ...next, busy: true, seq: s };
@@ -58,18 +62,22 @@ async function run(next: Omit<PageMarks, "seq" | "busy">, send: MarkPassage[], i
   };
   if (!ev) return fail("unsupported");
   let raw: unknown;
-  try { raw = await ev(marksScript(send.map((p) => p.text), index, quiet)); } catch { raw = null; }
+  try { raw = await ev(marksScript(send.map((p) => p.text), index, quiet || !!gap, gap ? gap.near ?? null : null)); } catch { raw = null; }
   if (!stillCurrent(s, next.tabId, next.url)) return false;
   const r = readMarksResult(raw, send.length);
   if (!r) return fail("unsupported");
   const found = send.filter((_, i) => r.found[i]);
   if (!found.length) return fail("not-found");
-  pageMarks.value = { tabId: next.tabId, url: next.url, total: next.total, passages: found, index: r.index, busy: false, seq: s, ...(quiet ? { quiet: true } : {}) };
+  const index2 = gap ? Math.min(Math.max(0, next.index), found.length - 1) : r.index;
+  pageMarks.value = {
+    tabId: next.tabId, url: next.url, total: next.total, passages: found, index: index2, busy: false, seq: s, ...(quiet ? { quiet: true } : {}),
+    ...gaps, ...(gap ? { gap: next.gap } : {}),
+  };
   if (quiet) return true;
-  // The mark that is current now, scrolled into view, has been seen.
+  // The stop that is current now has been seen: the mark scrolled into view, or the removed paragraph Mini now shows in its controls.
   const note = changeNotes.peek()[next.tabId];
-  const cur = found[r.index];
-  if (note && note.url === next.url && cur) { const id = changeIds(note.entries)[cur.entry]; if (id) markChangesSeen(next.tabId, [id]); }
+  const entry = gap ? gap.entry : found[r.index]?.entry;
+  if (note && note.url === next.url && entry !== undefined) { const id = changeIds(note.entries)[entry]; if (id) markChangesSeen(next.tabId, [id]); }
   return true;
 }
 
@@ -84,7 +92,7 @@ export async function showMarks(tabId: string): Promise<boolean> {
   if (!tab || !url || !note || note.url !== url || !lookAgainOn.peek()) return false;
   const passages = markablePassages(note.entries);
   if (!passages.length) return false;
-  return run({ tabId, url, passages, index: 0, total: passages.length }, passages, 0);
+  return run({ tabId, url, passages, index: 0, total: passages.length, ...(note.gaps?.length ? { gaps: note.gaps } : {}) }, passages, 0);
 }
 
 /** Make the mark `to` (an index among the marked passages) current and scroll it into view. */
@@ -92,20 +100,38 @@ export async function goToMark(tabId: string, to: number): Promise<boolean> {
   const m = pageMarks.peek();
   if (!m || m.tabId !== tabId || !m.passages.length) return false;
   const index = stepIndex(to, 0, m.passages.length);
-  return run({ tabId, url: m.url, passages: m.passages, index, total: m.total }, m.passages, index);
+  return run({ tabId, url: m.url, passages: m.passages, index, total: m.total, ...(m.gaps ? { gaps: m.gaps } : {}) }, m.passages, index);
 }
 
-/** The next (1) or previous (-1) mark, wrapping round. From kept marks (none current): the first or last change not seen yet. */
+/** Make the removed paragraph `gaps[to]` the current stop: the page scrolls to where it stood, and Mini says what it was. */
+export async function goToGap(tabId: string, to: number): Promise<boolean> {
+  const m = pageMarks.peek();
+  if (!m || m.tabId !== tabId || !m.passages.length || !m.gaps?.[to]) return false;
+  return run({ tabId, url: m.url, passages: m.passages, index: m.index, total: m.total, gaps: m.gaps, gap: to }, m.passages, 0);
+}
+
+/**
+ * The next (1) or previous (-1) stop, wrapping round: a mark, or a removed paragraph that replaced nothing (core/lookAgainGaps.ts).
+ * From kept marks (none current): the first or last change not seen yet.
+ */
 export function stepMarks(tabId: string, d: 1 | -1): Promise<boolean> {
   const m = pageMarks.peek();
   if (!m || m.tabId !== tabId || !m.passages.length) return Promise.resolve(false);
+  const stops = stopsOf(m.passages, m.gaps);
+  let to: number;
   if (m.quiet) {
     const note = changeNotes.peek()[tabId];
     const ids = note && note.url === m.url ? changeIds(note.entries) : [];
     const seen = new Set(note?.seenIds ?? []);
-    return goToMark(tabId, unseenMarkIndex(m.passages, (entry) => { const id = ids[entry]; return !!id && !seen.has(id); }, d));
+    const unseen = (entry: number) => { const id = ids[entry]; return !!id && !seen.has(id); };
+    if (!m.gaps?.length) return goToMark(tabId, unseenMarkIndex(m.passages, unseen, d));
+    to = unseenStopIndex(stops, unseen, d);
+  } else {
+    to = stepIndex(stopIndex(stops, m), d, stops.length);
   }
-  return goToMark(tabId, stepIndex(m.index, d, m.passages.length));
+  const stop = stops[to];
+  if (!stop) return Promise.resolve(false);
+  return stop.kind === "gap" ? goToGap(tabId, stop.gap) : goToMark(tabId, stop.mark);
 }
 
 /** Take the marks off the page and forget them (Escape, "Clear marks"). */
@@ -196,7 +222,7 @@ export function startKeptMarks(): () => void {
       if (look && look.tabId === t.id && look.state === "reading") return;
       const passages = markablePassages(n.entries);
       if (!passages.length) { forgetKept(url, n.profile); return; }
-      void run({ tabId: t.id, url, passages, index: 0, total: passages.length, quiet: true }, passages, 0);
+      void run({ tabId: t.id, url, passages, index: 0, total: passages.length, quiet: true, ...(n.gaps?.length ? { gaps: n.gaps } : {}) }, passages, 0);
     }, 0);
   });
   return () => { clearTimeout(pending); stop(); };

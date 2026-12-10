@@ -3,7 +3,7 @@
 // toast, and the section titles of the flow (In progress, Queued for a slot, Last 7 days).
 import { Bars, Button, Card, Empty, Icon, LinkButton, Pill, Skeleton, ago } from "@mini/kit";
 import type { ComponentChildren } from "preact";
-import { useEffect } from "preact/hooks";
+import { useEffect, useRef, useState } from "preact/hooks";
 import type { RunSummary } from "../core/types";
 import type { Controller, UiState } from "./controller";
 import { inShell, openRunInPane } from "./common";
@@ -83,6 +83,20 @@ function RemovedRow({ c, id, title }: { c: Controller; id: string; title: string
 
 function RunRow({ c, r, onOpenChat }: { c: Controller; r: RunSummary; onOpenChat: () => void }) {
   const going = live(r);
+  const pending = useRef(false);
+  const [recovery, setRecovery] = useState<"resume" | "discard">();
+  const recover = async (action: "resume" | "discard") => {
+    if (pending.current) return;
+    pending.current = true;
+    setRecovery(action);
+    try {
+      if (action === "resume") await c.resumeInterrupted(r.id);
+      else await c.discardInterrupted(r.id);
+    } finally {
+      pending.current = false;
+      setRecovery(undefined);
+    }
+  };
   const pausing = going && !r.paused && c.state.tasks.pausing.includes(r.id);
   const bot = c.state.convs?.find((x) => x.id === r.conversationId && x.bot);
   const open = async () => {
@@ -109,7 +123,10 @@ function RunRow({ c, r, onOpenChat }: { c: Controller; r: RunSummary; onOpenChat
       </div>
       {r.paused ? <Pill kind="neutral" icon="pause">{r.takenOver ? "Taken over" : "Paused"}</Pill> : pausing ? <Pill kind="neutral" icon="clock">{r.takenOver ? "Taking over…" : "Pausing…"}</Pill> : <StatusPill status={r.status} />}
       <div class="acts" style={{ flexWrap: "wrap" }}>
-        {r.status === "interrupted" && <><Button size="sm" icon="play" kind="primary" onClick={() => void c.resumeInterrupted(r.id)}>Resume</Button><Button size="sm" kind="ghost" onClick={() => void c.discardInterrupted(r.id)}>Discard</Button></>}
+        {r.status === "interrupted" && <>
+          <Button size="sm" icon="play" kind="primary" disabled={!!recovery} onClick={() => void recover("resume")}>{recovery === "resume" ? "Resuming…" : "Resume"}</Button>
+          <Button size="sm" kind="ghost" disabled={!!recovery} onClick={() => void recover("discard")}>{recovery === "discard" ? "Discarding…" : "Discard"}</Button>
+        </>}
         {going && !r.paused && !pausing && <Button size="sm" icon="pause" onClick={() => void c.requestPause(r.id)}>Pause</Button>}
         {going && (r.paused || pausing) && !r.takenOver && <Button size="sm" icon="play" kind="primary" onClick={() => void c.requestResume(r.id)}>{pausing ? "Cancel pause" : "Resume"}</Button>}
         {going && r.takenOver && <Button size="sm" icon="play" kind="primary" onClick={() => void c.handBack(r.id)} title="Give the run back: it carries on from where it paused">Hand back</Button>}
@@ -128,7 +145,8 @@ export function Tasks({ c, onOpenChat }: { c: Controller; onOpenChat: () => void
   useEffect(() => c.watchTasks(), [c]);
   const t = s.tasks;
   const going = t.runs.filter(live);
-  const recent = t.runs.filter((r) => !live(r)).slice(0, 20);
+  const interrupted = t.runs.filter((r) => r.status === "interrupted");
+  const recent = t.runs.filter((r) => !live(r) && r.status !== "interrupted").slice(0, 20);
   const { limit, running, queued } = s.slots;
   // This view's own waiting runs are counted by its slots; the published list adds those of other Agent panes.
   const waiting = queued + t.queued.filter((q) => !c.ownsWaiting(q)).length;
@@ -149,8 +167,14 @@ export function Tasks({ c, onOpenChat }: { c: Controller; onOpenChat: () => void
           <span style={{ flex: 1 }} />
           <Button size="sm" icon="plus" onClick={() => { c.newChat(); onOpenChat(); }}>New chat</Button>
         </div>
+        {t.readError && (
+          <div class="trow">
+            <span role="status">Couldn’t load tasks.{t.loaded ? " Showing the last loaded list." : ""}</span>
+            <Button size="sm" onClick={() => void c.refreshTasks()}>Retry</Button>
+          </div>
+        )}
         {!t.loaded ? (
-          <><Skeleton width="70%" /><Skeleton width="50%" /></>
+          !t.readError && <><Skeleton width="70%" /><Skeleton width="50%" /></>
         ) : (
           <>
             <Group title="In progress" label="tasks-in-progress" sub={`up to ${limit} at once`}>
@@ -161,6 +185,11 @@ export function Tasks({ c, onOpenChat }: { c: Controller; onOpenChat: () => void
               <Group title="Queued for a slot" label="tasks-queued" sub={`${running} of ${limit} slots in use`}>
                 {shownQueued.map((q) => <QueuedRow key={q.id} c={c} q={q} />)}
                 {removed.map((r) => <RemovedRow key={`removed-${r.id}`} c={c} id={r.id} title={r.title} />)}
+              </Group>
+            )}
+            {interrupted.length > 0 && (
+              <Group title="Needs attention" label="tasks-needs-attention" sub="Interrupted runs you can resume or discard">
+                {interrupted.map((r) => <RunRow key={r.id} c={c} r={r} onOpenChat={onOpenChat} />)}
               </Group>
             )}
             <Usage s={s} />
