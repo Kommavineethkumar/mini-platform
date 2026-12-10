@@ -1479,8 +1479,16 @@ describe("Canvas chat", () => {
     await click(button("Check send"));
     await waitFor(() => expect(host.textContent).toContain("Portal has not confirmed this send"));
     await act(async () => { chat.store(conversation, "usr_me", saved.text, attemptId); });
+    const clear = vi.spyOn(device, "compareExchange").mockResolvedValueOnce(false);
+    await click(button("Check send"));
+    await waitFor(() => expect(host.textContent).toContain("Portal confirmed this send, but Mini couldn’t clear it"));
+    expect(held()?.value).toBe("Private until confirmed");
+    expect(device.store.has(`${key}:sending`)).toBe(true);
+    expect(chat.posts).toEqual([]);
+    expect(composer()?.value).toBe("Keep a newer draft");
     await click(button("Check send"));
     await waitFor(() => expect(held()).toBeNull());
+    clear.mockRestore();
     expect(composer()?.value).toBe("Keep a newer draft");
     expect(device.store.get(key)).toMatchObject({ text: "Keep a newer draft" });
     expect(device.store.get(`${key}:sending`)).toBeUndefined();

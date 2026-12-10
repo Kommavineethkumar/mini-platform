@@ -220,9 +220,16 @@ export function ChatPanel({ chat, peers, onClose, draftStorage }: {
         }
       }
     }
-    if (await kv.compareExchange?.(holdKey, stored, undefined, workspace) && live.current) {
-      setHeld(current => current?.attemptId === attempt.attemptId ? undefined : current);
+    if (!await kv.compareExchange?.(holdKey, stored, undefined, workspace)) {
+      const remaining = await kv.get<HeldSend>(holdKey, workspace);
+      if (remaining?.attemptId === attempt.attemptId) {
+        throw new Error(result === "confirmed"
+          ? "Portal confirmed this send, but Mini couldn’t clear it from this device. Check again without sending."
+          : "Mini couldn’t clear this saved send from this device. Reopen chat to check it.");
+      }
+      if (remaining) throw new Error("This device has a newer send to check. Reopen chat to see it.");
     }
+    if (live.current) setHeld(current => current?.attemptId === attempt.attemptId ? undefined : current);
   };
   const checkSend = () => write(async () => {
     if (!held) return;
