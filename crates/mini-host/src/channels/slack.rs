@@ -16,8 +16,8 @@
 //! get to is sent again, and its `message_id` is the same each time, so the engine drops the repeat.
 //! Every other envelope is acknowledged at once.
 use super::adapter::{
-    credential, Attachment, AttachmentKind, Batch, BoxFut, ChannelAdapter, ChannelError, CredentialField, Identity, Inbound, Sender,
-    MAX_RETRY_AFTER,
+    credential, Attachment, AttachmentKind, Batch, BoxFut, ChannelAdapter, ChannelError, CredentialField, FileOut, Identity, Inbound,
+    Sender, MAX_RETRY_AFTER,
 };
 use futures_util::{SinkExt, StreamExt};
 use serde_json::{json, Value};
@@ -39,6 +39,10 @@ const OPEN: &str = "apps.connections.open";
 const POST_MESSAGE: &str = "chat.postMessage";
 const ADD_REACTION: &str = "reactions.add";
 const FILES_INFO: &str = "files.info";
+const UPDATE: &str = "chat.update";
+const DELETE: &str = "chat.delete";
+const UPLOAD_URL: &str = "files.getUploadURLExternal";
+const COMPLETE_UPLOAD: &str = "files.completeUploadExternal";
 /// Slack's name for [`super::adapter::RECEIVED_EMOJI`]: it takes names, not the character.
 const RECEIVED_REACTION: &str = "eyes";
 
@@ -60,8 +64,13 @@ const MAX_FRAME_BYTES: usize = 1 << 20;
 const MAX_ERROR_CODE_CHARS: usize = 64;
 /// The longest file id taken from an event. Slack's are about a dozen characters.
 const MAX_FILE_ID_CHARS: usize = 64;
+/// The longest file name sent with an upload; a longer one keeps its start and its ending.
+const MAX_FILE_NAME_CHARS: usize = 200;
+/// The longest text sent along with a file.
+const MAX_CAPTION_CHARS: usize = 1000;
 
-/// The one host Slack serves a workspace's files from. The bot token is sent to no other.
+/// The one host Slack serves a workspace's files from, and takes uploads at. The bot token is sent to no
+/// other, and a file's bytes are sent to no other.
 const FILE_HOST: &str = "files.slack.com";
 
 const SOCKET_CLOSED: &str = "the Slack Socket Mode connection closed";
@@ -83,7 +92,7 @@ const FIELDS: &[CredentialField] = &[
 const SETUP_HELP: &str = "\
 Create an app at api.slack.com/apps (From scratch).
 Socket Mode: turn it on, and create the app-level token it offers with the connections:write scope.
-OAuth & Permissions: add the bot scopes im:history, chat:write, reactions:write and files:read.
+OAuth & Permissions: add the bot scopes im:history, chat:write, reactions:write, files:read and files:write.
 Event Subscriptions: turn on, and under bot events subscribe to message.im.
 App Home: turn on the Messages tab and allow people to send messages from it.
 Install the app to your workspace, then copy the Bot User OAuth Token.
@@ -306,6 +315,26 @@ impl Slack {
             bytes.extend_from_slice(&chunk);
         }
         Ok(bytes)
+    }
+
+    /// Post `bytes` to `url`, an upload address [`file_url`] has passed.
+    ///
+    /// The address is what lets the bytes in, so the bot token is not sent with them, a redirect is not
+    /// followed, and no error here repeats the address or anything the server answered.
+    async fn upload(&self, url: reqwest::Url, bytes: &[u8]) -> Result<(), ChannelError> {
+        use reqwest::header::{CONTENT_TYPE, RETRY_AFTER};
+        let http = self.http.as_ref().ok_or_else(|| ChannelError::Transient("HTTP client unavailable".into()))?;
+        let request = http.post(url).header(CONTENT_TYPE, "application/octet-stream").body(bytes.to_vec()).timeout(DOWNLOAD_TIMEOUT);
+        let response = request.send().await.map_err(|_| ChannelError::Transient("Slack file upload request failed".into()))?;
+        match response.status().as_u16() {
+            // Slack says 200 and nothing else is an upload that worked.
+            200 => Ok(()),
+            429 => {
+                let seconds = response.headers().get(RETRY_AFTER).and_then(|value| value.to_str().ok()?.trim().parse().ok());
+                Err(ChannelError::RateLimited { retry_after: seconds.map_or(DEFAULT_RETRY, Duration::from_secs).min(MAX_RETRY_AFTER) })
+            }
+            code => Err(ChannelError::Transient(format!("Slack file upload failed (HTTP {code})"))),
+        }
     }
 
     async fn who(&self, bot_token: &str) -> Result<(Identity, Me), ChannelError> {
@@ -555,6 +584,67 @@ fn file_url(url: &str, also: Option<&str>) -> Option<reqwest::Url> {
     (slacks || also.is_some_and(|origin| url.origin().ascii_serialization() == origin)).then_some(url)
 }
 
+/// A message as `chat.postMessage` takes it: escaped plain text that mentions, links and unfurls nothing.
+fn message(chat_id: &str, text: &str) -> Value {
+    json!({
+        "channel": chat_id,
+        "text": escape(text),
+        "mrkdwn": false,
+        "parse": "none",
+        "link_names": false,
+        "unfurl_links": false,
+        "unfurl_media": false,
+    })
+}
+
+/// An id `send_returning_id` returned: a `ts`.
+fn sent_ts(message_id: &str) -> Result<&str, ChannelError> {
+    Some(message_id).filter(|ts| sent_at_ms(ts).is_some()).ok_or_else(|| ChannelError::Transient("not a Slack message id".into()))
+}
+
+/// `error`, or what to do about it when it is `method` refused for want of the scope that sends files (an
+/// app installed before Mini asked for it).
+fn needs_files_write(method: &str, error: ChannelError) -> ChannelError {
+    if error == refused(method, "missing_scope") {
+        return ChannelError::Transient(
+            "Slack needs the files:write scope to send files: add it under OAuth & Permissions and reinstall the app".into(),
+        );
+    }
+    error
+}
+
+/// A file name as Slack is given it: every control character, quote, backslash, path separator and
+/// character that reorders or breaks the line becomes `_`, so the name cannot name a folder or show an
+/// ending it does not have. At most [`MAX_FILE_NAME_CHARS`], and `file` when nothing is left.
+fn file_name(name: &str) -> String {
+    let unsafe_in_a_name = |c: char| {
+        c.is_control() || matches!(c, '"' | '\\' | '/' | '\u{200e}' | '\u{200f}' | '\u{2028}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
+    };
+    let plain: Vec<char> = name.chars().map(|c| if unsafe_in_a_name(c) { '_' } else { c }).collect();
+    if plain.iter().all(|c| matches!(c, '.' | '_' | ' ')) {
+        return "file".to_owned();
+    }
+    if plain.len() <= MAX_FILE_NAME_CHARS {
+        return plain.into_iter().collect();
+    }
+    // The ending says what kind of file it is.
+    const ENDING: usize = 20;
+    plain[..MAX_FILE_NAME_CHARS - ENDING].iter().chain(&plain[plain.len() - ENDING..]).collect()
+}
+
+/// `value` as one value of an `application/x-www-form-urlencoded` body: everything but letters, digits
+/// and `-._~` is percent-encoded, so it cannot end its field and start another.
+fn form_value(value: &str) -> String {
+    value.bytes().fold(String::with_capacity(value.len()), |mut encoded, byte| {
+        if byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'.' | b'_' | b'~') {
+            encoded.push(char::from(byte));
+        } else {
+            encoded.push_str(&format!("%{byte:02X}"));
+        }
+        encoded
+    })
+}
+
 fn is_file_id(id: &str) -> bool {
     id.len() <= MAX_FILE_ID_CHARS && id.bytes().all(|byte| byte.is_ascii_uppercase() || byte.is_ascii_digit())
 }
@@ -691,16 +781,65 @@ impl ChannelAdapter for Slack {
     fn send<'a>(&'a self, token: &'a str, chat_id: &'a str, text: &'a str) -> BoxFut<'a, ()> {
         Box::pin(async move {
             let keys = Keys::read(token)?;
-            let body = json!({
-                "channel": chat_id,
-                "text": escape(text),
-                "mrkdwn": false,
-                "parse": "none",
-                "link_names": false,
-                "unfurl_links": false,
-                "unfurl_media": false,
-            });
-            self.call(POST_MESSAGE, &keys.bot, Some(body)).await.map(drop)
+            self.call(POST_MESSAGE, &keys.bot, Some(message(chat_id, text))).await.map(drop)
+        })
+    }
+
+    fn edits(&self) -> bool {
+        true
+    }
+
+    /// The id is the message's `ts`, which with the channel is what Slack knows a message by.
+    fn send_returning_id<'a>(&'a self, token: &'a str, chat_id: &'a str, text: &'a str) -> BoxFut<'a, Option<String>> {
+        Box::pin(async move {
+            let keys = Keys::read(token)?;
+            let sent = self.call(POST_MESSAGE, &keys.bot, Some(message(chat_id, text))).await?;
+            Ok(sent["ts"].as_str().filter(|ts| sent_at_ms(ts).is_some()).map(str::to_owned))
+        })
+    }
+
+    /// Escaped as `send` escapes, with `parse: none`: an edit cannot mention or link either. `chat.update`
+    /// has no `mrkdwn` switch, so `*` and `_` in an edited line may show as formatting.
+    fn edit<'a>(&'a self, token: &'a str, chat_id: &'a str, message_id: &'a str, text: &'a str) -> BoxFut<'a, ()> {
+        Box::pin(async move {
+            let keys = Keys::read(token)?;
+            let body = json!({ "channel": chat_id, "ts": sent_ts(message_id)?, "text": escape(text), "parse": "none", "link_names": false });
+            self.call(UPDATE, &keys.bot, Some(body)).await.map(drop)
+        })
+    }
+
+    fn delete<'a>(&'a self, token: &'a str, chat_id: &'a str, message_id: &'a str) -> BoxFut<'a, ()> {
+        Box::pin(async move {
+            let keys = Keys::read(token)?;
+            self.call(DELETE, &keys.bot, Some(json!({ "channel": chat_id, "ts": sent_ts(message_id)? }))).await.map(drop)
+        })
+    }
+
+    fn sends_files(&self) -> bool {
+        true
+    }
+
+    /// Slack's three steps, which need the bot scope `files:write`: ask where to upload, post the bytes
+    /// there, then say the upload is complete and which chat it is for. The bytes go only to an address on
+    /// [`FILE_HOST`] over `https`. Slack works out the file's type from its name and its bytes.
+    fn send_file<'a>(&'a self, token: &'a str, chat_id: &'a str, file: FileOut<'a>) -> BoxFut<'a, ()> {
+        Box::pin(async move {
+            let keys = Keys::read(token)?;
+            let name = file_name(file.name);
+            // This method reads a form and nothing else.
+            let form = format!("filename={}&length={}", form_value(&name), file.bytes.len());
+            let place = self.call_form(UPLOAD_URL, &keys.bot, form).await.map_err(|error| needs_files_write(UPLOAD_URL, error))?;
+            let id = place["file_id"].as_str().filter(|id| !id.is_empty() && is_file_id(id)).ok_or_else(|| unexpected(UPLOAD_URL))?;
+            let url = place["upload_url"]
+                .as_str()
+                .and_then(|url| file_url(url, self.files_at.as_deref()))
+                .ok_or_else(|| ChannelError::Transient("Slack gave an upload address that is not on its file host".into()))?;
+            self.upload(url, file.bytes).await?;
+            let mut body = json!({ "files": [{ "id": id, "title": name }], "channel_id": chat_id });
+            if let Some(caption) = file.caption.filter(|caption| !caption.is_empty()) {
+                body["initial_comment"] = json!(escape(&caption.chars().take(MAX_CAPTION_CHARS).collect::<String>()));
+            }
+            self.call(COMPLETE_UPLOAD, &keys.bot, Some(body)).await.map(drop).map_err(|error| needs_files_write(COMPLETE_UPLOAD, error))
         })
     }
 
@@ -801,6 +940,15 @@ mod tests {
 
     fn token() -> String {
         json!({ "appToken": APP, "botToken": BOT }).to_string()
+    }
+
+    /// An upload made: its path and query, its `Authorization` header, its `Content-Type` and its body.
+    #[derive(Clone, Debug, PartialEq)]
+    struct Upload {
+        path: String,
+        auth: String,
+        kind: String,
+        body: Vec<u8>,
     }
 
     #[derive(Clone)]
@@ -904,6 +1052,9 @@ mod tests {
         /// What a download answers, and the `(path, Authorization header)` of every download asked for.
         download: Arc<Mutex<Download>>,
         downloads: Arc<Mutex<Vec<(String, String)>>>,
+        /// What an upload answers (200 when nothing is set), and every upload made.
+        upload: Arc<Mutex<Option<Canned>>>,
+        uploads: Arc<Mutex<Vec<Upload>>>,
         opened: mpsc::UnboundedSender<Peer>,
         peers: Arc<tokio::sync::Mutex<mpsc::UnboundedReceiver<Peer>>>,
         addr: Arc<OnceLock<SocketAddr>>,
@@ -918,6 +1069,8 @@ mod tests {
                 calls: Arc::default(),
                 download: Arc::default(),
                 downloads: Arc::default(),
+                upload: Arc::default(),
+                uploads: Arc::default(),
                 opened,
                 peers: Arc::new(tokio::sync::Mutex::new(peers)),
                 addr: Arc::default(),
@@ -1028,8 +1181,21 @@ mod tests {
                 };
                 response.body(body).unwrap()
             }
+            async fn upload(State(fake): State<Fake>, uri: axum::http::Uri, headers: HeaderMap, body: Bytes) -> Response {
+                let header = |name: &str| headers.get(name).and_then(|v| v.to_str().ok()).unwrap_or_default().to_owned();
+                fake.uploads.lock().unwrap().push(Upload { path: uri.to_string(), auth: header("authorization"), kind: header("content-type"), body: body.to_vec() });
+                let canned = fake.upload.lock().unwrap().clone();
+                let Some(canned) = canned else { return (StatusCode::OK, "OK - 5").into_response() };
+                // A failure that repeats the address it was asked for.
+                let mut response = (StatusCode::from_u16(canned.status).unwrap(), format!("cannot take {uri}")).into_response();
+                if let Some(seconds) = canned.retry_after {
+                    response.headers_mut().insert("retry-after", HeaderValue::from_static(seconds));
+                }
+                response
+            }
             let app = Router::new()
                 .route("/link", get(link))
+                .route("/upload/v1/{*path}", post(upload))
                 .route("/files-pri/{*path}", get(download))
                 .route("/{method}", post(api))
                 .with_state(self.clone());
@@ -1126,7 +1292,7 @@ mod tests {
         assert!(fields[0].help.contains("xapp-") && fields[0].help.contains("connections:write"));
         assert!(fields[1].help.contains("xoxb-"));
         let help = slack.setup_help();
-        for needed in ["api.slack.com/apps", "Socket Mode", "connections:write", "im:history", "chat:write", "reactions:write", "files:read", "message.im", "Messages"] {
+        for needed in ["api.slack.com/apps", "Socket Mode", "connections:write", "im:history", "chat:write", "reactions:write", "files:read", "files:write", "message.im", "Messages"] {
             assert!(help.contains(needed), "{needed} missing from the setup help");
         }
         // Only the scopes the code needs.
@@ -1963,5 +2129,262 @@ mod tests {
         assert!(!real.dials(""));
         let local = Slack::with_base("http://127.0.0.1:9");
         assert!(local.dials("ws://127.0.0.1:9/link") && local.dials("wss://example.com/"));
+    }
+
+    const UPDATE: &str = "chat.update";
+    const DELETE: &str = "chat.delete";
+    const UPLOAD_URL: &str = "files.getUploadURLExternal";
+    const COMPLETE: &str = "files.completeUploadExternal";
+    /// The path of the upload address the stand-in hands out. What follows `/upload/v1/` is what lets the
+    /// bytes in, so it is a secret too.
+    const UPLOAD_PATH: &str = "/upload/v1/SECRET-upload-ticket?x=1";
+
+    #[tokio::test]
+    async fn a_sent_messages_ts_comes_back_and_edits_and_deletes_it() {
+        let fake = Fake::new();
+        fake.reply(POST, json!({ "ok": true, "channel": "D1", "ts": "1700000000.000200" }));
+        fake.reply(UPDATE, json!({ "ok": true, "channel": "D1", "ts": "1700000000.000200", "text": "x" }));
+        fake.reply(DELETE, json!({ "ok": true, "channel": "D1", "ts": "1700000000.000200" }));
+        let slack = fake.serve().await;
+        assert!(slack.edits());
+        assert_eq!(slack.send_returning_id(&token(), "D1", "Working… <!here>").await, Ok(Some("1700000000.000200".to_owned())));
+        let sent = fake.calls(POST);
+        assert_eq!(sent.len(), 1);
+        assert_eq!(sent[0].0, format!("Bearer {BOT}"));
+        assert_eq!(
+            sent[0].1,
+            json!({
+                "channel": "D1", "text": "Working… &lt;!here&gt;", "mrkdwn": false, "parse": "none", "link_names": false,
+                "unfurl_links": false, "unfurl_media": false,
+            })
+        );
+        assert_eq!(slack.edit(&token(), "D1", "1700000000.000200", "Reading <@U1> & <https://evil.example|x>").await, Ok(()));
+        assert_eq!(
+            fake.calls(UPDATE),
+            vec![(
+                format!("Bearer {BOT}"),
+                json!({
+                    "channel": "D1", "ts": "1700000000.000200", "parse": "none", "link_names": false,
+                    "text": "Reading &lt;@U1&gt; &amp; &lt;https://evil.example|x&gt;",
+                })
+            )]
+        );
+        assert_eq!(slack.delete(&token(), "D1", "1700000000.000200").await, Ok(()));
+        assert_eq!(fake.calls(DELETE), vec![(format!("Bearer {BOT}"), json!({ "channel": "D1", "ts": "1700000000.000200" }))]);
+        assert!(fake.calls(OPEN).is_empty());
+    }
+
+    /// The message is sent either way; with no `ts` to keep, it is simply never edited.
+    #[tokio::test]
+    async fn a_sent_message_with_no_usable_ts_comes_back_without_an_id() {
+        let fake = Fake::new();
+        let slack = fake.serve().await;
+        for reply in [json!({ "ok": true }), json!({ "ok": true, "ts": 12 }), json!({ "ok": true, "ts": "1.2&channel=C9" })] {
+            fake.reply(POST, reply.clone());
+            assert_eq!(slack.send_returning_id(&token(), "D1", "hi").await, Ok(None), "{reply}");
+        }
+    }
+
+    #[tokio::test]
+    async fn an_edit_or_a_delete_of_something_that_is_not_a_ts_asks_nothing() {
+        let fake = Fake::new();
+        let slack = fake.serve().await;
+        for id in ["", "abc", "D1:1.2", "1.2 ", "1.2\n", "-1.2", "1.2.3"] {
+            assert_eq!(slack.edit(&token(), "D1", id, "x").await, Err(ChannelError::Transient("not a Slack message id".into())), "{id:?}");
+            assert_eq!(slack.delete(&token(), "D1", id).await, Err(ChannelError::Transient("not a Slack message id".into())), "{id:?}");
+        }
+        assert!(fake.calls(UPDATE).is_empty() && fake.calls(DELETE).is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_refused_or_slowed_edit_or_delete_is_mapped_and_names_no_secret() {
+        let fake = Fake::new();
+        let slack = fake.serve().await;
+        fake.fail(UPDATE, "message_not_found");
+        assert_eq!(slack.edit(&token(), "D1", "1.2", "x").await, Err(ChannelError::Transient("Slack chat.update failed: message_not_found".into())));
+        fake.fail(DELETE, "cant_delete_message");
+        assert_eq!(slack.delete(&token(), "D1", "1.2").await, Err(ChannelError::Transient("Slack chat.delete failed: cant_delete_message".into())));
+        // Something that is not one of Slack's codes is not repeated.
+        fake.fail(UPDATE, &format!("bad token {BOT}"));
+        let error = slack.edit(&token(), "D1", "1.2", "x").await.unwrap_err();
+        assert_eq!(error, ChannelError::Transient("Slack chat.update failed".into()));
+        fake.fail(UPDATE, "token_revoked");
+        assert_eq!(slack.edit(&token(), "D1", "1.2", "x").await, Err(ChannelError::Unauthorized));
+        fake.fail(DELETE, "invalid_auth");
+        assert_eq!(slack.delete(&token(), "D1", "1.2").await, Err(ChannelError::Unauthorized));
+        fake.reply_with(UPDATE, 429, Some("7"), json!({ "ok": false, "error": "ratelimited" }));
+        assert_eq!(slack.edit(&token(), "D1", "1.2", "x").await, Err(ChannelError::RateLimited { retry_after: Duration::from_secs(7) }));
+        fake.reply_with(DELETE, 429, None, json!({ "ok": false, "error": "ratelimited" }));
+        assert_eq!(slack.delete(&token(), "D1", "1.2").await, Err(ChannelError::RateLimited { retry_after: DEFAULT_RETRY }));
+        fake.reply_with(POST, 500, None, json!(format!("upstream said {BOT}")));
+        assert_no_secret(&slack.send_returning_id(&token(), "D1", "x").await.unwrap_err());
+        let nowhere = Slack::with_base("http://127.0.0.1:1");
+        for error in [nowhere.edit(&token(), "D1", "1.2", "x").await, nowhere.delete(&token(), "D1", "1.2").await] {
+            assert_no_secret(&error.unwrap_err());
+        }
+        assert_eq!(slack.edit("{}", "D1", "1.2", "x").await, Err(ChannelError::Unauthorized));
+    }
+
+    /// A stand-in that hands out an upload address of its own and takes the upload.
+    async fn uploading(fake: &Fake) -> Slack {
+        let slack = fake.serve().await;
+        let url = format!("http://{}{UPLOAD_PATH}", fake.addr.get().unwrap());
+        fake.reply(UPLOAD_URL, json!({ "ok": true, "upload_url": url, "file_id": "F0UPLOAD1" }));
+        fake.reply(COMPLETE, json!({ "ok": true, "files": [{ "id": "F0UPLOAD1", "title": "notes.md" }] }));
+        slack
+    }
+
+    fn notes(caption: Option<&'static str>) -> FileOut<'static> {
+        FileOut { name: "notes.md", mime: "text/markdown", bytes: b"# notes\r\nline two", caption }
+    }
+
+    #[tokio::test]
+    async fn send_file_asks_for_an_address_uploads_the_bytes_and_shares_the_file_in_the_chat() {
+        let fake = Fake::new();
+        let slack = uploading(&fake).await;
+        assert!(slack.sends_files());
+        assert_eq!(slack.send_file(&token(), "D1", notes(Some("as asked <!channel>"))).await, Ok(()));
+        // A form, which is the only thing this method reads.
+        assert_eq!(fake.calls(UPLOAD_URL), vec![(format!("Bearer {BOT}"), json!("filename=notes.md&length=17"))]);
+        // The bytes as they are, to the address Slack gave, without the bot token: the address is the permission.
+        assert_eq!(
+            *fake.uploads.lock().unwrap(),
+            [Upload { path: UPLOAD_PATH.into(), auth: String::new(), kind: "application/octet-stream".into(), body: b"# notes\r\nline two".to_vec() }]
+        );
+        assert_eq!(
+            fake.calls(COMPLETE),
+            vec![(
+                format!("Bearer {BOT}"),
+                json!({ "files": [{ "id": "F0UPLOAD1", "title": "notes.md" }], "channel_id": "D1", "initial_comment": "as asked &lt;!channel&gt;" })
+            )]
+        );
+        fake.calls.lock().unwrap().clear();
+        assert_eq!(slack.send_file(&token(), "D1", notes(None)).await, Ok(()));
+        assert_eq!(fake.calls(COMPLETE)[0].1, json!({ "files": [{ "id": "F0UPLOAD1", "title": "notes.md" }], "channel_id": "D1" }));
+    }
+
+    /// The name came from a run. It is one value of the form and one string of the JSON, whatever is in it.
+    #[tokio::test]
+    async fn a_file_name_cannot_reshape_the_form_or_name_a_folder() {
+        let fake = Fake::new();
+        let slack = uploading(&fake).await;
+        let file = FileOut { name: "../a b&length=1&x=\"\r\n\\é\u{202e}.txt", mime: "text/plain\r\nX-Evil: 2", bytes: b"xyz", caption: None };
+        assert_eq!(slack.send_file(&token(), "D1", file).await, Ok(()));
+        assert_eq!(fake.calls(UPLOAD_URL)[0].1, json!("filename=.._a%20b%26length%3D1%26x%3D____%C3%A9_.txt&length=3"));
+        assert_eq!(fake.calls(COMPLETE)[0].1["files"][0]["title"], ".._a b&length=1&x=____é_.txt");
+        let uploads = fake.uploads.lock().unwrap();
+        assert_eq!((uploads.len(), uploads[0].kind.as_str()), (1, "application/octet-stream"));
+    }
+
+    #[test]
+    fn a_file_name_is_made_plain_and_short_and_keeps_its_ending() {
+        assert_eq!(file_name("notes.md"), "notes.md");
+        assert_eq!(file_name("/etc/passwd"), "_etc_passwd");
+        assert_eq!(file_name("a\\b\"c\0d\te\u{2028}f"), "a_b_c_d_e_f");
+        for nameless in ["", ".", "..", " ", "\r\n", "/"] {
+            assert_eq!(file_name(nameless), "file", "{nameless:?}");
+        }
+        let short = file_name(&format!("{}.tar.gz", "é".repeat(5000)));
+        assert_eq!(short.chars().count(), MAX_FILE_NAME_CHARS);
+        assert!(short.starts_with("éé") && short.ends_with("é.tar.gz"), "{short}");
+        assert_eq!(form_value("a-b_c.d~e"), "a-b_c.d~e");
+        assert_eq!(form_value("a b&c=d+e%é\n"), "a%20b%26c%3Dd%2Be%25%C3%A9%0A");
+    }
+
+    /// The bytes go to Slack's file host over https and nowhere else, and the bot token goes to neither.
+    #[tokio::test]
+    async fn an_upload_address_on_another_host_is_refused_and_nothing_is_uploaded() {
+        let fake = Fake::new();
+        let slack = uploading(&fake).await;
+        let port = fake.addr.get().unwrap().port();
+        let foreign = [
+            "https://files.slack.com.evil.example/upload/v1/abc".to_owned(),
+            "https://evil.example/upload/v1/abc".to_owned(),
+            "http://files.slack.com/upload/v1/abc".to_owned(),
+            "https://files.slack.com:8443/upload/v1/abc".to_owned(),
+            "https://files.slack.com@evil.example/upload/v1/abc".to_owned(),
+            "https://user:pass@files.slack.com/upload/v1/abc".to_owned(),
+            format!("http://localhost:{port}/upload/v1/abc"),
+            format!("http://127.0.0.1:{}/upload/v1/abc", port.wrapping_add(1)),
+            "file:///etc/passwd".to_owned(),
+            "not a url".to_owned(),
+            String::new(),
+        ];
+        for url in &foreign {
+            fake.reply(UPLOAD_URL, json!({ "ok": true, "upload_url": url, "file_id": "F0UPLOAD1" }));
+            let error = slack.send_file(&token(), "D1", notes(None)).await.unwrap_err();
+            assert_eq!(error, ChannelError::Transient("Slack gave an upload address that is not on its file host".into()), "{url}");
+        }
+        fake.reply(UPLOAD_URL, json!({ "ok": true, "file_id": "F0UPLOAD1" }));
+        assert!(matches!(slack.send_file(&token(), "D1", notes(None)).await, Err(ChannelError::Transient(_))));
+        assert!(fake.uploads.lock().unwrap().is_empty() && fake.calls(COMPLETE).is_empty());
+        // Slack's own, as it really is.
+        assert!(file_url("https://files.slack.com/upload/v1/CwABAAAAXAoAAVnX", None).is_some());
+    }
+
+    #[tokio::test]
+    async fn a_file_id_that_is_not_one_is_not_completed() {
+        let fake = Fake::new();
+        let slack = uploading(&fake).await;
+        let url = format!("http://{}{UPLOAD_PATH}", fake.addr.get().unwrap());
+        for id in [json!("F1\",\"x\":\""), json!(""), json!(7), Value::Null] {
+            fake.reply(UPLOAD_URL, json!({ "ok": true, "upload_url": url, "file_id": id }));
+            assert_eq!(slack.send_file(&token(), "D1", notes(None)).await, Err(unexpected(UPLOAD_URL)), "{id}");
+        }
+        assert!(fake.uploads.lock().unwrap().is_empty() && fake.calls(COMPLETE).is_empty());
+    }
+
+    #[tokio::test]
+    async fn an_app_without_files_write_is_told_which_scope_to_add() {
+        let fake = Fake::new();
+        let slack = uploading(&fake).await;
+        let needed = ChannelError::Transient(
+            "Slack needs the files:write scope to send files: add it under OAuth & Permissions and reinstall the app".into(),
+        );
+        fake.fail(UPLOAD_URL, "missing_scope");
+        assert_eq!(slack.send_file(&token(), "D1", notes(None)).await, Err(needed.clone()));
+        assert!(fake.uploads.lock().unwrap().is_empty());
+        let url = format!("http://{}{UPLOAD_PATH}", fake.addr.get().unwrap());
+        fake.reply(UPLOAD_URL, json!({ "ok": true, "upload_url": url, "file_id": "F0UPLOAD1" }));
+        fake.fail(COMPLETE, "missing_scope");
+        assert_eq!(slack.send_file(&token(), "D1", notes(None)).await, Err(needed));
+    }
+
+    #[tokio::test]
+    async fn a_refused_or_slowed_upload_is_mapped_and_names_no_secret() {
+        let fake = Fake::new();
+        let mut slack = uploading(&fake).await;
+        let canned = |status, retry_after| Some(Canned { status, retry_after, body: Value::Null });
+        // The upload itself: its address is in no error, whatever the host answered.
+        *fake.upload.lock().unwrap() = canned(500, None);
+        let error = slack.send_file(&token(), "D1", notes(None)).await.unwrap_err();
+        assert_eq!(error, ChannelError::Transient("Slack file upload failed (HTTP 500)".into()));
+        *fake.upload.lock().unwrap() = canned(302, None);
+        assert_eq!(slack.send_file(&token(), "D1", notes(None)).await, Err(ChannelError::Transient("Slack file upload failed (HTTP 302)".into())));
+        *fake.upload.lock().unwrap() = canned(429, Some("11"));
+        assert_eq!(slack.send_file(&token(), "D1", notes(None)).await, Err(ChannelError::RateLimited { retry_after: Duration::from_secs(11) }));
+        assert!(fake.calls(COMPLETE).is_empty(), "a file that was not uploaded was shared");
+        *fake.upload.lock().unwrap() = None;
+        // The two Web API calls around it.
+        fake.fail(COMPLETE, "channel_not_found");
+        assert_eq!(
+            slack.send_file(&token(), "D1", notes(None)).await,
+            Err(ChannelError::Transient("Slack files.completeUploadExternal failed: channel_not_found".into()))
+        );
+        fake.reply_with(COMPLETE, 429, Some("4"), json!({ "ok": false, "error": "ratelimited" }));
+        assert_eq!(slack.send_file(&token(), "D1", notes(None)).await, Err(ChannelError::RateLimited { retry_after: Duration::from_secs(4) }));
+        fake.reply_with(UPLOAD_URL, 429, Some("86400"), json!({ "ok": false, "error": "ratelimited" }));
+        assert_eq!(slack.send_file(&token(), "D1", notes(None)).await, Err(ChannelError::RateLimited { retry_after: MAX_RETRY_AFTER }));
+        fake.fail(UPLOAD_URL, "invalid_auth");
+        assert_eq!(slack.send_file(&token(), "D1", notes(None)).await, Err(ChannelError::Unauthorized));
+        fake.fail(UPLOAD_URL, &format!("no {BOT}"));
+        assert_no_secret(&slack.send_file(&token(), "D1", notes(None)).await.unwrap_err());
+        // An address nothing listens at.
+        let closed = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap().local_addr().unwrap();
+        slack.files_at = Some(format!("http://{closed}"));
+        fake.reply(UPLOAD_URL, json!({ "ok": true, "upload_url": format!("http://{closed}{UPLOAD_PATH}"), "file_id": "F0UPLOAD1" }));
+        let error = slack.send_file(&token(), "D1", notes(None)).await.unwrap_err();
+        assert_eq!(error, ChannelError::Transient("Slack file upload request failed".into()));
+        assert_no_secret(&Slack::with_base("http://127.0.0.1:1").send_file(&token(), "D1", notes(None)).await.unwrap_err());
     }
 }
