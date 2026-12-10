@@ -252,3 +252,33 @@ it("does not carry an in-pane address draft to another tab with the same URL", a
   await act(() => { input().dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); });
   expect(onGo).toHaveBeenCalledExactlyOnceWith("https://example.org/chosen");
 });
+
+it("does not suggest or navigate from in-pane address text while an input method is composing", async () => {
+  const navigate = vi.fn();
+  await show("https://example.com/path", navigate);
+  const field = input();
+  await act(() => field.focus());
+  await type("https://example.test/previous");
+  await vi.waitFor(() => expect(shownRows().length).toBeGreaterThan(0));
+  const stale = root.querySelector<HTMLElement>('[role="option"]');
+  if (!stale) throw new Error("Missing suggestion before composition");
+  const enter = () => field.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+  suggestCalls.length = 0;
+  await act(() => {
+    field.dispatchEvent(new Event("compositionstart", { bubbles: true }));
+    stale.click();
+    enter();
+  });
+  await type("https://example.test/unfinished");
+  await act(async () => { await new Promise(resolve => setTimeout(resolve, 100)); });
+  expect(navigate).not.toHaveBeenCalled();
+  expect(suggestCalls).toEqual([]);
+  expect(shownRows()).toEqual([]);
+
+  await act(() => {
+    field.value = "https://example.test/completed";
+    field.dispatchEvent(new Event("compositionend", { bubbles: true }));
+    enter();
+  });
+  expect(navigate).toHaveBeenCalledExactlyOnceWith("https://example.test/completed");
+});

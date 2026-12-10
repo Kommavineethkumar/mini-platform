@@ -20,6 +20,8 @@
 // Round thirty, "open it where I am reading": with a Room or window picked, Hand across first asks the pane where it is being
 // read (frame/paperPosition.ts), unless the person turned that off; the pass carries that place, and the first time a window
 // shows the passed pane it opens there. Only the scroll position goes with it.
+// Round thirty-three, a lend that follows its owner's scroll: the holder's band has "Follow along", and the owner's strip then says
+// "follows your scroll" (frame/paperFollow.ts). Only the holder's press starts it; their own scrolling stops it.
 import { useEffect, useRef, useState } from "preact/hooks";
 import { Banner, Button, Icon, MenuItem, MenuSep, Segmented, Toggle, useFocusScope, useOverlayHold, Checkbox, Radio } from "@mini/kit";
 import "./layoutPicker.css";
@@ -39,6 +41,7 @@ import { peerWindows } from "../state/store";
 import { askBackHere, askedHere, borrowed, callOffHere, giveBackHere, keepHere, lentOut, looseWindows, passProblem, passToRoom, passToWindow, reconcilePaper, windowName } from "../state/paperRoomsStore";
 import { askDuplicate } from "./paperDuplicate";
 import { askReading, canAskReading, watchReading } from "./paperPosition";
+import { followHere, followedOut, following, stopFollowing, watchFollow } from "./paperFollow";
 
 /** The Share layout dialog's people source, loaded when the dialog opens so the pane menu does not pull layout sharing in. */
 const findPeople = (q: string): Promise<Person[]> => import("../state/sharedLayouts").then((m) => m.findPeople(q));
@@ -89,6 +92,8 @@ export function PassingPaperMount() {
 /** While the lab is on: a pane passed to this window, or into the room it is in, opens where its giver was reading. */
 function ReadingWatch() {
   useEffect(() => watchReading(), []);
+  // Round thirty-three: a lend whose holder pressed "Follow along" scrolls with its owner's pane (frame/paperFollow.ts).
+  useEffect(() => watchFollow(), []);
   return null;
 }
 
@@ -444,11 +449,14 @@ export function LentBand({ item }: { item: ViewItem }) {
     );
   }
   const edit = holderMayEdit(p, now);
+  const follows = following.value.has(passId);
+  const tail = `${edit ? "you can edit it" : "view only"}${follows ? " · following its scroll" : ""}`;
   return (
     <div class="pp-band" role="note" data-pp-band="" data-pp-ask={asked ? "" : undefined} aria-label={asked ? `${asker} asks for ${p.pane.title} back` : `Lent from ${from}`}>
       <Icon name="users" size={14} />
-      <span class="grow">{asked ? `${asker} asks for it back · ${edit ? "you can edit it" : "view only"}` : `Lent from ${from} · ${edit ? "you can edit it" : "view only"}`}</span>
+      <span class="grow">{asked ? `${asker} asks for it back · ${tail}` : `Lent from ${from} · ${tail}`}</span>
       {asked && <Button size="sm" onClick={() => keepHere(passId)}>Keep it for now</Button>}
+      <Button size="sm" pressed={follows} title={`Scroll with ${from}'s pane. Your own scrolling stops it.`} onClick={() => { if (follows) stopFollowing(passId); else followHere(passId); }}>Follow along</Button>
       <Button size="sm" onClick={() => giveBackHere(passId)}>Give it back</Button>
     </div>
   );
@@ -478,7 +486,7 @@ function LentToStrip({ item }: { item: ViewItem }) {
   return (
     <div class="pp-strip" role="note" data-pp-strip="" aria-label={`Lent to ${p.holder.name}`}>
       <Icon name="users" size={14} />
-      <span class="grow">{lentToText(p, now)}</span>
+      <span class="grow">{lentToText(p, now)}{followedOut.value.has(passId) ? " · follows your scroll" : ""}</span>
       {canAskBack(p, now) && <Button size="sm" onClick={() => askBackHere(passId)}>Ask for it back</Button>}
       <Button size="sm" onClick={end}>End lend</Button>
     </div>

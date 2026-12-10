@@ -4,7 +4,7 @@
 // (storage.kv), except those made in a private tab, which last until the Browser closes. Each page is told its list as it
 // navigates, and again when a cut changes. With the Labs switch off, every page is told to block nothing.
 import { effect } from "@preact/signals";
-import { cutsFor, MAX_HOSTS, pageSiteOf, readCuts, withCut } from "./core/cuts";
+import { cutsFor, MAX_HOSTS, pageSiteOf, readCuts, withCut, type Cuts } from "./core/cuts";
 import { KV } from "./core/types";
 import { mini } from "./mini";
 import { pages } from "./pages";
@@ -61,11 +61,17 @@ function onPageEvent(e: WebviewEvent) {
 
 /** Cut `site` (or lift the cut) on pages of the site `wvId` shows, and tell every open page of that site. */
 export function setCut(wvId: string, site: string, cut: boolean): void {
+  setCuts(wvId, [site], cut);
+}
+
+/** Cut (or lift) several sites at once, as one change: a company's sites from X-ray's grouped list. One save, one call per page. */
+export function setCuts(wvId: string, sites: readonly string[], cut: boolean): void {
   const { page, isPrivate } = cutsForPage(wvId);
-  if (!page) return;
-  if (isPrivate) privateCuts.value = withCut(privateCuts.peek(), page, site, cut);
+  if (!page || !sites.length) return;
+  const apply = (map: Cuts) => sites.reduce((m, site) => withCut(m, page, site, cut), map);
+  if (isPrivate) privateCuts.value = apply(privateCuts.peek());
   else {
-    cuts.value = withCut(cuts.peek(), page, site, cut);
+    cuts.value = apply(cuts.peek());
     void mini.kv.set(KV.xrayCuts, cuts.peek()).catch(() => {});
   }
 }

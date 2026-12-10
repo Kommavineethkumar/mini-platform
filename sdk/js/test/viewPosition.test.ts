@@ -3,7 +3,7 @@
 // and `view.position.set {x, y}` are answered by the SDK itself for every app. It reads and moves only the view's main scroller
 // (the largest box that scrolls on its own and can move, the page first), in fractions; an app's own handler wins.
 import { afterEach, describe, expect, it } from "vitest";
-import { mainScroller, moveToSpot, parsePlacedAnswer, parseReadingSpot, placeSpot, readSpot } from "@mini/types/viewPosition";
+import { mainScroller, moveToSpot, parsePlacedAnswer, parseReadingSpot, parseSpotToSet, placeSpot, readSpot } from "@mini/types/viewPosition";
 import { placeView, positionView } from "../src/viewPosition";
 import { readyMini, tick } from "./harness";
 
@@ -82,6 +82,18 @@ describe("the view's main scroller", () => {
     expect(readSpot(document)).toEqual({ x: 0.25, y: 0 });
     expect(moveToSpot(document, { x: 0.5, y: 0 })).toBe(true);
     expect(wide.scrollLeft).toBe(-400);
+  });
+
+  it("moves back up to the very top when asked (a lend that follows its owner's scroll back up)", async () => {
+    expect(parseSpotToSet({ x: 0, y: 0 })).toEqual({ x: 0, y: 0 });
+    expect(parseSpotToSet({ y: 0.123456 })).toEqual({ x: 0, y: 0.1235 });
+    expect(parseSpotToSet({ y: "0" })).toBeNull();
+    expect(parseSpotToSet(null)).toBeNull();
+    const box = scroller(500, 500, 1000);
+    document.body.append(box);
+    box.scrollTop = 600;
+    expect(await placeSpot(document, { x: 0, y: 0 }, 40, 10)).toEqual({ placed: true });
+    expect(box.scrollTop).toBe(0);
   });
 
   it("waits a little for a view still loading, and gives up when nothing ever scrolls", async () => {

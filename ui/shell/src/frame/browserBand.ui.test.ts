@@ -638,8 +638,12 @@ it("does not navigate from the hosted address field while text is composing", as
   act(() => { input.value = "unfinished"; input.dispatchEvent(new Event("input", { bubbles: true })); });
   await tick();
   const enter = () => input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
-  act(() => { input.dispatchEvent(new Event("compositionstart", { bubbles: true })); });
-  act(() => { must(q<HTMLElement>('[role="option"]')).click(); enter(); });
+  const staleOption = must(q<HTMLElement>('[role="option"]'));
+  act(() => {
+    input.dispatchEvent(new Event("compositionstart", { bubbles: true }));
+    staleOption.click();
+    enter();
+  });
   expect(calls("toolbar.commit")).toHaveLength(0);
   expect(q('[data-testid="band-address"] input')).toBe(input);
   act(() => {
@@ -717,5 +721,32 @@ it("reselects the current hosted address draft on a deliberate address shortcut"
   expect(input.value).toBe("unfinished");
   expect(input.selectionStart).toBe(0);
   expect(input.selectionEnd).toBe(input.value.length);
+  expect(calls("toolbar.commit")).toHaveLength(0);
+});
+
+it("only requests hosted address suggestions after text composition finishes", async () => {
+  show({ mode: 1, items: [web] });
+  publish("b1");
+  act(() => must(q<HTMLButtonElement>(".bb-text")).click());
+  const address = must(q<HTMLInputElement>('[data-testid="band-address"] input'));
+  suggestRows = [{ kind: "history", title: "Fixture", url: "https://fixture.test/", label: "History" }];
+  act(() => {
+    address.dispatchEvent(new Event("compositionstart", { bubbles: true }));
+    address.value = "unfinished";
+    address.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await tick();
+  expect(calls("toolbar.suggest")).toHaveLength(0);
+  expect(q('[role="listbox"]')).toBeNull();
+  act(() => {
+    address.value = "finished address";
+    address.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await tick();
+  expect(calls("toolbar.suggest")).toHaveLength(0);
+  act(() => { address.dispatchEvent(new Event("compositionend", { bubbles: true })); });
+  await tick();
+  expect(calls("toolbar.suggest").map(call => call.args)).toEqual([{ text: "finished address" }]);
+  expect(q('[role="listbox"]')).not.toBeNull();
   expect(calls("toolbar.commit")).toHaveLength(0);
 });

@@ -9,6 +9,7 @@ import { CORE, type ViewItem } from "../state/layout";
 import { lockedPanes } from "../state/paneLocks";
 import { itemTitle, toast } from "../state/store";
 import { keyDelta, scrollApp, scrollCore, wheelDelta, type ScrollResult } from "./paperScroll";
+import { holderScrolled } from "./paperFollow";
 
 /** Panes this session already said cannot be scrolled, so the notice shows once. */
 const told = new Set<string>();
@@ -73,6 +74,8 @@ function ScrollShield({ item }: { item: ViewItem }) {
   useEffect(() => () => { pump.current.gone = true; }, []);
 
   const add = (dx: number, dy: number, cx: number, cy: number) => {
+    // The holder's own scrolling wins over following the owner's (frame/paperFollow.ts).
+    if (dx !== 0 || dy !== 0) holderScrolled(latest.current.id);
     const p = pump.current;
     p.dx += dx; p.dy += dy; p.cx = cx; p.cy = cy;
     void run();

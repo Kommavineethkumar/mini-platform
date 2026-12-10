@@ -8,6 +8,8 @@ import { mini } from "./host";
 import { answerLaunch, type AnswerLaunch } from "./answerLaunch";
 import { SessionEnded } from "./SessionEnded";
 import { ConfirmHost, ErrorState, LoadingRows, ToastHost, useWidth } from "./kitx";
+import { usePremended } from "./premended";
+import { PremendedSectionFailed } from "./premendedCard";
 import { SessionProvider, useBoot, type Nav, type Session } from "./session";
 import { ROLE_LABEL, canOpenSection, isSectionId, sectionsFor, type SectionId } from "./perms";
 import { bare, isLocalContext } from "./util";
@@ -82,7 +84,8 @@ function Connected({ account, orgHint, workspaceHint, initialSection, answer }: 
 
   if (boot.state === "loading") return <div style={{ padding: 26 }}><LoadingRows rows={5} /></div>;
   if (boot.state === "error" && boot.signedOut) return <SessionEnded onRetry={reload} />;
-  if (boot.state === "error") return <div style={{ padding: 26 }}><ErrorState error={boot.message} onRetry={reload} /></div>;
+  // Loading who you are is a read; with Pre-mended on, the failure itself (not only its words) gives the three-part card.
+  if (boot.state === "error") return <div style={{ padding: 26 }}><ErrorState error={boot.error ?? boot.message} onRetry={reload} read /></div>;
   if (boot.state === "empty") {
     return (
       <div style={{ height: "100%", display: "grid", placeItems: "center" }}>
@@ -219,18 +222,22 @@ type SectionState = { state: "loading" } | { state: "error" } | { state: "ready"
  */
 function SectionView({ id }: { id: SectionId }) {
   const [attempt, setAttempt] = useState(0);
+  const [fails, setFails] = useState(0);
+  const mended = usePremended();
   const cached = sectionLoads.get(id)?.view;
   const [section, setSection] = useState<SectionState>(cached ? { state: "ready", View: cached } : { state: "loading" });
   useEffect(() => {
     let live = true;
-    loadSection(id).promise.then((View) => { if (live) setSection({ state: "ready", View }); }, () => { if (live) setSection({ state: "error" }); });
+    loadSection(id).promise.then((View) => { if (live) setSection({ state: "ready", View }); }, () => { if (live) { setSection({ state: "error" }); setFails((n) => n + 1); } });
     return () => { live = false; };
   }, [id, attempt]);
   const retry = () => { setSection({ state: "loading" }); setAttempt((n) => n + 1); };
   if (section.state === "ready") return <section.View />;
   return (
     <div style={{ padding: 26 }}>
-      {section.state === "loading" ? <LoadingRows rows={5} /> : <ErrorState error="This section could not be loaded. Check your connection and try again." onRetry={retry} />}
+      {section.state === "loading" ? <LoadingRows rows={5} />
+        : mended ? <PremendedSectionFailed fails={fails} onRetry={retry} />
+        : <ErrorState error="This section could not be loaded. Check your connection and try again." onRetry={retry} />}
     </div>
   );
 }
