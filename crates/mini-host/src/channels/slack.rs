@@ -1885,6 +1885,48 @@ mod tests {
         assert_eq!(slack.fetch(&token(), &image("F0RDC39U1", None), 1024).await.unwrap().len(), 1024);
     }
 
+    /// The host is compared whole, after the address is parsed: not as an ending, not as a part, and not as
+    /// text somewhere in the address. Downloads and uploads go through this one check.
+    #[test]
+    fn only_the_exact_file_host_is_taken_whatever_else_an_address_holds() {
+        for host in [FILE_HOST] {
+            let refused = [
+                // The host as the start of another, as the end of another with no dot between, under it and beside it.
+                format!("https://{host}.evil.example/x"),
+                format!("https://evil{host}/x"),
+                format!("https://evil-{host}/x"),
+                format!("https://evil.example.{host}/x"),
+                format!("https://{host}evil.example/x"),
+                // Named, and not where the request would go.
+                format!("https://{host}@evil.example/x"),
+                format!("https://{host}:pw@evil.example/x"),
+                format!("https://evil.example/{host}/x"),
+                format!("https://evil.example/x?{host}"),
+                format!("https://evil.example/x#{host}"),
+                format!("https://evil.example\\@{host}/x"),
+                // The host itself, reached another way.
+                format!("https://user@{host}/x"),
+                format!("https://:pw@{host}/x"),
+                format!("https://{host}:8443/x"),
+                format!("https://{host}:80/x"),
+                format!("https://{host}./x"),
+                format!("http://{host}/x"),
+                format!("http://{host}:443/x"),
+                format!("wss://{host}/x"),
+                format!("//{host}/x"),
+            ];
+            for url in refused {
+                assert!(file_url(&url, None).is_none(), "{url}");
+            }
+            // Capitals and a port that is the default are the same address once parsed, and it is the parsed
+            // address that is asked.
+            for url in [format!("https://{}/x", host.to_ascii_uppercase()), format!("HTTPS://{host}:443/x")] {
+                let taken = file_url(&url, None).unwrap_or_else(|| panic!("{url}"));
+                assert_eq!(taken.as_str(), format!("https://{host}/x"), "{url}");
+            }
+        }
+    }
+
     #[tokio::test]
     async fn a_file_is_downloaded_only_over_https_from_slacks_file_host() {
         let fake = Fake::new();

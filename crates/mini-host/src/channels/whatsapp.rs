@@ -2060,6 +2060,48 @@ mod tests {
         assert!(WhatsApp::with(&rig.origin, rig.home.clone(), 150, NEVER).files_at.is_none());
     }
 
+    /// The host is compared whole, after the address is parsed: not as an ending, not as a part, and not as
+    /// text somewhere in the address. Downloads go through this one check.
+    #[test]
+    fn only_the_exact_file_host_is_taken_whatever_else_an_address_holds() {
+        for host in [FILE_HOST] {
+            let refused = [
+                // The host as the start of another, as the end of another with no dot between, under it and beside it.
+                format!("https://{host}.evil.example/x"),
+                format!("https://evil{host}/x"),
+                format!("https://evil-{host}/x"),
+                format!("https://evil.example.{host}/x"),
+                format!("https://{host}evil.example/x"),
+                // Named, and not where the request would go.
+                format!("https://{host}@evil.example/x"),
+                format!("https://{host}:pw@evil.example/x"),
+                format!("https://evil.example/{host}/x"),
+                format!("https://evil.example/x?{host}"),
+                format!("https://evil.example/x#{host}"),
+                format!("https://evil.example\\@{host}/x"),
+                // The host itself, reached another way.
+                format!("https://user@{host}/x"),
+                format!("https://:pw@{host}/x"),
+                format!("https://{host}:8443/x"),
+                format!("https://{host}:80/x"),
+                format!("https://{host}./x"),
+                format!("http://{host}/x"),
+                format!("http://{host}:443/x"),
+                format!("wss://{host}/x"),
+                format!("//{host}/x"),
+            ];
+            for url in refused {
+                assert!(file_url(&url, None).is_none(), "{url}");
+            }
+            // Capitals and a port that is the default are the same address once parsed, and it is the parsed
+            // address that is asked.
+            for url in [format!("https://{}/x", host.to_ascii_uppercase()), format!("HTTPS://{host}:443/x")] {
+                let taken = file_url(&url, None).unwrap_or_else(|| panic!("{url}"));
+                assert_eq!(taken.as_str(), format!("https://{host}/x"), "{url}");
+            }
+        }
+    }
+
     /// Meta has many hosts. The Cloud API gives media addresses on one, and the access token goes to no other:
     /// the address is refused when it is read, before anything is asked of it.
     #[tokio::test]
