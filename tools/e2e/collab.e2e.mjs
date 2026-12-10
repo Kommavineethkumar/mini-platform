@@ -3066,7 +3066,9 @@ async function browserWalkthrough() {
       await v.f().locator('[aria-label="Start a walkthrough"]').waitFor({ timeout: 10000 });
     };
     const barText = async (v) => ((await v.f().locator('.prompt-t[role="status"]').first().textContent({ timeout: 2000 }).catch(() => "")) ?? "").trim();
-    const alertText = async (v) => ((await v.f().locator('[aria-label="Live walkthrough"] [role="alert"]').first().textContent({ timeout: 500 }).catch(() => "")) ?? "").trim();
+    // The bar's notices are kit Banners, which announce through an assertive live region and carry no role="alert";
+    // the dialog's own error line still does. Read whichever is showing.
+    const alertText = async (v) => ((await v.f().locator('[aria-label="Live walkthrough"] :is([role="alert"], [aria-live="assertive"])').first().textContent({ timeout: 500 }).catch(() => "")) ?? "").trim();
     const bob = (path, after) => site.seen.filter((s) => s.path === path && !s.signedIn && s.t >= after);
     const alice = (path) => site.seen.filter((s) => s.path === path && s.signedIn);
     // nothing reaches Bob's Browser for `ms`: the site sees no signed-out request for `path`
@@ -3087,11 +3089,34 @@ async function browserWalkthrough() {
     must(/^walkthrough:/.test(code), "the copied text is not an invite code", { code: redact(code) });
     must(!code.includes(site.cookie) && !code.includes(site.token), "the invite code carries a site secret");
     const room = decodeURIComponent(code.slice("walkthrough:".length).split("/")[0]);
+    // Alice shares the page she is on. The site seeing her request does not mean her Browser has finished the load, and the
+    // presenter bar refuses to share a page that is still loading ("Wait for this page to finish loading…") or that changed
+    // under the click. A person reads that note and clicks again; so does this, and it says how often it had to.
+    const stepMark = async () => { const s = (await getRoom(A, room)).entries?.step; return s && !s.tomb ? `${s.value?.seq}@${s.value?.at}` : ""; };
+    const shareNote = async () => ((await va.f().locator(".br-note").first().textContent({ timeout: 500 }).catch(() => "")) ?? "").trim();
+    const sharePage = async () => {
+      const before = await stepMark();
+      const share = va.f().getByRole("button", { name: "Share this page" });
+      await share.click();
+      let clicks = 1;
+      const refusals = [];
+      await until("Alice's shared step reaching the room", async () => {
+        if ((await stepMark()) !== before) return true;
+        const note = await shareNote();
+        if (/^(Wait for this page|The page changed)/.test(note)) {
+          refusals.push(note);
+          await sleep(400);
+          if ((await stepMark()) === before) { await share.click(); clicks += 1; }
+        }
+        return false;
+      }, 20000, 250);
+      if (clicks > 1) say(`browser-walkthrough: share needed ${clicks} clicks: ${JSON.stringify([...new Set(refusals)])}`);
+    };
     let t0 = Date.now();
     // The "Invite code copied" toast is drawn by the shell over the bottom of the app frame, on top of this button. Playwright's
     // hit check stays inside the frame, so a click now would land on the toast: wait for it to go, as a person would.
     await noToast(va);
-    await va.f().getByRole("button", { name: "Share this page" }).click();
+    await sharePage();
     await until("the first step in the room", async () => Object.entries((await getRoom(A, room)).entries ?? {}).some(([k]) => k === "step"), 15000, 250)
       .catch(async (e) => {
         await shot(va, "A-no-first-step");
@@ -3147,11 +3172,17 @@ async function browserWalkthrough() {
     t0 = Date.now();
     await openTab(A, "/next");
     await until("Alice's next page", () => alice("/next").length > 0, 30000, 200);
-    await va.f().getByRole("button", { name: "Share this page" }).click();
+    await sharePage();
     const exploringQuiet = await quiet("/next", t0, 5000);
     const exploringBar = await barText(vb);
     await vb.f().getByRole("button", { name: "Rejoin presenter" }).click();
-    await until("Bob's Browser opening the next page after rejoining", () => bob("/next", t0).length > 0, 20000, 200);
+    await until("Bob's Browser opening the next page after rejoining", () => bob("/next", t0).length > 0, 20000, 200)
+      .catch(async (e) => {
+        // say which side stopped: whether the step is in the room, and what each bar shows
+        await shot(vb, "B-no-rejoin");
+        const step = (await getRoom(B, room).catch(() => null))?.entries?.step?.value ?? null;
+        throw new Error(`${e.message} (room step: ${JSON.stringify(step)}; Bob's bar: ${JSON.stringify(await barText(vb))}; Bob's notice: ${JSON.stringify(await alertText(vb))}; Alice's note: ${JSON.stringify(await shareNote())})`);
+      });
     claim("exploreThenRejoin", { movedWhileExploring: !exploringQuiet, barWhileExploring: exploringBar, openedOnRejoin: bob("/next", t0).length });
     must(exploringQuiet, "Bob's Browser followed a step while he was exploring");
 
@@ -3159,7 +3190,7 @@ async function browserWalkthrough() {
     t0 = Date.now();
     await openTab(A, "/members");
     await until("Alice's members page", () => alice("/members").length > 0, 30000, 200);
-    await va.f().getByRole("button", { name: "Share this page" }).click();
+    await sharePage();
     await until("Bob's signed-out request for the members page", () => bob("/members", t0).length > 0, 20000, 200);
     const signInAlert = await until("Bob's can't-open notice for the sign-in redirect", async () => { const a = await alertText(vb); return a || null; }, 25000, 250).catch(() => "");
     await sleep(3000);
@@ -3173,7 +3204,7 @@ async function browserWalkthrough() {
     t0 = Date.now();
     await openTab(A, "/report");
     await until("Alice's report page", () => alice("/report").length > 0, 30000, 200);
-    await va.f().getByRole("button", { name: "Share this page" }).click();
+    await sharePage();
     await until("Bob's signed-out request for the report", () => bob("/report", t0).length > 0, 20000, 200);
     const forbiddenAlert = await until("Bob's can't-open notice for the 403", async () => { const a = await alertText(vb); return /403/.test(a) ? a : null; }, 25000, 250).catch(() => "");
     const forbiddenBar = await barText(vb);
@@ -3186,7 +3217,7 @@ async function browserWalkthrough() {
     t0 = Date.now();
     await openTab(A, "/later");
     await until("Alice's later page", () => alice("/later").length > 0, 30000, 200);
-    await va.f().getByRole("button", { name: "Share this page" }).click();
+    await sharePage();
     const revokedQuiet = await quiet("/later", t0, 5000);
     // the room is readable by every workspace member: revocation is enforced by Bob's Browser, not by the room
     const laterInRoom = (await getRoom(B, room)).entries?.step?.value?.url ?? null;
