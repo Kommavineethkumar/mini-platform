@@ -3,10 +3,12 @@
 //   With nothing typed it also offers what the text can become: the pane's own actions that take it, its address, a
 //   search for it in Mini and on the web.
 // - SRC-18: when nothing in Mini matches, the bar says so and offers to ask the agent and to search the web.
-// - SRC-06: an action that sends data out or deletes waits for a second press.
+// - SRC-06: an action that sends data out or deletes, and a command of Mini's own that throws something away, wait for a
+//   second press (in every bar, the floating one too, whatever the lab says: confirms only add a step).
 // - SRC-17: ⌘1 to ⌘9 pick a row.
 import type { ActionInfo } from "@mini/types";
 import type { PaletteItem } from "../../state/rank";
+import { commandRisky } from "../../state/sayIt";
 
 // ---------------------------------------------------------------- the selection as an attachment (SRC-16)
 
@@ -178,6 +180,22 @@ export function riskSentence(a: Pick<ActionInfo, "sideEffect" | "title" | "appNa
   return a.sideEffect === "destructive"
     ? `${a.title} deletes or overwrites something${a.appName ? ` in ${a.appName}` : ""} and may not be undone.`
     : `${a.title} sends data out of Mini${a.appName ? ` through ${a.appName}` : ""}.`;
+}
+
+/**
+ * A command of Mini's own, or a system command, that the shell already marks as throwing something away: the mark voice uses
+ * to hold a command back (`commandRisky`: a bin for its icon, or deleting among its search words). Such a row asks once in
+ * the bar before it runs, like a risky action. Only a row that runs a command counts; opening a view or a page never asks.
+ */
+export function commandAsks(it: Pick<PaletteItem, "kind" | "icon" | "keywords" | "data">): boolean {
+  const d = it.data as { command?: unknown; systemId?: unknown } | undefined;
+  const runs = (it.kind === "view" && typeof d?.command === "string") || (it.kind === "system" && typeof d?.systemId === "string");
+  return runs && commandRisky({ icon: it.icon, keywords: it.keywords ?? [] });
+}
+/** What such a command's confirm step says, before "Run it?": what it will do, from its own line, and that it may not be undone. */
+export function commandAskSentence(it: Pick<PaletteItem, "title" | "sub">): string {
+  const what = (it.sub ?? "").trim().replace(/[.;:,\s]+$/, "");
+  return `${what || it.title}. This may not be undone.`;
 }
 
 // ---------------------------------------------------------------- ⌘1 to ⌘9 (SRC-17)

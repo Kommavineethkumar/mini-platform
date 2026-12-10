@@ -696,6 +696,8 @@ pub const ISLAND_WINDOW: &str = "island";
 enum AuxStyle {
     /// Floating glass panel with this corner radius (palette, menu bar popover).
     Glass(f64),
+    /// The quick-entry palette: floating glass that takes the keyboard without activating Mini (macOS; elsewhere as `Glass`).
+    QuickEntry(f64),
     /// The notch island: above the menu bar, no glass, no shadow; the page draws the shape.
     Island,
 }
@@ -750,6 +752,8 @@ struct AuxWin {
     shown: bool,
     /// Palette and menu bar popover only: when this hidden window is let go.
     idle: AuxIdle,
+    /// The window takes the keyboard without activating Mini (the quick-entry palette on macOS).
+    non_activating: bool,
 }
 
 pub struct Native {
@@ -904,13 +908,21 @@ const PLATFORM: &str = Os::current().id();
 /// normal geometry (with the maximized flag). The environment is carried over from `last`: geometry never changes it.
 pub fn capture_state(window: &Window, last: WindowState) -> WindowState {
     let maximized = window.is_maximized();
-    if maximized || window.fullscreen().is_some() || window.is_minimized() {
-        return WindowState { maximized, ..last };
+    // In full screen the frame from before it stays, and so does whether that frame was maximized.
+    #[cfg(target_os = "macos")]
+    let full = window.fullscreen().is_some() || crate::macos::is_full_screen(window);
+    #[cfg(not(target_os = "macos"))]
+    let full = window.fullscreen().is_some();
+    if full {
+        return WindowState { fullscreen: true, ..last };
+    }
+    if maximized || window.is_minimized() {
+        return WindowState { maximized, fullscreen: false, ..last };
     }
     let sf = window.scale_factor();
     let size = window.inner_size().to_logical::<f64>(sf);
     let pos = window.outer_position().ok().map(|p| p.to_logical::<f64>(sf));
-    WindowState { width: size.width, height: size.height, x: pos.map(|p| p.x), y: pos.map(|p| p.y), maximized: false, environment: last.environment }
+    WindowState { width: size.width, height: size.height, x: pos.map(|p| p.x), y: pos.map(|p| p.y), maximized: false, fullscreen: false, environment: last.environment }
 }
 
 fn monitor_rects(target: &EventLoopWindowTarget<UserEvent>) -> Vec<MonitorRect> {
@@ -1890,6 +1902,28 @@ impl Native {
         let _ = w.main.evaluate_script(&scripts::full_screen_script(on));
     }
 
+    /// Tell window `id`'s shell whether the window is key (`key`), so it dims its chrome while the window is not. macOS
+    /// only: the shells of other platforms are never told, and keep their chrome as it is. Windows without a shell of
+    /// their own (palette, menu bar popover, island) are not in the table and are skipped.
+    pub fn push_window_key(&self, id: &str, key: bool) {
+        #[cfg(target_os = "macos")]
+        if let Some(w) = self.windows.get(id) {
+            let _ = w.main.evaluate_script(&scripts::window_key_script(key));
+        }
+        #[cfg(not(target_os = "macos"))]
+        let _ = (id, key);
+    }
+
+    /// The same, with the window's state as it is now: for a shell that has just loaded, which missed the events.
+    pub fn push_window_key_now(&self, id: &str) {
+        #[cfg(target_os = "macos")]
+        if let Some(w) = self.windows.get(id) {
+            self.push_window_key(id, crate::macos::is_key_window(&w.window));
+        }
+        #[cfg(not(target_os = "macos"))]
+        let _ = id;
+    }
+
     pub fn resize_main(&mut self) {
         self.resize_window(MAIN_WINDOW);
     }
@@ -2796,9 +2830,17 @@ impl Native {
             }
         };
         #[cfg(target_os = "macos")]
+        let mut non_activating = false;
+        #[cfg(not(target_os = "macos"))]
+        let non_activating = false;
+        #[cfg(target_os = "macos")]
         match style {
-            AuxStyle::Glass(corner_radius) => {
-                crate::macos::configure_floating_panel(&window, corner_radius);
+            AuxStyle::Glass(corner_radius) | AuxStyle::QuickEntry(corner_radius) => {
+                if matches!(style, AuxStyle::QuickEntry(_)) {
+                    non_activating = crate::macos::configure_quick_entry_panel(&window, corner_radius);
+                } else {
+                    crate::macos::configure_floating_panel(&window, corner_radius);
+                }
                 // The shell's theme as the main window has it (a rebuilt palette must not fall back to the system's).
                 if let Some(main) = self.windows.get(MAIN_WINDOW) {
                     crate::macos::copy_appearance(&main.window, &window);
@@ -2852,7 +2894,7 @@ impl Native {
         set_view_devtools(&view, self.developer_mode);
         self.bridges.install(&sender);
         self.by_tao.insert(window.id(), id.to_string());
-        Some(AuxWin { view, layer, window, shown: false, idle: AuxIdle::default() })
+        Some(AuxWin { view, layer, window, shown: false, idle: AuxIdle::default(), non_activating })
     }
 
     /// Start a scan of the installed applications when the cached list is older than a minute (or `force`). The scan
@@ -3060,7 +3102,7 @@ impl Native {
         self.hide_menubar();
         if self.palette.is_none() {
             let url = crate::ipc::palette_url(&self.environments.local.url);
-            self.palette = self.build_aux(target, PALETTE_WINDOW, url, "Mini Command Palette", PALETTE_W, PALETTE_H, AuxStyle::Glass(14.0));
+            self.palette = self.build_aux(target, PALETTE_WINDOW, url, "Mini Command Palette", PALETTE_W, PALETTE_H, AuxStyle::QuickEntry(14.0));
         }
         // What was copied since the last poll is in the history the palette shows (the stale apps rescan in
         // `push_palette_state`, off the main thread).
@@ -3084,8 +3126,16 @@ impl Native {
             p.window.set_outer_position(LogicalPosition::new(x, y));
             #[cfg(any(target_os = "macos", windows))]
             let _ = p.view.set_bounds(Bounds { x: 0.0, y: 0.0, w, h }.to_rect());
+            // `set_visible` makes the window key; a non-activating one does so without bringing Mini or its other
+            // windows forward, and hiding it leaves the app the person came from frontmost.
             p.window.set_visible(true);
-            focus_os_window(&p.window);
+            #[cfg(target_os = "macos")]
+            let keyed = p.non_activating && crate::macos::is_key_window(&p.window);
+            #[cfg(not(target_os = "macos"))]
+            let keyed = false;
+            if !keyed {
+                focus_os_window(&p.window);
+            }
             let _ = p.view.focus();
             p.shown = true;
             p.idle.shown();
@@ -3203,6 +3253,11 @@ impl Native {
         if let Some(m) = &self.menubar {
             let _ = m.view.evaluate_script(&scripts::menubar_shown_script(m.shown, &self.last_snapshot));
         }
+    }
+
+    /// The Dock badge for the latest glance model.
+    pub fn glance_badge(&self) -> Option<String> {
+        self.glance.badge()
     }
 
     pub fn clear_clipboard(&mut self) {

@@ -98,6 +98,7 @@ Members of `mini` itself. The namespaces (`mini.kv`, `mini.ui` ...) have their o
 | `mini.activities: MiniActivities` | Live-Activity-style entries in the top band: `mini.activities.start({id, kind, title})`. CONTRACT § 3.11. |
 | `mini.link: MiniLink` | Provide or consume a versioned interface of another app, through the shell: `mini.link.consume("voice.session", {range: "^1.0.0"})`. docs/INTEGRATION.md. |
 | `mini.messages: MiniMessages` | Team chat, |
+| `mini.channels: MiniChannels` | The owner's connected chat channels (Telegram): `mini.channels.send("Your export is ready")`, `mini.channels.list()`. Needs `channels.send` / `channels.read`. |
 | `mini.on(event: "lifecycle", cb: (info: LifecycleInfo) => void): () => void` | Subscribe to a local event (`theme`, `context`, `visibility`, `rect`, `settings`, `command`, `intent`) or a host event such as `apps.changed`. Returns an unsubscribe function. |
 | `mini.on<K extends keyof MiniEventMap>(event: K, cb: (v: MiniEventMap[K]) => void): () => void` | (overload) |
 | `mini.on(event: string, cb: (e: MiniEvent) => void): () => void` | (overload) |
@@ -320,6 +321,35 @@ chat.subscribe("message", (m) => upsert(m.pending ? m.clientId : m.clientId ?? m
 await chat.send({ body: `@{user:${teammate}} the build is green` });
 ```
 
+## mini.channels
+
+Send the owner a message through the chat channels they connected in Settings › Channels, and see which are connected. Telegram is the only channel built, and it has not yet been run against a live bot. Calls go to the host's `/api/v1/channels` routes. Declare what you use:
+
+```jsonc
+"capabilities": [
+  { "id": "channels.send", "reason": "Tell you when your export is ready" },
+  { "id": "channels.read", "reason": "Show whether a chat is connected" }
+]
+```
+
+| Member | What it does |
+| --- | --- |
+| `mini.channels.send(text: string, opts?: { channel?: string }): Promise<{ sent: number }>` | Send `text` to every connected account of every channel that is turned on, or only of `opts.channel` (`"telegram"`). `sent` is how many accounts it reached. Needs `channels.send`, which the install review marks as sensitive because the text leaves the computer. |
+| `mini.channels.list(): Promise<Channel[]>` | The channels: `id`, `name`, `state` (`"off"`, `"connecting"`, `"on"`, `"error"`), `error?`, `hasToken`, `enabled` and `accounts`. Needs `channels.read`. |
+
+**What the owner sees.** The line `From the app <name>:`, then your text exactly as sent, as plain text. `<name>` is your manifest name as one plain line of at most 48 characters; invisible and control characters are removed, and your app id is used if nothing visible is left. A text too long for one message of the chat platform arrives as several, and each starts with that line.
+
+**What you see.** `accounts` holds only the connected accounts, each as `{ state: "connected", since }` (`since` is RFC 3339). You never get who they are, the pending accounts, the pairing code, the bot's handle or the bot token. Your app is not told what the owner writes in the chat: those messages go to Mini's agent. `channels.changed` is not delivered to apps; call `list()` again when you need the current state.
+
+**Limits.** `text` is 1 to 4,000 characters. 10 sends per app per minute. A long text is split by the host into messages the platform accepts.
+
+**Errors.** `invalid_input`: `text` is empty, not a string or over 4,000 characters, or `channel` is not a string. `not_found`: no channel with that id. `rate_limited` (HTTP 429): over 10 a minute; `detail.retryAfterMs` says how long to wait. `upstream_error`: a send failed and no account was reached. `capability_not_declared` / `capability_not_granted`: the capability is missing. `forbidden` with `detail.reason: "surface_not_allowed"`: your app is open in a remote session (a browser or phone signed in to the owner's Mini), where channels cannot be used. `sent: 0` is not an error: nothing is connected, or the channel is turned off.
+
+```ts
+const { sent } = await mini.channels.send("Your export is ready");
+if (sent === 0) showHint("Connect a chat in Settings › Channels to get this on your phone.");
+```
+
 ## mini.pty
 
 <!-- sdk:begin mini.pty -->
@@ -332,7 +362,7 @@ await chat.send({ body: `@{user:${teammate}} the build is green` });
 | `mini.pty.write(id: string, data: string): Promise<void>` | Send input to a terminal. |
 | `mini.pty.info(id: string): Promise<PtySession>` | One session's live metadata. |
 | `mini.pty.rename(id: string, name: string \| null): Promise<PtySession>` | Name a session (`null` or "" clears it). |
-| `mini.pty.update(id: string, meta: { cwd?: string; title?: string; }): Promise<PtySession>` | Report the folder or title from the view's own shell-integration parsing. |
+| `mini.pty.update(id: string, meta: { cwd?: string; title?: string; agentPatterns?: PtyAgentPattern[]; }): Promise<PtySession>` | Report the folder or title from the view's own shell-integration parsing, or replace the session's agent patterns. |
 | `mini.pty.snapshot(id: string, maxBytes?: number): Promise<PtySnapshot>` | Recent scrollback as plain text (ANSI stripped), for export or search. |
 | `mini.pty.connect(id: string): PtyConnection` | Open the data socket of a terminal: write input, receive output, resize. |
 <!-- sdk:end -->
@@ -347,6 +377,8 @@ await chat.send({ body: `@{user:${teammate}} the build is green` });
 | `shell?` | `string` | The program to run instead of the login shell: an absolute path, or a bare name looked up on PATH (custom profiles). |
 | `args?` | `string[]` | Arguments for `shell`. |
 | `name?` | `string` | A name the person gave this terminal (shown instead of the shell's title). |
+| `shellIntegration?` | `boolean` | Load Mini's shell integration into zsh, bash or fish, so the session reports its commands (`command`, `agent`). The person's own startup files still run and are not edited. Other programs start as without it. Default false. |
+| `agentPatterns?` | `PtyAgentPattern[]` | Command lines to count as coding agents besides the known ones (see `PtyAgentPattern`). |
 <!-- sdk:end -->
 
 ## mini.webview
@@ -407,6 +439,7 @@ Everything that is the shell's to do: titles, toasts, the island, menus, opening
 | `newInstance?` | `boolean` |  |
 | `popout?` | `boolean` | Compatibility alias for slot: "window". |
 | `context?` | `Context` | Open the view in another workspace the person has (for example a project board in an org workspace while they are in Personal). The shell checks it is one of theirs, switches to it, then opens the view. Omit to stay here. |
+| `undoName?` | `string` | The name of what opens (a task's title). The shell then says "Opened “name” in a pane" and, when the open put a new pane on screen, offers Undo while the panes are as it left them. Only for this app's own views and Mini's pages. |
 <!-- sdk:end -->
 
 <!-- sdk:begin type:ContextMenuItem -->
@@ -570,7 +603,7 @@ export default defineWorker<Actions>({
 Everything that fails throws a `MiniApiError` with `code`, `message`, `status` and `detail`. Show `error.message` to people and branch on `error.code`; use `isMiniError(e)` to narrow.
 
 <!-- sdk:begin type:ErrorCode -->
-`"unauthenticated"` · `"forbidden"` · `"not_found"` · `"invalid_input"` · `"capability_not_declared"` · `"capability_not_granted"` · `"denied_by_rule"` · `"request_expired"` · `"request_denied"` · `"conflict"` · `"unsupported_role"` · `"worker_error"` · `"timeout"` · `"upstream_error"` · `"internal"`
+`"unauthenticated"` · `"forbidden"` · `"not_found"` · `"invalid_input"` · `"capability_not_declared"` · `"capability_not_granted"` · `"denied_by_rule"` · `"request_expired"` · `"request_denied"` · `"conflict"` · `"unsupported_role"` · `"worker_error"` · `"timeout"` · `"upstream_error"` · `"rate_limited"` · `"internal"`
 <!-- sdk:end -->
 
 Three more codes are raised by the SDK itself: `not_in_mini` (no shell around the page, or it never answered), `not_ready` (you used `mini` before `await mini.ready()`) and `network_error` (the host is unreachable). `timeout` is also raised client-side when a bridge request or an approval wait runs out.
@@ -613,7 +646,7 @@ Three more codes are raised by the SDK itself: `not_in_mini` (no shell around th
 <!-- sdk:end -->
 
 <!-- sdk:begin type:CapabilityId -->
-`"storage.kv"` · `"storage.docs"` · `"storage.person"` · `"host.fs"` · `"host.git"` · `"host.pty"` · `"host.process"` · `"net.fetch"` · `"host.webview"` · `"vault"` · `"model"` · `"condense"` · `"actions.invoke"` · `"notify"` · `"portal.api"` · `"shell.views"` · `"activity.read"` · `"browser.data"` · `"schedule"` · `"speech"` · `"device.microphone"` · `"shell.sidebar"` · `"host.service"` · `"host.metrics"` · `"system.read"` · `"collab.messages"`
+`"storage.kv"` · `"storage.docs"` · `"storage.person"` · `"host.fs"` · `"host.git"` · `"host.pty"` · `"host.process"` · `"net.fetch"` · `"host.webview"` · `"vault"` · `"model"` · `"condense"` · `"actions.invoke"` · `"notify"` · `"portal.api"` · `"shell.views"` · `"activity.read"` · `"browser.data"` · `"schedule"` · `"speech"` · `"device.microphone"` · `"shell.sidebar"` · `"host.service"` · `"host.metrics"` · `"system.read"` · `"collab.messages"` · `"channels.read"` · `"channels.send"`
 <!-- sdk:end -->
 
 ## The Vite preset

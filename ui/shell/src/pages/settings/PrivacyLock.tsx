@@ -20,6 +20,11 @@ export function LockSection({ s, reload }: { s: DataProtectionStatus; reload: ()
         control={<Select<string> ariaLabel="Lock when I am away" value={idle} width={150} options={options.map((c) => ({ value: String(c.minutes), label: c.label }))} onChange={(v) => { setIdle(v); void set({ idleMinutes: Number(v) }); }} />} />
       <Setting id="lock-sleep" title="Lock when the computer sleeps" sub="Also when the lid closes or the screen locks." help="As far as Mini can tell, which depends on what your system reports."
         control={<Toggle on={al.onSleep} label="Lock when the computer sleeps" onChange={(v) => void set({ onSleep: v })} />} />
+      {s.touchId?.available && (
+        <Setting id="lock-touch-id" title="Use Touch ID" sub="Open Mini after Lock now with your fingerprint, and confirm before a saved secret is shown."
+          help={s.hasOsSlot ? "Mini asks for your account password if your fingerprint does not work." : "Opening Mini again with Touch ID needs the key to be kept in your Mac's keychain; here Mini only asks before it shows a secret."}
+          control={<Toggle on={s.touchId.enabled} label="Use Touch ID" onChange={(v) => void (async () => { if (await act.run(() => api.dpTouchId(v))) reload(); })()} />} />
+      )}
       <ErrorNote error={act.error} />
     </SettingGroup>
   );

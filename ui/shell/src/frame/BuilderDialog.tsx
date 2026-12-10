@@ -6,6 +6,22 @@ import { builderCommand, builderRequest, builderInstalled, builderLaunch, closeB
 import { openView } from "../state/store";
 import { shellToast } from "../pages/common/shell";
 
+/** An app to build, when the Builder could not be opened: the sentence to start from, to copy or to try again with. */
+function AppToBuild({ sentence, retry }: { sentence: string; retry: () => void }) {
+  const copy = async () => {
+    try { await navigator.clipboard.writeText(sentence); shellToast("Sentence copied"); } catch { shellToast("Select the sentence and copy it.", undefined, "error"); }
+  };
+  return (
+    <Dialog title="Build a small app" sub="Start in the Builder from this sentence." width={520} onClose={closeBuilder}
+      footer={<><Button kind="ghost" onClick={closeBuilder}>Close</Button><Button onClick={() => void copy()}>Copy sentence</Button><Button kind="primary" onClick={() => {if(builderInstalled())retry();else{closeBuilder();openView({appId:"core",viewId:"library",params:{q:"Builder"}});}}}>{builderInstalled()?"Open Builder":"Find Builder in Library"}</Button></>}>
+      <div data-testid="builder-sentence">
+        <p style={{ margin: 0, userSelect: "all" }}>{sentence}</p>
+        <p class="muted" style={{ margin: "var(--sp-25) 0 0", fontSize: "var(--fs-sm)" }}>It names actions and their apps, nothing of yours. Paste it where the Builder asks you to describe the app.</p>
+      </div>
+    </Dialog>
+  );
+}
+
 export function BuilderDialog() {
   if (builderLaunch.value) {
     return (
@@ -19,6 +35,7 @@ export function BuilderDialog() {
   if (install) return <InstallFlow target={{name:install.name,source:{kind:"bytes",base64:install.base64}}} tree={undefined} toast={shellToast} onClose={()=>{builderInstallRequest.value=null;}} onDone={()=>{builderInstallRequest.value=null;}}/>;
   const r = builderRequest.value;
   if (!r) return null;
+  if (r.sentence !== undefined) return <AppToBuild sentence={r.sentence} retry={() => openBuilder(r)} />;
   const cmd = builderCommand(r);
   const copy = async () => {
     try { await navigator.clipboard.writeText(cmd); shellToast("Command copied"); } catch { shellToast("Select the command and copy it.", undefined, "error"); }

@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { labTouch } from "../state/labSignals";
 import { markReady, registerFrame } from "./bridge";
 import { PORTAL_APP } from "./premendedPortal";
-import { TOUCH_COMMAND, wireTouchPortal } from "./touchPortal";
+import { BUILDER_APP, TOUCH_COMMAND, wireTouchPortal } from "./touchPortal";
 
 const HOST = "http://127.0.0.1:7410";
 const regs: { unregister(): void }[] = [];
@@ -44,6 +44,24 @@ describe("the shell tells the Portal", () => {
     markReady(late.ctx); // a reload: the new document hears again
     expect(late.calls()).toEqual([{ on: true }, { on: true }]);
     expect(recorder("dev.mini.notes").calls()).toEqual([]);
+  });
+});
+
+describe("the shell tells Builder too (what you will ask)", () => {
+  it("on every change, and a new Builder document while the lab is on", () => {
+    const builder = recorder(BUILDER_APP, "b-1");
+    labTouch.value = true;
+    labTouch.value = false;
+    expect(builder.calls()).toEqual([{ on: true }, { on: false }]);
+    labTouch.value = true;
+    const late = recorder(BUILDER_APP, "b-late");
+    expect(late.calls()).toEqual([{ on: true }]);
+  });
+
+  it("the id matches Builder's manifest and the shell's Builder hook", async () => {
+    const manifest = (await import("../../../../apps/builder/manifest.json")).default as { id: string };
+    expect(BUILDER_APP).toBe(manifest.id);
+    expect(BUILDER_APP).toBe((await import("../state/builderHook")).BUILDER_APP);
   });
 });
 

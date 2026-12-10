@@ -783,6 +783,7 @@ export function App() {
           <button type="button" role="menuitem" disabled={!model} onClick={() => void copyCitation()}><Icon name="copy" size={14} />Copy citation</button>
           {places.canPin && <button type="button" role="menuitem" onClick={() => { setPopover(""); void places.togglePin(); }}><Icon name="pin" size={14} />{places.pinned ? "Unpin from the sidebar" : "Pin to the sidebar"}</button>}
           {places.canPin && places.pinned && <button type="button" role="menuitem" onClick={() => { setPopover(""); void places.rememberSpot(); }}><Icon name="bookmark" size={14} />Remember this spot</button>}
+          {places.canAddPlace && <button type="button" role="menuitem" onClick={() => { setPopover(""); void places.addPlace(); }}><Icon name="bookmark" size={14} />Keep another place here</button>}
           {view === "page" && <button type="button" role="menuitem" aria-keyshortcuts={ariaKeys("present")} onClick={() => present("more")}><Icon name="play" size={14} />Present</button>}
           <button type="button" role="menuitem" aria-keyshortcuts={ariaKeys("properties")} onClick={openProperties}><Icon name="info" size={14} />Properties</button>
           <button type="button" role="menuitem" disabled={!ready} aria-keyshortcuts={ariaKeys("print")} onClick={openPrint}><Icon name="file" size={14} />Print</button>

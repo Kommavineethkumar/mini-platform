@@ -7,7 +7,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { WorkspaceAccessRequests } from "./sections/WorkspaceAccessRequests";
 import { ConfirmHost, ToastHost } from "./kitx";
 import { SessionProvider, useBoot } from "./session";
-import { approverWords, normWorkspaceAccess, sentWords } from "./workspaceAccess";
+import { approverWords, normWorkspaceAccess, pendingWords, sentWords } from "./workspaceAccess";
 
 const state = vi.hoisted(() => ({ waiting: [] as unknown[], posts: [] as { path: string; body: unknown }[], fail: false, listStatus: 200, reads: 0 }));
 
@@ -120,6 +120,22 @@ it("words who the request goes to, and copes with a portal that does not know th
   expect(approverWords([])).toBe("Ask a workspace admin to add you");
   expect(sentWords(["Priya Nair", "B"])).toBe("Request sent to Priya Nair");
   expect(normWorkspaceAccess({})).toEqual({ available: [], mine: [], toDecide: [] });
+});
+
+it("words a pending request and keeps the request id Withdraw needs", () => {
+  expect(pendingWords(["Priya Nair"])).toBe("Pending with Priya Nair");
+  expect(pendingWords(["A", "B", "C"])).toBe("Pending with A, B or C");
+  expect(pendingWords([])).toBe("Pending with a workspace admin");
+  const { available } = normWorkspaceAccess({ available: [
+    { workspaceId: "platform", name: "Platform", approvers: ["Priya Nair"], request: { id: "war_1", status: "pending" } },
+    { workspaceId: "finance", name: "Finance", approvers: [], request: { status: "pending" } },
+    { workspaceId: "ops", name: "Ops", approvers: [], request: { id: "war_9", status: "denied" } },
+    { workspaceId: "legal", name: "Legal", approvers: [], request: null },
+  ] });
+  expect(available.map((a) => [a.workspaceId, a.requested, a.requestId])).toEqual([
+    ["platform", true, "war_1"], ["finance", true, undefined], ["ops", false, undefined], ["legal", false, undefined],
+  ]);
+  expect(available.map((a) => "requestId" in a)).toEqual([true, false, false, false]);
 });
 
 it("offers approval-list recovery without recording a decision", async () => {

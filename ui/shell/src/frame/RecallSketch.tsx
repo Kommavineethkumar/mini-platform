@@ -1,6 +1,8 @@
 // Half-remembered, the sketch (labs.recall; docs/design/mini-vision/command.html#recall): "Sketch where it was" in the
 // clue form (frame/RecallClue.tsx). A miniature screen of three columns and a dock: place the question mark where the
-// thing stood and the apps you remember around it, then say what it was and roughly when. The list under it is the
+// thing stood and the apps you remember around it, then say what it was, roughly when and who (you, the Agent or the app
+// that sent it). "Or a kept thing" places one thing the record kept instead of a whole app: a title (only with "Keep
+// titles too" on), a file or a site ("the table next to the Atlas notes"). The list under it is the
 // things from the layout record that fit (state/recallSketch.ts `sketchRecall`), each saying which clues it fit and which
 // it missed. Every clue starts as a maybe; S, or pressing it in the How sure row, makes it sure, and a sure clue leaves
 // out things that miss it. "Not it" hides a result for this sketch; when nothing is left, one press loosens the clue
@@ -17,10 +19,11 @@ import { RECALL_WHEN_CHIPS, recallChoices, recallWhen, type RecallEntry } from "
 import { recallAppName, recallRecord } from "../state/layoutRecallStore";
 import { paneLabel, viewsOf } from "../state/recallMatch";
 import {
-  SKETCH_CELLS, SKETCH_DOCK, SKETCH_KINDS, cellWords, clearCell, emptySketch, placeNear, placeThing, setKind, setSketchLevel, setWhen, sketchClueName,
-  sketchFromQuery, sketchHasClue, sketchKey, sketchKeys, sketchLevel, sketchLine, sketchRecall, weakestSketchClue, whenChip,
-  type Sketch, type SketchCell, type SketchHit, type SketchKind,
+  SKETCH_CELLS, SKETCH_DOCK, SKETCH_KINDS, cellWords, clearCell, emptySketch, placeChoiceId, placeNear, placeThing, setKind, setSketchLevel, setWhen, setWho,
+  sketchClueName, sketchFromQuery, sketchHasClue, sketchKey, sketchKeys, sketchLevel, sketchLine, sketchPlaces, sketchRecall, weakestSketchClue, whenChip,
+  type Sketch, type SketchCell, type SketchHit, type SketchKind, type SketchPlaceChoice,
 } from "../state/recallSketch";
+import { whoChoices, whoLabel } from "../state/recallWho";
 import { ChipGroup } from "./RecallClue";
 import { RECALL_HERE } from "./recallCommands";
 
@@ -28,6 +31,12 @@ import { RECALL_HERE } from "./recallCommands";
 export const SKETCH_ROWS = 6;
 /** The brush that places the thing itself. */
 const THING = "thing";
+/** Brushes that place one kept thing start with this, then `placeChoiceId`. */
+const KEPT = "kept:";
+/** The most kept things offered to place. */
+export const SKETCH_PLACES = 6;
+/** A clue's name in quotes, unless it already holds a quoted title ("“Atlas notes”, in the middle"). */
+const q = (name: string) => (name.includes("“") ? name : `“${name}”`);
 
 /** A small map of the layout a result stood in, the thing marked: the sketch, as it really was. */
 function ResultMap({ entry, index }: { entry: RecallEntry; index: number }) {
@@ -46,7 +55,20 @@ export function RecallSketch({ seed, onOpen }: { seed: string; onOpen: (ref: str
   const now = useMemo(() => Date.now(), []);
   const record = useMemo(() => recallRecord(now), [now]);
   const choices = useMemo(() => recallChoices(record, recallAppName), [record]);
-  const [sketch, setSketch] = useState<Sketch>(() => sketchFromQuery(seed, choices.apps, now) ?? emptySketch);
+  // Who: Me, then the Agent and the apps that sent or handed over something kept in the record (state/recallWho.ts).
+  const senderName = (id: string) => choices.apps.find((a) => a.id === id)?.name ?? recallAppName(id, "");
+  const who = useMemo(() => whoChoices(record.entries).map((id) => ({ id, label: whoLabel(id, senderName), name: senderName(id) })), [record]);
+  // Kept things that stood beside another pane: any of them can be typed; the most often kept are offered as chips.
+  const allPlaces = useMemo(() => sketchPlaces(record, recallAppName, Number.POSITIVE_INFINITY), [record]);
+  const [sketch, setSketch] = useState<Sketch>(() => sketchFromQuery(seed, choices.apps, now, who, allPlaces) ?? emptySketch);
+  // The chips: the most often kept, plus any kept thing already in the sketch (typed, or placed before).
+  const places = useMemo(() => {
+    const top = allPlaces.slice(0, SKETCH_PLACES);
+    const extra = sketch.near.filter((n) => n.place && !top.some((p) => p.appId === n.appId && p.place.key === n.place?.key))
+      .map((n) => allPlaces.find((p) => p.appId === n.appId && p.place.key === n.place?.key)).filter((p): p is SketchPlaceChoice => !!p);
+    return [...top, ...extra];
+  }, [allPlaces, sketch.near]);
+  const placeOf = (brushId: string) => (brushId.startsWith(KEPT) ? places.find((p) => placeChoiceId(p.appId, p.place) === brushId.slice(KEPT.length)) : undefined);
   // What a press on the screen puts there: the thing, or an app (the first one seen, once the thing is placed).
   const [brush, setBrush] = useState<string>(THING);
   const [at, setAt] = useState<SketchCell>(0);
@@ -63,14 +85,17 @@ export function RecallSketch({ seed, onOpen }: { seed: string; onOpen: (ref: str
   const anyClue = sketchHasClue(sketch);
   useEffect(() => { setActive(0); }, [sketch]);
 
-  const brushName = brush === THING ? "the thing" : appName(brush);
+  const kept = placeOf(brush);
+  const brushName = brush === THING ? "the thing" : kept ? kept.place.label : appName(brush);
   const press = (cell: SketchCell) => {
     setAt(cell);
     if (brush === THING) { setSketch((s) => placeThing(s, cell)); setNote(`The thing is ${cellWords(cell)}.`); return; }
-    if (cell === sketch.thing) { setNote("The thing is there. Move it first, or put the app in another place."); return; }
-    const was = sketch.near.find((n) => n.cell === cell)?.appId === brush;
-    setSketch((s) => placeNear(s, cell, brush));
-    setNote(was ? `Took ${appName(brush)} off.` : `${appName(brush)} is ${cellWords(cell)}.`);
+    if (cell === sketch.thing) { setNote(`The thing is there. Move it first, or put ${kept ? brushName : "the app"} in another place.`); return; }
+    const here = sketch.near.find((n) => n.cell === cell);
+    const appId = kept ? kept.appId : brush;
+    const was = here?.appId === appId && here.place?.key === kept?.place.key;
+    setSketch((s) => placeNear(s, cell, appId, kept?.place));
+    setNote(was ? `Took ${brushName} off.` : `${brushName} is ${cellWords(cell)}.`);
   };
   const flipNear = (cell: SketchCell) => {
     const key = sketchKey.near(cell);
@@ -92,6 +117,7 @@ export function RecallSketch({ seed, onOpen }: { seed: string; onOpen: (ref: str
 
   const flip = (key: string) => setSketch((s) => setSketchLevel(s, key, sketchLevel(s, key) === "sure" ? "maybe" : "sure"));
   const pickKind = (id: string) => setSketch((s) => setKind(s, s.kind === id ? undefined : (id as SketchKind)));
+  const pickWho = (id: string) => setSketch((s) => setWho(s, s.who === id ? undefined : id));
   const pickWhen = (id: string) => setSketch((s) => {
     if (s.when && (s.when.chip ?? `typed`) === id) return setWhen(s, undefined);
     const chip = RECALL_WHEN_CHIPS.find((w) => w.id === id);
@@ -115,14 +141,15 @@ export function RecallSketch({ seed, onOpen }: { seed: string; onOpen: (ref: str
     if (!loosen) return;
     setLoosened({ before: sketch, after: loosen.sketch, name: loosenName });
     setSketch(loosen.sketch);
-    setNote(loosen.to === "maybe" ? `Made “${loosenName}” a maybe.` : `Took “${loosenName}” off.`);
+    const widened = loosen.to === "app" ? sketch.near.find((n) => sketchKey.near(n.cell) === loosen.key) : undefined;
+    setNote(loosen.to === "maybe" ? `Made ${q(loosenName)} a maybe.` : widened ? `Widened ${q(widened.place?.label ?? loosenName)} to any ${appName(widened.appId)}.` : `Took ${q(loosenName)} off.`);
     list.current?.focus({ preventScroll: true });
   };
   const canPutBack = !!loosened && loosened.after === sketch;
   const putBack = () => {
     if (!loosened) return;
     setSketch(loosened.before);
-    setNote(`Put “${loosened.name}” back.`);
+    setNote(`Put ${q(loosened.name)} back.`);
     setLoosened(null);
     list.current?.focus({ preventScroll: true });
   };
@@ -151,12 +178,16 @@ export function RecallSketch({ seed, onOpen }: { seed: string; onOpen: (ref: str
     const isThing = sketch.thing === c;
     const kind = SKETCH_KINDS.find((k) => k.id === sketch.kind)?.label;
     const level = n ? sketchLevel(sketch, sketchKey.near(c)) : undefined;
-    const what = isThing ? `the thing${kind ? `, ${kind.toLowerCase()}` : ""}` : n ? `${appName(n.appId)}, ${level}` : "empty";
-    const hint = isThing ? "" : brush === THING ? ". Press to move the thing here" : n?.appId === brush ? `. Press to take ${brushName} off` : `. Press to put ${brushName} here`;
+    const nName = n ? (n.place ? `${n.place.label} in ${appName(n.appId)}` : appName(n.appId)) : "";
+    const what = isThing ? `the thing${kind ? `, ${kind.toLowerCase()}` : ""}` : n ? `${nName}, ${level}` : "empty";
+    const brushHere = !!n && n.appId === (kept ? kept.appId : brush) && n.place?.key === kept?.place.key;
+    const hint = isThing ? "" : brush === THING ? ". Press to move the thing here" : brushHere ? `. Press to take ${brushName} off` : `. Press to put ${brushName} here`;
     return (
       <button key={c} type="button" class="rsk-cell" data-cell={c} data-thing={isThing ? "true" : undefined} data-level={level} tabIndex={c === at ? 0 : -1}
         aria-label={`${cellWords(c).replace(/^./, (x) => x.toUpperCase())}: ${what}${hint}`} onFocus={() => setAt(c)} onClick={() => press(c)}>
-        {isThing ? <><b class="rsk-q">?</b><small>{kind ?? "The thing"}</small></> : n ? <><span>{appName(n.appId)}</span><small class="rcl-level">{level}</small></> : <small class="muted">Empty</small>}
+        {isThing ? <><b class="rsk-q">?</b><small>{kind ?? "The thing"}</small></>
+          : n ? <><span class="rsk-name">{n.place ? n.place.label : appName(n.appId)}</span><small class="rcl-level">{n.place ? `${appName(n.appId)} · ${level}` : level}</small></>
+          : <small class="muted">Empty</small>}
       </button>
     );
   };
@@ -165,6 +196,8 @@ export function RecallSketch({ seed, onOpen }: { seed: string; onOpen: (ref: str
     <>
       <div class="rcl-clues">
         <ChipGroup id="rsk-brush" label="Place" chips={[{ id: THING, label: "? The thing" }, ...choices.apps.map((a) => ({ id: a.id, label: a.name }))]} picked={[brush]} onPick={setBrush} />
+        {places.length > 0 && <ChipGroup id="rsk-kept" label="Or a kept thing"
+          chips={places.map((p) => ({ id: `${KEPT}${placeChoiceId(p.appId, p.place)}`, label: p.place.label, aria: p.name }))} picked={[brush]} onPick={setBrush} />}
         <div class="rcl-row">
           <div class="rcl-label" id="rsk-screen-label">Where it was</div>
           <fieldset class="rsk-screen" ref={screen} aria-labelledby="rsk-screen-label" onKeyDown={onScreenKey as never}>
@@ -176,6 +209,8 @@ export function RecallSketch({ seed, onOpen }: { seed: string; onOpen: (ref: str
           onLevel={() => flip(sketchKey.kind)} levelOf={() => sketchLevel(sketch, sketchKey.kind)} />
         <ChipGroup id="rsk-when" label="Roughly when" chips={[...typedWhen, ...RECALL_WHEN_CHIPS]} picked={sketch.when ? [sketch.when.chip ?? "typed"] : []} onPick={pickWhen}
           onLevel={() => flip(sketchKey.when)} levelOf={() => sketchLevel(sketch, sketchKey.when)} />
+        <ChipGroup id="rsk-who" label="Who" chips={who} picked={sketch.who ? [sketch.who] : []} onPick={pickWho}
+          onLevel={() => flip(sketchKey.who)} levelOf={() => sketchLevel(sketch, sketchKey.who)} />
         {keys.length > 0 && <ChipGroup id="rsk-sure" label="How sure"
           chips={keys.map((k) => ({ id: k, label: clueName(k), level: sketchLevel(sketch, k), aria: `Sure about ${clueName(k)}` }))}
           picked={keys.filter((k) => sketchLevel(sketch, k) === "sure")} onPick={flip} />}
@@ -184,7 +219,7 @@ export function RecallSketch({ seed, onOpen }: { seed: string; onOpen: (ref: str
       <div class="rcl-count muted" role="status" aria-live="polite">{count}{note ? ` ${note}` : ""}</div>
       {loosened && canPutBack && (
         <div class="rcl-loosened">
-          <Button size="sm" kind="ghost" onClick={putBack} label={`Put “${loosened.name}” back`}>Put it back</Button>
+          <Button size="sm" kind="ghost" onClick={putBack} label={`Put ${q(loosened.name)} back`}>Put it back</Button>
         </div>
       )}
       <div class="rcl-list" ref={list} role="listbox" aria-label="Things that fit the sketch" tabIndex={0} onKeyDown={onListKey as never}
@@ -216,8 +251,8 @@ export function RecallSketch({ seed, onOpen }: { seed: string; onOpen: (ref: str
         })}
         {!results.length && loosen && (
           <div class="rcl-empty rcl-loosen">
-            <span class="muted">{`Nothing left. Loosen “${loosenName}”?`}</span>
-            <Button size="sm" onClick={doLoosen}>{loosen.to === "maybe" ? "Make it a maybe" : "Take it off"}</Button>
+            <span class="muted">{`Nothing left. Loosen ${q(loosenName)}?`}</span>
+            <Button size="sm" onClick={doLoosen}>{loosen.to === "maybe" ? "Make it a maybe" : loosen.to === "app" ? `Any ${appName(sketch.near.find((n) => sketchKey.near(n.cell) === loosen.key)?.appId ?? "")}` : "Take it off"}</Button>
           </div>
         )}
         {!results.length && !loosen && anyClue && (

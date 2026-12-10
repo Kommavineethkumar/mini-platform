@@ -189,6 +189,8 @@ pub struct HostState {
     pub profile: PathBuf,
     pub local_portal: crate::local_portal::LocalPortal,
     pub relay: Arc<crate::relay::Relay>,
+    /// Chat channels to Mini's agent (channels/): adapters, accounts and pairing.
+    pub channels: Arc<crate::channels::Channels>,
     pub model_discovery_targets: Vec<crate::model_discovery::Runtime>,
     /// Auto-register detected coding agents (see `agent_autoreg`).
     pub detect_agents: bool,

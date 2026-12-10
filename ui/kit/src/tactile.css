@@ -39,7 +39,7 @@
 .mk-effort-model.is-unavailable .s { white-space: normal; }
 .mk-effort-row { display: flex; align-items: center; gap: var(--sp-25); min-height: 32px; padding: 0 var(--sp-25); background: var(--raised); box-shadow: var(--pill-shadow); }
 .mk-effort-cap { font-size: var(--fs-meta); color: var(--muted); font-weight: var(--fw-semibold); }
-.mk-detents { flex: 1; display: flex; align-items: flex-end; gap: var(--sp-1); height: 24px; padding: var(--sp-05) 0; border-radius: var(--r-xs); cursor: pointer; }
+.mk-detents { flex: 1; display: flex; align-items: flex-end; gap: var(--sp-1); height: 24px; padding: var(--sp-05) 0; border-radius: var(--r-xs); cursor: default; }
 .mk-detents[aria-disabled="true"] { cursor: default; }
 .mk-detent { flex: 1; min-height: 8px; border-radius: var(--r-2xs); background: var(--hair2); transform-origin: bottom; transition: background-color var(--dur-fast) var(--ease), transform var(--mk-swap-dur) var(--mk-swap-ease); }
 .mk-detent.on { background: var(--ink); }
@@ -76,7 +76,7 @@ button.mk-metric-pill:active { transform: scale(.98); }
 /* ---------------------------------------------------------------- RewindScrubber */
 .mk-rewind { display: flex; flex-direction: column; gap: var(--sp-25); padding: var(--sp-3); border-radius: var(--r-xl); background: var(--raised); box-shadow: var(--card-shadow); }
 .mk-rewind.empty { flex-direction: row; align-items: center; gap: var(--sp-2); color: var(--muted); font-size: var(--fs-sm); }
-.mk-rewind-track { position: relative; height: 32px; margin: 0 var(--sp-2); border-radius: var(--r-sm); cursor: pointer; }
+.mk-rewind-track { position: relative; height: 32px; margin: 0 var(--sp-2); border-radius: var(--r-sm); cursor: default; }
 .mk-rewind-rail, .mk-rewind-fill { position: absolute; left: 0; right: 0; top: 15px; height: 2px; border-radius: 1px; }
 .mk-rewind-rail { background: var(--hair2); }
 .mk-rewind-fill { background: var(--ink); transform-origin: left; transition: transform var(--mk-swap-dur) var(--mk-swap-ease); }

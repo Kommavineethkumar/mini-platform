@@ -45,11 +45,13 @@ export interface SidebarEntry {
 
 /**
  * How an entry is related to the entry it came from. `opened`: a tab opened from another tab (Browser). `found`: a page an
- * Agent run found (`appId` names the Agent). `cites`: a note that cites a tab (Notes). Newer relations a host does not know
- * are dropped, never refused, so an app may publish them before every host knows them.
+ * Agent run found or a file it changed (`appId` names the Agent). `made`: something an Agent run created, a file or a note
+ * (`appId` names the Agent). `cites`: a note that cites a tab (Notes). `forked`: a copy Passing paper's Copy made
+ * (`view.duplicate`), naming the item it was copied from in the same app. Newer relations a host does not know are dropped,
+ * never refused, so an app may publish them before every host knows them.
  */
-export type KinRel = "opened" | "found" | "cites";
-export const KIN_RELS: readonly KinRel[] = ["opened", "found", "cites"];
+export type KinRel = "opened" | "found" | "made" | "cites" | "forked";
+export const KIN_RELS: readonly KinRel[] = ["opened", "found", "made", "cites", "forked"];
 /** At most this many links on one entry; more are cut, newest (first) kept. */
 export const MAX_KIN_LINKS = 3;
 const MAX_KIN_ID = 200;

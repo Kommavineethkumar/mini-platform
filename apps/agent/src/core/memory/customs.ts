@@ -30,9 +30,12 @@ export interface CustomsStop {
   /**
    * Absent: one note. `results`: what this chat got in that Room (core/customs-results.ts): `count` tool results,
    * `replies` assistant replies made there and `messages` the person's own messages typed there (each absent when none;
-   * `count` may then be 0).
+   * `count` may then be 0). `notes` (round thirty-five, core/customs-notes.ts): `count` notes in the Notes app that a run
+   * wrote in that Room, `itemId` the first of them; they are never brought across. `files` (round thirty-eight,
+   * core/customs-files.ts): `count` workspace files a run wrote in that Room, `itemId` a hash of the first one's path
+   * (never the path); never brought across either.
    */
-  kind?: "results";
+  kind?: "results" | "notes" | "files";
   count?: number;
   replies?: number;
   messages?: number;
@@ -56,7 +59,7 @@ function keptTotal(stop: Pick<CustomsStop, "count" | "replies" | "messages">): n
 
 /** One stop per note, and one per other Room's results, in a run. */
 export function stopKey(stop: Pick<CustomsStop, "kind" | "room" | "itemId">): string {
-  return stop.kind === "results" ? `results:${stop.room}` : stop.itemId;
+  return stop.kind === "results" ? `results:${stop.room}` : stop.kind === "notes" ? `notes:${stop.room}` : stop.kind === "files" ? `files:${stop.room}` : stop.itemId;
 }
 
 /**
@@ -105,6 +108,14 @@ export function customsNote(stop: Pick<CustomsStop, "roomName">, hallway = false
 
 /** The chip's line under the step. */
 export function customsChipText(stop: Pick<CustomsStop, "roomName" | "kind" | "count" | "replies" | "messages">): string {
+  if (stop.kind === "notes") {
+    const n = Math.max(1, stop.count ?? 1);
+    return `${n === 1 ? "1 note in Notes" : `${n} notes in Notes`} written in ${stop.roomName ?? "another room"} ${n === 1 ? "stays" : "stay"} there. The agent did not see ${n === 1 ? "it" : "them"}.`;
+  }
+  if (stop.kind === "files") {
+    const n = Math.max(1, stop.count ?? 1);
+    return `${n === 1 ? "1 workspace file" : `${n} workspace files`} written in ${stop.roomName ?? "another room"} ${n === 1 ? "stays" : "stay"} there. The agent did not see ${n === 1 ? "it" : "them"}.`;
+  }
   if (stop.kind === "results") {
     const replies = Math.max(0, stop.replies ?? 0);
     const messages = Math.max(0, stop.messages ?? 0);
@@ -136,10 +147,11 @@ export function cleanStop(raw: unknown): CustomsStop | undefined {
   if (!raw || typeof raw !== "object") return undefined;
   const r = raw as { room?: unknown; roomName?: unknown; itemId?: unknown; kind?: unknown; count?: unknown; replies?: unknown; messages?: unknown };
   if (typeof r.room !== "string" || !NOTE_ID.test(r.room) || typeof r.itemId !== "string" || !NOTE_ID.test(r.itemId)) return undefined;
-  if (r.kind !== undefined && r.kind !== "results") return undefined;
+  if (r.kind !== undefined && r.kind !== "results" && r.kind !== "notes" && r.kind !== "files") return undefined;
   // eslint-disable-next-line no-control-regex
   const name = typeof r.roomName === "string" ? r.roomName.replace(/[\u0000-\u001f\u007f]/g, " ").replace(/\s+/g, " ").trim().slice(0, MAX_ROOM_NAME) : "";
   const base = { room: r.room, ...(name ? { roomName: name } : {}), itemId: r.itemId };
+  if (r.kind === "notes" || r.kind === "files") return { ...base, kind: r.kind, count: typeof r.count === "number" && Number.isInteger(r.count) && r.count > 0 ? Math.min(r.count, 9999) : 1 };
   if (r.kind !== "results") return base;
   const some = (v: unknown) => (typeof v === "number" && Number.isInteger(v) && v > 0 ? Math.min(v, 9999) : 0);
   const replies = some(r.replies);

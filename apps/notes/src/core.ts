@@ -19,9 +19,21 @@ export interface Note {
    * claims. Ids only: published as a `cites` link to that entry, so the tab shows "Cited in" this note.
    */
   source?: NoteSource;
+  /**
+   * Kin: the Agent chat whose run created this note, when an agent run called `notes.create.v1` and its guard named the chat
+   * (`kinFrom`). The app is the caller the host vouched for (`actor.appId`), never a value the data claims. Ids only:
+   * published as a `made` link to that chat's own sidebar entry, so the note reads "Made by Ring buffers chat".
+   */
+  madeBy?: NoteSource;
+  /**
+   * Kin: the note this one is a copy of, when Passing paper's Copy made it (`view.duplicate`, src/duplicate.ts). Notes' own id
+   * for the note that was open when the person pressed Copy, set by Notes itself, never taken from the request or another
+   * caller. Published as a `forked` link while that note is a pinned row here too, so the copy reads "Copied from Queue notes".
+   */
+  forkedFrom?: string;
 }
 
-/** Where a captured note came from: a sidebar entry of another app, by ids only. */
+/** Where a captured note came from, or the chat that made it: a sidebar entry of another app, by ids only. */
 export interface NoteSource { appId: string; id: string }
 
 /** A note as returned by the actions: the stored fields plus derived `title`. */
@@ -32,7 +44,7 @@ export const KEY_PREFIX = "note:";
 export const MAX_TEXT = 200_000;
 
 export type NotesActions = {
-  "notes.create.v1": { input: { text: string; pinned?: boolean; expectedWorkspace?: string; url?: string; sourceTitle?: string; app?: string; kinFrom?: string }; output: { id: string; note: NoteView; undo?: UndoHint } };
+  "notes.create.v1": { input: { text: string; pinned?: boolean; expectedWorkspace?: string; url?: string; sourceTitle?: string; app?: string; kinFrom?: string; forkOf?: string }; output: { id: string; note: NoteView; undo?: UndoHint } };
   "notes.list.v1": { input: { pinned?: boolean; limit?: number } | undefined; output: { notes: NoteView[] } };
   "notes.search.v1": { input: { query: string; limit?: number }; output: { notes: SearchHit[] } };
   "notes.update.v1": { input: { id: string; text?: string; pinned?: boolean; expectedWorkspace?: string }; output: { note: NoteView; undo?: UndoHint } };
@@ -334,7 +346,7 @@ export function clampLimit(v: unknown, def: number, max: number): number {
  * one cites, as `cites` links to their ids in this app, after the entry a capture was saved from (with that app's id).
  * Structural type: no imports here.
  */
-export interface NoteEntry { id: string; kind: "item"; title: string; subtitle?: string; lastActiveAt: number; actions: { id: string; label: string }[]; from?: { rel: "cites"; id: string; appId?: string }[] }
+export interface NoteEntry { id: string; kind: "item"; title: string; subtitle?: string; lastActiveAt: number; actions: { id: string; label: string }[]; from?: { rel: "cites" | "made" | "forked"; id: string; appId?: string }[] }
 
 /** Kin links on one entry, at most (the host cuts the rest). */
 export const MAX_CITES = 3;
@@ -359,11 +371,29 @@ export function sourceLinks(note: Pick<Note, "source">): { rel: "cites"; id: str
   return s && typeof s.appId === "string" && typeof s.id === "string" && s.appId && s.id ? [{ rel: "cites", id: s.id, appId: s.appId }] : [];
 }
 
+/** A note an Agent run created: its `made` link to that run's chat, first among its Kin links (as an opener comes first). */
+export function madeLinks(note: Pick<Note, "madeBy">): { rel: "made"; id: string; appId: string }[] {
+  const m = note.madeBy;
+  return m && typeof m.appId === "string" && typeof m.id === "string" && m.appId && m.id ? [{ rel: "made", id: m.id, appId: m.appId }] : [];
+}
+
+/**
+ * A copy Passing paper's Copy made: its `forked` link to the note it was copied from, same app, ids only. Only while that note
+ * is among `among` (the published rows): a note unpinned, in Trash or deleted has no row the sidebar could name, so the link
+ * goes, as a `cites` link to it does.
+ */
+export function forkLinks(note: Pick<Note, "id" | "forkedFrom">, among: readonly Pick<Note, "id">[]): { rel: "forked"; id: string }[] {
+  const f = note.forkedFrom;
+  return typeof f === "string" && f && f !== note.id && among.some((n) => n.id === f) ? [{ rel: "forked", id: f }] : [];
+}
+
 /**
  * Pinned notes, most recently edited first, at most 50, for the sidebar's "Notes" section. Each carries the pinned notes it
  * cites (`citesOf` among the published ones), so Rooms can show "cites it" and "cited by it". A link to a note that is
- * not published here is left out: the sidebar could never name it. A captured note cites the entry it was saved from first
- * (`sourceLinks`), so the Browser tab it came from shows "Cited in" it.
+ * not published here is left out: the sidebar could never name it. A note an Agent run created names that run's chat first
+ * (`madeLinks`: "Made by Ring buffers chat"); a captured note cites the entry it was saved from next (`sourceLinks`), so the
+ * Browser tab it came from shows "Cited in" it. A copy Passing paper made names the pinned note it was copied from first
+ * (`forkLinks`: "Copied from Queue notes").
  */
 export function sidebarEntries(notes: Note[], placeOf: (n: Note) => PlaceState = () => null, moreOf: (n: Note) => readonly MorePlaceRow[] = () => []): NoteEntry[] {
   const shown = notes
@@ -374,9 +404,34 @@ export function sidebarEntries(notes: Note[], placeOf: (n: Note) => PlaceState =
     const place = placeOf(n);
     const preview = previewOf(n.text, 80);
     const sub = place === "moved" ? (preview ? `Your spot here moved · ${preview}` : "Your spot here moved") : preview;
-    const from = [...sourceLinks(n), ...citesOf(n, shown)].slice(0, MAX_CITES);
+    const from = [...forkLinks(n, shown), ...madeLinks(n), ...sourceLinks(n), ...citesOf(n, shown)].slice(0, MAX_CITES);
     return { id: n.id, kind: "item" as const, title: titleOf(n.text), ...(sub ? { subtitle: sub } : {}), lastActiveAt: n.updatedAt, actions: placeActions(place, moreOf(n)), ...(from.length ? { from } : {}) };
   });
+}
+
+/** A recently edited note in Mini's sidebar (flow TAB-30): its title only, no preview, no menu. Structural type. */
+export interface RecentNoteEntry { id: string; kind: "item"; title: string; lastActiveAt: number }
+
+/** Recently edited notes the sidebar lists under the pinned ones: a handful. */
+export const RECENT_IN_SIDEBAR = 5;
+/** How many of the newest edited notes the recent rows are picked from (pinned ones among them are dropped). */
+export const RECENT_WINDOW = RECENT_IN_SIDEBAR * 2;
+
+/**
+ * Of the `window` most recently edited live notes, the ones that are not pinned (pinned ones already have their own row),
+ * newest first, at most `limit`, titles only: a sidebar glance never carries a note's text. Notes in Trash are left out;
+ * equal edit times keep the order given (key order, as the index and a window read give them), so the newest `window`
+ * notes the worker reads give the same rows as the whole library. Pure, tested.
+ */
+export function recentEntries(notes: Note[], limit = RECENT_IN_SIDEBAR, window = RECENT_WINDOW): RecentNoteEntry[] {
+  return notes
+    .filter((n) => !isTrashed(n))
+    .map((n, at) => ({ n, at }))
+    .sort((a, b) => b.n.updatedAt - a.n.updatedAt || a.at - b.at)
+    .slice(0, Math.max(0, window))
+    .filter(({ n }) => !n.pinned)
+    .slice(0, Math.max(0, limit))
+    .map(({ n }) => ({ id: n.id, kind: "item" as const, title: titleOf(n.text), lastActiveAt: n.updatedAt }));
 }
 
 /**

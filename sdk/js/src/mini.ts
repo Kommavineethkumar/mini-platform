@@ -30,6 +30,7 @@ import { makeLink } from "./link";
 import { makeWidgets } from "./widgets";
 import { makeCollabLazy } from "./collabLazy";
 import { makeMessages } from "./messages";
+import { makeChannels } from "./channels";
 import { connectLayoutEditLazy } from "./layoutEditLazy";
 import type { LayoutEditToApp } from "@mini/types/layoutEdit";
 import type { LayoutEditConnection } from "./layoutEdit";
@@ -43,6 +44,7 @@ import { installTail } from "./tail";
 import { installFaultReporter } from "./faults";
 import { makeCaptureArea, type CaptureAreaUi } from "./capture";
 import { scrollView, VIEW_SCROLL } from "./viewScroll";
+import { insertText, TEXT_INSERT } from "./textInsert";
 import { placeView, positionView, VIEW_POSITION, VIEW_POSITION_SET } from "./viewPosition";
 
 export interface MiniEventMap {
@@ -681,6 +683,13 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
       if (m.id) b.reply(m.id, "commandResult", { output: scrollView(getEnv().document, m.args) });
       return;
     }
+    if (!h && name === TEXT_INSERT) {
+      // A snippet or symbol picked in the command palette, put at the caret of this view's focused field (./textInsert.ts).
+      // Only the shell's own ask: a run's call (an invocation, a task or an actor) is never typed into the page.
+      const fromRun = m.invocation !== undefined || m.task !== undefined || m.actor !== undefined;
+      if (m.id) b.reply(m.id, "commandResult", { output: fromRun ? { inserted: false } : insertText(getEnv().document, m.args) });
+      return;
+    }
     if (!h && name === VIEW_POSITION) {
       // Passing paper: where the pane was being read goes with it. The SDK reads it by itself, for every app (./viewPosition.ts).
       if (m.id) b.reply(m.id, "commandResult", { output: positionView(getEnv().document) });
@@ -1105,6 +1114,8 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
     collab,
     /** Team chat, @mentions and mail between people and bots, queued while offline: `mini.messages.open(id).send({body})`. Needs `collab.messages`. docs/design/collaboration-framework.md. */
     get messages() { return messages(); },
+    /** The owner's connected chat channels (Telegram): `mini.channels.send("Your export is ready")`, `mini.channels.list()`. Needs `channels.send` / `channels.read`. */
+    channels: makeChannels({ request: (m, p, b) => http().request(m, p, b) }),
     /** Installed apps' widgets and their data. CONTRACT § 3.7. */
     widgets: makeWidgets(callerBase, (action, input) => call(action, input), async (type, payload, timeoutMs) => {
       const b = bridge ?? (() => { throw notReady(); })();

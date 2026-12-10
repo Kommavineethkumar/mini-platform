@@ -10,13 +10,13 @@ describe("Builder's own manifest", () => {
   it("is Mini's own app: dev.mini.builder, publisher mini, category developer", () => {
     expect(manifest).toMatchObject({ schema: "mini.app/v1", id: "dev.mini.builder", name: "Builder", category: "developer", publisher: { id: "mini", name: "Mini" } });
   });
-  it("asks for storage, one workspace folder and other apps' actions (to reach Agent), and has only a headless worker for its Drafts widget", () => {
+  it("asks for storage, one workspace folder and other apps' actions (to reach Agent), and has a headless worker for its Drafts widget and for starting a draft", () => {
     expect(manifest.capabilities.map((c) => c.id)).toEqual(["storage.kv", "host.fs", "actions.invoke", "portal.api"]);
     expect(manifest.capabilities.every((c) => c.reason.length > 10)).toBe(true);
     expect(manifest.capabilities.every((c) => (CAPABILITY_IDS as readonly string[]).includes(c.id))).toBe(true);
     expect(manifest.capabilities[1]).toMatchObject({ roots: ["${workspace}"], mode: "rw" });
     expect(manifest.entry).toEqual({ ui: "ui/index.html", worker: "worker.js" });
-    expect(manifest.actions.map((a) => [a.id, a.sideEffect, a.handler])).toEqual([["builder.widget.drafts.v1", "none", "worker"]]);
+    expect(manifest.actions.map((a) => [a.id, a.sideEffect, a.handler])).toEqual([["builder.widget.drafts.v1", "none", "worker"], ["builder.draft.create.v1", "local", "worker"]]);
   });
   it("opens as a full page and in a pane", () => {
     expect(manifest.views).toEqual([{ id: "main", title: "Builder", slots: ["full-page", "pane"], default: "full-page" }]);

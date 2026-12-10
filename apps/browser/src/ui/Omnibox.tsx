@@ -54,6 +54,12 @@ function TabOmnibox({ tab, engineBadge, lens, onLens, apiRef, onGo, onBeside, on
   const selection = useRef(0);
   const setSel = (index: number) => { selection.current = index; renderSelection(index); };
   const moved = useRef(false);
+  const suggestionsDismissed = useRef(false);
+  const dismissSuggestions = () => {
+    suggestionsDismissed.current = true;
+    moved.current = false;
+    setEdited(false);
+  };
   const committed = useRef(false);
   const composing = useRef(false);
   const [composingText, setComposingText] = useState(false);
@@ -83,7 +89,7 @@ function TabOmnibox({ tab, engineBadge, lens, onLens, apiRef, onGo, onBeside, on
   const query = useThrottled(composingText ? "" : text, SUGGEST_MS);
   const rows = useMemo(() => listFor(query), [composingText, focused, edited, query, tabs.value, hist, bookmarks.value, settings.value.searchEngine]);
   /** The list for what is in the field now: ⇥ and ↵ never act on a list that has not caught up with the last key. */
-  const rowsNow = () => (query === text ? rows : listFor(text));
+  const rowsNow = (value: string) => suggestionsDismissed.current ? [] : value === query ? rows : listFor(value);
   const open = rows.length > 0;
   // The suggestions drop over the page: the shell shows a snapshot of a native page instead of hiding it.
   useOcclusion(open, "omnibox");
@@ -97,23 +103,42 @@ function TabOmnibox({ tab, engineBadge, lens, onLens, apiRef, onGo, onBeside, on
   const selectAfterFocus = useRef(false);
   const blurTimer = useRef<ReturnType<typeof setTimeout>>();
   useEffect(() => {
-    const dismiss = () => {
-      const active = document.activeElement;
-      if (!(active instanceof HTMLElement) || !box.current?.contains(active)) return;
-      active.blur();
+    const region = box.current;
+    if (!region) return;
+    const reset = () => {
       clearTimeout(blurTimer.current);
       selectAfterFocus.current = false;
       setFocused(false);
       setEdited(false);
     };
+    const dismiss = () => {
+      const active = document.activeElement;
+      if (!(active instanceof HTMLElement) || !region.contains(active)) return;
+      active.blur();
+      reset();
+    };
+    // Treat the field and its suggestions as one control. Only defer when the next focus target is unknown.
+    const leave = (event: FocusEvent) => {
+      const next = event.relatedTarget;
+      if (next instanceof Node) {
+        if (!region.contains(next)) reset();
+      } else {
+        clearTimeout(blurTimer.current);
+        blurTimer.current = setTimeout(() => {
+          if (!region.contains(document.activeElement)) reset();
+        }, 120);
+      }
+    };
     const outside = (event: PointerEvent) => {
       if (box.current && !box.current.contains(event.target as Node)) dismiss();
     };
+    region.addEventListener("focusout", leave);
     document.addEventListener("pointerdown", outside, true);
     window.addEventListener("blur", dismiss);
     return () => {
       window.removeEventListener("blur", dismiss);
       document.removeEventListener("pointerdown", outside, true);
+      region.removeEventListener("focusout", leave);
       clearTimeout(blurTimer.current);
     };
   }, []);
@@ -124,10 +149,11 @@ function TabOmnibox({ tab, engineBadge, lens, onLens, apiRef, onGo, onBeside, on
 
   const commit = (value: string, r: Suggestion | undefined, mods: { alt?: boolean; meta?: boolean }) => {
     const el = input.current;
-    if (composing.current || !el || committed.current || !box.current?.contains(document.activeElement)) return;
+    const active = document.activeElement;
+    if (composing.current || !el || committed.current || !(active instanceof HTMLElement) || !box.current?.contains(active)) return;
     committed.current = true;
     const raw = value.trim();
-    el.blur();
+    active.blur();
     const c = resolveCommit(value, r, mods, settings.value.searchEngine, tab?.id);
     if (!c) return;
     const at = opensAtChange(changeOf(r), mods);
@@ -140,10 +166,10 @@ function TabOmnibox({ tab, engineBadge, lens, onLens, apiRef, onGo, onBeside, on
     if (composing.current || e.isComposing || e.keyCode === 229) return;
     if (e.key === "ArrowDown") { e.preventDefault(); moved.current = true; setSel(rows.length ? (selection.current + 1) % rows.length : 0); }
     else if (e.key === "ArrowUp") { e.preventDefault(); moved.current = true; setSel(rows.length ? (selection.current - 1 + rows.length) % rows.length : 0); }
-    else if (e.key === "Tab" && open && !e.shiftKey) {
+    else if (e.key === "Tab" && open && !suggestionsDismissed.current && !e.shiftKey) {
       const el = input.current;
       const value = el?.value ?? text;
-      const now = value === text ? rowsNow() : listFor(value);
+      const now = rowsNow(value);
       const c = completion(value, (value === query ? now[selection.current] : undefined) ?? now[0]);
       if (c && el) {
         e.preventDefault();
@@ -153,14 +179,14 @@ function TabOmnibox({ tab, engineBadge, lens, onLens, apiRef, onGo, onBeside, on
     } else if (e.key === "Enter") {
       e.preventDefault();
       const value = input.current?.value ?? text;
-      const liveRows = value === text ? rowsNow() : listFor(value);
+      const liveRows = rowsNow(value);
       const pick = enterPick(value, liveRows, selection.current, moved.current && query === value, settings.value.searchEngine);
       commit(value, pick, { alt: e.altKey, meta: e.metaKey || e.ctrlKey });
     } else if (e.key === "Escape") {
       e.preventDefault();
       e.stopPropagation();
       if (e.repeat) return;
-      if (open) { setEdited(false); } else { input.current?.blur(); }
+      if (open && !suggestionsDismissed.current) { dismissSuggestions(); } else { input.current?.blur(); }
     }
   };
 
@@ -178,17 +204,20 @@ function TabOmnibox({ tab, engineBadge, lens, onLens, apiRef, onGo, onBeside, on
           aria-activedescendant={open ? `sug-${sel}` : undefined} spellcheck={false} autocomplete="off" autocapitalize="off" title={url || undefined}
           placeholder={tab?.private ? "Private tab: search or type an address" : "Search or type an address"} value={shown}
           class={focused ? "" : "idle"}
-          onFocus={(e) => { composing.current = false; setComposingText(false); committed.current = false; clearTimeout(blurTimer.current); selectAfterFocus.current = true; setFocused(true); setText(blank ? "" : url); setEdited(false); (e.currentTarget as HTMLInputElement).select(); }}
-          onBlur={() => {
+          onFocus={(e) => {
             clearTimeout(blurTimer.current);
-            blurTimer.current = setTimeout(() => { setFocused(false); setEdited(false); }, 120);
+            if (focused && e.relatedTarget instanceof Node && box.current?.contains(e.relatedTarget)) return;
+            composing.current = false; setComposingText(false); committed.current = false; suggestionsDismissed.current = false;
+            selectAfterFocus.current = true; setFocused(true); setText(blank ? "" : url); setEdited(false);
+            e.currentTarget.select();
           }}
-          onInput={(e) => { setText((e.target as HTMLInputElement).value); setEdited(true); }}
+          onInput={(e) => { suggestionsDismissed.current = false; setText((e.target as HTMLInputElement).value); setEdited(true); }}
           onCompositionStart={() => { composing.current = true; setComposingText(true); }}
           onCompositionEnd={(e) => {
             composing.current = false;
             setComposingText(false);
             if (document.activeElement !== e.currentTarget) return;
+            suggestionsDismissed.current = false;
             setText(e.currentTarget.value);
             setEdited(true);
           }}
@@ -202,9 +231,14 @@ function TabOmnibox({ tab, engineBadge, lens, onLens, apiRef, onGo, onBeside, on
           : engineBadge && !focused && <span class="omni-eng" title={`Opened in ${engineBadge}`}>{engineBadge}</span>}
       </div>
       {open && (
-        <div class="sug" id="omni-list" role="listbox" aria-label="Suggestions" onMouseDown={(e) => e.preventDefault()}>
+        <div class="sug" id="omni-list" role="listbox" aria-label="Suggestions" onMouseDown={(e) => e.preventDefault()} onKeyDown={(e) => {
+          if (e.key !== "Escape" || composing.current || e.isComposing || e.keyCode === 229) return;
+          e.preventDefault();
+          e.stopPropagation();
+          if (!e.repeat) { input.current?.focus(); dismissSuggestions(); }
+        }}>
           {rows.map((r, i) => { const ch = changeOf(r); const t = Date.now(); return (
-            <ListRow key={r.kind + r.url + i} id={`sug-${i}`} role="option" size="sm" selected={i === sel} onMouseMove={() => setSel(i)} onClick={(e) => { if (input.current?.value === query) commit(query, r, { alt: e.altKey }); }}
+            <ListRow key={r.kind + r.url + i} id={`sug-${i}`} role="option" size="sm" selected={i === sel} onMouseMove={() => setSel(i)} onClick={(e) => { if (!suggestionsDismissed.current && input.current?.value === query) commit(query, r, { alt: e.altKey }); }}
               lead={r.kind === "search" ? <Icon name="search" size={14} /> : r.kind === "history" ? <Icon name="history" size={14} /> : r.kind === "bookmark" ? <Icon name="bookmark" size={14} /> : r.kind === "tab" ? <SiteTile url={r.url} title={r.title} /> : r.top ? <Icon name="star" size={14} /> : <Icon name="globe" size={14} />}
               title={<><span style={{ fontWeight: r.top ? 600 : 450 }}>{r.title}</span>{r.sub && r.kind !== "search" && <span class="muted" style={{ marginLeft: "var(--sp-15)" }}>{r.kind === "url" ? "" : r.sub}</span>}</>}
               meta={r.label}

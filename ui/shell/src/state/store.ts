@@ -186,7 +186,7 @@ export const sidebarWidth = signal<number>(Math.max(200, Math.min(320, storedSid
 export const sidebarResizing = signal(false);
 export const winW = signal(window.innerWidth);
 export const winH = signal(window.innerHeight);
-export const confirmDlg = signal<{ title: string; body: string; confirm: string; danger?: boolean; run: () => void | Promise<void>; /** Called when the person cancels or closes the dialog. */ cancel?: () => void } | null>(null);
+export const confirmDlg = signal<{ title: string; body: string; /** Shown under the body as a list, one line each (Quit's running work). */ list?: readonly string[]; confirm: string; danger?: boolean; run: () => void | Promise<void>; /** Called when the person cancels or closes the dialog. */ cancel?: () => void } | null>(null);
 
 export type SidebarMode = "full" | "rail" | "hidden";
 /** The shell at phone widths (labs.phoneshell, state/phoneShell.ts): the lab is on and the window is narrower than a phone.
@@ -1068,6 +1068,42 @@ export function undoLayout(): boolean {
   commit(prev, [], focus);
   return true;
 }
+/** Longest name the "Opened … in a pane" toast shows before it is cut with an ellipsis. */
+const OPENED_NAME_MAX = 80;
+/** How long the "Opened … in a pane" toast keeps its Undo (ms). */
+export const OPENED_UNDO_MS = 10_000;
+
+/**
+ * An app opens one of its views (or a Mini page) and names what opens (`openView` with `undoName`, AGT-11): open it as
+ * `openView` does, then say "Opened “name” in a pane". When the open put a new pane on screen the toast offers Undo,
+ * which puts the panes back as they were, only while that pane is still there and no other layout change was made
+ * since (an Undo never steps back a change made after it). Re-focusing a pane already open has no Undo.
+ */
+export function openViewUndoable(req: OpenRequest, name: string, from?: string): string | null {
+  const before = layout.peek();
+  const id = openView(req);
+  const after = layout.peek();
+  if (!id || sameLayout(before, after)) return id;
+  const shown = name.length > OPENED_NAME_MAX ? `${name.slice(0, OPENED_NAME_MAX - 1)}…` : name;
+  const text = `Opened “${shown}” in a pane`;
+  const added = !before.items.some((i) => i.id === id) && after.items.some((i) => i.id === id && i.slot === "pane");
+  if (!added) {
+    toast(text, { icon: "check", ...(from ? { from } : {}) });
+    return id;
+  }
+  layoutHistory.value = pushLayout(layoutHistory.peek(), before);
+  const mark = layoutHistory.peek();
+  toast(text, {
+    icon: "check", action: "Undo", undo: true, ttl: OPENED_UNDO_MS, ...(from ? { from } : {}),
+    onAction: () => {
+      const still = layout.peek().items.some((i) => i.id === id && i.slot === "pane");
+      if (!still || layoutHistory.peek() !== mark) { toast("The panes changed since, so nothing was put back.", { icon: "warn" }); return; }
+      undoLayout();
+    },
+  });
+  return id;
+}
+
 /**
  * "Restore default layout": the arrangement a fresh profile gets (one pane, no dock), with every open view kept as a
  * hidden column rather than closed (see `restoreDefaultLayout`). Undoable. Returns how many views stayed open out of sight.
@@ -1612,6 +1648,15 @@ async function loadActiveContext(my: number, onlyIfChanged: boolean, reopen: boo
   return "loaded";
 }
 
+/**
+ * The "New tab" start page (flow ACC-22): show the Browser, then ask it for a blank tab, as ⌘T does (the frame's
+ * `browser.newTab` command, which also puts the cursor in the address field). Loaded late: frame/appCommand reaches the store.
+ */
+function openNewTabStart(appId: string): void {
+  const id = openView({ appId });
+  if (id) void import("../frame/appCommand").then((m) => m.notifyView(id, "browser.newTab")).catch(() => {});
+}
+
 let contextSwitch = Promise.resolve();
 let switchingContext = false;
 
@@ -1982,6 +2027,7 @@ export async function init() {
       const target = startTarget(start, (id) => appById.value.has(id));
       if (target?.kind === "library") openCore("library");
       else if (target?.kind === "app") openView({ appId: target.appId });
+      else if (target?.kind === "newtab") openNewTabStart(target.appId);
     }
   } catch (e) {
     started = false;

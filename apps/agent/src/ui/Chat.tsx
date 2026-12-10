@@ -2,7 +2,7 @@
 import { Button, Checkbox, Chip, EmptyPanel, FailureCard, Icon, IconButton, Pill, Popover, Skeleton, ZoomControl, ZoomRegion, ago } from "@mini/kit";
 import { createPortal, memo } from "preact/compat";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import type { Conversation, ConversationSummary, ConvItem, RunCheckpoint } from "../core/types";
+import type { Conversation, ConversationSummary, ConvItem, Run, RunCheckpoint } from "../core/types";
 import { MAIN_BRANCH_ID } from "../core/branch";
 import type { ChatFilter, Controller, RestoreFilesResult, UiState } from "./controller";
 import { useChatZoom } from "./Zoom";
@@ -13,8 +13,12 @@ import { BotTurn, BotWelcome, botActor, botName } from "./bots/Thread";
 import { inShell } from "./common";
 import { IMODE_INFO, type HeroStarter } from "./Composer";
 import { CustomsCarryingLine } from "./CustomsCarrying";
+import { MessageMenu } from "./MessageMenu";
 import { DeleteConfirm } from "./DeleteConfirm";
 import { DitherBackdrop } from "./DitherBackdrop";
+import { useLook } from "./look";
+import { ColumnResizer, LookPanel } from "./LookPanel";
+import { SideChat } from "./SideChat";
 import { imageSrc } from "./images";
 import { lazyModule } from "./lazy";
 import { REVEAL_ITEM, scrollToItem } from "./scrollItem";
@@ -24,6 +28,7 @@ import { replayLocked } from "./replayModel";
 import { ReplayControl, ReplayScrubber, replayLaterProps } from "./ReplayScrubber";
 import { Composer, LiveRunBody, NoModels, StatusPill, attIcon, openRun, useCtl } from "./parts";
 import { turnBranches, type TurnBranches } from "./run/branches";
+import { compareChoices } from "./run/compare";
 
 // The bot pages, sheets and header carry the bot catalog, pack and test code; a plain chat never needs them.
 const BotCreateSheet = lazyModule(() => import("./bots/Create").then((m) => m.BotCreateSheet));
@@ -44,6 +49,7 @@ const LazyTasks = lazyModule(() => import("./Tasks").then((m) => m.Tasks));
 const LazyMailView = lazyModule(() => import("./MailView").then((m) => m.MailView));
 const LazyWorkView = lazyModule(() => import("./WorkView").then((m) => m.WorkView));
 const LazyWorktreeDialog = lazyModule(() => import("./WorktreeDialog").then((m) => m.WorktreeDialog));
+const LazyBranchCompare = lazyModule(() => import("./BranchCompare").then((m) => m.BranchCompare));
 
 /** "◀ 1/2 ▶" on a message that exists in more than one version: step between the branches that start here. */
 function TurnVersions({ c, v, busy }: { c: Controller; v: TurnBranches; busy: boolean }) {
@@ -128,7 +134,7 @@ function Rewind({ c, cp, locked }: { c: Controller; cp: RunCheckpoint; locked: b
 }
 
 /** One of your messages: its images as thumbnails, its other attachments as chips, and Edit & resend while the chat is idle. */
-const UserMessage = memo(function UserMessage({ c, it, canEdit, versions, busy: running, replay }: { c: Controller; it: Extract<ConvItem, { kind: "user" }>; canEdit: boolean; versions?: TurnBranches; busy?: boolean; /** Replay (labs): whether "Rewind to here" is locked; absent while the lab is off. */ replay?: boolean }) {
+const UserMessage = memo(function UserMessage({ c, it, canEdit, versions, busy: running, replay, menu, forkBlocked }: { c: Controller; it: Extract<ConvItem, { kind: "user" }>; canEdit: boolean; versions?: TurnBranches; busy?: boolean; /** Replay (labs): whether "Rewind to here" is locked; absent while the lab is off. */ replay?: boolean; /** The ⋯ menu (Copy, Fork from here) is offered. */ menu?: boolean; /** Why Fork from here waits, when it does. */ forkBlocked?: string }) {
   const [editing, setEditing] = useState(false);
   const [text, setText] = useState(it.text);
   const [busy, setBusy] = useState(false);
@@ -175,16 +181,16 @@ const UserMessage = memo(function UserMessage({ c, it, canEdit, versions, busy: 
   return (
     <div class="msg-user-row">
       {versions && <TurnVersions c={c} v={versions} busy={!!running} />}
-      {(canEdit || replay !== undefined) && (
+      {(canEdit || replay !== undefined || menu) && (
         <span class="msg-user-acts">
           {replay !== undefined && <ReplayButton c={c} itemId={it.id} locked={replay} />}
           {canEdit && typeof c.branchChatFromItem === "function" && (
-            <span class="ag-turn-actions" role="group" aria-label="Branch or fork from this message">
+            <span class="ag-turn-actions" role="group" aria-label="Branch from this message">
               <IconButton icon="branch" size={13} label="Branch from this message: try it another way and keep this thread" onClick={() => void c.branchChatFromItem(it.id, { edit: true })} />
-              <IconButton icon="split" size={13} label="Fork into a new chat from this message" onClick={() => void c.forkChat(it.id)} />
             </span>
           )}
           {canEdit && <IconButton icon="edit" size={13} label="Edit and resend this message" onClick={() => setEditing(true)} />}
+          {menu && <MessageMenu c={c} itemId={it.id} text={it.text} what="message" {...(forkBlocked ? { forkBlocked } : {})} />}
         </span>
       )}
       <div class="msg-user">
@@ -204,6 +210,8 @@ const UserMessage = memo(function UserMessage({ c, it, canEdit, versions, busy: 
   prev.canEdit === next.canEdit &&
   prev.busy === next.busy &&
   prev.replay === next.replay &&
+  prev.menu === next.menu &&
+  prev.forkBlocked === next.forkBlocked &&
   prev.versions?.index === next.versions?.index &&
   prev.versions?.members.length === next.versions?.members.length &&
   (prev.versions === next.versions || !!prev.versions?.members.every((m, i) => m.id === next.versions?.members[i]?.id && m.label === next.versions?.members[i]?.label)),
@@ -211,6 +219,10 @@ const UserMessage = memo(function UserMessage({ c, it, canEdit, versions, busy: 
 
 /** The checkpoint of a run that changed files, if one is kept. */
 const rewindable = (conv: Conversation, runId: string) => conv.checkpoints?.find((cp) => cp.runId === runId && cp.files.length > 0);
+
+/** Why "Fork from here" waits: a fork copies the chat as it stands, so not while a run is adding to it. */
+const forkBlock = (s: UiState, conv: Conversation): string | undefined =>
+  s.sessions[conv.id]?.running || s.sessions[conv.id]?.queue.length || conv.lastStatus === "running" || conv.lastStatus === "waiting" ? "Wait for the run to finish first." : undefined;
 
 /** A message can be edited and sent again only while nothing runs or waits in its chat. */
 const editable = (c: Controller, s: UiState, conv: Conversation) =>
@@ -393,11 +405,28 @@ const ConvRow = memo(function ConvRow({ c, s, cv, onPicked }: { c: Controller; s
   return true;
 });
 
-const CHAT_FILTERS: [ChatFilter, string][] = [["all", "All"], ["bots", "Bots"], ["running", "Running"], ["unread", "Unread"]];
+const CHAT_FILTERS: [ChatFilter, string][] = [["all", "All"], ["bots", "Bots"], ["running", "Running"], ["needs", "Needs you"], ["unread", "Unread"]];
+
+/** Is a chat stopped on the person: an approval or a question it cannot go on without? */
+const needsYou = (x: ConversationSummary) => x.lastStatus === "waiting" && !x.archived;
+
+/** How many chats want the person: those waiting on them, and those that finished unseen (the open chat aside). */
+export function attention(s: Pick<UiState, "convs" | "conv">): { needs: number; unread: number } {
+  let needs = 0;
+  let unread = 0;
+  for (const x of s.convs) {
+    if (x.archived) continue;
+    if (needsYou(x)) needs++;
+    else if (x.unread && s.conv?.id !== x.id) unread++;
+  }
+  return { needs, unread };
+}
 
 /** Does a chat pass the navigator's filter? */
 export function matchesFilter(s: Pick<UiState, "sessions" | "conv">, x: ConversationSummary, f: ChatFilter): boolean {
   if (f === "bots") return !!x.bot;
+  // A chat stopped on the person is still mid-run, so it is under Running too; "Needs you" is only those.
+  if (f === "needs") return needsYou(x);
   if (f === "running") return !!s.sessions[x.id]?.running || x.lastStatus === "running" || x.lastStatus === "waiting";
   if (f === "unread") return !!x.unread && s.conv?.id !== x.id;
   return true;
@@ -411,6 +440,7 @@ export function ConvList({ c, s, onTasks, tasksOpen, onNewBot, onPicked, onNewWo
   const projectKey = (x: ConversationSummary) => x.projectId && x.projectWorkspace ? JSON.stringify([x.projectWorkspace, x.projectId]) : x.project || x.projectId || "";
   const filter: ChatFilter = s.chatFilter ?? "all";
   const canFilter = typeof c.setChatFilter === "function";
+  const want = attention(s);
   // One pass over the chats, redone only when the list, the sessions, the open chat or a filter changes: not on every
   // streamed token, which re-renders this list with the same inputs.
   const openId = s.conv?.id;
@@ -479,7 +509,10 @@ export function ConvList({ c, s, onTasks, tasksOpen, onNewBot, onPicked, onNewWo
         )}
         {canFilter && (
           <div class="ag-filter-bar" role="group" aria-label="Filter chats" style={{ marginTop: "var(--sp-15)" }}>
-            {CHAT_FILTERS.map(([f, label]) => <button key={f} type="button" aria-pressed={filter === f} onClick={() => c.setChatFilter(f)}>{label}</button>)}
+            {CHAT_FILTERS.map(([f, label]) => {
+              const n = f === "needs" ? want.needs : f === "unread" ? want.unread : 0;
+              return <button key={f} type="button" aria-pressed={filter === f} data-attention={f === "needs" && n > 0 ? "" : undefined} onClick={() => c.setChatFilter(f)}>{label}{n > 0 && <span class="ag-filter-n"> {n}</span>}</button>;
+            })}
           </div>
         )}
       </div>
@@ -502,7 +535,7 @@ export function ConvList({ c, s, onTasks, tasksOpen, onNewBot, onPicked, onNewWo
             {s.convs.length === 0 && filter !== "bots" && <EmptyPanel size="inline" icon={null} title="No chats yet." />}
             {filter !== "all" && active.length + archived.length === 0 && (s.convs.length > 0 || filter === "bots") && (
               <EmptyPanel size="compact" icon={null} announce
-                title={filter === "bots" ? "No bots yet." : filter === "running" ? "Nothing is running." : "Nothing unread."}
+                title={filter === "bots" ? "No bots yet." : filter === "running" ? "Nothing is running." : filter === "needs" ? "Nothing needs you." : "Nothing unread."}
                 action={filter === "bots" && onNewBot ? { label: "New bot", haspopup: "dialog", onClick: onNewBot } : s.convs.length > 0 ? { label: "Show all chats", onClick: () => c.setChatFilter("all") } : undefined}
                 secondary={filter === "bots" && onNewBot && s.convs.length > 0 ? { label: "Show all chats", onClick: () => c.setChatFilter("all") } : undefined} />
             )}
@@ -544,9 +577,10 @@ function heroTagline(s: UiState): string {
 }
 
 /** The chat's branches (when it has more than one) and where it was forked from. */
-export function BranchBar({ c, s, conv }: { c: Controller; s: UiState; conv: Conversation }) {
+export function BranchBar({ c, s, conv, onCompare }: { c: Controller; s: UiState; conv: Conversation; /** Open Compare branches; absent: not offered. */ onCompare?: () => void }) {
   const branches = conv.branches ?? [];
   if (branches.length < 2 && !conv.forkOf) return null;
+  const canCompare = !!onCompare && compareChoices(conv, s.convs).length > 0;
   const activeId = conv.activeBranchId ?? MAIN_BRANCH_ID;
   const busy = !!s.sessions[conv.id]?.running;
   const origin = conv.forkOf;
@@ -564,6 +598,12 @@ export function BranchBar({ c, s, conv }: { c: Controller; s: UiState; conv: Con
           {b.label}
         </button>
       ))}
+      {canCompare && (
+        <>
+          <span style={{ flex: 1 }} />
+          <button type="button" class="ag-compare-open" title="See this thread beside another one, from where they split" onClick={onCompare}><Icon name="columns" size={11} />Compare branches</button>
+        </>
+      )}
     </div>
   );
 }
@@ -596,6 +636,13 @@ export function Chat({ c }: { c: Controller }) {
     setEarlier((x) => ({ ...x, reveal: undefined }));
   }, [earlier.reveal]);
   const wide = useWide(720);
+  const [lookOpen, setLookOpen] = useState(false);
+  const [asideOpen, setAsideOpen] = useState(false);
+  const closeAside = useCallback(() => setAsideOpen(false), []);
+  const closeLook = useCallback(() => setLookOpen(false), []);
+  const waiting = attention(s);
+  // The backdrop is a choice (settings `lookBackdrop`): the artwork, or the plain ground.
+  const art = useLook().backdrop === "forest";
   // In Mini's shell the sidebar already lists the chats and the top band names the view: the list here starts closed.
   const [hosted] = useState(inShell);
   const roomy = useWide(1080);
@@ -610,8 +657,13 @@ export function Chat({ c }: { c: Controller }) {
   const [worktreeOpen, setWorktreeOpen] = useState(false);
   // The palette and ⌘⇧W ask for this dialog through the controller.
   useEffect(() => { if (s.worktreeDialog) { setWorktreeOpen(true); c.set({ worktreeDialog: false }); } }, [s.worktreeDialog]);
+  // Compare branches (AGT-23) stands in for the thread and composer of the chat it was opened on, until Back.
+  const [compare, setCompare] = useState<{ convId: string } | null>(null);
+  useEffect(() => { if (s.branchCompare) { if (s.conv) setCompare({ convId: s.conv.id }); c.set({ branchCompare: false }); } }, [s.branchCompare]);
+  const closeCompare = useCallback(() => setCompare(null), []);
   const convId = s.conv?.id;
   useEffect(() => setPage("chat"), [convId]);
+  useEffect(() => setCompare((cur) => (cur && cur.convId !== convId ? null : cur)), [convId]);
   useEffect(() => { if (settingsOf && settingsOf !== convId) setStudio(null); }, [convId]);
   const conv = s.conv;
   const currentRun = conv?.lastRunId ? s.runs[conv.lastRunId] : undefined;
@@ -681,11 +733,19 @@ export function Chat({ c }: { c: Controller }) {
   return (
     <div class={`ag-shell ag-workspace${drawer ? " list-drawer" : ""}`}>
       {listOpen && <ConvList c={c} s={s} onTasks={() => { setPage(page === "tasks" ? "chat" : "tasks"); closeDrawer(); }} tasksOpen={page === "tasks"} onNewBot={() => { setStudio({ make: undefined }); closeDrawer(); }} onPicked={closeDrawer} onNewWorktree={() => { setWorktreeOpen(true); closeDrawer(); }} />}
+      {listOpen && !drawer && <ColumnResizer mini={c.mini} col="list" />}
       {drawer && <div class="ag-list-scrim" aria-hidden="true" onClick={() => setShowList(false)} />}
-      <main class={`ag-main${hero ? " ag-hero" : page === "chat" ? " ag-art-thread" : ""}`} data-mini-region="main" data-mini-region-label="Chat area">
-        {page === "chat" && <DitherBackdrop variant={hero ? "hero" : "thread"} />}
+      <main class={`ag-main${hero ? (art ? " ag-hero" : " ag-hero ag-plain") : page === "chat" && art ? " ag-art-thread" : ""}`} data-mini-region="main" data-mini-region-label="Chat area">
+        {page === "chat" && art && <DitherBackdrop variant={hero ? "hero" : "thread"} />}
+        {lookOpen && <LookPanel mini={c.mini} onClose={closeLook} />}
+        {asideOpen && page === "chat" && conv && <SideChat key={conv.id} c={c} onClose={closeAside} />}
         <header class={`ag-head ag-topbar${hosted ? " hosted" : ""}`} data-mini-region="header" data-mini-region-label="Header">
-          <IconButton icon="sidebar" label={listOpen ? "Hide chats" : "Show chats"} expanded={listOpen} color={onArt} onClick={() => setShowList(!listOpen)} />
+          <span class="ag-list-toggle">
+            <IconButton icon="sidebar" label={listOpen ? "Hide chats" : "Show chats"} expanded={listOpen} color={onArt} onClick={() => setShowList(!listOpen)} />
+            {!listOpen && waiting.needs + waiting.unread > 0 && (
+              <span class={`ag-attn${waiting.needs ? " needs" : ""}`} role="status" aria-label={[waiting.needs && `${waiting.needs} waiting on you`, waiting.unread && `${waiting.unread} unread`].filter(Boolean).join(", ")}>{waiting.needs + waiting.unread}</span>
+            )}
+          </span>
           {!hosted && (
             <>
               <span class="crumb"><Icon name="agent" size={14} color="var(--agent)" />Agent</span>
@@ -722,6 +782,8 @@ export function Chat({ c }: { c: Controller }) {
           <IconButton icon="kanban" label="Bot work" active={page === "work"} pressed={page === "work"} color={onArt} onClick={() => setPage(page === "work" ? "chat" : "work")} />
           {page === "chat" && s.session.running && <Button size="sm" icon="stop" onClick={() => c.stop()}>Stop</Button>}
           {v2 && <IconButton icon="search" label="Command palette" haspopup="dialog" expanded={!!s.paletteOpen} color={onArt} onClick={() => c.togglePalette()} />}
+          {page === "chat" && conv && <IconButton icon="beside" label="Side question" haspopup="dialog" expanded={asideOpen} color={onArt} onClick={() => { setLookOpen(false); setAsideOpen((v) => !v); }} />}
+          <IconButton icon="gear" label="Appearance" haspopup="dialog" expanded={lookOpen} color={onArt} onClick={() => setLookOpen((v) => !v)} />
           {replay !== undefined && page === "chat" && conv && <ReplayControl open={!!scrubbing} locked={replay} onToggle={() => setScrub(scrubbing ? null : { convId: conv.id })} />}
           {currentRun && <IconButton icon="history" label="Open run inspector" onClick={() => openRun(c, currentRun.id)} />}
           {v2 && <IconButton icon="info" label="Inspector" active={!!s.inspectorOpen} pressed={!!s.inspectorOpen} color={onArt} onClick={() => c.toggleInspector()} />}
@@ -729,9 +791,10 @@ export function Chat({ c }: { c: Controller }) {
           {!hero && <IconButton icon="edit" label="New chat" onClick={() => { c.newChat(); setPage("chat"); }} />}
         </header>
         {page === "tasks" ? <LazyTasks c={c} onOpenChat={() => setPage("chat")} /> : page === "playbooks" ? <LazyPlaybooksPage c={c} onOpenChat={() => setPage("chat")} /> : page === "mail" ? <LazyMailView c={c} s={s} onNewBot={() => setStudio({ make: undefined })} /> : page === "work" ? <LazyWorkView c={c} s={s} onNewBot={() => setStudio({ make: undefined })} />
-          : page === "bots" ? <BotsHome c={c} s={s} onOpen={(id) => { setPage("chat"); if (id !== convId) void c.open(id).catch(fail); }} onNew={(template) => setStudio({ make: template })} /> : <>
+          : page === "bots" ? <BotsHome c={c} s={s} onOpen={(id) => { setPage("chat"); if (id !== convId) void c.open(id).catch(fail); }} onNew={(template) => setStudio({ make: template })} />
+          : conv && compare && compare.convId === conv.id ? <LazyBranchCompare c={c} conv={conv} choices={compareChoices(conv, s.convs)} onBack={closeCompare} /> : <>
         {scrubbing && conv && <ReplayScrubber key={conv.id} c={c} s={s} conv={conv} locked={!!replay} {...(scrubbing.focus ? { focus: scrubbing.focus } : {})} onPreview={(laterFrom) => setScrub((cur) => (cur ? { ...cur, laterFrom } : cur))} onClose={() => setScrub(null)} />}
-        {conv && <BranchBar c={c} s={s} conv={conv} />}
+        {conv && <BranchBar c={c} s={s} conv={conv} {...(v2 ? { onCompare: () => setCompare({ convId: conv.id }) } : {})} />}
         {conv?.bot && <BotHeader c={c} s={s} conv={conv} onEdit={() => editBot(conv.id)} />}
         {conv?.bot && <BotWorking key={`work-${conv.id}`} c={c} s={s} conv={conv} />}
         {conv?.bot && <LazyRecoveryBanner key={`rec-${conv.id}`} c={c} s={s} conv={conv} />}
@@ -758,7 +821,7 @@ export function Chat({ c }: { c: Controller }) {
               )}
               {conv.items.map((it, i) => i < start ? null :
                 it.kind === "user" ? (
-                  <div key={it.id} data-item={it.id} {...later(i)}><UserMessage c={c} it={it} canEdit={editable(c, s, conv)} versions={v2 ? turnBranches(conv, it.id, i) : undefined} busy={!!s.sessions[conv.id]?.running} {...(replay !== undefined ? { replay } : {})} /></div>
+                  <div key={it.id} data-item={it.id} {...later(i)}><UserMessage c={c} it={it} canEdit={editable(c, s, conv)} versions={v2 ? turnBranches(conv, it.id, i) : undefined} busy={!!s.sessions[conv.id]?.running} {...(replay !== undefined ? { replay } : {})} menu={v2} {...(v2 && forkBlock(s, conv) ? { forkBlocked: forkBlock(s, conv) } : {})} /></div>
                 ) : it.kind === "note" ? (
                   <div class="note-line" key={it.id} data-item={it.id} role="status" {...(laterIdx >= 0 && i >= laterIdx ? { style: { opacity: 0.38 } } : {})}><span>{it.text}</span></div>
                 ) : s.runs[it.runId] ? (
@@ -770,7 +833,7 @@ export function Chat({ c }: { c: Controller }) {
                       onRevisePlan: (_r, feedback) => void c.revisePlan(feedback).catch(fail),
                       onApplyFix: (_r, prompt) => void c.applyReviewFix(prompt).catch(fail),
                     } : {})}
-                    {...(v2 && editable(c, s, conv) ? { onForkFromRun: () => void c.forkChat(it.id) } : {})} />
+                    {...(v2 ? { menu: (_r: Run, reply: string) => <MessageMenu c={c} itemId={it.id} text={reply} what="answer" {...(forkBlock(s, conv) ? { forkBlocked: forkBlock(s, conv) } : {})} /> } : {})} />
                     {v2 && rewindable(conv, it.runId) && <Rewind c={c} cp={rewindable(conv, it.runId)!} locked={!!s.sessions[conv.id]?.running} />}
                   </div>
                 ) : (
@@ -789,6 +852,7 @@ export function Chat({ c }: { c: Controller }) {
         {s.memory.open && <LazyMemorySheet c={c} s={s} />}
         {replay !== undefined && page === "chat" && <ReplayUndoToast c={c} s={s} />}
       </main>
+      {v2 && page === "chat" && s.inspectorOpen && roomy && <ColumnResizer mini={c.mini} col="inspector" />}
       {v2 && page === "chat" && s.inspectorOpen && <LazyInspector c={c} s={s} sheet={!roomy} />}
       {v2 && (s.paletteOpen || s.shortcutsOpen) && <CommandPalette c={c} s={s} onTasks={() => setPage("tasks")} />}
       {v2 && s.studioOpen && <LazyBotStudioModal c={c} s={s} />}

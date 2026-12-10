@@ -9,7 +9,7 @@ use crate::app::{MenuAction, UserEvent};
 use crate::ipc::AppMenuItem;
 use crate::window_state::{MonitorRect, TileOp};
 use objc2::rc::Retained;
-use objc2::runtime::{AnyObject, Sel};
+use objc2::runtime::{AnyObject, Bool, Sel};
 use objc2::{define_class, msg_send, sel, DefinedClass, MainThreadOnly};
 use objc2_app_kit::{
     NSApplication, NSColor, NSEvent, NSEventModifierFlags, NSEventType, NSFloatingWindowLevel, NSMenu, NSMenuItem, NSPasteboard, NSPasteboardTypeString, NSScreen, NSStatusWindowLevel,
@@ -112,6 +112,11 @@ define_class!(
         #[unsafe(method(miniShortcuts:))]
         fn shortcuts(&self, _sender: Option<&AnyObject>) {
             self.post(UserEvent::Menu(MenuAction::Shortcuts));
+        }
+
+        #[unsafe(method(miniCheckUpdates:))]
+        fn check_updates(&self, _sender: Option<&AnyObject>) {
+            self.post(UserEvent::Menu(MenuAction::CheckUpdates));
         }
 
         #[unsafe(method(miniDiagnostics:))]
@@ -305,15 +310,15 @@ fn item(
     it
 }
 
-/// The first-responder action behind an Edit menu item.
-fn edit_selector(title: &str) -> Sel {
+/// The first-responder action behind one of the Edit menu's chords ([`crate::mackeys::EDIT_CHORDS`]), by selector name.
+fn edit_chord_action(title: &str) -> &'static str {
     match title {
-        "Undo" => sel!(undo:),
-        "Redo" => sel!(redo:),
-        "Cut" => sel!(cut:),
-        "Copy" => sel!(copy:),
-        "Paste" => sel!(paste:),
-        _ => sel!(selectAll:),
+        "Undo" => "undo:",
+        "Redo" => "redo:",
+        "Cut" => "cut:",
+        "Copy" => "copy:",
+        "Paste" => "paste:",
+        _ => "selectAll:",
     }
 }
 
@@ -488,6 +493,130 @@ fn submenu(mtm: MainThreadMarker, title: &str, items: &[Retained<NSMenuItem>]) -
     (top, menu)
 }
 
+/// One entry of a menu built from the pure model below.
+#[derive(Debug, Clone, PartialEq)]
+enum Entry {
+    Separator,
+    /// A standard first-responder item: `action` is the selector name, `mods` are `MOD_*` bits, `tag` is passed to the
+    /// action (the `NSTextFinderAction` for Find items).
+    Std { title: &'static str, action: &'static str, key: &'static str, mods: u8, tag: isize },
+    Sub { title: &'static str, items: Vec<Entry> },
+}
+
+const MOD_CMD: u8 = 1;
+const MOD_SHIFT: u8 = 2;
+const MOD_OPT: u8 = 4;
+const MOD_CTRL: u8 = 8;
+
+const fn std_item(title: &'static str, action: &'static str, key: &'static str, mods: u8) -> Entry {
+    Entry::Std { title, action, key, mods, tag: 0 }
+}
+
+/// `NSTextFinderAction` values for `performTextFinderAction:` (NSTextFinder.h): ShowFindInterface, NextMatch,
+/// PreviousMatch, SetSearchString.
+const FIND_SHOW: isize = 1;
+const FIND_NEXT: isize = 2;
+const FIND_PREVIOUS: isize = 3;
+const FIND_USE_SELECTION: isize = 7;
+
+/// The standard Edit menu. WKWebView answers these selectors itself (and the ones it does not stay disabled).
+///
+/// Undo, Redo, Cut, Copy, Paste and Select All are read from [`crate::mackeys::EDIT_CHORDS`], the table that also
+/// decides which chords a page is shown before the menu bar ([`key_equivalent`]), so the two cannot drift apart. The
+/// items around them (Paste and Match Style, Delete, Find, Spelling…) are not page-first: their chords stay the menu's.
+fn edit_menu_model() -> Vec<Entry> {
+    let find = |title, key, mods, tag| Entry::Std { title, action: "performTextFinderAction:", key, mods, tag };
+    let mut entries = Vec::new();
+    for chord in crate::mackeys::EDIT_CHORDS {
+        if chord.title == "Cut" {
+            entries.push(Entry::Separator);
+        }
+        if chord.title == "Select All" {
+            entries.push(std_item("Paste and Match Style", "pasteAsPlainText:", "v", MOD_CMD | MOD_SHIFT | MOD_OPT));
+            entries.push(std_item("Delete", "delete:", "", 0));
+        }
+        entries.push(std_item(chord.title, edit_chord_action(chord.title), chord.key, if chord.shift { MOD_CMD | MOD_SHIFT } else { MOD_CMD }));
+    }
+    entries.extend([
+        Entry::Separator,
+        Entry::Sub {
+            title: "Find",
+            items: vec![
+                // No key for Find… (the browser band's Mod+F) or Find Previous (the Cue sheet's Mod+Shift+G): the shell owns
+                // those chords, and a menu key equivalent would take them before the page sees them.
+                find("Find…", "", 0, FIND_SHOW),
+                find("Find Next", "g", MOD_CMD, FIND_NEXT),
+                find("Find Previous", "", 0, FIND_PREVIOUS),
+                find("Use Selection for Find", "e", MOD_CMD, FIND_USE_SELECTION),
+            ],
+        },
+        Entry::Sub {
+            title: "Spelling and Grammar",
+            items: vec![
+                std_item("Show Spelling and Grammar", "showGuessPanel:", ":", MOD_CMD),
+                std_item("Check Document Now", "checkSpelling:", ";", MOD_CMD),
+                Entry::Separator,
+                std_item("Check Spelling While Typing", "toggleContinuousSpellChecking:", "", 0),
+                std_item("Check Grammar With Spelling", "toggleGrammarChecking:", "", 0),
+                std_item("Correct Spelling Automatically", "toggleAutomaticSpellingCorrection:", "", 0),
+            ],
+        },
+        Entry::Sub {
+            title: "Substitutions",
+            items: vec![
+                std_item("Show Substitutions", "orderFrontSubstitutionsPanel:", "", 0),
+                Entry::Separator,
+                std_item("Smart Copy/Paste", "toggleSmartInsertDelete:", "", 0),
+                std_item("Smart Quotes", "toggleAutomaticQuoteSubstitution:", "", 0),
+                std_item("Smart Dashes", "toggleAutomaticDashSubstitution:", "", 0),
+                std_item("Smart Links", "toggleAutomaticLinkDetection:", "", 0),
+                std_item("Text Replacement", "toggleAutomaticTextReplacement:", "", 0),
+            ],
+        },
+        Entry::Sub {
+            title: "Transformations",
+            items: vec![
+                std_item("Make Upper Case", "uppercaseWord:", "", 0),
+                std_item("Make Lower Case", "lowercaseWord:", "", 0),
+                std_item("Capitalize", "capitalizeWord:", "", 0),
+            ],
+        },
+        Entry::Sub { title: "Speech", items: vec![std_item("Start Speaking", "startSpeaking:", "", 0), std_item("Stop Speaking", "stopSpeaking:", "", 0)] },
+    ]);
+    entries
+}
+
+fn modifier_flags(mods: u8) -> NSEventModifierFlags {
+    let mut flags = NSEventModifierFlags::empty();
+    for (bit, flag) in [(MOD_CMD, NSEventModifierFlags::Command), (MOD_SHIFT, NSEventModifierFlags::Shift), (MOD_OPT, NSEventModifierFlags::Option), (MOD_CTRL, NSEventModifierFlags::Control)] {
+        if mods & bit != 0 {
+            flags |= flag;
+        }
+    }
+    flags
+}
+
+/// Append the model's entries to `menu`, with submenus that validate against the first responder.
+fn fill_menu(mtm: MainThreadMarker, menu: &NSMenu, entries: &[Entry]) {
+    menu.setAutoenablesItems(true);
+    for entry in entries {
+        match entry {
+            Entry::Separator => menu.addItem(&NSMenuItem::separatorItem(mtm)),
+            Entry::Std { title, action, key, mods, tag } => {
+                let name = std::ffi::CString::new(*action).expect("selector names have no NUL");
+                let it = item(mtm, title, Some(Sel::register(&name)), key, modifier_flags(*mods), None);
+                it.setTag(*tag);
+                menu.addItem(&it);
+            }
+            Entry::Sub { title, items } => {
+                let (top, sub) = submenu(mtm, title, &[]);
+                fill_menu(mtm, &sub, items);
+                menu.addItem(&top);
+            }
+        }
+    }
+}
+
 /// Install the menu bar. The returned controller must stay alive as long as the menu is in use.
 pub fn install(mtm: MainThreadMarker, proxy: EventLoopProxy<UserEvent>, app_name: &str, dev: bool) -> MenuController {
     observe_power_state(proxy.clone());
@@ -510,6 +639,7 @@ pub fn install(mtm: MainThreadMarker, proxy: EventLoopProxy<UserEvent>, app_name
     services_menu.setAutoenablesItems(true);
     let mini_items = [
         item(mtm, &format!("About {app_name}"), Some(sel!(orderFrontStandardAboutPanel:)), "", none, None),
+        item(mtm, "Check for Updates…", Some(sel!(miniCheckUpdates:)), "", none, Some(t)),
         sep(),
         item(mtm, "Settings…", Some(sel!(miniSettings:)), ",", cmd, Some(t)),
         item(mtm, "Keyboard Shortcuts", Some(sel!(miniShortcuts:)), "/", cmd, Some(t)),
@@ -538,17 +668,13 @@ pub fn install(mtm: MainThreadMarker, proxy: EventLoopProxy<UserEvent>, app_name
     ];
     let (file_top, _) = submenu(mtm, "File", &file_items);
 
-    // Edit
-    // Built from the table that also decides which chords a page sees before the menu does
-    // (`give_pages_the_edit_chords`), so every item here is one a page can handle itself.
-    let mut edit_items = Vec::new();
-    for chord in crate::mackeys::EDIT_CHORDS {
-        if chord.title == "Cut" {
-            edit_items.push(sep());
-        }
-        edit_items.push(item(mtm, chord.title, Some(edit_selector(chord.title)), chord.key, if chord.shift { cmd | shift } else { cmd }, None));
-    }
-    let (edit_top, _) = submenu(mtm, "Edit", &edit_items);
+    // Edit: every item goes up the responder chain (no target) and AppKit enables it from the first responder, so
+    // `autoenablesItems` stays on here. Emoji & Symbols and Start Dictation are added by AppKit itself. Its six plain
+    // chords come from the table that also decides which chords a page sees before the menu does
+    // (`give_pages_the_edit_chords`), so each of those is one a page can handle itself.
+    let (edit_top, edit_menu) = submenu(mtm, "Edit", &[]);
+    fill_menu(mtm, &edit_menu, &edit_menu_model());
+
 
     // View
     let mut view_items = Vec::new();
@@ -579,6 +705,7 @@ pub fn install(mtm: MainThreadMarker, proxy: EventLoopProxy<UserEvent>, app_name
     let window_items = [
         item(mtm, "Minimize", Some(sel!(performMiniaturize:)), "m", cmd, None),
         item(mtm, "Zoom", Some(sel!(performZoom:)), "", none, None),
+        item(mtm, "Bring All to Front", Some(sel!(arrangeInFront:)), "", none, None),
         item(mtm, "Show Main Window", Some(sel!(miniShowMain:)), "", none, Some(t)),
         sep(),
         item(mtm, "Tile Left Half", Some(sel!(miniTileLeft:)), "", none, Some(t)),
@@ -596,7 +723,7 @@ pub fn install(mtm: MainThreadMarker, proxy: EventLoopProxy<UserEvent>, app_name
         item(mtm, "Mini Keyboard Shortcuts", Some(sel!(miniShortcuts:)), "", none, Some(t)),
         item(mtm, "Open Diagnostics", Some(sel!(miniDiagnostics:)), "", none, Some(t)),
     ];
-    let (help_top, _) = submenu(mtm, "Help", &help_items);
+    let (help_top, help_menu) = submenu(mtm, "Help", &help_items);
 
     let bar = NSMenu::initWithTitle(NSMenu::alloc(mtm), &NSString::from_str(""));
     for top in [&mini_top, &file_top, &edit_top, &view_top, &app_menu_top, &window_top, &help_top] {
@@ -606,6 +733,7 @@ pub fn install(mtm: MainThreadMarker, proxy: EventLoopProxy<UserEvent>, app_name
     app.setMainMenu(Some(&bar));
     app.setWindowsMenu(Some(&window_menu));
     app.setServicesMenu(Some(&services_menu));
+    app.setHelpMenu(Some(&help_menu));
     install_dock_menu(mtm, &app, &target);
     MenuController { target, app_menu_top, app_submenu }
 }
@@ -761,7 +889,28 @@ pub fn configure_floating_panel(window: &Window, corner_radius: f64) {
             }
         }
     }
-    install_vibrancy(window);
+    install_vibrancy_in(window, NSVisualEffectState::Active);
+}
+
+/// Style the quick-entry palette like a Spotlight panel: the floating glass look of [`configure_floating_panel`], plus
+/// the window will not activate Mini when it becomes key, so summoning it leaves the app the person was in frontmost and
+/// Mini's other windows where they were. tao's window is a `TaoWindow` (an `NSWindow` subclass that already answers
+/// `canBecomeKeyWindow`), not an `NSPanel`, and its class carries ivars, so it is not re-classed. The same effect comes
+/// from the window's prevents-activation flag, which AppKit applies to a plain window through the private
+/// `_setPreventsActivation:` (the `nonactivatingPanel` style bit is also set, which keeps the window server's tags in
+/// step). Returns whether the flag could be set; `false` means the caller keeps the activating behaviour.
+pub fn configure_quick_entry_panel(window: &Window, corner_radius: f64) -> bool {
+    configure_floating_panel(window, corner_radius);
+    let Some(win) = ns_window(window) else { return false };
+    let responds: Bool = unsafe { msg_send![win, respondsToSelector: sel!(_setPreventsActivation:)] };
+    if !responds.as_bool() {
+        return false;
+    }
+    win.setStyleMask(win.styleMask() | NSWindowStyleMask::NonactivatingPanel);
+    unsafe {
+        let _: () = msg_send![win, _setPreventsActivation: Bool::YES];
+    }
+    true
 }
 
 /// Style the notch island's window: above the menu bar (so it can sit in the notch strip), on every Space but not over
@@ -864,6 +1013,13 @@ pub fn clear_pasteboard() {
     let _ = NSPasteboard::generalPasteboard().clearContents();
 }
 
+/// The Dock tile's badge: `Some(text)` shows it, `None` clears it. Main thread only (a call from elsewhere does nothing).
+pub fn set_dock_badge(label: Option<&str>) {
+    let Some(mtm) = MainThreadMarker::new() else { return };
+    let tile = NSApplication::sharedApplication(mtm).dockTile();
+    tile.setBadgeLabel(label.map(NSString::from_str).as_deref());
+}
+
 // ---------------------------------------------------------------- window chrome, page frames, snapshots
 
 use crate::geometry::{self, from_appkit_frame};
@@ -961,19 +1117,30 @@ pub fn focus_window(window: &Window) {
     }
 }
 
-/// The window as glass: an `NSVisualEffectView` (`Popover` material, behind-window blending, always in the active
-/// state) under the transparent shell webview. `Popover` gives airy behind-window vibrancy in both light and dark
-/// modes (much clearer than `UnderWindowBackground` or `Sidebar`'s heavier fill), and `Active` keeps the glass live
-/// when another window has focus; System Reduce Transparency is still honoured by AppKit, and Low Power Mode hides
-/// the view for a solid window ([`set_forced_glass`]). Tagged with [`VIBRANCY_ID`], so native Liquid Glass can find
+/// Whether `window` is the key window now (false when it has no NSWindow yet).
+pub fn is_key_window(window: &Window) -> bool {
+    ns_window(window).is_some_and(|win| win.isKeyWindow())
+}
+
+/// The window as glass: an `NSVisualEffectView` (`Popover` material, behind-window blending, following the window's
+/// active state) under the transparent shell webview. `Popover` gives airy behind-window vibrancy in both light and dark
+/// modes (much clearer than `UnderWindowBackground` or `Sidebar`'s heavier fill), and following the window means the
+/// glass settles to its inactive look when another window has focus, as a native sidebar does. System Reduce
+/// Transparency is still honoured by AppKit, and Low Power Mode hides the view for a solid window ([`set_forced_glass`]). Tagged with [`VIBRANCY_ID`], so native Liquid Glass can find
 /// it with [`vibrancy_view`] and hide it while it is on.
 pub fn install_vibrancy(window: &Window) {
+    install_vibrancy_in(window, NSVisualEffectState::FollowsWindowActiveState);
+}
+
+/// [`install_vibrancy`] with the view's own `state`: the floating panels (palette, menu bar popover) stay `Active`,
+/// since they are shown without being the window the user last worked in.
+fn install_vibrancy_in(window: &Window, state: NSVisualEffectState) {
     let (Some(mtm), Some(win)) = (MainThreadMarker::new(), ns_window(window)) else { return };
     let Some(content) = win.contentView() else { return };
     let effect = NSVisualEffectView::initWithFrame(NSVisualEffectView::alloc(mtm), content.bounds());
     effect.setMaterial(NSVisualEffectMaterial::Popover);
     effect.setBlendingMode(NSVisualEffectBlendingMode::BehindWindow);
-    effect.setState(NSVisualEffectState::Active);
+    effect.setState(state);
     effect.setAutoresizingMask(NSAutoresizingMaskOptions::ViewWidthSizable | NSAutoresizingMaskOptions::ViewHeightSizable);
     effect.setIdentifier(Some(ns_string!(VIBRANCY_ID)));
     // A window opened under Low Power Mode starts solid, with no blur to pay for before its shell first reports in.
@@ -1066,6 +1233,17 @@ pub fn is_full_screen(window: &Window) -> bool {
     ns_window(window).is_some_and(|win| win.styleMask().contains(NSWindowStyleMask::FullScreen))
 }
 
+/// Enter macOS full screen (its own Space), as the View menu's item does, unless `window` is in it already. Call it on
+/// a window that is on screen: a hidden one does not take native full screen well. Does nothing off the main thread.
+pub fn enter_full_screen(window: &Window) {
+    if MainThreadMarker::new().is_none() || is_full_screen(window) {
+        return;
+    }
+    if let Some(win) = ns_window(window) {
+        win.toggleFullScreen(None);
+    }
+}
+
 /// What a double click on a title bar does, per System Settings → Desktop & Dock → "Double-click a window's title
 /// bar to".
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -1095,17 +1273,27 @@ pub fn title_double_click() -> TitleDoubleClick {
     title_double_click_from(action.as_deref(), miniaturize)
 }
 
-/// Turn off AppKit's autofill heuristic controller for this app, which other apps with custom text input report
-/// makes typing lag on macOS 26. Registered (not set), so a value the user or an admin sets explicitly still wins
-/// and nothing is written to disk. Call before the event loop runs, so it is in place before launch finishes.
+/// Register [`launch_defaults`]: AppKit's autofill heuristic controller off (other apps with custom text input report
+/// it makes typing lag on macOS 26) and continuous spell checking on. Registered (not set), so a value the user or an
+/// admin sets explicitly still wins and nothing is written to disk. Call before the event loop runs, so it is in
+/// place before launch finishes.
 pub fn register_launch_defaults() {
-    // Unmeasured for WKWebView: Mini has no reproduction of the lag; this follows the reports from native text views.
-    let key = NSString::from_str("NSAutoFillHeuristicControllerEnabled");
-    let off = NSNumber::new_bool(false);
-    let value: &AnyObject = &off;
-    let defaults = NSDictionary::from_slices(&[&*key], &[value]);
+    let (keys, numbers): (Vec<_>, Vec<_>) = launch_defaults().iter().map(|(k, v)| (NSString::from_str(k), NSNumber::new_bool(*v))).unzip();
+    let key_refs: Vec<&NSString> = keys.iter().map(|k| &**k).collect();
+    let values: Vec<&AnyObject> = numbers.iter().map(|n| &***n as &AnyObject).collect();
+    let defaults = NSDictionary::from_slices(&key_refs, &values);
     // SAFETY: every value is an NSNumber, a property-list type, which is all `registerDefaults:` accepts.
     unsafe { NSUserDefaults::standardUserDefaults().registerDefaults(&defaults) };
+}
+
+/// The boolean defaults registered at launch. `WebContinuousSpellCheckingEnabled` is the key WebKit reads for "Check
+/// Spelling While Typing": it is off in a WKWebView until someone turns it on in the context menu, so without it
+/// the red underlines and the spelling suggestions never appear. Registered, so the person's own choice in the
+/// Spelling and Grammar menu (which writes the key) still wins.
+fn launch_defaults() -> [(&'static str, bool); 2] {
+    // The autofill heuristic is unmeasured for WKWebView: Mini has no reproduction of the lag; this follows the
+    // reports from native text views.
+    [("NSAutoFillHeuristicControllerEnabled", false), ("WebContinuousSpellCheckingEnabled", true)]
 }
 
 /// Put the traffic lights on the sidebar's first row (`pop`: on a pop-out's slim title bar): grow the title bar
@@ -1666,9 +1854,63 @@ mod tests {
     }
 
     #[test]
+    fn launch_defaults_turn_spell_checking_on_and_the_autofill_heuristic_off() {
+        let d = launch_defaults();
+        assert!(d.contains(&("WebContinuousSpellCheckingEnabled", true)));
+        assert!(d.contains(&("NSAutoFillHeuristicControllerEnabled", false)));
+    }
+
+    #[test]
     fn only_a_shadowed_window_gets_a_near_clear_backing() {
         assert_eq!(backing_alpha(true), 0.01);
         assert_eq!(backing_alpha(false), 0.0);
+    }
+
+    #[test]
+    fn edit_menu_has_the_standard_items_and_no_appkit_managed_ones() {
+        fn flat(entries: &[Entry], out: &mut Vec<(String, &'static str, &'static str, u8, isize)>) {
+            for e in entries {
+                match e {
+                    Entry::Std { title, action, key, mods, tag } => out.push((title.to_string(), action, key, *mods, *tag)),
+                    Entry::Sub { items, .. } => flat(items, out),
+                    Entry::Separator => {}
+                }
+            }
+        }
+        let mut all = Vec::new();
+        flat(&edit_menu_model(), &mut all);
+        for title in ["Undo", "Redo", "Cut", "Copy", "Paste", "Paste and Match Style", "Delete", "Select All", "Find…", "Find Next", "Find Previous", "Use Selection for Find", "Smart Quotes", "Start Speaking", "Stop Speaking"] {
+            assert!(all.iter().any(|e| e.0 == title), "missing {title}");
+        }
+        // AppKit adds these to the Edit menu itself.
+        assert!(!all.iter().any(|e| e.0.contains("Emoji") || e.0.contains("Dictation")));
+        assert!(all.iter().all(|e| e.1.ends_with(':')));
+        let mut seen = std::collections::HashSet::new();
+        for e in all.iter().filter(|e| !e.2.is_empty()) {
+            assert!(seen.insert((e.2, e.3)), "duplicate shortcut for {}", e.0);
+        }
+        // Chords the shell binds itself (`shortcutsModel.ts`, `labKeys.ts`): the Edit menu must not claim them.
+        for (key, mods) in [("f", MOD_CMD), ("g", MOD_CMD | MOD_SHIFT)] {
+            assert!(!all.iter().any(|e| e.2 == key && e.3 == mods), "Edit menu claims a shell shortcut: {key}");
+        }
+        let find_tags: Vec<isize> = all.iter().filter(|e| e.1 == "performTextFinderAction:").map(|e| e.4).collect();
+        assert_eq!(find_tags, [FIND_SHOW, FIND_NEXT, FIND_PREVIOUS, FIND_USE_SELECTION]);
+        let paste_style = all.iter().find(|e| e.0 == "Paste and Match Style").unwrap();
+        assert_eq!(paste_style.3, MOD_CMD | MOD_SHIFT | MOD_OPT);
+        // The chords a page is shown first are the menu's own: same title, key, modifiers and first-responder action.
+        for chord in crate::mackeys::EDIT_CHORDS {
+            let mods = if chord.shift { MOD_CMD | MOD_SHIFT } else { MOD_CMD };
+            let entry = all.iter().find(|e| e.0 == chord.title).unwrap_or_else(|| panic!("missing {chord:?}"));
+            assert_eq!((entry.1, entry.2, entry.3), (edit_chord_action(chord.title), chord.key, mods), "{chord:?}");
+        }
+        let titles: Vec<&str> = all.iter().take(8).map(|e| e.0.as_str()).collect();
+        assert_eq!(titles, ["Undo", "Redo", "Cut", "Copy", "Paste", "Paste and Match Style", "Delete", "Select All"]);
+    }
+
+    #[test]
+    fn modifier_bits_map_to_appkit_flags() {
+        assert_eq!(modifier_flags(0), NSEventModifierFlags::empty());
+        assert_eq!(modifier_flags(MOD_CMD | MOD_CTRL), NSEventModifierFlags::Command | NSEventModifierFlags::Control);
     }
 
     #[test]

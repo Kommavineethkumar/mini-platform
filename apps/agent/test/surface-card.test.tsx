@@ -1,0 +1,188 @@
+// @vitest-environment happy-dom
+// Labs: generative UI, the card in a real DOM. A waiting surface hands the press and what was typed to the run that
+// waits; an open one sends them as the person's next message, once; a closed one cannot be pressed.
+import { render } from "preact";
+import { act } from "preact/test-utils";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { SurfaceOutcome, SurfaceShown } from "../src/core/surface";
+import type { Conversation, Run, Step } from "../src/core/types";
+import { Controller } from "../src/ui/controller";
+import { SurfaceCard } from "../src/ui/SurfaceCard";
+import { createSurfaceWaits, surfaceMode, surfaceNote } from "../src/ui/surfaceModel";
+
+function must<T>(v: T | null | undefined, what = "value"): T { if (v == null) throw new Error(`missing ${what}`); return v; }
+
+function stub(settings: Record<string, unknown>) {
+  const data = new Map<string, unknown>();
+  return {
+    context: { workspace: "test" }, settings,
+    on: () => () => undefined,
+    kv: { get: async (k: string) => data.get(k), set: async (k: string, v: unknown) => void data.set(k, structuredClone(v)), delete: async (k: string) => void data.delete(k) },
+    model: { models: async () => [{ id: "fake", provider: "test", default: true }] },
+    cap: async () => ({ actions: [] }),
+    capStream: async function* () { yield { type: "done", stopReason: "end_turn", usage: { inputTokens: 1, outputTokens: 1 } }; },
+    actions: { list: async () => [] },
+    activity: { list: async () => [] },
+    ui: { setTitle() {}, island() {}, toast() {}, openView() {} },
+    invoke: async () => ({ status: "ok", output: {} }),
+    async updateSettings(patch: Record<string, unknown>) { Object.assign(settings, patch); return settings; },
+  };
+}
+const init = { settings: {}, token: "fake", hostUrl: "http://invalid", app: { id: "dev.mini.agent", version: "1" }, view: { id: "main", instance: "i", slot: "pane" }, context: { workspace: "test" }, theme: "light" } as never;
+
+let root: HTMLElement;
+const controllers: Controller[] = [];
+beforeEach(() => { root = document.createElement("div"); document.body.append(root); });
+afterEach(async () => {
+  await act(() => render(null, root));
+  root.remove();
+  for (const c of controllers.splice(0)) c.dispose();
+});
+
+const shown = (o: Partial<SurfaceShown> = {}): SurfaceShown => ({
+  surfaceId: "trip", title: "Trip", wait: true, dataModel: { where: "" },
+  components: [
+    { id: "root", component: "Column", children: ["where", "go"] },
+    { id: "where", component: "TextField", label: "Where to", value: { "@path": "/where" } },
+    { id: "go", component: "Button", label: "Book it", action: { event: { name: "book", context: { where: { "@path": "/where" } } } } },
+  ],
+  ...o,
+});
+const step = (surface: SurfaceShown, o: Partial<Step> = {}): Step => ({ id: "s1", kind: "tool", action: "agent.show_ui.v1", virtual: "surface", title: "Trip", status: "running", startedAt: 1_000, surface, ...o });
+const run = (steps: Step[], o: Partial<Run> = {}): Run => ({
+  id: "r1", conversationId: "conv_1", title: "Trip", prompt: "Book a trip", status: "waiting",
+  startedAt: 900, mode: "ask", research: false, maxSteps: 25, steps, segments: [], tokens: { inputTokens: 0, outputTokens: 0 }, grantsUsed: [], sources: [], origin: "ui", ...o,
+});
+const conv = () => ({ id: "conv_1", title: "Trip", items: [{ id: "i1", kind: "run", runId: "r1" }], history: [], createdAt: 1, updatedAt: 1, lastRunId: "r1" }) as unknown as Conversation;
+
+async function setup(r: Run) {
+  const c = new Controller(stub({ labsGenUi: true }) as never, init);
+  controllers.push(c);
+  await c.load();
+  c.set({ runs: { [r.id]: r }, conv: conv() });
+  return c;
+}
+const draw = (c: Controller, r: Run) => act(() => render(<SurfaceCard step={must(r.steps[0])} run={r} c={c} />, root));
+const byText = (t: string) => [...root.querySelectorAll("button")].find((b) => b.textContent?.trim() === t);
+const type = (value: string) => act(() => {
+  const input = must(root.querySelector("input"));
+  input.value = value;
+  input.dispatchEvent(new Event("input", { bubbles: true }));
+});
+
+describe("surface waits", () => {
+  it("settles a wait once and rejects on stop", async () => {
+    const changed = vi.fn();
+    const waits = createSurfaceWaits(changed);
+    const got = waits.wait("a");
+    expect(waits.waiting("a")).toBe(true);
+    expect(waits.settle("a", { status: "dismissed" })).toBe(true);
+    expect(await got).toEqual({ status: "dismissed" });
+    expect(waits.waiting("a")).toBe(false);
+    expect(waits.settle("a", { status: "dismissed" })).toBe(false);
+    expect(changed).toHaveBeenCalledTimes(2);
+
+    const stop = new AbortController();
+    const stopped = waits.wait("b", stop.signal);
+    stop.abort();
+    await expect(stopped).rejects.toThrow("Stopped.");
+    expect(waits.waiting("b")).toBe(false);
+  });
+});
+
+describe("surfaceMode", () => {
+  const scene = (r: Run, o: Partial<{ last: boolean; waiting: boolean }> = {}) => ({ runs: [r], last: true, waiting: false, ...o });
+  it("waits only while a run in this view waits on it", () => {
+    const r = run([step(shown())]);
+    expect(surfaceMode(must(r.steps[0]), r, scene(r, { waiting: true }))).toBe("waiting");
+    expect(surfaceMode(must(r.steps[0]), r, scene(r))).toBe("closed");
+  });
+  it("is open only for the last run of the chat, unanswered, with something to press", () => {
+    const r = run([step(shown({ wait: false }), { status: "ok" })], { status: "done" });
+    expect(surfaceMode(must(r.steps[0]), r, scene(r))).toBe("open");
+    expect(surfaceMode(must(r.steps[0]), r, scene(r, { last: false }))).toBe("closed");
+    const acted = run([step(shown({ wait: false, acted: { name: "book", context: {} } }), { status: "ok" })], { status: "done" });
+    expect(surfaceMode(must(acted.steps[0]), acted, scene(acted))).toBe("closed");
+    expect(surfaceNote(must(acted.steps[0]), "closed")).toBe("You pressed “book”.");
+    const plain = run([step(shown({ wait: false, components: [{ id: "root", component: "Text", text: "Hi" }] }), { status: "ok" })], { status: "done" });
+    expect(surfaceMode(must(plain.steps[0]), plain, scene(plain))).toBe("closed");
+    expect(surfaceNote(must(plain.steps[0]), "closed")).toBe("");
+  });
+  it("hides a copy that a later step replaced", () => {
+    const r = run([step(shown({ replaced: true, components: [] }), { status: "ok" }), step(shown(), { id: "s2" })]);
+    expect(surfaceMode(must(r.steps[0]), r, scene(r, { waiting: true }))).toBe("hidden");
+    expect(surfaceMode(must(r.steps[1]), r, scene(r, { waiting: true }))).toBe("waiting");
+  });
+});
+
+describe("SurfaceCard", () => {
+  it("hands a press and what was typed to the run that waits", async () => {
+    const r = run([step(shown())]);
+    const c = await setup(r);
+    let outcome: SurfaceOutcome | undefined;
+    void c.surfaceWaits.wait("trip").then((o) => { outcome = o; });
+    await draw(c, r);
+    expect(root.textContent).toContain("Waiting for you.");
+    await type("Oslo");
+    await act(() => must(byText("Book it")).click());
+    expect(outcome).toEqual({ status: "acted", name: "book", context: { where: "Oslo" }, dataModel: { where: "Oslo" }, sourceComponentId: "go" });
+  });
+
+  it("Skip ends the wait without an action", async () => {
+    const r = run([step(shown())]);
+    const c = await setup(r);
+    let outcome: SurfaceOutcome | undefined;
+    void c.surfaceWaits.wait("trip").then((o) => { outcome = o; });
+    await draw(c, r);
+    await act(() => must(byText("Skip")).click());
+    expect(outcome).toEqual({ status: "dismissed" });
+  });
+
+  it("an open surface sends the action as the next message and then reads as answered", async () => {
+    const r = run([step(shown({ wait: false }), { status: "ok" })], { status: "done" });
+    const c = await setup(r);
+    const send = vi.spyOn(c, "send").mockResolvedValue(true);
+    const saved = vi.spyOn(c.store, "saveRun").mockResolvedValue(undefined);
+    await draw(c, r);
+    expect(root.textContent).toContain("What you choose is sent as your next message.");
+    expect(byText("Skip")).toBeUndefined();
+    await type("Oslo");
+    await act(async () => { must(byText("Book it")).click(); await Promise.resolve(); });
+    await act(() => new Promise((done) => setTimeout(done, 0)));
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(must(send.mock.calls[0])[0]).toContain("Book it");
+    expect(must(send.mock.calls[0])[0]).toContain("Oslo");
+    expect(must(send.mock.calls[0])[1]).toMatchObject({ literal: true });
+    const after = must(c.state.runs.r1);
+    expect(after.steps[0]?.surface).toMatchObject({ dataModel: { where: "Oslo" }, acted: { name: "book", context: { where: "Oslo" }, label: "Book it" } });
+    expect(saved.mock.calls.at(-1)?.[0].steps[0]?.surface?.acted?.name).toBe("book");
+    await draw(c, after);
+    expect(root.textContent).toContain("You pressed “Book it”.");
+    expect(must(root.querySelector("fieldset")).disabled).toBe(true);
+    expect(await c.surfaceActed("r1", "s1", { name: "book", context: {} }, {})).toBe(false);
+    expect(send).toHaveBeenCalledTimes(1);
+  });
+
+  it("says so when the message did not go out, and leaves the surface answerable", async () => {
+    const r = run([step(shown({ wait: false }), { status: "ok" })], { status: "done" });
+    const c = await setup(r);
+    vi.spyOn(c, "send").mockResolvedValue(false);
+    await draw(c, r);
+    await act(async () => { must(byText("Book it")).click(); await Promise.resolve(); });
+    await act(() => new Promise((done) => setTimeout(done, 0)));
+    expect(root.querySelector('[role="alert"]')?.textContent).toContain("That was not sent.");
+    expect(c.state.runs.r1?.steps[0]?.surface?.acted).toBeUndefined();
+    expect(must(root.querySelector("fieldset")).disabled).toBe(false);
+  });
+
+  it("a surface whose wait ended is read-only", async () => {
+    const r = run([step(shown({ dataModel: { where: "Oslo" }, acted: { name: "book", context: { where: "Oslo" }, label: "Book it" } }), { status: "ok" })], { status: "done" });
+    const c = await setup(r);
+    const send = vi.spyOn(c, "send").mockResolvedValue(true);
+    await draw(c, r);
+    expect(must(root.querySelector("fieldset")).disabled).toBe(true);
+    expect((root.querySelector("input") as HTMLInputElement).value).toBe("Oslo");
+    await act(() => must(byText("Book it")).click());
+    expect(send).not.toHaveBeenCalled();
+  });
+});

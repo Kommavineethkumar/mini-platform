@@ -744,6 +744,62 @@ it("keeps the latest search when an earlier output jump finishes late", async ()
   }
 });
 
+it("stops reading pages for a search jump when full output closes", async () => {
+  const { OutputViewer } = await import("../src/ui/run/OutputViewer");
+  const output = `${"x\n".repeat(10_000)}target on the next page\n`;
+  let release!: (value: string) => void;
+  const pending = new Promise<string>(resolve => { release = resolve; });
+  const read = vi.fn(async (): Promise<string> => { throw new Error("unexpected extra read"); })
+    .mockResolvedValueOnce(output).mockResolvedValueOnce(output).mockReturnValueOnce(pending);
+  const store = { get: <T,>() => read() as Promise<T>, set: vi.fn(async () => {}) };
+  const show = (ref: string) => act(() => render(<OutputViewer store={store} outputRef={ref} title="Pending jump" onClose={() => {}} />, root));
+  const sheet = () => byLabel("Full output of Pending jump")!;
+  try {
+    await show("out:fixture:old");
+    await vi.waitFor(() => expect(sheet().querySelector(".out-text")?.textContent).toBe(output.slice(0, 20_000)));
+    await type(byLabel<HTMLInputElement>("Search the full output", sheet())!, "target");
+    await vi.waitFor(() => expect(sheet().querySelector(".out-match")?.textContent).toContain("target on the next page"));
+    await click(sheet().querySelector(".out-match"));
+    await vi.waitFor(() => expect(read).toHaveBeenCalledTimes(3));
+    await click(btn("Close", sheet()));
+    release(output);
+    await settle(10);
+    expect(read).toHaveBeenCalledTimes(3);
+    expect(sheet().querySelector(".out-focus")).toBeNull();
+
+    read.mockResolvedValueOnce("new output");
+    await show("out:fixture:new");
+    await vi.waitFor(() => expect(sheet().querySelector(".out-text")?.textContent).toBe("new output"));
+    expect(read).toHaveBeenCalledTimes(4);
+  } finally { release(output); }
+});
+
+it("keeps the latest match selected when an older jump finishes late", async () => {
+  const { OutputViewer } = await import("../src/ui/run/OutputViewer");
+  const output = `target nearby\n${"x\n".repeat(10_000)}target far away\n`;
+  let release!: (value: string) => void;
+  const pending = new Promise<string>(resolve => { release = resolve; });
+  const read = vi.fn(async () => output).mockResolvedValueOnce(output).mockResolvedValueOnce(output).mockReturnValueOnce(pending);
+  const store = { get: <T,>() => read() as Promise<T>, set: vi.fn(async () => {}) };
+  await act(() => render(<OutputViewer store={store} outputRef="out:fixture:matches" title="Two matches" onClose={() => {}} />, root));
+  const sheet = () => byLabel("Full output of Two matches")!;
+  const matches = () => [...sheet().querySelectorAll(".out-match")];
+  const focus = () => sheet().querySelector(".out-focus")?.textContent;
+  try {
+    await vi.waitFor(() => expect(sheet().querySelector(".out-text")?.textContent).toBe(output.slice(0, 20_000)));
+    await type(byLabel<HTMLInputElement>("Search the full output", sheet())!, "target");
+    await vi.waitFor(() => expect(matches()).toHaveLength(2));
+    await click(matches()[1]);
+    await vi.waitFor(() => expect(read).toHaveBeenCalledTimes(3));
+    await click(matches()[0]);
+    await vi.waitFor(() => expect(focus()).toBe("target nearby"));
+    release(output);
+    await settle(10);
+    expect(focus()).toBe("target nearby");
+    expect(read).toHaveBeenCalledTimes(3);
+  } finally { release(output); }
+});
+
 it("keeps saved-output matches and offers an exact retry when a jump cannot load its page", async () => {
   const { OutputViewer } = await import("../src/ui/run/OutputViewer");
   const output = `${"x\n".repeat(10_000)}target on the next page\n`;
@@ -854,4 +910,80 @@ it("counts each rapid Agent output match navigation and leaves composition keys 
   await act(() => { key({ shiftKey: true }); key({ shiftKey: true }); });
   expect(current()).toBe("match B");
   expect(store.set).not.toHaveBeenCalled();
+});
+
+it("searches saved Agent output only after text composition finishes", async () => {
+  const { OutputViewer } = await import("../src/ui/run/OutputViewer");
+  const output = "partial input fixture\nfinished search hit";
+  const read = vi.fn();
+  const store = { get: async <T,>() => { read(); return output as T; }, set: vi.fn(async () => {}) };
+  await act(() => render(<OutputViewer store={store} outputRef="out:fixture:compose" title="Composing output search" onClose={() => {}} />, root));
+  const sheet = () => need(byLabel("Full output of Composing output search"), "the output sheet");
+  const search = () => need(byLabel<HTMLInputElement>("Search the full output", sheet()), "the search field");
+  await vi.waitFor(() => expect(sheet().querySelector(".out-text")?.textContent).toBe(output));
+  await act(() => { search().dispatchEvent(new Event("compositionstart", { bubbles: true })); });
+  await type(search(), "partial");
+  await act(() => { search().dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); });
+  await settle(230);
+  expect(read).toHaveBeenCalledTimes(1);
+  expect(sheet().querySelector(".out-match")).toBeNull();
+
+  await act(() => {
+    search().value = "finished";
+    search().dispatchEvent(new Event("compositionend", { bubbles: true }));
+  });
+  await vi.waitFor(() => expect(sheet().querySelector(".out-match .t")?.textContent).toBe("finished search hit"));
+  expect(read).toHaveBeenCalledTimes(2);
+  expect(store.set).not.toHaveBeenCalled();
+});
+
+it("ignores an old saved-output match after the search text changes before repaint", async () => {
+  const { OutputViewer } = await import("../src/ui/run/OutputViewer");
+  const output = "old target line\nnew target line";
+  const store = { get: async <T,>() => output as T, set: vi.fn(async () => {}) };
+  await act(() => render(<OutputViewer store={store} outputRef="out:fixture:stale-click" title="Current output search" onClose={() => {}} />, root));
+  const sheet = () => need(byLabel("Full output of Current output search"), "the output sheet");
+  const search = () => need(byLabel<HTMLInputElement>("Search the full output", sheet()), "the search field");
+  await vi.waitFor(() => expect(sheet().querySelector(".out-text")?.textContent).toBe(output));
+  await type(search(), "old target");
+  await vi.waitFor(() => expect(sheet().querySelector(".out-match .t")?.textContent).toBe("old target line"));
+  const old = need(sheet().querySelector<HTMLElement>(".out-match"), "old match");
+  await act(() => {
+    search().value = "new target";
+    search().dispatchEvent(new Event("input", { bubbles: true }));
+    old.click();
+  });
+  expect(search().value).toBe("new target");
+  expect(sheet().querySelector(".out-focus")).toBeNull();
+  await vi.waitFor(() => expect(sheet().querySelector(".out-match .t")?.textContent).toBe("new target line"));
+  await act(() => { need(sheet().querySelector<HTMLElement>(".out-match"), "new match").click(); });
+  expect(sheet().querySelector(".out-focus")?.textContent).toBe("new target line");
+  expect(store.set).not.toHaveBeenCalled();
+});
+
+it("moves Agent comparison to a remaining branch when the selected fork disappears", async () => {
+  const { BranchCompare } = await import("../src/ui/BranchCompare");
+  const { c } = await setup();
+  const conv = chat();
+  const former = { key: "chat:former", label: "Former fork", detail: "Former detail" };
+  const remaining = { key: "branch:remaining", label: "Remaining branch", detail: "A branch of this chat" };
+  const response = (choice: typeof former, message: string) => {
+    const right = [user(choice.key, message)];
+    return { key: choice.key, left: { label: "Open chat", items: [] }, right: { label: choice.label, items: right }, split: { shared: 0, left: [], right }, runs: {} };
+  };
+  const initial = response(former, "Content from the former fork");
+  let finish!: (value: typeof initial) => void;
+  const held = new Promise<typeof initial>(resolve => { finish = resolve; });
+  const compare = vi.spyOn(c, "loadBranchCompare").mockImplementation(name =>
+    name === former.key ? held : Promise.resolve(response(remaining, "Content from the remaining branch")));
+  const showChoices = (choices: (typeof former)[]) => act(() =>
+    render(<BranchCompare c={c} conv={conv} choices={choices} initial={former.key} onBack={() => {}} />, root));
+  await showChoices([former, remaining]);
+  expect(compare).toHaveBeenCalledExactlyOnceWith(former.key);
+  await showChoices([remaining]);
+  await vi.waitFor(() => expect(root.textContent).toContain("Content from the remaining branch"));
+  await act(async () => { finish(initial); await held; });
+  expect(root.textContent).not.toContain("Content from the former fork");
+  expect(root.textContent).toContain("Content from the remaining branch");
+  expect(compare.mock.calls).toEqual([[former.key], [remaining.key]]);
 });

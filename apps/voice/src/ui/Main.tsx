@@ -145,7 +145,7 @@ function Meter({ level, on }: { level: VoiceView["level"]; on: boolean }) {
   }, [on]);
   const last = bars[bars.length - 1] ?? 0;
   return (
-    <div class="bars" role="meter" aria-label="Input level" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(last * 100)}>
+    <div class="bars" role="meter" aria-label="Input level" data-mini-region="talk/level" data-mini-region-label="Input level" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(last * 100)}>
       {bars.map((x, i) => <span key={i} style={{ height: `${Math.max(3, Math.round(x * 34))}px`, opacity: 0.35 + 0.65 * (i / bars.length) }} />)}
     </div>
   );
@@ -217,7 +217,7 @@ function Live({ v, cfg, platform, agentOk, bots, pictures, target, onTarget, onS
       {setup && <SetupCard />}
 
       {idle && !setup && (
-        <section class="vcard" aria-live="polite">
+        <section class="vcard" aria-live="polite" data-mini-region="talk" data-mini-region-label="Talk card">
           <div class="rowflex">
             <Orb kind="idle" label="Start talking" onClick={() => void v.call("start", { source: "home" })}><Icon name="mic" size={22} /></Orb>
             <div class="grow">
@@ -229,7 +229,7 @@ function Live({ v, cfg, platform, agentOk, bots, pictures, target, onTarget, onS
       )}
 
       {!idle && s.phase !== "error" && (
-        <section class={`vcard ${s.phase === "listening" ? "live" : ""}`} aria-live="polite">
+        <section class={`vcard ${s.phase === "listening" ? "live" : ""}`} aria-live="polite" data-mini-region="talk" data-mini-region-label="Talk card">
           <div class="rowflex">
             <Orb kind={s.phase === "listening" ? "on" : s.speaking ? "ink" : "busy"} pressed={s.phase === "listening"} label={s.phase === "listening" ? "Stop listening and send" : "Talk"} onClick={() => void v.call("orb")}>
               {s.phase === "thinking" ? <Spinner size={20} /> : <Icon name={s.speaking ? "speaker" : "mic"} size={22} />}
@@ -241,7 +241,7 @@ function Live({ v, cfg, platform, agentOk, bots, pictures, target, onTarget, onS
             <Button size="sm" onClick={() => void v.call("mute")}>{s.muteLabel}</Button>
             <Button size="sm" icon="stop" onClick={() => void v.call("done")}>{s.phase === "listening" ? "Send" : "End"}</Button>
           </div>
-          <p class={s.soft ? "quote faint" : "quote"} aria-live="polite">{s.phase === "listening" && s.interim ? <>“{s.interim}”</> : s.text}</p>
+          <p class={s.soft ? "quote faint" : "quote"} aria-live="polite" data-mini-region="talk/words" data-mini-region-label="Words heard and spoken">{s.phase === "listening" && s.interim ? <>“{s.interim}”</> : s.text}</p>
           {s.phase === "thinking" && s.heard && <p class="said">“{s.heard}”</p>}
           {s.phase === "answering" && <Button size="sm" onClick={() => void openAgent(true)}>Open in Agent</Button>}
           <div class="hints"><span><Kbd>{label}</Kbd> hold to talk</span><span><Kbd>esc</Kbd> ends</span></div>

@@ -41,6 +41,13 @@ export interface WebCheck {
 
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 
+/**
+ * Kin: actions whose `kinFrom` names the chat a run belongs to (`RunGuard.scope` fills it in, never the model). The Browser
+ * publishes a tab it opens as `found` by that chat; Notes publishes a note it creates as `made` by it, and the Editor a file
+ * `editor.write.v1` creates.
+ */
+export const KIN_FROM_ACTIONS: ReadonlySet<string> = new Set(["browser.navigate.v1", "notes.create.v1", "editor.write.v1"]);
+
 /** Actions whose results are the web (or a search of it), even when they carry no envelope. */
 export const WEB_ACTION = /^(browser|web|search|net|research)\./;
 
@@ -420,13 +427,15 @@ export class RunGuard {
   /**
    * The input with the keys that keep parallel runs apart: `runId` where the action takes one, and, for the Browser,
    * this run's own tab (a new one for its first page). Only keys the action's schema declares are added. Kin: `kinFrom` on
-   * `browser.navigate.v1` is always the chat this run may name (`chatKinOfRun`), never what the model wrote, and none for an
-   * Incognito page, so a tab the Agent opens says which chat it came from.
+   * `browser.navigate.v1`, `notes.create.v1` and `editor.write.v1` (`KIN_FROM_ACTIONS`) is always the chat this run may
+   * name (`chatKinOfRun`), never what the model wrote, and none for an Incognito page, so a tab the Agent opens says which
+   * chat it came from and a note or file it creates says which chat made it.
    */
   scope(action: Pick<ActionInfo, "id" | "input">, input: unknown, runId: string, runName?: string, kinFrom?: string): unknown {
     const props = isRecord(action.input) && isRecord((action.input as Record<string, unknown>).properties) ? ((action.input as Record<string, unknown>).properties as Record<string, unknown>) : {};
     const browser = /^browser\./.test(action.id);
-    if (!("runId" in props) && !(browser && ("tabId" in props || "newTab" in props))) return input;
+    const kin = KIN_FROM_ACTIONS.has(action.id) && "kinFrom" in props;
+    if (!("runId" in props) && !(browser && ("tabId" in props || "newTab" in props)) && !kin) return input;
     const out: Record<string, unknown> = isRecord(input) ? { ...input } : {};
     if ("runId" in props) out.runId = runId;
     // The task's name goes with a prompt action so the person sees whose question it is when a prompt is handed to them.
@@ -437,7 +446,7 @@ export class RunGuard {
       if (seen && seen.message) out.dialogText = seen.message;
       else delete out.dialogText;
     }
-    if (action.id === "browser.navigate.v1" && "kinFrom" in props) {
+    if (kin) {
       delete out.kinFrom;
       if (kinFrom && out.incognito !== true) out.kinFrom = kinFrom;
     }

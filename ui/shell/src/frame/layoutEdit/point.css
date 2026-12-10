@@ -1,6 +1,6 @@
 /* "Change it by pointing" (PointOverlay.tsx). The layout editor's region marks (layoutEdit.css .ed-hover, .ed-sel, .ed-tag), in its
    restrained blue (`--guide`), kit tokens only. Under the kit's menus (backdrop 69, menu 70) so the part's popover draws above it. */
-.pt { position: fixed; inset: 0; z-index: 64; /* style-ok: over the shell, under the kit's menu backdrop (69) so the popover draws above */ cursor: pointer; outline: none; touch-action: none; -webkit-app-region: no-drag;
+.pt { position: fixed; inset: 0; z-index: 64; /* style-ok: over the shell, under the kit's menu backdrop (69) so the popover draws above */ cursor: default; outline: none; touch-action: none; -webkit-app-region: no-drag;
   font: calc(12px * var(--text-scale, 1))/1.4 var(--sans, system-ui); color: var(--ink); }
 .pt > * { position: absolute; box-sizing: border-box; pointer-events: none; }
 .pt[data-ready="0"] > * { visibility: hidden; }
@@ -37,7 +37,7 @@
 .pt-ctl .mini-seg { max-width: 100%; }
 .pt-ctl > div { width: 100%; }
 .pt-link { display: flex; align-items: center; gap: var(--sp-2); width: 100%; box-sizing: border-box; padding: var(--sp-1) var(--sp-2); border: 0; border-radius: var(--r-sm);
-  background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+  background: transparent; color: inherit; font: inherit; text-align: left; cursor: default; }
 .pt-link:hover { background: var(--hover); }
 .pt-link:focus-visible { outline-offset: -2px; }
 .pt-go { margin-left: auto; color: var(--faint); display: flex; }

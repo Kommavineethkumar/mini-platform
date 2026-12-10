@@ -3,6 +3,7 @@
 import type { Context, MiniEvent } from "@mini/types";
 import { parseAppMessage, type AppMessage, type FrameCommandReply, type RawEvent } from "../state/bridgeMsg";
 import { setRemoteEventInterest, type EventTopics, type EventTopicsSource } from "../state/events";
+import { setLiveFrames } from "../state/liveFrames";
 
 export interface FrameCtx {
   itemId: string;
@@ -24,6 +25,8 @@ const DEBUG_BRIDGE = (() => { try { return typeof localStorage !== "undefined" &
 
 const frames = new Map<Window, FrameCtx>();
 const byItemId = new Map<string, FrameCtx>();
+/** Mirror the registry into `state/liveFrames` (item id → app id) after each register and unregister. */
+const noteLiveFrames = () => setLiveFrames([...frames.values()].map((c) => [c.itemId, c.appId] as const));
 
 const REMOTE_APP_ID = "dev.mini.remote";
 
@@ -160,6 +163,7 @@ export function registerFrame(ctx: Omit<FrameCtx, "ready" | "readyWaiters" | "ev
   if (replaced) topicsMayHaveChanged();
   if (replacedRemote) updateRemoteEventInterest();
   byItemId.set(ctx.itemId, full);
+  noteLiveFrames();
   // The frame spoke first: answer it now that someone listens (after the caller has the registration in hand).
   const l = late.get(ctx.win);
   if (l) {
@@ -177,6 +181,7 @@ export function registerFrame(ctx: Omit<FrameCtx, "ready" | "readyWaiters" | "ev
     unregister() {
       if (frames.get(ctx.win) === full) {
         frames.delete(ctx.win);
+        noteLiveFrames();
         topicsMayHaveChanged();
         if (ctx.appId === REMOTE_APP_ID) updateRemoteEventInterest();
       }

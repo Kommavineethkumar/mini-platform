@@ -9,6 +9,7 @@ import { isNoHandler, orderFrames } from "../../state/uiFrames";
 import { hideOptimistically, isSynthetic, snoozeOptimistically } from "../../state/sidebar";
 import type { SbEntry } from "../../state/sidebarModel";
 import { opensPlace as goesToPlace } from "../../state/places";
+import { putPeekAway } from "../../state/sidebarPeek";
 
 export type SidebarCmd = "activate" | "close" | "snooze" | "move" | "action";
 
@@ -47,6 +48,8 @@ export async function sidebarCommand(e: SbEntry, cmd: SidebarCmd, extra: Record<
   // down") is one too.
   const opensPlace = cmd === "action" && goesToPlace(extra.action);
   if (cmd === "activate" || opensPlace) {
+    // Picking a row in a sidebar the pointer revealed (flow TAB-27) puts it away, as opening something does.
+    putPeekAway();
     const main = owner ?? layout.value.items.find((i) => i.appId === e.appId && i.viewId === mainView && i.slot !== "sidebar-panel")
       ?? layout.value.items.find((i) => i.appId === e.appId && i.slot !== "sidebar-panel");
     if (main) focusView(main.id);

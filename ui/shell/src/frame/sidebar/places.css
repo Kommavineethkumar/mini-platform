@@ -2,7 +2,7 @@
    pin in its corner says it moved and takes it back in one press. */
 .sb-pinw { position: relative; display: grid; }
 .sb-place-back { position: absolute; right: 1px; bottom: 1px; width: 16px; height: 16px; padding: 0; border: 0; border-radius: var(--r-round); display: grid; place-items: center;
-  background: var(--sb-accent); color: var(--on-badge); box-shadow: 0 0 0 1.5px var(--sb-ring); cursor: pointer; transition: box-shadow var(--dur-fast) var(--ease); } /* style-ok: the ring around a corner mark, as .sb-badge draws it */
+  background: var(--sb-accent); color: var(--on-badge); box-shadow: 0 0 0 1.5px var(--sb-ring); cursor: default; transition: box-shadow var(--dur-fast) var(--ease); } /* style-ok: the ring around a corner mark, as .sb-badge draws it */
 /* A larger hit area than the mark itself. */
 .sb-place-back::before { content: ""; position: absolute; inset: -5px; }
 .sb-place-back:hover { box-shadow: 0 0 0 1.5px var(--sb-ring), 0 0 0 3px var(--sb-accent); } /* style-ok: the same ring, widened on hover */

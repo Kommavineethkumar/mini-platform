@@ -17,6 +17,7 @@ import { GlanceSection } from "./PrivacyGlance";
 import { RecallSection } from "./PrivacyRecall";
 import { TapeSection } from "./PrivacyTape";
 import { JournalSection } from "./PrivacyJournal";
+import { ClipboardSection } from "./PrivacyClipboard";
 import { ReceiptSection } from "./PrivacyReceipt";
 import { TouchSection } from "./PrivacyTouch";
 import { CLEAR_RANGES, type ClearRange, clearSince, clearTitle, levelNote, unlockText } from "./privacyModel";
@@ -40,12 +41,24 @@ export function Privacy(props: PageProps) {
   return (
     <>
       <SectionHead title="Privacy and data" sub="Encrypted on this computer. Only Mini can open it." />
+      <DataLocationLink navigate={props.navigate} />
       {st.error && !s ? <ErrorState error={st.error} cause={st.cause} onRetry={st.reload} title="Mini cannot read its protection status" safe="Nothing about how your data is protected was changed." />
         : !s ? <Loading rows={4} />
         : s.state === "needs_setup" ? <SettingGroup id="passphrase-setup" title="Choose a passphrase"><div style={{ padding: "var(--sp-2) 0 var(--sp-35)" }}><PassphraseSetup why={s.why} onDone={() => void st.reload()} /></div></SettingGroup>
         : s.state === "locked" ? <SettingGroup id="locked" title="Locked"><div style={{ padding: "var(--sp-2) 0 var(--sp-35)" }}><LockedPanel st={s} onUnlocked={() => void st.reload()} /></div></SettingGroup>
         : <Ready s={s} reload={() => void st.reload()} navigate={props.navigate} />}
     </>
+  );
+}
+
+/** UPD-07: a line pointing to Settings › About › Where your data lives (AboutData.tsx), shown in every protection state. */
+export function DataLocationLink({ navigate }: { navigate?: PageProps["navigate"] }) {
+  return (
+    <SettingGroup id="data-location-group">
+      <Setting id="data-location-link" title="Where your data lives"
+        sub="The folder Mini keeps your data in, what uninstalling keeps, and how to remove it."
+        control={navigate ? <Button onClick={() => navigate("settings", { section: "about", row: "data-location" })}>Show in About</Button> : <span class="muted" style={{ fontSize: "var(--fs-sm)" }}>Settings › About</span>} />
+    </SettingGroup>
   );
 }
 
@@ -65,6 +78,7 @@ function Ready({ s, reload, navigate }: { s: DataProtectionStatus; reload: () =>
       <RecallSection />
       <TapeSection />
       <JournalSection />
+      <ClipboardSection />
       <SealedSection />
       <BackupSection />
       <ExportSection />

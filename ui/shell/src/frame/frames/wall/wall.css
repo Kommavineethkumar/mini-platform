@@ -75,7 +75,7 @@
 :root[data-frame="wall"] .wall-cell { position: relative; display: grid; min-width: 0; }
 :root[data-frame="wall"] .wall-app {
   display: grid; place-items: center; height: 44px; min-width: 0; padding: 0; border: 0; border-radius: var(--wall-app-r);
-  background: none; color: #fff; font: inherit; cursor: pointer; transition: transform .15s;
+  background: none; color: #fff; font: inherit; cursor: default; transition: transform .15s;
 }
 :root[data-frame="wall"] .wall-app > * { grid-area: 1 / 1; }
 :root[data-frame="wall"] .wall-app .wall-sh { width: 38px; height: 38px; stroke-width: 1.3; opacity: .5; }
@@ -115,7 +115,7 @@
 :root[data-frame="wall"] .wall-hit {
   flex: 1; display: flex; align-items: center; gap: var(--sp-3); min-width: 0; height: var(--wall-row); padding: 0 var(--sp-35) 0 var(--sp-3);
   border: 0; border-radius: var(--r-pill); background: none; color: rgba(255, 255, 255, .88);
-  font: inherit; font-size: var(--fs-lead); text-align: left; cursor: pointer;
+  font: inherit; font-size: var(--fs-lead); text-align: left; cursor: default;
 }
 :root[data-frame="wall"] .wall-lb { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 :root[data-frame="wall"] .wall-hint { flex: none; font-style: normal; font-size: var(--fs-sm); color: rgba(255, 255, 255, .72); }

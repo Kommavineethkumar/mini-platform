@@ -49,7 +49,8 @@ describe("Notes makes a real Copy for Passing paper", () => {
     expect(handlers.has("view.duplicate.discard")).toBe(true);
     const out = await call("view.duplicate", { params: { noteId: "n_1" } });
     expect(out).toEqual({ params: { noteId: "n_copy" }, title: "Copy of Plan" });
-    expect(apiMocks.create).toHaveBeenCalledWith("Copy of Plan\nfirst line", false, "local:ws_1");
+    // The copy is forked from the note open here (Notes' own id), which the worker keeps as the copy's `forkedFrom`.
+    expect(apiMocks.create).toHaveBeenCalledWith("Copy of Plan\nfirst line", false, "local:ws_1", "n_1");
     expect(apiMocks.remove).not.toHaveBeenCalled();
   });
 

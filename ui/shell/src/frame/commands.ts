@@ -36,6 +36,7 @@ import { openInbox } from "../state/inbox";
 import { askToOpenBuilder, builderInstalled } from "../state/builderHook";
 import { navigate, openView, paletteOpen, paletteSeed, pendingRequests, refreshRequests, resolvedTheme, reviewRequestId, setMode, shortcutsOpen, failToast, toast, toggleAgentPanel, closeView, agentApp } from "../state/store";
 import { protection } from "../state/lock";
+import { checkFromMenu } from "../state/appUpdate";
 import { launcherApps, openLauncher } from "../state/launcher";
 import { apps } from "../state/store";
 import { layoutMode, setLayoutMode } from "../state/layoutMode";
@@ -160,6 +161,8 @@ export const COMMANDS: Record<string, () => void> = {
     void api.dpLock("manual").then((st) => { protection.value = st; }).catch((e) => failToast(e));
   },
   openShortcuts: () => { shortcutsOpen.value = true; },
+  /** Mini ▸ Check for Updates…: open About and look for a newer Mini. */
+  checkForUpdates: () => { void checkFromMenu(); },
   openSettings: () => openCore("settings"),
   /** Settings › Shortcuts, where every key can be changed. */
   editShortcuts: () => { paletteOpen.value = false; navigate("settings/shortcuts"); },

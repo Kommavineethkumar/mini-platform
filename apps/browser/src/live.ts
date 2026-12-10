@@ -17,10 +17,20 @@ export const downloadsUnseen = signal(0);
 let saveTimer: ReturnType<typeof setTimeout> | null = null;
 let historyRevision = 0;
 let dismissalWrite: Promise<void> | undefined;
+let historyWrite: Promise<void> | undefined;
+
+function saveDownloadHistory(): Promise<void> {
+  const snapshot = storable(downloads.value);
+  const persist = () => mini.kv.set(KV.downloads, snapshot).catch(() => {});
+  const write = historyWrite ? historyWrite.then(persist) : persist();
+  historyWrite = write;
+  void write.then(() => { if (historyWrite === write) historyWrite = undefined; });
+  return write;
+}
 
 function saveDismissedHistory() {
   historyRevision++;
-  const write = mini.kv.set(KV.downloads, storable(downloads.value)).catch(() => {});
+  const write = saveDownloadHistory();
   dismissalWrite = write;
   void write.then(() => { if (dismissalWrite === write) dismissalWrite = undefined; });
 }
@@ -36,37 +46,55 @@ export function noteDownload(e: DownloadEvent, ctx: { private?: boolean; tabId?:
   downloads.value = next;
   for (const fn of downloadChanges) { try { fn(before, next); } catch { /* a listener never breaks the list */ } }
   downloadsUnseen.value++;
-  if (!ctx.private && !saveTimer) saveTimer = setTimeout(() => { saveTimer = null; void mini.kv.set(KV.downloads, storable(downloads.value)).catch(() => {}); }, 1500);
+  if (!ctx.private && !saveTimer) saveTimer = setTimeout(() => { saveTimer = null; void saveDownloadHistory(); }, 1500);
   return next.find((d, i) => d !== before[i])!;
 }
 export const clearDownloads = () => {
   downloads.value = downloads.value.filter(d => d.state === "started");
   saveDismissedHistory();
 };
+export const cancellingDownloads = signal<string[]>([]);
+
 export async function cancelDownload(id: string) {
-  const d = downloads.value.find((d) => d.id === id);
-  if (!d || d.state !== "started") return;
-  downloads.value = downloads.value.map((row) => row.id === id ? { ...row, state: "cancelled", endedAt: Date.now() } : row);
-  if (d.wvId && d.downloadId) {
-    try { await wv.cancelDownload(d.wvId, d.downloadId); } catch { /* older hosts cannot cancel an individual download */ }
+  const d = downloads.value.find((row) => row.id === id);
+  if (!d || d.state !== "started" || cancellingDownloads.value.includes(id)) return;
+  if (!d.wvId || !d.downloadId) {
+    quietToast("This download can’t be cancelled individually.");
+    return;
   }
-  void mini.kv.set(KV.downloads, storable(downloads.value)).catch(() => {});
+  cancellingDownloads.value = [...cancellingDownloads.value, id];
+  let confirmed = false;
+  try { confirmed = (await wv.cancelDownload(d.wvId, d.downloadId)).ok === true; }
+  catch { /* Some hosts do not support cancelling an individual download. */ }
+  finally { cancellingDownloads.value = cancellingDownloads.value.filter(key => key !== id); }
+
+  if (!downloads.value.some(row => row.id === id && row.state === "started")) return;
+  if (!confirmed) {
+    quietToast("Couldn’t confirm download cancellation.");
+    return;
+  }
+  downloads.value = downloads.value.map(row => row.id === id ? { ...row, state: "cancelled", endedAt: Date.now() } : row);
+  if (!d.private) void saveDownloadHistory();
 }
 export const removeDownload = (id: string) => {
   void cancelDownload(id);
   downloads.value = downloads.value.filter(d => d.id !== id);
   saveDismissedHistory();
 };
+export const openingDownloads = signal<string[]>([]);
+
 /**
  * Open a finished PDF in Reader through the `open.file` intent (the one open path the Browser has). Nothing else is ever
  * opened or run. Kin: it names the tab the download came from (`kinFrom`, the tab's sidebar id), never a private tab's.
  */
 export async function openDownloadInReader(d: Download): Promise<void> {
-  if (!canOpenInReader(d)) return;
+  if (!canOpenInReader(d) || openingDownloads.value.includes(d.id)) return;
+  openingDownloads.value = [...openingDownloads.value, d.id];
   try {
     const result = await mini.intents.send({ intent: "open.file", data: downloadOpenData(d) });
     if (!result.ok && result.status === "error") quietToast(result.error?.message ?? "Reader is unavailable.");
   } catch (e) { quietToast((e as Error).message); }
+  finally { openingDownloads.value = openingDownloads.value.filter(id => id !== d.id); }
 }
 
 export async function loadDownloads() {

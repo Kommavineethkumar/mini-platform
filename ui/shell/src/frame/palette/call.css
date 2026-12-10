@@ -32,7 +32,7 @@
   background: none;
   color: inherit;
   font: inherit;
-  cursor: pointer;
+  cursor: default;
 }
 .pal-foot .pal-call-toggle:hover { color: var(--ink); background: var(--hover); }
 .pal-foot .pal-call-toggle[aria-pressed="true"] { color: var(--ink); background: var(--hover); border-color: var(--hair); }

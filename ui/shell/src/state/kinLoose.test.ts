@@ -36,6 +36,23 @@ describe("looseThreads", () => {
     expect(t.origin).toBe("Ring buffers chat");
   });
 
+  it("joins a tab an Agent chat made with one it found, like found alone, and names the set after the chat", () => {
+    const chat: SbEntry = { appId: AG, id: "chat1", kind: "item", title: "Ring buffers chat" };
+    const made = (id: string, at = 1000) => ({ from: [{ rel: "made" as const, id, appId: AG }], openedAt: at });
+    const rows = [chat, tab("x", made("chat1", 1000)), tab("y", found("chat1", 2000)), tab("w")];
+    const [t] = run(rows, rows.filter((e) => e.appId === B));
+    expect(ids(t.tabs)).toEqual(["x", "y"]);
+    expect(t.origin).toBe("Ring buffers chat");
+  });
+
+  it("joins a tab copy Passing paper made with the tab it copied (`forked`), named after the original", () => {
+    const rows = [tab("a", { title: "Ring buffers" }), tab("b", { from: [{ rel: "forked", id: "a" }], openedAt: 2000, title: "Ring buffers" }), tab("z", { title: "Lunch menu" })];
+    const [t, ...rest] = run(rows);
+    expect(rest).toEqual([]);
+    expect(ids(t.tabs)).toEqual(["a", "b"]);
+    expect(t.origin).toBe("Ring buffers");
+  });
+
   it("joins two tabs a note cites, through the note", () => {
     const note: SbEntry = { appId: NO, id: "n1", kind: "item", title: "Queue notes", from: [{ rel: "cites", id: "p", appId: B }, { rel: "cites", id: "q", appId: B }] };
     const rows = [tab("p", { openedAt: 2000 }), tab("q", { openedAt: 1000 }), note];

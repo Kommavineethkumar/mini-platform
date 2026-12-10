@@ -122,6 +122,23 @@ describe("suggestions in the shell", () => {
     await S.refreshSuggestions();
     expect(S.cards.value.length).toBeGreaterThan(0);
   });
+  it("an app to build is on the shelf with the widgets, and 'Build one' hands the Builder a sentence of titles", async () => {
+    const builder = { ...notes, id: "dev.mini.builder", manifest: { ...notes.manifest, id: "dev.mini.builder", name: "Builder", widgets: [], actions: [] } } as unknown as InstalledApp;
+    const made = (id: string, name: string, action: string, title: string) => ({ ...notes, id, manifest: { ...notes.manifest, id, name, widgets: [], actions: [{ id: action, title, sideEffect: "local" }] } }) as unknown as InstalledApp;
+    apps.value = [notes, builder, made("dev.mini.schedule", "Schedule", "schedule.add.v1", "New event"), made("dev.mini.timer", "Timer", "timer.start.v1", "Start timer")];
+    usage = { ...usage, apps: [...usage.apps, { app: "dev.mini.schedule", opens: 1, actions: [{ action: "schedule.add.v1", count: 6 }] }, { app: "dev.mini.timer", opens: 1, actions: [{ action: "timer.start.v1", count: 5 }] }] };
+    await S.refreshSuggestions();
+    const card = S.cards.value.find((c) => c.steps) ?? { id: "" };
+    expect(card).toMatchObject({ kind: "build", source: "usage", app: "dev.mini.builder", appName: "Builder", steps: [{ appName: "Notes", actionTitle: "Search notes" }, { appName: "Schedule", actionTitle: "New event" }, { appName: "Timer", actionTitle: "Start timer" }] });
+    expect(S.cards.value.some((c) => c.kind === "build" && !c.steps)).toBe(true);
+    await S.act(card.id, "build");
+    // The stub Builder has no view to open, so the request stays for the dialog: the same words the app would be opened with.
+    expect(builderRequest.value).toEqual({ app: "dev.mini.builder", appName: "Builder", sentence: "A small app with a button for each of these: Search notes (Notes), New event (Schedule) and Start timer (Timer)", from: "suggestion" });
+    expect(S.cards.value.some((c) => c.id === card.id)).toBe(true);
+    await S.act(card.id, "notNow");
+    await S.refreshSuggestions();
+    expect(S.cards.value.some((c) => c.steps)).toBe(false);
+  });
   it("names the package after the app and the action", () => {
     expect(suggestedName({ app: "dev.mini.notes" })).toBe("notes-widget");
     expect(suggestedName({ app: "dev.mini.terminal", action: "terminal.run.v1" })).toBe("terminal-run-widget");

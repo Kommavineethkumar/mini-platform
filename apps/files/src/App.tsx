@@ -6,6 +6,8 @@ import type { RewindItem } from "@mini/kit";
 import { api, explain } from "./api";
 import { fileIcon, fileTone, formatBytes, handOffPdf, previewOf, unifiedDiff, type Checkpoint, type FileEntry, type Preview, type RestoreReview } from "./core";
 import { joinPath, normalizePath, requireLeafName, WORKSPACE } from "./policy";
+import { BarDryRunView, useBarDryRun } from "./BarDryRun";
+import { dryRowMark } from "./barPreview";
 import { chooseFolderTarget, FOLDER_SEEN_KEY, NO_FOLDER_RETRY_MS, noFolderReason, noFolderView, type NoFolderReason, type NoFolderView } from "./noFolder";
 
 // Keep path labels and actions in one small local helper set.
@@ -103,7 +105,14 @@ export function App() {
   const seenLookup = useRef<{ workspace: string | undefined; seen: boolean }>();
   const noFolderLookup = useRef(0);
   const [query, setQuery] = useState("");
-  const [searchResult, setSearchResult] = useState<{ key: string; rows?: { path: string; kind: string; size: number; snippet?: string }[]; error?: string }>();
+  const composingSearch = useRef(false);
+  const [searchComposing, setSearchComposing] = useState(false);
+  const updateSearch = (value: string) => {
+    if (value === query) return;
+    setSearchResult(undefined);
+    setQuery(value);
+  };
+  const [searchResult, setSearchResult] = useState<{ key: string; rows?: { path: string; kind: string; size: number; snippet?: string }[]; truncated?: boolean; error?: string }>();
   const [filter, setFilter] = useState<Filter>("all");
   const [recent, setRecent] = useState<string[]>([]);
   const [bookmarks, setBookmarks] = useState<string[]>([]);
@@ -319,15 +328,16 @@ export function App() {
   // results or error are dropped.
   const searching = !!query.trim();
   const searchKey = JSON.stringify([query, path]);
-  const result = searchResult?.key === searchKey ? searchResult : undefined;
+  const [searchAttempt, setSearchAttempt] = useState(0);
+  const result = !searchComposing && searchResult?.key === searchKey ? searchResult : undefined;
   const searchFlight = useRef<{ running: boolean; next: (() => void) | null }>({ running: false, next: null });
   useEffect(() => {
-    if (!searching) { setSearchResult(undefined); searchFlight.current.next = null; return; }
+    if (!searching || searchComposing) { setSearchResult(undefined); searchFlight.current.next = null; return; }
     let live = true;
     const flight = searchFlight.current;
     const run = () => {
       flight.running = true;
-      api.search(query, path).then((r) => live && setSearchResult({ key: searchKey, rows: r.results }))
+      api.search(query, path).then((r) => live && setSearchResult({ key: searchKey, rows: r.results, truncated: r.truncated }))
         .catch((e) => live && setSearchResult({ key: searchKey, error: explain(e) })).finally(() => {
         flight.running = false;
         const next = flight.next;
@@ -337,7 +347,7 @@ export function App() {
     };
     const timer = window.setTimeout(() => { if (flight.running) flight.next = run; else run(); }, 300);
     return () => { live = false; window.clearTimeout(timer); if (flight.next === run) flight.next = null; };
-  }, [query, path]);
+  }, [query, path, searchAttempt, searchComposing]);
 
   const recentSet = useMemo(() => new Set(recent), [recent]);
   const shown = useMemo(() => {
@@ -352,7 +362,7 @@ export function App() {
     }
   }, [entries, filter, recentSet, searching, result]);
   const selectEntry = (entry: FileEntry | { path: string; kind: string; size: number; snippet?: string }) => {
-    if (filterRef.current && filterRef.current.value !== query) return;
+    if (composingSearch.current || (filterRef.current && filterRef.current.value !== query)) return;
     if ((entry as FileEntry).blocked) { setError((entry as FileEntry).blockReason ?? "This credential path is blocked."); return; }
     if (entry.kind === "dir") {
       guard(() => {
@@ -550,6 +560,14 @@ export function App() {
     else void inspectCheckpoint(id, true);
   };
   const timeline = useMemo(() => rewindItems(checkpointRows, selection), [checkpointRows, selection]);
+  // The bar knows the pane (labs `labs.bar`): a dry run of one of Files' actions, drawn from what this view holds now.
+  const dryRun = useBarDryRun(() => ({
+    folder: path, entries: noFolderRef.current || (busy && !entries.length) ? null : entries, selection,
+    text: preview && preview.kind !== "oversize" && preview.kind !== "binary" ? rawText(preview) : undefined,
+    dirty: dirtyRef.current, bookmarks, checkpoints: checkpointRows,
+    inspected: inspectId !== CURRENT_ID && diffText ? { id: inspectId, diff: diffText } : null,
+  }));
+  const dryMark = dryRowMark(dryRun, path);
   const copyPath = () => (selection ? copyText(selection) : false);
   const openCheckpoints = useCallback(() => { setCheckpointOpen(true); void loadCheckpointList(selection ?? undefined); }, [loadCheckpointList, selection]);
   const toggleBookmark = async () => {
@@ -571,6 +589,7 @@ export function App() {
     const row = shown[index]; if (row) selectEntry(row);
   };
   const onListKey = (event: KeyboardEvent) => {
+    if (composingSearch.current || event.isComposing || event.keyCode === 229) return;
     if (event.key === "ArrowDown" || event.key === "ArrowUp") {
       event.preventDefault(); const at = shown.findIndex((item) => item.path === selection); activate(Math.max(0, Math.min(shown.length - 1, at + (event.key === "ArrowDown" ? 1 : -1))));
     } else if (event.key === "Enter" && selection) { const item = shown.find((row) => row.path === selection); if (item) selectEntry(item); }
@@ -579,6 +598,7 @@ export function App() {
   };
   useEffect(() => {
     const key = (event: KeyboardEvent) => {
+      if (composingSearch.current || event.isComposing || event.keyCode === 229) return;
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "p") { event.preventDefault(); filterRef.current?.focus(); filterRef.current?.select(); }
       if ((event.metaKey || event.ctrlKey) && event.shiftKey && event.key.toLowerCase() === "z") { event.preventDefault(); openCheckpoints(); }
       if (event.key === "Escape" && checkpointOpen) closeCheckpoints();
@@ -639,21 +659,34 @@ export function App() {
         <div class="location" data-mini-region="location" data-mini-region-label="Location bar">{crumbs}<span class="location-spacer" />{count}</div></>}
     <div class="browser-body" data-mini-region="browser" data-mini-region-label="Browser">
       <section class={`file-column ${narrow && showPreview ? "hidden-narrow" : ""}`} aria-label="Workspace files" data-mini-region="file-column" data-mini-region-label="Files">
-        <label class="search-row" data-mini-region="file-column/search" data-mini-region-label="Filter"><Icon name="search" size={14}/><input ref={filterRef} value={query} onInput={(e) => { if (e.currentTarget.value !== query) { setSearchResult(undefined); setQuery(e.currentTarget.value); } }} onKeyDown={onListKey} placeholder="Filter files…" aria-label="Filter and search workspace files"/><Kbd>⌘P</Kbd></label>
+        <label class="search-row" data-mini-region="file-column/search" data-mini-region-label="Filter"><Icon name="search" size={14}/><input ref={filterRef} value={query} onInput={(e) => updateSearch(e.currentTarget.value)}
+          onCompositionStart={() => { composingSearch.current = true; setSearchComposing(true); }}
+          onCompositionEnd={(e) => { composingSearch.current = false; setSearchComposing(false); updateSearch(e.currentTarget.value); }}
+          onKeyDown={onListKey} placeholder="Filter files…" aria-label="Filter and search workspace files"/><Kbd>⌘P</Kbd></label>
         <div class="quick-filters" role="group" aria-label="Quick filters" data-mini-region="file-column/filters" data-mini-region-label="Quick filters">{(["all", "files", "folders", "recent", "blocked"] as Filter[]).map((f) => <Chip key={f} pressed={filter === f} onClick={() => { setFilter(f); setQuery(""); }}>{f === "all" ? "All" : f[0]!.toUpperCase() + f.slice(1)}</Chip>)}</div>
         {error && <Banner class="error-note" tone="danger" dismissLabel="Dismiss message" onDismiss={() => setError("")}>{error}</Banner>}
         {busy && !entries.length ? <div class="loading"><Spinner/> Loading workspace</div> : <div class="file-list" role="listbox" aria-label="Files and folders" data-mini-region="file-column/list" data-mini-region-label="File list" tabIndex={0} onKeyDown={onListKey}>
+          {dryMark?.ghost && dryMark.name && <div class="file-row dry-ghost" aria-hidden="true" data-dry-row="new"><span class={`ficon tone-${fileTone({ kind: "file", name: dryMark.name })}`}><Icon name={fileIcon({ kind: "file", name: dryMark.name })} size={14}/></span><span class="file-name">{dryMark.name}</span><span class="row-meta">New</span></div>}
           {shown.map((entry) => {
             const name = entry.path.split("/").at(-1) || entry.path;
             const blocked = "blocked" in entry && entry.blocked;
             const selected = selection === entry.path;
-            return <button key={entry.path} role="option" aria-selected={selected} class={`file-row ${selected ? "selected" : ""} ${blocked ? "blocked" : ""}`} onClick={() => selectEntry(entry)} title={blocked ? (entry as FileEntry).blockReason : entry.path}>
-              <span class={`ficon tone-${blocked ? "blocked" : fileTone({ kind: entry.kind, name })}`} aria-hidden="true"><Icon name={blocked ? "lock" : fileIcon({ kind: entry.kind, name })} size={14}/></span><span class="file-name">{name}</span>{blocked ? <Badge kind="warn">Blocked</Badge> : entry.kind === "dir" ? <span class="row-meta">Folder</span> : <span class="row-meta mono">{formatBytes(entry.size)}</span>}
+            const dry = dryMark && !dryMark.ghost && dryMark.path === entry.path ? dryMark : null;
+            return <button key={entry.path} role="option" aria-selected={selected} class={`file-row ${selected ? "selected" : ""} ${blocked ? "blocked" : ""}${dry ? " dry-mark" : ""}`} data-dry-row={dry ? "touched" : undefined} onClick={() => selectEntry(entry)} title={blocked ? (entry as FileEntry).blockReason : entry.path}>
+              <span class={`ficon tone-${blocked ? "blocked" : fileTone({ kind: entry.kind, name })}`} aria-hidden="true"><Icon name={blocked ? "lock" : fileIcon({ kind: entry.kind, name })} size={14}/></span><span class={`file-name${dry?.name ? " dry-old" : ""}`}>{name}</span>{dry?.name && <span class="dry-name" aria-hidden="true">{dry.name}</span>}{blocked ? <Badge kind="warn">Blocked</Badge> : entry.kind === "dir" ? <span class="row-meta">Folder</span> : <span class="row-meta mono">{formatBytes(entry.size)}</span>}
             </button>;
           })}
-          {searching && !result && <p class="muted" role="status">Searching files…</p>}
-          {searching && result?.error && <p class="error-note" role="alert">{result.error}</p>}
-          {!shown.length && (!searching || result?.rows !== undefined) && <EmptyPanel size="compact" fill icon="folder" title={searching ? "No matches" : filter === "blocked" ? "No blocked paths here" : "Folder is empty"} body={searching ? "Try a shorter name or phrase." : "Files in this workspace directory will appear here."} />}
+          {searching && !result && <p class="muted" role="status">{searchComposing ? "Finish typing to search." : "Searching files…"}</p>}
+          {!shown.length && (!searching || result?.rows !== undefined) && <EmptyPanel size="compact" fill icon="folder" title={searching ? (result?.truncated ? "No matches in the files checked" : "No matches") : filter === "blocked" ? "No blocked paths here" : "Folder is empty"} body={searching ? (result?.truncated ? undefined : "Try a shorter name or phrase.") : "Files in this workspace directory will appear here."} />}
+        </div>}
+        {searching && result?.truncated && <p class="muted" role="status">Search was incomplete. Try searching a smaller folder.</p>}
+        {searching && result?.error && <div class="error-note">
+          <p role="alert">{result.error}</p>
+          <Button size="sm" onClick={() => {
+            if (filterRef.current?.value !== query) return;
+            setSearchResult(undefined);
+            setSearchAttempt(searchAttempt + 1);
+          }}>Retry search</Button>
         </div>}
       </section>
       <section class={`preview-column ${narrow && !showPreview ? "hidden-narrow" : ""}`} aria-label="File preview" data-mini-region="preview" data-mini-region-label="Preview">
@@ -674,6 +707,7 @@ export function App() {
       <div class="checkpoint-list">{checkpointRows.map((cp) => <article key={cp.id} class={`checkpoint-card${inspectId === cp.id ? " inspected" : ""}`}><button class="checkpoint-main" aria-pressed={inspectId === cp.id} onClick={() => void inspectCheckpoint(cp.id)}><Icon name="history"/><span><strong>{cp.label}</strong><small>{cp.path} · {formatBytes(cp.size)} · {new Date(cp.createdAt).toLocaleString()}</small></span></button><Button size="sm" onClick={() => askRestore(cp.id)}>Restore</Button></article>)}{!checkpointRows.length && <div class="empty-list"><span class="empty-icon" aria-hidden="true"><Icon name="history" size={20}/></span><strong>No checkpoints yet</strong><span>Create one before changing a file. Files also checkpoints automatically before writes.</span></div>}</div>
       {diffText && <section class="diff-panel" aria-label="Checkpoint difference"><strong>Checkpoint comparison</strong><pre>{diffText}</pre></section>}
     </Sheet>}
+    {dryRun && <BarDryRunView run={dryRun} />}
     {restoreTarget && <Dialog title="Restore this checkpoint?" sub={`${restoreTarget.checkpoint.path} will be replaced with the saved version. The current file will be checkpointed first.`} onClose={() => { if (!restoreFlight.current) setRestoreTarget(null); }} footer={<><Button disabled={restoring} onClick={() => setRestoreTarget(null)}>Cancel</Button><Button disabled={restoring} kind="danger" onClick={() => confirmRestore(restoreTarget)}>Restore file</Button></>}><p class="restore-copy">Restore only if the current file still matches this comparison.</p><pre aria-label="Reviewed checkpoint comparison" style={{ maxHeight: "18rem", overflow: "auto" }}>{restoreTarget.diff}</pre></Dialog>}
   </main>;
 }

@@ -2,6 +2,7 @@ import { inShell } from "@mini/kit"; // design tokens and base styles; light and
 import { h, render } from "preact";
 import { mini } from "@mini/sdk";
 import { DEFAULT_BLUEPRINT, draftOf } from "./core/blueprints";
+import { sentencePrefill } from "./core/draftCreate";
 import { Store, type KvLike } from "./core/persist";
 import { App, type Host } from "./ui/App";
 import type { FsState } from "./ui/Ship";
@@ -11,8 +12,12 @@ import "./studio.css";
 import { applyVisual, visualOf } from "./core/visual";
 import type { ScopeLike, WorkshopStore } from "./core/workshopStore";
 import type { InstalledAction } from "./core/visual";
+import { watchTouch } from "./core/touch";
 
 const root = document.getElementById("app")!;
+
+// What it can touch (Labs): the shell says whether the lab is on; until then the composer keeps its list.
+try { watchTouch(mini); } catch { /* outside Mini there is no shell to hear from */ }
 
 /** Is `mini` there? Outside Mini (a plain browser tab) `ready()` never answers, and the studio should still open. */
 function connect(): Promise<boolean> {
@@ -92,6 +97,7 @@ async function boot() {
     // Builder's own Labs switches (manifest `settings`). Outside Mini there are none, so every lab is off.
     settings: () => (inside ? mini.settings : null),
     onSettings: (f) => { if (inside) mini.on("settings", (s) => f(s as Record<string, unknown>)); },
+    prefill: inside ? sentencePrefill(mini.view.params) : "",
   };
   render(h(App, { initial: draft, host }), root);
 }

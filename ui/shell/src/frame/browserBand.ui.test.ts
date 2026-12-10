@@ -629,6 +629,31 @@ it("does not close the hosted address field when one held Escape only dismissed 
   expect(calls("toolbar.item")).toHaveLength(1);
 });
 
+it("returns from a focused hosted suggestion to the unfinished address on Escape", async () => {
+  show({ mode: 1, items: [web] });
+  publish("b1");
+  act(() => must(q<HTMLButtonElement>(".bb-text")).click());
+  const input = must(q<HTMLInputElement>('[data-testid="band-address"] input'));
+  suggestRows = [{ kind: "history", title: "Fixture", url: "https://fixture.test/", label: "History" }];
+  act(() => { input.value = "unfinished"; input.dispatchEvent(new Event("input", { bubbles: true })); });
+  await tick();
+  const row = must(q<HTMLElement>('[role="option"]'));
+  act(() => { row.focus(); });
+  expect(document.activeElement).toBe(row);
+  const escapeOn = (el: HTMLElement, repeat = false) => el.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", repeat, bubbles: true, cancelable: true }));
+  act(() => { escapeOn(row); });
+  expect(document.activeElement).toBe(input);
+  expect(input.value).toBe("unfinished");
+  expect(q('[role="listbox"]')).toBeNull();
+  act(() => { escapeOn(input, true); });
+  expect(document.activeElement).toBe(input);
+  expect(calls("toolbar.item")).toHaveLength(0);
+  act(() => { escapeOn(input); });
+  expect(q('[data-testid="band-address"]')).toBeNull();
+  expect(calls("toolbar.item")).toEqual([expect.objectContaining({ args: { id: "focusPage" } })]);
+  expect(calls("toolbar.commit")).toHaveLength(0);
+});
+
 it("does not navigate from the hosted address field while text is composing", async () => {
   show({ mode: 1, items: [web] });
   publish("b1");

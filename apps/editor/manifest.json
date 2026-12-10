@@ -146,6 +146,10 @@
           "createDirs": {
             "type": "boolean",
             "description": "Create missing parent folders"
+          },
+          "kinFrom": {
+            "type": "string",
+            "description": "Kin: from an agent run, Mini fills in the chat the run belongs to, kept as a made link on a file this call creates; leave it out. Ids only"
           }
         },
         "required": [

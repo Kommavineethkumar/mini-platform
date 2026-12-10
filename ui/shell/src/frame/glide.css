@@ -12,7 +12,7 @@
 
 /* A view on the canvas: a window drawn in the app's own hue. See-through while it fills the panes, solid once pulled back. */
 .glide .gl-card {
-  position: absolute; box-sizing: border-box; display: flex; flex-direction: column; overflow: hidden; cursor: pointer;
+  position: absolute; box-sizing: border-box; display: flex; flex-direction: column; overflow: hidden; cursor: default;
   border-radius: var(--r-2xl); opacity: var(--glide-p);
   background: color-mix(in srgb, hsl(var(--gl-hue) 55% 50%) 10%, var(--raised));
   box-shadow: var(--canvas-shadow), 0 0 0 1px var(--hair);
@@ -39,7 +39,7 @@
   opacity: var(--glide-p); max-height: calc(80 * var(--dvh));
 }
 .glide .gl-tile {
-  position: relative; display: grid; place-items: center; width: 52px; height: 52px; border-radius: var(--r-xl); cursor: pointer;
+  position: relative; display: grid; place-items: center; width: 52px; height: 52px; border-radius: var(--r-xl); cursor: default;
   transition: background-color var(--dur-fast) var(--ease), transform var(--dur-base) var(--ease);
 }
 .glide .gl-tile.sel { background: color-mix(in srgb, var(--ink) 12%, transparent); transform: scale(1.06); }

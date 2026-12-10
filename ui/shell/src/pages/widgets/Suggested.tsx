@@ -1,7 +1,8 @@
 // The Suggested shelf (AK10, docs/design/app-kinds.md § 7.3 B): widgets an app or Mini thinks the person might want. It is a shelf, never
 // a modal, never over another app; it draws nothing while locked, Presenting or when the organization turned suggestions off (the
 // `cards` signal is empty then). A card names an app and a widget and says why in at most 80 characters: no item text, no data.
-// Nothing is added without a click on "Add".
+// Nothing is added without a click on "Add". A `build` card with `steps` suggests a small app instead of a widget and names the
+// actions it would bring together.
 import { useEffect } from "preact/hooks";
 import { Button, Icon } from "@mini/kit";
 import type { SuggestionCard } from "@mini/types";
@@ -12,14 +13,14 @@ import "./suggested.css";
 
 function Card({ c }: { c: SuggestionCard }) {
   const app = appById.value.get(c.app);
-  const name = c.kind === "add" ? `${c.widgetTitle ?? c.widget} widget` : "A widget for this";
+  const name = c.kind === "add" ? `${c.widgetTitle ?? c.widget} widget` : c.steps ? "A small app for this" : "A widget for this";
   return (
     <article class="sg-card" aria-label={`Suggested: ${name}, ${c.appName}`} data-suggestion={c.id} data-source={c.source}>
       <div class="sg-head">
         <AppIcon icon={app?.manifest.icon} appId={c.app} name={c.appName} size={28} />
         <div style={{ minWidth: 0, flex: 1 }}>
-          <div class="tt">{c.kind === "add" ? `Add the ${c.widgetTitle ?? c.widget} widget?` : "Build a widget for this?"}</div>
-          <div class="st">{c.appName}{c.kind === "build" && c.actionTitle ? ` · ${c.actionTitle}` : ""}</div>
+          <div class="tt">{c.kind === "add" ? `Add the ${c.widgetTitle ?? c.widget} widget?` : c.steps ? "Build a small app for this?" : "Build a widget for this?"}</div>
+          <div class="st">{c.steps ? c.steps.map((s) => s.actionTitle).join(" · ") : `${c.appName}${c.kind === "build" && c.actionTitle ? ` · ${c.actionTitle}` : ""}`}</div>
         </div>
         <span class="sg-from" title={c.source === "usage" ? "From how you use Mini. Only counts are kept, on this computer." : `Suggested by ${c.appName}`}>
           <Icon name={c.source === "usage" ? "clock" : "layers"} size={12} />

@@ -9,3 +9,11 @@ export const cuts = signal<Cuts>({});
 export const privateCuts = signal<Cuts>({});
 /** Pages whose engine cannot cut sites (`unsupported`), by page id. */
 export const cutUnsupported = signal<ReadonlySet<string>>(new Set());
+/** Page sites whose cuts are paused (saved): their pages are told to block nothing, and the cut list stays. */
+export const paused = signal<readonly string[]>([]);
+/** Pauses made in private tabs: never saved. */
+export const privatePaused = signal<readonly string[]>([]);
+/** Sites cut on every site (saved), each moved here from one site's cuts on a press. */
+export const everywhere = signal<readonly string[]>([]);
+/** Sites cut on every site from a private tab: they hold in private tabs only, until the Browser closes. */
+export const privateEverywhere = signal<readonly string[]>([]);

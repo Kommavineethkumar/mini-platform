@@ -78,7 +78,9 @@ function CheckoutChanges({ c, s }: { c: Controller; s: UiState }) {
   const composing = useRef(false);
   const committing = useRef(false);
   const updateMessage = (value: string) => { latestMessage.current = value; setMessage(value); };
-  const [commitAll, setCommitAll] = useState(false);
+  const [commitAll, paintCommitAll] = useState(false);
+  const latestCommitAll = useRef(false);
+  const setCommitAll = (value: boolean) => { latestCommitAll.current = value; paintCommitAll(value); };
   type DiscardReview = { file: ChangeFile; repo: string; generation: number };
   const [discard, paintDiscard] = useState<DiscardReview | null>(null);
   const activeDiscard = useRef<DiscardReview | null>(null);
@@ -133,16 +135,27 @@ function CheckoutChanges({ c, s }: { c: Controller; s: UiState }) {
   const counts = scopeCounts(data?.status);
   const st = data?.status;
   const renderedGeneration = generation.current;
+  const acting = useRef(false);
   const act = async (fn: () => Promise<unknown>, done?: string) => {
+    if (acting.current || !mounted.current) return;
+    acting.current = true;
     const request = generation.current;
     setBusy(true);
     try {
-      await fn();
-      if (request !== generation.current) return;
-      if (done) setNote(done);
-    } catch (e) { if (request !== generation.current) return; setNote(gitError(e)); }
-    setBusy(false);
-    await load();
+      try {
+        await fn();
+        if (request === generation.current && done) setNote(done);
+      } catch (e) {
+        if (request === generation.current) setNote(gitError(e));
+      }
+      if (request === generation.current) await load();
+    } finally {
+      acting.current = false;
+    }
+  };
+  const stageReviewed = (fn: () => Promise<unknown>) => {
+    if (!mounted.current || scope !== currentScope.current || renderedGeneration !== generation.current || busy || running) return;
+    void act(fn);
   };
   const discardReviewed = (review: DiscardReview) => {
     if (!mounted.current || activeDiscard.current !== review) return;
@@ -159,12 +172,14 @@ function CheckoutChanges({ c, s }: { c: Controller; s: UiState }) {
     void c.removeWorktree(reviewed.chat, { deleteBranch: reviewed.deleteBranch, force: true });
   };
   const commit = async () => {
-    if (!st || !canCommit || busy || running || committing.current || composing.current) return;
+    const all = latestCommitAll.current;
+    if (!mounted.current || currentScope.current !== scope || !st || !canCommitWith(all) ||
+        busy || running || committing.current || composing.current) return;
     const draft = latestMessage.current;
     committing.current = true;
     try {
       await act(async () => {
-        const r = await c.gitCommit(draft || suggestCommitMessage(files, ""), { all: commitAll }, { repo: st.repo });
+        const r = await c.gitCommit(draft || suggestCommitMessage(files, ""), { all }, { repo: st.repo });
         if (!mounted.current) return;
         setCommitted(true);
         if (latestMessage.current === draft) updateMessage("");
@@ -173,7 +188,8 @@ function CheckoutChanges({ c, s }: { c: Controller; s: UiState }) {
     } finally { committing.current = false; }
   };
   const toggle = (p: string) => setOpen((o) => { const n = new Set(o); if (n.has(p)) n.delete(p); else n.add(p); return n; });
-  const canCommit = (scope === "staged" && files.length > 0) || (commitAll && (counts.unstaged > 0 || counts.staged > 0));
+  const canCommitWith = (all: boolean) => (scope === "staged" && files.length > 0) || (all && (counts.unstaged > 0 || counts.staged > 0));
+  const canCommit = canCommitWith(commitAll);
 
   return (
     <div class="ag-changes" aria-label="Changes in the repository">
@@ -199,8 +215,8 @@ function CheckoutChanges({ c, s }: { c: Controller; s: UiState }) {
           <div class="ag-changes-sum" role="status">
             {files.length ? <><b>{totals.files} file{totals.files === 1 ? "" : "s"}</b> <span class="add">+{totals.additions}</span> <span class="del">−{totals.deletions}</span></> : <span class="muted">{scope === "staged" ? "Nothing staged." : scope === "base" ? "No changes against the base." : "No changes. The work tree is clean."}</span>}
             <span style={{ flex: 1 }} />
-            {scope === "unstaged" && files.length > 0 && <Button size="sm" kind="ghost" disabled={busy || running} onClick={() => void act(() => c.gitStage([], true, { repo: st!.repo }))}>Stage all</Button>}
-            {scope === "staged" && files.length > 0 && <Button size="sm" kind="ghost" disabled={busy || running} onClick={() => void act(() => c.gitStage([], false, { repo: st!.repo }))}>Unstage all</Button>}
+            {scope === "unstaged" && files.length > 0 && <Button size="sm" kind="ghost" disabled={busy || running} onClick={() => stageReviewed(() => c.gitStage([], true, { repo: st!.repo }))}>Stage all</Button>}
+            {scope === "staged" && files.length > 0 && <Button size="sm" kind="ghost" disabled={busy || running} onClick={() => stageReviewed(() => c.gitStage([], false, { repo: st!.repo }))}>Unstage all</Button>}
             {files.length > 1 && <Button size="sm" kind="ghost" onClick={() => { setVisible(files.length); setOpen(open.size === files.length ? new Set() : new Set(files.map((f) => f.path))); }}>{open.size === files.length ? "Collapse" : "Expand all"}</Button>}
           </div>
           {data.diff.truncated && <div class="muted ag-change-none">The diff is long; some of it is not shown. Open the files to see all of it.</div>}
@@ -214,9 +230,9 @@ function CheckoutChanges({ c, s }: { c: Controller; s: UiState }) {
                   return pending;
                 }}
                 onComment={(comment) => { commentScopes.current.set(JSON.stringify([comment.path, comment.patchHash]), scope); setComments((all) => [...all, comment]); }}
-                onStageHunk={(header, hash) => void act(() => c.gitStageHunk({repo: st!.repo, path: f.path, hunkHeader: header, patchHash: hash}, scope === "staged"))} f={f} scope={scope} open={open.has(f.path)} busy={busy || running}
+                onStageHunk={(header, hash) => stageReviewed(() => c.gitStageHunk({repo: st!.repo, path: f.path, hunkHeader: header, patchHash: hash}, scope === "staged"))} f={f} scope={scope} open={open.has(f.path)} busy={busy || running}
                 onToggle={() => toggle(f.path)}
-                onStage={(on) => void act(() => c.gitStage([f.path], on, { repo: st!.repo }))}
+                onStage={(on) => stageReviewed(() => c.gitStage([f.path], on, { repo: st!.repo }))}
                 onDiscard={() => {
                   if (st && currentScope.current === "unstaged" && scope === currentScope.current && renderedGeneration === generation.current) {
                     setDiscard({ file: f, repo: st.repo, generation: renderedGeneration });

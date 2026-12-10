@@ -29,6 +29,9 @@ importers:
 
   apps/agent:
     dependencies:
+      '@mini/genui':
+        specifier: workspace:*
+        version: link:../../ui/genui
       '@mini/kit':
         specifier: workspace:*
         version: link:../../ui/kit
@@ -874,6 +877,25 @@ importers:
         version: 8.22.1
 
   sdk/types: {}
+
+  ui/genui:
+    dependencies:
+      '@mini/kit':
+        specifier: workspace:*
+        version: link:../kit
+      preact:
+        specifier: 10.29.8
+        version: 10.29.8
+    devDependencies:
+      happy-dom:
+        specifier: ^21.0.4
+        version: 21.0.4
+      typescript:
+        specifier: 5.9.3
+        version: 5.9.3
+      vitest:
+        specifier: 3.2.7
+        version: 3.2.7(@types/node@26.6.6)(happy-dom@21.0.4)
 
   ui/kit:
     dependencies:

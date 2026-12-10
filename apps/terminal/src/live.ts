@@ -5,6 +5,7 @@ import type { ISearchOptions, SearchAddon } from "@xterm/addon-search";
 import { Unicode11Addon } from "@xterm/addon-unicode11";
 import { WebLinksAddon } from "@xterm/addon-web-links";
 import { Terminal, type IMarker } from "@xterm/xterm";
+import type { PaneNow } from "./callType";
 import { copilotView, type CopilotView } from "./copilot";
 import { dragLabel, readDropped, type Dropped } from "./drop";
 import { CopilotOverlay, type CellGeometry } from "./copilotOverlay";
@@ -19,6 +20,11 @@ import type { Rect } from "./layout";
 import { CommandMarks, findFileLinks, jumpTarget, parseOsc133, parseOsc7, type FileLink } from "./shellint";
 import { findColors, schemeIsDark, schemeTheme, type SchemeId } from "./theme";
 import type { CloseReason, PtyLink } from "./ptylink";
+
+export const invalidFindRegex = (regex: boolean, query: string) => {
+  if (!regex || !query) return false;
+  try { new RegExp(query); return false; } catch { return true; }
+};
 
 export interface LiveHooks {
   onSelection(text: string): void;
@@ -251,6 +257,7 @@ export class LiveSession {
   exitCode: number | null = null;
   private disposed = false;
   private searchReady: Promise<SearchAddon | null> | null = null;
+  private findGeneration = 0;
   private offs: (() => void)[] = [];
   /** Listeners on the current link only; replaced when the session reattaches. */
   private connOffs: (() => void)[] = [];
@@ -543,6 +550,25 @@ export class LiveSession {
     this.term.focus();
   }
 
+  /**
+   * Copy as call (callType.ts): what this pane is doing now, for a `mini call` line Mini offers to type here. `agent` is the
+   * view's word (it follows the host's agent recognition). Reads only; types nothing.
+   */
+  callTypeNow(agent: boolean): PaneNow {
+    const buf = this.term.buffer.active;
+    const prompt = buf.getLine(buf.baseY + buf.cursorY)?.translateToString(true) ?? "";
+    const typed = this.tracker.current;
+    return {
+      exists: true,
+      accepting: this.accepting,
+      fullscreen: buf.type === "alternate",
+      running: this.marks.running,
+      agent,
+      secret: isSecretPrompt(prompt),
+      typed: typed === null || typed.length > 0,
+    };
+  }
+
   async copy(quiet = false): Promise<void> {
     const t = this.term.getSelection();
     if (!t) return;
@@ -815,13 +841,14 @@ export class LiveSession {
   }
   preloadFind(): void { void this.ensureSearch(); }
   async find(term: string, opts: { caseSensitive: boolean; regex: boolean }, dir: 1 | -1 = 1, incremental = false): Promise<boolean> {
-    if (!term) { this.search?.clearDecorations(); return false; }
+    const generation = ++this.findGeneration;
+    if (!term || invalidFindRegex(opts.regex, term)) { this.search?.clearDecorations(); return false; }
     const addon = this.search ?? await this.ensureSearch();
-    if (!addon || this.disposed) return false;
+    if (!addon || this.disposed || generation !== this.findGeneration) return false;
     const so: ISearchOptions = { caseSensitive: opts.caseSensitive, regex: opts.regex, incremental, decorations: findColors(schemeIsDark(this.scheme, this.dark)) };
     try { return dir === 1 ? addon.findNext(term, so) : addon.findPrevious(term, so); } catch { return false; }
   }
-  clearFind(): void { this.search?.clearDecorations(); this.term.clearSelection(); }
+  clearFind(): void { this.findGeneration++; this.search?.clearDecorations(); this.term.clearSelection(); }
 
   /** Visible text plus recent scrollback, as plain text. */
   text(lines = 200): string { return bufferTail(this.term.buffer.active, lines); }

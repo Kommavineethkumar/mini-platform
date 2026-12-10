@@ -2,14 +2,15 @@
 import type { Run } from "../core/types";
 
 /** Copy text; resolves false when neither way worked (the copy button then keeps its resting icon). */
-export async function copyText(text: string): Promise<boolean> {
+export async function copyText(text: string, isCurrent: () => boolean = () => true): Promise<boolean> {
+  if (!isCurrent()) return false;
   try {
     await navigator.clipboard.writeText(text);
-    return true;
+    return isCurrent();
   } catch {
     // fall through
   }
-  if (typeof document === "undefined") return false;
+  if (!isCurrent() || typeof document === "undefined") return false;
   const previousFocus = document.activeElement;
   const ta = document.createElement("textarea");
   try {

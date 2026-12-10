@@ -7,12 +7,28 @@
 // page.
 //
 // It only tells. The request is already settled by the host when the notice appears: nothing here answers, hides, snoozes
-// or asks again, and the button only navigates. A request that went for another reason (answered here or elsewhere, its
+// or asks again, and the button only navigates, except in one case below.
+//
+// Tell the agent (NTF-06's "Tell the agent", round thirty-six): when the request came from a run of Mini's own Agent and
+// that app can be steered, the notice's button is Tell the agent instead. Only on that press, one fixed line goes to the
+// run through the Agent's own `agent.run.steer.v1`, run as the person like any action the command bar runs, so the usual
+// rules and approvals apply: the person missed the request, it was not allowed, and the agent may ask again if it still
+// needs it. Asking again is a new request for the person to answer; nothing is approved, retried or answered here. A
+// second press sends nothing (the steer carries one id per request), and nothing is sent once Tide is off. What became
+// of it is said in a toast: told, the run has ended (with Show in Requests), needs approval, or not allowed. It sends a
+// message that cannot be taken back, so it also needs "Requests wait for an answer" (labs.tidesnooze, off): with that
+// switch off, the notice keeps Show in Requests. A request that went for another reason (answered here or elsewhere, its
 // asker stopped waiting, its task ended) also arrives as "expired" before its time, and is not called a lapse: only one
 // decided at or after its `expiresAt` is.
-import type { ApprovalRequest, MiniEvent } from "@mini/types";
+import type { ApprovalRequest, InvokeResponse, MiniEvent } from "@mini/types";
+import { api, explain } from "../api/client";
+import { labTide, labTideSnooze } from "./labSignals";
 import { getPages } from "./pages";
 import { appById, eventTaps, layout, navigate, pendingRequests, toast } from "./store";
+
+/** Mini's own Agent app and its steer action (apps/agent/manifest.json). */
+export const AGENT_APP = "dev.mini.agent";
+export const STEER_ACTION = "agent.run.steer.v1";
 
 /** A request "expired" this long before its own expiry still counts as having lapsed (the host's clock and ours). */
 export const LAPSE_SLACK_MS = 2_000;
@@ -57,22 +73,83 @@ export function lapsedText(r: Pick<ApprovalRequest, "actor" | "summary" | "kind"
   return `${lead}${what} ${end}`;
 }
 
+/** The Agent run that made `r`, when the Agent can be told about it: an agent actor of Mini's own Agent app, which is
+ *  installed, on and offers its steer action. Null for anything else (an app, an outside agent, another app's agent). */
+export function agentRunOf(r: Pick<ApprovalRequest, "actor">, apps: ReadonlyMap<string, { enabled: boolean; manifest: { actions?: readonly { id: string }[] } }>): string | null {
+  const a = r.actor;
+  if (a.kind !== "agent" || a.appId !== AGENT_APP || typeof a.runId !== "string" || !a.runId.trim()) return null;
+  const app = apps.get(AGENT_APP);
+  if (!app?.enabled || !(app.manifest.actions ?? []).some((x) => x.id === STEER_ACTION)) return null;
+  return a.runId;
+}
+
+/** The one line Tell the agent sends, in the person's voice: fixed words around the request's own summary. */
+export function tellAgentText(r: Pick<ApprovalRequest, "summary" | "kind">): string {
+  const summary = (r.summary ?? "").trim().replace(/[.?!…\s]+$/, "").slice(0, 300);
+  const what = summary ? ` (${summary})` : "";
+  return r.kind === "question"
+    ? `I missed your question${what} before it expired, so it went unanswered. If you still need an answer, ask me again.`
+    : `I missed your request${what} before it expired, so it was not allowed. If it is still needed, ask me again.`;
+}
+
+/** The steer's id, so a doubled press is delivered once (the action's pattern: letters, digits and . _ : -, at most 100). */
+export const tellAgentId = (requestId: string): string => `lapsed:${requestId.replace(/[^A-Za-z0-9._:-]/g, "_")}`.slice(0, 100);
+
+/** What became of Tell the agent, in words. `ended`: the run had finished, so nothing reached it. */
+export function tellAgentOutcome(res: InvokeResponse): { state: "told" | "ended" | "approval" | "denied"; say: string } {
+  if (res.status === "pending") return { state: "approval", say: "Telling the agent needs your approval first. Nothing else was approved." };
+  if (res.status === "denied") return { state: "denied", say: `The agent was not told: ${res.error?.message?.trim() || "that was not allowed"}.`.replace(/\.\.$/, ".") };
+  const out = res.output as { steered?: unknown } | null;
+  if (out && typeof out === "object" && out.steered === false) return { state: "ended", say: "That run has already ended, so the agent was not told." };
+  return { state: "told", say: "Told the agent. It reads this at its next step." };
+}
+
+export interface LapsedDeps { steer: (runId: string, text: string, id: string) => Promise<InvokeResponse> }
+const lapsedDeps: LapsedDeps = { steer: (runId, text, id) => api.invoke({ action: STEER_ACTION, input: { task: runId, text, id } }) };
+let deps: LapsedDeps = lapsedDeps;
+/** Test hook: swap what Tell the agent calls. */
+export function setLapsedDepsForTest(d: Partial<LapsedDeps> | null): void { deps = d ? { ...lapsedDeps, ...d } : lapsedDeps; }
+
+/** Requests the agent was told about (or is being told), so a second press sends nothing. */
+const toldAgent = new Set<string>();
+
+/** Tell the agent's press: send the one line to the run, once, and say what became of it. Nothing with Tide off. */
+export async function tellAgent(r: ApprovalRequest, runId: string, page: boolean): Promise<void> {
+  if (!labTide.peek() || !labTideSnooze.peek() || toldAgent.has(r.id)) return;
+  toldAgent.add(r.id);
+  if (toldAgent.size > TOLD_MAX) toldAgent.delete(toldAgent.values().next().value as string);
+  let res: InvokeResponse;
+  try {
+    res = await deps.steer(runId, tellAgentText(r), tellAgentId(r.id));
+  } catch (e) {
+    toldAgent.delete(r.id);
+    toast(`Could not tell the agent: ${explain(e)}`, { icon: "warn" });
+    return;
+  }
+  const o = tellAgentOutcome(res);
+  if (o.state === "denied") toldAgent.delete(r.id);
+  const show = o.state === "ended" && page ? { action: "Show in Requests", onAction: () => navigate(`requests/${r.id}`) } : {};
+  toast(o.say, { icon: o.state === "told" ? "check" : o.state === "approval" ? "clock" : "warn", ...show });
+}
+
 const told = new Set<string>();
 
 /** Tell the person about one lapsed request: a plain notice, private (Glance-safe shortens it while anyone else may be
- *  looking), whose one button opens the request on the Requests page. Not while that page is open: it already shows it. */
+ *  looking), whose one button opens the request on the Requests page, or, for a run of Mini's own Agent, tells the agent
+ *  on a press. Not while that page is open: it already shows it. */
 export function tellLapsed(r: ApprovalRequest): boolean {
   if (told.has(r.id)) return false;
   told.add(r.id);
   if (told.size > TOLD_MAX) told.delete(told.values().next().value as string);
   if (layout.peek().items.some((i) => i.appId === "core" && i.viewId === "requests")) return false;
-  const text = lapsedText(r, (id) => appById.peek().get(id)?.manifest.name);
+  const apps = appById.peek();
+  const text = lapsedText(r, (id) => apps.get(id)?.manifest.name);
   const page = getPages().some((p) => p.id === "requests");
-  toast(text, {
-    icon: "clock",
-    private: true,
-    ...(page ? { action: "Show in Requests", onAction: () => navigate(`requests/${r.id}`) } : {}),
-  });
+  const run = labTideSnooze.peek() ? agentRunOf(r, apps) : undefined;
+  const action = run
+    ? { action: "Tell the agent", onAction: () => { void tellAgent(r, run, page); } }
+    : page ? { action: "Show in Requests", onAction: () => navigate(`requests/${r.id}`) } : {};
+  toast(text, { icon: "clock", private: true, ...action });
   return true;
 }
 
@@ -87,4 +164,4 @@ export function watchLapsedRequests(): () => void {
 }
 
 /** Forget which requests were told (tests). */
-export function clearLapsedTold(): void { told.clear(); }
+export function clearLapsedTold(): void { told.clear(); toldAgent.clear(); }

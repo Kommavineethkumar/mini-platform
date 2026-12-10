@@ -427,6 +427,24 @@ describe("due dates as flags", () => {
     expect(buttonStarting("Plan here")).toBeUndefined();
   });
 
+  it("plans one private block when a person presses Plan here twice before it saves", async () => {
+    await openRiver();
+    let refuse!: (reason: Error) => void;
+    mineUpdate.mockImplementationOnce(() => new Promise((_, reject) => { refuse = reject; }));
+    await act(() => flag("Ship the docs").click());
+    const here = need(buttonStarting("Plan here"), "Plan here");
+    await act(() => { here.click(); here.click(); });
+    expect(mineUpdate).toHaveBeenCalledTimes(1);
+    expect(sharedUpdate).not.toHaveBeenCalled();
+    await act(async () => refuse(new Error("Private schedule unavailable")));
+    await vi.waitFor(() => expect(root.textContent).toContain("Private schedule unavailable"));
+    await act(() => flag("Ship the docs").click());
+    await act(async () => need(buttonStarting("Plan here"), "Plan here").click());
+    expect(mineUpdate).toHaveBeenCalledTimes(2);
+    expect(mock.mine).toHaveLength(1);
+    expect(sharedUpdate).not.toHaveBeenCalled();
+  });
+
   it("stands on the bank across the pane too", async () => {
     await openRiver();
     const across = need([...root.querySelectorAll<HTMLButtonElement>(".river-direction [role=tab]")].find((b) => b.textContent === "Across"), "Across");

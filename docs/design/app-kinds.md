@@ -371,7 +371,7 @@ Two things, both yes.
 | Source | How |
 | --- | --- |
 | App | `mini.widgets.suggest({widget, reason (80), until, level: "glance"})`, or a `relevance` rule in `surfaces` that the host evaluates |
-| Mini (usage) | The host notices local signals only: apps opened often, an action pressed repeatedly, a view opened at the same time each day. Result: "Add the Notes widget?" for an installed widget, or "Build a widget for this?" which opens the Builder (§ 9.2) with the app and action prefilled. Signals are counters kept on the device, never page or document content, never sent to an agent or the network; the person can switch usage suggestions off (`dashboard.suggestions.usage`) and clear the counters |
+| Mini (usage) | The host notices local signals only: apps opened often, an action pressed repeatedly, a view opened at the same time each day. Result: "Add the Notes widget?" for an installed widget, or "Build a widget for this?" which opens the Builder (§ 9.2) with the app and action prefilled. Signals are counters kept on the device, never page or document content, never sent to an agent or the network; the person can switch usage suggestions off (`dashboard.suggestions.usage`) and clear the counters. Since 2026-12-10 also "Build a small app for this?": three actions of at least two apps pressed often, with no widget that shows them, open the Builder on a sentence made of their titles by fixed rules on the device (same limits, same Not now and Never) |
 
 | Rule | Value |
 | --- | --- |

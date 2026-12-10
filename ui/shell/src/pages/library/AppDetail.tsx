@@ -17,6 +17,7 @@ import { AppWidgets } from "../widgets/Gallery";
 import { blockLine } from "./blockLine";
 import { BlockWords } from "./BlockWords";
 import { entryByline, entryStatus, insideApp, kindLabel, sourceFrom, worksWith, type RichEntry } from "./logic";
+import { AddOnWarningNote } from "./AddOnLoad";
 
 interface VersionRow { version: string; createdAt?: number; sha256?: string; blockedAt?: number }
 
@@ -36,6 +37,8 @@ function useVersions(e: RichEntry) {
 
 export function AppDetail(props: {
   entry: RichEntry; all?: RichEntry[]; tree: ContextsTree | undefined; onClose: () => void; onGet: () => void; onUpdate: () => void; onSettings: () => void;
+  /** Add-on performance warning (labs.addonperf): open System Monitor on this app's add-ons, and say an add-on was turned off. */
+  openApp?: (appId: string, viewId?: string, params?: unknown) => void; onChanged?: () => void; toast?: (t: string) => void;
 }) {
   const e = props.entry;
   const status = entryStatus(e, props.tree);
@@ -87,6 +90,7 @@ export function AppDetail(props: {
             : status && <div style={{ marginTop: "var(--sp-1)" }}><Pill kind={status.kind} dot={status.kind === "ok"}>{status.text}</Pill></div>}
         </div>
       </div>
+      {e.installed && props.openApp && <AddOnWarningNote hostId={e.packageId} hostName={e.name} openApp={props.openApp} toast={props.toast} onTurnedOff={props.onChanged} />}
       <p style={{ margin: 0, fontSize: "var(--fs-body)" }}>{e.summary || e.description || "No description."}</p>
       {e.screenshots && e.screenshots.length > 0 && <Screenshots shots={e.screenshots} />}
       {updateNotes && (

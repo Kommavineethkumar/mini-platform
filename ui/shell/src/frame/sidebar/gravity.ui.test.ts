@@ -179,7 +179,8 @@ describe("sinking into Later and floating back (lab on)", () => {
       const f = root.querySelector<HTMLInputElement>('input[aria-label="Filter tabs"]');
       if (f) { f.value = "old"; f.dispatchEvent(new Event("input", { bubbles: true })); }
     });
-    expect(root.querySelector('.sb-sechead[role="status"]')?.textContent).toBe("2 of 3 tabs match");
+    // Out of every row the lens holds: Spec, Docs (folded into Earlier, searched too since TAB-14) and the two sunk tabs.
+    expect(root.querySelector('.sb-sechead[role="status"]')?.textContent).toBe("2 of 4 tabs match");
   });
 
   it("floats a sunk tab back up when it is opened: focused at once, then its visit counts", () => {
@@ -221,7 +222,8 @@ describe("sinking into Later and floating back (lab on)", () => {
       expect(titles()[0]).toBe("Docs");
       expect(rowOf("Docs")?.querySelector(".th-float")?.getAttribute("aria-hidden")).toBe("true");
       expect(rowOf("Docs")?.querySelector(".sb-r")?.getAttribute("aria-label")).toContain("floated back up");
-      expect(root.querySelector('.sr-only[role="status"]')?.textContent).toBe("Docs floated back up");
+      // (Not the Tabs filter's count line, which is a polite status of its own just above.)
+      expect(root.querySelector('.sr-only[role="status"]:not(.sb-filter-n)')?.textContent).toBe("Docs floated back up");
       act(() => { vi.advanceTimersByTime(CUE_MS); });
       expect(floated.value.size).toBe(0);
       expect(root.querySelector(".th-float")).toBeNull();

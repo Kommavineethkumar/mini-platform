@@ -184,6 +184,17 @@ export interface UpdateOfferWire {
   permissionsAdded: AddedPermission[]; whatsNew?: string | null; policy: UpdatePolicy; pinned?: string | null;
   error?: { message: string; at?: number; version?: string } | null; firstSeenAt?: number | null;
 }
+/** `GET /api/v1/app-update`: Mini's own version and the newer one the last check found (a notice and a link, never an install). */
+export interface AppUpdateStatus {
+  current: string;
+  /** False in a build without a release repository: nothing is ever requested. */
+  configured: boolean;
+  /** The scheduled check (setting `updates.app.check`). */
+  enabled: boolean;
+  checkedAt: number | null;
+  available: { version: string; url: string; prerelease: boolean; published: string | null } | null;
+  error: string | null;
+}
 export interface UpdatesPayload { updates: UpdateOfferWire[]; probation?: { appId: string; version: string }[]; checkedAt?: number }
 export interface VaultItemMeta { id: string; kind: "login" | "api_key" | "note" | "portal_token"; title: string; site?: string; username?: string; provider?: string; createdAt: number; updatedAt: number }
 export interface SessionInfo { appId: string; id: string; title: string; status: "running"; startedAt: number; kind?: string; cwd?: string }
@@ -247,6 +258,15 @@ export interface EngineInfo {
   download?: Partial<EngineProgress> | null;
   /** Why the engine last failed to start (cleared when it next starts). `message` is a sentence for the person. */
   startError?: { message: string; cause?: string; at?: number } | null;
+  /**
+   * How far the pack's build is behind upstream Chrome (ER1). `staleDays` is the host's count of days since `minUpstream`; `stale`
+   * is `"warn"` past 21 days and `"refused"` past 42 (the host then will not start it and says so in `reason`). `warning` is the
+   * host's sentence for either. All absent for Built-in and for a pack that names no `minUpstream`.
+   */
+  stale?: "ok" | "warn" | "refused" | null;
+  staleDays?: number | null;
+  warning?: string | null;
+  minUpstream?: string | null;
 }
 /** Event `engine.progress`. */
 export interface EngineProgress { id: string; phase: "downloading" | "verifying" | "unpacking" | "warming" | "cancelled" | "ready" | "error"; received?: number; total?: number; error?: string }
@@ -307,6 +327,8 @@ export interface DataProtectionStatus {
   canUsePassphrase?: boolean; canUseRecovery?: boolean; canRetryOs?: boolean; keyringLost?: boolean;
   /** Lock when idle / asleep (DP9). `idleMinutes` 0 is off; `custom` is false while the defaults apply. */
   autoLock?: AutoLock;
+  /** Touch ID as an extra confirmation (macOS): this Mac can ask, the setting is on, and it can open a Mini locked on purpose. */
+  touchId?: { available: boolean; enabled: boolean; canUnlock: boolean };
   migration: { needed: boolean; unsealed: number; running: boolean; state?: { mode: string; done: boolean; fraction: number; sealed: number; total: number } | null };
 }
 export interface AutoLock { idleMinutes: number; onSleep: boolean; custom: boolean }
@@ -402,6 +424,18 @@ export type EnvironmentView = {
 };
 
 export interface HostStatus { version: string; role: string; profile: string; uptimeMs: number; relaySession?: string | null; portals: { id: string; url: string; status: string }[] }
+
+/** An account on a chat platform that reached a channel's bot. `since` is RFC 3339. */
+export interface ChannelAccount { id: string; handle?: string; name?: string; state: "pending" | "connected"; since: string }
+/** A chat platform the agent can be reached from ("telegram"). The bot token is never part of it; `hasToken` says one is stored. */
+export interface Channel {
+  id: string; name: string; state: "off" | "connecting" | "on" | "error"; error?: string; hasToken: boolean; enabled: boolean;
+  bot?: { handle: string }; accounts: ChannelAccount[];
+  /** A pairing code is live until `expiresAt` (RFC 3339). The code itself comes once, from `pairChannel`. */
+  pairing?: { expiresAt: string };
+}
+/** A one-time pairing code, returned only when it is made. `expiresAt` is RFC 3339. */
+export interface ChannelPairing { code: string; expiresAt: string }
 
 /**
  * `GET /api/v1/bootstrap`: what the shell reads for its first paint, in one round trip. Each part has the shape of its own
@@ -505,6 +539,14 @@ export const api = {
   relayLink: () => req<RelayLink>("GET", "/api/v1/relay/link"),
   setRelayLink: (body: { enabled: boolean; rotate?: boolean }) => req<RelayLink>("PUT", "/api/v1/relay/link", body),
 
+  // Channels: trusted shell controls; the bot token goes in and never comes back.
+  channels: () => req<{ channels: Channel[] }>("GET", "/api/v1/channels"),
+  setChannel: (id: string, body: { token?: string; enabled?: boolean }) => req<Channel>("PUT", `/api/v1/channels/${encodeURIComponent(id)}`, body),
+  removeChannel: (id: string) => req<unknown>("DELETE", `/api/v1/channels/${encodeURIComponent(id)}`),
+  pairChannel: (id: string) => req<ChannelPairing>("POST", `/api/v1/channels/${encodeURIComponent(id)}/pair`, {}),
+  connectChannelAccount: (id: string, accountId: string) => req<unknown>("POST", `/api/v1/channels/${encodeURIComponent(id)}/accounts/${encodeURIComponent(accountId)}/connect`, {}),
+  disconnectChannelAccount: (id: string, accountId: string) => req<unknown>("DELETE", `/api/v1/channels/${encodeURIComponent(id)}/accounts/${encodeURIComponent(accountId)}`),
+
   // apps and catalog
   apps: () => req<InstalledApp[]>("GET", "/api/v1/apps?context=current"),
   /** Slim app rows for `context` (default: the active one): the shell's `apps` list. */
@@ -547,6 +589,8 @@ export const api = {
   },
   confirmInstall: (reviewId: string, grants: string[]) => req<{ status: "installed"; app: InstalledApp }>("POST", "/api/v1/apps/install/confirm", { reviewId, grants }),
   // updates (AK6): the offers, one click to update, the per-app policy, and the shell's report that the new version started.
+  appUpdate: () => req<AppUpdateStatus>("GET", "/api/v1/app-update"),
+  appUpdateCheck: () => req<AppUpdateStatus>("POST", "/api/v1/app-update/check"),
   updates: () => req<UpdatesPayload>("GET", `/api/v1/updates${q({ context: "current" })}`),
   updateApp: async (id: string, o: { version?: string; scope?: { kind: string; id?: string }; expectedSource?: string; expectedSha256?: string } = {}): Promise<{ status: "updated"; app: InstalledApp } | { status: "review"; review: InstallReview }> => {
     const r = await req<any>("POST", `/api/v1/apps/${encodeURIComponent(id)}/update`, o);
@@ -587,6 +631,17 @@ export const api = {
   openViewAs: async (appToken: string, body: { appId: string; viewId: string; slot?: string; instance?: string; newInstance?: boolean; params?: unknown; context?: Context }) => {
     const r = await fetch(`${base}/api/v1/views/open`, { method: "POST", headers: { Authorization: `Bearer ${appToken}`, "Content-Type": "application/json" }, body: JSON.stringify(body) });
     if (!r.ok) { const d = await r.json().catch(() => null); throw new HostError(r.status, d?.error ?? { code: "forbidden", message: r.statusText }); }
+  },
+  /**
+   * Call a capability *as an app*, with a token from `appToken`. Settings › Browser engine reads and edits the Browser's own site
+   * rules this way (its `storage.kv`), so the list and the Browser's menus share one store; nothing else is reached.
+   */
+  capAs: async <T>(appToken: string, capability: string, op: string, args: unknown): Promise<T> => {
+    if (PREVIEW) throw new Error("a pack preview makes no request");
+    const r = await fetch(`${base}/api/v1/cap/${encodeURIComponent(capability)}/${encodeURIComponent(op)}`, { method: "POST", headers: { Authorization: `Bearer ${appToken}`, "Content-Type": "application/json" }, body: JSON.stringify(args ?? {}) });
+    const d = await r.json().catch(() => null);
+    if (!r.ok) throw new HostError(r.status, d?.error ?? { code: "internal", message: r.statusText });
+    return d as T;
   },
   iconUrl: (id: string) => `${base}/api/v1/apps/${id}/icon`,
   /** What a .minipkg on this computer is and asks for (host `POST /packages/inspect`); nothing is installed. */
@@ -672,6 +727,14 @@ export const api = {
   /** `seenSwaps`: how many Stain swaps the surface showed (`seenSwapsOf`); the host takes a yes on a swapped send only with it. */
   decide: (id: string, decision: Decision, limits?: unknown, note?: string, answer?: QuestionAnswer, via?: "menubar" | "island", seenSwaps?: number) =>
     req<ApprovalRequest>("POST", `/api/v1/requests/${id}/decide`, { decision, limits, note, ...(answer ? { answer } : {}), ...(via ? { via } : {}), ...(seenSwaps !== undefined ? { seenSwaps } : {}) }),
+  /**
+   * Labs Stain, "Send to my address instead" on Mini's own card: put the person's own signed-in address `to` in place of the
+   * address `from` the host marked on a waiting stained request (the shell's alone). The send is rewritten and still asks.
+   */
+  stainSwap: (id: string, from: string, to: string) =>
+    req<{ request: string; note?: string | null }>("POST", `/api/v1/requests/${encodeURIComponent(id)}/stain-swap`, { from, to }),
+  /** "Undo swap" on Mini's own card: every swap on the waiting request is undone in one step. */
+  stainUnswap: (id: string) => req<{ request: string; note?: string | null }>("POST", `/api/v1/requests/${encodeURIComponent(id)}/stain-unswap`, {}),
   mcpServers: () => req<McpServersResponse>("GET", "/api/v1/mcp/servers"),
   /** Agent IDs (Labs): the issuer, the documents to publish and the recent grants. */
   agentIds: () => req<AgentIdsStatus>("GET", "/api/v1/mcp/agent-ids"),
@@ -756,7 +819,7 @@ export const api = {
   saveRouting: (r: Record<string, string>) => req("PUT", "/api/v1/models/routing", r),
   dpStatus: () => req<DataProtectionStatus>("GET", "/api/v1/data-protection/status"),
   dpSetup: (passphrase: string) => req<DataProtectionStatus>("POST", "/api/v1/data-protection/setup", { passphrase }),
-  dpUnlock: (b: { passphrase?: string; recoveryKey?: string; retryOs?: boolean }) => req<DataProtectionStatus>("POST", "/api/v1/data-protection/unlock", b),
+  dpUnlock: (b: { passphrase?: string; recoveryKey?: string; retryOs?: boolean; touchId?: boolean }) => req<DataProtectionStatus>("POST", "/api/v1/data-protection/unlock", b),
   dpRecoveryKey: () => req<{ pending: boolean; recovery?: RecoveryDoc }>("GET", "/api/v1/data-protection/recovery-key"),
   dpAcknowledge: () => req<DataProtectionStatus>("POST", "/api/v1/data-protection/recovery-key/acknowledge"),
   dpRegenerate: (rotate = true) => req<{ recovery: RecoveryDoc }>("POST", "/api/v1/data-protection/recovery-key/regenerate", { rotate }),
@@ -769,6 +832,8 @@ export const api = {
   dpRetentionAnswer: (choice: "keep" | "delete") => req<RetentionView>("POST", "/api/v1/data-protection/retention/answer", { choice }),
   /** Lock Mini now (DP9). `reason` is only for the activity log: the person pressed the button, or the idle timer / sleep did. */
   dpLock: (reason: "manual" | "idle" | "sleep" = "manual") => req<DataProtectionStatus>("POST", "/api/v1/data-protection/lock", { reason }),
+  /** Turns the Touch ID confirmation on or off; the host asks for Touch ID (or the account password) first. */
+  dpTouchId: (enabled: boolean) => req<DataProtectionStatus>("PUT", "/api/v1/data-protection/touch-id", { enabled }),
   dpAutoLock: (b: Partial<Pick<AutoLock, "idleMinutes" | "onSleep">>) => req<DataProtectionStatus>("PUT", "/api/v1/data-protection/auto-lock", b),
   /** An encrypted backup (DP8). Exactly one of `passphrase` / `recoveryKey`. `file` comes back as base64. */
   dpBackup: (b: { passphrase?: string; recoveryKey?: string; includeVault?: boolean }) => req<BackupResult>("POST", "/api/v1/data/backup", b),
@@ -810,15 +875,15 @@ export const api = {
 /**
  * Phone as a remote hand (labs `remotehand`; @mini/types/remoteHand), the last of the shell's checks: while a click from the paired
  * phone's cursor is being dispatched in this window, no host call it sets off may answer yes to the agent or change what the agent
- * may do (a grant, a rule, a trust line, a leash, an install, an MCP server, a model provider), nor delete a rule, an MCP server or an
- * app. A request may still be answered no (`decide` with `deny`). The shell's own verdict refuses such controls before any press;
- * this holds even if one slips past it.
+ * may do (a grant, a rule, a trust line, a leash, an install, an MCP server, a model provider) or what a waiting send carries (a
+ * Stain swap or its undo), nor delete a rule, an MCP server or an app. A request may still be answered no (`decide` with `deny`).
+ * The shell's own verdict refuses such controls before any press; this holds even if one slips past it.
  */
 export class HandHeldError extends Error {
   constructor() { super("That needs your hand on the Mac."); this.name = "HandHeldError"; }
 }
 const HAND_HELD = [
-  "decide", "acceptLeash", "createRule", "updateRule", "deleteRule", "createTrustLine", "renewTrust", "keepTrust", "restoreTrust",
+  "decide", "stainSwap", "stainUnswap", "acceptLeash", "createRule", "updateRule", "deleteRule", "createTrustLine", "renewTrust", "keepTrust", "restoreTrust",
   "confirmInstall", "mcpPut", "mcpAction", "mcpDelete", "autoConnectProvider", "uninstall", "uninstallReviewed",
 ] as const satisfies readonly (keyof typeof api)[];
 for (const k of HAND_HELD) {

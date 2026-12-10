@@ -41,14 +41,26 @@ export function BriefPanel({ open, kv, share, onShareDone, onClose, initialEdit,
   const recovering = useRef(false);
   const [sharePending, setSharePending] = useState(false);
   const [deletion, setDeletion] = useState<DeleteReview | null>(null);
-  const [comparing, setComparing] = useState<string | null>(null);
+  const activeDelete = useRef<DeleteReview | null>(null);
+  const deleting = useRef(false);
+  const clearDelete = () => { activeDelete.current = null; setDeletion(null); };
+  const cancelDelete = () => { if (!deleting.current) clearDelete(); };
+  useLayoutEffect(() => () => { activeDelete.current = null; }, [open, kv]);
+  const [comparing, showComparison] = useState<{ sectionId: string } | null>(null);
+  const activeComparison = useRef<typeof comparing>(null);
+  const setComparison = (next: typeof comparing) => {
+    activeComparison.current = next;
+    showComparison(next);
+  };
+  useLayoutEffect(() => () => { activeComparison.current = null; }, [open, kv]);
   const [said, setSaid] = useState("");
   const listRef = useRef<HTMLUListElement>(null);
   const lastEditIndex = useRef(0);
   const state = useCollabRoom<Section, BriefArrangement, BriefRoom>(room);
 
   useEffect(() => {
-    setDeletion(null);
+    clearDelete();
+    setComparison(null);
     setSharePending(false);
     let r: BriefRoom | null = null, s: BriefSession | null = null, gone = false, off = () => {};
     open().then((opened) => {
@@ -146,15 +158,19 @@ export function BriefPanel({ open, kv, share, onShareDone, onClose, initialEdit,
   const canDelete = !readOnly && room?.status === "live";
 
   function reviewDelete(s: Section) {
-    if (!canDelete || !room || edit || busy) return;
+    if (!canDelete || !room || edit || busy || deleting.current) return;
     const entry = room.get(s.id);
     if (!entry || entry.pending) return;
     setError(null);
-    setDeletion({ section: { ...entry.value }, seq: entry.seq, open, scopeKey: room.scope.key });
+    const reviewed = { section: { ...entry.value }, seq: entry.seq, open, scopeKey: room.scope.key };
+    activeDelete.current = reviewed;
+    setDeletion(reviewed);
   }
 
   async function deleteReviewed() {
-    if (!session || !review || !canDelete || busy) return;
+    if (!session || !review || activeDelete.current !== review || !canDelete || busy || deleting.current) return;
+    activeDelete.current = null;
+    deleting.current = true;
     setBusy(true);
     try {
       if (!await session.remove(review.section.id, review.seq)) {
@@ -163,25 +179,35 @@ export function BriefPanel({ open, kv, share, onShareDone, onClose, initialEdit,
     } catch (e) {
       setError(`Delete not confirmed. Review the section again before retrying. ${msg(e)}`);
     } finally {
+      deleting.current = false;
       setDeletion((current) => current === review ? null : current);
       setBusy(false);
     }
   }
 
   async function recover(draft: Draft, choice: "mine" | "both" | "theirs") {
-    if (!session || busy || recovering.current || comparing !== draft.sectionId) return;
+    if (!session || busy || recovering.current || !comparing || activeComparison.current !== comparing || comparing.sectionId !== draft.sectionId) return;
     recovering.current = true;
     setBusy(true);
     try {
       const r = await session.recover(draft.sectionId, choice, draft);
-      if (r.ok) { setComparing(null); announce(choice === "theirs" ? "Draft discarded; the shared text is kept." : "Draft recovered into the brief."); }
+      if (r.ok) { setComparison(null); announce(choice === "theirs" ? "Draft discarded; the shared text is kept." : "Draft recovered into the brief."); }
       else announce("The brief or your draft changed. Your draft is still kept; compare again.");
     } catch (e) { setError(msg(e)); } finally { recovering.current = false; setBusy(false); }
   }
 
-  const keepPersonal = () => { if (!sharing.current) onShareDone?.("cancelled"); };
+  const activeShare = useRef(share);
+  useLayoutEffect(() => {
+    activeShare.current = share;
+    return () => { activeShare.current = null; };
+  }, [share, open]);
+  const keepPersonal = () => {
+    if (!share || activeShare.current !== share || sharing.current) return;
+    activeShare.current = null;
+    onShareDone?.("cancelled");
+  };
   async function confirmShare() {
-    if (!room || !share || busy || sharing.current) return;
+    if (!room || !share || activeShare.current !== share || busy || sharing.current) return;
     sharing.current = true;
     setBusy(true);
     setError(null);
@@ -234,7 +260,7 @@ export function BriefPanel({ open, kv, share, onShareDone, onClose, initialEdit,
     else if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) { e.preventDefault(); void save(); }
   }
 
-  const draft = comparing ? drafts.find((d) => d.sectionId === comparing) : undefined;
+  const draft = comparing ? drafts.find((d) => d.sectionId === comparing.sectionId) : undefined;
   const scopeLabel = room ? (room.scope.label?.project ?? room.scope.label?.workspace ?? "this project") : "";
 
   return (
@@ -257,7 +283,7 @@ export function BriefPanel({ open, kv, share, onShareDone, onClose, initialEdit,
             {drafts.map((d) => (
               <li key={d.sectionId}>
                 <span>{d.heading || "Untitled section"}: {d.reason === "denied" ? "not saved because your edit access ended" : d.theirs ? `${d.theirs.by === room?.scope.self?.id ? "you" : "someone"} changed the same lines` : "the section was deleted"}</span>
-                <Button size="sm" disabled={busy} onClick={() => { if (!recovering.current) setComparing(d.sectionId); }}>Compare…</Button>
+                <Button size="sm" disabled={busy} onClick={() => { if (!recovering.current) setComparison({ sectionId: d.sectionId }); }}>Compare…</Button>
               </li>
             ))}
           </ul>
@@ -308,9 +334,9 @@ export function BriefPanel({ open, kv, share, onShareDone, onClose, initialEdit,
 
       {review ? (
         <Dialog alert title="Delete this shared section?" sub={review.section.heading || "Untitled section"}
-          onClose={busy ? undefined : () => setDeletion(null)}
+          onClose={busy ? undefined : cancelDelete}
           footer={<>
-            <Button disabled={busy} onClick={() => setDeletion(null)}>Cancel</Button>
+            <Button disabled={busy} onClick={cancelDelete}>Cancel</Button>
             <Button kind="danger" disabled={!canDelete || busy} onClick={() => void deleteReviewed()}>Delete section</Button>
           </>}>
           <p>This will remove this version of the section for everyone in the project.</p>
@@ -320,7 +346,7 @@ export function BriefPanel({ open, kv, share, onShareDone, onClose, initialEdit,
       ) : null}
 
       {draft ? (
-        <Dialog title={`Compare: ${draft.heading || "Untitled section"}`} label="Compare draft" onClose={() => { if (!recovering.current) setComparing(null); }} width={640}
+        <Dialog title={`Compare: ${draft.heading || "Untitled section"}`} label="Compare draft" onClose={() => { if (!recovering.current) setComparison(null); }} width={640}
           sub={draft.theirs ? "Lines marked “Yours” are only in your draft; lines marked “Shared” are only in the brief." : "This section was deleted from the brief after you started editing."}
           footer={<>
             <Button onClick={() => void recover(draft, "theirs")} disabled={busy}>{draft.theirs ? "Keep theirs" : "Discard my draft"}</Button>

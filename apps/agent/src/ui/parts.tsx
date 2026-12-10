@@ -7,8 +7,10 @@ import { replyForZoom } from "./zoomModel";
 import { BotFaceOf } from "./BotFace";
 import type { ComponentChildren, JSX } from "preact";
 import { useEffect, useMemo, useReducer, useState } from "preact/hooks";
+import { useLook } from "./look";
 import type { FanoutChild, Mode, Run, Source, Step } from "../core/types";
 import { AskCard, RequestCard, RiskPill } from "./AskCard";
+import { SurfaceCard } from "./SurfaceCard";
 import { pieceState, starterLive, type StartedState } from "./bots/startedWork";
 import { dur, kTokens, openInEditor, openModelSettings, openRun, openView } from "./common";
 import type { Controller } from "./controller";
@@ -17,6 +19,7 @@ import { ChatAnswerShare } from "./ChatAnswerShare";
 import { crewOn } from "../core/crew";
 import { CrewCard } from "./CrewCard";
 import { DiffView } from "./DiffView";
+import { HaltedCard } from "./HaltedCard";
 import { bringLabel, crossingLabel, customsChipText, sendBackLabel } from "../core/memory/customs";
 import { isHallway, roomOfContext } from "../core/memory/rooms";
 import { BACKGROUND_WALL } from "../core/customs-lab";
@@ -29,6 +32,7 @@ import { Markdown } from "./markdown";
 import { PlanCard, ReviewCard } from "./PlanReviewCards";
 import { exploreCounts, familySummary, groupSegments, groupSteps, stepFamily, stepsSpan, truncationLabel, type StepGroup } from "./run/model";
 import { LiveDur, RunClock, isLiveRun } from "./run/RunClock";
+import { runSummaryLine } from "./run/summary";
 import { ledgerParams, markWords, useTrustMarks, type TrustMark } from "./trustMark";
 
 export { TodoList, TodoStrip, attIcon, dur, kTokens, openInEditor, openModelSettings, openRequests, openRun, openView, toast, todoProgress, useCtl } from "./common";
@@ -91,7 +95,7 @@ export function ResultView({ value }: { value: unknown }) {
   if (img) return <img src={img} alt="Result" style={{ maxWidth: 240, maxHeight: 140, borderRadius: "var(--r-md)", boxShadow: "var(--canvas-shadow)" }} />;
   if (typeof value === "string") {
     const cut = value.length > RESULT_TEXT_CHARS;
-    return <div class="result"><pre>{cut ? value.slice(0, RESULT_TEXT_CHARS) + "…" : value}</pre>{cut && truncNote(RESULT_TEXT_CHARS, value.length)}</div>;
+    return <div class="result"><pre>{cut ? `${value.slice(0, RESULT_TEXT_CHARS)}…` : value}</pre>{cut && truncNote(RESULT_TEXT_CHARS, value.length)}</div>;
   }
   const o = value as Record<string, unknown>;
   const url = typeof o.url === "string" && /^https?:/.test(o.url) ? o.url : undefined;
@@ -411,13 +415,20 @@ function CustomsStopRow({ step, c }: { step: Step; c?: Controller }) {
   const hallway = !!runId && isHallway(roomOfContext(c?.state.runs[runId]?.context)?.id);
   // Round twenty-six: a run no Agent window started (a schedule, a bot, another app's ask) keeps to the hallway too.
   const background = hallway && !!runId && c?.state.runs[runId]?.origin === "worker";
+  // Round thirty-five: notes in Notes a run wrote in another Room are never brought across (they are Notes', not the
+  // Agent's); the one way is to ask in that Room.
+  // Round thirty-eight: workspace files a run wrote in another Room are the workspace's, so they are not brought across either.
+  const files = stop.kind === "files";
+  const notes = stop.kind === "notes" || files;
   return (
-    <div class="step-customs" role="group" aria-label={stop.kind === "results" ? "Customs: tool results kept in another room" : "Customs: kept in another room"}
+    <div class="step-customs" role="group" aria-label={results ? "Customs: tool results kept in another room" : files ? "Customs: workspace files kept in another room" : notes ? "Customs: notes in Notes kept in another room" : "Customs: kept in another room"}
       style={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: "var(--sp-15)", margin: "var(--sp-05) 0 var(--sp-15) 26px" /* style-ok: lines up with the step row's indent above */, fontSize: "var(--fs-meta)" }}>
       <Pill kind="warn" icon="lock">Customs</Pill>
       <span class="muted">{customsChipText(stop)}</span>
       {hallway
         ? <span class="muted">{background ? BACKGROUND_WALL : "The hallway reads only what belongs to no room."}</span>
+        : notes
+        ? null
         : st?.state === "brought" || (results && admitted)
         ? <>
             <span role="status">{st?.text ?? "Already in this room."}</span>
@@ -438,7 +449,7 @@ function CustomsStopRow({ step, c }: { step: Step; c?: Controller }) {
   );
 }
 
-const VIRTUAL_LABEL: Record<NonNullable<Step["virtual"]>, string> = { delegate: "sub-task", ask: "question", plan: "plan", review: "review", handoff: "hand-off" };
+const VIRTUAL_LABEL: Record<NonNullable<Step["virtual"]>, string> = { delegate: "sub-task", ask: "question", plan: "plan", review: "review", handoff: "hand-off", surface: "surface" };
 
 /**
  * One step, the same wherever it is shown (the thread, the run view, a sub-agent's card): edits with their diff,
@@ -552,7 +563,9 @@ export function StepsBlock({ steps, groups, run, c, compact }: { steps: Step[]; 
   // Pinch to shorten (labs): a shortened chat folds its steps; your own click wins until the next pinch.
   const zoomLevel = useZoomLevel();
   useEffect(() => setChosen(undefined), [zoomLevel]);
-  const open = compact || (chosen ?? zoomLevel === "full");
+  // Folded by choice (the look's Tool steps): a step that waits on the person still opens the block, so a request is never hidden.
+  const folded = useLook().steps === "folded" && !steps.some((s) => s.status === "waiting");
+  const open = compact || (chosen ?? (zoomLevel === "full" && !folded));
   const families = familySummary(steps);
   const live = steps.some((s) => s.status === "running" || s.status === "waiting");
   const marks = useTrustMarks(c.mini?.activity, run.id, steps);
@@ -651,27 +664,46 @@ export interface RunHooks {
   onApprovePlan?: (run: Run, mode?: Mode) => void;
   onRevisePlan?: (run: Run, feedback: string) => void;
   onApplyFix?: (run: Run, prompt: string) => void;
-  onForkFromRun?: (run: Run) => void;
+  /** The ⋯ menu under a finished run (Copy, Fork from here), given the run and its reply as text. */
+  menu?: (run: Run, reply: string) => ComponentChildren;
 }
 
-/** The line under a finished run: how long it took, what it cost, which model, and the way to its trace. */
-function RunFooter({ run, c, onForkFromRun }: { run: Run; c: Controller; onForkFromRun?: (run: Run) => void }) {
+/**
+ * The line under a finished run: how many steps it took, how long, and what it changed (AGT-02, `runSummaryLine`: "4 steps ·
+ * 3.3 s · nothing changed on your Mac"), then what it cost, which model, and the way to its trace.
+ */
+function RunFooter({ run, c, menu }: { run: Run; c: Controller; menu?: ComponentChildren }) {
   const t = run.tokens;
   const tries = run.attempts?.length ?? 0;
+  const summary = runSummaryLine(run, (c.state as Controller["state"] | undefined)?.runs, dur);
   const meta = [
-    run.endedAt ? dur(run.endedAt - run.startedAt) : "",
     t && (t.inputTokens || t.outputTokens) ? `${kTokens(t.inputTokens)} in / ${kTokens(t.outputTokens)} out${t.cachedInputTokens ? ` (${kTokens(t.cachedInputTokens)} cached)` : ""}` : "",
     run.model ?? "",
   ].filter(Boolean);
   return (
     <div class="run-foot" style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "var(--sp-2)", fontSize: "var(--fs-meta)", color: "var(--muted)" }}>
-      {meta.length > 0 && <span class="num">{meta.join(" · ")}</span>}
+      <span class="num run-summary">{summary}</span>
+      {meta.length > 0 && <span class="num">· {meta.join(" · ")}</span>}
       {run.dryRun && <Pill kind="warn">Dry run</Pill>}
       {run.escalatedAt && <span class="run-escalated" title={run.escalationReason ? `Escalated to the primary model: ${run.escalationReason}` : "Escalated to the primary model"}><Pill kind="agent" icon="zap">Escalated</Pill></span>}
       {tries > 1 && <Pill kind="neutral" icon="refresh">{tries} attempts</Pill>}
       <LinkButton onClick={() => openRun(c, run.id)}>Open trace</LinkButton>
-      {onForkFromRun && <LinkButton onClick={() => onForkFromRun(run)}>Fork from here</LinkButton>}
+      {menu}
     </div>
+  );
+}
+
+/** What a paused run's card offers (AGT-09): carry on (Resume, or Hand back after a take over), or Stop. Each is the
+ *  controller's existing control; a stand-in controller without them shows none. */
+function PausedActions({ run, c }: { run: Run; c: Controller }) {
+  if (typeof c.requestStop !== "function") return null;
+  return (
+    <>
+      {run.takenOver
+        ? <Button size="sm" kind="primary" icon="play" onClick={() => void c.handBack(run.id)}>Hand back</Button>
+        : <Button size="sm" kind="primary" icon="play" onClick={() => void c.requestResume(run.id)}>Resume</Button>}
+      <Button size="sm" icon="stop" onClick={() => void c.requestStop(run.id)}>Stop</Button>
+    </>
   );
 }
 
@@ -691,7 +723,7 @@ export function LiveRunBody({ runId, c, ...rest }: { runId: string; c: Controlle
   return run ? <RunBody run={run} c={c} {...rest} /> : null;
 }
 
-export function RunBody({ run, c, compact, by, onApprovePlan, onRevisePlan, onApplyFix, onForkFromRun, shareAnswer }: { run: Run; c: Controller; compact?: boolean; by?: RunActor } & RunHooks) {
+export function RunBody({ run, c, compact, by, onApprovePlan, onRevisePlan, onApplyFix, menu, shareAnswer }: { run: Run; c: Controller; compact?: boolean; by?: RunActor } & RunHooks) {
   const groups = groupSegments(run);
   const live = isLiveRun(run);
   const lastIsText = groups.length > 0 && groups[groups.length - 1].kind === "text";
@@ -716,6 +748,7 @@ export function RunBody({ run, c, compact, by, onApprovePlan, onRevisePlan, onAp
         ) : (
           <>
             <StepsBlock key={i} steps={g.steps} groups={g.groups} run={run} c={c} compact={compact} />
+            {g.steps.map((st) => (st.surface ? <SurfaceCard key={st.id} step={st} run={run} c={c} /> : null))}
             {waiting && g.steps.includes(waiting) && (waiting.virtual === "ask" ? <AskCard key={waiting.id} step={waiting} c={c} /> : <RequestCard key={waiting.id} step={waiting} c={c} runId={run.id} />)}
           </>
         ),
@@ -735,26 +768,20 @@ export function RunBody({ run, c, compact, by, onApprovePlan, onRevisePlan, onAp
           <Button size="sm" kind="ghost" onClick={() => void c.discardInterrupted(run.id)}>Discard</Button>
         </div>
       )}
-      {maxSteps && !live && (
-        <div class="run-limit" role="status">
-          <Icon name="clock" size={13} />
-          <span>Reached the step limit ({run.maxSteps} steps).</span>
-          <span style={{ flex: 1 }} />
-          {acts.latest && <Button size="sm" kind="primary" icon="play" onClick={() => void c.continueAfterMaxSteps(run.id)}>Continue</Button>}
-        </div>
-      )}
       {run.status === "error" && (
         <div class="run-failed">
           <ErrorNote error={`${by ? `${by.name}'s run` : "The run"} failed: ${run.error ?? "unknown error"}`} />
           {acts.can && <Button size="sm" icon="refresh" onClick={retry}>Retry</Button>}
         </div>
       )}
-      {run.status === "stopped" && !maxSteps && run.reason !== "budget" && (
-        <div class="run-stopped"><span class="muted">{run.reason === "cost_budget" || run.reason === "max_cost" ? "Stopped at the cost budget." : "Stopped."}</span>{acts.can && <Button size="sm" kind="ghost" icon="refresh" onClick={retry}>Retry</Button>}</div>
+      {run.status === "stopped" && (
+        <HaltedCard run={run} actions={<>
+          {maxSteps && acts.latest && <Button size="sm" kind="primary" icon="play" onClick={() => void c.continueAfterMaxSteps(run.id)}>Continue</Button>}
+          {!maxSteps && acts.can && <Button size="sm" kind="ghost" icon="refresh" onClick={retry}>Retry</Button>}
+          <Button size="sm" kind="ghost" onClick={() => openRun(c, run.id)}>Look at where it stopped</Button>
+        </>} />
       )}
-      {run.status === "stopped" && run.reason === "budget" && (
-        <div class="run-stopped"><span class="muted">Stopped at the token budget.</span>{acts.can && <Button size="sm" kind="ghost" icon="refresh" onClick={retry}>Retry</Button>}</div>
-      )}
+      {live && run.paused && <HaltedCard run={run} actions={<PausedActions run={run} c={c} />} />}
       {(reply || (acts.latest && run.status === "done")) && (
         <div class="msg-actions">
           {shareAnswer && !compact && !live && <ChatAnswerShare run={run} c={c} />}
@@ -762,7 +789,7 @@ export function RunBody({ run, c, compact, by, onApprovePlan, onRevisePlan, onAp
           {acts.latest && run.status === "done" && <IconButton icon="refresh" size={14} label="Retry: send this message again" onClick={retry} />}
         </div>
       )}
-      {!compact && !live && <RunFooter run={run} c={c} onForkFromRun={onForkFromRun} />}
+      {!compact && !live && <RunFooter run={run} c={c} menu={menu?.(run, reply)} />}
       {!compact && <Sources sources={run.sources} />}
     </>
   );

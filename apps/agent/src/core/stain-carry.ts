@@ -10,6 +10,10 @@
 // kept, never the text around it, so a value that came back this way has no page source and offers no Vouch (wash and
 // Swap for… still work). Kept in the Agent's own host storage (`platform.store`: this device only, never synced), per
 // workspace, for 7 days, at most 300 values, oldest first out.
+//
+// Memory is one more way in and out (round thirty-five): a value the agent saves to memory, or that a finished run's
+// episode keeps in its last words, is kept as gone into Memory, and it is marked again when memory brings it back into a
+// later run's prompt or a recall, in any workspace, since a note kept for the person is recalled in every one.
 import { updateKv } from "./store";
 import { MAX_HISTORY_CHARS, MIN_ADDRESS, normalizeStain, sendsOut, toolResultTexts, type StainTable } from "./stain";
 import { amountOf, amountsIn, sameAmount } from "./stain-amount";
@@ -40,7 +44,16 @@ export interface CarriedStain {
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 const ORIGIN = /^[a-z0-9.-]{1,253}$/;
 const VIA = /^[A-Za-z][A-Za-z0-9 -]{0,39}$/;
-const keyOf = (e: Pick<CarriedStain, "workspace" | "value" | "origin">) => `${e.workspace}\n${e.value.includes("@") ? e.value.toLowerCase() : e.value}\n${e.origin}`;
+/**
+ * The `via` of a value the agent saved to its own memory. Memory is read back in a way no other app is: its notes go into the
+ * prompt of a later run (the core block, the one-pager, the per-turn recall) rather than through a tool result, and a note
+ * kept for the person is recalled in every workspace. So a value kept this way is its own entry (a later write of the same
+ * value into Notes does not replace it), and it is marked again when memory brings it back in any workspace.
+ */
+export const MEMORY_VIA = "Memory";
+const MEMORY_ACTION = "agent.memory.";
+const keyOf = (e: Pick<CarriedStain, "workspace" | "value" | "origin"> & { via?: string }) =>
+  `${e.workspace}\n${e.value.includes("@") ? e.value.toLowerCase() : e.value}\n${e.origin}${e.via === MEMORY_VIA ? "\nmemory" : ""}`;
 
 /** A value worth carrying: not cut short on a card, long enough to mean something, or an amount. */
 function carryable(raw: unknown): string | undefined {
@@ -73,6 +86,7 @@ export function cleanCarried(raw: unknown, now: number): CarriedStain[] {
 
 /** The app a call writes into, in words: `notes.create.v1` is "Notes". */
 export function appLabel(actionId: string): string {
+  if (actionId.startsWith(MEMORY_ACTION)) return MEMORY_VIA;
   const app = (actionId.split(".")[0] ?? "").replace(/[^A-Za-z0-9-]/g, "");
   return app ? app.charAt(0).toUpperCase() + app.slice(1, 40) : "Mini";
 }
@@ -85,7 +99,11 @@ export function writesIntoMini(actionId: string, input: unknown, risk: RiskClass
 
 /** The stained values a call would write into Mini, each with its page's site; none for a call that is not such a write. */
 export function carriedBy(table: StainTable, actionId: string, input: unknown, risk: RiskClass | undefined, sideEffect: string | undefined): { value: string; origin: string }[] {
-  if (!writesIntoMini(actionId, input, risk, sideEffect)) return [];
+  return writesIntoMini(actionId, input, risk, sideEffect) ? markedIn(table, input) : [];
+}
+
+/** The marked values an input carries that are worth keeping, once each, with their page's site. */
+function markedIn(table: StainTable, input: unknown): { value: string; origin: string }[] {
   const out = new Map<string, { value: string; origin: string }>();
   for (const m of table.find(input)) {
     const value = carryable(m.value);
@@ -147,9 +165,12 @@ function stringsOf(v: unknown, out: string[], depth = 0, budget = { chars: 400_0
   else if (isRecord(v)) for (const x of Object.values(v)) stringsOf(x, out, depth + 1, budget);
 }
 
-/** The carried values of a workspace that a tool's output holds. */
-export function carriedIn(list: readonly CarriedStain[], workspace: string, content: unknown): CarriedStain[] {
-  const mine = list.filter((e) => e.workspace === workspace);
+/**
+ * The carried values of a workspace that a tool's output holds. With `fromMemory` (what the agent's memory brings back: the
+ * notes in a run's prompt, a recall's result), a value saved to memory in another workspace counts too.
+ */
+export function carriedIn(list: readonly CarriedStain[], workspace: string, content: unknown, fromMemory = false): CarriedStain[] {
+  const mine = list.filter((e) => e.workspace === workspace || (fromMemory && e.via === MEMORY_VIA));
   if (!mine.length) return [];
   const texts: string[] = [];
   stringsOf(content, texts);
@@ -188,9 +209,12 @@ export class CarryBook {
     }
   }
 
-  /** Mark again, in the task's table, every carried value a tool's output holds. Returns how many it found. */
-  markIn(content: unknown): number {
-    const found = carriedIn(this.list, this.workspace, content);
+  /**
+   * Mark again, in the task's table, every carried value a tool's output holds (`fromMemory`: the output is what the agent's
+   * memory brought back, see `carriedIn`). Returns how many it found.
+   */
+  markIn(content: unknown, fromMemory = false): number {
+    const found = carriedIn(this.list, this.workspace, content, fromMemory);
     for (const e of found) this.table.recordCarried(e.origin, e.value, e.via);
     return found.length;
   }
@@ -212,11 +236,31 @@ export class CarryBook {
     return picked.length ? this.markIn(picked) : 0;
   }
 
+  /**
+   * Mark again the carried values in the notes the agent's memory puts in this run's prompt (the core block with its
+   * one-pager, and the recall added to the turn's message): a page's value saved to memory in an earlier chat comes back
+   * there, not in a tool result, so without this it would reach the model clean.
+   */
+  markRecalled(texts: readonly string[]): number {
+    const filled = texts.filter((t) => t.trim());
+    return filled.length ? this.markIn(filled, true) : 0;
+  }
+
   /** A call is about to write into Mini: remember the stained values it carries, with the app it writes into. */
   noteWrite(actionId: string, input: unknown, risk: RiskClass | undefined, sideEffect: string | undefined): number {
-    const items = carriedBy(this.table, actionId, input, risk, sideEffect);
+    return this.keep(carriedBy(this.table, actionId, input, risk, sideEffect), appLabel(actionId));
+  }
+
+  /**
+   * The run is done and memory keeps it as an episode, with the agent's last words as its outcome, without a call: remember
+   * the marked values those words carry as gone into memory, so a later chat that recalls the episode marks them again.
+   */
+  noteEpisode(outcome: string): number {
+    return outcome.trim() ? this.keep(markedIn(this.table, { outcome }), MEMORY_VIA) : 0;
+  }
+
+  private keep(items: readonly { value: string; origin: string }[], via: string): number {
     if (!items.length) return 0;
-    const via = appLabel(actionId);
     const now = this.now();
     const next = rememberCarried(this.list, items, via, this.workspace, now);
     if (!next) return 0;

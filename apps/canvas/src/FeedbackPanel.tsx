@@ -114,12 +114,32 @@ export function FeedbackPanel(p: FeedbackProps) {
     if (!p.frameExists(focus)) { setProblem("This frame was removed. The comment was not submitted."); return false; }
     return write((r) => r.update(noteId("t"), newThread(focus, me, text, Date.now())));
   };
-  const addReply = (thread: ThreadId, text: string) => write((r) => r.update(noteId("r"), newReply(thread, me, text, Date.now())));
+  const addReply = async (thread: ThreadId, text: string) => {
+    if (!room) return false;
+    const current = room.get(thread)?.value;
+    if (current?.kind !== "thread" || current.resolved) {
+      setProblem("This thread is no longer open for replies.");
+      return false;
+    }
+    return write((r) => r.update(noteId("r"), newReply(thread, me, text, Date.now())));
+  };
   const revisions = new Map(state.entries.map(entry => [entry.id, {
     seq: entry.seq, pending: "pending" in entry && entry.pending === true,
   }]));
+  const closed = useRef(false);
+  const close = () => {
+    if (closed.current) return;
+    closed.current = true;
+    p.onClose();
+  };
+  const resolving = useRef(new WeakMap<FeedbackRoom, Set<ThreadId>>());
+  const [, repaintResolution] = useState(0);
   const setResolved = async (v: ThreadView, seq: number | undefined, done: boolean) => {
-    if (!room || readOnly || room.status !== "live" || typeof seq !== "number" || !Number.isSafeInteger(seq)) return;
+    if (closed.current || !room || readOnly || room.status !== "live" || typeof seq !== "number" || !Number.isSafeInteger(seq)) return;
+    const pending = resolving.current.get(room) ?? new Set<ThreadId>();
+    if (pending.has(v.id)) return;
+    pending.add(v.id);
+    resolving.current.set(room, pending);
     setProblem(null);
     try {
       const current = room.get(v.id);
@@ -128,11 +148,15 @@ export function FeedbackPanel(p: FeedbackProps) {
         return;
       }
       // Use exactly the revision rendered with the button, not a merge against a newer copy.
+      repaintResolution(n => n + 1);
       await room.update(v.id, { ...v.value, ...resolution(done ? me : null, Date.now()) }, { ifSeq: seq });
     } catch (e) {
       if (liveRoom.current !== room || liveFocus.current !== focus) return;
       setProblem(e instanceof CollabConflictError ? "This thread changed. Review its current state before resolving or reopening it."
         : isCollabPermissionError(e) ? "Your access to this canvas is view only, so the thread was not updated." : explain(e));
+    } finally {
+      pending.delete(v.id);
+      if (liveRoom.current === room) repaintResolution(n => n + 1);
     }
   };
 
@@ -150,7 +174,7 @@ export function FeedbackPanel(p: FeedbackProps) {
         <span class="chat-title">{title}</span>
         <span class="group">
           {focus && <Button size="sm" kind="ghost" class="flush" onClick={() => p.onShow(null)}>All comments</Button>}
-          <IconButton icon="x" label="Close comments" onClick={p.onClose} />
+          <IconButton icon="x" label="Close comments" onClick={close} />
         </span>
       </header>
       <ErrorNote error={p.error ?? problem} />
@@ -165,7 +189,7 @@ export function FeedbackPanel(p: FeedbackProps) {
             {ordered.map((v) => (
               <ThreadItem key={v.id} view={v} overview={!focus} frameName={p.frameName} me={me} readOnly={readOnly} replying={replying === v.id}
                 {...(draftStorage && room ? { localReply: { room, storage: draftStorage } } : {})}
-                resolutionPending={revisions.get(v.id)?.pending === true}
+                resolutionPending={revisions.get(v.id)?.pending === true || (!!room && resolving.current.get(room)?.has(v.id) === true)}
                 {...(tags ? { tags } : {})} {...(p.tagBots?.status.get(v.id)?.length ? { tagStatus: p.tagBots.status.get(v.id) } : {})}
                 {...(p.pinnedName && v.value.shape ? { pinned: p.pinnedName(v.value.shape) } : {})}
                 resolutionReady={state.status === "live" && revisions.get(v.id)?.pending !== true && Number.isSafeInteger(revisions.get(v.id)?.seq)}
@@ -352,7 +376,7 @@ function ThreadItem(p: {
       {!p.readOnly && (
         <div class="fb-actions">
           {!v.value.resolved && !p.replying && <Button size="sm" kind="ghost" class="flush" onClick={() => p.onReplying(true)}>Reply</Button>}
-          <Button size="sm" kind="ghost" disabled={!p.resolutionReady} onClick={() => void p.onResolve(!v.value.resolved)}>{v.value.resolved ? "Reopen" : "Resolve"}</Button>
+          <Button size="sm" kind="ghost" disabled={!p.resolutionReady || p.resolutionPending} onClick={() => void p.onResolve(!v.value.resolved)}>{v.value.resolved ? "Reopen" : "Resolve"}</Button>
         </div>
       )}
       {editorKey && localKey && p.localReply
@@ -383,7 +407,9 @@ function Composer(p: {
   const setActive = (index: number) => { selection.current = index; renderActive(index); };
   const pickedFrom = useRef<string | null>(null);
   const [dismissed, setDismissed] = useState<string | null>(null);
+  const lastDismissed = useRef<string | null>(null);
   const submitting = useRef(false);
+  const composing = useRef(false);
   const own = useRef<HTMLTextAreaElement>(null);
   const ref = p.inputRef ?? own;
   useEffect(() => { if (p.autoFocus) ref.current?.focus(); }, []);
@@ -391,7 +417,8 @@ function Composer(p: {
   const listed = choices && dismissed !== `${choices.at.start}:${p.draft}` ? choices : null;
   const at = (e: Event) => setCaret((e.currentTarget as HTMLTextAreaElement).selectionStart ?? 0);
   const pickTag = (b: BoardBot) => {
-    if (!listed || pickedFrom.current === p.draft || ref.current?.value !== p.draft) return;
+    if (composing.current || !listed || lastDismissed.current === `${listed.at.start}:${p.draft}` ||
+        pickedFrom.current === p.draft || ref.current?.value !== p.draft) return;
     pickedFrom.current = p.draft;
     const next = insertTag(p.draft, listed.at, b);
     p.setDraft(next.text);
@@ -401,7 +428,7 @@ function Composer(p: {
   };
   const go = async () => {
     const text = p.draft.trim();
-    if (p.readOnly || submitting.current || pickedFrom.current === p.draft ||
+    if (composing.current || p.readOnly || submitting.current || pickedFrom.current === p.draft ||
         ref.current?.value !== p.draft || textProblem(text)) return;
     submitting.current = true;
     setBusy(true);
@@ -414,16 +441,23 @@ function Composer(p: {
         <textarea ref={ref} class="inp" rows={2} aria-label={p.label} placeholder={p.label} value={p.draft} readOnly={p.readOnly} maxLength={MAX_COMMENT}
           onInput={(e) => { pickedFrom.current = null; p.setDraft(e.currentTarget.value); at(e); setActive(0); }}
           onKeyUp={at} onClick={at}
+          onCompositionStart={() => { composing.current = true; }}
+          onCompositionEnd={() => { composing.current = false; }}
           onKeyDown={(e) => {
-            if (e.defaultPrevented || e.isComposing || e.keyCode === 229) return;
+            if (composing.current || e.defaultPrevented || e.isComposing || e.keyCode === 229) return;
             if (listed) {
               const n = listed.bots.length;
               if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); setActive((Math.min(selection.current, n - 1) + (e.key === "ArrowDown" ? 1 : n - 1)) % n); return; }
               if ((e.key === "Enter" && !e.shiftKey) || e.key === "Tab") { e.preventDefault(); const b = listed.bots[Math.min(selection.current, n - 1)]; if (b && !e.repeat) pickTag(b); return; }
-              if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); setDismissed(`${listed.at.start}:${p.draft}`); return; }
+              if (e.key === "Escape") {
+                e.preventDefault();
+                e.stopPropagation();
+                if (!e.repeat) { lastDismissed.current = `${listed.at.start}:${p.draft}`; setDismissed(lastDismissed.current); }
+                return;
+              }
             }
             if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); if (!e.repeat) void go(); }
-            else if (e.key === "Escape" && p.onCancel) { e.preventDefault(); e.stopPropagation(); p.onCancel(); }
+            else if (e.key === "Escape" && p.onCancel) { e.preventDefault(); e.stopPropagation(); if (!e.repeat) p.onCancel(); }
           }} />
       </div>
       {p.onCancel && <Button size="sm" kind="ghost" class="flush" onClick={p.onCancel}>{p.cancelLabel ?? "Cancel"}</Button>}
