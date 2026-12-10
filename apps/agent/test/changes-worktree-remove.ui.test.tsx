@@ -2,8 +2,10 @@
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { expect, it, vi } from "vitest";
+import { setupHash } from "../src/core/worktree-config";
 import { ChangesPane } from "../src/ui/ChangesPane";
-import type { Controller, UiState } from "../src/ui/controller";
+import { Controller, type UiState } from "../src/ui/controller";
+import { CONFIG, REPO, WT, config, seedHost, seedInit } from "./worktreeSeedFixture";
 
 it("honors worktree removal cancellation and keeps the branch after the latest unchecked choice", async () => {
   const repo = "/fixture/checkout";
@@ -40,5 +42,39 @@ it("honors worktree removal cancellation and keeps the branch after the latest u
   } finally {
     await act(() => render(null, root));
     root.remove();
+  }
+});
+
+it("stops a worktree's setup script before removing its folder", async () => {
+  const script = "pnpm install --offline";
+  const file = config({ setup: script });
+  const host = seedHost({ files: { [`${REPO}/${CONFIG}`]: file, [`${WT}/${CONFIG}`]: file } });
+  const c = new Controller(host.mini as never, seedInit as never);
+  try {
+    await c.load();
+    const id = await c.newWorktreeThread({ title: "Fix login", seed: { share: [], copy: [], setupHash: setupHash(script) } });
+    expect(host.tasks.get("task-1")?.state).toBe("running");
+    expect(await c.removeWorktree(id ?? "", { force: true })).toBe(true);
+    expect(host.order).toEqual(["worktreeAdd", "start task-1", "kill task-1", "worktreeRemove"]);
+    expect(host.removed).toEqual([{ repo: REPO, path: WT, force: true }]);
+    expect(c.state.conv?.worktree).toBeUndefined();
+  } finally {
+    await c.dispose();
+  }
+});
+
+it("removes a worktree whose setup script the host has forgotten", async () => {
+  const script = "pnpm install --offline";
+  const file = config({ setup: script });
+  const host = seedHost({ files: { [`${REPO}/${CONFIG}`]: file, [`${WT}/${CONFIG}`]: file } });
+  const c = new Controller(host.mini as never, seedInit as never);
+  try {
+    await c.load();
+    const id = await c.newWorktreeThread({ title: "Fix login", seed: { share: [], copy: [], setupHash: setupHash(script) } });
+    host.restart();
+    expect(await c.removeWorktree(id ?? "")).toBe(true);
+    expect(host.order).toEqual(["worktreeAdd", "start task-1", "worktreeRemove"]);
+  } finally {
+    await c.dispose();
   }
 });
