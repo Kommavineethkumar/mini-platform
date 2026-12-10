@@ -163,9 +163,11 @@ it("accepts one Weekly Check decision when Approve and Remove arrive before repa
 it.each([
   ["Run this week now", "manual", { run: { status: "awaiting_approval" } }, "Digest ready. Waiting for approval before publishing."],
   ["Run this week now", "manual", { run: null, unknown: true }, "This check no longer exists."],
-  ["Retry", "retry", { run: { status: "failed" } }, "The check failed. See the run for details."],
-  ["Retry", "retry", { run: { status: "publishing" } }, "Publication is not confirmed yet."],
-  ["Retry", "retry", { run: { status: "published", publication: { updateId: "fixture" } } }, "Published to the project."],
+  ["Retry", "retry", { run: { period: "2026-W46", status: "failed" } }, "The check failed. See the run for details."],
+  ["Retry", "retry", { run: { period: "2026-W46", status: "publishing" } }, "Publication is not confirmed yet."],
+  ["Retry", "retry", { run: { period: "2026-W46", status: "published", publication: { updateId: "fixture" } } }, "Published to the project."],
+  ["Retry", "retry", { run: { period: "2026-W48", status: "published", publication: { updateId: "wrong-week" } } }, "Could not confirm the retry for 2026-W46."],
+  ["Retry", "retry", { run: null, retryUnavailable: true }, "This run is no longer eligible for retry. Nothing was started."],
 ] as const)("shows the worker outcome for %s: %o", async (label, trigger, result, message) => {
   mocks.call.mockImplementation(async (action: string) => action === "checkin.check.list.v1" ? listed : result);
   await act(() => render(<CheckPanel ctx={ctx} />, host));

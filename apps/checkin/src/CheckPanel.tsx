@@ -22,10 +22,13 @@ const PAUSED: Record<string, string> = { owner: "Paused by you", owner_access_lo
 const zone = () => { try { return Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC"; } catch { return "UTC"; } };
 const call = <T,>(action: string, input: unknown) => mini.call(action, input) as Promise<T>;
 
-function runMessage(result: RunResult | undefined): string {
+function runMessage(result: RunResult | undefined, retryPeriod?: string): string {
   if (result?.retryUnavailable) return "This run is no longer eligible for retry. Nothing was started.";
   if (result?.unknown) return "This check no longer exists.";
-  if (result?.duplicate) return "This week already has a run. No new run was started.";
+  if (retryPeriod !== undefined && result?.run?.period !== retryPeriod) return `Could not confirm the retry for ${retryPeriod}.`;
+  if (result?.duplicate) return retryPeriod
+    ? `${retryPeriod} already has a run. No new run was started.`
+    : "This week already has a run. No new run was started.";
   const run = result?.run;
   switch (run?.status) {
     case "published": if (run.publication?.updateId) return "Published to the project."; break;
@@ -163,7 +166,7 @@ function ScopedCheckPanel({ project }: { project: string }) {
             return "Could not confirm publication for this run.";
           })}>Approve and publish</Button>
         </div> : null}
-        {(r.status === "failed" || r.status === "publishing") && r.failure?.retryable ? <Button disabled={busy} onClick={() => void run(async () => runMessage(await call<RunResult>("checkin.check.run.v1", { checkId: c.id, trigger: "retry", retryPeriod: r.period })))}>Retry</Button> : null}
+        {(r.status === "failed" || r.status === "publishing") && r.failure?.retryable ? <Button disabled={busy} onClick={() => void run(async () => runMessage(await call<RunResult>("checkin.check.run.v1", { checkId: c.id, trigger: "retry", retryPeriod: r.period }), r.period))}>Retry</Button> : null}
         {r.publication ? <p class="muted">Published {new Date(r.publication.publishedAt).toLocaleString()}{r.publication.created ? "" : " (already published; not posted again)"}.</p> : null}
       </details>; })}
     </article>)}
