@@ -202,7 +202,10 @@ async function loadProjectHooks(p: AgentPlatform, context: Parameters<typeof con
         }
         if (res?.status === "ok") {
           const text = contentOf(res.output);
-          if (deferred && text === undefined) throw personalOnly("Mini did not receive a valid project hooks file result.");
+          if (text === undefined) {
+            if (deferred) throw personalOnly("Mini did not receive a valid project hooks file result.");
+            throw new Error("Mini did not receive readable text from .mini/hooks.json.");
+          }
           if (text?.trim()) project = parseHooksAt(text, "Project hooks (.mini/hooks.json)");
         } else if (res?.status === "denied" && !missing(res.error)) {
           if (deferred) throw personalOnly("Mini could not finish the approved project hooks read.");

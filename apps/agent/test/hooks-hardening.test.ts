@@ -507,3 +507,23 @@ it.each(["personal read", "project returned", "project threw"] as const)("keeps 
   expect(result.run.steps.find(step => step.action === "notes.list.v1")?.status).toBe("ok");
   expect(p.invocations.some(call => call.action === "notes.create.v1")).toBe(false);
 });
+
+it.each([false, true])("distinguishes an unreadable successful hooks response from empty text (empty=%s)", async empty => {
+  const p = new FakePlatform({
+    actions: [action("files.read.v1"), action("notes.list.v1"), action("notes.read.v1"), action("notes.create.v1", "local")],
+    invoke: (_id, input) => (input as { path?: string }).path === ".mini/hooks.json"
+      ? { status: "ok", invocation: "fixture-hook-read", output: empty ? { content: "" } : { fixture: "not file text" } }
+      : { status: "ok", invocation: "fixture-action", output: {} },
+    script: [[tool("list", "notes__list__v1", {}), tool("read", "notes__read__v1", {}), tool("write", "notes__create__v1", {}), done("tool_use")], [done()]],
+  });
+  Object.assign(p, { hookSettings: async () => ({ version: 1, events: {
+    PreToolUse: [{ id: "no-read", actionPattern: "notes.read.v1", handler: { kind: "builtin", name: "deny" } }],
+  } }) });
+  const result = await runTurn(p, { text: "Fixture turn", options: opts({ mode: "full", context: { workspace: "local:fixture" } }) });
+  const step = (id: string) => result.run.steps.find(s => s.action === id);
+  expect(step("notes.list.v1")?.status).toBe("ok");
+  expect(step("notes.read.v1")?.error).toMatch(/deny builtin/);
+  expect(step("notes.create.v1")?.status).toBe(empty ? "ok" : "denied");
+  if (!empty) expect(step("notes.create.v1")?.error).toContain("did not receive readable text from .mini/hooks.json");
+  expect(p.invocations.filter(call => call.action === "files.read.v1" && (call.input as { path?: string }).path === ".mini/hooks.json")).toHaveLength(1);
+});
