@@ -610,6 +610,11 @@ export interface SnapshotStore {
   acknowledge(url: string, profile: string | undefined, at: number): Promise<boolean>;
   /** How many pages are kept. */
   count(): Promise<number>;
+  /**
+   * The keys (`snapshotKey`) of the pages kept now, from the index alone: one read, so a caller with many addresses (the links on
+   * a page) reads only those Mini kept. A page the index lost is not in it.
+   */
+  keptKeys(): Promise<Set<string>>;
   /** Delete one page's snapshot. */
   forgetPage(url: string, profile?: string): Promise<void>;
   /** Delete every page kept from a site (`siteOf`: the host and its subdomains), in every profile. Answers how many went. */
@@ -689,6 +694,10 @@ export function createSnapshotStore(opts: { kv: SnapshotKv; enabled: () => boole
     async count() {
       const t = now();
       return readIndex(await kv.get<unknown>(LOOK_KV.index)).rows.filter((r) => t - r.seen <= limits.keepMs).length;
+    },
+    async keptKeys() {
+      const t = now();
+      return new Set(readIndex(await kv.get<unknown>(LOOK_KV.index)).rows.filter((r) => t - r.seen <= limits.keepMs).map((r) => r.k));
     },
     forgetPage: (url, profile) => serial(async () => {
       const u = normalisePageUrl(url);

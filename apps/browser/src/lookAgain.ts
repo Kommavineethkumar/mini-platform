@@ -83,6 +83,7 @@ export async function neverKeepSite(tabId: string, url: string): Promise<string 
   dropKept((k) => siteOf(k.url) === host);
   const pr = placeReturn.peek();
   if (pr && siteOf(pr.url) === host) placeReturn.value = null;
+  tell((l) => l.forgot?.((u) => siteOf(u) === host));
   neverNotice.value = { tabId, host };
   await snapshots().forgetSite(host);
   return host;
@@ -105,6 +106,7 @@ function withNotes(s: SnapshotStore): SnapshotStore {
       dropKept((k) => k.url === u && (k.profile ?? "") === (profile ?? ""));
       const pr = placeReturn.peek();
       if (pr && pr.url === u && (pr.profile ?? "") === (profile ?? "")) placeReturn.value = null;
+      tell((l) => l.forgot?.((url2, p2) => url2 === u && (p2 ?? "") === (profile ?? "")));
     },
     async forgetAll() {
       await s.forgetAll();
@@ -113,6 +115,7 @@ function withNotes(s: SnapshotStore): SnapshotStore {
       dropMarks(undefined, true);
       dropKept(() => true);
       placeReturn.value = null;
+      tell((l) => l.forgot?.(() => true));
     },
   };
 }
@@ -197,6 +200,19 @@ export type PageEval = (script: string) => Promise<unknown>;
 const evaluators = new Map<string, PageEval>();
 /** How to run a script in a tab's page, while its page is the one Look again read. */
 export const evaluatorFor = (tabId: string): PageEval | undefined => evaluators.get(tabId);
+
+/**
+ * Others that hold what Look again found about a tab (src/lookAgainLinks.ts, the changed pages a page links to) hear when a tab
+ * loads or goes, when its page has been read (kept or not), and when kept text is forgotten (`match` says which pages; with the
+ * switch going off, every page). Kept here so this module needs nothing from them.
+ */
+export interface LookAgainListener {
+  loaded?(tabId: string): void;
+  read?(tabId: string, url: string, evaluate: PageEval): void;
+  forgot?(match: (url: string, profile?: string) => boolean): void;
+}
+export const lookAgainListeners = new Set<LookAgainListener>();
+const tell = (fn: (l: LookAgainListener) => void) => { for (const l of lookAgainListeners) { try { fn(l); } catch { /* a listener's slip is its own */ } } };
 
 /** The changed passages marked in one tab's page (the Browser shows one page at a time, so one set of marks at most). */
 export interface PageMarks {
@@ -369,6 +385,7 @@ export function noteLoaded(tabId: string, evaluate: Evaluate, delay = READ_DELAY
   timers.delete(tabId);
   dropNote(tabId);
   evaluators.set(tabId, evaluate as PageEval);
+  tell((l) => l.loaded?.(tabId));
   if (neverNotice.peek()?.tabId === tabId) neverNotice.value = null;
   const load = (loadCounts.get(tabId) ?? 0) + 1;
   loadCounts.set(tabId, load);
@@ -389,7 +406,10 @@ export function noteLoaded(tabId: string, evaluate: Evaluate, delay = READ_DELAY
   }).catch(() => {});
   timers.set(tabId, setTimeout(() => {
     timers.delete(tabId);
-    void readAndKeep(tabId, url, evaluate, cacheRules).catch(() => false).then((k) => settleRead(tabId, { url, kept: k }, load));
+    void readAndKeep(tabId, url, evaluate, cacheRules).catch(() => false).then((k) => {
+      settleRead(tabId, { url, kept: k }, load);
+      if (loadCounts.get(tabId) === load) tell((l) => l.read?.(tabId, url, evaluate as PageEval));
+    });
   }, delay));
 }
 
@@ -400,6 +420,7 @@ export function forgetTabRead(tabId: string): void {
   dropNote(tabId);
   evaluators.delete(tabId);
   setKept(tabId, null);
+  tell((l) => l.loaded?.(tabId));
   if (lookingAgain.peek()?.tabId === tabId) lookingAgain.value = null;
   if (placeReturn.peek()?.tabId === tabId) placeReturn.value = null;
   settleRead(tabId, { url: null, kept: false });
@@ -467,6 +488,7 @@ export function startLookAgain(): () => void {
     keptPages.value = {};
     lookingAgain.value = null;
     placeReturn.value = null;
+    tell((l) => l.forgot?.(() => true));
     if (was === null || was) void snapshots().forgetAll().catch(() => {});
   });
   return () => { stopMarks(); stop(); };

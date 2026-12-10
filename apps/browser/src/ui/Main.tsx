@@ -65,6 +65,7 @@ import { LensPanel } from "./EngineLens";
 import { lensLabel, lensOn, lensView } from "../lens";
 import { PageActions } from "./PageActions";
 import { LookAgainChip, LookAgainPanel, ReloadControl, lookingText } from "./LookAgain";
+import { LookAgainLinksChip, LookAgainLinksPanel } from "./LookAgainLinks";
 import { dismissLookAgain, openAtChange, openNewTabAtChange, reloadOrLookAgain } from "../lookAgainReload";
 import { bandRowChanges, showTabChanges } from "../lookAgainBar";
 import { barChipText, barChipTitle, opensAtChange } from "../core/lookAgainBar";
@@ -695,6 +696,7 @@ export function Main() {
         <IdentityChip tab={tab ?? undefined} active={menu?.kind === "identity"} onOpen={(el) => open("identity", el, 300)} />
         <Omnibox tab={tab} engineBadge={badge?.label} lens={lens} onLens={(el) => open("lens", el, 320)} apiRef={omni} onGo={go} onBeside={beside} onAsk={ask} onSwitch={(id, atChange) => void activate(id).then(() => { if (atChange) showTabChanges(id); })} onSite={(el) => open("site", el, 300)} />
         <LookAgainChip tab={tab} />
+        <LookAgainLinksChip tab={tab} />
         <Chip class="eng-chip" label={`${shortName(engInfo)}. Engine options`} title="Engine options" lead={engineList.value.some(engineBusy) || info?.starting ? <Spinner /> : <Icon name="cpu" size={12} />} onClick={(e) => open("engine", e.currentTarget as Element, 280)}>{shortName(engInfo)}</Chip>
         {agentDriving && !narrow && <Chip tone="agent" size="sm" icon="agent" title="The agent is using this tab">Agent</Chip>}
         {web && zoomed !== 1 && <Chip class="zoom-chip" icon="search" label={`Zoom ${Math.round(zoomed * 100)} percent. Reset zoom`} title="Reset zoom" onClick={() => tab && void setZoom(tab.id, 1)}>{Math.round(zoomed * 100)}%</Chip>}
@@ -734,6 +736,12 @@ export function Main() {
 
       {/* Look again (Labs): the diff panel the change chip opens. Nothing with the switch off. */}
       <LookAgainPanel tab={tab} />
+      {/* Look again (Labs): the linked pages that changed, from the chip beside it. Nothing with the switch off. */}
+      {tab && <LookAgainLinksPanel tab={tab} onOpen={(u, how) => {
+        if (how === "plain") void navigate(tab.id, u);
+        else if (how === "newTab") void openNewTabAtChange(u, tab.profile, () => openTab(u, { after: tab.id, profile: tab.profile ?? null })).catch(toastErr);
+        else void openAtChange(tab.id, u, () => navigate(tab.id, u)).catch(toastErr);
+      }} />}
 
       {askAccess[0] && <AccessBar key={askAccess[0].id} request={askAccess[0]} extra={askAccess.length - 1} />}
       {perm && perm.kind === "permission" && <PermissionBar key={perm.requestId} prompt={perm} extra={waiting.length - 1} privateTab={!!tab?.private} profile={tab?.profile} canRemember={!tab?.private && !tab?.agent} tab={tab ?? undefined} evalPage={tab ? (script) => evalIn(tab.id, script) : undefined} anchorPage={tab ? (a) => anchorIn(tab.id, a) : undefined} />}
