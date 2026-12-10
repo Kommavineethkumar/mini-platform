@@ -19,6 +19,7 @@ import { chatMarkdown, copyMarkdown, downloadMarkdown, exportFileName } from "./
 import { EFFORT_INFO, effortFor } from "./effort";
 import { IMAGE_ACCEPT, IMAGE_ERRORS, dragHasFiles, imageFiles, imageSrc } from "./images";
 import { lazyModule } from "./lazy";
+import { RunSummaryCard } from "./RunSummaryCard";
 import { ContextStrip, DictateButton, Listening, NowStrip, ToolChips, useDictation, useShades } from "./Shades";
 import { useLook } from "./look";
 import { runningPlaceholder } from "./shadesModel";
@@ -949,6 +950,8 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
       <div class="composer-inner">
         {!convId && !compact && !to && !running && !s.contextReview && c.mini?.context?.account && c.mini.context.project &&
           typeof c.reviewCurrentProjectDraft === "function" && <ProjectDraftChoice c={c} />}
+        {/* AGT-18: in a chat the summary card sits in the thread; a new chat has no thread yet, so it sits here. */}
+        {s.contextReview && !convId && <RunSummaryCard review={s.contextReview} />}
         {s.contextReview && <LazyContextReviewPanel c={c} s={s} onLaunched={reviewLaunched} />}
         {/* Over the backdrop the notices sit on one solid panel, so their washes read as they do on the page. */}
         {hero ? <div class="hero-notes">{notes}</div> : notes}
