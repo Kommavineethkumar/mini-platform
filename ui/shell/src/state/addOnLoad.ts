@@ -1,0 +1,110 @@
+// Add-on performance warning (Portal flow LIB-15, DECISIONS D32, app-kinds.md § 4.5 "Budget"; Labs: labs.addonperf).
+// Add-on frames have no per-window limit. Instead, when three or more are open at once in one host app, the host's settings
+// and its Library sheet say how many are running and that each costs memory and processor time, with a link to System
+// Monitor and a way to turn one off. Nothing is refused.
+//
+// The count is the shell's own frame registry (state/liveFrames.ts, mirrored by frame/bridge.ts): a frame counts for a host
+// when its app is an add-on (kind `plugin`) whose manifest `extends` that host. Nothing is measured here and nothing is sent:
+// the only reads are the installed apps' own manifests from the local host (`GET /apps/{id}`), because the shell's slim app
+// rows leave `extends` out. The pure part (hostLoad, addOnWarning, monitorParams) is tested in addOnLoad.test.ts.
+import { signal } from "@preact/signals";
+import type { ShellApp } from "../api/client";
+
+/** Three or more add-on frames open at once in one host app show the warning (D32). */
+export const ADDON_WARN_AT = 3;
+
+/** One add-on with frames open in a host. */
+export interface AddOnFrames { id: string; name: string; frames: number }
+
+/** The add-on frames open in one host app right now, most frames first. */
+export interface HostLoad { hostId: string; frames: number; addOns: AddOnFrames[] }
+
+/** An installed app's kind: the host's derived `kind` on the row, else the manifest's own, else an app. */
+export const kindOf = (a: Pick<ShellApp, "kind" | "manifest">): string => a.kind ?? a.manifest.kind ?? "app";
+
+/** The host apps an add-on's manifest `extends` (distinct, in order); none for anything that is not a well-formed list. */
+export function hostsOfManifest(manifest: unknown): string[] {
+  const ext = (manifest as { extends?: unknown } | null | undefined)?.extends;
+  if (!Array.isArray(ext)) return [];
+  const out: string[] = [];
+  for (const e of ext) {
+    const app = (e as { app?: unknown } | null)?.app;
+    if (typeof app === "string" && app && !out.includes(app)) out.push(app);
+  }
+  return out;
+}
+
+/**
+ * The add-on frames open in `hostId`: every live frame (item id → app id) whose app is an add-on that extends the host.
+ * `hostsOf` maps an add-on's id to the hosts it extends; `nameOf` gives the name to show. A frame of the host itself, of an
+ * app or of an add-on for another host does not count.
+ */
+export function hostLoad(hostId: string, frames: ReadonlyMap<string, string>, hostsOf: ReadonlyMap<string, readonly string[]>, nameOf: (id: string) => string): HostLoad {
+  const per = new Map<string, number>();
+  for (const appId of frames.values()) {
+    if (appId === hostId || !hostsOf.get(appId)?.includes(hostId)) continue;
+    per.set(appId, (per.get(appId) ?? 0) + 1);
+  }
+  const addOns = [...per].map(([id, n]) => ({ id, name: nameOf(id), frames: n }))
+    .sort((a, b) => b.frames - a.frames || a.name.localeCompare(b.name));
+  return { hostId, frames: addOns.reduce((n, a) => n + a.frames, 0), addOns };
+}
+
+export interface AddOnWarning { count: number; title: string; body: string }
+
+/** The warning's words, or null below three frames. Says how many are running and that each one costs memory and processor time. */
+export function addOnWarning(load: HostLoad, hostName: string): AddOnWarning | null {
+  const n = load.frames;
+  if (n < ADDON_WARN_AT) return null;
+  const k = load.addOns.length;
+  const title = n === k
+    ? `${n} add-ons are running in ${hostName} at once.`
+    : `${n} add-on frames from ${k === 1 ? "one add-on" : `${k} add-ons`} are running in ${hostName} at once.`;
+  return { count: n, title, body: `Each one uses its own memory and processor time, so ${hostName} may feel slower. Turning one off frees what it uses.` };
+}
+
+/** View params for System Monitor's Diagnostics: the host and its add-ons with open frames, ids and names only. */
+export function monitorParams(load: HostLoad, hostName: string): { addOns: { host: string; hostName: string; apps: { id: string; name: string }[] } } {
+  return { addOns: { host: load.hostId, hostName, apps: load.addOns.map((a) => ({ id: a.id, name: a.name })) } };
+}
+
+// ---- which host each installed add-on extends (read from the local host, kept per id and version)
+
+/** Installed add-on id → the hosts its manifest extends. Filled by refreshAddOnHosts. */
+export const addOnHosts = signal<ReadonlyMap<string, readonly string[]>>(new Map());
+const readVersion = new Map<string, string>();
+const reading = new Map<string, Promise<void>>();
+
+/**
+ * Read `extends` of every installed add-on not yet read at its installed version (the slim app rows leave it out), and drop
+ * apps that are gone. `load` is the local host's `GET /apps/{id}`. A read that fails leaves that add-on out until next time.
+ */
+export async function refreshAddOnHosts(list: readonly ShellApp[], load: (id: string) => Promise<{ manifest: unknown }>): Promise<void> {
+  const plugins = list.filter((a) => kindOf(a) === "plugin");
+  const ids = new Set(plugins.map((a) => a.id));
+  const cur = addOnHosts.peek();
+  if ([...cur.keys()].some((id) => !ids.has(id))) {
+    const kept = new Map([...cur].filter(([id]) => ids.has(id)));
+    for (const id of readVersion.keys()) if (!ids.has(id)) readVersion.delete(id);
+    addOnHosts.value = kept;
+  }
+  await Promise.all(plugins.filter((a) => readVersion.get(a.id) !== a.version).map((a) => {
+    const key = `${a.id}@${a.version}`;
+    let p = reading.get(key);
+    if (!p) {
+      p = load(a.id).then((full) => {
+        readVersion.set(a.id, a.version);
+        addOnHosts.value = new Map([...addOnHosts.peek(), [a.id, hostsOfManifest(full.manifest)]]);
+      }, () => { /* left out until the next refresh */ }).finally(() => { reading.delete(key); });
+      reading.set(key, p);
+    }
+    return p;
+  }));
+}
+
+/** Tests only. */
+export function resetAddOnHostsForTest(): void {
+  addOnHosts.value = new Map();
+  readVersion.clear();
+  reading.clear();
+}

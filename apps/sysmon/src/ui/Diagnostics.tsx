@@ -1,10 +1,11 @@
 // The full Diagnostics page: tiles, live charts (processor and memory by part of Mini), disk by folder with the two actions for
 // caches Mini can rebuild, a process table, health numbers, and "Copy diagnostics". Everything here is about Mini only.
-import { useEffect, useMemo, useState } from "preact/hooks";
+import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { MetricsDiskCategory, MetricsGroup } from "../core/types";
 import { appName, ago, bytes, clock, cpu as pct, duration, plural } from "../core/format";
 import { groupName, seriesFor, type Series } from "../core/model";
 import { buildReport } from "../core/report";
+import { focusGroups, focusNote, type AddOnFocus } from "../core/addOns";
 import { Banner, EmptyPanel, Segmented } from "@mini/kit";
 import type { Live } from "../live";
 import { Bars, type BarRow } from "./Bars";
@@ -77,9 +78,15 @@ function diskRows(cats: MetricsDiskCategory[], busy: boolean, scanning: boolean,
 }
 
 /** `pond`: System Monitor as a pond (Labs, `labsPond`) is on, so the page opens on the pond with List and Numbers beside it. */
-export function Diagnostics({ live, actions, appVersion, pond = false }: { live: Live; actions: Actions; appVersion: string; pond?: boolean }) {
+/**
+ * `addOns`: opened from the shell's Add-on performance warning (core/addOns.ts): the page shows Numbers with those add-ons'
+ * parts of Mini marked, and a note that can be closed. A new hand-off (a new object) shows again.
+ */
+export function Diagnostics({ live, actions, appVersion, pond = false, addOns = null }: { live: Live; actions: Actions; appVersion: string; pond?: boolean; addOns?: AddOnFocus | null }) {
   useLive(live);
   const [view, setView] = useState<PondView>("pond");
+  const [focus, setFocus] = useState<AddOnFocus | null>(addOns);
+  useEffect(() => { if (addOns) { setFocus(addOns); setView("numbers"); } }, [addOns]);
   const shown: PondView = pond ? view : "numbers";
   // "Show all numbers" from a creature: Numbers, with that part's row in the Processes table focused.
   const [focusGroup, setFocusGroup] = useState<string | null>(null);
@@ -92,6 +99,14 @@ export function Diagnostics({ live, actions, appVersion, pond = false }: { live:
     setFocusGroup(null);
   }, [shown, focusGroup]);
   const snap = live.snap;
+  // An add-on hand-off brings the first marked row into view once, when the numbers are there.
+  const scrolledFor = useRef<AddOnFocus | null>(null);
+  useEffect(() => {
+    if (!focus || !snap || shown !== "numbers" || scrolledFor.current === focus) return;
+    const first = focusGroups(snap.groups, focus)[0];
+    scrolledFor.current = focus;
+    if (first) setFocusGroup(first);
+  }, [focus, snap, shown]);
   const [confirm, setConfirm] = useState(false);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
@@ -129,6 +144,8 @@ export function Diagnostics({ live, actions, appVersion, pond = false }: { live:
     return <main class="sm page">{live.error ? <Banner tone="warn" role="alert">{live.error}</Banner> : <EmptyPanel size="compact" icon={null} announce title="Reading how much Mini uses…" />}</main>;
   }
   const { times, cpuSeries, memSeries, cpuSpark, memSpark, memRows } = derived;
+  const marked = new Set(focus ? focusGroups(snap.groups, focus) : []);
+  const note = focus ? focusNote(focus, marked.size) : null;
   const disk = snap.disk;
   const caches = disk.categories.find((c) => c.id === "caches");
 
@@ -161,6 +178,7 @@ export function Diagnostics({ live, actions, appVersion, pond = false }: { live:
 
       {live.error && <Banner tone="warn" role="alert">{live.error}</Banner>}
       {msg && <Banner tone="ok">{msg}</Banner>}
+      {note && <Banner tone="info" role="note" title={note.title} onDismiss={() => setFocus(null)} dismissLabel="Close add-on note" attrs={{ "data-testid": "addon-focus" }}>{note.body}</Banner>}
       {manual !== null && (
         <section class="card" aria-label="Diagnostics text">
           <p class="muted">Your system did not allow copying from here. Select the text below and copy it.</p>
@@ -215,7 +233,7 @@ export function Diagnostics({ live, actions, appVersion, pond = false }: { live:
             <thead><tr><th scope="col">Part of Mini</th><th scope="col">Process</th><th scope="col" class="r">Processor</th><th scope="col" class="r">Memory</th></tr></thead>
             <tbody>
               {snap.groups.flatMap((g) => [
-                <tr class="grp" key={g.id} data-group={g.id}><th scope="row" tabIndex={-1}>{nameOf(g)}</th><td class="muted">{plural(g.processes, "process", "processes")}</td><td class="r num">{pct(g.cpu)}</td><td class="r num">{bytes(g.rssBytes)}</td></tr>,
+                <tr class={marked.has(g.id) ? "grp addon-mark" : "grp"} key={g.id} data-group={g.id} data-addon-mark={marked.has(g.id) ? "" : undefined}><th scope="row" tabIndex={-1}>{nameOf(g)}</th><td class="muted">{plural(g.processes, "process", "processes")}</td><td class="r num">{pct(g.cpu)}</td><td class="r num">{bytes(g.rssBytes)}</td></tr>,
                 ...g.procs.map((p, i) => <tr key={`${g.id}/${p.pid}/${i}`}><td /><td>{p.name}<span class="muted"> · {p.role}</span></td><td class="r num">{pct(p.cpu)}</td><td class="r num">{bytes(p.rssBytes)}</td></tr>),
               ])}
             </tbody>

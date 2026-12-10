@@ -78,6 +78,9 @@ html[data-in-shell="true"] .page-h p { margin-top: 0; }
 .sm .tbl .r { text-align: right; }
 .sm .tbl tr.grp th, .sm .tbl tr.grp td { background: var(--wash); font-weight: var(--fw-semibold); color: var(--ink); }
 .sm .tbl tr.grp td.muted { font-family: var(--font); font-weight: var(--fw-regular); color: var(--muted); }
+/* Opened from the shell's Add-on performance warning: the add-ons' own parts of Mini, marked (core/addOns.ts). */
+.sm .tbl tr.grp.addon-mark th, .sm .tbl tr.grp.addon-mark td { background: var(--warn-wash); }
+.sm .tbl tr.grp.addon-mark th { box-shadow: inset 3px 0 0 var(--warn-ink); }
 .sm .tbl tbody tr:not(.grp):hover td, .sm .tbl tbody tr:not(.grp):hover th { background: var(--hover); }
 .sm .tbl tbody tr:last-child td, .sm .tbl tbody tr:last-child th { border-bottom: 0; }
 
