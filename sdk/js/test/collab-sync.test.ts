@@ -111,6 +111,90 @@ describe("sync", () => {
     again.close();
   });
 
+  it("keeps edits from an offline device private after deletion and reuse of a room name", async () => {
+    const portal = fakePortal();
+    const h = fakeCollabHost(teamScope(), { request: portal.request });
+    const open = () => createCollabRoom<Card, string[]>(h.host, "board", { presenceMs: 0 });
+    const first = await open();
+    await first.update("mine", { title: "before going offline" });
+    portal.up = false;
+    await first.update("mine", { title: "offline" });
+    await first.arrange({ order: ["mine"] });
+    first.close();
+    portal.drop();
+    portal.set("other", { title: "new room" });
+    portal.up = true;
+    const next = await open();
+    await vi.waitFor(() => expect(storedOps(h.kv)).toEqual([]));
+    // A later restore signal also examines the previous acknowledgement for this key.
+    h.hostEmit("portal.resync", { orgId: "org_1", restored: true });
+    await tick();
+    expect(Object.keys(portal.entries)).toEqual(["other"]);
+    expect(portal.arrangement).toEqual({});
+    expect(next.unsent()).toMatchObject([
+      { id: "mine", code: "room_changed", value: { title: "offline" } },
+      { id: "order", code: "room_changed", value: ["mine"] },
+    ]);
+    next.close();
+    const third = await open();
+    expect(third.unsent().map((w) => w.id)).toEqual(["mine", "order"]);
+    third.close();
+  });
+
+  it("recovers the cached generation on an offline restart even for an empty replacement room", async () => {
+    const portal = fakePortal();
+    portal.drop();
+    const h = fakeCollabHost(teamScope(), { request: portal.request });
+    const open = () => createCollabRoom<Card>(h.host, "board", { presenceMs: 0 });
+    const first = await open();
+    await tick();
+    first.close();
+    portal.up = false;
+    const offline = await open();
+    await offline.update("new", { title: "made offline" });
+    offline.close();
+    portal.up = true;
+    const next = await open();
+    await vi.waitFor(() => expect(portal.entries.new?.value).toEqual({ title: "made offline" }));
+    expect(next.unsent()).toEqual([]);
+    next.close();
+  });
+
+  it("refuses a live edit based on a room a manager has just deleted", async () => {
+    const portal = fakePortal();
+    const h = fakeCollabHost(teamScope(), { request: portal.request });
+    const room = await createCollabRoom<Card>(h.host, "board", { presenceMs: 0 });
+    portal.drop();
+    await expect(room.update("old", { title: "mine" })).rejects.toThrow("deleted or replaced");
+    expect(portal.entries).toEqual({});
+    expect(room.unsent()).toMatchObject([{ id: "old", value: { title: "mine" }, code: "room_changed" }]);
+    room.close();
+  });
+
+  it("keeps a stale queue record until the private copy is durable", async () => {
+    const portal = fakePortal();
+    const h = fakeCollabHost(teamScope(), { request: portal.request });
+    const room = await createCollabRoom<Card>(h.host, "board", { presenceMs: 0 });
+    portal.up = false;
+    await room.update("old", { title: "mine" });
+    portal.drop();
+    portal.up = true;
+    const set = h.kv.set;
+    let release = () => {};
+    const held = new Promise<void>((resolve) => { release = resolve; });
+    h.kv.set = async (key, value, ws) => {
+      if (key.startsWith("collab/v1/u/")) await held;
+      await set(key, value, ws);
+    };
+    h.hostEmit("portal.resync", { orgId: "org_1" });
+    await vi.waitFor(() => expect(room.unsent()).toHaveLength(1));
+    expect(storedOps(h.kv)).toHaveLength(1);
+    release();
+    await vi.waitFor(() => expect(storedOps(h.kv)).toEqual([]));
+    expect(portal.entries).toEqual({});
+    room.close();
+  });
+
   it("keeps drafts from two windows and drains the shared queue only once", async () => {
     const portal = fakePortal();
     const kv = fakeKv("ws_1");

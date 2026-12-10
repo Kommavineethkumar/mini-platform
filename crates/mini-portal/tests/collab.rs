@@ -298,12 +298,16 @@ fn restore_ops_are_fenced_by_the_room_generation_even_when_the_backup_was_empty(
         {"op": "restore", "restoreOp": "arr", "key": "order", "value": ["old"], "roomGeneration": current},
         {"op": "restore", "restoreOp": "set", "id": "old", "value": 1, "ifSeq": 0},
         {"op": "restore", "restoreOp": "set", "id": "new", "value": 4, "ifSeq": 0, "roomGeneration": fresh["roomGeneration"]},
+        {"op": "set", "id": "stale", "value": "offline", "roomGeneration": current},
+        {"op": "del", "id": "new", "ifSeq": 1, "roomGeneration": current},
     ])));
     assert_eq!(b["applied"], json!([]));
     for i in 0..3 {
         assert_eq!(b["rejected"][i]["code"], "room_changed");
     }
     assert_eq!(b["rejected"][3]["code"], "conflict");
+    assert_eq!(b["rejected"][4]["code"], "room_changed");
+    assert_eq!(b["rejected"][5]["code"], "room_changed");
     let doc = p.ok(p.get(&r, &c.rahul));
     assert_eq!(doc["head"], 1);
     assert_eq!(doc["entries"]["new"]["value"], 3);

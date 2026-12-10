@@ -372,7 +372,8 @@ fn send_inner(tx: &mut dyn Tx, user: &User, p: &RoomPath, input: OpsIn, closing_
         };
         // Read and check in the write transaction. The room may have been deleted since GET.
         let raw = &input.ops[i];
-        if raw["op"] == "restore" && raw["roomGeneration"].as_str() != Some(room_generation.as_str()) {
+        let guarded = raw["op"] == "restore" || raw.get("roomGeneration").is_some();
+        if guarded && raw["roomGeneration"].as_str() != Some(room_generation.as_str()) {
             rejected.push(json!({"i": i, "code": "room_changed"}));
             continue;
         }

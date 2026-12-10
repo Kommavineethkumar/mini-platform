@@ -240,10 +240,11 @@ export function fakePortal() {
       if (path.includes("/presence")) return {};
       const res: CollabSendResult = { head: p.head, roomGeneration: p.roomGeneration, applied: [], rejected: [] };
       (body.ops as any[]).forEach((op, i) => {
-        if (op.op === "restore") {
-          if (op.roomGeneration !== p.roomGeneration) { res.rejected.push({ i, code: "room_changed" }); return; }
-          op = { ...op, op: op.restoreOp };
+        if ((op.op === "restore" || "roomGeneration" in op) && op.roomGeneration !== p.roomGeneration) {
+          res.rejected.push({ i, code: "room_changed" });
+          return;
         }
+        if (op.op === "restore") op = { ...op, op: op.restoreOp };
         const rej = p.reject?.(op);
         if (rej) { res.rejected.push({ i, ...rej }); return; }
         // `ifSeq` as the portal checks it: the live row's seq, 0 for none (a tombstone counts as none). An op with a
