@@ -1873,3 +1873,44 @@ the open note; the person's first keystroke takes the pen back.
   draws in DriftOrder's order), frame/sidebar/rooms.css, frame/roomsCommands.ts; Labs entry in state/labs.ts, signal in
   state/labSignals.ts, search words in pages/settings/search.ts. Tests: state/drift.test.ts, state/driftStore.test.ts,
   frame/sidebar/rooms.drift.ui.test.ts, state/labs.ui.test.ts.
+
+## The extension-shaped hole (`browse.html#extensions`, v1 only; PRODUCT.md BRW-19: "no extension engine in v1, but ship the designed v1 answer")
+- Switch: Browser app setting `labsExtHole` (Settings › Labs › The extension-shaped hole), off by default. It lives entirely in the
+  Browser; no host change, no new capability. Mini still runs no extension code: nothing is installed, loaded or run, and v2 (an
+  extension as a guest under the four-cell card) is not built.
+- The hole: with the switch on, a tab showing a Chrome Web Store listing (`chromewebstore.google.com/detail/…`, or the older
+  `chrome.google.com/webstore/detail/…`) or a Firefox Add-ons listing (`addons.mozilla.org/<locale>/firefox/addon/<slug>`) gets a
+  dashed piece in the Browser's own bar, after the Look again chip; in the shell's top band the same piece is a page item
+  (`exthole`, puzzle icon) whose press opens the same panel. Not on a store's home, search or category page, not on http, and not
+  while the Agent drives the tab.
+- Reading the listing: only when the person presses the piece, the Browser runs one short script in the page it already shows
+  (pages.ts `evalIn`): the page's title, its Open Graph title and description, its meta description and the text of its category
+  links, each capped. No request to the store or anything else, nothing kept; the answer counts only if the page is still the same
+  listing. A page that will not run it (the browser preview's cross-site frame) falls back to the tab's title or the address's slug,
+  and the panel says it couldn't read the listing.
+- Matching: a curated local table of 15 kinds (core/extHole.ts `KINDS`), keyed on words and common names in the listing's name
+  (weight 3), categories (2) and description (1), least score 2; no model. Ad and tracker blockers -> X-ray (with the third-party
+  cookie block, and "Mini does not hide ads"); password managers -> Vault; tab managers -> tab sleeping and Snooze (More); readers
+  -> Reader; dark mode -> Reader's dark theme, and Settings › Appearance; clippers -> Save Page/Selection to Notes (More);
+  read-later -> Bookmarks, and the Read later digest recipe; highlighters -> Gathered highlights; download managers -> Downloads
+  land; page monitors -> Look again, and the Watch a web page recipe; summarisers -> The web, rewritten for you, and the Summarise
+  this page recipe; user-agent and "open in another browser" -> Engine as a lens; translators -> nothing yet, said plainly.
+  Coupon finders, cashback and wallets are refused on purpose: named in the extension's name they win outright, and otherwise any
+  hit wins unless another kind scores higher; the panel says nothing in Mini changes prices, tries codes at checkout or pays.
+- The panel: one sentence on what the extension does (the kind's words, or the listing's own first sentence quoted when nothing
+  matched), then up to two offers ("Mini already does this", "A Labs idea does this", "A recipe does this") with Use this, and a
+  footer: nothing on this page installs here. Use this only opens or points: Vault or Recipes open in a pane (a recipe is shown,
+  never run), Bookmarks opens in a new tab, More / Site information / Downloads / the lens open as the Browser's own popups, and
+  Reader or an on lab says where to look. A Labs idea that is off says so and its button reads "Open Settings › Labs", which opens
+  Settings at that lab's row; it is never turned on from here. After Use this the piece is filled (solid, with the offer's name)
+  until "Take it out" or the tab leaves the listing.
+- Not built: v2 (guests); the hub's "top 200" map is a table of kinds plus common names, so a listing that names none of them gets
+  "No built-in for this yet"; Edge Add-ons and other stores; recipes the hole makes ("Make the recipe" in the hub) — it only opens
+  existing built-in recipes; the filled state is per tab in memory, not the hub's "Undo for 30 days". Not yet looked at in a
+  running Mini against the real store pages (their meta tags and category links are assumed from their current shape).
+- Code: apps/browser/src/core/extHole.ts (pure: listing addresses, read script, cleaning, the kinds table, matching, sentences),
+  src/extHole.ts (`extHoleOn`, `holeLink`, `readHole`, fill/empty, pruning), ui/ExtHole.tsx (`HolePiece`, `HolePanel`), Main.tsx
+  (`exthole` menu, the piece, the band item), core/toolbar.ts (`EXT_HOLE_ITEM`), the `.xh-*` rules in ui/styles.css; manifest
+  setting `labsExtHole`; Labs entry in ui/shell/src/state/labs.ts and search words in pages/settings/search.ts. Tests:
+  core/extHole.test.ts, extHole.test.ts, ui/ExtHole.test.tsx, ui/Main.exthole.test.ts, core/toolbar.test.ts,
+  settings.extHole.test.ts, ui/shell/src/state/labs.ui.test.ts.
