@@ -97,7 +97,8 @@ const RULES: readonly Rule[] = [
   },
   {
     id: "no-primary-action",
-    find: (blocks) => (blocks.some((b) => b.kind === "Button" || b.kind === "Form") ? null : { title: "Nothing to press", reason: "The page shows things but has no button and no form, so there is nothing a person can do on it.", items: [], fix: "Add a button" }),
+    // A form with no action is not something to press, so this shows beside "form-no-action" rather than after its repair.
+    find: (blocks) => (blocks.some((b) => b.kind === "Button" || (b.kind === "Form" && !!b.action)) ? null : { title: "Nothing to press", reason: "The page shows things but has no button and no connected form, so there is nothing a person can do on it.", items: [], fix: "Add a button" }),
     fix: (blocks) => {
       const at = blocks.findIndex((b) => b.kind === "Hero") + 1;
       return [...blocks.slice(0, at), made(blocks, "Button", "Get started", "primary"), ...blocks.slice(at)];

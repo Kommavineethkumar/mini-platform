@@ -102,6 +102,14 @@ describe("interface improvements", () => {
     expect(note?.kind).toBe("Card");
   });
 
+  it("raises no finding that was not already shown when a repair is pressed", () => {
+    for (const blocks of Object.values(CASES)) {
+      const d = page(...blocks);
+      const before = ids(d);
+      for (const id of before) expect(ids(applyImprovement(d, id)).filter((x) => !before.includes(x))).toEqual([]);
+    }
+  });
+
   it("does not call a connected form dead", () => {
     const d = page(b("Hero", "Focus"), b("Form", "Name?", { action: "notes.create.v1" }));
     expect(ids(d)).not.toContain("form-no-action");

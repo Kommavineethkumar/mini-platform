@@ -401,7 +401,7 @@ try {
     // The host asks the person first: the action writes to another app, so the Agent's own approval mode does not cover it.
     const approve = page.getByRole("button", { name: "Approve", exact: true }).first();
     await approve.waitFor();
-    await page.getByText(/wants to start an app draft/).first().waitFor();
+    await page.getByText(/wants to start an app draft \(Builder\)/).first().waitFor();
     assert.equal((await builderDrafts()).length, draftsBefore.length, "nothing is written before the person approves");
     await snap(page, "genui-draft-approval");
     await approve.click();
@@ -440,7 +440,10 @@ try {
     const form = found.locator("li", { hasText: "A form with nothing to submit it to" });
     await twice.waitFor();
     await form.waitFor();
-    trace("improve, the findings:", JSON.stringify(await found.locator("li b").allTextContents()));
+    const titles = () => found.locator("li b").allTextContents();
+    const first = await titles();
+    trace("improve, the findings:", JSON.stringify(first));
+    assert.ok(first.includes("Nothing to press"), `a page whose only form is unconnected has nothing to press from the start: ${first.join(" | ")}`);
     await snap(page, "genui-improvements");
     const heroes = async () => (await builderKv(`project:${draftId}`)).visual.blocks.filter((b) => b.kind === "Hero").length;
     assert.equal(await heroes(), 2, "the saved draft has the heading twice");
@@ -451,6 +454,8 @@ try {
     await form.getByRole("button", { name: /^Fix: / }).click();
     await until("the form finding to go", async () => (await form.count()) === 0);
     await until("the saved draft to have no form", async () => !(await builderKv(`project:${draftId}`)).visual.blocks.some((b) => b.kind === "Form"));
+    const after = await titles();
+    assert.deepEqual(after.filter((t) => !first.includes(t)), [], "a fix raises no finding that was not already shown");
     await snap(page, "genui-improvements-fixed");
   });
 

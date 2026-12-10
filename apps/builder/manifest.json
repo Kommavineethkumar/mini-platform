@@ -29,7 +29,7 @@
     },
     {
       "id": "builder.draft.create.v1",
-      "title": "Start an app draft in Builder",
+      "title": "Start an app draft",
       "description": "Use this when the person asks for a new small app, tool, tracker, widget or bot to be made for them. It starts a draft in Builder from one sentence that describes the app, or from a name and a list of interface blocks, and says which words it made something from and which it could not make. It only writes a draft: nothing is installed, shared or published, and it works while Builder is closed. Tell the person to open Builder to look at the draft; installing it is their own press of Install and the install review. Do not use it to change an app or a draft that already exists.",
       "input": {
         "type": "object",
