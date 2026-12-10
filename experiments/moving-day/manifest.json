@@ -1,0 +1,20 @@
+{
+  "schema": "mini.app/v1",
+  "id": "com.example.moving-day",
+  "name": "Moving Day",
+  "version": "1.0.0",
+  "publisher": { "id": "com.example", "name": "Example Labs" },
+  "description": "Choose folders from a bookmarks export, preview what Browser would add and undo an import.",
+  "icon": "icon.svg",
+  "category": "labs",
+  "kind": "app",
+  "entry": { "ui": "ui/index.html" },
+  "views": [
+    { "id": "main", "title": "Moving Day", "slots": ["pane", "full-page"], "default": "pane" }
+  ],
+  "capabilities": [
+    { "id": "actions.invoke", "reason": "Ask Browser to preview selected bookmarks, import them on confirmation and undo that import." }
+  ],
+  "roles": ["desktop"],
+  "minHost": "0.1.0"
+}

@@ -1,0 +1,56 @@
+:root {
+  font: 100%/1.5 system-ui, sans-serif;
+  --bg: #fcfcfd;
+  --surface: #fff;
+  --text: #20242b;
+  --muted: #545e6c;
+  --line: #d8dce2;
+  --accent: #204c9b;
+  --contrast: #fff;
+  --tint: #edf3ff;
+  color-scheme: light;
+  background: var(--bg);
+  color: var(--text);
+}
+:root[data-theme=dark] {
+  color-scheme: dark;
+  --bg: #181a1f;
+  --surface: #22252c;
+  --text: #eeeff3;
+  --muted: #b4bbc8;
+  --line: #424855;
+  --accent: #a0c2ff;
+  --contrast: #102344;
+  --tint: #252f44;
+}
+* { box-sizing: border-box; }
+body { margin: 0; }
+main { max-width: 37rem; margin: auto; padding: clamp(1rem, 6vw, 2.5rem); }
+header, .actions, .choice { display: flex; align-items: center; gap: .65rem; }
+header svg { color: var(--accent); width: 1.7rem; }
+h1 { font-size: 1.45rem; letter-spacing: -.04em; line-height: 1.25; margin: 0; }
+p { color: var(--muted); font-size: .925rem; margin: .75rem 0 1.6rem; }
+.note { font-size: .8125rem; margin: 1.3rem 0 0; }
+.field, legend { display: block; font-weight: 600; font-size: .875rem; margin-bottom: .5rem; padding: 0; }
+fieldset { padding: 0; margin: 1.25rem 0 0; border: 0; min-inline-size: 0; }
+#file, #choices { width: 100%; padding: .5rem; border-radius: .65rem; border: 1px solid var(--line); background: var(--surface); }
+#file { font-size: .875rem; }
+#choices { padding: .15rem .85rem; max-height: 38vh; overflow: auto; }
+.choice { min-height: 2.5rem; cursor: pointer; font-size: .9rem; }
+.choice + .choice { border-top: 1px solid var(--line); }
+.choice span { flex: 1; overflow-wrap: anywhere; }
+.choice small { font-variant-numeric: tabular-nums; color: var(--muted); }
+.choice input { width: 1rem; height: 1rem; margin: 0; accent-color: var(--accent); flex-shrink: 0; }
+#status { margin: 1.05rem 0; font-size: .925rem; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+#status[data-tone=error] { border-inline-start: 3px solid currentColor; padding-inline-start: .75rem; }
+.actions { flex-wrap: wrap; }
+button, #file::file-selector-button {
+  font: 600 .875rem/1.25 system-ui, sans-serif;
+  background: var(--surface); color: var(--text); border: 1px solid var(--line);
+  border-radius: .45rem; padding: .65rem .9rem; cursor: pointer;
+}
+#file::file-selector-button { background: var(--tint); color: var(--accent); border-color: transparent; margin-right: .7rem; }
+#preview, #import { background: var(--accent); color: var(--contrast); border-color: transparent; }
+button:hover:enabled { filter: brightness(.93); }
+:disabled { cursor: default; opacity: .55; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }

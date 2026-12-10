@@ -1,0 +1,61 @@
+{
+  "schema": "mini.app/v1",
+  "id": "com.example.run-summary",
+  "name": "Agent Run Summary",
+  "version": "1.0.0",
+  "publisher": { "id": "com.example", "name": "Example Labs" },
+  "description": "Count the last 20 Agent runs by status on your Dashboard. No conversation text is displayed or saved.",
+  "icon": "icon.svg",
+  "category": "labs",
+  "kind": "service",
+  "entry": { "worker": "worker.js" },
+  "actions": [
+    {
+      "id": "runsummary.counts.v1",
+      "title": "Count recent Agent runs",
+      "description": "Return a Dashboard list of recent run counts grouped by status.",
+      "input": { "type": "object", "properties": {}, "additionalProperties": false },
+      "output": {
+        "type": "object",
+        "properties": {
+          "kind": { "type": "string", "enum": ["list"] },
+          "title": { "type": "string" },
+          "subtitle": { "type": "string" },
+          "items": { "type": "array", "items": { "type": "object" } }
+        },
+        "required": ["kind", "title", "items"]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    }
+  ],
+  "widgets": [
+    {
+      "id": "summary",
+      "title": "Agent run summary",
+      "description": "Counts for up to 20 recent runs",
+      "action": "runsummary.counts.v1",
+      "needs": ["actions.invoke"],
+      "placements": ["dashboard"],
+      "privacy": "secret",
+      "sizes": ["m", "l"],
+      "defaultSize": "m",
+      "refreshSec": 60,
+      "preview": {
+        "kind": "list",
+        "title": "Agent run summary",
+        "subtitle": "Last 20 runs",
+        "items": [
+          { "title": "Waiting", "badge": "2", "tint": "warn" },
+          { "title": "Running", "badge": "3", "tint": "agent" },
+          { "title": "Finished", "badge": "15", "tint": "ok" }
+        ]
+      }
+    }
+  ],
+  "capabilities": [
+    { "id": "actions.invoke", "reason": "Read the latest 20 run summaries from Agent to count their statuses." }
+  ],
+  "roles": ["desktop", "server"],
+  "minHost": "0.1.0"
+}
