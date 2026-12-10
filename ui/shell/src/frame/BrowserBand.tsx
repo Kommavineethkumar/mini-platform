@@ -9,7 +9,7 @@ import { PILL_ICON_ONLY, fitBand, parseSuggestions, type Fit, type Placement, ty
 import { addressRequest, placedFor, hasToolbarItemChoices, moveToolbarItem, multipane, placeToolbarItem, resetToolbarItems, setMultipane, toolbarAppName, toolbarCall, type BandView } from "../state/toolbar";
 import { entries } from "../state/sidebar";
 import { occlude } from "../state/occlusion";
-import { onNativeFocus } from "../state/menusCore";
+import { onNativeFocus, onNativePagePress } from "../state/menusCore";
 import { frameById } from "./bridge";
 import { PaneMenu } from "./ViewActions";
 import { popOut, openBeside } from "../state/store";
@@ -261,6 +261,7 @@ function AddressPanel({ view, pill, onClose }: { view: BandView; pill: RefObject
   const selection = useRef(0);
   const setSel = (index: number) => { selection.current = index; renderSelection(index); };
   const currentText = useRef(text);
+  const composing = useRef(false);
   const suggestedFor = useRef<string>();
   const closed = useRef(false);
   const moved = useRef(false);
@@ -300,7 +301,9 @@ function AddressPanel({ view, pill, onClose }: { view: BandView; pill: RefObject
     document.addEventListener("pointerdown", down, true);
     window.addEventListener("blur", blur);
     const stopNativeFocus = onNativeFocus(blur);
+    const stopPagePress = onNativePagePress(blur);
     return () => {
+      stopPagePress();
       stopNativeFocus();
       document.removeEventListener("pointerdown", down, true);
       window.removeEventListener("blur", blur);
@@ -308,7 +311,7 @@ function AddressPanel({ view, pill, onClose }: { view: BandView; pill: RefObject
   }, []);
 
   const commit = (row: ToolbarSuggestion | null, mods: { alt?: boolean; meta?: boolean }) => {
-    if (closed.current || (row && suggestedFor.current !== currentText.current)) return;
+    if (closed.current || composing.current || (row && suggestedFor.current !== currentText.current)) return;
     const text = currentText.current;
     close(false);
     void toolbarCall(view.itemId, "toolbar.commit", {
@@ -316,7 +319,7 @@ function AddressPanel({ view, pill, onClose }: { view: BandView; pill: RefObject
     });
   };
   const onKey = (e: KeyboardEvent) => {
-    if (closed.current || e.defaultPrevented || e.isComposing || e.keyCode === 229) return;
+    if (closed.current || composing.current || e.defaultPrevented || e.isComposing || e.keyCode === 229) return;
     const active = suggestedFor.current === currentText.current ? rows : [];
     if (e.key === "ArrowDown" || e.key === "ArrowUp") {
       if (!active.length) return;
@@ -330,6 +333,7 @@ function AddressPanel({ view, pill, onClose }: { view: BandView; pill: RefObject
       if (!e.repeat) commit(moved.current ? active[selection.current] ?? null : null, { alt: e.altKey, meta: e.metaKey || e.ctrlKey });
     } else if (e.key === "Escape") {
       e.preventDefault(); e.stopPropagation();
+      if (e.repeat) return;
       if (active.length) { seq.current++; suggestedFor.current = undefined; setRows([]); setEdited(false); }
       else close(true);
     }
@@ -342,7 +346,8 @@ function AddressPanel({ view, pill, onClose }: { view: BandView; pill: RefObject
         <input ref={input} type="text" role="combobox" aria-label="Address and search" aria-expanded={rows.length > 0} aria-controls="bb-list" aria-autocomplete="list"
           aria-activedescendant={rows.length ? `bb-sug-${sel}` : undefined} spellcheck={false} autocomplete="off" autocapitalize="off"
           placeholder={s.private ? "Private tab: search or type an address" : "Search or type an address"} value={text}
-          onInput={(e) => change(e.currentTarget.value)} onKeyDown={onKey} />
+          onInput={(e) => change(e.currentTarget.value)} onKeyDown={onKey}
+          onCompositionStart={() => { composing.current = true; }} onCompositionEnd={() => { composing.current = false; }} />
       </div>
       {rows.length > 0 && (
         <div class="bb-sug" id="bb-list" role="listbox" aria-label="Suggestions" onMouseDown={(e) => e.preventDefault()}>
