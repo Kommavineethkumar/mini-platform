@@ -1100,6 +1100,8 @@ export function App() {
     if (!batonHere()) return;
     const open = selRef.current;
     if (open.kind !== "note") return;
+    // The kept list first (once per note), so an edit held now is written alongside it, never over it.
+    if (batonLoaded.current !== open.id) await batonActs.current.load();
     const ws = workspace.current, id = open.id;
     let n: Note | undefined;
     try { n = await mini.kv.get<Note>(KEY_PREFIX + id, ws); } catch { return; }
