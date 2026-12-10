@@ -116,7 +116,7 @@ function typedNumbers(typed: string): string[] {
   const out: string[] = [];
   let run: string[] = [];
   const end = () => {
-    const n = run.length ? canonNumber(run.join(" ")) ?? (run.length === 1 ? canonNumber(run[0]!) : undefined) : undefined;
+    const n = run.length ? canonNumber(run.join(" ")) : undefined;
     if (n) out.push(n);
     run = [];
   };
