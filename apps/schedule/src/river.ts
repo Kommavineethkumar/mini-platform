@@ -6,7 +6,7 @@
 // labelled in plain words ("45 minutes free before Design review"), and where events overlap the river narrows and says
 // which ones and for how long. A planned block is an ordinary "Only me" event with nobody else on it: it never leaves this
 // device, invites nobody, and the river never changes an event that is already there.
-import { DAY_MINUTES, addDays, atMinute, dayFromKey, dayKey, minuteOfDay, spanInDay, startOfDay, type Person, type ScheduleEvent } from "./model";
+import { DAY_MINUTES, MINUTE, addDays, atMinute, dayFromKey, dayKey, minuteOfDay, spanInDay, startOfDay, type Person, type ScheduleEvent } from "./model";
 import { isTimed, type OpenTarget, type OverlayItem } from "./overlays";
 
 /** Schedule's own Labs switch (manifest setting `labsRiver`). */
@@ -214,4 +214,111 @@ export function riverTasks(items: OverlayItem[], dayStart: number, aheadDays = 7
 export function plannedFor<E extends { value: ScheduleEvent }>(task: { title: string }, onDay: E[]): E | undefined {
   const title = task.title.trim().slice(0, 120);
   return onDay.find((e) => e.value.notes === PLANNED_NOTE && e.value.title === title && e.value.attendees.length === 0);
+}
+
+// ------------------------------------------------------------------ check-ins as buoys
+// A check-in is a short point on the day, not a stretch of it: Schedule's shortest events (five to ten minutes, such as
+// "Post check-in" or a quick reminder). They sit on the river as buoys: they float on open water rather than breaking it,
+// so the free time around them still reads as one stretch, they never narrow the river, and they are not islands in the
+// "next two islands". The river never moves or changes them; like a stone, a buoy opens the usual event dialog.
+
+/** The longest event that is drawn as a buoy rather than as a stone. */
+export const BUOY_MINUTES = 10;
+
+/** Whether an event is a check-in (a buoy): it lasts at most `BUOY_MINUTES`. */
+export const isBuoy = (e: { start: number; end: number }): boolean => e.end - e.start <= BUOY_MINUTES * MINUTE;
+
+/** A check-in on the day: where it sits (the minute it starts) and how long it is. */
+export interface Buoy { id: string; title: string; at: number; minutes: number }
+
+/** The check-ins that start on a day, soonest first (then by title). */
+export function buoysOf(events: { id: string; value: { title: string; start: number; end: number } }[], dayStart: number): Buoy[] {
+  return events
+    .filter((e) => isBuoy(e.value))
+    .flatMap((e) => {
+      const s = spanInDay(e.value, dayStart);
+      if (!s || e.value.start < dayStart) return [];
+      return [{ id: e.id, title: e.value.title, at: s.from, minutes: Math.round((e.value.end - e.value.start) / MINUTE) }];
+    })
+    .sort((a, b) => a.at - b.at || (a.title < b.title ? -1 : a.title > b.title ? 1 : a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+}
+
+/** A buoy's own name, for a screen reader and the list beside the river: "Check-in: Post check-in at 12:30 PM, 10 minutes". */
+export function buoyLabel(b: Buoy, at: string): string {
+  return `Check-in: ${b.title} at ${at}, ${durationWords(b.minutes)}`;
+}
+
+// ------------------------------------------------------------------ vertical or horizontal
+
+/** Which way the river runs: down the pane (the first River) or left to right (the hub sketch). */
+export type RiverLayout = "vertical" | "horizontal";
+/** The `storage.kv` key the choice is remembered under, on this device only. */
+export const LAYOUT_KEY = "schedule:riverLayout";
+/** At this width or less the pane is narrow: the river always runs down it, and the next two islands come first. */
+export const NARROW_PX = 560;
+
+/** What was remembered; anything but "horizontal" reads as the vertical river. */
+export function parseLayout(v: unknown): RiverLayout {
+  return v === "horizontal" ? "horizontal" : "vertical";
+}
+
+/** The layout drawn: the person's choice, except that a narrow pane always runs vertically. */
+export function layoutFor(chosen: RiverLayout, width: number): RiverLayout {
+  return width <= NARROW_PX ? "vertical" : chosen;
+}
+
+// ------------------------------------------------------------------ the next two islands
+
+/** What is ahead on the rest of today, for a small pane or a widget. */
+export interface IslandsAhead<T> {
+  /** The next two islands, soonest first; the one running now (if any) is the first. */
+  islands: T[];
+  /** Whether the first island is running now. */
+  inFirst: boolean;
+  /** Minutes from now: until the first island starts, or until it ends when it is running. Null with no island. */
+  untilFirst: number | null;
+  /** Minutes from the end of the first island to the start of the second: negative when they overlap. Null with fewer than two. */
+  gap: number | null;
+}
+
+/**
+ * The next two islands of today (events that are not check-ins and have not ended), and the water around them. Only today
+ * counts: the river is one day, and an island tomorrow is not "next" on it.
+ */
+export function nextIslands<T extends { value: { start: number; end: number; title: string } }>(occurrences: T[], now: number): IslandsAhead<T> {
+  const end = addDays(startOfDay(now), 1);
+  const islands = occurrences
+    .filter((o) => !isBuoy(o.value) && o.value.end > now && o.value.start < end)
+    .sort((a, b) => a.value.start - b.value.start || a.value.end - b.value.end || (a.value.title < b.value.title ? -1 : a.value.title > b.value.title ? 1 : 0))
+    .slice(0, 2);
+  const first = islands[0], second = islands[1];
+  const inFirst = !!first && first.value.start <= now;
+  const mins = (ms: number) => Math.ceil(ms / MINUTE);
+  return {
+    islands,
+    inFirst,
+    untilFirst: first ? mins((inFirst ? first.value.end : first.value.start) - now) : null,
+    gap: first && second ? Math.round((second.value.start - first.value.end) / MINUTE) : null,
+  };
+}
+
+/**
+ * The next two islands in words. With `titled` false no title is said, for a widget whose rows may be hidden while Mini is
+ * locked or shared: then the words name no event and only the rows carry titles.
+ */
+export function islandsWords(a: IslandsAhead<{ value: { title: string } }>, titled: boolean): { now: string; gap: string | null } {
+  const [first, second] = a.islands;
+  if (!first || a.untilFirst === null) return { now: "No islands left today. The rest of the river is yours.", gap: null };
+  const t1 = first.value.title;
+  const now = a.inFirst
+    ? titled ? `In ${t1} for ${durationWords(a.untilFirst)} more` : `In an island for ${durationWords(a.untilFirst)} more`
+    : titled ? `${durationWords(a.untilFirst)} free before ${t1}` : `${durationWords(a.untilFirst)} free before the next island`;
+  if (!second || a.gap === null) return { now, gap: titled ? `Nothing after ${t1} today` : "Nothing after it today" };
+  const t2 = second.value.title;
+  const gap = a.gap > 0
+    ? titled ? `${durationWords(a.gap)} free between ${t1} and ${t2}` : `${durationWords(a.gap)} free between them`
+    : a.gap === 0
+      ? titled ? `${t2} starts right after ${t1}` : "Back to back"
+      : titled ? `${t1} and ${t2} overlap for ${durationWords(-a.gap)}` : `They overlap for ${durationWords(-a.gap)}`;
+  return { now, gap };
 }

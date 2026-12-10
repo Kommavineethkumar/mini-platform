@@ -5,6 +5,7 @@
 //   collab/v1/t/<scope key>/schedule/e/<id>   a team's read cache; the scope key says which workspace or project
 // Each entry is `{value, seq, by, at}` or a tombstone. The worker never talks to the team's server.
 import { KIND_ICON, KIND_LABEL, addDays, eventProblem, expandEvents, startOfDay, statusOf, upNext, type ScheduleEvent, type Stored } from "./model";
+import { islandsWords, nextIslands } from "./river";
 
 export const APP_ID = "dev.mini.schedule";
 /** Entries read per room: more than this and the rest are not looked at, so one refresh stays cheap. */
@@ -103,5 +104,29 @@ export function nextWidget(events: Stored[], now = Date.now()): ScheduleWidget {
     })),
     footer: { text: "Open Schedule", open },
     glance: glanceOf(next[0]!.value, now),
+  };
+}
+
+/**
+ * The River's compact form as the widget, while Schedule's River lab is on: the next two islands of today (events that are
+ * not check-ins), and the water before and between them in words. The words name no event, so they can show when Mini is
+ * locked or shared; the rows carry the titles and are marked private like those of "Up next".
+ */
+export function islandsWidget(events: Stored[], now = Date.now()): ScheduleWidget {
+  const today = startOfDay(now);
+  const ahead = nextIslands(expandEvents(events, { start: today, end: addDays(today, 1) }), now);
+  const words = islandsWords(ahead, false);
+  const title = "Next two islands";
+  const open = { app: APP_ID, view: "main" };
+  if (!ahead.islands.length) return { kind: "empty", title, updatedAt: now, empty: { text: words.now }, glance: glanceOf(undefined, now) };
+  return {
+    kind: "timeline", title, updatedAt: now,
+    items: ahead.islands.map((o, i) => ({
+      id: o.id, title: o.value.title,
+      subtitle: i === 0 ? words.now : words.gap ?? "",
+      time: o.value.start, icon: KIND_ICON[o.value.kind], private: o.private, open,
+    })),
+    footer: { text: ahead.islands.length === 1 ? words.gap ?? "Open Schedule" : "Open Schedule", open },
+    glance: glanceOf(ahead.islands[0]!.value, now),
   };
 }

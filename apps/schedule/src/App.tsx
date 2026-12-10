@@ -20,7 +20,7 @@ import {
   DEFAULT_SHOWN, OVERLAY_APP, OVERLAY_ICON, OVERLAY_LABEL, OVERLAY_SOURCES, SHOWN_KEY, gatherOverlays, installedApps, overlaysOnDay, parseShown,
   type Gathered, type OverlayClient, type OverlayItem, type Shown,
 } from "./overlays";
-import { nowOnDay, planTarget, riverLab, riverTasks, taskBlock, type Reach, type RiverTask } from "./river";
+import { LAYOUT_KEY, nowOnDay, parseLayout, planTarget, riverLab, riverTasks, taskBlock, type Reach, type RiverLayout, type RiverTask } from "./river";
 
 type Room = CollabRoom<ScheduleEvent, never>;
 type View = "week" | "day" | "agenda" | "river";
@@ -134,6 +134,8 @@ export function App() {
   const [river, setRiver] = useState(() => { try { return riverLab(mini.settings); } catch { return false; /* not hosted yet */ } });
   const riverRef = useRef(river);
   riverRef.current = river;
+  // Which way the river runs, remembered on this device (a narrow pane always runs down, whatever is chosen).
+  const [riverLayout, setRiverLayout] = useState<RiverLayout>("vertical");
   const [planned, renderPlanned] = useState<Planned | null>(null);
   const latestPlan = useRef<Planned | null>(null);
   const setPlanned = (next: Planned | null) => { latestPlan.current = next; renderPlanned(next); };
@@ -219,6 +221,18 @@ export function App() {
     return () => { alive = false; };
   }, []);
 
+  useEffect(() => {
+    let alive = true;
+    mini.cap<{ value?: unknown }>("storage.kv", "get", { key: LAYOUT_KEY })
+      .then((r) => { if (alive) setRiverLayout(parseLayout(r?.value)); })
+      .catch(() => { /* nothing remembered, or no storage: the river runs down */ });
+    return () => { alive = false; };
+  }, []);
+  const chooseRiverLayout = (l: RiverLayout) => {
+    setRiverLayout(l);
+    mini.cap("storage.kv", "set", { key: LAYOUT_KEY, value: l }).catch(() => { /* kept for this session only */ });
+  };
+
   // Ask the apps that are shown, each on its own: one that is missing or fails is "unavailable" and nothing else changes.
   // Paused while hidden; toggling chips off filters locally without refetching other apps.
   useEffect(() => {
@@ -284,6 +298,11 @@ export function App() {
   const overlays = useMemo<OverlayItem[]>(
     () => (gathered?.items ?? []).filter((i) => shownSources[i.source] && (!q || i.title.toLowerCase().includes(q))),
     [gathered, shownSources, q],
+  );
+  const todayStart = startOfDay(now);
+  const todayOccurrences = useMemo(
+    () => (view === "river" ? expandEvents(stored, { start: todayStart, end: addDays(todayStart, 1) }) : []),
+    [view, stored, todayStart],
   );
   const next = useMemo(() => upNext(expandEvents(stored, { start: now, end: addDays(startOfDay(now), NEXT_DAYS) }), now, 3), [stored, now]);
   const tasks = useMemo<RiverTask[]>(
@@ -573,6 +592,9 @@ export function App() {
         <River
           day={riverDay}
           entries={occurrences}
+          today={todayOccurrences}
+          layout={riverLayout}
+          onLayout={chooseRiverLayout}
           tasks={tasks}
           tasksNote={tasksNote}
           now={now}

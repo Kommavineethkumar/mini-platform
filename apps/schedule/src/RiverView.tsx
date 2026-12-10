@@ -1,19 +1,40 @@
-// The day as a river (Labs, Schedule's `labsRiver`): one day as a vertical river. Events are stones, free time is open
-// water labelled in plain words, overlaps narrow the river and say so, and "now" drifts down it. A Team board task can be
-// dragged into open water, or picked and placed with "Plan here" from the keyboard, to plan it as an Only me block.
-// The river never moves, resizes or deletes an event: a stone opens the same dialog as everywhere else in Schedule.
+// The day as a river (Labs, Schedule's `labsRiver`): one day as a river that runs down the pane, or left to right when the
+// person chooses (remembered on this device; a narrow pane always runs down). Events are stones, check-ins (Schedule's
+// shortest events) are buoys floating on the water, free time is open water labelled in plain words, overlaps narrow the
+// river and say so, and "now" drifts along it. A Team board task can be dragged into open water, or picked and placed with
+// "Plan here" from the keyboard, to plan it as an Only me block. In a narrow pane the next two islands and the water between
+// them come first, with the whole day a press away.
+// The river never moves, resizes or deletes an event: a stone or a buoy opens the same dialog as everywhere else in Schedule.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Button, Icon } from "@mini/kit";
+import { Button, Icon, Segmented } from "@mini/kit";
 import { KIND_ICON, KIND_LABEL, atMinute, clock, dayFromKey, layoutDay, rangeLabel, startOfDay, statusOf, type Occurrence } from "./model";
 import {
-  aheadOf, freeLabel, narrowLabel, nowOnDay, planSpan, plannedFor, reachesOf, riverWindow, stonesOf,
-  type Reach, type RiverTask, type Stretch,
+  NARROW_PX, aheadOf, buoyLabel, buoysOf, freeLabel, isBuoy, islandsWords, layoutFor, narrowLabel, nextIslands, nowOnDay, planSpan, plannedFor,
+  reachesOf, riverWindow, stonesOf,
+  type Reach, type RiverLayout, type RiverTask, type Stretch,
 } from "./river";
 
-/** Pixels per minute: an hour is 72px, so a quarter-hour block still has room for a line of text. */
+/** Pixels per minute down the pane: an hour is 72px, so a quarter-hour block still has room for a line of text. */
 export const RIVER_PX = 1.2;
-/** Below this height a pool's words do not fit; they stay in its name and in the list beside the river. */
+/** Pixels per minute across: an hour is 120px, so a stone's title has room on a line of its own. */
+export const RIVER_PX_ACROSS = 2;
+/** Below this height (or, across, this width) a pool's words do not fit; they stay in its name and in the list beside the river. */
 const LABEL_PX = 20;
+const LABEL_PX_ACROSS = 96;
+
+const DIRECTIONS: { value: RiverLayout; label: string }[] = [{ value: "vertical", label: "Down" }, { value: "horizontal", label: "Across" }];
+
+/** The width of the frame the app is drawn in, followed as it changes (a pane that is dragged narrower, a window resized). */
+function useFrameWidth(): number {
+  const read = () => (typeof window === "undefined" ? 1024 : window.innerWidth);
+  const [width, setWidth] = useState(read);
+  useEffect(() => {
+    const on = () => setWidth(read());
+    window.addEventListener("resize", on);
+    return () => window.removeEventListener("resize", on);
+  }, []);
+  return width;
+}
 
 export interface PlannedNote { title: string; when: string }
 
@@ -22,6 +43,11 @@ export interface RiverProps {
   day: number;
   /** The occurrences that fall on the day. */
   entries: Occurrence[];
+  /** The occurrences of today, for the next two islands (which are always about now, whatever day the river shows). */
+  today?: Occurrence[];
+  /** Which way the person chose for the river to run; a narrow pane runs down whatever the choice. */
+  layout?: RiverLayout;
+  onLayout?: (l: RiverLayout) => void;
   tasks: RiverTask[];
   /** Why there are no tasks to offer, in words; null when the list is simply what it is. */
   tasksNote: string | null;
@@ -41,7 +67,6 @@ export interface RiverProps {
   onDismissPlanned: () => void;
 }
 
-const y = (minute: number, win: Reach) => (minute - win.from) * RIVER_PX;
 const dueFmt = new Intl.DateTimeFormat(undefined, { weekday: "short", month: "short", day: "numeric" });
 
 function dueWords(t: RiverTask): string {
@@ -51,20 +76,36 @@ function dueWords(t: RiverTask): string {
   return t.when === "overdue" ? `Overdue since ${said}` : `Due ${said}`;
 }
 
-export function River({ day, entries, tasks, tasksNote, now, hour12, cannotPlan, onlyMe, planned, onOpen, onOpenTask, onPlan, undoPending, onUndo, onDismissPlanned }: RiverProps) {
+export function River({ day, entries, today, layout = "vertical", onLayout, tasks, tasksNote, now, hour12, cannotPlan, onlyMe, planned, onOpen, onOpenTask, onPlan, undoPending, onUndo, onDismissPlanned }: RiverProps) {
   const scroller = useRef<HTMLDivElement>(null);
   const [picked, setPicked] = useState<string | null>(null);
   const [dragging, setDragging] = useState<string | null>(null);
   const [over, setOver] = useState<number | null>(null);
+  const [wholeDay, setWholeDay] = useState(false);
+  const width = useFrameWidth();
+  const narrow = width <= NARROW_PX;
+  const across = layoutFor(layout, width) === "horizontal";
+  const px = across ? RIVER_PX_ACROSS : RIVER_PX;
   const nowMinute = nowOnDay(day, now);
   const isToday = day === startOfDay(now);
 
-  const stones = useMemo(() => stonesOf(entries, day), [entries, day]);
-  const win = useMemo(() => riverWindow(stones, nowMinute), [stones, nowMinute]);
+  // Check-ins are buoys: they float on the water, so they neither break open water nor narrow the river.
+  const islands = useMemo(() => entries.filter((o) => !isBuoy(o.value)), [entries]);
+  const buoys = useMemo(() => buoysOf(entries, day), [entries, day]);
+  const byId = useMemo(() => new Map(entries.map((o) => [o.id, o])), [entries]);
+  const stones = useMemo(() => stonesOf(islands, day), [islands, day]);
+  const win = useMemo(() => riverWindow([...stones, ...buoys.map((b) => ({ from: b.at, to: b.at + b.minutes }))], nowMinute), [stones, buoys, nowMinute]);
   const { open, narrows } = useMemo(() => reachesOf(stones, win), [stones, win]);
   // Lanes side by side where events overlap, as in the day view; the occurrence rides along to be opened.
-  const blocks = useMemo(() => layoutDay(entries.map((o) => ({ id: o.id, value: { start: o.value.start, end: o.value.end, occ: o } })), day, 15), [entries, day]);
-  const height = (win.to - win.from) * RIVER_PX;
+  const blocks = useMemo(() => layoutDay(islands.map((o) => ({ id: o.id, value: { start: o.value.start, end: o.value.end, occ: o } })), day, 15), [islands, day]);
+  const y = (minute: number) => (minute - win.from) * px;
+  /** Where a reach sits along the river: top and height down the pane, left and width across it. */
+  const along = (from: number, to: number, min = 0) => {
+    const at = `${y(from)}px`, size = `${Math.max(min, (to - from) * px)}px`;
+    return across ? { left: at, width: size } : { top: at, height: size };
+  };
+  const point = (minute: number) => (across ? { left: `${y(minute)}px` } : { top: `${y(minute)}px` });
+  const height = (win.to - win.from) * px;
   const hours = useMemo(() => {
     const out: number[] = [];
     for (let m = win.from; m <= win.to; m += 60) out.push(m);
@@ -81,9 +122,10 @@ export function River({ day, entries, tasks, tasksNote, now, hour12, cannotPlan,
   useLayoutEffect(() => {
     const el = scroller.current;
     if (!el) return;
-    el.scrollTop = isToday && nowMinute !== null ? Math.max(0, y(nowMinute, win) - 60 * RIVER_PX) : 0;
-    // Only when the day changes: following now every 30 seconds would pull the river out from under the person.
-  }, [day]);
+    const to = isToday && nowMinute !== null ? Math.max(0, y(nowMinute) - 60 * px) : 0;
+    if (across) { el.scrollLeft = to; el.scrollTop = 0; } else { el.scrollTop = to; el.scrollLeft = 0; }
+    // Only when the day or the direction changes: following now every 30 seconds would pull the river out from under the person.
+  }, [day, across, narrow && !wholeDay]);
 
   const plan = (task: RiverTask, s: Stretch, minute: number) => {
     if (!canPlan) return;
@@ -101,143 +143,198 @@ export function River({ day, entries, tasks, tasksNote, now, hour12, cannotPlan,
     const task = tasks.find((t) => t.id === id);
     if (!task) return;
     const box = (e.currentTarget as HTMLElement).getBoundingClientRect();
-    plan(task, s, s.from + Math.max(0, e.clientY - box.top) / RIVER_PX);
+    plan(task, s, s.from + Math.max(0, across ? e.clientX - box.left : e.clientY - box.top) / px);
   };
 
+  // In a narrow pane the next two islands come first; the whole river (and planning) is a press away.
+  const compact = narrow && !wholeDay;
+
   return (
-    <section class="river-view" aria-label="The day as a river">
-      <aside class="river-side">
-        <h2>Tasks to plan</h2>
-        <p class="river-hint">
-          {canPlan
-            ? `Drag a task into open water, or pick it and choose Plan here. It becomes ${onlyMe ? "an Only me block" : "a block on this schedule, which stays"} on this device; nobody is invited or told.`
-            : cannotPlan}
-        </p>
-        {tasks.length === 0
-          ? <p class="river-empty">{tasksNote ?? "No Team board tasks are due this week."}</p>
-          : (
-            <ul class="river-tasks">
-              {tasks.map((t) => {
-                const done = plannedFor(t, entries);
+    <section class={`river-view${across ? " across" : ""}${narrow ? " narrow" : ""}${compact ? " compact" : ""}`} aria-label="The day as a river">
+      {narrow && (
+        <div class="river-compact">
+          <NextIslands today={today ?? (isToday ? entries : [])} now={now} hour12={hour12} onOpen={onOpen} />
+          <Button size="sm" kind="ghost" aria-expanded={wholeDay} onClick={() => setWholeDay(!wholeDay)}>
+            {wholeDay ? "Show only the next two islands" : "Show the whole day"}
+          </Button>
+        </div>
+      )}
+
+      {!compact && (
+        <aside class="river-side">
+          {onLayout && !narrow && (
+            <div class="river-direction">
+              <span class="lbl" aria-hidden="true">River runs</span>
+              <Segmented label="Which way the river runs" items={DIRECTIONS} value={layout} onChange={onLayout} />
+            </div>
+          )}
+          <h2>Tasks to plan</h2>
+          <p class="river-hint">
+            {canPlan
+              ? `Drag a task into open water, or pick it and choose Plan here. It becomes ${onlyMe ? "an Only me block" : "a block on this schedule, which stays"} on this device; nobody is invited or told.`
+              : cannotPlan}
+          </p>
+          {tasks.length === 0
+            ? <p class="river-empty">{tasksNote ?? "No Team board tasks are due this week."}</p>
+            : (
+              <ul class="river-tasks">
+                {tasks.map((t) => {
+                  const done = plannedFor(t, entries);
+                  return (
+                    <li key={t.id} class={`river-task ${t.when}`}>
+                      <button
+                        type="button"
+                        class="river-task-pick"
+                        draggable={canPlan}
+                        aria-pressed={picked === t.id}
+                        disabled={!canPlan}
+                        onClick={() => setPicked(picked === t.id ? null : t.id)}
+                        onDragStart={(e) => { setDragging(t.id); setPicked(null); e.dataTransfer?.setData("text/plain", t.id); if (e.dataTransfer) e.dataTransfer.effectAllowed = "copy"; }}
+                        onDragEnd={() => { setDragging(null); setOver(null); }}
+                      >
+                        <Icon name="kanban" size={12} />
+                        <span class="t">{t.title}</span>
+                        <span class="river-due">{done ? `Planned ${rangeLabel(done.value.start, done.value.end, hour12)}` : dueWords(t)}</span>
+                      </button>
+                      <button type="button" class="river-task-open" title="Open in Team board" aria-label={`Open ${t.title} in Team board`} onClick={() => onOpenTask(t)}>
+                        <Icon name="popout" size={12} />
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          <h2>Free {isToday ? "today" : "this day"}</h2>
+          {ahead.length === 0
+            ? <p class="river-empty">{nowMinute === 1440 ? "This day has passed." : "No open water is left on this day."}</p>
+            : (
+              <ul class="river-free">
+                {ahead.map((s) => {
+                  const a = aheadOf(s, nowMinute)!;
+                  return <li key={s.from}><span class="river-free-say">{freeLabel(s, nowMinute)}</span><span class="river-free-when">{rangeLabel(atMinute(day, a.from), atMinute(day, a.to), hour12)}</span></li>;
+                })}
+              </ul>
+            )}
+          {buoys.length > 0 && (
+            <>
+              <h2>Check-ins</h2>
+              <ul class="river-free river-checkins">
+                {buoys.map((b) => {
+                  const o = byId.get(b.id);
+                  return <li key={b.id}><span class="river-free-say">{b.title}</span><span class="river-free-when">{o ? rangeLabel(o.value.start, o.value.end, hour12) : clock(atMinute(day, b.at), hour12)}</span></li>;
+                })}
+              </ul>
+            </>
+          )}
+          {narrows.length > 0 && (
+            <>
+              <h2>Overlaps</h2>
+              <ul class="river-free river-overlaps">
+                {narrows.map((n) => <li key={n.from}><span class="river-free-say">{narrowLabel(n)}</span><span class="river-free-when">{rangeLabel(atMinute(day, n.from), atMinute(day, n.to), hour12)}</span></li>)}
+              </ul>
+            </>
+          )}
+        </aside>
+      )}
+
+      {!compact && (
+        <div class="river-scroll" ref={scroller}>
+          <div class="river-body" style={across ? { width: `${height}px` } : { height: `${height}px` }}>
+            <div class="river-gutter" aria-hidden="true">
+              {hours.map((m) => <span key={m} class="hour" style={point(m)}>{clock(atMinute(day, m), hour12)}</span>)}
+            </div>
+            <div class={`river-channel${dragging ? " dragging" : ""}`}>
+              <div class="river-water" aria-hidden="true" />
+              {open.map((s) => {
+                const label = freeLabel(s, nowMinute);
+                const a = aheadOf(s, nowMinute);
+                const size = (s.to - s.from) * px;
+                const can = canPlan && a !== null && planSpan(s, s.from, nowMinute) !== null;
+                const when = a ? rangeLabel(atMinute(day, a.from), atMinute(day, a.to), hour12) : "";
                 return (
-                  <li key={t.id} class={`river-task ${t.when}`}>
-                    <button
-                      type="button"
-                      class="river-task-pick"
-                      draggable={canPlan}
-                      aria-pressed={picked === t.id}
-                      disabled={!canPlan}
-                      onClick={() => setPicked(picked === t.id ? null : t.id)}
-                      onDragStart={(e) => { setDragging(t.id); setPicked(null); e.dataTransfer?.setData("text/plain", t.id); if (e.dataTransfer) e.dataTransfer.effectAllowed = "copy"; }}
-                      onDragEnd={() => { setDragging(null); setOver(null); }}
-                    >
-                      <Icon name="kanban" size={12} />
-                      <span class="t">{t.title}</span>
-                      <span class="river-due">{done ? `Planned ${rangeLabel(done.value.start, done.value.end, hour12)}` : dueWords(t)}</span>
-                    </button>
-                    <button type="button" class="river-task-open" title="Open in Team board" aria-label={`Open ${t.title} in Team board`} onClick={() => onOpenTask(t)}>
-                      <Icon name="popout" size={12} />
-                    </button>
-                  </li>
+                  <div
+                    key={s.from}
+                    class={`river-pool${label ? "" : " past"}${over === s.from ? " over" : ""}`}
+                    style={along(s.from, s.to)}
+                    role="group"
+                    aria-label={label ? `${label}, ${when}` : "Open water that has passed"}
+                    onDragOver={can ? (e) => { e.preventDefault(); if (e.dataTransfer) e.dataTransfer.dropEffect = "copy"; setOver(s.from); } : undefined}
+                    onDragLeave={can ? () => setOver((o) => (o === s.from ? null : o)) : undefined}
+                    onDrop={can ? (e) => dropOn(e, s) : undefined}
+                  >
+                    {label && size >= (across ? LABEL_PX_ACROSS : LABEL_PX) && <span class="river-pool-say" aria-hidden="true">{label}</span>}
+                    {pickedTask && can && (
+                      <button type="button" class="river-plan-here" onClick={() => plan(pickedTask, s, s.from)}>
+                        Plan here
+                        <span class="sr-only"> : {pickedTask.title}, {when}</span>
+                      </button>
+                    )}
+                  </div>
                 );
               })}
-            </ul>
-          )}
-        <h2>Free {isToday ? "today" : "this day"}</h2>
-        {ahead.length === 0
-          ? <p class="river-empty">{nowMinute === 1440 ? "This day has passed." : "No open water is left on this day."}</p>
-          : (
-            <ul class="river-free">
-              {ahead.map((s) => {
-                const a = aheadOf(s, nowMinute)!;
-                return <li key={s.from}><span class="river-free-say">{freeLabel(s, nowMinute)}</span><span class="river-free-when">{rangeLabel(atMinute(day, a.from), atMinute(day, a.to), hour12)}</span></li>;
-              })}
-            </ul>
-          )}
-        {narrows.length > 0 && (
-          <>
-            <h2>Overlaps</h2>
-            <ul class="river-free river-overlaps">
-              {narrows.map((n) => <li key={n.from}><span class="river-free-say">{narrowLabel(n)}</span><span class="river-free-when">{rangeLabel(atMinute(day, n.from), atMinute(day, n.to), hour12)}</span></li>)}
-            </ul>
-          </>
-        )}
-      </aside>
-
-      <div class="river-scroll" ref={scroller}>
-        <div class="river-body" style={{ height: `${height}px` }}>
-          <div class="river-gutter" aria-hidden="true">
-            {hours.map((m) => <span key={m} class="hour" style={{ top: `${y(m, win)}px` }}>{clock(atMinute(day, m), hour12)}</span>)}
-          </div>
-          <div class={`river-channel${dragging ? " dragging" : ""}`}>
-            <div class="river-water" aria-hidden="true" />
-            {open.map((s) => {
-              const label = freeLabel(s, nowMinute);
-              const a = aheadOf(s, nowMinute);
-              const top = y(s.from, win), h = (s.to - s.from) * RIVER_PX;
-              const can = canPlan && a !== null && planSpan(s, s.from, nowMinute) !== null;
-              const when = a ? rangeLabel(atMinute(day, a.from), atMinute(day, a.to), hour12) : "";
-              return (
-                <div
-                  key={s.from}
-                  class={`river-pool${label ? "" : " past"}${over === s.from ? " over" : ""}`}
-                  style={{ top: `${top}px`, height: `${h}px` }}
-                  role="group"
-                  aria-label={label ? `${label}, ${when}` : "Open water that has passed"}
-                  onDragOver={can ? (e) => { e.preventDefault(); if (e.dataTransfer) e.dataTransfer.dropEffect = "copy"; setOver(s.from); } : undefined}
-                  onDragLeave={can ? () => setOver((o) => (o === s.from ? null : o)) : undefined}
-                  onDrop={can ? (e) => dropOn(e, s) : undefined}
-                >
-                  {label && h >= LABEL_PX && <span class="river-pool-say" aria-hidden="true">{label}</span>}
-                  {pickedTask && can && (
-                    <button type="button" class="river-plan-here" onClick={() => plan(pickedTask, s, s.from)}>
-                      Plan here
-                      <span class="sr-only"> : {pickedTask.title}, {when}</span>
-                    </button>
-                  )}
+              {narrows.map((n) => (
+                <div key={`n${n.from}`} class="river-narrow" style={along(n.from, n.to)} role="note" aria-label={narrowLabel(n)}>
+                  <span class="bank l" aria-hidden="true" />
+                  <span class="bank r" aria-hidden="true" />
                 </div>
-              );
-            })}
-            {narrows.map((n) => (
-              <div key={`n${n.from}`} class="river-narrow" style={{ top: `${y(n.from, win)}px`, height: `${(n.to - n.from) * RIVER_PX}px` }} role="note" aria-label={narrowLabel(n)}>
-                <span class="bank l" aria-hidden="true" />
-                <span class="bank r" aria-hidden="true" />
+              ))}
+              <div class="river-stones">
+                {blocks.map((b) => {
+                  if (b.to <= win.from || b.from >= win.to) return null;
+                  const o = b.value.occ;
+                  const v = o.value;
+                  const status = statusOf(v, now);
+                  const from = Math.max(b.from, win.from), to = Math.min(b.to, win.to);
+                  const others = v.attendees.filter((p) => p.id !== v.host.id).length;
+                  const lane = across
+                    ? { top: `${(b.column / b.columns) * 100}%`, height: `${100 / b.columns}%` }
+                    : { left: `${(b.column / b.columns) * 100}%`, width: `${100 / b.columns}%` };
+                  const small = (to - from) * px < (across ? 72 : 34);
+                  return (
+                    <button
+                      key={b.id}
+                      type="button"
+                      class={`river-stone ${v.kind} ${status}${small ? " xs" : ""}`}
+                      style={{ ...along(from, to, 14), ...lane }}
+                      title={`${v.title}, ${rangeLabel(v.start, v.end, hour12)}`}
+                      onClick={() => onOpen(o)}
+                    >
+                      <span class="river-stone-title"><Icon name={o.private ? "lock" : KIND_ICON[v.kind]} size={11} /><span class="t">{v.title}</span></span>
+                      <span class="river-stone-when">{rangeLabel(v.start, v.end, hour12)} · {o.private ? "Only me" : KIND_LABEL[v.kind]}{others ? ` · ${others + 1} people` : ""}</span>
+                    </button>
+                  );
+                })}
               </div>
-            ))}
-            <div class="river-stones">
-              {blocks.map((b) => {
-                if (b.to <= win.from || b.from >= win.to) return null;
-                const o = b.value.occ;
-                const v = o.value;
-                const status = statusOf(v, now);
-                const from = Math.max(b.from, win.from), to = Math.min(b.to, win.to);
-                const others = v.attendees.filter((p) => p.id !== v.host.id).length;
+              {narrows.map((n) => (
+                <span key={`l${n.from}`} class="river-narrow-say" style={point(n.from)} aria-hidden="true">{narrowLabel(n)}</span>
+              ))}
+              {buoys.map((b) => {
+                const o = byId.get(b.id);
+                const at = o ? clock(o.value.start, hour12) : clock(atMinute(day, b.at), hour12);
                 return (
                   <button
-                    key={b.id}
+                    key={`b${b.id}`}
                     type="button"
-                    class={`river-stone ${v.kind} ${status}${(to - from) * RIVER_PX < 34 ? " xs" : ""}`}
-                    style={{ top: `${y(from, win)}px`, height: `${Math.max(14, (to - from) * RIVER_PX)}px`, left: `${(b.column / b.columns) * 100}%`, width: `${100 / b.columns}%` }}
-                    title={`${v.title}, ${rangeLabel(v.start, v.end, hour12)}`}
-                    onClick={() => onOpen(o)}
+                    class={`river-buoy${o ? ` ${statusOf(o.value, now)}` : ""}`}
+                    style={point(b.at)}
+                    aria-label={buoyLabel(b, at)}
+                    title={buoyLabel(b, at)}
+                    onClick={() => { if (o) onOpen(o); }}
                   >
-                    <span class="river-stone-title"><Icon name={o.private ? "lock" : KIND_ICON[v.kind]} size={11} /><span class="t">{v.title}</span></span>
-                    <span class="river-stone-when">{rangeLabel(v.start, v.end, hour12)} · {o.private ? "Only me" : KIND_LABEL[v.kind]}{others ? ` · ${others + 1} people` : ""}</span>
+                    <Icon name={o?.private ? "lock" : "bell"} size={11} />
+                    <span class="t">{b.title}</span>
                   </button>
                 );
               })}
+              {nowMinute !== null && nowMinute < 1440 && (
+                <div class="river-now" style={point(nowMinute)} role="img" aria-label={`Now, ${clock(now, hour12)}`}>
+                  <span>Now · {clock(now, hour12)}</span>
+                </div>
+              )}
             </div>
-            {narrows.map((n) => (
-              <span key={`l${n.from}`} class="river-narrow-say" style={{ top: `${y(n.from, win)}px` }} aria-hidden="true">{narrowLabel(n)}</span>
-            ))}
-            {nowMinute !== null && nowMinute < 1440 && (
-              <div class="river-now" style={{ top: `${y(nowMinute, win)}px` }} role="img" aria-label={`Now, ${clock(now, hour12)}`}>
-                <span>Now · {clock(now, hour12)}</span>
-              </div>
-            )}
           </div>
         </div>
-      </div>
+      )}
 
       {planned && (
         <div class="river-planned" role="status">
@@ -247,6 +344,30 @@ export function River({ day, entries, tasks, tasksNote, now, hour12, cannotPlan,
           <Button size="sm" kind="ghost" onClick={onDismissPlanned}>Done</Button>
         </div>
       )}
+    </section>
+  );
+}
+
+/**
+ * The river's compact form, for a narrow pane: just now, the next two islands of today and the water between them, in words.
+ * Check-ins are not islands. An island opens the usual event dialog.
+ */
+export function NextIslands({ today, now, hour12, onOpen }: { today: Occurrence[]; now: number; hour12: boolean; onOpen: (o: Occurrence) => void }) {
+  const ahead = nextIslands(today, now);
+  const words = islandsWords(ahead, true);
+  const [first, second] = ahead.islands;
+  const isle = (o: Occurrence) => (
+    <button type="button" class={`river-isle ${o.value.kind} ${statusOf(o.value, now)}`} onClick={() => onOpen(o)}>
+      <span class="river-stone-title"><Icon name={o.private ? "lock" : KIND_ICON[o.value.kind]} size={11} /><span class="t">{o.value.title}</span></span>
+      <span class="river-stone-when">{rangeLabel(o.value.start, o.value.end, hour12)}</span>
+    </button>
+  );
+  return (
+    <section class="river-islands" aria-label="Next two islands">
+      <p class="river-islands-say"><span class="river-islands-now">Now · {clock(now, hour12)}</span> {words.now}</p>
+      {first && isle(first)}
+      {first && words.gap && <p class="river-islands-say river-islands-gap">{words.gap}</p>}
+      {second && isle(second)}
     </section>
   );
 }
