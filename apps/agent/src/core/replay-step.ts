@@ -38,8 +38,34 @@ export type StepTakeBackScope = { ok: true; scope: StepTakeBack } | { ok: false;
 const fileKey = (f: FileSnapshot) => `${f.app}\u0000${f.id ?? ""}\u0000${f.path ?? ""}`;
 const ctxOf = (conv: Conversation): RunContext | undefined => (conv.projectId ? { workspace: conv.projectWorkspace, project: conv.projectId } : undefined);
 
-interface Placed { snap: FileSnapshot; turn: number; run: number; step: number; stepId?: string }
-const after = (a: Placed, b: Pick<Placed, "turn" | "run" | "step">) => a.turn > b.turn || (a.turn === b.turn && (a.run > b.run || (a.run === b.run && a.step > b.step)));
+/** A kept snapshot, placed by the step that took it: its turn (1-based), run index in the turn and step index in the run. */
+export interface Placed { snap: FileSnapshot; turn: number; run: number; step: number; stepId?: string }
+/** `a` comes after position `b` in the chat. */
+export const after = (a: Pick<Placed, "turn" | "run" | "step">, b: Pick<Placed, "turn" | "run" | "step">) => a.turn > b.turn || (a.turn === b.turn && (a.run > b.run || (a.run === b.run && a.step > b.step)));
+
+/**
+ * Every kept snapshot of the chat, placed by the step that took it, and where each tool step stands (by
+ * `<runId>:<stepId>`). Pure; reads nothing.
+ */
+export function placeSnapshots(conv: Conversation, runs: Readonly<Record<string, Run | undefined>>, turns: readonly ReplayTurn[]): { placed: Placed[]; where: Map<string, Pick<Placed, "turn" | "run" | "step">> } {
+  const placed: Placed[] = [];
+  const where = new Map<string, Pick<Placed, "turn" | "run" | "step">>();
+  turns.forEach((t, ti) => {
+    t.runIds.forEach((runId, ri) => {
+      const files = findCheckpointForItem(conv, runId)?.files ?? [];
+      const steps = (runs[runId]?.steps ?? []).filter((s) => s.kind !== "model");
+      steps.forEach((s, i) => { where.set(`${runId}:${s.id}`, { turn: ti + 1, run: ri, step: i }); });
+      const at = assignSnapshots(steps, files);
+      files.forEach((snap, j) => {
+        if (!snap.id && !snap.path) return;
+        const i = at[j] ?? -1;
+        const step = i >= 0 ? steps[i] : undefined;
+        placed.push({ snap, turn: ti + 1, run: ri, step: i < 0 ? Number.MAX_SAFE_INTEGER : i, ...(step ? { stepId: `${runId}:${step.id}` } : {}) });
+      });
+    });
+  });
+  return { placed, where };
+}
 
 /**
  * What taking back step `stepId` (`WorldStep.id`, `<runId>:<stepId>`) would cover: the files it changed, from the kept
@@ -52,21 +78,7 @@ export function stepTakeBackScope(conv: Conversation, runs: Readonly<Record<stri
   if (step.simulated) return { ok: false, reason: "It was a dry run and changed nothing." };
   if (!step.files.length) return { ok: false, reason: "It changed no files this chat kept a copy of." };
 
-  // Every kept snapshot of the chat, placed by the step that took it.
-  const placed: Placed[] = [];
-  turns.forEach((t, ti) => {
-    t.runIds.forEach((runId, ri) => {
-      const files = findCheckpointForItem(conv, runId)?.files ?? [];
-      const steps = (runs[runId]?.steps ?? []).filter((s) => s.kind !== "model");
-      const at = assignSnapshots(steps, files);
-      files.forEach((snap, j) => {
-        if (!snap.id && !snap.path) return;
-        const i = at[j] ?? -1;
-        const step = i >= 0 ? steps[i] : undefined;
-        placed.push({ snap, turn: ti + 1, run: ri, step: i < 0 ? Number.MAX_SAFE_INTEGER : i, ...(step ? { stepId: `${runId}:${step.id}` } : {}) });
-      });
-    });
-  });
+  const { placed } = placeSnapshots(conv, runs, turns);
   const mine = placed.filter((p) => p.stepId === stepId).sort((a, b) => a.snap.at - b.snap.at);
   const here = mine[0];
   if (!here) return { ok: false, reason: "It changed no files this chat kept a copy of." };
