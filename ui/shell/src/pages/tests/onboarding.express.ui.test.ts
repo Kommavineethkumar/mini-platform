@@ -75,6 +75,18 @@ describe("Welcome and the opening steps", () => {
     auditAria();
   });
 
+  it("makes Quick start the default: it is the primary action, Enter runs it, and the guided path stays named", async () => {
+    const m = mockHost();
+    await act(() => { render(h(OnboardingPage, { toast: vi.fn(), navigate: vi.fn(), openApp: vi.fn(), params: {} } as never), root); });
+    expect(document.querySelector("[data-onb-primary]")).toBe(button("Quick start"));
+    expect(button(/^Get started/)!.classList.contains("primary")).toBe(false);
+    expect(text()).toContain("pick apps, join your organisation, or set up a team portal");
+    await act(() => { document.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); });
+    await settle(60);
+    expect(m.seed).toHaveBeenCalledWith("local:ws_1");
+    expect(m.install).toHaveBeenCalled();
+  });
+
   it("asks about a team after the name: three choices as a radio group, moved with the arrow keys", async () => {
     mockHost();
     await act(() => { render(h(OnboardingPage, { toast: vi.fn(), navigate: vi.fn(), openApp: vi.fn(), params: {} } as never), root); });

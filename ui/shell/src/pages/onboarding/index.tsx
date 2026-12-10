@@ -299,14 +299,15 @@ function Welcome(c: Ctx & { onQuick: () => Promise<void>; note?: string; catalog
       <h1 class="t-head">Welcome to Mini</h1>
       <p class="muted onb-desc">A calm browser, an agent that asks first, and apps that work together. Setup takes about a minute, and the sidebar fills in as you go.</p>
       <div class="onb-hello-acts">
-        <button type="button" class="btn primary onb-act onb-press" data-onb-primary onClick={c.next} disabled={busy}>Get started<Icon name="right" size={13} /></button>
-        <button type="button" class="btn ghost onb-act onb-press" data-onb-quick onClick={() => void quick()} disabled={busy} aria-describedby="onb-quick-what">
-          {busy ? <><Spinner size={12} />Setting up…</> : "Quick start"}
+        <button type="button" class="btn primary onb-act onb-press" data-onb-primary data-onb-quick onClick={() => void quick()} disabled={busy} aria-describedby="onb-quick-what">
+          {busy ? <><Spinner size={12} />Setting up…</> : <>Quick start<Icon name="right" size={13} /></>}
         </button>
+        <button type="button" class="btn ghost onb-act onb-press" data-onb-guided onClick={c.next} disabled={busy} aria-describedby="onb-guided-what">Get started</button>
       </div>
       {labBackdrop.value && <LookPicker />}
       <div class="muted onb-desc onb-fine" role="status" aria-live="polite">{c.note}</div>
       <div id="onb-quick-what" class="muted onb-desc onb-fine">Quick start skips the questions: every built-in app, a model if Mini finds one on this computer, and your Dashboard.</div>
+      <div id="onb-guided-what" class="muted onb-desc onb-fine">Choose Get started to pick apps, join your organisation, or set up a team portal.</div>
       {labFifteen.value && c.onFifteen && <FifteenSentence entries={c.catalog ?? []} installed={c.installed ?? []} onKeep={c.onFifteen} busy={busy} />}
     </div>
   );
