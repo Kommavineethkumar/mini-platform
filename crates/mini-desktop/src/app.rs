@@ -149,6 +149,19 @@ fn send_failed(native: &Native, from: &str, nonce: &str, reason: &str) {
     native.run_in_shell_of(from, &scripts::runtime_sent_script(&json!({ "nonce": nonce, "accepted": [], "reason": reason })));
 }
 
+/// Show the main window (built hidden), and bring it back in full screen when the last session ended in it: macOS takes
+/// native full screen only from a window that is on screen.
+fn reveal_main(window: &Window, reveal: &crate::window_state::Reveal, since: &dyn Fn(&str)) {
+    window.set_visible(true);
+    since("window shown");
+    #[cfg(target_os = "macos")]
+    if reveal.fullscreen() {
+        crate::macos::enter_full_screen(window);
+    }
+    #[cfg(not(target_os = "macos"))]
+    let _ = reveal;
+}
+
 /// Make the `__MINI_SHELL__.magnet(...)` calls the tracker asked for; each offer carries the peer's title for the banner.
 fn push_magnet(native: &Native, pushes: impl IntoIterator<Item = magnet::Push>) {
     for mut p in pushes {
@@ -688,11 +701,9 @@ fn run_inner(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnce(R
     )
     .context("creating the shell view")?;
     since("shell URL loading");
-    // The window appears with the shell already loading in it (a background launch stays hidden; see below).
-    if let Some(window) = shown {
-        window.set_visible(true);
-        since("window shown");
-    }
+    // The window appears once the page says its first frame is on screen (`firstPaint`), or after a short timeout if it never
+    // does (a background launch stays hidden; see below).
+    let mut reveal = shown.map(|window| (window, crate::window_state::Reveal::new(Instant::now(), &saved)));
     // GTK, the window and the shell view all came up, so this start counts as one that worked. A background launch
     // shows no window but got just as far, and must not count towards the XWayland fall back.
     #[cfg(target_os = "linux")]
@@ -857,6 +868,13 @@ fn run_inner(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnce(R
                         ShellIpc::OverlayRects { seq, region } => native.overlay_region(&win, seq, region),
                         ShellIpc::Viewport { w, h } => native.set_viewport(&win, w, h),
                         ShellIpc::Glass(g) => native.glass(&win, g),
+                        ShellIpc::Window(WindowOp::FirstPaint) => {
+                            if win == crate::registry::MAIN_WINDOW {
+                                if let Some((window, r)) = reveal.take() {
+                                    reveal_main(&window, &r, &since);
+                                }
+                            }
+                        }
                         ShellIpc::Window(WindowOp::Appearance(a)) => native.set_appearance(&win, a),
                         ShellIpc::Window(WindowOp::ForceGlass(on)) => native.set_forced_glass(on),
                         // Only the main window's ground is the next start's first frame.
@@ -1402,6 +1420,12 @@ fn run_inner(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnce(R
             *control_flow = ControlFlow::Exit;
             return;
         }
+        if reveal.as_ref().is_some_and(|(_, r)| r.due(false, Instant::now())) {
+            if let Some((window, r)) = reveal.take() {
+                tracing::debug!("the page never said its first frame was painted; showing the window");
+                reveal_main(&window, &r, &since);
+            }
+        }
         bgrt.sync_dock(&native, target);
         bgrt.sync_shown(&native);
         // Pages that moved under an overlay this pass: one script per shell, not one per move.
@@ -1454,6 +1478,7 @@ fn run_inner(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnce(R
                 magnet_state.waiting_for_release().then(|| now + magnet::POLL),
                 pending_sends.next_deadline(),
                 next_clipboard,
+                reveal.as_ref().map(|(_, r)| r.deadline()),
             ];
             *control_flow = match wakeups.into_iter().flatten().min() {
                 Some(until) => ControlFlow::WaitUntil(until),

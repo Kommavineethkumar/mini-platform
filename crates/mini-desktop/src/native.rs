@@ -908,13 +908,21 @@ const PLATFORM: &str = Os::current().id();
 /// normal geometry (with the maximized flag). The environment is carried over from `last`: geometry never changes it.
 pub fn capture_state(window: &Window, last: WindowState) -> WindowState {
     let maximized = window.is_maximized();
-    if maximized || window.fullscreen().is_some() || window.is_minimized() {
-        return WindowState { maximized, ..last };
+    // In full screen the frame from before it stays, and so does whether that frame was maximized.
+    #[cfg(target_os = "macos")]
+    let full = window.fullscreen().is_some() || crate::macos::is_full_screen(window);
+    #[cfg(not(target_os = "macos"))]
+    let full = window.fullscreen().is_some();
+    if full {
+        return WindowState { fullscreen: true, ..last };
+    }
+    if maximized || window.is_minimized() {
+        return WindowState { maximized, fullscreen: false, ..last };
     }
     let sf = window.scale_factor();
     let size = window.inner_size().to_logical::<f64>(sf);
     let pos = window.outer_position().ok().map(|p| p.to_logical::<f64>(sf));
-    WindowState { width: size.width, height: size.height, x: pos.map(|p| p.x), y: pos.map(|p| p.y), maximized: false, environment: last.environment }
+    WindowState { width: size.width, height: size.height, x: pos.map(|p| p.x), y: pos.map(|p| p.y), maximized: false, fullscreen: false, environment: last.environment }
 }
 
 fn monitor_rects(target: &EventLoopWindowTarget<UserEvent>) -> Vec<MonitorRect> {

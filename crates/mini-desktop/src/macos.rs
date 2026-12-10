@@ -1038,6 +1038,17 @@ pub fn is_full_screen(window: &Window) -> bool {
     ns_window(window).is_some_and(|win| win.styleMask().contains(NSWindowStyleMask::FullScreen))
 }
 
+/// Enter macOS full screen (its own Space), as the View menu's item does, unless `window` is in it already. Call it on
+/// a window that is on screen: a hidden one does not take native full screen well. Does nothing off the main thread.
+pub fn enter_full_screen(window: &Window) {
+    if MainThreadMarker::new().is_none() || is_full_screen(window) {
+        return;
+    }
+    if let Some(win) = ns_window(window) {
+        win.toggleFullScreen(None);
+    }
+}
+
 /// What a double click on a title bar does, per System Settings → Desktop & Dock → "Double-click a window's title
 /// bar to".
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
