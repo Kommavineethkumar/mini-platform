@@ -274,6 +274,10 @@ pub(crate) enum Probe {
     ShellEval(String, String, tokio::sync::oneshot::Sender<String>),
     Frames(tokio::sync::oneshot::Sender<Value>),
     Windows(tokio::sync::oneshot::Sender<Value>),
+    /// `(window id, events, answer)`
+    ShellInput(String, Vec<crate::automation::RawEvent>, tokio::sync::oneshot::Sender<Result<(), String>>),
+    /// `(window id, answer)`
+    ShellCapture(String, tokio::sync::oneshot::Sender<Result<String, String>>),
 }
 
 /// Sends native commands to the event loop and waits for the answer.
@@ -344,6 +348,25 @@ impl Ready {
         let (tx, rx) = tokio::sync::oneshot::channel();
         self.proxy.lock().unwrap_or_else(|e| e.into_inner()).send_event(UserEvent::Probe(Probe::Frames(tx))).ok()?;
         tokio::time::timeout(Duration::from_secs(10), rx).await.ok()?.ok()
+    }
+
+    /// Send native input to the shell view of window `window`, as the automation of a native page does: pointer
+    /// positions are CSS pixels of the window's content, and an event lands in whatever is there, an app's frame
+    /// included. The error says why nothing was sent (tests and tools only; macOS for now).
+    pub async fn shell_input(&self, window: &str, events: Vec<crate::automation::RawEvent>) -> Result<(), String> {
+        let (tx, rx) = tokio::sync::oneshot::channel();
+        self.proxy.lock().unwrap_or_else(|e| e.into_inner()).send_event(UserEvent::Probe(Probe::ShellInput(window.to_string(), events, tx)))
+            .map_err(|_| "The window is closing.".to_string())?;
+        tokio::time::timeout(Duration::from_secs(10), rx).await.map_err(|_| "The window did not answer.".to_string())?.map_err(|_| "The window closed before it answered.".to_string())?
+    }
+
+    /// A picture of the shell view of window `window` as it is drawn, app frames included: base64 in
+    /// [`crate::occlusion::SNAPSHOT_FORMAT`] (tests and tools only).
+    pub async fn shell_capture(&self, window: &str) -> Result<String, String> {
+        let (tx, rx) = tokio::sync::oneshot::channel();
+        self.proxy.lock().unwrap_or_else(|e| e.into_inner()).send_event(UserEvent::Probe(Probe::ShellCapture(window.to_string(), tx)))
+            .map_err(|_| "The window is closing.".to_string())?;
+        tokio::time::timeout(Duration::from_secs(20), rx).await.map_err(|_| "The window did not answer.".to_string())?.map_err(|_| "The window closed before it answered.".to_string())?
     }
 
     /// Ask the app to quit (same as closing the window).
@@ -1194,6 +1217,12 @@ fn run_inner(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnce(R
             Event::UserEvent(UserEvent::Probe(Probe::Frames(tx))) => {
                 let _ = tx.send(native.frames());
             }
+            Event::UserEvent(UserEvent::Probe(Probe::ShellInput(win, events, tx))) => {
+                let _ = tx.send(native.input_shell_in(&win, &events));
+            }
+            Event::UserEvent(UserEvent::Probe(Probe::ShellCapture(win, tx))) => native.capture_shell_in(&win, Box::new(move |r| {
+                let _ = tx.send(r);
+            })),
             Event::UserEvent(UserEvent::Menu(action)) => {
                 let win = native.primary().unwrap_or(MAIN_WINDOW).to_string();
                 match action {

@@ -407,11 +407,39 @@ const LEFT_UP: usize = 2;
 const RIGHT_DOWN: usize = 3;
 const RIGHT_UP: usize = 4;
 const MOUSE_MOVED: usize = 5;
+const LEFT_DRAGGED: usize = 6;
+const RIGHT_DRAGGED: usize = 7;
 const KEY_DOWN: usize = 10;
 const KEY_UP: usize = 11;
 const FLAGS_CHANGED: usize = 12;
 const OTHER_DOWN: usize = 25;
 const OTHER_UP: usize = 26;
+const OTHER_DRAGGED: usize = 27;
+
+thread_local! {
+    /// The button native input is holding down, kept between calls: a drag arrives as a press, moves and a release in separate batches.
+    static HELD: std::cell::Cell<Option<Button>> = const { std::cell::Cell::new(None) };
+}
+
+/// The event AppKit sends for a pointer move: a drag of the held button, or a plain move with none held. WebKit reports a plain
+/// move with no button pressed, so a page that draws or drags on `buttons` would see a press, nothing, and a release.
+fn move_kind(held: Option<Button>) -> usize {
+    match held {
+        None => MOUSE_MOVED,
+        Some(Button::Left) => LEFT_DRAGGED,
+        Some(Button::Right) => RIGHT_DRAGGED,
+        Some(Button::Middle) => OTHER_DRAGGED,
+    }
+}
+
+/// The held button after a press or a release of `button`.
+fn held_after(held: Option<Button>, button: Button, down: bool) -> Option<Button> {
+    match (down, held) {
+        (true, _) => Some(button),
+        (false, Some(h)) if h == button => None,
+        (false, h) => h,
+    }
+}
 
 #[link(name = "CoreGraphics", kind = "framework")]
 extern "C" {
@@ -483,9 +511,17 @@ pub fn send_input(wk: &AnyObject, events: &[RawEvent]) -> MiniResult<()> {
     for e in events {
         match e {
             RawEvent::MouseMove { x, y, mods } => {
-                if let Some(ev) = mouse(MOUSE_MOVED, *x, *y, 0, mackeys::modifier_flags(mods.shift, mods.ctrl, mods.alt, mods.meta)) {
-                    // SAFETY: NSResponder.mouseMoved: takes the event.
-                    unsafe { msg_send![wk, mouseMoved: &*ev] }
+                let kind = move_kind(HELD.get());
+                if let Some(ev) = mouse(kind, *x, *y, 0, mackeys::modifier_flags(mods.shift, mods.ctrl, mods.alt, mods.meta)) {
+                    // SAFETY: the NSResponder move and drag methods take the event.
+                    unsafe {
+                        match kind {
+                            LEFT_DRAGGED => msg_send![wk, mouseDragged: &*ev],
+                            RIGHT_DRAGGED => msg_send![wk, rightMouseDragged: &*ev],
+                            OTHER_DRAGGED => msg_send![wk, otherMouseDragged: &*ev],
+                            _ => msg_send![wk, mouseMoved: &*ev],
+                        }
+                    }
                 } else {
                     return Err(mini_contract::MiniError::internal("Could not create a native mouse event."));
                 }
@@ -501,6 +537,7 @@ pub fn send_input(wk: &AnyObject, events: &[RawEvent]) -> MiniResult<()> {
                     (Button::Middle, false) => OTHER_UP,
                 };
                 if let Some(ev) = mouse(kind, *x, *y, *count as isize, mackeys::modifier_flags(mods.shift, mods.ctrl, mods.alt, mods.meta)) {
+                    HELD.set(held_after(HELD.get(), *button, down));
                     // SAFETY: the NSResponder mouse methods take the event.
                     unsafe {
                         match kind {
@@ -531,7 +568,29 @@ pub fn send_input(wk: &AnyObject, events: &[RawEvent]) -> MiniResult<()> {
                         if key.is_modifier() {
                             let () = msg_send![wk, flagsChanged: &*ev];
                         } else if down {
-                            let () = msg_send![wk, keyDown: &*ev];
+                            // A Command chord from a real keyboard is offered as a key
+                            // equivalent first: to the window's views (the page gets it
+                            // there), then to the menu bar, which is where Edit > Paste
+                            // and the rest live. Only an unclaimed one is a plain key press.
+                            // A window that is not the key window gets no key equivalents
+                            // from the OS either, so there the chord goes to the page as is.
+                            let mut claimed = false;
+                            let key_window: Bool = msg_send![&*window, isKeyWindow];
+                            if mods.meta && key_window.as_bool() {
+                                let by_window: Bool = msg_send![&*window, performKeyEquivalent: &*ev];
+                                claimed = by_window.as_bool();
+                                if !claimed {
+                                    let app: Retained<AnyObject> = msg_send![class!(NSApplication), sharedApplication];
+                                    let menu: Option<Retained<AnyObject>> = msg_send![&*app, mainMenu];
+                                    if let Some(menu) = menu {
+                                        let by_menu: Bool = msg_send![&*menu, performKeyEquivalent: &*ev];
+                                        claimed = by_menu.as_bool();
+                                    }
+                                }
+                            }
+                            if !claimed {
+                                let () = msg_send![wk, keyDown: &*ev];
+                            }
                         } else {
                             let () = msg_send![wk, keyUp: &*ev];
                         }
@@ -573,5 +632,18 @@ mod input_tests {
         assert_eq!(super::wheel_delta(-25.0), Some(25));
         assert_eq!(super::wheel_delta(0.5), None);
         assert_eq!(super::wheel_delta(f64::INFINITY), None);
+    }
+
+    #[test]
+    fn a_move_with_a_button_held_is_a_drag_of_that_button() {
+        use super::{held_after, move_kind, Button, LEFT_DRAGGED, MOUSE_MOVED, OTHER_DRAGGED, RIGHT_DRAGGED};
+        assert_eq!(move_kind(None), MOUSE_MOVED);
+        let held = held_after(None, Button::Left, true);
+        assert_eq!(move_kind(held), LEFT_DRAGGED);
+        assert_eq!(move_kind(held_after(None, Button::Right, true)), RIGHT_DRAGGED);
+        assert_eq!(move_kind(held_after(None, Button::Middle, true)), OTHER_DRAGGED);
+        // Releasing another button leaves the drag going; releasing the held one ends it.
+        assert_eq!(move_kind(held_after(held, Button::Right, false)), LEFT_DRAGGED);
+        assert_eq!(move_kind(held_after(held, Button::Left, false)), MOUSE_MOVED);
     }
 }
