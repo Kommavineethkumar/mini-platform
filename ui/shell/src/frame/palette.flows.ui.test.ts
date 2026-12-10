@@ -360,7 +360,7 @@ describe("SRC-15: pinned commands", () => {
     expect(menuItems().map((b) => b.querySelector(".t")?.textContent)).toEqual(["Pin “Archive old notes” to the top"]);
     expect(menuItems()[0]?.querySelector(".mi-k")?.textContent).toBe(formatShortcut(PIN_KEY));
     expect(document.querySelector('[role="menu"]')?.getAttribute("aria-label")).toBe("Archive old notes options");
-    act(() => { menuItems()[0]!.click(); });
+    act(() => { menuItems()[0]?.click(); });
     await flush();
     expect(menuItems()).toHaveLength(0);
     expect(palettePins.value).toEqual(["action:notes.archive.v1"]);
@@ -370,14 +370,15 @@ describe("SRC-15: pinned commands", () => {
   it("a right click on a pinned row offers Unpin, which takes it out from under Pinned", async () => {
     localStorage.setItem(PINS_KEY, JSON.stringify(["action:notes.archive.v1"]));
     await mount();
-    const row = [...root.querySelectorAll<HTMLElement>('[role="option"]')].find((r) => r.querySelector(".tl .a")?.textContent === "Archive old notes")!;
+    const row = [...root.querySelectorAll<HTMLElement>('[role="option"]')].find((r) => r.querySelector(".tl .a")?.textContent === "Archive old notes");
+    expect(row).toBeTruthy();
     const ev = new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 200, clientY: 150 });
-    act(() => { row.dispatchEvent(ev); });
+    act(() => { row?.dispatchEvent(ev); });
     await flush();
     expect(ev.defaultPrevented).toBe(true);
     expect(menuItems()[0]?.querySelector(".t")?.textContent).toBe("Unpin “Archive old notes”");
     expect(document.activeElement === field() || document.querySelector('[role="menu"]')?.contains(document.activeElement)).toBe(true);
-    act(() => { menuItems()[0]!.click(); });
+    act(() => { menuItems()[0]?.click(); });
     await flush();
     expect(palettePins.value).toEqual([]);
     expect(sections()).not.toContain("Pinned");
@@ -386,9 +387,10 @@ describe("SRC-15: pinned commands", () => {
   it("rows that cannot be pinned keep the ordinary right click, and typing puts an open menu away", async () => {
     await mount();
     await type("2+3");
-    const calc = root.querySelector<HTMLElement>('[role="option"]')!;
+    const calc = root.querySelector<HTMLElement>('[role="option"]');
+    expect(calc).toBeTruthy();
     const ev = new MouseEvent("contextmenu", { bubbles: true, cancelable: true });
-    act(() => { calc.dispatchEvent(ev); });
+    act(() => { calc?.dispatchEvent(ev); });
     expect(ev.defaultPrevented).toBe(false);
     expect(menuItems()).toHaveLength(0);
     await type("archive");

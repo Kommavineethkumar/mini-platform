@@ -49,22 +49,21 @@ describe("Settings › Pinned in the command bar", () => {
     act(() => render(h(PalettePins, {}), root));
     await titlesIn("Notes");
     expect(names()).toEqual(["Archive old notes", "Notes", "dev.mini.gone"]);
-    const gone = root.querySelector('[data-pin="app:dev.mini.gone"]')!;
-    expect(gone.textContent).toContain("Not in the bar right now");
-    expect(root.querySelector('[data-pin="app:dev.mini.notes"]')!.textContent).not.toContain("Not in the bar");
+    expect(root.querySelector('[data-pin="app:dev.mini.gone"]')?.textContent).toContain("Not in the bar right now");
+    expect(root.querySelector('[data-pin="app:dev.mini.notes"]')?.textContent).not.toContain("Not in the bar");
   });
 
   it("Unpin takes one off and keeps the rest in order; Unpin all takes every one off", async () => {
     localStorage.setItem(PINS_KEY, JSON.stringify(["action:notes.archive.v1", "app:dev.mini.notes", "app:dev.mini.gone"]));
     act(() => render(h(PalettePins, {}), root));
     await titlesIn("Notes");
-    act(() => { button("Unpin Notes")!.click(); });
-    expect(JSON.parse(localStorage.getItem(PINS_KEY)!)).toEqual(["action:notes.archive.v1", "app:dev.mini.gone"]);
+    act(() => { button("Unpin Notes")?.click(); });
+    expect(JSON.parse(localStorage.getItem(PINS_KEY) ?? "null")).toEqual(["action:notes.archive.v1", "app:dev.mini.gone"]);
     expect(names()).toEqual(["Archive old notes", "dev.mini.gone"]);
     expect(root.querySelector('[role="status"]')?.textContent).toBe("Unpinned Notes.");
-    act(() => { button("Unpin all")!.click(); });
+    act(() => { button("Unpin all")?.click(); });
     expect(palettePins.value).toEqual([]);
-    expect(JSON.parse(localStorage.getItem(PINS_KEY)!)).toEqual([]);
+    expect(JSON.parse(localStorage.getItem(PINS_KEY) ?? "null")).toEqual([]);
     expect(root.textContent).toContain("Nothing is pinned.");
     expect(button("Unpin all")).toBeUndefined();
   });

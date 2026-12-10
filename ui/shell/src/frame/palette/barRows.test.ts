@@ -97,10 +97,10 @@ describe("pins", () => {
     unpinPalette("action:b");
     unpinPalette("action:gone");
     expect(palettePins.value).toEqual(["app:a", "command:c"]);
-    expect(JSON.parse(localStorage.getItem(PINS_KEY)!)).toEqual(["app:a", "command:c"]);
+    expect(JSON.parse(localStorage.getItem(PINS_KEY) ?? "null")).toEqual(["app:a", "command:c"]);
     clearPalettePins();
     expect(palettePins.value).toEqual([]);
-    expect(JSON.parse(localStorage.getItem(PINS_KEY)!)).toEqual([]);
+    expect(JSON.parse(localStorage.getItem(PINS_KEY) ?? "null")).toEqual([]);
   });
   it("reads the pin key from the physical key, with Shift and the command key only", () => {
     const k = (o: Partial<KeyboardEvent>) => ({ key: "P", code: "KeyP", shiftKey: true, altKey: false, ...o }) as KeyboardEvent;
