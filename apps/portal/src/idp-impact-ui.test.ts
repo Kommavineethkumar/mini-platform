@@ -453,3 +453,31 @@ it.skipIf(!process.env.MINI_P47_HOST)("applies only the explicit review through 
     }
   }
 }, 20000);
+
+it("removes only the chosen group mapping even if its button is clicked again after rendering", async () => {
+  const original = [
+    { group: "eng", workspaceId: "w", role: "member" },
+    { group: "design", workspaceId: "w", role: "viewer" },
+    { group: "support", workspaceId: "w", role: "member" },
+  ];
+  let mappings = original;
+  fx.request.mockImplementation(async (_account, method, route: string, body?: { mappings: typeof original }) => {
+    if (method === "PUT" && route.endsWith("/idp/mappings")) {
+      mappings = need(body, "saved mappings body").mappings;
+      return { mappings };
+    }
+    expect(method).toBe("GET");
+    return route.endsWith("/idp/mappings") ? { mappings } : fixtureRead(route);
+  });
+  await mount();
+  const fields = () => [...root.querySelectorAll<HTMLInputElement>('input[aria-label="Provider group"]')];
+  await vi.waitFor(() => expect(fields()).toHaveLength(3));
+  const design = need(fields()[1], "Design group");
+  const remove = need(design.parentElement?.querySelector("button"), "Remove Design");
+  await act(async () => remove.click());
+  await act(async () => remove.click());
+  expect(fields().map(field => field.value)).toEqual(["eng", "support"]);
+  await act(async () => need(button("Save mappings"), "Save mappings").click());
+  await vi.waitFor(() => expect(mappings).toEqual([original[0], original[2]]));
+  expect(fx.request.mock.calls.filter(([, method]) => method === "PUT")).toHaveLength(1);
+});

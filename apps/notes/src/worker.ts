@@ -2,7 +2,7 @@
 // external agents and this app's own UI all go through the same code. Storage is `storage.kv`, one key per note.
 import { defineWorker, indexedDocumentList, indexedSearchKeys } from "@mini/sdk/worker";
 import type { DocumentOrder, WorkerCtx } from "@mini/sdk/worker";
-import { APP_ID, KEY_PREFIX, byAgent, stampWriter, type NoteSource, type NotesActions, type Note, REV_PREFIX, type Revision, type SearchHit, captureText, clampLimit, isTrashed, liveNotes, noteOrder, trashOrder, trashedNotes, pinnedWidget, recentWidget, newId, recordRevision, requireId, requireRevisionId, requireText, revisionView, searchNotes, searchRanker, sidebarEntries, sortNotes, titleOf, view, words, CHANGED_SINCE, undoCreate, undoText, undoTrash } from "./core";
+import { APP_ID, KEY_PREFIX, byAgent, stampWriter, type NoteSource, type NotesActions, type Note, REV_PREFIX, type Revision, type SearchHit, captureText, clampLimit, isTrashed, liveNotes, noteOrder, trashOrder, trashedNotes, pinnedWidget, recentWidget, newId, recordRevision, requireId, requireRevisionId, requireText, revisionView, searchNotes, searchRanker, sidebarEntries, sortNotes, titleOf, view, words, CHANGED_SINCE, undoCreate, undoRestore, undoText, undoTrash } from "./core";
 import { placeStateOf, spotKey } from "./place";
 import { KIN_SOURCE_FIELD, kinSourceOf } from "@mini/types";
 
@@ -509,7 +509,7 @@ export default defineWorker<NotesActions>({
     await kv.set(ctx, next, input.expectedWorkspace);
     ctx.log("restored", id);
     if (next.pinned) await publishPinned(ctx);
-    return { note: view(next), restored: true };
+    return { note: view(next), restored: true, undo: undoRestore(next) };
   },
 
   async "notes.trash.list.v1"(input, ctx) {

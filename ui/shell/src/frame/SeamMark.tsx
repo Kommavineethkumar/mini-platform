@@ -23,13 +23,24 @@
 // "Changed where it came from", the count carries a dot and the seam does not go quiet. Where the receiving app can swap
 // it (a landing), the row offers "Take the change"; only that press carries the passage as it is now from the one pane to
 // the other. Without the press, nothing moves.
+//
+// The dock's top edge (round twenty-six): the hub's "the dock's top edge counts as a seam". Given a `DockSeam`
+// (state/seamDivider.ts `dockSeam`), the same mark lies along the horizontal hairline above the dock, its count at the
+// left end and its ledger opening upward over the panes above. Its rows name panes by `names` (the dock is "Terminal
+// (dock)"), and everything else (Go to where it came from, Undo, Take the change, Clear seams) works as on a divider.
+//
+// A screen reader hears each new crossing of a drawn seam once ("Link dropped from Browser into Notes."), kinds only,
+// several close together spoken as one: the hub's live region.
 import type { RefObject } from "preact";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Icon } from "@mini/kit";
 import { announce } from "../state/announce";
 import { labSeams } from "../state/labs";
 import { desktopHeld, lifted, liftsAtRest, occlude, occluded, snapshots, unliftableHeld } from "../state/occlusion";
-import { changedCount, kindsLine, ledgerLine, ledgerRows, quietIn, rowLine, sessionLine, type DividerSeam, type LedgerRow, type ShownPane } from "../state/seamDivider";
+import {
+  changedCount, dockChangedCount, dockLedgerLine, dockLedgerRows, kindsLine, ledgerLine, ledgerRows, namesLine, quietIn, rowLine, rowLineFrom, sessionLine,
+  type DividerSeam, type DockSeam, type LedgerRow, type ShownPane,
+} from "../state/seamDivider";
 import { clearSeams, seamLog, seamTotal } from "../state/seamsSession";
 import { overlapsAny, SEAM_HOLD_REASON, seamHoldWanted, type Box } from "../state/seamsOcclusion";
 import { takeChange } from "../state/seamTake";
@@ -97,6 +108,9 @@ export function goToSource(row: Pick<LedgerRow, "source" | "place">): void {
 /** One crossing's kind in words, for Undo's label. */
 const CONTENT_WORD: Record<LedgerRow["content"], string> = { text: "text", link: "link", file: "file", image: "picture" };
 
+/** A crossing this recent is news for the live region; an older one is history the mark only shows. */
+const HEARD_WITHIN_MS = 3000;
+
 /** How long a pointer may be off both the count and the ledger before the ledger closes (the gap between them). */
 const HOVER_GRACE_MS = 200;
 
@@ -113,22 +127,50 @@ function useQuiet(lastAt: number): boolean {
   return quietIn(lastAt, now) <= 0;
 }
 
-export function SeamMark({ seam, leftName, rightName, style, shown = [] }: { seam: DividerSeam; leftName: string; rightName: string; style: Record<string, string | number>; shown?: readonly ShownPane[] }) {
+/** A mark's words for a seam: who is on each side, its ledger line and its rows' pane names. */
+interface SeamWords { between: string; line: string; nameOf: (pane: string) => string; rowOf: (r: LedgerRow) => string }
+
+function wordsOf(seam: DividerSeam | DockSeam, leftName: string, rightName: string, names: Readonly<Record<string, string>>, at: string): SeamWords {
+  if ("edge" in seam) {
+    const nameOf = (pane: string) => names[pane] ?? "a pane";
+    const dockName = nameOf(seam.dock);
+    const withNames = seam.with.map(nameOf);
+    return { between: `${dockName} and ${namesLine(withNames)}`, line: dockLedgerLine(seam, dockName, withNames, at), nameOf, rowOf: (r) => rowLineFrom(r, nameOf(r.source)) };
+  }
+  const nameOf = (pane: string) => (pane === seam.left ? leftName : rightName);
+  return { between: `${leftName} and ${rightName}`, line: ledgerLine(seam, leftName, rightName, at), nameOf, rowOf: (r) => rowLine(r, leftName, rightName) };
+}
+
+export function SeamMark({ seam, leftName = "", rightName = "", names = {}, style, shown = [] }: {
+  seam: DividerSeam | DockSeam; leftName?: string; rightName?: string;
+  /** The dock's edge only: what to call each pane at it, by layout item (`dockNames`). */
+  names?: Readonly<Record<string, string>>;
+  style: Record<string, string | number>; shown?: readonly ShownPane[];
+}) {
   const [hover, setHover] = useState(false);
   const [focus, setFocus] = useState(false);
   const [pinned, setPinned] = useState(false);
   const [dismissed, setDismissed] = useState(false);
   const open = !dismissed && (hover || focus || pinned);
-  const id = `seam-ledger-${seam.index}`;
+  const dock = "edge" in seam ? seam : null;
+  const id = dock ? "seam-ledger-dock" : `seam-ledger-${(seam as DividerSeam).index}`;
   const kinds = kindsLine(seam);
-  const pair = `${seam.left}|${seam.right}`;
-  const fresh = useMemo(() => { const was = shownCount.get(pair); shownCount.set(pair, seam.count); return was !== seam.count; }, [pair, seam.count]);
+  const pair = dock ? `dock|${dock.dock}` : `${(seam as DividerSeam).left}|${(seam as DividerSeam).right}`;
+  const was = useMemo(() => { const w = shownCount.get(pair); shownCount.set(pair, seam.count); return w; }, [pair, seam.count]);
+  const fresh = was !== seam.count;
   const ref = useRef<HTMLDivElement>(null);
   const badgeRef = useRef<HTMLButtonElement>(null);
-  const overPage = useOverPage(ref, open, `${pair}|${leftName}|${rightName}|${JSON.stringify(style)}`);
+  const words = wordsOf(seam, leftName, rightName, names, clock(seam.lastAt));
+  const overPage = useOverPage(ref, open, `${pair}|${words.between}|${JSON.stringify(style)}`);
   const held = useSeamHold(open, overPage);
-  const { rows, more } = ledgerRows(seamLog.value, seam, shown);
-  const changed = changedCount(seamLog.value, seam, shown);
+  const { rows, more } = dock ? dockLedgerRows(seamLog.value, dock, shown) : ledgerRows(seamLog.value, seam as DividerSeam, shown);
+  const changed = dock ? dockChangedCount(seamLog.value, dock, shown) : changedCount(seamLog.value, seam as DividerSeam, shown);
+  // The live region: a count that grew says its newest crossing, kinds only, when that crossing just happened (a mark
+  // drawn for older crossings, after a layout change, says nothing). Several close together are spoken once, the latest.
+  const newest = rows[0];
+  const recent = !!newest && Math.abs(Date.now() - newest.at) < HEARD_WITHIN_MS;
+  const heard = fresh && (was === undefined || seam.count > was) && recent && newest && !newest.undone ? `${words.rowOf(newest)} into ${words.nameOf(newest.target)}.` : "";
+  useEffect(() => { if (heard) announce(heard, { key: "seams", coalesceMs: 800 }); }, [heard, seam.count]);
   // A change where something came from is news: the seam stays awake until it is taken or the crossing is undone.
   const quiet = useQuiet(seam.lastAt) && !open && changed === 0;
   const total = seamTotal.value;
@@ -194,7 +236,7 @@ export function SeamMark({ seam, leftName, rightName, style, shown = [] }: { sea
   };
   const clear = () => {
     // The mark goes with the log, so the keyboard moves to this divider's grip first.
-    const grip = ref.current?.parentElement?.querySelectorAll<HTMLElement>(".grip.v")[seam.index];
+    const grip = dock ? ref.current?.parentElement?.querySelector<HTMLElement>(".grip.h") : ref.current?.parentElement?.querySelectorAll<HTMLElement>(".grip.v")[(seam as DividerSeam).index];
     grip?.focus();
     clearSeams();
     announce("Seams cleared for this window.");
@@ -202,11 +244,11 @@ export function SeamMark({ seam, leftName, rightName, style, shown = [] }: { sea
 
   return (
     // biome-ignore lint/a11y/noStaticElementInteractions: Escape from the count or any ledger button closes the ledger; the controls inside are buttons
-    <div ref={ref} class="seam-mark" style={style} data-seam={seam.index} data-over-pages={held ? "" : undefined} data-quiet={quiet ? "" : undefined}
+    <div ref={ref} class="seam-mark" style={style} data-seam={dock ? "dock" : (seam as DividerSeam).index} data-edge={dock ? "dock" : undefined} data-over-pages={held ? "" : undefined} data-quiet={quiet ? "" : undefined}
       data-changed={changed ? "" : undefined} onKeyDown={(e) => onKey(e as KeyboardEvent)}>
       {/* Keyed on the count: a new crossing draws the line afresh, which plays its one glow. */}
       <span key={seam.count} class={`seam-line${fresh ? " fresh" : ""}`} aria-hidden="true" />
-      <button ref={badgeRef} type="button" class="seam-badge" aria-label={`Seam between ${leftName} and ${rightName}: ${seam.count} crossed this session${changed ? `, ${changed} changed where ${changed === 1 ? "it" : "they"} came from` : ""}`}
+      <button ref={badgeRef} type="button" class="seam-badge" aria-label={`Seam between ${words.between}: ${seam.count} crossed this session${changed ? `, ${changed} changed where ${changed === 1 ? "it" : "they"} came from` : ""}`}
         aria-describedby={`${id}-line`} aria-expanded={open} aria-controls={id}
         data-open={open ? "" : undefined}
         onPointerDown={(e) => e.stopPropagation()} onDblClick={(e) => e.stopPropagation()}
@@ -215,16 +257,16 @@ export function SeamMark({ seam, leftName, rightName, style, shown = [] }: { sea
         <Icon name="move" size={11} /><span class="n">{seam.count}</span>
       </button>
       {/* biome-ignore lint/a11y/useSemanticElements: a small panel of buttons beside the count, not a form; the approval card is a role="group" div the same way */}
-      <div id={id} role="group" aria-label={`Seam ledger, ${leftName} and ${rightName}`} class="seam-ledger" hidden={!open}
+      <div id={id} role="group" aria-label={`Seam ledger, ${words.between}`} class="seam-ledger" hidden={!open}
         onMouseEnter={enter} onMouseLeave={leave} onPointerDown={(e) => e.stopPropagation()}>
-        <div id={`${id}-line`} class="lg-line">{ledgerLine(seam, leftName, rightName, clock(seam.lastAt))}</div>
+        <div id={`${id}-line`} class="lg-line">{words.line}</div>
         {kinds && <div class="lg-sub">{kinds}</div>}
         {rows.length > 0 && (
           <ul class="lg-rows">
             {rows.map((r, i) => {
-              const line = rowLine(r, leftName, rightName);
-              const from = r.side === "left" ? leftName : rightName;
-              const to = r.side === "left" ? rightName : leftName;
+              const line = words.rowOf(r);
+              const from = words.nameOf(r.source);
+              const to = words.nameOf(r.target);
               const key = r.landing ? `${r.target}|${r.landing}` : "";
               const waiting = !!key && (undoing.has(key) || taking.has(key));
               const canTake = !!r.changed && !!r.lift && !!key && !r.undone;

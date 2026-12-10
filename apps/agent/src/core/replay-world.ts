@@ -15,6 +15,7 @@ import { computeUnifiedDiff } from "./diff";
 import { replayTurns, snapshotLabel, type ReplayTurn } from "./replay";
 import { readCurrent } from "./rewind-files";
 import { contentHash, isUnsafeSnapshot } from "./snapshots";
+import { sameAppHint } from "./undo-hint";
 import type { ActionInfo, AgentPlatform, Conversation, FileSnapshot, InvokeResponse, KvStore, Run, RunContext, Step, StepDiff } from "./types";
 
 /** One tool step of the chat, in thread order. */
@@ -37,6 +38,11 @@ export interface WorldStep {
   app: string;
   /** Whether what it did can be taken back (`stepUndo`). */
   undo: StepUndo;
+  /**
+   * A step with no kept copy whose app named its own way back in its answer (or whose answer was kept out of band, where
+   * one may be): Replay can take it back through that app (core/replay-inverse.ts).
+   */
+  inverse?: boolean;
 }
 
 /**
@@ -211,6 +217,10 @@ function summarise(f: Omit<WorldFile, "summary">): string {
   }
 }
 
+/** The step's kept answer names its app's own way back, or was kept out of band where it may. */
+const hasWayBack = (s: Step) =>
+  !!sameAppHint(s.action, s.output) || (!!s.output && typeof s.output === "object" && (s.output as { _truncated?: unknown })._truncated === true && typeof s.outputRef === "string");
+
 /** Every tool step of the chat's turns, in thread order. */
 export function worldSteps(conv: Conversation, runs: Readonly<Record<string, Run | undefined>>, turns: readonly ReplayTurn[] = replayTurns(conv)): WorldStep[] {
   const out: WorldStep[] = [];
@@ -224,12 +234,14 @@ export function worldSteps(conv: Conversation, runs: Readonly<Record<string, Run
       steps.forEach((s, i) => {
         const changed = [...new Set(files.filter((_, j) => at[j] === i).map(snapshotLabel))];
         const outside = s.status === "ok" && !s.simulated && (s.kind === "agent" ? !!s.risk && s.risk !== "read" : !!s.risk && OUTSIDE.has(s.risk));
+        const undo = stepUndo(s, changed.length, outside);
         out.push({
           id: `${runId}:${s.id}`, runId, stepId: s.id, turn: ti + 1,
           title: s.title.split(" · ")[0]!.trim() || s.action || "A step",
           status: s.status, files: changed, simulated: !!s.simulated, outside,
           app: s.kind === "agent" ? "local_agent" : appOf(s.action),
-          undo: stepUndo(s, changed.length, outside),
+          undo,
+          ...(undo === "uncopied" && s.kind === "tool" && hasWayBack(s) ? { inverse: true } : {}),
         });
       });
     }
