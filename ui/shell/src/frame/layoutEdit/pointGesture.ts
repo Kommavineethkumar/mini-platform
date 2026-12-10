@@ -15,8 +15,11 @@
 //
 // The first time ⌘, opens the whole Settings window while it could have pointed, a one-time notice says what pointing does, with a
 // Show me button that only starts pointing (pointHint.ts). Using the gesture means it is never needed.
-import { POINT_HOVER_FRESH_MS, type ShellKeyPoint } from "@mini/types/pointParts";
-import type { FrameCtx } from "../bridge";
+//
+// On touch the same is true of the two-finger hold: inside an app frame the shell sees no touches, so the frame's SDK tells it
+// (`point.hold`, with the named part between the fingers) and the shell opens that part's panel (`holdFromFrame`, round thirty-one).
+import { POINT_HOLD_MS, POINT_HOLD_SLOP_PX, POINT_HOVER_FRESH_MS, type PointHoldMessage, type ShellKeyPoint } from "@mini/types/pointParts";
+import { handleCentrally, post, type FrameCtx } from "../bridge";
 import { openCore } from "../../state/store";
 import { canPoint, openAppSettings, openFramePart, openPart, openPartByGesture, openSetting, partOf, pointPhase, pointTarget, pointTargets, stopPointing, targetAt } from "./point";
 import { clearFramePart, framePartOf, paneItemOf, showFramePart } from "./pointFrame";
@@ -25,8 +28,8 @@ import { markPointHintSeen, offerPointHint, resetPointHintForTests } from "./poi
 /** How long a hover counts as pointing after the pointer last moved (the same rule inside an app frame). */
 export const HOVER_FRESH_MS = POINT_HOVER_FRESH_MS;
 /** A two-finger long press: how long both fingers rest, and how far either may drift. */
-export const LONG_PRESS_MS = 550;
-export const PRESS_SLOP_PX = 10;
+export const LONG_PRESS_MS = POINT_HOLD_MS;
+export const PRESS_SLOP_PX = POINT_HOLD_SLOP_PX;
 /** After a long press opens a panel: how long the lifting fingers' click and context menu are swallowed. */
 const SWALLOW_MS = 800;
 
@@ -103,6 +106,28 @@ export function settingsKeyFromFrame(ctx: FrameCtx, point: ShellKeyPoint | undef
   clearFramePart();
   return settingsKey();
 }
+
+/**
+ * A two-finger hold inside an app frame, told by the frame (`point.hold`, round thirty-one): touches inside a frame never reach the
+ * shell, so the frame's SDK watches for the hold itself and names the part between the fingers, if the app names parts. With the lab
+ * on and nothing open, that part's panel opens at once ("Notes list · Notes"), or the pane's when no named part is there, exactly as
+ * ⌘, over it would, and the shell answers `point.held` so the frame keeps the lifting fingers from pressing what was under them. With
+ * the lab off, pointing already on, the layout editor up or a frame that is not a pane's, nothing happens and nothing is answered, so
+ * the frame keeps nothing back. A hold only opens a panel: nothing is changed by it. What it did, for tests.
+ */
+export function holdFromFrame(ctx: FrameCtx, msg: PointHoldMessage): "part" | "none" {
+  if (pointPhase.peek() !== "off" || !canPoint()) return "none";
+  const body = pointTargets().find((el) => paneItemOf(el) === ctx.itemId) ?? null;
+  if (!body) return "none";
+  const fp = msg.part ? framePartOf(ctx, msg.part) : null;
+  if (fp) showFramePart(fp);
+  if (!openPartByGesture(body)) { clearFramePart(); return "none"; }
+  hover = null;
+  markPointHintSeen();
+  post(ctx, { type: "point.held", seq: msg.seq });
+  return "part";
+}
+handleCentrally("point.hold", (ctx, msg) => { holdFromFrame(ctx, msg); });
 
 /** Clamp a point into an element's box, a little inside its edge (the pointer entering an app frame is reported at the edge). */
 function inside(el: Element, x: number, y: number): { x: number; y: number } {

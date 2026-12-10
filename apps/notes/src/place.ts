@@ -193,3 +193,97 @@ export function placeStateOf(text: string, spot: unknown): "kept" | "moved" | nu
   if (!isSpot(spot)) return null;
   return resolveSpot(text, spot).found === "moved" ? "moved" : "kept";
 }
+
+// ---------------------------------------------------------------- more places in one note
+//
+// "Two pins on one page are two different places" (design hub sidebar.html#places), for a note: besides its first spot, a
+// pinned note keeps up to `MAX_MORE_PLACES` more, each its own way back ("Back to Queue notes, under Durable queues"). They
+// are kept beside the first spot in the app's own storage on this device (`places:<noteId>`), written only by the view on the
+// person's press ("Keep another place in this note"); no action reads or writes them, so the Agent never sees or moves one.
+// Forgetting one keeps it as `gone` for `PLACE_UNDO_MS`, so Undo can bring it back. Unpinning or deleting the note drops them.
+
+export const PLACES_PREFIX = "places:";
+export const placesKey = (noteId: string) => `${PLACES_PREFIX}${noteId}`;
+/** At most this many more places in one note (so four in all with the first), as the Browser keeps on one page. */
+export const MAX_MORE_PLACES = 3;
+/** How long a forgotten place can be brought back with Undo. */
+export const PLACE_UNDO_MS = 60_000;
+
+export interface MorePlace { id: string; spot: NoteSpot }
+export interface MorePlaces { v: 1; more: MorePlace[]; gone?: { place: MorePlace; at: number } }
+
+const placeIdOk = (v: unknown): v is string => typeof v === "string" && /^[a-z0-9]{1,40}$/i.test(v);
+
+export function isMorePlace(v: unknown): v is MorePlace {
+  if (!v || typeof v !== "object" || Array.isArray(v)) return false;
+  const r = v as Record<string, unknown>;
+  return placeIdOk(r.id) && isSpot(r.spot);
+}
+
+/** Is a kept value the more places this version wrote: each valid, ids unique, at most `MAX_MORE_PLACES`. */
+export function isMorePlaces(v: unknown): v is MorePlaces {
+  if (!v || typeof v !== "object" || Array.isArray(v)) return false;
+  const r = v as Partial<MorePlaces>;
+  if (r.v !== 1 || !Array.isArray(r.more) || r.more.length > MAX_MORE_PLACES || !r.more.every(isMorePlace)) return false;
+  if (new Set(r.more.map((p) => p.id)).size !== r.more.length) return false;
+  const g = r.gone;
+  return g === undefined || (!!g && typeof g === "object" && isMorePlace(g.place) && typeof g.at === "number" && Number.isFinite(g.at) && g.at >= 0);
+}
+
+/** The more places kept for a note (none when what storage held is missing or malformed). */
+export const morePlacesIn = (v: unknown): MorePlace[] => (isMorePlaces(v) ? v.more : []);
+
+/** Do two spots name the same place (same heading, same words around it): a second press there keeps nothing new. */
+export const sameSpot = (a: NoteSpot, b: NoteSpot): boolean =>
+  a.before === b.before && a.after === b.after && a.heading?.slug === b.heading?.slug && a.heading?.nth === b.heading?.nth;
+
+/** Keep another place with `spot`, while there is room and `id` is new. Answers the record unchanged otherwise. */
+export function addMorePlace(v: unknown, id: string, spot: NoteSpot): MorePlaces {
+  const rec: MorePlaces = isMorePlaces(v) ? v : { v: 1, more: [] };
+  if (!placeIdOk(id) || rec.more.length >= MAX_MORE_PLACES || rec.more.some((p) => p.id === id) || rec.gone?.place.id === id) return rec;
+  return { ...rec, more: [...rec.more, { id, spot }] };
+}
+
+/** Forget one more place; it is kept as `gone` until `PLACE_UNDO_MS` after `now`. Null when there is no such place. */
+export function forgetMorePlace(v: unknown, id: string, now: number): MorePlaces | null {
+  if (!isMorePlaces(v)) return null;
+  const p = v.more.find((x) => x.id === id);
+  if (!p) return null;
+  return { v: 1, more: v.more.filter((x) => x.id !== id), gone: { place: p, at: now } };
+}
+
+/** Undo `forgetMorePlace`: only the place just forgotten, within `PLACE_UNDO_MS`, while there is room. Null otherwise. */
+export function restoreMorePlace(v: unknown, id: string, now: number): MorePlaces | null {
+  if (!isMorePlaces(v) || !v.gone || v.gone.place.id !== id) return null;
+  const age = now - v.gone.at;
+  if (age < 0 || age > PLACE_UNDO_MS || v.more.length >= MAX_MORE_PLACES) return null;
+  return { v: 1, more: [...v.more, v.gone.place] };
+}
+
+const cutName = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1).trimEnd()}…` : s);
+
+/** Roughly where in the note a spot is, in words: under its heading (unless that is the note's title), else how far down. */
+function whereInNote(title: string, text: string, s: NoteSpot): string {
+  const r = resolveSpot(text, s);
+  const heading = r.found === "moved" ? s.heading : r.heading;
+  if (heading?.text && heading.text.trim().toLowerCase() !== title.trim().toLowerCase()) return `under ${cutName(heading.text, 40)}`;
+  const f = text.length ? r.pos / text.length : 0;
+  return f < 0.1 ? "near the top" : f < 0.35 ? "a third of the way down" : f < 0.6 ? "halfway down" : f < 0.8 ? "further down" : "near the end";
+}
+
+/** What the sidebar says of one more place: its name ("Queue notes, under Durable queues") and whether the note lost it. */
+export interface MorePlaceState { id: string; name: string; moved: boolean }
+
+/**
+ * Each more place's name and state, in order. Two that would read the same get a number ("Queue notes, under Ring buffers 2"),
+ * so every one can be told apart in a menu.
+ */
+export function morePlaceStates(title: string, text: string, v: unknown): MorePlaceState[] {
+  const used = new Map<string, number>();
+  return morePlacesIn(v).map((p) => {
+    const base = cutName(`${cutName(title || "Untitled", 40)}, ${whereInNote(title, text, p.spot)}`, 80);
+    const n = (used.get(base) ?? 0) + 1;
+    used.set(base, n);
+    return { id: p.id, name: n === 1 ? base : `${base} ${n}`, moved: resolveSpot(text, p.spot).found === "moved" };
+  });
+}

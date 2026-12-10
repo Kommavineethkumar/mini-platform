@@ -142,3 +142,32 @@ export function parseShellKeyPoint(v: unknown): ShellKeyPoint | null {
   const part = parsePointPart(v.part);
   return part ? { here: true, part } : null;
 }
+
+// The two-finger hold over an app (round thirty-one): on touch the gesture is the spec's two-finger long press, but touches inside an
+// app frame never reach the shell. So the frame's SDK watches for it itself (every app, no opt-in): two fingers resting together for
+// `POINT_HOLD_MS` without either drifting more than `POINT_HOLD_SLOP_PX`. It tells the shell app → shell `point.hold {seq, part}`:
+// that a hold happened, and the named part between the fingers (exactly as in `point.part`), or `null` for none or an app that named
+// no parts. The fingers' position never leaves the frame. With the lab on and nothing open, the shell opens that part's panel (or the
+// pane's) and answers shell → app `point.held {seq}`, and only then does the frame keep the lifting fingers' click and context menu
+// from its page for `POINT_HOLD_SWALLOW_MS`, so they press nothing under them. With the lab off the shell answers nothing and the
+// frame keeps nothing back. A hold only opens a panel that shows; nothing is changed by it.
+
+/** A two-finger long press: how long both fingers rest, and how far either may drift. The shell's own rule too. */
+export const POINT_HOLD_MS = 550;
+export const POINT_HOLD_SLOP_PX = 10;
+/** After the shell opened a panel for a hold: how long the lifting fingers' click and context menu are kept from the page. */
+export const POINT_HOLD_SWALLOW_MS = 800;
+
+/** App → shell `point.hold`: two fingers held still over this frame; `part` is the named part between them, or null. */
+export interface PointHoldMessage { type: "point.hold"; seq: number; part: PointPart | null }
+
+/** Check a `point.hold` message. Null (the message is dropped) when `seq` or a non-null `part` is malformed. */
+export function parsePointHoldMessage(d: unknown): PointHoldMessage | null {
+  const m = parsePointPartMessage(d);
+  return m ? { type: "point.hold", seq: m.seq, part: m.part } : null;
+}
+
+/** Shell → app `point.held`: the shell opened a panel for the hold with this `seq`. Null when malformed. */
+export function parsePointHeld(d: unknown): { seq: number } | null {
+  return parsePointList(d);
+}

@@ -116,3 +116,46 @@ describe("the Places section with more places on one page", () => {
     expect(state.toasts).toEqual([]);
   });
 });
+
+describe("more places in one pinned note (Notes offers the same ids)", () => {
+  const note = (...more: { id: string; label: string }[]): SbEntry => ({
+    appId: "notes", id: "n_1", kind: "item", title: "Queue notes",
+    actions: [{ id: "place", label: "Back to where you were" }, { id: "unpin", label: "Unpin" }, { id: "spot", label: "Remember this spot" }, { id: "addPlace", label: "Keep another place in this note" }, ...more],
+  });
+  const notes = () => note(
+    { id: "place:p1", label: "Back to Queue notes, under Durable queues" },
+    { id: "movedPlace:p2", label: "Forget the moved place Queue notes, under Ring buffers" },
+  );
+
+  it("lists each after the note's first place, and reads none from a private row or an item that is not a place", () => {
+    expect(placesOf([notes()]).map((p) => [p.name, placeStatus(p), p.open, p.remove])).toEqual([
+      ["Queue notes", "Spot kept", "place", "unpin"],
+      ["Queue notes, under Durable queues", "Spot kept", "place:p1", "forgetPlace:p1"],
+      ["Queue notes, under Ring buffers", "Spot moved", null, "forgetPlace:p2"],
+    ]);
+    expect(morePlacesOf({ ...notes(), private: true })).toEqual([]);
+    expect(morePlacesOf({ appId: "notes", id: "n_2", kind: "item", title: "Loose", actions: [{ id: "place:p1", label: "Back to Loose, near the top" }] })).toEqual([]);
+  });
+
+  it("the Places section opens one under the note, and forgets one with Undo", async () => {
+    const root = document.createElement("div"); document.body.appendChild(root);
+    vi.mocked(sidebarCommand).mockClear(); labGravity.value = true; state.toasts.length = 0;
+    state.entries.value = [notes()];
+    try {
+      await act(() => { render(h(PlacesSection, {}), root); });
+      expect([...root.querySelectorAll(".sb-place .t")].map((n) => n.textContent)).toEqual(["Queue notes", "Queue notes, under Durable queues", "Queue notes, under Ring buffers"]);
+      await act(async () => { must(root.querySelectorAll<HTMLButtonElement>(".sb-place .sb-r")[1], "second row").click(); });
+      expect(vi.mocked(sidebarCommand).mock.calls).toEqual([[expect.objectContaining({ id: "n_1" }), "activate"], [expect.objectContaining({ id: "n_1" }), "action", { action: "place:p1" }]]);
+      const x = must(root.querySelectorAll<HTMLButtonElement>(".sb-place .sb-x")[1], "second forget button");
+      expect(x.title).toBe("Forget this place (its other places stay)");
+      await act(async () => { x.click(); });
+      expect(state.toasts[0]).toMatchObject({ text: "Forgot the place Queue notes, under Durable queues.", o: { action: "Undo", undo: true } });
+      await act(async () => { must(must(state.toasts[0], "toast").o.onAction, "Undo action")(); });
+      expect(vi.mocked(sidebarCommand).mock.calls.at(-1)).toEqual([expect.objectContaining({ id: "n_1" }), "action", { action: "restorePlace:p1" }]);
+      // Switch off: no Places section at all.
+      labGravity.value = false;
+      await act(() => { render(h(PlacesSection, {}), root); });
+      expect(root.querySelector(".sb-place")).toBeNull();
+    } finally { render(null, root); root.remove(); }
+  });
+});

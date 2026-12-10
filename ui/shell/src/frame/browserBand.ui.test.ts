@@ -582,3 +582,47 @@ it("does not close the hosted address field when one held Escape only dismissed 
   expect(calls("toolbar.commit")).toHaveLength(0);
   expect(calls("toolbar.item")).toHaveLength(1);
 });
+
+it("does not navigate from the hosted address field while text is composing", async () => {
+  show({ mode: 1, items: [web] });
+  publish("b1");
+  act(() => must(q<HTMLButtonElement>(".bb-text")).click());
+  const input = must(q<HTMLInputElement>('[data-testid="band-address"] input'));
+  suggestRows = [{ kind: "history", title: "Fixture", url: "https://fixture.test/", label: "History" }];
+  act(() => { input.value = "unfinished"; input.dispatchEvent(new Event("input", { bubbles: true })); });
+  await tick();
+  const enter = () => input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+  act(() => { input.dispatchEvent(new Event("compositionstart", { bubbles: true })); });
+  act(() => { must(q<HTMLElement>('[role="option"]')).click(); enter(); });
+  expect(calls("toolbar.commit")).toHaveLength(0);
+  expect(q('[data-testid="band-address"] input')).toBe(input);
+  act(() => {
+    input.dispatchEvent(new Event("compositionend", { bubbles: true }));
+    input.value = "completed";
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    enter();
+  });
+  expect(calls("toolbar.commit")).toEqual([expect.objectContaining({ args: expect.objectContaining({ text: "completed", row: null }) })]);
+});
+
+it("honors a native page press as soon as the hosted address field takes focus", async () => {
+  show({ mode: 1, items: [web] });
+  publish("b1");
+  const focus = vi.fn();
+  const clickAtFocus = (e: FocusEvent) => {
+    if (e.target instanceof HTMLInputElement && e.target.closest('[data-testid="band-address"]')) {
+      handleNativePageFocus(focus, "b1");
+    }
+  };
+  document.addEventListener("focusin", clickAtFocus);
+  try {
+    act(() => must(q<HTMLButtonElement>(".bb-text")).click());
+    await tick();
+    expect(focus).toHaveBeenCalledExactlyOnceWith("b1");
+    expect(q('[data-testid="band-address"]')).toBeNull();
+    expect(calls("toolbar.commit")).toHaveLength(0);
+    expect(calls("toolbar.item")).toHaveLength(0);
+  } finally {
+    document.removeEventListener("focusin", clickAtFocus);
+  }
+});

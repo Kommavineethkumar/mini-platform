@@ -42,6 +42,8 @@ export interface WorldSource {
   replayToStepCheck?: ToStepSource["replayToStepCheck"];
   replayToStep?: ToStepSource["replayToStep"];
   replayUndoToStep?: ToStepSource["replayUndoToStep"];
+  /** Undo for the later steps it took back through their apps; without it, those steps are not offered. */
+  replayUndoToStepApps?: ToStepSource["replayUndoToStepApps"];
 }
 
 export interface ReplayWorldProps {
@@ -234,7 +236,8 @@ export function ReplayWorld({ c, conv, runs, turn, focusStep }: ReplayWorldProps
                     </div>
                     {c.replayToStepCheck && c.replayToStep && c.replayUndoToStep && (
                       <ReplayToStep key={`to:${at.step.id}`} conv={conv} step={at.step}
-                        c={{ replayToStepCheck: c.replayToStepCheck.bind(c), replayToStep: c.replayToStep.bind(c), replayUndoToStep: c.replayUndoToStep.bind(c) }} />
+                        c={{ replayToStepCheck: c.replayToStepCheck.bind(c), replayToStep: c.replayToStep.bind(c), replayUndoToStep: c.replayUndoToStep.bind(c),
+                          ...(c.replayUndoToStepApps ? { replayUndoToStepApps: c.replayUndoToStepApps.bind(c) } : {}) }} />
                     )}
                     {c.replayStepCheck && c.replayTakeBackStep && c.replayUndoStep && (
                       <ReplayTakeBack key={at.step.id} conv={conv} step={at.step}

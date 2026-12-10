@@ -6,7 +6,8 @@
 // switch. Nothing here acts without a press, and nothing of the spot itself (scroll, selection) reaches the shell.
 // More places on one page: the other places a pinned tab keeps on its page ("Bulk API, halfway down") are listed under it,
 // each opened on its own; removing one forgets it, with Undo for `PLACE_UNDO_MS`. Removing the first place unpins it, with
-// Undo when the app kept the place (the Browser keeps it a minute; placeUndo.ts).
+// Undo when the app kept the place (the Browser keeps it a minute; placeUndo.ts). Notes offers more places in one note the
+// same way ("Queue notes, under Durable queues"), listed under the note and forgotten with the same Undo.
 import { Icon } from "@mini/kit";
 import { buildArc, flatten, keyOf, type ArcModel } from "../../state/sidebarModel";
 import { appName, entries, now } from "../../state/sidebar";
@@ -63,7 +64,7 @@ function PlaceRow({ p }: { p: Place }) {
       </button>
       {p.removable && (
         <span class="sb-hov">
-          <button type="button" class="sb-x" aria-label={p.more ? `Forget the place ${p.name}` : `Remove ${p.name} from places`} title={p.more ? "Forget this place (the page's other places stay)" : e.kind === "tab" ? "Remove place (unpins the tab)" : "Remove place (unpins it)"} onClick={() => void removePlace(p)}>
+          <button type="button" class="sb-x" aria-label={p.more ? `Forget the place ${p.name}` : `Remove ${p.name} from places`} title={p.more ? (e.kind === "tab" ? "Forget this place (the page's other places stay)" : "Forget this place (its other places stay)") : e.kind === "tab" ? "Remove place (unpins the tab)" : "Remove place (unpins it)"} onClick={() => void removePlace(p)}>
             <Icon name="x" size={11} stroke={1.7} />
           </button>
         </span>

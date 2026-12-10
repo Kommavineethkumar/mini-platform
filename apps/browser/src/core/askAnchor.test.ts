@@ -5,8 +5,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { ASK_ATTR, ASK_HELD_EVENTS, ASK_HOLD_KEY, ASK_MARK_ATTR, ASK_RING_TTL_MS, ASK_VEIL_SHADOW, holdsPage, ringKeyOf, anchorLine, clearMarkScript, markClearKey, markGlyph, markKey, markPerms, markScript, readRenewed, renewScript, anchorTip, cardAt, clearScript, engineAnswered, locateScript, markLabel, markPermissions, measureScript, normaliseOrigin, permissionIcon, permissionsOfKey, readAnchor, readMeasured, tidyName } from "./askAnchor";
+import { runScript } from "./testScript";
 
-const run = (script: string): any => (0, eval)(script);
+const run = (script: string): any => runScript(script);
 function must<T>(x: T | null | undefined): T {
   if (x == null) throw new Error("expected a value");
   return x;
