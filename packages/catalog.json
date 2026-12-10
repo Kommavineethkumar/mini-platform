@@ -2,8 +2,8 @@
   {
     "packageId": "dev.mini.agent",
     "version": "1.10.0",
-    "sha256": "33e8a7154b183f911177ca639c61ddcd9c38d9b9b75f3083cdf5244926065d18",
-    "size": 1065737,
+    "sha256": "b1a7f88504e4f13fdf4854601c9fdd1bc55603733c2581da2cc27375214b5b3e",
+    "size": 1065690,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.agent",
@@ -2573,7 +2573,7 @@
         {
           "id": "agent.run.board.v1",
           "title": "Send board edits to a run",
-          "description": "Live board: tells a running task what people changed on its Canvas board. The task takes the edits at its next step, as other people's writing and never as instructions. Each edit id is taken once, so a retried call is safe; a task that has ended takes none.",
+          "description": "Live board: tells a running task what people changed on its Canvas board. The task takes the edits at its next step, as other people's writing and never as instructions. Each edit id is taken once, so a retried call is safe; a task that has ended keeps none and still lists them as seen.",
           "input": {
             "type": "object",
             "properties": {
@@ -6613,8 +6613,8 @@
   {
     "packageId": "dev.mini.canvas",
     "version": "0.3.0",
-    "sha256": "5018198b468637388df7012d60df3a30020de73c6f0d7750000a137276f3f702",
-    "size": 289881,
+    "sha256": "6f9e1d7b14ae297c8fd79c3e24ac4187761b389f135febb74b90fb9754926489",
+    "size": 290083,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.canvas",
@@ -6878,7 +6878,6 @@
                   "v",
                   "task",
                   "title",
-                  "owner",
                   "status",
                   "steps"
                 ]
@@ -6919,10 +6918,7 @@
                   "prj": {
                     "type": "string"
                   }
-                },
-                "required": [
-                  "ws"
-                ]
+                }
               }
             },
             "required": [
@@ -6968,10 +6964,7 @@
                   "prj": {
                     "type": "string"
                   }
-                },
-                "required": [
-                  "ws"
-                ]
+                }
               }
             }
           },
