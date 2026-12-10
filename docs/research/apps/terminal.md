@@ -100,7 +100,7 @@ Aside's developer surface (CLI, MCP server, browser REPL) is a separate tool, no
 | G14 | Renderer may be slow on heavy output | Output-heavy tasks | P2 | S | A 50 MB output fixture stays responsive (measured); WebGL addon only if it helps | `@xterm/addon-webgl` (app) |
 | G15 | No copy on select, clear screen | Convenience | P2 | S | Setting copies on selection; Cmd+K clears the visible buffer | none |
 | G16 | No global hotkey or quick terminal | Ghostty, iTerm2 | P2 | M | A hotkey brings the Terminal forward with a session | core: palette or hotkey (PARITY PAR12) |
-| G17 | No remote hosts | SSH is a category expectation for many users | P2 | L | Decision only | core: mini-caps; policy |
+| G17 | No remote hosts | SSH is a category expectation for many users | P2 | L | Partly done: Profiles has "New SSH host" (one shared connection per host, dead links noticed in under a minute). A remote-aware file or editor view is still a decision | core: mini-caps; policy |
 
 No P0 gap was found in the terminal itself. The basic shell, reattach, copy, paste and the agent hand-off work in code. The top items are P1.
 
