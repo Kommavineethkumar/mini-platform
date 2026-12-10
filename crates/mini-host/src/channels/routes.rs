@@ -135,6 +135,16 @@ struct ChannelView<'a> {
     accounts: Vec<AccountView<'a>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pairing: Option<PairingView>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    webhook: Option<WebhookView<'a>>,
+}
+
+/// Where the owner tells a platform that delivers by webhook to send.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct WebhookView<'a> {
+    url: &'a str,
+    verify_token: &'a str,
 }
 
 #[derive(Serialize)]
@@ -198,6 +208,7 @@ fn channel(snapshot: &Snapshot, owner: bool) -> ApiResult<Value> {
         bot: snapshot.bot.as_deref().filter(|_| owner).map(|handle| BotView { handle }),
         accounts,
         pairing: snapshot.pairing_expires_ms.filter(|_| owner).map(|ms| PairingView { expires_at: rfc3339(ms) }),
+        webhook: snapshot.webhook.as_ref().filter(|_| owner).map(|hook| WebhookView { url: &hook.url, verify_token: &hook.verify_token }),
     };
     serde_json::to_value(view).map_err(|e| ApiError(MiniError::internal(e.to_string())))
 }
@@ -375,12 +386,13 @@ impl SendLimits {
 
 #[cfg(test)]
 mod tests {
-    use super::super::adapter::{credential, Batch, BoxFut, ChannelAdapter, ChannelError, CredentialField, Identity, Inbound, Sender};
+    use super::super::adapter::{credential, Batch, BoxFut, ChannelAdapter, ChannelError, CredentialField, Identity, Inbound, Sender, Webhook};
     use super::super::bridge;
     use super::*;
     use axum::body::Body;
     use axum::http::Request;
     use mini_contract::{now_ms, CapabilityRequest, Grant, InstalledApp, Manifest, Publisher, RuleDecision, Scope, ScopeKind};
+    use std::sync::atomic::{AtomicBool, Ordering};
     use tokio::sync::watch;
     use tower::ServiceExt;
 
@@ -398,6 +410,8 @@ mod tests {
         TwoTokens,
         /// `nowhere`: no credential at all, and it cannot run on this computer.
         Nowhere,
+        /// `hooked`: one token, and messages reach it by a webhook the owner has to register.
+        Hooked,
     }
 
     const TWO: &[CredentialField] = &[
@@ -411,7 +425,14 @@ mod tests {
         sent: Mutex<Vec<(String, String)>>,
         /// What `identify` was handed, call by call.
         identified: Mutex<Vec<String>>,
+        /// `forget` fails.
+        stuck: AtomicBool,
+        /// `forget` was called and did not fail.
+        released: AtomicBool,
     }
+
+    const HOOK_URL: &str = "https://portal.example/portal/v1/hooks/HOOK-ADDRESS-SECRET";
+    const HOOK_TOKEN: &str = "whv_HOOK-VERIFY-SECRET";
 
     impl ChannelAdapter for Fake {
         fn id(&self) -> &'static str {
@@ -419,6 +440,7 @@ mod tests {
                 Like::OneToken => "fake",
                 Like::TwoTokens => "duo",
                 Like::Nowhere => "nowhere",
+                Like::Hooked => "hooked",
             }
         }
         fn name(&self) -> &'static str {
@@ -426,6 +448,7 @@ mod tests {
                 Like::OneToken => "Fake",
                 Like::TwoTokens => "Duo",
                 Like::Nowhere => "Nowhere",
+                Like::Hooked => "Hooked",
             }
         }
         fn max_text(&self) -> usize {
@@ -433,7 +456,7 @@ mod tests {
         }
         fn credentials(&self) -> &'static [CredentialField] {
             match self.like {
-                Like::OneToken => &[CredentialField { key: "token", label: "Bot token", help: "" }],
+                Like::OneToken | Like::Hooked => &[CredentialField { key: "token", label: "Bot token", help: "" }],
                 Like::TwoTokens => TWO,
                 Like::Nowhere => &[],
             }
@@ -474,6 +497,19 @@ mod tests {
         }
         fn typing<'a>(&'a self, _token: &'a str, _chat_id: &'a str) -> BoxFut<'a, ()> {
             Box::pin(async { Ok(()) })
+        }
+        fn webhook(&self) -> Option<Webhook> {
+            (self.like == Like::Hooked && !self.released.load(Ordering::Relaxed))
+                .then(|| Webhook { url: HOOK_URL.to_owned(), verify_token: HOOK_TOKEN.to_owned() })
+        }
+        fn forget(&self) -> BoxFut<'_, ()> {
+            Box::pin(async {
+                if self.stuck.load(Ordering::Relaxed) {
+                    return Err(ChannelError::Transient(format!("could not delete {HOOK_URL}")));
+                }
+                self.released.store(true, Ordering::Relaxed);
+                Ok(())
+            })
         }
     }
 
@@ -871,6 +907,38 @@ mod tests {
             rig.one("nowhere", &app).await,
             json!({ "id": "nowhere", "name": "Nowhere", "state": "off", "hasToken": true, "enabled": false, "available": false, "accounts": [] })
         );
+    }
+
+    #[tokio::test]
+    async fn the_owner_alone_is_shown_where_a_webhook_platform_must_send() {
+        let rig = rig_with(&[Like::Hooked]);
+        let app = rig.app("dev.test.reader", "Reader", &[READ_CAPABILITY]);
+        assert_eq!(rig.one("hooked", &rig.shell).await["webhook"], json!({ "url": HOOK_URL, "verifyToken": HOOK_TOKEN }));
+        // A platform with no webhook has no such field, and an app sees none on any.
+        assert!(rig.one("fake", &rig.shell).await.get("webhook").is_none());
+        assert!(rig.one("hooked", &app).await.get("webhook").is_none());
+        let seen_by_app = rig.call("GET", "", &app, None).await.1.to_string();
+        assert!(!seen_by_app.contains("HOOK-") && !seen_by_app.contains("webhook"), "{seen_by_app}");
+    }
+
+    #[tokio::test]
+    async fn forgetting_a_channel_has_its_adapter_give_up_what_it_keeps_elsewhere() {
+        let rig = rig_with(&[Like::Hooked]);
+        let hooked = &rig.more[0];
+        // The adapter cannot finish: the owner is told so, in words that are not the adapter's.
+        hooked.stuck.store(true, Ordering::Relaxed);
+        let (status, answer) = rig.call("DELETE", "/hooked", &rig.shell, None).await;
+        assert_eq!((status, answer["error"]["message"].as_str()), (502, Some("Could not finish forgetting Hooked. Try again.")), "{answer}");
+        assert!(rig.one("hooked", &rig.shell).await.get("webhook").is_some());
+        // Forgetting again finishes it.
+        hooked.stuck.store(false, Ordering::Relaxed);
+        let (status, _) = rig.call("DELETE", "/hooked", &rig.shell, None).await;
+        assert_eq!(status, 200);
+        assert!(hooked.released.load(Ordering::Relaxed));
+        assert!(rig.one("hooked", &rig.shell).await.get("webhook").is_none());
+        // A platform that keeps nothing elsewhere is not asked for more than it was.
+        let (status, _) = rig.call("DELETE", "/fake", &rig.shell, None).await;
+        assert_eq!(status, 200);
     }
 
     #[tokio::test]

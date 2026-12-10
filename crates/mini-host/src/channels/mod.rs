@@ -7,6 +7,7 @@
 
 pub mod adapter;
 pub mod bridge;
+pub mod host;
 pub mod pairing;
 pub mod routes;
 pub mod secret;
@@ -25,7 +26,7 @@ pub mod imessage;
 
 pub mod telegram;
 
-// whatsapp
+pub mod whatsapp;
 
 use crate::state::S;
 use adapter::{ChannelAdapter, ChannelError, CredentialField};
@@ -90,13 +91,16 @@ pub struct Snapshot {
     pub accounts: Vec<Account>,
     /// Expiry of the live pairing code, if there is one.
     pub pairing_expires_ms: Option<i64>,
+    /// Where a platform that delivers by webhook must be told to send. For the owner only.
+    pub webhook: Option<adapter::Webhook>,
 }
 
 pub(crate) type Token = Arc<Zeroizing<String>>;
 
-/// The platforms Mini ships, in the order Settings lists them. One line each.
+/// The platforms Mini ships, in the order Settings lists them. One line each. `host` is for a platform that
+/// needs the portal or a place in the keystore (host.rs); most take nothing.
 #[rustfmt::skip]
-fn shipped() -> Vec<Arc<dyn ChannelAdapter>> {
+fn shipped(host: &Arc<host::Host>) -> Vec<Arc<dyn ChannelAdapter>> {
     vec![
         Arc::new(discord::Discord::new()),
 
@@ -106,7 +110,7 @@ fn shipped() -> Vec<Arc<dyn ChannelAdapter>> {
 
         Arc::new(telegram::Telegram::new()),
 
-        // whatsapp
+        Arc::new(whatsapp::WhatsApp::new(host.clone())),
     ]
 }
 
@@ -115,6 +119,8 @@ pub struct Channels {
     slots: Vec<Arc<Slot>>,
     /// One `configure` or `forget` at a time.
     operation: tokio::sync::Mutex<()>,
+    /// What the shipped adapters were built with, to be attached to the host's state by [`spawn`].
+    host: Option<Arc<host::Host>>,
 }
 
 /// What the engine and the bridge's tasks share.
@@ -273,7 +279,10 @@ impl Core {
 impl Channels {
     /// The engine with the platforms Mini ships ([`shipped`]).
     pub fn new(profile: &Path, store: &Arc<Store>, keystore: Arc<dyn OsKeyStore>) -> anyhow::Result<Self> {
-        Self::with_adapters(profile, store, keystore, shipped())
+        let host = Arc::new(host::Host::new(profile, store, keystore.clone())?);
+        let mut channels = Self::with_adapters(profile, store, keystore, shipped(&host))?;
+        channels.host = Some(host);
+        Ok(channels)
     }
 
     /// The engine over the given adapters (tests pass a fake). Reads each channel's saved state.
@@ -319,7 +328,7 @@ impl Channels {
             #[cfg(test)]
             fail_saves: Default::default(),
         });
-        Ok(Self { core, slots, operation: tokio::sync::Mutex::new(()) })
+        Ok(Self { core, slots, operation: tokio::sync::Mutex::new(()), host: None })
     }
 
     fn slot(&self, id: &str) -> MiniResult<&Arc<Slot>> {
@@ -344,6 +353,7 @@ impl Channels {
             // A lapsed pending account is gone as far as anyone can see; the next poll drops it for good.
             accounts: inner.state.accounts.iter().filter(|account| !ChannelState::lapsed(account, now, PENDING_TTL_MS)).cloned().collect(),
             pairing_expires_ms: inner.pairing.live_expiry(now),
+            webhook: slot.adapter.webhook(),
         }
     }
 
@@ -447,6 +457,7 @@ impl Channels {
     /// longer holds the token and nobody is connected. Then the token and the saved state are removed, each
     /// tried whatever became of the other, and a failure of either is the result: `forget` never says a
     /// token is gone that is still in the keystore. Forgetting again finishes what failed.
+    /// Last the adapter gives up what it keeps elsewhere for the channel ([`ChannelAdapter::forget`]).
     pub async fn forget(&self, id: &str) -> MiniResult<()> {
         let slot = self.slot(id)?;
         let _operation = self.operation.lock().await;
@@ -471,7 +482,11 @@ impl Channels {
             .await
             .map_err(|_| MiniError::internal("Cannot remove the channel's saved state."))
             .and_then(|erased| erased);
-        token.and(state)
+        // Last, and whatever became of the rest: what the adapter keeps outside this computer.
+        let released = slot.adapter.forget().await.map_err(|_| {
+            MiniError::new(ErrorCode::UpstreamError, format!("Could not finish forgetting {}. Try again.", slot.adapter.name()))
+        });
+        token.and(state).and(released)
     }
 
     /// Mint the channel's one live pairing code, replacing any earlier one. Its text exists only in the result.
@@ -593,6 +608,9 @@ impl Channels {
 /// the task that turns change notes into `channels.changed` events. All end when `stop` fires.
 pub(crate) fn spawn(state: S, stop: watch::Receiver<bool>) {
     let channels = state.channels.clone();
+    if let Some(host) = &channels.host {
+        host.attach(&state);
+    }
     // Subscribed before any loop starts, so no change goes unheard.
     let mut changed = channels.core.changed.subscribe();
     let runner: Arc<dyn bridge::Runner> = Arc::new(bridge::HostRunner::new(state.clone()));

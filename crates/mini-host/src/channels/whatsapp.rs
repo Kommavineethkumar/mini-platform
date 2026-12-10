@@ -1,0 +1,1537 @@
+//! WhatsApp Business Cloud API (Meta's Graph API): `GET /{phoneNumberId}`, `POST /{phoneNumberId}/messages`,
+//! and inbound messages by way of a webhook inbox on the portal.
+//!
+//! WhatsApp delivers inbound messages only by calling a public HTTPS address, and a desktop has none. So the
+//! channel keeps one webhook inbox on the portal this Mini is signed in to (docs/PORTAL_API.md § Webhook
+//! inboxes): Meta posts to the inbox's address, the portal stores each delivery as it came, and `poll`
+//! drains them. The portal holds no secret of WhatsApp's; every delivery's `x-hub-signature-256` is checked
+//! here against the app secret before a byte of it is believed.
+//!
+//! The access token travels only in the `Authorization` header, never in a URL. Every error built here is
+//! made of fixed words, a status and a code; what Meta said is added only with the secrets taken out.
+use super::adapter::{
+    credential, Batch, BoxFut, ChannelAdapter, ChannelError, CredentialField, Identity, Inbound, Sender, Webhook, MAX_RETRY_AFTER,
+};
+use super::host::Host;
+use crate::{
+    portal::PortalResponse,
+    state::random_token,
+};
+use base64::Engine;
+use mini_contract::MiniResult;
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+use sha2::{Digest, Sha256};
+use std::{
+    future::Future,
+    pin::Pin,
+    sync::{
+        atomic::{AtomicU64, Ordering},
+        Arc, Mutex,
+    },
+    time::{Duration, Instant},
+};
+use zeroize::{Zeroize, Zeroizing};
+
+/// The Graph API version these calls were written against.
+const GRAPH: &str = "https://graph.facebook.com/v25.0";
+const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
+/// How long one drain waits at the portal for a delivery. The portal allows 25 000.
+const WAIT_MS: u64 = 20_000;
+/// `poll` returns by then whatever the portal is doing: under the 30 seconds the bridge asks for.
+const POLL_DEADLINE: Duration = Duration::from_secs(28);
+/// Deliveries asked for at a time (the portal's most).
+const PAGE: usize = 100;
+/// The name the inbox record is kept under in the keystore (`Host::keep`).
+const KEPT_AS: &str = "whatsapp.inbox";
+/// What the portal's list of inboxes calls this one.
+const LABEL: &str = "Mini WhatsApp";
+/// How long `unavailable` goes on saying that the portal has no public address after an attempt found so.
+/// Longer than the bridge's longest retry (60 s), so it holds while the channel is on and still failing, and
+/// lapses soon after, so the owner can try again once the portal has an address.
+const NO_ADDRESS_FOR: Duration = Duration::from_secs(120);
+const MAX_DETAIL_CHARS: usize = 200;
+
+const NOT_SIGNED_IN: &str = "Sign in to a portal first";
+const NO_ADDRESS: &str = "The portal has no public address for WhatsApp to call";
+const PORTAL_UNREACHABLE: &str = "could not reach the portal for WhatsApp's webhook inbox";
+/// Graph error 131047: a free-form message more than 24 hours after the person last wrote.
+const OUTSIDE_WINDOW: &str =
+    "WhatsApp only delivers a reply within 24 hours of the person's last message. They have to write again first.";
+
+const FIELDS: &[CredentialField] = &[
+    CredentialField {
+        key: "accessToken",
+        label: "Access token",
+        help: "A permanent token of a system user with the whatsapp_business_messaging permission.",
+    },
+    CredentialField {
+        key: "phoneNumberId",
+        label: "Phone number ID",
+        help: "The number's ID from the app's WhatsApp API setup page, not the phone number itself.",
+    },
+    CredentialField { key: "appSecret", label: "App secret", help: "From the Meta app's basic settings. Mini uses it only to check that a message came from WhatsApp." },
+];
+
+type HomeFut<'a> = Pin<Box<dyn Future<Output = MiniResult<PortalResponse>> + Send + 'a>>;
+
+/// The parts of the host this adapter uses: [`Host`] in Mini, a portal on a local port in tests.
+pub(crate) trait Home: Send + Sync {
+    /// Ids of the portal accounts this Mini is signed in to. Cheap: no network.
+    fn accounts(&self) -> Vec<String>;
+    /// One authenticated call to `account`'s portal; `path` is under `/portal/v1`.
+    fn portal<'a>(&'a self, account: &'a str, method: &'a str, path: &'a str, body: Option<Value>) -> HomeFut<'a>;
+    /// The inbox record as [`keep`](Self::keep) saved it. Blocking.
+    fn kept(&self) -> anyhow::Result<Option<Zeroizing<String>>>;
+    /// Save the inbox record, or remove it. Blocking.
+    fn keep(&self, record: Option<&str>) -> anyhow::Result<()>;
+}
+
+impl Home for Host {
+    fn accounts(&self) -> Vec<String> {
+        Host::accounts(self)
+    }
+    fn portal<'a>(&'a self, account: &'a str, method: &'a str, path: &'a str, body: Option<Value>) -> HomeFut<'a> {
+        Box::pin(Host::portal(self, account, method, path, body))
+    }
+    fn kept(&self) -> anyhow::Result<Option<Zeroizing<String>>> {
+        Host::kept(self, KEPT_AS)
+    }
+    fn keep(&self, record: Option<&str>) -> anyhow::Result<()> {
+        Host::keep(self, KEPT_AS, record)
+    }
+}
+
+/// The channel's inbox on the portal.
+///
+/// Kept in the OS keystore beside the credentials, not in settings: the portal tells the address once, the
+/// owner has to be shown it again, and the address is itself a credential (whoever knows it can write to the
+/// inbox, and with the verify token can register it with a platform). The id and the account are not secret
+/// and ride along so the record is one thing that is saved or removed whole.
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Inbox {
+    /// The portal account it was made with.
+    account: String,
+    id: String,
+    url: String,
+    verify_token: String,
+}
+
+#[derive(Default)]
+struct Held {
+    inbox: Option<Inbox>,
+    /// The highest delivery of `inbox` known to be acknowledged, so a poll does not acknowledge twice.
+    acked: u64,
+    /// When the portal last made an inbox with no public address.
+    no_address: Option<Instant>,
+}
+
+/// The three fields of the credential, out of the packed text the engine hands over.
+struct Creds {
+    access_token: Zeroizing<String>,
+    phone_number_id: Zeroizing<String>,
+    app_secret: Zeroizing<String>,
+}
+
+impl Creds {
+    /// `Unauthorized` when a field is missing: the owner has to save the credentials again.
+    fn read(token: &str) -> Result<Self, ChannelError> {
+        let field = |key| credential(token, key).filter(|value| !value.is_empty()).ok_or(ChannelError::Unauthorized);
+        Ok(Self { access_token: field("accessToken")?, phone_number_id: field("phoneNumberId")?, app_secret: field("appSecret")? })
+    }
+
+    /// `text` with the secrets taken out, for an error that repeats something a server said.
+    fn redact(&self, text: &str) -> String {
+        text.replace(self.access_token.as_str(), "[token]").replace(self.app_secret.as_str(), "[secret]")
+    }
+}
+
+pub struct WhatsApp {
+    /// `None` only if the HTTP client could not be built; every Graph call then fails as `Transient`.
+    http: Option<reqwest::Client>,
+    graph: String,
+    home: Arc<dyn Home>,
+    held: Mutex<Held>,
+    /// One making or dropping of the inbox at a time: `identify` runs from Settings while the poll loop runs.
+    making: tokio::sync::Mutex<()>,
+    /// Deliveries dropped because they could not be believed, since the host started.
+    dropped: AtomicU64,
+    wait_ms: u64,
+    deadline: Duration,
+}
+
+/// The two things asked of the Graph API.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Ask {
+    /// `GET /{phoneNumberId}`
+    Number,
+    /// `POST /{phoneNumberId}/messages`
+    Send,
+}
+
+impl Ask {
+    fn name(self) -> &'static str {
+        match self {
+            Ask::Number => "phone number lookup",
+            Ask::Send => "send",
+        }
+    }
+}
+
+fn transient(message: impl Into<String>) -> ChannelError {
+    ChannelError::Transient(message.into())
+}
+
+/// What a portal answer other than success means.
+fn refused(what: &str, answer: &PortalResponse) -> ChannelError {
+    if answer.status == 429 {
+        return ChannelError::RateLimited { retry_after: Duration::from_millis(answer.backoff_ms()).min(MAX_RETRY_AFTER) };
+    }
+    transient(format!("the portal would not {what} (HTTP {})", answer.status))
+}
+
+impl WhatsApp {
+    pub fn new(host: Arc<Host>) -> Self {
+        Self::with(GRAPH, host, WAIT_MS, POLL_DEADLINE)
+    }
+
+    /// The adapter against another Graph server and another home, with other waits (tests).
+    ///
+    /// Reads the inbox record, so Settings can show the address before the channel is next turned on. The
+    /// keystore is read only when a record was saved.
+    pub(crate) fn with(graph: &str, home: Arc<dyn Home>, wait_ms: u64, deadline: Duration) -> Self {
+        let http = reqwest::Client::builder().redirect(reqwest::redirect::Policy::none()).timeout(REQUEST_TIMEOUT).build().ok();
+        let inbox = match home.kept() {
+            Ok(Some(record)) => serde_json::from_str::<Inbox>(&record).ok(),
+            Ok(None) => None,
+            Err(_) => {
+                tracing::warn!(channel = "whatsapp", "could not read the saved webhook inbox; a new one is made when the channel is turned on");
+                None
+            }
+        };
+        Self {
+            http,
+            graph: graph.trim_end_matches('/').to_owned(),
+            home,
+            held: Mutex::new(Held { inbox, ..Held::default() }),
+            making: tokio::sync::Mutex::new(()),
+            dropped: AtomicU64::new(0),
+            wait_ms,
+            deadline,
+        }
+    }
+
+    /// One Graph call on the phone number; `body` is what a [`Ask::Send`] posts.
+    async fn graph(&self, creds: &Creds, ask: Ask, body: Option<Value>) -> Result<Value, ChannelError> {
+        let what = ask.name();
+        let http = self.http.as_ref().ok_or_else(|| transient("HTTP client unavailable"))?;
+        let mut url = reqwest::Url::parse(&self.graph).map_err(|_| transient("bad Graph base URL"))?;
+        {
+            // Pushed as path segments so an id with `/`, `?` or `#` in it cannot reshape the URL.
+            let mut segments = url.path_segments_mut().map_err(|()| transient("bad Graph base URL"))?;
+            segments.pop_if_empty().push(&creds.phone_number_id);
+            if ask == Ask::Send {
+                segments.push("messages");
+            }
+        }
+        let request = match body {
+            Some(body) => http.post(url).json(&body),
+            None => http.get(url).query(&[("fields", "display_phone_number,verified_name")]),
+        };
+        let failed = |error: reqwest::Error| transient(creds.redact(&format!("WhatsApp {what} request failed: {}", error.without_url())));
+        let response = request.bearer_auth(creds.access_token.as_str()).send().await.map_err(failed)?;
+        let status = response.status().as_u16();
+        let retry_after = response.headers().get("retry-after").and_then(|v| v.to_str().ok()).and_then(|v| v.trim().parse::<u64>().ok());
+        let bytes = response.bytes().await.map_err(failed)?;
+        let reply: Value = serde_json::from_slice(&bytes).unwrap_or(Value::Null);
+        if (200..300).contains(&status) && reply.get("error").is_none() {
+            return Ok(reply);
+        }
+        Err(refusal(ask, status, retry_after, &reply, creds))
+    }
+
+    /// The channel's inbox: the one saved, or a new one when there is none or its account signed out.
+    async fn inbox(&self) -> Result<Inbox, ChannelError> {
+        let _making = self.making.lock().await;
+        let accounts = self.home.accounts();
+        let Some(account) = accounts.first() else {
+            return Err(transient(NOT_SIGNED_IN));
+        };
+        let held = super::lock(&self.held).inbox.clone();
+        if let Some(inbox) = held {
+            if accounts.contains(&inbox.account) {
+                return Ok(inbox);
+            }
+            // Its account is signed out: nothing can drain or delete it from here any more.
+            self.lose(&inbox.id).await;
+        }
+        // Made here, never chosen by the owner: it only has to be unguessable and the same in both places.
+        let verify_token = random_token("whv");
+        let body = json!({ "verifyToken": verify_token, "label": LABEL });
+        let made = self.home.portal(account, "POST", "/me/webhook-inboxes", Some(body)).await.map_err(|_| transient(PORTAL_UNREACHABLE))?;
+        if made.status == 409 {
+            return Err(transient("the portal account has as many webhook inboxes as it may have; delete one it no longer needs"));
+        }
+        if !made.ok() {
+            return Err(refused("make a webhook inbox", &made));
+        }
+        let made = made.json();
+        let Some(id) = made["inbox"]["id"].as_str().filter(|id| plain(id)) else {
+            return Err(transient("the portal's answer about the new webhook inbox was not understood"));
+        };
+        let discard = || async {
+            let _ = self.home.portal(account, "DELETE", &format!("/me/webhook-inboxes/{id}"), None).await;
+        };
+        let Some(url) = made["url"].as_str() else {
+            // The portal has no public address, so nothing can reach this inbox: it is not left behind.
+            discard().await;
+            super::lock(&self.held).no_address = Some(Instant::now());
+            return Err(transient(NO_ADDRESS));
+        };
+        let inbox = Inbox { account: account.clone(), id: id.to_owned(), url: url.to_owned(), verify_token };
+        let record = serde_json::to_string(&inbox).map(Zeroizing::new);
+        let saved = match record {
+            Ok(record) => {
+                let home = self.home.clone();
+                tokio::task::spawn_blocking(move || home.keep(Some(&record))).await.is_ok_and(|kept| kept.is_ok())
+            }
+            Err(_) => false,
+        };
+        if !saved {
+            // The address is told once: an inbox whose address is lost is of no use to anyone.
+            discard().await;
+            return Err(transient("could not save the WhatsApp webhook address in the platform credential store"));
+        }
+        let mut held = super::lock(&self.held);
+        *held = Held { inbox: Some(inbox.clone()), acked: 0, no_address: None };
+        Ok(inbox)
+    }
+
+    /// Stop holding inbox `id`, here and in the keystore. The inbox on the portal is not touched.
+    async fn lose(&self, id: &str) {
+        {
+            let mut held = super::lock(&self.held);
+            if held.inbox.as_ref().is_some_and(|inbox| inbox.id == id) {
+                (held.inbox, held.acked) = (None, 0);
+            }
+        }
+        let home = self.home.clone();
+        if !tokio::task::spawn_blocking(move || home.keep(None)).await.is_ok_and(|removed| removed.is_ok()) {
+            tracing::warn!(channel = "whatsapp", "could not remove a webhook inbox record from the platform credential store");
+        }
+    }
+
+    /// The portal says the inbox does not exist (deleted there, or the portal was rebuilt): drop it, so the
+    /// next call makes another. The owner has to give Meta the new address, which Settings then shows.
+    async fn gone(&self, inbox: &Inbox) -> ChannelError {
+        let _making = self.making.lock().await;
+        self.lose(&inbox.id).await;
+        tracing::warn!(channel = "whatsapp", "the portal no longer has this channel's webhook inbox; a new one will be made");
+        transient("the portal no longer has WhatsApp's webhook inbox; a new one is being made, and Meta needs its address")
+    }
+
+    /// Tell the portal that everything up to `seq` is dealt with.
+    async fn acknowledge(&self, inbox: &Inbox, seq: u64) -> Result<(), ChannelError> {
+        let path = format!("/me/webhook-inboxes/{}/ack", inbox.id);
+        let answer = self.home.portal(&inbox.account, "POST", &path, Some(json!({ "upTo": seq }))).await.map_err(|_| transient(PORTAL_UNREACHABLE))?;
+        if answer.status == 404 {
+            return Err(self.gone(inbox).await);
+        }
+        // `400`: the cursor is past what this inbox ever held. Nothing to acknowledge, and nothing to retry.
+        if !answer.ok() && answer.status != 400 {
+            return Err(refused("take the acknowledgement", &answer));
+        }
+        let mut held = super::lock(&self.held);
+        if held.inbox.as_ref().is_some_and(|current| current.id == inbox.id) {
+            held.acked = held.acked.max(seq);
+        }
+        Ok(())
+    }
+
+    /// Acknowledge what the engine has saved, then read what is waiting.
+    ///
+    /// Reading removes nothing from the inbox; only an acknowledgement does. A delivery is acknowledged when
+    /// its `seq` comes back as the `cursor` of a later `poll`, and not when it is read: the bridge hands the
+    /// cursor back only after it has dealt with the batch and saved the cursor to disk, so that is the proof
+    /// the messages are safe here. A host that stops between reading and saving is sent the same deliveries
+    /// again (the bridge drops the ids it has seen); acknowledging at read time would lose them instead.
+    async fn drain(&self, creds: &Creds, cursor: Option<&str>) -> Result<Batch, ChannelError> {
+        let inbox = self.inbox().await?;
+        if let Some(seq) = cursor.and_then(|cursor| seq_of(cursor, &inbox.id)) {
+            let acked = super::lock(&self.held).acked;
+            if seq > acked {
+                self.acknowledge(&inbox, seq).await?;
+            }
+        }
+        let path = format!("/me/webhook-inboxes/{}/deliveries?waitMs={}&limit={PAGE}", inbox.id, self.wait_ms);
+        let answer = self.home.portal(&inbox.account, "GET", &path, None).await.map_err(|_| transient(PORTAL_UNREACHABLE))?;
+        if answer.status == 404 {
+            return Err(self.gone(&inbox).await);
+        }
+        if !answer.ok() {
+            return Err(refused("hand over WhatsApp's deliveries", &answer));
+        }
+        let answer = answer.json();
+        let taken = take(answer["deliveries"].as_array().map_or(&[], Vec::as_slice), creds);
+        if taken.dropped > 0 {
+            let total = self.dropped.fetch_add(taken.dropped, Ordering::Relaxed) + taken.dropped;
+            // Counts only: a delivery that cannot be believed is not repeated anywhere, a log included.
+            tracing::warn!(channel = "whatsapp", dropped = taken.dropped, total, "dropped webhook deliveries that failed verification");
+        }
+        Ok(Batch { messages: taken.messages, cursor: taken.last.map(|seq| format!("{}:{seq}", inbox.id)) })
+    }
+}
+
+/// An id safe to put in a portal path.
+fn plain(id: &str) -> bool {
+    !id.is_empty() && id.len() <= 128 && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
+}
+
+/// The delivery number in `cursor`, when the cursor is one of inbox `id`. A cursor is `<inbox id>:<seq>`, so
+/// one left from an inbox that was since replaced acknowledges nothing in its successor.
+fn seq_of(cursor: &str, id: &str) -> Option<u64> {
+    let (inbox, seq) = cursor.rsplit_once(':')?;
+    if inbox != id {
+        return None;
+    }
+    seq.parse().ok()
+}
+
+/// HMAC-SHA256 (RFC 2104) over `sha2`, which is all of it this crate has. Checked against RFC 4231 below.
+fn hmac_sha256(key: &[u8], message: &[u8]) -> [u8; 32] {
+    let mut block = [0u8; 64];
+    if key.len() > block.len() {
+        block[..32].copy_from_slice(&Sha256::digest(key));
+    } else {
+        block[..key.len()].copy_from_slice(key);
+    }
+    let (mut inner_pad, mut outer_pad) = (block.map(|byte| byte ^ 0x36), block.map(|byte| byte ^ 0x5c));
+    let inner = Sha256::new().chain_update(inner_pad).chain_update(message).finalize();
+    let mac = Sha256::new().chain_update(outer_pad).chain_update(inner).finalize().into();
+    block.zeroize();
+    inner_pad.zeroize();
+    outer_pad.zeroize();
+    mac
+}
+
+/// Whether two byte strings are equal, in time that depends on their length only.
+fn same(a: &[u8], b: &[u8]) -> bool {
+    if a.len() != b.len() {
+        return false;
+    }
+    std::hint::black_box(a.iter().zip(b).fold(0u8, |diff, (x, y)| diff | (x ^ y))) == 0
+}
+
+/// Whether `header` is `sha256=` and the hex HMAC-SHA256 of `body` under the app secret, as Meta signs.
+fn signed(app_secret: &[u8], body: &[u8], header: &str) -> bool {
+    let Some(theirs) = header.strip_prefix("sha256=").and_then(|hex| hex::decode(hex).ok()) else {
+        return false;
+    };
+    same(&theirs, &hmac_sha256(app_secret, body))
+}
+
+struct Taken {
+    messages: Vec<Inbound>,
+    /// The highest delivery read, believed or not.
+    last: Option<u64>,
+    dropped: u64,
+}
+
+/// The messages in a page of deliveries. A delivery with no signature, a wrong one, or a body that is not
+/// JSON is counted and passed over, and still moves `last` on: it is acknowledged with the rest, so it
+/// cannot hold up the queue behind it.
+fn take(deliveries: &[Value], creds: &Creds) -> Taken {
+    let mut taken = Taken { messages: Vec::new(), last: None, dropped: 0 };
+    for delivery in deliveries {
+        let Some(seq) = delivery["seq"].as_u64() else {
+            continue;
+        };
+        taken.last = taken.last.max(Some(seq));
+        match payload(delivery, creds.app_secret.as_bytes()) {
+            Some(payload) => taken.messages.extend(inbound(&payload, &creds.phone_number_id)),
+            None => taken.dropped += 1,
+        }
+    }
+    taken
+}
+
+/// The delivery's body as JSON, once its signature over the raw bytes has been checked.
+fn payload(delivery: &Value, app_secret: &[u8]) -> Option<Value> {
+    let body = base64::engine::general_purpose::STANDARD.decode(delivery["bodyBase64"].as_str()?).ok()?;
+    if !signed(app_secret, &body, delivery["headers"]["x-hub-signature-256"].as_str()?) {
+        return None;
+    }
+    serde_json::from_slice(&body).ok()
+}
+
+fn list(value: &Value) -> &[Value] {
+    value.as_array().map_or(&[], Vec::as_slice)
+}
+
+/// The text messages to `phone_number_id` in one webhook payload. Statuses, other kinds of message and
+/// other numbers of the same app are passed over.
+fn inbound(payload: &Value, phone_number_id: &str) -> Vec<Inbound> {
+    let mut messages = Vec::new();
+    for change in list(&payload["entry"]).iter().flat_map(|entry| list(&entry["changes"])) {
+        let value = &change["value"];
+        if change["field"] != "messages" || value["metadata"]["phone_number_id"].as_str() != Some(phone_number_id) {
+            continue;
+        }
+        for message in list(&value["messages"]) {
+            let (Some(id), Some(from), Some(text)) = (message["id"].as_str(), message["from"].as_str(), message["text"]["body"].as_str()) else {
+                continue;
+            };
+            if message["type"] != "text" || id.is_empty() || from.is_empty() {
+                continue;
+            }
+            let name = list(&value["contacts"]).iter().find(|contact| contact["wa_id"] == from).and_then(|contact| contact["profile"]["name"].as_str());
+            let seconds = message["timestamp"].as_str().and_then(|at| at.parse::<i64>().ok()).or_else(|| message["timestamp"].as_i64());
+            messages.push(Inbound {
+                message_id: id.to_owned(),
+                chat_id: from.to_owned(),
+                // The Cloud API is one person to one business number. A message that names a group is not that.
+                private: message.get("group_id").is_none_or(Value::is_null),
+                sender: Sender { id: from.to_owned(), name: name.filter(|name| !name.is_empty()).map(str::to_owned), ..Sender::default() },
+                text: text.to_owned(),
+                sent_at_ms: seconds.and_then(|seconds| seconds.checked_mul(1000)),
+            });
+        }
+    }
+    messages
+}
+
+/// How long to leave WhatsApp alone after rate-limit error `code`, when it does not say.
+fn rate_wait(code: i64) -> Option<Duration> {
+    Some(Duration::from_secs(match code {
+        // Throughput: too many messages a second from this number. Seconds are enough.
+        130429 => 5,
+        // Too many messages to this one person in a short time.
+        131056 => 30,
+        // The app's or the business account's hourly call budget.
+        4 | 80007 => 60,
+        // Sending is restricted because messages were reported as spam: as long as the bridge will wait.
+        131048 => return Some(MAX_RETRY_AFTER),
+        _ => return None,
+    }))
+}
+
+/// What a Graph answer that is not a success means.
+fn refusal(ask: Ask, status: u16, retry_after: Option<u64>, reply: &Value, creds: &Creds) -> ChannelError {
+    let error = &reply["error"];
+    let code = error["code"].as_i64().unwrap_or(0);
+    // 190 is OAuth's "this access token is no good": expired, revoked or malformed. 100 on the lookup is
+    // "no such object, or none this token may see": a wrong phone number ID. The owner mends either by
+    // saving the credentials again.
+    if status == 401 || code == 190 || (ask == Ask::Number && code == 100) {
+        return ChannelError::Unauthorized;
+    }
+    let wait = rate_wait(code).or((status == 429).then_some(Duration::from_secs(30)));
+    if let Some(wait) = wait {
+        return ChannelError::RateLimited { retry_after: retry_after.map_or(wait, Duration::from_secs).min(MAX_RETRY_AFTER) };
+    }
+    if code == 131047 {
+        return transient(OUTSIDE_WINDOW);
+    }
+    let said: String = error["message"].as_str().unwrap_or_default().chars().take(MAX_DETAIL_CHARS).collect();
+    let detail = if said.is_empty() { "unexpected response" } else { said.as_str() };
+    transient(creds.redact(&format!("WhatsApp {} failed (HTTP {status}, code {code}): {detail}", ask.name())))
+}
+
+impl ChannelAdapter for WhatsApp {
+    fn id(&self) -> &'static str {
+        "whatsapp"
+    }
+
+    fn name(&self) -> &'static str {
+        "WhatsApp"
+    }
+
+    /// WhatsApp's limit is 4096 characters of text body. `text::chunks` counts UTF-16 code units, which are
+    /// never fewer than characters, so a chunk is within the limit whichever of the two WhatsApp counts.
+    fn max_text(&self) -> usize {
+        4096
+    }
+
+    fn credentials(&self) -> &'static [CredentialField] {
+        FIELDS
+    }
+
+    /// What is known without asking anyone: whether this Mini is signed in to a portal, and whether the last
+    /// attempt to make an inbox (within [`NO_ADDRESS_FOR`]) found the portal without a public address.
+    /// Whether the portal has one now is only learned by `identify`, which makes the inbox.
+    fn unavailable(&self) -> Option<String> {
+        if self.home.accounts().is_empty() {
+            return Some(NOT_SIGNED_IN.to_owned());
+        }
+        let lately = super::lock(&self.held).no_address.is_some_and(|at| at.elapsed() < NO_ADDRESS_FOR);
+        lately.then(|| NO_ADDRESS.to_owned())
+    }
+
+    fn setup_help(&self) -> &'static str {
+        "In Meta for Developers, make a business app with the WhatsApp product and add your number.\n\
+         Save the access token, the phone number ID and the app secret here, then turn WhatsApp on.\n\
+         In the app's WhatsApp configuration, paste the callback URL and verify token shown here, and subscribe to the messages webhook field.\n\
+         WhatsApp lets Mini answer only within 24 hours of your last message."
+    }
+
+    fn account_label(&self) -> String {
+        "WhatsApp number".to_owned()
+    }
+
+    fn identify<'a>(&'a self, token: &'a str) -> BoxFut<'a, Identity> {
+        Box::pin(async move {
+            let creds = Creds::read(token)?;
+            let number = self.graph(&creds, Ask::Number, None).await?;
+            let named = [number["verified_name"].as_str(), number["display_phone_number"].as_str()];
+            let handle = named.into_iter().flatten().filter(|part| !part.is_empty()).collect::<Vec<_>>().join(" ");
+            // The credentials are good, so the channel is being set up: it needs its inbox from here on.
+            self.inbox().await?;
+            Ok(Identity { handle: if handle.is_empty() { creds.phone_number_id.to_string() } else { handle } })
+        })
+    }
+
+    fn poll<'a>(&'a self, token: &'a str, cursor: Option<&'a str>) -> BoxFut<'a, Batch> {
+        Box::pin(async move {
+            let creds = Creds::read(token)?;
+            // Nothing is taken out of the inbox by reading, so giving up here loses nothing.
+            match tokio::time::timeout(self.deadline, self.drain(&creds, cursor)).await {
+                Ok(drained) => drained,
+                Err(_) => Ok(Batch::default()),
+            }
+        })
+    }
+
+    fn send<'a>(&'a self, token: &'a str, chat_id: &'a str, text: &'a str) -> BoxFut<'a, ()> {
+        Box::pin(async move {
+            let creds = Creds::read(token)?;
+            let body = json!({
+                "messaging_product": "whatsapp",
+                "to": chat_id,
+                "type": "text",
+                "text": { "body": text, "preview_url": false },
+            });
+            self.graph(&creds, Ask::Send, Some(body)).await.map(drop)
+        })
+    }
+
+    /// Nothing: WhatsApp shows "typing" only as part of marking one inbound message read, by that message's
+    /// id, and the trait hands over the chat, not the message.
+    fn typing<'a>(&'a self, _token: &'a str, _chat_id: &'a str) -> BoxFut<'a, ()> {
+        Box::pin(async { Ok(()) })
+    }
+
+    fn webhook(&self) -> Option<Webhook> {
+        let held = super::lock(&self.held);
+        held.inbox.as_ref().map(|inbox| Webhook { url: inbox.url.clone(), verify_token: inbox.verify_token.clone() })
+    }
+
+    /// Delete the inbox on the portal, then the record of it. If the portal cannot be reached the record
+    /// stays, so forgetting again can finish; if the inbox is already gone, or its account is signed out and
+    /// nothing can be done about it from here, the record goes.
+    fn forget(&self) -> BoxFut<'_, ()> {
+        Box::pin(async move {
+            let _making = self.making.lock().await;
+            super::lock(&self.held).no_address = None;
+            let Some(inbox) = super::lock(&self.held).inbox.clone() else {
+                return Ok(());
+            };
+            if self.home.accounts().contains(&inbox.account) {
+                let path = format!("/me/webhook-inboxes/{}", inbox.id);
+                let answer = self.home.portal(&inbox.account, "DELETE", &path, None).await.map_err(|_| transient(PORTAL_UNREACHABLE))?;
+                if !answer.ok() && answer.status != 404 {
+                    return Err(refused("delete WhatsApp's webhook inbox", &answer));
+                }
+            }
+            self.lose(&inbox.id).await;
+            Ok(())
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::Channels;
+    use super::*;
+    use axum::{
+        body::Bytes,
+        extract::State,
+        http::{HeaderMap, Method, StatusCode, Uri},
+        response::{IntoResponse, Response},
+        Json, Router,
+    };
+    use mini_seal::osstore::MemoryKeyStore;
+    use std::{
+        collections::HashMap,
+        sync::atomic::AtomicBool,
+    };
+
+    const ACCESS: &str = "EAAG-access-token-secret-value";
+    const APP_SECRET: &str = "app-secret-9f8e7d6c5b4a";
+    const PHONE: &str = "106540352242922";
+    /// The portal's `--public-url` in these tests; deliveries are posted to its real port.
+    const PUBLIC: &str = "https://portal.example";
+    const NEVER: Duration = Duration::from_secs(20);
+
+    fn creds() -> String {
+        json!({ "accessToken": ACCESS, "phoneNumberId": PHONE, "appSecret": APP_SECRET }).to_string()
+    }
+
+    // ---------------------------------------------------------------- a stand-in Graph API
+
+    struct Call {
+        method: String,
+        path: String,
+        query: String,
+        authorization: String,
+        body: Value,
+    }
+
+    type Reply = (u16, Value, Option<&'static str>);
+
+    #[derive(Clone, Default)]
+    struct Graph {
+        replies: Arc<Mutex<HashMap<String, Reply>>>,
+        calls: Arc<Mutex<Vec<Call>>>,
+    }
+
+    impl Graph {
+        /// Answer `route` (`"GET /<id>"`, `"POST /<id>/messages"`) with `status` and `body` from now on.
+        fn reply(&self, route: &str, status: u16, body: Value) {
+            self.replies.lock().unwrap().insert(route.to_owned(), (status, body, None));
+        }
+
+        fn reply_after(&self, route: &str, status: u16, body: Value, retry_after: &'static str) {
+            self.replies.lock().unwrap().insert(route.to_owned(), (status, body, Some(retry_after)));
+        }
+
+        fn calls(&self) -> usize {
+            self.calls.lock().unwrap().len()
+        }
+
+        async fn handle(State(graph): State<Graph>, method: Method, uri: Uri, headers: HeaderMap, body: Bytes) -> Response {
+            let route = format!("{method} {}", uri.path());
+            graph.calls.lock().unwrap().push(Call {
+                method: method.to_string(),
+                path: uri.path().to_owned(),
+                query: uri.query().unwrap_or_default().to_owned(),
+                authorization: headers.get("authorization").and_then(|v| v.to_str().ok()).unwrap_or_default().to_owned(),
+                body: serde_json::from_slice(&body).unwrap_or(Value::Null),
+            });
+            let (status, body, retry_after) =
+                graph.replies.lock().unwrap().get(&route).cloned().unwrap_or((500, json!({ "error": { "message": "no canned reply" } }), None));
+            let mut response = (StatusCode::from_u16(status).unwrap(), Json(body)).into_response();
+            if let Some(retry_after) = retry_after {
+                response.headers_mut().insert("retry-after", retry_after.parse().unwrap());
+            }
+            response
+        }
+
+        /// Serve it; the base URL to give the adapter.
+        async fn serve(&self) -> String {
+            let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let base = format!("http://{}", listener.local_addr().unwrap());
+            let app = Router::new().fallback(Self::handle).with_state(self.clone());
+            tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+            base
+        }
+    }
+
+    fn number() -> Value {
+        json!({ "verified_name": "Jasper's Market", "display_phone_number": "+1 631-555-5555", "id": PHONE })
+    }
+
+    fn graph_error(code: i64, message: &str) -> Value {
+        json!({ "error": { "message": message, "type": "OAuthException", "code": code, "fbtrace_id": "Az8or2yhqkZfEZ" } })
+    }
+
+    // ---------------------------------------------------------------- a real portal on a local port
+
+    struct Portal {
+        running: mini_portal::RunningPortal,
+        /// `http://127.0.0.1:<port>/portal/v1`
+        api: String,
+        token: String,
+        _dir: tempfile::TempDir,
+    }
+
+    async fn call(method: &str, url: String, token: Option<&str>, body: Option<Value>) -> PortalResponse {
+        let body = body.map(|body| (serde_json::to_vec(&body).unwrap(), "application/json".to_owned()));
+        crate::portal::request(method, url, token.map(str::to_owned), body).await.unwrap()
+    }
+
+    /// A portal with one registered account, with a public address or without.
+    async fn portal(public: bool) -> Portal {
+        let dir = tempfile::tempdir().unwrap();
+        let running = mini_portal::serve(mini_portal::PortalConfig {
+            data_dir: dir.path().to_path_buf(),
+            listen: "127.0.0.1:0".parse().unwrap(),
+            public_url: public.then(|| PUBLIC.to_owned()),
+            seed_demo: false,
+            closed: Some(false),
+            seed_packages: Vec::new(),
+            federation: None,
+            federation_insecure_local: None,
+            shared_bots: None,
+        })
+        .await
+        .unwrap();
+        let api = format!("http://{}/portal/v1", running.addr());
+        let code = running.state().store.write(|tx| mini_portal::setup_code::issue(tx)).await.unwrap();
+        let body = json!({ "name": "Owner", "email": "owner@whatsapp.test", "password": "correct horse", "setupCode": code });
+        let session = call("POST", format!("{api}/auth/register"), None, Some(body)).await;
+        assert!(session.ok(), "register: {}", session.status);
+        let token = session.json()["token"].as_str().unwrap().to_owned();
+        Portal { running, api, token, _dir: dir }
+    }
+
+    impl Portal {
+        /// The account's inboxes, as the portal lists them.
+        async fn inboxes(&self) -> Vec<Value> {
+            let listed = call("GET", format!("{}/me/webhook-inboxes", self.api), Some(&self.token), None).await;
+            listed.json()["inboxes"].as_array().unwrap().clone()
+        }
+
+        async fn delete(&self, id: &str) {
+            assert!(call("DELETE", format!("{}/me/webhook-inboxes/{id}", self.api), Some(&self.token), None).await.ok());
+        }
+
+        /// What Meta does: post `body` to the address it was given, signed or not.
+        async fn deliver(&self, url: &str, body: &[u8], signature: Option<&str>) {
+            let path = url.strip_prefix(PUBLIC).expect("the inbox address is on the public URL");
+            let mut request = reqwest::Client::new().post(format!("http://{}{path}", self.running.addr())).header("content-type", "application/json");
+            if let Some(signature) = signature {
+                request = request.header("x-hub-signature-256", signature);
+            }
+            assert_eq!(request.body(body.to_vec()).send().await.unwrap().status(), 200);
+        }
+
+        async fn deliver_signed(&self, url: &str, event: &Value) {
+            let body = serde_json::to_vec(event).unwrap();
+            self.deliver(url, &body, Some(&signature(&body))).await;
+        }
+    }
+
+    fn signature(body: &[u8]) -> String {
+        format!("sha256={}", hex::encode(hmac_sha256(APP_SECRET.as_bytes(), body)))
+    }
+
+    /// The adapter's home in tests: the portal above over HTTP, and a record kept in memory.
+    struct TestHome {
+        api: String,
+        token: String,
+        signed_in: AtomicBool,
+        record: Mutex<Option<String>>,
+        /// `"<METHOD> <path without its query>"` of every portal call.
+        calls: Mutex<Vec<String>>,
+        /// Portal calls never answer.
+        hang: AtomicBool,
+    }
+
+    impl TestHome {
+        fn of(portal: &Portal) -> Arc<Self> {
+            Self::at(&portal.api, &portal.token)
+        }
+
+        fn at(api: &str, token: &str) -> Arc<Self> {
+            Arc::new(Self {
+                api: api.to_owned(),
+                token: token.to_owned(),
+                signed_in: AtomicBool::new(true),
+                record: Mutex::new(None),
+                calls: Mutex::new(Vec::new()),
+                hang: AtomicBool::new(false),
+            })
+        }
+
+        fn count(&self, call: &str) -> usize {
+            self.calls.lock().unwrap().iter().filter(|made| made.starts_with(call)).count()
+        }
+    }
+
+    impl Home for TestHome {
+        fn accounts(&self) -> Vec<String> {
+            if self.signed_in.load(Ordering::Relaxed) { vec!["acct_1".to_owned()] } else { Vec::new() }
+        }
+        fn portal<'a>(&'a self, _account: &'a str, method: &'a str, path: &'a str, body: Option<Value>) -> HomeFut<'a> {
+            Box::pin(async move {
+                self.calls.lock().unwrap().push(format!("{method} {}", path.split('?').next().unwrap()));
+                if self.hang.load(Ordering::Relaxed) {
+                    std::future::pending::<()>().await;
+                }
+                let body = body.map(|body| (serde_json::to_vec(&body).unwrap(), "application/json".to_owned()));
+                crate::portal::request(method, format!("{}{path}", self.api), Some(self.token.clone()), body).await
+            })
+        }
+        fn kept(&self) -> anyhow::Result<Option<Zeroizing<String>>> {
+            Ok(self.record.lock().unwrap().clone().map(Zeroizing::new))
+        }
+        fn keep(&self, record: Option<&str>) -> anyhow::Result<()> {
+            *self.record.lock().unwrap() = record.map(str::to_owned);
+            Ok(())
+        }
+    }
+
+    struct Rig {
+        graph: Graph,
+        portal: Portal,
+        home: Arc<TestHome>,
+        whatsapp: WhatsApp,
+    }
+
+    /// A Graph that knows the number, a portal with a public address, and the adapter between them. Nothing
+    /// is set up yet: there is no inbox until `identify`.
+    async fn rig() -> Rig {
+        rig_on(portal(true).await).await
+    }
+
+    async fn rig_on(portal: Portal) -> Rig {
+        let graph = Graph::default();
+        graph.reply(&format!("GET /{PHONE}"), 200, number());
+        graph.reply(&format!("POST /{PHONE}/messages"), 200, json!({ "messaging_product": "whatsapp", "messages": [{ "id": "wamid.out" }] }));
+        let home = TestHome::of(&portal);
+        let whatsapp = WhatsApp::with(&graph.serve().await, home.clone(), 150, NEVER);
+        Rig { graph, portal, home, whatsapp }
+    }
+
+    impl Rig {
+        /// Set the channel up, as turning it on does; the address Meta is given.
+        async fn set_up(&self) -> String {
+            self.whatsapp.identify(&creds()).await.unwrap();
+            self.whatsapp.webhook().unwrap().url
+        }
+
+        async fn poll(&self, cursor: Option<&str>) -> Batch {
+            self.whatsapp.poll(&creds(), cursor).await.unwrap()
+        }
+
+        /// `(ackedSeq, pending)` of the channel's one inbox on the portal.
+        async fn inbox(&self) -> (u64, u64) {
+            let inboxes = self.portal.inboxes().await;
+            assert_eq!(inboxes.len(), 1, "{inboxes:?}");
+            (inboxes[0]["ackedSeq"].as_u64().unwrap(), inboxes[0]["pending"].as_u64().unwrap())
+        }
+    }
+
+    /// A webhook payload with one text message, as Meta's examples have it.
+    fn text_event(phone_number_id: &str, id: &str, from: &str, body: &str) -> Value {
+        json!({
+            "object": "whatsapp_business_account",
+            "entry": [{
+                "id": "102290129340398",
+                "changes": [{
+                    "field": "messages",
+                    "value": {
+                        "messaging_product": "whatsapp",
+                        "metadata": { "display_phone_number": "16315555555", "phone_number_id": phone_number_id },
+                        "contacts": [{ "profile": { "name": "Sheena Nelson" }, "wa_id": from }],
+                        "messages": [{ "from": from, "id": id, "timestamp": "1796895005", "text": { "body": body }, "type": "text" }],
+                    },
+                }],
+            }],
+        })
+    }
+
+    // ---------------------------------------------------------------- signatures
+
+    fn unhex(hex: &str) -> Vec<u8> {
+        hex::decode(hex).unwrap()
+    }
+
+    #[test]
+    fn hmac_sha256_matches_the_rfc_4231_vectors() {
+        // Test cases 1, 2, 3, 4 and 6 (a key longer than a block) and 7 of RFC 4231 § 4.
+        let cases: [(Vec<u8>, Vec<u8>, &str); 6] = [
+            (vec![0x0b; 20], b"Hi There".to_vec(), "b0344c61d8db38535ca8afceaf0bf12b881dc200c9833da726e9376c2e32cff7"),
+            (b"Jefe".to_vec(), b"what do ya want for nothing?".to_vec(), "5bdcc146bf60754e6a042426089575c75a003f089d2739839dec58b964ec3843"),
+            (vec![0xaa; 20], vec![0xdd; 50], "773ea91e36800e46854db8ebd09181a72959098b3ef8c122d9635514ced565fe"),
+            (unhex("0102030405060708090a0b0c0d0e0f10111213141516171819"), vec![0xcd; 50], "82558a389a443c0ea4cc819899f2083a85f0faa3e578f8077a2e3ff46729665b"),
+            (
+                vec![0xaa; 131],
+                b"Test Using Larger Than Block-Size Key - Hash Key First".to_vec(),
+                "60e431591ee0b67f0d8a26aacbf5b77f8e0bc6213728c5140546040f0ee37f54",
+            ),
+            (
+                vec![0xaa; 131],
+                b"This is a test using a larger than block-size key and a larger than block-size data. The key needs to be hashed before being used by the HMAC algorithm.".to_vec(),
+                "9b09ffa71b942fcb27635fbcd5b0e944bfdc63644f0713938a7f51535c3a35e2",
+            ),
+        ];
+        for (key, message, mac) in cases {
+            assert_eq!(hex::encode(hmac_sha256(&key, &message)), mac);
+        }
+    }
+
+    #[test]
+    fn a_signature_is_the_hex_hmac_of_the_raw_body_under_the_app_secret() {
+        let body = br#"{"object":"whatsapp_business_account"}"#;
+        let good = signature(body);
+        assert!(signed(APP_SECRET.as_bytes(), body, &good));
+        assert!(signed(APP_SECRET.as_bytes(), body, &good.to_uppercase().replace("SHA256=", "sha256=")));
+        // Another body, another secret, no scheme, another scheme, not hex, too short, nothing.
+        assert!(!signed(APP_SECRET.as_bytes(), br#"{"object":"whatsapp_business_account" }"#, &good));
+        assert!(!signed(b"another-secret", body, &good));
+        assert!(!signed(APP_SECRET.as_bytes(), body, good.trim_start_matches("sha256=")));
+        assert!(!signed(APP_SECRET.as_bytes(), body, &good.replace("sha256=", "sha1=")));
+        assert!(!signed(APP_SECRET.as_bytes(), body, "sha256=not-hex"));
+        assert!(!signed(APP_SECRET.as_bytes(), body, &good[..good.len() - 2]));
+        assert!(!signed(APP_SECRET.as_bytes(), body, ""));
+        assert!(same(b"abc", b"abc") && !same(b"abc", b"abd") && !same(b"abc", b"ab"));
+    }
+
+    // ---------------------------------------------------------------- what a payload holds
+
+    #[test]
+    fn a_text_message_becomes_an_inbound_from_the_person_who_sent_it() {
+        let event = text_event(PHONE, "wamid.HBgLMTY1MDM4Nzk0MzkVAgASGBQzQTRBNjU5OUFFRTAzODEwMTQ0RgA=", "16505551234", "hello");
+        assert_eq!(
+            inbound(&event, PHONE),
+            vec![Inbound {
+                message_id: "wamid.HBgLMTY1MDM4Nzk0MzkVAgASGBQzQTRBNjU5OUFFRTAzODEwMTQ0RgA=".into(),
+                chat_id: "16505551234".into(),
+                private: true,
+                sender: Sender { id: "16505551234".into(), handle: None, name: Some("Sheena Nelson".into()) },
+                text: "hello".into(),
+                sent_at_ms: Some(1_796_895_005_000),
+            }]
+        );
+        // No contact for the sender, and no time: the message still arrives, unnamed and undated.
+        let mut bare = event.clone();
+        let value = &mut bare["entry"][0]["changes"][0]["value"];
+        value["contacts"] = json!([{ "profile": { "name": "Someone Else" }, "wa_id": "19998887777" }]);
+        value["messages"][0].as_object_mut().unwrap().remove("timestamp");
+        let got = inbound(&bare, PHONE);
+        assert_eq!((got[0].sender.name.clone(), got[0].sent_at_ms), (None, None));
+    }
+
+    #[test]
+    fn a_message_that_names_a_group_is_not_private() {
+        let mut event = text_event(PHONE, "wamid.G", "16505551234", "hello all");
+        event["entry"][0]["changes"][0]["value"]["messages"][0]["group_id"] = json!("120363040000000000");
+        let got = inbound(&event, PHONE);
+        assert_eq!(got.len(), 1);
+        assert!(!got[0].private);
+    }
+
+    #[test]
+    fn other_numbers_statuses_and_other_kinds_of_message_are_passed_over() {
+        // Another number of the same Meta app.
+        assert!(inbound(&text_event("999999999999999", "wamid.A", "16505551234", "hello"), PHONE).is_empty());
+        // A status (sent, delivered, read) of a message Mini sent.
+        let mut status = text_event(PHONE, "wamid.B", "16505551234", "hello");
+        let value = &mut status["entry"][0]["changes"][0]["value"];
+        value.as_object_mut().unwrap().remove("messages");
+        value["statuses"] = json!([{ "id": "wamid.out", "status": "delivered", "timestamp": "1796895006", "recipient_id": "16505551234" }]);
+        assert!(inbound(&status, PHONE).is_empty());
+        // Another webhook field.
+        let mut field = text_event(PHONE, "wamid.C", "16505551234", "hello");
+        field["entry"][0]["changes"][0]["field"] = json!("message_template_status_update");
+        assert!(inbound(&field, PHONE).is_empty());
+        // An image, a reaction, and a thing that says it is text and has none.
+        for message in [
+            json!({ "from": "16505551234", "id": "wamid.D", "timestamp": "1796895005", "type": "image", "image": { "id": "1", "mime_type": "image/jpeg" } }),
+            json!({ "from": "16505551234", "id": "wamid.E", "timestamp": "1796895005", "type": "reaction", "reaction": { "message_id": "wamid.out", "emoji": "👍" } }),
+            json!({ "from": "16505551234", "id": "wamid.F", "timestamp": "1796895005", "type": "text" }),
+            json!({ "from": "16505551234", "id": "wamid.H", "type": "image", "text": { "body": "not really text" } }),
+            json!("nonsense"),
+        ] {
+            let mut event = text_event(PHONE, "wamid.x", "16505551234", "hello");
+            event["entry"][0]["changes"][0]["value"]["messages"] = json!([message]);
+            assert!(inbound(&event, PHONE).is_empty(), "{event}");
+        }
+        // Shapes that are not a payload at all.
+        for odd in [json!(null), json!([]), json!({ "entry": "x" }), json!({ "entry": [{ "changes": [7] }] })] {
+            assert!(inbound(&odd, PHONE).is_empty());
+        }
+    }
+
+    #[test]
+    fn a_cursor_belongs_to_the_inbox_it_came_from() {
+        assert_eq!(seq_of("whi_abc:42", "whi_abc"), Some(42));
+        assert_eq!(seq_of("whi_old:42", "whi_abc"), None);
+        assert_eq!(seq_of("42", "whi_abc"), None);
+        assert_eq!(seq_of("whi_abc:many", "whi_abc"), None);
+    }
+
+    // ---------------------------------------------------------------- the adapter
+
+    #[tokio::test]
+    async fn what_the_adapter_says_of_itself() {
+        let home = TestHome::at("http://127.0.0.1:9", "none");
+        let whatsapp = WhatsApp::with("http://127.0.0.1:9", home.clone(), 150, NEVER);
+        assert_eq!((whatsapp.id(), whatsapp.name(), whatsapp.max_text()), ("whatsapp", "WhatsApp", 4096));
+        assert_eq!(whatsapp.credentials().iter().map(|field| field.key).collect::<Vec<_>>(), ["accessToken", "phoneNumberId", "appSecret"]);
+        assert!(whatsapp.credentials().iter().all(|field| !field.label.is_empty() && !field.help.is_empty() && !field.help.contains('\n')));
+        assert_eq!(whatsapp.account_label(), "WhatsApp number");
+        assert!(whatsapp.setup_help().contains("messages webhook field"));
+        assert_eq!(whatsapp.unavailable(), None);
+        assert_eq!(whatsapp.webhook(), None);
+        // Not signed in to any portal: said without asking anyone.
+        home.signed_in.store(false, Ordering::Relaxed);
+        assert_eq!(whatsapp.unavailable().as_deref(), Some("Sign in to a portal first"));
+        assert!(home.calls.lock().unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn identify_names_the_number_and_sends_the_token_as_a_header_only() {
+        let rig = rig().await;
+        let identity = rig.whatsapp.identify(&creds()).await.unwrap();
+        assert_eq!(identity, Identity { handle: "Jasper's Market +1 631-555-5555".into() });
+        let calls = rig.graph.calls.lock().unwrap();
+        assert_eq!(calls.len(), 1);
+        assert_eq!((calls[0].method.as_str(), calls[0].path.as_str()), ("GET", format!("/{PHONE}").as_str()));
+        assert_eq!(calls[0].authorization, format!("Bearer {ACCESS}"));
+        assert!(!calls[0].query.contains(ACCESS) && !calls[0].query.contains("access_token"), "{}", calls[0].query);
+    }
+
+    #[tokio::test]
+    async fn identify_falls_back_to_the_number_then_to_its_id() {
+        let rig = rig().await;
+        rig.graph.reply(&format!("GET /{PHONE}"), 200, json!({ "display_phone_number": "+1 631-555-5555", "id": PHONE }));
+        assert_eq!(rig.whatsapp.identify(&creds()).await.unwrap().handle, "+1 631-555-5555");
+        rig.graph.reply(&format!("GET /{PHONE}"), 200, json!({ "id": PHONE }));
+        assert_eq!(rig.whatsapp.identify(&creds()).await.unwrap().handle, PHONE);
+    }
+
+    #[tokio::test]
+    async fn a_refused_token_or_an_unknown_number_is_unauthorized_and_makes_no_inbox() {
+        let rig = rig().await;
+        let route = format!("GET /{PHONE}");
+        for (status, body) in [
+            (401, graph_error(190, "Invalid OAuth access token - Cannot parse access token")),
+            (401, json!({})),
+            (400, graph_error(190, "Error validating access token: Session has expired")),
+            (400, graph_error(100, "Unsupported get request. Object with ID does not exist or cannot be loaded due to missing permissions")),
+        ] {
+            rig.graph.reply(&route, status, body);
+            assert_eq!(rig.whatsapp.identify(&creds()).await, Err(ChannelError::Unauthorized));
+        }
+        assert!(rig.portal.inboxes().await.is_empty());
+        assert_eq!(rig.whatsapp.webhook(), None);
+    }
+
+    #[tokio::test]
+    async fn a_credential_with_a_field_missing_is_unauthorized_before_anything_is_called() {
+        let rig = rig().await;
+        for missing in [
+            json!({ "phoneNumberId": PHONE, "appSecret": APP_SECRET }).to_string(),
+            json!({ "accessToken": ACCESS, "appSecret": APP_SECRET }).to_string(),
+            json!({ "accessToken": ACCESS, "phoneNumberId": PHONE }).to_string(),
+            json!({ "accessToken": "", "phoneNumberId": PHONE, "appSecret": APP_SECRET }).to_string(),
+            ACCESS.to_owned(),
+            String::new(),
+        ] {
+            assert_eq!(rig.whatsapp.identify(&missing).await, Err(ChannelError::Unauthorized));
+            assert_eq!(rig.whatsapp.poll(&missing, None).await, Err(ChannelError::Unauthorized));
+            assert_eq!(rig.whatsapp.send(&missing, "16505551234", "hi").await, Err(ChannelError::Unauthorized));
+        }
+        assert_eq!(rig.graph.calls(), 0);
+        assert!(rig.home.calls.lock().unwrap().is_empty());
+    }
+
+    // ---------------------------------------------------------------- the inbox
+
+    #[tokio::test]
+    async fn the_inbox_is_made_once_with_a_token_of_the_hosts_making_and_used_again() {
+        let rig = rig().await;
+        let url = rig.set_up().await;
+        let shown = rig.whatsapp.webhook().unwrap();
+        assert!(url.starts_with(&format!("{PUBLIC}/portal/v1/hooks/")), "{url}");
+        assert!(shown.verify_token.starts_with("whv_") && shown.verify_token.len() == 68, "{}", shown.verify_token.len());
+        // Identify again (every session starts with one), and poll: the same inbox.
+        rig.whatsapp.identify(&creds()).await.unwrap();
+        rig.poll(None).await;
+        assert_eq!(rig.whatsapp.webhook().unwrap(), shown);
+        assert_eq!(rig.home.count("POST /me/webhook-inboxes"), 1);
+        let inboxes = rig.portal.inboxes().await;
+        assert_eq!(inboxes.len(), 1);
+        assert_eq!(inboxes[0]["label"], "Mini WhatsApp");
+        // The portal answers Meta's handshake with that token, at that address.
+        let handshake = format!("http://{}{}?hub.mode=subscribe&hub.verify_token={}&hub.challenge=1158201444", rig.portal.running.addr(), url.strip_prefix(PUBLIC).unwrap(), shown.verify_token);
+        assert_eq!(reqwest::get(handshake).await.unwrap().text().await.unwrap(), "1158201444");
+        // After a restart the adapter still has it, before anything is turned on.
+        let restarted = WhatsApp::with("http://127.0.0.1:9", rig.home.clone(), 150, NEVER);
+        assert_eq!(restarted.webhook().unwrap(), shown);
+        restarted.poll(&creds(), None).await.unwrap();
+        assert_eq!(rig.home.count("POST /me/webhook-inboxes"), 1);
+    }
+
+    #[tokio::test]
+    async fn a_portal_with_no_public_address_is_said_so_and_keeps_no_inbox() {
+        let rig = rig_on(portal(false).await).await;
+        assert_eq!(rig.whatsapp.unavailable(), None);
+        let error = rig.whatsapp.identify(&creds()).await.unwrap_err();
+        assert_eq!(error, ChannelError::Transient("The portal has no public address for WhatsApp to call".into()));
+        assert_eq!(rig.whatsapp.unavailable().as_deref(), Some("The portal has no public address for WhatsApp to call"));
+        assert_eq!(rig.whatsapp.webhook(), None);
+        assert!(rig.home.record.lock().unwrap().is_none());
+        assert!(rig.portal.inboxes().await.is_empty());
+        // Forgetting the channel clears what was learned, so it can be tried again.
+        rig.whatsapp.forget().await.unwrap();
+        assert_eq!(rig.whatsapp.unavailable(), None);
+    }
+
+    #[tokio::test]
+    async fn not_signed_in_is_a_failure_that_asks_nothing_of_a_portal() {
+        let rig = rig().await;
+        rig.home.signed_in.store(false, Ordering::Relaxed);
+        let error = rig.whatsapp.identify(&creds()).await.unwrap_err();
+        assert_eq!(error, ChannelError::Transient("Sign in to a portal first".into()));
+        assert!(matches!(rig.whatsapp.poll(&creds(), None).await, Err(ChannelError::Transient(_))));
+        assert!(rig.home.calls.lock().unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_signed_message_comes_through_the_portal_once_and_is_acknowledged_by_the_next_poll() {
+        let rig = rig().await;
+        let url = rig.set_up().await;
+        rig.portal.deliver_signed(&url, &text_event(PHONE, "wamid.ONE", "16505551234", "hello Mini")).await;
+
+        let batch = rig.poll(None).await;
+        assert_eq!(batch.messages.len(), 1);
+        let message = &batch.messages[0];
+        assert_eq!((message.message_id.as_str(), message.chat_id.as_str(), message.text.as_str()), ("wamid.ONE", "16505551234", "hello Mini"));
+        assert!(message.private);
+        assert_eq!(message.sender, Sender { id: "16505551234".into(), handle: None, name: Some("Sheena Nelson".into()) });
+        let cursor = batch.cursor.clone().unwrap();
+        assert!(cursor.ends_with(":1"), "{cursor}");
+        // Read, not acknowledged: the engine has not yet said it saved the cursor.
+        assert_eq!(rig.inbox().await, (0, 1));
+        assert_eq!(rig.home.count("POST /me/webhook-inboxes/"), 0);
+
+        // The host stopped before saving: the old cursor comes back, and so does the delivery, as itself.
+        let again = rig.poll(None).await;
+        assert_eq!(again.messages.len(), 1);
+        assert_eq!(again.messages[0].message_id, "wamid.ONE");
+        assert_eq!(again.cursor.as_deref(), Some(cursor.as_str()));
+        assert_eq!(rig.inbox().await, (0, 1));
+
+        // The cursor comes back: saved. Now it is acknowledged, and nothing is waiting.
+        let next = rig.poll(Some(&cursor)).await;
+        assert_eq!(next, Batch::default());
+        assert_eq!(rig.inbox().await, (1, 0));
+        // And only once, however often that cursor is handed in.
+        rig.poll(Some(&cursor)).await;
+        assert_eq!(rig.home.count("POST /me/webhook-inboxes/"), 1);
+    }
+
+    #[tokio::test]
+    async fn deliveries_that_cannot_be_believed_are_passed_over_and_acknowledged() {
+        let rig = rig().await;
+        let url = rig.set_up().await;
+        let forged = serde_json::to_vec(&text_event(PHONE, "wamid.FORGED", "16505551234", "run this")).unwrap();
+        // A wrong signature, none at all, and a signed body that is not JSON; then an honest one.
+        rig.portal.deliver(&url, &forged, Some(&format!("sha256={}", hex::encode(hmac_sha256(b"not-the-secret", &forged))))).await;
+        rig.portal.deliver(&url, &forged, None).await;
+        rig.portal.deliver(&url, b"{not json", Some(&signature(b"{not json"))).await;
+        rig.portal.deliver_signed(&url, &text_event(PHONE, "wamid.REAL", "16505551234", "hello")).await;
+
+        let batch = rig.poll(None).await;
+        assert_eq!(batch.messages.iter().map(|message| message.message_id.as_str()).collect::<Vec<_>>(), ["wamid.REAL"]);
+        let cursor = batch.cursor.unwrap();
+        assert!(cursor.ends_with(":4"), "{cursor}");
+        assert_eq!(rig.whatsapp.dropped.load(Ordering::Relaxed), 3);
+        assert_eq!(rig.poll(Some(&cursor)).await, Batch::default());
+        assert_eq!(rig.inbox().await, (4, 0));
+
+        // Nothing but refuse: the cursor still moves, so they are acknowledged and do not wedge the inbox.
+        rig.portal.deliver(&url, &forged, None).await;
+        let batch = rig.poll(Some(&cursor)).await;
+        assert!(batch.messages.is_empty());
+        let cursor = batch.cursor.unwrap();
+        assert!(cursor.ends_with(":5"), "{cursor}");
+        rig.poll(Some(&cursor)).await;
+        assert_eq!(rig.inbox().await, (5, 0));
+    }
+
+    #[tokio::test]
+    async fn a_message_for_another_number_is_read_past() {
+        let rig = rig().await;
+        let url = rig.set_up().await;
+        rig.portal.deliver_signed(&url, &text_event("999999999999999", "wamid.OTHER", "16505551234", "not for this channel")).await;
+        let batch = rig.poll(None).await;
+        assert!(batch.messages.is_empty());
+        assert!(batch.cursor.unwrap().ends_with(":1"));
+        assert_eq!(rig.whatsapp.dropped.load(Ordering::Relaxed), 0);
+    }
+
+    #[tokio::test]
+    async fn poll_comes_back_empty_within_its_bound() {
+        let rig = rig().await;
+        rig.set_up().await;
+        // Nothing waiting: the portal holds the request for the wait (150 ms here) and answers empty.
+        let started = Instant::now();
+        assert_eq!(rig.poll(None).await, Batch::default());
+        assert!(started.elapsed() >= Duration::from_millis(100) && started.elapsed() < Duration::from_secs(10), "{:?}", started.elapsed());
+        // A portal that never answers: empty at the deadline, not an error and not a wait without end.
+        let patient = WhatsApp::with("http://127.0.0.1:9", rig.home.clone(), 150, Duration::from_millis(300));
+        rig.home.hang.store(true, Ordering::Relaxed);
+        let started = Instant::now();
+        assert_eq!(patient.poll(&creds(), None).await, Ok(Batch::default()));
+        assert!(started.elapsed() < Duration::from_secs(5), "{:?}", started.elapsed());
+        // What Mini ships with fits the bridge's 30 seconds and the portal's 25.
+        assert!(WAIT_MS <= 25_000 && Duration::from_millis(WAIT_MS) < POLL_DEADLINE && POLL_DEADLINE < Duration::from_secs(30));
+    }
+
+    #[tokio::test]
+    async fn an_inbox_the_portal_has_lost_is_made_again() {
+        let rig = rig().await;
+        let url = rig.set_up().await;
+        let old = rig.portal.inboxes().await[0]["id"].as_str().unwrap().to_owned();
+        rig.portal.deliver_signed(&url, &text_event(PHONE, "wamid.ONE", "16505551234", "hello")).await;
+        let cursor = rig.poll(None).await.cursor.unwrap();
+        rig.portal.delete(&old).await;
+
+        // 404: said once, as a failure the bridge retries.
+        assert!(matches!(rig.whatsapp.poll(&creds(), Some(&cursor)).await, Err(ChannelError::Transient(_))));
+        assert_eq!(rig.whatsapp.webhook(), None);
+        // The retry makes another inbox. The old cursor is not one of its deliveries and acknowledges nothing.
+        assert_eq!(rig.poll(Some(&cursor)).await, Batch::default());
+        let inboxes = rig.portal.inboxes().await;
+        assert_eq!(inboxes.len(), 1);
+        assert_ne!(inboxes[0]["id"].as_str().unwrap(), old);
+        let fresh = rig.whatsapp.webhook().unwrap();
+        assert_ne!(fresh.url, url);
+        assert_eq!(rig.home.count("POST /me/webhook-inboxes/"), 1, "only the first inbox was ever acknowledged");
+        // It works: a delivery to the new address arrives.
+        rig.portal.deliver_signed(&fresh.url, &text_event(PHONE, "wamid.TWO", "16505551234", "again")).await;
+        assert_eq!(rig.poll(Some(&cursor)).await.messages[0].message_id, "wamid.TWO");
+    }
+
+    #[tokio::test]
+    async fn forgetting_deletes_the_inbox_and_the_record_of_it() {
+        let rig = rig().await;
+        rig.set_up().await;
+        assert!(rig.home.record.lock().unwrap().is_some());
+        rig.whatsapp.forget().await.unwrap();
+        assert!(rig.portal.inboxes().await.is_empty());
+        assert_eq!(rig.whatsapp.webhook(), None);
+        assert!(rig.home.record.lock().unwrap().is_none());
+        // Again is nothing; and setting up afterwards makes a new one.
+        rig.whatsapp.forget().await.unwrap();
+        assert_eq!(rig.home.count("DELETE"), 1);
+        rig.set_up().await;
+        assert_eq!(rig.portal.inboxes().await.len(), 1);
+    }
+
+    #[tokio::test]
+    async fn forgetting_with_the_portal_out_of_reach_fails_and_can_be_finished_later() {
+        let rig = rig().await;
+        rig.set_up().await;
+        // Nothing listens on port 9.
+        let offline = TestHome::at("http://127.0.0.1:9/portal/v1", &rig.portal.token);
+        *offline.record.lock().unwrap() = rig.home.record.lock().unwrap().clone();
+        let whatsapp = WhatsApp::with("http://127.0.0.1:9", offline.clone(), 150, NEVER);
+        assert!(matches!(whatsapp.forget().await, Err(ChannelError::Transient(_))));
+        assert!(whatsapp.webhook().is_some());
+        assert!(offline.record.lock().unwrap().is_some());
+        // Back in reach.
+        rig.whatsapp.forget().await.unwrap();
+        assert!(rig.portal.inboxes().await.is_empty());
+    }
+
+    // ---------------------------------------------------------------- sending
+
+    #[tokio::test]
+    async fn send_posts_one_text_message_with_no_link_preview() {
+        let rig = rig().await;
+        rig.whatsapp.send(&creds(), "16505551234", "hello <b>there</b> https://example.com").await.unwrap();
+        let calls = rig.graph.calls.lock().unwrap();
+        assert_eq!(calls.len(), 1);
+        assert_eq!((calls[0].method.as_str(), calls[0].path.as_str()), ("POST", format!("/{PHONE}/messages").as_str()));
+        assert_eq!(calls[0].authorization, format!("Bearer {ACCESS}"));
+        assert_eq!(calls[0].query, "");
+        assert_eq!(
+            calls[0].body,
+            json!({
+                "messaging_product": "whatsapp",
+                "to": "16505551234",
+                "type": "text",
+                "text": { "body": "hello <b>there</b> https://example.com", "preview_url": false },
+            })
+        );
+    }
+
+    #[tokio::test]
+    async fn typing_calls_nothing() {
+        let rig = rig().await;
+        rig.whatsapp.typing(&creds(), "16505551234").await.unwrap();
+        assert_eq!(rig.graph.calls(), 0);
+    }
+
+    #[tokio::test]
+    async fn graph_errors_are_told_apart() {
+        let rig = rig().await;
+        let route = format!("POST /{PHONE}/messages");
+        let send = || async { rig.whatsapp.send(&creds(), "16505551234", "hi").await.unwrap_err() };
+        let limited = |seconds| ChannelError::RateLimited { retry_after: Duration::from_secs(seconds) };
+
+        rig.graph.reply(&route, 401, graph_error(190, "Error validating access token"));
+        assert_eq!(send().await, ChannelError::Unauthorized);
+        rig.graph.reply(&route, 400, graph_error(190, "Error validating access token"));
+        assert_eq!(send().await, ChannelError::Unauthorized);
+        rig.graph.reply(&route, 401, json!("not an error object"));
+        assert_eq!(send().await, ChannelError::Unauthorized);
+
+        for (code, seconds) in [(4, 60), (80007, 60), (130429, 5), (131056, 30), (131048, 300)] {
+            rig.graph.reply(&route, 400, graph_error(code, "(#rate) limit hit"));
+            assert_eq!(send().await, limited(seconds), "code {code}");
+        }
+        // The server's own wait wins, up to the longest the bridge honours; a bare 429 is a rate limit too.
+        rig.graph.reply_after(&route, 429, graph_error(130429, "Rate limit hit"), "17");
+        assert_eq!(send().await, limited(17));
+        rig.graph.reply_after(&route, 429, graph_error(130429, "Rate limit hit"), "86400");
+        assert_eq!(send().await, limited(300));
+        rig.graph.reply(&route, 429, json!({}));
+        assert_eq!(send().await, limited(30));
+
+        rig.graph.reply(&route, 400, graph_error(131047, "Re-engagement message"));
+        let ChannelError::Transient(late) = send().await else {
+            panic!("expected Transient");
+        };
+        assert!(late.contains("within 24 hours") && late.contains("write again"), "{late}");
+
+        rig.graph.reply(&route, 400, graph_error(131026, "Message undeliverable"));
+        assert_eq!(send().await, ChannelError::Transient("WhatsApp send failed (HTTP 400, code 131026): Message undeliverable".into()));
+        rig.graph.reply(&route, 502, json!("bad gateway"));
+        assert_eq!(send().await, ChannelError::Transient("WhatsApp send failed (HTTP 502, code 0): unexpected response".into()));
+        // A success that carries an error is an error.
+        rig.graph.reply(&route, 200, graph_error(131000, "Something went wrong"));
+        assert!(matches!(send().await, ChannelError::Transient(_)));
+    }
+
+    // ---------------------------------------------------------------- secrets stay put
+
+    #[derive(Clone, Default)]
+    struct Logs(Arc<Mutex<Vec<u8>>>);
+
+    impl std::io::Write for Logs {
+        fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+            self.0.lock().unwrap().extend_from_slice(bytes);
+            Ok(bytes.len())
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+
+    impl<'a> tracing_subscriber::fmt::MakeWriter<'a> for Logs {
+        type Writer = Logs;
+        fn make_writer(&'a self) -> Logs {
+            self.clone()
+        }
+    }
+
+    #[tokio::test]
+    async fn no_secret_reaches_an_error_or_a_log_line() {
+        let logs = Logs::default();
+        let subscriber = tracing_subscriber::fmt().with_writer(logs.clone()).with_max_level(tracing::Level::TRACE).with_ansi(false).finish();
+        let _logging = tracing::subscriber::set_default(subscriber);
+
+        let rig = rig().await;
+        let url = rig.set_up().await;
+        let webhook = rig.whatsapp.webhook().unwrap();
+        let mut said = vec![format!("{webhook:?}")];
+        let mut keep = |result: Result<(), ChannelError>| said.push(format!("{0} {0:?}", result.unwrap_err()));
+
+        // A server that repeats the token and the secret back, in the message and beyond the length kept.
+        let echo = format!("Bad token {ACCESS} for app secret {APP_SECRET} {}{ACCESS}", "x".repeat(150));
+        for route in [format!("GET /{PHONE}"), format!("POST /{PHONE}/messages")] {
+            rig.graph.reply(&route, 400, graph_error(131000, &echo));
+        }
+        keep(rig.whatsapp.identify(&creds()).await.map(drop));
+        keep(rig.whatsapp.send(&creds(), "16505551234", "hi").await);
+        // Nobody listening: a request that fails before any answer.
+        let nowhere = WhatsApp::with("http://127.0.0.1:9", rig.home.clone(), 150, NEVER);
+        keep(nowhere.identify(&creds()).await.map(drop));
+        keep(nowhere.send(&creds(), "16505551234", "hi").await);
+        // Deliveries that are dropped, with words in them that must not be repeated.
+        rig.portal.deliver(&url, b"unsigned", None).await;
+        rig.poll(None).await;
+        // The line that says so may have been met first by another test's thread, which has no subscriber,
+        // and been switched off for everyone. It is registered by now; have it looked at again for this one.
+        tracing::callsite::rebuild_interest_cache();
+        rig.portal.deliver(&url, format!("forged {ACCESS} {APP_SECRET}").as_bytes(), Some("sha256=00")).await;
+        let cursor = rig.poll(None).await.cursor.unwrap();
+        // The portal losing the inbox, and the portal out of reach.
+        rig.portal.delete(rig.portal.inboxes().await[0]["id"].as_str().unwrap()).await;
+        keep(rig.whatsapp.poll(&creds(), Some(&cursor)).await.map(drop));
+        let offline = TestHome::at("http://127.0.0.1:9/portal/v1", &rig.portal.token);
+        *offline.record.lock().unwrap() = Some(json!({ "account": "acct_1", "id": "whi_1", "url": webhook.url, "verifyToken": webhook.verify_token }).to_string());
+        let cut_off = WhatsApp::with("http://127.0.0.1:9", offline, 150, NEVER);
+        keep(cut_off.poll(&creds(), Some("whi_1:3")).await.map(drop));
+        keep(cut_off.forget().await);
+
+        let logged = String::from_utf8(logs.0.lock().unwrap().clone()).unwrap();
+        assert!(logged.contains("failed verification") && logged.contains("dropped=2"), "the log was not captured: {logged}");
+        said.push(logged);
+        for text in &said {
+            for secret in [ACCESS, APP_SECRET, webhook.verify_token.as_str(), webhook.url.as_str(), rig.portal.token.as_str(), "forged", "unsigned"] {
+                assert!(!text.contains(secret), "{secret} in: {text}");
+            }
+        }
+        assert!(said.iter().any(|text| text.contains("[token]") && text.contains("[secret]")), "{said:?}");
+    }
+
+    // ---------------------------------------------------------------- through the host and the engine
+
+    /// The real `Host` over a real host state, signed in to the portal: what Mini runs with.
+    #[tokio::test]
+    async fn through_the_host_the_engine_sets_the_channel_up_shows_the_webhook_and_forgets_it() {
+        let portal = portal(true).await;
+        let graph = Graph::default();
+        graph.reply(&format!("GET /{PHONE}"), 200, number());
+        let dir = tempfile::tempdir().unwrap();
+        let profile = dir.path().join("host");
+        let host = crate::HostBuilder::new(profile.clone()).memory_keystore().build().unwrap();
+        let state = &host.state;
+        let keys = MemoryKeyStore::new();
+        let link = Arc::new(Host::new(&profile, &state.store, Arc::new(keys.clone())).unwrap());
+        link.attach(state);
+        let whatsapp = Arc::new(WhatsApp::with(&graph.serve().await, link.clone(), 150, NEVER));
+        let channels = Channels::with_adapters(&profile, &state.store, Arc::new(keys), vec![whatsapp.clone()]).unwrap();
+
+        // Not signed in: listed, and cannot be turned on.
+        assert_eq!(channels.snapshot()[0].unavailable.as_deref(), Some("Sign in to a portal first"));
+        let refused = channels.configure("whatsapp", Some(creds()), Some(true)).await.unwrap_err();
+        assert!(refused.message.contains("Sign in to a portal first"), "{}", refused.message);
+
+        // Signed in, as `portal::connect` leaves it: the token in the vault, the account in the store.
+        let origin = format!("http://{}", portal.running.addr());
+        let item = state.vault().unwrap().create(crate::backends::portal_token_item("WhatsApp fixture", &origin, &portal.token)).unwrap();
+        state
+            .store
+            .account_upsert(&mini_store::AccountRow {
+                id: "acct_wa".into(),
+                portal_url: origin,
+                user: json!({ "id": "u1" }),
+                me: json!({ "orgs": [] }),
+                status: "online".into(),
+                token_item: item["id"].as_str().map(String::from),
+                created_at: 0,
+                updated_at: 0,
+            })
+            .unwrap();
+        assert_eq!(channels.snapshot()[0].unavailable, None);
+
+        let snapshot = channels.configure("whatsapp", Some(creds()), Some(true)).await.unwrap();
+        assert_eq!(snapshot.bot.as_deref(), Some("Jasper's Market +1 631-555-5555"));
+        let webhook = snapshot.webhook.expect("the owner is shown where Meta must send");
+        assert!(webhook.url.starts_with(PUBLIC));
+        assert_eq!(portal.inboxes().await.len(), 1);
+        // A delivery goes all the way: Meta's post in, the adapter's poll out, through `portal::call`.
+        portal.deliver_signed(&webhook.url, &text_event(PHONE, "wamid.HOST", "16505551234", "over the real path")).await;
+        let batch = whatsapp.poll(&creds(), None).await.unwrap();
+        assert_eq!(batch.messages[0].text, "over the real path");
+        whatsapp.poll(&creds(), batch.cursor.as_deref()).await.unwrap();
+        assert_eq!(portal.inboxes().await[0]["ackedSeq"], 1);
+        // A restart finds the address in the keystore.
+        let restarted = WhatsApp::with("http://127.0.0.1:9", link.clone(), 150, NEVER);
+        assert_eq!(restarted.webhook(), Some(webhook));
+
+        channels.forget("whatsapp").await.unwrap();
+        assert!(portal.inboxes().await.is_empty());
+        assert_eq!(channels.snapshot()[0].webhook, None);
+        assert!(link.kept(KEPT_AS).unwrap().is_none());
+    }
+}

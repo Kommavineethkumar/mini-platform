@@ -75,6 +75,21 @@ pub struct Identity {
     pub handle: String,
 }
 
+/// Where a platform that delivers by webhook must be told to send, for the owner to paste into the
+/// platform's own settings. Both values are secrets of a kind (the address lets anyone write to the inbox
+/// behind it), so only the owner is shown them and `Debug` prints neither.
+#[derive(Clone, PartialEq, Eq)]
+pub struct Webhook {
+    pub url: String,
+    pub verify_token: String,
+}
+
+impl std::fmt::Debug for Webhook {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Webhook(..)")
+    }
+}
+
 /// Never carries the bot token: adapters strip it before building a `Transient`.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum ChannelError {
@@ -194,6 +209,23 @@ pub trait ChannelAdapter: Send + Sync {
     /// block: hand a slow close to a task. `send` may still be called afterwards (a last reply) and should
     /// fail or reconnect rather than hang. The default does nothing.
     fn session_ended(&self) {}
+
+    /// The callback address and verify token the owner pastes into the platform's settings, for a platform
+    /// that delivers by webhook and has them. Only the owner is ever shown them.
+    ///
+    /// Called on every listing, so it must be cheap and must not block. The default is `None`.
+    fn webhook(&self) -> Option<Webhook> {
+        None
+    }
+
+    /// The owner forgot the channel: give up what the adapter made for it outside this computer (an inbox on
+    /// the portal). Called after the credential and the saved state are removed, with no token.
+    ///
+    /// An error is reported to the owner and leaves the adapter able to try again: forgetting the channel
+    /// once more calls this once more. The default does nothing.
+    fn forget(&self) -> BoxFut<'_, ()> {
+        Box::pin(async { Ok(()) })
+    }
 }
 
 #[cfg(test)]
@@ -236,6 +268,7 @@ mod tests {
         assert_eq!(bare.account_label(), "Bare ID");
         assert!(!bare.silent_to_strangers());
         bare.session_ended();
+        assert_eq!(bare.webhook(), None);
     }
 
     #[test]
