@@ -174,6 +174,7 @@ function PartnerResultReplacement({ account, org, author, requestId, recipient, 
   const [error, setError] = useState("");
   const [choices, setChoices] = useState<Choice[]>();
   const [selected, setSelected] = useState("");
+  const selectedNow = useRef("");
   const [preview, setPreview] = useState<api.PartnerReplacementPreview>();
   const [pending, setPending] = useState<api.PartnerReplacementPreview>();
   const [saved, setSaved] = useState<api.PartnerReplacement>();
@@ -227,6 +228,7 @@ function PartnerResultReplacement({ account, org, author, requestId, recipient, 
     } else if (pending) {
       setError("Portal could not confirm this save. Nothing was submitted again.");
     } else {
+      selectedNow.current = "";
       setSaved(undefined); setChoices(undefined); setSelected(""); setPreview(undefined);
       const list = await api.partnerShares(org, account);
       if (!live.current) return;
@@ -235,20 +237,22 @@ function PartnerResultReplacement({ account, org, author, requestId, recipient, 
     }
   }
   async function review() {
-    if (!selected || !choices?.some(c => c.id === selected)) return;
+    const share = selectedNow.current;
+    if (!share || !choices?.some(c => c.id === share)) return;
     setPreview(undefined);
-    const p = await api.previewPartnerReplacement(account, org, requestId, original.resultDigest, selected);
+    const p = await api.previewPartnerReplacement(account, org, requestId, original.resultDigest, share);
     if (!live.current) return;
     const c = p?.candidate;
     if (p?.state !== "resultReplacementPreviewOnly" || p.requestId !== requestId || !sameAgreement(p.agreement) ||
         p.previousResultDigest !== original.resultDigest || p.changesRequestedAt !== changedAt ||
         !digest(p.reviewDigest) || p.workStarted !== false || c?.state !== "resultPreviewOnly" || c.requestId !== requestId ||
-        c.shareId !== selected || !sameAgreement(c.agreement) || c.recipient !== recipient || !digest(c.resultDigest) ||
+        c.shareId !== share || !sameAgreement(c.agreement) || c.recipient !== recipient || !digest(c.resultDigest) ||
         c.resultDigest === original.resultDigest || typeof c.title !== "string" || !c.title.trim() || typeof c.kind !== "string" ||
         !Number.isSafeInteger(c.expiresAt) || c.expiresAt <= Date.now() || c.workStarted !== false) throw notExact();
     setPreview(p);
   }
   async function confirm(p: api.PartnerReplacementPreview) {
+    if (p.candidate.shareId !== selectedNow.current) return;
     const ok = await confirmDialog({ title: "Save this revised result privately?", confirmLabel: "Confirm private revision save",
       body: "This saves the reviewed revision for you. It does not replace the result the partner sees or send another message.", danger: false });
     if (!ok || !live.current) return;
@@ -334,7 +338,7 @@ function PartnerResultReplacement({ account, org, author, requestId, recipient, 
     {choices && !pending && !saved && (choices.length ? <>
       <Select label="Existing share for the revised result" value={selected} disabled={busy}
         options={[{ value: "", label: "Choose a share" }, ...choices.map(c => ({ value: c.id, label: c.label }))]}
-        onChange={value => { if (!locked.current) { setSelected(value); setPreview(undefined); setError(""); } }} />
+        onChange={value => { if (!locked.current) { selectedNow.current = value; setSelected(value); setPreview(undefined); setError(""); } }} />
       <Button disabled={busy || !selected} onClick={() => void action(review)}>Preview revised result</Button>
       {preview && <Section title="Reviewed revised result">
         <ArtifactDetails artifact={preview.candidate} />

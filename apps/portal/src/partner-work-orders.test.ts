@@ -782,6 +782,17 @@ it("P126 sender saves the exact reviewed revision privately and checks without a
   await vi.waitFor(() => expect(button("Preview revised result")?.disabled).toBe(true));
   if (!base) {
     await select("same-title-other"); await click("Preview revised result");
+    await vi.waitFor(() => expect(button("Save revised result privately")).toBeTruthy());
+    await act(() => {
+      const choose = need(root.querySelector("select"), "revision share select");
+      const stale = need(button("Save revised result privately"), "old private save button");
+      choose.value = expectedShare;
+      choose.dispatchEvent(new Event("change", { bubbles: true }));
+      stale.click();
+    });
+    expect(button("Confirm private revision save")).toBeUndefined();
+    expect(writes()).toHaveLength(0);
+    await select("same-title-other"); await click("Preview revised result");
     await click("Save revised result privately"); await click("Confirm private revision save");
     await vi.waitFor(() => expect(shown()).toContain("This result share is not available"));
     expect(button("Save revised result privately")).toBeUndefined();
