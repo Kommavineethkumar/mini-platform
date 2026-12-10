@@ -30,6 +30,7 @@ import { makeLink } from "./link";
 import { makeWidgets } from "./widgets";
 import { makeCollabLazy } from "./collabLazy";
 import { makeMessages } from "./messages";
+import { makeChannels } from "./channels";
 import { connectLayoutEditLazy } from "./layoutEditLazy";
 import type { LayoutEditToApp } from "@mini/types/layoutEdit";
 import type { LayoutEditConnection } from "./layoutEdit";
@@ -1113,6 +1114,8 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
     collab,
     /** Team chat, @mentions and mail between people and bots, queued while offline: `mini.messages.open(id).send({body})`. Needs `collab.messages`. docs/design/collaboration-framework.md. */
     get messages() { return messages(); },
+    /** The owner's connected chat channels (Telegram): `mini.channels.send("Your export is ready")`, `mini.channels.list()`. Needs `channels.send` / `channels.read`. */
+    channels: makeChannels({ request: (m, p, b) => http().request(m, p, b) }),
     /** Installed apps' widgets and their data. CONTRACT § 3.7. */
     widgets: makeWidgets(callerBase, (action, input) => call(action, input), async (type, payload, timeoutMs) => {
       const b = bridge ?? (() => { throw notReady(); })();
