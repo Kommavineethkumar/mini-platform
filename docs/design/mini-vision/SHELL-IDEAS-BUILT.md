@@ -3617,3 +3617,46 @@ Same switch (`labs.baton`), still off by default; the Agent may do nothing new, 
   step it stopped at instead. A sub-agent's own steps are not looked into (a stopped delegate does not by itself drop
   "safely"). The Tasks list's Recent rows have no card (a run summary does not carry the reason or steps); open the chat or
   the trace. The run page header keeps inline buttons rather than the row menu. Not looked at in a running Mini window.
+
+## Flow AGT-22: Checkpoint and rewind, the turn picker (`agent.html#flow=AGT-22`; on by default, no Labs entry)
+
+- Already on main: the per-run "Rewind files" panel under a run (preview, conflict handling, "Overwrite the files changed
+  since"), the Inspector's Checkpoints list, and, only behind the Replay lab (`labsReplay`, off), a message's "Rewind to
+  here", the scrubber and the "Undo rewind" toast. Missing for the flow: a turn picker, a manual checkpoint, and an Undo
+  that works without the lab.
+- Built, the picker: a flag button in the chat header (or "Rewind to a turn…" in the palette) opens a panel under the
+  header, "Rewind · Pick a turn to go back to". It lists the chat's turns ("Turn 2 · Fix q3.csv"), each with the files its
+  runs wrote from the kept run checkpoints ("Changed q3.csv, budgets.md and 2 more", or that some changes have no kept
+  copy), and the newest marked "Now". "Rewind to here" on a turn marks the later turns "Later" and shows Replay's own check
+  under the list, files only: each file that goes back (Restore / Remove, with a box to keep it as it is now), each file
+  changed since the run and left alone, how many turns are set aside, and what was done outside Mini that stays done.
+  Nothing changes until "Rewind and restore N files": the later turns are set aside as a kept branch ("Rewound") and the
+  files go back through the conflict-checked restore (core/rewind-files.ts). The picker then says what happened ("Rewound;
+  put back 2 files. q3.csv was changed since and left as it is.").
+- Built, "Add a checkpoint": names the point the chat is at now (the name box suggests "After turn 3"); it is kept with the
+  chat (`Conversation.marks`, on this device, nothing else changes), listed under its turn in the picker with its own
+  "Rewind to here" ("You're here" at the newest point) and a Forget button, and in the Inspector's timeline. A second one at
+  the same point renames it; a chat keeps at most 50. A checkpoint on another branch is hidden, not dropped; Start fresh
+  clears them.
+- Built, "Undo rewind": the picker's rewind keeps the same undo record as Replay's, marked `via: "picker"`, so "Undo rewind"
+  shows in the picker and in the toast with the Replay lab off, until the next message is sent and after a reload. It
+  switches back to the set-aside turns and writes each file again only while it is still as the rewind left it. Replay's
+  own rewinds keep their Undo behind the lab, as before.
+- On by default: it fully works inside the Agent, needs nothing from the Rust host, sends nothing off the device and gives
+  the agent nothing new. It reuses the rewind that is already on for single runs: the picker path (`rewindToTurn`,
+  `previewTurnRewind`) acts only on files the runs wrote, never takes a step back through its app (Replay's app take-backs
+  stay in the lab), and is refused while a run goes.
+- Code: apps/agent/src/core/checkpoints.ts (`checkpointPicker`, `addMark`, `removeMark`, `visibleMarks`), ui/Checkpoints.tsx
+  (`CheckpointPicker`, `CheckpointsControl`), ui/replayModel.ts (`previewReplay` and `rewindToMessage` with `files`,
+  `undoOffered`), ui/Replay.tsx (`ReplayPanel` with `turn`, `ReplayUndoToast` with `lab`, `undoneLine`), ui/controller.ts
+  (`toggleCheckpoints`, `previewTurnRewind`, `rewindToTurn`, `addCheckpoint`, `forgetCheckpoint`), ui/CommandPalette.tsx,
+  ui/timeline.ts, ui/Chat.tsx, core/types.ts (`ChatMark`, `ReplayUndoRecord.via`), core/store.ts (Start fresh), ui/agent.css.
+  Tests: apps/agent/test/checkpoints.test.ts (turns, files, where checkpoints sit, add/rename/cap/forget, timeline) and
+  test/checkpoints-ui.test.tsx (picker with the lab off, Later, preview then rewind then Undo, a file changed since, locked
+  while running, files only, Undo after a reload, Add a checkpoint, rewinding to a named checkpoint, the palette).
+- Left: tab restore. The Agent counts the tabs a run opened but keeps no record of which tabs were open at a turn and has no
+  path to reopen a closed one, so a rewind restores files only. The picker's rewind has no "Overwrite the files changed
+  since" box: a file changed after its run is left alone and named, because Undo could not then give back that newer edit
+  (the per-run "Rewind files" panel still has the box). The mock's "Add a checkpoint" in Files and an automatic checkpoint
+  "before the agent edits" are not built; the Agent keeps its run checkpoints as before. Not looked at in a running Mini
+  window.
