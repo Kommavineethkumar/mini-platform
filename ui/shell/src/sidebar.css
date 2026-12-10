@@ -400,7 +400,7 @@ html.mini-vibrant.mini-macos[data-sidebar-transparency] .sidebar.sheet {
 .sb-item[data-drop="before"]::before { top: -2px; }
 .sb-item[data-drop="after"]::after { bottom: -2px; }
 /* A folder or tab a row would go into, and (Pair lab) the app icon a drag would split with. */
-.sb-item[data-drop="into"], .sb-pilerow[data-drop="into"], .app-btn[data-pair-target] { background: var(--sb-sel); box-shadow: inset 0 0 0 1.5px var(--sys-accent); }
+.sb-item[data-drop="into"], .sb-pilerow[data-drop="into"], .app-btn[data-pair-target] { background: linear-gradient(var(--a-drop), var(--a-drop)), var(--sb-sel); box-shadow: inset 0 0 0 1.5px var(--a-drop-edge); }
 @keyframes sb-hairline { from { opacity: 0; transform: scaleX(.85); } to { opacity: 1; transform: scaleX(1); } }
 :root[data-motion="reduced"] .sb-item[data-drop]::before, :root[data-motion="reduced"] .sb-item[data-drop]::after { animation: none; }
 :root[data-motion="reduced"] .sb-item.lifting { transition: none; }

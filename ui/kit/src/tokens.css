@@ -469,6 +469,15 @@ select.inp { cursor: default; }
   :root { --focus-ring: oklch(from var(--sys-accent) min(l, .59) c h); }
   .dark { --focus-ring: oklch(from var(--sys-accent) max(l, .6) c h); }
 }
+/* Drag and drop (I13). One accent-derived family for "a drop lands here": a resting hint on every place that can take the
+   drag, the fill of the one under the pointer, and its edge. They are mixed from --sys-accent (not a fixed blue), so they
+   follow the user's accent. The fill stays at the 14% tint accent text is verified on (shell state/accentText.ts), so ink
+   and accent text keep AA on it. Hover and selection stay on the neutral --hover and --sel: those are not accent-tinted. */
+:root, .dark {
+  --a-drop-rest: color-mix(in srgb, var(--sys-accent) 6%, transparent);
+  --a-drop: color-mix(in srgb, var(--sys-accent) 14%, transparent);
+  --a-drop-edge: color-mix(in srgb, var(--sys-accent) 55%, transparent);
+}
 /* Accent as text, and text on the accent (D-07, D-15; WCAG 1.4.3). The accent is chosen as a fill and a mark (3:1), so it
    is not text-safe on its own: dark accents measure 3.99-4.34:1 on the dark grounds, and white on the system blue is 4.03:1.
    --accent-text is the accent's hue and chroma at a lightness that reads at 4.5:1 on every ground, side, raised, field and
