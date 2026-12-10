@@ -13,7 +13,8 @@ import { OWNER_TTL, canPlace, claim, heartbeat, lostTabs, ownerOf, supersedes, t
 import { dueAt, parsePrompt, permissionKey, permissionPhrase, type Prompt } from "./core/prompts";
 import { FORM_DIRTY_SCRIPT, createTabManager, pressureLevelOf, type LifeView } from "./tabManager";
 import { hostOf, isInternal, isWebUrl } from "./core/url";
-import { createLasso, cropBox, type LassoState } from "./lasso";
+import { pictureSize } from "./core/designPick";
+import { createLasso, cropBox, type LassoState, type PageRect } from "./lasso";
 import { KV, type Tab } from "./core/types";
 import { MiniApiError, type Bounds } from "@mini/sdk";
 import { dropThumbs, maybeCapture } from "./thumbs";
@@ -1133,6 +1134,34 @@ export function retryPage(tabId: string) {
   return ensurePage(t);
 }
 
+/** Where the page area sits in the app frame (viewport px), or null before it is mounted. */
+export const pageContainerRect = (): DOMRect | null => container?.getBoundingClientRect() ?? null;
+
+/**
+ * A PNG of `rect` (app-frame viewport px) cut from the tab's page as shown now, or null when it cannot be had (no native view, no
+ * app frame, the capture failed, the area misses the page). With `maxSide` the crop is drawn scaled down so its longest side is at
+ * most that many pixels. Which tabs may be pictured at all is the caller's rule: this only reads what the engine hands back.
+ */
+export async function capturePageRect(tabId: string, rect: PageRect, maxSide?: number): Promise<{ mediaType: "image/png"; data: string } | null> {
+  const info = pages.value[tabId];
+  const c = pageContainerRect();
+  if (!c || !info?.wvId || isOff(info) || typeof document === "undefined") return null;
+  const shot = await wv.capture(info.wvId).catch(() => undefined);
+  const src = shot?.dataUrl ?? (shot?.png ? `data:image/png;base64,${shot.png}` : null);
+  if (!src) return null;
+  const img = new Image();
+  img.src = src;
+  await img.decode().catch(() => undefined);
+  const box = cropBox(rect, c, img.naturalWidth, img.naturalHeight);
+  if (!box) return null;
+  const size = maxSide === undefined ? { w: box.w, h: box.h } : pictureSize(box.w, box.h, maxSide);
+  const cv = document.createElement("canvas");
+  cv.width = size.w; cv.height = size.h;
+  cv.getContext("2d")?.drawImage(img, box.x, box.y, box.w, box.h, 0, 0, size.w, size.h);
+  const data = cv.toDataURL("image/png").replace(/^data:image\/png;base64,/, "");
+  return data ? { mediaType: "image/png", data } : null;
+}
+
 const closedHooks = new Set<(tabId: string, wvId?: string) => void>();
 /** Run `fn` whenever a tab's page is closed (to drop what was remembered about it). */
 export const onPageClosed = (fn: (tabId: string, wvId?: string) => void) => { closedHooks.add(fn); };
@@ -1434,19 +1463,7 @@ export function startPageEffects() {
     const st = lassoState(), t = st.tab, info = t ? pages.value[t.id] : undefined;
     const c = container?.getBoundingClientRect();
     if (!t || !c || !info?.wvId || t.private || t.agent || t.sleeping || !st.appVisible || isOff(info)) return null;
-    const shot = await wv.capture(info.wvId).catch(() => undefined);
-    const src = shot?.dataUrl ?? (shot?.png ? `data:image/png;base64,${shot.png}` : null);
-    if (!src || typeof document === "undefined") return null;
-    const img = new Image();
-    img.src = src;
-    await img.decode().catch(() => undefined);
-    const box = cropBox(rect, c, img.naturalWidth, img.naturalHeight);
-    if (!box) return null;
-    const cv = document.createElement("canvas");
-    cv.width = box.w; cv.height = box.h;
-    cv.getContext("2d")?.drawImage(img, box.x, box.y, box.w, box.h, 0, 0, box.w, box.h);
-    const data = cv.toDataURL("image/png").replace(/^data:image\/png;base64,/, "");
-    return data ? { mediaType: "image/png" as const, data } : null;
+    return capturePageRect(t.id, rect);
   });
   const onHide = () => hideAllPages();
   if (typeof window !== "undefined") window.addEventListener("pagehide", onHide);

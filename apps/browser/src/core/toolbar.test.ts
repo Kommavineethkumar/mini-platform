@@ -147,6 +147,15 @@ describe("toolbarMenu", () => {
     expect(ids({ ...base, web: false })).not.toContain("zoom");
     expect(ids({ ...base, web: false }).some((x) => x.startsWith("page:"))).toBe(false);
   });
+  it("offers pointing a part out to the Agent only with the Labs switch on, on a web page, in the main window", () => {
+    expect(ids(base)).not.toContain("menu:designPick");
+    expect(ids({ ...base, designPick: false })).not.toContain("menu:designPick");
+    const on = toolbarMenu({ ...base, designPick: true });
+    expect(on.find((m) => m.id === "menu:designPick")).toEqual({ id: "menu:designPick", label: "Point out part of page to the Agent…", icon: "send" });
+    expect(on.findIndex((m) => m.id === "menu:designPick")).toBe(on.findIndex((m) => m.id === "menu:popElement") + 1);
+    expect(ids({ ...base, designPick: true, web: false })).not.toContain("menu:designPick");
+    expect(ids({ ...base, designPick: true, standalone: true })).not.toContain("menu:designPick");
+  });
   it("Reopen is disabled with nothing closed; snoozed tabs list with their wake time; private tabs offer a close-all", () => {
     expect(toolbarMenu({ ...base, closedCount: 0 }).find((m) => m.id === "menu:reopen")?.disabled).toBe(true);
     const m = toolbarMenu({ ...base, snoozed: [{ id: "t9", title: "Later page", until: "tomorrow 9:00" }], hasPrivateTabs: true });
