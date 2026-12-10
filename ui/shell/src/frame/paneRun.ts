@@ -13,7 +13,7 @@
 import type { ActionInfo } from "@mini/types";
 import { api } from "../api/client";
 import { recordAction } from "../state/usage";
-import type { PaletteItem } from "../state/rank";
+import { recentItems, type PaletteItem, type UsageCounts } from "../state/rank";
 import { coerceInput, type Field, type FormValues } from "../state/schema";
 import { activeWorkspaceId, failToast, paletteOpen, refreshRequests, reviewRequestId, toast } from "../state/store";
 import { labBar, labBarAnswers } from "../state/labs";
@@ -29,6 +29,23 @@ import { isRisky, riskSentence } from "./palette/barRows";
  */
 export function ownCommands(pool: readonly PaletteItem[], appId: string, cap = BAR_OWN_CAP): PaletteItem[] {
   return pool.filter((i) => isOwnItem(i, appId)).slice(0, cap);
+}
+
+/**
+ * The focused pane's commands for a surface that is not the palette (the phone shell's fan): `appId`'s own actions, the
+ * person's palette pins among them first (in pin order), then the rest as `ownCommands` ranks them. The same rows the bar
+ * would lead with; nothing the catalog does not list.
+ */
+export function paneActions(actions: readonly ActionInfo[], appId: string, opts: { usage?: UsageCounts; pins?: readonly string[]; cap?: number } = {}): ActionInfo[] {
+  const items: PaletteItem[] = actions.map((a) => ({ id: `action:${a.id}`, kind: "action", title: a.title, sub: a.id, data: a }));
+  const byId = new Map(items.map((i) => [i.id, i]));
+  const pinned = (opts.pins ?? []).map((id) => byId.get(id)).filter((i): i is PaletteItem => !!i && isOwnItem(i, appId));
+  const taken = new Set(pinned.map((i) => i.id));
+  const recent = recentItems(items, opts.usage, items.length);
+  const seen = new Set(recent.map((i) => i.id));
+  const pool = [...recent, ...items.filter((i) => !seen.has(i.id))].filter((i) => !taken.has(i.id));
+  const cap = opts.cap ?? BAR_OWN_CAP;
+  return [...pinned, ...ownCommands(pool, appId, Math.max(0, cap - pinned.length))].slice(0, cap).map((i) => i.data as ActionInfo);
 }
 
 /** What a press on an action does with what its form holds. */

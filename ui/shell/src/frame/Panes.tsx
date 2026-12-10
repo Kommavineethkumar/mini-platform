@@ -23,9 +23,11 @@ import {
 } from "../state/layout";
 import {
   appById, apps as appList, detentCaught, dragging, firstRunShown, focusView, focused, insertItem, isRuntimeWindow, itemTitle, lastAbsorbed, launchable, layout, layoutHistory, maxPanes,
-  moveItem, openBeside, openCore, openView, peerWindows, sendViews, setLayout, sidebarShown, slotsOf, soloPane, tabletMode, tearOff, titles, winH, islands,
+  moveItem, openBeside, openCore, openView, peerWindows, phoneMode, sendViews, setLayout, sidebarShown, slotsOf, soloPane, tabletMode, tearOff, titles, winH, islands,
 } from "../state/store";
 import { tabletSplit } from "../state/tabletRooms";
+import { phoneSteps, shownStep } from "../state/phoneShell";
+import { PhoneStrip } from "./PhoneShell";
 import { slideOpen } from "../state/tabletRoomsStore";
 import { SlideControls } from "./TabletRooms";
 import { layoutMode, modeInfo, setLayoutMode } from "../state/layoutMode";
@@ -506,12 +508,19 @@ export function Panes() {
   const storedSlots = columnSlots(l, l.mode);
   // Rooms on a tablet (labs.tabletrooms): a third column waits as the slide-over, so only the two side by side need room.
   const tablet = tabletMode.value;
-  const narrow = !columnsFit(stageW, l.mode) && !(tablet && columnsFit(stageW, tabletSplit(l.mode, tablet).shown));
+  // The shell at phone widths (labs.phoneshell): always one pane at a time, the room's columns and then its dock in turn,
+  // full width and height; the strip (PhoneShell.tsx) says which and steps through them. Nothing is written back.
+  const phone = phoneMode.value;
+  const roomDock = dockOf(l);
+  const phoneList = phone ? phoneSteps(storedSlots, roomDock) : [];
+  const phoneShown = phone ? shownStep(phoneList, focusId) : null;
+  const narrow = phone || (!columnsFit(stageW, l.mode) && !(tablet && columnsFit(stageW, tabletSplit(l.mode, tablet).shown)));
   const n: Mode = narrow ? 1 : l.mode;
-  const slots = narrow ? [shownColumn(storedSlots, focusId)] : storedSlots;
+  const slots = phone ? [phoneShown] : narrow ? [shownColumn(storedSlots, focusId)] : storedSlots;
   const cols = slots.filter((c): c is ViewItem => c !== null);
-  const switchable = narrow ? storedSlots.filter((c): c is ViewItem => c !== null) : [];
-  const dock = dockOf(l);
+  const switchable = phone ? [] : narrow ? storedSlots.filter((c): c is ViewItem => c !== null) : [];
+  // In the phone mode the dock is one of the steps: drawn only when it is the one on screen, as a column (above).
+  const dock = phone ? null : roomDock;
   const spanAll = !!dock && l.dockSpan === "all";
   const soloId = soloPane.value?.id ?? null;
   const ws = weights(allCols);
@@ -524,6 +533,7 @@ export function Panes() {
   const tracks = gridTracks(l, l.mode, narrow ? l.mode : vis);
   const { rows: templateRows, colW, dockH } = tracks;
   const templateCols = narrow ? "minmax(0, 1fr)" : pixelTracks(colW.slice(0, vis), stageW) ?? tracks.cols;
+  const rowsTemplate = phone ? "minmax(0, 1fr)" : templateRows;
   /** Sizes each grip had when it got focus (Escape puts them back). */
   const atFocus = useRef<Record<string, number[]>>({});
   const [snapMenu, setSnapMenu] = useState<{ grip: Grip; x: number; y: number } | null>(null);
@@ -726,10 +736,11 @@ export function Panes() {
   return (
     <>
     {switchable.length > 1 && <PaneSwitch items={switchable} shown={cols[0]?.id ?? null} />}
-    <div ref={stageRef} class={`panes${extOn ? " ext-drag" : ""}`} role="group" aria-label="Workspace" data-cols={tablet && n > 1 ? undefined : n} data-tablet={tablet ? n : undefined} data-narrow={narrow ? "" : undefined} data-switch={switchable.length > 1 ? "" : undefined} data-dock={dock ? (spanAll ? "all" : "first") : undefined} style={{ gridTemplateColumns: templateCols, gridTemplateRows: templateRows }}>
+    {phone && <PhoneStrip steps={phoneList} shown={phoneShown} />}
+    <div ref={stageRef} class={`panes${extOn ? " ext-drag" : ""}`} role="group" aria-label="Workspace" data-cols={tablet && n > 1 ? undefined : n} data-tablet={tablet ? n : undefined} data-narrow={narrow ? "" : undefined} data-phone={phone ? "" : undefined} data-switch={switchable.length > 1 || phone ? "" : undefined} data-dock={dock ? (spanAll ? "all" : "first") : undefined} style={{ gridTemplateColumns: templateCols, gridTemplateRows: rowsTemplate }}>
       {rendered.map((it) => (
         <Pane key={it.id} item={it} focusedPane={it.id === focusId} multi={cols.length + (dock ? 1 : 0) > 1} pos={it.slot === "pane" ? colPos(slotIndex.get(it.id)!) : undefined} bare={it.id === soloId}
-          style={it.slot === "dock" ? dockStyle : it.id === slideItem?.id ? {} : place(slotIndex.get(it.id)!)} slideOver={it.id === slideItem?.id ? (slideOut ? "open" : "shut") : undefined} />
+          style={it.slot === "dock" && dock ? dockStyle : it.id === slideItem?.id ? {} : place(slotIndex.get(it.id)!)} slideOver={it.id === slideItem?.id ? (slideOut ? "open" : "shut") : undefined} />
       ))}
       {/* The first-run choice stands in for the empty pane: never both, one on top of the other. */}
       {!firstRunShown.value && Array.from({ length: vis }, (_, i) => i).filter((i) => !slots[i]).map((i, k) => <EmptySlot key={`e${i}`} index={i} style={place(i)} joinLeft={i > 0 && !slots[i - 1]} joinRight={i < vis - 1 && !slots[i + 1]} mise={k === 0} />)}
