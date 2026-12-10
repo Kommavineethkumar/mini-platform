@@ -147,6 +147,10 @@ export async function restoreReview(h: ContextReviewHost, convId: string | undef
 export async function reviewRunAgain(h: ContextReviewHost, run: Run): Promise<void> {
   const conv = h.state.conv;
   if (!conv || run.conversationId !== conv.id) return;
+  const request = Symbol();
+  opening.set(h.platform, request);
+  let displayed = h.state.contextReview;
+  const current = () => opening.get(h.platform) === request && openId(h) === conv.id && h.state.contextReview === displayed;
   const user = [...conv.items].reverse().find((i) => i.kind === "user" && i.at <= run.startedAt);
   const text = user?.kind === "user" ? user.text : run.prompt;
   // The chat keeps only a summary of a message's attachments, so they are not re-attached from it: the composer's chips
@@ -155,13 +159,14 @@ export async function reviewRunAgain(h: ContextReviewHost, run: Run): Promise<vo
   try {
     const r = await build(h, text, [...h.state.attachments], conv, []);
     const problems = run.consumedContext?.blocked?.problems ?? [];
-    if (openId(h) !== conv.id) return;
+    if (!current()) return;
     const why = problems.length ? `The last launch was blocked: ${problems.map((p) => `${p.label ?? (p.id === "*" ? "the run" : p.id)} (${p.reason.replace("_", " ")})`).join(", ")}. Check the items below and launch again.` : "";
     const notice = [why, hadAttachments ? "Its attachments are not kept in full: attach them again before launching if the run needs them." : ""].filter(Boolean).join(" ") || undefined;
     const next: ContextReviewState = { ...r, notice };
+    displayed = next;
     h.set({ contextReview: next });
     await persist(h, next);
   } catch (e) {
-    h.set({ error: `Could not preview the run's context: ${errText(e)}` });
+    if (current()) h.set({ error: `Could not preview the run's context: ${errText(e)}` });
   }
 }
