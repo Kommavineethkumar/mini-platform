@@ -268,6 +268,49 @@ fn only_scope_managers_drop_a_room_and_scope_deletion_drops_its_rooms() {
 }
 
 #[test]
+fn restore_ops_are_fenced_by_the_room_generation_even_when_the_backup_was_empty() {
+    let p = start();
+    let c = crew(&p);
+    let r = room(&c, "recovery");
+    let other = project_room(&c, "recovery");
+    let before = p.ok(p.get(&r, &c.rahul))["roomGeneration"].clone();
+    let unrelated = p.ok(p.get(&other, &c.rahul))["roomGeneration"].clone();
+    assert!(before.is_string());
+    // Backup before the first write. There are no rows, yet a manager can cancel a pending replay.
+    assert_eq!(p.ok(p.delete(&r, &c.priya))["deleted"], false);
+    let current = p.ok(p.get(&r, &c.rahul))["roomGeneration"].clone();
+    assert_ne!(current, before);
+    assert_eq!(p.ok(p.get(&other, &c.rahul))["roomGeneration"], unrelated);
+    let a = p.ok(ops(&p, &r, &c.rahul, json!([
+        {"op": "restore", "restoreOp": "set", "id": "old", "value": 1, "ifSeq": 0, "roomGeneration": before},
+        {"op": "restore", "restoreOp": "set", "id": "new", "value": 2, "ifSeq": 0, "roomGeneration": current},
+    ])));
+    assert_eq!(a["roomGeneration"], current);
+    assert_eq!(a["rejected"], json!([{"i": 0, "code": "room_changed"}]));
+    assert_eq!(receipts(&a["applied"]), json!([{"i": 1, "seq": 1}]));
+
+    // A racing deletion and a new room with the same name and sequence must still reject old ops.
+    assert_eq!(p.ok(p.delete(&r, &c.priya))["deleted"], true);
+    let fresh = p.ok(ops(&p, &r, &c.rahul, json!([{"op": "set", "id": "new", "value": 3}])));
+    assert_ne!(fresh["roomGeneration"], current);
+    let b = p.ok(ops(&p, &r, &c.rahul, json!([
+        {"op": "restore", "restoreOp": "del", "id": "new", "ifSeq": 1, "roomGeneration": current},
+        {"op": "restore", "restoreOp": "arr", "key": "order", "value": ["old"], "roomGeneration": current},
+        {"op": "restore", "restoreOp": "set", "id": "old", "value": 1, "ifSeq": 0},
+        {"op": "restore", "restoreOp": "set", "id": "new", "value": 4, "ifSeq": 0, "roomGeneration": fresh["roomGeneration"]},
+    ])));
+    assert_eq!(b["applied"], json!([]));
+    for i in 0..3 {
+        assert_eq!(b["rejected"][i]["code"], "room_changed");
+    }
+    assert_eq!(b["rejected"][3]["code"], "conflict");
+    let doc = p.ok(p.get(&r, &c.rahul));
+    assert_eq!(doc["head"], 1);
+    assert_eq!(doc["entries"]["new"]["value"], 3);
+    assert_eq!(doc["arrangement"], json!({}));
+}
+
+#[test]
 fn ops_and_presence_reach_the_org_feed_for_people_who_can_see_the_scope() {
     let p = start();
     let c = crew(&p);

@@ -662,10 +662,17 @@ describe("the unfinished re-send mark and refused re-sends", () => {
     expect(told[0].writes.map((w) => w.id)).toEqual(["lost"]);
     expect(told[0].stored).toBe(false);
     expect(told[0].message).toMatch(/could not be stored on this device/);
+    expect(owedOf(kv)).toBe(true);
     room.close();
+    // A later open can still recover the draft after storage becomes writable.
+    kv.set = set;
+    const again = await createCollabRoom<Card, string[]>(h.host, "board", { presenceMs: 0 });
+    await vi.waitFor(() => expect(owedOf(kv)).toBe(false));
+    expect(again.unsent()).toEqual([expect.objectContaining({ id: "lost", code: "conflict" })]);
+    again.close();
   });
 
-  it("accepted risk: an app that quits mid re-send leaves the mark, so a room deleted before the next open comes back (open-items)", async () => {
+  it("keeps a draft locally when the room was deleted after the app quit mid re-send", async () => {
     const portal = fakePortal();
     let quit = false;
     const kv = fakeKv(teamScope("member").workspaceId);
@@ -688,12 +695,91 @@ describe("the unfinished re-send mark and refused re-sends", () => {
     await settle();
     expect(owedOf(kv)).toBe(true);
     portal.drop(); // the room is deleted before this member opens it again
+    const posted = portal.opsPosted().length;
     const next = fakeCollabHost(teamScope("member"), { kv, request: portal.request });
     const again = await createCollabRoom<Card, string[]>(next.host, "board", { presenceMs: 0 });
-    await vi.waitFor(() => expect(portal.entries.after).toBeDefined());
-    await settle();
+    await vi.waitFor(() => expect(owedOf(kv)).toBe(false));
+    expect(again.unsent()).toEqual([expect.objectContaining({ id: "after", value: { title: "made after the backup" }, code: "room_changed" })]);
     again.close();
+    const third = await createCollabRoom<Card, string[]>(next.host, "board", { presenceMs: 0 });
+    expect(third.unsent().map((w) => w.id)).toEqual(["after"]);
+    await third.discardUnsent(["after"]);
+    next.hostEmit("portal.resync", { orgId: "org_1", restored: true });
+    await settle();
+    expect(third.unsent()).toEqual([]);
+    expect(portal.entries).toEqual({});
+    expect(portal.opsPosted()).toHaveLength(posted);
+    third.close();
+  });
+
+  it("checks the room generation again at apply time if a manager deletes and replaces it after GET", async () => {
+    const portal = fakePortal();
+    const backup = portal.backup();
+    let replace = false;
+    const h = fakeCollabHost(teamScope("member"), {
+      request: async (method: string, path: string, body?: unknown) => {
+        if (replace && method === "POST") {
+          replace = false;
+          portal.drop();
+          portal.set("new", { title: "fresh room" });
+        }
+        return portal.request(method, path, body);
+      },
+    });
+    const room = await createCollabRoom<Card, string[]>(h.host, "board", { presenceMs: 0 });
+    await room.update("old", { title: "previous room" });
+    await settle();
+    portal.restore(backup);
+    replace = true;
+    h.hostEmit("portal.resync", { orgId: "org_1", restored: true });
+    await vi.waitFor(() => expect(room.unsent()).toEqual([expect.objectContaining({ id: "old", code: "room_changed" })]));
+    expect(portal.opsPosted().at(-1)).toMatchObject({ op: "restore", restoreOp: "set", roomGeneration: backup.roomGeneration, ifSeq: 0 });
+    expect(Object.keys(portal.entries)).toEqual(["new"]);
+    room.close();
+  });
+
+  it("recovers writes made in the replacement room without replaying the deleted room's receipts", async () => {
+    const portal = fakePortal();
+    const { h, kv } = member(portal);
+    const old = await createCollabRoom<Card, string[]>(h.host, "board", { presenceMs: 0 });
+    await old.update("old", { title: "previous room" });
+    await settle();
+    old.close();
+    portal.drop();
+    const backup = portal.backup();
+    const current = await createCollabRoom<Card, string[]>(h.host, "board", { presenceMs: 0 });
+    await current.update("new", { title: "current room" });
+    await settle();
+    portal.restore(backup);
+    h.hostEmit("portal.resync", { orgId: "org_1", restored: true });
+    await vi.waitFor(() => expect(portal.entries.new?.value).toEqual({ title: "current room" }));
+    expect(portal.entries.old).toBeUndefined();
+    expect(current.unsent()).toEqual([expect.objectContaining({ id: "old", code: "room_changed" })]);
     expect(owedOf(kv)).toBe(false);
+    current.close();
+  });
+
+  it("keeps unverifiable writes on the device when the receipt or the restored portal predates generations", async () => {
+    for (const legacy of ["POST", "GET"]) {
+      const portal = fakePortal();
+      const backup = portal.backup();
+      const h = fakeCollabHost(teamScope("member"), {
+        request: async (method: string, path: string, body?: unknown) => {
+          const result = await portal.request(method, path, body);
+          if (method === legacy) delete (result as Record<string, unknown>).roomGeneration;
+          return result;
+        },
+      });
+      const room = await createCollabRoom<Card, string[]>(h.host, "board", { presenceMs: 0 });
+      await room.update("old", { title: "legacy" });
+      await settle();
+      portal.restore(backup);
+      h.hostEmit("portal.resync", { orgId: "org_1", restored: true });
+      await vi.waitFor(() => expect(room.unsent()).toEqual([expect.objectContaining({ id: "old", code: "room_unverified" })]));
+      expect(portal.opsPosted()).toHaveLength(1);
+      expect(portal.entries).toEqual({});
+      room.close();
+    }
   });
 
   it("clears a left-over mark when the open finds nothing missing, so a room deleted later stays deleted", async () => {

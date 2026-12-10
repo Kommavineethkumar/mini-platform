@@ -214,28 +214,36 @@ export function fakeCollabRelay() {
 
 /** The portal's collab routes behind `host.request`. `up = false` answers 404 (routes missing / portal unreachable). */
 export function fakePortal() {
+  let generation = 0;
   const p = {
-    up: true, head: 0, clock: 1000, epoch: 1, entries: {} as Record<string, any>, arrangement: {} as Record<string, any>,
+    up: true, head: 0, clock: 1000, epoch: 1, roomGeneration: "initial", entries: {} as Record<string, any>, arrangement: {} as Record<string, any>,
     calls: [] as { method: string; path: string; body?: any }[],
     reject: null as null | ((op: any) => { code: string; current?: unknown } | null),
     /** A change made by somebody else, straight on the server. */
     set(id: string, value: unknown) { p.entries[id] = { value, seq: ++p.head, by: "usr_other", at: ++p.clock }; return p.entries[id]; },
     /** A backup of the room as it stands, and a cold restore of one (the clock keeps running, like a real one). */
-    backup: () => copy({ head: p.head, entries: p.entries, arrangement: p.arrangement }),
+    backup: () => copy({ head: p.head, roomGeneration: p.roomGeneration, entries: p.entries, arrangement: p.arrangement }),
     /** A cold restore also starts a new portal run: the host then hands rooms a new `restoreEpoch`. */
-    restore(b: { head: number; entries: Record<string, any>; arrangement: Record<string, any> }) { const c = copy(b); p.head = c.head; p.entries = c.entries; p.arrangement = c.arrangement; p.epoch++; },
+    restore(b: { head: number; roomGeneration?: string; entries: Record<string, any>; arrangement: Record<string, any> }) {
+      const c = copy(b);
+      p.head = c.head; p.roomGeneration = c.roomGeneration ?? "initial"; p.entries = c.entries; p.arrangement = c.arrangement; p.epoch++;
+    },
     /** The room is deleted (DELETE on the portal): its rows and tombstones go, the portal run (and so the epoch) stays. */
-    drop() { p.entries = {}; p.arrangement = {}; },
+    drop() { p.head = 0; p.roomGeneration = `room_${++generation}`; p.entries = {}; p.arrangement = {}; },
     opsPosted: () => p.calls.filter((c) => c.method === "POST" && c.path.includes("/ops")).flatMap((c) => c.body.ops as any[]),
     gets: () => p.calls.filter((c) => c.method === "GET").length,
     async request(method: string, path: string, body?: any): Promise<unknown> {
       p.calls.push({ method, path, body: copy(body) });
       if (!p.up) throw new MiniApiError("not_found", "No collab routes.", 404);
       // `restoreEpoch` is what the host adds to the portal's answer (crates/mini-host/src/api.rs `collab_forward`).
-      if (method === "GET") return { doc: { v: 1, room: "", head: p.head, entries: copy(p.entries), arrangement: copy(p.arrangement) }, head: p.head, restoreEpoch: p.epoch };
+      if (method === "GET") return { doc: { v: 1, room: "", head: p.head, entries: copy(p.entries), arrangement: copy(p.arrangement) }, head: p.head, roomGeneration: p.roomGeneration, restoreEpoch: p.epoch };
       if (path.includes("/presence")) return {};
-      const res: CollabSendResult = { head: p.head, applied: [], rejected: [] };
+      const res: CollabSendResult = { head: p.head, roomGeneration: p.roomGeneration, applied: [], rejected: [] };
       (body.ops as any[]).forEach((op, i) => {
+        if (op.op === "restore") {
+          if (op.roomGeneration !== p.roomGeneration) { res.rejected.push({ i, code: "room_changed" }); return; }
+          op = { ...op, op: op.restoreOp };
+        }
         const rej = p.reject?.(op);
         if (rej) { res.rejected.push({ i, ...rej }); return; }
         // `ifSeq` as the portal checks it: the live row's seq, 0 for none (a tombstone counts as none). An op with a

@@ -261,12 +261,25 @@ fn wire_op(e: &CollabEntryRow) -> Value {
     }
 }
 
+// Keep a deletion marker outside the room, so dropping all its rows cannot make it look like an
+// empty backup. Only a hash of the address and an opaque id survive. Never mint an id on creation:
+// a backup taken before the first write must accept recovery of that write.
+fn generation_key(key: &CollabRoomKey) -> String {
+    let address = json!([key.org_id, key.scope_kind, key.scope_id, key.app_id, key.room]);
+    format!("collab.generation.{}", super::hash_token(&address.to_string()))
+}
+
+fn generation(tx: &mut dyn Tx, key: &CollabRoomKey) -> MiniResult<String> {
+    Ok(tx.portal_setting(&generation_key(key))?.unwrap_or_else(|| "initial".into()))
+}
+
 /// `GET …/{room}?since=<seq>`: the whole document, or (with a cursor the room still covers) the ops after it.
 pub fn load(tx: &mut dyn Tx, user: &User, p: &RoomPath, since: Option<i64>) -> MiniResult<Value> {
     let (room, roles) = open(tx, user, p)?;
     let head = tx.collab_room_head(&room.key)?.unwrap_or(0);
     let since = since.unwrap_or(0).max(0);
     let mut out = json!({"v": 1, "room": room.key.room, "head": head, "role": perm::collab_role(&roles), "capabilities": capabilities(&roles)});
+    out["roomGeneration"] = json!(generation(tx, &room.key)?);
     // A cursor ahead of the head belongs to a room that was dropped since: the caller gets the document again.
     if since > 0 && since <= head {
         let ops: Vec<Value> = tx.collab_entries_since(&room.key, since)?.iter().map(wire_op).collect();
@@ -293,7 +306,18 @@ enum Op {
 fn parse_op(v: &Value) -> Option<Op> {
     let text = |k: &str| v.get(k).and_then(Value::as_str).filter(|s| valid_id(s)).map(String::from);
     let if_seq = v.get("ifSeq").filter(|x| !x.is_null()).cloned();
-    match v.get("op").and_then(Value::as_str)? {
+    // A distinct op tag makes older portals reject a replay instead of ignoring its condition.
+    let tag = v.get("op")?.as_str()?;
+    let kind = if tag == "restore" {
+        let original = v.get("restoreOp")?.as_str()?;
+        if original != "arr" && (if_seq.is_none() || v.get("base").is_some()) {
+            return None;
+        }
+        original
+    } else {
+        tag
+    };
+    match kind {
         "set" => Some(Op::Set { id: text("id")?, value: v.get("value")?.clone(), if_seq, base:v.get("base").cloned() }),
         "del" => Some(Op::Del { id: text("id")?, if_seq }),
         "arr" => Some(Op::Arr { key: text("key")?, value: v.get("value").cloned().unwrap_or(Value::Null) }),
@@ -338,6 +362,7 @@ fn send_inner(tx: &mut dyn Tx, user: &User, p: &RoomPath, input: OpsIn, closing_
     }
 
     let now = now_ms();
+    let room_generation = generation(tx, &room.key)?;
     let mut head = tx.collab_room_head(&room.key)?;
     let (mut applied, mut rejected, mut numbered) = (Vec::new(), Vec::new(), Vec::new());
     for (i, op) in ops.into_iter().enumerate() {
@@ -345,6 +370,12 @@ fn send_inner(tx: &mut dyn Tx, user: &User, p: &RoomPath, input: OpsIn, closing_
             rejected.push(json!({"i": i, "code": "invalid"}));
             continue;
         };
+        // Read and check in the write transaction. The room may have been deleted since GET.
+        let raw = &input.ops[i];
+        if raw["op"] == "restore" && raw["roomGeneration"].as_str() != Some(room_generation.as_str()) {
+            rejected.push(json!({"i": i, "code": "room_changed"}));
+            continue;
+        }
         let (ns, key, mut value, tomb, if_seq, base) = match op {
             Op::Set { id, value, if_seq, base } => ("e", id, value, false, if_seq, base),
             Op::Del { id, if_seq } => ("e", id, Value::Null, true, if_seq, None),
@@ -400,7 +431,7 @@ fn send_inner(tx: &mut dyn Tx, user: &User, p: &RoomPath, input: OpsIn, closing_
         numbered.push(wire_op(&row));
     }
     let head = head.unwrap_or(0);
-    let answer = json!({"head": head, "applied": applied, "rejected": rejected});
+    let answer = json!({"head": head, "applied": applied, "rejected": rejected, "roomGeneration": room_generation});
     if numbered.is_empty() {
         return Ok((answer, None));
     }
@@ -780,6 +811,8 @@ pub fn delete(tx: &mut dyn Tx, user: &User, p: &RoomPath) -> MiniResult<Value> {
     let (room, _) = open(tx, user, p)?;
     perm::require(tx, user, Perm::ManageCollab, &room.target)?;
     let deleted = tx.collab_delete_room(&room.key)?;
+    // Even an empty room may have an interrupted recovery waiting on a device.
+    tx.put_portal_setting(&generation_key(&room.key), &mini_contract::new_id("room"))?;
     if deleted {
         audit(
             tx,
