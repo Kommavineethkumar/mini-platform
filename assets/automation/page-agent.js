@@ -1682,7 +1682,9 @@
     host.style.cssText = 'all:initial;position:fixed;left:0;top:0;width:0;height:0;pointer-events:none;z-index:2147483647;';
     var shadow = host.attachShadow({ mode: 'closed' });
     var ring = document.createElement('div');
-    ring.style.cssText = 'position:fixed;left:0;top:0;box-sizing:border-box;border:2px solid rgba(10,132,255,.95);border-radius:8px;box-shadow:0 0 0 4px rgba(10,132,255,.28);pointer-events:none';
+    // The outline, and behind it a soft veil over the rest of the page while the request waits (apps/browser core/askAnchor.ts
+    // ASK_VEIL_SHADOW): one more spread of the same shadow, so it goes with the outline. It ignores the pointer like the outline.
+    ring.style.cssText = 'position:fixed;left:0;top:0;box-sizing:border-box;border:2px solid rgba(10,132,255,.95);border-radius:8px;box-shadow:0 0 0 4px rgba(10,132,255,.28),0 0 0 20000px rgba(12,14,20,.22);pointer-events:none';
     shadow.appendChild(ring);
     root.appendChild(host);
     var g = { host: host, key: key || '', end: Date.now() + ASK_RING_MS, el: el, kind: kind || 'element', name: name || '' };
