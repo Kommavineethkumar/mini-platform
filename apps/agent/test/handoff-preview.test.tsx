@@ -378,3 +378,23 @@ it("lets a new handoff choose a model while the previous handoff is still loadin
   expect(complete).not.toHaveBeenCalled();
   expect(request.mock.calls.map((c) => c[1])).toEqual(["GET", "GET"]);
 });
+
+it("can check again for models after an empty handoff catalogue without starting work", async () => {
+  const request = vi.fn(async () => ({ ...receipt, preparation }));
+  const catalog = vi.fn().mockResolvedValueOnce({ textOnlyOnce: true, models: [] })
+    .mockResolvedValueOnce({ textOnlyOnce: true, models: [{ id: "text", provider: "ready", kind: "ollama" }] });
+  const complete = vi.fn();
+  const mini = { context, on: () => () => {}, portal: { request }, model: { catalog, complete } };
+  const button = (label: string) => [...root.querySelectorAll("button")].find((b) => b.textContent === label);
+  await act(async () => { render(<HandoffPreview mini={mini as never} params={id} />, root); });
+  await vi.waitFor(() => expect(button("Choose model for this step")).toBeDefined());
+  await act(async () => { button("Choose model for this step")?.click(); });
+  expect(root.textContent).toContain("No model is available");
+  const retry = need(button("Check models again"), "catalogue retry");
+  await act(async () => { retry.click(); retry.click(); });
+  expect(root.querySelector("select")?.textContent).toContain("ready");
+  expect(button("Start text-only step")?.disabled).toBe(true);
+  expect(catalog).toHaveBeenCalledTimes(2);
+  expect(request).toHaveBeenCalledTimes(1);
+  expect(complete).not.toHaveBeenCalled();
+});

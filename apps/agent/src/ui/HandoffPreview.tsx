@@ -309,7 +309,10 @@ function HandoffView({ mini, params }: { mini: HandoffMini; params: PreviewRef |
                     <p>Saved in Portal. Nothing has started.</p>
                     <Button disabled={working || mutationError !== null} onClick={() => void change("cancel")}>Discard preparation</Button>
                     {models === null ? <Button disabled={working || mutationError !== null} onClick={() => void chooseModel()}>Choose model for this step</Button>
-                      : !models.length ? <p role="status">No model is available for a text-only step in this project.</p> : <>
+                      : !models.length ? <>
+                        <p role="status">No model is available for a text-only step in this project.</p>
+                        <Button disabled={working || mutationError !== null} onClick={() => void chooseModel()}>Check models again</Button>
+                      </> : <>
                         <Select label="Model for this step" value={choice} onChange={setChoice} disabled={working || mutationError !== null}
                           options={[{ value: "", label: "Choose a model" }, ...models.map((m, i) => ({ value: String(i), label: `${m.name ?? m.id} · ${m.provider}` }))]} />
                         <p>Starting sends the prepared instruction and shared summary above to this model. The result is saved in Portal for you. No tools or files are passed.</p>
