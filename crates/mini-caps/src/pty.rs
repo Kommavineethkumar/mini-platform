@@ -3,14 +3,14 @@
 //! Threads per session (all block in the kernel, none poll): a reader (pty → coalescing pipe), a flusher
 //! (pipe → scrollback + broadcast, honouring client flow control, see [`crate::pty_stream`]), a writer
 //! (mpsc → pty, also applies resizes) and a waiter (reaps the child, emits `pty.exit`).
-use crate::pty_stream::{FlowClient, FlowGate, Pipe, FLOW_HIGH, FLOW_LOW, FLOW_STALL, FLUSH_MAX, FLUSH_WINDOW, PENDING_MAX, READ_BUF};
+use crate::pty_stream::{FlowClient, FlowGate, Pipe, Replay, Scrollback, FLOW_HIGH, FLOW_LOW, FLOW_STALL, FLUSH_MAX, FLUSH_WINDOW, PENDING_MAX, READ_BUF};
 use crate::roots::{expand, Roots};
 use crate::util::*;
 use base64::Engine;
 use mini_contract::*;
 use portable_pty::{ChildKiller, CommandBuilder, PtySize};
 use serde_json::{json, Value};
-use std::collections::{HashMap, VecDeque};
+use std::collections::HashMap;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -269,7 +269,7 @@ struct Session {
     /// [`PtyManager::write`] bytes sent on `input` and not yet written by the writer (see [`queue_input`]).
     queued_input: Mutex<usize>,
     out: broadcast::WeakSender<Vec<u8>>,
-    scrollback: Mutex<VecDeque<u8>>,
+    scrollback: Mutex<Scrollback>,
     meta: Mutex<Meta>,
     flow: Arc<FlowGate>,
     killer: Mutex<Box<dyn ChildKiller + Send + Sync>>,
@@ -337,6 +337,14 @@ pub type Attached = (
     Vec<u8>,
 );
 
+/// What [`PtyManager::attach_from`] returns: input sender, live output, the replay that precedes it, flow handle.
+pub type AttachedFrom = (
+    mpsc::UnboundedSender<PtyInput>,
+    broadcast::Receiver<Vec<u8>>,
+    Replay,
+    FlowClient,
+);
+
 #[derive(Clone, Default)]
 pub struct PtyManager {
     reg: Arc<Mutex<Registry>>,
@@ -359,7 +367,7 @@ impl PtyManager {
         let s = lock(&self.reg).sessions.get(id).cloned()?;
         let sb = lock(&s.scrollback);
         let rx = s.subscribe_output();
-        let snapshot = snapshot_of(&sb);
+        let snapshot = sb.snapshot();
         drop(sb);
         Some((s.input.clone(), rx, snapshot))
     }
@@ -370,10 +378,22 @@ impl PtyManager {
         let s = lock(&self.reg).sessions.get(id).cloned()?;
         let sb = lock(&s.scrollback);
         let rx = s.subscribe_output();
-        let snapshot = snapshot_of(&sb);
+        let snapshot = sb.snapshot();
         let flow = s.flow.register(snapshot.len());
         drop(sb);
         Some(((s.input.clone(), rx, snapshot), flow))
+    }
+
+    /// Like [`PtyManager::attach_flow`], but a client that names the position it reached gets only what followed it
+    /// when the scrollback still holds all of it. The replay counts as sent for flow control.
+    pub fn attach_from(&self, id: &str, after: Option<u64>) -> Option<AttachedFrom> {
+        let s = lock(&self.reg).sessions.get(id).cloned()?;
+        let sb = lock(&s.scrollback);
+        let rx = s.subscribe_output();
+        let replay = sb.replay(after);
+        let flow = s.flow.register(replay.bytes.len());
+        drop(sb);
+        Some((s.input.clone(), rx, replay, flow))
     }
 
     /// `Some(exit code)` once the child is reaped, even while PTY output is draining. The inner code may be
@@ -449,7 +469,7 @@ impl PtyManager {
     pub fn scrollback_snapshot(&self, id: &str) -> Option<Vec<u8>> {
         let s = lock(&self.reg).sessions.get(id).cloned()?;
         let sb = lock(&s.scrollback);
-        Some(snapshot_of(&sb))
+        Some(sb.snapshot())
     }
 
     /// The scrollback as plain text (escape sequences removed), for export or saving.
@@ -539,6 +559,12 @@ impl PtyManager {
         for id in ids {
             let _ = self.kill(&id);
         }
+    }
+
+    /// The largest un-acknowledged amount among the session's flow-controlled clients. Tests only.
+    #[cfg(test)]
+    pub fn flow_max_unacked(&self, id: &str) -> Option<u64> {
+        Some(lock(&self.reg).sessions.get(id)?.flow.max_unacked())
     }
 
     /// Shut down one Host's terminals after its server has stopped accepting requests.
@@ -689,7 +715,7 @@ impl PtyManager {
             input: in_tx,
             queued_input: Mutex::new(0),
             out: out_tx.downgrade(),
-            scrollback: Mutex::new(VecDeque::new()),
+            scrollback: Mutex::new(Scrollback::default()),
             meta: Mutex::new(Meta { cwd: opts.cwd.to_string_lossy().into_owned(), ..Meta::default() }),
             flow: Arc::new(FlowGate::default()),
             killer: Mutex::new(killer),
@@ -728,11 +754,7 @@ impl PtyManager {
                     s.flow.wait(FLOW_HIGH, FLOW_LOW, FLOW_STALL, &s.exited);
                     let n = chunk.len();
                     let mut sb = lock(&s.scrollback);
-                    sb.extend(chunk.as_slice());
-                    if sb.len() > SCROLLBACK_BYTES {
-                        let extra = sb.len() - SCROLLBACK_BYTES;
-                        sb.drain(..extra);
-                    }
+                    sb.push(&chunk, SCROLLBACK_BYTES);
                     // Sent while holding the lock so attach() sees a consistent snapshot.
                     s.flow.sent(n);
                     let _ = out_tx.send(chunk);
@@ -894,14 +916,6 @@ fn take_batch(queued: &Mutex<usize>, first: PtyInput, input: &mut mpsc::Unbounde
 fn release_input(queued: &Mutex<usize>, counted: usize) {
     let mut q = lock(queued);
     *q = q.saturating_sub(counted);
-}
-
-fn snapshot_of(sb: &VecDeque<u8>) -> Vec<u8> {
-    let (a, b) = sb.as_slices();
-    let mut v = Vec::with_capacity(a.len() + b.len());
-    v.extend_from_slice(a);
-    v.extend_from_slice(b);
-    v
 }
 
 fn spawn_thread(name: &str, f: impl FnOnce() + Send + 'static) -> MiniResult<()> {
