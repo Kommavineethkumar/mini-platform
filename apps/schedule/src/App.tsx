@@ -139,6 +139,7 @@ export function App() {
   const [planned, renderPlanned] = useState<Planned | null>(null);
   const latestPlan = useRef<Planned | null>(null);
   const setPlanned = (next: Planned | null) => { latestPlan.current = next; renderPlanned(next); };
+  const planning = useRef(new WeakMap<Room, Set<string>>());
   const undoing = useRef(new Set<Planned>());
   const [, showUndoState] = useState(0);
   const rs = useCollabRoom<ScheduleEvent, never>(room);
@@ -479,18 +480,27 @@ export function App() {
     : gathered.state.board === "unavailable" ? "Team board did not answer, so its tasks cannot be listed right now."
     : null;
 
-  const planTask = (task: RiverTask, span: Reach) => {
+  const planTask = async (task: RiverTask, span: Reach) => {
     setNotice(null); setInfo(null);
     const target = planWhere ? roomFor(planWhere === "private") : null;
     if (!planWhere || !target) { setNotice("Your Only me events are not available right now, so nothing was planned."); return; }
     const value = taskBlock(task, me, riverDay, span);
     const problem = eventProblem(value);
     if (problem) { setNotice(problem); return; }
+    const pending = planning.current.get(target) ?? new Set<string>();
+    if (pending.has(task.id)) return;
+    planning.current.set(target, pending);
+    pending.add(task.id);
     const id = crypto.randomUUID();
-    target.update(id, value).then((entry) => {
+    try {
+      const entry = await target.update(id, value);
       if (!riverRef.current || roomFor(planWhere === "private") !== target) return;
       setPlanned({ id, private: planWhere === "private", seq: entry.seq, title: value.title, when: rangeLabel(value.start, value.end, hour12) });
-    }, (e) => { if (roomFor(planWhere === "private") === target) setNotice(explain(e)); });
+    } catch (e) {
+      if (roomFor(planWhere === "private") === target) setNotice(explain(e));
+    } finally {
+      pending.delete(task.id);
+    }
   };
 
   /** Take the block just planned back off, unless it was changed since (then it is opened like any other event). */
