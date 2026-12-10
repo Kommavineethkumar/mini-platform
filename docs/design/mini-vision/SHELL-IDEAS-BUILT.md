@@ -1921,3 +1921,41 @@ the open note; the person's first keystroke takes the pen back.
   setting `labsExtHole`; Labs entry in ui/shell/src/state/labs.ts and search words in pages/settings/search.ts. Tests:
   core/extHole.test.ts, extHole.test.ts, ui/ExtHole.test.tsx, ui/Main.exthole.test.ts, core/toolbar.test.ts,
   settings.extHole.test.ts, ui/shell/src/state/labs.ui.test.ts.
+
+## One island as a controller (`command.html#island`, "One island (for an unfocused window)"; core Labs `islandcc`, off by default)
+- Switch: core lab `labs.islandcc` (signal `labIslandControls`, Settings › Labs › One island as a controller), off by default.
+  Search finds it by "One island as a controller", "Island controls", "Control centre" and "Pause all".
+- What it does: the island is a controller, not only a status light. A click (or a short Enter, or Space) still opens the card
+  with every entry, as before. A press and hold of 500 ms (8 px slop), or a held Enter while the island has focus, turns the
+  island into a small control centre in the island's own place in the top band, at the island's height, so it never reaches
+  down over a pane header. The hint "Hold for controls" shows beside the island while it has keyboard focus or is being
+  pressed (and is its `aria-describedby`); the island's tooltip says it; the card gains a line saying so and a Controls
+  button; the command bar has "Open the island controls". A long press on touch does not open the system menu.
+- The controls, each one of the shell's own switches, used exactly as its own button uses it (no new state):
+  Mic (starts the shell's voice capture, `startVoice`; stops the microphone the way the "Mic in use" chip does; left out when
+  no voice app is there and nothing holds the microphone), Do Not Disturb (Mini's one Do Not Disturb, `state/proactive.ts`,
+  on until turned off; while a quiet hour holds it the switch only shows it, and the hour's own chip ends it), Presenting
+  (the Presenting switch, `state/audience.ts`) and Pause all. Pause all asks each working Agent run (from the sidebar's run
+  rows; not runs waiting on the person, not other apps' runs) to pause through the Agent's own `agent.run.pause.v1`, invoked
+  as the person like any other action, so grants and approvals apply as before. It then reads "Resume all": one press resumes
+  exactly the runs paused here that are still live. A run that was already paused elsewhere (the action answers `paused`) is
+  not counted, so it is never resumed from here; a pause that needs an approval is not counted either, and says so. Nothing
+  is approved, answered or stopped. The list of runs paused here is session memory only.
+- Open: with the lab on, Open on a card entry lands in the pane that owns it (the focused pane when it is the app's, else the
+  app's first pane) or, with none open, splits beside the focused pane, and only then asks the app to open the entry
+  (`openPlan`, `landThen`). Each entry already names its app.
+- Keyboard: the control centre is a toolbar (arrow keys, Home, End); focus starts on the first control; Escape, Close or a
+  press anywhere else folds it back into the island and focus returns to the island. A live region says what each press did.
+- With the Pointer tail (labs.pointertail): both draw the island's one list (`state/islandPresented.ts`). A press on the island
+  of an unfocused window focuses the window, which hands the status to the tail; while the island is pressed or the control
+  centre is open, the island keeps its place, and the tail takes over once it is let go or folded. With the tail showing, the
+  command bar opens the control centre in the band. When the Island app presents the island, its docked pill steps aside
+  (inert, aria-hidden, `frame/voice/IslandHost.tsx`) while the control centre has the island's place.
+- Where it lives: `ui/shell/src/state/islandControls.ts` (model), `state/islandControlsStore.ts` (store, deps injectable),
+  `frame/IslandControls.tsx` + `frame/islandControls.css` (view), `frame/Island.tsx` (press and hold, hint, card footer,
+  Open), `frame/islandControlsCommands.ts` (palette), `frame/voice/IslandHost.tsx` (the app pill steps aside).
+  Tests: `state/islandControls.test.ts`, `frame/IslandControls.ui.test.ts`.
+- Not built: a press and hold on the Island app's own pill (it is drawn in the app's frame, so the shell cannot see the
+  press; it would need a new `island.*` bridge message and an SDK change), so with the Island app presenting, the control
+  centre opens from the command bar only. Per-platform
+  surfaces (the notch, the Windows/Linux float, the tray) are the host's and were not touched.

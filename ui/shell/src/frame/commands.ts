@@ -24,6 +24,7 @@ import { TABLET_COMMANDS, TABLET_PALETTE_COMMANDS } from "./tabletRoomsCommands"
 import { CHROME_COMMANDS, CHROME_PALETTE_COMMANDS } from "./chromeCommands";
 import { CIRCLE_COMMANDS, CIRCLE_PALETTE_COMMANDS } from "./circleItCommands";
 import { TAIL_COMMANDS, TAIL_PALETTE_COMMANDS } from "./pointerTailCommands";
+import { CC_COMMANDS, CC_PALETTE_COMMANDS } from "./islandControlsCommands";
 
 import { REHEARSE_COMMANDS, REHEARSE_PALETTE_COMMANDS } from "./rehearseCommands";
 import { SAYIT_COMMANDS, SAYIT_PALETTE_COMMANDS } from "./sayItCommands";
@@ -234,6 +235,8 @@ export const COMMANDS: Record<string, () => void> = {
   ...CIRCLE_COMMANDS,
   // Pointer tail: unfurl it from the palette (labs.pointertail; frame/pointerTailCommands.ts).
   ...TAIL_COMMANDS,
+  // One island as a controller: open its control centre from the palette (labs.islandcc; frame/islandControlsCommands.ts).
+  ...CC_COMMANDS,
 
   // Rehearsal: "Getting started" (labs.rehearse; frame/rehearseCommands.ts).
   ...REHEARSE_COMMANDS,
@@ -309,6 +312,7 @@ export const PALETTE_COMMANDS: { name: string; title: string; sub: string; keywo
   ...CHROME_PALETTE_COMMANDS,
   ...CIRCLE_PALETTE_COMMANDS,
   ...TAIL_PALETTE_COMMANDS,
+  ...CC_PALETTE_COMMANDS,
 
   ...REHEARSE_PALETTE_COMMANDS,
 
