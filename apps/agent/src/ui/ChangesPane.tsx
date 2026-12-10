@@ -146,6 +146,10 @@ function CheckoutChanges({ c, s }: { c: Controller; s: UiState }) {
     setBusy(false);
     await load();
   };
+  const stageReviewed = (fn: () => Promise<unknown>) => {
+    if (!mounted.current || scope !== currentScope.current || renderedGeneration !== generation.current || busy || running) return;
+    void act(fn);
+  };
   const discardReviewed = (review: DiscardReview) => {
     if (!mounted.current || activeDiscard.current !== review) return;
     setDiscard(null);
@@ -204,8 +208,8 @@ function CheckoutChanges({ c, s }: { c: Controller; s: UiState }) {
           <div class="ag-changes-sum" role="status">
             {files.length ? <><b>{totals.files} file{totals.files === 1 ? "" : "s"}</b> <span class="add">+{totals.additions}</span> <span class="del">−{totals.deletions}</span></> : <span class="muted">{scope === "staged" ? "Nothing staged." : scope === "base" ? "No changes against the base." : "No changes. The work tree is clean."}</span>}
             <span style={{ flex: 1 }} />
-            {scope === "unstaged" && files.length > 0 && <Button size="sm" kind="ghost" disabled={busy || running} onClick={() => void act(() => c.gitStage([], true, { repo: st!.repo }))}>Stage all</Button>}
-            {scope === "staged" && files.length > 0 && <Button size="sm" kind="ghost" disabled={busy || running} onClick={() => void act(() => c.gitStage([], false, { repo: st!.repo }))}>Unstage all</Button>}
+            {scope === "unstaged" && files.length > 0 && <Button size="sm" kind="ghost" disabled={busy || running} onClick={() => stageReviewed(() => c.gitStage([], true, { repo: st!.repo }))}>Stage all</Button>}
+            {scope === "staged" && files.length > 0 && <Button size="sm" kind="ghost" disabled={busy || running} onClick={() => stageReviewed(() => c.gitStage([], false, { repo: st!.repo }))}>Unstage all</Button>}
             {files.length > 1 && <Button size="sm" kind="ghost" onClick={() => { setVisible(files.length); setOpen(open.size === files.length ? new Set() : new Set(files.map((f) => f.path))); }}>{open.size === files.length ? "Collapse" : "Expand all"}</Button>}
           </div>
           {data.diff.truncated && <div class="muted ag-change-none">The diff is long; some of it is not shown. Open the files to see all of it.</div>}
@@ -219,9 +223,9 @@ function CheckoutChanges({ c, s }: { c: Controller; s: UiState }) {
                   return pending;
                 }}
                 onComment={(comment) => { commentScopes.current.set(JSON.stringify([comment.path, comment.patchHash]), scope); setComments((all) => [...all, comment]); }}
-                onStageHunk={(header, hash) => void act(() => c.gitStageHunk({repo: st!.repo, path: f.path, hunkHeader: header, patchHash: hash}, scope === "staged"))} f={f} scope={scope} open={open.has(f.path)} busy={busy || running}
+                onStageHunk={(header, hash) => stageReviewed(() => c.gitStageHunk({repo: st!.repo, path: f.path, hunkHeader: header, patchHash: hash}, scope === "staged"))} f={f} scope={scope} open={open.has(f.path)} busy={busy || running}
                 onToggle={() => toggle(f.path)}
-                onStage={(on) => void act(() => c.gitStage([f.path], on, { repo: st!.repo }))}
+                onStage={(on) => stageReviewed(() => c.gitStage([f.path], on, { repo: st!.repo }))}
                 onDiscard={() => {
                   if (st && currentScope.current === "unstaged" && scope === currentScope.current && renderedGeneration === generation.current) {
                     setDiscard({ file: f, repo: st.repo, generation: renderedGeneration });
