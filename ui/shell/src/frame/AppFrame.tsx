@@ -9,7 +9,7 @@ import { materialField } from "../state/glass";
 import { registerGlassFrame, scheduleGlass } from "../state/glassBridge";
 import { applyIsland } from "../state/island";
 import type { ViewItem } from "../state/layout";
-import { activeContext, connection, contexts, dragging, finishTabDrag, focused, focusView, islands, openView, resolvedTheme, sidebarMode, sidebarShown, sidebarSheet, sidebarWidth, layout, titles, failToast, toast } from "../state/store";
+import { activeContext, connection, contexts, dragging, finishTabDrag, focused, focusView, islands, openView, openViewUndoable, resolvedTheme, sidebarMode, sidebarShown, sidebarSheet, sidebarWidth, layout, titles, failToast, toast } from "../state/store";
 import { appMotion } from "../state/motion";
 import { engineAction } from "../state/engineActions";
 import { setTabDrag, tabDrag } from "../state/tabDrag";
@@ -375,9 +375,11 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
           const routing = { ...(msg.context ? { context: msg.context } : {}), instance: msg.instance, newInstance: msg.newInstance, slot: msg.slot };
           // Kin: a hand-off names its sender's own entry (`kinFrom`); who the sender is comes from here, never from the app.
           const params = stampKinSource(msg.params, a.id);
-          if (!msg.app || msg.app === a.id) openView({ appId: a.id, viewId: msg.view, params, ...routing });
+          // `undoName` (AGT-11): the shell says what opened in a pane, with Undo (`openViewUndoable`).
+          const open = (req: Parameters<typeof openView>[0]) => (msg.undoName ? openViewUndoable(req, msg.undoName, a.manifest.name) : openView(req));
+          if (!msg.app || msg.app === a.id) open({ appId: a.id, viewId: msg.view, params, ...routing });
           // Mini's own pages (Settings, Library, Requests …) need no grant: the person sees exactly what opened.
-          else if (msg.app === "core") openView({ appId: "core", viewId: msg.view, params, ...routing });
+          else if (msg.app === "core") open({ appId: "core", viewId: msg.view, params, ...routing });
           // Another app's view: the host checks the `shell.views` grant and that the app is in the target workspace.
           else {
             const appId = msg.app;

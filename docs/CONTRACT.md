@@ -1075,7 +1075,7 @@ Shell-mediated messages (app → shell). The shell validates every message (sour
 | `handoff.mode` | `complete` | the document's handoff completion consumer (`mini.onViewParams`) came or went after its `hello` |
 | `setTitle` | `title`, `subtitle?` | pane title |
 | `island` | `state`, `text`, `progress?` | topbar island entry for the app (`rest` clears it) |
-| `openView` | `app?`, `view`, `slot?`, `params?` | opens a view; `app: "core"` opens a Mini page (`settings`, `library`, …) with no grant; another app goes through `POST /api/v1/views/open` with the app's token |
+| `openView` | `app?`, `view`, `slot?`, `params?`, `undoName?` | opens a view; `app: "core"` opens a Mini page (`settings`, `library`, …) with no grant; another app goes through `POST /api/v1/views/open` with the app's token. `undoName` (added 2026-12-10, additive: older shells ignore it; this app's own views and Mini's pages only): the name of what opens, 1 to 200 characters once trimmed, no control characters (otherwise left out, the view still opens). The shell then toasts "Opened “name” in a pane"; when the open put a new pane on screen the toast has Undo, which puts the panes back only while that pane is still there and no other layout change was made since. The Agent's Tasks page names a run this way (AGT-11) |
 | `toast` | `text`, `action?`, `deliver?` | toast; `action` is the button label, and a click sends the app `command toast.action {action}`. `deliver: true` also lets the host show it as a native notification when no Mini window is focused (§ 3.11 "Native notifications"); without it a toast stays in the window |
 | `focus` | | focuses the view |
 | `requestRect` | `id?` | sends `rect`, then keeps sending it on layout changes |

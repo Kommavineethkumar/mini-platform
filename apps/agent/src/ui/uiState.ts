@@ -86,6 +86,13 @@ export interface QueuedTask {
   owner: string;
 }
 
+/** A queued run the person took out of the queue on the Tasks page (AGT-11), while Undo can still put it back. */
+export interface RemovedQueued {
+  id: string;
+  title: string;
+  at: number;
+}
+
 export interface DayUsage {
   /** Local calendar day, `YYYY-MM-DD`. */
   day: string;
@@ -242,6 +249,11 @@ export interface UiState {
   /** The limit on runs at once, how many go now, how many wait. */
   slots: { limit: number; running: number; queued: number };
   tasks: TasksState;
+  /**
+   * Queued runs taken out of the queue from the Tasks page (AGT-11) that this view can still put back: each never
+   * started and its message is held first in its chat's queue. Cleared when the Tasks page closes.
+   */
+  queueRemoved?: RemovedQueued[];
   search: { query: string; hits: SearchHit[] | null };
   showArchived: boolean;
   /** The chat whose name is being edited in the list. */
@@ -432,6 +444,19 @@ export function usageLast7Days(runs: readonly RunSummary[], now: number): { days
     totals.output += r.tokens.outputTokens;
   }
   return { days, totals };
+}
+
+/**
+ * "7-day use" in the Tasks header (AGT-11), from the same days the 7-day bars draw: how full those bars are on average,
+ * each day's runs against the busiest day's (the tallest bar is 100%). 0 with no run in the seven days. Nothing new is
+ * measured: it is the bars' own picture as one number.
+ */
+export function sevenDayUse(days: readonly DayUsage[]): number {
+  if (!days.length) return 0;
+  const max = Math.max(0, ...days.map((d) => d.runs));
+  if (!max) return 0;
+  const mean = days.reduce((n, d) => n + d.runs, 0) / days.length;
+  return Math.round((mean / max) * 100);
 }
 
 /** A note from another Room, as the person reads and edits it before it crosses (Customs, labs; see `UiState.customsBring`). */

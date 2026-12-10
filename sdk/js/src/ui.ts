@@ -16,6 +16,11 @@ export interface OpenViewOptions {
    * are in Personal). The shell checks it is one of theirs, switches to it, then opens the view. Omit to stay here.
    */
   context?: Context;
+  /**
+   * The name of what opens (a task's title). The shell then says "Opened “name” in a pane" and, when the open put a new
+   * pane on screen, offers Undo while the panes are as it left them. Only for this app's own views and Mini's pages.
+   */
+  undoName?: string;
 }
 
 /** Shell-mediated UI: title, island, toasts, opening views, focus, context menus, the iframe rectangle. */

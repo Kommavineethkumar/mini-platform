@@ -3241,3 +3241,36 @@ Same switch (`labs.baton`), still off by default; the Agent may do nothing new, 
   draw; Escape pressed inside an app frame does not reach the shell (frames are separate documents), so there the pointer or
   the shortcut puts the peek away; frames (theme packs) that draw their own chrome have no edge, as before; BUILD.md is
   generated and its TAB-27 row still says Partial until the gap report is updated. Not looked at in a running Mini window.
+
+## Flow AGT-11: the Agent's Tasks page gaps (`agent.html#flow=AGT-11`; on by default, no Labs entry)
+
+- What was there on main (BUILD.md's "Partial" was right): in-progress runs with Pause, Take over and Stop, "Waiting for a free
+  slot (N of M slots in use)", recent runs and the 7-day bars. Missing were the header's 7-day use, Remove on a queued row, the
+  "Opened … in a pane · Undo" toast and the flow's section titles.
+- Built: the header reads "Running 2 · queued 1 · 7-day use 61%" (the limit moved to the In progress title, "up to 3 at once",
+  and the header's tooltip). 7-day use is `sevenDayUse` on the days the bars already draw: each day's runs against the busiest
+  day's, averaged (how full the bars are; the tallest is 100%); nothing new is measured. A queued row that waits in this
+  Agent view has Remove: it takes the run out of the queue before it starts through the composer's own Cancel path
+  (`AgentSession.stop` while it waits for a slot), so its message is held first in its chat's queue, unsent. Only a session
+  still waiting is touched (`waitingSession`), never a running run. The row becomes "Removed from the queue …" with Undo
+  (back in line for a free slot, at the end of the line) and Dismiss; Undo shows only while that message is still the held
+  first message (`canUndoRemoveWaiting`) and the Undos go when the Tasks page closes. A row queued in another Agent pane
+  says so ("remove it there") and has no Remove, since each view keeps its own slots. Trace (open the run in a pane) now asks
+  the shell to name it: `openView` takes an optional `undoName` (CONTRACT § 5), and the shell toasts "Opened “Tidy
+  Downloads” in a pane" with Undo when the open put a new pane on screen; Undo puts the panes back only while that pane is
+  still there and no other layout change was recorded since (`openViewUndoable`). Section titles are the mock's, as small
+  capitals headings (kit `.cap`): In progress, Queued for a slot, Last 7 days, then Recent; the header also stopped counting
+  this view's own queued runs twice.
+- On by default: it fully works in the Agent and the shell, needs nothing from the Rust host, sends nothing new off the device,
+  and gives the agent nothing new (Remove only narrows what will run; Undo puts back only what the person queued).
+- Code: apps/agent/src/ui/Tasks.tsx (header, `Group`, `QueuedRow`, `RemovedRow`), ui/uiState.ts (`sevenDayUse`,
+  `RemovedQueued`, `queueRemoved`), ui/controller.ts (`ownsWaiting`, `canRemoveWaiting`, `removeWaiting`,
+  `canUndoRemoveWaiting`, `undoRemoveWaiting`, `forgetRemovedWaiting`), ui/common.tsx (`openRunInPane`), ui/agent.css;
+  sdk/types/index.ts and sdk/js/src/ui.ts (`undoName`), ui/shell/src/state/bridgeMsg.ts (parse), state/store.ts
+  (`openViewUndoable`), frame/AppFrame.tsx; docs/CONTRACT.md. Tests: apps/agent/test/tasks-page.test.tsx,
+  ui/shell/src/state/openUndo.test.ts, state/bridgeMsg.test.ts (undoName), frame/routing.ui.test.ts (the bridge path).
+- Left: Remove is not offered for a run queued in another Agent pane (it would need a cross-pane stop by chat, which does not
+  exist for runs that have no run id yet). Undo of a Remove puts the run at the end of the line, not back in its old place.
+  The pane toast has no Undo when the run view was already open and only re-focused (its iframe already took the new run).
+  The mock's "Open" button keeps its shipped label, Trace. 7-day use is relative to the busiest day, not to any limit (the
+  agent has no weekly limit to measure against). Not looked at in a running Mini window.
