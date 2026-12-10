@@ -100,6 +100,29 @@ describe("Tag a bot on the board, in Comments", () => {
     expect(el.textContent).not.toContain("Thoughts @Review full");
   });
 
+  it("keeps a teammate reply open when Escape is held after dismissing bot tags", async () => {
+    const room = fakeRoom([]);
+    const el = mount(view(), [], room);
+    const reply = () => must([...el.querySelectorAll("button")].find(b => b.textContent === "Reply"));
+    await act(() => { reply().click(); });
+    const area = must(el.querySelector<HTMLTextAreaElement>('textarea[aria-label="Reply to You"]'));
+    const draft = "Thoughts @Rev";
+    await type(area, draft);
+    expect(el.querySelector("[aria-label='Bots to tag']")).not.toBeNull();
+    const escape = (repeat = false) => area.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", repeat, bubbles: true, cancelable: true }));
+    await act(() => { escape(); });
+    expect(el.querySelector("[aria-label='Bots to tag']")).toBeNull();
+    await act(() => { escape(true); });
+    expect(el.querySelector('textarea[aria-label="Reply to You"]')).toBe(area);
+    expect(document.activeElement).toBe(area);
+    expect(area.value).toBe(draft);
+    await act(() => { escape(); });
+    expect(el.querySelector('textarea[aria-label="Reply to You"]')).toBeNull();
+    await act(() => { reply().click(); });
+    expect(el.querySelector<HTMLTextAreaElement>('textarea[aria-label="Reply to You"]')?.value).toBe(draft);
+    expect(room.update).not.toHaveBeenCalled();
+  });
+
   it("asks for my bots when adding one, and removes one", async () => {
     const v = view();
     const el = mount(v);
