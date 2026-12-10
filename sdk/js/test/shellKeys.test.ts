@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { CHROME_ACTS, SHELL_KEYS, chromeActOfKey, hyperCodeOf, isChromeAct, isGlideAct, isGlideChord, isHyperCode, isShellKey, shellKeyOf } from "@mini/types/shellKeys";
-import { installChromeWatch, installGlideKeys, installShellKeys } from "../src/shellKeys";
+import { CHROME_ACTS, DISMISS_BYS, SHELL_KEYS, chromeActOfKey, hyperCodeOf, isChromeAct, isDismissBy, isGlideAct, isGlideChord, isHyperCode, isShellKey, shellKeyOf } from "@mini/types/shellKeys";
+import { installChromeWatch, installDismissWatch, installGlideKeys, installShellKeys } from "../src/shellKeys";
 
 type Key = Partial<KeyboardEvent> & { key: string };
 const setup = (mac: boolean) => {
@@ -307,5 +307,60 @@ describe("installChromeWatch (labs.chromeond)", () => {
   });
   it("does nothing without a window", () => {
     expect(() => installChromeWatch({ post() {} }, {} as Document)()).not.toThrow();
+  });
+});
+
+// A note of the shell's that goes on Escape or any press (Copy as call's ring): the frame says so only while asked.
+describe("installDismissWatch", () => {
+  const setupDismiss = () => {
+    const posts: { type: string; payload: Record<string, unknown> }[] = [];
+    const handlers = new Map<string, { f: (e: Event) => void; opts: unknown }>();
+    const doc = { defaultView: {
+      addEventListener: (t: string, f: (e: Event) => void, opts?: unknown) => { handlers.set(t, { f, opts }); },
+      removeEventListener: (t: string) => { handlers.delete(t); },
+    } } as unknown as Document;
+    const stop = installDismissWatch({ post: (type, payload) => { posts.push({ type, payload }); } }, doc);
+    const fire = (type: "keydown" | "pointerdown", k: Record<string, unknown>) => {
+      const seen = { prevented: false, stopped: false };
+      const e = { isTrusted: true, isComposing: false, repeat: false, metaKey: false, ctrlKey: false, altKey: false, shiftKey: false, ...k,
+        preventDefault() { seen.prevented = true; }, stopPropagation() { seen.stopped = true; } } as unknown as Event;
+      handlers.get(type)?.f(e);
+      return seen;
+    };
+    return { posts, handlers, stop, fire };
+  };
+
+  it("says Escape and a press, the kind only, and keeps neither from the app", () => {
+    const { posts, fire, handlers } = setupDismiss();
+    expect(handlers.get("keydown")?.opts).toEqual({ capture: true, passive: true });
+    expect(handlers.get("pointerdown")?.opts).toEqual({ capture: true, passive: true });
+    expect(fire("keydown", { key: "Escape" })).toEqual({ prevented: false, stopped: false });
+    expect(fire("pointerdown", { clientX: 40, clientY: 50, target: {} })).toEqual({ prevented: false, stopped: false });
+    expect(posts).toEqual([{ type: "shell.dismiss", payload: { by: "escape" } }, { type: "shell.dismiss", payload: { by: "press" } }]);
+    expect(DISMISS_BYS.every(isDismissBy)).toBe(true);
+    expect(isDismissBy("key")).toBe(false);
+  });
+
+  it("says nothing for any other key, a held or composed Escape, a chord, or a script's event", () => {
+    const { posts, fire } = setupDismiss();
+    fire("keydown", { key: "a" });
+    fire("keydown", { key: "Enter" });
+    fire("keydown", { key: "Escape", repeat: true });
+    fire("keydown", { key: "Escape", isComposing: true });
+    fire("keydown", { key: "Escape", shiftKey: true });
+    fire("keydown", { key: "Escape", metaKey: true });
+    fire("keydown", { key: "Escape", isTrusted: false });
+    fire("pointerdown", { isTrusted: false });
+    expect(posts).toEqual([]);
+  });
+
+  it("takes its listeners off when stopped, and does nothing without a window", () => {
+    const { posts, fire, stop, handlers } = setupDismiss();
+    stop();
+    expect(handlers.size).toBe(0);
+    fire("keydown", { key: "Escape" });
+    fire("pointerdown", {});
+    expect(posts).toEqual([]);
+    expect(() => installDismissWatch({ post() {} }, {} as Document)()).not.toThrow();
   });
 });

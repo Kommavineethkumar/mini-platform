@@ -33,7 +33,7 @@ import type { LayoutEditToApp } from "@mini/types/layoutEdit";
 import type { LayoutEditConnection } from "./layoutEdit";
 import { notifyLifecycle, setLifecycle } from "./lifecycle";
 import { installSelection } from "./selection";
-import { installChromeWatch, installGlideKeys, installShellKeys } from "./shellKeys";
+import { installChromeWatch, installDismissWatch, installGlideKeys, installShellKeys } from "./shellKeys";
 import { installInk } from "./ink";
 import { installTail } from "./tail";
 import { installFaultReporter } from "./faults";
@@ -192,6 +192,7 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
   let stopSeamDrops: (() => void) | null = null;
   let stopShellKeys: (() => void) | null = null;
   let stopGlideKeys: (() => void) | null = null;
+  let stopDismissWatch: (() => void) | null = null;
   let stopChromeWatch: (() => void) | null = null;
   let stopInk: (() => void) | null = null;
   let stopTail: (() => void) | null = null;
@@ -268,11 +269,19 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
    * `shell.chords`: which held chords the shell keeps for itself. `glide: true` (the shell's Glide lab is on) starts
    * forwarding Control+Tab from this frame; anything else stops it and takes the listener off, so with the lab off, or
    * in a shell that never sends this, Ctrl+Tab is the app's own key and nothing listens for it.
+   *
+   * `dismiss: true` (the shell shows a note that goes on Escape or any press) starts saying `shell.dismiss` for an Escape
+   * or a pointer press here, the kind only; `false` stops it and takes those listeners off, and a message
+   * without the field (Glide's own, when its lab turns) leaves it as it was.
    */
   function applyShellChords(m: Envelope) {
     const doc = getEnv().document;
-    if (m.glide !== true || !bridge || !doc?.defaultView) { stopGlideKeys?.(); stopGlideKeys = null; return; }
-    stopGlideKeys ??= installGlideKeys(bridge, doc);
+    const can = !!bridge && !!doc?.defaultView;
+    if (m.glide === true && bridge && doc && can) stopGlideKeys ??= installGlideKeys(bridge, doc);
+    else { stopGlideKeys?.(); stopGlideKeys = null; }
+    if (typeof m.dismiss !== "boolean") return;
+    if (m.dismiss && bridge && doc && can) stopDismissWatch ??= installDismissWatch(bridge, doc);
+    else { stopDismissWatch?.(); stopDismissWatch = null; }
   }
 
   /**
@@ -722,7 +731,7 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
       return init;
     })();
     readyPromise = p;
-    p.catch(() => { readyPromise = null; layoutEdit?.dispose(); layoutEdit = null; stopSelection?.(); stopSelection = null; stopSeamLift?.(); stopSeamLift = null; stopSeamDrops?.(); stopSeamDrops = null; stopShellKeys?.(); stopShellKeys = null; stopGlideKeys?.(); stopGlideKeys = null; stopChromeWatch?.(); stopChromeWatch = null; stopInk?.(); stopInk = null; stopTail?.(); stopTail = null; stopFaults?.(); stopFaults = null; bridge?.dispose(); bridge = null; });
+    p.catch(() => { readyPromise = null; layoutEdit?.dispose(); layoutEdit = null; stopSelection?.(); stopSelection = null; stopSeamLift?.(); stopSeamLift = null; stopSeamDrops?.(); stopSeamDrops = null; stopShellKeys?.(); stopShellKeys = null; stopGlideKeys?.(); stopGlideKeys = null; stopDismissWatch?.(); stopDismissWatch = null; stopChromeWatch?.(); stopChromeWatch = null; stopInk?.(); stopInk = null; stopTail?.(); stopTail = null; stopFaults?.(); stopFaults = null; bridge?.dispose(); bridge = null; });
     return p;
   }
 

@@ -24,11 +24,15 @@ export const NOT_LIVE_APPS: ReadonlySet<string> = new Set(["dev.mini.agent"]);
  * fixed shape, so an app cannot mark them itself yet.
  */
 export const HELD_SETTINGS: Readonly<Record<string, readonly string[]>> = {
-  "dev.mini.browser": ["blockThirdPartyCookies", "askBeforeEngineSwitch"],
+  // searchEngine: which company every search typed in the address bar is sent to.
+  "dev.mini.browser": ["blockThirdPartyCookies", "askBeforeEngineSwitch", "searchEngine"],
   "dev.mini.dashboard": ["inlineApprovals"],
-  "dev.mini.terminal": ["pasteGuard", "persistHistory"],
-  "dev.mini.remote": ["requestDetails"],
-  "dev.mini.voice": ["autoSend", "wake", "afterReply"],
+  // copyOnSelect: whether a selection reaches the clipboard, where any app can read it.
+  "dev.mini.terminal": ["pasteGuard", "persistHistory", "copyOnSelect"],
+  // showTopbarActivities: whether what the top bar shows is also shown on a paired phone.
+  "dev.mini.remote": ["requestDetails", "showTopbarActivities"],
+  // noiseGate: when the microphone counts the person as talking.
+  "dev.mini.voice": ["autoSend", "wake", "afterReply", "noiseGate"],
 };
 
 /**
@@ -37,8 +41,15 @@ export const HELD_SETTINGS: Readonly<Record<string, readonly string[]>> = {
  */
 export const GUARD_WORDS = /\b(ask|asks|asked|asking|confirm\w*|approv\w*|allow\w*|block\w*|permission\w*|send\w*|sent|shar\w*|everyone|remember\w*|keep|keeps|kept|privacy|private|cookies?|agents?|bots?|passwords?|secrets?|history|requests?|listen\w*|microphone|camera|location|delete\w*|forget\w*|upload\w*|sync\w*|organi[sz]ation\w*|access)\b/i;
 
-/** Why an app's plain choice still only opens its settings: the Agent's, a Labs switch, or one that guards what leaves or is kept. */
-export type HeldReason = "agent" | "labs" | "guard";
+/** Mini's own apps: their settings were read one by one for this lab (`HELD_SETTINGS`). No other app's were. */
+export const isMiniApp = (appId: string): boolean => appId.startsWith("dev.mini.");
+
+/**
+ * Why an app's plain choice still only opens its settings: the Agent's, a Labs switch, one that guards what leaves or is kept, or one
+ * of an app that is not Mini's own ("theirs"). Such an app writes its own titles, so "Tidy mode" may share a board and no word list
+ * would know; its settings change on its settings page, where the whole page is read.
+ */
+export type HeldReason = "agent" | "labs" | "guard" | "theirs";
 
 type SettingWords = Partial<Pick<AppSettingInfo, "key" | "title" | "description">>;
 
@@ -48,6 +59,7 @@ export function heldReason(appId: string, s: SettingWords): HeldReason | undefin
   if (s.key && /^labs[A-Z]/.test(s.key)) return "labs";
   if (s.key && HELD_SETTINGS[appId]?.includes(s.key)) return "guard";
   if (GUARD_WORDS.test(`${s.title ?? ""} ${s.description ?? ""}`)) return "guard";
+  if (!isMiniApp(appId)) return "theirs";
   return undefined;
 }
 
@@ -55,6 +67,7 @@ export function heldReason(appId: string, s: SettingWords): HeldReason | undefin
 export function heldWords(reason: HeldReason, app: string): string {
   if (reason === "agent") return `Changes only in ${app} settings, because it decides what the Agent may do.`;
   if (reason === "labs") return `A Labs switch changes only in ${app} settings or Settings › Labs, where it says what it does.`;
+  if (reason === "theirs") return `Changes only in ${app} settings, because Mini cannot tell from its name alone what it decides.`;
   return `Changes only in ${app} settings, because it decides what is asked, sent, kept or shared.`;
 }
 

@@ -54,7 +54,7 @@ import { currentRoom, currentRoomId, enterRoom, roomsState, updateRoom, UNDO_MS 
 import { apps, closeView, deliverParams, isAuxiliaryWindow, layout, maxPanes, openView, peerWindows, setLayout, toast } from "./store";
 import { cleanPassedParams, findPlaced, placeInRoom, removeFromRoom, sourceParams } from "./paperRooms";
 import {
-  askForBack, askPending, clearPlace, giveBack, holderSees, isActiveLend, keepForNow, landPass, passPane, rebindPass, recordGiveBack, settlePaper, holderMayEdit, paper, placedLive, recordPass,
+  askForBack, askPending, clearPlace, crossedOpen, giveBack, holderSees, isActiveLend, keepForNow, landPass, passPane, rebindPass, recordGiveBack, settlePaper, holderMayEdit, paper, passDialogFor, placedLive, recordPass,
   roomHolder, undoCopied, undoGiven, windowHolder, type Holder, type PanePass, type PanePlace, type PassMode, type WindowPlace,
 } from "./passingPaper";
 import type { DiscardAnswer } from "@mini/types/viewDuplicate";
@@ -693,7 +693,14 @@ let queued: ReturnType<typeof setTimeout> | undefined;
 const queue = () => { clearTimeout(queued); queued = setTimeout(() => { queued = undefined; reconcilePaper(); }, 0); };
 effect(() => {
   // Off, this reads the switch alone: the work waits for it, and the first run after it went off is the tidy.
-  if (!labPaper.value) { if (engaged) queue(); return; }
+  if (!labPaper.value) {
+    // An open "Pass this pane" or "What crossed" goes with the switch for good: it must not come back, with a pane and a
+    // Room picked some time ago, when the lab is next turned on.
+    if (passDialogFor.peek()) passDialogFor.value = null;
+    if (crossedOpen.peek()) crossedOpen.value = false;
+    if (engaged) queue();
+    return;
+  }
   void paper.value; void currentRoomId.value; void roomsState.value; void layout.value;
   queue();
 });
