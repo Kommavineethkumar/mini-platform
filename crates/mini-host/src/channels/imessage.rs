@@ -1,5 +1,6 @@
-//! iMessage, through the Mac's own Messages app: incoming messages are read from Messages' database
-//! (`~/Library/Messages/chat.db`, opened read-only) and replies are sent by asking Messages to send them
+//! iMessage, through the Mac's own Messages app: incoming messages, and what its tables say of the files
+//! sent with them, are read from Messages' database (`~/Library/Messages/chat.db`, opened read-only; no
+//! file is opened) and replies are sent by asking Messages to send them
 //! (AppleScript, run by `/usr/bin/osascript`). Apple has no API for either, so this is what there is.
 //!
 //! There is no bot: the channel is the owner's own Apple ID. Whoever writes to the owner is seen here, which
@@ -9,9 +10,9 @@
 //! Only `unavailable` differs by platform. The rest compiles and is tested everywhere, and off macOS is
 //! never reached because a channel that is unavailable cannot be turned on.
 
-use super::adapter::{Batch, BoxFut, ChannelAdapter, ChannelError, CredentialField, Identity, Inbound, Sender};
+use super::adapter::{Attachment, AttachmentKind, Batch, BoxFut, ChannelAdapter, ChannelError, CredentialField, Identity, Inbound, Sender};
 use rusqlite::{Connection, OpenFlags};
-use std::collections::VecDeque;
+use std::collections::{HashMap, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
@@ -62,6 +63,16 @@ const NEW_ROWS: &str = "SELECT m.ROWID, m.guid, m.text, m.attributedBody, m.date
      JOIN chat c ON c.ROWID = j.chat_id \
      LEFT JOIN handle h ON h.ROWID = m.handle_id \
      WHERE m.ROWID > ?1 ORDER BY m.ROWID LIMIT ?2";
+
+/// The files of the messages in a range of rows, in the order Messages lists them. Only what the tables
+/// say of a file is read: never the file. A link's preview is stored as a hidden attachment and is not one.
+const NEW_FILES: &str = "SELECT j.message_id, a.guid, a.transfer_name, a.mime_type, a.total_bytes \
+     FROM message_attachment_join j \
+     JOIN attachment a ON a.ROWID = j.attachment_id \
+     WHERE j.message_id > ?1 AND j.message_id <= ?2 AND COALESCE(a.hide_attachment, 0) = 0 \
+     ORDER BY j.message_id, a.ROWID";
+/// What Messages names the stored preview of a link, whether or not it marked it hidden.
+const LINK_PREVIEW: &str = ".pluginPayloadAttachment";
 
 pub struct IMessage {
     database: PathBuf,
@@ -144,21 +155,22 @@ struct Row {
     handle: Option<String>,
     chat: String,
     style: i64,
+    /// The files sent with it, from [`files_between`].
+    attachments: Vec<Attachment>,
 }
 
 impl Row {
-    /// The message as the bridge takes it, or `None` for a row that is not somebody's text to the owner.
+    /// The message as the bridge takes it, or `None` for a row that is not somebody's text or file to the
+    /// owner.
     fn inbound(self) -> Option<Inbound> {
         if self.from_me || self.associated != 0 || self.item != 0 || self.service.as_deref() != Some("iMessage") {
             return None;
         }
-        let text = match self.text.filter(|text| !text.is_empty()) {
-            Some(text) => text,
-            None => attributed_text(self.body.as_deref()?)?,
-        };
-        // An attachment is U+FFFC in the text. A message that is only attachments has nothing to say.
+        let text = self.text.filter(|text| !text.is_empty()).or_else(|| attributed_text(self.body.as_deref()?)).unwrap_or_default();
+        // An attachment is U+FFFC in the text, and what is left is its caption. A message with neither a
+        // file nor anything said is not one.
         let text = text.replace('\u{fffc}', "").trim().to_owned();
-        if text.is_empty() {
+        if text.is_empty() && self.attachments.is_empty() {
             return None;
         }
         let handle = self.handle.filter(|handle| !handle.is_empty())?;
@@ -169,7 +181,7 @@ impl Row {
             sender: Sender { id: handle.clone(), handle: Some(handle), ..Default::default() },
             text,
             sent_at_ms: sent_at_ms(self.date),
-            ..Default::default()
+            attachments: self.attachments,
         })
     }
 }
@@ -203,7 +215,7 @@ fn failed(error: rusqlite::Error) -> ChannelError {
 
 fn rows_after(connection: &Connection, cursor: i64) -> Result<(Vec<Row>, i64), ChannelError> {
     let mut statement = connection.prepare(NEW_ROWS).map_err(failed)?;
-    let rows = statement
+    let mut rows = statement
         .query_map((cursor, POLL_ROWS as i64), |row| {
             Ok(Row {
                 rowid: row.get(0)?,
@@ -218,13 +230,58 @@ fn rows_after(connection: &Connection, cursor: i64) -> Result<(Vec<Row>, i64), C
                 handle: row.get(9)?,
                 chat: row.get(10)?,
                 style: row.get::<_, Option<i64>>(11)?.unwrap_or(0),
+                attachments: Vec::new(),
             })
         })
         .map_err(failed)?
         .collect::<Result<Vec<_>, _>>()
         .map_err(failed)?;
     let next = rows.last().map_or(cursor, |row| row.rowid);
+    if !rows.is_empty() {
+        let mut files = files_between(connection, cursor, next)?;
+        for row in &mut rows {
+            row.attachments = files.remove(&row.rowid).unwrap_or_default();
+        }
+    }
     Ok((rows, next))
+}
+
+/// The files of the messages after row `after`, up to and including row `last`, by message row.
+///
+/// What is kept of a file is the name it was sent with, its type, its size and Messages' id for it (the
+/// `guid` of its `attachment` row). The id is how the file can be found later (`attachment.filename`, a
+/// path under `~/Library/Messages/Attachments`); the path itself is not read here and is kept nowhere.
+///
+/// A database whose attachment tables are not the ones this reads (the statement cannot be prepared) is
+/// read for its text alone: its files are not seen, as they were not before files were read at all.
+fn files_between(connection: &Connection, after: i64, last: i64) -> Result<HashMap<i64, Vec<Attachment>>, ChannelError> {
+    let mut statement = match connection.prepare(NEW_FILES) {
+        Ok(statement) => statement,
+        Err(error) if error.sqlite_error_code() == Some(rusqlite::ffi::ErrorCode::Unknown) => {
+            tracing::debug!(channel = "imessage", "the attachment tables of Messages cannot be read; files are not seen");
+            return Ok(HashMap::new());
+        }
+        Err(error) => return Err(failed(error)),
+    };
+    let listed = statement
+        .query_map((after, last), |row| {
+            let (message, guid): (i64, String) = (row.get(0)?, row.get(1)?);
+            let name = row.get::<_, Option<String>>(2)?.filter(|name| !name.is_empty());
+            let mime = row.get::<_, Option<String>>(3)?.filter(|mime| !mime.is_empty());
+            let size = row.get::<_, Option<i64>>(4)?.and_then(|bytes| u64::try_from(bytes).ok()).filter(|bytes| *bytes > 0);
+            let kind = mime.as_deref().map_or(AttachmentKind::File, AttachmentKind::from_mime);
+            Ok((message, Attachment { kind, name, mime, size, id: guid }))
+        })
+        .map_err(failed)?
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(failed)?;
+    let mut files: HashMap<i64, Vec<Attachment>> = HashMap::new();
+    for (message, file) in listed {
+        if !file.name.as_deref().is_some_and(|name| name.ends_with(LINK_PREVIEW)) {
+            files.entry(message).or_default().push(file);
+        }
+    }
+    Ok(files)
 }
 
 /// The text of a message whose `text` column is empty, from its `attributedBody`.
@@ -388,6 +445,10 @@ mod tests {
             attributedBody BLOB, handle_id INTEGER DEFAULT 0, service TEXT, date INTEGER, is_from_me INTEGER
             DEFAULT 0, associated_message_type INTEGER DEFAULT 0, item_type INTEGER DEFAULT 0);
         CREATE TABLE chat_message_join (chat_id INTEGER, message_id INTEGER, PRIMARY KEY (chat_id, message_id));
+        CREATE TABLE attachment (ROWID INTEGER PRIMARY KEY AUTOINCREMENT, guid TEXT UNIQUE NOT NULL, filename TEXT,
+            uti TEXT, mime_type TEXT, transfer_name TEXT, total_bytes INTEGER DEFAULT 0, hide_attachment INTEGER
+            DEFAULT 0);
+        CREATE TABLE message_attachment_join (message_id INTEGER, attachment_id INTEGER, UNIQUE(message_id, attachment_id));
         INSERT INTO handle (id, service) VALUES ('+15550100', 'iMessage'), ('ada@example.com', 'iMessage');
         INSERT INTO chat (guid, style) VALUES ('iMessage;-;+15550100', 45), ('iMessage;+;chat99', 43);
     ";
@@ -425,6 +486,19 @@ mod tests {
 
         fn text(&self, guid: &str, text: &str) {
             self.row(guid, DIRECT, &format!("text = '{text}'"));
+        }
+
+        /// A file on the newest message, kept by Messages at a path that does not exist: nothing may open it.
+        fn attach(&self, guid: &str, name: &str, mime: Option<&str>, bytes: i64, hidden: bool) {
+            let message: i64 = self.database.query_row("SELECT MAX(ROWID) FROM message", [], |row| row.get(0)).unwrap();
+            let path = format!("~/Library/Messages/Attachments/ab/11/{guid}/{name}");
+            self.database
+                .execute(
+                    "INSERT INTO attachment (guid, filename, mime_type, transfer_name, total_bytes, hide_attachment) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+                    (guid, path, mime, name, bytes, hidden),
+                )
+                .unwrap();
+            self.database.execute("INSERT INTO message_attachment_join VALUES (?1, ?2)", (message, self.database.last_insert_rowid())).unwrap();
         }
 
         async fn poll(&self, cursor: Option<&str>) -> Batch {
@@ -550,6 +624,74 @@ mod tests {
 
         let batch = rig.poll(Some("0")).await;
         assert_eq!((batch.messages, batch.cursor.as_deref()), (vec![], Some("7")));
+    }
+
+    #[tokio::test]
+    async fn a_file_is_one_message_with_its_attachments_and_its_caption() {
+        let rig = rig();
+        // A photo with a caption: the text holds U+FFFC where the photo is.
+        rig.row("captioned", DIRECT, "text = '\u{fffc}what is this?'");
+        rig.attach("at_0_AAAA", "IMG_0001.HEIC", Some("image/heic"), 2048, false);
+        // Two files and nothing said.
+        rig.row("bare", DIRECT, "text = '\u{fffc}\u{fffc}'");
+        rig.attach("at_0_BBBB", "memo.m4a", Some("audio/x-m4a"), 512, false);
+        rig.attach("at_1_BBBB", "notes", None, 0, false);
+        // A file with no text column at all, in a group, and one this Mac sent.
+        rig.row("grouped", GROUP, "text = NULL, handle_id = 2");
+        rig.attach("at_0_CCCC", "clip.mov", Some("video/quicktime"), 9000, false);
+        rig.row("mine", DIRECT, "text = '\u{fffc}', is_from_me = 1");
+        rig.attach("at_0_DDDD", "sent.png", Some("image/png"), 1, false);
+
+        let batch = rig.poll(Some("0")).await;
+        assert_eq!(batch.cursor.as_deref(), Some("4"));
+        let file = |kind, name: &str, mime: Option<&str>, size, id: &str| Attachment {
+            kind,
+            name: Some(name.into()),
+            mime: mime.map(str::to_owned),
+            size,
+            id: id.into(),
+        };
+        let seen: Vec<_> = batch.messages.iter().map(|m| (m.message_id.as_str(), m.text.as_str(), m.private, m.attachments.clone())).collect();
+        assert_eq!(
+            seen,
+            [
+                ("captioned", "what is this?", true, vec![file(AttachmentKind::Image, "IMG_0001.HEIC", Some("image/heic"), Some(2048), "at_0_AAAA")]),
+                (
+                    "bare",
+                    "",
+                    true,
+                    vec![
+                        file(AttachmentKind::Audio, "memo.m4a", Some("audio/x-m4a"), Some(512), "at_0_BBBB"),
+                        file(AttachmentKind::File, "notes", None, None, "at_1_BBBB"),
+                    ]
+                ),
+                ("grouped", "", false, vec![file(AttachmentKind::Video, "clip.mov", Some("video/quicktime"), Some(9000), "at_0_CCCC")]),
+            ]
+        );
+        // Where Messages keeps the file on this Mac is kept nowhere: only its id is.
+        assert!(!format!("{:?}", batch.messages).contains("Library"));
+    }
+
+    #[tokio::test]
+    async fn a_link_preview_is_not_a_file() {
+        let rig = rig();
+        rig.text("link", "https://example.com/page");
+        rig.attach("at_0_EEEE", "5F3A.pluginPayloadAttachment", None, 4096, true);
+        rig.text("link2", "https://example.com/other");
+        // One that an older Messages did not mark as hidden.
+        rig.attach("at_0_FFFF", "9C1B.pluginPayloadAttachment", None, 4096, false);
+        let batch = rig.poll(Some("0")).await;
+        let seen: Vec<_> = batch.messages.iter().map(|m| (m.text.as_str(), m.attachments.len())).collect();
+        assert_eq!(seen, [("https://example.com/page", 0), ("https://example.com/other", 0)]);
+    }
+
+    #[tokio::test]
+    async fn a_database_without_the_attachment_tables_is_read_for_its_text() {
+        let rig = rig();
+        rig.database.execute_batch("DROP TABLE message_attachment_join; DROP TABLE attachment;").unwrap();
+        rig.text("m1", "hello");
+        let batch = rig.poll(Some("0")).await;
+        assert_eq!(batch.messages.iter().map(|m| (m.text.as_str(), m.attachments.len())).collect::<Vec<_>>(), [("hello", 0)]);
     }
 
     #[tokio::test]
