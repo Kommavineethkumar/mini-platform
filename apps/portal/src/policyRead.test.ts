@@ -54,6 +54,16 @@ describe("sentences", () => {
     expect(stain("sometimes")?.isDefault).toBe(true);
   });
 
+  it("text from web pages names who approves and how fast", () => {
+    const stain = (v: unknown) => sentencesFor("agent", { stain: v }).find((x) => x.id === "agent.stain");
+    expect(stain("admin")?.forYou).toBe("The agent waits; the request goes to approvers, who may allow it once and aim to answer within 30 minutes.");
+    expect(stain({ decision: "admin" })).toMatchObject({ text: "When the agent wants to send text it took from a web page, an approver must approve it first.", isDefault: false });
+    const admins = stain({ decision: "admin", routeTo: "admins", slaMinutes: 120 });
+    expect(admins).toMatchObject({ text: "When the agent wants to send text it took from a web page, an admin must approve it first.", forYou: "The agent waits; the request goes to admins, who may allow it once and aim to answer within 2 hours.", locks: true });
+    expect(stain({ decision: "member", routeTo: "admins" })?.isDefault).toBe(true);
+    expect(stain({ routeTo: "admins" })?.isDefault).toBe(true);
+  });
+
   it("an empty rule list says your own settings decide", () => {
     expect(sentencesFor("agent", {}).find((x) => x.id === "agent.highRisk")?.text).toContain("your own settings decide");
   });
@@ -137,6 +147,21 @@ describe("the admin's draft, against the version in force", () => {
     expect(change("member", "admin")).toBe("tighter");
     expect(change("admin", "blocked")).toBe("tighter");
     expect(change("blocked", "member")).toBe("looser");
+  });
+
+  it("text from web pages: the plain admin word and the default object read the same; a route or SLA change is described", () => {
+    const base = defaultValues("agent");
+    const line = (before: unknown, after: unknown) => readDraft("agent", { stain: before }, { ...base, stain: after as never }).find((d) => d.sentence.id === "agent.stain");
+    expect(line("admin", { decision: "admin", routeTo: "approvers", slaMinutes: 30 })?.change).toBeUndefined();
+    expect(line({ decision: "admin" }, "admin")?.change).toBeUndefined();
+    const route = line("admin", { decision: "admin", routeTo: "admins", slaMinutes: 30 });
+    expect(route).toMatchObject({ change: "changed", was: "When the agent wants to send text it took from a web page, an approver must approve it first." });
+    expect(route?.sentence.text).toContain("an admin must approve it first");
+    const sla = line("admin", { decision: "admin", routeTo: "approvers", slaMinutes: 15 });
+    expect(sla).toMatchObject({ change: "changed", was: "The agent waits; the request goes to approvers, who may allow it once and aim to answer within 30 minutes." });
+    expect(sla?.sentence.forYou).toContain("within 15 minutes");
+    expect(line({ decision: "admin", routeTo: "admins", slaMinutes: 15 }, "blocked")?.change).toBe("tighter");
+    expect(line({ decision: "admin", routeTo: "admins", slaMinutes: 15 }, "member")?.change).toBe("looser");
   });
 
   it("a removed rule stays visible as a looser line instead of quietly disappearing", () => {
