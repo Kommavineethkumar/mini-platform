@@ -3,7 +3,9 @@
 import { Button, Checkbox, Icon, IconButton, Pill } from "@mini/kit";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { GitDiff, GitStatus } from "@mini/types";
+import type { WorktreeInfo } from "../core/types";
 import { shortPath } from "../core/worktree";
+import { seedNote } from "../core/worktree-config";
 import { prPrefill, type LineComment, changeFiles, changeTotals, gitError, scopeCounts, suggestCommitMessage, type ChangeFile, type ChangeScope } from "./changes";
 import { openInEditor } from "./common";
 import { chatKinFrom } from "./sidebar";
@@ -313,6 +315,8 @@ function CheckoutChanges({ c, s }: { c: Controller; s: UiState }) {
       {wt && (
         <div class="ag-worktree-box">
           <div><Pill kind="neutral" icon="branch">Worktree</Pill> <span class="muted" style={{ overflowWrap: "anywhere" }}>{wt.path}</span></div>
+          {seedNote(wt.seeded) && <div class="muted" role="status" style={{ overflowWrap: "anywhere" }}>{seedNote(wt.seeded)}</div>}
+          {wt.setup && conv && <WorktreeSetup c={c} convId={conv.id} setup={wt.setup} />}
           {!removing ? (
             <Button size="sm" kind="ghost" disabled={running} onClick={() => {
               if (mounted.current && conv && !running && !activeRemoval.current) {
@@ -332,6 +336,71 @@ function CheckoutChanges({ c, s }: { c: Controller; s: UiState }) {
           )}
         </div>
       )}
+    </div>
+  );
+}
+
+const SETUP_SKIPPED: Record<NonNullable<NonNullable<WorktreeInfo["setup"]>["skipped"]>, string> = {
+  changed: "Setup was not run: the script on this branch is not the one you approved.",
+  unavailable: "Setup could not be started here.",
+  blocked: "Setup was not run: a permission rule blocks shell commands.",
+};
+const SETUP_POLL_MS = 2000;
+type SetupStatus = Awaited<ReturnType<Controller["worktreeSetupStatus"]>>;
+
+function setupLine(status: SetupStatus): string {
+  switch (status.state) {
+    case "running": return "Setup is running…";
+    case "exited": return status.exitCode === 0 ? "Setup finished." : `Setup failed (exit ${status.exitCode ?? "unknown"}).`;
+    case "killed": return "Setup was stopped.";
+    case "timed_out": return "Setup ran out of time and was stopped.";
+    case "gone": return "Setup status is no longer available.";
+  }
+}
+
+/** The setup script the person approved for this worktree: why it did not run, or how it is going, with its output on request. */
+function WorktreeSetup({ c, convId, setup }: {
+  c: Pick<Controller, "worktreeSetupStatus" | "worktreeSetupOutput" | "stopWorktreeSetup">; convId: string; setup: NonNullable<WorktreeInfo["setup"]>;
+}) {
+  const [status, setStatus] = useState<SetupStatus | null>(null);
+  const [output, setOutput] = useState<string | null>(null);
+  const [stopping, setStopping] = useState(false);
+  const active = useRef(true);
+  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const poll = useRef<() => Promise<void>>(async () => {});
+  poll.current = async () => {
+    clearTimeout(timer.current);
+    let next: SetupStatus;
+    try { next = await c.worktreeSetupStatus(convId); } catch { next = { state: "gone" }; }
+    if (!active.current) return;
+    setStatus(next);
+    if (next.state === "running") timer.current = setTimeout(() => void poll.current(), SETUP_POLL_MS);
+  };
+  useEffect(() => {
+    active.current = true;
+    if (setup.taskId) void poll.current();
+    return () => { active.current = false; clearTimeout(timer.current); };
+  }, [c, convId, setup.taskId]);
+  if (setup.skipped) return <div class="muted" role="status">{SETUP_SKIPPED[setup.skipped]}</div>;
+  if (!setup.taskId || !status) return null;
+  return (
+    <div class="ag-wt-setup">
+      <div class="ag-commit-acts">
+        <span role="status">{setupLine(status)}</span>
+        {status.state === "running" && <Button size="sm" disabled={stopping} onClick={() => {
+          setStopping(true);
+          void c.stopWorktreeSetup(convId).catch(() => {}).then(() => poll.current()).finally(() => { if (active.current) setStopping(false); });
+        }}>Stop</Button>}
+        {status.state !== "gone" && <Button size="sm" kind="ghost" onClick={() => {
+          if (output !== null) { setOutput(null); return; }
+          void c.worktreeSetupOutput(convId).catch(() => "").then((text) => { if (active.current) setOutput(text); });
+        }}>{output === null ? "Show output" : "Hide output"}</Button>}
+      </div>
+      {output !== null && <>
+        {/* biome-ignore lint/a11y/noNoninteractiveTabindex: a scrolling block must take focus so the keyboard can scroll it. */}
+        {/* biome-ignore lint/a11y/useAriaPropsSupportedByRole: the name tells a screen reader what the focused block holds. */}
+        <pre class="ag-wt-script" tabIndex={0} aria-label="Setup output">{output || "No output yet."}</pre>
+      </>}
     </div>
   );
 }
