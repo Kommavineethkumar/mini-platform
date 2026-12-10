@@ -4,7 +4,7 @@
 // Whoever starts a workshop facilitates it: only their own writes move it on or publish it (workshop.ts ignores a
 // stage change anyone else writes, so hiding the controls here is a courtesy, not the guard). View-only members follow
 // along and are told why they cannot add or vote.
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { isCollabPermissionError, type Kv } from "@mini/sdk";
 import { Button, ErrorNote, IconButton, Pill, Radio, Spinner, type CollabRoomState } from "@mini/kit";
 import {
@@ -606,8 +606,18 @@ function Decide(p: { room: WorkshopRoom; session: Session; me: Person; people: r
   const [busy, setBusy] = useState(false);
   const [checkingReceipt, setCheckingReceipt] = useState(false);
   const receiptCheck = useRef<{ cancellable: boolean; controller: AbortController }>();
-  const stopChecking = () => {
+  const publishingPanel = useRef<HTMLElement>(null);
+  const restoreReceiptFocus = useRef(false);
+  useLayoutEffect(() => {
+    if (busy || !restoreReceiptFocus.current) return;
+    restoreReceiptFocus.current = false;
+    if (!document.activeElement || document.activeElement === document.body) {
+      publishingPanel.current?.querySelector<HTMLButtonElement>("button.wk-check-receipt")?.focus();
+    }
+  }, [busy]);
+  const stopChecking = (e: MouseEvent) => {
     if (!receiptCheck.current?.cancellable) return;
+    restoreReceiptFocus.current = document.activeElement === e.currentTarget;
     receiptCheck.current.controller.abort();
     receiptCheck.current = undefined; sending.current = false;
     setCheckingReceipt(false); setBusy(false);
@@ -736,10 +746,10 @@ function Decide(p: { room: WorkshopRoom; session: Session; me: Person; people: r
   const setRow = (i: number, patch: Partial<FollowUpRow>) => editDraft(() => setRows((current) => current.map((r, k) => (k === i ? { ...r, ...patch } : r))));
   if (pending && saved) {
     return (
-      <section class="wk-section" aria-labelledby="wk-decide">
+      <section ref={publishingPanel} class="wk-section" aria-labelledby="wk-decide">
         <h3 id="wk-decide">Publishing</h3>
         <p class="chat-note" role="status">{pending.by.id === me.id ? "You" : pending.by.name} started publishing "{saved.title}" with {plural(saved.followUps.length, "follow-up task")}. Checking does not send anything to Teamboard.</p>
-        <Button kind="primary" size="sm" disabled={busy} onClick={() => void check()}>Check publication</Button>
+        <Button class="wk-check-receipt" kind="primary" size="sm" disabled={busy} onClick={() => void check()}>Check publication</Button>
         {checkingReceipt && <Button size="sm" onClick={stopChecking}>Stop checking</Button>}
         {retryReady !== undefined && retryReady === current()?.entry.seq && <>
           <p class="chat-note">Portal does not have a receipt for this decision. An earlier request could still arrive.</p>

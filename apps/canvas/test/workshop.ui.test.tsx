@@ -1431,7 +1431,9 @@ describe("a facilitated workshop", () => {
 
     await a.click("Check publication");
     await vi.waitFor(() => expect(checks).toBe(1));
+    must(a.button("Stop checking"), "stop checking").focus();
     await a.click("Stop checking");
+    expect(document.activeElement).toBe(a.button("Check publication"));
     await a.click("Check publication");
     await vi.waitFor(() => expect(a.button("Review retry")).toBeTruthy());
     await act(async () => { failOld(new Error("Old receipt reply")); await old.catch(() => {}); });
