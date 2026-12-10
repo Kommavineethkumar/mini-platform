@@ -887,13 +887,16 @@ mod tests {
 
     /// A stand-in REST API: a canned reply per `"METHOD /path"`, and a record of every call. It is the
     /// stand-in CDN too: anything under `/attachments/` is a file.
+    /// A download asked for: its address, and its `Authorization` header if it had one.
+    type Asked = (String, Option<String>);
+
     #[derive(Clone, Default)]
     struct Api {
         replies: Arc<Mutex<HashMap<String, Canned>>>,
         calls: Arc<Mutex<Vec<Call>>>,
-        /// What a download answers, and the address and `Authorization` header of every download asked for.
+        /// What a download answers, and every download asked for.
         download: Arc<Mutex<Download>>,
-        downloads: Arc<Mutex<Vec<(String, Option<String>)>>>,
+        downloads: Arc<Mutex<Vec<Asked>>>,
     }
 
     /// What `GET /attachments/...` answers.
