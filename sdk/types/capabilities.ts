@@ -69,31 +69,50 @@ export function capabilityInfo(id: string, c: Partial<CapabilityRequest> & { con
   }
 }
 
-/** Capabilities that keep to this Mac: nothing they do sends data over the network. Everything else (or any id this version does not know) is never called offline. */
-const STAYS_ON_THIS_MAC: ReadonlySet<string> = new Set([
-  "storage.kv", "storage.docs", "storage.person", "host.fs", "host.git", "notify", "shell.views", "activity.read", "browser.data",
-  "schedule", "shell.sidebar", "host.metrics", "system.read", "channels.read",
-]);
-/** Capabilities that can run programs, so "no terminal" is only said when none of them is asked for. */
-const RUNS_PROGRAMS: ReadonlySet<string> = new Set(["host.pty", "host.process", "host.service"]);
+type CapId = (typeof CAPABILITY_IDS)[number];
+
+/**
+ * What each known capability can lead to, for the two "rules out" claims in `capabilitySummary`. `local`: nothing it does
+ * sends data over the network. `programs`: it can lead to a program running (a terminal, a process or service, git with
+ * its hooks and filters, another app's actions, which may hold a terminal). `host.fs` leads to programs only with write
+ * access (a written script or config), see `canRunPrograms`. The table covers every id, so a new capability that is not
+ * classified here fails to compile; a claim is never made for an id this version does not know.
+ */
+export const CAPABILITY_REACH: Record<CapId, { local: boolean; programs: boolean }> = {
+  "storage.kv": { local: true, programs: false }, "storage.docs": { local: true, programs: false }, "storage.person": { local: true, programs: false },
+  "host.fs": { local: true, programs: false }, "host.git": { local: true, programs: true },
+  "host.pty": { local: false, programs: true }, "host.process": { local: false, programs: true }, "host.service": { local: false, programs: true },
+  "net.fetch": { local: false, programs: false }, "host.webview": { local: false, programs: false }, vault: { local: false, programs: false },
+  model: { local: false, programs: false }, condense: { local: false, programs: false },
+  "actions.invoke": { local: false, programs: true }, notify: { local: true, programs: false }, "portal.api": { local: false, programs: false },
+  "shell.views": { local: true, programs: false }, "activity.read": { local: true, programs: false }, "browser.data": { local: true, programs: false },
+  schedule: { local: true, programs: false }, speech: { local: false, programs: false }, "device.microphone": { local: false, programs: false },
+  "shell.sidebar": { local: true, programs: false }, "host.metrics": { local: true, programs: false }, "system.read": { local: true, programs: false },
+  "collab.messages": { local: false, programs: false }, "channels.read": { local: true, programs: false }, "channels.send": { local: false, programs: false },
+};
+const reachOf = (id: string) => (Object.hasOwn(CAPABILITY_REACH, id) ? CAPABILITY_REACH[id as CapId] : undefined);
+/** Whether this request can lead to a program running. Unknown ids are not ruled out by the caller, so this is only asked of known ones. */
+const canRunPrograms = (r: { id: string; mode?: unknown }): boolean => Boolean(reachOf(r.id)?.programs) || (r.id === "host.fs" && r.mode === "rw");
+/** `Its own storage` reads as `its own storage` after "Uses"; names (AI, Mini) keep their capital. */
+const lowerFirst = (t: string): string => (/^(AI|Mini)\b/.test(t) ? t : `${t.charAt(0).toLowerCase()}${t.slice(1)}`);
 
 /**
  * One plain sentence for a whole request list, shown above the detailed lines in the install review: what it uses, then
  * the two things people most want ruled out. Titles come from `capabilityInfo`, so it cannot disagree with the lines below it.
  * A "no network" or "no terminal" claim is made only when every id is known to be free of it; an unknown id says nothing.
  */
-export function capabilitySummary(requests: readonly { id: string; reason?: string; [constraint: string]: unknown }[]): string {
+export function capabilitySummary(requests: readonly { id: string; reason?: string; mode?: unknown; [constraint: string]: unknown }[]): string {
   if (!requests.length) return "It asks for no permissions.";
   const titles: string[] = [];
   for (const r of requests) {
     const t = capabilityInfo(r.id, r as Partial<CapabilityRequest>).title;
     if (!titles.includes(t)) titles.push(t);
   }
-  const known = requests.every((r) => (CAPABILITY_IDS as readonly string[]).includes(r.id));
+  const known = requests.every((r) => reachOf(r.id));
   const ruledOut: string[] = [];
-  if (requests.every((r) => STAYS_ON_THIS_MAC.has(r.id))) ruledOut.push("no network");
-  if (known && !requests.some((r) => RUNS_PROGRAMS.has(r.id))) ruledOut.push("no terminal or programs");
-  const out = `Uses ${join(titles, 4)}.`;
+  if (requests.every((r) => reachOf(r.id)?.local)) ruledOut.push("no network");
+  if (known && !requests.some(canRunPrograms)) ruledOut.push("no terminal or programs");
+  const out = `Uses ${join(titles.map(lowerFirst), 4)}.`;
   return ruledOut.length ? `${out} ${ruledOut[0]!.charAt(0).toUpperCase()}${ruledOut.join(", ").slice(1)}.` : out;
 }
 

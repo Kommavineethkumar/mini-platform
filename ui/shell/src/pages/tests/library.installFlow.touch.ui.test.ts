@@ -231,5 +231,5 @@ it("offers Open on the ready screen once the app is in the shell with a view to 
 it("puts a one-line summary of what the app uses above the permission lines", async () => {
   await openReview();
   const summary = document.body.querySelector('[data-testid="capability-summary"]');
-  expect(summary?.textContent).toBe("Uses Its own storage, Terminal, Network.");
+  expect(summary?.textContent).toBe("Uses its own storage, terminal, network.");
 });
