@@ -301,6 +301,8 @@ export async function findInterruptedRuns(store: AgentStore, now = Date.now()): 
     if (!chat.lastRunId || candidates.has(chat.lastRunId)) continue;
     const status = chat.lastStatus;
     if (status === "running" || status === "waiting" || status === "interrupted") {
+      // An unfinished deletion stays visible for retry. Respect the same tombstone filter as listRuns.
+      if (await store.isDeleted(chat.id)) continue;
       candidates.set(chat.lastRunId, { id: chat.lastRunId, conversationId: chat.id, status });
     }
   }
