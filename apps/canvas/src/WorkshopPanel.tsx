@@ -604,6 +604,13 @@ function Decide(p: { room: WorkshopRoom; session: Session; me: Person; people: r
   const [review, setReview] = useState(saved?.review ?? "");
   const [rows, setRows] = useState<FollowUpRow[]>(saved ? saved.followUps.map((f) => ({ title: f.title, assignee: f.assignee.id, due: f.due ?? "" })) : [blankRow()]);
   const [busy, setBusy] = useState(false);
+  const [checkingReceipt, setCheckingReceipt] = useState(false);
+  const receiptCheck = useRef<{ cancellable: boolean }>();
+  const stopChecking = () => {
+    if (!receiptCheck.current?.cancellable) return;
+    receiptCheck.current = undefined; sending.current = false;
+    setCheckingReceipt(false); setBusy(false);
+  };
   const [retryReady, setRetryReady] = useState<number>();
   const [retryReview, setRetryReview] = useState<symbol>();
   const retryToken = useRef<symbol>();
@@ -655,6 +662,8 @@ function Decide(p: { room: WorkshopRoom; session: Session; me: Person; people: r
   };
   const check = async () => {
     if (sending.current || !base || !p.request || !pending || !saved) return;
+    const ticket = { cancellable: true };
+    receiptCheck.current = ticket; setCheckingReceipt(true);
     p.onProblem(null); sending.current = true; setBusy(true); setRetryReady(undefined); clearRetryReview();
     try {
       const start = current();
@@ -663,11 +672,18 @@ function Decide(p: { room: WorkshopRoom; session: Session; me: Person; people: r
         throw new Error("Reconnect to the exact workshop before checking publication.");
       }
       const out = await checkPublication(p.request, base, start.session, start.session.decision);
+      if (receiptCheck.current !== ticket) return;
+      ticket.cancellable = false; setCheckingReceipt(false);
       if (out) await reconcile(start.entry.seq, out);
       else if (live() && current()?.entry.seq === start.entry.seq) setRetryReady(start.entry.seq);
     } catch (e) {
-      if (live()) p.onProblem(`Publication not confirmed: ${explain(e)}`);
-    } finally { sending.current = false; setBusy(false); }
+      if (receiptCheck.current === ticket && live()) p.onProblem(`Publication not confirmed: ${explain(e)}`);
+    } finally {
+      if (receiptCheck.current === ticket) {
+        receiptCheck.current = undefined; sending.current = false;
+        setCheckingReceipt(false); setBusy(false);
+      }
+    }
   };
   const publish = async (retry = false) => {
     if (sending.current) return;
@@ -723,6 +739,7 @@ function Decide(p: { room: WorkshopRoom; session: Session; me: Person; people: r
         <h3 id="wk-decide">Publishing</h3>
         <p class="chat-note" role="status">{pending.by.id === me.id ? "You" : pending.by.name} started publishing "{saved.title}" with {plural(saved.followUps.length, "follow-up task")}. Checking does not send anything to Teamboard.</p>
         <Button kind="primary" size="sm" disabled={busy} onClick={() => void check()}>Check publication</Button>
+        {checkingReceipt && <Button size="sm" onClick={stopChecking}>Stop checking</Button>}
         {retryReady !== undefined && retryReady === current()?.entry.seq && <>
           <p class="chat-note">Portal does not have a receipt for this decision. An earlier request could still arrive.</p>
           {retryReview ? <section aria-label="Confirm workshop publication retry">
