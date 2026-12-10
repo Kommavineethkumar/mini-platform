@@ -2,6 +2,7 @@
 // selection, peers' selections, the marquee and the shape being drawn. Colours come from the theme's tokens.
 import { FILLS, type Fill, type Rect, type Shape, type ShapeId, type ShapeKind } from "./model";
 import { handlePoints, intersects, type Layout, type Placed } from "./spatial";
+import { FRAME_LABEL, LINE, wrapLines } from "./textLayout";
 import type { Viewport } from "./tools";
 import { boxBounds, isTranslation, type Mat } from "./transform";
 
@@ -45,7 +46,6 @@ export interface Scene {
 }
 
 export const TEXT_SIZE = 16;
-const LINE = 1.3;
 const layouts = new Map<string, string[]>();
 
 /** Lines of a text shape, wrapped to its width. Cached: text is laid out once and drawn every frame. */
@@ -57,15 +57,7 @@ function layout(g: CanvasRenderingContext2D, text: string, width: number): strin
     layouts.set(key, hit);
     return hit;
   }
-  const lines: string[] = [];
-  for (const para of text.split("\n")) {
-    let line = "";
-    for (const word of para.split(/(\s+)/)) {
-      const next = line + word;
-      if (line && g.measureText(next).width > width) { lines.push(line.trimEnd()); line = word.trimStart(); } else line = next;
-    }
-    lines.push(line);
-  }
+  const lines = wrapLines(text, width, (t) => g.measureText(t).width);
   if (layouts.size >= 2000) {
     let drop = Math.max(1, Math.floor(layouts.size * 0.25));
     for (const k of layouts.keys()) {
@@ -104,9 +96,9 @@ function drawShape(g: CanvasRenderingContext2D, s: Shape, m: Mat, pal: Palette, 
   }
   if (s.kind === "frame") {
     g.fillStyle = pal.muted;
-    g.font = `${12 / zoom}px ${pal.font}`;
+    g.font = `${FRAME_LABEL.size / zoom}px ${pal.font}`;
     g.textBaseline = "bottom";
-    g.fillText(s.text || "Frame", box.x, box.y - 4 / zoom);
+    g.fillText(s.text || FRAME_LABEL.fallback, box.x, box.y - FRAME_LABEL.gap / zoom);
   }
   g.restore();
 }
