@@ -34,14 +34,14 @@ function fakeRoom(entries: { id: string; value: Note; seq: number }[]) {
 let host: HTMLElement | null = null;
 afterEach(() => { if (host) { render(null, host); host.remove(); host = null; } });
 
-function mount(tagBots?: BoardBotsView, extra: { id: string; value: Reply; seq: number }[] = []) {
+function mount(tagBots?: BoardBotsView, extra: { id: string; value: Reply; seq: number }[] = [], suppliedRoom?: FeedbackRoom) {
   const head: Thread = newThread(FRAME, ME, "First pass", 1);
   const entries: { id: string; value: Note; seq: number }[] = [{ id: T, value: head, seq: 1 }, ...extra];
   const views: ThreadView[] = [{ id: T, value: head, replies: extra.map((e) => ({ id: e.id as ReplyId, value: e.value })), orphan: false }];
   const el = document.createElement("div");
   host = el;
   document.body.append(el);
-  const room = fakeRoom(entries);
+  const room = suppliedRoom ?? fakeRoom(entries);
   act(() => {
     render(<FeedbackPanel room={room} state={{ entries, arrangement: {}, peers: [], readOnly: false, status: "live" } as unknown as FeedbackProps["state"]} error={null} views={views}
       focus={FRAME} frameName={() => "Frame 1"} frameExists={() => true} framesReady me={ME} composeRequest={0}
@@ -180,4 +180,29 @@ it("keeps attached bots visible in view-only mode without offering edits", async
   });
   expect(v.add).not.toHaveBeenCalled();
   expect(v.remove).not.toHaveBeenCalled();
+});
+
+it("sends only completed Canvas feedback, without tagging or posting during composition", async () => {
+  const room = fakeRoom([]);
+  const el = mount(view(), [], room);
+  const area = need(el.querySelector<HTMLTextAreaElement>("textarea[aria-label='Comment on Frame 1']"), "comment field");
+  const form = need(area.closest("form"), "comment form");
+  await type(area, "Review @Rev");
+  const staleTag = need(el.querySelector<HTMLButtonElement>(".fb-taglist button"), "suggestion");
+  await act(() => {
+    area.dispatchEvent(new Event("compositionstart", { bubbles: true }));
+    staleTag.click();
+    area.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+    form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+  });
+  expect(area.value).toBe("Review @Rev");
+  expect(room.update).not.toHaveBeenCalled();
+
+  await type(area, "Completed review comment");
+  await act(() => {
+    area.dispatchEvent(new Event("compositionend", { bubbles: true }));
+    form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+  });
+  expect(room.update).toHaveBeenCalledTimes(1);
+  expect(room.update).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({ text: "Completed review comment" }));
 });

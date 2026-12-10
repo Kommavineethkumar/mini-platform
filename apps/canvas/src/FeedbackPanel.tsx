@@ -384,6 +384,7 @@ function Composer(p: {
   const pickedFrom = useRef<string | null>(null);
   const [dismissed, setDismissed] = useState<string | null>(null);
   const submitting = useRef(false);
+  const composing = useRef(false);
   const own = useRef<HTMLTextAreaElement>(null);
   const ref = p.inputRef ?? own;
   useEffect(() => { if (p.autoFocus) ref.current?.focus(); }, []);
@@ -391,7 +392,7 @@ function Composer(p: {
   const listed = choices && dismissed !== `${choices.at.start}:${p.draft}` ? choices : null;
   const at = (e: Event) => setCaret((e.currentTarget as HTMLTextAreaElement).selectionStart ?? 0);
   const pickTag = (b: BoardBot) => {
-    if (!listed || pickedFrom.current === p.draft || ref.current?.value !== p.draft) return;
+    if (composing.current || !listed || pickedFrom.current === p.draft || ref.current?.value !== p.draft) return;
     pickedFrom.current = p.draft;
     const next = insertTag(p.draft, listed.at, b);
     p.setDraft(next.text);
@@ -401,7 +402,7 @@ function Composer(p: {
   };
   const go = async () => {
     const text = p.draft.trim();
-    if (p.readOnly || submitting.current || pickedFrom.current === p.draft ||
+    if (composing.current || p.readOnly || submitting.current || pickedFrom.current === p.draft ||
         ref.current?.value !== p.draft || textProblem(text)) return;
     submitting.current = true;
     setBusy(true);
@@ -414,8 +415,10 @@ function Composer(p: {
         <textarea ref={ref} class="inp" rows={2} aria-label={p.label} placeholder={p.label} value={p.draft} readOnly={p.readOnly} maxLength={MAX_COMMENT}
           onInput={(e) => { pickedFrom.current = null; p.setDraft(e.currentTarget.value); at(e); setActive(0); }}
           onKeyUp={at} onClick={at}
+          onCompositionStart={() => { composing.current = true; }}
+          onCompositionEnd={() => { composing.current = false; }}
           onKeyDown={(e) => {
-            if (e.defaultPrevented || e.isComposing || e.keyCode === 229) return;
+            if (composing.current || e.defaultPrevented || e.isComposing || e.keyCode === 229) return;
             if (listed) {
               const n = listed.bots.length;
               if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); setActive((Math.min(selection.current, n - 1) + (e.key === "ArrowDown" ? 1 : n - 1)) % n); return; }
