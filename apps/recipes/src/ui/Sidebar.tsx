@@ -5,6 +5,7 @@ import { useRef, useState } from "preact/hooks";
 import { type Recipe, appInfo, deviceTzOffset, formatWhen } from "../core";
 import { api, explain, handOff } from "./api";
 import { useData } from "./parts";
+import { useSidebarRows } from "./sidebarRows";
 
 const openMain = (params: Record<string, unknown>) => mini.ui.openView({ view: "main", params });
 
@@ -13,6 +14,8 @@ export function Sidebar() {
   const running = useRef(new Set<string>());
   const [busy, setBusy] = useState<ReadonlySet<string>>(() => new Set());
   const tz = deviceTzOffset();
+  // A recipe's row in Mini's sidebar opens it in the main view, where its inputs and Run are.
+  useSidebarRows((recipeId) => { Promise.resolve(openMain({ recipeId })).catch(() => undefined); });
 
   const run = async (r: Recipe) => {
     if (running.current.has(r.id)) return;

@@ -2,7 +2,7 @@
 // external agents and this app's own UI all go through the same code. Storage is `storage.kv`, one key per note.
 import { defineWorker, indexedDocumentList, indexedSearchKeys } from "@mini/sdk/worker";
 import type { DocumentOrder, WorkerCtx } from "@mini/sdk/worker";
-import { APP_ID, KEY_PREFIX, byAgent, stampWriter, type NoteSource, type NotesActions, type Note, REV_PREFIX, type Revision, type SearchHit, captureText, clampLimit, isTrashed, liveNotes, noteOrder, trashOrder, trashedNotes, pinnedWidget, recentWidget, newId, recordRevision, requireId, requireRevisionId, requireText, revisionView, searchNotes, searchRanker, sidebarEntries, sortNotes, titleOf, view, words, CHANGED_SINCE, undoCreate, undoRestore, undoText, undoTrash } from "./core";
+import { APP_ID, KEY_PREFIX, byAgent, stampWriter, type NoteSource, type NotesActions, type Note, REV_PREFIX, type Revision, type SearchHit, captureText, clampLimit, isTrashed, liveNotes, noteOrder, trashOrder, trashedNotes, pinnedWidget, recentWidget, recentEntries, RECENT_WINDOW, newId, recordRevision, requireId, requireRevisionId, requireText, revisionView, searchNotes, searchRanker, sidebarEntries, sortNotes, titleOf, view, words, CHANGED_SINCE, undoCreate, undoRestore, undoText, undoTrash } from "./core";
 import { morePlaceStates, placesKey, placeStateOf, spotKey } from "./place";
 import { heldKey } from "./baton";
 import { KIN_SOURCE_FIELD, kinSourceOf } from "@mini/types";
@@ -372,16 +372,25 @@ async function forgetHeld(ctx: WorkerCtx, id: string) {
   try { await ctx.cap("storage.kv", "delete", { key: heldKey(id) }); } catch (e) { ctx.log("held edits not removed", String((e as Error)?.message ?? e)); }
 }
 
-/** Keep Mini's sidebar showing the pinned notes. Never fails the action: the sidebar is a view, not the data. */
-async function publishPinned(ctx: WorkerCtx) {
+/**
+ * Keep Mini's sidebar showing the pinned notes, then a handful of recently edited ones (titles only, flow TAB-30). Called
+ * after every change to a note, so the rows follow the list. Never fails the action: the sidebar is a view, not the data.
+ */
+async function publishSidebar(ctx: WorkerCtx) {
   try {
     const pinned = (await indexedLive(ctx, "pinnedOnly", SIDEBAR_LIMIT, false)) ?? (await newestLive(ctx, SIDEBAR_LIMIT, true));
     const shown = pinned.notes.filter((n) => n.pinned);
     // Pins as places: each pinned note's kept spot (place.ts), read only to say whether it is still in the note.
     let spots = new Map<string, unknown>();
     try { spots = await readMany(ctx, shown.flatMap((n) => [spotKey(n.id), placesKey(n.id)])); } catch (e) { ctx.log("spots not read", String((e as Error)?.message ?? e)); }
+    // The recent rows are a glance: if they cannot be read, the pinned rows still go out.
+    let recent: Note[] = [];
+    try { recent = ((await indexedLive(ctx, "updated", RECENT_WINDOW, false)) ?? (await newestLive(ctx, RECENT_WINDOW, false))).notes; } catch (e) { ctx.log("recent notes not read", String((e as Error)?.message ?? e)); }
     await ctx.cap("shell.sidebar", "set", {
-      entries: sidebarEntries(pinned.notes, (n) => placeStateOf(n.text, spots.get(spotKey(n.id))), (n) => morePlaceStates(titleOf(n.text), n.text, spots.get(placesKey(n.id)))),
+      entries: [
+        ...sidebarEntries(pinned.notes, (n) => placeStateOf(n.text, spots.get(spotKey(n.id))), (n) => morePlaceStates(titleOf(n.text), n.text, spots.get(placesKey(n.id)))),
+        ...recentEntries(recent),
+      ],
     });
   } catch (e) { ctx.log("sidebar not updated", String((e as Error)?.message ?? e)); }
 }
@@ -399,7 +408,7 @@ export default defineWorker<NotesActions>({
     const note: Note = { id: newId(now), text, pinned: input.pinned === true, createdAt: now, updatedAt: now, ...(source ? { source } : {}), ...(madeBy ? { madeBy } : {}) };
     await kv.set(ctx, note, input.expectedWorkspace);
     ctx.log("created", note.id);
-    if (note.pinned) await publishPinned(ctx);
+    await publishSidebar(ctx);
     return { id: note.id, note: view(note), undo: undoCreate(note) };
   },
 
@@ -436,7 +445,7 @@ export default defineWorker<NotesActions>({
       await kv.set(ctx, next, input.expectedWorkspace);
       // A pin is a place: unpinning ends it, so the kept spot goes with it.
       if (cur.pinned && !next.pinned) await forgetSpot(ctx, id);
-      if (next.pinned || cur.pinned) await publishPinned(ctx);
+      await publishSidebar(ctx);
       // A change to the text alone can be taken back from the bar, when a kept version holds the text before it.
       const undo = kept && next.pinned === cur.pinned ? undoText(kept, cur.text, next) : null;
       if (undo) return { note: view(next), undo };
@@ -478,7 +487,7 @@ export default defineWorker<NotesActions>({
     const next: Note = stampWriter(cur, { ...cur, text: rev.text, updatedAt: Date.now() }, byAgent(ctx.actor));
     await kv.set(ctx, next, input.expectedWorkspace);
     ctx.log("restored revision", id, revisionId);
-    if (next.pinned) await publishPinned(ctx);
+    await publishSidebar(ctx);
     const undo = kept ? undoText(kept, cur.text, next) : null;
     return undo ? { note: view(next), restored: true, undo } : { note: view(next), restored: true };
   },
@@ -511,7 +520,7 @@ export default defineWorker<NotesActions>({
       if (isTrashed(cur)) return { deleted: false };
       await kv.set(ctx, { ...cur, trashedAt: Date.now() }, input.expectedWorkspace);
       ctx.log("trashed", id);
-      if (cur.pinned) await publishPinned(ctx);
+      await publishSidebar(ctx);
       return { deleted: true, undo: undoTrash(cur) };
     }
     await ctx.cap("storage.kv", input.expectedWorkspace === undefined ? "delete" : "deleteGuarded", { key: KEY_PREFIX + id, expectedWorkspace: input.expectedWorkspace });
@@ -520,7 +529,7 @@ export default defineWorker<NotesActions>({
     await forgetSpot(ctx, id);
     await forgetHeld(ctx, id);
     ctx.log("deleted", id);
-    if (cur.pinned && !isTrashed(cur)) await publishPinned(ctx);
+    if (!isTrashed(cur)) await publishSidebar(ctx);
     return { deleted: true };
   },
 
@@ -534,7 +543,7 @@ export default defineWorker<NotesActions>({
     const { trashedAt: _trashedAt, ...next } = cur;
     await kv.set(ctx, next, input.expectedWorkspace);
     ctx.log("restored", id);
-    if (next.pinned) await publishPinned(ctx);
+    await publishSidebar(ctx);
     return { note: view(next), restored: true, undo: undoRestore(next) };
   },
 

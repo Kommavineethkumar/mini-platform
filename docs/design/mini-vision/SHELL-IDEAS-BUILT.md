@@ -3094,3 +3094,45 @@ Same switch (`labs.baton`), still off by default; the Agent may do nothing new, 
   "2 of 4 tabs match" and tells the Gravity announcement apart from the count line.
 - Left: the Day and Stacks lenses have no filter (the flow is the Tabs lens only); snoozed rows under Later are not
   searched; BUILD.md's TAB-14 row still says Partial. Not looked at in a running Mini window.
+
+## Flow TAB-30: Notes and Recipes put items in the sidebar (`sidebar.html#flow=TAB-30`; on by default, no Labs entry)
+
+- What was there on main (BUILD.md's "Notes and Recipes publish nothing" was stale for Notes): the shell side (rows under
+  their app, subtitles, sparks, `sidebar.activate` to the app) and the Terminal, Team board and Agent publishers. Notes
+  already published its pinned notes (with Pins as places and Kin), but only those, and only after a change to a pinned
+  note. Recipes declared no `shell.sidebar` and published nothing.
+- Built, Notes: besides the pinned notes, the worker publishes a handful (5) of recently edited notes that are not pinned,
+  titles only (no preview, no menu, no kin): of the 10 most recently edited live notes, the unpinned ones, newest first, so
+  the indexed window read gives the same rows as the whole library. It republishes after every create, edit, pin, trash,
+  restore and delete, so the rows follow the list; one note never has two rows (a pinned note is only in the pinned rows).
+  Picking a row opens the note through the existing `sidebar.activate` handler. Its rows stay private (the app declares
+  `privacy: "private"`), so the lock screen and Presenting show placeholders.
+- Built, Recipes: the manifest declares `shell.sidebar` with private rows (auto-granted, no review). The worker publishes one
+  row per recipe (`recipe:<id>`, kind `item`): recipes running now first (`state.loading`, "Running"), then up to 5 run
+  lately, from manual runs and recipe routines' runs, with a fixed word for how it went ("Ran", "Partly done", "Did not
+  finish", "Handed to the Agent"); never inputs, outputs, prompts or summaries. A skipped run, a heartbeat routine and a
+  deleted or hidden recipe have no row. A run is marked under `running:<runId>` from the start of its steps and the mark is
+  dropped at its end whatever happens; it publishes at the start and after the run is remembered, and after a recipe is
+  saved (a new title) or deleted, or a recipe routine deleted. A mark older than 30 minutes is not shown and is dropped, and
+  a view that opens settles a row the host still keeps as Running from such a run. Picking a row opens the recipe in the
+  main view's detail (the sidebar panel hands it to the main view).
+- On by default: it fully works end to end with the existing `sidebar.set` call and contract (no sdk or CONTRACT change),
+  needs nothing from the Rust host (`shell.sidebar` is auto-granted once declared; the bundled refresh picks up the changed
+  manifest), sends nothing off the device and gives the agent nothing new (no new action).
+- Clearing: like Terminal, Team board and Agent, the rows are not cleared when a view closes. The host keeps each app's rows
+  per workspace by design (CONTRACT § 3.4, so they show before the app loads) and purges them on uninstall; what must not
+  outlive its moment, a running recipe, is cleared when its run ends.
+- Code: apps/notes/src/core.ts (`recentEntries`, `RECENT_IN_SIDEBAR`, `RECENT_WINDOW`), src/worker.ts (`publishSidebar`),
+  manifest.json (the reason); apps/recipes/src/sidebar.ts (pure: `recipeEntries`, `rowId`, `recipeOfRow`, `isLive`,
+  `outcomeWord`), src/worker.ts (`execute` with the running mark, `publishSidebar`), src/core.ts (`KEY.running`),
+  src/ui/sidebarRows.ts (`useSidebarRows`, `settledRows`), src/ui/App.tsx, src/ui/Sidebar.tsx, manifest.json.
+- Tests: apps/notes/test/sidebar.test.ts (recent rows: titles only, a handful, the window, ties; the worker keeps them in
+  step through edit, pin, trash, restore and delete), test/places.ui.test.tsx (a recent row opens its note), and the
+  sidebar expectations in test/indexed-list.test.ts and test/large-library.test.ts (pinned then recent rows, same as a
+  full read); apps/recipes/test/sidebar.test.ts (rows, order, one per recipe, stale marks, no run text; the worker shows
+  Running during the steps and the outcome after, clears the mark on a throw, routines, deletes, a missing sidebar never
+  fails a run, private rows), test/sidebar-rows.ui.test.tsx (main view and panel open the recipe, stale Running settled).
+- Left: the mock's "edited 2 min ago" and Recipes' "25 min · 2 ingredients missing" subtitles are not shown (a relative time
+  goes stale in a stored row; the shell's Day layout places rows by `lastActiveAt`). packages/catalog.json keeps the old
+  Notes and Recipes manifests until the next app pack. A routine deleted from the Recipes view (which deletes its history
+  itself) leaves its recipe's row until the next publish. Not looked at in a running Mini window.
