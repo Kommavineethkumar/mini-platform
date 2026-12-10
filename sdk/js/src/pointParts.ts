@@ -14,7 +14,7 @@
  * about the page leaves the frame. An app that never calls `parts` answers nothing and stays one part, as before. The shell only
  * reads the answers: it changes nothing in the app.
  */
-import { isPointPartId, parsePointAt, parsePointList, parsePointPartDef, POINT_HOVER_FRESH_MS, POINT_PARTS_MAX, type PointPart, type PointPartDef, type ShellKeyPoint } from "@mini/types/pointParts";
+import { isPointPartId, parsePointAt, parsePointHeld, parsePointList, parsePointPartDef, POINT_HOLD_MS, POINT_HOLD_SLOP_PX, POINT_HOLD_SWALLOW_MS, POINT_HOVER_FRESH_MS, POINT_PARTS_MAX, type PointPart, type PointPartDef, type ShellKeyPoint } from "@mini/types/pointParts";
 
 export type { AppSettingsSection, PointPart, PointPartDef, ShellKeyPoint } from "@mini/types/pointParts";
 
@@ -88,6 +88,12 @@ export interface PointRuntime extends MiniPoint {
    * its last act was not a press) and the named part under it. Undefined when the app named no parts, so nothing is added.
    */
   here(): ShellKeyPoint | undefined;
+  /**
+   * Watch `doc` for the two-finger hold (touch only; every app, no opt-in) and tell the shell `point.hold` with the named part
+   * between the fingers. Once the shell answers `point.held`, the lifting fingers' click and context menu are kept from the page.
+   * Watching the same document again does nothing. Returns the uninstaller.
+   */
+  watchHold(doc: Document | undefined): () => void;
 }
 
 export function makePoint(deps: PointDeps): PointRuntime {
@@ -130,7 +136,76 @@ export function makePoint(deps: PointDeps): PointRuntime {
     if (!at || !doc || typeof doc.querySelectorAll !== "function") return;
     deps.post("point.parts", { seq: at.seq, parts: partsIn(map, doc) });
   };
+  // The two-finger hold (round thirty-one). Touch positions stay here: only the part between the fingers goes to the shell.
+  let holdDoc: Document | null = null;
+  let holdSeq = 0;
+  /** The hold told last, until the shell answers it or the fingers lift. */
+  let held: { seq: number } | null = null;
+  let swallowUntil = 0;
+  let heldListening = false;
+  /** Shell → app `point.held`: a panel opened for the hold told last, so the lifting fingers must press nothing. */
+  const answered = (m: Record<string, unknown>) => {
+    const a = parsePointHeld(m);
+    if (!a || !held || a.seq !== held.seq) return;
+    held = null;
+    swallowUntil = now() + POINT_HOLD_SWALLOW_MS;
+  };
+  const watchHold = (doc: Document | undefined): (() => void) => {
+    if (!doc || holdDoc || typeof doc.addEventListener !== "function") return () => {};
+    holdDoc = doc;
+    const touches = new Map<number, { x0: number; y0: number; x: number; y: number }>();
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const cancel = () => { if (timer) { clearTimeout(timer); timer = null; } };
+    const fire = () => {
+      timer = null;
+      const [a, b] = [...touches.values()];
+      if (!a || !b || touches.size !== 2) return;
+      const x = (a.x + b.x) / 2;
+      const y = (a.y + b.y) / 2;
+      const el = map && typeof doc.elementFromPoint === "function" ? doc.elementFromPoint(x, y) : null;
+      held = { seq: ++holdSeq };
+      deps.post("point.hold", { seq: held.seq, part: map ? partAt(map, el) : null });
+    };
+    const onDown = (e: PointerEvent) => {
+      if (e.pointerType !== "touch") return;
+      touches.set(e.pointerId, { x0: e.clientX, y0: e.clientY, x: e.clientX, y: e.clientY });
+      cancel();
+      if (touches.size === 2) timer = setTimeout(fire, POINT_HOLD_MS);
+    };
+    const onMove = (e: PointerEvent) => {
+      const t = e.pointerType === "touch" ? touches.get(e.pointerId) : undefined;
+      if (!t) return;
+      t.x = e.clientX; t.y = e.clientY;
+      if (Math.hypot(t.x - t.x0, t.y - t.y0) > POINT_HOLD_SLOP_PX) cancel();
+    };
+    const onUp = (e: PointerEvent) => {
+      if (!touches.delete(e.pointerId)) return;
+      cancel();
+      // An answer that comes after every finger lifted has nothing left to keep from the page.
+      if (touches.size === 0) held = null;
+    };
+    const swallow = (e: Event) => { if (now() < swallowUntil) { e.preventDefault(); e.stopPropagation(); } };
+    if (!heldListening) { heldListening = true; deps.onBridge("point.held", answered); }
+    const o = { capture: true, passive: true } as const;
+    doc.addEventListener("pointerdown", onDown, o);
+    doc.addEventListener("pointermove", onMove, o);
+    doc.addEventListener("pointerup", onUp, o);
+    doc.addEventListener("pointercancel", onUp, o);
+    doc.addEventListener("click", swallow, true);
+    doc.addEventListener("contextmenu", swallow, true);
+    return () => {
+      cancel(); touches.clear(); held = null; swallowUntil = 0;
+      doc.removeEventListener("pointerdown", onDown, o);
+      doc.removeEventListener("pointermove", onMove, o);
+      doc.removeEventListener("pointerup", onUp, o);
+      doc.removeEventListener("pointercancel", onUp, o);
+      doc.removeEventListener("click", swallow, true);
+      doc.removeEventListener("contextmenu", swallow, true);
+      if (holdDoc === doc) holdDoc = null;
+    };
+  };
   return {
+    watchHold,
     parts(next) {
       const mine = cleanPartMap(next);
       map = mine;
