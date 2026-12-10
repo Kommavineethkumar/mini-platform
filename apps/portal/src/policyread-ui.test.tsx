@@ -99,11 +99,13 @@ describe("Policies editor with the lab on", () => {
     if (!toggle) throw new Error("Missing fixture policy switch");
     await act(() => toggle.click());
     await act(() => button("Publish…").click());
+    await vi.waitFor(() => button("Publish v3")); // the dialog's version comes after a read; under load it can be a beat late
     await act(async () => { const stale = button("Publish v3"); button("Cancel").click(); stale.click(); });
     await flush();
     expect(state.writes).toEqual([]);
 
     await act(() => button("Publish…").click());
+    await vi.waitFor(() => button("Publish v3"));
     const note = root.querySelector<HTMLTextAreaElement>('textarea[placeholder="Why this changes"]');
     if (!note) throw new Error("Missing audit note");
     await act(async () => {
