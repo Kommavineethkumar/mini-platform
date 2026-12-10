@@ -40,7 +40,7 @@ import { commonsOpen } from "../state/commonsStore";
 import { Commons } from "./Commons";
 import { deskHourOn } from "../state/deskHourStore";
 import { recordSeam, seamPairsNow, tabDropSeam } from "../state/seamsSession";
-import { dividerSeams } from "../state/seamDivider";
+import { dividerSeams, dockNames, dockSeam } from "../state/seamDivider";
 import { SeamMark } from "./SeamMark";
 import { CablePorts } from "./CablePorts";
 import { CableLayer } from "./CableLayer";
@@ -714,7 +714,14 @@ export function Panes() {
   const extDock = !!extApp && appSlotsOf(extApp).includes("dock");
   const colPos = (i: number) => (vis < 2 ? undefined : i === 0 ? "first" as const : i >= vis - 1 ? "last" as const : "mid" as const);
   // Living seams (labs): the dividers something crossed this session. Not while a pane, tab or sidebar row is being dragged.
-  const seams = labSeams.value && dragId === null && !tabDrag.value && !extOn ? dividerSeams(seamPairsNow.value, slots, rendered).filter((sm) => sm.index < vis - 1) : [];
+  const seamsOn = labSeams.value && dragId === null && !tabDrag.value && !extOn;
+  const seams = seamsOn ? dividerSeams(seamPairsNow.value, slots, rendered).filter((sm) => sm.index < vis - 1) : [];
+  // The dock's top edge counts as a seam: it borders every column side by side, or the first one only.
+  const dockAbove = dock ? (spanAll ? slots.slice(0, vis) : slots.slice(0, 1)) : [];
+  const dockEdge = seamsOn && dock ? dockSeam(seamPairsNow.value, dock, dockAbove, rendered) : null;
+  const dockEdgeNames = dock && dockEdge
+    ? dockNames({ id: dock.id, name: itemTitle(dock).app }, dockAbove.flatMap((p, column) => (p ? [{ id: p.id, name: itemTitle(p).app, column }] : [])), spanAll ? vis : 1)
+    : {};
 
   return (
     <>
@@ -745,6 +752,9 @@ export function Panes() {
       {dragId === null && !tabDrag.value && !extOn && <CableLayer />}
       {/* Rooms on a tablet (labs.tabletrooms): the slide-over's tab, and its Pin in and Close when it is out. */}
       {slideItem && dragId === null && !extOn && <SlideControls item={slideItem} open={slideOut} />}
+      {dock && dv && dockEdge && (
+        <SeamMark key={`seam:dock:${dock.id}`} seam={dockEdge} names={dockEdgeNames} shown={rendered} style={{ gridColumn: spanAll ? "1 / -1" : 1, gridRow: 2 }} />
+      )}
       {dock && dv && (
         <div class="grip h" role="separator" aria-orientation="horizontal" aria-label="Resize the dock" tabIndex={0} style={{ gridColumn: spanAll ? "1 / -1" : 1, gridRow: 2 }}
           aria-valuemin={dv.min} aria-valuemax={dv.max} aria-valuenow={dv.now} aria-valuetext={dv.text} aria-controls={`pane-${dock.id}`}
