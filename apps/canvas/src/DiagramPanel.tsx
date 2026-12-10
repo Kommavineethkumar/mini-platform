@@ -1,5 +1,5 @@
 // "Describe a diagram" (Labs: `labsDiagram`): a dialog with the ask, the wait, and what the answer would put on the
-// board. It only reads and reports: the owner (diagram.tsx) asks Mini's agent and writes the shapes, and nothing is
+// board. It only reads and reports: the owner (diagram.tsx) asks the model and writes the shapes, and nothing is
 // written until Insert or Apply is pressed.
 import { Button, Dialog, Segmented, Spinner, TextArea } from "@mini/kit";
 import type { Ask, Want } from "./diagramAsk";
@@ -19,6 +19,8 @@ export interface DiagramPanelProps {
   want: Want;
   /** Null before anything was asked. */
   state: Ask | null;
+  /** While asking: how many lines of the answer have streamed in so far. */
+  written: number;
   /** For a refine that was read: what applying it changes, or why it cannot be applied. */
   change: { words: string; problem?: string } | null;
   /** Why a new diagram that was read cannot go on the board, when it cannot. */
@@ -26,7 +28,7 @@ export interface DiagramPanelProps {
   onAsk: (text: string) => void;
   onWant: (want: Want) => void;
   onSend: () => void;
-  /** Stop waiting. The answer, when it comes, is dropped. */
+  /** Stop the ask: its request is aborted. */
   onCancel: () => void;
   /** Insert, or apply the change. */
   onDone: () => void;
@@ -42,7 +44,7 @@ export function DiagramPanel(p: DiagramPanelProps) {
   const { mode, state } = p;
   const asking = state?.step === "asking", ready = state?.step === "ready" ? state : null, failed = state?.step === "failed" ? state : null;
   const blank = !p.ask.trim();
-  const sub = mode === "new" ? "Mini's agent writes it as Mermaid; the Canvas turns that into shapes you can edit."
+  const sub = mode === "new" ? "Your model writes it as Mermaid; the Canvas turns that into shapes you can edit."
     : mode === "refine" ? `Changes ${p.subject} in place: shapes that stay keep their position and comments.`
       : `Adds a few ideas under ${p.subject}.`;
   const problem = ready ? (mode === "new" ? p.full : p.change?.problem) : null;
@@ -70,12 +72,14 @@ export function DiagramPanel(p: DiagramPanelProps) {
       {mode === "new" && !state && (
         <div class="canvas-diagram-row"><Segmented label="Diagram kind" items={WANTS} value={p.want} onChange={p.onWant} /></div>
       )}
-      {!state && mode !== "children" && <p class="canvas-diagram-note">Your words{mode === "refine" ? " and the diagram's labels" : ""} are sent to Mini's agent. Nothing is added to the board until you say so.</p>}
+      {!state && mode !== "children" && <p class="canvas-diagram-note">Your words{mode === "refine" ? " and the diagram's labels" : ""} are sent to the model set in Settings › Models. Nothing is added to the board until you say so.</p>}
       {asking && (
         <p class="canvas-diagram-wait" role="status" aria-live="polite">
-          <Spinner /> {state.attempt === 1 ? "Asking Mini's agent…" : "The answer could not be read. Asking once more…"}
+          <Spinner /> {state.attempt === 1 ? "Asking the model…" : "The answer could not be read. Asking once more…"}
         </p>
       )}
+      {/* Outside the live region: it changes with every line and would be read out each time. */}
+      {asking && p.written > 0 && <p class="canvas-diagram-note canvas-diagram-progress">{p.written} {p.written === 1 ? "line" : "lines"} written so far</p>}
       {ready && (
         <p class="canvas-diagram-found" role="status" aria-live="polite">
           {mode === "new"

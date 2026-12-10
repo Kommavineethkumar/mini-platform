@@ -1,18 +1,21 @@
-// Describe a diagram, get it on the board (Labs: `labsDiagram`). The person's words go to Mini's agent as one ask in
-// read and plan mode (`agent.ask.v1`, the route Review round uses); the answer is read as Mermaid by the parsers the
-// import dialog uses, shown as counts and warnings, and written only when the person presses Insert or Apply.
+// Describe a diagram, get it on the board (Labs: `labsDiagram`). The person's words go to the model set in Settings ›
+// Models as one streamed completion (`mini.model.complete`, the `model` capability); the answer is read as Mermaid by
+// the parsers the import dialog uses, shown as counts and warnings, and written only when the person presses Insert
+// or Apply. It is a plain completion with no tools: nothing is run, read or saved on the person's behalf, and no
+// conversation is left behind in the Agent app.
 //
 //   new       a flowchart or mind map from a description, placed mid-view
 //   refine    the selected shapes sent as a flowchart with an instruction; the answer is diffed in (diagramRefine.ts)
 //   children  one selected shape: a few ideas, added under it
 //
-// The Agent cannot be stopped once asked: Cancel stops waiting, and the answer is dropped when it comes. App.tsx calls
+// Cancel, Back, closing the dialog, a new ask and leaving the board all abort the request: the connection is dropped
+// and the host stops the provider call. While the answer streams the dialog counts its lines. App.tsx calls
 // `useDiagram` once and draws its overlay; the commands join the menu on their own. Off, or on a board the person can
 // only view, nothing of it shows.
 import type { ComponentChildren } from "preact";
 import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { commands, needsEditable, type CommandContext } from "./commands";
-import { MAX_CHILDREN, acceptKind, childrenPrompt, generatePrompt, refinePrompt, runAsk, type Ask, type Diagram, type Reply, type Want } from "./diagramAsk";
+import { MAX_CHILDREN, MAX_REPLY_TOKENS, acceptKind, childrenPrompt, generatePrompt, linesSoFar, readReply, refinePrompt, runAsk, type Ask, type Diagram, type Reply, type ReplyChunk, type Want } from "./diagramAsk";
 import { DiagramPanel, type DiagramMode } from "./DiagramPanel";
 import { changeWords, childrenGraph, refineBase, refineOps, type RefineBase, type RefineResult } from "./diagramRefine";
 import { canvasTextMeasure } from "./exportImage";
@@ -21,8 +24,6 @@ import type { Measure } from "./graph/measure";
 import { TEXT_SIZE } from "./graph/measure";
 import { refusalFor } from "./graphBoard";
 import { isBox, type DocOp, type ShapeId, type World } from "./model";
-import { AGENT_ASK } from "./nextVersion";
-import { readAnswer } from "./useVersions";
 
 export interface DiagramHost {
   /** The Labs switch. */
@@ -37,8 +38,8 @@ export interface DiagramHost {
   setSelection: (ids: ShapeId[]) => void;
   font: () => string | null;
   say: (text: string, ok: boolean) => void;
-  /** Invoke a platform action. */
-  call: (action: string, input: unknown) => Promise<unknown>;
+  /** A streamed completion from the person's model (`mini.model.complete`); aborting `signal` drops the request. */
+  complete: (req: { messages: { role: "user"; content: string }[]; maxTokens: number }, opts: { signal: AbortSignal }) => AsyncIterable<ReplyChunk>;
   /** Put a new diagram mid-view (mermaid.tsx). */
   place: (read: Diagram, from?: string) => boolean;
 }
@@ -62,26 +63,40 @@ export function useDiagram(host: DiagramHost): DiagramFeature {
   const [state, setState] = useState<Ask | null>(null);
   const live = useRef(host);
   live.current = host;
+  /** Lines of the answer that have streamed in so far, for the wait. */
+  const [written, setWritten] = useState(0);
   /** The ask being waited on. Raised to drop one: its answer finds another number and is ignored. */
   const run = useRef(0);
+  /** Aborts the request of the ask being waited on. */
+  const request = useRef<AbortController | null>(null);
   const usable = host.on && host.ready && !host.readOnly;
 
-  const send = useCallback(async (prompt: string): Promise<Reply> =>
-    readAnswer(await live.current.call(AGENT_ASK, { prompt, mode: "read", interactionMode: "plan", maxSteps: 1 })), []);
+  /** Drops the ask being waited on, if any: its request is aborted and whatever still arrives is ignored. */
+  const drop = useCallback(() => { run.current++; request.current?.abort(); request.current = null; setWritten(0); }, []);
+  useEffect(() => drop, [drop]);
 
   const start = useCallback((at: Open, text: string, kind: Want) => {
-    const mine = ++run.current;
+    drop();
+    const mine = run.current, abort = new AbortController();
+    request.current = abort;
+    const send = (prompt: string): Promise<Reply> => {
+      setWritten(0);
+      return readReply(
+        live.current.complete({ messages: [{ role: "user", content: prompt }], maxTokens: MAX_REPLY_TOKENS }, { signal: abort.signal }),
+        (soFar) => { if (run.current === mine) setWritten(linesSoFar(soFar)); },
+      );
+    };
     const label = at.base?.graph.nodes[0]?.label ?? "";
     const prompt = at.mode === "new" ? generatePrompt(text, kind) : at.mode === "refine" ? refinePrompt(at.base?.text ?? "", text) : childrenPrompt(label);
     const accept = acceptKind(at.mode === "new" ? kind : at.mode === "refine" ? "flowchart" : "mindmap");
     void runAsk(send, prompt, { accept, live: () => run.current === mine, watch: setState });
-  }, [send]);
+  }, [drop]);
 
-  const close = useCallback(() => { run.current++; setOpen(null); setState(null); }, []);
+  const close = useCallback(() => { drop(); setOpen(null); setState(null); }, [drop]);
   const begin = useCallback((mode: DiagramMode) => {
     const h = live.current;
     if (!h.on || !h.ready || h.readOnly) return;
-    run.current++;
+    drop();
     setState(null);
     setAsk("");
     if (mode === "new") { setOpen({ mode, base: null, subject: "" }); return; }
@@ -92,7 +107,7 @@ export function useDiagram(host: DiagramHost): DiagramFeature {
     const at: Open = { mode, base, subject: mode === "children" ? (label ? `“${label}”` : "this shape") : count(base.graph.nodes.length) };
     setOpen(at);
     if (mode === "children") start(at, "", "mindmap");
-  }, [start]);
+  }, [start, drop]);
 
   /** The graph a refine's answer asks for, or null when the answer is not one. */
   const wanted = (at: Open, read: Diagram): Graph | null =>
@@ -124,9 +139,9 @@ export function useDiagram(host: DiagramHost): DiagramFeature {
     if (!host.on) return;
     const idle = (ctx: CommandContext) => !ctx.presenting;
     const off = [
-      commands.register({ id: "diagram.describe", label: "Describe a diagram", keywords: ["ai", "generate", "flowchart", "mind map", "agent", "mini"], enabled: (ctx) => idle(ctx) && !ctx.readOnly, run: () => begin("new") }),
-      commands.register({ id: "diagram.refine", label: "Refine diagram", keywords: ["ai", "change", "edit", "agent", "mini"], enabled: (ctx) => idle(ctx) && needsEditable(ctx), run: () => begin("refine") }),
-      commands.register({ id: "diagram.children", label: "Suggest children", keywords: ["ai", "ideas", "expand", "mind map", "agent", "mini"], enabled: (ctx) => idle(ctx) && needsEditable(ctx) && ctx.selection.length === 1 && ctx.selection.every((id) => isBox(ctx.doc.get(id))), run: () => begin("children") }),
+      commands.register({ id: "diagram.describe", label: "Describe a diagram", keywords: ["ai", "generate", "flowchart", "mind map", "model", "mini"], enabled: (ctx) => idle(ctx) && !ctx.readOnly, run: () => begin("new") }),
+      commands.register({ id: "diagram.refine", label: "Refine diagram", keywords: ["ai", "change", "edit", "model", "mini"], enabled: (ctx) => idle(ctx) && needsEditable(ctx), run: () => begin("refine") }),
+      commands.register({ id: "diagram.children", label: "Suggest children", keywords: ["ai", "ideas", "expand", "mind map", "model", "mini"], enabled: (ctx) => idle(ctx) && needsEditable(ctx) && ctx.selection.length === 1 && ctx.selection.every((id) => isBox(ctx.doc.get(id))), run: () => begin("children") }),
     ];
     return () => { for (const undo of off) undo(); };
   }, [host.on, begin]);
@@ -148,9 +163,9 @@ export function useDiagram(host: DiagramHost): DiagramFeature {
   const full = ready && open?.mode === "new" ? (refusalFor(size, ready.read.cost.total)?.message ?? null) : null;
 
   const overlay = open && usable
-    ? <DiagramPanel mode={open.mode} subject={open.subject} ask={ask} want={want} state={state} change={change} full={full}
-        onAsk={setAsk} onWant={setWant} onSend={() => start(open, ask, want)} onCancel={() => { run.current++; if (open.mode === "children") close(); else setState(null); }}
-        onDone={done} onBack={() => { run.current++; setState(null); }} onClose={close} />
+    ? <DiagramPanel mode={open.mode} subject={open.subject} ask={ask} want={want} state={state} written={written} change={change} full={full}
+        onAsk={setAsk} onWant={setWant} onSend={() => start(open, ask, want)} onCancel={() => { drop(); if (open.mode === "children") close(); else setState(null); }}
+        onDone={done} onBack={() => { drop(); setState(null); }} onClose={close} />
     : null;
   return { overlay, open: () => begin("new"), shown: usable };
 }

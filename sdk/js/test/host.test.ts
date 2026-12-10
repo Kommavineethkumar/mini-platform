@@ -166,7 +166,7 @@ describe("capStream", () => {
         },
       });
       try {
-        const stream = mini.capStream("model", "complete", {}, { signal: abort.signal });
+        const stream = mini.model.complete({ messages: [] }, { signal: abort.signal })[Symbol.asyncIterator]();
         expect(await stream.next()).toMatchObject({ value: { text: "first" }, done: false });
         expect(forwarded).toBe(abort.signal);
         const pending = stream.next();
