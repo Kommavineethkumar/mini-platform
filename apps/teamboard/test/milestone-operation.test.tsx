@@ -177,9 +177,9 @@ it("does not save a milestone from a retained control after Back", async () => {
   const milestone: Milestone = { id: "one", title: "Milestone one", dueDate: null, status: "open" };
   const save = vi.fn<BoardApi["updateMilestone"]>(async () => milestone);
   const api = { ...boardApi({ request: vi.fn() }, { account: "acct", workspace: "work", project: "proj" }), updateMilestone: save };
-  const button = (label: string) => [...root.querySelectorAll<HTMLButtonElement>("button")].find(b => b.textContent?.trim() === label)!;
+  const button = (label: string) => must([...root.querySelectorAll<HTMLButtonElement>("button")].find(b => b.textContent?.trim() === label));
   const edit = (value: string) => {
-    const input = root.querySelector<HTMLInputElement>("#ms-title")!;
+    const input = must(root.querySelector<HTMLInputElement>("#ms-title"));
     input.value = value; input.dispatchEvent(new Event("input", { bubbles: true }));
   };
   try {
@@ -190,7 +190,7 @@ it("does not save a milestone from a retained control after Back", async () => {
     await act(() => { button("Back").click(); old.click(); });
     expect(save).not.toHaveBeenCalled();
 
-    await act(() => root.querySelector<HTMLButtonElement>(".ms-row")!.click());
+    await act(() => must(root.querySelector<HTMLButtonElement>(".ms-row")).click());
     await act(() => edit("Fresh draft"));
     await act(() => button("Save").click());
     expect(save).toHaveBeenCalledExactlyOnceWith("one", { title: "Fresh draft" });
@@ -209,9 +209,9 @@ it("does not close a newer milestone editor when an older save finishes", async 
   const save = vi.fn<BoardApi["updateMilestone"]>(async () => second).mockReturnValueOnce(pending);
   const changed = vi.fn();
   const api = { ...boardApi({ request: vi.fn() }, { account: "acct", workspace: "work", project: "proj" }), updateMilestone: save };
-  const button = (label: string) => [...root.querySelectorAll<HTMLButtonElement>("button")].find(b => b.textContent?.trim() === label)!;
+  const button = (label: string) => must([...root.querySelectorAll<HTMLButtonElement>("button")].find(b => b.textContent?.trim() === label));
   const input = () => root.querySelector<HTMLInputElement>("#ms-title");
-  const edit = (value: string) => { const field = input()!; field.value = value; field.dispatchEvent(new Event("input", { bubbles: true })); };
+  const edit = (value: string) => { const field = must(input()); field.value = value; field.dispatchEvent(new Event("input", { bubbles: true })); };
   const show = (milestones: Milestone[]) => act(() => render(<MilestoneManager milestones={milestones} tasks={[]} doneColumn={undefined}
     api={api} canWrite focus="one" onClose={() => {}} onChanged={changed} onOpenTask={() => {}} />, root));
   try {
@@ -221,7 +221,7 @@ it("does not close a newer milestone editor when an older save finishes", async 
     expect(save).toHaveBeenCalledExactlyOnceWith("one", { title: "Submitted earlier" });
 
     await show([second]);
-    await act(() => root.querySelector<HTMLButtonElement>(".ms-row")!.click());
+    await act(() => must(root.querySelector<HTMLButtonElement>(".ms-row")).click());
     await act(() => edit("New unsent title"));
     await act(async () => { resolve(first); await pending; });
     await vi.waitFor(() => expect(input()?.value).toBe("New unsent title"));

@@ -6,6 +6,11 @@ import { render } from "preact";
 import { act } from "preact/test-utils";
 import type { Download } from "../core/downloads";
 
+const must = <T,>(v: T | undefined | null, what = "value"): T => {
+  if (v === undefined || v === null) throw new Error(`missing ${what}`);
+  return v;
+};
+
 function buttonWithText(text: string): HTMLButtonElement {
   const found = [...document.body.querySelectorAll<HTMLButtonElement>("button")].find(b => b.textContent === text);
   if (!found) throw new Error(`expected a button reading ${text}`);
@@ -112,7 +117,7 @@ it("does not open a cleared download from an old Reader button", async () => {
   send.mockClear();
   live.noteDownload({ downloadId: "old", state: "completed", path: "/fixture/old.pdf" }, { private: true });
   await act(async () => { render(<DownloadsPopover x={0} y={0} onClose={() => {}} />, root); });
-  const control = (label: string) => [...document.body.querySelectorAll<HTMLButtonElement>("button")].find(b => b.textContent?.trim() === label)!;
+  const control = (label: string) => must([...document.body.querySelectorAll<HTMLButtonElement>("button")].find(b => b.textContent?.trim() === label));
   const retained = control("Open in Reader");
   await act(() => { control("Clear").click(); retained.click(); });
   expect(send).not.toHaveBeenCalled();
