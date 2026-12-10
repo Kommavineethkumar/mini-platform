@@ -58,9 +58,11 @@ function LandCard({ d, fresh }: { d: Download; fresh?: boolean }) {
       title={payload ? `Drag ${d.name} into another pane or app` : d.name}
       onDragStart={(e) => {
         const dt = e.dataTransfer;
-        if (!payload || !dt) { e.preventDefault(); return; }
+        const current = reviewedDownload(d);
+        const transfer = current && dragPayload(current);
+        if (!transfer || !dt) { e.preventDefault(); return; }
         dt.effectAllowed = "copy";
-        for (const [type, value] of Object.entries(payload)) dt.setData(type, value);
+        for (const [type, value] of Object.entries(transfer)) dt.setData(type, value);
       }}
       onDragEnd={(e) => { const effect = e.dataTransfer?.dropEffect; if (fresh && effect && effect !== "none") settle(d.id); }}>
       <span class="dll-kind" aria-hidden="true">{kindOf(d.name)}</span>
