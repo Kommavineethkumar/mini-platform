@@ -57,6 +57,11 @@ These drive Mini's own agent from a terminal or a script. They need a running Mi
 | `mini chats [--limit N] [--json]` | The agent's chats |
 | `mini requests [--json]` | The requests waiting for your decision |
 | `mini requests wait <id> [--timeout SECS] [--json]` | Wait for the decision on one request (30 seconds by default, 600 at most) |
+| `mini approve <id> [--note TEXT] [--json]` | Allow once the action another program asked to run. The person's alone: see [Deciding a request](#deciding-a-request-approve-and-deny) |
+| `mini deny <id> [--note TEXT] [--json]` | Say no to a waiting request. The person's alone |
+| `mini skills [list] [--builtin] [--json]` | The skills in Mini; with `--builtin`, the guides inside the `mini` program |
+| `mini skills get <name\|id> [--json]` | Print a built-in guide (no running host needed) or a skill in Mini |
+| `mini skills stub <name> \| --dir DIR [--force] [--json]` | Print a guide's pointer file, or write `DIR/<name>/SKILL.md` for every guide. See [Skills for external agents](#skills-for-external-agents) |
 
 `mini call <action> [json]` remains the way to invoke any other action.
 
@@ -80,7 +85,9 @@ In plain output, run titles, model names, status, error and note text from the h
 
 The command line holds the person's token (`runtime.json` in the profile). A plain `mini ask`, `mini runs stop` or `mini call` therefore runs as the person, and Mini does not ask people about their own actions: no agent mode, no approval card. Explicit deny rules still apply.
 
-A program that is not the person, such as an external agent, passes `--as-agent NAME` (1 to 60 printable ASCII characters, not starting or ending with a space) on every command, with the same name each time. The host then treats the call as that external agent, so the person's agent mode, rules and approvals apply to it. `ask`, `runs` and its subcommands, `usage`, `chats`, `requests wait` and the browser shortcuts accept it. `requests` (the list), `activity`, `skills` and `repl` refuse it: those are the person's.
+A program that is not the person, such as an external agent, passes `--as-agent NAME` (1 to 60 printable ASCII characters, not starting or ending with a space) on every command, with the same name each time. The host then treats the call as that external agent, so the person's agent mode, rules and approvals apply to it. `ask`, `runs` and its subcommands, `usage`, `chats`, `requests wait`, `call` and the browser shortcuts accept it. `requests` (the list), `activity`, `skills`, `repl`, `approve` and `deny` refuse it: those are the person's. What such a call does is recorded under that agent's name in the request, in activity and in receipts.
+
+So one command line carries one of two identities, by how it is run. With no agent name it is the person. With `--as-agent NAME` it is that agent. The host refuses a name it cannot use (empty, or with characters outside visible ASCII) with `invalid_input` and `detail.reason: "agent_name"` instead of running the call as the person.
 
 This is advice, not a boundary. Any process that can read `runtime.json` holds the person's token and can leave the flag out. An agent that should be held to its own identity and grants connects through `mini mcp` instead ([Actions and agents](actions-and-agents.md)).
 
@@ -94,7 +101,35 @@ After exit status 2:
 mini requests wait <id> --as-agent NAME    # exit 2 while still pending, 0 once decided; prints the status
 ```
 
-When that prints `status: allowed`, run the same command with the same input again; the allow covers that one call. Only the person decides, in the Mini window. There is no `mini requests approve`: the host accepts a decision from the Mini window only, so an agent holding this token cannot approve its own request.
+When that prints `status: allowed`, run the same command with the same input again; the allow covers that one call. Only the person decides: in Mini, or with `mini approve` and `mini deny`.
+
+### Deciding a request: approve and deny
+
+```sh
+mini approve <id>                      # allow once; prints "status: allowed"
+mini deny <id> --note "not today"      # say no; the note is kept with the decision
+```
+
+Both are the person's act and take no agent name. With `--as-agent` the command stops before anything is sent, with exit status 1 and `an agent cannot approve or deny a request`. The host refuses the same call made without the command (`POST /api/v1/requests/{id}/decide` with `x-mini-as-agent`) with `forbidden` and `detail.reason: "agent_cannot_decide"`, for any request, the agent's own included.
+
+From the command line a yes is for one call only, and only for an action another program asked to run. The host answers `invalid_input` with `detail.reason: "once_only_here"` to a longer yes, and `forbidden` with `detail.reason: "needs_main_window"` to a request that asks for more than that: a backup or an export, sealed content leaving Mini, a credential, a capability, an install, an update, an agent's connection, or a question. Those are decided in Mini's window, and so is a send whose recipient Mini swapped while it waited (`conflict`, `detail.reason: "changed"`). Saying no works for every request. `--note` takes up to 500 characters. A request that was already decided answers with an error and exit status 1.
+
+The limit matters because of what the token is. Any program that can read `runtime.json` can leave `--as-agent` out and call `mini approve` as the person. Mini cannot tell that apart from the person typing it. The command line is therefore held to what that program could already do without asking: run one action as the person. It cannot widen what an agent may do later, and it cannot release what Mini shows only in its own window.
+
+### Skills for external agents
+
+The `mini` program carries a guide for agents that drive it: what the commands do, the identity rule above, exit status 2 and how to carry on after it. The guide is compiled in, so it always describes the program that printed it.
+
+```sh
+mini skills list --builtin             # the guides in this program
+mini skills get mini-cli               # print the guide; no running host needed
+mini skills get mini-cli --json        # {name, description, source: "builtin", version, body}
+mini skills stub --dir ~/.claude/skills    # write mini-cli/SKILL.md there
+```
+
+`mini skills stub --dir DIR` writes a short pointer file for each guide into a skills folder you name, for example `~/.claude/skills` or `~/.agents/skills`. The pointer tells the agent to run `mini skills get mini-cli` and carries no version, so it does not go stale when Mini is upgraded; a second run reports `unchanged`. `DIR` must exist. A `SKILL.md` that Mini did not write is skipped unless `--force` is given, and a `mini-cli` or `SKILL.md` that is a link is refused with exit status 1. Nothing is written anywhere without `--dir`: `mini skills stub mini-cli` only prints the file.
+
+`mini skills get <id>` with a host skill id such as `profile:demo` prints that skill from the running Mini. A built-in guide wins over a host skill of the same bare name; the scoped id still reaches the host one. `mini skills` takes no agent name: reading a guide runs nothing in Mini, and the list of skills in Mini is the person's.
 
 ### usage
 

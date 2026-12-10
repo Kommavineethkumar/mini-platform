@@ -35,6 +35,15 @@ mini \- desktop workspace with mini apps, a headless host, a Portal server and a
 .B mini requests
 [\fBwait\fR \fIid\fR [\fB\-\-timeout\fR \fISECS\fR] [\fB\-\-as\-agent\fR \fINAME\fR]] [\fB\-\-json\fR]
 .br
+.B mini approve
+\fIid\fR [\fB\-\-note\fR \fITEXT\fR] [\fB\-\-json\fR]
+.br
+.B mini deny
+\fIid\fR [\fB\-\-note\fR \fITEXT\fR] [\fB\-\-json\fR]
+.br
+.B mini skills
+[\fBlist\fR [\fB\-\-builtin\fR] | \fBget\fR \fIname\fR | \fBstub\fR \fIname\fR | \fBstub\fR \fB\-\-dir\fR \fIDIR\fR [\fB\-\-force\fR]] [\fB\-\-json\fR]
+.br
 .B mini app install
 \fIfile.minipkg\fR [\fB\-\-scope\fR \fIuser\fR|\fIworkspace\fR] [\fB\-\-yes\fR]
 .br
@@ -75,8 +84,17 @@ Add up the token counts of the most recent runs (200 at most), in total and per 
 List the agent's chats.
 .TP
 .B requests
-List the requests waiting for your decision, or with \fBwait\fR wait for the decision on one of them. Decisions are
-made in the Mini window only.
+List the requests waiting for your decision, or with \fBwait\fR wait for the decision on one of them.
+.TP
+.B approve\fR, \fBdeny
+Allow once, or refuse, the waiting request named by \fIid\fR. Both are yours alone: with \fB\-\-as\-agent\fR the
+command stops with exit status 1, and the host refuses the same call from an agent. From the command line you can allow
+once an action another program asked to run, or say no to any request; everything else is decided in the Mini window.
+.TP
+.B skills
+List the skills in Mini, or with \fB\-\-builtin\fR the guides inside this program. \fBget\fR prints a guide (no
+running host is needed for a built-in one), and \fBstub \-\-dir\fR \fIDIR\fR writes \fIDIR\fR/mini\-cli/SKILL.md, a
+short file that tells another agent to run \fBmini skills get mini\-cli\fR.
 .TP
 .B app install
 Install a packaged app after showing what it asks for.
@@ -85,6 +103,8 @@ Install a packaged app after showing what it asks for.
 who runs them, so on their own they act as that person and Mini does not ask for approval. With
 \fB\-\-as\-agent\fR \fINAME\fR the host treats the call as an external agent of that name, and the person's agent
 mode, rules and approvals apply. A program that is not the person should pass it on every command, with the same name.
+The name is advice and not a boundary: any program that can read the profile's runtime.json can leave it out.
+\fBapprove\fR, \fBdeny\fR, \fBskills\fR and the list of \fBrequests\fR take no agent name.
 .SH EXIT STATUS
 .TP
 .B 0
@@ -94,8 +114,8 @@ Done.
 Error. The message is on standard error.
 .TP
 .B 2
-The call waits for your approval in the Mini window. The request id is on standard error; \fBmini requests wait\fR
-\fIid\fR waits for the decision, after which the same command is run again.
+The call waits for your approval, given in the Mini window or with \fBmini approve\fR \fIid\fR. The request id is
+on standard error; \fBmini requests wait\fR \fIid\fR waits for the decision, after which the same command is run again.
 .SH ENVIRONMENT
 .TP
 .B MINI_HOME
