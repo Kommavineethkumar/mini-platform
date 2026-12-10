@@ -1011,3 +1011,46 @@ async fn a_saved_channel_token_is_never_returned_and_forgetting_keeps_the_channe
     }
     t.host.stop().await.unwrap();
 }
+
+impl T {
+    /// The token of a full-scope relay session (a remote browser or phone): the shell's row under another hash, with the
+    /// claims `relay/sessions.rs` mints one with.
+    fn relay_session(&self) -> String {
+        use sha2::{Digest, Sha256};
+        let hash = |token: &str| hex::encode(Sha256::digest(token.as_bytes()));
+        let store = mini_store::Store::open(&self._dir.path().join("profile").join("mini.db")).unwrap();
+        let token = "fixture-relay-session-token";
+        let mut row = store.token_lookup(&hash(&self.shell)).unwrap().unwrap();
+        row.hash = hash(token);
+        row.meta = json!({ "relay": true, "relayScope": "full", "relaySession": "fixture", "relayEpoch": 0 });
+        row.expires_at = Some(mini_contract::now_ms() + 60_000);
+        store.token_insert(&row).unwrap();
+        token.to_string()
+    }
+}
+
+/// A connected chat account is owner-level access that outlives the session that set it up, so a remote session, full
+/// scope or not, sets up nothing; nor does it read who is connected or write to the owner's chats.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_full_scope_relay_session_cannot_set_up_read_or_use_a_channel() {
+    let t = start().await;
+    let relay = t.relay_session();
+    let (st, r) = t.get("/api/v1/status", &relay).await;
+    assert_eq!((st, r["relayScope"].as_str()), (200, Some("full")), "the fixture is a live full-scope relay session: {r}");
+    let refused = [
+        ("configure", t.put("/api/v1/channels/telegram", &relay, json!({ "token": BOT_TOKEN })).await),
+        ("forget", t.delete("/api/v1/channels/telegram", &relay).await),
+        ("pair", t.post("/api/v1/channels/telegram/pair", &relay, json!({})).await),
+        ("connect", t.post("/api/v1/channels/telegram/accounts/42/connect", &relay, json!({})).await),
+        ("remove", t.delete("/api/v1/channels/telegram/accounts/42", &relay).await),
+        ("list", t.get(CHANNELS, &relay).await),
+        ("send", t.post(CHANNELS_SEND, &relay, json!({ "text": "hello" })).await),
+    ];
+    for (what, (st, r)) in refused {
+        assert_eq!((st, r["error"]["code"].as_str()), (403, Some("forbidden")), "relay session {what}: {r}");
+        assert_eq!(r["error"]["detail"]["reason"], json!("surface_not_allowed"), "relay session {what}: {r}");
+    }
+    let (_, r) = t.get(CHANNELS, &t.shell).await;
+    assert_eq!((&r["channels"][0]["hasToken"], &r["channels"][0]["enabled"]), (&json!(false), &json!(false)), "{r}");
+    t.host.stop().await.unwrap();
+}

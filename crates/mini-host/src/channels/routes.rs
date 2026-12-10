@@ -1,6 +1,6 @@
 //! Channels over HTTP: `/api/v1/channels…` (the design's "HTTP API" table).
 //!
-//! Who may call what:
+//! Who may call what, on this computer only (a relay session or a surface token is refused everywhere, see `local`):
 //! - the shell: everything;
 //! - the CLI as the person: list and send;
 //! - an app, or an agent run of that app, holding `channels.read`: list, without the pairing and without who is
@@ -72,8 +72,25 @@ struct AppCaller {
     name: String,
 }
 
+/// Channels are set up and used on this computer only. A relay session (a remote browser or phone) holds a shell-kind
+/// token, and a connected chat account is owner-level access that would outlive it; a surface token is narrowed to its
+/// surface. Both are refused as `need_ledger` (api.rs) refuses them, whatever the token could otherwise do.
+fn local(c: &Caller, refusal: &'static str) -> Result<(), ApiError> {
+    if c.relay_session.is_some() || c.surface.is_some() {
+        return Err(ApiError(MiniError::new(ErrorCode::Forbidden, refusal).with_detail(json!({ "reason": "surface_not_allowed" }))));
+    }
+    Ok(())
+}
+
+/// Only the person, in Mini's own shell on this computer: the routes that change a channel.
+fn owner(c: &Caller) -> Result<(), ApiError> {
+    c.need_shell()?;
+    local(c, "Set up chat channels in Mini's main window or in Settings.")
+}
+
 /// The person, or an app (or an agent run of that app) that holds `capability`.
 fn caller(s: &S, c: &Caller, capability: &str, refusal: &'static str) -> Result<Who, ApiError> {
+    local(c, "Chat channels can only be used from Mini on this computer.")?;
     if c.is_user() {
         return Ok(Who::Person);
     }
@@ -192,7 +209,7 @@ async fn list(State(s): State<S>, c: Caller) -> ApiResult<Json<Value>> {
 
 /// `PUT /channels/{id}` `{ token?, enabled? }` → the `Channel`. Shell only.
 async fn update(State(s): State<S>, c: Caller, Path(id): Path<String>, JsonBody(body): JsonBody<Value>) -> ApiResult<Json<Value>> {
-    c.need_shell()?;
+    owner(&c)?;
     let Value::Object(mut body) = body else {
         return Err(invalid("Send a token, enabled, or both."));
     };
@@ -219,21 +236,21 @@ async fn update(State(s): State<S>, c: Caller, Path(id): Path<String>, JsonBody(
 
 /// `DELETE /channels/{id}` → the `Channel`, still listed, with no token, accounts or conversations. Shell only.
 async fn forget(State(s): State<S>, c: Caller, Path(id): Path<String>) -> ApiResult<Json<Value>> {
-    c.need_shell()?;
+    owner(&c)?;
     s.channels.forget(&id).await?;
     current(&s, &id)
 }
 
 /// `POST /channels/{id}/pair` → `{ code, expiresAt }`: the only time the code is ever sent. Shell only.
 async fn pair(State(s): State<S>, c: Caller, Path(id): Path<String>) -> ApiResult<Json<Value>> {
-    c.need_shell()?;
+    owner(&c)?;
     let minted = s.channels.mint_code(&id)?;
     Ok(Json(json!({ "code": minted.display, "expiresAt": rfc3339(minted.expires_at_ms) })))
 }
 
 /// `POST /channels/{id}/accounts/{accountId}/connect` → the `Channel`. Shell only.
 async fn connect(State(s): State<S>, c: Caller, Path((id, account)): Path<(String, String)>) -> ApiResult<Json<Value>> {
-    c.need_shell()?;
+    owner(&c)?;
     let (channels, channel_id) = (s.channels.clone(), id.clone());
     blocking(move || channels.connect_account(&channel_id, &account)).await?;
     current(&s, &id)
@@ -241,7 +258,7 @@ async fn connect(State(s): State<S>, c: Caller, Path((id, account)): Path<(Strin
 
 /// `DELETE /channels/{id}/accounts/{accountId}` → the `Channel`. Shell only.
 async fn remove(State(s): State<S>, c: Caller, Path((id, account)): Path<(String, String)>) -> ApiResult<Json<Value>> {
-    c.need_shell()?;
+    owner(&c)?;
     let (channels, channel_id) = (s.channels.clone(), id.clone());
     blocking(move || channels.remove_account(&channel_id, &account)).await?;
     current(&s, &id)
