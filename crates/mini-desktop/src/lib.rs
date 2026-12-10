@@ -25,6 +25,7 @@ pub mod glance;
 pub mod island;
 pub mod glass;
 pub mod ipc;
+pub mod linux_display; // Linux: Wayland or X11 for this start, and the fall back to XWayland after failed Wayland starts
 pub mod login;
 pub mod magnet;
 pub mod memory_pressure;
