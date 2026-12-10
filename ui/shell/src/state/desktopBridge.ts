@@ -1,8 +1,9 @@
 // Bridge between the shell and mini-desktop auxiliary floating surfaces (Global Palette, Menu Bar Popover,
 // Window Tiling, Clipboard History, Installed OS Applications, and Native macOS App Menu sync).
-import { signal } from "@preact/signals";
+import { computed, signal } from "@preact/signals";
 import { postDesktop } from "./popWindows";
 import type { GlanceModel } from "./glanceModel";
+import { keepable, type ClipKeep } from "./clipKeep";
 
 export interface ClipboardEntry {
   id: string;
@@ -46,6 +47,15 @@ const DEFAULT_SNAPSHOT: MenubarSnapshot = {
 };
 
 export const clipboardHistory = signal<ClipboardEntry[]>([]);
+/**
+ * The person's "Keep clipboard history" choice (SRC-10, clipKeep.ts) as this window last read it; `null` until read, and
+ * nothing is shown until then, so a window that has not read an Off yet never flashes copies. Off: every push is dropped.
+ */
+export const clipboardKeep = signal<ClipKeep | null>(null);
+/** How many copies in the latest push were left out as concealed or secret-looking (a count only; never what they were). */
+export const clipboardHeld = signal(0);
+/** The history the palette lists: only once the choice is read and on. */
+export const shownClipboard = computed<ClipboardEntry[]>(() => (clipboardKeep.value?.keep ? clipboardHistory.value : []));
 export const systemApps = signal<SystemApp[]>([]);
 export const paletteSession = signal<{ shown: boolean; locked: boolean; seq: number }>({
   shown: true,
@@ -59,18 +69,29 @@ export const menubarSession = signal<{ shown: boolean; snapshot: MenubarSnapshot
 
 const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
 
-export function parseClipboardEntries(raw: unknown): ClipboardEntry[] | null {
+/**
+ * The entries of a push, without the ones the system marks as concealed or transient and the ones that read as a secret
+ * (`keepable`), and how many were left out. `from`: copies made before this time are skipped too (not counted).
+ */
+export function parseClipboard(raw: unknown, from = 0): { entries: ClipboardEntry[]; held: number } | null {
   if (!Array.isArray(raw)) return null;
-  const out: ClipboardEntry[] = [];
+  const entries: ClipboardEntry[] = [];
+  let held = 0;
   for (const item of raw) {
     if (!isObj(item)) continue;
     if (typeof item.id !== "string" || typeof item.text !== "string") continue;
     const copiedAt = typeof item.copiedAt === "number" && Number.isFinite(item.copiedAt) ? item.copiedAt : 0;
+    if (from && copiedAt < from) continue;
+    if (!keepable(item)) { held++; continue; }
     const preview = typeof item.preview === "string" ? item.preview : item.text.slice(0, 140);
     const byteLen = typeof item.byteLen === "number" && Number.isFinite(item.byteLen) ? item.byteLen : item.text.length;
-    out.push({ id: item.id, text: item.text, copiedAt, preview, byteLen });
+    entries.push({ id: item.id, text: item.text, copiedAt, preview, byteLen });
   }
-  return out;
+  return { entries, held };
+}
+
+export function parseClipboardEntries(raw: unknown): ClipboardEntry[] | null {
+  return parseClipboard(raw)?.entries ?? null;
 }
 
 export function parseSystemApps(raw: unknown): SystemApp[] | null {
@@ -117,21 +138,36 @@ export function receivePaletteShown(raw: unknown): boolean {
   if (!isObj(raw)) return false;
   const shown = raw.shown === true;
   const locked = raw.locked === true;
-  if (locked) clipboardHistory.value = [];
+  if (locked) { clipboardHistory.value = []; clipboardHeld.value = 0; }
   const prev = paletteSession.peek();
   paletteSession.value = { shown, locked, seq: shown ? prev.seq + 1 : prev.seq };
   return true;
 }
 
 export function receiveClipboardHistory(raw: unknown): boolean {
-  const entries = parseClipboardEntries(raw);
-  if (!entries) return false;
-  if (paletteSession.peek().locked) {
+  const keep = clipboardKeep.peek();
+  const got = parseClipboard(raw, keep?.from ?? 0);
+  if (!got) return false;
+  if (paletteSession.peek().locked || keep?.keep === false) {
     clipboardHistory.value = [];
+    clipboardHeld.value = 0;
     return true;
   }
-  clipboardHistory.value = entries;
+  clipboardHistory.value = got.entries;
+  clipboardHeld.value = got.held;
   return true;
+}
+
+/** Apply the choice as read or just made. Off drops what this window holds; a later `from` drops what came before it. */
+export function applyClipboardKeep(k: ClipKeep): void {
+  clipboardKeep.value = k;
+  if (!k.keep) {
+    clipboardHistory.value = [];
+    clipboardHeld.value = 0;
+  } else if (k.from) {
+    const kept = clipboardHistory.peek().filter((e) => e.copiedAt >= k.from);
+    if (kept.length !== clipboardHistory.peek().length) clipboardHistory.value = kept;
+  }
 }
 
 export function receiveSystemApps(raw: unknown): boolean {
@@ -207,6 +243,7 @@ export const tileActiveWindow = (op: TileOp) => postDesktop({ type: "window.tile
 export const launchSystemApp = (path: string) => postDesktop({ type: "system.launchApp", path });
 export const clearClipboardHistory = () => {
   clipboardHistory.value = [];
+  clipboardHeld.value = 0;
   postDesktop({ type: "clipboard.clear" });
 };
 export const requestMenubarReady = () => postDesktop({ type: "menubar.ready" });

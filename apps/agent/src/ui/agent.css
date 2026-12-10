@@ -493,6 +493,22 @@ button.bot-working-open:hover { background: var(--wash); }
 .run-failed { display: flex; align-items: center; gap: var(--sp-2); flex-wrap: wrap; }
 .run-failed > :first-child { flex: 1; min-width: 0; }
 .run-stopped { display: flex; align-items: center; gap: var(--sp-2); font-size: 12.5px; }
+/* AGT-09 · The "Halted safely" card under a stopped or paused run (HaltedCard.tsx): what finished, what was left. */
+.halted-card { display: flex; flex-direction: column; gap: var(--sp-1); padding: var(--sp-2) var(--sp-25) var(--sp-2) var(--sp-3); border-radius: var(--r-lg); background: var(--warn-wash); box-shadow: var(--canvas-shadow); font-size: var(--fs-meta); }
+.halted-head { display: flex; align-items: baseline; gap: var(--sp-15); flex-wrap: wrap; }
+.halted-head > svg { color: var(--warn-ink); flex: none; align-self: center; }
+.halted-why { font-size: var(--fs-meta); }
+.halted-line { margin: 0; overflow-wrap: anywhere; }
+.halted-left { margin: 0; padding-left: var(--sp-4); }
+.halted-unsure { display: flex; align-items: flex-start; gap: var(--sp-1); color: var(--warn-ink); }
+.halted-unsure > svg { flex: none; margin-top: var(--sp-05); }
+.halted-acts { display: flex; align-items: center; gap: var(--sp-15); flex-wrap: wrap; margin-top: var(--sp-05); }
+/* AGT-09 · The run row menu on the Tasks page: each control with its help sentence on a line under it. */
+.mi.run-menu-item { align-items: flex-start; white-space: normal; padding-block: var(--sp-15); }
+.mi.run-menu-item .mi-ic { margin-top: var(--sp-05); }
+.run-menu-text { display: flex; flex-direction: column; gap: var(--sp-05); min-width: 0; }
+.run-menu-help { color: var(--muted); font-size: var(--fs-sm); }
+.mi.run-menu-item.danger { color: var(--danger-ink); }
 
 /* ---------------------------------------------------------------- Bot Studio: 1-click schedule, working state; Save as recipe */
 .bd-suggest { display: flex; align-items: center; gap: var(--sp-2); flex-wrap: wrap; font-size: var(--fs-sm); padding: var(--sp-1) 0 var(--sp-05) var(--sp-05); }
@@ -1015,7 +1031,7 @@ button.todo-strip:hover { background: var(--hover); }
   --cushion-rim: var(--ns-glass-border);
 }
 .ag-art-thread .ag-head { background: var(--cushion); -webkit-backdrop-filter: var(--cushion-filter); backdrop-filter: var(--cushion-filter); border-bottom-color: var(--cushion-rim); }
-.ag-art-thread :is(.msg-agent, .msg-user, .steer-note, .think-body, .run-stopped, .run-failed),
+.ag-art-thread :is(.msg-agent, .msg-user, .steer-note, .think-body, .run-stopped, .run-failed, .halted-card),
 .ag-art-thread .note-line > span,
 .ag-art-thread .think summary {
   -webkit-backdrop-filter: var(--cushion-filter); backdrop-filter: var(--cushion-filter);
