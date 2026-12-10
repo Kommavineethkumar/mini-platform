@@ -15,7 +15,7 @@ import { defaultValues, jsonToForm } from "./policy";
 const state = vi.hoisted(() => ({
   settings: { labsPolicyRead: true } as Record<string, unknown>,
   listeners: [] as ((s: Record<string, unknown>) => void)[],
-  writes: [] as { method: string; path: string }[],
+  writes: [] as { method: string; path: string; body?: unknown }[],
   agentPublished: { allowFull: false } as Record<string, unknown>,
   effective: { dashboard: { version: 3, json: { startPage: "dashboard" } } } as Record<string, unknown>,
   effectiveFails: false,
@@ -34,8 +34,8 @@ vi.mock("./host", async (orig) => {
       activeInterval: () => () => {},
       ui: { island: () => {} },
       portal: {
-        async request(_: string, method: string, path: string) {
-          if (method !== "GET") { state.writes.push({ method, path }); return {}; }
+        async request(_: string, method: string, path: string, body?: unknown) {
+          if (method !== "GET") { state.writes.push({ method, path, body }); return {}; }
           if (path === "/me") return { user: { id: "me", name: "Me" }, orgs: [{ id: "acme", name: "Acme", role: "admin", workspaces: [] }] };
           if (path === "/orgs/acme/policy" && state.effectiveFails) throw new Error("offline");
           if (path === "/orgs/acme/policy") return { orgId: "acme", policies: state.effective };
@@ -85,6 +85,39 @@ describe("Policies editor with the lab on", () => {
 
     await flush();
     expect(state.writes).toEqual([]);
+  });
+
+  it("does not publish after Cancel and uses one current audit note on a fresh confirmation", async () => {
+    render(h(Harness, {}), root);
+    await vi.waitFor(() => expect(panel()).toBeTruthy());
+    const button = (label: string) => {
+      const found = [...root.querySelectorAll("button")].find(el => el.textContent?.trim() === label);
+      if (!found) throw new Error(`Missing policy action: ${label}`);
+      return found;
+    };
+    const toggle = root.querySelector<HTMLButtonElement>('button[role="switch"][aria-label="Read mode"]');
+    if (!toggle) throw new Error("Missing fixture policy switch");
+    await act(() => toggle.click());
+    await act(() => button("Publish…").click());
+    await act(async () => { const stale = button("Publish v3"); button("Cancel").click(); stale.click(); });
+    await flush();
+    expect(state.writes).toEqual([]);
+
+    await act(() => button("Publish…").click());
+    const note = root.querySelector<HTMLTextAreaElement>('textarea[placeholder="Why this changes"]');
+    if (!note) throw new Error("Missing audit note");
+    await act(async () => {
+      const publish = button("Publish v3");
+      note.value = "Current fixture note";
+      note.dispatchEvent(new Event("input", { bubbles: true }));
+      publish.click();
+      publish.click();
+    });
+    await flush();
+    expect(state.writes).toHaveLength(2);
+    expect(state.writes.filter(w => w.path.endsWith("/publish"))).toEqual([
+      { method: "POST", path: "/orgs/acme/policies/agent/publish", body: { note: "Current fixture note" } },
+    ]);
   });
 
   it("is absent with the lab off, and appears when the Portal's setting turns on", async () => {
