@@ -129,16 +129,42 @@ function PreviewBody({ p }: { p: SharePreview }) {
 // ---------------------------------------------------------------- origin: the sharing record
 
 export function PartnerShares() {
-  const s = useSession();
-  const res = useResource(() => api.partnerShares(s.org.id), [s.org.id]);
+  const { account, org } = useSession();
+  return <ScopedPartnerShares key={JSON.stringify([account, org.id])} account={account} orgId={org.id} />;
+}
+
+function ScopedPartnerShares({ account, orgId }: { account: string; orgId: string }) {
+  const res = useResource(() => api.partnerShares(orgId), [orgId]);
   const [busy, wrap] = useBusy();
+  const reviewing = useRef<AbortController>();
+  const live = useRef(false);
+  const latest = useRef(res.data);
+  latest.current = res.data;
+  useLayoutEffect(() => {
+    live.current = true;
+    return () => { live.current = false; reviewing.current?.abort(); };
+  }, []);
+  const current = () => live.current && api.getAccount() === account;
+  const stillListed = (row: ShareRecord, recall: string) => latest.current?.cannotRecall === recall &&
+    latest.current.shares.some(item => row.id === item.id && row.snapshotId === item.snapshotId &&
+      row.title === item.title && row.recipient === item.recipient && row.state === item.state && item.state !== "revoked");
   if (res.data === null) return <Note icon="info">This portal version does not run partner review yet. Ask your operator to update it.</Note>;
 
-  const pilot = (enabled: boolean) => wrap(() => run({ done: enabled ? "Partner review is on" : "Partner review is off; every share stops opening" }, () => api.setPartnerPilot(s.org.id, enabled), res.reload));
-  const revoke = (r: ShareRecord, recall: string) => wrap(async () => {
-    const ok = await confirmDialog({ title: `Stop ${r.recipient} opening “${r.title}”?`, body: recall, confirmLabel: "Revoke", danger: true });
-    if (ok) await run({ done: "Revoked. The next open is refused." }, () => api.revokePartnerShare(s.org.id, r.id), res.reload);
-  });
+  const pilot = (enabled: boolean) => wrap(() => run({ done: enabled ? "Partner review is on" : "Partner review is off; every share stops opening" }, () => api.setPartnerPilot(orgId, enabled), res.reload));
+  const revoke = async (row: ShareRecord, recall: string) => {
+    if (reviewing.current || !current() || !stillListed(row, recall)) return;
+    const controller = new AbortController();
+    reviewing.current = controller;
+    try {
+      await wrap(async () => {
+        const ok = await confirmDialog({ title: `Stop ${row.recipient} opening “${row.title}”?`, body: recall, confirmLabel: "Revoke", danger: true, signal: controller.signal });
+        if (!ok || !current() || controller.signal.aborted || !stillListed(row, recall)) return;
+        await run({ done: "Revoked. The next open is refused." }, () => api.revokePartnerShare(orgId, row.id), () => { if (current()) return res.reload(); });
+      });
+    } finally {
+      if (reviewing.current === controller) reviewing.current = undefined;
+    }
+  };
 
   return (
     <Async res={res}>

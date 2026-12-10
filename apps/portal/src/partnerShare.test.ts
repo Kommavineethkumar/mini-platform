@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
-import { OpenPartnerShare, ShareWithPartner } from "./sections/PartnerReview";
+import { OpenPartnerShare, PartnerShares, ShareWithPartner } from "./sections/PartnerReview";
 import { describe, expect, it, vi } from "vitest";
 import { deliveryLabel, findReference, normList, normOpened, normPreview, normRecord, openErrorText } from "./partnerShare";
 
@@ -60,6 +60,9 @@ describe("words", () => {
 
 const shareFixture = vi.hoisted(() => ({
   confirm: vi.fn(),
+  account: "account",
+  list: vi.fn(),
+  revoke: vi.fn(async () => ({})),
   open: vi.fn(),
   create: vi.fn(async () => ({})),
   preview: vi.fn(async (_org: string, input: { recipient: string }) => ({
@@ -69,8 +72,8 @@ const shareFixture = vi.hoisted(() => ({
     staysHome: [], cannotRecall: "Already copied text cannot be recalled.",
   })),
 }));
-vi.mock("./session", () => ({ useSession: () => ({ account: "account", org: { id: "org" } }) }));
-vi.mock("./portal", async original => ({ ...(await original<object>()), getAccount: () => "account", previewPartnerShare: shareFixture.preview, createPartnerShare: shareFixture.create, openPartnerShare: shareFixture.open }));
+vi.mock("./session", () => ({ useSession: () => ({ account: shareFixture.account, org: { id: "org" } }) }));
+vi.mock("./portal", async original => ({ ...(await original<object>()), getAccount: () => shareFixture.account, previewPartnerShare: shareFixture.preview, createPartnerShare: shareFixture.create, openPartnerShare: shareFixture.open, partnerShares: shareFixture.list, revokePartnerShare: shareFixture.revoke }));
 vi.mock("./kitx", async original => ({ ...(await original<object>()), confirmDialog: shareFixture.confirm, toast: vi.fn() }));
 
 it.each(["edit", "cancel", "confirm"] as const)("checks the exact partner share review after %s", async (action) => {
@@ -136,6 +139,39 @@ it("keeps a delayed partner snapshot out of the newly selected share", async () 
     expect(shareFixture.open.mock.calls).toEqual([[old], [next]]);
   } finally {
     finish(opened("Old snapshot"));
+    await act(() => render(null, root));
+    root.remove();
+  }
+});
+
+it.each(["switch account", "unmount", "confirm"] as const)("keeps the partner revoke review scoped when the user will %s", async mode => {
+  shareFixture.account = "account";
+  shareFixture.confirm.mockReset();
+  shareFixture.revoke.mockClear();
+  shareFixture.list.mockResolvedValue(normList({
+    pilot: { enabled: true }, shares: [{ id: "psh_fixture", recipient: "user:usr_fixture@partner.test", title: "Fixture", state: "live" }],
+  }));
+  let answer!: (choice: boolean) => void;
+  const held = new Promise<boolean>(resolve => { answer = resolve; });
+  shareFixture.confirm.mockReturnValue(held);
+  const root = document.body.appendChild(document.createElement("div"));
+  const revoke = () => [...root.querySelectorAll("button")].find(button => button.textContent === "Revoke");
+  try {
+    await act(() => render(h(PartnerShares, {}), root));
+    await vi.waitFor(() => expect(revoke()).toBeTruthy());
+    await act(() => { const target = revoke(); target?.click(); if (mode === "confirm") target?.click(); });
+    if (mode === "switch account") shareFixture.account = "other";
+    if (mode === "unmount") await act(() => render(null, root));
+    await act(async () => { answer(true); await held; });
+    if (mode === "confirm") {
+      expect(shareFixture.confirm).toHaveBeenCalledTimes(1);
+      expect(shareFixture.revoke).toHaveBeenCalledExactlyOnceWith("org", "psh_fixture");
+    } else {
+      expect(shareFixture.revoke).not.toHaveBeenCalled();
+    }
+  } finally {
+    shareFixture.account = "account";
+    answer(false);
     await act(() => render(null, root));
     root.remove();
   }
