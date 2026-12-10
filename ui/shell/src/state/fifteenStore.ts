@@ -13,7 +13,7 @@ import { signal } from "@preact/signals";
 import { api } from "../api/client";
 import { announce } from "./announce";
 import {
-  AGENT_APP_ID, FIFTEEN_KEY, INTERACTION_KEY, asAgentMode, asInteraction, keptChoices, neverWider, parsePending, planFifteen, quietSeason, secondsText,
+  AGENT_APP_ID, CHOICE_NAME, FIFTEEN_KEY, INTERACTION_KEY, asAgentMode, asInteraction, keptChoices, neverWider, parsePending, planFifteen, quietSeason, secondsText,
   makeFirstRoom, type ChoiceId, type FifteenAnswers, type FifteenChoice, type PendingFifteen, type PlanContext,
 } from "./fifteen";
 import { labById, labFifteen, labSeasons, setLab } from "./labs";
@@ -117,7 +117,14 @@ export interface FifteenBack {
 /** The last apply's step back (this session only). */
 export const fifteenBack = signal<FifteenBack | null>(null);
 
-export interface FifteenResult { applied: ChoiceId[]; entered: boolean; seconds: string; lines: string[] }
+export interface FifteenResult { applied: ChoiceId[]; /** Kept choices that could not be set (said in the toast). */ failed: ChoiceId[]; entered: boolean; seconds: string; lines: string[] }
+
+/** "the first room and quiet hours", "a, b and c". */
+const listNames = (ids: readonly ChoiceId[]): string => {
+  const names = ids.map((id) => CHOICE_NAME[id]);
+  return names.length < 2 ? (names[0] ?? "") : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
+};
+const sentenceCase = (s: string): string => s.charAt(0).toUpperCase() + s.slice(1);
 
 /** The context the plan is made in, read from what is installed and set now. */
 export async function planContext(io: FifteenIo = shellIo): Promise<PlanContext> {
@@ -148,21 +155,28 @@ export async function applyFifteen(pending: PendingFifteen | null = readPending(
   const kept = keptChoices(planFifteen(pending.answers, ctx), new Set(pending.undone));
   const back: FifteenBack = { at: now, roomId: null, seasonId: null, start: null, mode: null, interaction: null, seasonsLab: false };
   const applied: ChoiceId[] = [];
+  const failed: ChoiceId[] = [];
   const lines: string[] = [];
   let entered = false;
   for (const c of kept) {
     try {
-      if (await applyOne(c, ctx, io, back, now, pending.answers)) { applied.push(c.id); lines.push(c.sentence); }
+      if (await applyOne(c, ctx, io, back, now, pending.answers)) { applied.push(c.id); lines.push(c.sentence); } else failed.push(c.id);
       if (c.id === "room" && back.roomId) entered = io.enterRoom(back.roomId);
-    } catch { /* one choice failing leaves the others; Settings shows what is set */ }
+    } catch { failed.push(c.id); /* one choice failing leaves the others, and is said below */ }
   }
-  fifteenBack.value = applied.length ? back : null;
+  // Put it back stays on offer for whatever was written, even when a choice failed part way.
+  const wrote = back.roomId !== null || back.seasonId !== null || back.start !== null || back.mode !== null || back.interaction !== null || back.seasonsLab;
+  fifteenBack.value = wrote ? back : null;
   const seconds = secondsText(pending.savedAt - pending.startedAt);
-  if (applied.length) {
-    toast(`Set up from your sentence in ${seconds}: ${applied.length} ${applied.length === 1 ? "choice" : "choices"} kept.`, { icon: "check", ttl: 15_000, action: "Put it back", onAction: () => { void putBackFifteen(io); } });
-    announce(`Mini is set up from your sentence. ${lines.join(" ")} Put it back is in the toast.`);
+  const missed = failed.length ? ` ${sentenceCase(listNames(failed))} could not be set; Settings shows what is set.` : "";
+  if (applied.length || wrote) {
+    toast(`Set up from your sentence in ${seconds}: ${applied.length} ${applied.length === 1 ? "choice" : "choices"} kept.${missed}`, { icon: "check", ttl: 15_000, action: "Put it back", onAction: () => { void putBackFifteen(io); } });
+    announce(`Mini is set up from your sentence. ${lines.join(" ")}${missed} Put it back is in the toast.`);
+  } else if (failed.length) {
+    toast(`Your sentence could not be applied.${missed}`, { ttl: 15_000 });
+    announce(`Mini could not set up from your sentence.${missed}`);
   }
-  return { applied, entered, seconds, lines };
+  return { applied, failed, entered, seconds, lines };
 }
 
 async function applyOne(c: FifteenChoice, ctx: PlanContext, io: FifteenIo, back: FifteenBack, now: number, answers: FifteenAnswers): Promise<boolean> {

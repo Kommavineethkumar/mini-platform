@@ -258,4 +258,57 @@ describe("Kin in Rooms: found by the Agent, cited by Notes", () => {
     act(() => { kinShown.value = "notes\u001fplan"; });
     expect(rowIn("notes", "dq").querySelector(".rm-kin-rel")!.textContent).toBe("cited by it");
   });
+
+  it("marks a row a run made as made by its chat, and pulling either end lights the other with how it is related", () => {
+    apps.value = [app("browser", "Browser"), app("editor", "Editor"), app("agent", "Agent"), app("notes", "Notes")];
+    sidebarEntries.value = [
+      { appId: "agent", id: "c1", kind: "chat", title: "Queues chat", lastActiveAt: 9 },
+      { appId: "agent", id: "found:r1:f0", kind: "item", title: "queue.ts", parentId: "c1", lastActiveAt: 8, from: [{ rel: "made", id: "c1" }] },
+      { appId: "notes", id: "n_1", kind: "item", title: "Queue plan", lastActiveAt: 7, from: [{ rel: "made", id: "c1", appId: "agent" }] },
+    ];
+    layout.value = { mode: 2, items: [v("a", "agent"), v("n", "notes")] };
+    focusedId.value = "a";
+    saveAsRoom({ name: "Research" });
+    draw();
+    expect(rowIn("agent", "found:r1:f0").querySelector(".rm-kin-mark")?.getAttribute("title")).toBe("Made by Queues chat");
+    expect(rowIn("notes", "n_1").querySelector(".rm-kin-mark")?.getAttribute("title")).toBe("Made by Queues chat");
+    act(() => { kinShown.value = "agent\u001fc1"; });
+    expect(rowIn("agent", "found:r1:f0").querySelector(".rm-kin-rel")?.textContent).toBe("made by it");
+    expect(rowIn("notes", "n_1").querySelector(".rm-kin-rel")?.textContent).toBe("made by it");
+    act(() => { kinShown.value = "agent\u001ffound:r1:f0"; });
+    expect(rowIn("agent", "c1").querySelector(".rm-kin-rel")?.textContent).toBe("made it");
+  });
+});
+
+describe("Kin in Rooms: a page saved to Notes", () => {
+  beforeEach(() => { labKin.value = true; });
+  const rowIn = (appId: string, id: string) => root.querySelector(`[data-entry="${appId}\u001f${id}"]`) as HTMLElement;
+  // apps/notes `sourceLinks`: a pinned note saved from a Browser tab cites that tab, naming the Browser.
+  const saved: SbEntry = { appId: "notes", id: "n1", kind: "item", title: "Ring buffer notes", lastActiveAt: 9, from: [{ rel: "cites", id: "t1", appId: "browser" }] };
+
+  it("marks the tab as cited in the note, and pulling its thread lights the note with how it is related; nothing moves", () => {
+    apps.value = [app("browser", "Browser"), app("notes", "Notes")];
+    sidebarEntries.value = [...THREAD, saved];
+    layout.value = { mode: 2, items: [v("b", "browser"), v("n", "notes")] };
+    focusedId.value = "b";
+    saveAsRoom({ name: "Research" });
+    draw();
+    expect(rowOf("t1").querySelector(".rm-kin-mark")?.getAttribute("title")).toBe("Cited in Ring buffer notes, 2 related");
+    expect(rowIn("notes", "n1").querySelector(".rm-kin-mark")?.getAttribute("title")).toBe("Cites Ring buffers");
+    const before = JSON.stringify(layout.value);
+    act(() => { kinShown.value = "browser\u001ft1"; });
+    expect(rowIn("notes", "n1").querySelector(".rm-kin-rel")?.textContent).toBe("cites it");
+    const item = [...root.querySelectorAll<HTMLElement>(".rm-kin-item")].find((b) => b.getAttribute("aria-label")?.startsWith("Ring buffer notes"));
+    expect(item?.getAttribute("aria-label")).toBe("Ring buffer notes, cites it");
+    expect(JSON.stringify(layout.value)).toBe(before);
+    expect(sidebarCommand).not.toHaveBeenCalled();
+  });
+
+  it("with the lab off the tab carries no mark", () => {
+    labKin.value = false;
+    apps.value = [app("browser", "Browser"), app("notes", "Notes")];
+    sidebarEntries.value = [...THREAD, saved];
+    draw();
+    expect(rowOf("t1").querySelector(".rm-kin-mark")).toBeNull();
+  });
 });

@@ -13,6 +13,7 @@ import { clearPermits } from "./live";
 import { clearAgentStep } from "./live";
 import { setFrame } from "./overlay";
 import { assertAllowed } from "./orgPolicy";
+import { withFoundBy } from "./core/kinFound";
 
 /** The run an agent call belongs to, for History (`runId`, and `runName` when the Agent sends the task's name). */
 export function runOf(input: { runId?: string; runName?: string } | undefined): { id: string; name?: string } | undefined {
@@ -68,10 +69,11 @@ export function loadAgentActions() {
 /** Main view: answers the actions itself. Each call waits for the action code, then runs the action and returns its own result or error. */
 export function registerAgentActions() {
   for (const name of AGENT_ACTION_NAMES) {
-    mini.handle(name, async (input: unknown) => {
+    mini.handle(name, async (input: unknown, ctx?: UiHandlerCtx) => {
       const fn = (await loadAgentActions()).WRAPPED[name];
       if (!fn) throw new MiniApiError("internal", `${name} has no implementation.`);
-      return fn(input);
+      // Kin: a navigate's `kinFrom` counts only from an Agent run, as the host stamped the caller (core/kinFound.ts).
+      return fn(name === "browser.navigate.v1" ? withFoundBy(input, ctx?.actor) : input);
     });
   }
 }

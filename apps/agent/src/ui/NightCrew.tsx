@@ -1,0 +1,211 @@
+// Labs · The night crew (frontier.html#night-crew): three named colleagues, a board kept on this device, one budget for the
+// night in tokens, and in the morning a standup with what needs you at the top. "Set the budget, add a task, run the night."
+// Nothing runs until the person presses Run the night; Stop the night ends every colleague at once. Each colleague only
+// reads, within what the person already lets the Agent read (core/nightcrew.ts); what needs a yes becomes a question here.
+import { Button, Checkbox, Empty, Icon, IconButton, Pill, Select, Spinner } from "@mini/kit";
+import { useEffect, useMemo, useState } from "preact/hooks";
+import {
+  BUDGET_MAX, BUDGET_MIN, BUDGET_STEP, CREW, crewMember, kindOf, memberFor, onDuty, shareOf, standup, standupLine, tokensLabel,
+  type CardState, type CrewBoard, type CrewCard, type CrewId,
+} from "../core/nightcrew";
+import { NightCrewDesk, type NightCrewHost } from "./nightCrewDesk";
+
+const COLUMNS: [CardState, string][] = [["queue", "Queue"], ["working", "Working"], ["done", "Done"], ["need", "Needs you"]];
+const MEMBER_OPTIONS: { value: CrewId | "auto"; label: string }[] = [{ value: "auto", label: "Whoever fits" }, ...CREW.map((m) => ({ value: m.id, label: `${m.name} (${m.role.toLowerCase()})` }))];
+
+function useDesk(desk: NightCrewDesk): number {
+  const [tick, setTick] = useState(0);
+  useEffect(() => desk.subscribe(() => setTick((t) => t + 1)), [desk]);
+  return tick;
+}
+
+function Meter({ used, share, label }: { used: number; share: number; label: string }) {
+  const pct = share > 0 ? Math.min(100, Math.round((used / share) * 100)) : 0;
+  return (
+    // Decorative: the words beside it say the same ("12k of 100k tokens").
+    <div class="nc-meter" aria-hidden="true" title={label}>
+      <span class="nc-meter-fill" style={{ width: `${pct}%` }} />
+    </div>
+  );
+}
+
+function Crew({ desk, board }: { desk: NightCrewDesk; board: CrewBoard }) {
+  const share = shareOf(board);
+  const night = board.night;
+  const live = desk.running;
+  return (
+    <ul class="nc-crew" aria-label="The crew">
+      {CREW.map((m) => {
+        const on = !board.offDuty.includes(m.id);
+        const used = live || night ? night?.spent[m.id] ?? 0 : 0;
+        const nightShare = live && night ? night.share : share;
+        const busy = board.cards.some((c) => c.member === m.id && c.state === "working");
+        return (
+          <li class={`nc-member${on ? "" : " off"}`} data-member={m.id}>
+            <div class="nc-mhead"><b>{m.name}</b><span class="muted">{m.role}</span>{busy && <Spinner size={10} />}</div>
+            <div class="nc-tools muted">{m.tools}</div>
+            <Meter used={used} share={on ? nightShare : 0} label={`${m.name}'s share of the budget`} />
+            <div class="nc-spend muted num">{on ? `${tokensLabel(used)} of ${tokensLabel(nightShare)} tokens` : "Off duty"}</div>
+            <Checkbox checked={on} disabled={live || desk.elsewhere} onChange={(v) => desk.setOnDuty(m.id, v)} label="On duty" />
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
+function openChat(desk: NightCrewHostView, card: CrewCard) {
+  if (!card.chatId) return;
+  desk.openChat(card.chatId);
+}
+
+interface NightCrewHostView { openChat(conversationId: string): void }
+
+function Card({ desk, card, view, live }: { desk: NightCrewDesk; card: CrewCard; view: NightCrewHostView; live: boolean }) {
+  const m = crewMember(card.member) ?? memberFor(kindOf(card.title));
+  const [open, setOpen] = useState(false);
+  const label = card.kind === "question" ? "Question" : card.kind === "review" ? "Draft to read" : undefined;
+  return (
+    <li class={`nc-card ${card.state} ${card.kind}`} data-card={card.id}>
+      <div class="nc-ctitle">
+        {label && <Pill kind={card.kind === "question" ? "warn" : "agent"}>{label}</Pill>}
+        <span>{card.title}</span>
+      </div>
+      <div class="nc-cwhy muted">{card.state === "working" && <Spinner size={10} />}<span>{`${m.name} · ${card.why ?? `${m.name} will take it.`}`}</span></div>
+      {card.result && card.kind === "task" && (
+        <>
+          <button type="button" class="nc-more muted" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? "Hide what it wrote" : "Show what it wrote"}</button>
+          {open && <div class="nc-result">{card.result}</div>}
+        </>
+      )}
+      <div class="nc-cact">
+        {card.state === "queue" && (
+          <Select ariaLabel={`Who takes "${card.title}"`} value={card.member} disabled={desk.elsewhere} options={CREW.map((x) => ({ value: x.id, label: x.name }))} onChange={(v) => desk.assign(card.id, v)} />
+        )}
+        {card.chatId && card.state !== "working" && <Button size="sm" kind="ghost" onClick={() => openChat(view, card)}>Open its chat</Button>}
+        {card.kind === "task" && (card.state === "need" || card.state === "done") && !live && <Button size="sm" kind="ghost" onClick={() => desk.again(card.id)}>Queue again</Button>}
+        {card.state !== "working" && <IconButton icon="x" size={12} label={card.kind === "task" ? `Remove "${card.title}"` : `Dismiss "${card.title}"`} disabled={desk.elsewhere} onClick={() => desk.remove(card.id)} />}
+      </div>
+    </li>
+  );
+}
+
+function Board({ desk, board, view }: { desk: NightCrewDesk; board: CrewBoard; view: NightCrewHostView }) {
+  const done = board.cards.some((c) => c.state === "done");
+  return (
+    <div class="nc-board">
+      {COLUMNS.map(([state, name]) => {
+        const cards = board.cards.filter((c) => c.state === state);
+        if (state === "working" && !cards.length) return null;
+        return (
+          <section class={`nc-col ${state}`} aria-label={name}>
+            <h3 class="nc-colh">{name}<span class="muted num">{cards.length}</span>{state === "done" && done && !desk.running && <Button size="sm" kind="ghost" onClick={() => desk.clearDone()}>Clear</Button>}</h3>
+            {cards.length ? <ul>{cards.map((c) => <Card desk={desk} card={c} view={view} live={desk.running} />)}</ul> : <p class="muted nc-none">{state === "queue" ? "Nothing queued." : state === "need" ? "Nothing waits on you." : "Nothing yet."}</p>}
+          </section>
+        );
+      })}
+    </div>
+  );
+}
+
+function AddTask({ desk }: { desk: NightCrewDesk }) {
+  const [text, setText] = useState("");
+  const [who, setWho] = useState<CrewId | "auto">("auto");
+  const [why, setWhy] = useState<string>();
+  const guess = text.trim() ? memberFor(kindOf(text)).name : "";
+  const submit = (e: Event) => {
+    e.preventDefault();
+    const r = desk.add(text, who === "auto" ? undefined : who);
+    setWhy(r);
+    if (!r) setText("");
+  };
+  return (
+    <form class="nc-add" onSubmit={submit}>
+      <input class="inp" type="text" value={text} maxLength={140} placeholder="Add a task: compare, budget, draft…" aria-label="New task" disabled={desk.elsewhere} onInput={(e) => setText((e.target as HTMLInputElement).value)} />
+      <Select ariaLabel="Who takes it" value={who} options={MEMBER_OPTIONS} onChange={setWho} disabled={desk.elsewhere} />
+      <Button type="submit" disabled={!text.trim() || desk.elsewhere}>Add to queue</Button>
+      {who === "auto" && guess && <span class="muted nc-guess">{`${guess} will take it`}</span>}
+      {why && <span class="nc-err" role="alert">{why}</span>}
+    </form>
+  );
+}
+
+function Standup({ board, view }: { board: CrewBoard; view: NightCrewHostView }) {
+  const s = standup(board);
+  if (!s) return (
+    <aside class="nc-paper" aria-label="Standup">
+      <h3>Standup</h3>
+      <p class="muted">Written after the night's run. Set the budget, choose who is on duty, add tasks, then run the night.</p>
+    </aside>
+  );
+  return (
+    <aside class="nc-paper" aria-label="Standup" aria-live="polite">
+      <h3>{`Standup · night ${board.night?.n ?? 1}`}</h3>
+      <p><b>{s.headline}</b> <span class="muted">{s.spend}</span></p>
+      {s.note && <p class="muted">{s.note}</p>}
+      {s.needs.length ? (
+        <>
+          <h4>Needs you first</h4>
+          <ul class="nc-needs">
+            {s.needs.map((c) => (
+              <li>
+                <span>{c.title}</span> <span class="muted">{c.why}</span>
+                {c.chatId && <> <button type="button" class="nc-link" onClick={() => openChat(view, c)}>Open its chat</button></>}
+              </li>
+            ))}
+          </ul>
+        </>
+      ) : <p>Nothing is waiting on you.</p>}
+      <h4>The crew</h4>
+      <ul class="nc-lines">{s.lines.map((l) => <li>{standupLine(l)}</li>)}</ul>
+    </aside>
+  );
+}
+
+/** The night crew view. `host` builds crew runs from the Agent view's own platform and the person's own run options. */
+export function NightCrew({ host, view }: { host: NightCrewHost; view: NightCrewHostView }) {
+  const desk = useMemo(() => new NightCrewDesk(host), [host]);
+  useDesk(desk);
+  useEffect(() => { void desk.load(); return () => desk.dispose(); }, [desk]);
+  useEffect(() => desk.follow(), [desk]);
+  const board = desk.board;
+  const crew = onDuty(board);
+  const queued = board.cards.filter((c) => c.state === "queue" && c.kind === "task").length;
+  const canRun = desk.loaded && !desk.running && !desk.elsewhere && crew.length > 0 && queued > 0;
+  const runWhy = !crew.length ? "Put someone on duty first." : !queued ? "Add a task to the queue first." : desk.elsewhere ? "The night is running in another Agent window." : undefined;
+  // Turned off while this view is open: the night has been stopped (desk.follow) and nothing here can start or change one.
+  if (desk.off) return <Empty icon="kanban" title="The night crew is off" sub="Turn it on in Settings › Labs › The night crew." />;
+  if (!desk.loaded) return <div class="nc-page"><Spinner size={16} /></div>;
+  return (
+    <div class="nc-page">
+      <header class="nc-head">
+        <div>
+          <h2><Icon name="kanban" size={16} /> The night crew</h2>
+          <p class="muted">Three colleagues work through the queue while you are away, then leave you a standup. They only read what you already let the Agent read: anything that needs your yes is not done and waits for you here. Nothing is sent, and the board stays on this device.</p>
+        </div>
+        <Pill kind="agent">Labs</Pill>
+      </header>
+      <div class="nc-ctl">
+        <label class="nc-budget" for="nc-budget">Budget for the night <b class="num">{`${tokensLabel(board.budget)} tokens`}</b></label>
+        <input id="nc-budget" type="range" min={BUDGET_MIN} max={BUDGET_MAX} step={BUDGET_STEP} value={board.budget} disabled={desk.running || desk.elsewhere}
+          aria-valuetext={`${tokensLabel(board.budget)} tokens, ${crew.length ? `${tokensLabel(shareOf(board))} each` : "nobody on duty"}`}
+          onInput={(e) => desk.setBudget(Number((e.target as HTMLInputElement).value))} />
+        {desk.running
+          ? <Button kind="danger" icon="stop" onClick={() => desk.stop()}>Stop the night</Button>
+          : <Button kind="primary" icon="play" disabled={!canRun} title={runWhy} onClick={() => void desk.run()}>Run the night</Button>}
+        {desk.running && <span class="muted nc-live"><Spinner size={10} /> The night is running. Keep this view open; Stop ends every colleague at once.</span>}
+      </div>
+      <p class="muted nc-note">The budget is counted in tokens, the same unit as each run's own limit, and split evenly between those on duty. A colleague whose share runs out stops at a checkpoint and says why.</p>
+      {desk.error && <p class="nc-err" role="alert">{desk.error}</p>}
+      {desk.elsewhere && <p class="nc-err" role="status">The night is running in another Agent window. This one only shows the board.</p>}
+      <div class="nc-grid">
+        <div>
+          <Crew desk={desk} board={board} />
+          <AddTask desk={desk} />
+          {board.cards.length ? <Board desk={desk} board={board} view={view} /> : <Empty icon="kanban" title="The board is empty" sub="Add a task, and the colleague whose work it is takes it when you run the night." />}
+        </div>
+        <Standup board={board} view={view} />
+      </div>
+    </div>
+  );
+}

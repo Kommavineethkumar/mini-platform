@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { describe, expect, it } from "vitest";
-import { AGENT_APP, CANVAS_APP, CAPITAL_APP, PORTAL_APP, TERMINAL_APP, coreLabsFrom, LABS, labNeeds, labOn, SCHEDULE_APP, SYSMON_APP } from "./labs";
+import { AGENT_APP, CANVAS_APP, CAPITAL_APP, MOLDABLE_APP, PORTAL_APP, TERMINAL_APP, coreLabsFrom, LAB_APP_NAMES, LABS, labNeeds, labOn, SCHEDULE_APP, SYSMON_APP, BROWSER_APP, labWaitsOn, REMOTE_APP } from "./labs";
 import { ROW_IDS, SECTION_KEYWORDS } from "../pages/settings/search";
 import { labRowId } from "../pages/settings/Labs";
 
@@ -13,7 +13,7 @@ describe("labs", () => {
     expect(labOn(undefined, true)).toBe(true);
     expect(labOn("false", true)).toBe(true);
     expect(labOn(false, true)).toBe(false);
-    const dflt = { kin: true, point: true, paper: false, customs: false, touch: true, bar: true, premended: true, recall: false, seams: false, gravity: true, tide: true, tideline: false, copycall: false, hyper: false, cairn: false, journal: false, receipt: true, pair: false, talkpoint: false, mise: false, moving: false, tape: false, wipe: false, leash: false, backdrop: false, a11ypreview: true, seasons: false, glance: false, glide: false, agentids: false, reel: false, quiet: false, zoomout: false, rim: false, rehearse: false, fifteen: false, intenttile: false, kind: false, cables: false, nextthing: false, door: false, dashwrite: false, materials: false, focusdim: false, lanes: false, deskhour: false, sayit: false, grow: false, recdo: false };
+    const dflt = { kin: true, point: true, pointlive: false, paper: false, customs: false, touch: true, bar: true, baranswers: false, premended: true, recall: false, seams: false, gravity: true, tide: true, tidesnooze: false, tideline: false, copycall: false, hyper: false, cairn: false, journal: false, receipt: true, pair: false, talkpoint: false, mise: false, moving: false, tape: false, wipe: false, leash: false, backdrop: false, a11ypreview: true, seasons: false, glance: false, glide: false, agentids: false, reel: false, quiet: false, zoomout: false, rim: false, rehearse: false, fifteen: false, intenttile: false, kind: false, cables: false, nextthing: false, door: false, dashwrite: false, materials: false, focusdim: false, lanes: false, deskhour: false, sayit: false, grow: false, recdo: false, surface: false, fork: false, tabletrooms: false, sayland: false, chromeond: false, remotehand: false, circleit: false, baton: false, desktab: false, commons: false, pointertail: false, cuesheet: false, drift: false, islandcc: false, runcard: false, street: false, phoneshell: false, libblocked: false, addonperf: false, enginesites: false };
     expect(coreLabsFrom(undefined)).toEqual(dflt);
     expect(coreLabsFrom({})).toEqual(dflt);
   });
@@ -41,6 +41,13 @@ describe("labs", () => {
     expect(copilot.defaultOn).toBeUndefined();
     expect(labNeeds(copilot, new Set([AGENT_APP]))).toBe("Terminal");
     expect(labNeeds(copilot, new Set([TERMINAL_APP]))).toBeNull();
+    // Drop files to paste paths lives in the Terminal app too, its switch there, off by default.
+    const termdrop = LABS.find((l) => l.id === "termdrop");
+    if (!termdrop) throw new Error("no termdrop lab");
+    expect(termdrop.switch).toEqual({ kind: "app", app: TERMINAL_APP, key: "labsTermDrop" });
+    expect(termdrop.defaultOn).toBeUndefined();
+    expect(labNeeds(termdrop, new Set([AGENT_APP]))).toBe("Terminal");
+    expect(labNeeds(termdrop, new Set([TERMINAL_APP]))).toBeNull();
     // Capital in plain sentences lives in the Capital app and keeps its switch there, off by default.
     const words = LABS.find((l) => l.id === "capitalwords")!;
     expect(words.switch).toEqual({ kind: "app", app: CAPITAL_APP, key: "labsCapitalWords" });
@@ -59,6 +66,84 @@ describe("labs", () => {
     if (!pond) return;
     expect(labNeeds(pond, new Set([AGENT_APP]))).toBe("System Monitor");
     expect(labNeeds(pond, new Set([SYSMON_APP]))).toBeNull();
+    // Moldable by talking lives in Moldable and keeps its switch there, off by default.
+    const mold = LABS.find((l) => l.id === "moldtalk");
+    expect(mold?.switch).toEqual({ kind: "app", app: MOLDABLE_APP, key: "labsMoldTalk" });
+    expect(mold?.defaultOn).toBeUndefined();
+    if (!mold) return;
+    expect(labNeeds(mold, new Set([AGENT_APP]))).toBe("Moldable");
+    expect(labNeeds(mold, new Set([MOLDABLE_APP]))).toBeNull();
+    // Pocket Mini lives in Remote's phone view and keeps its switch there, off by default.
+    const pocket = LABS.find((l) => l.id === "pocket");
+    expect(pocket?.switch).toEqual({ kind: "app", app: REMOTE_APP, key: "labsPocket" });
+    expect(pocket?.defaultOn).toBeUndefined();
+    if (!pocket) return;
+    expect(labNeeds(pocket, new Set([AGENT_APP]))).toBe("Remote");
+    expect(labNeeds(pocket, new Set([REMOTE_APP]))).toBeNull();
+  });
+
+  it("The night crew lives in the Agent, keeps its switch there and is off by default", () => {
+    const crew = LABS.find((l) => l.id === "nightcrew");
+    if (!crew) throw new Error("no nightcrew lab");
+    expect(crew).toMatchObject({ name: "The night crew", switch: { kind: "app", app: AGENT_APP, key: "labsNightCrew" } });
+    expect(crew.defaultOn).toBeUndefined();
+    expect(labNeeds(crew, new Set([BROWSER_APP]))).toBe("Agent");
+    expect(labNeeds(crew, new Set([AGENT_APP]))).toBeNull();
+  });
+
+  it("Chrome on demand is a core switch, off by default, and needs no app", () => {
+    const cod = LABS.find((l) => l.id === "chromeond");
+    if (!cod) throw new Error("no chromeond lab");
+    expect(cod).toMatchObject({ name: "Chrome on demand", switch: { kind: "core", key: "labs.chromeond" } });
+    expect(cod.defaultOn).toBeUndefined();
+    expect(cod.alsoNeeds).toBeUndefined();
+    expect(coreLabsFrom({ "labs.chromeond": true }).chromeond).toBe(true);
+  });
+
+  it("Circle it is a core switch, off by default, whose arrows and scribbles build on Patch cables", () => {
+    const ink = LABS.find((l) => l.id === "circleit");
+    if (!ink) throw new Error("no circleit lab");
+    expect(ink).toMatchObject({ name: "Circle it", switch: { kind: "core", key: "labs.circleit" }, alsoNeeds: "cables", alsoNeedsFor: "arrows and scribbles" });
+    expect(ink.defaultOn).toBeUndefined();
+    expect(labWaitsOn(ink, { circleit: true, cables: false })?.name).toBe("Patch cables");
+    expect(labWaitsOn(ink, { circleit: true, cables: true })).toBeNull();
+    expect(coreLabsFrom({ "labs.circleit": true }).circleit).toBe(true);
+  });
+
+  it("Pointer tail is a core switch, off by default, and needs no app", () => {
+    const tail = LABS.find((l) => l.id === "pointertail");
+    if (!tail) throw new Error("no pointertail lab");
+    expect(tail).toMatchObject({ name: "Pointer tail", switch: { kind: "core", key: "labs.pointertail" } });
+    expect(tail.defaultOn).toBeUndefined();
+    expect(tail.alsoNeeds).toBeUndefined();
+    expect(labNeeds(tail, new Set())).toBeNull();
+    expect(coreLabsFrom({ "labs.pointertail": true }).pointertail).toBe(true);
+    expect(coreLabsFrom({}).pointertail).toBe(false);
+  });
+
+  it("One island as a controller is a core switch, off by default, and needs no app", () => {
+    const cc = LABS.find((l) => l.id === "islandcc");
+    if (!cc) throw new Error("no islandcc lab");
+    expect(cc).toMatchObject({ name: "One island as a controller", switch: { kind: "core", key: "labs.islandcc" } });
+    expect(cc.defaultOn).toBeUndefined();
+    expect(cc.alsoNeeds).toBeUndefined();
+    expect(labNeeds(cc, new Set())).toBeNull();
+    expect(coreLabsFrom({ "labs.islandcc": true }).islandcc).toBe(true);
+    expect(coreLabsFrom({}).islandcc).toBe(false);
+  });
+
+  it("shows every app a lab lives in by its name, never by its id", () => {
+    const appLabs = LABS.filter((l) => l.switch.kind === "app");
+    expect(appLabs.length).toBeGreaterThan(0);
+    for (const lab of appLabs) {
+      if (lab.switch.kind !== "app") continue;
+      const name = (LAB_APP_NAMES as Record<string, string | undefined>)[lab.switch.app];
+      expect(name, `${lab.id} lives in ${lab.switch.app}, which has no name to show`).toBeTruthy();
+      expect(name).not.toContain("dev.mini.");
+      expect(labNeeds(lab, new Set())).toBe(name);
+    }
+    const creative = LABS.find((l) => l.id === "doorwaycreative");
+    expect(creative && labNeeds(creative, new Set([AGENT_APP]))).toBe("Creative");
   });
 
   it("reads core switches flat or nested", () => {
@@ -67,9 +152,48 @@ describe("labs", () => {
   });
 
   it("has unique ids and switch keys in the hub's ranking order", () => {
-    expect(LABS.map((l) => l.id)).toEqual(["stain", "hands", "kin", "point", "paper", "customs", "touch", "bar", "premended", "lookagain", "recall", "seams", "gravity", "askwhere", "replay", "tide", "tideline", "copycall", "hyper", "cairn", "journal", "receipt", "pair", "stream", "gathered", "talkpoint", "mise", "moving", "tape", "shades", "tagbots", "crew", "annotate", "wipe", "review", "porthole", "leash", "backdrop", "setuptalk", "a11ypreview", "downloads", "seasons", "glance", "glide", "firstlook", "agentids", "reel", "zoom", "readerzoom", "quiet", "zoomout", "rim", "typeset", "rehearse", "doorway", "doorwaycreative", "fifteen", "intenttile", "policyread", "kind", "xray", "cables", "nextthing", "lens", "copilot", "capitalwords", "river", "notebook", "door", "dashwrite", "materials", "focusdim", "pond", "lanes", "deskhour", "sayit", "grow", "floor", "recdo", "sentenceapp", "wakelater", "genui", "rapid"]);
+    expect(LABS.map((l) => l.id)).toEqual(["stain", "hands", "kin", "point", "pointlive", "paper", "customs", "touch", "bar", "baranswers", "premended", "lookagain", "recall", "seams", "gravity", "askwhere", "replay", "tide", "tidesnooze", "tideline", "copycall", "hyper", "cairn", "journal", "receipt", "pair", "stream", "gathered", "talkpoint", "mise", "moving", "tape", "shades", "tagbots", "crew", "annotate", "wipe", "review", "porthole", "leash", "backdrop", "setuptalk", "a11ypreview", "downloads", "seasons", "glance", "glide", "firstlook", "agentids", "reel", "zoom", "readerzoom", "quiet", "zoomout", "rim", "typeset", "rehearse", "doorway", "doorwaycreative", "fifteen", "intenttile", "policyread", "kind", "xray", "cables", "nextthing", "lens", "copilot", "capitalwords", "river", "notebook", "door", "dashwrite", "materials", "focusdim", "pond", "lanes", "deskhour", "sayit", "grow", "floor", "recdo", "sentenceapp", "surface", "moldtalk", "rewrite", "fork", "wakelater", "tabletrooms", "sayland", "pocket", "nightcrew", "chromeond", "remotehand", "circleit", "baton", "desktab", "commons", "pointertail", "cuesheet", "drift", "exthole", "islandcc", "runcard", "street", "phoneshell", "termdrop", "libblocked", "addonperf", "enginesites", "genui", "rapid"]);
     const keys = LABS.map((l) => (l.switch.kind === "core" ? l.switch.key : `${l.switch.app}:${l.switch.key}`));
     expect(new Set(keys).size).toBe(keys.length);
+  });
+
+  it("a lab that builds on another names a core lab that exists, and Fork the moment builds on Tape and is off by default", () => {
+    for (const l of LABS) if (l.alsoNeeds) expect(LABS.find((x) => x.id === l.alsoNeeds)?.switch.kind).toBe("core");
+    const fork = LABS.find((l) => l.id === "fork");
+    if (!fork) throw new Error("no fork lab");
+    expect(fork).toMatchObject({ name: "Fork the moment", switch: { kind: "core", key: "labs.fork" }, alsoNeeds: "tape" });
+    expect(fork.defaultOn).toBeUndefined();
+    // Labs says so while Tape is off, and says nothing before the switches are read or once Tape is on.
+    expect(labWaitsOn(fork, { fork: true, tape: false })?.name).toBe("Tape");
+    expect(labWaitsOn(fork, { fork: false })?.id).toBe("tape");
+    expect(labWaitsOn(fork, { tape: true })).toBeNull();
+    expect(labWaitsOn(fork, undefined)).toBeNull();
+    // Recent answers in the bar rides on "The bar knows the pane", and Labs says so while that one is off.
+    const answers = LABS.find((l) => l.id === "baranswers");
+    if (!answers) throw new Error("no baranswers lab");
+    expect(answers).toMatchObject({ switch: { kind: "core", key: "labs.baranswers" }, alsoNeeds: "bar" });
+    expect(answers.defaultOn).toBeUndefined();
+    expect(labWaitsOn(answers, { baranswers: true, bar: false })?.name).toBe("The bar knows the pane");
+    expect(labWaitsOn(answers, { baranswers: true, bar: true })).toBeNull();
+    // Requests wait for an answer does nothing without Tide, and Labs says so while Tide is off.
+    const snooze = LABS.find((l) => l.id === "tidesnooze");
+    if (!snooze) throw new Error("no tidesnooze lab");
+    expect(snooze).toMatchObject({ switch: { kind: "core", key: "labs.tidesnooze" }, alsoNeeds: "tide" });
+    expect(labWaitsOn(snooze, { tidesnooze: true, tide: false })?.name).toBe("Tide");
+    expect(labWaitsOn(snooze, { tidesnooze: true, tide: true })).toBeNull();
+    const tape = LABS.find((l) => l.id === "tape");
+    if (!tape) throw new Error("no tape lab");
+    expect(labWaitsOn(tape, { tape: false })).toBeNull();
+  });
+
+  it("Say it, land it is one core switch for the phone and the shell, off by default, and says what leaves the Mac", () => {
+    const l = LABS.find((x) => x.id === "sayland");
+    if (!l) throw new Error("no sayland lab");
+    expect(l).toMatchObject({ name: "Say it, land it", switch: { kind: "core", key: "labs.sayland" } });
+    expect(l.defaultOn).toBeUndefined();
+    expect(LABS.map((x) => x.id)).toContain("sayland");
+    expect(l.sentence).toContain("never sends");
+    expect(l.sentence).toContain("Room names");
   });
 
   it("every lab is findable in Settings search and lands on its row", () => {

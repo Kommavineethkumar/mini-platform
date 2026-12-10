@@ -6,7 +6,7 @@ import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import type { ApprovalRequest } from "@mini/types";
 import { api, HostError } from "../api/client";
-import { pendingRequests, reviewRequestId } from "../state/store";
+import { contexts, pendingRequests, reviewRequestId } from "../state/store";
 import { RequestReview } from "./Overlays";
 
 const req = (o: Partial<ApprovalRequest> = {}): ApprovalRequest => ({
@@ -26,7 +26,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   act(() => { render(null, root); }); root.remove();
-  pendingRequests.value = []; reviewRequestId.value = null;
+  pendingRequests.value = []; reviewRequestId.value = null; contexts.value = null;
   vi.useRealTimers(); vi.restoreAllMocks();
 });
 const open = (r: ApprovalRequest) => { pendingRequests.value = [r]; reviewRequestId.value = r.id; act(() => { render(h(RequestReview, { id: r.id }), root); }); };
@@ -83,6 +83,13 @@ describe("the approval card in the review dialog", () => {
     wait(520);
     await act(async () => { button("Allow once")!.click(); await Promise.resolve(); });
     expect(decide).toHaveBeenCalledWith("req_a", "allow_once", undefined);
+  });
+
+  it("passes the Stain swaps it showed, so the host takes the yes only for the send as it is now", async () => {
+    open(req({ detail: { input: { to: ["ops@harbour.example"] }, stainSwaps: 1 } }));
+    wait(520);
+    await act(async () => { (button("Allow once") as HTMLButtonElement).click(); await Promise.resolve(); });
+    expect(decide).toHaveBeenCalledWith("req_a", "allow_once", undefined, undefined, undefined, undefined, 1);
   });
 
   it("closes on Esc without deciding", () => {
@@ -174,6 +181,46 @@ describe("the approval card in the review dialog", () => {
     expect(lines[0]!.textContent).toBe("Has text from mail.google.com that would be sent to northwind.example. Only a one-time yes is possible.");
     expect(button("Allow for this task")).toBeUndefined();
     expect(button("Always for this…")).toBeUndefined();
+  });
+
+  it("lists the values a host-found stain names under its line, as plain text, eight at most then a count", () => {
+    // A guest's call (an MCP client): the host found the stain by itself and named the values it matched.
+    const site = "harbourferries.example";
+    const values = [
+      { kind: "address", value: "refunds@claims.example", at: "to", from: [site] },
+      { kind: "amount", value: "GBP 45.00", at: "amount", from: [site, "fares.example"] },
+    ];
+    const guest = { kind: "external", agentId: "ag_1", name: "Claude Code" } as const;
+    open(req({ actor: guest, detail: { input: { to: "refunds@claims.example", amount: 45 }, stain: { from: [site], foundBy: "host", values } } }));
+    const list = document.querySelector(".ac-stain-values");
+    expect(list?.getAttribute("aria-label")).toBe("Values from a web page");
+    expect([...(list?.querySelectorAll("li") ?? [])].map((li) => li.textContent)).toEqual([
+      "Marked: refunds@claims.example in to, from harbourferries.example",
+      "Marked: GBP 45.00 in amount, from harbourferries.example, fares.example",
+    ]);
+    expect(list?.querySelector("a")).toBeNull();
+    // It sits right under the stained line, which reads as before; the choices are the stained card's two.
+    expect(document.querySelector(".ac-stain")?.nextElementSibling).toBe(list);
+    expect(document.querySelector(".ac-stain")?.textContent).toBe(`Has text from ${site} that would be sent to another site. Only a one-time yes is possible.`);
+    expect(offerLabels()).toEqual(["Don't allow", "Allow once"]);
+    act(() => { render(null, root); });
+
+    // Eight listed, then "and 3 more".
+    const many = Array.from({ length: 8 }, (_, i) => ({ kind: "address", value: `u${i}@claims.example`, at: `to[${i}]`, from: [site] }));
+    open(req({ actor: guest, detail: { input: {}, stain: { from: [site], foundBy: "host", values: many, more: 3 } } }));
+    const lines = [...document.querySelectorAll(".ac-stain-values li")].map((li) => li.textContent);
+    expect(lines).toHaveLength(9);
+    expect(lines[7]).toBe("Marked: u7@claims.example in to[7], from harbourferries.example");
+    expect(lines[8]).toBe("and 3 more");
+    act(() => { render(null, root); });
+
+    // A request from before the host listed values, or a list of a shape the host never writes: the line alone.
+    for (const stain of [{ from: [site], foundBy: "host" }, { from: [site], values: [{ kind: "url", value: "x", at: "to", from: [site] }] }, { from: [site], values: [] }]) {
+      open(req({ actor: guest, detail: { input: {}, stain } }));
+      expect(document.querySelector(".ac-stain")).not.toBeNull();
+      expect(document.querySelector(".ac-stain-values")).toBeNull();
+      act(() => { render(null, root); });
+    }
   });
 
   it("without a stain the card is unchanged: no stain line, the usual choices", () => {
@@ -363,5 +410,124 @@ describe("Agent IDs on an MCP tool call's card (Labs)", () => {
     act(() => { render(null, root); });
     open(mcpReq({ text: 42, server: "tickets" }));
     expect(document.querySelector(".ac-agent-id")).toBeNull();
+  });
+});
+
+describe("Send to my address instead (Labs Stain, on Mini's own card)", () => {
+  const site = "harbourferries.example";
+  const guest = { kind: "external", agentId: "ag_1", name: "Claude Code" } as const;
+  const values = [
+    { kind: "address", value: "refunds@claims.example", at: "to", from: [site] },
+    { kind: "amount", value: "GBP 45.00", at: "amount", from: [site] },
+  ];
+  const input = { to: "refunds@claims.example", amount: 45, currency: "GBP" };
+  const asked = (o: Partial<ApprovalRequest> = {}) => req({ actor: guest, action: "bill.claim.v1", summary: "Claim a refund", detail: { input, stain: { from: [site], foundBy: "host", values } }, ...o });
+  const swapped = () => asked({ detail: {
+    input: { ...input, to: "me@home.example" }, stainSwaps: 1, stainSwapped: [{ from: "refunds@claims.example", to: "me@home.example" }],
+    stainBefore: { input }, stain: { from: [site], foundBy: "host", values: values.slice(1) },
+  } });
+  const signIn = (...emails: string[]) => {
+    contexts.value = { local: [], active: { workspace: "local" } as never, accounts: emails.map((email, i) => ({ id: `a${i}`, portalUrl: "https://portal.example", user: { id: `u${i}`, email, name: "Me" }, orgs: [] })) };
+  };
+  const rows = () => [...document.querySelectorAll(".ac-stain-values > li")];
+  const rowTexts = () => rows().map((li) => li.querySelector("span")?.textContent);
+  const firstSwap = () => swapButtons()[0];
+  const press = (b: HTMLButtonElement | undefined) => act(async () => { b?.click(); await Promise.resolve(); await Promise.resolve(); });
+  const swapButtons = () => [...document.querySelectorAll<HTMLButtonElement>(".ac-swap")];
+  let stainSwap: ReturnType<typeof vi.fn>;
+  let stainUnswap: ReturnType<typeof vi.fn>;
+  beforeEach(() => {
+    stainSwap = vi.fn(async () => { pendingRequests.value = [swapped()]; return { request: "req_a" }; });
+    stainUnswap = vi.fn(async () => { pendingRequests.value = [asked()]; return { request: "req_a" }; });
+    vi.spyOn(api, "stainSwap").mockImplementation(stainSwap as never);
+    vi.spyOn(api, "stainUnswap").mockImplementation(stainUnswap as never);
+  });
+
+  it("offers the person's one address under the marked address only, swaps it, and keeps the two choices", async () => {
+    signIn("Me@Home.example");
+    open(asked());
+    expect(rowTexts()).toEqual([
+      "Marked: refunds@claims.example in to, from harbourferries.example",
+      "Marked: GBP 45.00 in amount, from harbourferries.example",
+    ]);
+    // One button, beside the address; none beside the amount.
+    expect(swapButtons()).toHaveLength(1);
+    expect(rows()[0]?.contains(firstSwap() ?? null)).toBe(true);
+    expect(firstSwap()?.textContent).toBe("Send to my address instead");
+    expect(firstSwap()?.getAttribute("aria-label")).toBe("Send to my address instead: me@home.example, in place of refunds@claims.example");
+    expect(offerLabels()).toEqual(["Don't allow", "Allow once"]);
+
+    await press(firstSwap());
+    expect(stainSwap).toHaveBeenCalledWith("req_a", "refunds@claims.example", "me@home.example");
+    // The send as it is now: the address is no longer marked, the swap is said in words, with Undo swap; the choices are unchanged.
+    expect(rowTexts()).toEqual([
+      "Marked: GBP 45.00 in amount, from harbourferries.example",
+      "Swapped for me@home.example on this send. Mini still asks you to allow it.",
+    ]);
+    expect(swapButtons()).toHaveLength(0);
+    expect(button("Undo swap")).toBeDefined();
+    expect(offerLabels()).toEqual(["Don't allow", "Allow once"]);
+    // Allow once passes the swap it showed, so the host takes the yes for this send only.
+    wait(520);
+    await act(async () => { button("Allow once")?.click(); await Promise.resolve(); });
+    expect(decide).toHaveBeenCalledWith("req_a", "allow_once", undefined, undefined, undefined, undefined, 1);
+  });
+
+  it("undoes the swap, and the address is marked again with its button", async () => {
+    signIn("me@home.example");
+    open(swapped());
+    await press(button("Undo swap"));
+    expect(stainUnswap).toHaveBeenCalledWith("req_a");
+    expect(rowTexts()[0]).toBe("Marked: refunds@claims.example in to, from harbourferries.example");
+    expect(document.body.textContent).not.toContain("Swapped for");
+    expect(swapButtons()).toHaveLength(1);
+  });
+
+  it("offers a short list when the person has more than one address, three at most, never the marked one", async () => {
+    signIn("a@home.example", "B@work.example", "a@home.example", "c@else.example", "d@more.example");
+    open(asked());
+    expect(firstSwap()?.textContent).toBe("Send to my address instead…");
+    expect(firstSwap()?.getAttribute("aria-expanded")).toBe("false");
+    act(() => { firstSwap()?.click(); });
+    expect(firstSwap()?.getAttribute("aria-expanded")).toBe("true");
+    const choices = [...document.querySelectorAll<HTMLButtonElement>(".ac-swap-list button")];
+    expect(choices.map((b) => b.textContent)).toEqual(["a@home.example", "b@work.example", "c@else.example"]);
+    expect(document.querySelector(".ac-swap-list")?.getAttribute("aria-label")).toBe("Your addresses");
+    await press(choices[1]);
+    expect(stainSwap).toHaveBeenCalledWith("req_a", "refunds@claims.example", "b@work.example");
+  });
+
+  it("shows a refused swap as one plain line and changes nothing else", async () => {
+    signIn("me@home.example");
+    stainSwap.mockImplementationOnce(async () => { throw new HostError(400, { code: "invalid_input" as never, message: "A web page in this run showed that address.", detail: { reason: "stained_value" } }); });
+    open(asked());
+    await press(firstSwap());
+    const err = [...document.querySelectorAll(".ac-swap-error")];
+    expect(err).toHaveLength(1);
+    expect(err[0]?.getAttribute("role")).toBe("alert");
+    expect(err[0]?.textContent).toBe("A web page in this run showed that address, so it can't stand in for one.");
+    expect(offerLabels()).toEqual(["Don't allow", "Allow once"]);
+    expect(swapButtons()).toHaveLength(1);
+  });
+
+  it("offers nothing without an own address, on Mini's own Agent's send, or on a request the organization decides", () => {
+    open(asked());
+    expect(swapButtons()).toHaveLength(0);
+    act(() => { render(null, root); });
+    signIn("me@home.example");
+    // Mini's own Agent has its own card for swaps; the swap it made is said, with no Undo here.
+    open(asked({ actor: { kind: "agent", runId: "run_1", appId: "dev.mini.agent" } }));
+    expect(swapButtons()).toHaveLength(0);
+    act(() => { render(null, root); });
+    open({ ...swapped(), actor: { kind: "agent", runId: "run_1", appId: "dev.mini.agent" } });
+    expect(document.body.textContent).toContain("Swapped for me@home.example on this send.");
+    expect(button("Undo swap")).toBeUndefined();
+    act(() => { render(null, root); });
+    open(asked({ routedTo: "org:o1" }));
+    expect(swapButtons()).toHaveLength(0);
+    act(() => { render(null, root); });
+    // The person's own address, already on the send, is offered nothing.
+    open(asked({ detail: { input: { to: "me@home.example" }, stain: { from: [site], foundBy: "host", values: [{ kind: "address", value: "me@home.example", at: "to", from: [site] }] } } }));
+    expect(swapButtons()).toHaveLength(0);
   });
 });

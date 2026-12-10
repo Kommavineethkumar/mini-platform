@@ -120,19 +120,21 @@ export function hostTransform(at: Rect, lift?: Lift | null): { transform: string
 const round2 = (n: number) => Math.round(n * 100) / 100;
 
 /** Where the placeholder sits, which decides the host's stacking (see layer.css). */
-export type Stack = "pane" | "lifted" | "sidebar" | "sheet";
+export type Stack = "pane" | "over" | "lifted" | "sidebar" | "sheet";
 
 /**
  * z-index per stack. The layer has no stacking context of its own, so hosts sit in the shell's: over panes (auto)
  * and grips (3), over the sidebar (6) for the sidebar panel, over the sidebar sheet (45) for a panel shown in the
  * sheet, over a lifted pane (50). Everything the shell pops up (drop zones 40, menus 35, dialogs 40+, the
- * occlusion pictures 20, the palette 60, toasts 80) stays above pane frames.
+ * occlusion pictures 20, the palette 60, toasts 80) stays above pane frames. The tablet slide-over (labs.tabletrooms)
+ * lies over the right pane: its pane is at 4, so its frame goes over the grips and the pane under it (5), under the sidebar.
  */
 export function zFor(stack: Stack): number {
   switch (stack) {
     case "lifted": return 51;
     case "sheet": return 46;
     case "sidebar": return 7;
+    case "over": return 5;
     default: return 1;
   }
 }

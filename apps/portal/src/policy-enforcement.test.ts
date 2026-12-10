@@ -30,6 +30,7 @@ const decisions: [Enforcer, string | null, string[]][] = [
   ["host", "mode_ceiling_steps_down", ["agent.allowAsk", "agent.allowFull", "agent.allowRead"]],
   ["host", "guests_lose_full_unless_allowed", ["agent.fullModeForGuests"]],
   ["host", "high_risk_matching", ["agent.highRisk"]],
+  ["host", "stain_rule_reads_member_admin_or_blocked", ["agent.stain"]],
   ["app", "browser", ["browser.httpsOnly", "browser.blockedDomains", "browser.downloads"]],
   ["app", "dashboard", ["dashboard.inlineApprovals", "dashboard.startPage"]],
   ["host", "providers_and_keys", ["models.allowedProviders", "models.allowOwnKeys"]],

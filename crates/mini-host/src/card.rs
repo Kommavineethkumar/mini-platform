@@ -1230,7 +1230,7 @@ mod tests {
     fn a_stained_send_to_your_own_address_says_so_and_still_takes_only_once() {
         let send = def("mail.send.v1", SideEffect::External, json!({ "to": { "type": "string" }, "body": { "type": "string" } }), json!(null));
         let mail = app("Mail", vec![send.clone()]);
-        let stain = Stain { from: vec!["harbourferries.example".into()], to: Some("home.example".into()), washed: None, vouched: None };
+        let stain = Stain { from: vec!["harbourferries.example".into()], to: Some("home.example".into()), washed: None, vouched: None, found_by: None, values: None, more: None };
         let own = Own { addresses: vec!["ada@home.example".into()], domains: vec!["acme.example".into()] };
         let c = card_for(&mail, &send, json!({ "to": "Ada@Home.example", "body": "Booking ref HF-2291-ZQ81-PLM" }), Some("run_1"), Some(&stain), &own);
         assert_eq!(c.note.as_deref(), Some("Has text from harbourferries.example that would be sent to home.example (it goes only to your own address)"));
@@ -1261,7 +1261,7 @@ mod tests {
     fn a_stained_call_has_the_flag_the_note_and_only_once() {
         let edit = def("files.write.v1", SideEffect::Local, json!({ "path": { "type": "string" }, "text": { "type": "string" } }), json!(null));
         let files = app("Files", vec![edit.clone()]);
-        let stain = Stain { from: vec!["mail.example".into()], to: Some("evil.example".into()), washed: None, vouched: None };
+        let stain = Stain { from: vec!["mail.example".into()], to: Some("evil.example".into()), washed: None, vouched: None, found_by: None, values: None, more: None };
         let c = card_for(&files, &edit, json!({ "path": "/w/notes/a.md", "text": "hi" }), Some("run_1"), Some(&stain), &Own::default());
         assert!(c.flags.contains(&CardFlag::Stained));
         assert_eq!(c.note.as_deref(), Some("Has text from mail.example that would be sent to evil.example"));

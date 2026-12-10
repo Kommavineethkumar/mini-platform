@@ -27,7 +27,7 @@ describe("published from, in the model's shape", () => {
     expect(kinLinksOf(tab("p", { redacted: true, from: [{ rel: "opened", id: "t1" }] }))).toEqual([]);
   });
   it("clamps to three and drops unknown relations and bad shapes", () => {
-    const many = tab("x", { from: [{ rel: "opened", id: "a" }, { rel: "made" as never, id: "m" }, { rel: "cites", id: "b" }, { rel: "cites", id: "c" }, { rel: "cites", id: "d" }] });
+    const many = tab("x", { from: [{ rel: "opened", id: "a" }, { rel: "forked" as never, id: "m" }, { rel: "cites", id: "b" }, { rel: "cites", id: "c" }, { rel: "cites", id: "d" }] });
     expect(kinLinksOf(many).map((k) => k.from.id)).toEqual(["a", "b", "c"]);
     expect(kinLinksOf(tab("y", { from: "t1" as never }))).toEqual([]);
   });
@@ -247,6 +247,27 @@ describe("found by the Agent and cited by Notes (the shapes those apps publish)"
     expect(kinAnnouncement(ofChat)).toBe("Showing 1 related: 1 found by it");
   });
 
+  it("shows a made row as made by its chat, and the chat as having made it", () => {
+    const made: SbEntry = { ...found, id: "found:r1:f0", title: "queue.ts", url: undefined, from: [{ rel: "made", id: "c1" }] };
+    const g = kinGraph([chat, made, found], []);
+    const ofChat = g.of(K("c1", A));
+    expect(ofChat.map((r) => [r.key, kinRelLabel(r)])).toEqual([[K("found:r1:f0", A), "made by it"], [K("found:r1:p0", A), "found by it"]]);
+    expect(g.of(K("found:r1:f0", A)).map((r) => [r.key, kinRelLabel(r), r.title])).toEqual([[K("c1", A), "made it", "Ring buffers chat"]]);
+    expect(kinMarkLabel(g.of(K("found:r1:f0", A)))).toBe("Made by Ring buffers chat");
+    expect(kinAnnouncement(ofChat)).toBe("Showing 2 related: 1 made by it, 1 found by it");
+    // A note an Agent chat made names the Agent (apps/notes `madeLinks`), and the maker leads the mark like a finder would.
+    const N2 = "dev.mini.notes";
+    const note: SbEntry = { appId: N2, id: "n_1", kind: "item", title: "Queue plan", lastActiveAt: 990, from: [{ rel: "made", id: "c1", appId: A }, { rel: "cites", id: "dq" }] };
+    const g2 = kinGraph([chat, note, { ...dq, appId: N2 }], []);
+    expect(kinMarkLabel(g2.of(K("n_1", N2)))).toBe("Made by Ring buffers chat, 2 related");
+    // A private or unnamed maker is never named: the mark falls through to the next relation.
+    const [maker] = g.of(K("found:r1:f0", A));
+    if (!maker) throw new Error("the row has no maker");
+    expect(kinMarkLabel([{ ...maker, private: true, title: null }])).toBe("1 related");
+    // With the Kin switch off, a published made link is taken away like any other.
+    expect(kinGraph(kinEntries([chat, made], false), []).of(K("c1", A))).toEqual([]);
+  });
+
   it("shows a citing note's relative as cited by it, and the cited note's as citing it", () => {
     const g = kinGraph([plan, dq], []);
     expect(g.of(K("plan", N)).map((r) => [r.key, kinRelLabel(r)])).toEqual([[K("dq", N), "cited by it"]]);
@@ -254,6 +275,22 @@ describe("found by the Agent and cited by Notes (the shapes those apps publish)"
     expect(kinMarkLabel(g.of(K("plan", N)))).toBe("Cites Queue notes");
     // A closed or unnamed one is only counted.
     expect(kinMarkLabel(kinGraph([plan], []).of(K("plan", N)))).toBe("1 related");
+  });
+
+  it("a page saved to Notes: the tab is cited in the note, and the note cites the tab (apps/notes `sourceLinks`)", () => {
+    const B = "dev.mini.browser";
+    const tab: SbEntry = { appId: B, id: "t7", kind: "tab", title: "Ring buffers", url: "https://example.com/rb", lastActiveAt: 900 };
+    const saved: SbEntry = { appId: N, id: "n1", kind: "item", title: "Ring buffer notes", lastActiveAt: 990, from: [{ rel: "cites", id: "t7", appId: B }, { rel: "cites", id: "dq" }] };
+    const g = kinGraph([tab, saved, dq], []);
+    expect(g.of(K("t7", B)).map((r) => [r.key, kinRelLabel(r)])).toEqual([[K("n1", N), "cites it"]]);
+    expect(kinMarkLabel(g.of(K("t7", B)))).toBe("Cited in Ring buffer notes");
+    expect(kinMarkLabel(g.of(K("n1", N)))).toBe("Cites Ring buffers, 2 related");
+    expect(kinMarkLabel(g.of(K("dq", N)))).toBe("Cited in Ring buffer notes");
+    expect(kinAnnouncement(g.of(K("t7", B)))).toBe("Showing 1 related: 1 cites it");
+    // A private citer is never named.
+    const [citer] = g.of(K("t7", B));
+    if (!citer) throw new Error("the tab has no citer");
+    expect(kinMarkLabel([{ ...citer, private: true, title: null }])).toBe("1 related");
   });
 
   it("one thread runs across apps: the chat found a page, a note cites it", () => {

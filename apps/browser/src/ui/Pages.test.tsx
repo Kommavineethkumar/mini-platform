@@ -232,6 +232,51 @@ describe("StartPage", () => {
     expect(onOpen).toHaveBeenLastCalledWith("https://developer.mozilla.org/en-US/search?q=flex%20gap");
   });
 
+  it("submits the current start-page query and the latest rapid scope choice", async () => {
+    await mount();
+    const group = q('[role="radiogroup"]');
+    const form = q("form");
+    const input = q<HTMLInputElement>("input[name=q]");
+    const github = btn("GitHub");
+    if (!group || !form || !input || !github) throw new Error("Start search controls are missing");
+    const submit = (value: string) => {
+      input.value = value;
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+      form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+    };
+    await act(() => {
+      group.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }));
+      group.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }));
+      submit("grid layout");
+    });
+    expect(onOpen.mock.calls).toEqual([["https://developer.mozilla.org/en-US/search?q=grid%20layout"]]);
+    expect(btn("MDN")?.getAttribute("aria-checked")).toBe("true");
+    await act(() => { github.click(); submit("new query"); });
+    expect(onOpen.mock.calls).toEqual([
+      ["https://developer.mozilla.org/en-US/search?q=grid%20layout"],
+      ["https://github.com/search?type=repositories&q=new%20query"],
+    ]);
+  });
+
+  it("keeps focus with the latest scope interaction without a delayed focus steal", async () => {
+    await mount();
+    const web = btn("Web"), github = btn("GitHub"), mdn = btn("MDN");
+    if (!web || !github || !mdn) throw new Error("Missing search scope pills");
+    const right = new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true, cancelable: true });
+    await act(async () => {
+      web.focus();
+      web.dispatchEvent(right);
+      expect(document.activeElement).toBe(github);
+      github.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true, cancelable: true }));
+      expect(document.activeElement).toBe(mdn);
+      web.focus();
+      web.click();
+      await new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
+    });
+    expect(document.activeElement).toBe(web);
+    expect(web.getAttribute("aria-checked")).toBe("true");
+  });
+
   it("moves between scope pills with arrow keys", async () => {
     await mount();
     const group = q('[role="radiogroup"]')!;
@@ -355,6 +400,26 @@ describe("StartPage", () => {
     await vi.waitFor(() => expect(input.value).toBe(""));
     expect(byLabel("Delete folder Research backlog")).not.toBeNull();
     expect(S.bookmarks.value.folders).toHaveLength(1);
+  });
+
+  it("uses the current bookmark-folder name and preserves typing for the next folder", async () => {
+    await act(() => { render(<P.BookmarksPage onOpen={onOpen} />, root); });
+    const input = q<HTMLInputElement>('input[placeholder="New folder"]');
+    const add = byLabel("Add folder");
+    if (!input || !add) throw new Error("Missing bookmark-folder controls");
+    const type = (value: string) => {
+      input.value = value;
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    };
+    await act(() => type("Old folder name"));
+    await act(() => { type(" "); add.click(); });
+    expect(S.bookmarks.value.folders).toEqual([]);
+    await act(() => type("Obsolete name"));
+    await act(() => { type("Reviewed name"); add.click(); type("Next folder"); add.click(); });
+    await vi.waitFor(() => expect(S.bookmarks.value.folders.map(x => x.name)).toEqual(["Reviewed name"]));
+    expect(input.value).toBe("Next folder");
+    await act(() => add.click());
+    await vi.waitFor(() => expect(S.bookmarks.value.folders.map(x => x.name).sort()).toEqual(["Next folder", "Reviewed name"]));
   });
 
   it("does not show a folder that failed to save and lets the user retry its name", async () => {

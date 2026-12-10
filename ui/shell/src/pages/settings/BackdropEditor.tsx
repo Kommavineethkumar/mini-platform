@@ -5,12 +5,11 @@
 import { Button, Dialog, Segmented, Select } from "@mini/kit";
 import { useState } from "preact/hooks";
 import { BACKDROP_FLOWS, BACKDROP_LIGHTS, BACKDROP_PARTICLES, resolveBackdrop, type BackdropFlow, type BackdropLight, type BackdropParticles, type PackBackdrop } from "../../state/backdrop";
-import { choosePack } from "../../state/packLayout";
+import { switchPack } from "../../state/themeWipeShell";
 import { resolvedTheme } from "../../state/store";
 import { isUserPack, type ThemePack } from "../../state/themePack";
 import { ThemeBackdrop } from "../../frame/ThemeBackdrop";
 import { saveBackdrop } from "./backdropSave";
-import { liveLayout } from "./packSetters";
 
 const PARTICLE_LABEL: Record<BackdropParticles, string> = { dust: "Dust", embers: "Embers", snow: "Snow", stars: "Stars", none: "None" };
 const FLOW_LABEL: Record<BackdropFlow, string> = { drift: "Drift", swirl: "Swirl", rise: "Rise", fall: "Fall" };
@@ -43,7 +42,8 @@ export function BackdropEditor({ pack, onClose, onSaved }: { pack: ThemePack; on
   const save = () => {
     const r = saveBackdrop(pack, draft);
     if (!r.ok) { setErrors(r.errors); return; }
-    if (r.copied) choosePack(r.pack.id, liveLayout);
+    // Your own copy becomes the pack in use, swept in when the wipe lab is on.
+    if (r.copied) switchPack(r.pack.id);
     onSaved(r.copied ? `Saved as ${r.pack.name}` : `Saved the background of ${r.pack.name}`);
     onClose();
   };
@@ -60,7 +60,7 @@ export function BackdropEditor({ pack, onClose, onSaved }: { pack: ThemePack; on
         <div style={row}><span>Movement</span>
           <Segmented<BackdropFlow> label="Movement" value={spec.flow} onChange={(v) => set({ flow: v })} items={BACKDROP_FLOWS.map((v) => ({ value: v, label: FLOW_LABEL[v] }))} /></div>
         <div style={row}><span>Light from</span>
-          <Select<BackdropLight> label="Light from" width={180} value={spec.light} onChange={(v) => set({ light: v })} options={BACKDROP_LIGHTS.map((v) => ({ value: v, label: LIGHT_LABEL[v] }))} /></div>
+          <Select<BackdropLight> ariaLabel="Light from" width={180} value={spec.light} onChange={(v) => set({ light: v })} options={BACKDROP_LIGHTS.map((v) => ({ value: v, label: LIGHT_LABEL[v] }))} /></div>
         {SLIDERS.map((s) => {
           const v = draft[s.key] ?? s.dflt;
           return (

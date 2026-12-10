@@ -72,12 +72,18 @@ function AppPill({ entry }: { entry: ChromeApp }) {
   );
 }
 
+/** A pill that takes focus (Tab, arrows) is brought fully inside its row, clear of the fade at the row's end: the browser's own scroll leaves a pill half under the fade when the pill grows on focus. */
+function keepFocusedPillInView(e: Event) {
+  const pill = e.target as HTMLElement;
+  requestAnimationFrame(() => pill.scrollIntoView({ block: "nearest", inline: "nearest" }));
+}
+
 /** One of the shelf's rows: its label, a sideways run of pills, and the owning app's "new" action at the end. */
 function Row({ title, kind, add, children }: { title: string; kind: string; add: { label: string; press: () => void } | null; children: ComponentChildren }) {
   return (
     <section class="is-row" data-kind={kind}>
       <h3 title={title}>{title}</h3>
-      <ul aria-label={title}>{children}</ul>
+      <ul aria-label={title} onFocusIn={keepFocusedPillInView}>{children}</ul>
       {add
         ? (
           <button type="button" class="frame-hit is-add" data-pick="" aria-label={add.label} title={add.label} onClick={add.press}>

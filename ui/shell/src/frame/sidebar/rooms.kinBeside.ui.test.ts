@@ -61,13 +61,13 @@ const beside = () => [...root.querySelectorAll<HTMLButtonElement>(".rm-kin-besid
 const lastToast = () => toasts.value.at(-1)!;
 
 describe("Open beside, from a pulled thread", () => {
-  it("is offered on open Browser relatives only, named for both tabs", () => {
+  it("is offered on open relatives, named for both", () => {
     draw();
     press(rowOf("t2").querySelector(".sb-r")!, "k");
     const items = [...root.querySelectorAll<HTMLButtonElement>(".rm-kin-item")].map((b) => b.getAttribute("aria-label"));
     expect(items).toEqual(["Ring buffers, opened it", "Queue notes, opened from it"]);
-    // The note is kin, but not a Browser tab: it gets no Open beside.
-    expect(beside().map((b) => b.getAttribute("aria-label"))).toEqual(["Open Ring buffers beside Durable queues"]);
+    // The note is kin in another app: it can go beside the tab too (rooms.kinBesideApps.ui.test.ts).
+    expect(beside().map((b) => b.getAttribute("aria-label"))).toEqual(["Open Ring buffers beside Durable queues", "Open Queue notes beside Durable queues"]);
     expect(beside()[0]!.closest("li")!.querySelector(".rm-kin-item")!.getAttribute("aria-label")).toBe("Ring buffers, opened it");
     // From the button, the arrows move on through the thread.
     beside()[0]!.focus();
@@ -200,8 +200,10 @@ describe("Show kin for this tab, in the palette", () => {
     expect(kinTarget()).toBeNull();
     expect(cmd("rooms.kin").available()).toBe(false);
     labKin.value = true;
-    setSidebarLayout("thread", "window");
+    setSidebarLayout("stacks", "window");
     expect(kinTarget()).toBeNull();
+    setSidebarLayout("thread", "window"); // the default Thread + Lens sidebar pulls threads too (thread.kin.ui.test.ts)
+    expect(kinTarget()).toBe(K("t1"));
     setSidebarLayout("rooms", "window");
     sidebarEntries.value = [tab("t9", { title: "Lunch menu", state: { active: true } })];
     expect(kinTarget()).toBeNull();

@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { parseToolbarState } from "@mini/types/toolbar";
 import { enterPick, resolveCommit } from "./omnibox";
 import type { Suggestion } from "./suggest";
-import { LOOK_AGAIN_CHANGES_ITEM, LOOK_AGAIN_ITEM, popupAt, suggestionRows, toolbarItems, toolbarMenu, toolbarState, type ToolbarInput } from "./toolbar";
+import { EXT_HOLE_ITEM, LENS_ITEM, LOOK_AGAIN_CHANGES_ITEM, LOOK_AGAIN_ITEM, popupAt, suggestionRows, toolbarItems, toolbarMenu, toolbarState, type ToolbarInput } from "./toolbar";
 import { LOOK_AGAIN_LABEL } from "./lookAgain";
 
 function must<T>(x: T | null | undefined): T {
@@ -58,6 +58,22 @@ describe("toolbarState", () => {
     expect(toolbarState({ ...base, changes: { ...changes, open: true } }).changes?.open).toBe(true);
     expect(LOOK_AGAIN_CHANGES_ITEM).not.toBe(LOOK_AGAIN_ITEM);
   });
+  it("carries the engine lens (kind, name, sentence, remembered site) for the band, and the shell keeps it", () => {
+    const lens = { kind: "chromium" as const, name: "Chromium", label: "Engine lens: Chromium. You chose it in Settings.", site: false };
+    const s = toolbarState({ ...base, lens });
+    expect(s.lens).toEqual({ id: LENS_ITEM, kind: "chromium", name: "Chromium", label: lens.label });
+    expect(parseToolbarState(JSON.parse(JSON.stringify(s)))).toEqual(s);
+    expect(toolbarState({ ...base, lens: { ...lens, site: true } }).lens?.site).toBe(true);
+    // Loading does not hide it: the engine is known before the page is.
+    expect(toolbarState({ ...base, lens, loading: true }).lens).toBeDefined();
+    // The band's press is the Engine options item, which the Browser answers with the lens while the switch is on.
+    expect(toolbarItems(base).some((i) => i.id === LENS_ITEM)).toBe(true);
+  });
+  it("no lens with the switch off (nothing passed) or on a built-in page", () => {
+    const lens = { kind: "builtin" as const, name: "Built-in", label: "Engine lens: Built-in.", site: false };
+    expect(toolbarState(base).lens).toBeUndefined();
+    expect(toolbarState({ ...base, lens, web: false }).lens).toBeUndefined();
+  });
   it("no change chip with nothing to show, on a built-in page, or while loading", () => {
     const changes = { label: "Changed since Tue: 1 paragraph added", count: 1, open: false };
     expect(toolbarState(base).changes).toBeUndefined();
@@ -93,6 +109,27 @@ describe("toolbarItems", () => {
     expect(byId({ ...base, downloadsBusy: 1 }).downloads?.dot).toBe("busy");
     expect(byId({ ...base, downloadsUnseen: 2 }).downloads?.dot).toBe("new");
     expect("dot" in must(byId(base).downloads)).toBe(false);
+  });
+  it("the extension-shaped hole (Labs): a band piece only on a store listing with the switch on, named for what fills it", () => {
+    expect(byId(base)[EXT_HOLE_ITEM]).toBeUndefined();
+    const hole = byId({ ...base, extHole: { label: "An extension would fill this place." } })[EXT_HOLE_ITEM];
+    expect(hole).toMatchObject({ id: "exthole", icon: "puzzle", default: "band", text: "Extension", title: "An extension would fill this place." });
+    expect(byId({ ...base, extHole: { label: "Filled", filled: "Reader" } })[EXT_HOLE_ITEM]?.text).toBe("Reader");
+    const s = toolbarState({ ...base, extHole: { label: "x".repeat(300), filled: "A very long built-in name" } });
+    expect(parseToolbarState(JSON.parse(JSON.stringify(s)))).toEqual(s);
+    expect(s.items.find((x) => x.id === EXT_HOLE_ITEM)?.title.length).toBeLessThanOrEqual(120);
+  });
+  it("the hole is dashed in the shell's band too: hollow while it is empty, and the flag survives the shell's validation", () => {
+    const empty = toolbarState({ ...base, extHole: { label: "An extension would fill this place." } });
+    expect(empty.items.find((x) => x.id === EXT_HOLE_ITEM)?.hollow).toBe(true);
+    expect(parseToolbarState(JSON.parse(JSON.stringify(empty)))?.items.find((x) => x.id === EXT_HOLE_ITEM)?.hollow).toBe(true);
+    const filled = byId({ ...base, extHole: { label: "Filled", filled: "Reader" } })[EXT_HOLE_ITEM];
+    expect(filled && "hollow" in filled).toBe(false);
+    // Only the hole is hollow, and only `true` counts (an app cannot smuggle another value through).
+    expect(empty.items.filter((x) => x.hollow).map((x) => x.id)).toEqual([EXT_HOLE_ITEM]);
+    const forged = JSON.parse(JSON.stringify(empty)) as { items: Record<string, unknown>[] };
+    for (const it of forged.items) it.hollow = "yes";
+    expect(parseToolbarState(forged)?.items.some((x) => "hollow" in x)).toBe(false);
   });
 });
 
@@ -130,6 +167,27 @@ describe("suggestionRows", () => {
     const first = must(out[0]);
     expect(typeof first.complete === "string" || first.complete === undefined).toBe(true);
     expect("score" in first).toBe(false);
+    expect("note" in first).toBe(false);
+  });
+
+  it("gives a row the note it wears, and only that row", () => {
+    const rows: Suggestion[] = [
+      { kind: "history", title: "Ledger", url: "https://tide.example/ledger", label: "History", score: 50 },
+      { kind: "search", title: "ledger", url: "https://search.example/?q=ledger", label: "Search the web", score: 1 },
+    ];
+    const out = suggestionRows("led", rows, new Map([[0, { text: "2 changes since Tue", title: "Changed since Tue: 2 paragraphs added. Enter opens the page at the change." }]]));
+    expect(must(out[0]).note).toEqual({ text: "2 changes since Tue", title: "Changed since Tue: 2 paragraphs added. Enter opens the page at the change." });
+    expect("note" in must(out[1])).toBe(false);
+    expect(out.some((r) => "enter" in r)).toBe(false);
+  });
+
+  it("marks the one row a plain Enter opens", () => {
+    const rows: Suggestion[] = [
+      { kind: "history", title: "Tide ledger", url: "https://tide.example/ledger", label: "History", score: 50, top: true },
+      { kind: "search", title: "ledger", url: "https://search.example/?q=ledger", label: "Search the web", score: 1 },
+    ];
+    expect(suggestionRows("ledger", rows, undefined, rows[1]).map((r) => r.enter)).toEqual([undefined, true]);
+    expect(suggestionRows("tide", rows, undefined, rows[0]).map((r) => r.enter)).toEqual([true, undefined]);
   });
 });
 
@@ -164,4 +222,9 @@ describe("Return in the address field", () => {
     expect(resolveCommit("a.test", undefined, { alt: true }, "duckduckgo", "t1")).toMatchObject({ kind: "open", beside: true });
     expect(resolveCommit("   ", undefined, {}, "duckduckgo", "t1")).toBeNull();
   });
+});
+
+it.each(["tab-one", null] as const)("preserves the optional address scope %s through the toolbar wire format", (tabId) => {
+  expect(parseToolbarState(JSON.parse(JSON.stringify(toolbarState({ ...base, tabId }))))?.tabId).toBe(tabId);
+  expect(parseToolbarState(toolbarState(base))?.tabId).toBeUndefined();
 });

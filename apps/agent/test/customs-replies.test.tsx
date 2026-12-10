@@ -132,8 +132,10 @@ describe("a chat answered in Birch, continued in Atlas", () => {
     expect(atlas).toContain("your reply here was written in another room (Client Birch)");
     const stops = second.run.steps.filter((s) => s.customs?.kind === "results");
     expect(stops).toHaveLength(1);
-    expect(stops[0]!.customs).toEqual({ kind: "results", room: "rm_birch001", roomName: "Client Birch", itemId: first.conversation.id, count: 0, replies: 1 });
-    expect(stops[0]!.summary).toBe("1 reply from Client Birch");
+    // Round twenty-one: the question the person typed in Birch is walled too.
+    expect(atlas).not.toContain("Remind me of the Birch renewal");
+    expect(stops[0]!.customs).toEqual({ kind: "results", room: "rm_birch001", roomName: "Client Birch", itemId: first.conversation.id, count: 0, replies: 1, messages: 1 });
+    expect(stops[0]!.summary).toBe("1 reply and 1 of your messages from Client Birch");
     // Back in Birch, and with the lab off, it is read as before.
     let at = p.requests.length;
     p.script.push([text("ok"), done()]);

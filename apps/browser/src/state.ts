@@ -47,8 +47,10 @@ export function readSettings(raw: Record<string, unknown> | undefined): Settings
   if (typeof raw.labsDownloads === "boolean") s.labsDownloads = raw.labsDownloads;
   if (typeof raw.labsTypeset === "boolean") s.labsTypeset = raw.labsTypeset;
   if (typeof raw.labsXray === "boolean") s.labsXray = raw.labsXray;
+  if (typeof raw.labsRewrite === "boolean") s.labsRewrite = raw.labsRewrite;
 
   if (typeof raw.labsLens === "boolean") s.labsLens = raw.labsLens;
+  if (typeof raw.labsExtHole === "boolean") s.labsExtHole = raw.labsExtHole;
   return s;
 }
 

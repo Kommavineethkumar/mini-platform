@@ -45,7 +45,7 @@ export function WidgetView(p: WidgetViewProps) {
   const app = p.app;
   if (!act?.run || !app) return body;
   const callFor = (el: HTMLElement) => (el.dataset.wact ? widgetCallLine(app, el.dataset.wact) : null);
-  return <CallScope selector="button.wv-act[data-wact]" callFor={callFor} id={id}>{body}</CallScope>;
+  return <CallScope selector="button.wv-act[data-wact]" callFor={callFor} id={id} app={app}>{body}</CallScope>;
 }
 
 /**

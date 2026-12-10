@@ -131,7 +131,7 @@ export function agentOf(card: ApprovalCard): GlanceAgentId | undefined {
 }
 
 /** A cell's headline when it fits one line of the Line form: known, not empty, one line, at most 40 characters. */
-function fits(c: CardCell | undefined): string | undefined {
+export function fits(c: CardCell | undefined): string | undefined {
   if (!c || c.unknown || typeof c.text !== "string") return undefined;
   const t = safeText(c.text.trim());
   return t && t.length <= GLANCE_CELL_MAX && !/[\r\n]/.test(t) ? t : undefined;

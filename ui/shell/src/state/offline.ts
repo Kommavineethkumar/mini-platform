@@ -79,6 +79,10 @@ export function wireOffline(win: Window = window, deps: OfflineDeps = {}): () =>
     win.removeEventListener("offline", off);
     win.removeEventListener("online", on);
     unwire = null;
+    // Not listening any more, so whatever was recorded would go stale (and show a false chip when the lab comes back on).
+    seq++;
+    offlineSince.value = null;
+    offlineOrg.value = null;
   };
   return unwire;
 }

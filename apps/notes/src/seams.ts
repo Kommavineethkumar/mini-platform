@@ -17,6 +17,20 @@ export function placeSeams(noteId: () => string | null, seam: Partial<SeamUi> | 
   return seam?.place?.(() => { const id = noteId(); return id ? { noteId: id } : null; }) ?? (() => {});
 }
 
+/**
+ * A living source: name what a copy or drag in Notes lifts (`mini.seam.source`), so the seam can say when it changes here.
+ * `name` is asked at each copy, cut or drag start and returns Notes' own token for the passage, or nothing. Returns a
+ * function that stops it.
+ */
+export function sourceSeams(name: (how: "copy" | "cut" | "drag") => string | null, seam: Partial<SeamUi> | undefined = (mini as { seam?: SeamUi }).seam): () => void {
+  return seam?.source?.(name) ?? (() => {});
+}
+
+/** Say that the passage behind `token` changed here (`seam.changed`), the token only. */
+export function sourceChangedSeam(token: string, seam: Partial<SeamUi> | undefined = (mini as { seam?: SeamUi }).seam): void {
+  seam?.changed?.(token);
+}
+
 // ---------------------------------------------------------------- Undo one item (the seam's ledger)
 //
 // When a paste or drop from another pane lands in the note being written, Notes keeps, in its own memory and only for this
@@ -60,13 +74,24 @@ export function undoLanding(draft: string, l: Pick<Landing, "at" | "inserted" | 
   return draft.slice(0, at) + l.replaced + draft.slice(at + l.inserted.length);
 }
 
-/** The session's landings, by token, at most `cap`. */
-export function createLandings(cap = LANDINGS_KEPT) {
+/**
+ * A few random letters and digits, made once per page load and put in every token this page hands out. The shell keeps
+ * tokens for the session while this pane's counters restart on a reload, so without it a reloaded pane's first passage
+ * would answer to the token of one copied before the reload, and "Take the change" would bring the wrong text across.
+ */
+export function pageNonce(): string {
+  const b = new Uint8Array(6);
+  crypto.getRandomValues(b);
+  return [...b].map((x) => (x % 36).toString(36)).join("");
+}
+
+/** The session's landings, by token, at most `cap`. `page` tells this page load's tokens from an earlier one's. */
+export function createLandings(cap = LANDINGS_KEPT, page = pageNonce()) {
   const by = new Map<string, Landing>();
   let n = 0;
   return {
     add(l: Landing): string {
-      const token = `n${++n}`;
+      const token = `n${page}.${++n}`;
       by.set(token, l);
       while (by.size > cap) { const oldest = by.keys().next().value; if (oldest === undefined) break; by.delete(oldest); }
       return token;
@@ -98,3 +123,117 @@ export function landSeams(fn: (e: Event) => (() => string | null | undefined) | 
 
 /** The watch's `landing` option: asks the provider App.tsx set, if any. */
 export const seamLanding = (e: Event) => landingNow?.(e) ?? null;
+
+// ---------------------------------------------------------------- A living source (the seam's "Take the change")
+//
+// When the person copies or drags a passage out of the note being written, Notes keeps, in its own memory and only for this
+// session, which note and where (`Source`), and tells the shell only a token for it (`seam.lifted` `source`). As the person
+// keeps writing in this pane, Notes follows the passage through their edits; the first time it reads differently, Notes says
+// `seam.changed { source }`, the token only. The person's "Take the change" in the seam's ledger then asks
+// `seam.source { source }`, and Notes answers with the passage as it reads now; the pane it went into gets it from the
+// shell with `seam.update { landing, text }` and swaps it in place of what landed, through the same path as typing, only
+// while that is still as it landed. Edits made to the note in another pane or on another device are not followed here.
+
+export { SEAM_SOURCE, SEAM_UPDATE } from "@mini/types/seam";
+
+/** The edit that turned `before` into `after`: at `at`, `removed` characters became `inserted` ones; null when they are the same. */
+export function editBetween(before: string, after: string): { at: number; removed: number; inserted: number } | null {
+  if (before === after) return null;
+  const max = Math.min(before.length, after.length);
+  let p = 0;
+  while (p < max && before[p] === after[p]) p++;
+  let q = 0;
+  while (q < max - p && before[before.length - 1 - q] === after[after.length - 1 - q]) q++;
+  return { at: p, removed: before.length - q - p, inserted: after.length - q - p };
+}
+
+/**
+ * Where the passage `[start, end)` is after `edit`, and whether the edit reached into it. Typing right before it moves it;
+ * typing right after it leaves it as it was; an edit that overlaps it grows or shrinks it to cover what the edit put there.
+ */
+export function mapRange(r: { start: number; end: number }, edit: { at: number; removed: number; inserted: number }): { start: number; end: number; touched: boolean } {
+  const editEnd = edit.at + edit.removed;
+  const delta = edit.inserted - edit.removed;
+  if (editEnd <= r.start) return { start: r.start + delta, end: r.end + delta, touched: false };
+  if (edit.at >= r.end) return { start: r.start, end: r.end, touched: false };
+  const start = Math.min(r.start, edit.at);
+  const end = Math.max(r.end, editEnd) + delta;
+  return { start, end: Math.max(start, end), touched: true };
+}
+
+/** One passage lifted out of a note: where it is now, and how it read when it was lifted (or when its change was last taken). */
+export interface Source { noteId: string; start: number; end: number; text: string; reported: boolean }
+
+/** How many lifted passages Notes follows; the oldest go first. */
+export const SOURCES_KEPT = 20;
+
+/**
+ * The session's lifted passages, by token, at most `cap`. `seen(noteId, text)` is told the note's text after each edit in
+ * this pane, follows every passage of that note through it, and calls `onChanged(token)` once for each that now reads
+ * differently. `take(token)` gives a passage as it reads now and starts following it afresh.
+ */
+export function createSources(onChanged: (token: string) => void, cap = SOURCES_KEPT, page = pageNonce()) {
+  const by = new Map<string, Source>();
+  /** The last text each note was seen with, for the notes that have a passage followed. */
+  const base = new Map<string, string>();
+  let n = 0;
+  const seen = (noteId: string, text: string): void => {
+    const was = base.get(noteId);
+    if (was === undefined) return;
+    base.set(noteId, text);
+    const edit = editBetween(was, text);
+    if (!edit) return;
+    for (const [token, s] of by) {
+      if (s.noteId !== noteId) continue;
+      const r = mapRange(s, edit);
+      s.start = r.start; s.end = r.end;
+      // A passage that is gone (deleted, or dragged out of the note, which moves it) is not a change to take: saying
+      // so would offer "Take the change" on a row whose press can only be refused.
+      const now = text.slice(s.start, s.end);
+      if (!s.reported && now !== s.text && now.trim()) { s.reported = true; onChanged(token); }
+    }
+  };
+  const prune = () => {
+    while (by.size > cap) { const oldest = by.keys().next().value; if (oldest === undefined) break; by.delete(oldest); }
+    const live = new Set([...by.values()].map((s) => s.noteId));
+    for (const id of [...base.keys()]) if (!live.has(id)) base.delete(id);
+  };
+  return {
+    seen,
+    /** Follow `text.slice(start, end)` in note `noteId` (whose whole text is `text`); the token for it, or null when nothing is selected. */
+    add(noteId: string, text: string, start: number, end: number): string | null {
+      if (!(end > start) || start < 0 || end > text.length) return null;
+      if (base.has(noteId)) seen(noteId, text); else base.set(noteId, text);
+      const token = `s${page}.${++n}`;
+      by.set(token, { noteId, start, end, text: text.slice(start, end), reported: false });
+      prune();
+      return token;
+    },
+    /** The passage behind `token` as it reads now, or why not; it is then followed afresh from how it reads now. */
+    take(token: unknown): { ok: true; text: string } | { ok: false; reason: string } {
+      const s = typeof token === "string" ? by.get(token) : undefined;
+      const text = s ? base.get(s.noteId) : undefined;
+      if (!s || text === undefined) return { ok: false, reason: "Notes no longer knows where that came from." };
+      const now = text.slice(s.start, s.end);
+      if (!now.trim()) return { ok: false, reason: "That passage is no longer in the note." };
+      s.text = now; s.reported = false;
+      return { ok: true, text: now };
+    },
+    get size() { return by.size; },
+  };
+}
+
+/**
+ * `draft` with what landed swapped for `text`, and where it now sits; null when what landed is no longer there as it
+ * landed (at its place, or else anywhere exactly once), as for Undo.
+ */
+export function swapLanding(draft: string, l: Pick<Landing, "at" | "inserted">, text: string): { draft: string; at: number } | null {
+  if (!l.inserted) return null;
+  let at = draft.slice(l.at, l.at + l.inserted.length) === l.inserted ? l.at : -1;
+  if (at < 0) {
+    const first = draft.indexOf(l.inserted);
+    if (first < 0 || draft.indexOf(l.inserted, first + 1) >= 0) return null;
+    at = first;
+  }
+  return { draft: draft.slice(0, at) + text + draft.slice(at + l.inserted.length), at };
+}

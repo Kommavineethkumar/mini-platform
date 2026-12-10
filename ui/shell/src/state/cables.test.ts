@@ -3,7 +3,7 @@
 import { describe, expect, it } from "vitest";
 import {
   AGENT_APP, BURST_MAX, BURST_WINDOW_MS, CROSSINGS_KEPT, MAX_CABLES, MAX_TEXT, MIN_GAP_MS, NOTES_APP, SCHEDULE_APP,
-  addCrossing, cableFrom, cableLine, cablePath, cableTo, canPlug, cleanText, gate, inputsOf, markCrossing, nextEventOf, outputsOf, passed, previewOf, replyOutcome,
+  addCrossing, cableFrom, cableLine, cablePath, cableTo, canPlug, cleanText, gate, inputsOf, markCrossing, nextEventOf, outputsOf, passed, portAnchor, PORTS, previewOf, replyOutcome,
   type Cable, type Crossing,
 } from "./cables";
 
@@ -136,5 +136,29 @@ describe("words and answers", () => {
     expect(d.endsWith("305 15")).toBe(true);
     expect(mid.x).toBe(155);
     expect(mid.y).toBeGreaterThan(15);
+  });
+});
+
+// Circle it (labs): an arrow drawn with a pen plugs a cable from one paragraph of a note, which Notes follows as it changes.
+describe("the followed paragraph port", () => {
+  const P = { app: NOTES_APP, item: "n1", port: "block", block: "follow1" };
+  it("is a Notes output named by Notes' token, and never offered by the ports in a header", () => {
+    expect(cableFrom(P)).toEqual(P);
+    expect(cableFrom({ ...P, block: undefined })).toBeNull();
+    expect(cableFrom({ ...P, block: "has space" })).toBeNull();
+    expect(cableFrom({ ...P, app: "dev.mini.browser" })).toBeNull();
+    expect(outputsOf(NOTES_APP)).not.toContain("block");
+    expect(PORTS.block.dir).toBe("out");
+  });
+
+  it("is drawn from the pane's Selected text port, and two paragraphs into one input are two cables", () => {
+    expect(portAnchor("block")).toBe("selection");
+    expect(portAnchor("agent-draft")).toBe("agent-draft");
+    const to = { app: AGENT_APP, item: "a1", port: "agent-draft" };
+    const f = cableFrom(P), t = cableTo(to);
+    if (!f || !t) throw new Error("ends");
+    const one = { id: "c1", from: f, to: t, at: 1 };
+    expect(canPlug([one], P, to)).toEqual({ ok: false, reason: "twice" });
+    expect(canPlug([one], { ...P, block: "follow2" }, to).ok).toBe(true);
   });
 });

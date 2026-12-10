@@ -3,7 +3,7 @@
 // answer, and the SDK side: `mini.point.parts(map)` answers `point.at` with the named part there (keyed by `data-mini-region`), or
 // `part: null`; an app that named no parts answers nothing, so the frame stays one part.
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanPointLabel, parsePointAt, parsePointList, parsePointPart, parsePointPartDef, parsePointPartMessage, parsePointPartsMessage, POINT_PARTS_MAX } from "@mini/types/pointParts";
+import { cleanPointLabel, parsePointAt, parsePointList, parsePointPart, parsePointPartDef, parsePointPartMessage, parsePointPartsMessage, parseShellKeyPoint, pointPartRows, POINT_HOVER_FRESH_MS, POINT_PART_ROWS_MAX, POINT_PARTS_MAX } from "@mini/types/pointParts";
 import { cleanPartMap, makePoint, partAt, partsIn } from "../src/pointParts";
 
 function must<T>(x: T | null | undefined): T {
@@ -35,6 +35,21 @@ describe("the shared checks", () => {
     expect(parsePointPart({ ...LIST, rect: null })).toBeNull();
     expect(parsePointPartDef({ label: "Notes", section: "settings", row: "bad row" })).toEqual({ label: "Notes", section: "settings" });
     expect(cleanPointLabel("  Notes list  ")).toBe("Notes list");
+  });
+
+  it("keeps a part's further rows, in order, and drops bad, repeated and extra ones", () => {
+    expect(parsePointPart({ ...LIST, rows: ["title", "pinned"] })).toEqual({ ...LIST, rows: ["title", "pinned"] });
+    // A bad key, `row` again, a repeat and anything past five rows in all are left out.
+    const def = parsePointPartDef({ label: "Screen", section: "settings", row: "fontSize", rows: ["bad row", "fontSize", "fontFamily", "fontFamily", 7, "cursorStyle", "cursorBlink", "scheme", "minContrast"] });
+    expect(def).toEqual({ label: "Screen", section: "settings", row: "fontSize", rows: ["fontFamily", "cursorStyle", "cursorBlink", "scheme"] });
+    expect(POINT_PART_ROWS_MAX).toBe(5);
+    expect(pointPartRows(must(def))).toEqual(["fontSize", "fontFamily", "cursorStyle", "cursorBlink", "scheme"]);
+    // Rows only mean something in the app's own settings; with no row the first good entry is the row.
+    expect(parsePointPartDef({ label: "Data", section: "data", row: "a", rows: ["b"] })).toEqual({ label: "Data", section: "data" });
+    expect(parsePointPartDef({ label: "Screen", section: "settings", rows: ["bad row", "fontSize", "scheme"] })).toEqual({ label: "Screen", section: "settings", row: "fontSize", rows: ["scheme"] });
+    expect(parsePointPartDef({ label: "Screen", section: "settings", row: "fontSize", rows: "scheme" })).toEqual({ label: "Screen", section: "settings", row: "fontSize" });
+    expect(pointPartRows({ section: "settings" })).toEqual([]);
+    expect(pointPartRows({ section: "settings", row: "sort" })).toEqual(["sort"]);
   });
 
   it("checks the messages both ways", () => {
@@ -131,5 +146,72 @@ describe("the SDK side", () => {
     stop();
     ask(10, 60, 4);
     expect(post).not.toHaveBeenCalled();
+  });
+});
+
+// The gesture over an app (round twenty-three): ⌘, pressed in the frame carries whether the pointer points here and the named part
+// under it, so the shell can open that part's panel. The position never leaves the frame.
+describe("what ⌘, says about the pointer", () => {
+  it("checks shell.key's point", () => {
+    expect(parseShellKeyPoint({ here: true, part: LIST })).toEqual({ here: true, part: LIST });
+    expect(parseShellKeyPoint({ here: true, part: null })).toEqual({ here: true, part: null });
+    expect(parseShellKeyPoint({ here: true })).toEqual({ here: true, part: null });
+    // Not pointing here: any part sent along is dropped.
+    expect(parseShellKeyPoint({ here: false, part: LIST })).toEqual({ here: false, part: null });
+    expect(parseShellKeyPoint({ here: true, part: { ...LIST, section: "nope" } })).toBeNull();
+    expect(parseShellKeyPoint({ here: "yes", part: null })).toBeNull();
+    expect(parseShellKeyPoint(undefined)).toBeNull();
+  });
+
+  function setup() {
+    document.body.innerHTML = '<section data-mini-region="note-list"><button id="tag">#work</button></section><main id="text">Hi</main>';
+    box(must(document.querySelector('[data-mini-region="note-list"]')), 0, 40, 240, 500);
+    const tag = must(document.getElementById("tag"));
+    const text = must(document.getElementById("text"));
+    let under: Element | null = tag;
+    const seen: [number, number][] = [];
+    (document as { elementFromPoint: (x: number, y: number) => Element | null }).elementFromPoint = (x, y) => { seen.push([x, y]); return under; };
+    let t = 1_000;
+    const point = makePoint({ onBridge: () => {}, post: vi.fn(), getDocument: () => document, now: () => t });
+    const ev = (type: string, x: number, y: number, o: PointerEventInit = {}) => document.dispatchEvent(new PointerEvent(type, { clientX: x, clientY: y, pointerType: "mouse", bubbles: true, ...o }));
+    return { point, ev, seen, at: (ms: number) => { t += ms; }, over: (el: Element | null) => { under = el; }, text };
+  }
+
+  it("says nothing until the app names parts, then the part under a pointer that moved here lately", () => {
+    const { point, ev, seen, at, over, text } = setup();
+    ev("pointermove", 10, 60);
+    expect(point.here()).toBeUndefined();
+    const stop = point.parts({ "note-list": { label: "Notes list", section: "settings", row: "sort" } });
+    // Named after the move: the frame had not been watching, so the pointer is not known to be here yet.
+    expect(point.here()).toEqual({ here: false, part: null });
+    ev("pointermove", 12, 64);
+    expect(point.here()).toEqual({ here: true, part: LIST });
+    expect(seen.at(-1)).toEqual([12, 64]);
+    over(text);
+    expect(point.here()).toEqual({ here: true, part: null });
+    // Resting longer than the shell's rule: not pointing.
+    over(must(document.getElementById("tag")));
+    at(POINT_HOVER_FRESH_MS + 1);
+    expect(point.here()).toEqual({ here: false, part: null });
+    stop();
+    expect(point.here()).toBeUndefined();
+  });
+
+  it("does not count a pointer that pressed, rests on the press, or left the frame", () => {
+    const { point, ev } = setup();
+    point.parts({ "note-list": { label: "Notes list", section: "settings", row: "sort" } });
+    ev("pointermove", 10, 60);
+    ev("pointerdown", 10, 60);
+    expect(point.here()?.here).toBe(false);
+    // A jiggle on the press is still the press; a real move points again.
+    ev("pointermove", 12, 61);
+    expect(point.here()?.here).toBe(false);
+    ev("pointermove", 40, 90);
+    expect(point.here()?.here).toBe(true);
+    ev("pointerout", 0, 90);
+    expect(point.here()?.here).toBe(false);
+    // Touch moves are not a pointer resting over a part.
+    ev("pointermove", 40, 90, { pointerType: "touch" });
+    expect(point.here()?.here).toBe(false);
   });
 });

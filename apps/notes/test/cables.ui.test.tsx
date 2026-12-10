@@ -62,6 +62,23 @@ describe("Notes takes a patch cable", () => {
     expect(await call("cable.undo", { text: "a crossing" })).toEqual({ ok: false, reason: "That line is no longer in the note open in Notes." });
   });
 
+  it("with no note open, starts one for the line without taking the keyboard", async () => {
+    render(null, host);
+    apiMocks.list.mockResolvedValue([]);
+    view.params = {};
+    await act(async () => { render(<App />, host); });
+    await tick();
+    const elsewhere = document.createElement("button");
+    document.body.append(elsewhere);
+    elsewhere.focus();
+    expect(await call("cable.in", { text: "the first line" })).toEqual({ ok: true });
+    await act(async () => { await vi.advanceTimersByTimeAsync(50); });
+    await tick();
+    expect(editor().value).toBe("the first line");
+    expect(document.activeElement).toBe(elsewhere);
+    elsewhere.remove();
+  });
+
   it("refuses nothing to add", async () => {
     expect(await call("cable.in", { text: "  ​ " })).toEqual({ ok: false, reason: "Nothing to add." });
     expect(editor().value).toBe("Plan\nfirst line");

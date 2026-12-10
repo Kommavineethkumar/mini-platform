@@ -12,8 +12,12 @@ import "./studio.css";
 import { applyVisual, visualOf } from "./core/visual";
 import type { ScopeLike, WorkshopStore } from "./core/workshopStore";
 import type { InstalledAction } from "./core/visual";
+import { watchTouch } from "./core/touch";
 
 const root = document.getElementById("app")!;
+
+// What it can touch (Labs): the shell says whether the lab is on; until then the composer keeps its list.
+try { watchTouch(mini); } catch { /* outside Mini there is no shell to hear from */ }
 
 /** Is `mini` there? Outside Mini (a plain browser tab) `ready()` never answers, and the studio should still open. */
 function connect(): Promise<boolean> {

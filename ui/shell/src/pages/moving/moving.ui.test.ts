@@ -6,8 +6,8 @@ import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { api } from "../../api/client";
 import { labMoving } from "../../state/labSignals";
-import { apps } from "../../state/store";
-import { IMPORT_ACTION, UNDO_ACTION, __resetMovingForTests, previewNote, stripIcons } from "../../state/movingStore";
+import { apps, contexts } from "../../state/store";
+import { IMPORT_ACTION, MAX_READ, UNDO_ACTION, __resetMovingForTests, previewNote, stripIcons } from "../../state/movingStore";
 import { MovingPage } from "./index";
 
 let root: HTMLElement;
@@ -141,6 +141,157 @@ describe("Moving day", () => {
     await pick("<p>notes</p>");
     expect(box("bookmarks").textContent).toContain("No bookmarks found in that file.");
     expect(button("Move in")!.disabled).toBe(true);
+  });
+
+  it("a file over the read limit is refused without being read", async () => {
+    act(() => { labMoving.value = true; });
+    act(() => render(h(MovingPage, props), root));
+    await settle();
+    const big = new File(["x"], "bookmarks.html", { type: "text/html" });
+    Object.defineProperty(big, "size", { value: MAX_READ + 1 });
+    const text = vi.spyOn(big, "text");
+    const input = box("bookmarks").querySelector<HTMLInputElement>('input[type="file"]');
+    if (!input) throw new Error("the bookmarks box has no file input");
+    Object.defineProperty(input, "files", { configurable: true, value: [big] });
+    await act(async () => { input.dispatchEvent(new Event("change")); });
+    await settle();
+    expect(text).not.toHaveBeenCalled();
+    expect(invoke).not.toHaveBeenCalled();
+    expect(box("bookmarks").textContent).toContain("That file is too big to move here.");
+    expect(button("Move in")?.disabled).toBe(true);
+  });
+
+  it("an undo the Browser no longer has is not reported as taken back", async () => {
+    act(() => { labMoving.value = true; });
+    act(() => render(h(MovingPage, props), root));
+    await settle();
+    await pick();
+    await act(async () => { button("Move in")?.click(); });
+    await settle();
+    expect(box("bookmarks").dataset.state).toBe("unpacked");
+    invoke.mockResolvedValueOnce({ status: "ok", invocation: "u", output: { found: false, removed: 0, foldersRemoved: 0 } } as never);
+    await act(async () => { button("Undo")?.click(); });
+    await settle();
+    expect(box("bookmarks").dataset.state).toBe("unpacked");
+    expect(box("bookmarks").textContent).toContain("Undo isn't available for this move any more.");
+    expect(box("bookmarks").textContent).toContain("still in the Browser's Bookmarks page");
+    expect(box("bookmarks").textContent).not.toMatch(/taken back|Took back/);
+    // A second press has nothing to ask the Browser and says the same thing.
+    const calls = invoke.mock.calls.length;
+    await act(async () => { button("Undo")?.click(); });
+    await settle();
+    expect(invoke.mock.calls.length).toBe(calls);
+    expect(box("bookmarks").dataset.state).toBe("unpacked");
+    expect(box("bookmarks").textContent).toContain("Undo isn't available for this move any more.");
+  });
+
+  it("a moved box with no undo handle never claims an undo", async () => {
+    invoke.mockImplementation(async () => ({ status: "ok", invocation: "i", output: { recognized: true, found: 1, added: 1, duplicates: 0, foldersAdded: 0, batch: null } }) as never);
+    act(() => { labMoving.value = true; });
+    act(() => render(h(MovingPage, props), root));
+    await settle();
+    await pick();
+    await act(async () => { button("Move in")?.click(); });
+    await settle();
+    expect(box("bookmarks").dataset.state).toBe("unpacked");
+    const calls = invoke.mock.calls.length;
+    await act(async () => { button("Undo")?.click(); });
+    await settle();
+    expect(invoke.mock.calls.length).toBe(calls);
+    expect(box("bookmarks").dataset.state).toBe("unpacked");
+    expect(box("bookmarks").textContent).toContain("Undo isn't available for this move any more.");
+  });
+
+  it("an approval the Browser is waiting on says an undo will not be offered", async () => {
+    act(() => { labMoving.value = true; });
+    act(() => render(h(MovingPage, props), root));
+    await settle();
+    await pick();
+    invoke.mockResolvedValueOnce({ status: "pending", invocation: "p" } as never);
+    await act(async () => { button("Move in")?.click(); });
+    await settle();
+    expect(box("bookmarks").dataset.state).toBe("packed");
+    expect(box("bookmarks").textContent).toContain("waiting for your approval in Requests");
+    expect(box("bookmarks").textContent).toContain("can't offer an undo");
+  });
+
+  describe("changing workspace while a call is out", () => {
+    const tree = (workspace: string) => ({ local: [], accounts: [], active: { workspace } }) as never;
+    afterEach(() => { contexts.value = null; });
+    const gate = () => {
+      let release: (v: unknown) => void = () => {};
+      const held = new Promise((r) => { release = r; });
+      return { held, release };
+    };
+
+    it("a move that lands later stays in the workspace it started in, with its undo", async () => {
+      contexts.value = tree("ws_a");
+      act(() => { labMoving.value = true; });
+      act(() => render(h(MovingPage, props), root));
+      await settle();
+      await pick();
+      const g = gate();
+      invoke.mockImplementationOnce(() => g.held as never);
+      await act(async () => { button("Move in")?.click(); });
+      act(() => { contexts.value = tree("ws_b"); });
+      await settle();
+      g.release({ status: "ok", invocation: "i2", output: { recognized: true, found: 215, added: 203, duplicates: 12, foldersAdded: 3, batch: "imp_1" } });
+      await settle();
+      // The other workspace sees an untouched box, and nothing of the move.
+      expect(box("bookmarks").dataset.state).toBe("packed");
+      expect(root.textContent).not.toContain("Moved 203");
+      expect(button("Undo")).toBeUndefined();
+      expect(localStorage.getItem("mini.moving.v1.ws_b")).toBeNull();
+      // The one it started in still has the move, and can take it back.
+      expect(localStorage.getItem("mini.moving.v1.ws_a")).toContain("imp_1");
+      act(() => { contexts.value = tree("ws_a"); });
+      await settle();
+      expect(box("bookmarks").dataset.state).toBe("unpacked");
+      await act(async () => { button("Undo")?.click(); });
+      await settle();
+      expect(invoke.mock.calls.at(-1)?.[0]).toEqual({ action: UNDO_ACTION, input: { batch: "imp_1" } });
+      expect(box("bookmarks").dataset.state).toBe("packed");
+    });
+
+    it("a dry run that lands later is dropped, not counted in the other workspace", async () => {
+      contexts.value = tree("ws_a");
+      act(() => { labMoving.value = true; });
+      act(() => render(h(MovingPage, props), root));
+      await settle();
+      const g = gate();
+      invoke.mockImplementationOnce(() => g.held as never);
+      await pick();
+      act(() => { contexts.value = tree("ws_b"); });
+      await settle();
+      g.release({ status: "ok", invocation: "i1", output: { recognized: true, found: 215, added: 203, duplicates: 12, newFolders: 3, batch: null } });
+      await settle();
+      expect(box("bookmarks").textContent).not.toContain("203");
+      expect(box("bookmarks").dataset.state).toBe("packed");
+      expect(button("Move in")?.disabled).toBe(true);
+    });
+
+    it("an undo that lands later is kept in the workspace it started in", async () => {
+      contexts.value = tree("ws_a");
+      act(() => { labMoving.value = true; });
+      act(() => render(h(MovingPage, props), root));
+      await settle();
+      await pick();
+      await act(async () => { button("Move in")?.click(); });
+      await settle();
+      const g = gate();
+      invoke.mockImplementationOnce(() => g.held as never);
+      await act(async () => { button("Undo")?.click(); });
+      act(() => { contexts.value = tree("ws_b"); });
+      await settle();
+      g.release({ status: "ok", invocation: "u", output: { found: true, removed: 203, foldersRemoved: 3 } });
+      await settle();
+      expect(root.textContent).not.toContain("Took back");
+      expect(localStorage.getItem("mini.moving.v1.ws_a")).not.toContain("imp_1");
+      act(() => { contexts.value = tree("ws_a"); });
+      await settle();
+      expect(box("bookmarks").dataset.state).toBe("packed");
+      expect(box("bookmarks").textContent).toContain("Took back 203 bookmarks.");
+    });
   });
 });
 

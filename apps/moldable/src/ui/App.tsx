@@ -2,7 +2,7 @@
 import { useEffect, useRef, useState } from "preact/hooks";
 import { Icon, IconButton, Tabs } from "@mini/kit";
 import { preview } from "../core/views";
-import type { Services, SurfaceProps } from "../services";
+import type { Labs, Services, SurfaceProps } from "../services";
 import type { DockLayout } from "./Inspector";
 import { pushPane, type DockState } from "./panes";
 import { Playground } from "./Playground";
@@ -107,7 +107,7 @@ function Splitter({ layout, pct, onChange, body }: { layout: DockLayout; pct: nu
   );
 }
 
-export function App({ services }: { services: Services }) {
+export function App({ services, labs }: { services: Services; labs?: Labs }) {
   const root = useRef<HTMLDivElement>(null);
   const body = useRef<HTMLDivElement>(null);
   const [surface, setSurface] = useState<SurfaceId>("play");
@@ -138,6 +138,7 @@ export function App({ services }: { services: Services }) {
 
   const props: SurfaceProps = {
     services,
+    labs,
     inspect: (value, label) => {
       setDock((d) => ({ panes: pushPane(d.panes, value, label), open: true, grab: null }));
       setMessage(`Opened ${label ?? preview(value, 40)} in the inspector.`);

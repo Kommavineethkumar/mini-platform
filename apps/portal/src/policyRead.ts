@@ -4,7 +4,7 @@
 //
 // Read only. Nothing here saves, publishes or sends anything: it turns values already on screen into words, and compares a
 // draft with the published version so an admin can see which lines would loosen what members may do.
-import { AREAS, FIELDS, enforcerOf, enforcementNote, jsonToForm, type Enforcer, type FieldSpec, type PolicyArea, type RiskRule, type Values } from "./policy";
+import { AREAS, FIELDS, asStain, enforcerOf, enforcementNote, adminWaitMinutes, jsonToForm, stainCanon, type Enforcer, type FieldSpec, type PolicyArea, type RiskRule, type Values } from "./policy";
 
 /** The Portal app's own Labs switch (manifest setting `labsPolicyRead`, off by default; also in Settings › Labs). */
 export const POLICY_READ_SETTING = "labsPolicyRead";
@@ -76,6 +76,12 @@ const WRITERS: Record<string, Writer> = {
   "agent.allowFull": allow("You may use the agent's Full mode, where it acts on its own inside the grants you gave it.", "You can't use the agent's Full mode.", "The agent asks before it changes anything, or only reads."),
   "agent.allowRead": allow("You may use the agent's Read mode, where it looks but does not change anything.", "You can't use the agent's Read mode."),
   "agent.fullModeForGuests": (on: boolean) => on ? { text: "Guests may use the agent's Full mode too.", forYou: "This matters only if your role is guest." } : { text: "Guests stay in the agent's Ask or Read mode.", forYou: "This matters only if your role is guest.", locks: true },
+  "agent.stain": (v: unknown) => {
+    const r = asStain(v);
+    if (r.decision === "blocked") return { text: "The agent can't send text it took from a web page.", forYou: "The request is refused; nobody can approve it.", locks: true };
+    if (r.decision === "admin") return { text: `When the agent wants to send text it took from a web page, ${r.routeTo === "admins" ? "an admin" : "an approver"} must approve it first.`, forYou: `The agent waits; the request goes to ${r.routeTo === "admins" ? "admins" : "approvers"}, who may allow it once and aim to answer within ${minutes(adminWaitMinutes(r.slaMinutes))}.`, locks: true };
+    return { text: "When the agent wants to send text it took from a web page, you decide each time." };
+  },
   "agent.domains": (xs: string[]) => xs.length ? { text: `The agent may act only on ${list(xs)}.`, forYou: "On any other site it does nothing. You can still open any site yourself.", locks: true } : { text: "The agent may act on any site you let it." },
 
   "browser.allowExtensions": allow("You may install browser extensions.", "You can't install browser extensions."),
@@ -138,7 +144,7 @@ export function ruleSentence(r: RiskRule): Said {
   const who = r.appliesTo && r.appliesTo !== "Everyone" ? ` (for ${r.appliesTo})` : "";
   if (r.decision === "blocked") return { text: `Agents may never ${quote(r.action)}${who}.`, forYou: "The request is refused; nobody can approve it.", locks: true };
   if (r.decision === "member") return { text: `When an agent wants to ${quote(r.action)}${who}, you decide.` };
-  return { text: `When an agent wants to ${quote(r.action)}${who}, ${r.routeTo === "admins" ? "an admin" : "an approver"} must approve it first.`, forYou: `The agent waits; the request goes to ${r.routeTo === "admins" ? "admins" : "approvers"}, who aim to answer within ${minutes(r.slaMinutes)}.`, locks: true };
+  return { text: `When an agent wants to ${quote(r.action)}${who}, ${r.routeTo === "admins" ? "an admin" : "an approver"} must approve it first.`, forYou: `The agent waits; the request goes to ${r.routeTo === "admins" ? "admins" : "approvers"}, who aim to answer within ${minutes(adminWaitMinutes(r.slaMinutes))}.`, locks: true };
 }
 
 const fallback = (f: FieldSpec, v: unknown): Said => {
@@ -165,7 +171,7 @@ export function sentencesFromValues(area: PolicyArea, values: Values): PolicySen
     }
     const w = WRITERS[`${area}.${f.key}`];
     const s = w ? w(v) : fallback(f, v);
-    const isDefault = same(v, f.default);
+    const isDefault = f.kind === "stain" ? same(stainCanon(v), stainCanon(f.default)) : same(v, f.default);
     // A lock means the organisation decided it; Mini's own default (guests start without Full mode) is not theirs.
     out.push({ ...base, id: `${area}.${f.key}`, text: s.text, forYou: s.forYou, locks: !!s.locks && !isDefault, isDefault });
   }
@@ -215,8 +221,9 @@ export function sourceLine(r: Pick<PolicyReading, "label" | "version">, orgName:
 
 export type Change = "added" | "removed" | "tighter" | "looser" | "changed";
 
-/** For a key, the values from loosest to strictest (selects) or which toggle value is stricter. */
+/** For a key, the values from loosest to strictest (selects, and the decision of `agent.stain`). */
 const ORDER: Record<string, string[]> = {
+  "agent.stain": ["member", "admin", "blocked"],
   "browser.downloads": ["allow", "ask", "block"],
   "devices.approval": ["auto", "if_compliant", "manual"],
   "notifications.details": ["allow", "never"],
@@ -241,6 +248,11 @@ export function direction(area: PolicyArea, key: string, before: unknown, after:
   const f = FIELDS[area].find((x) => x.key === key);
   if (!f) return "changed";
   if (f.kind === "toggle") return STRICT_WHEN_ON.has(id) ? (after ? "tighter" : "looser") : (after ? "looser" : "tighter");
+  if (f.kind === "stain") {
+    // Between two Admin approves the route or the SLA changed: neither lets members do more or less.
+    const i = ORDER[id].indexOf(asStain(before).decision), j = ORDER[id].indexOf(asStain(after).decision);
+    return j > i ? "tighter" : j < i ? "looser" : "changed";
+  }
   if (f.kind === "select" && ORDER[id]) {
     const i = ORDER[id].indexOf(String(before)), j = ORDER[id].indexOf(String(after));
     return i < 0 || j < 0 ? "changed" : j > i ? "tighter" : "looser";
@@ -310,12 +322,13 @@ export function readDraft(area: PolicyArea, publishedJson: unknown, draft: Value
       continue;
     }
     const prev = wasById.get(s.id);
-    if (!prev || prev.text === s.text) {
+    if (!prev || (prev.text === s.text && prev.forYou === s.forYou)) {
       // The "no rules" line comes and goes with the rules themselves, so it never counts as a change of its own.
       out.push({ sentence: s });
       continue;
     }
-    out.push({ sentence: s, change: s.id.endsWith(".highRisk") ? undefined : direction(area, s.key, before[s.key], draft[s.key]), was: prev.text });
+    // Same rule, other details (who approves text from web pages keeps its sentence when only the SLA moves): show the old details.
+    out.push({ sentence: s, change: s.id.endsWith(".highRisk") ? undefined : direction(area, s.key, before[s.key], draft[s.key]), was: prev.text === s.text ? prev.forYou : prev.text });
   }
   for (const s of was) {
     if (!rulesKey(s) || now.some((x) => x.id === s.id)) continue;

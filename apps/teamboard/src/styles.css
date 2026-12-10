@@ -450,3 +450,19 @@ ul.plain { margin: 0; padding-left: 18px; font-size: var(--fs-body); display: fl
 .pf-owner { color: var(--muted); }
 .pf-removed h2 { margin: 0 0 var(--sp-15); font-size: var(--fs-body); }
 .pf-removed ul { margin: 0; padding-left: 18px; font-size: var(--fs-body); }
+
+/* One surface (labs): a card that is also a note in Notes and a sticky on a canvas */
+.t-also { display: flex; align-items: center; gap: var(--sp-1); min-width: 0; color: var(--muted); font-size: var(--fs-meta); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tb-surface { margin: 0 0 var(--sp-2); min-inline-size: 0; border: 0; padding: var(--sp-1) 0; display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-15); border-bottom: 1px solid var(--hair); color: var(--muted); font-size: var(--fs-sm); }
+.tb-surface .grow { flex: 1; }
+.tb-surface-also { color: var(--ink2); }
+.tb-surface-delete { margin: var(--sp-2) 0 0; }
+.tb-surface-pick { margin: 0; min-inline-size: 0; border: 0; padding: 0; display: flex; flex-wrap: wrap; gap: var(--sp-35); }
+.tb-surface-pick legend { padding: 0; margin-bottom: var(--sp-15); color: var(--ink2); font-size: var(--fs-sm); }
+.tb-surface-pick label { display: inline-flex; align-items: center; gap: var(--sp-1); }
+.tb-surface-say { margin: var(--sp-3) 0 0; }
+/* One surface (labs): a linked card says where else it lives in the Table and Timeline views too, as on the board's cards. */
+.tv-also { margin-top: var(--sp-05); }
+.tl-also { flex: 0 1 auto; max-width: 40%; }
+.tl-pill, .tl-chip { gap: var(--sp-1); }
+.tl-pill > svg, .tl-chip > svg { flex: none; color: var(--muted); }

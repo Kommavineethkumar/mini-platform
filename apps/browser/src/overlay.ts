@@ -6,7 +6,7 @@ import type { OverlayArgs } from "./webview";
 import { wv } from "./webview";
 import { HINT_MS, HINT_TEXT, targetOf, trailShown } from "./core/hands";
 import type { Tab } from "./core/types";
-import { clearHands, handsOn, handsTracks, noteTarget, runGrab } from "./hands";
+import { clearHands, handsOn, handsTracks, noteTarget, runGrab, setHandsOffHandler } from "./hands";
 
 /** Pages whose engine said it cannot draw the overlay: not asked again. */
 const unsupported = new Set<string>();
@@ -34,6 +34,16 @@ function dropHint(wvId: string): boolean {
   hintTimers.delete(wvId);
   return true;
 }
+
+/**
+ * The Visible hands switch went off while the Browser is open (hands.ts forgets the cursors): take down what the engine still
+ * draws of them (trail, press target, hint), so nothing of the feature is left on a page. `tracked` are the pages that had a cursor.
+ */
+setHandsOffHandler((tracked) => {
+  const pages = new Set<string>([...grabArmed, ...hintTimers.keys(), ...tracked.filter((id) => drawsInPage(id))]);
+  for (const id of pages) { dropHint(id); void send(id, { trail: [], grab: false, hint: null }); }
+  grabArmed.clear();
+});
 
 async function send(wvId: string, a: OverlayArgs): Promise<boolean> {
   if (unsupported.has(wvId)) return false;

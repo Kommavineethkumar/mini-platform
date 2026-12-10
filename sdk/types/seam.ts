@@ -54,7 +54,7 @@ export function parseSeamCrossed(raw: unknown): { kind: SeamCrossedKind; via: Se
  * the pane, and uses it to tell a paste or drop from another Mini pane from one that came from outside Mini.
  */
 export type SeamLiftedVia = "copy" | "drag";
-export interface SeamLifted { via: SeamLiftedVia; ended?: true; place?: SeamPlace }
+export interface SeamLifted { via: SeamLiftedVia; ended?: true; place?: SeamPlace; source?: string }
 
 /**
  * Where in the app a copy or drag came from, so the seam's ledger can ask the app to show that place again: the app's own
@@ -87,16 +87,45 @@ export function parseSeamPlace(raw: unknown): SeamPlace | null {
 export const SEAM_LIFTED_VIAS: readonly SeamLiftedVia[] = ["copy", "drag"];
 
 /**
- * The message's fields, or null when `via` is not one of the two. `ended` counts only as `true` on a drag; `place` is kept
- * only on a copy or a drag that starts, and only when `parseSeamPlace` takes it (a bad place is dropped, not the message);
- * any other field is dropped.
+ * The message's fields, or null when `via` is not one of the two. `ended` counts only as `true` on a drag; `place` and
+ * `source` are kept only on a copy or a drag that starts, and only when `parseSeamPlace` and `parseSeamLanding` take them
+ * (a bad one is dropped, not the message); any other field is dropped.
  */
-export function parseSeamLifted(raw: unknown): { via: SeamLiftedVia; ended: boolean; place?: SeamPlace } | null {
+export function parseSeamLifted(raw: unknown): { via: SeamLiftedVia; ended: boolean; place?: SeamPlace; source?: string } | null {
   if (!raw || typeof raw !== "object") return null;
   const r = raw as Record<string, unknown>;
   const via = SEAM_LIFTED_VIAS.find((v) => v === r.via);
   if (!via) return null;
   const ended = via === "drag" && r.ended === true;
   const place = ended ? null : parseSeamPlace(r.place);
-  return place ? { via, ended, place } : { via, ended };
+  const source = ended ? null : parseSeamLanding(r.source);
+  return { via, ended, ...(place ? { place } : {}), ...(source ? { source } : {}) };
 }
+
+// ---------------------------------------------------------------- when it changes where it came from
+
+/**
+ * A living source (round twenty-one). An app that can tell when what was lifted changes where it came from names the lift
+ * with a source token on `seam.lifted` (`source`, the same shape as a landing token: ids only). When that passage later
+ * changes in the app, the app says `seam.changed { source }` (App → shell), nothing about how. The seam's ledger then marks
+ * the crossings that carried it, and offers "Take the change" when the app it went into can swap it (it gave a landing).
+ * Only the person's press runs it: the shell asks the source pane `seam.source { source }` for the passage as it is now
+ * (`{ ok: true, text }`), and hands it straight to the receiving pane with `seam.update { landing, text }`, which swaps what
+ * landed for it only while that is still as it landed. The words pass through the shell only for that press: never kept,
+ * never logged.
+ */
+export interface SeamChanged { source: string }
+
+/** The message's source token, or null when it is not one. Any other field is dropped. */
+export function parseSeamChanged(raw: unknown): { source: string } | null {
+  if (!raw || typeof raw !== "object") return null;
+  const source = parseSeamLanding((raw as Record<string, unknown>).source);
+  return source ? { source } : null;
+}
+
+/** Shell → app command name: the passage behind `source` as it is now (`{ source }` → `{ ok: true, text }`, or `{ ok: false, reason }`). */
+export const SEAM_SOURCE = "seam.source";
+/** Shell → app command name: swap what landed at `landing` for `text` (`{ landing, text }`), if it is still there as it landed. */
+export const SEAM_UPDATE = "seam.update";
+/** The longest passage a press carries; a longer one is refused rather than cut. */
+export const SEAM_TAKE_MAX = 20_000;

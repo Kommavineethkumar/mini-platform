@@ -15,6 +15,7 @@ import { computeUnifiedDiff } from "./diff";
 import { replayTurns, snapshotLabel, type ReplayTurn } from "./replay";
 import { readCurrent } from "./rewind-files";
 import { contentHash, isUnsafeSnapshot } from "./snapshots";
+import { sameAppHint } from "./undo-hint";
 import type { ActionInfo, AgentPlatform, Conversation, FileSnapshot, InvokeResponse, KvStore, Run, RunContext, Step, StepDiff } from "./types";
 
 /** One tool step of the chat, in thread order. */
@@ -33,7 +34,24 @@ export interface WorldStep {
   outside: boolean;
   /** Simulated (a dry run): it changed nothing. */
   simulated: boolean;
+  /** The app it acted in, by its action's prefix (`mail` for `mail.send.v1`); `local_agent` for an agent's report; "" when none. */
+  app: string;
+  /** Whether what it did can be taken back (`stepUndo`). */
+  undo: StepUndo;
+  /**
+   * A step with no kept copy whose app named its own way back in its answer (or whose answer was kept out of band, where
+   * one may be): Replay can take it back through that app (core/replay-inverse.ts).
+   */
+  inverse?: boolean;
 }
+
+/**
+ * What a step left behind, for the mark beside it: `read` changed nothing; `back` changed files this chat kept copies of,
+ * so a rewind can put them back; `outside` took effect outside Mini (sent, published, a credential, changed elsewhere)
+ * and no rewind takes it back; `uncopied` changed something in Mini with no kept copy, so it stays as it is; `none` did
+ * nothing that counts (failed, refused, a dry run, a step of the loop itself) or its kind of change is not known.
+ */
+export type StepUndo = "read" | "back" | "outside" | "uncopied" | "none";
 
 /** Where to look: after turn `turn` (1-based), or after one of its steps (`WorldStep.id`). */
 export interface WorldCut {
@@ -61,6 +79,26 @@ export interface WorldFile {
   laterChanges: number;
   /** "Changed later: 2 lines added, 1 removed". */
   summary: string;
+  /** The app that holds it, by its action's prefix (`editor`, `notes`). */
+  app: string;
+}
+
+/**
+ * One app the chat changed, as the world view's box for it: its files at the cut, and what was done there outside Mini
+ * or with no kept copy, before or after the cut. Apps the chat only read are not boxes (`WorldAt.readOnly` names them).
+ */
+export interface WorldApp {
+  /** The action prefix (`mail`, `dev.mini.notes`). */
+  key: string;
+  /** "Mail", "Notes". */
+  name: string;
+  files: WorldFile[];
+  /** Steps here that took effect outside Mini; `later` when after the cut. */
+  outside: { step: WorldStep; later: boolean }[];
+  /** Steps here that changed something with no kept copy; `later` when after the cut. */
+  uncopied: { step: WorldStep; later: boolean }[];
+  /** Something here changed after the cut: the box looks different from how the chat left it. */
+  differs: boolean;
 }
 
 export interface WorldAt {
@@ -74,6 +112,10 @@ export interface WorldAt {
   laterInTurn: WorldStep[];
   /** Files changed later first, then the rest; by label within each. */
   files: WorldFile[];
+  /** A box per app the chat changed, in the order the chat first acted there. */
+  apps: WorldApp[];
+  /** Names of the apps the chat only read, in the same order. */
+  readOnly: string[];
 }
 
 /** Snapshot texts already read, by store key, so scrubbing back and forth reads each copy once. */
@@ -85,6 +127,30 @@ export type ReadOnlyStore = Pick<KvStore, "get">;
 const fileKey = (f: FileSnapshot) => `${f.app}\u0000${f.id ?? ""}\u0000${f.path ?? ""}`;
 const isDelete = (action: string) => /\.delete\.v\d+$/.test(action);
 const OUTSIDE = new Set(["write_external", "send_publish", "credential"]);
+const WROTE = new Set(["write_local", "destructive"]);
+/** The app an action belongs to: everything before its verb and version (`mail` for `mail.send.v1`). */
+const appOf = (action: string | undefined) => (action ? action.split(".").slice(0, -2).join(".") : "");
+const NAMES: Record<string, string> = {
+  files: "Files", notes: "Notes", editor: "Editor", mail: "Mail", calendar: "Calendar", browser: "Browser", canvas: "Canvas", tasks: "Tasks", local_agent: "A local agent",
+};
+/** How an app is named in its box: "Mail" for `mail` or `dev.mini.mail`. */
+export function appName(key: string): string {
+  const last = key.split(".").pop() ?? "";
+  const named = NAMES[last];
+  if (named) return named;
+  const words = last.replace(/[_-]+/g, " ").trim();
+  return words ? words.charAt(0).toUpperCase() + words.slice(1) : "Another app";
+}
+
+/** What a step left behind (see `StepUndo`), from its status, its risk and the files it changed. */
+export function stepUndo(s: Pick<Step, "status" | "simulated" | "virtual" | "kind" | "risk">, files: number, outside: boolean): StepUndo {
+  if (s.status !== "ok" || s.simulated || s.virtual) return "none";
+  if (outside) return "outside";
+  if (files) return "back";
+  if (s.risk === "read") return "read";
+  if (s.risk && WROTE.has(s.risk)) return "uncopied";
+  return "none";
+}
 /** Diffs are kept small: a few lines of context and a cap on their size. */
 const DIFF_OPTS = { contextLines: 2, maxChars: 6_000 };
 
@@ -120,7 +186,7 @@ const inputOf = (s: Step) => (s.input && typeof s.input === "object" ? (s.input 
  * the first unclaimed step of that action, else (a sub-agent's write, recorded in its parent's checkpoint) the last
  * step that had started by then. Returns the index into `steps` per snapshot, or -1 when the run lists no steps.
  */
-function assignSnapshots(steps: readonly Step[], files: readonly FileSnapshot[]): number[] {
+export function assignSnapshots(steps: readonly Step[], files: readonly FileSnapshot[]): number[] {
   const claimed = new Set<number>();
   return files.map((f) => {
     const same = (s: Step, i: number) => !claimed.has(i) && s.status === "ok" && !s.simulated && s.action === f.action;
@@ -151,6 +217,10 @@ function summarise(f: Omit<WorldFile, "summary">): string {
   }
 }
 
+/** The step's kept answer names its app's own way back, or was kept out of band where it may. */
+const hasWayBack = (s: Step) =>
+  !!sameAppHint(s.action, s.output) || (!!s.output && typeof s.output === "object" && (s.output as { _truncated?: unknown })._truncated === true && typeof s.outputRef === "string");
+
 /** Every tool step of the chat's turns, in thread order. */
 export function worldSteps(conv: Conversation, runs: Readonly<Record<string, Run | undefined>>, turns: readonly ReplayTurn[] = replayTurns(conv)): WorldStep[] {
   const out: WorldStep[] = [];
@@ -163,11 +233,15 @@ export function worldSteps(conv: Conversation, runs: Readonly<Record<string, Run
       const at = assignSnapshots(steps, files);
       steps.forEach((s, i) => {
         const changed = [...new Set(files.filter((_, j) => at[j] === i).map(snapshotLabel))];
+        const outside = s.status === "ok" && !s.simulated && (s.kind === "agent" ? !!s.risk && s.risk !== "read" : !!s.risk && OUTSIDE.has(s.risk));
+        const undo = stepUndo(s, changed.length, outside);
         out.push({
           id: `${runId}:${s.id}`, runId, stepId: s.id, turn: ti + 1,
           title: s.title.split(" · ")[0]!.trim() || s.action || "A step",
-          status: s.status, files: changed, simulated: !!s.simulated,
-          outside: s.status === "ok" && !s.simulated && (s.kind === "agent" ? !!s.risk && s.risk !== "read" : !!s.risk && OUTSIDE.has(s.risk)),
+          status: s.status, files: changed, simulated: !!s.simulated, outside,
+          app: s.kind === "agent" ? "local_agent" : appOf(s.action),
+          undo,
+          ...(undo === "uncopied" && s.kind === "tool" && hasWayBack(s) ? { inverse: true } : {}),
         });
       });
     }
@@ -257,7 +331,7 @@ export async function worldAt(
       diff = computeUnifiedDiff(label, then, now, DIFF_OPTS);
     }
     const f: Omit<WorldFile, "summary"> = {
-      label, state, existedThen, existsNow, changedHere: !!lastDone && isHere(lastDone), laterChanges,
+      label, app: appOf(first.snap.action), state, existedThen, existsNow, changedHere: !!lastDone && isHere(lastDone), laterChanges,
       ...(then !== undefined ? { then } : {}), ...(now !== undefined ? { now } : {}), ...(diff ? { diff } : {}),
     };
     files.push({ ...f, summary: summarise(f) });
@@ -266,13 +340,46 @@ export async function worldAt(
 
   const inTurn = all.filter((s) => s.turn === k);
   const at = step ? inTurn.findIndex((s) => s.id === step.id) : inTurn.length - 1;
+  const steps = [...all.filter((s) => s.turn < k), ...inTurn.slice(0, at + 1)];
   return {
     turn: k, total,
     ...(step ? { step } : {}),
-    steps: [...all.filter((s) => s.turn < k), ...inTurn.slice(0, at + 1)],
+    steps,
     laterInTurn: step ? inTurn.slice(at + 1) : [],
     files,
+    ...worldApps(all, new Set(steps.map((s) => s.id)), files),
   };
+}
+
+/**
+ * The world as one box per app the chat changed (the hub's "the world panel only shows apps the run touched"): each
+ * app's files at the cut, and its steps that left Mini or kept no copy, marked when they come after the cut. Apps the
+ * chat only read are named, not boxed. Pure.
+ */
+export function worldApps(all: readonly WorldStep[], upTo: ReadonlySet<string>, files: readonly WorldFile[]): Pick<WorldAt, "apps" | "readOnly"> {
+  const order: string[] = [];
+  const seen = (key: string) => { if (!order.includes(key)) order.push(key); };
+  for (const s of all) if (s.app) seen(s.app);
+  for (const f of files) if (f.app) seen(f.app);
+  const apps: WorldApp[] = [];
+  const readOnly: string[] = [];
+  for (const key of order) {
+    const here = all.filter((s) => s.app === key);
+    const box: WorldApp = {
+      key, name: appName(key),
+      files: files.filter((f) => f.app === key),
+      outside: here.filter((s) => s.undo === "outside").map((s) => ({ step: s, later: !upTo.has(s.id) })),
+      uncopied: here.filter((s) => s.undo === "uncopied").map((s) => ({ step: s, later: !upTo.has(s.id) })),
+      differs: false,
+    };
+    if (!box.files.length && !box.outside.length && !box.uncopied.length) {
+      if (here.some((s) => s.undo === "read")) readOnly.push(box.name);
+      continue;
+    }
+    box.differs = box.files.some((f) => f.laterChanges > 0) || box.outside.some((o) => o.later) || box.uncopied.some((o) => o.later);
+    apps.push(box);
+  }
+  return { apps, readOnly: [...new Set(readOnly)] };
 }
 
 // ---------------------------------------------------------------- "Read the file now": the disk against the runs

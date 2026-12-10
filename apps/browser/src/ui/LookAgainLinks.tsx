@@ -1,0 +1,95 @@
+// Look again (Labs), the links on a page (browse.html#look-again: "every visited link … on any page"): when pages this page links
+// to hold changes the person has not looked at, a chip by the address bar says "3 linked pages changed" (src/lookAgainLinks.ts finds
+// them). Pressing it opens a short list under the toolbar, a named region that takes focus: each row is the link's words and
+// "2 changes since Tue". Enter or a click opens that page here at the change (the diff and the marks, as from the address bar);
+// ⌘ or Ctrl (or Shift) opens it at the change in a new tab; Option opens it as it is now. The arrow keys move between rows;
+// Escape closes the list and hands focus back to the chip.
+//
+// Nothing renders with the switch off, in a private or Agent tab, or when no linked page changed. Nothing is drawn in the page.
+import { useEffect, useRef } from "preact/hooks";
+import { Chip, Icon, IconButton } from "@mini/kit";
+import { barChipText } from "../core/lookAgainBar";
+import { linkName, linkOpenHow, linkRowLabel, linksChipText, linksChipTitle, type LinkChange, type LinkOpen } from "../core/lookAgainLinks";
+import { closeLinks, linkChangesFor, linkOpened, linksPanel, openLinks } from "../lookAgainLinks";
+import type { Tab } from "../core/types";
+
+type LinksTab = Pick<Tab, "id" | "url" | "private" | "agent" | "profile"> | null | undefined;
+
+/** Most rows listed; the rest are counted. */
+export const MAX_LINK_ROWS = 20;
+
+const chipOf = () => document.querySelector<HTMLElement>(".lal-chip");
+
+export function LookAgainLinksChip({ tab }: { tab: LinksTab }) {
+  const l = linkChangesFor(tab);
+  if (!tab || !l) return null;
+  const n = l.rows.length;
+  const open = linksPanel.value === tab.id;
+  const text = linksChipText(n);
+  return (
+    <Chip class="la-chip lal-chip" size="sm" icon="link" label={text} title={linksChipTitle(n)} expanded={open}
+      onClick={() => (open ? closeLinks() : openLinks(tab.id))}>{text}</Chip>
+  );
+}
+
+export function LookAgainLinksPanel({ tab, onOpen, now = Date.now }: {
+  tab: LinksTab;
+  /** Open a linked page: at the change in this tab, at the change in a new tab, or as it is now. */
+  onOpen: (url: string, how: LinkOpen) => void;
+  now?: () => number;
+}) {
+  const l = linkChangesFor(tab);
+  const open = !!l && !!tab && linksPanel.value === tab.id;
+  const ref = useRef<HTMLElement>(null);
+  useEffect(() => { if (open) ref.current?.querySelector<HTMLElement>(".lal-row")?.focus(); }, [open]);
+  if (!open || !l || !tab) return null;
+  const t = now();
+  const close = () => { closeLinks(); setTimeout(() => chipOf()?.focus(), 0); };
+  const go = (r: LinkChange, how: LinkOpen) => {
+    closeLinks();
+    if (how === "newTab") linkOpened(tab.id, r.url);
+    onOpen(r.url, how);
+  };
+  const shown = l.rows.slice(0, MAX_LINK_ROWS);
+  const more = l.rows.length - shown.length;
+  const move = (from: HTMLElement, d: number | "first" | "last") => {
+    const rows = [...(ref.current?.querySelectorAll<HTMLElement>(".lal-row") ?? [])];
+    const i = rows.indexOf(from);
+    const to = d === "first" ? 0 : d === "last" ? rows.length - 1 : Math.max(0, Math.min(rows.length - 1, i + d));
+    rows[to]?.focus();
+  };
+  return (
+    <section ref={ref} class="la-panel lal-panel" aria-label="Linked pages that changed" tabIndex={-1}
+      data-mini-region="look-again-links" data-mini-region-label="Linked pages that changed"
+      onKeyDown={(e) => { if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); close(); } }}>
+      <div class="la-head">
+        <Icon name="link" size={14} />
+        <span class="la-title">{linksChipText(l.rows.length)}</span>
+        <IconButton icon="x" label="Close linked pages" onClick={close} />
+      </div>
+      <ul class="la-list">
+        {shown.map((r) => (
+          <li key={r.url}>
+            <button type="button" class="lal-row" title={`${r.url}\n${linkRowLabel(r, t)}. Click opens it at the change; ⌘-click in a new tab; Option-click as it is now.`}
+              aria-label={linkRowLabel(r, t)}
+              onClick={(e) => go(r, linkOpenHow({ alt: e.altKey, meta: e.metaKey, ctrl: e.ctrlKey, shift: e.shiftKey }))}
+              onKeyDown={(e) => {
+                if (e.key === "ArrowDown") { e.preventDefault(); move(e.currentTarget, 1); }
+                else if (e.key === "ArrowUp") { e.preventDefault(); move(e.currentTarget, -1); }
+                else if (e.key === "Home") { e.preventDefault(); move(e.currentTarget, "first"); }
+                else if (e.key === "End") { e.preventDefault(); move(e.currentTarget, "last"); }
+                else if (e.key === "Enter") { e.preventDefault(); go(r, linkOpenHow({ alt: e.altKey, meta: e.metaKey, ctrl: e.ctrlKey, shift: e.shiftKey })); }
+              }}>
+              <span class="lal-name">{linkName(r)}</span>
+              <span class="lal-count">{barChipText(r.change, t)}</span>
+            </button>
+          </li>
+        ))}
+      </ul>
+      {more > 0 && <p class="la-more">And {more} more {more === 1 ? "page" : "pages"}.</p>}
+      <div class="la-foot">
+        <p class="la-foot-t">Counted from text kept on this device. Nothing was fetched, and nothing is shown to the page. Enter opens at the change, ⌘Enter in a new tab, Option-Enter as it is now.</p>
+      </div>
+    </section>
+  );
+}

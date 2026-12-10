@@ -13,6 +13,11 @@
 // paragraph that only moved, whitespace, and paragraphs under MIN_PARAGRAPH_WORDS words are noise; a price, fare, percentage or
 // the one figure a short paragraph is about is a real change, shown inline ("€22 → €24"). A page whose text changed (beyond noise) on
 // each of the last CHURN_VISITS visits gets no chip, and its baseline simply follows the latest text.
+//
+// Seen, change by change (core/lookAgainSeen.ts): the baseline moves forward only once every change has been seen (its row on
+// screen in the diff panel, or stepped to as a mark in the page). Until then `seen` holds the ids of the changes already seen, so
+// the chip on the next visit counts only what is left, and a seen change stays seen when the page is read again.
+import { addSeen, allSeen, readSeenIds, seenAmong, unseenCount, unseenSuffix } from "./lookAgainSeen";
 
 /** The Reload control's name and tooltip when it looks again (the Browser's own bar, and the shell's band through `toolbar.state.reload`). */
 export const LOOK_AGAIN_LABEL = "Look again: reload and show what changed since you last looked";
@@ -56,6 +61,8 @@ export interface Snapshot {
   prev?: Version;
   /** `prev` is the text the person last looked at and the changes since have not been seen: the diff is prev → latest. */
   pending?: true;
+  /** While `pending`: ids (core/lookAgainSeen.ts `changeIds`) of the changes of prev → latest the person has already seen. */
+  seen?: string[];
   /** Visits in a row whose text changed beyond noise; at CHURN_VISITS or more the page gets no chip. Absent = 0. */
   streak?: number;
   /**
@@ -197,7 +204,7 @@ const sizeOf = (s: Snapshot) => s.latest.text.length + (s.prev?.text.length ?? 0
 /** Drop versions not seen for `keepMs`. Undefined when nothing is left. */
 export function expire(s: Snapshot | undefined, now: number, keepMs = KEEP_MS): Snapshot | undefined {
   if (!s || now - s.latest.seen > keepMs) return undefined;
-  if (s.prev && now - s.prev.seen > keepMs) { const { prev: _old, pending: _p, ...rest } = s; return rest; }
+  if (s.prev && now - s.prev.seen > keepMs) { const { prev: _old, pending: _p, seen: _s, ...rest } = s; return rest; }
   return s;
 }
 
@@ -217,13 +224,20 @@ export function applyCapture(existing: Snapshot | undefined, cap: { url: string;
   const who = { ...(cap.profile ? { url: cap.url, profile: cap.profile } : { url: cap.url }), ...(cap.format === 2 || base?.format === 2 ? { format: 2 as const } : {}) };
   if (!base) return { ...who, latest: { text, at: now, seen: now } };
   if (base.latest.text === text) {
-    return { ...who, latest: { ...base.latest, seen: now }, ...(base.prev ? { prev: base.prev } : {}), ...(base.pending && base.prev ? { pending: true as const } : {}) };
+    return { ...who, latest: { ...base.latest, seen: now }, ...(base.prev ? { prev: base.prev } : {}), ...(base.pending && base.prev ? { pending: true as const } : {}), ...(base.pending && base.prev && base.seen?.length ? { seen: base.seen } : {}) };
   }
   const changed = worthShowing(base.latest.text, text);
   const streak = changed ? (base.streak ?? 0) + 1 : 0;
   const baseline = base.pending && base.prev ? base.prev : base.latest;
-  const pending = streak < CHURN_VISITS && baseline.text !== text && (baseline === base.latest ? changed : worthShowing(baseline.text, text));
-  return { ...who, latest: { text, at: now, seen: now }, prev: pending ? baseline : base.latest, ...(pending ? { pending: true as const } : {}), ...(streak ? { streak } : {}) };
+  let pending = streak < CHURN_VISITS && baseline.text !== text && (baseline === base.latest ? changed : worthShowing(baseline.text, text));
+  // Changes already seen against the same baseline stay seen; when the page now holds only seen changes, the baseline moves on.
+  let seen: string[] = [];
+  if (pending && baseline !== base.latest && base.seen?.length) {
+    const entries = meaningfulChanges(baseline.text, text).entries;
+    seen = seenAmong(entries, base.seen);
+    if (allSeen(entries, seen)) { pending = false; seen = []; }
+  }
+  return { ...who, latest: { text, at: now, seen: now }, prev: pending ? baseline : base.latest, ...(pending ? { pending: true as const } : {}), ...(seen.length ? { seen } : {}), ...(streak ? { streak } : {}) };
 }
 
 /** Rows to keep and keys to delete: expired rows go, then the least recently seen until the page and size caps hold. */
@@ -264,9 +278,10 @@ function readSnapshot(raw: unknown): Snapshot | undefined {
   const ok = (v: Version | undefined) => !!v && typeof v.text === "string" && typeof v.at === "number" && typeof v.seen === "number";
   if (!s || typeof s !== "object" || typeof s.url !== "string" || !ok(s.latest)) return undefined;
   const prev = ok(s.prev);
+  const seen = prev && s.pending === true ? readSeenIds(s.seen) : [];
   return {
     url: s.url, ...(typeof s.profile === "string" ? { profile: s.profile } : {}), latest: s.latest, ...(prev ? { prev: s.prev } : {}),
-    ...(prev && s.pending === true ? { pending: true as const } : {}), ...(typeof s.streak === "number" && s.streak > 0 ? { streak: s.streak } : {}),
+    ...(prev && s.pending === true ? { pending: true as const } : {}), ...(seen.length ? { seen } : {}), ...(typeof s.streak === "number" && s.streak > 0 ? { streak: s.streak } : {}),
     ...(s.format === 2 ? { format: 2 as const } : {}),
   };
 }
@@ -551,13 +566,20 @@ export interface PendingChanges extends Meaningful {
   since: number;
   /** `latest.at` of the version the diff leads to: what `acknowledge` moves the baseline to. */
   at: number;
+  /** Ids of the changes among `entries` already seen (core/lookAgainSeen.ts). */
+  seen: string[];
+  /** How many of `entries` have not been seen yet (at least 1). */
+  unseen: number;
 }
 
-/** The unseen changes of a snapshot (baseline → latest), or undefined when there is nothing worth a chip. */
+/** The unseen changes of a snapshot (baseline → latest), or undefined when there is nothing worth a chip or every change was seen. */
 export function pendingChanges(s: Snapshot | undefined): PendingChanges | undefined {
   if (!s?.pending || !s.prev || (s.streak ?? 0) >= CHURN_VISITS) return undefined;
   const c = meaningfulChanges(s.prev.text, s.latest.text);
-  return c.entries.length ? { ...c, since: s.prev.seen, at: s.latest.at } : undefined;
+  if (!c.entries.length) return undefined;
+  const seen = seenAmong(c.entries, s.seen ?? []);
+  const unseen = unseenCount(c.entries, seen);
+  return unseen ? { ...c, since: s.prev.seen, at: s.latest.at, seen, unseen } : undefined;
 }
 
 /** When, relative to now: a time today ("09:41"), "yesterday", a weekday within the week ("Tue"), else a date ("3 Nov"). */
@@ -571,9 +593,12 @@ export function sinceWord(since: number, now: number, locale?: string): string {
   return d.toLocaleDateString(locale, { day: "numeric", month: "short" });
 }
 
-/** The chip's label: "Changed since Tue: 2 paragraphs added, 1 removed", "Changed since Tue: 1 paragraph changed". */
-export function changeLabel(c: { added: number; removed: number; changed?: number; since: number }, now: number, locale?: string): string {
-  return `Changed since ${sinceWord(c.since, now, locale)}: ${countsText(c.added, c.removed, c.changed ?? 0)}`;
+/**
+ * The chip's label: "Changed since Tue: 2 paragraphs added, 1 removed", "Changed since Tue: 1 paragraph changed"; while some but
+ * not all changes have been seen (`unseen`), "… (1 not seen yet)".
+ */
+export function changeLabel(c: { added: number; removed: number; changed?: number; since: number; unseen?: number }, now: number, locale?: string): string {
+  return `Changed since ${sinceWord(c.since, now, locale)}: ${countsText(c.added, c.removed, c.changed ?? 0)}${unseenSuffix(c)}`;
 }
 
 // ---------------------------------------------------------------- the store
@@ -608,14 +633,31 @@ export interface SnapshotStore {
    * forward to it. Does nothing when the page has moved on since (its newer changes stay unseen). Answers whether it moved.
    */
   acknowledge(url: string, profile: string | undefined, at: number): Promise<boolean>;
+  /**
+   * The person has seen some of the changes that lead to the version first seen at `at` (`ids`, core/lookAgainSeen.ts). Once every
+   * change has been seen the baseline moves forward, as `acknowledge` does. Answers the ids seen so far and whether it moved, or
+   * null when the page has moved on since, has nothing pending, or the switch is off.
+   */
+  markSeen(url: string, profile: string | undefined, at: number, ids: readonly string[]): Promise<{ seen: string[]; moved: boolean } | null>;
   /** How many pages are kept. */
   count(): Promise<number>;
+  /**
+   * The keys (`snapshotKey`) of the pages kept now, from the index alone: one read, so a caller with many addresses (the links on
+   * a page) reads only those Mini kept. A page the index lost is not in it.
+   */
+  keptKeys(): Promise<Set<string>>;
   /** Delete one page's snapshot. */
   forgetPage(url: string, profile?: string): Promise<void>;
   /** Delete every page kept from a site (`siteOf`: the host and its subdomains), in every profile. Answers how many went. */
   forgetSite(host: string): Promise<number>;
   /** "Forget what Mini saw": delete every snapshot. Can't be undone. */
   forgetAll(): Promise<void>;
+  /**
+   * Delete what is older than 30 days from storage (whole pages not seen for 30 days, an older version of a page that is still
+   * kept), including pages the index lost. Reads already hide such text; this is what removes it from the device, for a device
+   * that was not opened (or browsed) for a while. Answers how many pages went.
+   */
+  expireStored(): Promise<number>;
 }
 
 export function createSnapshotStore(opts: { kv: SnapshotKv; enabled: () => boolean; now?: () => number; limits?: Partial<Limits>; never?: () => readonly string[] }): SnapshotStore {
@@ -676,13 +718,36 @@ export function createSnapshotStore(opts: { kv: SnapshotKv; enabled: () => boole
       const key = LOOK_KV.page(snapshotKey(u, profile));
       const s = readSnapshot(await kv.get<unknown>(key));
       if (!s || s.url !== u || (s.profile ?? "") !== (profile ?? "") || !s.pending || s.latest.at !== at) return false;
-      const { pending: _seen, ...rest } = s;
+      if (!enabled()) return false; // the switch went off while the page was read: write nothing
+      const { pending: _p, seen: _s, ...rest } = s;
       await kv.set(key, rest);
       return true;
+    }),
+    markSeen: (url, profile, at, ids) => serial(async () => {
+      if (!enabled()) return null;
+      const u = normalisePageUrl(url);
+      if (!u) return null;
+      const key = LOOK_KV.page(snapshotKey(u, profile));
+      const s = readSnapshot(await kv.get<unknown>(key));
+      if (!s || s.url !== u || (s.profile ?? "") !== (profile ?? "") || !s.pending || !s.prev || s.latest.at !== at) return null;
+      const entries = meaningfulChanges(s.prev.text, s.latest.text).entries;
+      const seen = addSeen(entries, s.seen ?? [], ids);
+      if (!enabled()) return null; // the switch went off while the page was read: write nothing
+      if (allSeen(entries, seen)) {
+        const { pending: _p, seen: _s, ...rest } = s;
+        await kv.set(key, rest);
+        return { seen, moved: true };
+      }
+      if (seen.join() !== (s.seen ?? []).join()) await kv.set(key, { ...s, seen });
+      return { seen, moved: false };
     }),
     async count() {
       const t = now();
       return readIndex(await kv.get<unknown>(LOOK_KV.index)).rows.filter((r) => t - r.seen <= limits.keepMs).length;
+    },
+    async keptKeys() {
+      const t = now();
+      return new Set(readIndex(await kv.get<unknown>(LOOK_KV.index)).rows.filter((r) => t - r.seen <= limits.keepMs).map((r) => r.k));
     },
     forgetPage: (url, profile) => serial(async () => {
       const u = normalisePageUrl(url);
@@ -705,6 +770,24 @@ export function createSnapshotStore(opts: { kv: SnapshotKv; enabled: () => boole
       const ks = new Set(gone.map((key) => key.slice(pagePrefix.length)));
       if (ks.size) await mutateIndex((rows) => rows.filter((r) => !ks.has(r.k)));
       return gone.length;
+    }),
+    expireStored: () => serial(async () => {
+      const t = now();
+      const pagePrefix = LOOK_KV.page("");
+      const gone: string[] = [];
+      for (const key of await kv.list(pagePrefix)) {
+        const s = readSnapshot(await kv.get<unknown>(key));
+        const kept = expire(s, t, limits.keepMs);
+        if (!kept) gone.push(key);
+        else if (s && kept !== s) await kv.set(key, kept);
+      }
+      await removeKeys(gone);
+      const ks = new Set(gone.map((key) => key.slice(pagePrefix.length)));
+      let over: string[] = [];
+      if (!gone.length && (await kv.get<unknown>(LOOK_KV.index)) === undefined) return 0;
+      await mutateIndex((rows) => { const r = pruneIndex(rows.filter((row) => !ks.has(row.k)), t, limits); over = r.drop; return r.keep; });
+      await removeKeys(over.map(LOOK_KV.page));
+      return gone.length + over.length;
     }),
     forgetAll: () => serial(async () => {
       // Every key under the prefix, not only the indexed ones: a page whose index write failed is gone too.

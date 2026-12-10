@@ -2,9 +2,12 @@
 // Labs, Ask from where it asked, second step (core/askAnchor.ts): the page script that finds what asked (the control just used, or
 // the one embedded frame from the asking origin) and outlines it, run here in a real DOM; and the pure rules around it.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { ASK_ATTR, ASK_MARK_ATTR, ASK_RING_TTL_MS, anchorLine, clearMarkScript, markClearKey, markGlyph, markKey, markPerms, markScript, readRenewed, renewScript, anchorTip, cardAt, clearScript, engineAnswered, locateScript, markLabel, markPermissions, measureScript, normaliseOrigin, permissionIcon, permissionsOfKey, readAnchor, readMeasured, tidyName } from "./askAnchor";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { ASK_ATTR, ASK_HELD_EVENTS, ASK_HOLD_KEY, ASK_MARK_ATTR, ASK_RING_TTL_MS, ASK_VEIL_SHADOW, holdsPage, ringKeyOf, anchorLine, clearMarkScript, markClearKey, markGlyph, markKey, markPerms, markScript, readRenewed, renewScript, anchorTip, cardAt, clearScript, engineAnswered, locateScript, markLabel, markPermissions, measureScript, normaliseOrigin, permissionIcon, permissionsOfKey, readAnchor, readMeasured, tidyName } from "./askAnchor";
+import { runScript } from "./testScript";
 
-const run = (script: string): any => (0, eval)(script);
+const run = (script: string): any => runScript(script);
 function must<T>(x: T | null | undefined): T {
   if (x == null) throw new Error("expected a value");
   return x;
@@ -274,5 +277,153 @@ describe("the rules", () => {
     expect(permissionIcon("camera")).toBe("eye");
     expect(permissionIcon("something-new")).toBe("shield");
     expect(permissionsOfKey("camera+microphone")).toEqual(["camera", "microphone"]);
+  });
+});
+
+describe("round twenty-six: the page behind the card waits under a veil", () => {
+  it("the outline carries the veil, so it is drawn, renewed and goes with the outline, and it ignores the pointer", () => {
+    const script = locateScript("https://meet.example.com", "r1", { gesture: true, draw: true });
+    expect(script).toContain(ASK_VEIL_SHADOW);
+    expect(script).toMatch(/box-shadow:0 0 0 4px rgba\(10,132,255,\.28\),0 0 0 \d+px rgba\(12,14,20,\.22\);pointer-events:none/);
+    // The outline (and so the veil) goes with clearScript, as before.
+    const b = at(document.body.appendChild(Object.assign(document.createElement("button"), { textContent: "Join with camera" })), { x: 10, y: 20, w: 100, h: 30 });
+    (b as HTMLButtonElement).focus();
+    expect(run(script).kind).toBe("element");
+    expect(document.querySelectorAll(`[${ASK_ATTR}]`).length).toBe(1);
+    run(clearScript("r1"));
+    expect(document.querySelectorAll(`[${ASK_ATTR}]`).length).toBe(0);
+  });
+
+  it("the mark a yes leaves has no veil", () => {
+    expect(markScript("r1", ["camera"], { once: true })).not.toContain(ASK_VEIL_SHADOW);
+  });
+
+  it("the engine's page layer draws the same veil with its outline", () => {
+    const agent = readFileSync(join(__dirname, "..", "..", "..", "..", "assets", "automation", "page-agent.js"), "utf8");
+    const draw = agent.slice(agent.indexOf("function askDraw("), agent.indexOf("function anchor("));
+    expect(draw).toContain(ASK_VEIL_SHADOW);
+    const mark = agent.slice(agent.indexOf("function askMark("), agent.indexOf("function askDraw("));
+    expect(mark).not.toContain(ASK_VEIL_SHADOW);
+  });
+});
+
+describe("round twenty-nine: the page waits for the answer, its pointer input held", () => {
+  /** The closed shadow roots the scripts make, kept so the test can look inside (the page can't). */
+  let roots: ShadowRoot[] = [];
+  beforeEach(() => {
+    roots = [];
+    const own = HTMLElement.prototype.attachShadow;
+    vi.spyOn(HTMLElement.prototype, "attachShadow").mockImplementation(function (this: HTMLElement, init: ShadowRootInit) { const r = own.call(this, init); roots.push(r); return r; });
+    Object.defineProperty(window, "innerWidth", { value: 1000, configurable: true });
+    Object.defineProperty(window, "innerHeight", { value: 600, configurable: true });
+  });
+  const panes = () => [...must(roots.at(-1)).querySelectorAll<HTMLElement>("[data-hold]")];
+  const px = (p: HTMLElement) => [p.style.left, p.style.top, p.style.width, p.style.height].map((v) => Number.parseFloat(v));
+  const button = () => {
+    const b = at(document.body.appendChild(Object.assign(document.createElement("button"), { textContent: "Join with camera" })), { x: 100, y: 200, w: 120, h: 32 });
+    (b as HTMLButtonElement).focus();
+    return b as HTMLButtonElement;
+  };
+
+  it("four clear panes cover the page around what asked; what asked stays clear", () => {
+    button();
+    const r = run(locateScript("https://meet.example.com", "r1", { gesture: true, draw: true, hold: true }));
+    expect(r).toMatchObject({ kind: "element", held: true });
+    const ps = panes();
+    expect(ps).toHaveLength(4);
+    for (const p of ps) expect(p.style.pointerEvents).toBe("auto");
+    // Around the outline (4 px outside the button): above, below, left of and right of it, to the window's edges.
+    expect(ps.map(px)).toEqual([[0, 0, 1000, 196], [0, 236, 1000, 364], [0, 196, 96, 40], [224, 196, 776, 40]]);
+    // The host still ignores the pointer, so only the panes take it.
+    expect((must(document.querySelector(`[${ASK_ATTR}]`)) as HTMLElement).style.pointerEvents).toBe("none");
+  });
+
+  it("a press on the held page goes no further and pulses the outline once; a press on what asked reaches the page", () => {
+    const b = button();
+    const animate = vi.fn();
+    (HTMLElement.prototype as { animate?: unknown }).animate = animate;
+    try {
+      run(locateScript("https://meet.example.com", "r1", { gesture: true, draw: true, hold: true }));
+      const seen: string[] = [];
+      for (const t of ["pointerdown", "mousedown", "click", "contextmenu"]) document.addEventListener(t, () => seen.push(t));
+      const pane = must(panes()[0]);
+      const down = new PointerEvent("pointerdown", { bubbles: true, composed: true, cancelable: true });
+      pane.dispatchEvent(down);
+      const click = new MouseEvent("click", { bubbles: true, composed: true, cancelable: true });
+      pane.dispatchEvent(click);
+      pane.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, composed: true, cancelable: true }));
+      expect(seen).toEqual([]);
+      expect(down.defaultPrevented).toBe(true);
+      expect(click.defaultPrevented).toBe(true);
+      expect(animate).toHaveBeenCalledTimes(1);
+      b.click();
+      expect(seen).toEqual(["click"]);
+    } finally { delete (HTMLElement.prototype as { animate?: unknown }).animate; }
+  });
+
+  it("no pulse under reduced motion, and the wheel is never held", () => {
+    button();
+    const animate = vi.fn();
+    (HTMLElement.prototype as { animate?: unknown }).animate = animate;
+    const mm = vi.fn(() => ({ matches: true }));
+    Object.defineProperty(window, "matchMedia", { value: mm, configurable: true });
+    try {
+      run(locateScript("https://meet.example.com", "r1", { gesture: true, draw: true, hold: true }));
+      must(panes()[0]).dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, composed: true, cancelable: true }));
+      expect(animate).not.toHaveBeenCalled();
+      const wheel = new WheelEvent("wheel", { bubbles: true, composed: true, cancelable: true });
+      let reached = false;
+      document.addEventListener("wheel", () => { reached = true; });
+      must(panes()[0]).dispatchEvent(wheel);
+      expect(reached).toBe(true);
+      expect(wheel.defaultPrevented).toBe(false);
+      expect(ASK_HELD_EVENTS).not.toContain("wheel");
+    } finally { delete (HTMLElement.prototype as { animate?: unknown }).animate; delete (window as { matchMedia?: unknown }).matchMedia; }
+  });
+
+  it("goes exactly with the outline, and the mark a yes leaves holds nothing", () => {
+    button();
+    run(locateScript("https://meet.example.com", "r1", { gesture: true, draw: true, hold: true }));
+    expect(panes()).toHaveLength(4);
+    run(clearScript("r1"));
+    expect(document.querySelector(`[${ASK_ATTR}]`)).toBeNull();
+    run(locateScript("https://meet.example.com", "r2", { gesture: true, draw: true, hold: true }));
+    expect(run(markScript("r2", ["camera"], { once: true }))).toBe(true);
+    expect(document.querySelector(`[${ASK_ATTR}]`)).toBeNull();
+    expect(must(roots.at(-1)).querySelectorAll("[data-hold]")).toHaveLength(0);
+  });
+
+  it("holds nothing without the option, without drawing, or with nothing found", () => {
+    button();
+    expect(run(locateScript("https://meet.example.com", "r1", { gesture: true, draw: true })).held).toBe(false);
+    expect(panes()).toHaveLength(0);
+    expect(run(locateScript("https://meet.example.com", "r2", { gesture: true, draw: false, hold: true })).held).toBe(false);
+    expect(run(locateScript("https://meet.example.com", "r3", { gesture: false, draw: true, hold: true })).kind).toBe("none");
+  });
+
+  it("an embedded frame that asked stays clear while the page around it is held", () => {
+    document.body.appendChild(at(iframe("https://video.example.net/embed"), { x: 500, y: 100, w: 300, h: 200 }));
+    expect(run(locateScript("https://video.example.net", "r1", { gesture: false, draw: true, hold: true }))).toMatchObject({ kind: "frame", held: true });
+    expect(panes().map(px)[3]).toEqual([804, 96, 196, 208]);
+  });
+
+  it("the rules: only the person's own tab is held, and the engine is told by the outline's key", () => {
+    expect(holdsPage({})).toBe(true);
+    expect(holdsPage({ agent: false })).toBe(true);
+    expect(holdsPage({ agent: true })).toBe(false);
+    expect(ringKeyOf("r1", true)).toBe("hold:r1");
+    expect(ringKeyOf("r1", false)).toBe("r1");
+    expect(markKey(ringKeyOf("r1", true), ["camera"])).toBe("mark:camera:hold:r1");
+    expect(markClearKey(ringKeyOf("r1", true))).toBe("mark:hold:r1");
+  });
+
+  it("the engine's page layer holds the same events for an outline whose key starts with the same prefix", () => {
+    const agent = readFileSync(join(__dirname, "..", "..", "..", "..", "assets", "automation", "page-agent.js"), "utf8");
+    expect(agent).toContain(`var ASK_HOLD_KEY = '${ASK_HOLD_KEY}';`);
+    expect(agent).toContain(`var ASK_HELD_EVENTS = [${ASK_HELD_EVENTS.map((e) => `'${e}'`).join(", ")}];`);
+    const draw = agent.slice(agent.indexOf("function askDraw("), agent.indexOf("function anchor("));
+    expect(draw).toContain("key.indexOf(ASK_HOLD_KEY) === 0");
+    const mark = agent.slice(agent.indexOf("function askMark("), agent.indexOf("function askDraw("));
+    expect(mark).not.toContain("pointer-events:auto");
   });
 });

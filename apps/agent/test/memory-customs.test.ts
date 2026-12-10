@@ -107,6 +107,21 @@ describe("the engine in a Room", () => {
     expect((await e.forget("Renewal", ATLAS)).removed).toEqual([]);
   });
 
+  it("keeps another Room's words out of the history: a tidy in Atlas leaves Birch a log with none of Atlas's lines", async () => {
+    const { e, advance } = make();
+    const a = await e.save({ text: "Atlas pays 12% under list and renews in June" }, ATLAS, agent({ runId: "run_a" }));
+    await e.save({ text: "Birch pays 9% under list" }, BIRCH, agent({ runId: "run_b" }));
+    advance(1);
+    await e.dreamApply({ ops: [{ op: "rewrite", id: a.item?.id ?? "", text: "Atlas pays 12% under list" }], pages: {} }, ATLAS, { run: "d1" });
+    const ids = (cs: { changes: { itemId: string }[] }[]) => cs.flatMap((c) => c.changes.map((x) => x.itemId));
+    const birch = await e.history(BIRCH);
+    expect(JSON.stringify(birch)).not.toMatch(/Atlas|12%/);
+    expect(ids(birch)).not.toContain(a.item?.id);
+    // Atlas's own log does show its note, so the filter is what hides it from Birch.
+    expect(ids(await e.history(ATLAS))).toContain(a.item?.id);
+    expect(JSON.stringify(await e.files(BIRCH))).not.toMatch(/Atlas|12%/);
+  });
+
   it("records a finished task in its Room, and rolls each Room's tasks into its own digest", async () => {
     const { e, advance } = make();
     await e.recordTask({ prompt: "Compare Atlas pricing", outcome: "Done", runId: "r1", chatId: "c1" }, ATLAS);
@@ -194,5 +209,72 @@ describe("the memory actions a run calls", () => {
     expect((await worker["agent.memory.recall.v1"]({ query: "under list" }, ctxWith(kv, "run_a") as never)).notes).toEqual(["Atlas pays 12% under list"]);
     expect((await worker["agent.memory.recall.v1"]({ query: "under list" }, ctxWith(kv, "run_b") as never)).notes).toEqual(["Birch pays 9% under list"]);
     expect((await worker["agent.memory.recall.v1"]({ query: "under list" }, ctxWith(kv, "run_0") as never)).notes.sort()).toEqual(["Atlas pays 12% under list", "Birch pays 9% under list"]);
+  });
+
+  it("fail closed when the run's record cannot be read: no Room must never mean every Room", async () => {
+    const kv = new Map<string, unknown>();
+    kv.set("run:run_a", runIn("run_a", { workspace: "local:w", room: "rm_atlas001", roomName: "Client Atlas" }));
+    await worker["agent.memory.remember.v1"]({ text: "Atlas pays 12% under list" }, ctxWith(kv, "run_a") as never);
+    const flaky = ctxWith(kv, "run_a");
+    const cap = flaky.cap.bind(flaky);
+    flaky.cap = async (c: string, op: string, args: { key: string; value?: unknown } = { key: "" }) => {
+      if (args.key.startsWith("run:")) throw Object.assign(new Error("store unavailable"), { code: "unavailable" });
+      return cap(c, op, args);
+    };
+    await expect(worker["agent.memory.recall.v1"]({ query: "under list" }, flaky as never)).rejects.toThrow();
+    await expect(worker["agent.memory.remember.v1"]({ text: "Birch pays 9% under list" }, flaky as never)).rejects.toThrow();
+    await expect(worker["agent.memory.forget.v1"]({ text: "Atlas pays 12% under list" }, flaky as never)).rejects.toThrow();
+    await expect(worker["agent.memory.files.v1"]({ op: "list" }, flaky as never)).rejects.toThrow();
+  });
+
+  it("do not read the run's record for a call that has no run, so a store hiccup there changes nothing", async () => {
+    const kv = new Map<string, unknown>();
+    const person = ctxWith(kv, "none");
+    const cap = person.cap.bind(person);
+    const noRun = {
+      ...person,
+      actor: { kind: "user" as const, appId: "dev.mini.agent" },
+      task: undefined,
+      cap: async (c: string, op: string, args: { key: string; value?: unknown } = { key: "" }) => {
+        if (args.key.startsWith("run:") || args.key.startsWith("conv:")) throw Object.assign(new Error("store unavailable"), { code: "unavailable" });
+        return cap(c, op, args);
+      },
+    };
+    expect(await worker["agent.memory.remember.v1"]({ text: "The staging server is called Orion" }, noRun as never)).toMatchObject({ status: "saved" });
+    expect((await worker["agent.memory.recall.v1"]({ query: "staging server" }, noRun as never)).notes).toEqual(["The staging server is called Orion"]);
+  });
+
+  it("keep every verb inside the run's Room: recall, files (list, read, grep, log, show) and forget never touch another Room's note; off, on, off reads as before", async () => {
+    const kv = new Map<string, unknown>();
+    kv.set("run:run_a", runIn("run_a", { workspace: "local:w", room: "rm_atlas001", roomName: "Client Atlas" }));
+    kv.set("run:run_b", runIn("run_b", { workspace: "local:w", room: "rm_birch001", roomName: "Client Birch" }));
+    kv.set("run:run_0", runIn("run_0", { workspace: "local:w" }));
+    const call = (verb: string, input: unknown, run: string) => (worker as unknown as Record<string, (i: unknown, c: never) => Promise<Record<string, unknown>>>)[verb](input, ctxWith(kv, run) as never);
+    // A note written with the lab off (no Room) is shared; the two Rooms then write their own.
+    await call("agent.memory.remember.v1", { text: "The staging server is called Orion" }, "run_0");
+    await call("agent.memory.remember.v1", { text: "Atlas pays 12% under list" }, "run_a");
+    await call("agent.memory.remember.v1", { text: "Birch pays 9% under list" }, "run_b");
+    const seen = async (run: string) => JSON.stringify([
+      await call("agent.memory.recall.v1", { query: "" }, run),
+      await call("agent.memory.recall.v1", { query: "Atlas pays under list", includeDormant: true }, run),
+      await call("agent.memory.files.v1", { op: "list" }, run),
+      await call("agent.memory.files.v1", { op: "grep", pattern: "atlas|12%" }, run),
+      await call("agent.memory.files.v1", { op: "log" }, run),
+    ]);
+    const atlasId = ((await call("agent.memory.recall.v1", { query: "Atlas pays" }, "run_a")).items as { id: string }[])[0].id;
+    // Birch's view never carries Atlas's words, id or Room name, through any read verb.
+    const birch = await seen("run_b");
+    expect(birch).not.toMatch(/Atlas|12%/);
+    expect(birch).not.toContain(atlasId);
+    expect(birch).toContain("Birch pays 9%");
+    // Reading Atlas's note by id comes back empty-handed for Birch (a plain save makes no commit; the engine test below covers the log).
+    await expect(call("agent.memory.files.v1", { op: "read", path: atlasId }, "run_b")).rejects.toThrow(/no file/i);
+    // Birch cannot forget it, by id or by words; the note is still there for Atlas.
+    for (const ref of [{ id: atlasId }, { text: "Atlas pays 12% under list" }]) expect(await call("agent.memory.forget.v1", ref, "run_b")).toMatchObject({ removed: [] });
+    expect((await call("agent.memory.recall.v1", { query: "Atlas pays" }, "run_a")).notes).toEqual(["Atlas pays 12% under list"]);
+    // Lab off: a run with no Room reads everything as before. On again: Birch is walled in again and nothing was lost.
+    expect(((await call("agent.memory.recall.v1", { query: "under list" }, "run_0")).notes as string[]).sort()).toEqual(["Atlas pays 12% under list", "Birch pays 9% under list"]);
+    expect(await seen("run_b")).toBe(birch);
+    expect((await call("agent.memory.recall.v1", { query: "Atlas pays" }, "run_a")).notes).toEqual(["Atlas pays 12% under list"]);
   });
 });

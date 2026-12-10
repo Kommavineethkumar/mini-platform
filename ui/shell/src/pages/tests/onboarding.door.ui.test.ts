@@ -112,3 +112,103 @@ describe("join step with The door", () => {
     expect(connect.mock.calls[0]?.[0]).toMatchObject({ portalUrl: "https://team.example.test", inviteToken: "abcdefghijklmnop1234", email: "sam@example.test", name: "Sam" });
   });
 });
+
+it("requires a fresh team preview if the invite changed while the old preview was opening", async () => {
+  mockHost();
+  labDoor.value = true;
+  const connect = vi.spyOn(api, "connectAccount").mockImplementation(() => new Promise(() => {}));
+  await openJoin();
+  await fillAll();
+  const guide = button("Continue");
+  if (!guide) throw new Error("Missing invite review button");
+  const invite = input("invite");
+  const next = "https://next-team.example.test/invite/9876543210zyxwvutsrq";
+  await act(() => {
+    guide.click();
+    invite.value = next;
+    invite.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await settle();
+  expect(button("Accept and step inside")).toBeUndefined();
+  expect(input("invite").value).toBe(next);
+  expect(connect).not.toHaveBeenCalled();
+
+  await click(button("Continue"));
+  await settle();
+  expect(previews().map(([url]) => new URL(String(url)).hostname)).toEqual(["team.example.test", "next-team.example.test"]);
+  await click(button("Accept and step inside"));
+  expect(connect).toHaveBeenCalledTimes(1);
+  expect(connect.mock.calls[0]?.[0]).toMatchObject({ portalUrl: "https://next-team.example.test", inviteToken: "9876543210zyxwvutsrq" });
+});
+
+it("can deliberately accept the same reviewed invite again after stopping a join", async () => {
+  mockHost();
+  labDoor.value = true;
+  const connect = vi.spyOn(api, "connectAccount").mockImplementation(() => new Promise(() => {}));
+  await openJoin();
+  await fillAll();
+  await click(button("Continue"));
+  await settle();
+  const accept = button("Accept and step inside");
+  if (!accept) throw new Error("Missing reviewed invite action");
+  await act(() => { accept.click(); accept.click(); });
+  expect(connect).toHaveBeenCalledTimes(1);
+  await click(button("Cancel"));
+  await click(button("Accept and step inside"));
+  expect(connect).toHaveBeenCalledTimes(2);
+  expect(previews()).toHaveLength(1);
+});
+
+it.each([false, true])("waits for name composition before continuing onboarding (preview: %s)", async (withPreview) => {
+  mockHost();
+  labDoor.value = withPreview;
+  const connect = vi.spyOn(api, "connectAccount").mockImplementation(() => new Promise(() => {}));
+  await openJoin();
+  await fillAll();
+  const name = input("name");
+  const next = withPreview ? "Continue" : "Join and register";
+  await act(() => { name.dispatchEvent(new Event("compositionstart", { bubbles: true })); });
+  await fill("name", "Interim name");
+  await key(name, "Enter");
+  expect(connect).not.toHaveBeenCalled();
+  expect(previews()).toHaveLength(0);
+  await click(button(next));
+  expect(previews()).toHaveLength(0);
+  expect(connect).not.toHaveBeenCalled();
+
+  await fill("name", "Completed name");
+  await act(() => { name.dispatchEvent(new Event("compositionend", { bubbles: true })); });
+  await click(button(next));
+  if (withPreview) {
+    await settle();
+    expect(previews()).toHaveLength(1);
+    expect(connect).not.toHaveBeenCalled();
+    await click(button("Accept and step inside"));
+  }
+  expect(connect).toHaveBeenCalledTimes(1);
+  expect(connect.mock.calls[0]?.[0]).toMatchObject({ name: "Completed name" });
+});
+
+it("checks a team invite once for rapid Continue and ignores the response after Not now", async () => {
+  mockHost();
+  labDoor.value = true;
+  const connect = vi.spyOn(api, "connectAccount").mockImplementation(() => new Promise(() => {}));
+  let finish = (_value: Response) => {};
+  const pending = new Promise<Response>(resolve => { finish = resolve; });
+  const fetchFixture = vi.fn(async (url: string) => {
+    if (String(url).includes("/portal/v1/invites/")) return pending;
+    throw new TypeError("Failed to fetch");
+  });
+  vi.stubGlobal("fetch", fetchFixture);
+  await openJoin();
+  await fillAll();
+  const open = button("Continue");
+  if (!open) throw new Error("Missing invite preview control");
+  await act(() => { open.click(); open.click(); });
+  await click(button("Not now"));
+  await act(async () => { finish(new Response(JSON.stringify(PREVIEW), { status: 200 })); await pending; });
+  expect(previews()).toHaveLength(1);
+  expect(button("Accept and step inside")).toBeUndefined();
+  expect(input("invite").value).toBe(INVITE);
+  expect(connect).not.toHaveBeenCalled();
+});

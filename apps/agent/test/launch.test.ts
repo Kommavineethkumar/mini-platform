@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { openInEditor } from "../src/ui/common";
-import { MAX_ATTACHMENT_TEXT, MAX_ATTACHMENTS, MAX_PREFILL, hasLaunch, mergeAttachments, parseLaunch } from "../src/core/launch";
+import { DRAFT_ONLY, MAX_ATTACHMENT_TEXT, MAX_ATTACHMENTS, MAX_PREFILL, hasLaunch, mergeAttachments, parseLaunch } from "../src/core/launch";
 
 describe("parseLaunch", () => {
   it("reads the Browser hand-off (B4): prompt prefills, page becomes a page attachment with its URL and title", () => {
@@ -95,5 +95,16 @@ describe("private launch state", () => {
     expect(openInEditor(c, "src/a.ts", 3, 2)).toBe(true);
     expect(openView).toHaveBeenCalledWith({ app: "dev.mini.editor", view: "main", params: { path: "src/a.ts", line: 3, column: 2 } });
     expect(markers(openView.mock.calls)).toEqual([]);
+  });
+});
+
+// Circle it (labs): a block the person circled with a pen and chose "Ask the Agent about this" for arrives as their draft
+// question, and is never sent, whatever else the hand-off says.
+describe("a hand-off from Circle it", () => {
+  it("is a draft only, even when it asks to be sent", () => {
+    const q = "About this, from my note:\n\n> Buy milk\n\n";
+    expect(parseLaunch({ prefill: q, source: "ink", send: true })).toMatchObject({ prefill: q, send: false, source: "ink" });
+    expect(DRAFT_ONLY.has("ink") && DRAFT_ONLY.has("cable") && DRAFT_ONLY.has("customs")).toBe(true);
+    expect(parseLaunch({ prefill: q, send: true }).send).toBe(true);
   });
 });

@@ -70,6 +70,8 @@ describe("stacking and helpers", () => {
     expect(zFor("sidebar")).toBeLessThan(20);
     expect(zFor("sheet")).toBeGreaterThan(45); // the sidebar sheet
     expect(zFor("lifted")).toBeGreaterThan(50); // a dragged pane
+    expect(zFor("over")).toBeGreaterThan(4); // the tablet slide-over's own pane, over the grips and the pane under it
+    expect(zFor("over")).toBeLessThan(zFor("sidebar"));
   });
   it("overlaps ignores hairlines", () => {
     expect(overlaps({ x: 0, y: 0, w: 10, h: 10 }, { x: 10, y: 0, w: 10, h: 10 })).toBe(false);

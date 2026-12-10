@@ -90,6 +90,48 @@ it("does not show or submit a delayed order from a workspace the requester left"
   expect(fx.request.mock.calls.every(call => call[1] === "GET")).toBe(true);
 });
 
+it("never proposes the previous workspace's order or sends a stale ceiling before repaint", async () => {
+  const workspace = (id: string) => ({ id, name: id, slug: id });
+  fx.request.mockImplementation(async (_account, method, path, body) => {
+    if (method === "POST") return { jointRun: { id: body.requestId, workOrder: { id: body.workOrder.id },
+      requestingWorkspace: workspace(body.workOrder.requestingWorkspaceId), producingWorkspace: workspace("producing"),
+      sponsorWorkspace: workspace("sponsor"), ceilingMicros: body.ceilingMicros, roles: { requester: true },
+      events: [{ kind: "proposed", by: "asker" }], estimate: { basis: {} } } };
+    if (path.endsWith("/workspaces")) return { workspaces: ["first", "second", "sponsor"].map(workspace) };
+    if (path.endsWith("/joint-runs")) return { jointRuns: [] };
+    const from = path === "/workspaces/first/work-orders" ? "first" : "second";
+    return { sent: [{ id: `${from}-order`, objective: "Same title", status: "accepted", from: workspace(from), to: workspace("producing") }], received: [] };
+  });
+  await show();
+  await click("Propose who pays");
+  await vi.waitFor(() => expect(field<HTMLSelectElement>("Requesting workspace")?.options).toHaveLength(4));
+  await select("Requesting workspace", "first");
+  await vi.waitFor(() => expect(opts()).toEqual(["", "first-order"]));
+  await select("Accepted work order", "first-order");
+  await select("Sponsor (the one that pays)", "sponsor");
+  await type("Cost ceiling (USD)", "0.05");
+  const change = (control: HTMLInputElement | HTMLSelectElement, value: string, event: "change" | "input") => {
+    control.value = value;
+    control.dispatchEvent(new Event(event, { bubbles: true }));
+  };
+  const submitted = () => fx.request.mock.calls.filter(call => call[1] === "POST");
+  await act(() => {
+    change(need(field<HTMLSelectElement>("Requesting workspace"), "requester"), "second", "change");
+    need(button("Propose"), "Propose").click();
+  });
+  await vi.waitFor(() => expect(opts()).toEqual(["", "second-order"]));
+  expect(fx.saved.size).toBe(0);
+  expect(submitted()).toHaveLength(0);
+  await select("Accepted work order", "second-order");
+  await act(() => {
+    change(need(field<HTMLInputElement>("Cost ceiling (USD)"), "ceiling"), "0.08", "input");
+    need(button("Propose"), "Propose").click();
+  });
+  await vi.waitFor(() => expect(submitted()).toHaveLength(1));
+  expect(submitted()[0]?.[3]).toMatchObject({ ceilingMicros: 80_000, sponsorWorkspaceId: "sponsor",
+    workOrder: { id: "second-order", requestingWorkspaceId: "second", producingWorkspaceId: "producing" } });
+});
+
 it("keeps the submitted proposal fixed while its confirmation is delayed or unconfirmed", async () => {
   let loseReply!: (reason: Error) => void;
   let proposalId = "";

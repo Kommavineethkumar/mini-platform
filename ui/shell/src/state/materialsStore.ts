@@ -7,6 +7,7 @@
 // the window (or pressing Escape) leaves things as they were. With the lab off the root carries no material, whatever is kept.
 import { computed, effect, signal } from "@preact/signals";
 import { labMaterials } from "./labSignals";
+import { followCoreLab } from "./labs";
 import { effectiveLook } from "./glass";
 import { dismissToast, toast } from "./store";
 import { announce } from "./announce";
@@ -90,6 +91,13 @@ export function previewMaterial(c: MaterialChoice | null): void {
   if (materialPreview.peek() !== c) materialPreview.value = c;
 }
 
+function dropUndoAndPreview(): void {
+  if (materialPreview.peek() !== null) materialPreview.value = null;
+  if (materialUndo.peek() !== null) materialUndo.value = null;
+  if (undoTimer) { clearTimeout(undoTimer); undoTimer = null; }
+  if (toastId !== null) { dismissToast(toastId); toastId = null; }
+}
+
 /** Tests: start clean. */
 export function resetMaterialsForTests(s: MaterialState = EMPTY_STATE): void {
   materialState.value = s;
@@ -104,9 +112,21 @@ export function wireMaterials(): void {
   if (wired) return;
   wired = true;
   effect(() => {
+    // Off after use: nothing is left to undo, and no toast or preview lingers for a feature that is no longer there.
+    if (!labMaterials.value) dropUndoAndPreview();
     const c = wornMaterial.value;
     applyMaterial(c, c === "photo" ? materialState.value.photo : null);
   });
   // Another window of Mini changed it: follow, so every window wears the same material.
   globalThis.addEventListener?.("storage", (e: StorageEvent) => { if (e.key === MATERIAL_LS) materialState.value = readLs(); });
+}
+
+/**
+ * A runtime or pop-out window: it follows the Materials lab alone (not every lab, which only the main window follows) and wears
+ * what the main window wears, the same choice from this device's storage, so its bar, gutter and pane heads match. With the lab
+ * off it carries no material, exactly as before. Idempotent.
+ */
+export function wireMaterialsInWindow(): void {
+  followCoreLab("materials");
+  wireMaterials();
 }

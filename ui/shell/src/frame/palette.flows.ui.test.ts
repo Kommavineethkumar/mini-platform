@@ -16,6 +16,7 @@ import { layoutMode } from "../state/layoutModeModel";
 import { shellStageMode, stageRequested } from "../state/stageMode";
 import { usageInfo } from "../state/usage";
 import { PINS_KEY, palettePins } from "./palette/pins";
+import { tapActionsSeen } from "../state/recdoStore";
 import { Palette } from "./Palette";
 
 const NOTES = "dev.mini.notes", BOARD = "dev.mini.teamboard", AGENT = "dev.mini.agent", MAIL = "dev.mini.mail";
@@ -223,6 +224,27 @@ describe("SRC-06: confirm if risky", () => {
     expect(paletteOpen.value).toBe(false);
   });
 
+  it("Recipes by doing hears the second press as a run that asked first, and a local action's run as a plain one", async () => {
+    const heard: { id: string; how: unknown }[] = [];
+    const off = tapActionsSeen((a, _i, _s, _at, how) => { heard.push({ id: a.id, how }); });
+    try {
+      await mount();
+      await type("purge");
+      await arrowTo("Purge the outbox");
+      await press("Enter");
+      await press("Enter");
+      await flush();
+      act(() => render(null, root));
+      paletteOpen.value = true;
+      await mount();
+      await type("archive");
+      await arrowTo("Archive old notes");
+      await press("Enter");
+      await flush();
+    } finally { off(); }
+    expect(heard).toEqual([{ id: "mail.purge.v1", how: { from: "bar", asked: true } }, { id: "notes.archive.v1", how: { from: "bar" } }]);
+  });
+
   it("moving to another row puts the confirm step away; a local action runs at once", async () => {
     await mount();
     await type("send the digest");
@@ -405,6 +427,16 @@ describe("SRC-16: seed the bar from a selection", () => {
     labBar.value = false;
     await mount();
     expect(root.querySelector(".pal-seed")).toBeNull();
+  });
+
+  it("the lab going off while the bar is open takes the attachment away", async () => {
+    select();
+    await mount();
+    expect(root.querySelector(".pal-seed")).not.toBeNull();
+    act(() => { labBar.value = false; });
+    await flush();
+    expect(root.querySelector(".pal-seed")).toBeNull();
+    expect(sections()).not.toContain("With the selected text");
   });
 });
 

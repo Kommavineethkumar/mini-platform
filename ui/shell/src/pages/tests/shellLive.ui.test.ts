@@ -23,10 +23,12 @@ import { activityTick, catalogVersion, handleEvent, mcpTick, modelsTick, motionP
 import { Appearance } from "../settings/Appearance";
 import { SHORTCUTS, ShortcutsSheet, findShortcuts } from "../../frame/Overlays";
 import { shortcutLabel } from "../../frame/TopbarActions";
+import { labA11yPreview } from "../../state/labSignals";
 
 const props = { navigate: () => {}, openApp: () => {}, toast: () => {} };
 let root: HTMLDivElement;
 beforeEach(() => {
+  labA11yPreview.value = false; // the plain rows are what shows with the previewing lab (on by default) turned off
   root = document.createElement("div"); document.body.appendChild(root);
   // Sections of General this file does not look at still ask the host for things: answer with nothing.
   vi.stubGlobal("fetch", async () => ({ ok: true, status: 200, statusText: "OK", json: async () => ({}), text: async () => "{}" }));

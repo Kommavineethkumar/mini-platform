@@ -141,6 +141,48 @@ it("removes earlier evidence and sign-off while the selected historical version 
   } finally { screen.close(); }
 });
 
+it("records one release decision with the current reason and ignores stale decisions when browsing history", async () => {
+  const screen = canvas();
+  const detail = "/orgs/org-one/release-records/fixture-record";
+  const latest = item("Latest fixture");
+  latest.actions = [{ id: "signed", kind: "signoff", version: 2, workspaceId: "team", choice: null,
+    by: { id: "lead", name: "Fixture" }, note: null, contentHash: latest.selected.contentHash, createdAt: 1, onSelectedVersion: true }];
+  request.mockReset().mockImplementation((_account, method, path) => {
+    if (method === "POST") return {};
+    if (path.endsWith("/release-records")) return { records: [] };
+    return path.endsWith("?version=1") ? item("Earlier fixture", 1) : latest;
+  });
+  const button = (label: string) => {
+    const value = [...screen.root.querySelectorAll("button")].find(el => el.textContent?.trim() === label);
+    if (!value) throw new Error(`Missing ${label}`);
+    return value;
+  };
+  const reason = (value: string) => {
+    const input = screen.root.querySelector("textarea");
+    if (!input) throw new Error("Decision reason missing");
+    input.value = value;
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  };
+  const writes = () => request.mock.calls.filter(([, method]) => method === "POST");
+  try {
+    await screen.mount("alpha");
+    await act(() => reason("Earlier draft"));
+    await act(() => { reason(" "); button("Hold").click(); });
+    expect(writes()).toHaveLength(0);
+    await act(() => reason("Another draft"));
+    const hold = button("Hold"), proceed = button("Proceed");
+    await act(() => { reason("Latest fixture evidence changed"); hold.click(); proceed.click(); });
+    expect(writes()).toEqual([["alpha", "POST", `${detail}/decision`, {
+      version: 2, contentHash: latest.selected.contentHash, choice: "hold", reason: "Latest fixture evidence changed",
+    }]]);
+    await flush();
+    const history = [...screen.root.querySelectorAll("button")].find(el => el.textContent?.startsWith("v1 ·"));
+    if (!history) throw new Error("v1 history control missing");
+    await act(() => { history.click(); button("Hold").click(); });
+    expect(writes()).toHaveLength(1);
+  } finally { screen.close(); }
+});
+
 it("does not display evidence when an exact history request returns a different version", async () => {
   const screen = canvas();
   request.mockReset().mockImplementation((_account, _method, path) => {

@@ -167,6 +167,8 @@ pub struct PageAuto {
     tracker: Mutex<NetTracker>,
     /// X-ray: the other origins this page's current document sent requests to (`origins`).
     sites: Mutex<SiteCounts>,
+    /// Look again: what the current top document's response said about keeping a copy (`docCache`).
+    doc: Mutex<super::sites::DocCache>,
     /// Woken when a prompt opens (a dialog or a login prompt) and when an in-flight page change settles. Waiters
     /// recheck what they wait for: a wake-up says only that something may have changed.
     pub signal: tokio::sync::Notify,
@@ -192,6 +194,7 @@ impl PageAuto {
             network: Mutex::new(Ring::default()),
             tracker: Mutex::new(NetTracker::default()),
             sites: Mutex::new(SiteCounts::default()),
+            doc: Mutex::new(super::sites::DocCache::default()),
             signal: tokio::sync::Notify::new(),
             mutations: std::sync::atomic::AtomicUsize::new(0),
             bind: format!("__mp_{nonce}"),
@@ -324,6 +327,20 @@ impl PageAuto {
         let done = self.tracker.lock().unwrap().flush_answered(now);
         self.push_finished(done);
         self.sites.lock().unwrap().result(true)
+    }
+
+    /// A document response arrived (any frame; only the one the main frame commits is kept as the page's).
+    pub fn doc_response(&self, loader: &str, cache_control: Option<&str>) {
+        self.doc.lock().unwrap().response(loader, cache_control);
+    }
+    /// The main frame committed the document of `loader`.
+    pub fn doc_commit(&self, loader: Option<&str>) {
+        self.doc.lock().unwrap().commit(loader);
+    }
+    /// The `docCache` result (CONTRACT § 3.1.1).
+    pub fn doc_cache_read(&self) -> Value {
+        let top = self.sites.lock().unwrap().result(true)["top"].as_str().map(str::to_string);
+        super::sites::doc_cache_result(top.as_deref(), self.doc.lock().unwrap().current())
     }
 
     /// The current document's origin and the hosts it and the other origins it reached have (X-ray, "Stored about you").

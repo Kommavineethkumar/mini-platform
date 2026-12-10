@@ -63,6 +63,43 @@ async function draft() {
   await fill("Acceptance criteria", "Return the checklist");
 }
 
+it.each(["latest", "blank", "close"] as const)("handles a %s service request before the form repaints", async action => {
+  setup(() => ({ order, duplicate: false }));
+  await show();
+  await draft();
+  const get = (label: string) => {
+    const l = [...root.querySelectorAll("label")].find(n => n.textContent?.trim() === label);
+    const el = l && document.getElementById(l.htmlFor);
+    if (!(el instanceof HTMLTextAreaElement)) throw new Error(`Missing ${label}`);
+    return el;
+  };
+  const change = (field: HTMLTextAreaElement, value: string) => {
+    field.value = value;
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+  };
+  const objective = get("Objective and required inputs");
+  const acceptance = get("Acceptance criteria");
+  const send = button("Send work order");
+  expect(send?.disabled).toBe(false);
+  await act(async () => {
+    change(objective, action === "blank" ? " " : "Review the final release brief");
+    change(acceptance, "Return the verified checklist");
+    if (action === "close") button("Close")?.click();
+    send?.click();
+    send?.click();
+  });
+  if (action === "latest") {
+    await vi.waitFor(() => expect(sent()).toHaveLength(1));
+    expect(sent()[0]?.[3]).toMatchObject({
+      objective: "Review the final release brief", acceptance: "Return the verified checklist",
+    });
+  } else {
+    await vi.waitFor(() => expect(button("Close")?.disabled).toBe(false));
+    expect(sent()).toHaveLength(0);
+    expect(fx.kv.compareExchange).not.toHaveBeenCalled();
+  }
+});
+
 it("compares descriptions without writing and checks an uncertain request with its original key", async () => {
   let tries = 0;
   setup(() => { if (tries++ === 0) throw { message: "Connection reset", code: "network_error" }; return { order, duplicate: true }; });
@@ -93,6 +130,33 @@ it("compares descriptions without writing and checks an uncertain request with i
   expect(sent()).toHaveLength(2);
   expect(sent()[0]).toEqual(sent()[1]);
   expect(sent()[0]?.[2]).toBe("/workspaces/support/agent-services/svc1/revisions/1/request");
+});
+
+it("keeps the saved work-order receipt when Keep and an old Discard arrive together", async () => {
+  setup(() => { throw new Error("Fixture lost the reply"); });
+  await show();
+  await draft();
+  await click("Send work order");
+  await vi.waitFor(() => expect(root.textContent).toContain("did not confirm"));
+  const original = [...fx.saved.entries()];
+  expect(original).toHaveLength(1);
+  await click("Discard local receipt");
+  const keep = button("Keep receipt");
+  const previous = button("Discard receipt");
+  if (!keep || !previous) throw new Error("Missing receipt review");
+  const writes = fx.kv.compareExchange.mock.calls.length;
+  await act(async () => { keep.click(); previous.click(); });
+  await vi.waitFor(() => expect(button("Close")?.disabled).toBe(false));
+
+  expect(fx.kv.compareExchange).toHaveBeenCalledTimes(writes);
+  expect([...fx.saved.entries()]).toEqual(original);
+  expect(button("Check request status")).toBeDefined();
+  await click("Discard local receipt");
+  await click("Discard receipt");
+  await vi.waitFor(() => expect(root.textContent).toContain("Local receipt cleared"));
+  expect(fx.saved.size).toBe(0);
+  expect(fx.kv.compareExchange).toHaveBeenCalledTimes(writes + 1);
+  expect(sent()).toHaveLength(1);
 });
 
 it.each([false, true])("does not send from a stale retry pane after another pane clears the receipt (replacement: %s)", async replace => {

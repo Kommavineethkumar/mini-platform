@@ -9,6 +9,7 @@
 use mini_contract::{MiniError, MiniResult};
 use serde_json::{json, Map, Value};
 use std::collections::BTreeMap;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 // ------------------------------------------------------------------ decoders
 
@@ -506,6 +507,32 @@ impl StreamParser for OpenAiParser {
 
 // ------------------------------------------------------------------ Ollama
 
+/// The arguments of one Ollama tool call, as an object. Ollama sends them already decoded, but a
+/// model's own template can leave them as a string, and a weak model can make that string (or the
+/// whole value) something other than an object. Those come back as `{"_unparsed": <what was sent>}`:
+/// the caller then tells the model its arguments were not valid and it tries again. Running the tool
+/// with empty arguments instead would act on input the model never gave.
+fn ollama_args(raw: &Value) -> Value {
+    let unparsed = |text: String| json!({ "_unparsed": text });
+    match raw {
+        Value::Null => json!({}),
+        Value::Object(_) => raw.clone(),
+        Value::String(s) => match parse_args(s) {
+            Ok(v) if v.is_object() => v,
+            _ => unparsed(s.clone()),
+        },
+        other => unparsed(other.to_string()),
+    }
+}
+
+/// An id for a tool call the server sent without one (older Ollama). It has to differ from every other call of
+/// the conversation, not just of this reply: results are matched to calls by id, and a per-reply counter would
+/// give the first call of every turn the same one.
+fn next_call_id() -> String {
+    static NEXT: AtomicU64 = AtomicU64::new(0);
+    format!("call_mini_{}", NEXT.fetch_add(1, Ordering::Relaxed))
+}
+
 #[derive(Default)]
 pub struct OllamaParser {
     tools: usize,
@@ -534,15 +561,12 @@ impl OllamaParser {
         if let Some(calls) = v["message"]["tool_calls"].as_array() {
             for c in calls {
                 let name = c["function"]["name"].as_str().unwrap_or("");
-                let args = match &c["function"]["arguments"] {
-                    Value::String(s) => parse_args(s).unwrap_or_else(|_| json!({})),
-                    Value::Null => json!({}),
-                    other => other.clone(),
-                };
+                let args = ollama_args(&c["function"]["arguments"]);
                 let id = c["id"]
                     .as_str()
+                    .filter(|id| !id.is_empty())
                     .map(String::from)
-                    .unwrap_or_else(|| format!("call_{}", self.tools));
+                    .unwrap_or_else(next_call_id);
                 self.tools += 1;
                 out.push(tool_chunk(&id, name, args));
             }

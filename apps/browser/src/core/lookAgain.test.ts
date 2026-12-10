@@ -160,6 +160,16 @@ describe("the store", () => {
     expect(await kv.get(LOOK_KV.index)).toEqual({ v: 1, rows: [{ k: snapshotKey("https://news.example/story?id=1"), seen: 2000, size: 11 }] });
   });
 
+  it("answers the keys of the pages kept now, per profile, from the index alone", async () => {
+    let t = 1000;
+    const { store } = make({ now: () => t, limits: { keepMs: 5000 } });
+    await store.record({ url, text: "personal" });
+    await store.record({ url, profile: "project-a", text: "work" });
+    expect(await store.keptKeys()).toEqual(new Set([snapshotKey(url), snapshotKey(url, "project-a")]));
+    t = 7000;
+    expect((await store.keptKeys()).size).toBe(0);
+  });
+
   it("never keeps a page that is not http(s) or looks like a sign-in", async () => {
     const { kv, store } = make();
     expect(await store.record({ url: "mini://history", text: "x" })).toBe(false);

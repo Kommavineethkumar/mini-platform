@@ -17,10 +17,12 @@ import { Reviews, parseReview, wrongProject, type Review } from "./review";
 import type { ResultTarget, SearchOptions } from "./search";
 import { SessionStore, toSession } from "./session";
 import { wrapLinesOn } from "./settings";
-import { type FileSpot, OpenedFrom, type Places, type PinStatus, loadPlaces, pinnable, placeStateOf, resolveSpot, savePlaces, sidebarEntries, spotAt, spotNote, withPin, withoutPin, withoutSpot } from "./place";
+import { type FileSpot, type MorePlaceState, OpenedFrom, type Places, type PinStatus, MAX_MORE_PLACES, UNDO_PLACE, addMorePlace, forgetMorePlace, loadPlaces, morePlaceStates, pinnable, placeStateOf, resolveSpot, restoreMorePlace, sameSpot, savePlaces, sidebarEntries, spotAt, spotNote, undoPin, withPin, withoutPin, withoutSpot } from "./place";
 import { type DirState, Tree } from "./Tree";
 import { makeEditorDuplicate, type DuplicateDeps } from "./duplicate";
-import { FileRefs, placeSeams, seamTarget } from "./seams";
+import { createSeamFollow, editorSeamRefusal, FileRefs, landSeams, placeSeams, SEAM_SOURCE, SEAM_UNDO, SEAM_UPDATE, seamTarget, sourceChangedSeam, sourceSeams, swapChange, undoChange } from "./seams";
+import { SEAM_TAKE_MAX } from "@mini/types/seam";
+import { INK_AT, INK_CUT, INK_PICK, INK_UNCUT, makeEditorInk } from "./ink";
 
 const LazyDiffView = lazyModule(() => import("./DiffView").then((m) => m.DiffView));
 const LazyFindInFiles = lazyModule(() => import("./FindInFiles").then((m) => m.FindInFiles));
@@ -70,6 +72,7 @@ function CursorPos({ tracker }: { tracker: CursorTracker }) {
 interface Tab { path: string; name: string; lang: Lang; dirty: boolean; mtime: number; kind: "text" | "binary" | "large"; note?: string; external?: boolean; /** When the restored draft was written (ms), while its banner shows. */ restored?: number; draft?: boolean; sourceUrl?: string }
 type Pos = { line?: number; column?: number };
 type Mode = "edit" | "preview" | "diff";
+class ReviewLeft extends Error {}
 type CheckpointDiff = { path: string } & ({ loading: true } | { error: string } | { none: true } | { rows: DiffRow[]; note?: string; label: string });
 
 /** host.fs times as milliseconds, whichever unit the host reports. */
@@ -101,12 +104,23 @@ export function App() {
   const newFileJob = useRef<symbol | null>(null);
   const [creatingFile, setCreatingFile] = useState(false);
   const [newFileError, setNewFileError] = useState<string | null>(null);
-  const [saveAs, setSaveAs] = useState<{ path: string; name: string; closeAfter: boolean; copy?: boolean } | null>(null);
+  type SaveAsDraft = { token: symbol; path: string; name: string; closeAfter: boolean; copy?: boolean };
+  const [saveAs, paintSaveAs] = useState<SaveAsDraft | null>(null);
+  const activeSaveAs = useRef<SaveAsDraft | null>(null);
+  const setSaveAs = (next: SaveAsDraft | null) => {
+    activeSaveAs.current = next;
+    paintSaveAs(next);
+  };
   const savingCopy = useRef(false);
   const diskReviewRequest = useRef(0);
   const [diskReview, setDiskReview] = useState<{ path: string; disk: string; draft: string } | null>(null);
   const [creating, setCreating] = useState(false);
-  const [confirmClose, setConfirmClose] = useState<string | null>(null);
+  const [confirmClose, paintConfirmClose] = useState<{ path: string } | null>(null);
+  const closeReview = useRef<typeof confirmClose>(null);
+  const setConfirmClose = useCallback((review: typeof confirmClose) => {
+    closeReview.current = review;
+    paintConfirmClose(review);
+  }, []);
   const cursor = useMemo(() => createCursorTracker(), []);
   const [sel, setSel] = useState<{ from: number; to: number } | null>(null);
   const [saving, setSaving] = useState<Set<string>>(new Set());
@@ -121,6 +135,7 @@ export function App() {
   const [answer, setAnswer] = useState<{ title: string; text?: string } | null>(null);
   const [review, setReview] = useState<Review | null>(null);
   const reviews = useRef(new Reviews());
+  const reviewChoice = useRef(0);
   /** Pins as places (place.ts): the files pinned in this workspace, for the toolbar's Pin button. */
   const [pins, setPins] = useState<ReadonlySet<string>>(new Set());
   const pinsRef = useRef(pins); pinsRef.current = pins;
@@ -140,6 +155,8 @@ export function App() {
   const modeRef = useRef<Mode>("edit"); modeRef.current = mode;
   /** Living seams (labs): this frame's session ids for files, so a copy's place names its file without its path (seams.ts). */
   const fileRefs = useRef(new FileRefs());
+  /** Living seams (labs): what landed here from another pane and what was lifted out of here, followed through this pane's edits (seams.ts). */
+  const seamFollow = useRef(createSeamFollow((token) => sourceChangedSeam(token)));
   /** Kin: the other apps' rows files were opened from this session (a hand-off that named its source). */
   const openedFrom = useRef(new OpenedFrom());
   const indexed = useRef(false);
@@ -179,6 +196,9 @@ export function App() {
 
   // ------------------------------------------------------------------ editor view
   const cbs = useRef({
+    onEdits: (_v: EditorView, edits: { at: number; removed: number; inserted: number }[], from: Text, to: Text) => {
+      const p = activeRef.current; if (p) seamFollow.current.edited(p, edits, from, to);
+    },
     onChange: (v: EditorView) => {
       const p = activeRef.current; if (!p) return;
       const dirty = !saved.current.has(p) || !v.state.doc.eq(saved.current.get(p)!);
@@ -483,7 +503,7 @@ export function App() {
     const p = activeRef.current, v = view.current;
     const t = tabsRef.current.find((x) => x.path === p);
     if (!p || !v || !t || t.kind !== "text") return false;
-    if (t.draft) { setSaveAs({ path: p, name: "", closeAfter }); return false; }
+    if (t.draft) { setSaveAs({ token: Symbol(), path: p, name: "", closeAfter }); return false; }
     const doc = v.state.doc, ws = wsRef.current, seq = contextSeq.current;
     const previous = saves.current.get(p);
     setError(null);
@@ -545,8 +565,17 @@ export function App() {
     if (!t) return;
     const buffer = stateOf(path), baseline = saved.current.get(path);
     const dirty = buffer && baseline ? !buffer.doc.eq(baseline) : t.dirty;
-    if (dirty) setConfirmClose(path);
+    if (dirty) setConfirmClose({ path });
     else doClose(path);
+  };
+
+  const resolveClose = (review: NonNullable<typeof confirmClose>, choice: "cancel" | "discard" | "save") => {
+    if (closeReview.current !== review) return;
+    setConfirmClose(null);
+    if (choice === "cancel" || saves.current.size > 0 || !tabsRef.current.some(tab => tab.path === review.path)) return;
+    if (choice === "discard") { doClose(review.path); return; }
+    if (activeRef.current !== review.path) activate(review.path);
+    if (activeRef.current === review.path) void save(true).then(clean => { if (clean) doClose(review.path); });
   };
 
   /** Whether the buffer of `path` differs from what was last saved or loaded, as of this instant (the tab's flag can lag a keystroke behind). */
@@ -652,9 +681,17 @@ export function App() {
     }
   };
 
-  const saveDraft = async () => {
-    if (!saveAs || creating || savingCopy.current) return;
-    const { path: draftPath, name, closeAfter, copy } = saveAs;
+  const closeSaveAs = (token: symbol) => {
+    if (!savingCopy.current && activeSaveAs.current?.token === token) setSaveAs(null);
+  };
+  const nameSaveAs = (token: symbol, name: string) => {
+    const current = activeSaveAs.current;
+    if (!savingCopy.current && current?.token === token) setSaveAs({ ...current, name });
+  };
+  const saveDraft = async (token: symbol) => {
+    const reviewed = activeSaveAs.current;
+    if (!reviewed || reviewed.token !== token || !reviewed.name.trim() || savingCopy.current) return;
+    const { path: draftPath, name, closeAfter, copy } = reviewed;
     const seq = contextSeq.current;
     const state = activeRef.current === draftPath ? view.current?.state : states.current.get(draftPath);
     if (!state) { setSaveAs(null); return; }
@@ -665,7 +702,7 @@ export function App() {
       if (!path) throw new Error("Give the file a name.");
       // create refuses existing files, so a snippet never silently overwrites workspace content.
       await mini.cap("host.fs", "create", { path: toHostPath(path), content: state.doc.toString(), createDirs: true });
-      if (seq !== contextSeq.current) return;
+      if (seq !== contextSeq.current || activeSaveAs.current?.token !== token) return;
       if (copy) {
         setSaveAs(null); refreshTree(); mini.ui.toast(`Saved a copy as ${basename(path)}`);
         return;
@@ -674,6 +711,7 @@ export function App() {
       if (current && tabsRef.current.some((t) => t.path === draftPath)) {
         const clean = current.doc.eq(state.doc);
         states.current.delete(draftPath); states.current.set(path, current); saved.current.set(path, state.doc);
+        seamFollow.current.rename(draftPath, path);
         tabsRef.current = tabsRef.current.map((t) => t.path === draftPath ? { ...t, path, name: basename(path), draft: false, dirty: !clean } : t);
         setTabs(tabsRef.current);
         if (activeRef.current === draftPath) { activeRef.current = path; setActive(path); }
@@ -711,7 +749,7 @@ export function App() {
     if (p?.review !== undefined) {
       const seq = contextSeq.current;
       void showReview(p.review).catch((e) => {
-        if (live(seq)) setError(`Review not shown: ${explain(e)}`);
+        if (live(seq) && !(e instanceof ReviewLeft)) setError(`Review not shown: ${explain(e)}`);
       });
       return;
     }
@@ -732,8 +770,10 @@ export function App() {
     const project = mini.context?.project;
     const wrong = wrongProject(r, { workspace: wsRef.current, project });
     if (wrong) throw new Error(wrong);
+    const choice = ++reviewChoice.current;
     await LazyReviewPanel.preload();
     if (!live(seq) || project !== mini.context?.project) throw new Error("The workspace or project changed before this review opened.");
+    if (reviewChoice.current !== choice) throw new ReviewLeft("You left that review before it opened.");
     const { duplicate } = reviews.current.add(r);
     setReview(r); // a duplicate shows the same single panel again (it may have been closed)
     void openFile(r.path).catch(() => {}); // a new file has nothing to open; the diff still shows
@@ -794,18 +834,20 @@ export function App() {
     const sb = mini.sidebar;
     if (!sb) return;
     const status = new Map<string, PinStatus>();
+    const more = new Map<string, MorePlaceState[]>();
     await Promise.all(places.pins.map(async (p) => {
+      const known = (text: string | null) => { status.set(p.path, placeStateOf(text, p.spot)); more.set(p.path, morePlaceStates(p, text)); };
       const open = stateOf(p.path);
-      if (open) { status.set(p.path, placeStateOf(open.doc.toString(), p.spot)); return; }
+      if (open) { known(open.doc.toString()); return; }
       try {
         const st = await fsx.stat(p.path);
         if (st.exists === false || st.kind === "dir") { status.set(p.path, "missing"); return; }
-        const text = p.spot && st.size <= MAX_OPEN_BYTES ? await fsx.read(p.path).catch(() => null) : null;
-        status.set(p.path, placeStateOf(text, p.spot));
-      } catch (e) { status.set(p.path, (e as { code?: unknown })?.code === "not_found" ? "missing" : placeStateOf(null, p.spot)); }
+        const text = (p.spot || p.more?.length) && st.size <= MAX_OPEN_BYTES ? await fsx.read(p.path).catch(() => null) : null;
+        known(text);
+      } catch (e) { if ((e as { code?: unknown })?.code === "not_found") status.set(p.path, "missing"); else known(null); }
     }));
     if (!live(seq) || mine !== publishSeq.current) return;
-    try { await sb.set(sidebarEntries(places, (p) => status.get(p.path) ?? null, openedFrom.current.of)); } catch { /* the next change publishes again */ }
+    try { await sb.set(sidebarEntries(places, (p) => status.get(p.path) ?? null, openedFrom.current.of, (p) => more.get(p.path) ?? morePlaceStates(p, null))); } catch { /* the next change publishes again */ }
   };
 
   /** Read this workspace's places, show which files are pinned, and publish them (only once something was ever pinned here). */
@@ -822,7 +864,7 @@ export function App() {
     });
   };
 
-  /** Change this workspace's places (a press: pin, unpin, keep or forget a spot), keep them, and publish them. */
+  /** Change this workspace's places (a press: pin, unpin, keep or forget a spot), keep them, and publish them. `change` may throw to refuse. */
   const changePlaces = (change: (p: Places) => Places) => {
     const seq = contextSeq.current, ws = wsRef.current, kv = mini.kv;
     return inTurn(async () => {
@@ -869,22 +911,69 @@ export function App() {
     try { await openFile(id); return true; } catch { return false; }
   };
 
+  /** Refuse a press with `conflict` (the shell says why); the kept places are left as they are. */
+  const refuse = (message: string): never => { throw Object.assign(new Error(message), { code: "conflict" }); };
+
   /** The place actions on a pinned file's row (CONTRACT § 3.4), each the person's press in the sidebar. */
   const placeAction = async (id: string, action: string): Promise<unknown> => {
     const seq = contextSeq.current, ws = wsRef.current, name = basename(id);
-    if (action === "place") {
+    // Another place in the file (place.ts, "more places"): its own spot, kept with the pin.
+    const moreId = /^place:[a-z0-9]{1,40}$/i.test(action) ? action.slice("place:".length) : null;
+    if (action === "place" || moreId) {
       if (activeRef.current !== id && !await openPlace(id)) return { done: false };
       const kv = mini.kv;
       let spot: FileSpot | undefined;
-      try { spot = kv ? (await inTurn(() => loadPlaces(kv, ws))).places.pins.find((p) => p.path === id)?.spot : undefined; } catch { spot = undefined; }
+      try {
+        const pin = kv ? (await inTurn(() => loadPlaces(kv, ws))).places.pins.find((p) => p.path === id) : undefined;
+        spot = moreId ? pin?.more?.find((m) => m.id === moreId)?.spot : pin?.spot;
+      } catch { spot = undefined; }
       if (!live(seq) || activeRef.current !== id || !view.current) return { done: false };
-      if (!spot) return { done: true, found: "none" };
+      if (!spot) {
+        if (moreId) mini.ui.toast("This place is no longer kept in this file.");
+        return { done: true, found: "none" };
+      }
       const r = resolveSpot(view.current.state.doc.toString(), spot);
       showSpot(id, r.pos, r.end);
       const note = spotNote(r);
       if (note) mini.ui.toast(note);
       if (r.found === "moved") void refreshPlaces();
       return { done: true, found: r.found };
+    }
+    if (action === "addPlace") {
+      if (activeRef.current !== id || !view.current) throw new Error("Open this file first, then keep another place in it.");
+      if (!pinsRef.current.has(id)) throw new Error("Pin this file first: a pin is a place.");
+      const spot = spotHere(id);
+      if (!spot) throw new Error("Couldn't keep a place in this file. Try again.");
+      const placeId = Math.random().toString(36).slice(2, 10) || "p";
+      const text = view.current.state.doc.toString();
+      const next = await changePlaces((p) => {
+        const pin = p.pins.find((x) => x.path === id);
+        if (!pin) return refuse("Pin this file first: a pin is a place.");
+        if (!pin.spot) return refuse("Remember a spot in this file first, then keep another place.");
+        if ((pin.more?.length ?? 0) >= MAX_MORE_PLACES) return refuse(`This file already keeps ${MAX_MORE_PLACES + 1} places. Forget one to keep another.`);
+        if (sameSpot(pin.spot, spot) || pin.more?.some((m) => sameSpot(m.spot, spot))) return refuse("This file already keeps a place here.");
+        return addMorePlace(p, id, placeId, spot) ?? refuse("Couldn't keep another place in this file. Try again.");
+      });
+      const pin = next.pins.find((x) => x.path === id);
+      const named = pin ? morePlaceStates(pin, text).find((m) => m.id === placeId)?.name : undefined;
+      mini.ui.toast(`Mini will bring you back here too, as ${named ?? name}`);
+      return { done: true, placeId };
+    }
+    const forgetId = /^(movedPlace|forgetPlace):([a-z0-9]{1,40})$/i.exec(action)?.[2];
+    if (forgetId) {
+      const placeId = forgetId;
+      await changePlaces((p) => forgetMorePlace(p, id, placeId) ?? refuse("This place is no longer kept in this file."));
+      return { done: true };
+    }
+    const restoreId = /^restorePlace:([a-z0-9]{1,40})$/i.exec(action)?.[1];
+    if (restoreId) {
+      await changePlaces((p) => restoreMorePlace(p, id, restoreId) ?? refuse("That place can't be brought back now."));
+      return { done: true };
+    }
+    if (action === UNDO_PLACE) {
+      await changePlaces((p) => undoPin(p, id) ?? refuse("That place can't be brought back now."));
+      mini.ui.toast(`Pinned ${name} to the sidebar again`);
+      return { done: true };
     }
     if (action === "spot") {
       if (activeRef.current !== id || !view.current) throw new Error("Open this file first, then remember a spot in it.");
@@ -896,12 +985,18 @@ export function App() {
       return { done: true };
     }
     if (action === "forgetSpot") { await changePlaces((p) => withoutSpot(p, id)); return { done: true }; }
-    if (action === "unpin") { await changePlaces((p) => withoutPin(p, id)); return { done: true }; }
+    if (action === "unpin") {
+      // A pin is a place: unpinning gives it up, with its spot and more places, kept a minute so Mini's Undo can bring it back.
+      let had = false;
+      await changePlaces((p) => { had = p.pins.some((x) => x.path === id); return withoutPin(p, id); });
+      return had ? { done: true, undo: UNDO_PLACE } : { done: true };
+    }
     return { done: false };
   };
 
   // ------------------------------------------------------------------ ask agent
-  const openLink = (url: string) => { void mini.intents.send({ intent: "open.url", data: { url } }).then((r) => { if (!r.ok && r.status === "error" && r.error) mini.ui.toastError(r.error.message); }).catch(() => {}); };
+  // Kin: a link followed in the preview of a pinned file names that file's row (`kinFrom`; the host stamps the Editor as sender).
+  const openLink = (url: string, row?: string) => { void mini.intents.send({ intent: "open.url", data: row ? { url, kinFrom: row } : { url } }).then((r) => { if (!r.ok && r.status === "error" && r.error) mini.ui.toastError(r.error.message); }).catch(() => {}); };
 
   /** Without an app that takes `ask.agent`: run the agent directly and show its answer here. */
   const askDirect = async (kind: AskKind, s: CodeSelection, why: string) => {
@@ -976,6 +1071,115 @@ export function App() {
     return { path, line: l.number, column: from - l.from + 1 };
   }, fileRefs.current), []);
 
+  // Living seams, Undo one item and a living source (labs; src/seams.ts, CONTRACT § 5). A paste or drop from another pane
+  // that lands in the file in front, and a passage copied or dragged out of it, are kept here in memory with a token the
+  // shell gets in their place. Only the person's press in the seam's ledger sends `seam.undo`, `seam.source` or
+  // `seam.update`; the change then goes through `dispatch`, the same path as typing, while the file is in front here and
+  // what landed is still as it landed. The code itself never leaves the Editor except for that one press of Take the change.
+  const seamActs = useRef({
+    refusal: (path: string): string | null => editorSeamRefusal({
+      open: tabsRef.current.some((t) => t.path === path && t.kind === "text"),
+      active: activeRef.current, editing: modeRef.current === "edit" && !!view.current,
+    }, path),
+    undo: (input: unknown): { ok: boolean; reason?: string } => {
+      const token = (input as { landing?: unknown } | null | undefined)?.landing;
+      const l = seamFollow.current.landing(token);
+      if (!l || typeof token !== "string") return { ok: false, reason: "The Editor no longer knows where that went." };
+      const no = seamActs.current.refusal(l.path);
+      const v = view.current;
+      if (no || !v) return { ok: false, reason: no ?? "Show the file it went into in this pane, then try again." };
+      seamFollow.current.sync(l.path, v.state.doc);
+      const change = undoChange(l, v.state.doc);
+      if (!change) return { ok: false, reason: "It was changed since, so the Editor left it as it is." };
+      v.dispatch({ changes: change, userEvent: "delete" });
+      seamFollow.current.dropLanding(token);
+      return { ok: true };
+    },
+    update: (input: unknown): { ok: boolean; reason?: string } => {
+      const { landing: token, text } = (input ?? {}) as { landing?: unknown; text?: unknown };
+      const l = seamFollow.current.landing(token);
+      if (!l || typeof token !== "string") return { ok: false, reason: "The Editor no longer knows where that went." };
+      if (typeof text !== "string" || !text.trim() || text.length > SEAM_TAKE_MAX) return { ok: false, reason: "The Editor could not take that change." };
+      const no = seamActs.current.refusal(l.path);
+      const v = view.current;
+      if (no || !v) return { ok: false, reason: no ?? "Show the file it went into in this pane, then try again." };
+      seamFollow.current.sync(l.path, v.state.doc);
+      const change = swapChange(l, v.state.doc, text);
+      if (!change) return { ok: false, reason: "It was changed since, so the Editor left it as it is." };
+      v.dispatch({ changes: change, userEvent: "input.paste" });
+      // Undo afterwards puts back what the first paste replaced.
+      l.start = change.from; l.end = change.from + text.length; l.inserted = text; l.doc = v.state.doc;
+      return { ok: true };
+    },
+    source: (input: unknown) => {
+      const token = (input as { source?: unknown } | null | undefined)?.source;
+      const s = seamFollow.current.sourceOf(token);
+      return seamFollow.current.take(token, s && tabsRef.current.some((t) => t.path === s.path) ? stateOf(s.path)?.doc : undefined);
+    },
+  });
+  useEffect(() => {
+    // A copy or drag out of the file in front (one selection, while the editor has the keyboard; not a cut) names the passage.
+    const offSource = sourceSeams((how) => {
+      const v = view.current, path = activeRef.current;
+      if (how === "cut" || !v || !path || modeRef.current !== "edit" || !v.hasFocus) return null;
+      const sel = v.state.selection;
+      if (sel.ranges.length !== 1 || sel.main.empty) return null;
+      return seamFollow.current.source(path, v.state.doc, sel.main.from, sel.main.to);
+    });
+    // A paste or drop that CodeMirror takes into the file in front (one cursor or selection) is kept as a landing.
+    const offLand = landSeams((e) => {
+      const v = view.current, path = activeRef.current, target = e.target as Node | null;
+      if (!v || !path || modeRef.current !== "edit" || !target || !v.contentDOM.contains(target)) return null;
+      if (v.state.selection.ranges.length !== 1) return null;
+      const before = v.state.doc;
+      return () => (view.current === v && activeRef.current === path ? seamFollow.current.land(path, before, v.state.doc) : null);
+    });
+    const offUndo = mini.handle(SEAM_UNDO, (input: unknown) => seamActs.current.undo(input));
+    const offTake = mini.handle(SEAM_SOURCE, (input: unknown) => seamActs.current.source(input));
+    const offUpdate = mini.handle(SEAM_UPDATE, (input: unknown) => seamActs.current.update(input));
+    return () => { offSource(); offLand(); offUndo(); offTake(); offUpdate(); };
+  }, []);
+
+  // Circle it (labs; src/ink.ts): the shell reads a pen stroke over this pane and asks which paragraph of the file in front
+  // is under it (`ink.at`, read only, through CodeMirror's own hit-test). Only after the person pressed Do it does it pick
+  // (select) a paragraph or cut one, which goes through CodeMirror like typing (so the Editor's own ⌘Z takes it back too);
+  // a cut can be put back (`ink.uncut`). Only the shell sends these commands. Nothing is saved by them.
+  const inkActs = useRef<ReturnType<typeof makeEditorInk> | null>(null);
+  inkActs.current ??= makeEditorInk({
+    front: () => {
+      const v = view.current, path = activeRef.current;
+      if (!v || !path || modeRef.current !== "edit" || !tabsRef.current.some((t) => t.path === path && t.kind === "text")) return null;
+      return { path, doc: v.state.doc.toString() };
+    },
+    posAt: (x, y) => {
+      const v = view.current;
+      if (!v) return null;
+      const r = v.scrollDOM.getBoundingClientRect();
+      if (!(r.width > 0 && r.height > 0 && x >= r.left && x <= r.right && y >= r.top && y <= r.bottom)) return null;
+      try { return v.posAtCoords({ x, y }); } catch { return null; }
+    },
+    caret: () => view.current?.state.selection.main.head ?? null,
+    select: (from, to) => {
+      const v = view.current;
+      if (!v) return;
+      v.dispatch({ selection: { anchor: from, head: to }, scrollIntoView: true });
+      v.focus();
+    },
+    change: (c, how) => view.current?.dispatch({ changes: c, userEvent: how }),
+  });
+  useEffect(() => {
+    const ink = () => inkActs.current;
+    const offs = [
+      mini.handle(INK_AT, (input: unknown) => ink()?.at(input) ?? { block: null }),
+      mini.handle(INK_PICK, (input: unknown) => ink()?.pick(input) ?? { ok: false, reason: "The Editor is not ready." }),
+      mini.handle(INK_CUT, (input: unknown) => ink()?.cut(input) ?? { ok: false, reason: "The Editor is not ready." }),
+      mini.handle(INK_UNCUT, (input: unknown) => ink()?.uncut(input) ?? { ok: false, reason: "The Editor is not ready." }),
+      // A new workspace: a cut from the one being left names nothing here.
+      mini.on("context", () => ink()?.clear()),
+    ];
+    return () => { for (const off of offs) off(); };
+  }, []);
+
   // ------------------------------------------------------------------ lifecycle
   useEffect(() => {
     // A draft (a selection handed over from another app) needs no folder, so it opens at once; a path opens after the tree loads.
@@ -1017,6 +1221,7 @@ export function App() {
       setReview(null); reviews.current.clear(); // a review belongs to the workspace it was proposed for
       setPins(new Set()); publishSeq.current++; // the pins of the workspace being left are its own
       fileRefs.current.clear(); // a seam's place from the workspace being left names nothing here
+      seamFollow.current.clear(); // nor do its landings and sources
       openedFrom.current.clear(); // so does where its files were opened from
       void loadDir("").then(() => act.current.restoreTabs(false)).finally(() => void act.current.refreshPlaces());
     });
@@ -1092,7 +1297,7 @@ export function App() {
   const dirtyPaths = useMemo(() => new Set(tabs.filter((t) => t.dirty).map((t) => t.path)), [tabs]);
   const onTreeOpen = useCallback((p: string) => { void openFile(p).catch(() => {}); if (compactRef.current) setShowTree(false); }, [openFile]);
   const dirtyTab = tab?.dirty;
-  const closingName = tabs.find((t) => t.path === confirmClose)?.name ?? "file";
+  const closingName = tabs.find((t) => t.path === confirmClose?.path)?.name ?? "file";
   const crumbs = tab ? (tab.draft ? [tab.name] : tab.path.split("/")) : [];
   const cp = checkpoint && tab && checkpoint.path === tab.path ? checkpoint : null;
   const diffRows = diffBase === "saved" ? unsaved : cp && "rows" in cp ? cp.rows : [];
@@ -1144,11 +1349,11 @@ export function App() {
         )}
 
         {error && <div style={{ padding: "var(--sp-2) var(--sp-3) 0" }}><ErrorNote error={error} /></div>}
-        {review && <div style={{ maxHeight: "50%", overflow: "auto", flexShrink: 0 }}><LazyReviewPanel review={review} onOpenFile={() => void openFile(review.path).catch((e) => setError(String(e)))} onClose={() => setReview(null)} /></div>}
+        {review && <div style={{ maxHeight: "50%", overflow: "auto", flexShrink: 0 }}><LazyReviewPanel review={review} onOpenFile={() => void openFile(review.path).catch((e) => setError(String(e)))} onClose={() => { reviewChoice.current++; setReview(null); }} /></div>}
         {tab?.sourceUrl && <Banner class="ed-ext" layout="bleed" role="note" icon="link">Source: <bdi>{tab.sourceUrl}</bdi></Banner>}
         {tab?.external && (
           <Banner class="ed-ext" layout="bleed" tone="warn" role="alert"
-            action={<><Button size="sm" onClick={() => void compareDisk(tab.path)}>Compare versions</Button><Button size="sm" onClick={() => setSaveAs({ path: tab.path, name: "", closeAfter: false, copy: true })}>Save a copy</Button><Button size="sm" kind="ghost" onClick={() => void reload(tab.path)}>Discard draft and load disk version</Button></>}>
+            action={<><Button size="sm" onClick={() => void compareDisk(tab.path)}>Compare versions</Button><Button size="sm" onClick={() => setSaveAs({ token: Symbol(), path: tab.path, name: "", closeAfter: false, copy: true })}>Save a copy</Button><Button size="sm" kind="ghost" onClick={() => void reload(tab.path)}>Discard draft and load disk version</Button></>}>
             {tab.name} changed on disk while you have unsaved edits.
           </Banner>
         )}
@@ -1181,7 +1386,7 @@ export function App() {
           {tab && shown === "preview" && (
             <div class="ed-pane">
               <div class="pane-body" role="region" aria-label={`Preview of ${tab.name}`} tabIndex={0}>
-                {bufferText.trim() ? <div class="md"><LazyMarkdown text={bufferText} onLink={openLink} /></div> : <div class="center"><Empty icon="doc" title="Nothing to preview" sub="This file is empty." /></div>}
+                {bufferText.trim() ? <div class="md"><LazyMarkdown text={bufferText} onLink={(url) => openLink(url, pinsRef.current.has(tab.path) ? tab.path : undefined)} /></div> : <div class="center"><Empty icon="doc" title="Nothing to preview" sub="This file is empty." /></div>}
               </div>
             </div>
           )}
@@ -1259,16 +1464,16 @@ export function App() {
         </Dialog>
       )}
       {saveAs && (
-        <Dialog title={saveAs.copy ? "Save a copy" : "Save draft to workspace"} sub="Choose a new file name. Existing files will not be replaced." width={420} onClose={() => { if (!creating) setSaveAs(null); }}
-          footer={<><Button disabled={creating} onClick={() => setSaveAs(null)}>Cancel</Button><Button kind="primary" disabled={creating || !saveAs.name.trim()} onClick={() => void saveDraft()}>{creating ? "Saving…" : saveAs.copy ? "Create copy" : "Save draft"}</Button></>}>
-          <Field label="File name" disabled={creating} value={saveAs.name} onInput={(name) => setSaveAs({ ...saveAs, name })} placeholder="notes.md or src/snippet.ts" onEnter={() => void saveDraft()} />
+        <Dialog title={saveAs.copy ? "Save a copy" : "Save draft to workspace"} sub="Choose a new file name. Existing files will not be replaced." width={420} onClose={() => closeSaveAs(saveAs.token)}
+          footer={<><Button disabled={creating} onClick={() => closeSaveAs(saveAs.token)}>Cancel</Button><Button kind="primary" disabled={creating || !saveAs.name.trim()} onClick={() => void saveDraft(saveAs.token)}>{creating ? "Saving…" : saveAs.copy ? "Create copy" : "Save draft"}</Button></>}>
+          <Field label="File name" disabled={creating} value={saveAs.name} onInput={(name) => nameSaveAs(saveAs.token, name)} placeholder="notes.md or src/snippet.ts" onEnter={() => void saveDraft(saveAs.token)} />
           {error && <ErrorNote error={error} />}
         </Dialog>
       )}
       {confirmClose && (
-        <Dialog title={`Save changes to ${closingName}?`} sub="Your edits will be lost if you don't save them." width={420} onClose={() => setConfirmClose(null)}
-          footer={<><Button kind="danger" onClick={() => { const p = confirmClose; setConfirmClose(null); doClose(p); }}>Don't save</Button><Button onClick={() => setConfirmClose(null)}>Cancel</Button>
-            <Button kind="primary" onClick={() => { const p = confirmClose; setConfirmClose(null); void (async () => { if (activeRef.current !== p) activate(p); if (await save(true)) doClose(p); })(); }}>Save</Button></>}>
+        <Dialog title={`Save changes to ${closingName}?`} sub="Your edits will be lost if you don't save them." width={420} onClose={() => resolveClose(confirmClose, "cancel")}
+          footer={<><Button kind="danger" onClick={() => resolveClose(confirmClose, "discard")}>Don't save</Button><Button onClick={() => resolveClose(confirmClose, "cancel")}>Cancel</Button>
+            <Button kind="primary" onClick={() => resolveClose(confirmClose, "save")}>Save</Button></>}>
           <span class="muted">{closingName}</span>
         </Dialog>
       )}

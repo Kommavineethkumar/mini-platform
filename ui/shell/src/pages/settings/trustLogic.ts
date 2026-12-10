@@ -4,7 +4,7 @@
 // restores them under the same id. An older host without it (404) gets the PR 7 ledger: lines built from the rules it keeps
 // (GET /api/v1/rules), with a struck line kept on this Mac for 30 days so it can be made again.
 import type { ActionKind, TrustLine as HostTrustLine, LeashMeta, LeashMetaProposal, LeashTick, Risk, Rule, TrustExport, TrustLineDraft, TrustRevokeBody } from "@mini/types";
-import { KIND_TITLE, displayedRisk, lineFromHost, lineFromRule, riskForKind, type TrustLine } from "../../state/trustModel";
+import { KIND_TITLE, displayedRisk, lineFromHost, lineFromRule, riskForKind, vouchCountRows, type TrustLine } from "../../state/trustModel";
 import { LEASH_LEVEL_LABEL, defaultFormatDay, leashBecause, type LeashLevel, type LeashProposal } from "../../state/leash";
 
 export const STRUCK_KEY = "mini.trust.struck.v1";
@@ -168,7 +168,7 @@ export function restoreRefusal(e: unknown): string | undefined {
   if (reason === "expired_while_struck") return "This yes reached its end while it was struck, so it can't come back. The agent will ask next time, and you can allow it again then.";
   if (reason === "harness_cannot_restore") return "This agent was ended, so its yes can't come back. It will ask again.";
   if (reason === "agent_cannot_restore") return "This agent was disconnected, so it can't come back from here. It will ask to connect again.";
-  if (reason === "vouch_cannot_restore") return "A vouch was for one send, so there is nothing to put back.";
+  if (reason === "vouch_cannot_restore") return "This record was for one send, so there is nothing to put back.";
   return undefined;
 }
 
@@ -377,6 +377,8 @@ export function detailRows(l: TrustLine, now: number): [string, string][] {
   // A guest's line (TRUST-HOST.md Part 5): which agent, over what, and the MCP session it was given in.
   if (l.who.kind === "external" && l.who.id) rows.push(["Agent", `${l.who.name} (${l.who.id})`]);
   if (l.via) rows.push(["Comes in", l.via === "mcp" ? "Over MCP" : l.via]);
+  // A vouch record (Labs Stain): how many of the send's marked values the person vouched for, and washed.
+  if (l.source === "vouch" && l.vouch) rows.push(...vouchCountRows(l.vouch));
   if (l.session) rows.push(["MCP session", sessionWords(l.session, now)]);
   // Agent IDs (Labs): the IDs Mini issued for this line's agent and its `wag` server. Read-only.
   if (l.agentIds) {
@@ -595,6 +597,9 @@ export function leashRefusal(e: unknown): { text: string; reload: boolean } | un
   if (reason === "no_proposal") return { text: "This proposal is no longer open. Nothing changed.", reload: true };
   if (reason === "surface_not_allowed") return { text: "Answer this in Mini's main window or in Settings.", reload: false };
   if (reason === "not_a_leash_line") return { text: "This line can't be widened.", reload: true };
+  // The line itself is gone (struck or deleted since the card was drawn): the host answers a plain 404 with no reason.
+  const gone = (e as { status?: unknown; code?: unknown } | null);
+  if (gone?.status === 404 || gone?.code === "not_found") return { text: "This line is no longer in the ledger. Nothing changed.", reload: true };
   return undefined;
 }
 

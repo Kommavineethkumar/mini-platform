@@ -1,5 +1,5 @@
 import { bare, boardDoneColumn, reviewMoveReason } from "./core";
-import { Fragment } from "preact";
+import { Fragment, type ComponentChildren } from "preact";
 import { mini, type CollabRoom } from "@mini/sdk";
 import { viewClient } from "./api";
 import { buildTaskPrompt } from "./handoff";
@@ -27,8 +27,12 @@ import { RISKS, agentGate, approvalError, approverName, blockedGate, milestoneOp
 
 const NEW_AGENT = "agent:+new";
 
-export function TaskSheet({ presenceRoom = null, task, data, meId, api, today, agents, milestones = [], canApprove = false, onClose, onSaved, onReviewCompletion, onCommented, onDeleted, onRunWithAgent, onBotAssigned, onStartWork, heldReport, onPostReport, onDeclineWork, onOpenTask }: {
+export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "", task, data, meId, api, today, agents, milestones = [], canApprove = false, onClose, onSaved, onReviewCompletion, onCommented, onDeleted, onRunWithAgent, onBotAssigned, onStartWork, heldReport, onPostReport, onDeclineWork, onOpenTask }: {
   presenceRoom?: CollabRoom<unknown, unknown> | null;
+  /** One surface (labs): where else this card lives, with its open buttons and "Make a separate copy". */
+  linked?: ComponentChildren;
+  /** One surface (labs): what the delete dialog adds for a linked card (the other places keep it), or "". */
+  deleteNote?: string;
   task: Task; data: BoardData; meId: string; api: BoardApi; today: string; agents: string[];
   /** The board's milestones, for the picker. */
   milestones?: Milestone[];
@@ -367,6 +371,7 @@ export function TaskSheet({ presenceRoom = null, task, data, meId, api, today, a
           )
         }>
         <div class="sheet-body" onFocusCapture={e => { const el=e.target; if(el instanceof HTMLElement)presenceRoom?.setPresence({editing:`${task.id}:${el.getAttribute("aria-label")??el.id}`,selection:[task.id]}); }} onBlurCapture={()=>presenceRoom?.setPresence({editing:null})}>
+          {linked}
           {unsavedCompletionEdits && <p class="gate-p" role="status">Save your edits in Review before marking this task done. Select the review status to save without closing the task.</p>}
           <CollabAvatarStack peers={presence.peers.filter(p=>p.selection?.includes(task.id))}/>
           <CollabFieldLock peers={presence.peers} field={`${task.id}:ts-notes`} />
@@ -553,7 +558,7 @@ export function TaskSheet({ presenceRoom = null, task, data, meId, api, today, a
           {deletionHere.phase === "loading" ? <p role="status">Checking the current shared task…</p>
             : deletionHere.phase === "expired" ? <p role="alert">The task or its shared records changed. Nothing was deleted. Close this dialog and review the task again.</p>
             : deletionHere.phase === "unknown" ? <p role="alert">Deletion wasn’t confirmed. Close and refresh the board to check whether the task is still there. Mini won’t send the request again.</p>
-            : personal ? <span class="muted">It is removed from your personal board on this device, with its comments.</span>
+            : personal ? <><span class="muted">It is removed from your personal board on this device, with its comments.</span>{deleteNote && <p class="muted tb-surface-delete">{deleteNote}</p>}</>
             : <span class="muted">This removes the task for everyone, including {deletionHere.review?.commentCount ?? 0} {(deletionHere.review?.commentCount ?? 0) === 1 ? "comment" : "comments"}.
                 Links to this task may change. Portal records the deletion in the organisation’s audit log.</span>}
         </Dialog>

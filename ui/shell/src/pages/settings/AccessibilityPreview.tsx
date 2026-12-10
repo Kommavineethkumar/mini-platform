@@ -78,8 +78,8 @@ export function AccessibilityGroup() {
           control={<Segmented<TextSize> label="Text size" value={shown.textSize} onChange={(v) => previewA11y({ textSize: v })} items={TEXT_SIZES.map((s) => ({ value: s.id, label: s.label }))} />} />
         <Setting id="motion" title="Motion" sub={sub("motion", "Reduced keeps fades, drops movement.")} help="Reduced keeps fades and drops movement, pulses and shimmer. Mini starts from your system's Reduce motion setting. App frames follow the preview too."
           control={<Segmented<"full" | "reduced" | "off"> label="Motion" value={motionShown} onChange={(v) => previewA11y({ motion: motionDraft(from.motion, v, osReduced) })} items={[{ value: "full", label: "Full" }, { value: "reduced", label: "Reduced" }, { value: "off", label: "Off" }]} />} />
-        <Setting id="transparency" title="Reduce transparency" sub={sub("transparency", "Menus, the palette and glass turn solid.")} help="On also when your system's Reduce transparency is on."
-          control={<Segmented<Transparency> label="Reduce transparency" value={shown.transparency} onChange={(v) => previewA11y({ transparency: v })} items={[{ value: "system", label: "System" }, { value: "reduced", label: "On" }]} />} />
+        <Setting id="transparency" title="Reduce transparency" sub={sub("transparency", "Menus, the palette and glass turn solid.")} help="System follows your system's Reduce transparency. On always turns them solid. Off keeps the glass even when your system's Reduce transparency is on."
+          control={<Segmented<Transparency> label="Reduce transparency" value={shown.transparency} onChange={(v) => previewA11y({ transparency: v })} items={[{ value: "system", label: "System" }, { value: "reduced", label: "On" }, { value: "full", label: "Off" }]} />} />
         <Setting id="contrast" title="Increase contrast" sub={sub("contrast", "Stronger borders and secondary text.")} help="Hairlines, borders and secondary text get stronger, glass turns solid and focus rings get thicker. On also when your system's Increase contrast is on."
           control={<Segmented<Contrast> label="Increase contrast" value={shown.contrast} onChange={(v) => previewA11y({ contrast: v })} items={[{ value: "system", label: "System" }, { value: "more", label: "On" }]} />} />
         <Setting id="targets" title="Bigger targets" sub={sub("targets", "Finger-sized buttons and rows, even with a mouse.")} help="Buttons, rows, fields and segmented controls grow to 40 to 48 px, as they already do for touch. It wins over Compact density."
@@ -97,6 +97,7 @@ export function AccessibilityGroup() {
             <Pill kind="warn" icon="warn">Needs you</Pill>
             <Pill kind="danger" icon="danger">Failed</Pill>
           </div>
+          <div data-m="glass" class="a11y-sample-glass" style={{ background: "var(--mat-regular)", backdropFilter: "var(--mat-regular-filter)", WebkitBackdropFilter: "var(--mat-regular-filter)", border: "var(--bw) solid var(--hair2)", borderRadius: "var(--r-md)", padding: "var(--sp-1) var(--sp-2)", fontSize: "var(--fs-sm)", color: "var(--ink)" }}>Menu and palette glass</div>
           <div class="a11y-sample-acts">
             <span data-m="target" class="a11y-target"><Button kind="primary" tabIndex={-1}>Share</Button></span>
             <Button tabIndex={-1}>Cancel</Button>

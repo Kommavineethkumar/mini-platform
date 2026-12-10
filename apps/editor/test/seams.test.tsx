@@ -55,14 +55,14 @@ it("reports text pasted into the open file, and never the code", async () => {
   const view = await editorView();
   await fire(view.contentDOM, "paste", ["text/plain"], { "text/plain": "const secret = 1;" });
   expect(view.state.doc.toString()).toContain("const secret = 1;"); // CodeMirror took it
-  await vi.waitFor(() => expect(sent).toEqual([{ kind: "text" }]));
+  await vi.waitFor(() => expect(sent).toEqual([{ kind: "text", landing: expect.stringMatching(/^el/) }]));
   expect(JSON.stringify(sent)).not.toContain("secret");
 });
 
 it("reports a link pasted into the open file as a link", async () => {
   const view = await editorView();
   await fire(view.contentDOM, "paste", ["text/plain"], { "text/plain": "https://example.com/docs" });
-  await vi.waitFor(() => expect(sent).toEqual([{ kind: "link" }]));
+  await vi.waitFor(() => expect(sent).toEqual([{ kind: "link", landing: expect.stringMatching(/^el/) }]));
 });
 
 it("does nothing on an SDK without seams", async () => {

@@ -118,6 +118,23 @@ describe("with the lab on", () => {
     expect(canPutBack.value).toBe(false);
   });
 
+  it("Set it up and Put it back only arrange panes: one undo step each way, nothing sent", () => {
+    const fetched = vi.spyOn(globalThis, "fetch").mockRejectedValue(new Error("no network expected"));
+    const calls = ["widgetRead", "coreSettings", "relayDevices"] as const;
+    const spies = calls.map((m) => vi.spyOn(api, m as never).mockResolvedValue({} as never));
+    const before = layout.value;
+    miseEvents.value = [review];
+    const first = miseProposals.value[0];
+    expect(first && setUpMise(first)).toBe(true);
+    expect(layout.value).not.toEqual(before);
+    expect(layoutHistory.value.past).toHaveLength(1);
+    expect(putBackMise()).toBe(true);
+    expect(layout.value).toEqual(before);
+    expect(layoutHistory.value.past).toHaveLength(0);
+    expect(fetched).not.toHaveBeenCalled();
+    for (const s of spies) expect(s).not.toHaveBeenCalled();
+  });
+
   it("Put it back refuses once the panes changed, and runs out after 10 minutes", () => {
     miseEvents.value = [review];
     expect(setUpMise(miseProposals.value[0]!)).toBe(true);
@@ -177,6 +194,17 @@ describe("with the lab on", () => {
     presenting.value = false;
     expect(miseProposals.value).toHaveLength(1);
     layout.value = { mode: 2, items: [{ id: "s", appId: SCHEDULE_APP, viewId: "main", slot: "pane" }, { id: "n", appId: NOTES_APP, viewId: "main", slot: "pane" }] };
+    expect(miseProposals.value).toEqual([]);
+  });
+
+  it("drops a Schedule read that lands after the lab went off", async () => {
+    let resolve!: (v: never) => void;
+    vi.spyOn(api, "widgetRead").mockReturnValue(new Promise((r) => { resolve = r as never; }) as never);
+    wireMise();
+    labMise.value = false;
+    resolve({ data: { items: [{ id: "ev1", title: "Design review", time: review.start }] } } as never);
+    await act(async () => { await Promise.resolve(); });
+    expect(miseEvents.value).toEqual([]);
     expect(miseProposals.value).toEqual([]);
   });
 

@@ -114,7 +114,15 @@ export function FeedbackPanel(p: FeedbackProps) {
     if (!p.frameExists(focus)) { setProblem("This frame was removed. The comment was not submitted."); return false; }
     return write((r) => r.update(noteId("t"), newThread(focus, me, text, Date.now())));
   };
-  const addReply = (thread: ThreadId, text: string) => write((r) => r.update(noteId("r"), newReply(thread, me, text, Date.now())));
+  const addReply = async (thread: ThreadId, text: string) => {
+    if (!room) return false;
+    const current = room.get(thread)?.value;
+    if (current?.kind !== "thread" || current.resolved) {
+      setProblem("This thread is no longer open for replies.");
+      return false;
+    }
+    return write((r) => r.update(noteId("r"), newReply(thread, me, text, Date.now())));
+  };
   const revisions = new Map(state.entries.map(entry => [entry.id, {
     seq: entry.seq, pending: "pending" in entry && entry.pending === true,
   }]));
@@ -221,7 +229,12 @@ function SavedFeedbackComposer(p: {
   const d = useFeedbackDraft(p.storage.kv, p.storage.workspace, p.storageKey);
   const { kind, id: targetId } = p.target;
   const [waiting, setWaiting] = useState(false);
-  const [discardText, confirmDiscard] = useState<string>();
+  const [discardReview, paintDiscardReview] = useState<{ text: string }>();
+  const currentDiscardReview = useRef<typeof discardReview>();
+  const confirmDiscard = (text?: string) => {
+    currentDiscardReview.current = text === undefined ? undefined : { text };
+    paintDiscardReview(currentDiscardReview.current);
+  };
   const discardVisible = d.canDiscard && feedbackDraftKey(p.room, p.room.scope.self?.id ?? p.me.id, targetId, kind) === p.storageKey;
   useEffect(() => { confirmDiscard(undefined); }, [p.visible, p.storageKey, d.text]);
   useEffect(() => {
@@ -258,7 +271,7 @@ function SavedFeedbackComposer(p: {
           {p.onCancel && <Button size="sm" kind="ghost" onClick={p.onCancel}>Close reply</Button>}
         </div>
       : <Composer {...(p.tags ? { tags: p.tags } : {})} {...(p.inputRef ? { inputRef: p.inputRef } : {})} {...(p.onCancel ? { onCancel: p.onCancel, cancelLabel: "Close reply", autoFocus: true } : {})}
-        label={p.label} draft={d.text} setDraft={d.edit} submit={kind === "reply" ? "Reply" : "Comment"}
+        label={p.label} draft={d.text} setDraft={text => { confirmDiscard(); d.edit(text); }} submit={kind === "reply" ? "Reply" : "Comment"}
         readOnly={!d.ready || !!d.sending || d.discarding} onSubmit={async (text) => {
           const target = p.target;
           const id = noteId(target.kind === "reply" ? "r" : "t");
@@ -282,12 +295,13 @@ function SavedFeedbackComposer(p: {
           });
         }} />}
     {discardVisible && <div class="chat-note">
-      {discardText === d.text ? <>
+      {discardReview?.text === d.text ? <>
         <p>Discard this unsent draft from this device?</p>
         <Button size="sm" kind="ghost" onClick={() => confirmDiscard(undefined)}>Keep draft</Button>
         <Button size="sm" kind="danger" onClick={() => {
-          if (discardVisible && discardText === d.text) void d.discard();
-          confirmDiscard(undefined);
+          if (currentDiscardReview.current !== discardReview || !discardVisible || discardReview?.text !== d.text) return;
+          confirmDiscard();
+          void d.discard();
         }}>Discard local copy</Button>
       </> : <Button size="sm" kind="ghost" class="flush" onClick={() => confirmDiscard(d.text)}>Discard draft…</Button>}
     </div>}
@@ -372,9 +386,14 @@ function Composer(p: {
 }) {
   const [busy, setBusy] = useState(false);
   const [caret, setCaret] = useState(0);
-  const [active, setActive] = useState(0);
+  const [active, renderActive] = useState(0);
+  const selection = useRef(0);
+  const setActive = (index: number) => { selection.current = index; renderActive(index); };
+  const pickedFrom = useRef<string | null>(null);
   const [dismissed, setDismissed] = useState<string | null>(null);
+  const lastDismissed = useRef<string | null>(null);
   const submitting = useRef(false);
+  const composing = useRef(false);
   const own = useRef<HTMLTextAreaElement>(null);
   const ref = p.inputRef ?? own;
   useEffect(() => { if (p.autoFocus) ref.current?.focus(); }, []);
@@ -382,7 +401,9 @@ function Composer(p: {
   const listed = choices && dismissed !== `${choices.at.start}:${p.draft}` ? choices : null;
   const at = (e: Event) => setCaret((e.currentTarget as HTMLTextAreaElement).selectionStart ?? 0);
   const pickTag = (b: BoardBot) => {
-    if (!listed) return;
+    if (composing.current || !listed || lastDismissed.current === `${listed.at.start}:${p.draft}` ||
+        pickedFrom.current === p.draft || ref.current?.value !== p.draft) return;
+    pickedFrom.current = p.draft;
     const next = insertTag(p.draft, listed.at, b);
     p.setDraft(next.text);
     setCaret(next.caret);
@@ -391,7 +412,8 @@ function Composer(p: {
   };
   const go = async () => {
     const text = p.draft.trim();
-    if (p.readOnly || submitting.current || textProblem(text)) return;
+    if (composing.current || p.readOnly || submitting.current || pickedFrom.current === p.draft ||
+        ref.current?.value !== p.draft || textProblem(text)) return;
     submitting.current = true;
     setBusy(true);
     try { await p.onSubmit(text); } finally { submitting.current = false; setBusy(false); }
@@ -401,18 +423,25 @@ function Composer(p: {
       <div class="chat-input">
         {listed && <TagList bots={listed.bots} active={Math.min(active, listed.bots.length - 1)} onPick={pickTag} />}
         <textarea ref={ref} class="inp" rows={2} aria-label={p.label} placeholder={p.label} value={p.draft} readOnly={p.readOnly} maxLength={MAX_COMMENT}
-          onInput={(e) => { p.setDraft((e.currentTarget as HTMLTextAreaElement).value); at(e); setActive(0); }}
+          onInput={(e) => { pickedFrom.current = null; p.setDraft(e.currentTarget.value); at(e); setActive(0); }}
           onKeyUp={at} onClick={at}
+          onCompositionStart={() => { composing.current = true; }}
+          onCompositionEnd={() => { composing.current = false; }}
           onKeyDown={(e) => {
-            if (e.isComposing || e.keyCode === 229) return;
+            if (composing.current || e.defaultPrevented || e.isComposing || e.keyCode === 229) return;
             if (listed) {
               const n = listed.bots.length;
-              if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); setActive((i) => (Math.min(i, n - 1) + (e.key === "ArrowDown" ? 1 : n - 1)) % n); return; }
-              if ((e.key === "Enter" && !e.shiftKey) || e.key === "Tab") { e.preventDefault(); const b = listed.bots[Math.min(active, n - 1)]; if (b && !e.repeat) pickTag(b); return; }
-              if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); setDismissed(`${listed.at.start}:${p.draft}`); return; }
+              if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); setActive((Math.min(selection.current, n - 1) + (e.key === "ArrowDown" ? 1 : n - 1)) % n); return; }
+              if ((e.key === "Enter" && !e.shiftKey) || e.key === "Tab") { e.preventDefault(); const b = listed.bots[Math.min(selection.current, n - 1)]; if (b && !e.repeat) pickTag(b); return; }
+              if (e.key === "Escape") {
+                e.preventDefault();
+                e.stopPropagation();
+                if (!e.repeat) { lastDismissed.current = `${listed.at.start}:${p.draft}`; setDismissed(lastDismissed.current); }
+                return;
+              }
             }
             if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); if (!e.repeat) void go(); }
-            else if (e.key === "Escape" && p.onCancel) { e.preventDefault(); e.stopPropagation(); p.onCancel(); }
+            else if (e.key === "Escape" && p.onCancel) { e.preventDefault(); e.stopPropagation(); if (!e.repeat) p.onCancel(); }
           }} />
       </div>
       {p.onCancel && <Button size="sm" kind="ghost" class="flush" onClick={p.onCancel}>{p.cancelLabel ?? "Cancel"}</Button>}

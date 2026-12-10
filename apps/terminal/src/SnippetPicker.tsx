@@ -14,49 +14,82 @@ export function SnippetPicker(props: {
   onClose(): void;
 }) {
   const [q, setQ] = useState("");
-  const [i, setI] = useState(0);
+  const list = useRef({ from: props.snippets, current: props.snippets });
+  if (list.current.from !== props.snippets) list.current = { from: props.snippets, current: props.snippets };
+  const changeList = (next: Snippet[]) => {
+    list.current.current = next;
+    props.onSave(next);
+  };
+  const [i, paintSelection] = useState(0);
+  const selection = useRef(0);
+  const setI = (next: number) => { selection.current = next; paintSelection(next); };
+  const settled = useRef(false);
   const [adding, paintAdding] = useState<Snippet | null>(props.draft ? { id: "", name: "", text: props.draft, run: false } : null);
   const draft = useRef(adding);
   const setAdding = (next: Snippet | null) => { draft.current = next; paintAdding(next); };
   const editAdding = (patch: Partial<Snippet>) => {
     if (draft.current) setAdding({ ...draft.current, ...patch });
   };
-  const [filling, setFilling] = useState<{ s: Snippet; values: Record<string, string> } | null>(null);
+  type Fill = { s: Snippet; values: Record<string, string> };
+  const [filling, paintFilling] = useState<Fill | null>(null);
+  const currentFill = useRef<Fill | null>(null);
+  const setFilling = (next: Fill | null) => { currentFill.current = next; paintFilling(next); };
   const input = useRef<HTMLInputElement>(null);
   const results = useMemo(() => searchSnippets(props.snippets, q), [props.snippets, q]);
   useLayoutEffect(() => { if (!adding && !filling) input.current?.focus(); }, [adding, filling]);
   useEffect(() => setI(0), [q]);
 
   const choose = (s: Snippet | undefined) => {
-    if (!s || props.ended) return;
+    if (!s || !list.current.current.includes(s) || props.ended || settled.current || input.current?.value !== q || draft.current || currentFill.current) return;
     const names = placeholders(s.text);
     if (names.length) { setFilling({ s, values: Object.fromEntries(names.map((n) => [n, ""])) }); return; }
+    settled.current = true;
     props.onPick(s.text, s.run);
   };
   const key = (e: KeyboardEvent) => {
-    if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); if (adding || filling) { setAdding(null); setFilling(null); } else props.onClose(); return; }
-    if (adding || filling) return;
-    if (e.key === "ArrowDown") { e.preventDefault(); setI((x) => Math.min(results.length - 1, x + 1)); }
-    else if (e.key === "ArrowUp") { e.preventDefault(); setI((x) => Math.max(0, x - 1)); }
-    else if (e.key === "Enter") { e.preventDefault(); choose(results[i]); }
+    if (settled.current || e.defaultPrevented || e.isComposing || e.keyCode === 229) return;
+    if (e.key === "Escape") {
+      e.preventDefault(); e.stopPropagation();
+      if (e.repeat) return;
+      if (draft.current || currentFill.current) { setAdding(null); setFilling(null); }
+      else { settled.current = true; props.onClose(); }
+      return;
+    }
+    if (draft.current || currentFill.current || e.target !== input.current) return;
+    if (e.key === "ArrowDown") { e.preventDefault(); setI(Math.max(0, Math.min(results.length - 1, selection.current + 1))); }
+    else if (e.key === "ArrowUp") { e.preventDefault(); setI(Math.max(0, selection.current - 1)); }
+    else if (e.key === "Enter") {
+      e.preventDefault();
+      if (!e.repeat && !e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey) choose(results[selection.current]);
+    }
   };
   const save = () => {
     const value = draft.current;
     if (!value || !value.name.trim() || !value.text.trim()) return;
     const s = { ...value, id: value.id || `s${Date.now().toString(36)}`, name: value.name.trim() };
     setAdding(null);
-    props.onSave([...props.snippets.filter((x) => x.id !== s.id), s]);
+    changeList([...list.current.current.filter((x) => x.id !== s.id), s]);
   };
 
   return (
     <div class="histpick snippick" role="dialog" aria-label="Snippets" onKeyDown={key} onClick={(e) => e.stopPropagation()}>
       {filling ? (
-        <form class="snipform" onSubmit={(e) => { e.preventDefault(); const f = filling; setFilling(null); props.onPick(expandSnippet(f.s.text, f.values), f.s.run); }}>
+        <form class="snipform" onSubmit={(e) => {
+          e.preventDefault();
+          const current = currentFill.current;
+          if (!current || props.ended || settled.current) return;
+          settled.current = true;
+          setFilling(null);
+          props.onPick(expandSnippet(current.s.text, current.values), current.s.run);
+        }}>
           <div class="histn">Fill in “{filling.s.name}”</div>
           {Object.keys(filling.values).map((n, k) => (
             <label key={n} class="snipfield"><span>{n}</span>
               <input class="inp" autoFocus={k === 0} value={filling.values[n]} spellcheck={false}
-                onInput={(e) => setFilling({ ...filling, values: { ...filling.values, [n]: (e.target as HTMLInputElement).value } })} /></label>
+                onInput={(e) => {
+                  const current = currentFill.current;
+                  if (current) setFilling({ ...current, values: { ...current.values, [n]: e.currentTarget.value } });
+                }} /></label>
           ))}
           <pre class="pastepre">{expandSnippet(filling.s.text, filling.values)}</pre>
           <div class="snipacts"><Button size="sm" onClick={() => setFilling(null)}>Back</Button><Button size="sm" kind="primary" type="submit">{filling.s.run ? "Run" : "Insert"}</Button></div>
@@ -85,8 +118,12 @@ export function SnippetPicker(props: {
                 <span class="snipname">{s.name}{s.run && <Chip size="sm">runs</Chip>}</span>
                 <code class="cmd">{s.text.split("\n")[0]}</code>
                 <span class="snipedit">
-                  <LinkButton onClick={(e) => { e.stopPropagation(); setAdding(s); }}>Edit</LinkButton>
-                  <LinkButton tone="danger" onClick={(e) => { e.stopPropagation(); props.onSave(props.snippets.filter((x) => x.id !== s.id)); }}>Delete</LinkButton>
+                  <LinkButton onClick={(e) => { e.stopPropagation(); if (list.current.current.includes(s)) setAdding(s); }}>Edit</LinkButton>
+                  <LinkButton tone="danger" onClick={(e) => {
+                    e.stopPropagation();
+                    if (settled.current || !list.current.current.includes(s)) return;
+                    changeList(list.current.current.filter(x => x.id !== s.id));
+                  }}>Delete</LinkButton>
                 </span>
               </div>
             ))}

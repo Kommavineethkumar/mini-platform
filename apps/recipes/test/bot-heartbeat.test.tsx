@@ -3,6 +3,8 @@ import { render } from "preact";
 import { act } from "preact/test-utils";
 import { expect, it, vi } from "vitest";
 import { mini } from "@mini/sdk";
+import { api } from "../src/ui/api";
+
 import { HeartbeatSheet } from "../src/ui/Heartbeat";
 
 /** The Bot / Chat select: the kit's Select names itself with a visible label, not an aria-label. */
@@ -39,9 +41,9 @@ it.each([
   });
   const root = document.createElement("div"); document.body.append(root);
   await act(() => render(<HeartbeatSheet onClose={() => {}} onSaved={() => {}} />, root));
-  const picker = chatSelect(root)!;
+  const picker = chatSelect(root) as HTMLSelectElement;
   await act(() => { picker.value = "+create"; picker.dispatchEvent(new Event("change", { bubbles: true })); });
-  const title = [...root.querySelectorAll("input")][1]!;
+  const title = [...root.querySelectorAll("input")][1] as HTMLInputElement;
   await act(() => { title.value = "Scout"; title.dispatchEvent(new Event("input", { bubbles: true })); });
   const create = [...root.querySelectorAll("button")].find((b) => b.textContent === "Create Bot")!;
   await act(async () => { create.click(); await Promise.resolve(); });
@@ -89,4 +91,83 @@ it("prefills a heartbeat from a blueprint", async () => {
   expect(root.querySelector("textarea")?.value).toBe("Check the build");
   expect(root.querySelector<HTMLInputElement>('input[type="number"]')?.value).toBe("30");
   await act(() => render(null, root)); root.remove(); vi.restoreAllMocks();
+});
+
+it.each(["save", "close"] as const)("handles the first heartbeat action when %s comes before a stale Save", async action => {
+  const calls = vi.spyOn(mini, "call").mockResolvedValue({ conversations: [{ id: "scout", title: "Scout", bot: true }] });
+  vi.spyOn(mini, "settings", "get").mockReturnValue({});
+  let fail!: (error: Error) => void;
+  const pending = new Promise<never>((_, reject) => { fail = reject; });
+  void pending.catch(() => {});
+  const save = vi.spyOn(api, "saveRoutine").mockReturnValue(pending);
+  const close = vi.fn(), saved = vi.fn();
+  const root = document.body.appendChild(document.createElement("div"));
+  const button = (label: string) => {
+    const found = [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === label || b.getAttribute("aria-label") === label);
+    if (!found) throw new Error(`Missing button ${label}`);
+    return found;
+  };
+  try {
+    await act(() => render(<HeartbeatSheet presetChat="scout" initialLabel="Daily review" initialPrompt="Check test results"
+      initialSchedule="Every hour" onClose={close} onSaved={saved} />, root));
+    await act(() => {
+      const commit = button("Save"), leave = button("Close");
+      if (action === "save") { commit.click(); commit.click(); leave.click(); }
+      else { leave.click(); commit.click(); leave.click(); }
+    });
+    if (action === "save") {
+      expect(save).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+        label: "Daily review", heartbeat: { conversationId: "scout", prompt: "Check test results" },
+      }));
+      expect(close).not.toHaveBeenCalled();
+      await act(async () => { fail(new Error("Fixture could not save")); await pending.catch(() => {}); });
+      expect(root.textContent).toContain("Fixture could not save");
+      expect(root.querySelector("textarea")?.value).toBe("Check test results");
+      expect(button("Save").disabled).toBe(false);
+    } else {
+      expect(save).not.toHaveBeenCalled();
+      expect(close).toHaveBeenCalledTimes(1);
+    }
+    expect(saved).not.toHaveBeenCalled();
+    expect(calls.mock.calls.map(([name]) => name)).toEqual(["agent.conversations.list.v1"]);
+  } finally {
+    await act(async () => { fail(new Error("Fixture cleanup")); render(null, root); await pending.catch(() => {}); });
+    root.remove();
+    vi.restoreAllMocks();
+  }
+});
+
+it.each(["create", "close"] as const)("creates at most one Bot when %s happens before a stale Create Bot click", async action => {
+  let release!: (value: { conversationId: string; title: string }) => void;
+  const pending = new Promise<{ conversationId: string; title: string }>(resolve => { release = resolve; });
+  const calls = vi.spyOn(mini, "call").mockImplementation(async (name) =>
+    name === "agent.bot.create.v1" ? pending : { conversations: [{ id: "new_bot", title: "Scout", bot: true }] });
+  const close = vi.fn();
+  const root = document.body.appendChild(document.createElement("div"));
+  const buttons = () => [...root.querySelectorAll("button")];
+  try {
+    await act(() => render(<HeartbeatSheet onClose={close} onSaved={() => {}} />, root));
+    const picker = chatSelect(root) as HTMLSelectElement;
+    await act(() => { picker.value = "+create"; picker.dispatchEvent(new Event("change", { bubbles: true })); });
+    const title = [...root.querySelectorAll("input")][1] as HTMLInputElement;
+    await act(() => { title.value = "Scout"; title.dispatchEvent(new Event("input", { bubbles: true })); });
+    const create = buttons().find(b => b.textContent === "Create Bot") as HTMLButtonElement;
+    const leave = buttons().find(b => b.getAttribute("aria-label") === "Close") as HTMLButtonElement;
+    await act(() => {
+      if (action === "create") create.click();
+      else leave.click();
+      create.click();
+    });
+    const requests = calls.mock.calls.filter(([name]) => name === "agent.bot.create.v1");
+    expect(requests).toEqual(action === "create" ? [["agent.bot.create.v1", expect.objectContaining({ title: "Scout" })]] : []);
+    if (action === "create") {
+      expect(create.disabled).toBe(true);
+      await act(async () => { release({ conversationId: "new_bot", title: "Scout" }); await pending; });
+      expect(chatSelect(root)?.value).toBe("new_bot");
+    } else expect(close).toHaveBeenCalledTimes(1);
+  } finally {
+    await act(async () => { release({ conversationId: "new_bot", title: "Scout" }); await pending; render(null, root); });
+    root.remove();
+    vi.restoreAllMocks();
+  }
 });

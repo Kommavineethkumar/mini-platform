@@ -72,6 +72,12 @@ function PacketForm({ excerptOf, onClose, revisionLink, scope, contextProject, c
   const [notFound, setNotFound] = useState(false);
   const [confirmForget, setConfirmForget] = useState(false);
   const submitting = useRef(false);
+  const draftRevision = useRef(0);
+  const editPacket = (apply: () => void) => {
+    if (submitting.current || !isCurrent()) return;
+    draftRevision.current++;
+    apply();
+  };
   const [draft, setDraft] = useState<{ key: string; record: PacketDraft }>();
   const [draftStatus, setDraftStatus] = useState<{ key: string; message: string }>();
   const [busy, setBusy] = useState(false);
@@ -179,6 +185,10 @@ function PacketForm({ excerptOf, onClose, revisionLink, scope, contextProject, c
 
   async function draftAction(fn: (binding: PacketDraftScope, current: () => boolean) => Promise<void>) {
     if (!draftScope || !draftAllowed || submitting.current || !isCurrent()) return;
+    if (draftRevision.current !== renderedDraftRevision) {
+      setDraftStatus({ key: draftKey, message: "The draft just changed. Choose the draft action again." });
+      return;
+    }
     const binding = draftScope;
     const current = () => isCurrent() && currentDraftScope.current === draftKey;
     const status = (message: string) => { if (current()) setDraftStatus({ key: draftKey, message }); };
@@ -265,6 +275,7 @@ function PacketForm({ excerptOf, onClose, revisionLink, scope, contextProject, c
     }
     return packetShare(selected, target, { title, excerpts, now: openedAt, revision: revisionLink ? revisionLink.revision + 1 : undefined });
   };
+  const renderedDraftRevision = draftRevision.current;
   const plan = planFor(rows);
   const isPicked = (row: PickedPage) => picked.some(page => pageKey(page) === pageKey(row));
   const removePage = (row: PickedPage) => {
@@ -298,7 +309,8 @@ function PacketForm({ excerptOf, onClose, revisionLink, scope, contextProject, c
   async function send() {
     if (!plan || !target || !scope || !journalReady || !prepareReady || otherPreparation || (preparation && !receiptForActive) || stale || submitting.current || checking) return;
     // Recheck the reviewed selection at the click and again after the local reservation.
-    const unchanged = () => isCurrent() && currentDraftScope.current === draftKey && planFor(readRows())?.request.content === plan.request.content;
+    const unchanged = () => isCurrent() && draftRevision.current === renderedDraftRevision
+      && currentDraftScope.current === draftKey && planFor(readRows())?.request.content === plan.request.content;
     const changed = "A source or workspace changed. Review the updated preview before sending.";
     if (!unchanged()) { setError(changed); return; }
     submitting.current = true; setBusy(true); setError(null);
@@ -575,9 +587,14 @@ function PacketForm({ excerptOf, onClose, revisionLink, scope, contextProject, c
   }
 
   const editingDisabled = busy || (!!revisionLink && !base);
+  const dismiss = () => {
+    if (!mounted.current || submitting.current) return;
+    mounted.current = false;
+    onClose();
+  };
   return (
-    <Dialog title={revisionLink ? "Revise research packet" : "Send research packet"} sub="A reading list for a Portal project: links, with your notes." width={560} {...(busy ? {} : { onClose })}
-      footer={<><Button onClick={onClose} disabled={busy}>Cancel</Button><Button kind="primary" disabled={!plan || !journalReady || !prepareReady || busy || stale || otherPreparation || (!!preparation && !receiptForActive)} onClick={() => void send()}>{busy ? "Sending…" : receiptForActive ? "Send reviewed packet" : target?.recoverablePacketPrepare && savedDraft ? "Prepare saved packet"
+    <Dialog title={revisionLink ? "Revise research packet" : "Send research packet"} sub="A reading list for a Portal project: links, with your notes." width={560} {...(busy ? {} : { onClose: dismiss })}
+      footer={<><Button onClick={dismiss} disabled={busy}>Cancel</Button><Button kind="primary" disabled={!plan || !journalReady || !prepareReady || busy || stale || otherPreparation || (!!preparation && !receiptForActive)} onClick={() => void send()}>{busy ? "Sending…" : receiptForActive ? "Send reviewed packet" : target?.recoverablePacketPrepare && savedDraft ? "Prepare saved packet"
         : revisionLink ? "Send revised packet" : target?.versionedPackets ? "Send new packet" : "Send"}</Button></>}>
       {(otherPreparation || (preparation && !activePreparation)) && <p role="status">A previous packet preparation needs to be checked in its original account and project.</p>}
       {activePreparation && <div>
@@ -603,7 +620,7 @@ function PacketForm({ excerptOf, onClose, revisionLink, scope, contextProject, c
       </div>}
       {revisionLink && base && target?.versionedPackets && <div role="status">Based on revision {revisionLink.revision}. This sends a new copy to {target?.projectName ?? "the original project"} without changing the earlier one.</div>}
       {!revisionLink && choices && choices.length > 0 && (
-        <Select label="Project" value={project} disabled={busy} options={[...(!project ? [{ value: "", label: "Choose a project" }] : []), ...choices.map((c) => ({ value: c.projectId, label: `${c.projectName} · ${c.orgName} / ${c.workspaceName}` }))]} onChange={setProject} />
+        <Select label="Project" value={project} disabled={busy} options={[...(!project ? [{ value: "", label: "Choose a project" }] : []), ...choices.map((c) => ({ value: c.projectId, label: `${c.projectName} · ${c.orgName} / ${c.workspaceName}` }))]} onChange={value => editPacket(() => setProject(value))} />
       )}
       {draftAllowed && <section aria-label="Private packet draft" style={{ marginBlock: "var(--sp-2)" }}>
         <Button size="sm" disabled={busy || stale || (!!revisionLink && !base)} onClick={() => void draftAction(saveDraft)}>Save draft on this device</Button>{" "}
@@ -618,21 +635,21 @@ function PacketForm({ excerptOf, onClose, revisionLink, scope, contextProject, c
         </>}
         {draftStatus?.key === draftKey && <div role="status">{draftStatus.message}</div>}
       </section>}
-      <Field label="Title" value={title} disabled={editingDisabled} onInput={setTitle} />
-      <Checkbox checked={excerpts} disabled={editingDisabled} onChange={setExcerpts} label="Save a short excerpt from each page" sub="Off: links and your notes only. The pages themselves are never copied." />
+      <Field label="Title" value={title} disabled={editingDisabled} onInput={value => editPacket(() => setTitle(value))} />
+      <Checkbox checked={excerpts} disabled={editingDisabled} onChange={value => editPacket(() => setExcerpts(value))} label="Save a short excerpt from each page" sub="Off: links and your notes only. The pages themselves are never copied." />
       {missing.length > 0 && <section aria-label="Selected pages that changed">
         <p role="status">A selected page changed, closed, or has a different excerpt. To send, remove it or return to what you picked.</p>
         {missing.map(page => <div key={pageKey(page)} style={{ overflowWrap: "anywhere", marginBottom: "var(--sp-2)" }}>
           <strong>{page.title || page.url}</strong><div>{page.url}</div>
           {(notes[pageKey(page)] ?? page.note) && <div>Note: {notes[pageKey(page)] ?? page.note}</div>}
-          <Button size="sm" disabled={editingDisabled} onClick={() => removePage(page)}>Remove {page.title || "changed page"} from packet</Button>
+          <Button size="sm" disabled={editingDisabled} onClick={() => editPacket(() => removePage(page))}>Remove {page.title || "changed page"} from packet</Button>
         </div>)}
       </section>}
       <fieldset aria-label="Pages to include" style={{ maxHeight: 220, overflow: "auto", margin: "var(--sp-2) 0", padding: 0, border: 0, minWidth: 0 }}>
         {rows.filter((r) => r.url).map((r) => (
           <div key={pageKey(r)} style={{ padding: "3px 0" }}>
-            <Checkbox checked={isPicked(r)} disabled={editingDisabled} onChange={() => toggle(r)} label={`${r.title || r.url}`} sub={`${r.source === "tab" ? (r.private ? "Private tab" : "Open tab") : r.source === "saved" ? "From the saved packet" : "Bookmark"} · ${r.url}`} />
-            {isPicked(r) && !missing.some(page => pageKey(page) === pageKey(r)) && <Field ariaLabel={`Note for ${r.title || r.url}`} value={notes[pageKey(r)] ?? r.note ?? ""} disabled={editingDisabled} onInput={(v) => setNotes((n) => ({ ...n, [pageKey(r)]: v }))} placeholder="Why it matters (optional)" />}
+            <Checkbox checked={isPicked(r)} disabled={editingDisabled} onChange={() => editPacket(() => toggle(r))} label={`${r.title || r.url}`} sub={`${r.source === "tab" ? (r.private ? "Private tab" : "Open tab") : r.source === "saved" ? "From the saved packet" : "Bookmark"} · ${r.url}`} />
+            {isPicked(r) && !missing.some(page => pageKey(page) === pageKey(r)) && <Field ariaLabel={`Note for ${r.title || r.url}`} value={notes[pageKey(r)] ?? r.note ?? ""} disabled={editingDisabled} onInput={(v) => editPacket(() => setNotes((n) => ({ ...n, [pageKey(r)]: v })))} placeholder="Why it matters (optional)" />}
           </div>
         ))}
       </fieldset>

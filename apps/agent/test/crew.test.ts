@@ -170,4 +170,24 @@ describe("the loop honours the person's limit", () => {
   it("keeps the loop's own limit when there is none of the person's", async () => {
     expect((await fanout()).peak).toBe(3);
   });
+
+  it("does not start the sub-agents still waiting for a slot once the run is stopped", async () => {
+    const ctl = new AbortController();
+    let started = 0;
+    const child = async (_req: { messages: ModelMessage[] }) => {
+      started++;
+      ctl.abort();
+      await new Promise((r) => setTimeout(r, 10));
+      return [text("partial"), done()];
+    };
+    const p = new FakePlatform({
+      actions: reads(),
+      script: [[tool("f", "delegate_parallel", three), done("tool_use")], child, child, child, [text("Stopped."), done()]],
+    });
+    const r = await runTurn(p, { text: "Count three", signal: ctl.signal, options: opts({ fanoutConcurrency: 1 }) });
+    const step = r.run.steps.find((s) => s.virtualKind === "fanout");
+    expect(started).toBe(1);
+    expect(step?.children?.map((c) => c.status === "stopped" && !!c.endedAt)).toEqual([true, true, true]);
+    expect(step?.children?.[2].summary).toBe("Stopped before it started.");
+  });
 });

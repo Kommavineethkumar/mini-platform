@@ -2,7 +2,7 @@
 // (reviewed in the shell's dialog over this pane, without losing your place). The shell does the answering: see askBridge.
 import { ApprovalCard, Button, Icon, LinkButton, Pill, Spinner, type ApprovalCell, type ApprovalKind, type ApprovalRisk, type ApprovalUndoState } from "@mini/kit";
 import type { JSX } from "preact";
-import { useEffect, useState } from "preact/hooks";
+import { useEffect, useRef, useState } from "preact/hooks";
 import type { AskQuestionPart, RiskClass, Step } from "../core/types";
 import { ANSWER_TEXT_MAX, answerQuestion, inShell, reviewRequest, type QuestionReply } from "./askBridge";
 import { openRequests, reviewFor, sendReviewToEditor, type ReviewSent } from "./common";
@@ -85,18 +85,37 @@ function inputPreview(input: unknown): string {
 }
 
 /**
- * The host's card for a waiting request, read once per request (`threadCard.ts`). Undefined until it is read, and for a
- * request that has none.
+ * The host's card for a waiting request, read once per request (`threadCard.ts`) and again each time the host rewrote the
+ * request (`rev`: the Stain swaps made on it), so the card never keeps naming an address the call no longer carries.
+ * Undefined until it is read, and for a request that has none.
  */
-function useThreadCard(c: Controller, requestId: string | undefined): ThreadCard | undefined {
-  const [card, setCard] = useState<{ id?: string; card?: ThreadCard }>({});
+function useThreadCard(c: Controller, requestId: string | undefined, rev = 0): ThreadCard | undefined {
+  const [card, setCard] = useState<{ id?: string; rev?: number; card?: ThreadCard }>({});
   const host = (c as Partial<Controller>).mini as HostReader | undefined;
   useEffect(() => {
     let live = true;
-    void fetchThreadCard(host, requestId).then((got) => { if (live) setCard({ id: requestId, card: got }); });
+    void fetchThreadCard(host, requestId).then((got) => { if (live) setCard({ id: requestId, rev, card: got }); });
     return () => { live = false; };
-  }, [requestId]);
-  return card.id === requestId ? card.card : undefined;
+  }, [requestId, rev]);
+  return card.id === requestId && card.rev === rev ? card.card : undefined;
+}
+
+/**
+ * Stain (labs): the input a request waits with on the host after the person swapped an address on its card (`rev` swaps):
+ * the step still holds the input the model wrote. Undefined with no swap, until it is read, and when the read fails.
+ */
+function useSwappedInput(c: Controller, requestId: string | undefined, rev: number): unknown {
+  const [got, setGot] = useState<{ id?: string; rev?: number; input?: unknown }>({});
+  const host = (c as Partial<Controller>).mini as HostReader | undefined;
+  useEffect(() => {
+    if (!requestId || !rev || typeof host?.request !== "function") return;
+    let live = true;
+    void host.request("GET", `/api/v1/requests/${encodeURIComponent(requestId)}`)
+      .then((r) => { if (live) setGot({ id: requestId, rev, input: (r as { detail?: { input?: unknown } } | undefined)?.detail?.input }); })
+      .catch(() => undefined);
+    return () => { live = false; };
+  }, [requestId, rev]);
+  return got.id === requestId && got.rev === rev ? got.input : undefined;
 }
 
 /**
@@ -105,12 +124,16 @@ function useThreadCard(c: Controller, requestId: string | undefined): ThreadCard
  * never this pane: the only button is Review, which opens the shell's dialog over this pane (`request.review`).
  */
 export function RequestCard({ step, c, runId }: { step: Step; c: Controller; runId?: string }) {
-  const card = useThreadCard(c, step.request);
+  // Stain (labs): a swap rewrote the waiting call on the host, so the card and the preview are read again from the host;
+  // until that read is back the step's own (now old) input is not shown.
+  const swaps = step.request && typeof (c as Partial<Controller>).stainSwapsOf === "function" ? c.stainSwapsOf(step.request).length : 0;
+  const card = useThreadCard(c, step.request, swaps);
+  const swapped = useSwappedInput(c, step.request, swaps);
   const [steering, setSteering] = useState(false);
   const [text, setText] = useState("");
   const [said, setSaid] = useState("");
   const what = step.title.split(" · ")[0].replace(/^./, (x) => x.toLowerCase());
-  const preview = step.diff ? "" : inputPreview(step.input);
+  const preview = step.diff ? "" : swaps ? (swapped === undefined ? "" : inputPreview(swapped)) : inputPreview(step.input);
   // "Review in Editor": the proposed change with where the request came from, shown read-only in the Editor.
   // One send at a time (a double click sends once); the Editor also shows a step id only once.
   const review = reviewFor(step, runId, c.state?.conv, (c as Partial<Controller>).mini?.context);
@@ -156,7 +179,7 @@ export function RequestCard({ step, c, runId }: { step: Step; c: Controller; run
     }
   };
   // Without the host's card the cells carry only what the step already says; a cell without data is left out, never guessed.
-  const hint = inputHint(step.input);
+  const hint = inputHint(swaps ? swapped : step.input);
   const app = step.action && step.kind === "tool" ? step.action.split(".")[0] : undefined;
   const place = review?.path ?? step.diff?.path;
   const where: ApprovalCell | undefined = place ? (app ? { text: place, sub: app } : place) : app;
@@ -325,17 +348,20 @@ export function AskCard({ step, c }: { step: Step; c: Controller }) {
   const [picks, setPicks] = useState<Picks>({});
   const [texts, setTexts] = useState<Texts>({});
   const [state, setState] = useState<{ busy?: string; error?: string; done?: string }>({});
+  const submitted = useRef(false);
   const shellHere = inShell() && !!step.request;
   const send = async (decision: "answer" | "deny", reply: QuestionReply = {}, what: string = decision) => {
-    if (!step.request || state.busy || state.done) return;
+    if (!step.request || submitted.current) return;
     if (decision === "answer" && !reply.choiceId && !reply.done && !reply.text?.trim()) {
       setState({ error: choices.length ? "Pick a choice or write an answer." : "Write an answer." });
       return;
     }
+    submitted.current = true;
     setState({ busy: what });
     const r = await answerQuestion(step.request, decision, reply);
     if (r.ok) setState({ done: decision === "deny" ? "Cancelled. The agent carries on without an answer." : "Answered. The agent carries on…" });
     else {
+      submitted.current = false;
       setState({ error: r.error });
       if (r.fallback) openRequests(c, step.request);
     }

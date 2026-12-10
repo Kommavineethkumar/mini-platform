@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Button, Empty, Section, Select, Spinner, TextArea } from "@mini/kit";
 import type { Mini } from "@mini/sdk";
 import { activeHandoffScope } from "./handoffScope";
@@ -120,7 +120,16 @@ export async function runHandoffText(mini: Pick<Mini, "context" | "portal" | "mo
   return result;
 }
 
-export function HandoffPreview({ mini, params }: { mini: Pick<Mini, "context" | "portal" | "on" | "model">; params: unknown }) {
+type HandoffMini = Pick<Mini, "context" | "portal" | "on" | "model">;
+
+export function HandoffPreview({ mini, params: rawParams }: { mini: HandoffMini; params: unknown }) {
+  const { account, org, project, handoffId } = readRef(rawParams) ?? {};
+  const params = useMemo(() => account && org && project && handoffId ? { account, org, project, handoffId } : null,
+    [account, org, project, handoffId]);
+  return <HandoffView key={JSON.stringify(params)} mini={mini} params={params} />;
+}
+
+function HandoffView({ mini, params }: { mini: HandoffMini; params: PreviewRef | null }) {
   const [state, setState] = useState<{ data?: Received; error?: string }>({});
   const [instruction, showInstruction] = useState("");
   const instructionRef = useRef("");
@@ -138,12 +147,17 @@ export function HandoffPreview({ mini, params }: { mini: Pick<Mini, "context" | 
   };
   const [modelError, setModelError] = useState("");
   const [mutationError, setMutationError] = useState<string | null>(null);
-  const [closeReview, setCloseReview] = useState<string | null>(null);
+  const [closeReview, showCloseReview] = useState<string | null>(null);
+  const currentCloseReview = useRef<string | null>(null);
+  const setCloseReview = (value: string | null) => {
+    currentCloseReview.current = value;
+    showCloseReview(value);
+  };
   const [uncertainClose, setUncertainClose] = useState<string | null>(null);
   const operating = useRef(false);
   const viewIsCurrent = useRef<() => boolean>(() => false);
   const [attempt, setAttempt] = useState(0);
-  useEffect(() => {
+  useLayoutEffect(() => {
     let live = true;
     const originalScope = scopeKey(mini);
     const current = () => live && scopeKey(mini) === originalScope;
@@ -155,6 +169,7 @@ export function HandoffPreview({ mini, params }: { mini: Pick<Mini, "context" | 
       setCloseReview(null); setUncertainClose(null);
       setState({ error: "The active project changed. Reopen the handoff from Portal." });
     });
+    setModels(null); setChoice(""); setModelError("");
     setState({}); setMutationError(null); setCloseReview(null); setUncertainClose(null);
     void loadHandoffPreview(mini, params).then((data) => { if (current()) setState({ data }); },
       (e) => { if (current()) setState({ error: e instanceof Error ? e.message : "Could not open the accepted handoff." }); });
@@ -179,6 +194,7 @@ export function HandoffPreview({ mini, params }: { mini: Pick<Mini, "context" | 
       const confirmed = action === "prepare" ? next?.instruction === text
         : reply?.preparation === null && reply.canceledSuccessorId === data.preparation?.successorId;
       if (!confirmed) throw new Error("Portal did not confirm this change.");
+      setModels(null); setChoice(""); setModelError("");
       setState({ data: { ...data, preparation: next } });
       if (action === "prepare") setInstruction("");
     } catch {
@@ -191,7 +207,7 @@ export function HandoffPreview({ mini, params }: { mini: Pick<Mini, "context" | 
     const data = state.data, current = viewIsCurrent.current, step = data?.preparation;
     if (!current() || operating.current || !data) return;
     if (action === "close" && (!data.supportsCloseUnconfirmed || step?.state !== "unconfirmed"
-      || closeReview !== step.successorId || mutationError !== null)) return;
+      || currentCloseReview.current !== step.successorId || mutationError !== null)) return;
     operating.current = true; setWorking(true); setCloseReview(null);
     try {
       const ref = scopedRef(mini, params);
@@ -293,7 +309,10 @@ export function HandoffPreview({ mini, params }: { mini: Pick<Mini, "context" | 
                     <p>Saved in Portal. Nothing has started.</p>
                     <Button disabled={working || mutationError !== null} onClick={() => void change("cancel")}>Discard preparation</Button>
                     {models === null ? <Button disabled={working || mutationError !== null} onClick={() => void chooseModel()}>Choose model for this step</Button>
-                      : !models.length ? <p role="status">No model is available for a text-only step in this project.</p> : <>
+                      : !models.length ? <>
+                        <p role="status">No model is available for a text-only step in this project.</p>
+                        <Button disabled={working || mutationError !== null} onClick={() => void chooseModel()}>Check models again</Button>
+                      </> : <>
                         <Select label="Model for this step" value={choice} onChange={setChoice} disabled={working || mutationError !== null}
                           options={[{ value: "", label: "Choose a model" }, ...models.map((m, i) => ({ value: String(i), label: `${m.name ?? m.id} · ${m.provider}` }))]} />
                         <p>Starting sends the prepared instruction and shared summary above to this model. The result is saved in Portal for you. No tools or files are passed.</p>

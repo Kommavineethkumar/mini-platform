@@ -49,6 +49,17 @@ describe("capturing a moment", () => {
     expect(JSON.stringify(m)).not.toMatch(/Statement|secret|acct=123/);
   });
 
+  it("cuts every string param like an address, with or without a scheme, on capture and on load", () => {
+    const params = { url: "www.x.com/a?token=abc#frag", path: "/p?x=1", to: "mailto:a@b.test?subject=hi", next: "https://u:pw@ok.test/a/b?s=1#z", noteId: "n1", tabId: 7 };
+    const l: ShellLayout = { mode: 1, items: [v("p1", "browser", "pane", { params })] };
+    const m = cap(l, NOW);
+    expect(m.panes[0]?.params).toEqual({ url: "www.x.com/a", path: "/p", next: "https://ok.test/a/b", noteId: "n1", tabId: 7 });
+    expect(JSON.stringify(m)).not.toMatch(/token|x=1|subject|pw|frag|s=1/);
+    const tampered = parseTape({ moments: [{ ...m, panes: [{ ...m.panes[0], params }] }] });
+    expect(tampered.moments[0]?.panes[0]?.params).toEqual(m.panes[0]?.params);
+    expect(JSON.stringify(tampered)).not.toMatch(/token|x=1|subject|pw|frag|s=1/);
+  });
+
   it("records a private pane as a blank: its column and nothing else", () => {
     const l: ShellLayout = { mode: 3, items: [v("p1", "browser", "pane", { params: { url: "https://a.test", private: true } }), v("p2", "notes"), v("p3", "browser", "pane")] };
     const m = cap(l, NOW, { p2: { address: "https://notes.test/x" }, p3: { address: "https://bank.test/x", private: true } });

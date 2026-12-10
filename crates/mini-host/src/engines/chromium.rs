@@ -366,6 +366,13 @@ pub struct Chromium {
     blocked: Mutex<HashMap<String, Arc<Vec<String>>>>,
 }
 
+/// Whether `Page.navigate` answered that the page stayed where it was on purpose. The engine aborts a navigation
+/// whose response is a file to save (and one with nothing to show, a 204), and reports that abort in `errorText`
+/// just as it reports a refused connection; newer builds also say `isDownload`. Neither is a page that failed.
+pub(super) fn navigation_stayed(reply: &Value) -> bool {
+    reply["isDownload"].as_bool() == Some(true) || reply["errorText"].as_str() == Some("net::ERR_ABORTED")
+}
+
 fn upstream(msg: impl Into<String>) -> MiniError {
     MiniError::new(ErrorCode::UpstreamError, msg)
 }
@@ -1207,8 +1214,12 @@ impl Chromium {
         self.tabs.lock().unwrap().len()
     }
 
-    pub async fn navigate(&self, id: &str, app: &str, instance: Option<&str>, url: &str) -> MiniResult<()> {
+    /// Send the page to `url`. `Ok(false)` is a navigation that left the page where it was without failing: the
+    /// address turned out to be a download (or answered with nothing to show), so the page it was asked from
+    /// stays, and says so, rather than reading as a page that could not load.
+    pub async fn navigate(&self, id: &str, app: &str, instance: Option<&str>, url: &str) -> MiniResult<bool> {
         let (t, b, guard) = self.owned_by_view(id, app, instance).await?;
+        let from = t.url.clone();
         if let Some(t) = self.tabs.lock().unwrap().get_mut(id) {
             t.loading = true;
             t.url = url.to_string();
@@ -1222,15 +1233,31 @@ impl Chromium {
         drop(guard);
         let r = tokio::select! {
             r = issued.wait() => r?,
-            _ = &mut notified => return Ok(()),
+            _ = &mut notified => return Ok(true),
         };
+        if navigation_stayed(&r) {
+            // Only the navigation still in charge of the page puts its address back: one that was aborted because
+            // a later one replaced it leaves the page to that later one.
+            let stayed = {
+                let mut tabs = self.tabs.lock().unwrap();
+                tabs.get_mut(id).filter(|t| t.url == url).map(|t| {
+                    t.loading = false;
+                    t.url = from.clone();
+                    t.clone()
+                })
+            };
+            if let Some(t) = stayed {
+                self.page_event(app, id, "navigated", json!({"url":t.url,"title":t.title,"loading":false,"canGoBack":t.can_go_back,"canGoForward":t.can_go_forward}));
+            }
+            return Ok(false);
+        }
         if let Some(e) = r["errorText"].as_str().filter(|e| !e.is_empty()) {
             if let Some(t) = self.tabs.lock().unwrap().get_mut(id) {
                 t.loading = false;
             }
             return Err(upstream(format!("Could not open {url}: {e}")));
         }
-        Ok(())
+        Ok(true)
     }
 
     pub async fn set_bounds(self: &Arc<Self>, id: &str, app: &str, instance: Option<&str>, size: (u32, u32), scale: Option<f64>) -> MiniResult<()> {

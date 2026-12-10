@@ -49,7 +49,9 @@ export function Home() {
     }
   }, [org], false, ["tree"]);
   // Policy and skill news, readable by every member including guests.
-  const policy = useResource(() => api.effectivePolicy(org).catch(() => undefined), [org], false, ["policy"]);
+  // A failed load leaves the news without policy items; the sentences (Labs) say so rather than vanish.
+  const [policyFailed, setPolicyFailed] = useState(false);
+  const policy = useResource(() => api.effectivePolicy(org).then((p) => { setPolicyFailed(false); return p; }, () => { setPolicyFailed(true); return undefined; }), [org], false, ["policy"]);
   const skills = useResource(() => api.skills(org).catch(() => [] as Awaited<ReturnType<typeof api.skills>>), [org], false, ["policy"]);
   const tasks = useResource(() => api.orgTasks(org, { assignee: "me" }), [org], false, ["tasks"]);
   const shared = useResource(() => api.snapshots(org, { limit: 5 }), [org], false, ["snapshots"]);
@@ -103,7 +105,7 @@ export function Home() {
         </ul>
       )}
 
-      {readable && <PolicyYouCanRead policies={policy.data?.policies} orgName={s.org.name} />}
+      {readable && <PolicyYouCanRead policies={policy.data?.policies} orgName={s.org.name} failed={policyFailed} loading={policy.loading} onRetry={() => void policy.reload()} />}
       <CollaborationInbox />
       <Section title="Your work" sub={tasks.data ? `${work.open} open` : undefined} right={<Button size="sm" icon="kanban" onClick={() => s.go("projects")}>All projects</Button>}>
         <Async res={tasks} rows={3}>

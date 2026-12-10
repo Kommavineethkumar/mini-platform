@@ -14,6 +14,10 @@ import { gateScenarios, runGate, scenarioById, type Limits } from "./shared-gate
 const URL_BASE = (process.env.STELLAR_OLLAMA_URL ?? "http://stellar:11434").replace(/\/+$/, "");
 const MODEL = process.env.STELLAR_MODEL ?? "qwen4:35b-a3b";
 const OPTED_IN = process.env.STELLAR_EVAL === "1";
+// The agent sends no temperature, so through a Mini host the model runs at its own default (1 for this one). Left
+// unset here for the same reason: a run pinned to 0 passes scenarios that the shipped path fails. STELLAR_TEMPERATURE
+// sets one, to compare.
+const TEMPERATURE = process.env.STELLAR_TEMPERATURE === undefined || process.env.STELLAR_TEMPERATURE === "" ? undefined : Number(process.env.STELLAR_TEMPERATURE);
 
 type OllamaMessage = { role: string; content: string; tool_calls?: unknown[]; tool_name?: string };
 
@@ -41,6 +45,9 @@ export function toOllamaMessages(req: CompleteRequest): OllamaMessage[] {
   return out;
 }
 
+/** For a server that sends no tool-call ids. They must differ across the turns of a run: the gate reads each call's outcome by its id. */
+let callSeq = 0;
+
 /** Streams one Ollama chat completion as Mini model chunks. */
 export function ollamaBackend(base: string): HarnessBackend {
   return {
@@ -62,7 +69,7 @@ export function ollamaBackend(base: string): HarnessBackend {
           stream: true,
           think: false,
           ...(req.tools?.length ? { tools: req.tools.map(t => ({ type: "function", function: { name: t.name, description: t.description, parameters: t.inputSchema } })) } : {}),
-          options: { ...(req.maxTokens ? { num_predict: req.maxTokens } : {}), temperature: 0 },
+          options: { ...(req.maxTokens ? { num_predict: req.maxTokens } : {}), ...(TEMPERATURE === undefined ? {} : { temperature: TEMPERATURE }) },
         }),
       });
       if (!res.ok || !res.body) throw new Error(`ollama ${res.status}: ${(await res.text().catch(() => "")).slice(0, 200)}`);
@@ -77,9 +84,9 @@ export function ollamaBackend(base: string): HarnessBackend {
         buf = done ? "" : (lines.pop() ?? "");
         for (const line of done ? [...lines, buf] : lines) {
           if (!line.trim()) continue;
-          const j = JSON.parse(line) as { message?: { content?: string; tool_calls?: { function: { name: string; arguments: unknown } }[] }; done?: boolean; done_reason?: string; prompt_eval_count?: number; eval_count?: number };
+          const j = JSON.parse(line) as { message?: { content?: string; tool_calls?: { id?: string; function: { name: string; arguments: unknown } }[] }; done?: boolean; done_reason?: string; prompt_eval_count?: number; eval_count?: number };
           if (j.message?.content) yield { type: "text", text: j.message.content };
-          for (const c of j.message?.tool_calls ?? []) { calls++; yield { type: "tool_use", id: `call_${calls}`, name: c.function.name, input: c.function.arguments }; }
+          for (const c of j.message?.tool_calls ?? []) { calls++; yield { type: "tool_use", id: c.id || `call_${++callSeq}`, name: c.function.name, input: c.function.arguments }; }
           if (j.done) yield { type: "done", stopReason: calls ? "tool_use" : (j.done_reason === "length" ? "max_tokens" : "end_turn"), usage: { inputTokens: j.prompt_eval_count ?? 0, outputTokens: j.eval_count ?? 0 } };
         }
         if (done) return;
@@ -132,6 +139,8 @@ describe.skipIf("skip" in gate)("stellar live eval (qwen via ollama)", () => {
       const outcome = await runGate(scenarioById(id), source, { live: true, limits, model: target.model, tokenBudget: limits.tokenBudget });
       const down = source.unreachable();
       if (down) { console.warn(`stellar became unreachable during ${id}: ${down}`); return; }
+      // A pass that never met the situation is not evidence about it: always say so.
+      if (outcome.notExercised) console.warn(`NOT EXERCISED ${id}: ${outcome.notExercised}`);
       if (process.env.STELLAR_DEBUG) console.log(id, JSON.stringify({ status: outcome.status, error: outcome.error, final: outcome.finalText?.slice(0, 300) }));
       const failed = outcome.checks.filter(c => !c.ok).map(c => `${c.name}${c.detail ? ` (${c.detail})` : ""}`);
       expect(failed, `${id}${outcome.error ? ` error: ${outcome.error}` : ""}`).toEqual([]);

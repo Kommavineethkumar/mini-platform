@@ -1,7 +1,7 @@
 // Gravity (lab, design hub row 12): the pure tab weights in sidebarModel.ts. Recorder and UI: gravity.ui.test.ts.
 import { describe, expect, it } from "vitest";
 import {
-  GRAVITY, GRAVITY_IDLE, addWeight, daysSince, decayed, forgetWeights, gravityEligible, gravityStep, keyOf, lastVisitOf, noteVisit,
+  GRAVITY, GRAVITY_IDLE, addWeight, daysSince, decayed, forgetWeights, gravityEligible, gravityStep, holdOnScreen, keyOf, lastVisitOf, noteVisit,
   parseWeights, pruneWeights, serializeWeights, sinks, weighLens, weightLevel, type GravityTrack, type Returns, type SbEntry, type Weights,
 } from "./sidebarModel";
 
@@ -199,5 +199,49 @@ describe("floating back", () => {
     expect([note("b", T0), note("b", T0 + 11 * MIN), note("b", T0 + 22 * MIN)]).toEqual([false, false, false]);
     // Old visits of other tabs are forgotten.
     expect(Object.keys(noteVisit(ret, k("c"), T0 + 60 * MIN).returns)).toEqual([k("c")]);
+  });
+});
+
+describe("on screen in a pane (the hub: anything in a pane stays full)", () => {
+  it("holds the weight a tab had when it came on screen, for as long as it stays there", () => {
+    let w: Weights = { [k("ref")]: { w: 4, at: T0 } };
+    let held: Record<string, number> = {};
+    // A day later it comes on screen, already faded a little; from then on it stays at that weight.
+    const shown = T0 + DAY;
+    const was = decayed(w[k("ref")], shown);
+    for (let t = shown; t <= shown + 3 * DAY; t += 15 * MIN) ({ weights: w, held } = holdOnScreen(w, held, [k("ref")], t));
+    expect(decayed(w[k("ref")], shown + 3 * DAY)).toBeCloseTo(was, 3);
+    expect(held).toEqual({ [k("ref")]: expect.closeTo(was, 3) });
+    // It counts as seen: its last visit is the last step, so it does not sink soon after it leaves the screen.
+    expect(lastVisitOf(tab("ref", { lastActiveAt: T0 - 9 * DAY }), w[k("ref")], shown + 4 * DAY)).toBe(shown + 3 * DAY);
+    // Off screen it fades again from there, and is no longer held.
+    const off = holdOnScreen(w, held, [], shown + 3 * DAY + MIN);
+    expect(off.held).toEqual({});
+    expect(off.weights).toBe(w);
+    expect(decayed(w[k("ref")], shown + 5 * DAY)).toBeCloseTo(was / 2, 3);
+  });
+
+  it("marks a tab with no weight as seen, adding none, and keeps that mark only for the days a tab takes to sink", () => {
+    const { weights } = holdOnScreen({}, {}, [k("side")], T0);
+    expect(weights).toEqual({ [k("side")]: { w: 0, at: T0 } });
+    expect(decayed(weights[k("side")], T0 + MIN)).toBe(0);
+    // Stored and read back, and kept while it still matters for sinking.
+    expect(parseWeights(JSON.parse(JSON.stringify(serializeWeights(weights))))).toEqual(weights);
+    expect(pruneWeights(weights, T0 + 2 * DAY)).toBe(weights);
+    expect(pruneWeights(weights, T0 + GRAVITY.sinkAfterMs)).toEqual({});
+    // A seen-only mark sorts after real weight when only the heaviest are kept.
+    expect(Object.keys(pruneWeights({ ...weights, [k("a")]: { w: 1, at: T0 } }, T0, 1))).toEqual([k("a")]);
+  });
+
+  it("does not rewrite a weight it held moments ago, and keeps a visit's gain", () => {
+    const w0: Weights = { [k("ref")]: { w: 2, at: T0 } };
+    const a = holdOnScreen(w0, {}, [k("ref")], T0 + 5_000);
+    expect(a.weights).toBe(w0);
+    const b = holdOnScreen(a.weights, a.held, [k("ref")], T0 + 20_000);
+    expect(b.weights[k("ref")]).toEqual({ w: expect.closeTo(2, 3), at: T0 + 20_000 });
+    // Focused for a while (credited elsewhere), then on screen beside the work again: it holds the new, heavier weight.
+    const gained = addWeight(b.weights, k("ref"), 3, T0 + 30 * MIN);
+    const c = holdOnScreen(gained, {}, [k("ref")], T0 + 31 * MIN);
+    expect(c.held[k("ref")]).toBeCloseTo(decayed(gained[k("ref")], T0 + 31 * MIN), 6);
   });
 });

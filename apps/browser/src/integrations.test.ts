@@ -1,7 +1,7 @@
 import { beforeEach, expect, it, vi } from "vitest";
 import { signal } from "@preact/signals";
 
-const tabs = signal({ tabs: [{ id: "a", url: "https://source.example/", title: "Source" }] });
+const tabs = signal<{ tabs: { id: string; url: string; title: string; private?: boolean }[] }>({ tabs: [{ id: "a", url: "https://source.example/", title: "Source" }] });
 const pages = signal<Record<string, { wvId?: string; loading?: boolean; loadStart?: number; loadCompletion?: number }>>({});
 const scope = { account: "fixture", workspace: "fixture/engineering", project: "fixture/project" };
 const send = vi.fn(), openView = vi.fn(), call = vi.fn(), evalIn = vi.fn(), quietToast = vi.fn();
@@ -25,7 +25,18 @@ it("attaches page context when asking the Agent", async () => {
 });
 it("keeps selection whitespace and its source when clipping to Notes", async () => {
   await sharePageAction("a", "noteSelection", "function test() {\n  return 1;\n}");
-  expect(send).toHaveBeenCalledWith({ intent: "create.note", data: { title: "Source", text: "Source\nhttps://source.example/\n\nfunction test() {\n  return 1;\n}" } });
+  expect(send).toHaveBeenCalledWith({ intent: "create.note", data: { title: "Source", text: "Source\nhttps://source.example/\n\nfunction test() {\n  return 1;\n}", kinFrom: "a" } });
+});
+it("names the tab a page was saved from by its id only, so the note can cite it (Kin)", async () => {
+  await sharePageAction("a", "notePage");
+  const data = send.mock.calls[0]?.[0].data;
+  expect(data.kinFrom).toBe("a");
+  expect(Object.keys(data).sort()).toEqual(["kinFrom", "text", "title"]);
+});
+it("never hands a private tab, or its id, to Notes", async () => {
+  tabs.value = { tabs: [{ id: "a", url: "https://source.example/", title: "Source", private: true }] };
+  await sharePageAction("a", "notePage");
+  expect(send).not.toHaveBeenCalled();
 });
 it("opens selected code as an Editor draft with its source", async () => {
   await sharePageAction("a", "editor", "const x = 1;");

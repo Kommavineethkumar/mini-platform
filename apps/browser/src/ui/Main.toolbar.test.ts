@@ -290,3 +290,67 @@ it("the band's change chip opens and closes the same diff panel the bar's own ch
     await act(async () => { changeNotes.value = {}; changePanel.value = null; settings.value = before; });
   }
 });
+
+it("the band's lens mark opens the lens while Engine as a lens is on, the plain engine options when it is off, and closes with the switch", async () => {
+  // (The lens state for the band is covered by core/toolbar.test.ts: outside the shell the app is standalone and publishes nothing.)
+  const { settings } = await import("../state");
+  const before = settings.value;
+  try {
+    await call("toolbar.commit", { text: "https://lens.example/", row: null, alt: false, meta: false });
+    await act(async () => { settings.value = { ...before, labsLens: true }; await new Promise((r) => setTimeout(r, 30)); });
+    await call("toolbar.hosted", { on: true, tabs: false });
+    expect(root.querySelector('[data-testid="lens-ring"]')).toBeNull(); // the ringed address field stepped aside with the bar
+    await call("toolbar.item", { id: "engine" });
+    expect(document.querySelector('[data-testid="lens-panel"]')).not.toBeNull();
+    // The switch goes off while the lens is open: it closes rather than hang there.
+    await act(async () => { settings.value = { ...before, labsLens: false }; await new Promise((r) => setTimeout(r, 30)); });
+    expect(document.querySelector('[data-testid="lens-panel"]')).toBeNull();
+    await call("toolbar.item", { id: "engine" });
+    expect(document.querySelector('[data-testid="lens-panel"]')).toBeNull();
+  } finally {
+    await act(async () => { settings.value = before; });
+  }
+});
+
+it("rejects a hosted address command from a previous tab, even if both tabs are blank", async () => {
+  await call("toolbar.item", { id: "menu:newTab" });
+  const first = must(tabs.value.activeId);
+  await call("toolbar.item", { id: "menu:newTab" });
+  const second = must(tabs.value.activeId);
+  expect(second).not.toBe(first);
+  const before = tabs.value.tabs.find(tab => tab.id === second)?.url;
+  expect(before).toBe(tabs.value.tabs.find(tab => tab.id === first)?.url);
+  const request = { text: "https://fixture.example/obsolete-draft", row: null, alt: false, meta: false };
+  expect(await call("toolbar.commit", { ...request, tabId: first })).toEqual({ ok: false });
+  expect(tabs.value.tabs.find(tab => tab.id === second)?.url).toBe(before);
+  expect(await call("toolbar.commit", { ...request, text: "https://fixture.example/chosen", tabId: second })).toEqual({ ok: true });
+  expect(tabs.value.tabs.find(tab => tab.id === second)?.url).toBe("https://fixture.example/chosen");
+});
+
+it("does not redirect an accepted hosted address command after its local lookup waits across a tab switch", async () => {
+  const bar = await import("../lookAgainBar");
+  await call("toolbar.item", { id: "menu:newTab" });
+  const first = must(tabs.value.activeId);
+  const original = bar.bandRowChanges;
+  let finish!: (rows: Awaited<ReturnType<typeof original>>) => void;
+  const lookup = vi.spyOn(bar, "bandRowChanges").mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+  try {
+    const commit = must(handlers.get("toolbar.commit"));
+    const abandoned = "https://fixture.example/from-first";
+    let command: Promise<unknown> | undefined;
+    await act(() => {
+      command = commit({ text: abandoned, row: { kind: "url", url: abandoned }, tabId: first });
+    });
+    expect(finish).toBeTypeOf("function");
+    await call("toolbar.item", { id: "menu:newTab" });
+    const second = must(tabs.value.activeId);
+    expect(second).not.toBe(first);
+    const before = tabs.value.tabs.map(tab => [tab.id, tab.url]);
+    await act(async () => { finish(new Map()); await command; });
+    expect(tabs.value.activeId).toBe(second);
+    expect(tabs.value.tabs.map(tab => [tab.id, tab.url])).toEqual(before);
+    const chosen = "https://fixture.example/from-second";
+    await call("toolbar.commit", { text: chosen, row: { kind: "url", url: chosen }, tabId: second });
+    expect(tabs.value.tabs.find(tab => tab.id === second)?.url).toBe(chosen);
+  } finally { lookup.mockRestore(); }
+});

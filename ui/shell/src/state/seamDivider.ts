@@ -7,7 +7,7 @@
 // on the wrong divider would say something that did not happen. Only dividers between neighbouring columns are drawn; a
 // pair whose panes are not neighbours (left and right of three) stays in Settings › Labs.
 import type { SeamPlace } from "@mini/types/seam";
-import { contentsLine, type Seam, type SeamContent, type SeamEnd, type SeamKind, type SeamPair } from "./seams";
+import { contentsLine, type Seam, type SeamApproval, type SeamContent, type SeamEnd, type SeamKind, type SeamPair } from "./seams";
 
 /** A pane on screen: its layout item and its app. */
 export interface ShownPane { id: string; appId: string }
@@ -78,8 +78,8 @@ export function ledgerLine(d: DividerSeam, leftName: string, rightName: string, 
   return `${seamEnds(d, leftName, rightName)}: ${contentsLine(d)}, last at ${time}`;
 }
 
-const KIND_WORD: Record<SeamKind, string> = { drop: "dropped", share: "sent", paste: "pasted", cable: "carried by a cable" };
-const KIND_ORDER: readonly SeamKind[] = ["drop", "share", "paste", "cable"];
+const KIND_WORD: Record<SeamKind, string> = { drop: "dropped", share: "sent", paste: "pasted", cable: "carried by a cable", agent: "by the Agent" };
+const KIND_ORDER: readonly SeamKind[] = ["drop", "share", "paste", "cable", "agent"];
 
 /** "1 dropped, 2 sent": how things crossed. */
 export function kindsLine(d: Pick<DividerSeam, "kinds">): string {
@@ -96,8 +96,8 @@ export const SEAM_QUIET_MS = 5 * 60_000;
 /** One crossing of a divider, for the ledger: which side it came from and, when that pane's app said where, its place there. */
 export interface LedgerRow {
   at: number;
-  /** The side it came from. */
-  side: "left" | "right";
+  /** The side it came from: of a divider, its left or right; of the dock's top edge, a pane above it or the dock. */
+  side: "left" | "right" | "above" | "dock";
   /** The pane it came from (a layout item id): where "Go to where it came from" goes. */
   source: string;
   kind: SeamKind;
@@ -110,6 +110,13 @@ export interface LedgerRow {
   landing?: string;
   /** Taken back out already. */
   undone?: true;
+  /** The source app's token for what was lifted (the crossing's `source`), when it watches it there (ids only). */
+  lift?: string;
+  /** It changed where it came from since; with `landing` and `lift` the row offers "Take the change". */
+  changed?: true;
+  /** An Agent crossing: the action it called in the other pane's app (an id), and how the person let it run. */
+  action?: string;
+  approval?: SeamApproval;
 }
 
 /**
@@ -117,18 +124,26 @@ export interface LedgerRow {
  * when its two ends land on the divider's two panes, by the same rules as the drawn seam (`resolveEnd`).
  */
 export function ledgerRows(log: readonly Seam[], d: Pick<DividerSeam, "left" | "right">, shown: readonly ShownPane[], max = LEDGER_ROWS): { rows: LedgerRow[]; more: number } {
+  return rowsWhere(log, shown, max, (f, t) => (f === d.left && t === d.right ? "left" : f === d.right && t === d.left ? "right" : null));
+}
+
+/** The rows of the crossings `sideOf` places on a seam (the side they came from), latest first, at most `max`, and how many more. */
+function rowsWhere(log: readonly Seam[], shown: readonly ShownPane[], max: number, sideOf: (from: string, to: string) => LedgerRow["side"] | null): { rows: LedgerRow[]; more: number } {
   const all: LedgerRow[] = [];
   for (let i = log.length - 1; i >= 0; i--) {
     const s = log[i];
     if (!s) continue;
     const f = resolveEnd(s.from, shown), t = resolveEnd(s.to, shown);
     if (!f || !t || f === t) continue;
-    const side = f === d.left && t === d.right ? "left" : f === d.right && t === d.left ? "right" : null;
+    const side = sideOf(f, t);
     if (!side) continue;
     const row: LedgerRow = { at: s.at, side, source: f, target: t, kind: s.kind, content: s.content };
     if (s.place && s.from.item === f) row.place = s.place;
     // Undo goes only to the pane the crossing names, never to one that only shows the same app.
     if (s.landing && s.to.item === t) { row.landing = s.landing; if (s.undone) row.undone = true; }
+    // Taking a change asks only the pane the crossing names as its source, and gives it only to the pane it went into.
+    if (s.source && s.from.item === f) { row.lift = s.source; if (s.changed && !s.undone) row.changed = true; }
+    if (s.kind === "agent") { if (s.action) row.action = s.action; if (s.approval) row.approval = s.approval; }
     all.push(row);
   }
   all.sort((x, y) => y.at - x.at);
@@ -136,15 +151,61 @@ export function ledgerRows(log: readonly Seam[], d: Pick<DividerSeam, "left" | "
   return { rows: all.slice(0, n), more: Math.max(0, all.length - n) };
 }
 
-const ONE: Record<SeamContent, string> = { text: "Text", link: "Link", file: "File", image: "Picture" };
-const HOW: Record<SeamKind, string> = { paste: "pasted", drop: "dropped", share: "sent", cable: "carried by a cable" };
+/** How many crossings of divider `d` changed where they came from since and are still where they landed. */
+export function changedCount(log: readonly Seam[], d: Pick<DividerSeam, "left" | "right">, shown: readonly ShownPane[]): number {
+  return ledgerRows(log, d, shown, Number.MAX_SAFE_INTEGER).rows.filter((r) => r.changed).length;
+}
+
+const ONE: Record<SeamContent, string> = { text: "Text", link: "Link", file: "File", image: "Picture", change: "Change", read: "Read" };
+const HOW: Record<SeamKind, string> = { paste: "pasted", drop: "dropped", share: "sent", cable: "carried by a cable", agent: "made by the Agent" };
 
 /** "Link pasted from Browser": one row in words. The same app on both sides says which side. */
 export function rowLine(r: Pick<LedgerRow, "side" | "kind" | "content">, leftName: string, rightName: string): string {
   const same = leftName === rightName;
   const from = r.side === "left" ? (same ? `${leftName} (left)` : leftName) : (same ? `${rightName} (right)` : rightName);
-  return `${ONE[r.content]} ${HOW[r.kind]} from ${from}`;
+  return rowLineFrom(r, from);
 }
+
+/** "Link pasted from Terminal (dock)": one row in words, given the name of the pane it came from. */
+export function rowLineFrom(r: Pick<LedgerRow, "kind" | "content">, fromName: string): string {
+  return `${ONE[r.content]} ${HOW[r.kind]} from ${fromName}`;
+}
+
+// ---------------------------------------------------------------- what the Agent moved (round thirty-one)
+//
+// The hub: "tells you exactly what the agent copied", for "anyone who wants to audit what the agent took". An Agent
+// crossing names the action the Agent called in the other pane's app, by that action's own title from its manifest, never
+// what the Agent put in or got back. A change runs from the Agent's pane into the other one; a read from the other one
+// into the Agent's.
+
+const APPROVAL_WORDS: Record<SeamApproval, string> = { once: "you said yes to it", rule: "a rule you set allowed it" };
+
+/** How long an action's title may be in a row; a longer one is cut at a word. */
+export const ACTION_TITLE_MAX = 60;
+
+/** An action's title fit for a row: one line, plain, at most ACTION_TITLE_MAX characters; "" when there is none. */
+export function actionTitleWords(title: unknown): string {
+  if (typeof title !== "string") return "";
+  const plain = [...title].map((c) => { const n = c.codePointAt(0) ?? 32; return n < 32 || n === 127 || n === 0x2028 || n === 0x2029 ? " " : c; }).join("");
+  const one = plain.replace(/\s+/g, " ").trim();
+  if (one.length <= ACTION_TITLE_MAX) return one;
+  const cut = one.slice(0, ACTION_TITLE_MAX);
+  const at = cut.lastIndexOf(" ");
+  return `${(at > 20 ? cut.slice(0, at) : cut).replace(/[\s.,;:]+$/, "")}...`;
+}
+
+/**
+ * "The Agent changed Notes: Update a note (you said yes to it)": an Agent crossing in words. `appName` is the other pane's
+ * (where the change went, or where the read came from); `title` the action's title, when its app declares one.
+ */
+export function agentRowLine(r: Pick<LedgerRow, "content" | "approval">, appName: string, title = ""): string {
+  const what = r.content === "read" ? `The Agent read from ${appName}` : `The Agent changed ${appName}`;
+  const how = r.approval ? ` (${APPROVAL_WORDS[r.approval]})` : "";
+  return `${what}${title ? `: ${title}` : ""}${how}`;
+}
+
+/** The pane on the far side of an Agent crossing from the Agent's own: where a change went, or where a read came from. */
+export const agentOtherSide = (r: Pick<LedgerRow, "content" | "source" | "target">): string => (r.content === "read" ? r.source : r.target);
 
 /** How long until a seam last crossed at `lastAt` goes quiet (0 when it already has). */
 export function quietIn(lastAt: number, now: number, quietMs = SEAM_QUIET_MS): number {
@@ -155,4 +216,132 @@ export function quietIn(lastAt: number, now: number, quietMs = SEAM_QUIET_MS): n
 export function sessionLine(total: number): string {
   const n = Math.max(0, Math.floor(total));
   return `${n} ${n === 1 ? "crossing" : "crossings"} between panes in this window this session`;
+}
+
+// ---------------------------------------------------------------- the dock's top edge (round twenty-six)
+//
+// The hub: "Every seam has its own ledger, and the dock's top edge counts as a seam." The dock sits under every column
+// (`dockSpan: "all"`) or under the first one only, so its top edge borders one or more panes. A crossing between the dock's
+// pane and a pane right above it belongs to that edge. A crossing between the dock under the first column and the pane in
+// the second crosses the low end of the divider between the columns, not this edge; it is not drawn yet and stays in
+// Settings › Labs, as a crossing between columns that are not neighbours does.
+
+/** What crossed the dock's top edge. */
+export interface DockSeam {
+  edge: "dock";
+  /** The dock's pane. */
+  dock: string;
+  /** The panes above the edge, left to right. */
+  above: string[];
+  /** The panes above that crossed with the dock, left to right. */
+  with: string[];
+  /** Crossings both ways. */
+  count: number;
+  /** Into the dock from above. */
+  down: number;
+  /** Out of the dock into a pane above. */
+  up: number;
+  lastAt: number;
+  kinds: Partial<Record<SeamKind, number>>;
+  contents: Partial<Record<SeamContent, number>>;
+}
+
+/**
+ * The dock's top edge, or null when the dock is not on screen or nothing crossed it this session. `above` is every pane whose
+ * bottom is the dock's top edge (null for an empty slot); `shown` is every pane on screen, as for `dividerSeams`.
+ */
+export function dockSeam(pairs: readonly SeamPair[], dock: ShownPane | null, above: readonly (ShownPane | null)[], shown: readonly ShownPane[]): DockSeam | null {
+  if (!dock) return null;
+  const ups = above.filter((p): p is ShownPane => !!p && p.id !== dock.id).map((p) => p.id);
+  let d: DockSeam | null = null;
+  const crossed = new Set<string>();
+  for (const p of pairs) {
+    const ra = resolveEnd(p.a, shown), rb = resolveEnd(p.b, shown);
+    if (!ra || !rb || ra === rb) continue;
+    const aDock = ra === dock.id && ups.includes(rb), bDock = rb === dock.id && ups.includes(ra);
+    if (!aDock && !bDock) continue;
+    if (!d) d = { edge: "dock", dock: dock.id, above: ups, with: [], count: 0, down: 0, up: 0, lastAt: p.lastAt, kinds: {}, contents: {} };
+    d.count += p.count;
+    d.up += aDock ? p.aToB : p.bToA;
+    d.down += aDock ? p.bToA : p.aToB;
+    d.lastAt = Math.max(d.lastAt, p.lastAt);
+    add(d.kinds, p.kinds);
+    add(d.contents, p.contents);
+    crossed.add(aDock ? rb : ra);
+  }
+  if (d) d.with = ups.filter((id) => crossed.has(id));
+  return d;
+}
+
+/** The crossings of the dock's top edge, latest first, at most `max`, and how many more there are. */
+export function dockLedgerRows(log: readonly Seam[], d: Pick<DockSeam, "dock" | "above">, shown: readonly ShownPane[], max = LEDGER_ROWS): { rows: LedgerRow[]; more: number } {
+  return rowsWhere(log, shown, max, (f, t) => (f === d.dock && d.above.includes(t) ? "dock" : t === d.dock && d.above.includes(f) ? "above" : null));
+}
+
+/** How many crossings of the dock's top edge changed where they came from since and are still where they landed. */
+export function dockChangedCount(log: readonly Seam[], d: Pick<DockSeam, "dock" | "above">, shown: readonly ShownPane[]): number {
+  return dockLedgerRows(log, d, shown, Number.MAX_SAFE_INTEGER).rows.filter((r) => r.changed).length;
+}
+
+/** "Browser and Notes": names in a sentence. */
+export function namesLine(names: readonly string[]): string {
+  if (names.length <= 1) return names[0] ?? "";
+  return `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
+}
+
+/** "Browser → Terminal (dock)": the panes above and the dock, with an arrow each way something crossed. */
+export function dockEnds(d: Pick<DockSeam, "up" | "down">, dockName: string, aboveNames: readonly string[]): string {
+  const above = namesLine(aboveNames);
+  return d.up && d.down ? `${above} ↔ ${dockName}` : d.up ? `${dockName} → ${above}` : `${above} → ${dockName}`;
+}
+
+/** "Browser → Terminal (dock): 2 pieces of text, last at 10:42": the dock edge's ledger line. */
+export function dockLedgerLine(d: DockSeam, dockName: string, aboveNames: readonly string[], time: string): string {
+  return `${dockEnds(d, dockName, aboveNames)}: ${contentsLine(d)}, last at ${time}`;
+}
+
+const POSITION: Record<number, readonly string[]> = { 1: [""], 2: ["left", "right"], 3: ["left", "middle", "right"] };
+
+/**
+ * What the ledger calls each pane at the dock's edge, by layout item: its app's name, the dock's marked "(dock)", and two
+ * panes above that show the same app told apart by their column ("Browser (left)"). `above` carries each pane's column
+ * index out of `columns` side by side.
+ */
+export function dockNames(dock: { id: string; name: string }, above: readonly { id: string; name: string; column: number }[], columns: number): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const p of above) {
+    const twin = above.some((q) => q.id !== p.id && q.name === p.name);
+    const where = POSITION[columns]?.[p.column] ?? "";
+    out[p.id] = twin && where ? `${p.name} (${where})` : p.name;
+  }
+  out[dock.id] = `${dock.name} (dock)`;
+  return out;
+}
+
+// ---------------------------------------------------------------- the drag glow (round twenty-eight)
+//
+// The hub: "drag glow needs a pointer". While a pane's frame has a drag under way (seamsCrossed.ts `seamDragFrom`), the
+// seams a drop from it could cross glow softly: the dividers beside it and, when it borders the dock's top edge, that edge.
+// A divider beside an empty slot does not glow: a drop there opens no pane on the other side, so nothing would cross.
+
+/** Where a drag from pane `from` could cross: the dividers beside it (by index) and whether the dock's top edge borders it. */
+export interface SeamReach { dividers: number[]; dock: boolean }
+
+/**
+ * The seams beside pane `from` among the columns `slots` (as drawn, null for an empty slot) and, with a dock, its top edge
+ * (`above` as for `dockSeam`). Null when `from` is null or is not on screen.
+ */
+export function seamReach(from: string | null, slots: readonly (ShownPane | null)[], dock: ShownPane | null, above: readonly (ShownPane | null)[]): SeamReach | null {
+  if (!from) return null;
+  const inCols = slots.some((p) => p?.id === from);
+  const isDock = dock?.id === from;
+  if (!inCols && !isDock) return null;
+  const dividers: number[] = [];
+  for (let i = 0; i + 1 < slots.length; i++) {
+    const l = slots[i], r = slots[i + 1];
+    if (l && r && (l.id === from || r.id === from)) dividers.push(i);
+  }
+  const ups = above.filter((p): p is ShownPane => !!p && p.id !== dock?.id);
+  const dockEdge = !!dock && (isDock ? ups.length > 0 : ups.some((p) => p.id === from));
+  return { dividers, dock: dockEdge };
 }

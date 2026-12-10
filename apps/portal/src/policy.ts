@@ -21,7 +21,7 @@ export const AREAS: { id: PolicyArea; label: string; blurb: string }[] = [
 /** Who acts on a key. `none` is shown as "Not enforced yet". Mirrors `ENFORCEMENT` in crates/mini-host/src/policy.rs (a test compares them). */
 export type Enforcer = "host" | "app" | "portal" | "warn" | "none";
 export const ENFORCEMENT: Record<string, Enforcer> = {
-  "agent.allowAsk": "host", "agent.allowFull": "host", "agent.allowRead": "host", "agent.fullModeForGuests": "host", "agent.highRisk": "host", "agent.domains": "host",
+  "agent.allowAsk": "host", "agent.allowFull": "host", "agent.allowRead": "host", "agent.fullModeForGuests": "host", "agent.highRisk": "host", "agent.domains": "host", "agent.stain": "host",
   "browser.allowExtensions": "none", "browser.httpsOnly": "app", "browser.downloads": "app", "browser.blockedDomains": "app",
   "data.auditRetentionDays": "host", "data.allowExport": "none", "data.syncEnabled": "none", "data.blockSecretsInPrompts": "host",
   "data.retention.transcripts.maxDays": "host", "data.retention.transcripts.minDays": "host", "data.retention.audit.maxDays": "host", "data.retention.audit.minDays": "host",
@@ -67,6 +67,44 @@ export const RULE_DECISIONS: { value: RiskRule["decision"]; label: string }[] = 
   { value: "admin", label: "Admin approves" },
   { value: "blocked", label: "Blocked" },
 ];
+export const ROUTES: { value: RiskRule["routeTo"]; label: string }[] = [{ value: "approvers", label: "Approvers" }, { value: "admins", label: "Admins" }];
+
+/** `agent.stain` in the form: who decides a stained call, and for Admin approves who gets it and how fast. */
+export type StainRule = Pick<RiskRule, "decision" | "routeTo" | "slaMinutes">;
+export const DEFAULT_STAIN: StainRule = { decision: "member", routeTo: "approvers", slaMinutes: 30 };
+/** A stored `agent.stain` read the way `stain_rule` in crates/mini-host/src/policy.rs reads it; `known` is false for a value it would count as member. */
+export function parseStain(raw: unknown): { rule: StainRule; known: boolean } {
+  const obj = raw && typeof raw === "object" && !Array.isArray(raw) ? (raw as Record<string, unknown>) : null;
+  const word = typeof raw === "string" ? raw : typeof obj?.decision === "string" ? obj.decision : "";
+  const d = word.trim().toLowerCase();
+  const known = d === "member" || d === "admin" || d === "blocked";
+  const sla = obj?.slaMinutes;
+  return { known, rule: { decision: known ? (d as StainRule["decision"]) : "member", routeTo: obj?.routeTo === "admins" ? "admins" : "approvers", slaMinutes: typeof sla === "number" && Number.isInteger(sla) && sla > 0 ? sla : 30 } };
+}
+/** The rule in the form. `stored` is the value it was read from, kept so a save that does not touch the rule writes it back as it was. */
+export type StainValue = StainRule & { stored?: unknown };
+/** A form value (the rule, or a bare decision word) as the rule, unclamped so a half-typed SLA stays as typed. */
+export const asStain = (v: unknown): StainValue => typeof v === "string" ? { ...DEFAULT_STAIN, decision: parseStain(v).rule.decision } : { ...DEFAULT_STAIN, ...(v as Partial<StainValue> | undefined) };
+/** The one spelling of a rule: the plain word unless Admin approves goes somewhere other than approvers in 30 minutes, so existing orgs keep their string. Two values with the same spelling are the same rule to the host. */
+export function stainCanon(v: unknown): string | StainRule {
+  const r = asStain(v);
+  return r.decision === "admin" && (r.routeTo !== DEFAULT_STAIN.routeTo || r.slaMinutes !== DEFAULT_STAIN.slaMinutes) ? { decision: "admin", routeTo: r.routeTo, slaMinutes: r.slaMinutes } : r.decision;
+}
+/** True while the form still holds the rule it read: nothing about it was edited, or every edit was undone. */
+export function stainUntouched(v: unknown): boolean {
+  const r = asStain(v);
+  return r.stored !== undefined && JSON.stringify(stainCanon(parseStain(r.stored).rule)) === JSON.stringify(stainCanon(r));
+}
+/** What is stored: the value as it was read while the rule is untouched (a draft about another rule must not respell this one), else its one spelling. */
+export function stainToJson(v: unknown): unknown {
+  return stainUntouched(v) ? asStain(v).stored : stainCanon(v);
+}
+/** How long this Mac really holds a request for the admins: `invoke` in crates/mini-host/src/dispatch.rs keeps it between 10 minutes and 24 hours whatever the rule says. */
+export const STAIN_SLA_MIN = 10, STAIN_SLA_MAX = 24 * 60;
+export const STAIN_SLA_ERROR = "The SLA must be a whole number of minutes, from 10 minutes to 24 hours (1440).";
+/** A wait the host cannot read as a whole number (an emptied field, a fraction, a word) counts as its default there, so it does here too. */
+export const adminWaitMinutes = (slaMinutes: unknown): number =>
+  Math.min(STAIN_SLA_MAX, Math.max(STAIN_SLA_MIN, typeof slaMinutes === "number" && Number.isInteger(slaMinutes) ? slaMinutes : DEFAULT_STAIN.slaMinutes));
 
 /** What widgets may show to each audience (design § 7.4): a ceiling, never a raise. Mirrors `dashboard_audience` in crates/mini-host/src/policy.rs. */
 const AUDIENCE_LEVELS = [{ value: "full", label: "No limit" }, { value: "redacted", label: "Redacted" }, { value: "glance", label: "One line (glance)" }, { value: "hidden", label: "Hidden" }];
@@ -77,7 +115,7 @@ const AUDIENCE_FIELDS: FieldSpec[] = [
   { kind: "select", key: "audience.team", title: "Widgets on team dashboards and wall displays", sub: "Each viewer's data is fetched as that viewer; this limits how much a shared display shows.", options: AUDIENCE_LEVELS, default: "full" },
 ];
 
-export type FieldValue = boolean | number | string | string[] | RiskRule[];
+export type FieldValue = boolean | number | string | string[] | RiskRule[] | StainValue;
 export type Values = Record<string, FieldValue>;
 
 export type FieldSpec =
@@ -87,7 +125,8 @@ export type FieldSpec =
   | { kind: "number"; key: string; title: string; sub?: string; min: number; max: number; unit?: string; default: number }
   | { kind: "text"; key: string; title: string; sub?: string; placeholder?: string; pattern?: RegExp; patternHint?: string; default: string }
   | { kind: "tags"; key: string; title: string; sub?: string; placeholder?: string; default: string[] }
-  | { kind: "rules"; key: string; title: string; sub?: string; default: RiskRule[] };
+  | { kind: "rules"; key: string; title: string; sub?: string; default: RiskRule[] }
+  | { kind: "stain"; key: string; title: string; sub?: string; default: StainRule };
 
 const SEMVER = /^\d+\.\d+\.\d+$/;
 const PIN = /^[a-z0-9][a-z0-9.-]{2,99}@\d+\.\d+\.\d+$/;
@@ -100,6 +139,7 @@ export const FIELDS: Record<PolicyArea, FieldSpec[]> = {
     { kind: "toggle", key: "allowRead", title: "Read mode", sub: "The agent may look but not change.", default: true },
     { kind: "toggle", key: "fullModeForGuests", title: "Full mode for guests", sub: "Off keeps guests in Ask or Read mode.", default: false },
     { kind: "rules", key: "highRisk", title: "High-risk actions", sub: "Who decides when an agent wants to do these.", default: [] },
+    { kind: "stain", key: "stain", title: "Text from web pages", sub: "When an agent wants to send text it took from a web page. Member decides keeps today's card with only Allow once; Admin approves sends it to your approvers or admins, who aim to answer within the SLA (the request lapses after it); Blocked refuses it.", default: DEFAULT_STAIN },
     { kind: "tags", key: "domains", title: "Domains the agent may act on", sub: "Leave empty to allow any domain. Use *.example.com for subdomains. Applies to agents only: a person can still open any site.", placeholder: "*.example.com", default: [] },
   ],
   browser: [
@@ -211,6 +251,13 @@ export function jsonToForm(area: PolicyArea, json: unknown): FormState {
       case "select": typeof raw === "string" && f.options.some((o) => o.value === raw) ? (values[f.key] = raw) : bad(); break;
       case "multi": Array.isArray(raw) && raw.every((x) => typeof x === "string") ? (values[f.key] = raw.filter((x) => f.options.some((o) => o.value === x))) : bad(); break;
       case "tags": Array.isArray(raw) && raw.every((x) => typeof x === "string") ? (values[f.key] = [...new Set(raw.map((x) => x.trim()).filter(Boolean))]) : bad(); break;
+      case "stain": {
+        const { rule, known } = parseStain(raw);
+        if (raw !== undefined && !known) warnings.push(`"${f.title}" had an unexpected value and was reset.`);
+        // A value the host understands is kept beside the rule; one it does not is reset, as the warning says.
+        values[f.key] = known ? { ...rule, stored: raw } : rule;
+        break;
+      }
       case "rules":
         if (Array.isArray(raw)) values[f.key] = raw.map(coerceRule).filter((r): r is RiskRule => !!r);
         else bad();
@@ -230,6 +277,7 @@ export function formToJson(area: PolicyArea, values: Values, extra: Record<strin
       case "tags": out[f.key] = [...new Set(((v as string[]) ?? []).map((x) => x.trim()).filter(Boolean))]; break;
       case "rules": out[f.key] = ((v as RiskRule[]) ?? []).map(coerceRule).filter((r): r is RiskRule => !!r); break;
       case "multi": out[f.key] = [...((v as string[]) ?? [])]; break;
+      case "stain": out[f.key] = stainToJson(v); break;
       default: out[f.key] = v ?? f.default;
     }
   }
@@ -253,6 +301,10 @@ export function validate(area: PolicyArea, values: Values): Record<string, strin
       if (bad) errors[f.key] = `"${bad}" is not a valid domain.`;
     } else if (f.kind === "multi") {
       if (!((v as string[]) ?? []).length) errors[f.key] = "Pick at least one.";
+    } else if (f.kind === "stain") {
+      const r = asStain(v);
+      // A rule already in force is not held against a draft about something else; an edited one must be a wait this Mac keeps.
+      if (r.decision === "admin" && !stainUntouched(r) && !(Number.isInteger(r.slaMinutes) && r.slaMinutes >= STAIN_SLA_MIN && r.slaMinutes <= STAIN_SLA_MAX)) errors[f.key] = STAIN_SLA_ERROR;
     } else if (f.kind === "rules") {
       const rules = (v as RiskRule[]) ?? [];
       const names = new Set<string>();
@@ -278,6 +330,7 @@ const show = (f: FieldSpec, v: unknown): string => {
   if (f.kind === "toggle") return v ? "on" : "off";
   if (f.kind === "select") return f.options.find((o) => o.value === v)?.label ?? String(v);
   if (f.kind === "number") return `${v}${f.unit ? " " + f.unit : ""}`;
+  if (f.kind === "stain") { const r = asStain(v); return `${RULE_DECISIONS.find((d) => d.value === r.decision)?.label}${r.decision === "admin" ? ` (${r.routeTo}, ${r.slaMinutes} min SLA)` : ""}`; }
   return v === "" || v == null ? "empty" : String(v);
 };
 const ruleLine = (r: RiskRule) => `${r.action} → ${RULE_DECISIONS.find((d) => d.value === r.decision)?.label}${r.decision === "admin" ? ` (${r.routeTo}, ${r.slaMinutes} min SLA)` : ""}`;
@@ -301,7 +354,7 @@ export function diffPolicy(area: PolicyArea, before: unknown, after: unknown): s
         else if (JSON.stringify(o) !== JSON.stringify(r)) lines.push(`~ ${ruleLine(r)}`);
       }
       for (const [k, r] of xr) if (!yr.has(k)) lines.push(`− ${r.action} (rule removed)`);
-    } else if (JSON.stringify(x) !== JSON.stringify(y)) {
+    } else if (f.kind === "stain" ? JSON.stringify(stainCanon(x)) !== JSON.stringify(stainCanon(y)) : JSON.stringify(x) !== JSON.stringify(y)) {
       lines.push(`~ ${f.title}: ${show(f, x)} → ${show(f, y)}`);
     }
   }

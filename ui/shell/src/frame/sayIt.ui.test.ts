@@ -52,7 +52,7 @@ beforeEach(() => {
   setSayDeps({
     catalog: () => CAT,
     tellVoice: (name, args) => { if (!voiceThere) return false; told.push({ name, args }); return true; },
-    run: (s) => { ran.push(s); },
+    run: (s) => { ran.push(s); return undefined; },
     announce: (t) => { said.push(t); },
   });
   labSayIt.value = true;

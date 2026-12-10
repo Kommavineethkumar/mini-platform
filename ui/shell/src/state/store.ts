@@ -2,7 +2,9 @@ import { blockedHostNotice } from "./hostCompatibility";
 // The shell store: Preact signals + actions. Pure logic lives in layout.ts / island.ts / rank.ts / schema.ts.
 import { batch, computed, effect, signal, type ReadonlySignal } from "@preact/signals";
 import { connection } from "./connection";
-import { labKind, labPremended, labTide, labTideLine } from "./labSignals";
+import { labKind, labPhoneShell, labPremended, labTabletRooms, labTide, labTideLine } from "./labSignals";
+import { TABLET_COLS, tabletModeFor } from "./tabletRooms";
+import { phoneModeFor } from "./phoneShell";
 import { denialTarget, denialWords, readDenial } from "../pages/common/denial";
 import { fixAction, kindFailure, kindLine, setKindFixRunner, type KindFixRunner } from "../pages/common/kindFailures";
 import { quietHeldRequests } from "./quietSignals";
@@ -187,11 +189,23 @@ export const winH = signal(window.innerHeight);
 export const confirmDlg = signal<{ title: string; body: string; confirm: string; danger?: boolean; run: () => void | Promise<void>; /** Called when the person cancels or closes the dialog. */ cancel?: () => void } | null>(null);
 
 export type SidebarMode = "full" | "rail" | "hidden";
+/** The shell at phone widths (labs.phoneshell, state/phoneShell.ts): the lab is on and the window is narrower than a phone.
+ *  One pane at a time, Rooms and the sidebar as sheets, the commands fan. Never on with the lab off. */
+export const phoneMode = computed(() => phoneModeFor({ on: labPhoneShell.value, width: winW.value }));
 /** A single-surface `layout.mode` (X8) tucks the sidebar away like a narrow window does: ⌘\ still opens it as a sheet. */
-export const sidebarMode = computed<SidebarMode>(() => (layoutMode.value !== "shell" || narrowHides(winW.value, packNarrowRule.value) || sidebarHidden.value ? "hidden" : winW.value < 1100 ? "rail" : sidebarCollapsed.value ? "rail" : "full"));
+export const sidebarMode = computed<SidebarMode>(() => (layoutMode.value !== "shell" || phoneMode.value || narrowHides(winW.value, packNarrowRule.value) || sidebarHidden.value ? "hidden" : winW.value < 1100 ? "rail" : sidebarCollapsed.value ? "rail" : "full"));
 /** Is the sidebar's list on screen: full width, or opened as a sheet in a narrow window (not the icon rail). Apps hear it as `sidebar {visible}` (CONTRACT § 5). */
 export const sidebarShown = computed(() => sidebarMode.value === "full" || sidebarSheet.value);
-export const maxPanes = computed(() => maxPanesFor(winW.value));
+/** The main pointer is a finger (`(pointer: coarse)`). Followed as a convertible switches by state/tabletRoomsStore.ts. */
+export const coarsePointer = signal(typeof window !== "undefined" && !!window.matchMedia?.("(pointer: coarse)").matches);
+/** Rooms on a tablet (labs.tabletrooms, state/tabletRooms.ts): the window is tablet-sized or touch-first, and the lab is on. */
+export const tabletMode = computed(() => tabletModeFor({ on: labTabletRooms.value, width: winW.value, coarse: coarsePointer.value }));
+/**
+ * Columns a split may hold here. In the tablet mode a split holds three: two side by side and the slide-over (Panes.tsx).
+ * At phone widths (labs.phoneshell) a split holds three too, shown one at a time, so entering a room keeps all its panes
+ * to step through rather than folding it to the one a phone-wide window would otherwise hold.
+ */
+export const maxPanes = computed(() => (tabletMode.value || phoneMode.value ? TABLET_COLS : maxPanesFor(winW.value)));
 
 // ------------------------------------------------------------------ theme
 export type ThemePref = "light" | "dark" | "system";
@@ -202,6 +216,13 @@ mq?.addEventListener?.("change", (e) => { systemDark.value = e.matches; });
 /** The system's own mode now: what "System" shows. */
 export const systemTheme = (): "light" | "dark" => (systemDark.peek() ? "dark" : "light");
 export const resolvedTheme = computed<"light" | "dark">(() => (themePref.value === "system" ? (systemDark.value ? "dark" : "light") : themePref.value));
+/**
+ * The appearance the desktop window is told (`{type:"window", op:"appearance"}`). On Linux "System" is sent as such: the
+ * host then follows the desktop's own light/dark preference, and WebKitGTK's `prefers-color-scheme` follows the GTK
+ * setting the host writes, so sending the resolved mode would pin the window to it and "System" could never change again.
+ */
+export const desktopAppearance = computed<ThemePref>(() =>
+  themePref.value === "system" && (window as Window & { __MINI__?: { platform?: string } }).__MINI__?.platform === "linux" ? "system" : resolvedTheme.value);
 
 export function setTheme(pref: ThemePref) {
   crossfade(() => { themePref.value = pref; }); // light to dark is a fade of the whole window, not a flash (state/crossfade.ts)
@@ -406,11 +427,23 @@ function followAttention(): void {
   if (on && attention.since == null) attention.since = now;
   else if (!on && attention.since != null) { attention.total += now - attention.since; attention.since = null; }
 }
+// Only the Tide lab reads the clock, so its listeners exist only while the lab is on; turning it off banks the time and
+// removes them, leaving plain toasts with nothing listening.
 if (typeof window !== "undefined" && typeof document !== "undefined") {
-  followAttention();
-  window.addEventListener("focus", followAttention);
-  window.addEventListener("blur", followAttention);
-  document.addEventListener("visibilitychange", followAttention);
+  effect(() => {
+    if (!labTide.value) return;
+    followAttention();
+    window.addEventListener("focus", followAttention);
+    window.addEventListener("blur", followAttention);
+    document.addEventListener("visibilitychange", followAttention);
+    return () => {
+      window.removeEventListener("focus", followAttention);
+      window.removeEventListener("blur", followAttention);
+      document.removeEventListener("visibilitychange", followAttention);
+      const now = Date.now();
+      if (attention.since != null) { attention.total += now - attention.since; attention.since = null; }
+    };
+  });
 }
 
 /** `ttl`: how long it stays up. With the Tide lab on, the kit's toast stack times it (pausing on hover and focus, and
@@ -475,6 +508,7 @@ export function toast(text: string, o: { action?: string; onAction?: () => void;
   raisedAttention.set(id, attentionMs());
   // Its action's own window starts now (the tide line offers what is left of it if the toast is missed).
   if (o.action && o.onAction) actionWindows.set(id, actionWindow(item, item.at!));
+  for (const old of toasts.value.slice(0, -3)) { raisedAttention.delete(old.id); actionWindows.delete(old.id); }
   toasts.value = [...toasts.value.slice(-3), item];
   // Under Tide the toast stack dismisses it (frame/Overlays.tsx); this timer only checks again, so a toast that is
   // still up when the lab is turned off goes within one more ttl.
@@ -1034,6 +1068,42 @@ export function undoLayout(): boolean {
   commit(prev, [], focus);
   return true;
 }
+/** Longest name the "Opened … in a pane" toast shows before it is cut with an ellipsis. */
+const OPENED_NAME_MAX = 80;
+/** How long the "Opened … in a pane" toast keeps its Undo (ms). */
+export const OPENED_UNDO_MS = 10_000;
+
+/**
+ * An app opens one of its views (or a Mini page) and names what opens (`openView` with `undoName`, AGT-11): open it as
+ * `openView` does, then say "Opened “name” in a pane". When the open put a new pane on screen the toast offers Undo,
+ * which puts the panes back as they were, only while that pane is still there and no other layout change was made
+ * since (an Undo never steps back a change made after it). Re-focusing a pane already open has no Undo.
+ */
+export function openViewUndoable(req: OpenRequest, name: string, from?: string): string | null {
+  const before = layout.peek();
+  const id = openView(req);
+  const after = layout.peek();
+  if (!id || sameLayout(before, after)) return id;
+  const shown = name.length > OPENED_NAME_MAX ? `${name.slice(0, OPENED_NAME_MAX - 1)}…` : name;
+  const text = `Opened “${shown}” in a pane`;
+  const added = !before.items.some((i) => i.id === id) && after.items.some((i) => i.id === id && i.slot === "pane");
+  if (!added) {
+    toast(text, { icon: "check", ...(from ? { from } : {}) });
+    return id;
+  }
+  layoutHistory.value = pushLayout(layoutHistory.peek(), before);
+  const mark = layoutHistory.peek();
+  toast(text, {
+    icon: "check", action: "Undo", undo: true, ttl: OPENED_UNDO_MS, ...(from ? { from } : {}),
+    onAction: () => {
+      const still = layout.peek().items.some((i) => i.id === id && i.slot === "pane");
+      if (!still || layoutHistory.peek() !== mark) { toast("The panes changed since, so nothing was put back.", { icon: "warn" }); return; }
+      undoLayout();
+    },
+  });
+  return id;
+}
+
 /**
  * "Restore default layout": the arrangement a fresh profile gets (one pane, no dock), with every open view kept as a
  * hidden column rather than closed (see `restoreDefaultLayout`). Undoable. Returns how many views stayed open out of sight.
@@ -1119,9 +1189,22 @@ export function closeRuntimeWindow() {
 }
 
 /** Views left for another window: not closed (no recents), their frames end here, their handoff goes with them. */
+/**
+ * Views moving between this window and another, for whoever follows a pane across windows (state/seamTether.ts, Living
+ * seams' tether): `left` with the items that went (`letGo`), `came` with the items they arrived as (`absorbViews`, a
+ * pop-out's Move back in main.tsx). Called after the move; a listener must not change the layout.
+ */
+export const paneMoves: { left: ((items: readonly ViewItem[]) => void)[]; came: ((items: readonly ViewItem[]) => void)[] } = { left: [], came: [] };
+/** Tell `paneMoves.came` that the views now at `ids` came from another window. */
+export function viewsCameBack(ids: readonly string[]): void {
+  const items = ids.map((id) => findItem(layout.peek(), id)).filter((i): i is ViewItem => !!i);
+  if (items.length) for (const f of paneMoves.came) f(items);
+}
+
 function letGo(items: readonly ViewItem[]) {
   const still = items.filter((i) => findItem(layout.value, i.id));
   if (!still.length) return;
+  for (const f of paneMoves.left) f(still);
   hooks.framesClosed(still);
   batch(() => {
     const t = { ...titles.value };
@@ -1164,6 +1247,7 @@ export function absorbViews(m: AbsorbMsg): number[] {
     lastAbsorbed.value = { ids: r.ids, from: first?.slot === "dock" ? "dock" : first?.slot === "sidebar-panel" ? "side" : m.edge === "left" ? "left" : "right" };
     absorbCount.value++;
   });
+  viewsCameBack(r.ids);
   return r.accepted.map((a) => ok[a]!.k);
 }
 

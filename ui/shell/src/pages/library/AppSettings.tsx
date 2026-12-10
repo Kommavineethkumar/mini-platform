@@ -20,10 +20,11 @@ import { SurfacePicker } from "../common/SurfacePicker";
 import { POLICY_OPTIONS, historyText, policyText, policyValue, type HistoryRow } from "../../state/updatesModel";
 import { refreshUpdates } from "../../state/updates";
 import { insideApp, kindLabel, type Screenshot } from "./logic";
+import { HostAddOns } from "./AddOnLoad";
 import { agentAccess, buildSettings, grantUntil, initialValues, settingsChanged, sideEffectText, slotsOf, uninstallSub } from "./logic";
 
 export function AppSettings(props: {
-  appId: string; tree: ContextsTree | undefined; onBack: () => void; openApp: (id: string, view?: string) => void; toast: (t: string) => void; onGone: () => void;
+  appId: string; tree: ContextsTree | undefined; onBack: () => void; openApp: (id: string, view?: string, params?: unknown) => void; toast: (t: string) => void; onGone: () => void;
   /** Open at this section and light this row (a manifest `settings` key): "Change it by pointing" at a part inside the app. `at` makes a repeat open light it again. */
   focus?: { section: string; row?: string; at?: unknown };
   /** Open the usual Uninstall confirmation once the removal review has loaded (Apps that grow's "Remove…"). A new value asks again. */
@@ -153,6 +154,8 @@ export function AppSettings(props: {
         {inside.length > 0 && <Section title="Inside this app"><ul data-testid="inside-app" style={{ margin: 0, paddingLeft: 18, fontSize: textPx(12.5) }}>{inside.map((t) => <li>{t}</li>)}</ul></Section>}
 
         <div data-app-section="surfaces"><SurfacePicker appId={a.id} toast={props.toast} /></div>
+        {/* Add-on performance warning (labs.addonperf): this app's add-ons, their open frames and switches, and the warning at three. */}
+        <HostAddOns hostId={a.id} hostName={m.name} openApp={props.openApp} toast={props.toast} onChanged={() => { void app.reload(); }} />
 
         <div data-app-section="updates"><Section title="Updates" sub={policyText(policy)}>
           <div class="card" style={{ padding: "var(--sp-05) var(--sp-4)" }}>

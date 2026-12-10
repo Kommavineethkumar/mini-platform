@@ -45,6 +45,13 @@
       "default": "full-page"
     },
     {
+      "id": "nightcrew",
+      "keepAlive": true,
+      "title": "The night crew",
+      "slots": ["full-page", "pane"],
+      "default": "full-page"
+    },
+    {
       "id": "assigned-task-plan",
       "title": "Assigned task plan",
       "slots": ["pane", "full-page"],
@@ -2079,6 +2086,10 @@
           "task": {
             "type": "string",
             "description": "Run id."
+          },
+          "card": {
+            "type": "boolean",
+            "description": "Also return the run's card for the paired phone: its title, its plan's step titles with the current one, and progress (no page or file content)."
           }
         },
         "required": [
@@ -2108,6 +2119,21 @@
           },
           "steps": {
             "type": "integer"
+          },
+          "card": {
+            "type": "object",
+            "description": "With card: true. The run's title, from (plan, todo or none), steps ({title, state}), current, done, total, waiting, lastAction (an action id) and private.",
+            "properties": {
+              "title": { "type": "string" },
+              "from": { "type": "string", "enum": ["plan", "todo", "none"] },
+              "steps": { "type": "array" },
+              "current": { "type": "integer" },
+              "done": { "type": "integer" },
+              "total": { "type": "integer" },
+              "waiting": { "type": "boolean" },
+              "lastAction": { "type": "string" },
+              "private": { "type": "boolean" }
+            }
           }
         }
       },
@@ -3118,7 +3144,7 @@
   "settings": [
     { "key": "commands", "type": "string", "title": "Command files", "description": "Profile command files as a JSON list of {filename, content}.", "default": "" },
     { "key": "agents", "type": "string", "title": "Agent files", "description": "Profile agent files as a JSON list of {filename, content}. Each content is Markdown with frontmatter.", "default": "" },
-    { "key": "hooks", "type": "string", "title": "Hooks", "description": "Version 1 hook configuration as JSON. User hooks run before .mini/hooks.json project hooks.", "default": "" },
+    { "key": "hooks", "type": "string", "title": "Hooks", "description": "Personal hooks as version 1 JSON. Personal hooks run before .mini/hooks.json project hooks. Fix invalid JSON before starting a new turn; the current turn stays read-only.", "default": "" },
     {
       "key": "defaultMode",
       "type": "enum",
@@ -3375,6 +3401,13 @@
       "type": "boolean",
       "title": "Labs: Crew",
       "description": "When the agent splits a task across sub-agents, see the lead's plan, a live card per sub-agent and the merged summary with the time running at once saved. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsNightCrew",
+      "type": "boolean",
+      "title": "Labs: The night crew",
+      "description": "Three named colleagues work through a board of tasks while you are away, within a token budget you set, and leave a standup with what needs you at the top. They only read what you already let the Agent read; anything that needs your yes waits for you. Nothing runs until you press Run the night. Off by default; also in Settings › Labs.",
       "default": false
     },
     {

@@ -6,7 +6,7 @@ import type { ComponentType } from "preact";
 import { useState } from "preact/hooks";
 import type { Mode } from "../state/layout";
 import { TILE_FIELD_ID, type PanesPlan, type TilePlan } from "../state/intentTile";
-import { arrangeIntent, canUndoIntent, previewIntent, tileWhy, undoIntent } from "../state/intentTileStore";
+import { arrangeIntent, previewIntent, tileWhy, undoIntent, undoOffered } from "../state/intentTileStore";
 import { labIntentTile } from "../state/labs";
 import "./intentTile.css";
 
@@ -83,7 +83,7 @@ export function IntentTileField({ glyph: G, onDone }: { glyph: Glyph; onDone: ()
           <div class="lp-h">Why it looks like this</div>
           <p class="it-because">{why.because}</p>
           <Why lines={why.lines} id="it-done-lines" />
-          {canUndoIntent.value && <div class="lp-quick"><button type="button" class="lp-chip" onClick={() => { if (undoIntent()) onDone(); }}>Undo arrangement</button></div>}
+          {undoOffered() && <div class="lp-quick"><button type="button" class="lp-chip" onClick={() => { if (undoIntent()) onDone(); }}>Undo arrangement</button></div>}
         </div>
       )}
       <p class="it-note">Read on this device by a few word rules: no model, nothing sent, nothing closed or run.</p>

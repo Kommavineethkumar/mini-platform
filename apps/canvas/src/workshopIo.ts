@@ -168,13 +168,15 @@ export async function publishDecision(request: PortalRequest, base: string, s: S
 }
 
 /** Check the same facilitator's exact receipt without resending the decision or its notes. */
-export async function checkPublication(request: PortalRequest, base: string, s: Session, d: Decision): Promise<PublishResult | null> {
+export async function checkPublication(request: PortalRequest, base: string, s: Session, d: Decision, signal?: AbortSignal): Promise<PublishResult | null> {
   const who = await request<{ user?: { id?: string }; workshopPublicationReceipt?: number }>("GET", "/me");
+  signal?.throwIfAborted();
   if (who?.user?.id !== s.facilitator.id) throw new Error("Reconnect the Portal account that owns this workshop.");
   if (who.workshopPublicationReceipt !== 1) throw new Error("Update this Portal to check publication safely. Nothing was sent to Teamboard.");
   const body = publicationBody(s, d);
   const hash = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(JSON.stringify(body)));
   const digest = Array.from(new Uint8Array(hash), b => b.toString(16).padStart(2, "0")).join("");
+  signal?.throwIfAborted();
   const reply = await request<{ workshopKey: string; digest: string; publication?: PublishResult }>(
     "GET", `${base}/workshop-publication/${encodeURIComponent(s.id)}?digest=${digest}`,
   ).catch(e => {

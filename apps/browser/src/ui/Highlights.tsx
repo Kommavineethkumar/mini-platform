@@ -4,7 +4,7 @@
 // reading" brings back passages kept on other pages that this article touches, and either opens that page in Reader at the
 // passage. "Ask the agent" hands the highlights to the Agent through Reader's existing hand-off. The rules are in
 // core/highlights.ts and the store in ../highlights.ts; Reader.tsx draws the marks in the article.
-import { useEffect, useId, useMemo, useRef, useState } from "preact/hooks";
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Button, Field, IconButton, Segmented } from "@mini/kit";
 import {
   HIGHLIGHT_COLORS, LIMITS, ago, colorForKey, forNotes, gatheredMarkdown, gatheredPages, highlightMarkdown, pageKey, partsFrom, quoteOf, readingMarkdown,
@@ -113,7 +113,8 @@ export interface RailItem { id: string; color: HighlightColor; parts: HighlightP
 async function send(intent: "share.text" | "create.note", data: { text: string; title?: string } & Record<string, unknown>) {
   try {
     const r = await mini.intents.send({ intent, data });
-    if (!r.ok && r.status === "error") quietToast(r.error?.message ?? "No app is available for this right now.");
+    // "none" (no app handles it, e.g. Notes is not installed) and "denied" are refusals too; "cancelled" is the person's own choice.
+    if (!r.ok && (r.status === "error" || r.status === "none" || r.status === "denied")) quietToast(r.error?.message ?? "No app is available for this right now.");
   } catch (e) { quietToast((e as Error).message); }
 }
 
@@ -226,7 +227,12 @@ export interface RailProps {
 }
 
 export function HighlightRail({ items, page, articleRoot, articleText, echoes = [], onOpen }: RailProps) {
-  const [confirmClear, setConfirmClear] = useState(false);
+  const [confirmClear, paintConfirmClear] = useState<readonly string[]>();
+  const activeClear = useRef<readonly string[]>();
+  const setConfirmClear = (review?: readonly string[]) => {
+    activeClear.current = review;
+    paintConfirmClear(review);
+  };
   const [view, setView] = useState<"page" | "all">("page");
   const [q, setQ] = useState("");
   const [editing, setEditing] = useState<string | null>(null);
@@ -234,6 +240,15 @@ export function HighlightRail({ items, page, articleRoot, articleText, echoes = 
   const hintId = useId();
   const store = highlightStore.value;
   const here = pageKey(page.url);
+  const workspace = mini.context?.workspace;
+  useLayoutEffect(() => () => { activeClear.current = undefined; }, [here, page.private, workspace]);
+  const clear = (review: readonly string[]) => {
+    if (activeClear.current !== review || workspace !== mini.context?.workspace) return;
+    setConfirmClear();
+    void forgetPageHighlights(page, review).then((removed) => {
+      if (!removed) quietToast("Highlights changed. Review them again before removing all.");
+    }, fail);
+  };
   const pages = useMemo(() => (view === "all" ? gatheredPages(store, q) : []), [view, store, q]);
   const total = useMemo(() => Object.values(store).reduce((n, p) => n + p.items.length, 0), [store]);
   const elsewhere = Object.keys(store).some((k) => k !== here);
@@ -292,7 +307,7 @@ export function HighlightRail({ items, page, articleRoot, articleText, echoes = 
         </span>}
       </div>
       {(elsewhere || view === "all") && <div class="hl-views">
-        <Segmented label="Show highlights from" value={view} onChange={(v) => { setView(v); setEditing(null); setConfirmClear(false); }}
+        <Segmented label="Show highlights from" value={view} onChange={(v) => { setView(v); setEditing(null); setConfirmClear(); }}
           items={[{ value: "page", label: "This page" }, { value: "all", label: "All reading" }]} />
       </div>}
       {view === "page" && <>
@@ -319,12 +334,12 @@ export function HighlightRail({ items, page, articleRoot, articleText, echoes = 
             </li>
           ))}
         </ol>
-        {items.length > 1 && (confirmClear
-          ? <div class="hl-clear"><span>Remove all {items.length}?</span>
-              <Button size="sm" onClick={() => setConfirmClear(false)}>Keep</Button>
-              <Button size="sm" kind="danger" onClick={() => { setConfirmClear(false); void forgetPageHighlights(page).catch(fail); }}>Remove all</Button>
+        {items.length > 1 && (confirmClear && activeClear.current === confirmClear
+          ? <div class="hl-clear"><span>Remove all {confirmClear.length}?</span>
+              <Button size="sm" onClick={() => { if (activeClear.current === confirmClear) setConfirmClear(); }}>Keep</Button>
+              <Button size="sm" kind="danger" onClick={() => clear(confirmClear)}>Remove all</Button>
             </div>
-          : <Button size="sm" class="hl-clear-btn" onClick={() => setConfirmClear(true)}>Remove all</Button>)}
+          : <Button size="sm" class="hl-clear-btn" onClick={() => { if (!activeClear.current) setConfirmClear(items.map(item => item.id)); }}>Remove all</Button>)}
         {onOpen && echoes.length > 0 && <section class="hl-echoes" aria-label="From your other reading">
           <div class="cap">From your other reading</div>
           <ol class="hl-list">

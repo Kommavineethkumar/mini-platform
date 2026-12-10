@@ -146,6 +146,15 @@ describe("naming a project", () => {
     expect(await worker["teamboard.projects.list.v1"]({}, personal)).toEqual({ projects: [] });
     await expect(create({ title: "x", project: "prj_2" }, personal)).rejects.toThrow(/no projects/);
   });
+
+  it("lists the current board's people when no project is named", async () => {
+    const declared = (manifest.actions as { id: string; input: { required?: string[] } }[]).find((a) => a.id === "teamboard.project.people.v1");
+    expect(declared?.input.required ?? []).not.toContain("project");
+    const p = fakePortal();
+    const r = await worker["teamboard.project.people.v1"]({}, p.ctxFor());
+    expect(p.calls[0]).toMatchObject({ method: "GET" });
+    expect(r.people.map((x) => x.name)).toContain(PRIYA.name);
+  });
 });
 
 describe("teamboard.tasks.list.v1", () => {

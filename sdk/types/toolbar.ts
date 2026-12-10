@@ -28,6 +28,8 @@ export interface ToolbarItem {
   /** A small dot on the button: something is in progress (`busy`) or unseen (`new`). */
   dot?: "busy" | "new";
   live?: boolean;
+  /** An empty place rather than a thing: the button is drawn with a dashed outline (the Browser's extension-shaped hole, until it is filled). */
+  hollow?: boolean;
   shortcut?: string;
 }
 
@@ -76,8 +78,30 @@ export interface ToolbarChanges {
   open?: boolean;
 }
 
+/**
+ * Which engine draws this page, as a ring on the address (the Browser's Engine as a lens, which rings its own address field). While
+ * the band carries the bar it rings the address pill in the engine's colour and shows its mark: `name` on it, `label` as its name
+ * and tooltip; a press sends `toolbar.item {id}` and the app opens its own panel. Absent: no ring. A shell that does not know the
+ * field draws nothing for it; an app that never sets it gets no ring in a new shell.
+ */
+export type ToolbarLensKind = "builtin" | "webkit" | "chromium";
+export interface ToolbarLens {
+  /** The `toolbar.item` id the app handles. Never one of the band's own: back, forward, reload, stop. */
+  id: string;
+  /** Which colour: green built-in, blue WebKit, orange Chromium. Never the only sign: `name` is always drawn beside it. */
+  kind: ToolbarLensKind;
+  /** The engine's short name ("Chromium"). */
+  name: string;
+  /** The whole sentence ("Engine lens: Chromium. This tab uses the engine you chose in Settings."). */
+  label: string;
+  /** The engine is remembered for this site. */
+  site?: boolean;
+}
+
 export interface ToolbarState {
   v: 1;
+  /** Exact active tab for hosted address actions; null means no tab. Older apps omit it. */
+  tabId?: string | null;
   url: string;
   /** What the pill shows while idle: the domain (or the page's name for a built-in page). Empty on a blank tab. */
   text: string;
@@ -102,6 +126,8 @@ export interface ToolbarState {
   reload?: ToolbarReload;
   /** Changes since the person last looked (see ToolbarChanges). Shown only on a web page that is not loading. */
   changes?: ToolbarChanges;
+  /** The engine that draws this page (see ToolbarLens). Shown only on a web page. */
+  lens?: ToolbarLens;
   items: ToolbarItem[];
   menu: ToolbarMenuEntry[];
 }
@@ -116,6 +142,10 @@ export interface ToolbarSuggestion {
   tabId?: string;
   /** What Tab completes the field to. */
   complete?: string;
+  /** A short note the row wears at its end ("2 changes since Tue"), with the sentence a screen reader and a hover get. */
+  note?: { text: string; title: string };
+  /** The row a plain Enter opens while the highlight has not been moved (otherwise Enter goes with the typed words). */
+  enter?: boolean;
 }
 
 // ---------------------------------------------------------------- validation
@@ -138,6 +168,7 @@ function parseItem(raw: unknown): ToolbarItem | null {
   if (r.disabled === true) it.disabled = true;
   if (r.dot === "busy" || r.dot === "new") it.dot = r.dot;
   if (r.live === false) it.live = false;
+  if (r.hollow === true) it.hollow = true;
   const sc = str(r.shortcut, 24); if (sc) it.shortcut = sc;
   return it;
 }
@@ -163,6 +194,18 @@ function parseChanges(raw: unknown): ToolbarChanges | undefined {
   if (typeof r.count !== "number" || !Number.isFinite(r.count) || r.count < 1) return undefined;
   const out: ToolbarChanges = { id, label, count: Math.min(9999, Math.round(r.count)) };
   if (r.open === true) out.open = true;
+  return out;
+}
+
+const LENS_KINDS: readonly string[] = ["builtin", "webkit", "chromium"];
+function parseLens(raw: unknown): ToolbarLens | undefined {
+  if (!raw || typeof raw !== "object") return undefined;
+  const r = raw as Record<string, unknown>;
+  const id = str(r.id, TOOLBAR_LIMITS.id), name = str(r.name, 40), label = str(r.label, TOOLBAR_LIMITS.text);
+  if (!id || !ID.test(id) || NAV_IDS.includes(id) || !name?.trim() || !label?.trim()) return undefined;
+  if (typeof r.kind !== "string" || !LENS_KINDS.includes(r.kind)) return undefined;
+  const out: ToolbarLens = { id, kind: r.kind as ToolbarLensKind, name, label };
+  if (r.site === true) out.site = true;
   return out;
 }
 
@@ -203,11 +246,13 @@ export function parseToolbarState(raw: unknown): ToolbarState | null {
     tabs: typeof r.tabs === "number" && Number.isFinite(r.tabs) ? Math.max(0, Math.min(9999, Math.round(r.tabs))) : 0,
     items: unique, menu,
   };
+  if (r.tabId === null || (typeof r.tabId === "string" && r.tabId.length <= TOOLBAR_LIMITS.id && ID.test(r.tabId))) state.tabId = r.tabId;
   const engine = str(r.engine, 40); if (engine) state.engine = engine;
   if (r.hosted === true) state.hosted = true;
   if (r.hostedTabs === true) state.hostedTabs = true;
   const reload = parseReload(r.reload); if (reload) state.reload = reload;
   const changes = parseChanges(r.changes); if (changes) state.changes = changes;
+  const lens = parseLens(r.lens); if (lens) state.lens = lens;
   return state;
 }
 
@@ -226,6 +271,10 @@ export function parseSuggestions(raw: unknown): ToolbarSuggestion[] {
     if (r.top === true) row.top = true;
     const tabId = str(r.tabId, TOOLBAR_LIMITS.id); if (tabId) row.tabId = tabId;
     const complete = str(r.complete, TOOLBAR_LIMITS.url); if (complete) row.complete = complete;
+    const n = r.note && typeof r.note === "object" ? (r.note as Record<string, unknown>) : null;
+    const noteText = n ? str(n.text, 40) : undefined;
+    if (noteText) row.note = { text: noteText, title: str(n?.title, TOOLBAR_LIMITS.text) || noteText };
+    if (r.enter === true && !out.some((o) => o.enter)) row.enter = true;
     out.push(row);
   }
   return out;

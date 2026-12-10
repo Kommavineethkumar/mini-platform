@@ -20,11 +20,15 @@ import { audienceContext, presenting, shieldFromGlance } from "../state/audience
 import { labGlance } from "../state/labSignals";
 import { GLANCE_PREFS_KEY } from "../state/glanceSafe";
 import {
-  glanceAudience, glanceState, glanceTick, noteGlanceInput, receiveScreenShared, resetGlanceForTest, setAwayAfter, setGlanceAudience, tapGlance, wireGlance,
+  followGlanceLab, glanceAudience, glanceState, glanceTick, noteGlanceInput, receiveScreenShared, resetGlanceForTest, setAwayAfter, setGlanceAudience, tapGlance,
+  wireGlance,
 } from "../state/glanceSafeStore";
+import { protection } from "../state/lock";
+import { presenter } from "../state/islandWire";
 import { entries, sidebarEntries } from "../state/sidebar";
-import { apps, dismissedRequests, layout, pendingRequests, toast, toasts } from "../state/store";
+import { apps, dismissedRequests, islandOpen, islands, layout, pendingRequests, toast, toasts } from "../state/store";
 import { Toasts } from "./Overlays";
+import { IslandCard } from "./Island";
 import { GlanceAwayMount, GlanceChip } from "./GlanceSafe";
 import { GLANCE_PALETTE_COMMANDS, glanceCommandName } from "./glanceCommands";
 import { runCommand } from "./commands";
@@ -232,5 +236,126 @@ describe("with the switch on", () => {
     expect(receiveScreenShared(true)).toBe(true);
     expect(glanceAudience.value).toBe("sharing");
     expect(glanceState.value.reasons[0]).toMatchObject({ kind: "screen", detected: true });
+  });
+});
+
+describe("triggers, the lab switch and the surfaces that were left out", () => {
+  let stop: () => void;
+  afterEach(() => {
+    stop?.();
+    protection.value = null;
+    islands.value = {};
+    islandOpen.value = false;
+  });
+
+  it("Mini being locked reads as away, and says why", () => {
+    labGlance.value = true;
+    stop = followGlanceLab();
+    expect(glanceAudience.value).toBe("you");
+    protection.value = { state: "locked" } as never;
+    expect(glanceAudience.value).toBe("away");
+    expect(glanceState.value.reasons[0]).toMatchObject({ kind: "locked", detected: true });
+  });
+
+  it("with the lab off a pick of Beside shields nothing: no shield, no root mark, rows and notices as they were", () => {
+    apps.value = [{ id: "dev.mini.browser", enabled: true, scope: { kind: "local" }, manifest: { name: "Browser", category: "productivity", capabilities: [], entry: { ui: "index.html" }, views: [] } } as never];
+    sidebarEntries.value = [{ appId: "dev.mini.browser", id: "t1", kind: "tab", title: "Inbox – personal mail", subtitle: "From Priya", url: "https://mail.example.com/u/0", thumbnail: "data:," }];
+    stop = followGlanceLab();
+    setGlanceAudience("beside");
+    expect(shieldFromGlance.value).toBe(false);
+    expect(document.documentElement.dataset.glance).toBeUndefined();
+    expect(entries.value[0]).toMatchObject({ title: "Inbox – personal mail", subtitle: "From Priya", thumbnail: "data:," });
+    toast("Priya: lunch at 1?", { from: "Chat" });
+    draw(Toasts);
+    expect(items()[0].text).toBe("Priya: lunch at 1?");
+  });
+
+  it("with the lab off it listens to nothing and keeps no timer; turning it on starts both", () => {
+    const add = vi.spyOn(window, "addEventListener");
+    const base = vi.getTimerCount();
+    stop = followGlanceLab();
+    expect(add).not.toHaveBeenCalled();
+    expect(vi.getTimerCount()).toBe(base);
+    labGlance.value = true;
+    expect(add.mock.calls.map((c) => c[0])).toContain("keydown");
+    expect(vi.getTimerCount()).toBe(base + 1);
+    labGlance.value = false;
+    expect(vi.getTimerCount()).toBe(base);
+    add.mockRestore();
+  });
+
+  it("an app's message is not input, but the window losing focus (a click into an app frame) is", () => {
+    labGlance.value = true;
+    stop = followGlanceLab();
+    vi.advanceTimersByTime(4 * MIN);
+    window.dispatchEvent(new Event("message"));
+    vi.advanceTimersByTime(1 * MIN);
+    glanceTick();
+    expect(glanceAudience.value).toBe("away");
+    window.dispatchEvent(new Event("blur"));
+    expect(glanceAudience.value).toBe("you");
+    vi.advanceTimersByTime(4 * MIN);
+    window.dispatchEvent(new Event("blur"));
+    vi.advanceTimersByTime(4 * MIN);
+    glanceTick();
+    expect(glanceAudience.value).toBe("you");
+  });
+
+  it("turning the lab back on after a long time off starts as just you, not away", () => {
+    labGlance.value = true;
+    stop = followGlanceLab();
+    labGlance.value = false;
+    vi.advanceTimersByTime(20 * MIN);
+    labGlance.value = true;
+    glanceTick();
+    expect(glanceAudience.value).toBe("you");
+  });
+
+  it("Beside and Away leave a Presenting you turned on yourself, and end the one that picking Sharing turned on", () => {
+    labGlance.value = true;
+    stop = followGlanceLab();
+    presenting.value = true;
+    setGlanceAudience("beside");
+    expect(presenting.value).toBe(true);
+    setGlanceAudience("away");
+    expect(presenting.value).toBe(true);
+    expect(save).not.toHaveBeenCalledWith({ "privacy.presenting": false });
+    setGlanceAudience("you");
+    expect(presenting.value).toBe(false);
+    setGlanceAudience("sharing");
+    expect(presenting.value).toBe(true);
+    setGlanceAudience("beside");
+    expect(presenting.value).toBe(false);
+  });
+
+  it("while sharing a real toast shows only the short line", () => {
+    labGlance.value = true;
+    stop = followGlanceLab();
+    setGlanceAudience("sharing");
+    toast("Priya: lunch at 1?", { from: "Chat" });
+    toast("Gave Q3 numbers.xlsx to Priya.", { private: true });
+    draw(Toasts);
+    expect(items().map((t) => t.text)).toEqual(["Chat sent a notice", "A notice from Mini"]);
+  });
+
+  it("the island says only who asks and the app's name while sharing, and everything when it is just you", () => {
+    apps.value = [{ id: "dev.mini.notes", enabled: true, scope: { kind: "local" }, manifest: { name: "Notes", category: "productivity", capabilities: [], entry: { ui: "index.html" }, views: [] } } as never];
+    islands.value = { "dev.mini.notes": { appId: "dev.mini.notes", kind: "working", text: "Reading Q3 numbers.xlsx", at: Date.now() } };
+    pendingRequests.value = [request];
+    presenter.value = "builtin";
+    islandOpen.value = true;
+    labGlance.value = true;
+    stop = followGlanceLab();
+    draw(IslandCard);
+    expect(document.body.textContent).toContain("Q3 numbers.xlsx");
+    expect(document.body.textContent).toContain("marco@example.com");
+    act(() => { render(null, root); });
+    setGlanceAudience("sharing");
+    draw(IslandCard);
+    const text = document.body.textContent ?? "";
+    expect(text).not.toContain("Q3 numbers");
+    expect(text).not.toContain("marco");
+    expect(text).toMatch(/is asking you something/);
+    expect(text).toContain("Notes");
   });
 });

@@ -23,7 +23,7 @@ import type { SbEntry } from "../state/sidebarModel";
 import type { ShellApp } from "../api/client";
 import { endDrag, externalPaneDrag, externalPaneHover, sbAnnounce, startDrag } from "./sidebar/dnd";
 import { sidebarCommand } from "./sidebar/commands";
-import { restorePairCommand } from "./paneCommands";
+import { canRestorePairSplit, restorePairCommand } from "./paneCommands";
 
 vi.mock("./sidebar/commands", () => ({ sidebarCommand: vi.fn(async () => null) }));
 
@@ -512,5 +512,51 @@ describe("the Agent beside a page takes Talk and point's words", () => {
     dropTabOnAgent();
     expect(layout.value.mode).toBe(1);
     expect(layout.value.items.some((i) => i.appId === AGENT)).toBe(false);
+  });
+});
+
+describe("edges of icon onto icon", () => {
+  it("an icon held over its own icon lights nothing and pairs nothing", () => {
+    labPair.value = true;
+    mount({ mode: 1, items: [item("a")] } as ShellLayout);
+    const before = layout.value;
+    holdOver("a", "a");
+    expect(pairTarget.value).toBeNull();
+    expect(btn("a").hasAttribute("data-pair-target")).toBe(false);
+    release();
+    expect(layout.value).toBe(before);
+    expect(pair.value).toBeNull();
+  });
+
+  it("an app that is switched off is no target", () => {
+    labPair.value = true;
+    apps.value = [app("a"), Object.assign(app("b"), { enabled: false }), app("c"), app(BROWSER, "Browser"), agentApp()];
+    mount({ mode: 1, items: [item("a")] } as ShellLayout);
+    holdOver("a", "b");
+    expect(pairTarget.value).toBeNull();
+    release();
+    expect(pair.value).toBeNull();
+  });
+
+  it("an app that is not open yet is opened by the drop and paired", () => {
+    labPair.value = true;
+    mount({ mode: 1, items: [item("c")] } as ShellLayout);
+    holdOver("a", "b");
+    release();
+    expect(pair.value).not.toBeNull();
+    expect(layout.value.items.map((i) => i.appId)).toEqual(expect.arrayContaining(["a", "b"]));
+  });
+
+  it("the palette's Restore Pair split is unavailable with the lab off, even for a remembered pair", () => {
+    labPair.value = true;
+    mount({ mode: 1, items: [item("c")] } as ShellLayout);
+    holdOver("a", "b");
+    release();
+    expect(pair.value).not.toBeNull();
+    labPair.value = false;
+    const before = layout.value;
+    expect(canRestorePairSplit()).toBe(false);
+    restorePairCommand();
+    expect(layout.value).toBe(before);
   });
 });

@@ -3,13 +3,15 @@
 // way to delete it. A kind of data the shell cannot read (it lives inside an app) is still listed, as kept by that app, with a
 // way to open it. Nothing here sends anything anywhere.
 import { api, type RetentionView } from "../api/client";
-import { AGENT_APP, BROWSER_APP, labById, readLab } from "./labs";
+import { AGENT_APP, BROWSER_APP, labById, labCairn, readLab } from "./labs";
 import { keptLayouts, forgetLayoutHistory } from "./layoutRecallStore";
 import { RECALL_DAYS } from "./layoutRecall";
 import { daysWord, deviceWord, forgetJournal, journal, journalPrefs } from "./journalStore";
 import { cairnState, forgetAllStones } from "./cairnStore";
 import { prune } from "./cairn";
 import { dissolve } from "./journal";
+import { TAPE_DAYS } from "./deskTape";
+import { forgetTape, keptTape } from "./deskTapeStore";
 import { loadUsage } from "./usage";
 import { appById } from "./store";
 import { createReceiptRegistry, startOfDay, type Receipt, type ReceiptContext, type ReceiptLine, type ReceiptSource } from "./receipt";
@@ -62,7 +64,9 @@ export const layoutsSource: ReceiptSource = {
       id: "layouts", label: "Layouts Mini remembers", count: all.length, unit: ["layout", "layouts"],
       today: all.filter((e) => e.until >= since).length,
       where: onDevice(ctx), keepsFor: `for ${RECALL_DAYS} days`, undoable: false, forgetWhat: "your layout history",
-      note: "Only which apps were open and how they were split. No page text or titles.",
+      note: all.some((e) => e.panes.some((p) => p.title) || !!e.dock?.title)
+        ? "Which apps were open, how they were split, and the titles they showed (Keep titles too). No page text."
+        : "Only which apps were open and how they were split. No page text or titles.",
       forget: async () => { forgetLayoutHistory(); return { forgot: true }; },
     };
   },
@@ -87,10 +91,28 @@ export const journalSource: ReceiptSource = {
   },
 };
 
+/** Desk Tape (labs.tape): the moments of the desk, with each pane's address. Listed while anything is kept, lab on or off. */
+export const tapeSource: ReceiptSource = {
+  id: "tape", order: 35,
+  read(ctx) {
+    const moments = keptTape(ctx.now).moments;
+    if (!moments.length) return null;
+    const since = startOfDay(ctx.now);
+    return {
+      id: "tape", label: "Desk Tape moments", count: moments.length, unit: ["moment", "moments"],
+      today: moments.filter((m) => m.until >= since).length,
+      where: onDevice(ctx), keepsFor: `for ${TAPE_DAYS} days`, undoable: false, forgetWhat: "the desk tape",
+      note: "How the desk was laid out and each page's address (host and path only, no sign-in or query). No page text. Private panes are blank.",
+      forget: async () => { forgetTape(); return { forgot: true }; },
+    };
+  },
+};
+
 /** Cairn: stones in this workspace. Forget empties them all, and can be undone for a while. */
 export const stonesSource: ReceiptSource = {
   id: "stones", order: 40,
   read(ctx) {
+    if (!labCairn.peek()) return null; // lab off: nothing about stones is shown (stored ones stay for when it is turned back on)
     const s = prune(cairnState.peek(), ctx.now);
     const live = s.stones.filter((x) => x.state !== "dissolved");
     if (!s.stones.length && !s.notThis.length) return null;
@@ -187,7 +209,7 @@ export const agentMemorySource: ReceiptSource = {
   },
 };
 
-export const RECEIPT_SOURCES: readonly ReceiptSource[] = [historySource, layoutsSource, journalSource, stonesSource, usageSource, activitySource, lookAgainSource, downloadsSource, cookiesSource, agentMemorySource];
+export const RECEIPT_SOURCES: readonly ReceiptSource[] = [historySource, layoutsSource, journalSource, tapeSource, stonesSource, usageSource, activitySource, lookAgainSource, downloadsSource, cookiesSource, agentMemorySource];
 
 let wired = false;
 /** Add the built-in sources. Idempotent. */

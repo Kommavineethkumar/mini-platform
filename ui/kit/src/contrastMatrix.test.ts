@@ -123,3 +123,23 @@ describe("contrast matrix (WCAG 2.2 AA), light and dark", () => {
     }
   });
 });
+
+describe("neutral Pill label (Settings > Engine 'Not available')", () => {
+  it("reads at 4.5:1 or more: --muted on --fill2 over every surface, and the engine card is not dimmed as a whole", () => {
+    const pairs = [...underFills("light", 4.5), ...underFills("dark", 4.5)].filter((l) => l.includes("--muted on --fill2"));
+    expect(pairs).toEqual([]);
+    const src = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "../../shell/src/pages/settings/engine.tsx"), "utf8");
+    expect(src).not.toMatch(/data-status=\{status\}[^>]*opacity: grey/);
+  });
+});
+
+describe("menu shortcut hint (.mi-k)", () => {
+  it("is drawn in a text token the matrix holds at 4.5:1 on every surface and fill (the menu is a translucent surface), not --faint", () => {
+    const rule = /\.mi \.mi-k \{([^}]*)\}/.exec(css)?.[1] ?? "";
+    const token = /color: var\((--[a-z0-9-]+)\)/.exec(rule)?.[1];
+    expect(token).toBe("--muted");
+    expect(TEXT).toContain(token);
+    expect(ON_FILL).toContain(token);
+    expect(rule).not.toMatch(/opacity/);
+  });
+});

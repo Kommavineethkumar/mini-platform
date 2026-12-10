@@ -125,3 +125,20 @@ it("does not save a bookmark while its name is still being composed", async () =
   });
   expect(onSave).toHaveBeenCalledExactlyOnceWith({ title: "旅行", folder: null });
 });
+
+it("does not save from a retired bookmark dialog after Cancel", async () => {
+  const onSave = vi.fn(), onClose = vi.fn();
+  await act(() => render(h(BookmarkDialog, { title: "Docs", folders, onSave, onClose }), root));
+  const field = root.querySelector<HTMLInputElement>("input");
+  const button = (label: string) => [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === label);
+  const save = button("Save"), cancel = button("Cancel");
+  if (!field || !save || !cancel) throw new Error("Missing bookmark controls");
+  await act(() => {
+    cancel.click();
+    cancel.click();
+    save.click();
+    field.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+  });
+  expect(onSave).not.toHaveBeenCalled();
+  expect(onClose).toHaveBeenCalledTimes(1);
+});

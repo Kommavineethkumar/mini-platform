@@ -63,6 +63,20 @@ describe("parseToolbarState", () => {
     const s = must(parseToolbarState({ ...ok, reload: { id: "lookAgain", label: "l".repeat(900), title: "t".repeat(900) } }));
     expect([must(s.reload).label.length, must(must(s.reload).title).length]).toEqual([TOOLBAR_LIMITS.text, TOOLBAR_LIMITS.text]);
   });
+  // Engine as a lens: one more optional field, read the way `changes` is.
+  const LENS = { id: "engine", kind: "chromium", name: "Chromium", label: "Engine lens: Chromium. You chose it in Settings." };
+  it("keeps the lens: its own id, one of the three kinds, the name, the sentence and whether the site remembers it", () => {
+    expect(must(parseToolbarState({ ...ok, lens: { ...LENS, site: true, evil: 1 } })).lens).toEqual({ ...LENS, site: true });
+    expect(must(parseToolbarState({ ...ok, lens: { ...LENS, site: "yes" } })).lens).toEqual(LENS);
+    expect(must(must(parseToolbarState({ ...ok, lens: { ...LENS, label: "l".repeat(900) } })).lens).label.length).toBe(TOOLBAR_LIMITS.text);
+  });
+  it("drops a lens it cannot draw honestly, and keeps the rest of the state", () => {
+    for (const bad of [{ ...LENS, kind: "gecko" }, { ...LENS, kind: 1 }, { ...LENS, name: " " }, { ...LENS, label: "" }, { ...LENS, id: "reload" }, { ...LENS, id: "no spaces" }, "chromium", null]) {
+      const s = must(parseToolbarState({ ...ok, lens: bad }));
+      expect(s.lens, JSON.stringify(bad)).toBeUndefined();
+      expect(s.url).toBe(ok.url);
+    }
+  });
   // Look again's change chip: one more optional field, read the way `reload` is.
   const CH = { id: "lookAgainChanges", label: "Changed since Tue: 2 paragraphs added, 1 removed", count: 3 };
   it("keeps the change chip: its own id, the sentence, the count and whether its panel is open", () => {
@@ -86,6 +100,20 @@ describe("parseSuggestions", () => {
     expect(parseSuggestions({ rows }).length).toBe(TOOLBAR_LIMITS.suggestions);
     expect(parseSuggestions({ rows: [{ kind: "tab" }, 5, null, { kind: "tab", title: "T", url: "u", label: "Open tab", tabId: "t1", top: true }] })).toEqual([{ kind: "tab", title: "T", url: "u", label: "Open tab", top: true, tabId: "t1" }]);
     expect(parseSuggestions(null)).toEqual([]);
+  });
+
+  it("keeps a row's note when it has words, and drops one that does not", () => {
+    const row = { kind: "history", title: "T", url: "u", label: "History" };
+    expect(parseSuggestions({ rows: [{ ...row, note: { text: "2 changes since Tue", title: "Changed since Tue: 2 paragraphs added." } }] })[0]?.note).toEqual({ text: "2 changes since Tue", title: "Changed since Tue: 2 paragraphs added." });
+    expect(parseSuggestions({ rows: [{ ...row, note: { text: "1 change since 09:41" } }] })[0]?.note).toEqual({ text: "1 change since 09:41", title: "1 change since 09:41" });
+    for (const note of [{ text: "" }, { title: "only a title" }, "2 changes", 2, null]) expect("note" in (parseSuggestions({ rows: [{ ...row, note }] })[0] ?? {})).toBe(false);
+    expect(parseSuggestions({ rows: [{ ...row, note: { text: "x".repeat(200) } }] })[0]?.note?.text).toHaveLength(40);
+  });
+
+  it("keeps which row a plain Enter opens: one row at most, and only a real true", () => {
+    const row = { kind: "history", title: "T", url: "u", label: "History" };
+    expect(parseSuggestions({ rows: [{ ...row, enter: true }, { ...row, enter: true }, row] }).map((r) => r.enter)).toEqual([true, undefined, undefined]);
+    expect(parseSuggestions({ rows: [{ ...row, enter: "yes" }, { ...row, enter: 1 }] }).some((r) => "enter" in r)).toBe(false);
   });
 });
 

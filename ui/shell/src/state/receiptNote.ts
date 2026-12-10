@@ -2,7 +2,7 @@
 // "Your data receipt is ready", which shows once a day after 6 pm while the window is in front, only when the person turned it
 // on (core setting `receipt.dailyNote`, off by default) and the lab `labs.receipt` is on. The note reads nothing: it only
 // offers to open the receipt.
-import { signal } from "@preact/signals";
+import { effect, signal } from "@preact/signals";
 import { api } from "../api/client";
 import { labReceipt } from "./labs";
 import { localDay, noteDue } from "./receipt";
@@ -45,6 +45,7 @@ async function pull() {
 }
 
 let wired = false;
+let stopTimers: (() => void) | undefined;
 /** Follow the setting and check for the note now and then. Idempotent; main window only. */
 export function wireReceiptNote(): void {
   if (wired || isAuxiliaryWindow || isRuntimeWindow) return;
@@ -55,11 +56,16 @@ export function wireReceiptNote(): void {
     const keys = Array.isArray(ev.keys) ? (ev.keys as unknown[]) : [];
     if (!keys.length || keys.some((k) => typeof k === "string" && (k === "receipt" || k.startsWith("receipt.")))) void pull();
   });
-  if (typeof window !== "undefined") {
-    setInterval(() => { maybeNote(); }, NOTE_TICK_MS);
-    window.addEventListener("focus", () => { maybeNote(); });
-  }
+  if (typeof window === "undefined") return;
+  // The timer and the focus listener live only while the lab is on.
+  stopTimers = effect(() => {
+    if (!labReceipt.value) return;
+    const tick = setInterval(() => { maybeNote(); }, NOTE_TICK_MS);
+    const onFocus = () => { maybeNote(); };
+    window.addEventListener("focus", onFocus);
+    return () => { clearInterval(tick); window.removeEventListener("focus", onFocus); };
+  });
 }
 
 /** Tests only. */
-export function __resetReceiptNoteForTests(): void { wired = false; receiptDailyNote.value = false; }
+export function __resetReceiptNoteForTests(): void { stopTimers?.(); stopTimers = undefined; wired = false; receiptDailyNote.value = false; }

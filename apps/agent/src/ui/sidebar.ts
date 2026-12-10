@@ -1,7 +1,7 @@
 // Publishes the Agent's chats and live runs to Mini's sidebar (`shell.sidebar`, CONTRACT § 3.4) and answers what the
 // person does there: `sidebar.activate` opens a chat (or a run's chat), `sidebar.action` manages chats or stops a run.
 import type { Mini, SidebarEntry } from "@mini/sdk";
-import { roomOfContext } from "../core/memory/rooms";
+import { runMayShare } from "../core/run-card";
 import { placeActions, placeStateOf, spotOf, type PlaceState } from "../core/place";
 import type { ConversationSummary, Run } from "../core/types";
 import { forgetSpot, goBack, keepSpot, pinChat, placesFor } from "./chatPlace";
@@ -50,7 +50,7 @@ export function chatEntries(convs: readonly ConversationSummary[], openId?: stri
   return out;
 }
 
-// ---------------------------------------------------------------- Kin: what a run found (CONTRACT § 3.4 `from`, `found`)
+// ---------------------------------------------------------------- Kin: what a run made or found (CONTRACT § 3.4 `from`, `made`, `found`)
 
 /** Found rows under one chat, and in all. */
 export const MAX_FOUND = 3;
@@ -59,8 +59,6 @@ const MAX_FOUND_TITLE = 120;
 /** The part of a run the found rows read. */
 export type FoundRun = Pick<Run, "id" | "conversationId" | "sources" | "files" | "context" | "steps" | "startedAt" | "endedAt" | "tabId">;
 
-const recOf = (v: unknown): Record<string, unknown> | undefined => (v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : undefined);
-const marksPrivate = (v: unknown) => { const r = recOf(v); return !!r && (r.private === true || r.incognito === true); };
 const clipTitle = (t: string) => { const s = t.replace(/\s+/g, " ").trim(); return s.length > MAX_FOUND_TITLE ? `${s.slice(0, MAX_FOUND_TITLE - 1)}…` : s; };
 /** A web address as a found row keeps it: http(s) only, origin and path (no query or fragment, which can hold tokens). */
 function pageOf(url: string): { url: string; host: string } | undefined {
@@ -71,39 +69,35 @@ function pageOf(url: string): { url: string; host: string } | undefined {
   } catch { return undefined; }
 }
 
-/**
- * A run whose findings may cross into the sidebar: not one walled in a Room (Customs tags the run with its Room; its
- * findings stay in that Room), and not one that touched a private tab or ran Incognito (any step that says so).
- */
-export function runMayShare(run: FoundRun): boolean {
-  if (roomOfContext(run.context)) return false;
-  if (marksPrivate(run.context)) return false;
-  return !(run.steps ?? []).some((s) => s.kind === "tool" && (marksPrivate(s.input) || marksPrivate(s.output)));
-}
+/** A run whose findings may cross into the sidebar (core/run-card.ts, shared with the run card on the phone). */
+export { runMayShare };
 
 /**
  * What one chat's newest run found, as sidebar rows (kind `item`) nested under the chat: the files it made or changed first,
- * then the pages it cited, at most `MAX_FOUND`. Each carries Kin `found` from the chat's own row (same app, ids only), so
- * Rooms shows it as "found by it" under the chat. Nothing for a run that may not share (`runMayShare`). Pure, tested.
+ * then the pages it cited, at most `MAX_FOUND`. Each carries a Kin link from the chat's own row (same app, ids only): `made`
+ * for a file the run created (its record says it did not exist before: a `x.create.v1` result, or a path the pre-write check
+ * found free), so Rooms shows it as "made by it"; `found` for a file it changed or might have (on doubt it existed) and for a
+ * page it cited, "found by it". Nothing for a run that may not share (`runMayShare`). Pure, tested.
  */
 export function foundEntries(conv: Pick<ConversationSummary, "id" | "title" | "updatedAt">, run: FoundRun | undefined): SidebarEntry[] {
   if (!run || run.conversationId !== conv.id || !runMayShare(run)) return [];
   const chat = conv.title || "New chat";
   const at = run.endedAt ?? run.startedAt ?? conv.updatedAt;
   const out: SidebarEntry[] = [];
-  const row = (n: string, title: string, url?: string): SidebarEntry => ({
+  const row = (n: string, title: string, url?: string, rel: "found" | "made" = "found"): SidebarEntry => ({
     id: `found:${run.id}:${n}`,
     kind: "item",
     title: clipTitle(title),
-    subtitle: `Found in ${chat}`,
+    subtitle: `${rel === "made" ? "Made" : "Found"} in ${chat}`,
     ...(url ? { url } : {}),
     parentId: conv.id,
     lastActiveAt: at,
-    from: [{ rel: "found", id: conv.id }],
+    from: [{ rel, id: conv.id }],
   });
   (run.files ?? []).forEach((f, i) => {
     const name = f.title?.trim() || f.path?.split(/[\\/]/).filter(Boolean).pop()?.trim();
-    if (name) out.push(row(`f${i}`, name));
+    // Only a record that says the file was not there before counts as made (core/files.ts: doubt counts as existing).
+    if (name) out.push(row(`f${i}`, name, undefined, f.existed === false ? "made" : "found"));
   });
   const seen = new Set<string>();
   (run.sources ?? []).forEach((src, i) => {

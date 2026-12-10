@@ -11,7 +11,8 @@ const validPresets = (value: unknown): value is Preset[] => Array.isArray(value)
 const presetConflict = () => Object.assign(new Error("Saved presets changed. Check them before trying again."), { code: "conflict" });
 const defaults = [{minutes:25,title:"Deep block"},{minutes:50,title:"Maker hour"},{minutes:60,title:"Capital hour"},{minutes:15,title:"Quick finish"}];
 function guard(i: Input, c: WorkerCtx) { if (i.expectedWorkspace !== undefined && i.expectedWorkspace !== c.context.workspace) throw new Error("Workspace changed; reopen Focus."); }
-async function get<T>(c: WorkerCtx, key: string): Promise<T | undefined> { return (await c.cap<{value?: T}>("storage.kv", "get", {key}))?.value; }
+// The host answers a key that was never written with `value: null`, so null is read as "nothing stored".
+async function get<T>(c: WorkerCtx, key: string): Promise<T | undefined> { return (await c.cap<{value?: T | null}>("storage.kv", "get", {key}))?.value ?? undefined; }
 async function set(c: WorkerCtx, key: string, value: unknown, i: Input) {
   guard(i,c);
   if (i.expectedWorkspace === undefined) return c.cap("storage.kv", "set", {key,value});

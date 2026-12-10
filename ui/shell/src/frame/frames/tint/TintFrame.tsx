@@ -306,7 +306,7 @@ function Side() {
         </AccountMenuButton>
         {/* In the card, the palette takes focus and the card closes behind it, so Escape would find its opener inert: hand the focus the card's own way back, the sidebar button, to the palette first, which restores it. */}
         <button ref={search} type="button" class="tint-item tint-search" aria-label="Search everything" title={`Search everything (${palette})`}
-          onClick={() => { if (card) sideButton()?.focus(); openPalette(); }}>
+          onClick={(e) => { if (card) sideButton()?.focus(); openPalette(e); }}>
           <Icon name="search" size={16} stroke={1.6} />
           <span class="tint-lb">Search, open or ask</span>
           <kbd>{palette}</kbd>

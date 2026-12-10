@@ -70,6 +70,11 @@
           "incognito": {
             "type": "boolean",
             "description": "Open the page in a private agent tab that keeps no cookies or history after it closes. Use it for a task that must leave nothing behind."
+          },
+          "kinFrom": {
+            "type": "string",
+            "maxLength": 200,
+            "description": "Filled in by Mini with the chat this task runs in, so the sidebar can show which chat a new agent tab came from. Leave it out."
           }
         },
         "required": [
@@ -1988,7 +1993,7 @@
     },
     {
       "id": "condense",
-      "reason": "Shorten an article in Reader when you pinch it (Labs). Only the shortening reaches your model, and only when you ask."
+      "reason": "Shorten an article in Reader when you pinch it, or rewrite it for you when you ask (Labs). Only the article reaches your model, and only when you ask."
     },
     {
       "id": "storage.kv",
@@ -2130,10 +2135,24 @@
       "default": false
     },
     {
+      "key": "labsRewrite",
+      "type": "boolean",
+      "title": "Labs: The web, rewritten for you",
+      "description": "In Reader, ask Mini to rewrite the article shorter, plainer or for a goal you type. Every sentence points to the passage it came from, what it left out is listed and can be put back, and anything it can't find in the page is not shown as fact. Uses your model the way Pinch to shorten does, or the page's own sentences on this device when there is no model. Never on a private tab, and nothing is saved. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
       "key": "labsLens",
       "type": "boolean",
       "title": "Labs: Engine as a lens",
       "description": "A colour ring around the address says which engine draws this tab. Turn the lens to reopen the tab in another engine this computer can run, with one sentence on what changes, and tick to remember it for the site. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsExtHole",
+      "type": "boolean",
+      "title": "Labs: The extension-shaped hole",
+      "description": "On a Chrome Web Store or Firefox Add-ons listing, a dashed piece in the toolbar says what the extension does and which part of Mini does the same job. Mini reads only the listing you opened and never installs or runs extension code. Off by default; also in Settings › Labs.",
       "default": false
     }
   ],

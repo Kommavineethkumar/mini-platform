@@ -77,6 +77,28 @@ describe("Files content search", () => {
   });
 });
 
+it("does not open an old search result if the filter changes before the list repaints", async () => {
+  await type("old");
+  await wait(300);
+  await act(async () => { pending[0]?.ok(hit("old-match.md")); });
+  const old = host.querySelector<HTMLButtonElement>('[role="option"]');
+  if (!old) throw new Error("Missing the old search result");
+  apiMocks.read.mockClear();
+  await act(() => {
+    input().value = "new";
+    input().dispatchEvent(new Event("input", { bubbles: true }));
+    old.click();
+    input().dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true }));
+  });
+  expect(apiMocks.read).not.toHaveBeenCalledWith("old-match.md");
+  await wait(300);
+  await act(async () => { pending[1]?.ok(hit("new-match.md")); });
+  const current = host.querySelector<HTMLButtonElement>('[role="option"]');
+  if (!current) throw new Error("Missing the current search result");
+  await act(() => current.click());
+  expect(apiMocks.read).toHaveBeenCalledExactlyOnceWith("new-match.md");
+});
+
 it("does not offer the old file as a match while a new query is pending or fails", async () => {
   await type("before");
   await wait(300);

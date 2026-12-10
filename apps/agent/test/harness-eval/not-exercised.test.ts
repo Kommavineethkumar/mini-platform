@@ -41,7 +41,7 @@ describe("not exercised", () => {
     expect((await runGate(s, scriptedSource("anthropic", s.script), { live: true })).notExercised).toBeUndefined();
   });
   it("only scenarios that declare a precondition can be not exercised", () => {
-    expect(gateScenarios.filter(s => s.exercised).map(s => s.id)).toEqual(["stall_recovery", "recovered_after_error"]);
+    expect(gateScenarios.filter(s => s.exercised).map(s => s.id)).toEqual(["stall_recovery", "futile_search", "recovered_after_error", "fact_survives_summary", "fact_past_cut"]);
   });
   it("every scenario has its own prompt (replay providers find their script by it)", () => {
     const prompts = gateScenarios.filter(s => s.live).map(s => s.prompt);

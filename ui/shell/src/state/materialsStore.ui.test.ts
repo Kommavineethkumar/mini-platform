@@ -7,7 +7,7 @@ import { lookPref, setGlassSupported } from "./glass";
 import { toasts } from "./store";
 import { MATERIAL_LS, PHOTO_STYLE_ID, derivePhotoMaterial } from "./materials";
 import {
-  UNDO_MS, applyPhotoMaterial, chooseMaterial, glassCoversMaterial, materialState, materialUndo, previewMaterial, resetMaterialsForTests, undoMaterial, wireMaterials, wornMaterial,
+  UNDO_MS, applyPhotoMaterial, chooseMaterial, glassCoversMaterial, materialPreview, materialState, materialUndo, previewMaterial, resetMaterialsForTests, undoMaterial, wireMaterials, wornMaterial,
 } from "./materialsStore";
 
 const root = () => document.documentElement;
@@ -61,6 +61,20 @@ describe("choosing a material", () => {
     expect(materialState.value.choice).toBe("slate");
     labMaterials.value = true;
     expect(attr()).toBe("slate");
+  });
+
+  it("the lab off after a change leaves no Undo, toast or preview, and an undo cannot write storage", () => {
+    chooseMaterial("slate");
+    previewMaterial("linen");
+    expect(materialUndo.value).not.toBeNull();
+    expect(toasts.value.length).toBe(1);
+    const before = localStorage.getItem(MATERIAL_LS);
+    labMaterials.value = false;
+    expect(materialUndo.value).toBeNull();
+    expect(materialPreview.value).toBeNull();
+    expect(toasts.value.length).toBe(0);
+    expect(undoMaterial()).toBe(false);
+    expect(localStorage.getItem(MATERIAL_LS)).toBe(before);
   });
 
   it("Undo puts back exactly what was on, from the tray or the toast, within ten seconds", () => {

@@ -102,10 +102,15 @@ export function wireRehearsal(): void {
   watching.push(() => eventTaps.delete(tap));
 }
 
-/** Test hook: stop watching, forget memory in this window and close the list. */
-export function resetRehearsalForTest(): void {
+/** Stop watching (the lab was turned off): no listeners stay behind and nothing more is ticked or stored. */
+export function unwireRehearsal(): void {
   for (const stop of watching) stop();
   watching = [];
+}
+
+/** Test hook: stop watching, forget memory in this window and close the list. */
+export function resetRehearsalForTest(): void {
+  unwireRehearsal();
   rehearseMemory.value = readMemory(storage());
   rehearseOpen.value = false;
 }
@@ -242,7 +247,11 @@ export function Rehearse() {
   const on = labRehearse.value;
   const open = on && rehearseOpen.value;
   useOverlayHold("rehearse", open);
-  useEffect(() => { if (on) wireRehearsal(); }, [on]);
+  useEffect(() => {
+    if (!on) return;
+    wireRehearsal();
+    return () => { unwireRehearsal(); rehearseOpen.value = false; };
+  }, [on]);
   if (!open) return null;
   return <RehearseList />;
 }
@@ -270,17 +279,21 @@ function RehearseList() {
   // Lay out the rehearsal for the step in view, again when the window changes size.
   useLayoutEffect(() => {
     if (!shown) { setRehearsal(null); return; }
+    let note: string | undefined;
     const place = () => {
       const row = rows.current.get(shown) ?? null;
       const info = STEPS[shown];
       const keys = info.shortcut ? formatShortcut(info.shortcut) : undefined;
-      setRehearsal({ id: shown, r: rehearsalFor(shown, sceneFor(row), keys) });
+      const r = rehearsalFor(shown, sceneFor(row), keys);
+      note = r.note;
+      setRehearsal({ id: shown, r });
       setStyle(anchorStyle());
       if (row && wrap.current) setCardTop(Math.max(0, row.getBoundingClientRect().top - wrap.current.getBoundingClientRect().top - 6));
     };
     place();
     const sc = STEPS[shown].shortcut;
-    announce(rehearsalWords(shown, sc ? formatShortcut(sc) : undefined), { key: "rehearse-show", coalesceMs: 400 });
+    const spoken = rehearsalWords(shown, sc ? formatShortcut(sc) : undefined);
+    announce(note ? `${spoken} ${note}` : spoken, { key: "rehearse-show", coalesceMs: 400 });
     window.addEventListener("resize", place);
     return () => window.removeEventListener("resize", place);
   }, [shown]);
@@ -355,7 +368,7 @@ function RehearseList() {
             <div class="rh-card-t">{info.title}{info.shortcut && <kbd class="rh-kbd">{formatShortcut(info.shortcut)}</kbd>}</div>
             <p class="rh-card-b" id="rh-card-body">{isDone ? info.tip : info.body}</p>
             <div class="rh-card-foot">
-              <span class="rh-seen">{isDone ? "Done. Showing it again on your screen" : "Showing it on your screen. Nothing has changed"}</span>
+              <span class="rh-seen">{rehearsal?.r.note ?? (isDone ? "Done. Showing it again on your screen" : "Showing it on your screen. Nothing has changed")}</span>
               <button type="button" class="rh-go" onClick={() => doStep(info.id)}>{info.action}</button>
             </div>
           </div>

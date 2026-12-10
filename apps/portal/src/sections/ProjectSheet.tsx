@@ -133,33 +133,53 @@ function EditProject({ row, onClose, onSaved }: { row: ProjectRow; onClose: () =
   const s = useSession();
   const directHealth = row.healthFrom === "portal" ? row.health : null;
   const before = { description: row.description, status: row.status, health: directHealth, targetDate: row.targetDate, leadUserId: row.leadUserId };
-  const [description, setDescription] = useState(row.description ?? "");
-  const [status, setStatus] = useState<ProjectStatus | "">(row.status ?? "");
-  const [health, setHealth] = useState<ProjectHealth | "">(directHealth ?? AUTO);
-  const [targetDate, setTargetDate] = useState(row.targetDate ?? "");
-  const [lead, setLead] = useState(row.leadUserId ?? "");
-  const [busy, wrap] = useBusy();
-  const patch = projectPatch(before, { description, status, health, targetDate, leadUserId: lead });
-  const changed = Object.keys(patch).length > 0;
-  const people = s.people.filter((p) => p.status === "active");
-
-  const save = () => wrap(async () => {
-    const ok = await run({ done: `Saved ${row.name}` }, () => api.patchProject(row.projectId!, patch), onSaved);
-    if (ok) onClose();
+  const [draft, paintDraft] = useState({
+    description: row.description ?? "", status: row.status ?? "" as ProjectStatus | "",
+    health: directHealth ?? AUTO as ProjectHealth | "", targetDate: row.targetDate ?? "", leadUserId: row.leadUserId ?? "",
   });
+  const currentDraft = useRef(draft);
+  const live = useRef(true);
+  const writing = useRef(false);
+  useLayoutEffect(() => { live.current = true; return () => { live.current = false; }; }, []);
+  const edit = (next: Partial<typeof draft>) => {
+    if (!live.current || writing.current) return;
+    currentDraft.current = { ...currentDraft.current, ...next };
+    paintDraft(currentDraft.current);
+  };
+  const [busy, wrap] = useBusy();
+  const changed = Object.keys(projectPatch(before, draft)).length > 0;
+  const people = s.people.filter((p) => p.status === "active");
+  const close = () => {
+    if (!live.current || writing.current) return;
+    live.current = false;
+    onClose();
+  };
+
+  const save = async () => {
+    if (!live.current || writing.current || !row.projectId) return;
+    const patch = projectPatch(before, currentDraft.current);
+    if (!Object.keys(patch).length) return;
+    writing.current = true;
+    const project = row.projectId;
+    try {
+      const ok = await wrap(() => run({ done: `Saved ${row.name}` }, () => api.patchProject(project, patch),
+        () => live.current ? onSaved() : undefined));
+      if (ok && live.current) { live.current = false; onClose(); }
+    } finally { writing.current = false; }
+  };
 
   return (
-    <Dialog title={`Edit ${row.name}`} sub="Everyone who can see the project sees these." width={500} onClose={onClose}
-      footer={<><Button onClick={onClose}>Cancel</Button><Button kind="primary" disabled={busy || !changed} onClick={save}>Save project</Button></>}>
-      <TextArea label="Description" rows={3} value={description} onInput={setDescription} placeholder="What this project delivers and for whom" />
+    <Dialog title={`Edit ${row.name}`} sub="Everyone who can see the project sees these." width={500} onClose={close}
+      footer={<><Button onClick={close} disabled={busy}>Cancel</Button><Button kind="primary" disabled={busy || !changed} onClick={save}>Save project</Button></>}>
+      <TextArea label="Description" rows={3} value={draft.description} disabled={busy} onInput={description => edit({ description })} placeholder="What this project delivers and for whom" />
       <div class="portal-formgrid">
-        <Select<ProjectStatus | ""> label="Status" value={status} onChange={setStatus}
+        <Select<ProjectStatus | ""> label="Status" value={draft.status} disabled={busy} onChange={status => edit({ status })}
           options={[...(row.status ? [] : [{ value: "" as const, label: "Not set" }]), ...PROJECT_STATUSES.map((v) => ({ value: v, label: STATUS_LABEL[v] }))]} />
-        <Select<ProjectHealth | ""> label="Health" value={health} onChange={setHealth}
-          hint={health ? "Shown instead of the check-ins and tasks until you set it back to automatic." : "From the latest check-in, or worked out from the tasks."}
+        <Select<ProjectHealth | ""> label="Health" value={draft.health} disabled={busy} onChange={health => edit({ health })}
+          hint={draft.health ? "Shown instead of the check-ins and tasks until you set it back to automatic." : "From the latest check-in, or worked out from the tasks."}
           options={[{ value: AUTO, label: "Automatic" }, ...HEALTH.map((h) => ({ value: h, label: HEALTH_LABEL[h] }))]} />
-        <DateField label="Target date" value={targetDate} onInput={setTargetDate} />
-        <Select label="Lead" value={lead} onChange={setLead} options={[{ value: "", label: "No lead" }, ...people.map((p) => ({ value: p.userId, label: p.name || p.email }))]} />
+        <DateField label="Target date" value={draft.targetDate} disabled={busy} onInput={targetDate => edit({ targetDate })} />
+        <Select label="Lead" value={draft.leadUserId} disabled={busy} onChange={leadUserId => edit({ leadUserId })} options={[{ value: "", label: "No lead" }, ...people.map((p) => ({ value: p.userId, label: p.name || p.email }))]} />
       </div>
     </Dialog>
   );
@@ -392,26 +412,49 @@ function Milestones({ row, today, onChanged }: { row: ProjectRow; today: string;
 }
 
 function MilestoneDialog({ row, m, onClose, onSaved }: { row: ProjectRow; m?: Milestone; onClose: () => void; onSaved: () => Promise<void> }) {
-  const [title, setTitle] = useState(m?.title ?? "");
-  const [description, setDescription] = useState(m?.description ?? "");
-  const [dueDate, setDueDate] = useState(m?.dueDate ?? "");
+  const [draft, paintDraft] = useState({ title: m?.title ?? "", description: m?.description ?? "", dueDate: m?.dueDate ?? "" });
+  const currentDraft = useRef(draft);
+  const live = useRef(true);
+  const writing = useRef(false);
+  useLayoutEffect(() => { live.current = true; return () => { live.current = false; }; }, []);
+  const edit = (next: Partial<typeof draft>) => {
+    if (!live.current || writing.current) return;
+    currentDraft.current = { ...currentDraft.current, ...next };
+    paintDraft(currentDraft.current);
+  };
   const [show, setShow] = useState(false);
   const [busy, wrap] = useBusy();
-  const errors = milestoneErrors({ title, dueDate });
-  const save = () => wrap(async () => {
+  const errors = milestoneErrors(draft);
+  const close = () => {
+    if (!live.current || writing.current) return;
+    live.current = false;
+    onClose();
+  };
+  const save = async () => {
+    if (!live.current || writing.current || !row.projectId) return;
     setShow(true);
-    if (Object.keys(errors).length) return;
-    const t = title.trim(), d = description.trim();
-    await run({ done: m ? `Saved ${t}` : `Added ${t}` },
-      () => m ? api.patchMilestone(m.id, { title: t, description: d || null, dueDate: dueDate || null }) : api.createMilestone(row.projectId!, { title: t, ...(d ? { description: d } : {}), ...(dueDate ? { dueDate } : {}) }),
-      onSaved);
-  });
+    const next = currentDraft.current;
+    if (Object.keys(milestoneErrors(next)).length) return;
+    const title = next.title.trim(), description = next.description.trim(), dueDate = next.dueDate;
+    const project = row.projectId;
+    writing.current = true;
+    try {
+      await wrap(() => run({ done: m ? `Saved ${title}` : `Added ${title}` },
+        () => m ? api.patchMilestone(m.id, { title, description: description || null, dueDate: dueDate || null })
+                : api.createMilestone(project, { title, ...(description ? { description } : {}), ...(dueDate ? { dueDate } : {}) }),
+        () => {
+          if (!live.current) return;
+          live.current = false;
+          return onSaved();
+        }));
+    } finally { writing.current = false; }
+  };
   return (
-    <Dialog title={m ? `Edit ${m.title}` : `New milestone in ${row.name}`} width={460} onClose={onClose}
-      footer={<><Button onClick={onClose}>Cancel</Button><Button kind="primary" disabled={busy} onClick={save}>{m ? "Save milestone" : "Add milestone"}</Button></>}>
-      <Field label="Name" value={title} autoFocus onInput={setTitle} onEnter={save} placeholder="Beta" error={show ? errors.title : undefined} />
-      <DateField label="Due date" value={dueDate} onInput={setDueDate} error={show ? errors.dueDate : undefined} hint="Optional. Shown on the roadmap." />
-      <TextArea label="Description" rows={3} value={description} onInput={setDescription} placeholder="Optional: what is done when this is done" />
+    <Dialog title={m ? `Edit ${m.title}` : `New milestone in ${row.name}`} width={460} onClose={close}
+      footer={<><Button onClick={close} disabled={busy}>Cancel</Button><Button kind="primary" disabled={busy} onClick={save}>{m ? "Save milestone" : "Add milestone"}</Button></>}>
+      <Field label="Name" value={draft.title} autoFocus disabled={busy} onInput={title => edit({ title })} onEnter={save} placeholder="Beta" error={show ? errors.title : undefined} />
+      <DateField label="Due date" value={draft.dueDate} disabled={busy} onInput={dueDate => edit({ dueDate })} error={show ? errors.dueDate : undefined} hint="Optional. Shown on the roadmap." />
+      <TextArea label="Description" rows={3} value={draft.description} disabled={busy} onInput={description => edit({ description })} placeholder="Optional: what is done when this is done" />
     </Dialog>
   );
 }

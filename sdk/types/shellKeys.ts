@@ -44,3 +44,86 @@ export function hyperCodeOf(e: Pick<KeyboardEvent, "code" | "metaKey" | "ctrlKey
 export const isHyperCode = (v: unknown): v is string => typeof v === "string" && /^[A-Za-z][A-Za-z0-9]{0,23}$/.test(v);
 
 export const isShellKey = (v: unknown): v is ShellKey => typeof v === "string" && (SHELL_KEYS as readonly string[]).includes(v);
+
+// Lab keys: a few of the shell's own keys belong to a lab and act on the window only while that lab is on: ⌘⇧G (Ctrl+Shift+G
+// elsewhere) for the cue sheet (`labs.cuesheet`) and ⌘⇧H (Ctrl+Shift+H) for the Commons (`labs.commons`). Like Glide's chord
+// they are not reserved: the shell says which of them it keeps right now with `shell.keys {keys}`, per frame, and only then
+// does a frame's runtime (sdk/js/src/shellKeys.ts `installLabKeys`) forward a press of one as `shell.labkey {combo}`. With the
+// lab off, or in an app that keeps the key for itself, the frame is not told about it and the key is the app's own.
+
+/** The lab keys a frame may forward, in the shell's shortcut-table spelling. */
+export const LAB_KEYS = ["Mod+Shift+G", "Mod+Shift+H"] as const;
+export type LabKey = (typeof LAB_KEYS)[number];
+export const isLabKey = (v: unknown): v is LabKey => typeof v === "string" && (LAB_KEYS as readonly string[]).includes(v);
+
+/**
+ * Which lab key `e` is, or null. By the physical key (`code`), so the keyboard layout and Shift do not change it, as the shell's
+ * own handler reads these keys (frame/Frame.tsx). `mac`: ⌘ is the modifier, with no Control; Ctrl with no ⌘ elsewhere.
+ */
+export function labKeyOf(e: Pick<KeyboardEvent, "code" | "metaKey" | "ctrlKey" | "altKey" | "shiftKey">, mac: boolean): LabKey | null {
+  const mod = mac ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey;
+  if (!mod || !e.shiftKey || e.altKey) return null;
+  if (e.code === "KeyG") return "Mod+Shift+G";
+  if (e.code === "KeyH") return "Mod+Shift+H";
+  return null;
+}
+
+// Glide (the shell's lab `labs.glide`): hold Control and tap Tab to glide between the open views. Unlike the combos
+// above it is a held chord, and it belongs to the shell only while the lab is on: the shell says so with `shell.chords`,
+// and only then does a frame's runtime listen for it (sdk/js/src/shellKeys.ts `installGlideKeys`) and forward what
+// happened as `shell.glide`. With the lab off a frame has no such listener and Ctrl+Tab is the app's own key.
+
+/** Control+Tab on a Mac (the Control key itself), Ctrl+Tab elsewhere; never with ⌘ or Alt, so no system switcher is shadowed. The shell's handler and the SDK both call this. */
+export function isGlideChord(e: Pick<KeyboardEvent, "key" | "ctrlKey" | "metaKey" | "altKey">): boolean {
+  return e.key === "Tab" && e.ctrlKey && !e.metaKey && !e.altKey;
+}
+
+/** What a frame forwards of the chord as `shell.glide`: a Tab (`next`), a Shift+Tab (`back`), or Control let go (`release`). */
+export const GLIDE_ACTS = ["next", "back", "release"] as const;
+export type GlideAct = (typeof GLIDE_ACTS)[number];
+export const isGlideAct = (v: unknown): v is GlideAct => typeof v === "string" && (GLIDE_ACTS as readonly string[]).includes(v);
+
+// Chrome on demand (the shell's lab `labs.chromeond`): after sustained typing or reading in a pane the shell's top band
+// settles into a thin seam. Keyboard focus and the wheel in an app frame never reach the shell's window, so while the lab
+// is on the shell says `shell.chrome {watch: true}` and only then does a frame's runtime (sdk/js/src/shellKeys.ts
+// `installChromeWatch`) tell it, at most once a second per kind, that the person is typing or reading there, and when they
+// pressed one of the band's ways back (F6, a tap of Alt): `shell.busy {act}`. The kind only, never a key, a character, a
+// position or anything on the page. With the lab off a frame has no such listener and nothing is sent.
+
+// A note the shell shows for a few seconds and takes away "on Escape or any press elsewhere" (Copy as call's ring on a
+// control, ui/shell frame/PastedHand.tsx). With the keyboard or the pointer in an app's frame neither reaches the shell's
+// window, so while such a note is up the shell adds `dismiss: true` to `shell.chords`, and only then does a frame's runtime
+// listen (sdk/js/src/shellKeys.ts `installDismissWatch`) and say `shell.dismiss {by}`: that Escape was pressed there, or that
+// the page was pressed. The kind only, never a position, a target or any other key, and the frame keeps the event: nothing
+// is prevented or stopped. With no such note up a frame has no such listener and nothing is sent.
+
+/** What a frame says as `shell.dismiss`: Escape pressed there, or a pointer press on its page. */
+export const DISMISS_BYS = ["escape", "press"] as const;
+export type DismissBy = (typeof DISMISS_BYS)[number];
+export const isDismissBy = (v: unknown): v is DismissBy => typeof v === "string" && (DISMISS_BYS as readonly string[]).includes(v);
+
+/** What a frame says as `shell.busy`: typing, reading (the wheel, a finger, paging keys), or one of the band's ways back pressed there. */
+export const CHROME_ACTS = ["type", "read", "f6", "alt"] as const;
+export type ChromeAct = (typeof CHROME_ACTS)[number];
+export const isChromeAct = (v: unknown): v is ChromeAct => typeof v === "string" && (CHROME_ACTS as readonly string[]).includes(v);
+/** A frame says `type` or `read` at most this often (each kind on its own): one message is one second of activity. */
+export const CHROME_TICK_MS = 1000;
+/** A tap of Alt is Alt down and up within this long with no other key between (held Alt is the app's, and Copy as call's). */
+export const ALT_TAP_MS = 500;
+
+/** Keys that page or scroll rather than type: outside a text field they count as reading. */
+const READ_KEYS = new Set(["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "PageUp", "PageDown", "Home", "End", " "]);
+/** Keys that type nothing on their own. */
+const MODIFIER_KEYS = new Set(["Alt", "AltGraph", "Control", "Meta", "Shift", "CapsLock", "Fn", "OS", "Hyper", "Super", "Escape", "Tab", "Dead", "Unidentified"]);
+
+/**
+ * What a key press says about the person: `type` in a text field (or any printing key elsewhere, as a terminal or a canvas
+ * types with no field), `read` for a paging key outside a field, or null for a shortcut, a lone modifier, Escape or Tab.
+ * The shell's own listener and the SDK both call this.
+ */
+export function chromeActOfKey(e: Pick<KeyboardEvent, "key" | "ctrlKey" | "metaKey" | "altKey">, inField: boolean): "type" | "read" | null {
+  if (e.ctrlKey || e.metaKey || MODIFIER_KEYS.has(e.key) || /^F\d{1,2}$/.test(e.key)) return null;
+  if (!inField && READ_KEYS.has(e.key)) return "read";
+  if (inField) return "type";
+  return e.key.length === 1 || e.key === "Backspace" || e.key === "Delete" || e.key === "Enter" ? "type" : null;
+}

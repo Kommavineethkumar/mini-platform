@@ -84,7 +84,7 @@ export function changeLabel(field: A11yField, s: A11ySettings, osReduced = false
   switch (field) {
     case "textSize": return s.textSize === "default" ? "Default text size" : `${TEXT_LABEL[s.textSize]} text`;
     case "motion": return s.motion === "system" ? `Motion as your system (${effectiveMotion("system", osReduced)})` : s.motion === "reduced" ? "Reduce motion" : s.motion === "off" ? "Motion off" : "Full motion";
-    case "transparency": return s.transparency === "reduced" ? "Reduce transparency" : "Transparency as your system";
+    case "transparency": return s.transparency === "reduced" ? "Reduce transparency" : s.transparency === "full" ? "Keep transparency" : "Transparency as your system";
     case "contrast": return s.contrast === "more" ? "Increase contrast" : "Contrast as your system";
     case "targets": return s.targets === "large" ? "Bigger targets" : "Standard targets";
     case "filter": return s.filter === "greyscale" ? "Greyscale" : "No colour filter";
@@ -111,6 +111,12 @@ export interface A11yMeasures {
   targetPx?: number;
   /** The kit's base animation length (--dur-base), in ms. */
   durMs?: number;
+  /** The blur behind a glass surface (the menu material's backdrop filter), in px; 0 when it is solid. */
+  blurPx?: number;
+  /** The opacity of a glass surface's fill (the menu material), in percent: 100 when it is solid. */
+  glassPct?: number;
+  /** How much colour the page draws with: 100 when unfiltered, 0 in greyscale. Not readable under a colour-vision check. */
+  colourPct?: number;
 }
 export interface MeasureRow { id: keyof A11yMeasures; label: string; from: string; to: string }
 
@@ -121,6 +127,9 @@ const FORMAT: Record<keyof A11yMeasures, { label: string; fmt: (n: number) => st
   hairRatio: { label: "Border contrast", fmt: (n) => `${trim(n, 1)}:1`, eps: 0.05 },
   targetPx: { label: "Button height", fmt: (n) => `${trim(n, 0)} px`, eps: 0.5 },
   durMs: { label: "Animation length", fmt: (n) => `${trim(n, 0)} ms`, eps: 0.5 },
+  blurPx: { label: "Glass blur", fmt: (n) => `${trim(n, 0)} px`, eps: 0.5 },
+  glassPct: { label: "Glass opacity", fmt: (n) => `${trim(n, 0)} %`, eps: 0.5 },
+  colourPct: { label: "Colour", fmt: (n) => `${trim(n, 0)} %`, eps: 0.5 },
 };
 /** The numbers that changed, as rows "Body text: 13 px → 16.9 px". A number missing on either side is left out. */
 export function diffMeasures(before: A11yMeasures, after: A11yMeasures): MeasureRow[] {
@@ -147,6 +156,23 @@ export function parsePx(css: string | null | undefined): number | undefined {
   const m = /^\s*([\d.]+)px\s*$/.exec(css ?? "");
   const n = m ? Number(m[1]) : NaN;
   return Number.isFinite(n) ? n : undefined;
+}
+/** The blur in a computed backdrop filter ("blur(16px) saturate(1.4)") in px; 0 for "none"; undefined when it says nothing. */
+export function parseBlur(css: string | null | undefined): number | undefined {
+  const v = (css ?? "").trim();
+  if (v === "none") return 0;
+  const m = /blur\(\s*([\d.]+)px\s*\)/.exec(v);
+  const n = m ? Number(m[1]) : NaN;
+  return Number.isFinite(n) ? n : undefined;
+}
+/** The colour left by a computed filter, in percent: "none" is 100, "grayscale(1)" is 0; undefined for anything else (a url()). */
+export function parseColourPct(css: string | null | undefined): number | undefined {
+  const v = (css ?? "").trim();
+  if (v === "none") return 100;
+  const m = /^grayscale\(\s*([\d.]+)(%?)\s*\)$/.exec(v);
+  if (!m) return undefined;
+  const n = Number(m[1]) / (m[2] ? 100 : 1);
+  return Number.isFinite(n) ? Math.min(1, Math.max(0, 1 - n)) * 100 : undefined;
 }
 /** The kit's parser, plus `color(srgb r g b / a)`, which newer engines return for mixed colours. */
 export function readColor(css: string | null | undefined): Rgba | null {

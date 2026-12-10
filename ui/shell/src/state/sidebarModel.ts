@@ -120,15 +120,24 @@ export function dateLabel(t: number): string {
 const clock = (t: number) => { const d = new Date(t); return `${d.getHours()}:${String(d.getMinutes()).padStart(2, "0")}`; };
 const ampm = (t: number) => { const d = new Date(t); const h = d.getHours() % 12 === 0 ? 12 : d.getHours() % 12; return `${h}:${String(d.getMinutes()).padStart(2, "0")} ${d.getHours() < 12 ? "AM" : "PM"}`; };
 
-/** When a snoozed entry comes back, in the words of Day's "Later" list: Tonight, Tomorrow, `Mon 9:00`, `Nov 12`. */
+/**
+ * When a snoozed entry comes back, in the words of Day's "Later" list: Tonight, Tomorrow, `Mon 9:00`, `Nov 12`. The bare
+ * words stand for the menu's own times (Tonight 8 PM, a morning at 9:00); a time picked with "Pick a time…" (flow TAB-08)
+ * says its clock too: `Tonight 18:30`, `Tomorrow 14:15`, `Nov 12 16:00`.
+ */
 export function snoozeLabel(until: number, now: number): string {
   const today = startOfDay(now);
   const day = startOfDay(until);
   const days = Math.round((day - today) / (24 * HOUR));
-  if (days <= 0) return new Date(until).getHours() >= 17 ? "Tonight" : `Today ${clock(until)}`;
-  if (days === 1) return "Tomorrow";
+  const d = new Date(until);
+  const morning = d.getHours() === 9 && d.getMinutes() === 0;
+  if (days <= 0) {
+    if (d.getHours() < 17) return `Today ${clock(until)}`;
+    return d.getMinutes() === 0 && (d.getHours() === 20 || d.getHours() === 22) ? "Tonight" : `Tonight ${clock(until)}`;
+  }
+  if (days === 1) return morning ? "Tomorrow" : `Tomorrow ${clock(until)}`;
   if (days < 7) return `${dayShort(until)} ${clock(until)}`;
-  return `${monthShort(until)} ${new Date(until).getDate()}`;
+  return `${monthShort(until)} ${d.getDate()}${morning ? "" : ` ${clock(until)}`}`;
 }
 
 export interface SnoozeChoice { id: "tonight" | "tomorrow" | "weekend" | "nextweek"; label: string; hint: string; icon: string; until: number }
@@ -545,25 +554,50 @@ export function forgetWeights(weights: Weights, keys: Iterable<string>): Weights
   return out ?? weights;
 }
 
-/** Forget faded weights and keep the heaviest `maxKeys`. */
+/**
+ * The hub: "Weight decays only for tabs not on screen: anything in a pane stays full. Tabs in a pane are never sunk." A tab shown
+ * in a pane that is not the focused one (whose visit `gravityStep` credits) keeps the weight it had when it came on screen: each
+ * step writes that weight back as of `now`, so it does not fade, and the tab counts as seen now, so it does not sink as soon as it
+ * leaves the screen. A tab with no weight is only marked seen (weight 0); nothing is ever added. `held` is what each on-screen tab
+ * holds (memory only, by `keyOf`); a tab that left the screen is dropped from it and fades again from then on. A weight already
+ * written as held less than `stepMs` ago is left as it is, so storage is not rewritten on every small change of the rows.
+ */
+export function holdOnScreen(
+  weights: Weights, held: Readonly<Record<string, number>>, onScreen: Iterable<string>, now: number, stepMs = 10_000,
+): { weights: Weights; held: Record<string, number> } {
+  let out: Record<string, Weight> | null = null;
+  const next: Record<string, number> = {};
+  for (const k of onScreen) {
+    const w = weights[k];
+    const d = decayed(w, now);
+    const keep = Math.max(held[k] ?? d, d);
+    next[k] = keep;
+    if (w && Math.abs(w.w - keep) < 0.001 && w.at <= now && now - w.at < stepMs) continue;
+    out ??= { ...weights };
+    out[k] = { w: keep, at: now };
+  }
+  return { weights: out ?? weights, held: next };
+}
+
+/** Forget faded weights (but not a tab seen on screen within `sinkAfterMs`, `holdOnScreen`) and keep the heaviest `maxKeys`. */
 export function pruneWeights(weights: Weights, now: number, max: number = GRAVITY.maxKeys): Weights {
   const kept = Object.entries(weights)
     .map(([k, w]) => ({ k, w, d: decayed(w, now) }))
-    .filter((x) => x.d >= GRAVITY.floor)
-    .sort((a, b) => b.d - a.d)
+    .filter((x) => x.d >= GRAVITY.floor || (x.w.at <= now && now - x.w.at < GRAVITY.sinkAfterMs))
+    .sort((a, b) => b.d - a.d || b.w.at - a.w.at)
     .slice(0, max);
   if (kept.length === Object.keys(weights).length) return weights;
   return Object.fromEntries(kept.map((x) => [x.k, x.w]));
 }
 
-/** Stored form: `{ v: 1, w: { key: [weight, at] } }`. Anything malformed reads as empty or is skipped. */
+/** Stored form: `{ v: 1, w: { key: [weight, at] } }` (weight 0: only seen on screen). Anything malformed reads as empty or is skipped. */
 export function parseWeights(raw: unknown): Weights {
   const out: Record<string, Weight> = {};
   if (!raw || typeof raw !== "object" || (raw as { v?: unknown }).v !== 1) return out;
   const w = (raw as { w?: unknown }).w;
   if (!w || typeof w !== "object" || Array.isArray(w)) return out;
   for (const [k, v] of Object.entries(w)) {
-    if (Array.isArray(v) && typeof v[0] === "number" && typeof v[1] === "number" && Number.isFinite(v[0]) && Number.isFinite(v[1]) && v[0] > 0) out[k] = { w: v[0], at: v[1] };
+    if (Array.isArray(v) && typeof v[0] === "number" && typeof v[1] === "number" && Number.isFinite(v[0]) && Number.isFinite(v[1]) && v[0] >= 0) out[k] = { w: v[0], at: v[1] };
   }
   return out;
 }

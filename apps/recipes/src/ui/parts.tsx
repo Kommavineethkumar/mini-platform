@@ -110,7 +110,7 @@ export function StepsPreview({ recipe }: { recipe: Recipe }) {
   return (
     <ol class="rc-steps">
       {recipe.steps.map((s, i) => (
-        <li key={i}><span class="n">{i + 1}</span><span>{s.label ?? s.action} <code>{s.action}</code></span></li>
+        <li key={i}><span class="n">{i + 1}</span><span>{s.label ?? s.action} <code>{s.action}</code>{s.ask ? <> · <b>asks you first</b></> : null}</span></li>
       ))}
       {recipe.prompt.trim() && (
         <li><span class="n agent"><Icon name="agent" size={10} /></span><span>Mini's agent does the rest{recipe.actions.length ? <>, using only <code>{recipe.actions.join(", ")}</code></> : null}</span></li>

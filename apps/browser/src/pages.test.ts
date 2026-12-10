@@ -678,6 +678,32 @@ describe("pop-ups, downloads, prompts", () => {
     expect((wv as any).answerPermission).toHaveBeenCalledWith("wv1", "r2", false);
   });
 
+  it("Labs, Ask from where it asked: a request a lasting answer settled is noted for the mark in the address, after the answer", async () => {
+    const live = await L();
+    const AW = await import("./askWhere");
+    live.prompts.value = []; live.sitePerms.value = {}; AW.answeredAsBefore.value = {};
+    S.settings.value = { ...S.settings.value, labsAskWhere: true };
+    try {
+      await open("a", "https://a.example/");
+      await vi.waitFor(() => expect(handler).toBeTruthy());
+      live.rememberAnswer("https://a.example", "camera", "allow");
+      live.rememberAnswer("https://a.example", "microphone", "allow");
+      const answerPermission = vi.fn(async () => ({}));
+      (wv as Record<string, unknown>).answerPermission = answerPermission;
+      emit({ type: "webview.event", id: "wv1", event: "permission", requestId: "r3", permission: "camera", includes: ["camera", "microphone"], origin: "https://a.example" });
+      expect(answerPermission).toHaveBeenCalledWith("wv1", "r3", true);
+      expect(AW.answeredAsBefore.value.a).toMatchObject({ origin: "https://a.example", permissions: ["camera", "microphone"], decision: "allow" });
+      // A request that is asked (nothing remembered for it) is not noted.
+      AW.answeredAsBefore.value = {};
+      emit({ type: "webview.event", id: "wv1", event: "permission", requestId: "r4", permission: "geolocation", origin: "https://a.example" });
+      expect(live.prompts.value).toEqual([expect.objectContaining({ requestId: "r4" })]);
+      expect(AW.answeredAsBefore.value).toEqual({});
+    } finally {
+      S.settings.value = { ...S.settings.value, labsAskWhere: false };
+      live.prompts.value = [];
+    }
+  });
+
   it("an authentication request is queued; navigating away drops the questions of that page", async () => {
     const live = await L();
     live.prompts.value = [];

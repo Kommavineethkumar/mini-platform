@@ -3,9 +3,16 @@
 // what stays done outside Mini) before anything changes; nothing here renders while the lab is off. Each file it would
 // put back has its own box, ticked: untick one to keep it as it is now while the turns still go back ("take back only
 // what you dislike"). A kept file is not written by the rewind, nor by Undo.
+//
+// Steps of the set-aside turns with no kept copy whose app named its own way back (a note made, moved to Trash) are
+// listed too, each with its own ticked box and the app's own words: the ticked ones go back through their apps after the
+// files, newest first, and "Undo rewind" puts them back, also after a reload. Unticked, a step stays as it is.
 import { Button, Checkbox, Icon, IconButton, Pill, Popover, ToastStack } from "@mini/kit";
-import { useEffect, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
+import type { AppTakeBackDone, AppStop } from "../core/replay-to-step-apps";
 import type { Controller } from "./controller";
+import { inverseLine } from "./ReplayInverse";
+import { appsUndoneLine, stopLine } from "./ReplayToStep";
 import { undoState, type ReplayPreview } from "./replayModel";
 import type { UiState } from "./uiState";
 
@@ -14,14 +21,36 @@ const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? o
 /** At most this many outside actions are named; the rest are counted. */
 const OUTSIDE_SHOWN = 6;
 
+/** The confirm's words: what the press does to the files and to the steps their apps take back. */
+export function rewindLabel(back: number, doable: number, steps: number): string {
+  if (steps) return back ? `Rewind, restore ${plural(back, "file")}, take back ${plural(steps, "step")}` : `Rewind and take back ${plural(steps, "step")}`;
+  return back ? `Rewind and restore ${plural(back, "file")}` : doable ? "Rewind and keep the files" : "Rewind";
+}
+
+/** The toast's line for what a rewind took back through the apps, and where that stopped. */
+export function rewoundAppsLine(apps: readonly AppTakeBackDone[] | undefined, stopped: AppStop | undefined): string {
+  const n = apps?.length ?? 0;
+  const done = n ? `Took back ${plural(n, "step")} through ${n === 1 ? "its app" : "their apps"}. ` : "";
+  return `${done}${stopped ? `${stopLine(stopped, "take-back")} ` : ""}`;
+}
+
 /** What rewinding to just before message `itemId` takes back, and the confirm. */
-export function ReplayPanel({ c, itemId, locked, onDone }: { c: Controller; itemId: string; locked: boolean; onDone: () => void }) {
+export function ReplayPanel({ c, itemId, locked, current, onDone }: { c: Controller; itemId: string; locked: boolean; current: () => boolean; onDone: () => void }) {
   const [p, setP] = useState<ReplayPreview | undefined>(undefined);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  /** Files the person unticked: kept as they are now. */
-  const [keep, setKeep] = useState<ReadonlySet<string>>(() => new Set());
-  const toggle = (path: string, back: boolean) => setKeep((k) => { const n = new Set(k); if (back) n.delete(path); else n.add(path); return n; });
+  const working = useRef(false);
+  const keptNow = useRef(new Set<string>());
+  const leftNow = useRef(new Set<string>());
+  const [keep, setKeep] = useState<ReadonlySet<string>>(keptNow.current);
+  const [leave, setLeave] = useState<ReadonlySet<string>>(leftNow.current);
+  const choose = (choices: typeof keptNow, id: string, takeBack: boolean, render: (next: ReadonlySet<string>) => void) => {
+    if (working.current) return;
+    const next = new Set(choices.current);
+    if (takeBack) next.delete(id); else next.add(id);
+    choices.current = next;
+    render(next);
+  };
   useEffect(() => {
     let live = true;
     void c.previewRewind(itemId).then((r) => { if (live) setP(r); }, (e: unknown) => { if (live) setP({ error: e instanceof Error ? e.message : String(e) }); });
@@ -34,13 +63,20 @@ export function ReplayPanel({ c, itemId, locked, onDone }: { c: Controller; item
   const back = doable.length - kept.length;
   const skipped = steps.filter((s) => s.op === "skip");
   const outside = scope?.outside ?? [];
+  const ready = p?.apps?.ready ?? [];
+  const refused = p?.apps?.refused ?? [];
+  const chosen = ready.filter((a) => !leave.has(a.id)).map((a) => a.id);
   const go = async () => {
+    if (working.current || !scope || locked || !current()) return;
+    working.current = true;
     setBusy(true);
     setError("");
-    const r = await c.rewindToMessage(itemId, { keep: kept.map((s) => s.path) }).catch((e: unknown) => ({ ok: false as const, error: e instanceof Error ? e.message : String(e) }));
-    setBusy(false);
+    const r = await c.rewindToMessage(itemId, {
+      keep: doable.filter((s) => keptNow.current.has(s.path)).map((s) => s.path),
+      apps: ready.filter((a) => !leftNow.current.has(a.id)).map((a) => a.id),
+    }).catch((e: unknown) => ({ ok: false as const, error: e instanceof Error ? e.message : String(e) }));
     if (r.ok) onDone();
-    else setError(r.error);
+    else { working.current = false; setBusy(false); setError(r.error); }
   };
   return (
     <div class="ag-rewind ag-replay" role="group" aria-label="Rewind to here">
@@ -61,7 +97,7 @@ export function ReplayPanel({ c, itemId, locked, onDone }: { c: Controller; item
                 if (st.op === "skip") return <li key={st.path} title={st.reason}>{row}{st.reason && <span class="muted">{st.reason}</span>}</li>;
                 return (
                   <li key={st.path} title={keeping ? "Kept as it is now. Tick to put it back." : "Put back. Untick to keep it as it is now."}>
-                    <Checkbox checked={!keeping} disabled={busy} onChange={(on) => toggle(st.path, on)} label={row} />
+                    <Checkbox checked={!keeping} disabled={busy} onChange={(on) => choose(keptNow, st.path, on, setKeep)} label={row} />
                   </li>
                 );
               })}
@@ -74,6 +110,26 @@ export function ReplayPanel({ c, itemId, locked, onDone }: { c: Controller; item
               <span>{plural(skipped.length, "file")} {skipped.length === 1 ? "is" : "are"} left as {skipped.length === 1 ? "it is" : "they are"}, so no later work is lost.</span>
             </div>
           )}
+          {ready.length > 0 && (
+            <>
+              <div>Taken back through their apps, newest first. Untick a step to leave it as it is.</div>
+              <ul aria-label="Steps their apps take back" style={{ listStyle: "none", paddingLeft: 0, margin: 0, display: "flex", flexDirection: "column", gap: "var(--sp-05)" }}>
+                {ready.map((a) => (
+                  <li key={a.id}>
+                    <Checkbox checked={!leave.has(a.id)} disabled={busy} onChange={(on) => choose(leftNow, a.id, on, setLeave)}
+                      label={<span>“{a.title}” in turn {a.turn}</span>}
+                      sub={`${inverseLine(a.scope)}${a.scope.destructive ? ` It removes or overwrites something in ${a.scope.appName}.` : ""}`} />
+                  </li>
+                ))}
+              </ul>
+              <div class="muted">Each app leaves a step alone if it changed since. If one says no or asks for your OK, Mini stops there.</div>
+            </>
+          )}
+          {refused.length > 0 && (
+            <ul aria-label="Steps their apps can't take back" style={{ margin: 0, paddingLeft: "var(--sp-4)" }}>
+              {refused.map((a) => <li key={a.id}>“{a.title}” in turn {a.turn} stays: {a.reason}</li>)}
+            </ul>
+          )}
           {scope.untracked > 0 && <div class="muted">{plural(scope.untracked, "earlier turn")} changed files that are no longer kept; those stay as they are.</div>}
           {outside.length > 0 && (
             <div class="ag-replay-outside" role="note" style={{ padding: "var(--sp-15) var(--sp-2)", borderRadius: "var(--r-md)", background: "var(--warn-wash)", color: "var(--warn-ink)" }}>
@@ -85,9 +141,9 @@ export function ReplayPanel({ c, itemId, locked, onDone }: { c: Controller; item
       )}
       {error && <div role="alert" style={{ color: "var(--danger-ink)" }}>{error}</div>}
       <div style={{ display: "flex", gap: "var(--sp-15)", justifyContent: "flex-end" }}>
-        <Button size="sm" kind="ghost" disabled={busy} onClick={onDone}>Cancel</Button>
+        <Button size="sm" kind="ghost" disabled={busy} onClick={() => { if (!working.current) onDone(); }}>Cancel</Button>
         <Button size="sm" kind="primary" disabled={!scope || busy || locked} onClick={() => void go()}>
-          {busy ? "Rewinding…" : back ? `Rewind and restore ${plural(back, "file")}` : doable.length ? "Rewind and keep the files" : "Rewind"}
+          {busy ? "Rewinding…" : rewindLabel(back, doable.length, chosen.length)}
         </Button>
       </div>
       {locked && <div class="muted">Wait for the run to finish first.</div>}
@@ -97,14 +153,34 @@ export function ReplayPanel({ c, itemId, locked, onDone }: { c: Controller; item
 
 /** The "Rewind to here" action on one of the person's messages; disabled while a run is in progress. */
 export function ReplayButton({ c, itemId, locked }: { c: Controller; itemId: string; locked: boolean }) {
-  const [at, setAt] = useState<{ x: number; y: number } | null>(null);
-  useEffect(() => { if (locked) setAt(null); }, [locked]);
+  type Review = { x: number; y: number; itemId: string; token: number };
+  const [at, setAt] = useState<Review | null>(null);
+  const active = useRef<Review | null>(null);
+  const nextToken = useRef(0);
+  const close = (which: Review) => {
+    if (active.current !== which) return;
+    active.current = null;
+    setAt(null);
+  };
+  useLayoutEffect(() => {
+    const shown = active.current;
+    if (shown && (locked || shown.itemId !== itemId)) close(shown);
+  }, [locked, itemId]);
+  useLayoutEffect(() => () => { active.current = null; }, []);
   return (
     <>
       <IconButton icon="history" size={13} haspopup="dialog" expanded={!!at} disabled={locked}
         label={locked ? "Rewind to here (wait for the run to finish first)" : "Rewind to here: take the chat and its files back to before this message"}
-        onClick={(e) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setAt(at ? null : { x: Math.max(8, r.right - 380), y: r.bottom + 4 }); }} />
-      {at && <Popover x={at.x} y={at.y} width={380} label="Rewind to here" onClose={() => setAt(null)}><ReplayPanel c={c} itemId={itemId} locked={locked} onDone={() => setAt(null)} /></Popover>}
+        onClick={(e) => {
+          if (active.current) { close(active.current); return; }
+          const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
+          const next = { x: Math.max(8, r.right - 380), y: r.bottom + 4, itemId, token: ++nextToken.current };
+          active.current = next;
+          setAt(next);
+        }} />
+      {at && <Popover key={at.token} x={at.x} y={at.y} width={380} label="Rewind to here" onClose={() => close(at)}>
+        <ReplayPanel c={c} itemId={at.itemId} locked={locked} current={() => active.current === at} onDone={() => close(at)} />
+      </Popover>}
     </>
   );
 }
@@ -122,13 +198,16 @@ export function ReplayUndoToast({ c, s }: { c: Controller; s: UiState }) {
     ...(u ? [{
       id: `replay-${u.branchId}`, icon: "history", kind: "agent" as const,
       text: u.text ? `Rewound to before “${u.text}”` : "Rewound",
-      sub: `${u.changed?.length ? `Put back ${plural(u.changed.length, "file")}. ` : ""}Undo stays here until you send a message, also after a reload.`,
+      sub: `${u.changed?.length ? `Put back ${plural(u.changed.length, "file")}. ` : ""}${rewoundAppsLine(u.apps, u.appsStopped)}Undo stays here until you send a message, also after a reload.`,
       actions: [{ label: "Undo rewind", kind: "primary" as const, run: async () => {
         const r = await c.undoRewind();
-        const text = !r.ok ? r.error
+        const base = !r.ok ? r.error
           : r.files.errors.length || r.files.skipped.length ? `Rewind undone. ${[...r.files.skipped.map((x) => `${x.path}: ${x.reason}`), ...r.files.errors].join(" ")}`
           : r.files.changed.length ? `Rewind undone; ${plural(r.files.changed.length, "file")} written again.` : "Rewind undone.";
-        setNote({ id: Date.now(), text });
+        const apps = r.ok && r.apps
+          ? [appsUndoneLine(r.apps), ...r.apps.left.map((l) => `“${l.title}” in turn ${l.turn}: ${l.reason}`), ...(r.apps.stopped ? [stopLine(r.apps.stopped, "undo")] : [])].join(" ")
+          : "";
+        setNote({ id: Date.now(), text: apps ? `${base} ${apps}` : base });
       } }],
     }] : []),
     ...(st?.kind === "gone" ? [{

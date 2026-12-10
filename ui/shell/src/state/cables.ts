@@ -6,6 +6,8 @@
 //   outputs  "selection"   the text the person selects in a pane (every app frame reports it, CONTRACT § 5 `selection`;
 //                          a private tab's selection is never reported, so it never crosses)
 //            "next-event"  Schedule's next event (its read-only widget action `schedule.widget.next.v1`)
+//            "block"       one paragraph of the note in a Notes pane, as it changes (Notes follows it, `ink.follow`). Only
+//                          an arrow drawn with a pen plugs one (Circle it); the ports in a pane's header do not offer it
 //   inputs   "note-line"   a new line at the end of the note open in a Notes pane (Notes answers `cable.in`)
 //            "agent-draft" the Agent's message box, as a draft it never sends (the Agent answers `cable.in`)
 // Nothing here talks to the network, runs anything in the Agent or writes into a web page. The store is cablesStore.ts.
@@ -15,7 +17,7 @@ export const NOTES_APP = "dev.mini.notes";
 export const SCHEDULE_APP = "dev.mini.schedule";
 export const AGENT_APP = "dev.mini.agent";
 
-export type OutputPort = "selection" | "next-event";
+export type OutputPort = "selection" | "next-event" | "block";
 export type InputPort = "note-line" | "agent-draft";
 export type Port = OutputPort | InputPort;
 
@@ -24,6 +26,7 @@ export interface PortDef { id: Port; dir: "out" | "in"; label: string; /** Said 
 export const PORTS: Record<Port, PortDef> = {
   "selection": { id: "selection", dir: "out", label: "Selected text", long: "the text you select" },
   "next-event": { id: "next-event", dir: "out", label: "Next event", long: "the next event on your schedule" },
+  "block": { id: "block", dir: "out", label: "Paragraph", long: "one paragraph of the note, as it changes" },
   "note-line": { id: "note-line", dir: "in", label: "New line", long: "a new line in the open note" },
   "agent-draft": { id: "agent-draft", dir: "in", label: "Message draft", long: "a draft in the message box, never sent" },
 };
@@ -40,7 +43,11 @@ export function inputsOf(app: string): InputPort[] {
 }
 
 export interface CableEnd { app: string; item: string }
-export interface CableFrom extends CableEnd { port: OutputPort }
+export interface CableFrom extends CableEnd {
+  port: OutputPort;
+  /** With port "block": the token Notes gave for the paragraph it follows (`ink.follow`). */
+  block?: string;
+}
 export interface CableTo extends CableEnd { port: InputPort }
 
 export interface Cable {
@@ -81,17 +88,25 @@ export const BURST_WINDOW_MS = 5 * 60_000;
 export const SETTLE_MS = 900;
 /** How often Schedule's next event is looked at while a cable is plugged into it. */
 export const SCHEDULE_POLL_MS = 60_000;
+/** How often a followed paragraph is looked at while a cable is plugged into it. A change crosses once two looks agree. */
+export const BLOCK_POLL_MS = 2000;
 
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 const idOk = (v: unknown): v is string => typeof v === "string" && v.length > 0 && v.length <= 200;
 
 export const portLabel = (p: Port): string => PORTS[p].label;
 
-/** A clean output end, or null. */
+const BLOCK_TOKEN = /^[A-Za-z0-9._-]{1,64}$/;
+
+/** A clean output end, or null. A "block" end is a Notes paragraph that Notes follows, named by its token. */
 export function cableFrom(raw: unknown): CableFrom | null {
   if (!isRecord(raw) || !idOk(raw.app) || !idOk(raw.item) || typeof raw.port !== "string") return null;
+  if (raw.port === "block") return raw.app === NOTES_APP && typeof raw.block === "string" && BLOCK_TOKEN.test(raw.block) ? { app: raw.app, item: raw.item, port: "block", block: raw.block } : null;
   return outputsOf(raw.app).includes(raw.port as OutputPort) ? { app: raw.app, item: raw.item, port: raw.port as OutputPort } : null;
 }
+
+/** The port a cable is drawn from in the pane's header: a followed paragraph has no port of its own, so its pane's Selected text. */
+export const portAnchor = (p: Port): Port => (p === "block" ? "selection" : p);
 
 /** A clean input end, or null. */
 export function cableTo(raw: unknown): CableTo | null {
@@ -116,7 +131,7 @@ export function canPlug(cables: readonly Cable[], from: unknown, to: unknown, lo
   if (!f || !t) return { ok: false, reason: "bad" };
   if (f.item === t.item) return { ok: false, reason: "same" };
   if (locked.has(t.item)) return { ok: false, reason: "locked" };
-  if (cables.some((c) => c.from.item === f.item && c.from.port === f.port && c.to.item === t.item && c.to.port === t.port)) return { ok: false, reason: "twice" };
+  if (cables.some((c) => c.from.item === f.item && c.from.port === f.port && c.from.block === f.block && c.to.item === t.item && c.to.port === t.port)) return { ok: false, reason: "twice" };
   if (cables.length >= MAX_CABLES) return { ok: false, reason: "full" };
   return { ok: true, from: f, to: t };
 }

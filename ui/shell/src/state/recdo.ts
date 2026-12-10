@@ -3,8 +3,9 @@
 // of step cards with the values that look like inputs highlighted. The runtime (state/recdoStore.ts) feeds it and saves the result
 // through the Recipes app's own `recipes.save.v1`, so a saved draft is an ordinary recipe that runs through the ordinary run path.
 //
-// What is recorded (only between Record and Stop, only in this window): app actions the person runs from the command bar, with
-// what they typed; web pages opened in Browser (its own address bar, a link, a quick link); and panes and apps opened. Never a
+// What is recorded (only between Record and Stop, only in this window): app actions the person runs from the command bar or the
+// top bar's action buttons, with what they typed; web pages opened in Browser (its own address bar, a link, a quick link); and panes
+// and apps opened. A top-bar press that went through its confirm step is kept as a step that asks again at every run (`ask`). Never a
 // private tab or view, never Mini's own pages, never a field that is or looks like a password, card number, security code or
 // one-time code (the whole step is left out and the draft says so), and never an address's sign-in part or a query value that
 // looks like a token. Nothing here sends, saves or runs anything.
@@ -29,7 +30,11 @@ export const NAV_MERGE_MS = 4_000;
 const MAX_VALUE_LEN = 2_000;
 
 export type RecEvent =
-  | { kind: "action"; at: number; appId: string; appName: string; action: string; title: string; sideEffect?: string; input: Record<string, unknown>; enums?: Record<string, string[]> }
+  | {
+    kind: "action"; at: number; appId: string; appName: string; action: string; title: string; sideEffect?: string; input: Record<string, unknown>; enums?: Record<string, string[]>;
+    /** The person confirmed it in a confirm step when they did it: the recipe asks again before it at every run, never skips that. */
+    ask?: true;
+  }
   | { kind: "navigate"; at: number; appId: string; appName: string; pane?: string; url: string }
   | { kind: "open"; at: number; appId: string; appName: string; viewId?: string };
 
@@ -116,7 +121,7 @@ export interface ActionSeen {
  * An app action the person ran, as a recording keeps it, or why it was left out. The values of a sensitive field are never
  * kept: the whole step is left out, so a recipe never carries them and never asks for them in a plain text box.
  */
-export function captureAction(a: ActionSeen, input: Record<string, unknown>, at: number): { event: RecEvent } | { left: string } {
+export function captureAction(a: ActionSeen, input: Record<string, unknown>, at: number, opts: { ask?: boolean } = {}): { event: RecEvent } | { left: string } {
   const title = (a.title ?? a.id).slice(0, 80);
   if (a.appId === RECIPES_APP || a.id.startsWith("recipes.")) return { left: "Recipes' own actions (saving or running a recipe) are not recorded." };
   const props = isObj(a.schema) && isObj(a.schema.properties) ? a.schema.properties : {};
@@ -135,8 +140,51 @@ export function captureAction(a: ActionSeen, input: Record<string, unknown>, at:
       ...(a.sideEffect ? { sideEffect: a.sideEffect } : {}),
       input: isObj(clean) ? clean : {},
       ...(Object.keys(enums).length ? { enums } : {}),
+      ...(opts.ask ? { ask: true as const } : {}),
     },
   };
+}
+
+// ------------------------------------------------------------------ steps that send, delete or approve
+
+/**
+ * Words of an action or a page that send, post, delete or approve, or do something as final. Deliberately wide, like the remote
+ * hand's: a move left unoffered costs a press, a wrong one cannot be taken back. Each word is matched whole, in the forms it
+ * takes in a title or an id ("delete", "deletes", "deleted", "deleting", "deletion"; "remove", "removal"; "resend", "unshare").
+ * Shared with Tab for the desk (state/deskTab.ts), which never suggests such a step.
+ */
+const NEVER_WORDS = [
+  "send", "mail", "email", "message", "dm", "reply", "forward", "share", "post", "publish", "tweet", "toot", "comment",
+  "delete", "remove", "erase", "trash", "discard", "destroy", "wipe", "purge", "clear", "empty", "drop", "revoke", "archive", "kill",
+  "terminate", "overwrite", "cancel", "unlink", "rm",
+  "approve", "allow", "grant", "accept", "agree", "confirm", "authorize", "authorise", "consent", "sign", "submit",
+  "pay", "buy", "purchase", "checkout", "order", "subscribe", "transfer", "donate", "invite", "merge", "deploy", "push", "release",
+  "install", "logout", "signout", "reset",
+];
+/** The forms one word takes: plural or third person, past, "-ing", and the noun ("-al", "-ion", "-ation", "-ment") where it has one. */
+function formsOf(w: string): string {
+  if (w.endsWith("e")) return `${w.slice(0, -1)}(?:e|es|ed|ing|eing|al|ion|ation)`;
+  if (w.endsWith("y") && !/[aeiou]y$/.test(w)) return `${w.slice(0, -1)}(?:y|ies|ied|ying)`;
+  return `${w}(?:${w.slice(-1)})?(?:s|es|ed|ing|ment|ments)?`;
+}
+export const NEVER = new RegExp(`\\b(?:(?:re|un)?(?:${NEVER_WORDS.map(formsOf).join("|")})|sent|paid|bought|signature)\\b`, "i");
+
+/** Split an id like `mail.sendDraft.v1` or a path like `/items/delete-all` into words. */
+export const wordsOf = (s: string): string => s.replace(/([a-z0-9])([A-Z])/g, "$1 $2").replace(/[._\-/?=&+:]+/g, " ");
+
+/** Does this id or title read like it sends, posts, deletes, pays, submits or approves? */
+export const readsAsFinal = (s: string | undefined): boolean => !!s && NEVER.test(wordsOf(s));
+
+/**
+ * Must a step the person did inside an app's own screen (`mini.actions.did`) ask again before it at every run of the recipe?
+ * The shell never sees whether that screen asked first, so it treats such a step as the command bar's confirm would: yes for an
+ * action that sends out (`external`), deletes (`destructive`) or does not say what it changes, for one whose top-bar entry
+ * declares a `confirm`, and for one whose id or title reads like it sends, posts, deletes, pays, submits or approves. Such a
+ * step is never recorded as one that skips the question.
+ */
+export function appStepAsks(def: { id: string; title?: string; sideEffect?: string }, declaresConfirm: boolean): boolean {
+  if (def.sideEffect !== "none" && def.sideEffect !== "local") return true;
+  return declaresConfirm || readsAsFinal(def.id) || readsAsFinal(def.title);
 }
 
 const TOKEN_PARAM = /token|key|code|secret|sig|signature|session|sid|auth|pass|otp|nonce|state|ticket|credential/i;
@@ -203,6 +251,8 @@ export interface DraftStep {
   runnable: boolean;
   /** A plain line under the card, when there is something to know. */
   note?: string;
+  /** Confirmed when it was done: saved as a step that asks again at every run (Recipes' `ask`). */
+  ask?: true;
 }
 export interface DraftParam {
   id: string;
@@ -383,12 +433,16 @@ export function draftFrom(rec: Recording): Draft {
       fields.push({ key, label: e.kind === "navigate" ? "Web address" : humanize(key), parts });
     }
     const side = e.kind === "action" ? e.sideEffect : "local";
-    const note = side === "external" || side === "destructive"
-      ? `This step ${side === "external" ? "sends something out of Mini" : "deletes"}, so it runs only if you set the recipe to Full; it is saved in Ask, where it is skipped and the run says so.`
-      : undefined;
+    const ask = e.kind === "action" && e.ask === true;
+    const notes = [
+      side === "external" || side === "destructive"
+        ? `This step ${side === "external" ? "sends something out of Mini" : "deletes"}, so it runs only if you set the recipe to Full; it is saved in Ask, where it is skipped and the run says so.`
+        : "",
+      ask ? "You confirmed this when you did it, so the recipe asks you again before this step every time it runs; a run that can't ask (a routine) skips it." : "",
+    ].filter(Boolean);
     return {
       ...base, action: e.kind === "navigate" ? NAVIGATE_ACTION : e.action, ...(side ? { sideEffect: side } : {}),
-      fields, fixed, runnable: true, ...(note ? { note } : {}),
+      fields, fixed, runnable: true, ...(notes.length ? { note: notes.join(" ") } : {}), ...(ask ? { ask: true as const } : {}),
     };
   });
 
@@ -462,6 +516,8 @@ export function toRecipe(d: Draft, title: string, now: number): Record<string, u
     label: s.title.slice(0, 60),
     action: s.action,
     input: { ...s.fixed, ...Object.fromEntries(s.fields.map((f) => [f.key, text(f.parts)])) },
+    // A step confirmed when it was done asks again before it runs, every run (Recipes' own `ask`); it never skips that.
+    ...(s.ask ? { ask: true } : {}),
   }));
   const inputs = draftInputs(d).map((p) => ({
     name: p.name, label: p.label.slice(0, 60), type: p.type, required: true, default: p.value,

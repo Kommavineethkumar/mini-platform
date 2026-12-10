@@ -176,6 +176,15 @@ function unsupportedOp(e: unknown): boolean {
   return code === "not_found" && /no operation|unknown op/i.test(String((e as Error)?.message ?? ""));
 }
 
+/**
+ * The host refused because another view instance now holds the page (a tab moved to a pane or window that adopted it
+ * while this view's page record was still around). The holder applies the persisted mute itself, so this is not a
+ * failure of this view's request: nothing is shown, and nothing is sent again for the same state.
+ */
+function heldElsewhere(e: unknown): boolean {
+  return (e as { code?: unknown })?.code === "forbidden" && /belongs to another view instance/i.test(String((e as Error)?.message ?? ""));
+}
+
 export interface MuteOptions {
   /** The tab's `muteAsk` this request answers. */
   ask?: number;
@@ -204,7 +213,8 @@ export async function mutePage(id: string, muted: boolean, tabId: string, opts: 
     if (!current(id, op)) return; // superseded or the page went away while the host answered
     // Older hosts only expose eval. Any other rejection (the documents refused, a timeout, a lost connection, a refused
     // grant) leaves the outcome unknown or failed: the top-level media-element probe would only hide that.
-    if (unsupportedOp(e)) await evalFallback(id, op);
+    if (heldElsewhere(e)) { settle(id, op, { awaitingEvent: false, inFlight: false, early: undefined }); setStatus(id, op.tabId, undefined); }
+    else if (unsupportedOp(e)) await evalFallback(id, op);
     else fail(id, op, errorText(e));
     return;
   }

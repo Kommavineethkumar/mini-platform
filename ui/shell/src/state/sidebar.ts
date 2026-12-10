@@ -169,9 +169,9 @@ export const entries = computed<SbEntry[]>(() => {
   return out;
 });
 
-/** A row that exists only as a kin link: a found item (id `found:…`) whose links are all `found`. */
+/** A row that exists only as a kin link: an Agent run's item (id `found:…`) whose links are all `found` or `made`. */
 export function kinOnlyRow(e: SbEntry): boolean {
-  return e.id.startsWith("found:") && !!e.from?.length && e.from.every((l) => l.rel === "found");
+  return e.id.startsWith("found:") && !!e.from?.length && e.from.every((l) => l.rel === "found" || l.rel === "made");
 }
 
 export function hideOptimistically(e: SbEntry) { hidden.value = new Set([...hidden.value, keyOf(e)]); }

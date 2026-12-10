@@ -1,0 +1,7 @@
+/* Say it, land it (Labs, state/saylandStore.ts): the pane a line from the phone just landed in wears a ring in your colour for
+   a moment (Panes.tsx sets data-sayland while `sayGlow` names it). Still with reduced motion: the ring shows without fading in. */
+.pane[data-sayland] { outline: 2px solid var(--accent); outline-offset: -2px; animation: sl-glow-in var(--dur-slow) var(--ease); }
+@keyframes sl-glow-in { from { outline-color: transparent; } }
+:root[data-motion="reduced"] .pane[data-sayland] { animation: none; }
+@media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .pane[data-sayland] { animation: none; } }
+@media (forced-colors: active) { .pane[data-sayland] { outline: 2px solid Highlight; } }

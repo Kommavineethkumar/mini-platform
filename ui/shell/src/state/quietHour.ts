@@ -34,6 +34,8 @@ let seen = new Set<string>();
 let dndAtStart: Record<string, { name: string; n: number }> | null = null;
 let weSetDnd = false;
 let endTimer: ReturnType<typeof setTimeout> | null = null;
+/** A start is saving Do Not Disturb and has not begun its hour yet. */
+let starting = false;
 
 /** Your own click or key press in the shell, so a notice that answers it can come through. */
 export function noteInput(at = Date.now()): void { lastInputAt = at; }
@@ -110,30 +112,43 @@ function armEnd(endsAt: number): void {
 /** Start a quiet hour of `minutes`. Turns Do Not Disturb on for the same time unless it is already on for at least as long.
  *  False when the lab is off, an hour is already running, or Do Not Disturb could not be turned on. */
 export async function startQuiet(minutes = QUIET_DEFAULT_MINUTES): Promise<boolean> {
-  if (!labQuiet.peek() || quietRun.peek()) return false;
+  // `starting`: a second start asked for while the first is still saving Do Not Disturb would begin a second hour over the first.
+  if (!labQuiet.peek() || quietRun.peek() || starting) return false;
   const now = Date.now();
   const endsAt = now + minutes * 60_000;
   const until = dndEnds.peek();
   const before: DndBefore = !dnd.peek() ? { kind: "off" } : until ? { kind: "timed", until } : { kind: "on" };
   const w = dndForStart(before, now, endsAt);
-  weSetDnd = !!w;
   if (w) {
-    await setDnd(true, w.ms);
+    starting = true;
+    try { await setDnd(true, w.ms); } finally { starting = false; }
     // The save failed (setDnd put the old settings back and said why): no hour without Do Not Disturb.
-    if (!dnd.peek()) { weSetDnd = false; return false; }
+    if (!dnd.peek()) return false;
+    // The lab was switched off while that was being saved: no hour, and Do Not Disturb goes back as it stood.
+    if (!labQuiet.peek()) {
+      const d = dndForEarlyEnd(before, Date.now());
+      if (d) void setDnd(d.on, d.on ? d.ms : undefined);
+      return false;
+    }
   }
+  weSetDnd = !!w;
   const pend = pendingRequests.peek().map((r) => r.id);
   seen = new Set(pend);
   dropped = 0;
   quietLog.value = [];
   quietHeldRequests.value = new Set();
-  quietRun.value = { startedAt: now, endsAt, minutes, dndBefore: before, before: pend };
+  const run: QuietRun = { startedAt: now, endsAt, minutes, dndBefore: before, before: pend };
+  quietRun.value = run;
   quietActive.value = true;
   quietNow.value = now;
   setToastGate(gate);
   armEnd(endsAt);
   dndAtStart = null;
-  try { dndAtStart = dndCounts(overviewOf(await api.proactive()).apps); } catch { /* an older host: the account says the counts could not be read */ }
+  try {
+    const counts = dndCounts(overviewOf(await api.proactive()).apps);
+    // Only for the hour that asked: a slow answer must not become the starting count of a later hour.
+    if (quietRun.peek() === run) dndAtStart = counts;
+  } catch { /* an older host: the account says the counts could not be read */ }
   return true;
 }
 
@@ -145,6 +160,11 @@ export async function endQuiet(by: QuietEnd): Promise<QuietAccount | null> {
   const now = Date.now();
   const entries = quietLog.peek();
   const lost = dropped;
+  // Taken now, before anything is awaited below: an hour started while this one's account is still being put together keeps
+  // its own log and its own starting count.
+  const countsAtStart = dndAtStart;
+  dndAtStart = null;
+  quietLog.value = [];
   quietRun.value = null;
   quietActive.value = false;
   quietHeldRequests.value = new Set();
@@ -164,13 +184,11 @@ export async function endQuiet(by: QuietEnd): Promise<QuietAccount | null> {
   for (const id of ids) requestState[id] = requestStateOf(all?.find((r) => r.id === id), pendingIds.has(id));
 
   let dndHeld: QuietAccount["dndHeld"] = null;
-  if (dndAtStart) {
-    try { dndHeld = dndDiff(dndAtStart, dndCounts(overviewOf(await api.proactive()).apps)); } catch { dndHeld = null; }
+  if (countsAtStart) {
+    try { dndHeld = dndDiff(countsAtStart, dndCounts(overviewOf(await api.proactive()).apps)); } catch { dndHeld = null; }
   }
-  dndAtStart = null;
   const account: QuietAccount = { startedAt: run.startedAt, endedAt: now, plannedEnd: run.endsAt, endedBy: by, entries, dropped: lost, dndHeld, requestState };
   quietAccount.value = account;
-  quietLog.value = [];
   quietAccountOpen.value = true;
   return account;
 }
@@ -222,5 +240,5 @@ export function resetQuietForTest(): void {
   quietLog.value = [];
   quietAccount.value = null;
   quietAccountOpen.value = false;
-  dropped = 0; lastInputAt = null; seen = new Set(); dndAtStart = null; weSetDnd = false;
+  dropped = 0; lastInputAt = null; seen = new Set(); dndAtStart = null; weSetDnd = false; starting = false;
 }

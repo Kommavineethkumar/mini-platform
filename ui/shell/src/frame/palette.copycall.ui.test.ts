@@ -121,6 +121,21 @@ describe("copy as call: switch on, holding Option on a Mac", () => {
     expect(writeText.mock.calls.flat().join(" ")).not.toContain("secret");
   });
 
+  it("⌥C reports a clipboard that refuses, or is missing, instead of staying silent", async () => {
+    const { toasts } = await import("../state/store");
+    act(() => render(h(Palette, {}), root)); await flush();
+    await alt(true);
+    const copyKey = () => act(() => { input().dispatchEvent(new KeyboardEvent("keydown", { key: "ç", code: "KeyC", altKey: true, bubbles: true })); });
+    toasts.value = [];
+    writeText.mockRejectedValueOnce(new Error("denied"));
+    copyKey(); await flush();
+    expect(toasts.value.map((t) => t.text)).toContain("Mini could not copy that. Select the line and copy it.");
+    toasts.value = [];
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: undefined });
+    copyKey(); await flush();
+    expect(toasts.value.map((t) => t.text)).toContain("Mini could not copy that. Select the line and copy it.");
+  });
+
   it("losing window focus drops the held ⌥", async () => {
     act(() => render(h(Palette, {}), root)); await flush();
     await alt(true);

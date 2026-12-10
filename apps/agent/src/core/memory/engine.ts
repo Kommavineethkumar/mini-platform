@@ -22,7 +22,7 @@ import { pageValid, writePage, type ScopedPage } from "./onepager";
 import { screen, webRisk } from "./safety";
 import { usableNote } from "./notebook";
 import { findReplaced, relate } from "./slots";
-import { inRoom, roomTag, sameRoom } from "./rooms";
+import { HALLWAY_REFUSAL, inRoom, isHallway, roomTag, sameRoom } from "./rooms";
 import { stopFor, stopOf, wordMatch, type CustomsStop } from "./customs";
 import { Bm25, contentSet, tokenEstimate, tokens } from "./text";
 import { MEMORY_TYPES, type About, type DreamOp, type DreamPlan, type LogEntry, type MemoryContext, type MemoryItem, type MemoryType, type PageScope, type SaveRequest, type SaveResult, type ScopeKind, type Shard, type Source, type Who } from "./types";
@@ -583,6 +583,8 @@ export class MemoryEngine {
   async peekAcross(id: string, ctx: MemoryContext, who: Who): Promise<{ status: "ok"; text: string; detail?: string } | { status: "refused"; reason: string }> {
     if (who.author !== "person") return { status: "refused", reason: "Only the person can bring a note into this room." };
     if (!ctx.room) return { status: "refused", reason: "This chat is not in a room." };
+    // Customs (labs), the hallway: every Room reads the hallway, so a note brought into it would reach them all.
+    if (isHallway(ctx.room)) return { status: "refused", reason: HALLWAY_REFUSAL };
     await this.migrate();
     for (const loc of this.visibleLocs(ctx)) {
       const src = (await this.load(loc)).items.find((i) => i.id === id && this.visible(i, ctx));
@@ -607,6 +609,8 @@ export class MemoryEngine {
   async bringAcross(id: string, ctx: MemoryContext, who: Who, edit?: { text: string; detail?: string }): Promise<SaveResult> {
     if (who.author !== "person") return { status: "refused", code: "invalid", reason: "Only the person can bring a note into this room." };
     if (!ctx.room) return { status: "refused", code: "invalid", reason: "This chat is not in a room." };
+    // Customs (labs), the hallway: every Room reads the hallway, so a note brought into it would reach them all.
+    if (isHallway(ctx.room)) return { status: "refused", code: "invalid", reason: HALLWAY_REFUSAL };
     let edited: { text: string; detail?: string } | undefined;
     if (edit) {
       try {
@@ -1333,8 +1337,8 @@ export class MemoryEngine {
       // The one-pager (design 6.4), from the notes as the pass left them. Only when the pass applies: a summary nobody
       // said yes to does not reach a prompt, and the plain page is used meanwhile.
       const wrote = new Map<Shard, PageScope>();
-      // A one-pager is shared by every Room, so only a pass over the shared notes writes one.
-      if (mode === "apply" && !ctx.room) {
+      // A one-pager is shared by every Room, so only a pass over the shared notes writes one (the hallway's pass is one).
+      if (mode === "apply" && (!ctx.room || isHallway(ctx.room))) {
         for (const s of shards) {
           const scope = PAGE_SCOPES.find((x) => x === s.loc.scope);
           if (!scope || plan.pages[scope] === undefined) continue;

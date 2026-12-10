@@ -31,11 +31,14 @@ export function BriefPanel({ open, kv, share, onShareDone, onClose, initialEdit,
   const [drafts, setDrafts] = useState<Draft[]>([]);
   const [sel, setSel] = useState<string | null>(null);
   const [edit, setEdit] = useState<BriefEdit | null>(null);
+  const currentEdit = useRef<BriefEdit | null>(null);
+  const writeEdit = (next: BriefEdit | null) => { currentEdit.current = next; setEdit(next); };
   const restoringEdit = useRef(initialEdit);
   const [busy, setBusy] = useState(false);
   const sharing = useRef(false);
   const adding = useRef(false);
   const savingEdit = useRef(false);
+  const recovering = useRef(false);
   const [sharePending, setSharePending] = useState(false);
   const [deletion, setDeletion] = useState<DeleteReview | null>(null);
   const [comparing, setComparing] = useState<string | null>(null);
@@ -81,24 +84,28 @@ export function BriefPanel({ open, kv, share, onShareDone, onClose, initialEdit,
     if (!saved || !room?.capabilities.canRead || !session || state.status === "loading") return;
     restoringEdit.current = undefined;
     setSel(saved.id);
-    setEdit(saved);
+    writeEdit(saved);
   }, [room, session, state.status]);
 
-  const updateEdit = (next: BriefEdit) => {
-    if (!edit || busy || savingEdit.current) return;
-    onEditChange?.(edit, next);
-    setEdit(next);
+  const updateEdit = (patch: Partial<Pick<BriefEdit, "heading" | "body">>) => {
+    const previous = currentEdit.current;
+    if (!previous || busy || savingEdit.current) return;
+    const next = { ...previous, ...patch };
+    writeEdit(next);
+    onEditChange?.(previous, next);
   };
 
   const startEdit = (s: Section) => {
-    if (readOnly || !session || edit || busy) return;
+    if (readOnly || !session || currentEdit.current || busy) return;
     setSel(s.id);
-    setEdit({ id: s.id, base: s, heading: s.heading, body: s.body });
+    writeEdit({ id: s.id, base: s, heading: s.heading, body: s.body });
     session.focus(s.id);
   };
   const stopEdit = (focusId?: string) => {
-    if (edit) onEditChange?.(edit, null);
-    setEdit(null); session?.focus(null);
+    const previous = currentEdit.current;
+    writeEdit(null);
+    if (previous) onEditChange?.(previous, null);
+    session?.focus(null);
     const id = focusId ?? sel;
     requestAnimationFrame(() => {
       const list = listRef.current;
@@ -108,6 +115,7 @@ export function BriefPanel({ open, kv, share, onShareDone, onClose, initialEdit,
   };
 
   async function save() {
+    const edit = currentEdit.current;
     if (!session || !edit || busy || savingEdit.current) return;
     savingEdit.current = true;
     setBusy(true);
@@ -161,13 +169,14 @@ export function BriefPanel({ open, kv, share, onShareDone, onClose, initialEdit,
   }
 
   async function recover(draft: Draft, choice: "mine" | "both" | "theirs") {
-    if (!session) return;
+    if (!session || busy || recovering.current || comparing !== draft.sectionId) return;
+    recovering.current = true;
     setBusy(true);
     try {
       const r = await session.recover(draft.sectionId, choice, draft);
       if (r.ok) { setComparing(null); announce(choice === "theirs" ? "Draft discarded; the shared text is kept." : "Draft recovered into the brief."); }
       else announce("The brief or your draft changed. Your draft is still kept; compare again.");
-    } catch (e) { setError(msg(e)); } finally { setBusy(false); }
+    } catch (e) { setError(msg(e)); } finally { recovering.current = false; setBusy(false); }
   }
 
   const keepPersonal = () => { if (!sharing.current) onShareDone?.("cancelled"); };
@@ -191,11 +200,14 @@ export function BriefPanel({ open, kv, share, onShareDone, onClose, initialEdit,
   }
 
   function onListKey(e: KeyboardEvent) {
-    if (edit || !sections.length) return;
-    const i = Math.max(0, sections.findIndex((s) => s.id === sel));
+    if (edit || e.isComposing || e.keyCode === 229 || !(e.target instanceof HTMLElement)) return;
+    const sectionId = e.target.dataset.section;
+    const i = sections.findIndex((s) => s.id === sectionId);
+    if (i < 0) return;
     let next = i;
     if (e.altKey && (e.key === "ArrowUp" || e.key === "ArrowDown") && session && room?.capabilities.canArrange) {
       e.preventDefault();
+      if (e.repeat) return;
       const by = e.key === "ArrowUp" ? -1 : 1;
       const section = sections[i];
       void session.move(section.id, by).then((result) => {
@@ -209,7 +221,7 @@ export function BriefPanel({ open, kv, share, onShareDone, onClose, initialEdit,
     else if (e.key === "ArrowUp") next = Math.max(0, i - 1);
     else if (e.key === "Home") next = 0;
     else if (e.key === "End") next = sections.length - 1;
-    else if (e.key === "Enter" || e.key === "F2") { e.preventDefault(); startEdit(sections[i]); return; }
+    else if (e.key === "Enter" || e.key === "F2") { e.preventDefault(); if (!e.repeat) startEdit(sections[i]); return; }
     else return;
     e.preventDefault();
     setSel(sections[next].id);
@@ -245,7 +257,7 @@ export function BriefPanel({ open, kv, share, onShareDone, onClose, initialEdit,
             {drafts.map((d) => (
               <li key={d.sectionId}>
                 <span>{d.heading || "Untitled section"}: {d.reason === "denied" ? "not saved because your edit access ended" : d.theirs ? `${d.theirs.by === room?.scope.self?.id ? "you" : "someone"} changed the same lines` : "the section was deleted"}</span>
-                <Button size="sm" onClick={() => setComparing(d.sectionId)}>Compare…</Button>
+                <Button size="sm" disabled={busy} onClick={() => { if (!recovering.current) setComparing(d.sectionId); }}>Compare…</Button>
               </li>
             ))}
           </ul>
@@ -263,8 +275,8 @@ export function BriefPanel({ open, kv, share, onShareDone, onClose, initialEdit,
             <li key={s.id} class={`brief-section${sel === s.id ? " sel" : ""}`}>
               {mine && edit ? (
                 <div class="brief-editor" role="group" aria-label={`Editing ${s.heading || "section"}`} onKeyDown={onEditorKey}>
-                  <label>Heading <input value={edit.heading} maxLength={MAX_HEADING} autoFocus readOnly={busy} onInput={(e) => { updateEdit({ ...edit, heading: (e.target as HTMLInputElement).value }); }} /></label>
-                  <label>Text <textarea rows={6} value={edit.body} readOnly={busy} onInput={(e) => { updateEdit({ ...edit, body: (e.target as HTMLTextAreaElement).value }); }} /></label>
+                  <label>Heading <input value={edit.heading} maxLength={MAX_HEADING} autoFocus readOnly={busy} onInput={(e) => { updateEdit({ heading: (e.target as HTMLInputElement).value }); }} /></label>
+                  <label>Text <textarea rows={6} value={edit.body} readOnly={busy} onInput={(e) => { updateEdit({ body: (e.target as HTMLTextAreaElement).value }); }} /></label>
                   {busy ? <p class="brief-note" role="status">{deletedEdit ? "Keeping your draft on this device…" : "Saving this version…"}</p> : null}
                   {deletedEdit ? <p class="brief-note" role="status">This section was deleted from the shared brief. You can keep your text as a draft on this device.</p> : null}
                   {!deletedEdit && editing.length ? <p class="brief-note" role="note">{names(editing)} {editing.length === 1 ? "is" : "are"} editing this section too. Edits to the same lines will not overwrite each other: the later one is kept as a draft.</p> : null}
@@ -308,7 +320,7 @@ export function BriefPanel({ open, kv, share, onShareDone, onClose, initialEdit,
       ) : null}
 
       {draft ? (
-        <Dialog title={`Compare: ${draft.heading || "Untitled section"}`} label="Compare draft" onClose={() => setComparing(null)} width={640}
+        <Dialog title={`Compare: ${draft.heading || "Untitled section"}`} label="Compare draft" onClose={() => { if (!recovering.current) setComparing(null); }} width={640}
           sub={draft.theirs ? "Lines marked “Yours” are only in your draft; lines marked “Shared” are only in the brief." : "This section was deleted from the brief after you started editing."}
           footer={<>
             <Button onClick={() => void recover(draft, "theirs")} disabled={busy}>{draft.theirs ? "Keep theirs" : "Discard my draft"}</Button>

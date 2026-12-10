@@ -18,6 +18,7 @@ const world = vi.hoisted(() => ({
   handles: [] as { id: string; emit: (m: unknown) => void; closed: boolean }[],
   listeners: new Map<string, Set<(e: any) => void>>(),
   outside: false,
+  similarNames: false,
   target: null as unknown,
   sendResult: null as null | ((body: any) => unknown),
   listError: null as null | Error,
@@ -32,6 +33,7 @@ vi.mock("./portal", async (orig) => ({
     { userId: "amy", name: "Amy", email: "amy@acme.test" },
     { userId: "bea", name: "Bea Lund", email: "bea@acme.test" },
     { userId: "cal", name: "Cal", email: "cal@acme.test" },
+    ...(world.similarNames ? [{ userId: "cameron", name: "Cameron", email: "cameron@acme.test" }] : []),
   ],
   orgFederation: async () => ({ portal: { enabled: world.outside, host: "acme.example" }, policy: { enabled: world.outside, allow: world.outside ? ["*"] : [], deny: [] }, canEdit: false }),
 }));
@@ -104,6 +106,7 @@ const me = "user:amy" as Address;
 const stored = (conversation: string, seq: number, o: Partial<Message> = {}): Message => ({ id: `${conversation}-m${seq}`, conversation, seq, from: "user:bea" as Address, body: `message ${seq}`, mentions: [], hops: 0, at: Date.UTC(2026, 10, 19, 9, 0, seq), ...o } as Message);
 
 function reset() {
+  world.similarNames = false;
   world.calls.length = 0; world.handles.length = 0; world.listeners.clear(); world.outside = false; world.target = null; world.sendResult = null; world.listError = null; world.readMark = null; world.createGate = null; world.liveMessages = null;
   world.convs = [
     { id: "c1", org: "org1", kind: "channel", title: "design", scope: { kind: "workspace", id: "ws1" }, members: ["user:amy", "user:bea", "user:cal", "bot:bea/scout"], createdBy: "amy", createdAt: 1, head: 60, lastAt: 3000, mine: [{ address: me, readSeq: 57, unread: 3 }], unread: 3 },
@@ -339,7 +342,7 @@ describe("new conversations", () => {
   it("starts a DM with a person picked by name", async () => {
     await mount();
     await newOne();
-    const to = dialog().querySelector<HTMLInputElement>("#msg-new-dm")!;
+    const to = dialog().querySelector("#msg-new-dm") as HTMLInputElement;
     await act(async () => { to.dispatchEvent(new FocusEvent("focus")); });
     await type(to, "ca");
     await key(to, "Enter");
@@ -354,10 +357,10 @@ describe("new conversations", () => {
   it("does not open a DM for a superseded recipient before repaint", async () => {
     await mount();
     await newOne();
-    const to = dialog().querySelector<HTMLInputElement>("#msg-new-dm")!;
+    const to = dialog().querySelector("#msg-new-dm") as HTMLInputElement;
     await act(() => { to.dispatchEvent(new FocusEvent("focus")); });
     await type(to, "ca");
-    const old = dialog().querySelector<HTMLElement>('[role="option"]')!;
+    const old = dialog().querySelector('[role="option"]') as HTMLElement;
     expect(old.textContent).toContain("Cal");
     await act(() => {
       to.value = "bea";
@@ -374,6 +377,30 @@ describe("new conversations", () => {
     await act(async () => button(/^Message$/).click());
     await settle();
     expect(world.calls.filter(([op]) => op === "create")).toEqual([["create", { kind: "dm", members: ["user:bea"] }]]);
+  });
+
+  it("keeps one recipient when ArrowDown and Enter are followed by a stale option click", async () => {
+    world.similarNames = true;
+    await mount();
+    await newOne();
+    const to = dialog().querySelector("#msg-new-dm") as HTMLInputElement;
+    await act(() => { to.dispatchEvent(new FocusEvent("focus")); });
+    await type(to, "ca");
+    const rows = dialog().querySelectorAll<HTMLElement>('[role="option"]');
+    expect(rows).toHaveLength(2);
+    expect(rows[0]?.textContent).toContain("Cal");
+    expect(rows[1]?.textContent).toContain("Cameron");
+    const fire = (key: string) => to.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }));
+    await act(() => {
+      fire("ArrowDown");
+      fire("Enter");
+      (rows[0] as HTMLElement).dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true }));
+    });
+    expect(dialog().querySelector(".msg-chip")?.getAttribute("title")).toBe("user:cameron");
+    expect(world.calls.filter(([op]) => op === "create")).toEqual([]);
+    await act(async () => button(/^Message$/).click());
+    await settle();
+    expect(world.calls.filter(([op]) => op === "create")).toEqual([["create", { kind: "dm", members: ["user:cameron"] }]]);
   });
 
   it("starts a channel in a workspace or project", async () => {

@@ -5,6 +5,7 @@ import { BotFaceOf } from "./BotFace";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { BUILTIN_TEMPLATES } from "../core/templates";
 import { streamOn } from "../core/stream/gate";
+import { nightCrewOn } from "../core/nightcrew";
 import { INTERACTION_MODES, type Mode } from "../core/types";
 import { modelKey } from "../platform/common";
 import { openView } from "./common";
@@ -85,6 +86,8 @@ export function paletteCommands(c: Controller, s: UiState, o: { onTasks?: () => 
     words: "saved publication action rehearsal receipt", run: () => openView(c, { view: "playbook-checks", slot: "pane" }) });
   if (streamOn(c.mini.settings)) out.push({ id: "stream", label: "Open Stream", group: "Workspace", icon: "list", words: "labs notes timeline thoughts tags",
     run: () => openView(c, { view: "stream", slot: "full-page" }) });
+  if (nightCrewOn(c.mini.settings)) out.push({ id: "nightcrew", label: "Open the night crew", group: "Workspace", icon: "kanban", words: "labs night crew overnight board standup budget queue",
+    run: () => openView(c, { view: "nightcrew", slot: "full-page" }) });
   out.push({ id: "memory", label: "Open memory", group: "Workspace", icon: "note", keys: "mod+shift+m", run: () => c.openMemory() });
   out.push({ id: "inspector", label: s.inspectorOpen ? "Hide the inspector" : "Show the inspector", group: "Workspace", icon: "sidebar", keys: "mod+i", words: "run plan files context", run: () => c.toggleInspector() });
   out.push({ id: "inspector.changes", label: "Show the changes", group: "Workspace", icon: "branch", keys: "mod+shift+d", words: "git diff status stage commit files", run: () => c.toggleInspector(true, "files") });
@@ -104,6 +107,7 @@ export function paletteCommands(c: Controller, s: UiState, o: { onTasks?: () => 
   if (conv) {
     if (!s.session.running) out.push({ id: "chat.compact", label: "Summarize older messages", group: "This chat", icon: "layers", words: "compact context", run: () => c.compact() });
     out.push({ id: "chat.fork", label: "Fork this chat", group: "This chat", icon: "split", words: "copy duplicate", run: () => c.forkChat() });
+    if (typeof c.branchCompareChoices === "function" && c.branchCompareChoices().length) out.push({ id: "chat.compare", label: "Compare branches", group: "This chat", icon: "columns", words: "fork side by side diff versions", run: () => c.set({ branchCompare: true }) });
     out.push({ id: "chat.export.copy", label: "Copy this chat as Markdown", group: "This chat", icon: "copy", keys: "mod+shift+e", words: "export share", run: () => exportChat(c, "copy") });
     out.push({ id: "chat.export.file", label: "Save this chat as a Markdown file", group: "This chat", icon: "doc", words: "export download with steps", run: () => exportChat(c, "file") });
     out.push({ id: "chat.rename", label: "Rename this chat", group: "This chat", icon: "edit", run: () => c.startRename(conv.id) });

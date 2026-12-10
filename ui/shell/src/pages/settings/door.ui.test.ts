@@ -172,6 +172,26 @@ describe("the door: lab on", () => {
     expect(onDone).not.toHaveBeenCalled();
   });
 
+  it("Escape while the join is waiting stops it, joins nothing, and leaves Not now and Accept usable", async () => {
+    const join = vi.spyOn(api, "connectAccount").mockImplementation(() => new Promise(() => {}));
+    const { onDone } = await openInviteForm();
+    await click(button("Continue"));
+    await settle();
+    await click(button("Accept and step inside"));
+    await settle();
+    expect(join).toHaveBeenCalledTimes(1);
+    expect(button("Not now")?.disabled).toBe(true);
+    await act(() => { window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); });
+    await settle();
+    expect(document.querySelector("[data-door]")).toBeTruthy();
+    expect(button("Accept and step inside")?.disabled).toBe(false);
+    expect(button("Not now")?.disabled).toBe(false);
+    await click(button("Not now"));
+    expect(document.querySelector("[data-door]")).toBeNull();
+    expect(document.querySelector<HTMLInputElement>('input[name="email"]')?.value).toBe("ana@fieldwork.test");
+    expect(onDone).not.toHaveBeenCalled();
+  });
+
   it("an unreadable invite still shows the door, says what is unknown, and Accept is the person's choice", async () => {
     fetchMock.mockImplementation(async () => { throw new TypeError("Failed to fetch"); });
     const join = vi.spyOn(api, "connectAccount").mockResolvedValue({ id: "acct_1" });

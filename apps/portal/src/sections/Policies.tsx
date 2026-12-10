@@ -1,8 +1,9 @@
-import { useEffect, useMemo, useState } from "preact/hooks";
-import { Button, Checkbox, Dialog, IconButton, NumberField, Pill, Select, SettingRow, Tabs, TextArea, Toggle } from "@mini/kit";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
+import type { ComponentChildren } from "preact";
+import { Button, Checkbox, Dialog, IconButton, NumberField, Pill, Select, Tabs, TextArea, Toggle } from "@mini/kit";
 import * as api from "../portal";
 import { Async, ErrorState, Note, Page, confirmDialog, run, toast, useBusy, useResource, PageHead } from "../kitx";
-import { AREAS, DEFAULT_RULE, FIELDS, enforcementNote, enforcerOf, RULE_DECISIONS, diffPolicy, formToJson, jsonToForm, splitPolicyRows, validate, type FieldSpec, type PolicyArea, type PolicyRow, type RiskRule, type Values } from "../policy";
+import { AREAS, DEFAULT_RULE, FIELDS, enforcementNote, enforcerOf, RULE_DECISIONS, ROUTES, STAIN_SLA_MAX, STAIN_SLA_MIN, asStain, diffPolicy, formToJson, jsonToForm, splitPolicyRows, validate, type FieldSpec, type PolicyArea, type PolicyRow, type RiskRule, type StainValue, type Values } from "../policy";
 import { can } from "../perms";
 import { useSession } from "../session";
 import { PolicyImpact } from "./PolicyImpact";
@@ -120,12 +121,27 @@ function PolicyEditor({ area, rows, editable, onChanged }: { area: PolicyArea; r
 }
 
 function PublishDialog({ area, version, changes, first, members, onClose, onPublish }: { area: PolicyArea; version: number; changes: string[]; first: boolean; members: number; onClose: () => void; onPublish: (note: string) => Promise<void> }) {
-  const [note, setNote] = useState("");
+  const [note, paintNote] = useState("");
+  const currentNote = useRef("");
+  const closed = useRef(false);
+  const publishing = useRef(false);
+  useLayoutEffect(() => () => { closed.current = true; }, []);
   const [busy, wrap] = useBusy();
+  const close = () => {
+    if (closed.current || publishing.current) return;
+    closed.current = true;
+    onClose();
+  };
+  const publish = async () => {
+    if (closed.current || publishing.current) return;
+    publishing.current = true;
+    try { await wrap(() => onPublish(currentNote.current.trim())); }
+    finally { publishing.current = false; }
+  };
   const label = AREAS.find((a) => a.id === area)!.label;
   return (
-    <Dialog title={`Publish ${label} policy v${version}`} sub={first ? "This is the first published version." : "Replaces the version now in force."} width={540} onClose={onClose}
-      footer={<><Button onClick={onClose}>Cancel</Button><Button kind="primary" disabled={busy} onClick={() => wrap(() => onPublish(note.trim()))}>Publish v{version}</Button></>}>
+    <Dialog title={`Publish ${label} policy v${version}`} sub={first ? "This is the first published version." : "Replaces the version now in force."} width={540} onClose={close}
+      footer={<><Button disabled={busy} onClick={close}>Cancel</Button><Button kind="primary" disabled={busy} onClick={() => void publish()}>Publish v{version}</Button></>}>
       <div>
         <div class="cap" style={{ marginBottom: "var(--sp-15)" }}>Impact</div>
         <div style={{ fontSize: "var(--fs-body)" }}>Applies to {members > 0 ? plural(members, "member") : "all members"} on their next sync. Members see the change in the island and under Settings › Organisation. Agent work already running keeps the rules it started with.</div>
@@ -134,7 +150,7 @@ function PublishDialog({ area, version, changes, first, members, onClose, onPubl
         <div class="cap" style={{ marginBottom: "var(--sp-15)" }}>{changes.length ? plural(changes.length, "change") : "Changes"}</div>
         {changes.length ? <div class="mono" style={{ fontSize: "var(--fs-sm)", display: "flex", flexDirection: "column", gap: 3, background: "var(--wash)", borderRadius: "var(--r-md)", padding: "9px var(--sp-3)" }}>{changes.map((c) => <div key={c}>{c}</div>)}</div> : <div class="muted" style={{ fontSize: 12.5 }}>No differences from the defaults.</div>}
       </div>
-      <TextArea label="Note for the audit log (optional)" rows={2} value={note} onInput={setNote} placeholder="Why this changes" />
+      <TextArea label="Note for the audit log (optional)" rows={2} value={note} disabled={busy} onInput={(v) => { if (!publishing.current && !closed.current) { currentNote.current = v; paintNote(v); } }} placeholder="Why this changes" />
     </Dialog>
   );
 }
@@ -147,6 +163,7 @@ export function FieldRow({ area, f, first, value, onChange, error, disabled }: {
   let control: any = null;
   if (f.kind === "toggle") control = <Toggle on={!!value} label={f.title} onChange={onChange} disabled={disabled} />;
   else if (f.kind === "select") control = <Select label="" width={230} value={String(value)} options={f.options} onChange={onChange} disabled={disabled} />;
+  else if (f.kind === "stain") control = <StainControl title={f.title} value={value} onChange={onChange} error={error} disabled={disabled} />;
   else if (f.kind === "number") control = (
     <span style={{ display: "inline-flex", alignItems: "center", gap: "var(--sp-2)" }}>
       <NumberField ariaLabel={f.title} min={f.min} max={f.max} disabled={disabled} invalid={!!error} width={110} value={typeof value === "number" && Number.isFinite(value) ? value : null}
@@ -160,7 +177,37 @@ export function FieldRow({ area, f, first, value, onChange, error, disabled }: {
       {f.options.map((o) => <Checkbox key={o.value} checked={((value as string[]) ?? []).includes(o.value)} label={o.label} disabled={disabled} onChange={(on) => { const cur = (value as string[]) ?? []; onChange(on ? [...cur, o.value] : cur.filter((x) => x !== o.value)); }} />)}
     </div>
   );
-  return <SettingRow first={first} title={f.title} sub={sub} control={control} />;
+  return <WrappingRow first={first} title={f.title} sub={sub} control={control} />;
+}
+
+/** A SettingRow whose control drops under the text when the pane is narrow, instead of squeezing the title and its
+ *  description to a word per line: the text asks for about 16 characters' room before it shares the row. */
+function WrappingRow({ title, sub, control, first }: { title: string; sub?: ComponentChildren; control?: ComponentChildren; first: boolean }) {
+  return (
+    <div data-policy-row style={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: "var(--sp-2) var(--sp-4)", padding: "var(--sp-3) 0", borderTop: first ? "none" : "1px solid var(--hair)" }}>
+      <div style={{ flex: "1 1 16em", minWidth: 0 }}>
+        <div style={{ fontSize: "var(--fs-body)", fontWeight: "var(--fw-medium)" }}>{title}</div>
+        {sub && <div class="muted" style={{ fontSize: "var(--fs-sm)", marginTop: "var(--sp-05)" }}>{sub}</div>}
+      </div>
+      <div style={{ maxWidth: "100%", minWidth: 0 }}>{control}</div>
+    </div>
+  );
+}
+
+/** Text from web pages: the decision, and for Admin approves who gets it and how fast, like an admin rule in the high-risk table. */
+function StainControl({ title, value, onChange, error, disabled }: { title: string; value: Values[string] | undefined; onChange: (v: StainValue) => void; error?: string; disabled: boolean }) {
+  const r = asStain(value);
+  const upd = (patch: Partial<StainValue>) => onChange({ ...r, ...patch });
+  return (
+    <span style={{ display: "inline-flex", alignItems: "center", gap: "var(--sp-2)", flexWrap: "wrap" }}>
+      <Select label="" ariaLabel={title} width={170} value={r.decision} options={RULE_DECISIONS} onChange={(v) => upd({ decision: v })} disabled={disabled} />
+      {r.decision === "admin" && <>
+        <Select label="" ariaLabel="Goes to" width={120} value={r.routeTo} options={ROUTES} onChange={(v) => upd({ routeTo: v })} disabled={disabled} />
+        <NumberField ariaLabel="SLA in minutes" min={STAIN_SLA_MIN} max={STAIN_SLA_MAX} width={90} invalid={!!error} disabled={disabled} value={Number.isFinite(r.slaMinutes) ? r.slaMinutes : null} onInput={(v) => upd({ slaMinutes: v ?? Number.NaN })} />
+        <span class="muted" style={{ fontSize: "var(--fs-sm)" }}>min, {STAIN_SLA_MIN} to {STAIN_SLA_MAX}</span>
+      </>}
+    </span>
+  );
 }
 
 function TagsEditor({ note, f, tags, onChange, error, disabled, first }: { note?: any; f: Extract<FieldSpec, { kind: "tags" }>; tags: string[]; onChange: (v: string[]) => void; error?: string; disabled: boolean; first: boolean }) {
@@ -199,7 +246,7 @@ function RulesEditor({ note, f, rules, onChange, error, disabled }: { note?: any
                   <td><input class="inp mono" aria-label="Action" disabled={disabled} value={r.action} placeholder="terminal.run git push" style={{ width: 210, height: 26, fontSize: "var(--fs-sm)" }} onInput={(e) => upd(i, { action: (e.target as HTMLInputElement).value })} /></td>
                   <td><input class="inp" aria-label="Applies to" disabled={disabled} value={r.appliesTo} style={{ width: 120, height: 26, fontSize: "var(--fs-sm)" }} onInput={(e) => upd(i, { appliesTo: (e.target as HTMLInputElement).value })} /></td>
                   <td><Select label="" width={150} disabled={disabled} value={r.decision} options={RULE_DECISIONS} onChange={(v) => upd(i, { decision: v as RiskRule["decision"] })} /></td>
-                  <td>{r.decision === "admin" ? <Select label="" width={120} disabled={disabled} value={r.routeTo} options={[{ value: "approvers", label: "Approvers" }, { value: "admins", label: "Admins" }]} onChange={(v) => upd(i, { routeTo: v as RiskRule["routeTo"] })} /> : <span class="muted">—</span>}</td>
+                  <td>{r.decision === "admin" ? <Select label="" width={120} disabled={disabled} value={r.routeTo} options={ROUTES} onChange={(v) => upd(i, { routeTo: v as RiskRule["routeTo"] })} /> : <span class="muted">—</span>}</td>
                   <td>{r.decision === "admin" ? <NumberField ariaLabel="SLA in minutes" disabled={disabled} min={1} width={90} value={r.slaMinutes} onInput={(v) => upd(i, { slaMinutes: v ?? 0 })} /> : <span class="muted">—</span>}</td>
                   <td>{!disabled && <IconButton icon="trash" label={`Remove rule ${r.action || i + 1}`} onClick={() => onChange(rules.filter((_, j) => j !== i))} />}</td>
                 </tr>

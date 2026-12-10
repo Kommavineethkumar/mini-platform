@@ -107,12 +107,19 @@ export function clearDashOpens(): void {
   toast("Mini forgot the app opens it noticed for the Dashboard.", { icon: "check" });
 }
 
+/** Which Schedule read is the latest; an older one's answer is ignored. */
+let pulls = 0;
 /** Read Schedule's next events now: times only, never titles. Nothing when it is not installed or the lab is off. */
 export async function pullDashEvents(): Promise<void> {
+  const mine = ++pulls;
   const app = appById.peek().get(SCHEDULE_APP);
   if (!dashWriteOn.peek() || !app || app.enabled === false) { dashEvents.value = []; return; }
-  try { dashEvents.value = eventsFromWidget((await api.widgetRead(SCHEDULE_APP, "next")).data).map((e) => e.start); }
-  catch { dashEvents.value = []; /* Schedule is off or its widget failed: the other sources still work */ }
+  try {
+    const events = eventsFromWidget((await api.widgetRead(SCHEDULE_APP, "next")).data).map((e) => e.start);
+    // An answer that arrives after the lab went off (or after a newer read began) is dropped, so Schedule's times are not kept.
+    if (mine === pulls && dashWriteOn.peek()) dashEvents.value = events;
+  }
+  catch { if (mine === pulls) dashEvents.value = []; /* Schedule is off or its widget failed: the other sources still work */ }
 }
 
 let wired = false;
@@ -129,7 +136,7 @@ export function wireDashWrite(): void {
     const on = dashWriteOn.value;
     stopTick?.();
     stopTick = null;
-    if (!on) { dashEvents.value = []; return; }
+    if (!on) { pulls++; dashEvents.value = []; return; }
     const tick = () => { dashClock.value = Date.now(); commit(pruneDashWrite(dashWriteState.peek(), Date.now())); if (dashboardWatching.peek()) void pullDashEvents(); };
     tick();
     stopTick = visibleInterval(tick, DASHWRITE_TICK_MS);

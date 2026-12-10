@@ -42,6 +42,15 @@
 .th-pane { display: flex; flex: none; color: var(--sb-label3); }
 .sb-item.sel .th-pane { color: var(--th-accent, var(--sb-accent)); }
 
+/* Related sunk tabs: a quiet panel under the sort control offering tabs that sank but relate to the row in front. Nothing
+   moves until Bring back is pressed. */
+.th-resurface, .th-sank { margin: var(--sp-1) var(--sp-4) var(--sp-15); padding: var(--sp-2); border-radius: var(--r-md); background: var(--sb-fill); color: var(--sb-label2); font-size: var(--fs-sm); }
+.th-rs-t { margin: 0 0 var(--sp-1); color: var(--sb-label); line-height: 1.4; }
+.th-rs-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-05); }
+.th-rs-list li { display: flex; align-items: center; gap: var(--sp-15); min-width: 0; }
+.th-rs-list .t { flex: 1 1 auto; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--sb-label); }
+.th-rs-list .sb-meta { flex: 0 1 auto; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.th-rs-acts { display: flex; gap: var(--sp-1); margin-top: var(--sp-15); }
 /* Apps that are not open or on screen step back: lower contrast, never hidden, full strength again on hover, focus or selection. */
 .th-list .sb-item[data-back] .t { color: var(--sb-label3); }
 .th-list .sb-item[data-back] .sb-fw { opacity: .62; }
@@ -107,6 +116,11 @@
 
 /* Tabs lens: filter by typing (TAB-14). */
 .sb-filter { margin: var(--sp-1) var(--sp-4); }
+/* The field's own clear button (the platform's search cancel mark is hidden so there is only one), and the count line under it. */
+.sb-filter input[type="search"]::-webkit-search-cancel-button { appearance: none; -webkit-appearance: none; }
+.sb-filter-x { width: var(--hit-sm, 24px); height: var(--hit-sm, 24px); display: grid; place-items: center; padding: 0; border: 0; border-radius: var(--r-sm); background: transparent; color: var(--sb-label3); }
+.sb-filter-x:hover { background: var(--sb-fill2); color: var(--sb-label); }
+.sb-filter-n { font-variant-numeric: tabular-nums; }
 
 /* Gravity (lab): the Tabs lens's sort control and the weight cue (one to three dots, the heavier the more filled). */
 .th-sort .th-sort-l { flex: none; padding: 0 var(--sp-1) 0 var(--sp-15); color: var(--sb-label3); font-size: var(--fs-meta); }
@@ -120,3 +134,8 @@
 @keyframes th-float-in { from { opacity: 0; transform: translateY(3px); } to { opacity: 1; transform: none; } }
 :root[data-motion="reduced"] .th-float { animation: none; }
 @media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .th-float { animation: none; } }
+
+/* Kin (lab): while a row's thread is shown, rows not on it step back. The thread panel itself is rooms.css `.rm-kin`. */
+.th-list[data-kin] .sb-item.dim { opacity: .5; transition: opacity var(--dur-fast) var(--ease); }
+:root[data-motion="reduced"] .th-list[data-kin] .sb-item.dim { transition: none; }
+@media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .th-list[data-kin] .sb-item.dim { transition: none; } }

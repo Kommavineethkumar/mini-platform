@@ -1,25 +1,37 @@
 // H3 · Tasks: every run the agent has going (several at once), those waiting for a free slot, recent runs and 7-day usage.
-import { Bars, Button, Card, Empty, Icon, LinkButton, Pill, Section, Skeleton, ago } from "@mini/kit";
-import { useEffect } from "preact/hooks";
+// AGT-11: the header's "7-day use", Remove (with Undo) on a queued row, opening a run in a pane with the shell's Undo
+// toast, and the section titles of the flow (In progress, Queued for a slot, Last 7 days).
+import { Bars, Button, Card, Empty, Icon, LinkButton, Pill, Skeleton, ago } from "@mini/kit";
+import type { ComponentChildren } from "preact";
+import { useEffect, useRef, useState } from "preact/hooks";
 import type { RunSummary } from "../core/types";
 import type { Controller, UiState } from "./controller";
-import { inShell } from "./common";
-import { StatusPill, dur, kTokens, openRun, useCtl } from "./parts";
+import { inShell, openRunInPane } from "./common";
+import { StatusPill, dur, kTokens, useCtl } from "./parts";
+import { sevenDayUse, type QueuedTask } from "./uiState";
 
 const live = (r: RunSummary) => r.status === "running" || r.status === "waiting";
 const dayLabel = (day: string) => new Date(`${day}T12:00:00`).toLocaleDateString(undefined, { weekday: "short" });
+
+/** One part of the page under a small capitals label, as the flow draws them (the words stay sentence case for readers). */
+function Group({ title, sub, label, children }: { title: string; sub?: string; label: string; children?: ComponentChildren }) {
+  return (
+    <section class="tasks-group" aria-labelledby={label}>
+      <div class="tasks-group-head">
+        <h2 id={label} class="cap" style={{ margin: 0 }}>{title}</h2>
+        {sub && <span class="muted" style={{ fontSize: "var(--fs-sm)" }}>{sub}</span>}
+      </div>
+      {children}
+    </section>
+  );
+}
 
 function Usage({ s }: { s: UiState }) {
   const { days, totals } = s.tasks;
   const today = days.length - 1;
   return (
+    <Group title="Last 7 days" label="tasks-last-7" sub={`${totals.runs} run${totals.runs === 1 ? "" : "s"} · ${kTokens(totals.input + totals.output)} tokens (${kTokens(totals.input)} in, ${kTokens(totals.output)} out)`}>
     <Card style={{ display: "flex", flexDirection: "column", gap: "var(--sp-25)" }}>
-      <div style={{ display: "flex", alignItems: "baseline", gap: "var(--sp-25)" }}>
-        <b style={{ fontSize: "var(--fs-body)" }}>Last 7 days</b>
-        <span class="muted" style={{ fontSize: 12.5 }}>
-          {totals.runs} run{totals.runs === 1 ? "" : "s"} · {kTokens(totals.input + totals.output)} tokens ({kTokens(totals.input)} in, {kTokens(totals.output)} out)
-        </span>
-      </div>
       <Bars values={days.map((d) => d.runs)} width={280} height={54} highlight={today} />
       <div style={{ display: "flex", gap: "var(--sp-05)", width: 280 }} aria-hidden="true">
         {days.map((d) => <span class="muted" style={{ flex: 1, textAlign: "center", fontSize: "var(--fs-micro)" }}>{dayLabel(d.day)}</span>)}
@@ -29,11 +41,62 @@ function Usage({ s }: { s: UiState }) {
         <tbody>{days.map((d) => <tr><th>{d.day}</th><td>{d.runs} runs</td><td>{d.tokens} tokens</td></tr>)}</tbody>
       </table>
     </Card>
+    </Group>
+  );
+}
+
+/** A row waiting for a free slot. Remove takes it out of the queue before it starts (only one that waits in this view). */
+function QueuedRow({ c, q }: { c: Controller; q: QueuedTask }) {
+  const mine = c.ownsWaiting(q);
+  const removable = mine && c.canRemoveWaiting(q);
+  return (
+    <div class="trow" style={{ flexWrap: "wrap", rowGap: "var(--sp-15)" }}>
+      <div style={{ flex: "1 1 180px", minWidth: 0 }}>
+        <div class="t" title={q.title}>{q.title}</div>
+        <div class="s muted">{mine ? `Waits for a free slot. Queued ${ago(q.at)}.` : `Waits for a free slot in another Agent pane: remove it there. Queued ${ago(q.at)}.`}</div>
+      </div>
+      <Pill kind="neutral" icon="clock">Queued</Pill>
+      {removable && (
+        <div class="acts">
+          <Button size="sm" kind="ghost" label={`Remove ${q.title} from the queue`} title="Take it out of the queue before it starts. Its message stays in its chat, unsent." onClick={() => void c.removeWaiting(q)}>Remove</Button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** A run just taken out of the queue, with Undo while its message is still held unsent in its chat. */
+function RemovedRow({ c, id, title }: { c: Controller; id: string; title: string }) {
+  return (
+    <div class="trow" role="status" style={{ flexWrap: "wrap", rowGap: "var(--sp-15)" }}>
+      <div style={{ flex: "1 1 180px", minWidth: 0 }}>
+        <div class="t" title={title}>{title}</div>
+        <div class="s muted">Removed from the queue. It never started; its message waits in its chat, unsent.</div>
+      </div>
+      <div class="acts">
+        <Button size="sm" kind="primary" label={`Undo removing ${title}`} title="Put it back in line for a free slot" onClick={() => c.undoRemoveWaiting(id)}>Undo</Button>
+        <Button size="sm" kind="ghost" label={`Dismiss ${title}`} onClick={() => c.forgetRemovedWaiting(id)}>Dismiss</Button>
+      </div>
+    </div>
   );
 }
 
 function RunRow({ c, r, onOpenChat }: { c: Controller; r: RunSummary; onOpenChat: () => void }) {
   const going = live(r);
+  const pending = useRef(false);
+  const [recovery, setRecovery] = useState<"resume" | "discard">();
+  const recover = async (action: "resume" | "discard") => {
+    if (pending.current) return;
+    pending.current = true;
+    setRecovery(action);
+    try {
+      if (action === "resume") await c.resumeInterrupted(r.id);
+      else await c.discardInterrupted(r.id);
+    } finally {
+      pending.current = false;
+      setRecovery(undefined);
+    }
+  };
   const pausing = going && !r.paused && c.state.tasks.pausing.includes(r.id);
   const bot = c.state.convs?.find((x) => x.id === r.conversationId && x.bot);
   const open = async () => {
@@ -60,14 +123,17 @@ function RunRow({ c, r, onOpenChat }: { c: Controller; r: RunSummary; onOpenChat
       </div>
       {r.paused ? <Pill kind="neutral" icon="pause">{r.takenOver ? "Taken over" : "Paused"}</Pill> : pausing ? <Pill kind="neutral" icon="clock">{r.takenOver ? "Taking over…" : "Pausing…"}</Pill> : <StatusPill status={r.status} />}
       <div class="acts" style={{ flexWrap: "wrap" }}>
-        {r.status === "interrupted" && <><Button size="sm" icon="play" kind="primary" onClick={() => void c.resumeInterrupted(r.id)}>Resume</Button><Button size="sm" kind="ghost" onClick={() => void c.discardInterrupted(r.id)}>Discard</Button></>}
+        {r.status === "interrupted" && <>
+          <Button size="sm" icon="play" kind="primary" disabled={!!recovery} onClick={() => void recover("resume")}>{recovery === "resume" ? "Resuming…" : "Resume"}</Button>
+          <Button size="sm" kind="ghost" disabled={!!recovery} onClick={() => void recover("discard")}>{recovery === "discard" ? "Discarding…" : "Discard"}</Button>
+        </>}
         {going && !r.paused && !pausing && <Button size="sm" icon="pause" onClick={() => void c.requestPause(r.id)}>Pause</Button>}
         {going && (r.paused || pausing) && !r.takenOver && <Button size="sm" icon="play" kind="primary" onClick={() => void c.requestResume(r.id)}>{pausing ? "Cancel pause" : "Resume"}</Button>}
         {going && r.takenOver && <Button size="sm" icon="play" kind="primary" onClick={() => void c.handBack(r.id)} title="Give the run back: it carries on from where it paused">Hand back</Button>}
         {going && !r.takenOver && <Button size="sm" onClick={() => void c.takeOver(r.id, r.conversationId).then(onOpenChat)} title="Pause the run, open its chat and bring its browser tab to the front so you can steer it yourself">Take over</Button>}
         {going && <Button size="sm" icon="stop" onClick={() => void c.requestStop(r.id)}>Stop</Button>}
         {!going && <Button size="sm" kind="ghost" onClick={() => void open()}>Open chat</Button>}
-        <Button size="sm" kind="ghost" onClick={() => openRun(c, r.id)}>Trace</Button>
+        <Button size="sm" kind="ghost" title="Open this run in a pane" onClick={() => openRunInPane(c, r.id, r.title)}>Trace</Button>
       </div>
     </div>
   );
@@ -79,8 +145,14 @@ export function Tasks({ c, onOpenChat }: { c: Controller; onOpenChat: () => void
   useEffect(() => c.watchTasks(), [c]);
   const t = s.tasks;
   const going = t.runs.filter(live);
-  const recent = t.runs.filter((r) => !live(r)).slice(0, 20);
+  const interrupted = t.runs.filter((r) => r.status === "interrupted");
+  const recent = t.runs.filter((r) => !live(r) && r.status !== "interrupted").slice(0, 20);
   const { limit, running, queued } = s.slots;
+  // This view's own waiting runs are counted by its slots; the published list adds those of other Agent panes.
+  const waiting = queued + t.queued.filter((q) => !c.ownsWaiting(q)).length;
+  const removed = (s.queueRemoved ?? []).filter((r) => c.canUndoRemoveWaiting(r.id));
+  // A row of this view's own that no longer waits (it started, or was just removed) is a stale copy of the published list.
+  const shownQueued = t.queued.filter((q) => !c.ownsWaiting(q) || c.canRemoveWaiting(q));
   // Hosted, the shell's top band already reads "Tasks" (Chat sets the title): the heading stays for screen readers only.
   const hosted = inShell();
   return (
@@ -89,38 +161,42 @@ export function Tasks({ c, onOpenChat }: { c: Controller; onOpenChat: () => void
         <div class="tasks-head">
           {!hosted && <Icon name="list" size={18} color="var(--agent)" />}
           <h1 class={hosted ? "visually-hidden" : "t-head"} style={{ margin: 0 }}>Tasks</h1>
-          <span class="muted" style={{ fontSize: 12.5 }}>
-            {going.length} running · up to {limit} at once{queued + t.queued.length > 0 ? ` · ${queued + t.queued.length} waiting for a slot` : ""}
+          <span class="muted" style={{ fontSize: 12.5 }} title={`Up to ${limit} runs at once. 7-day use: the last seven days' bars against the busiest day.`}>
+            Running {going.length} · queued {waiting}{t.loaded ? ` · 7-day use ${sevenDayUse(t.days)}%` : ""}
           </span>
           <span style={{ flex: 1 }} />
           <Button size="sm" icon="plus" onClick={() => { c.newChat(); onOpenChat(); }}>New chat</Button>
         </div>
+        {t.readError && (
+          <div class="trow">
+            <span role="status">Couldn’t load tasks.{t.loaded ? " Showing the last loaded list." : ""}</span>
+            <Button size="sm" onClick={() => void c.refreshTasks()}>Retry</Button>
+          </div>
+        )}
         {!t.loaded ? (
-          <><Skeleton width="70%" /><Skeleton width="50%" /></>
+          !t.readError && <><Skeleton width="70%" /><Skeleton width="50%" /></>
         ) : (
           <>
-            <Usage s={s} />
-            <Section title="Running" sub={going.length ? undefined : "nothing right now"}>
-              {going.length === 0 && t.queued.length === 0 && <Empty icon="agent" title="Nothing is running" sub="Start a task in a chat; several can run side by side, each in its own tabs." />}
+            <Group title="In progress" label="tasks-in-progress" sub={`up to ${limit} at once`}>
+              {going.length === 0 && shownQueued.length === 0 && <Empty icon="agent" title="Nothing is running" sub="Start a task in a chat; several can run side by side, each in its own tabs." />}
               {going.map((r) => <RunRow key={r.id} c={c} r={r} onOpenChat={onOpenChat} />)}
-            </Section>
-            {t.queued.length > 0 && (
-              <Section title="Waiting for a free slot" sub={`${running} of ${limit} slots in use`}>
-                {t.queued.map((q) => (
-                  <div class="trow" key={q.id} style={{ flexWrap: "wrap", rowGap: "var(--sp-15)" }}>
-                    <div style={{ flex: 1, minWidth: 0 }}>
-                      <div class="t" title={q.title}>{q.title}</div>
-                      <div class="s muted">Starts when a run ends. Queued {ago(q.at)}.</div>
-                    </div>
-                    <Pill kind="neutral" icon="clock">Queued</Pill>
-                  </div>
-                ))}
-              </Section>
+            </Group>
+            {(shownQueued.length > 0 || removed.length > 0) && (
+              <Group title="Queued for a slot" label="tasks-queued" sub={`${running} of ${limit} slots in use`}>
+                {shownQueued.map((q) => <QueuedRow key={q.id} c={c} q={q} />)}
+                {removed.map((r) => <RemovedRow key={`removed-${r.id}`} c={c} id={r.id} title={r.title} />)}
+              </Group>
             )}
+            {interrupted.length > 0 && (
+              <Group title="Needs attention" label="tasks-needs-attention" sub="Interrupted runs you can resume or discard">
+                {interrupted.map((r) => <RunRow key={r.id} c={c} r={r} onOpenChat={onOpenChat} />)}
+              </Group>
+            )}
+            <Usage s={s} />
             {recent.length > 0 && (
-              <Section title="Recent">
+              <Group title="Recent" label="tasks-recent">
                 {recent.map((r) => <RunRow key={r.id} c={c} r={r} onOpenChat={onOpenChat} />)}
-              </Section>
+              </Group>
             )}
           </>
         )}

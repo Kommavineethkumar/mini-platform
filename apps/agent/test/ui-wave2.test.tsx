@@ -6,7 +6,7 @@ import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { botLook } from "@mini/kit";
-import { AgentStore, K, convSummary } from "../src/core/store";
+import { AgentStore, K, convSummary, runSummary } from "../src/core/store";
 import { ExecutionCheckpoint } from "../src/core/resume";
 import type { Queued } from "../src/core/loop";
 import type { Conversation, ConvItem, ModelMessage, Run } from "../src/core/types";
@@ -164,6 +164,37 @@ describe("interrupted runs in the chat", () => {
     expect((await c.store.getConversation("conv_1"))?.items.filter((item) => item.kind === "user")).toHaveLength(1);
   });
 
+  it("keeps the current chat when a recovered chat's read finishes after navigation", async () => {
+    const { c, data } = await setup();
+    const savedRun = run("run_interrupted_late", { status: "running", endedAt: undefined });
+    const original = chat([user("u-old", "Original work"), runItem("old-item", savedRun.id)], [], { lastRunId: savedRun.id, lastStatus: "running" });
+    const other = chat([user("u-new", "The chat I chose")], [], { id: "other-chat", title: "Other chat" });
+    savedRun.resume = ExecutionCheckpoint.initial(savedRun, original, { mode: "ask", research: false, maxSteps: 25 });
+    await seed(c, original, [savedRun]);
+    await c.store.saveConversation(other);
+    data.set(K.run(savedRun.id), { ...savedRun, resume: { ...savedRun.resume, heartbeatAt: Date.now() - 31_000 } });
+
+    let ready!: () => void, release!: () => void;
+    const entered = new Promise<void>(resolve => { ready = resolve; });
+    const blocked = new Promise<void>(resolve => { release = resolve; });
+    const get = c.store.getConversation.bind(c.store);
+    const restore = vi.spyOn(c.store, "getConversation").mockImplementation(async id => {
+      const current = await get(id);
+      if (id === original.id && current?.lastStatus === "interrupted") { ready(); await blocked; }
+      return current;
+    });
+    const recovery = c.refreshInterrupted();
+    try {
+      await entered;
+      await act(async () => { await c.open(other.id); });
+      expect(c.state.conv?.id).toBe(other.id);
+      await act(async () => { release(); await recovery; });
+      expect(c.state.conv?.id).toBe(other.id);
+      expect(c.state.runs[savedRun.id]?.status).toBe("interrupted");
+      expect(c.state.convs.find(row => row.id === original.id)?.lastStatus).toBe("interrupted");
+    } finally { release(); await recovery; restore.mockRestore(); }
+  });
+
   it("discards an interrupted run from the card", async () => {
     const { c, runId } = await interruptedChat();
     await show(c);
@@ -187,6 +218,96 @@ describe("interrupted runs in the chat", () => {
 // ===========================================================================================================================
 
 describe("1 · Tasks: loaded when it opens, refreshed by events, no timer while idle", () => {
+  it("shows an interrupted run outside recent activity under Needs attention", async () => {
+    const { c } = await setup();
+    const old = run("older-interrupted", { status: "interrupted", title: "Older work to resume", endedAt: undefined });
+    const conv = chat([user("what", "Earlier work"), runItem("answer", old.id)], [], { lastStatus: "interrupted", lastRunId: old.id });
+    old.resume = ExecutionCheckpoint.initial(old, conv, { mode: "ask", research: false, maxSteps: 25 });
+    await seed(c, conv, [old]);
+    const recent = Array.from({ length: 25 }, (_, i) => runSummary(run(`recent-${i}`, { title: `Recent work ${i}`, startedAt: i + 10 })));
+    await c.store.kv.set(K.runIndex, recent);
+    const resume = vi.spyOn(c, "resumeInterrupted").mockResolvedValue();
+    await act(() => render(<Tasks c={c} onOpenChat={() => {}} />, root));
+    const attention = () => root.querySelector('[aria-labelledby="tasks-needs-attention"]');
+    await vi.waitFor(() => expect(attention()?.textContent ?? "").toContain("Older work to resume"));
+    expect(root.querySelector('[aria-labelledby="tasks-recent"]')?.querySelectorAll(".trow")).toHaveLength(20);
+    expect(root.querySelector('[aria-labelledby="tasks-recent"]')?.textContent).not.toContain("Older work to resume");
+    await act(() => { need([...need(attention(), "needs attention group").querySelectorAll("button")].find(button => button.textContent === "Resume"), "resume action").click(); });
+    expect(resume).toHaveBeenCalledExactlyOnceWith(old.id);
+    expect(await c.store.listRuns()).toHaveLength(25);
+  });
+
+  it("accepts only one action while an interrupted Tasks row is resuming", async () => {
+    const { c } = await setup();
+    const old = run("recover-once", { status: "interrupted", title: "Interrupted task", endedAt: undefined });
+    const conv = chat([user("what", "Earlier work"), runItem("answer", old.id)], [], { lastStatus: "interrupted", lastRunId: old.id });
+    old.resume = ExecutionCheckpoint.initial(old, conv, { mode: "ask", research: false, maxSteps: 25 });
+    await seed(c, conv, [old]);
+    let finish!: () => void;
+    const pending = new Promise<void>(resolve => { finish = resolve; });
+    const resume = vi.spyOn(c, "resumeInterrupted").mockReturnValue(pending);
+    const discard = vi.spyOn(c, "discardInterrupted").mockResolvedValue();
+    await act(() => render(<Tasks c={c} onOpenChat={() => {}} />, root));
+    const attention = () => root.querySelector('[aria-labelledby="tasks-needs-attention"]');
+    await vi.waitFor(() => expect(attention()?.textContent ?? "").toContain("Interrupted task"));
+    const button = (label: string) => need([...need(attention(), "needs attention").querySelectorAll("button")].find(x => x.textContent === label), label);
+    await act(() => {
+      button("Resume").click();
+      button("Resume").click();
+      button("Discard").click();
+    });
+    expect(resume).toHaveBeenCalledExactlyOnceWith(old.id);
+    expect(discard).not.toHaveBeenCalled();
+    expect(button("Resuming…").disabled).toBe(true);
+    expect(button("Discard").disabled).toBe(true);
+    await act(async () => { finish(); await pending; });
+    expect(button("Resume").disabled).toBe(false);
+    await act(() => { button("Discard").click(); });
+    expect(discard).toHaveBeenCalledExactlyOnceWith(old.id);
+  });
+
+  it("keeps the last loaded Tasks when reading runs fails and safely retries", async () => {
+    const { c } = await setup();
+    const saved = run("saved-task", { title: "Previously loaded work", startedAt: Date.now() - 100 });
+    const read = vi.spyOn(c.store, "listRuns").mockResolvedValue([runSummary(saved)]);
+    await act(() => render(<Tasks c={c} onOpenChat={() => {}} />, root));
+    await vi.waitFor(() => expect(root.textContent).toContain(saved.title));
+    read.mockRejectedValueOnce(new Error("Storage unavailable"));
+    await act(async () => { await c.loadTasks(); });
+    expect(root.textContent).toContain("Couldn’t load tasks");
+    expect(root.textContent).toContain("Showing the last loaded list");
+    expect(root.textContent).toContain(saved.title);
+    const next = run("new-task", { title: "Current work", startedAt: Date.now() });
+    read.mockResolvedValue([runSummary(next)]);
+    await act(() => { need(btn("Retry"), "retry Tasks read").click(); });
+    await vi.waitFor(() => expect(root.textContent).toContain(next.title));
+    expect(root.textContent).not.toContain(saved.title);
+    expect(root.textContent).not.toContain("Couldn’t load tasks");
+  });
+
+  it("keeps an older interrupted Tasks row when its details cannot be read", async () => {
+    const { c } = await setup();
+    const old = run("older-read-refused", { status: "interrupted", title: "Older recovery", endedAt: undefined });
+    const conv = chat([user("what", "Earlier work"), runItem("answer", old.id)], [], { lastStatus: "interrupted", lastRunId: old.id });
+    old.resume = ExecutionCheckpoint.initial(old, conv, { mode: "ask", research: false, maxSteps: 25 });
+    await seed(c, conv, [old]);
+    await c.store.kv.set(K.runIndex, []);
+    await act(() => render(<Tasks c={c} onOpenChat={() => {}} />, root));
+    await vi.waitFor(() => expect(root.textContent).toContain(old.title));
+    const getRun = c.store.getRun.bind(c.store);
+    const read = vi.spyOn(c.store, "getRun").mockImplementation(async id => {
+      if (id === old.id) throw new Error("Storage unavailable");
+      return getRun(id);
+    });
+    await act(async () => { await c.loadTasks(); });
+    expect(root.textContent).toContain("Couldn’t load tasks");
+    expect(root.textContent).toContain(old.title);
+    read.mockImplementation(async id => id === old.id ? undefined : getRun(id));
+    await act(() => { need(btn("Retry"), "retry Tasks read").click(); });
+    await vi.waitFor(() => expect(root.textContent).not.toContain("Couldn’t load tasks"));
+    expect(root.textContent).not.toContain(old.title);
+  });
+
   it("refreshes once per burst of run events and leaves no timer behind; closed, it does nothing", async () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval"] });
     const interval = vi.spyOn(globalThis, "setInterval");
@@ -225,6 +346,43 @@ describe("1 · Tasks: loaded when it opens, refreshed by events, no timer while 
     await settle(400);
     expect(root.querySelector(".trow .t")?.textContent).toBe("Write the weekly summary");
     expect(interval).not.toHaveBeenCalled();
+  });
+});
+
+describe("a context window the host learns only once a local model is loaded", () => {
+  it("is asked for again after a run whose model had none, without touching the composer's choice", async () => {
+    const { c, mini } = await setup();
+    c.set({ model: "fake" });
+    expect(c.window()).toBeUndefined();
+    let asked = 0;
+    mini.model.models = async () => {
+      asked++;
+      return [{ id: "fake", provider: "test", default: true, contextWindow: 65536 }, { id: "deep", name: "Deep", provider: "test" }];
+    };
+    await act(async () => { await c.send("First"); });
+    await idle(c);
+    await settle(5);
+    expect(asked).toBe(1);
+    expect(c.window()).toBe(65536);
+    expect(c.state.model).toBe("fake");
+    expect(c.state.models.map((m) => m.contextWindow)).toEqual([65536, undefined]);
+
+    // The run's model now has a window: another model still without one is not a reason to ask after every run.
+    await act(async () => { await c.send("Second"); });
+    await idle(c);
+    await settle(5);
+    expect(asked).toBe(1);
+  });
+
+  it("leaves the list as it was when the host cannot answer", async () => {
+    const { c, mini } = await setup();
+    const before = c.state.models;
+    mini.model.models = async () => { throw new Error("offline"); };
+    await act(async () => { await c.send("First"); });
+    await idle(c);
+    await settle(5);
+    expect(c.state.models).toBe(before);
+    expect(c.state.modelsError).toBeUndefined();
   });
 });
 
@@ -565,6 +723,25 @@ describe("5 · Questions answered inline; requests reviewed over the pane", () =
     await act(async () => { reply(shell, msg.id, true); await Promise.resolve(); });
     expect(root.textContent).toContain("Answered. The agent carries on");
     expect(root.querySelector(".ask-choice")).toBeNull();
+  });
+
+  it("locks a question reply before paint and allows an explicit retry after refusal", async () => {
+    const shell = shellWindow();
+    const { c } = await setup();
+    await act(() => render(<RunBody run={asking({ prompt: "Which day works?", choices })} c={c} />, root));
+    const tuesday = need(root.querySelector<HTMLButtonElement>(".ask-choice"), "Tuesday choice");
+    const cancel = need(btn("Cancel"), "Cancel button");
+    await act(() => { tuesday.click(); cancel.click(); });
+    expect(sent(shell)).toEqual([expect.objectContaining({ requestId: "req_1", decision: "answer", choiceId: "tue" })]);
+    const first = need(sent(shell)[0], "first answer");
+    await act(async () => { reply(shell, first.id, false, "Try again."); await Promise.resolve(); });
+    expect(root.querySelector(".ask-error")?.textContent).toBe("Try again.");
+    await act(() => { tuesday.click(); tuesday.click(); });
+    expect(sent(shell)).toHaveLength(2);
+    const retry = need(sent(shell)[1], "retried answer");
+    expect(retry).toMatchObject({ requestId: "req_1", decision: "answer", choiceId: "tue" });
+    await act(async () => { reply(shell, retry.id, true); await Promise.resolve(); });
+    expect(root.textContent).toContain("Answered. The agent carries on");
   });
 
   it("a typed answer goes with Send, a choice can carry it; Cancel sends deny; a refusal shows in the card", async () => {

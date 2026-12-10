@@ -473,11 +473,13 @@ export function App() {
   useEffect(() => { const t = setTimeout(() => setQuery(findText.trim()), 160); return () => clearTimeout(t); }, [findText]);
   const found = useMemo(() => (model && query ? searchModel(model, query, 200) : { hits: [] as SearchHit[], total: 0, truncated: false }), [model, query]);
   const [cursor, setCursor] = useState(0);
-  useEffect(() => setCursor(0), [query]);
+  const liveCursor = useRef(0);
+  useEffect(() => { liveCursor.current = 0; setCursor(0); }, [model, query]);
   const jumpHit = useCallback((h: SearchHit) => { blockTarget.current = h.blockId; session.goto(h.page); }, []);
   const stepHit = (dir: 1 | -1) => {
     if (!found.hits.length) return;
-    const next = (cursor + dir + found.hits.length) % found.hits.length;
+    const next = (liveCursor.current + dir + found.hits.length) % found.hits.length;
+    liveCursor.current = next;
     setCursor(next); jumpHit(found.hits[next]!);
     say(`Match ${next + 1} of ${found.total}, page ${found.hits[next]!.label}`);
   };
@@ -686,7 +688,8 @@ export function App() {
       observePage(page);
     },
     run: (action) => keyCommands.current[action](),
-    openUrl: (url) => mini.intents.send({ intent: "open.url", data: { url } }),
+    // Kin: a link followed in a pinned PDF names its row (`kinFrom`; the host stamps the Reader as sender).
+    openUrl: (url) => { const row = placesRef.current?.rowNow(); return mini.intents.send({ intent: "open.url", data: row ? { url, kinFrom: row } : { url } }); },
     copy: (text) => navigator.clipboard.writeText(text),
     toast: (text) => mini.ui.toast(text),
     notice: setNotice,
@@ -846,6 +849,8 @@ export function readerTitle(ready: boolean, title: string, page: number, pages: 
 /** The open-a-PDF screen. Hosted in Mini's shell, which already shows the Reader's icon and name, it drops that banner. */
 export function Empty({ recent, notice, onPick, onOpen, onShortcuts }: { recent: DocRecord[]; notice: string; onPick: () => void; onOpen: (path: string) => void; onShortcuts?: () => void }) {
   const [path, setPath] = useState("");
+  const pathField = useRef<HTMLInputElement>(null);
+  const composingPath = useRef(false);
   const shell = inShell();
   return (
     <div class={`empty-state${shell ? " in-shell" : ""}`}>
@@ -855,9 +860,16 @@ export function Empty({ recent, notice, onPick, onOpen, onShortcuts }: { recent:
       <p class="lead">Read, search, and cite PDFs in page or reflow view.</p>
       <div class="open-row">
         <button type="button" class="open-primary" onClick={onPick}><Icon name="folder" size={14} />Open a PDF…</button>
-        <form class="path-field" onSubmit={(e) => { e.preventDefault(); if (path.trim()) onOpen(path.trim()); }}>
+        <form class="path-field" onSubmit={(e) => {
+          e.preventDefault();
+          if (composingPath.current) return;
+          const current = pathField.current?.value.trim();
+          if (current) onOpen(current);
+        }}>
           <Icon name="search" size={14} />
-          <input class="inp" value={path} onInput={(e) => setPath((e.currentTarget as HTMLInputElement).value)} placeholder="Workspace path, e.g. notes/a.pdf" aria-label="Workspace PDF path" spellcheck={false} />
+          <input ref={pathField} class="inp" value={path} onInput={(e) => setPath(e.currentTarget.value)}
+            onCompositionStart={() => { composingPath.current = true; }} onCompositionEnd={() => { composingPath.current = false; }}
+            placeholder="Workspace path, e.g. notes/a.pdf" aria-label="Workspace PDF path" spellcheck={false} />
         </form>
       </div>
       {notice && <p class="err-line" role="alert">{notice}</p>}

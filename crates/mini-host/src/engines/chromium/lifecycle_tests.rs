@@ -63,7 +63,7 @@ impl Fixture {
                 let result = match v["method"].as_str().unwrap() {
                     "Target.createTarget" => json!({"targetId":"target"}),
                     "Target.attachToTarget" => json!({"sessionId":"session"}),
-                    "Page.navigate" => json!({"errorText":"net::ERR_CONNECTION_REFUSED"}),
+                    "Page.navigate" => if v["params"]["url"].as_str().is_some_and(|u| u.ends_with(".zip")) { json!({"errorText":"net::ERR_ABORTED"}) } else { json!({"errorText":"net::ERR_CONNECTION_REFUSED"}) },
                     "Page.getNavigationHistory" => json!({"currentIndex":1,"entries":[{"id":1},{"id":2},{"id":3}]}),
                     "Page.addScriptToEvaluateOnNewDocument" => json!({"identifier":format!("script-{}",v["id"])}),
                     "Runtime.evaluate" => json!({"result":{"type":"boolean","value":evaluates.lock().unwrap().clone()}}),
@@ -517,6 +517,36 @@ async fn initial_navigation_error_keeps_target_and_emits_load_error() {
     assert!(!f.cr.tab_of(&id,"app").unwrap().loading);
     let event=loop {let ev=events.try_recv().unwrap();if ev.payload["event"]=="loadError" {break ev;}};
     assert_eq!(Value::Object(event.payload.clone()),json!({"id":id,"event":"loadError","url":url,"error":error}));
+    f.lifecycle("close",&id,None).await.unwrap();
+}
+
+#[test]
+fn a_navigation_that_became_a_download_is_not_a_failure() {
+    assert!(super::navigation_stayed(&json!({"frameId":"f","errorText":"net::ERR_ABORTED"})));
+    assert!(super::navigation_stayed(&json!({"frameId":"f","isDownload":true})));
+    assert!(!super::navigation_stayed(&json!({"frameId":"f","errorText":"net::ERR_CONNECTION_REFUSED"})));
+    assert!(!super::navigation_stayed(&json!({"frameId":"f","loaderId":"l"})));
+}
+
+#[tokio::test]
+async fn navigating_to_a_download_leaves_the_page_where_it_was_without_an_error() {
+    let f=Fixture::new().await;
+    let (id,_)=f.create("about:blank").await;
+    let before=f.cr.tab_of(&id,"app").unwrap().url;
+    let mut events=f.host.state.events.subscribe();
+    assert!(!f.cr.navigate(&id,"app",None,"http://files.example/report.zip").await.unwrap());
+    let tab=f.cr.tab_of(&id,"app").unwrap();
+    assert!(!tab.loading);
+    assert_eq!(tab.url,before);
+    let mut seen=Vec::new();
+    while let Ok(ev)=events.try_recv() {seen.push(Value::Object(ev.payload.clone()));}
+    assert!(seen.iter().all(|e|e["event"]!="loadError"),"{seen:?}");
+    let stayed=seen.iter().find(|e|e["event"]=="navigated").expect("the page says it stayed");
+    assert_eq!(stayed["url"],json!(before));
+    assert_eq!(stayed["loading"],json!(false));
+    // A page that really could not be reached still fails.
+    let error=f.cr.navigate(&id,"app",None,"http://127.0.0.1:1/unreachable").await.unwrap_err();
+    assert!(error.message.contains("ERR_CONNECTION_REFUSED"));
     f.lifecycle("close",&id,None).await.unwrap();
 }
 

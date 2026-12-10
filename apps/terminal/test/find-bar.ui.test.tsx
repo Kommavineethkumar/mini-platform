@@ -48,3 +48,33 @@ it("does not search unfinished composition or let its keypresses move or close F
   expect(step).toHaveBeenCalledExactlyOnceWith(-1);
   expect(close).toHaveBeenCalledTimes(1);
 });
+
+it("ignores input, match stepping and option clicks after closing the current Find bar", async () => {
+  const change = vi.fn(), step = vi.fn(), close = vi.fn();
+  const state = { ...FIND_CLOSED, open: true, query: "fixture" };
+  const button = (label: string) => {
+    const found = [...root.querySelectorAll("button")].find(b => b.getAttribute("aria-label") === label || b.title === label);
+    if (!found) throw new Error(`Missing Find control: ${label}`);
+    return found;
+  };
+  const mount = (key: string) => act(() => render(<FindBar key={key} state={state} focusTick={0} onStep={step} onClose={close} onChange={change} />, root));
+  await mount("first");
+  const input = root.querySelector("input");
+  if (!input) throw new Error("Missing Find input");
+  await act(() => {
+    const closeButton = button("Close find");
+    closeButton.click();
+    input.value = "stale text";
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+    button("Match case").click();
+    button("Next match").click();
+    closeButton.click();
+  });
+  expect(close).toHaveBeenCalledTimes(1);
+  expect(change).not.toHaveBeenCalled();
+  expect(step).not.toHaveBeenCalled();
+  await mount("fresh");
+  await act(() => button("Next match").click());
+  expect(step).toHaveBeenCalledExactlyOnceWith(1);
+});

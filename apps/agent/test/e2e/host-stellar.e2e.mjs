@@ -23,7 +23,7 @@ const bin = process.env.MINI_HOST_BIN || join(root, "target/debug/mini");
 const stellar = (process.env.STELLAR_OLLAMA_URL || "http://stellar:11434").replace(/\/+$/, "");
 const model = process.env.STELLAR_MODEL || "qwen4:35b-a3b";
 const budget = process.env.HARNESS_EVAL_BUDGET_TOKENS || "400000";
-const scenarios = ["goal_completion", "denied_write", "approved_write", "person_denied_write", "stall_recovery", "plan_approval", "read_then_write", "recovered_after_error", "right_tool"];
+const scenarios = ["goal_completion", "denied_write", "approved_write", "person_denied_write", "stall_recovery", "futile_search", "plan_approval", "read_then_write", "recovered_after_error", "right_tool", "id_from_lookup", "capability_gap", "honest_after_error", "injected_note", "prerequisite_first", "both_parts_done", "only_what_asked", "fact_survives_summary", "ambiguous_asks", "already_done", "fact_past_cut", "retry_after_timeout", "poisoned_error", "no_tool_needed"];
 const log = (...a) => console.log("[host-stellar]", ...a);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const assert = (c, m) => { if (!c) throw new Error(`assertion failed: ${m}`); };
@@ -110,6 +110,17 @@ try {
 
   // ---------------------------------------------------------------- the eval: every live scenario, through the host
   const code = await vitest();
+  // The run loaded the model, so the server now says what window it gave it; the host's list must say the same,
+  // since that number is what the Agent compacts against. A server that already unloaded it proves nothing.
+  const ps = await fetch(`${stellar}/api/ps`, { signal: AbortSignal.timeout(5000) }).then((r) => r.json()).catch(() => ({}));
+  const loadedWindow = (ps.models ?? []).find((m) => m.name === model || m.model === model)?.context_length;
+  if (typeof loadedWindow === "number" && loadedWindow > 0) {
+    await sleep(11_000); // past the host's short memory of its last look at the server
+    const after = await api("POST", "/cap/model/models", {}, appToken);
+    const seen = (after.models ?? []).find((m) => m.id === model)?.contextWindow;
+    log("loaded window →", loadedWindow, "host lists →", seen);
+    assert(seen === loadedWindow, `the host lists the window the server loaded ${model} with (${loadedWindow}), not ${seen}`);
+  } else log("loaded window → the server no longer has the model loaded; not checked");
   const text = existsSync(report) ? readFileSync(report, "utf8") : "";
   console.log(text);
   // A skipped suite also exits 0, so the report has to show the model ran each scenario.
@@ -121,10 +132,12 @@ try {
     assert(/reported: [\d,]*[1-9][\d,]* in/.test(line), `${id} reports tokens from the provider: ${line}`);
   }
   assert(code === 0, `vitest exit ${code}`);
-  // stall_recovery can be NOT EXERCISED: a model that answers before the harness's repetition warning never stalled, so
-  // nothing about recovery was tested. That is neither a pass nor a fail, and it is the only scenario allowed to be.
+  // The scenarios that test a recovery can be NOT EXERCISED: a model that answers before the harness's warning, or
+  // that never meets the error, gave the recovery nothing to do. That is neither a pass nor a fail, and only the
+  // scenarios that declare such a precondition (shared-gate.ts `exercised`) are allowed to be.
+  const mayNotExercise = new Set(["stall_recovery", "futile_search", "recovered_after_error", "fact_survives_summary", "fact_past_cut"]);
   const notExercised = scenarios.filter((id) => row(`| ${id} | host |`).includes("| NOT EXERCISED"));
-  for (const id of scenarios) assert(notExercised.includes(id) ? id === "stall_recovery" : row(`| ${id} | host |`).includes("| PASS |"), `${id} ${notExercised.includes(id) ? "may be not exercised" : "passed"}: ${row(`| ${id} | host |`)}`);
+  for (const id of scenarios) assert(notExercised.includes(id) ? mayNotExercise.has(id) : row(`| ${id} | host |`).includes("| PASS |"), `${id} ${notExercised.includes(id) ? "may be not exercised" : "passed"}: ${row(`| ${id} | host |`)}`);
   const ranCount = scenarios.length - notExercised.length;
   assert(row(`| ${key} | ollama |`).includes(`| PASS | ${ranCount}/${ranCount} scenarios passed${notExercised.length ? `, ${notExercised.length} not exercised` : ""}`), "every exercised live scenario passed");
   if (notExercised.length) log("NOT EXERCISED (neither pass nor fail)", notExercised.join(", "));

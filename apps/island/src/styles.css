@@ -116,6 +116,8 @@ button.pill:hover { background: var(--hover); }
 .d-line i { display: block; height: 100%; background: var(--ink2); transition: width 240ms cubic-bezier(.2, .8, .2, 1); }
 .d-line.ind i { width: 30%; animation: d-ind 1.4s ease-in-out infinite; }
 @keyframes d-ind { from { transform: translateX(-100%); } to { transform: translateX(340%); } }
+/* Press and hold opens the shell's island controls (model/hold.ts): a long press selects nothing and opens no system menu. */
+.pill[data-hold] { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
 .pill[data-urgent] { box-shadow: inset 0 0 0 1px var(--hair3); }
 .d-more { display: inline-flex; align-items: center; gap: 4px; margin-left: 2px; color: var(--muted); flex: none; }
 .d-dot { display: inline-flex; }

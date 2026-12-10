@@ -88,6 +88,8 @@ function FirstLookCard({ show, paneId }: { show: FirstLookShow; paneId: string }
   const [pos, setPos] = useState<{ left: number; top: number; width: number } | null>(null);
   // Poster's colour pair (1 to 6) of the app's band, a number and never a colour: the frame's css turns it into --c/--k.
   const [pair, setPair] = useState<string | null>(null);
+  // Counts the pane turning up on the page after this card did, so the card is placed then.
+  const [arrived, setArrived] = useState(0);
   const root = useRef<HTMLDivElement>(null);
   const primary = useRef<HTMLButtonElement>(null);
   const opener = useRef<Element | null>(typeof document === "undefined" ? null : document.activeElement);
@@ -101,7 +103,14 @@ function FirstLookCard({ show, paneId }: { show: FirstLookShow; paneId: string }
 
   useLayoutEffect(() => {
     const pane = paneEl(paneId);
-    if (!pane) { setPos(null); setPair(null); return; }
+    if (!pane) {
+      setPos(null); setPair(null);
+      // The frame draws a newly opened pane in its own pass, which can land after this card's: look again once it is on the page.
+      if (typeof MutationObserver === "undefined") return;
+      const mo = new MutationObserver(() => { if (paneEl(paneId)) { mo.disconnect(); setArrived((n) => n + 1); } });
+      mo.observe(document.body, { childList: true, subtree: true });
+      return () => mo.disconnect();
+    }
     const body = () => pane.querySelector<HTMLElement>(":scope > .pbody");
     const place = () => {
       const r = pane.getBoundingClientRect();
@@ -121,7 +130,7 @@ function FirstLookCard({ show, paneId }: { show: FirstLookShow; paneId: string }
     const b = body();
     if (b) ro?.observe(b);
     return () => { if (raf) cancelAnimationFrame(raf); window.removeEventListener("resize", place); ro?.disconnect(); };
-  }, [paneId, lay, frame]);
+  }, [paneId, lay, frame, arrived]);
 
   // Shown: the primary button takes the keyboard, so Enter steps on and Escape closes.
   const shown = ready && pos !== null;

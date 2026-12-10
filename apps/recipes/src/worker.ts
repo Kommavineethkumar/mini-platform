@@ -40,6 +40,7 @@ import {
   dateVars,
   dayRange,
   digestActivity,
+  ASK_SKIPPED,
   gateReason,
   handoffFor,
   isHeartbeat,
@@ -62,6 +63,7 @@ import {
   type RoutineCreateInput,
   validateRecipe,
 } from "./core";
+import { type RunningMark, isLive, recipeEntries } from "./sidebar";
 
 const kv = {
   async get<T>(ctx: WorkerCtx, key: string): Promise<T | null> {
@@ -472,6 +474,7 @@ async function fireRoutine(ctx: WorkerCtx, id: string, manualAsked: boolean, eve
     : undefined;
   if (comparison) out = { ...out, summary: comparison.baseline ? "Page baseline saved." : comparison.changed ? "Page changed." : "Page unchanged." };
   await remember(ctx, KEY.history + id, out);
+  if (!isHeartbeat(routine)) await publishSidebar(ctx);
   if (!held && (!comparison || comparison.changed)) await notify(ctx, routine.notify, out, routine.label);
   if (!manual) selfPaused = (await afterScheduledFire(ctx, id, out, { reregister: !deferredRetry, held, slot })) || selfPaused;
   if (!manual && !selfPaused && !held && out.status !== "skipped" && runFailed(out)) {
@@ -620,9 +623,48 @@ interface ExecOpts {
   slot?: number;
   /** Someone other than the person made or fired it: its agent part runs no looser than Ask. */
   untrusted?: boolean;
+  /** The steps that ask first which the person said yes to for this run. Absent (a routine, an agent): every such step is skipped. */
+  confirmed?: ReadonlySet<number>;
 }
 
+/**
+ * Run a recipe, marked as running in Mini's sidebar while its steps go (flow TAB-30): the mark is kept under
+ * `running:<id>` and dropped at the end whatever happens. The caller publishes the finished run once it is remembered.
+ * Neither the mark nor the sidebar can fail the run.
+ */
 async function execute(ctx: WorkerCtx, recipe: Recipe, values: Record<string, string>, o: ExecOpts): Promise<RunOutput> {
+  const mark: RunningMark = { runId: newId("run"), recipeId: recipe.id, at: Date.now() };
+  let marked = false;
+  try { await kv.set(ctx, KEY.running + mark.runId, mark); marked = true; } catch (e) { ctx.log("running mark not kept", errText(e)); }
+  if (marked) await publishSidebar(ctx);
+  try {
+    return await runSteps(ctx, recipe, values, o);
+  } finally {
+    if (marked) await kv.del(ctx, KEY.running + mark.runId).catch((e: unknown) => ctx.log("running mark not removed", errText(e)));
+  }
+}
+
+/**
+ * Keep Mini's sidebar showing the recipes running now and the ones run lately (manual runs and recipe routines' runs),
+ * titles only (`recipeEntries`). Drops running marks too old to be a live run. Never fails the action: the sidebar is a
+ * view, not the data.
+ */
+async function publishSidebar(ctx: WorkerCtx) {
+  try {
+    const now = Date.now();
+    const [recipes, manual, routines, marks] = await Promise.all([allRecipes(ctx), kv.get<RunRecord[]>(ctx, KEY.recent), listRoutinesOnly(ctx), kv.values<RunningMark>(ctx, KEY.running)]);
+    const ofRecipes = routines.filter((r) => !isHeartbeat(r));
+    const history = ofRecipes.length ? await kv.many<RunRecord[]>(ctx, ofRecipes.map((r) => KEY.history + r.id)) : new Map<string, RunRecord[]>();
+    const runs = [...(manual ?? []), ...[...history.values()].flat()];
+    const titles = new Map(recipes.map((r) => [r.id, r.title] as const));
+    await ctx.cap("shell.sidebar", "set", { entries: recipeEntries(runs, marks, (id) => titles.get(id), now) });
+    for (const m of marks) {
+      if (m?.runId && !isLive(m, now)) await kv.del(ctx, KEY.running + m.runId).catch(() => undefined);
+    }
+  } catch (e) { ctx.log("sidebar not updated", errText(e)); }
+}
+
+async function runSteps(ctx: WorkerCtx, recipe: Recipe, values: Record<string, string>, o: ExecOpts): Promise<RunOutput> {
   const started = Date.now();
   const runId = newId("run");
   const vars: Record<string, unknown> = { ...values, inputs: values, ...dateVars(started, o.tz), steps: [] as unknown[] };
@@ -647,6 +689,12 @@ async function execute(ctx: WorkerCtx, recipe: Recipe, values: Record<string, st
     if (!mayRun(recipe.mode, side)) {
       // A step the mode keeps from running was not done: the run says so (partial) instead of reporting ok.
       steps.push({ ...base, status: "skipped", error: gateReason(side), ms: 0 });
+      done.push({ error: "skipped" });
+      continue;
+    }
+    if (step.ask && !o.confirmed?.has(index)) {
+      // It asked the person first when it was done, so it never runs without their yes for this run.
+      steps.push({ ...base, status: "skipped", error: ASK_SKIPPED, ms: 0 });
       done.push({ error: "skipped" });
       continue;
     }
@@ -754,6 +802,7 @@ export default defineWorker<RecipesActions>({
       if (hidden.includes(r.id)) await kv.set(ctx, KEY.hidden, hidden.filter((h) => h !== r.id));
     }
     ctx.log("saved recipe", r.id);
+    await publishSidebar(ctx); // a new title shows on its row
     return { recipe: (await findRecipe(ctx, r.id)) ?? r };
   },
 
@@ -765,8 +814,10 @@ export default defineWorker<RecipesActions>({
     if (BUILTIN.some((b) => b.id === id)) {
       const hidden = (await kv.get<string[]>(ctx, KEY.hidden)) ?? [];
       if (!hidden.includes(id)) await kv.set(ctx, KEY.hidden, [...hidden, id]);
+      await publishSidebar(ctx);
       return { deleted: true };
     }
+    if (existed) await publishSidebar(ctx); // a deleted recipe has no row
     return { deleted: existed };
   },
 
@@ -776,9 +827,17 @@ export default defineWorker<RecipesActions>({
     const values = resolveInputs(recipe, input?.inputs ?? {});
     // An agent calling this gets the prompt back to follow itself (never a nested agent run).
     const agentic = ctx.actor.kind === "agent" || ctx.actor.kind === "external";
-    const out = await execute(ctx, recipe, values, { headless: input?.headless === true && !agentic, tz: (await tzFor(ctx, input?.tzOffsetMinutes)).tz, allow: [], via: ctx.actor.kind === "agent" ? "agent" : "manual" });
-    await remember(ctx, KEY.recent, out);
-    return out;
+    // A yes to a step that asks first counts only from the person, or from Recipes' own view, which asked them.
+    const mayConfirm = ctx.actor.kind === "user" || (ctx.actor.kind === "app" && ctx.actor.appId === RECIPES_ID);
+    const confirmed = mayConfirm && Array.isArray(input?.confirmed) ? new Set(input.confirmed.filter((n): n is number => Number.isInteger(n))) : undefined;
+    try {
+      const out = await execute(ctx, recipe, values, { headless: input?.headless === true && !agentic, tz: (await tzFor(ctx, input?.tzOffsetMinutes)).tz, allow: [], via: ctx.actor.kind === "agent" ? "agent" : "manual", ...(confirmed ? { confirmed } : {}) });
+      await remember(ctx, KEY.recent, out);
+      return out;
+    } finally {
+      // The run's row stops saying Running, and shows how it went once it is remembered.
+      await publishSidebar(ctx);
+    }
   },
 
   async "recipes.trigger.event.v1"(input, ctx) {
@@ -953,6 +1012,7 @@ export default defineWorker<RecipesActions>({
       kv.del(ctx, KEY.manual + r.id),
       clearDeferral(ctx, r.id),
     ]);
+    if (!isHeartbeat(r)) await publishSidebar(ctx); // its runs go with it
     return { deleted: true };
   },
 

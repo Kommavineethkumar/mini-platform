@@ -51,10 +51,25 @@ const SR = { position: "absolute", width: 1, height: 1, overflow: "hidden", clip
 const FIRST = 6;
 
 /** Home, for every member: what the organisation's published policy sets, as sentences. */
-export function PolicyYouCanRead({ policies, orgName }: { policies: Record<string, PublishedArea | null | undefined> | undefined; orgName: string }) {
+export function PolicyYouCanRead({ policies, orgName, failed = false, loading = false, onRetry }: {
+  policies: Record<string, PublishedArea | null | undefined> | undefined;
+  orgName: string;
+  /** The policy could not be loaded: say so, with a way to try again, instead of showing nothing. */
+  failed?: boolean;
+  loading?: boolean;
+  onRetry?: () => void;
+}) {
   const [defaults, setDefaults] = useState(false);
   const [all, setAll] = useState(false);
-  if (!policies) return null;
+  if (!policies) {
+    if (!failed) return null;
+    return (
+      <Section title="What your organisation sets">
+        <div role="alert" style={TEXT}>Portal could not load what {orgName} sets, so it is not shown here. The rules still apply.</div>
+        {onRetry && <div><Button size="sm" disabled={loading} onClick={onRetry}>{loading ? "Trying…" : "Try again"}</Button></div>}
+      </Section>
+    );
+  }
   const readings = readPublished(policies, defaults);
   const count = readings.reduce((n, r) => n + r.sentences.length, 0);
   const rows = readings.flatMap((r) => r.sentences.map((s) => ({ r, s })));
@@ -92,7 +107,7 @@ export function PolicyReadsAs({ area, publishedJson, published, values, orgName 
     <section aria-label="What members will read" class="card" style={{ padding: "var(--sp-3) var(--sp-35)", display: "flex", flexDirection: "column", gap: "var(--sp-2)" }}>
       <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)", flexWrap: "wrap" }}>
         <b style={TEXT}>What members will read</b>
-        <span class="muted" role="status" aria-live="polite" style={{ fontSize: "var(--fs-sm)", flex: 1, minWidth: 0 }}>{summary}</span>
+        <span class="muted" role="status" aria-live="polite" style={{ fontSize: "var(--fs-sm)", flex: "1 1 14em", minWidth: 0 }}>{summary}</span>
         <Button size="sm" kind="ghost" pressed={onlyChanges} onClick={() => setOnlyChanges((x) => !x)}>{onlyChanges ? "Show every line" : "Only what changed"}</Button>
       </div>
       {t.looser > 0 && <div role="note" style={{ fontSize: "var(--fs-sm)", color: "var(--warn-ink)" }}>Looser lines let members, or their agents, do more than they can now.</div>}

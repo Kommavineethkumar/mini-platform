@@ -33,12 +33,15 @@
       }
     }
   } catch {}
-  // ...and the accent and density (state/appearance.ts checks the values again once it loads).
+  // ...and the accent and density (state/appearance.ts checks the values again once it loads). This cannot import the
+  // settings' records (state/appearanceSettings.ts), so the keys, values, defaults and attributes are repeated here by
+  // hand; appearanceSettings.test.ts runs this script and fails when they differ.
   try {
     const a = JSON.parse(localStorage.getItem("mini.accent") || '"system"');
     if (/^(blue|violet|pink|red|orange|green|graphite)$/.test(a)) document.documentElement.setAttribute("data-accent", a);
     if (JSON.parse(localStorage.getItem("mini.density") || '"comfortable"') === "compact") document.documentElement.setAttribute("data-density", "compact");
-    if (JSON.parse(localStorage.getItem("mini.transparency") || '"system"') === "reduced") document.documentElement.setAttribute("data-transparency", "reduced");
+    const tr = JSON.parse(localStorage.getItem("mini.transparency") || '"system"');
+    if (tr === "reduced" || tr === "full") document.documentElement.setAttribute("data-transparency", tr);
     if (localStorage.getItem("mini.material") === "liquid" && !matchMedia("(prefers-reduced-transparency: reduce)").matches) document.documentElement.setAttribute("data-material", "liquid");
     if (JSON.parse(localStorage.getItem("mini.contrast") || '"system"') === "more") document.documentElement.setAttribute("data-contrast", "more");
     if (JSON.parse(localStorage.getItem("mini.targets") || '"default"') === "large") document.documentElement.setAttribute("data-targets", "large");

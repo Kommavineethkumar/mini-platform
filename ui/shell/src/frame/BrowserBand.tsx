@@ -9,6 +9,7 @@ import { PILL_ICON_ONLY, fitBand, parseSuggestions, type Fit, type Placement, ty
 import { addressRequest, placedFor, hasToolbarItemChoices, moveToolbarItem, multipane, placeToolbarItem, resetToolbarItems, setMultipane, toolbarAppName, toolbarCall, type BandView } from "../state/toolbar";
 import { entries } from "../state/sidebar";
 import { occlude } from "../state/occlusion";
+import { onNativeFocus, onNativePagePress } from "../state/menusCore";
 import { frameById } from "./bridge";
 import { PaneMenu } from "./ViewActions";
 import { popOut, openBeside } from "../state/store";
@@ -100,6 +101,34 @@ function ChangesChip({ view }: { view: BandView }) {
   );
 }
 
+/** Which engine draws the page, when the band should ring the address for it: a web page whose app says so. */
+export const lensOf = (s: BandView["state"]) => (s.web ? s.lens : undefined);
+
+/** The mark's accessible name and tooltip: the app's sentence, led by the engine's name when the sentence leaves it out, so the name
+ *  is always said (an app's sentence is its own words; the name is what the colour means). */
+export const lensSentence = (l: Pick<NonNullable<BandView["state"]["lens"]>, "name" | "label">): string =>
+  l.label.toLowerCase().includes(l.name.trim().toLowerCase()) ? l.label : `Engine lens: ${l.name.trim()}. ${l.label}`;
+
+/**
+ * The Browser's engine lens mark, drawn in the pill because the address field that wears it stepped aside for the band. The pill
+ * takes the ring in the engine's colour; the mark is a dot in that colour with the engine's name beside it (the name stays while
+ * there is room, and is always the mark's accessible name, so colour is never the only sign). A press sends the app's own id and
+ * the app opens its lens there, as its own ring does.
+ */
+function LensMark({ view, named }: { view: BandView; named: boolean }) {
+  const l = lensOf(view.state);
+  if (!l) return null;
+  const said = lensSentence(l);
+  return (
+    <button type="button" class="bb-lens" aria-label={said} title={said} aria-haspopup="dialog" data-testid="band-lens"
+      onClick={(e) => press(view, l.id, e.currentTarget as Element)}>
+      <i class="bb-lens-dot" aria-hidden="true" />
+      {named && <span>{l.name}</span>}
+      {named && l.site && <span class="bb-lens-site">site</span>}
+    </button>
+  );
+}
+
 // ---------------------------------------------------------------- presses
 
 /** Where an element sits in the app's own frame, so the app can hang its popup from it. */
@@ -137,9 +166,14 @@ export function navInMenu(fit: BandFit | null): ("forward" | "reload")[] {
   return [...(fit && !fit.forward ? ["forward" as const] : []), ...(fit && fit.reload === false ? ["reload" as const] : [])];
 }
 
-export function BandLeft({ view, fit, hidden, variant = "filled", part = "all" }: { view: BandView; fit: BandFit | null; hidden: boolean; variant?: BandVariant; part?: BandPart }) {
+type BandLeftProps = { view: BandView; fit: BandFit | null; hidden: boolean; variant?: BandVariant; part?: BandPart };
+export function BandLeft(props: BandLeftProps) {
+  return <BandLeftForView key={JSON.stringify([props.view.itemId, props.view.state.tabId])} {...props} />;
+}
+function BandLeftForView({ view, fit, hidden, variant = "filled", part = "all" }: BandLeftProps) {
   const s = view.state;
   const [open, setOpen] = useState(false);
+  const [selectRequest, setSelectRequest] = useState(0);
   const pillRef = useRef<HTMLDivElement>(null);
   const seen = useRef(addressRequest.peek());
   const req = addressRequest.value;
@@ -147,13 +181,14 @@ export function BandLeft({ view, fit, hidden, variant = "filled", part = "all" }
     // The navigation alone has no address panel to open (and would keep `open` set); the address instance answers the request.
     if (part === "nav" || req === seen.current) return;
     seen.current = req;
-    if (req.itemId === null || req.itemId === view.itemId) setOpen(true);
+    if (req.itemId === null || req.itemId === view.itemId) { setOpen(true); setSelectRequest(req.n); }
   }, [req]);
   const forward = fit?.forward ?? true;
   const pillW = fit?.pill ?? 260;
   const iconOnly = pillW <= PILL_ICON_ONLY + 6;
   const blank = !s.url || s.url === "mini://newtab";
   const label = blank ? "Search or type an address" : s.text || s.url;
+  const lens = lensOf(s);
   const showLock = !blank && s.security !== "none" && !s.private;
   return (
     <>
@@ -165,7 +200,7 @@ export function BandLeft({ view, fit, hidden, variant = "filled", part = "all" }
             {fit?.reload !== false && <ReloadButton view={view} />}
           </>
         )}
-        {part !== "nav" && <div ref={pillRef} class={`bb-pill${s.private ? " private" : ""}${s.agent ? " agent" : ""}${open ? " open" : ""}${variant === "bare" ? " bare" : ""}`} style={{ width: iconOnly ? undefined : pillW }} data-testid="band-pill">
+        {part !== "nav" && <div ref={pillRef} class={`bb-pill${s.private ? " private" : ""}${s.agent ? " agent" : ""}${open ? " open" : ""}${variant === "bare" ? " bare" : ""}${lens ? ` lens lens-${lens.kind}` : ""}`} style={{ width: iconOnly ? undefined : pillW }} data-testid="band-pill">
           {showLock
             ? <button type="button" class={`bb-lock sec-${s.security}`} aria-label={s.security === "secure" ? "Connection is secure. Site information" : s.security === "insecure" ? "Connection is not secure. Site information" : "Site information"} title="Site information" onClick={(e) => press(view, "site", e.currentTarget as Element)}>
                 <Icon name={secIcon(s)} size={13} />
@@ -176,12 +211,13 @@ export function BandLeft({ view, fit, hidden, variant = "filled", part = "all" }
             {!iconOnly && <span class={`bb-t${blank ? " ph" : ""}`}>{label}</span>}
             {!iconOnly && s.private && <Chip size="sm" tone="private" class="bb-tag">Private</Chip>}
             {!iconOnly && s.agent && <Chip size="sm" tone="agent" icon="agent" class="bb-tag">Agent</Chip>}
-            {!iconOnly && s.engine && pillW > 200 && <Chip size="sm" class="bb-tag" title={`Opened in ${s.engine}`}>{s.engine}</Chip>}
+            {!iconOnly && s.engine && !lens && pillW > 200 && <Chip size="sm" class="bb-tag" title={`Opened in ${s.engine}`}>{s.engine}</Chip>}
           </button>
+          <LensMark view={view} named={!iconOnly && pillW > 200} />
         </div>}
         {part !== "nav" && <ChangesChip view={view} />}
       </div>
-      {open && part !== "nav" && <AddressPanel view={view} pill={pillRef} onClose={(focusPage) => { setOpen(false); if (focusPage) void toolbarCall(view.itemId, "toolbar.item", { id: "focusPage" }); }} />}
+      {open && part !== "nav" && <AddressPanel view={view} pill={pillRef} selectRequest={selectRequest} onClose={(focusPage) => { setOpen(false); if (focusPage) void toolbarCall(view.itemId, "toolbar.item", { id: "focusPage" }); }} />}
     </>
   );
 }
@@ -220,7 +256,7 @@ function addressGeometry(pill: HTMLElement | null): { left: number; width: numbe
   return width >= 320 ? { left, width } : null;
 }
 
-function AddressPanel({ view, pill, onClose }: { view: BandView; pill: RefObject<HTMLElement>; onClose: (focusPage: boolean) => void }) {
+function AddressPanel({ view, pill, selectRequest, onClose }: { view: BandView; pill: RefObject<HTMLElement>; selectRequest: number; onClose: (focusPage: boolean) => void }) {
   const s = view.state;
   const blank = !s.url || s.url === "mini://newtab";
   const box = useRef<HTMLDivElement>(null);
@@ -228,65 +264,127 @@ function AddressPanel({ view, pill, onClose }: { view: BandView; pill: RefObject
   const [text, setText] = useState(blank ? "" : s.url);
   const [edited, setEdited] = useState(false);
   const [rows, setRows] = useState<ToolbarSuggestion[]>([]);
-  const [sel, setSel] = useState(0);
+  const [sel, renderSelection] = useState(0);
+  const selection = useRef(0);
+  const setSel = (index: number) => { selection.current = index; renderSelection(index); };
+  const currentText = useRef(text);
+  const composing = useRef(false);
+  const [composingText, setComposingText] = useState(false);
+  const suggestedFor = useRef<string>();
+  const closed = useRef(false);
   const moved = useRef(false);
   const seq = useRef(0);
   const [geo] = useState(() => addressGeometry(pill.current));
-  useLayoutEffect(() => occlude("address"), []);
-  useEffect(() => { input.current?.focus(); input.current?.select(); }, []);
+  const close = (focusPage: boolean) => {
+    if (closed.current) return;
+    closed.current = true;
+    seq.current++;
+    onClose(focusPage);
+  };
+  const change = (value: string) => {
+    if (closed.current) return;
+    currentText.current = value;
+    if (value !== text) { seq.current++; suggestedFor.current = undefined; moved.current = false; setRows([]); setSel(0); }
+    setText(value);
+    setEdited(true);
+  };
+  useLayoutEffect(() => {
+    const release = occlude("address");
+    return () => { closed.current = true; release(); };
+  }, []);
   useEffect(() => {
-    if (!edited || !text.trim()) { seq.current++; setRows([]); return; }
+    if (closed.current || composing.current) return;
+    input.current?.focus(); input.current?.select();
+  }, [selectRequest]);
+  useEffect(() => {
+    if (composingText || !edited || !text.trim()) { seq.current++; setRows([]); return; }
     const n = ++seq.current;
     const t = setTimeout(async () => {
+      if (closed.current || composing.current || n !== seq.current) return;
       const out = await toolbarCall(view.itemId, "toolbar.suggest", { text });
-      if (n === seq.current) { setRows(parseSuggestions(out)); setSel(0); moved.current = false; }
+      if (!closed.current && n === seq.current) { suggestedFor.current = text; setRows(parseSuggestions(out)); setSel(0); moved.current = false; }
     }, 50);
     return () => clearTimeout(t);
-  }, [text, edited]);
-  useEffect(() => {
-    const down = (e: PointerEvent) => { if (box.current && !box.current.contains(e.target as Node)) onClose(false); };
+  }, [text, edited, composingText]);
+  useLayoutEffect(() => {
+    const down = (e: PointerEvent) => { if (box.current && !box.current.contains(e.target as Node)) close(false); };
     // A click inside an app frame or a native Browser surface is not a pointer event in the shell document.
-    const blur = () => onClose(false);
+    const blur = () => close(false);
     document.addEventListener("pointerdown", down, true);
     window.addEventListener("blur", blur);
+    const stopNativeFocus = onNativeFocus(blur);
+    const stopPagePress = onNativePagePress(blur);
     return () => {
+      stopPagePress();
+      stopNativeFocus();
       document.removeEventListener("pointerdown", down, true);
       window.removeEventListener("blur", blur);
     };
   }, []);
 
   const commit = (row: ToolbarSuggestion | null, mods: { alt?: boolean; meta?: boolean }) => {
-    onClose(false);
-    void toolbarCall(view.itemId, "toolbar.commit", { text, row, alt: !!mods.alt, meta: !!mods.meta });
+    if (closed.current || composing.current || (row && suggestedFor.current !== currentText.current)) return;
+    const text = currentText.current;
+    close(false);
+    void toolbarCall(view.itemId, "toolbar.commit", {
+      text, row, alt: !!mods.alt, meta: !!mods.meta, ...(s.tabId !== undefined ? { tabId: s.tabId } : {}),
+    });
   };
-  const onKey = (e: KeyboardEvent) => {
-    if (e.key === "ArrowDown") { e.preventDefault(); moved.current = true; setSel((i) => (rows.length ? (i + 1) % rows.length : 0)); }
-    else if (e.key === "ArrowUp") { e.preventDefault(); moved.current = true; setSel((i) => (rows.length ? (i - 1 + rows.length) % rows.length : 0)); }
-    else if (e.key === "Tab" && rows.length && !e.shiftKey) {
-      const c = (rows[sel] ?? rows[0])?.complete;
-      if (c) { e.preventDefault(); setText(c); setEdited(true); }
-    } else if (e.key === "Enter") { e.preventDefault(); commit(moved.current ? rows[sel] ?? null : null, { alt: e.altKey, meta: e.metaKey || e.ctrlKey }); }
-    else if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); if (rows.length) { setRows([]); setEdited(false); } else onClose(true); }
+  const onKey = (e: KeyboardEvent, fromSuggestions = false) => {
+    if (closed.current || composing.current || e.defaultPrevented || e.isComposing || e.keyCode === 229) return;
+    const active = suggestedFor.current === currentText.current ? rows : [];
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      if (!active.length) return;
+      e.preventDefault(); moved.current = true;
+      setSel((selection.current + (e.key === "ArrowDown" ? 1 : active.length - 1)) % active.length);
+    } else if (e.key === "Tab" && active.length && !e.shiftKey) {
+      const c = (active[selection.current] ?? active[0])?.complete;
+      if (c) { e.preventDefault(); change(c); }
+    } else if (e.key === "Enter") {
+      e.preventDefault();
+      if (!e.repeat) commit(moved.current ? active[selection.current] ?? null : null, { alt: e.altKey, meta: e.metaKey || e.ctrlKey });
+    } else if (e.key === "Escape") {
+      e.preventDefault(); e.stopPropagation();
+      if (e.repeat) return;
+      if (active.length) {
+        if (fromSuggestions) input.current?.focus();
+        seq.current++; suggestedFor.current = undefined; setRows([]); setEdited(false);
+      } else close(true);
+    }
   };
   return (
     <div ref={box} class={`bb-addr nodrag${geo ? "" : " centered"}`} style={geo ? { left: geo.left, width: geo.width } : undefined} data-testid="band-address"
-      onFocusOut={(e) => { if (!box.current?.contains(e.relatedTarget as Node | null)) onClose(false); }}>
+      onFocusOut={(e) => { if (!box.current?.contains(e.relatedTarget as Node | null)) close(false); }}>
       <div class={`bb-field${s.private ? " private" : ""}${s.agent ? " agent" : ""}`}>
         <span class="bb-ic" aria-hidden="true"><Icon name={s.private ? "eyeoff" : "search"} size={14} /></span>
         <input ref={input} type="text" role="combobox" aria-label="Address and search" aria-expanded={rows.length > 0} aria-controls="bb-list" aria-autocomplete="list"
           aria-activedescendant={rows.length ? `bb-sug-${sel}` : undefined} spellcheck={false} autocomplete="off" autocapitalize="off"
           placeholder={s.private ? "Private tab: search or type an address" : "Search or type an address"} value={text}
-          onInput={(e) => { setText((e.target as HTMLInputElement).value); setEdited(true); }} onKeyDown={onKey} />
+          onInput={(e) => change(e.currentTarget.value)} onKeyDown={onKey}
+          onCompositionStart={() => {
+            composing.current = true;
+            seq.current++;
+            suggestedFor.current = undefined;
+            moved.current = false;
+            setRows([]);
+            setSel(0);
+            setComposingText(true);
+          }} onCompositionEnd={(e) => {
+            composing.current = false;
+            setComposingText(false);
+            if (e.currentTarget.value !== currentText.current) change(e.currentTarget.value);
+          }} />
       </div>
       {rows.length > 0 && (
-        <div class="bb-sug" id="bb-list" role="listbox" aria-label="Suggestions" onMouseDown={(e) => e.preventDefault()}>
+        <div class="bb-sug" id="bb-list" role="listbox" aria-label="Suggestions" onMouseDown={(e) => e.preventDefault()}
+          onKeyDown={(e) => { if (e.key === "Escape") onKey(e, true); }}>
           {rows.map((r, i) => (
             <ListRow key={r.kind + r.url + i} id={`bb-sug-${i}`} role="option" selected={i === sel} onMouseMove={() => setSel(i)} onClick={(e) => commit(r, { alt: e.altKey })}
               lead={<span aria-hidden="true"><Icon name={r.top && r.kind !== "search" ? "star" : ROW_ICON[r.kind] ?? "globe"} size={14} /></span>}
               title={<><span style={{ fontWeight: r.top ? 600 : 450 }}>{r.title}</span>{r.sub && r.kind !== "search" && r.kind !== "url" && <span class="muted" style={{ marginLeft: "var(--sp-15)" }}>{r.sub}</span>}</>}
-              meta={r.label} />
+              meta={r.label} trail={r.note && <Chip class="bb-note" size="sm" icon="eye" title={r.note.title}>{r.note.text}</Chip>} />
           ))}
-          <div class="bb-foot"><span>⇥ complete</span><span>↵ go</span><span>⌥↵ open beside</span><span>⌘↵ ask the agent</span></div>
+          <div class="bb-foot"><span>⇥ complete</span><span>↵ {(moved.current ? rows[sel] : rows.find((r) => r.enter))?.note ? "open at the change" : "go"}</span><span>⌥↵ open beside</span><span>⌘↵ ask the agent</span></div>
         </div>
       )}
     </div>
@@ -299,7 +397,7 @@ function ItemButton({ view, it }: { view: BandView; it: ToolbarItem }) {
   const tip = it.shortcut ? `${it.title} (${formatShortcut(it.shortcut)})` : it.title;
   return (
     <span class="bb-it">
-      <button type="button" class={`ib bb-btn${it.text ? " chip" : ""}${it.active ? " on" : ""}`} aria-label={it.title} aria-pressed={it.active ? "true" : undefined} title={tip} disabled={it.disabled} data-item={it.id}
+      <button type="button" class={`ib bb-btn${it.text ? " chip" : ""}${it.active ? " on" : ""}${it.hollow ? " hollow" : ""}`} aria-label={it.title} aria-pressed={it.active ? "true" : undefined} title={tip} disabled={it.disabled} data-item={it.id}
         onClick={(e) => press(view, it.id, e.currentTarget as Element)}>
         <Icon name={it.icon} size={it.text ? 12 : 15} />
         {it.text && <span class="num">{it.text}</span>}

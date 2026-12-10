@@ -309,6 +309,72 @@ pub fn blocks(url: &str, top: Option<&str>, blocked: &[String]) -> bool {
     blocked.iter().any(|b| domain_matches(host, b) && !top.is_some_and(|t| domain_matches(t, b) || domain_matches(b, t)))
 }
 
+// ------------------------------------------------------------------------------------- the document's cache rules
+
+/// What the top document's own response said about keeping it (CONTRACT § 3.1.1 `docCache`): `no-store` (the site
+/// asked that no copy be kept) and `private` (meant for one person only, so likely signed in). `cache_control` is the
+/// response's `Cache-Control` header, `None` when it had none. A `private` that names fields (`private="set-cookie"`)
+/// keeps only those fields to one person, not the page, so it does not count.
+pub fn cache_policy(cache_control: Option<&str>) -> (bool, bool) {
+    let mut no_store = false;
+    let mut private = false;
+    for d in cache_control.unwrap_or("").split(',') {
+        let (name, value) = d.split_once('=').map_or((d, None), |(n, v)| (n, Some(v.trim())));
+        match name.trim().to_ascii_lowercase().as_str() {
+            "no-store" => no_store = true,
+            "private" if value.is_none_or(|v| v.trim_matches('"').is_empty()) => private = true,
+            _ => {}
+        }
+    }
+    (no_store, private)
+}
+
+/// The `docCache` result: `{top, noStore, private}`, each `null` when the engine does not know the document's response.
+pub fn doc_cache_result(top: Option<&str>, cache_control: Option<Option<&str>>) -> Value {
+    match cache_control {
+        Some(cc) => {
+            let (no_store, private) = cache_policy(cc);
+            json!({ "top": top, "noStore": no_store, "private": private })
+        }
+        None => json!({ "top": top, "noStore": null, "private": null }),
+    }
+}
+
+/// The Chromium packs see a document's response before the frame commits it: kept here by loader, the latest few,
+/// until the main frame commits one of them. Only the header's value is kept, never the response.
+#[derive(Debug, Default)]
+pub struct DocCache {
+    recent: std::collections::VecDeque<(String, Option<String>)>,
+    current: Option<Option<String>>,
+}
+
+const DOC_CACHE_RECENT: usize = 8;
+
+impl DocCache {
+    /// A main-frame document response arrived for `loader`.
+    pub fn response(&mut self, loader: &str, cache_control: Option<&str>) {
+        self.recent.retain(|(l, _)| l != loader);
+        if self.recent.len() >= DOC_CACHE_RECENT {
+            self.recent.pop_front();
+        }
+        self.recent.push_back((loader.to_string(), cache_control.map(str::to_string)));
+    }
+    /// The main frame committed the document of `loader`: its response's rules are now the page's, or unknown if the
+    /// response was not seen (a page from the back-forward cache, a `data:` document).
+    pub fn commit(&mut self, loader: Option<&str>) {
+        self.current = loader.and_then(|l| self.recent.iter().find(|(x, _)| x == l)).map(|(_, cc)| cc.clone());
+    }
+    /// The current document's `Cache-Control`: `None` when unknown, `Some(None)` when its response had none.
+    pub fn current(&self) -> Option<Option<&str>> {
+        self.current.as_ref().map(Option::as_deref)
+    }
+}
+
+/// The `Cache-Control` value from a CDP `headers` object, whose names come in any case.
+pub fn cdp_cache_control(headers: &Value) -> Option<String> {
+    headers.as_object()?.iter().find(|(k, _)| k.eq_ignore_ascii_case("cache-control")).and_then(|(_, v)| v.as_str()).map(str::to_string)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -484,5 +550,38 @@ mod tests {
         assert!(!blocks("https://ads.example.com/", Some("example.com"), &b));
         assert!(!blocks("data:text/plain,x", Some("news.org"), &b));
         assert!(blocks("https://tracker.net/", None, &b));
+    }
+
+    #[test]
+    fn the_document_s_cache_rules_say_whether_a_copy_may_be_kept() {
+        use super::{cache_policy, cdp_cache_control, doc_cache_result, DocCache};
+        assert_eq!(cache_policy(None), (false, false));
+        assert_eq!(cache_policy(Some("public, max-age=60")), (false, false));
+        assert_eq!(cache_policy(Some("No-Store")), (true, false));
+        assert_eq!(cache_policy(Some("private, max-age=0")), (false, true));
+        assert_eq!(cache_policy(Some("max-age=0, PRIVATE , no-store")), (true, true));
+        assert_eq!(cache_policy(Some("private=\"set-cookie\", max-age=300")), (false, false));
+        assert_eq!(cache_policy(Some("no-storey, privately")), (false, false));
+        assert_eq!(doc_cache_result(Some("https://a.test"), Some(Some("no-store"))), json!({"top": "https://a.test", "noStore": true, "private": false}));
+        assert_eq!(doc_cache_result(None, None), json!({"top": null, "noStore": null, "private": null}));
+        assert_eq!(cdp_cache_control(&json!({"cache-control": "private"})).as_deref(), Some("private"));
+        assert_eq!(cdp_cache_control(&json!({"Cache-Control": "no-store"})).as_deref(), Some("no-store"));
+        assert_eq!(cdp_cache_control(&json!({"content-type": "text/html"})), None);
+
+        let mut d = DocCache::default();
+        assert_eq!(d.current(), None);
+        d.response("L1", Some("private"));
+        d.response("L2", None);
+        d.commit(Some("L2"));
+        assert_eq!(d.current(), Some(None));
+        d.commit(Some("L1"));
+        assert_eq!(d.current(), Some(Some("private")));
+        d.commit(Some("unseen"));
+        assert_eq!(d.current(), None);
+        for i in 0..20 {
+            d.response(&format!("X{i}"), Some("no-store"));
+        }
+        d.commit(Some("L1"));
+        assert_eq!(d.current(), None, "old responses are dropped");
     }
 }

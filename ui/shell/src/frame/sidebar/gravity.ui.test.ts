@@ -179,7 +179,8 @@ describe("sinking into Later and floating back (lab on)", () => {
       const f = root.querySelector<HTMLInputElement>('input[aria-label="Filter tabs"]');
       if (f) { f.value = "old"; f.dispatchEvent(new Event("input", { bubbles: true })); }
     });
-    expect(root.querySelector('.sb-sechead[role="status"]')?.textContent).toBe("2 of 3 tabs match");
+    // Out of every row the lens holds: Spec, Docs (folded into Earlier, searched too since TAB-14) and the two sunk tabs.
+    expect(root.querySelector('.sb-sechead[role="status"]')?.textContent).toBe("2 of 4 tabs match");
   });
 
   it("floats a sunk tab back up when it is opened: focused at once, then its visit counts", () => {
@@ -221,7 +222,8 @@ describe("sinking into Later and floating back (lab on)", () => {
       expect(titles()[0]).toBe("Docs");
       expect(rowOf("Docs")?.querySelector(".th-float")?.getAttribute("aria-hidden")).toBe("true");
       expect(rowOf("Docs")?.querySelector(".sb-r")?.getAttribute("aria-label")).toContain("floated back up");
-      expect(root.querySelector('.sr-only[role="status"]')?.textContent).toBe("Docs floated back up");
+      // (Not the Tabs filter's count line, which is a polite status of its own just above.)
+      expect(root.querySelector('.sr-only[role="status"]:not(.sb-filter-n)')?.textContent).toBe("Docs floated back up");
       act(() => { vi.advanceTimersByTime(CUE_MS); });
       expect(floated.value.size).toBe(0);
       expect(root.querySelector(".th-float")).toBeNull();
@@ -229,5 +231,81 @@ describe("sinking into Later and floating back (lab on)", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+});
+
+describe("a tab on screen in another pane (lab on): anything in a pane stays full", () => {
+  const DAY = 24 * 3_600_000;
+  const HOUR = 3_600_000;
+  beforeEach(() => {
+    labGravity.value = true;
+    // Two Browser panes: Spec in the left one (focused), Ref beside it in the right one, open for reference.
+    layout.value = { mode: 2, items: [{ id: "browser-view", appId: "browser", viewId: "main", slot: "pane" }, { id: "browser-2", appId: "browser", viewId: "main", slot: "pane" }] };
+    focusedId.value = "browser-view";
+    sidebarEntries.value = [
+      tab("Spec", { lastActiveAt: at(14, 40), ownerInstance: "browser-view", state: { active: true } }),
+      tab("Ref", { lastActiveAt: at(10) - 6 * DAY, ownerInstance: "browser-2", state: { active: true } }),
+      tab("Side", { lastActiveAt: at(10) - 6 * DAY, ownerInstance: "browser-2" }),
+      tab("Old", { lastActiveAt: at(10) - 6 * DAY, ownerInstance: "browser-view" }),
+    ];
+  });
+  /** Keep this layout for `days`, stepping every hour like a window left open (the recorder also ticks on every change). */
+  const keep = (from: number, days: number) => { for (let t = from; t <= from + days * DAY; t += HOUR) gravityTick(t, entries.value); };
+  const later = () => root.querySelector<HTMLButtonElement>(".th-later .th-pill");
+  const sunkTitles = () => [...root.querySelectorAll<HTMLElement>(".th-later .sb-item[data-entry] .t")].map((el) => el.textContent);
+
+  it("keeps the weight of the tab beside the work while the focused one is timed as usual", () => {
+    localStorage.setItem(STORE, JSON.stringify(serializeWeights({ [k("Ref")]: { w: 3, at: at(15, 0) } })));
+    resetGravityForTest();
+    keep(at(15, 0), 4);
+    // Four days on screen: still 3 (two half-lives would have left 0.75).
+    expect(weightOf(entryOf("Ref"), at(15, 0) + 4 * DAY)).toBeCloseTo(3, 2);
+    // Spec, the focused tab, carries its own visit and dwell.
+    expect(weightOf(entryOf("Spec"), at(15, 0) + 4 * DAY)).toBeGreaterThan(1);
+    // Off screen it fades again from the moment it left.
+    sidebarEntries.value = sidebarEntries.value.map((e) => (e.id === "Ref" ? { ...e, state: { active: false } } : e.id === "Side" ? { ...e, state: { active: true } } : e));
+    gravityTick(at(15, 0) + 4 * DAY + HOUR, entries.value);
+    expect(weightOf(entryOf("Ref"), at(15, 0) + 6 * DAY)).toBeCloseTo(1.5, 1);
+  });
+
+  it("never sinks a tab that was on screen beside the work, even after it leaves the screen, while an untouched one sinks", () => {
+    setTabsSort("weight");
+    keep(at(15, 0), 0.5);
+    // Ref goes back behind Side in the right pane; it was on screen moments ago, so it stays on the list. Old was never seen.
+    sidebarEntries.value = sidebarEntries.value.map((e) => (e.id === "Ref" ? { ...e, state: { active: false } } : e.id === "Side" ? { ...e, state: { active: true } } : e));
+    gravityTick(at(15, 0) + 13 * HOUR, entries.value);
+    act(() => { now.value = at(15, 0) + 13 * HOUR; });
+    act(() => render(h(Both, {}), root));
+    expect(later()?.getAttribute("aria-label")).toBe("Later, 1 sunk tab");
+    act(() => later()?.click());
+    expect(sunkTitles()).toEqual(["Old"]);
+    // Nothing was added to its weight: only that it was seen.
+    expect(weightOf(entryOf("Ref"), at(15, 0) + 13 * HOUR)).toBe(0);
+    // Three days later with nothing touched it sinks like any other light tab.
+    act(() => { now.value = at(15, 0) + 13 * HOUR + 3 * DAY; });
+    expect(sunkTitles()).toContain("Ref");
+  });
+
+  it("holds nothing while the window is hidden, with one pane, or with the lab off", () => {
+    const hidden = vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
+    try { keep(at(15, 0), 0.1); } finally { hidden.mockRestore(); }
+    expect(gravityWeights.value[k("Ref")]).toBeUndefined();
+    layout.value = { mode: 1, items: [{ id: "browser-view", appId: "browser", viewId: "main", slot: "pane" }] };
+    keep(at(16, 0), 0.1);
+    expect(gravityWeights.value[k("Ref")]).toBeUndefined();
+    layout.value = { mode: 2, items: [{ id: "browser-view", appId: "browser", viewId: "main", slot: "pane" }, { id: "browser-2", appId: "browser", viewId: "main", slot: "pane" }] };
+    labGravity.value = false;
+    localStorage.clear(); resetGravityForTest();
+    keep(at(17, 0), 0.1);
+    expect(localStorage.getItem(STORE)).toBeNull();
+  });
+
+  it("never holds a private or pinned tab on screen", () => {
+    sidebarEntries.value = sidebarEntries.value.map((e) => (e.id === "Ref" ? { ...e, private: true } : e));
+    keep(at(15, 0), 0.1);
+    expect(gravityWeights.value[k("Ref")]).toBeUndefined();
+    sidebarEntries.value = sidebarEntries.value.map((e) => (e.id === "Ref" ? { ...e, private: undefined, pinned: true } : e));
+    keep(at(16, 0), 0.1);
+    expect(gravityWeights.value[k("Ref")]).toBeUndefined();
   });
 });

@@ -296,7 +296,11 @@ export function AgentRehearsalReview({ account, person, workspace, workspaceName
   const link = opened?.followUpVersion === 1 ? previousReview(opened.publication.previousReview) : undefined;
   const [choice, setChoice] = useState<RehearsalAction>();
   const [feedback, setFeedback] = useState("");
-  const editChoice = (value?: RehearsalAction) => { setFeedback(""); setChoice(value); };
+  const decisionDraft = useRef<{ choice?: RehearsalAction; feedback: string }>({ feedback: "" });
+  const editChoice = (value?: RehearsalAction) => {
+    decisionDraft.current = { choice: value, feedback: "" };
+    setFeedback(""); setChoice(value);
+  };
   const [pending, setPending] = useState<PendingRehearsalDecision>();
   const [receiptReady, setReceiptReady] = useState(false);
   const [checkUnknown, setCheckUnknown] = useState(false);
@@ -402,6 +406,7 @@ export function AgentRehearsalReview({ account, person, workspace, workspaceName
       row.id === next.publication.id ? { ...row, decision: action } : row) }));
   };
   const submit = () => {
+    const { choice, feedback } = decisionDraft.current;
     if (!choice || !opened || opened.decision || direction !== "received" || !canReceive || !receiptReady || unknown) return;
     const target = opened.publication;
     const note = opened.feedbackVersion === 1 && choice === "request_changes" ? feedbackText(feedback) || undefined : undefined;
@@ -555,7 +560,9 @@ export function AgentRehearsalReview({ account, person, workspace, workspaceName
             <p class="muted">This Portal supports a decision without a feedback note.</p>}
           {choice === "request_changes" && opened.feedbackVersion === 1 && <label style={{ display: "grid", gap: "var(--sp-1)", marginBlock: "var(--sp-2)" }}>
             <span>Feedback (optional)</span>
-            <textarea rows={3} maxLength={1000} value={feedback} disabled={busy} onInput={e => setFeedback(e.currentTarget.value)} />
+            <textarea rows={3} maxLength={1000} value={feedback} disabled={busy} onInput={e => {
+              if (!running.current) { decisionDraft.current.feedback = e.currentTarget.value; setFeedback(decisionDraft.current.feedback); }
+            }} />
             <span class="muted">Only the author and named reviewer can read this note. Don’t include secrets. {feedbackLength(feedbackText(feedback))}/500 characters.</span>
           </label>}
           <Button kind="primary" disabled={busy || !validFeedback(feedbackText(feedback))} onClick={submit}>Confirm decision</Button>{" "}

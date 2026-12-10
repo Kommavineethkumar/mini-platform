@@ -19,13 +19,17 @@ export interface DoorConnect {
   f: ConnectForm;
   go: () => void | Promise<void>;
   busy: boolean;
+  editVersion?: { current: number };
+  composing?: { current: boolean };
   error?: string;
+  /** Counts the joins the person stopped while they were still waiting (Cancel, or Escape). */
+  stopped?: number;
 }
 
 export type DoorStage =
   | { stage: "form" }
   | { stage: "reading" }
-  | { stage: "door"; model: DoorModel; preview?: InvitePreview; portalUrl: string; accepted: boolean };
+  | { stage: "door"; model: DoorModel; preview?: InvitePreview; portalUrl: string; accepted: boolean; editVersion?: number };
 
 /** Whether the main button opens the door instead of joining at once: the lab is on and the form is an invite. */
 export const doorApplies = (f: ConnectForm): boolean => labDoor.value && f.mode === "invite";
@@ -38,12 +42,14 @@ export const doorApplies = (f: ConnectForm): boolean => labDoor.value && f.mode 
 export function useDoorGate(c: DoorConnect, opts: { fetcher?: typeof fetch } = {}) {
   const [s, setS] = useState<DoorStage>({ stage: "form" });
   const abort = useRef<AbortController | undefined>();
+  const previewRead = useRef<symbol>();
   const live = useRef(true);
   /** Set on the person's press of Accept, so the form's onDone knows this join came through the door. */
   const accepted = useRef(false);
   useEffect(() => () => { live.current = false; abort.current?.abort(); }, []);
 
   const ask = async () => {
+    if (c.composing?.current || previewRead.current) return;
     accepted.current = false;
     if (!doorApplies(c.f) || Object.keys(validateConnect(c.f)).length) { await c.go(); return; }
     const inv = parseInvite(c.f.invite)!;
@@ -52,25 +58,44 @@ export function useDoorGate(c: DoorConnect, opts: { fetcher?: typeof fetch } = {
     abort.current?.abort();
     const ctl = typeof AbortController === "undefined" ? undefined : new AbortController();
     abort.current = ctl;
+    const reading = Symbol();
+    previewRead.current = reading;
+    const editVersion = c.editVersion?.current;
     setS({ stage: "reading" });
     const r = await fetchInvitePreview(portalUrl, inv.token, opts.fetcher ?? fetch, ctl?.signal);
-    if (!live.current || abort.current !== ctl) return;
+    if (!live.current || previewRead.current !== reading) return;
+    previewRead.current = undefined;
+    if (c.editVersion?.current !== editVersion) { notNow(); return; }
     const model = doorModel({ portalUrl, ...(r.ok ? { preview: r.preview } : { previewProblem: r.reason }) });
-    setS({ stage: "door", model, preview: r.ok ? r.preview : undefined, portalUrl, accepted: false });
+    setS({ stage: "door", model, preview: r.ok ? r.preview : undefined, portalUrl, accepted: false, editVersion });
   };
   /** Back to the form. Nothing was joined or saved. */
-  const notNow = () => { accepted.current = false; abort.current?.abort(); abort.current = undefined; setS({ stage: "form" }); };
+  const notNow = () => { accepted.current = false; previewRead.current = undefined; abort.current?.abort(); abort.current = undefined; setS({ stage: "form" }); };
   /** The person's own press: the existing join, exactly as the old button ran it. */
   const accept = async () => {
     if (s.stage !== "door" || c.busy) return;
+    if (c.editVersion?.current !== s.editVersion) {
+      if (!accepted.current) notNow();
+      return;
+    }
     accepted.current = true;
-    setS({ ...s, accepted: true });
-    await c.go();
+    const joining = c.go();
+    setS({ ...s, accepted: true, editVersion: c.editVersion?.current });
+    await joining;
   };
   // A join that fails goes back to the form, where the existing error and the field it names are shown.
   useEffect(() => {
     if (s.stage === "door" && s.accepted && !c.busy && c.error) { accepted.current = false; setS({ stage: "form" }); }
   }, [s, c.busy, c.error]);
+  // A join the person stopped joined nothing: the door is as it was before Accept, so Not now and Accept both work again.
+  const stops = useRef(c.stopped ?? 0);
+  useEffect(() => {
+    const n = c.stopped ?? 0;
+    if (n === stops.current) return;
+    stops.current = n;
+    accepted.current = false;
+    setS((x) => (x.stage === "door" && x.accepted ? { ...x, accepted: false } : x));
+  }, [c.stopped]);
   return { ...s, state: s, ask, notNow, accept, showing: s.stage !== "form", throughDoor: () => accepted.current };
 }
 

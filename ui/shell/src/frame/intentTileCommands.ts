@@ -4,7 +4,7 @@
 // "Arrange for what you're doing…" opens the field in the band's Arrange menu. commands.ts hands the `intenttile:` prefix to
 // `runIntentTileCommand`. With the lab off there are no rows and the names do nothing.
 import { MAX_TEXT, TILE_FIELD_ID } from "../state/intentTile";
-import { arrangeIntent, canUndoIntent, previewIntent, undoIntent } from "../state/intentTileStore";
+import { arrangeIntent, previewIntent, undoIntent, undoOffered } from "../state/intentTileStore";
 import { labIntentTile } from "../state/labs";
 import { words } from "../state/mise";
 import type { PaletteItem } from "../state/rank";
@@ -41,7 +41,7 @@ export function intentTilePaletteCommands(): Row[] {
     name: TILE_OPEN, title: "Arrange for what you're doing…", sub: "Say what you are about to do; the panes arrange themselves and say why",
     keywords: ["arrange", "intent tiling", "describe a layout", "tile", "panes", "layout", "labs"], icon: "columns", available: () => labIntentTile.value,
   }];
-  if (canUndoIntent.value) rows.push({ name: TILE_UNDO, title: "Undo arrangement", sub: "Put the panes back as they were before you arranged them", keywords: ["undo", "arrangement", "put back", "panes", "intent tiling"], icon: "refresh", available: () => canUndoIntent.value });
+  if (undoOffered()) rows.push({ name: TILE_UNDO, title: "Undo arrangement", sub: "Put the panes back as they were before you arranged them", keywords: ["undo", "arrangement", "put back", "panes", "intent tiling"], icon: "refresh", available: undoOffered });
   return rows;
 }
 

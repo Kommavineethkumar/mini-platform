@@ -7,7 +7,7 @@
 // its ends, its count and its list are in the pane headers' row and stay visible.
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { MenuItem, MenuSep, Popover } from "@mini/kit";
-import { cableLine, cablePath, portLabel, previewOf, type Cable } from "../state/cables";
+import { cableLine, cablePath, portAnchor, portLabel, previewOf, type Cable } from "../state/cables";
 import { cableBeads, cablePick, crossingLine, crossings, liveCables, pauseCable, undoCrossing, unplugCable } from "../state/cablesStore";
 import { labCables } from "../state/labs";
 import { occlude } from "../state/occlusion";
@@ -112,7 +112,7 @@ export function CableLayer() {
   const root = ref.current?.parentElement ?? null;
   const origin = ref.current?.getBoundingClientRect();
   const lines = root && origin ? live.flatMap((c) => {
-    const a = boxIn(portEl(root, c.from.item, c.from.port), origin), b = boxIn(portEl(root, c.to.item, c.to.port), origin);
+    const a = boxIn(portEl(root, c.from.item, portAnchor(c.from.port)), origin), b = boxIn(portEl(root, c.to.item, c.to.port), origin);
     return a && b ? [{ c, a, b }] : [];
   }) : [];
   const dragFrom = drag && pick && root && origin ? boxIn(portEl(root, pick.item, pick.port), origin) : null;

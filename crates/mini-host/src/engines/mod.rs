@@ -70,7 +70,7 @@ const ENGINE_OPS: &[&str] = &[
     "adopt", "syncCookies", "setMuted", "setBlocked", "edit", "hitTest", "cancelDownload",
     "frameAck", "input", "cookies.export", "cookies.import", "cookies.sync",
     // § 3.1.1
-    "snapshot", "frames", "console", "network", "answerDialog", "answerPermission", "answerAuth", "answerFileChooser", "holdPrompt", "inspect", "overlay", "watch", "origins", "anchor", "marks", "stored",
+    "snapshot", "frames", "console", "network", "answerDialog", "answerPermission", "answerAuth", "answerFileChooser", "holdPrompt", "inspect", "overlay", "watch", "origins", "anchor", "marks", "stored", "docCache",
     "setStorePolicy", "clearStore", "clearStore.check",
 ];
 /// Host-internal op of a desktop provider: show the operating system's open dialog over a Mini window and return the
@@ -1881,8 +1881,11 @@ impl WebviewRouter {
                     "hitTest" => cr.hit_test(&id,&app,chromium::coordinate(&args,"x")?,chromium::coordinate(&args,"y")?).await?,
                     "cancelDownload" => cr.cancel_download(&id,&app,arg_str(&args,"downloadId")?).await?,
                     "navigate" => {
-                        cr.navigate(&id, &app, view_of(&args), &validate_nav_url(arg_str(&args, "url")?)?).await?;
-                        json!({})
+                        if cr.navigate(&id, &app, view_of(&args), &validate_nav_url(arg_str(&args, "url")?)?).await? {
+                            json!({})
+                        } else {
+                            json!({ "navigated": false, "loading": false })
+                        }
                     }
                     "setBounds" => {
                         let size = chromium::size_of(args.get("bounds").ok_or_else(|| MiniError::invalid("bounds is required."))?)?;
@@ -1954,6 +1957,7 @@ impl WebviewRouter {
                     "anchor" => cr.anchor_op(&id, &app, &args).await?,
                     "marks" => cr.marks_op(&id, &app, &args).await?,
                     "stored" => cr.stored_op(&id, &app).await?,
+                    "docCache" => cr.doc_cache_op(&id, &app)?,
                     "overlay" => cr.overlay(&id, &app, &args).await?,
                     "watch" => cr.watch_op(&id, &app, &args).await?,
                     "answerDialog" | "answerPermission" | "answerAuth" | "answerFileChooser" => cr.answer(&id, &app, &op, &args).await?,

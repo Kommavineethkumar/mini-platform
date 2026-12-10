@@ -16,7 +16,7 @@ export interface AppPreview {
 }
 
 /** The action a row runs and the input typed for it so far: an action row's form values, a verb row's typed input. */
-function rowAction(item: PaletteItem | undefined, formValues: Readonly<Record<string, unknown>>): { action: ActionInfo; values: Readonly<Record<string, unknown>> } | null {
+export function rowAction(item: PaletteItem | undefined, formValues: Readonly<Record<string, unknown>>): { action: ActionInfo; values: Readonly<Record<string, unknown>> } | null {
   if (!item) return null;
   if (item.kind === "action") {
     const action = item.data as ActionInfo | undefined;

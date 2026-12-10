@@ -140,6 +140,29 @@ function Wall() {
   }, []);
   useIndicator(run, noMark, '.wall-hit[aria-current="true"]', currentKey, { axis: "y", scrollMargin: SCROLL_MARGIN });
 
+  // The apps scroll in their own box when they outnumber the room (one column at the narrow width, 44px a cell): the lists and the
+  // footer keep their place instead of being pushed out of the window, and the cells stay below the window buttons. The same
+  // fade marks the cut; the current app is brought into view without moving anything but this box.
+  const appsBox = useRef<HTMLUListElement>(null);
+  useEffect(() => {
+    const el = appsBox.current;
+    if (!el) return;
+    const sync = () => { el.dataset.more = String(el.scrollTop + el.clientHeight < el.scrollHeight - 1); };
+    sync();
+    el.addEventListener("scroll", sync, { passive: true });
+    const ro = new ResizeObserver(sync);
+    ro.observe(el);
+    return () => { el.removeEventListener("scroll", sync); ro.disconnect(); };
+  }, []);
+  useEffect(() => {
+    const box = appsBox.current;
+    const cell = box?.querySelector<HTMLElement>('.wall-app[aria-current="true"]');
+    if (!box || !cell) return;
+    const b = box.getBoundingClientRect(), c = cell.getBoundingClientRect();
+    if (c.top < b.top) box.scrollTop += c.top - b.top;
+    else if (c.bottom > b.bottom) box.scrollTop += c.bottom - b.bottom;
+  }, [appId]);
+
   const pick = (e: SbEntry) => void activate(e);
   const section = (l: ChromeList) => (
     <ListSection key={l.kind} list={l} shapeOf={shapeOf} currentKey={currentKey} add={adds.get(l.kind) ?? null} onPick={pick} />
@@ -147,7 +170,7 @@ function Wall() {
 
   return (
     <nav class="wall" data-window-drag="" {...trafficProps()} aria-label="Apps and lists" data-mini-region="shell.sidebar" data-mini-region-label="Apps">
-      <ul class="wall-apps" aria-label="Apps">
+      <ul ref={appsBox} class="wall-apps" aria-label="Apps">
         {apps.map((a) => <AppCell key={a.app.id} entry={a} shape={shapeOf(a.app.id)} />)}
       </ul>
       <div ref={run} class="wall-run">

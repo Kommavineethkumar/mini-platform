@@ -80,6 +80,22 @@ describe("Dashboard Ask the Agent", () => {
     } finally { s.dispose(); }
   });
 
+  it("asks with the actual current field even if Send comes before repaint", async () => {
+    const ask = vi.fn(async () => "cancelled" as const);
+    const s = await mountAsk(ask);
+    try {
+      await type("Earlier question");
+      await act(async () => {
+        const field = input();
+        field.value = "Final question";
+        field.dispatchEvent(new Event("input", { bubbles: true }));
+        submit(); submit();
+      });
+      expect(ask.mock.calls).toEqual([["Final question"]]);
+      expect(input().value).toBe("Final question");
+    } finally { s.dispose(); }
+  });
+
   it("does not discard a typed draft when a suggestion is selected", async () => {
     const ask = vi.fn(async () => "intent" as const);
     const s = await mountAsk(ask);

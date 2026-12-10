@@ -92,7 +92,8 @@ describe("rehearsals on the screen", () => {
   it("the hand walks to the Agent's own button when the sidebar has one, and somewhere sensible when it does not", () => {
     expect(rehearsalFor("agent", scene).path[1]).toEqual({ x: 26, y: 874 });
     const bare = rehearsalFor("agent", { ...scene, agentButton: null, main: null, pane: null });
-    expect(bare.path[1]!.x).toBeGreaterThan(0);
+    expect(bare.path).toEqual([]); // no hand to nowhere
+    expect(bare.note).toMatch(/not on screen/);
     expect(bare.ghosts.every((g) => g.box.w >= 0 && g.box.h >= 0)).toBe(true);
   });
   it("every step has a rehearsal and words for it that say nothing changed", () => {

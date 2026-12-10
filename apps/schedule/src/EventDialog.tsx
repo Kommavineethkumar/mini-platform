@@ -71,10 +71,15 @@ export function EventDialog({ mode, initial, host, known, audienceOf, chooseVisi
     currentDraft.current = next;
     setDraft(next); setFailure(null);
   };
+  const closeEditor = () => {
+    if (!active.current) return;
+    active.current = false;
+    onClose();
+  };
   const dismiss = () => {
-    if (writing.current) return;
+    if (!active.current || writing.current) return;
     if (reviewingDeletion.current) setDeleteReview(false);
-    else onClose();
+    else closeEditor();
   };
 
   const value = eventOf(draft, host, known, base);
@@ -97,7 +102,7 @@ export function EventDialog({ mode, initial, host, known, audienceOf, chooseVisi
     setFailure(null);
     try {
       await write();
-      if (active.current) onClose();
+      closeEditor();
     } catch (e) {
       if (active.current) {
         setFailure(e instanceof CollabConflictError
@@ -111,7 +116,7 @@ export function EventDialog({ mode, initial, host, known, audienceOf, chooseVisi
     }
   };
   const save = () => {
-    if (reviewingDeletion.current) return;
+    if (!active.current || reviewingDeletion.current) return;
     setTried(true);
     const exact = currentDraft.current;
     const event = eventOf(exact, host, known, base);
@@ -131,7 +136,7 @@ export function EventDialog({ mode, initial, host, known, audienceOf, chooseVisi
       width={520}
       onClose={dismiss}
       footer={
-        readOnly ? <Button onClick={onClose}>Close</Button> : confirming ? (
+        readOnly ? <Button onClick={dismiss}>Close</Button> : confirming ? (
           <>
             <span class="confirm">
               {series ? `Delete only ${occurrence ?? "this one"}, or every time it happens?`

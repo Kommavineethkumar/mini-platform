@@ -10,14 +10,18 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { columnSlots, type ViewItem } from "../../state/layout";
 import { labLanes, resetLabsForTest } from "../../state/labs";
-import { addLaneTo, currentLanes, moveItemToLane, openLane, removeLaneWithUndo, setLanesShown, toggleLanes } from "../../state/lanesStore";
-import { __resetRoomsForTests, currentRoom, flushRooms, roomsKey, saveAsRoom } from "../../state/roomsStore";
+import { addLaneTo, currentLanes, dropIntoLane, lanesPeek, moveItemToLane, openLane, peekedLanes, removeLaneWithUndo, setLanesShown, toggleLanes, togglePeek } from "../../state/lanesStore";
+import { __resetRoomsForTests, currentRoom, flushRooms, leaveRoom, moveEntryToRoom, roomsKey, roomsState, saveAsRoom } from "../../state/roomsStore";
+import { roomOfEntry } from "../../state/rooms";
 import { folded, setSidebarLayout, sidebarEntries } from "../../state/sidebar";
 import { keyOf, type SbEntry } from "../../state/sidebarModel";
-import { apps, focusedId, layout, toasts, winW } from "../../state/store";
+import { apps, focusedId, layout, sidebarCollapsed, toasts, winW } from "../../state/store";
 import { LANES_LIST, LANES_PREFIX, LANES_SHOW, lanesPaletteCommands, runLanesCommand } from "../lanesCommands";
 import { sidebarCommand } from "./commands";
 import { RoomsList } from "./Rooms";
+import { RailLanes } from "./Lanes";
+import { Sidebar } from "../Sidebar";
+import { sbDrag } from "./dnd";
 
 vi.mock("./commands", () => ({ sidebarCommand: vi.fn() }));
 
@@ -137,6 +141,17 @@ describe("with the lab on", () => {
     expect(sidebarCommand).not.toHaveBeenCalled();
     act(() => lastToast().onAction?.());
     expect(lanes()).toEqual([["Reading", ["Spec", "Queues", "Lunch"]], ["Doing", []], ["Waiting", []]]);
+  });
+
+  it("a toast's Undo still on screen does nothing once the lab is turned off", () => {
+    saveRoom();
+    setLanesShown(roomId(), true);
+    moveItemToLane(roomId(), must(ROWS[1]), "ln2");
+    const undo = lastToast();
+    const moved = JSON.stringify(must(currentRoom.value).lanes);
+    labLanes.value = false;
+    act(() => undo.onAction?.());
+    expect(JSON.stringify(must(currentRoom.value).lanes)).toBe(moved);
   });
 
   it("Undo leaves a later change alone", () => {
@@ -280,5 +295,212 @@ describe("with the lab on", () => {
     const css = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "lanes.css"), "utf8");
     expect(css).toMatch(/@media \(prefers-reduced-motion: reduce\) \{\s*:root:not\(\[data-motion="full"\]\) \.rm-lanes, :root:not\(\[data-motion="full"\]\) \.rm-chip\[data-landed\] \.rm-chip-b \{ animation: none; \}/);
     expect(css).toMatch(/:root\[data-motion="reduced"\] \.rm-lanes \{ --dur-layout: 1ms; \}/);
+  });
+});
+
+describe("a room you are not in, as lanes (read only)", () => {
+  beforeEach(() => { labLanes.value = true; });
+  /** Write (the three Browser tabs, Lunch in Waiting), then a second room, Mail, which is where you are. */
+  const twoRooms = () => {
+    const w = saveRoom();
+    setLanesShown(w.id, true);
+    moveItemToLane(w.id, must(ROWS[2]), "ln3");
+    setLanesShown(w.id, false);
+    layout.value = { mode: 1, items: [v("e", "editor")] };
+    focusedId.value = "e";
+    const m = must(saveAsRoom({ name: "Mail" }));
+    toasts.value = [];
+    return { w: must(roomsState.value.rooms.find((r) => r.id === w.id)), m };
+  };
+  const peekLanes = () => [...root.querySelectorAll<HTMLElement>(".rm-peek .rm-lane")].map((l) => [l.querySelector(".rm-lane-name")?.textContent, [...l.querySelectorAll(".rm-chip .t")].map((t) => t.textContent)]);
+
+  it("L on a room's row shows its lanes, read only, from what the room keeps; Escape hides it", () => {
+    const { w } = twoRooms();
+    draw();
+    expect(root.querySelector(".rm-peek")).toBeNull();
+    const row = must(root.querySelector<HTMLElement>(`[data-room-row="${w.id}"]`));
+    press(row, "l");
+    expect(lanesPeek.value).toBe(w.id);
+    expect(must(root.querySelector(".rm-peek")).getAttribute("aria-label")).toBe("Write in lanes, read only");
+    expect(peekLanes()).toEqual([["Reading", ["Spec", "Queues"]], ["Doing", []], ["Waiting", ["Lunch"]]]);
+    expect(root.querySelector(".rm-peek-sub")?.textContent).toBe("3 open, 0 not open. Pressing one enters Write first.");
+    // Read only: nothing to open side by side, no lane menu, no renaming, nothing to drag.
+    expect(root.querySelector(".rm-peek .rm-lane-open, .rm-peek .rm-lane-more, .rm-peek .rm-lane-add, .rm-peek button.rm-lane-name")).toBeNull();
+    expect(root.querySelector(".rm-peek [draggable]")).toBeNull();
+    // One item is the tab stop; the arrows move on.
+    const chips = [...root.querySelectorAll<HTMLButtonElement>(".rm-peek .rm-chip-b")];
+    expect(chips.map((b) => b.tabIndex)).toEqual([0, -1, -1]);
+    expect(must(chips[2]).getAttribute("aria-label")).toBe("Lunch, in Waiting, was in the left pane. Enters Write");
+    press(must(chips[0]), "Escape");
+    expect(root.querySelector(".rm-peek")).toBeNull();
+    // Looking changed nothing: no toast, no change to the room, the screen as it was.
+    expect(toasts.value).toEqual([]);
+    expect(must(roomsState.value.rooms.find((r) => r.id === w.id)).lanes).toEqual(w.lanes);
+    expect(layout.value).toEqual({ mode: 1, items: [v("e", "editor")] });
+  });
+
+  it("an item that is not open is listed by the title the room saved, dimmed, and the gaps are said", () => {
+    const { w } = twoRooms();
+    sidebarEntries.value = ROWS.filter((e) => e.id !== "Queues");
+    togglePeek(w.id);
+    draw();
+    expect(peekLanes()).toEqual([["Reading", ["Spec", "Queues"]], ["Doing", []], ["Waiting", ["Lunch"]]]);
+    const q = must([...root.querySelectorAll<HTMLElement>(".rm-peek .rm-chip")].find((c) => c.textContent === "Queues"));
+    expect(q.hasAttribute("data-closed")).toBe(true);
+    expect(q.querySelector("button")?.getAttribute("aria-label")).toBe("Queues, in Reading, not open, was in the left pane. Enters Write");
+    expect(root.querySelector(".rm-peek-sub")?.textContent).toBe("2 open, 1 not open. Pressing one enters Write first.");
+    // A room never shown as lanes: everything in the first lane, and it says so.
+    leaveRoom();
+    togglePeek(must(roomsState.value.rooms.find((r) => r.name === "Mail")).id);
+    draw();
+    expect([...root.querySelectorAll(".rm-peek-missing li")].map((li) => li.textContent)).toContain("This room has not been sorted into lanes yet, so everything is in Reading.");
+  });
+
+  it("pressing an item enters the room first, then shows the item", () => {
+    const { w } = twoRooms();
+    togglePeek(w.id);
+    draw();
+    const lunch = must([...root.querySelectorAll<HTMLButtonElement>(".rm-peek .rm-chip-b")].find((b) => b.textContent === "Lunch"));
+    act(() => lunch.click());
+    expect(must(currentRoom.value).id).toBe(w.id);
+    // Its arrangement is back on screen: the Browser beside the Editor.
+    expect(layout.value.items.filter((i) => i.slot === "pane").map((i) => i.appId).sort()).toEqual([B, "editor"]);
+    expect(vi.mocked(sidebarCommand).mock.calls.map((c) => [c[0].id, c[1]])).toEqual([["Lunch", "activate"]]);
+    // In the room now: the read-only lanes are gone.
+    expect(lanesPeek.value).toBeNull();
+    expect(root.querySelector(".rm-peek")).toBeNull();
+  });
+
+  it("the row menu offers it, and with the lab off there is nothing", () => {
+    const { w } = twoRooms();
+    draw();
+    const row = must(root.querySelector<HTMLElement>(`[data-room-row="${w.id}"]`));
+    act(() => { row.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, clientX: 5, clientY: 5 })); });
+    const item = must([...document.querySelectorAll<HTMLElement>("[role=menuitem]")].find((m) => m.textContent?.includes("Show its lanes")));
+    act(() => item.click());
+    expect(lanesPeek.value).toBe(w.id);
+    // The room you are in is never peeked (its own lanes are above).
+    expect(togglePeek(must(currentRoom.value).id)).toBe(false);
+    labLanes.value = false;
+    expect(lanesPeek.value).toBeNull();
+    expect(peekedLanes.value).toBeNull();
+    expect(togglePeek(w.id)).toBe(false);
+    draw();
+    press(row, "l");
+    expect(root.querySelector(".rm-peek")).toBeNull();
+  });
+});
+
+describe("a hallway tab dropped onto a lane", () => {
+  beforeEach(() => { labLanes.value = true; });
+  const RECIPES = tab("Recipes", { ownerInstance: "x", lastActiveAt: 1 });
+  const withHallway = () => {
+    sidebarEntries.value = [...ROWS, RECIPES];
+    saveRoom();
+    setLanesShown(roomId(), true);
+    toasts.value = [];
+  };
+
+  it("goes into the room and that lane in one move, with one Undo for both", () => {
+    withHallway();
+    draw();
+    const row = must(root.querySelector<HTMLElement>(`.rm-hall [data-entry="${CSS.escape(K("Recipes"))}"]`));
+    drag("dragstart", row);
+    const doing = must(root.querySelectorAll<HTMLElement>(".rm-lane")[1]);
+    const over = drag("dragover", doing);
+    expect(over.defaultPrevented).toBe(true);
+    expect(doing.hasAttribute("data-over")).toBe(true);
+    drag("drop", doing);
+    expect(sbDrag.value).toBeNull();
+    expect(lanes()).toEqual([["Reading", ["Spec", "Queues", "Lunch"]], ["Doing", ["Recipes"]], ["Waiting", []]]);
+    expect(must(roomOfEntry(roomsState.value.rooms, RECIPES)).id).toBe(roomId());
+    expect(root.querySelector(`.rm-hall [data-entry="${CSS.escape(K("Recipes"))}"]`)).toBeNull();
+    expect(toasts.value.map((t) => t.text)).toEqual(["Moved Recipes to Write, Doing."]);
+    // Nothing opened or closed.
+    expect(layout.value).toEqual(START);
+    act(() => lastToast().onAction?.());
+    expect(roomOfEntry(roomsState.value.rooms, RECIPES)).toBeNull();
+    expect(lanes()).toEqual([["Reading", ["Spec", "Queues", "Lunch"]], ["Doing", []], ["Waiting", []]]);
+    expect(must(currentRoom.value).lanes?.lanes.every((l) => !l.keys.includes(K("Recipes")))).toBe(true);
+  });
+
+  it("is the same as dropping it on the room and then moving it", () => {
+    withHallway();
+    expect(dropIntoLane(roomId(), RECIPES, "ln3")).toBe(true);
+    const pick = () => { const r = must(currentRoom.value); return JSON.stringify({ lanes: r.lanes, members: r.members.map(({ appId, id, title }) => ({ appId, id, title })) }); };
+    const one = pick();
+    act(() => lastToast().onAction?.());
+    expect(roomOfEntry(roomsState.value.rooms, RECIPES)).toBeNull();
+    // The two steps by hand: dropped on the room's row (moveEntryToRoom), then moved to the lane.
+    moveEntryToRoom(RECIPES, roomId());
+    moveItemToLane(roomId(), RECIPES, "ln3");
+    expect(pick()).toBe(one);
+  });
+
+  it("Undo leaves a later change alone; a private tab is refused; with the lab off nothing happens", () => {
+    withHallway();
+    dropIntoLane(roomId(), RECIPES, "ln2");
+    const undo = lastToast();
+    moveItemToLane(roomId(), must(ROWS[0]), "ln3");
+    act(() => undo.onAction?.());
+    expect(must(roomOfEntry(roomsState.value.rooms, RECIPES)).id).toBe(roomId());
+    const secret = tab("Secret", { private: true, ownerInstance: "x" });
+    expect(dropIntoLane(roomId(), secret, "ln2")).toBe(false);
+    expect(roomOfEntry(roomsState.value.rooms, secret)).toBeNull();
+    labLanes.value = false;
+    expect(dropIntoLane(roomId(), tab("Other", { ownerInstance: "x" }), "ln2")).toBe(false);
+  });
+
+  it("an item already in the room only changes lane", () => {
+    withHallway();
+    expect(dropIntoLane(roomId(), must(ROWS[1]), "ln2")).toBe(true);
+    expect(lastToast().text).toBe("Moved Queues to Doing.");
+  });
+});
+
+describe("the rail (the sidebar collapsed, as Dusk sets it)", () => {
+  beforeEach(() => { labLanes.value = true; });
+  const RECIPES = tab("Recipes", { ownerInstance: "x", lastActiveAt: 1 });
+  const rail = (rest: SbEntry[]) => act(() => render(h(RailLanes, { rest, button: (e: SbEntry) => h("button", { key: keyOf(e), class: "app-btn", "aria-label": e.title }) }), root));
+  const groups = () => [...root.querySelectorAll<HTMLElement>(".rm-rail-lane")].map((g) => [g.querySelector(".rm-rail-name")?.textContent, [...g.querySelectorAll(".app-btn")].map((b) => b.getAttribute("aria-label"))]);
+
+  it("shows the room's lanes compactly (empty ones left out), then the other tabs", () => {
+    sidebarEntries.value = [...ROWS, RECIPES];
+    saveRoom();
+    setLanesShown(roomId(), true);
+    moveItemToLane(roomId(), must(ROWS[2]), "ln3");
+    rail(sidebarEntries.value.filter((e) => e.kind === "tab"));
+    expect(groups()).toEqual([["Reading", ["Spec", "Queues"]], ["Waiting", ["Lunch"]], ["Other", ["Recipes"]]]);
+    expect([...root.querySelectorAll(".rm-rail-lane")].map((g) => g.getAttribute("aria-label"))).toEqual(["Write, Reading, 2 items", "Write, Waiting, 1 item", "Not in Write, 1 tab"]);
+  });
+
+  it("draws nothing when the room is not shown as lanes, or the lab is off", () => {
+    saveRoom();
+    rail(ROWS);
+    expect(root.innerHTML).toBe("");
+    setLanesShown(roomId(), true);
+    labLanes.value = false;
+    rail(ROWS);
+    expect(root.innerHTML).toBe("");
+  });
+
+  it("the sidebar's rail draws them in place of its flat list of tabs", () => {
+    sidebarEntries.value = [...ROWS, RECIPES];
+    saveRoom();
+    sidebarCollapsed.value = true;
+    try {
+      act(() => render(h(Sidebar as never, {}), root));
+      const list = () => [...root.querySelectorAll(".sidebar.rail .sb-scroll .app-btn")].map((b) => b.getAttribute("aria-label"));
+      expect(root.querySelector(".rm-rail-lane")).toBeNull();
+      expect(list()).toEqual(["Spec", "Queues", "Lunch", "Recipes"]);
+      act(() => { setLanesShown(roomId(), true); moveItemToLane(roomId(), must(ROWS[0]), "ln2"); });
+      expect(groups()).toEqual([["Reading", ["Queues", "Lunch"]], ["Doing", ["Spec"]], ["Other", ["Recipes"]]]);
+      // Every tab is still there, and still opens with a press.
+      act(() => must(root.querySelector<HTMLButtonElement>('.rm-rail-lane[data-lane="ln2"] .app-btn')).click());
+      expect(vi.mocked(sidebarCommand).mock.calls.map((c) => [c[0].id, c[1]])).toEqual([["Spec", "activate"]]);
+      act(() => { labLanes.value = false; });
+      expect(root.querySelector(".rm-rail-lane")).toBeNull();
+      expect(list()).toEqual(["Spec", "Queues", "Lunch", "Recipes"]);
+    } finally { sidebarCollapsed.value = false; }
   });
 });

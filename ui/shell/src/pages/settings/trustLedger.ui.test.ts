@@ -217,6 +217,18 @@ describe("a vouch record (Labs Stain)", () => {
     expect(revoke).toHaveBeenCalledWith("vouch:req_1");
   });
 
+  it("reads a wash as washed by you, with its own chip", async () => {
+    lines = [vouch({ vouch: { from: ["harbourferries.example"], to: "claims.example", washed: { count: 2, of: 2 } } })];
+    await mount();
+    const r = row();
+    expect(r.querySelector(".tl-sentence")?.textContent).toBe("Washed by you from harbourferries.example: the agent's send to claims.example");
+    const chips = [...r.querySelectorAll(".tl-chip")].map((c) => c.textContent);
+    expect(chips).toContain("Wash");
+    expect(chips).toContain("This send only");
+    expect(button("Forget")).toBeDefined();
+    expect(button("Strike")).toBeUndefined();
+  });
+
   it("has nothing to restore once forgotten", async () => {
     lines = [vouch({ status: "revoked", revokedAt: Date.now() - 60_000 })];
     await mount();

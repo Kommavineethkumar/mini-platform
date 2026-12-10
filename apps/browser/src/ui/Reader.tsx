@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Segmented, Checkbox, Button, Range, Condensed, ZoomControl, ZoomRegion, type Condenser } from "@mini/kit";
 import type { ZoomLevel } from "@mini/types";
 import type { Article, Block } from "../core/reader";
@@ -7,8 +7,12 @@ import { highlightStore, highlightsLoaded, jumpFor, loadHighlights, pendingJump,
 import { quietToast } from "../live";
 import { HighlightBar, HighlightRail, jumpTo, useHighlightBar } from "./Highlights";
 
-/** `justify` (Typeset Reader): set text justified and hyphenated where the page says its language. On unless turned off. */
-export interface ReaderPrefs { font: "sans" | "serif" | "mono"; size: number; theme: "light" | "sepia" | "dark"; justify?: boolean }
+/**
+ * `justify` (Typeset Reader): set text justified and hyphenated where the page says its language. On unless turned off.
+ * `paged` (Typeset Reader): show the typeset article as pages (a book spread in a wide pane) instead of one scroll. Off unless
+ * chosen; kept with the other Reader settings in the Browser's storage on this device, so each device remembers its own.
+ */
+export interface ReaderPrefs { font: "sans" | "serif" | "mono"; size: number; theme: "light" | "sepia" | "dark"; justify?: boolean; paged?: boolean }
 export const DEFAULT_READER: ReaderPrefs = { font: "serif", size: 19, theme: "light" };
 
 /** One block's text, with the highlights in it drawn as marks. */
@@ -52,6 +56,8 @@ export function ReaderView({ article, prefs, gather, onOpenPage, zoom }: { artic
   // Pinch to shorten: a new article starts in full. The text sent is the article's blocks; your highlights are kept word for word.
   const [level, setLevel] = useState<ZoomLevel>("full");
   useEffect(() => setLevel("full"), [article.url]);
+  // Turning the lab off leaves the article in full; turning it on again starts in full too.
+  useEffect(() => { if (!zoom) setLevel("full"); }, [!!zoom]);
   const plain = useMemo(() => article.blocks.map((b) => b.text).join("\n\n"), [article.blocks]);
   const keep = useMemo(() => items.flatMap((h) => h.parts.map((p) => p.text)), [items]);
   const blocks = article.blocks.map((b, i) => {
@@ -72,7 +78,7 @@ export function ReaderView({ article, prefs, gather, onOpenPage, zoom }: { artic
           <>
             <div class="reader-zoom"><ZoomControl level={level} onLevel={setLevel} label="Article length" /></div>
             <ZoomRegion level={level} onLevel={setLevel} condenser={zoom.condenser} label="Article" target={scroller}>
-              <Condensed text={plain} kind="article" keep={keep} locked={zoom.private} lockedNote="This is a private tab. Shorten it with your model anyway?">{blocks}</Condensed>
+              <Condensed key={article.url} text={plain} kind="article" keep={keep} locked={zoom.private} lockedNote="This is a private tab. Shorten it with your model anyway?">{blocks}</Condensed>
             </ZoomRegion>
           </>
         ) : blocks}
@@ -84,21 +90,30 @@ export function ReaderView({ article, prefs, gather, onOpenPage, zoom }: { artic
   );
 }
 
-export function ReaderControls({ prefs, onChange, onAsk, typeset }: { prefs: ReaderPrefs; onChange(p: ReaderPrefs): void; onAsk(): void; typeset?: boolean }) {
+/** `onRewrite` (Labs, The web, rewritten for you): offered only when the switch is on and the tab isn't private. */
+export function ReaderControls({ prefs, onChange, onAsk, typeset, onRewrite }: { prefs: ReaderPrefs; onChange(p: ReaderPrefs): void; onAsk(): void; typeset?: boolean; onRewrite?(): void }) {
+  const latest = useRef(prefs);
+  useLayoutEffect(() => { latest.current = prefs; }, [prefs]);
+  const change = (patch: Partial<ReaderPrefs>) => {
+    latest.current = { ...latest.current, ...patch };
+    onChange(latest.current);
+  };
   const sw = (theme: ReaderPrefs["theme"], bg: string, label: string) => (
-    <button type="button" class="swatch" aria-label={label} aria-pressed={prefs.theme === theme} style={{ background: bg }} onClick={() => onChange({ ...prefs, theme })} />
+    <button type="button" class="swatch" aria-label={label} aria-pressed={prefs.theme === theme} style={{ background: bg }} onClick={() => change({ theme })} />
   );
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-3)", padding: "var(--sp-2)", width: 268 }}>
       <div class="cap">Reader</div>
-      <Segmented label="Font" value={prefs.font} onChange={(font) => onChange({ ...prefs, font })} items={[{ value: "sans", label: "Sans" }, { value: "serif", label: "Serif" }, { value: "mono", label: "Mono" }]} />
+      <Segmented label="Font" value={prefs.font} onChange={(font) => change({ font })} items={[{ value: "sans", label: "Sans" }, { value: "serif", label: "Serif" }, { value: "mono", label: "Mono" }]} />
       <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)" }}>
         <span style={{ fontSize: "var(--fs-meta)" }} aria-hidden="true">A</span>
-        <Range ariaLabel="Text size" min={14} max={28} step={1} value={prefs.size} showValue={false} onInput={(size) => onChange({ ...prefs, size })} />
+        <Range ariaLabel="Text size" min={14} max={28} step={1} value={prefs.size} showValue={false} onInput={(size) => change({ size })} />
         <span style={{ fontSize: 17 }} aria-hidden="true">A</span>
       </div>
       <div style={{ display: "flex", gap: "var(--sp-25)" }}>{sw("light", "#ffffff", "Light")}{sw("sepia", "#f4ecd8", "Sepia")}{sw("dark", "#17171a", "Dark")}</div>
-      {typeset && <Checkbox label="Justify text" sub="Hyphenated, where the page says its language" checked={prefs.justify !== false} onChange={(justify) => onChange({ ...prefs, justify })} />}
+      {typeset && <Segmented label="Layout" value={prefs.paged ? "pages" : "scroll"} onChange={(v) => change({ paged: v === "pages" })} items={[{ value: "scroll", label: "Scroll" }, { value: "pages", label: "Pages" }]} />}
+      {typeset && <Checkbox label="Justify text" sub="Hyphenated, where the page says its language" checked={prefs.justify !== false} onChange={(justify) => change({ justify })} />}
+      {onRewrite && <Button size="sm" icon="wand" onClick={onRewrite}>Rewrite it for me</Button>}
       <Button size="sm" icon="agent" onClick={onAsk}>Ask the agent about this article</Button>
     </div>
   );

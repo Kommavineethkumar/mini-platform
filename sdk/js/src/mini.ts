@@ -12,11 +12,15 @@ import { type Envelope, type InitInfo, type Material, SLOTS, type Theme, isRecor
 import type { ActionMap } from "./worker";
 import { sseEvents } from "./sse";
 import { makeUi, type MiniUi } from "./ui";
+import { makeActionDid } from "./actionDid";
 import { makeIsland } from "./island";
 import { makeGlass } from "./glass";
-import { makePoint } from "./pointParts";
+import { makePoint, type MiniPoint } from "./pointParts";
+import { makeBar, type MiniBar } from "./barPreview";
+import { listenHand } from "./hand";
 import { makeDuplicate } from "./viewDuplicate";
 import { installSeamLift, makeSeam, type SeamUi } from "./seam";
+import { makeSurface } from "./oneSurface";
 import { type Bounds, makeWebview } from "./webview";
 import { makeSidebar, sidebarCommandOf } from "./sidebar";
 import { intentOf, makeIntents, type IntentDelivery } from "./intents";
@@ -31,9 +35,15 @@ import type { LayoutEditToApp } from "@mini/types/layoutEdit";
 import type { LayoutEditConnection } from "./layoutEdit";
 import { notifyLifecycle, setLifecycle } from "./lifecycle";
 import { installSelection } from "./selection";
-import { installShellKeys } from "./shellKeys";
+import { installChromeWatch, installDismissWatch, installGlideKeys, installShellKeys, installLabKeys } from "./shellKeys";
+import { isLabKey } from "@mini/types/shellKeys";
+import { installSwipeWatch } from "./swipes";
+import { installInk } from "./ink";
+import { installTail } from "./tail";
 import { installFaultReporter } from "./faults";
 import { makeCaptureArea, type CaptureAreaUi } from "./capture";
+import { scrollView, VIEW_SCROLL } from "./viewScroll";
+import { placeView, positionView, VIEW_POSITION, VIEW_POSITION_SET } from "./viewPosition";
 
 export interface MiniEventMap {
   theme: Theme;
@@ -168,7 +178,7 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
   let env: MiniEnv | null = envOverride && envOverride.bridge && envOverride.fetch ? (envOverride as MiniEnv) : null;
   const getEnv = (): MiniEnv => (env ??= { ...defaultEnv(), ...envOverride } as MiniEnv);
   /** Living seams: `mini.seam`, and the drops the SDK reports by itself (`watchDrops`, installed with the handshake). */
-  const seam = makeSeam((payload) => bridge?.post("seam.crossed", payload), Date.now, () => getEnv().document);
+  const seam = makeSeam((payload) => bridge?.post("seam.crossed", payload), Date.now, () => getEnv().document, (payload) => bridge?.post("seam.changed", payload));
 
   let bridge: Bridge | null = null;
   let client: HostClient | null = null;
@@ -186,6 +196,13 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
   let stopSeamLift: (() => void) | null = null;
   let stopSeamDrops: (() => void) | null = null;
   let stopShellKeys: (() => void) | null = null;
+  let stopGlideKeys: (() => void) | null = null;
+  let stopDismissWatch: (() => void) | null = null;
+  let stopChromeWatch: (() => void) | null = null;
+  let stopLabKeys: (() => void) | null = null;
+  let stopSwipes: (() => void) | null = null;
+  let stopInk: (() => void) | null = null;
+  let stopTail: (() => void) | null = null;
   let stopFaults: (() => void) | null = null;
   /** Settles the first time `ready()` succeeds: what waits for the host without starting the handshake itself. */
   let markReady!: () => void;
@@ -256,9 +273,82 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
   }
 
   /**
+   * `shell.chords`: which held chords the shell keeps for itself. `glide: true` (the shell's Glide lab is on) starts
+   * forwarding Control+Tab from this frame; anything else stops it and takes the listener off, so with the lab off, or
+   * in a shell that never sends this, Ctrl+Tab is the app's own key and nothing listens for it.
+   *
+   * `dismiss: true` (the shell shows a note that goes on Escape or any press) starts saying `shell.dismiss` for an Escape
+   * or a pointer press here, the kind only; `false` stops it and takes those listeners off, and a message
+   * without the field (Glide's own, when its lab turns) leaves it as it was.
+   */
+  function applyShellChords(m: Envelope) {
+    const doc = getEnv().document;
+    const can = !!bridge && !!doc?.defaultView;
+    if (m.glide === true && bridge && doc && can) stopGlideKeys ??= installGlideKeys(bridge, doc);
+    else { stopGlideKeys?.(); stopGlideKeys = null; }
+    if (typeof m.dismiss !== "boolean") return;
+    if (m.dismiss && bridge && doc && can) stopDismissWatch ??= installDismissWatch(bridge, doc);
+    else { stopDismissWatch?.(); stopDismissWatch = null; }
+  }
+
+  /**
+   * `shell.keys`: the lab keys the shell keeps in this frame right now (the cue sheet's ⌘⇧G, the Commons' ⌘⇧H, each only while its
+   * lab is on and this app does not use the key itself). The listener is replaced by one for exactly that list; an empty or
+   * malformed list takes it off, so with those labs off, or in a shell that never sends this, the keys are the app's own.
+   */
+  function applyShellKeys(m: Envelope) {
+    const doc = getEnv().document;
+    stopLabKeys?.(); stopLabKeys = null;
+    const keys = Array.isArray(m.keys) ? [...new Set(m.keys.filter(isLabKey))] : [];
+    if (!keys.length || !bridge || !doc?.defaultView) return;
+    stopLabKeys = installLabKeys(bridge, doc, keys);
+  }
+
+  /**
+   * `shell.chrome`: Chrome on demand (the shell's lab `labs.chromeond`). `watch: true` starts telling the shell, kinds only,
+   * when the person types or reads in this frame (`shell.busy`); anything else stops it and takes the listeners off, so with
+   * the lab off, or in a shell that never sends this, nothing here listens.
+   */
+  function applyShellChrome(m: Envelope) {
+    const doc = getEnv().document;
+    if (m.watch !== true || !bridge || !doc?.defaultView) { stopChromeWatch?.(); stopChromeWatch = null; return; }
+    stopChromeWatch ??= installChromeWatch(bridge, doc);
+  }
+
+  /**
+   * `shell.swipes`: the shell's phone or tablet shell (labs.phoneshell, labs.tabletrooms) is on at those widths and wants to hear
+   * of a pane or room swipe that starts over this page. `watch: true` starts following touches here (`installSwipeWatch`, which
+   * leaves alone any touch the app took for itself and says only the direction, `shell.swipe`); anything else stops it and takes
+   * the listeners off, so with both labs off, at other widths, or in a shell that never sends this, nothing here listens.
+   */
+  function applyShellSwipes(m: Envelope) {
+    const doc = getEnv().document;
+    if (m.watch !== true || !bridge || !doc?.defaultView) { stopSwipes?.(); stopSwipes = null; return; }
+    stopSwipes ??= installSwipeWatch(bridge, doc);
+  }
+
+  /**
+   * `ink.watch`: Circle it (the shell's lab `labs.circleit`). `on: true` starts forwarding pen strokes from this frame as
+   * points only (`ink.stroke`, @mini/types/ink); anything else stops it and takes the listeners off, so with the lab off, or
+   * in a shell that never sends this, the pen is the app's as it always was.
+   */
+  function applyInkWatch(m: Envelope) {
+    const doc = getEnv().document;
+    if (m.on !== true || !bridge || !doc?.defaultView) { stopInk?.(); stopInk = null; return; }
+    stopInk ??= installInk(bridge, doc);
+  }
+
+  /** Pointer tail (the shell's lab `labs.pointertail`, ./tail): positions forwarded only while the shell asks. */
+  function applyTailWatch(m: Envelope) {
+    const doc = getEnv().document;
+    if (m.on !== true || !bridge || !doc?.defaultView) { stopTail?.(); stopTail = null; return; }
+    stopTail ??= installTail(bridge, doc);
+  }
+
+  /**
    * Text size, density and Reduce transparency chosen in the shell (CONTRACT § 5 `appearance`): `textScale` is written as
    * `--text-scale` on the root (the kit's type tokens are multiples of it), `density: "compact"` as `data-density="compact"`
-   * and `transparency: "reduced"` as `data-transparency="reduced"`, the attributes the kit reads; null removes each, so the
+   * and `transparency: "reduced"` or `"full"` as `data-transparency`, the attributes the kit reads; null removes each, so the
    * design size, comfortable density and the system's own transparency setting stand. A field that is absent or not one of
    * those values leaves what the root has.
    */
@@ -274,7 +364,7 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
     const d = parseDensity(m.density);
     if (d === "compact") root.setAttribute("data-density", "compact"); else if (d === null) root.removeAttribute("data-density");
     const t = parseTransparency(m.transparency);
-    if (t === "reduced") root.setAttribute("data-transparency", "reduced"); else if (t === null) root.removeAttribute("data-transparency");
+    if (t === "reduced" || t === "full") root.setAttribute("data-transparency", t); else if (t === null) root.removeAttribute("data-transparency");
   }
 
   /**
@@ -311,10 +401,16 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
     return true;
   }
 
-  /** Takes a `room` payload: a Room with an id, or null. Returns false, and changes nothing, when it is the same Room. */
+  /**
+   * Takes a `room` payload: a Room with an id, the hallway (`hallway: true`, the lab on and no Room), or null. Returns
+   * false, and changes nothing, when it is the same as before.
+   */
   function setRoom(r: unknown): boolean {
-    const next: RoomContext | null = isRecord(r) && typeof r.id === "string" && r.id ? { id: r.id, name: typeof r.name === "string" ? r.name : "" } : null;
-    if (next?.id === room?.id && next?.name === room?.name) return false;
+    const next: RoomContext | null = !isRecord(r) ? null
+      : typeof r.id === "string" && r.id ? { id: r.id, name: typeof r.name === "string" ? r.name : "" }
+      : r.hallway === true ? { id: "", name: "", hallway: true }
+      : null;
+    if (next?.id === room?.id && next?.name === room?.name && next?.hallway === room?.hallway) return false;
     room = next;
     return true;
   }
@@ -356,8 +452,23 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
   /** Bridge listeners registered before the bridge exists (`mini.collab`); attached in `wire`. */
   const bridgeSubs: [string, (m: Envelope) => void][] = [];
 
+  /** "Change it by pointing": the app's named parts (`mini.point`), and what ⌘, pressed here tells the shell about them. */
+  const pointRt = makePoint({
+    onBridge: (type, cb) => { bridgeSubs.push([type, cb]); if (state && bridge) bridge.on(type, cb); },
+    post: (type, payload) => bridge?.post(type, payload),
+    // Naming parts watches the document; where there is no window yet (a test outside a DOM) there is none to watch.
+    getDocument: () => (env || typeof window !== "undefined" ? getEnv().document : undefined),
+  });
+  // The bar knows the pane: dry runs of this app's actions, drawn in its own pane while the command bar is open over it.
+  const barRt = makeBar({
+    onBridge: (type, cb) => { bridgeSubs.push([type, cb]); if (state && bridge) bridge.on(type, cb); },
+    post: (type, payload) => bridge?.post(type, payload),
+  });
+
   function wire(b: Bridge) {
     for (const [type, cb] of bridgeSubs) b.on(type, cb);
+    // Phone as a remote hand (labs): every frame answers the shell's `hand.at` / `hand.press` by itself (./hand, CONTRACT § 5).
+    listenHand({ onBridge: (type, cb) => b.on(type, cb), post: (type, payload) => b.post(type, payload), getDocument: () => getEnv().document });
     b.on("theme", (m) => {
       if (m.theme !== "light" && m.theme !== "dark") return;
       const s = need();
@@ -565,6 +676,22 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
     // Share one startup deadline across misses so a frame fallback never waits per action.
     if (m.id && !handlers.has(name) && handlerStartup) await handlerStartup;
     const h = handlers.get(name);
+    if (!h && name === VIEW_SCROLL) {
+      // Passing paper's view-only lend: the SDK scrolls by itself, for every app (./viewScroll.ts).
+      if (m.id) b.reply(m.id, "commandResult", { output: scrollView(getEnv().document, m.args) });
+      return;
+    }
+    if (!h && name === VIEW_POSITION) {
+      // Passing paper: where the pane was being read goes with it. The SDK reads it by itself, for every app (./viewPosition.ts).
+      if (m.id) b.reply(m.id, "commandResult", { output: positionView(getEnv().document) });
+      return;
+    }
+    if (!h && name === VIEW_POSITION_SET) {
+      // ...and the passed pane opens there, the first time another window shows it.
+      const output = await placeView(getEnv().document, m.args);
+      if (m.id) b.reply(m.id, "commandResult", { output });
+      return;
+    }
     if (!h) {
       if (m.id) b.reply(m.id, "commandResult", { error: { code: "not_found", message: `This view does not handle "${name}".` } satisfies MiniError });
       return;
@@ -589,6 +716,18 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
       bridge.on("contrast", applyContrast);
       bridge.on("appearance", applyAppearance);
       bridge.on("pack", applyPack);
+      // Glide's chord (the shell's lab `labs.glide`): listened for only while the shell says it keeps Control+Tab.
+      bridge.on("shell.chords", applyShellChords);
+      // The cue sheet's and the Commons' keys (labs.cuesheet, labs.commons): forwarded only those the shell says it keeps here.
+      bridge.on("shell.keys", applyShellKeys);
+      // Chrome on demand (the shell's lab `labs.chromeond`): activity kinds told only while the shell asks.
+      bridge.on("shell.chrome", applyShellChrome);
+      // Pane and room swipes over this page (labs.phoneshell, labs.tabletrooms): followed only while the shell asks, direction only.
+      bridge.on("shell.swipes", applyShellSwipes);
+      // Circle it (the shell's lab `labs.circleit`): pen strokes forwarded, points only, only while the shell asks.
+      bridge.on("ink.watch", applyInkWatch);
+      // Pointer tail (the shell's lab `labs.pointertail`): where the pointer and the caret are, positions only, only while the shell asks.
+      bridge.on("tail.watch", applyTailWatch);
       // The layout editor's runtime (docs/design/layout-editor/DESIGN.md): every SDK app supports it, no opt-in. Its handlers go
       // on before the handshake so an `apply` right behind `init` is never dropped; `layoutEdit.ready` goes out after `init`.
       if (!opts.standalone && e.document?.defaultView && !layoutEdit) {
@@ -597,11 +736,13 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
       // The Lasso panel (docs/superpowers/specs/2026-11-26-lasso-design.md) needs to know what is selected in any app frame.
       if (!opts.standalone && e.document?.defaultView && !stopSelection) stopSelection = installSelection(bridge, e.document);
       // Living seams: the shell needs to know when this frame copies or starts a drag, to tell a paste from another pane from one from outside Mini.
-      if (!opts.standalone && e.document?.defaultView && !stopSeamLift) stopSeamLift = installSeamLift(bridge, e.document, () => seam.placeNow());
+      if (!opts.standalone && e.document?.defaultView && !stopSeamLift) stopSeamLift = installSeamLift(bridge, e.document, () => seam.placeNow(), (how) => seam.sourceNow(how));
       // Living seams: a drop the app takes is reported by kind (drags between panes), unless the app's own `mini.seam.watch` decides.
       if (!opts.standalone && e.document?.defaultView && !stopSeamDrops) stopSeamDrops = seam.watchDrops(e.document);
       // The shell's global shortcuts (⌘K and friends) still work while keyboard focus is in this frame.
-      if (!opts.standalone && e.document?.defaultView && !stopShellKeys) stopShellKeys = installShellKeys(bridge, e.document);
+      if (!opts.standalone && e.document?.defaultView && !stopShellKeys) stopShellKeys = installShellKeys(bridge, e.document, { pointHere: () => pointRt.here() });
+      // "Change it by pointing" on touch: a two-finger hold here tells the shell, which sees no touches inside a frame (once per document).
+      if (!opts.standalone && e.document?.defaultView) pointRt.watchHold(e.document);
       // An uncaught error in the page after it loaded is reported to the shell, which can then offer a reload.
       if (!opts.standalone && e.document?.defaultView && !stopFaults) stopFaults = installFaultReporter(bridge, e.document);
       let init: InitInfo;
@@ -644,7 +785,7 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
       return init;
     })();
     readyPromise = p;
-    p.catch(() => { readyPromise = null; layoutEdit?.dispose(); layoutEdit = null; stopSelection?.(); stopSelection = null; stopSeamLift?.(); stopSeamLift = null; stopSeamDrops?.(); stopSeamDrops = null; stopShellKeys?.(); stopShellKeys = null; stopFaults?.(); stopFaults = null; bridge?.dispose(); bridge = null; });
+    p.catch(() => { readyPromise = null; layoutEdit?.dispose(); layoutEdit = null; stopSelection?.(); stopSelection = null; stopSeamLift?.(); stopSeamLift = null; stopSeamDrops?.(); stopSeamDrops = null; stopShellKeys?.(); stopShellKeys = null; stopGlideKeys?.(); stopGlideKeys = null; stopDismissWatch?.(); stopDismissWatch = null; stopLabKeys?.(); stopLabKeys = null; stopChromeWatch?.(); stopChromeWatch = null; stopSwipes?.(); stopSwipes = null; stopInk?.(); stopInk = null; stopTail?.(); stopTail = null; stopFaults?.(); stopFaults = null; bridge?.dispose(); bridge = null; });
     return p;
   }
 
@@ -753,6 +894,8 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
   const status = makeStatus(callerBase, (name, fn) => mini.handle(name, fn));
   const activities = makeActivities(callerBase, (name, fn) => mini.handle(name, fn));
   const duplicate = makeDuplicate((name, fn) => mini.handle(name, fn));
+  const actionDid = makeActionDid((type, payload) => { if (!bridge || !state) return false; bridge.post(type, payload); return true; });
+  const surface = makeSurface((type, payload) => bridge?.post(type, payload), (name, fn) => mini.handle(name, fn));
   const link = makeLink(() => bridge ?? (() => { throw notReady(); })(), (name, fn) => mini.handle(name, fn));
   const intents = makeIntents(async (type, payload, timeoutMs) => {
     const b = bridge ?? (() => { throw notReady(); })();
@@ -833,7 +976,7 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
     activeInterval,
     /** Who is looking at widgets right now (AK9). Pass widget output through `mini.redactWidget` before drawing it. */
     get audience(): AudienceContext { return audience; },
-    /** The Room the shell's window is in, told only to the Agent while the Customs lab is on; null otherwise. */
+    /** The Room the shell's window is in, told only to the Agent while the Customs lab is on (`hallway: true` with an empty id outside every Room); null otherwise. */
     get room(): RoomContext | null { return room; },
     /** The one call every widget output goes through before it is drawn: `redactWidgetOutput` with the shell's current audience. */
     redactWidget: (data: unknown, privacy: string | undefined, surface: WidgetSurface = "dashboard"): RedactedWidget => redactWidgetOutput(data, privacy, { ...audience, surface }),
@@ -912,8 +1055,12 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
 
     /** The effective org policy for the current context (`GET /api/v1/policy`). */
     policy: () => http().request<OrgPolicyInfo>("GET", "/api/v1/policy?context=current"),
-    /** Invocable actions visible to this app (`GET /api/v1/actions`). */
-    actions: { list: () => http().request<any[]>("GET", "/api/v1/actions?context=current") },
+    /**
+     * Invocable actions visible to this app (`GET /api/v1/actions`), and `did`: tell a recipe being recorded that the person
+     * just ran one of this app's own actions from its screen (`mini.actions.did(name, input)`). CONTRACT § 5, "Actions done in
+     * an app's own screen".
+     */
+    actions: { list: () => http().request<any[]>("GET", "/api/v1/actions?context=current"), ...actionDid },
 
     kv: makeKv({ ...callerBase }),
     fs: makeFs({ ...callerBase }),
@@ -934,13 +1081,13 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
     /** Liquid Glass under the app's `[data-glass]` elements: `mini.glass.track()`. CONTRACT § 5, "Liquid Glass". */
     glass: makeGlass({ post: (panels) => bridge?.post("glass.panels", { panels }), getDocument: () => getEnv().document }),
     /** Name the app's parts for "Change it by pointing": `mini.point.parts({ "note-list": { label, section, row } })`. Optional. CONTRACT § 5, "Pointing at an app's parts". */
-    point: makePoint({
-      onBridge: (type, cb) => { bridgeSubs.push([type, cb]); if (state && bridge) bridge.on(type, cb); },
-      post: (type, payload) => bridge?.post(type, payload),
-      getDocument: () => getEnv().document,
-    }),
+    point: { parts: (map) => pointRt.parts(map) } satisfies MiniPoint,
+    /** Draw a dry run of this app's own action in its pane while the command bar is open over it: `mini.bar.onPreview(({ action, input }) => end)`. Optional. CONTRACT § 5, "A dry run in the pane". */
+    bar: { onPreview: (h) => barRt.onPreview(h) } satisfies MiniBar,
     /** Answer the shell's Copy with a real duplicate: `mini.duplicate.handle(() => ({ params, title }))`. Optional. CONTRACT § 5, "Duplicating what a pane shows". */
     duplicate,
+    /** One surface (labs): this app's item as the same object as another app's item: `mini.surface.put(place, text, to)`. Optional. CONTRACT § 5, "One surface". */
+    surface,
     /** Take over the top bar or the voice stage: `mini.island.setMode("bar")`. CONTRACT § 5, "Island takeover". */
     island: makeIsland(),
     /** Living seams: say that something was pasted or dropped in from outside, kinds only: `mini.seam.crossed({ kind: "link" })`, or `mini.seam.watch()` for every paste and drop the app takes. CONTRACT § 5, "Seam crossings". */

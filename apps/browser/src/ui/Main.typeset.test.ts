@@ -6,9 +6,12 @@ import { act } from "preact/test-utils";
 import { Main } from "./Main";
 import { ready as init } from "../mini";
 import { activeTab, boot, dispatch, settings } from "../state";
-import { fetchArticle, pages } from "../pages";
+import { fetchArticle, findIn, pages } from "../pages";
+import { mini } from "../mini";
+import { KV } from "../core/types";
+import { DEFAULT_READER } from "./Reader";
 
-vi.mock("../pages", async (orig) => ({ ...await orig<typeof import("../pages")>(), fetchArticle: vi.fn() }));
+vi.mock("../pages", async (orig) => ({ ...await orig<typeof import("../pages")>(), fetchArticle: vi.fn(), findIn: vi.fn(async () => ({ found: false, count: 0 })) }));
 
 const A = "https://typeset-fixture.invalid/essay";
 const article = {
@@ -74,4 +77,46 @@ it("gives the typeset page Pinch to shorten when that switch is on too", async (
   expect(root.querySelector(".reader.typeset .ts-zoom")).not.toBeNull();
   settings.value = { ...settings.peek(), labsZoom: false };
   await vi.waitFor(() => expect(root.querySelector(".reader.typeset .ts-zoom")).toBeNull());
+});
+
+it("reads the open article again when the switch flips, in the tab in view", async () => {
+  vi.mocked(fetchArticle).mockResolvedValueOnce({ ...article, typeset: undefined, notes: undefined });
+  await act(async () => { must(button("Reader mode"), "Reader mode button").click(); });
+  await vi.waitFor(() => expect(root.querySelector(".reader-in")).not.toBeNull());
+  vi.mocked(fetchArticle).mockResolvedValueOnce(article);
+  await act(async () => { settings.value = { ...settings.peek(), labsTypeset: true }; });
+  await vi.waitFor(() => expect(root.querySelector(".reader.typeset .ts-side")).not.toBeNull());
+  expect(fetchArticle).toHaveBeenLastCalledWith(tabId, { typeset: true });
+  vi.mocked(fetchArticle).mockResolvedValueOnce({ ...article, typeset: undefined, notes: undefined });
+  await act(async () => { settings.value = { ...settings.peek(), labsTypeset: false }; });
+  await vi.waitFor(() => expect(root.querySelector(".reader-in")).not.toBeNull());
+  expect(root.querySelector(".reader.typeset")).toBeNull();
+});
+
+it("finds in the typeset article shown, not the page behind it", async () => {
+  settings.value = { ...settings.peek(), labsTypeset: true };
+  vi.mocked(fetchArticle).mockResolvedValueOnce(article);
+  await act(async () => { must(button("Reader mode"), "Reader mode button").click(); });
+  await vi.waitFor(() => expect(root.querySelector(".reader.typeset")).not.toBeNull());
+  vi.mocked(findIn).mockClear();
+  await act(async () => { window.dispatchEvent(new KeyboardEvent("keydown", { key: "f", ctrlKey: true })); });
+  const field = must(root.querySelector<HTMLInputElement>('input[aria-label="Find in page"]'), "find field");
+  await act(async () => { field.value = "Characters"; field.dispatchEvent(new Event("input", { bubbles: true })); });
+  await act(async () => { await new Promise((r) => setTimeout(r, 220)); });
+  expect(root.querySelector(".find-count")?.textContent).toBe("1 of 1");
+  expect(vi.mocked(findIn).mock.calls.filter((c) => c[1] === "Characters")).toEqual([]);
+  await act(async () => { must(root.querySelector<HTMLButtonElement>('[aria-label="Close find"]'), "Close find").click(); });
+  expect(root.querySelector('input[aria-label="Find in page"]')).toBeNull();
+});
+
+it("opens the typeset article as pages when this device was last left on pages", async () => {
+  render(null, root);
+  await mini.kv.set(KV.readerPrefs, { ...DEFAULT_READER, paged: true });
+  await act(async () => { render(h(Main, {}), root); });
+  await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
+  settings.value = { ...settings.peek(), labsTypeset: true };
+  vi.mocked(fetchArticle).mockResolvedValueOnce(article);
+  await act(async () => { must(button("Reader mode"), "Reader mode button").click(); });
+  await vi.waitFor(() => expect(root.querySelector(".reader.typeset.paged .ts-pager")).not.toBeNull());
+  await mini.kv.set(KV.readerPrefs, DEFAULT_READER);
 });

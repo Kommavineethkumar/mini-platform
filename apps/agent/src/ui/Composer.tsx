@@ -854,6 +854,9 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
     const drop = (e: DragEvent) => {
       dragDepth.current = 0;
       setDrag(false);
+      // Stain (labs): dropped text lands in the box as the engine puts it there; like a paste, it is not typed.
+      const words = e.dataTransfer?.getData?.("text/plain");
+      if (words) live.current.c.noteHandedIn?.(words);
       if (!takes(e)) return;
       e.preventDefault();
       const files = imageFiles(e.dataTransfer);
@@ -996,6 +999,9 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
             onKeyUp={(e) => setCaret(e.currentTarget.selectionStart ?? text.length)}
             onClick={(e) => setCaret(e.currentTarget.selectionStart ?? text.length)}
             onPaste={(e) => {
+              // Stain (labs): pasted words are not typed words; a page's address pasted here is not washed as the person's own.
+              const words = e.clipboardData?.getData("text/plain");
+              if (words) c.noteHandedIn?.(words);
               const files = imageFiles(e.clipboardData);
               if (!files.length) return;
               // A copied picture has no text to paste; a copied page with pictures keeps its text in the box.

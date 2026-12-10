@@ -326,7 +326,9 @@ button.li-main:hover { background: var(--hover); }
 /* ---- the widget Catalog (edit mode): a panel on the Dashboard's sidebar edge */
 .cat { position: relative; flex: none; width: 300px; box-sizing: border-box; display: flex; flex-direction: column; gap: var(--sp-25); min-height: 0; padding: var(--sp-25) var(--sp-3) var(--sp-3) var(--sp-4); border-right: .5px solid var(--hair); background: color-mix(in srgb, var(--side) 70%, transparent); -webkit-backdrop-filter: var(--mat-thin-filter); backdrop-filter: var(--mat-thin-filter); animation: cat-in var(--t-move, 240ms) var(--dash-ease) both; }
 :root[data-transparency="reduced"] .cat, :root[data-contrast="more"] .cat { background: var(--ground-solid); }
-@media (prefers-reduced-transparency: reduce), (prefers-contrast: more) { .cat { background: var(--ground-solid); } }
+/* Two blocks with the same declarations: only the system's Reduce Transparency yields to Mini's "Off" (data-transparency="full"). Keep them in step. */
+@media (prefers-reduced-transparency: reduce) { .cat:where(:not(:root[data-transparency="full"] *)) { background: var(--ground-solid); } }
+@media (prefers-contrast: more) { .cat { background: var(--ground-solid); } }
 @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) { .cat { background: var(--ground-solid); } }
 @keyframes cat-in { from { opacity: 0; transform: translateX(-12px) } to { opacity: 1; transform: none } }
 .cat-head { display: flex; flex-direction: column; gap: 1px; }
@@ -409,6 +411,27 @@ button.li-main:hover { background: var(--hover); }
 .dw-why-n { margin: 0; color: var(--muted); font-size: var(--fs-meta); }
 .dw-actions { display: flex; flex-wrap: wrap; gap: var(--sp-15); margin-top: auto; }
 .dw-undo { display: flex; align-items: center; flex-wrap: wrap; gap: var(--sp-15); font-size: var(--fs-sm); color: var(--ink); }
+/* Toggle what you did this week: each line a switch; a line switched off stays readable, muted and struck through. */
+.dw-lines { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-1); align-self: stretch; }
+.dw-lines.dw-days { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(11rem, 100%), 1fr)); gap: var(--sp-1) var(--sp-3); }
+.dw-line { display: flex; align-items: center; gap: var(--sp-2); min-width: 0; }
+.dw-line span { min-width: 0; }
+.dw-line.off span { color: var(--muted); text-decoration: line-through; }
+.dw-because.dw-changed { animation: dw-fresh var(--dur-slow) var(--ease) both; }
+@keyframes dw-fresh { from { opacity: 0.35; } to { opacity: 1; } }
+.dw-aside { display: flex; align-items: center; flex-wrap: wrap; gap: var(--sp-15); font-size: var(--fs-sm); color: var(--muted); }
+.dw-status { margin: 0; font-size: var(--fs-sm); color: var(--ink); }
+.dw-status:empty { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+/* Reduced motion: the rewritten line does not fade (the status line says what changed); the kit already stops the switches' knobs. */
+:root[data-motion="reduced"] .dw-because.dw-changed { animation: none; }
+@media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .dw-because.dw-changed { animation: none; } }
 /* A half-width pane: one card row above the grid that scrolls sideways (the hub's "single card row"). */
 @media (max-width: 640px) { .dw-cards { grid-auto-flow: column; grid-auto-columns: minmax(240px, 85%); grid-template-columns: none; overflow-x: auto; } }
 @media (forced-colors: active) { .dw-ghost { border-color: CanvasText; } }
+
+/* Copy as call (labs.copycall, ui/copyCall.tsx): a tile's `mini call` line under its button. The scope keeps the grid's layout. */
+.dash-call-scope { display: contents; }
+.dash-call-chip { display: flex; flex-direction: column; gap: var(--sp-05); padding: var(--sp-15) var(--sp-2); }
+.dash-call-lbl { font-size: var(--fs-meta); color: var(--muted); }
+.dash-call-row { display: flex; align-items: center; gap: var(--sp-2); }
+.dash-call-line { flex: 1; min-width: 0; font-family: var(--mono); font-size: var(--fs-meta); line-height: 1.35; color: var(--ink); word-break: break-all; user-select: text; }

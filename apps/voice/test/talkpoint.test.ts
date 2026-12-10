@@ -150,6 +150,22 @@ describe("Talk and point in Voice", () => {
     expect(r.launches[1]?.params.prompt).toBe("this one");
   });
 
+  it("a cancelled session sends nothing, and a session opened after it starts with no marks", async () => {
+    const r = rig({ engine: "server", transcript: "this one" });
+    await r.ctl.start("button");
+    await flush();
+    r.ctl.setMarks(parseTalkMarks({ since: 10_000, marks: [mark(1, 10_200)] }));
+    r.ctl.end();
+    await flush();
+    expect(r.launches).toEqual([]);
+    r.ctl.setMarks(parseTalkMarks({ since: 10_000, marks: [mark(2, 10_300)] })); // closed: ignored
+    r.ctl.orbClick();
+    await flush();
+    await r.ctl.stop();
+    await flush();
+    expect(r.launches.map((l) => l.params.prompt)).toEqual(["this one"]);
+  });
+
   it("sends marked words to the Agent pane the shell named, keeping the side panel as the fallback", async () => {
     const r = rig({ engine: "server", transcript: "what is this", headless: true });
     await r.ctl.start("button");

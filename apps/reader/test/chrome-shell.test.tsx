@@ -30,6 +30,34 @@ describe("Reader chrome in and out of Mini's shell", () => {
     expect(host.querySelector("h1")?.textContent).toBe("Reader");
   });
 
+  it("opens only the current workspace path and does not open while composing", async () => {
+    const onOpen = vi.fn();
+    await act(() => render(<Empty recent={[]} notice="" onPick={vi.fn()} onOpen={onOpen} />, host));
+    const input = host.querySelector<HTMLInputElement>('[aria-label="Workspace PDF path"]');
+    const form = input?.form;
+    if (!input || !form) throw new Error("Missing Reader path form");
+    const type = (value: string) => {
+      input.value = value;
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    };
+    const submit = () => { form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); };
+    await act(() => type("previous.pdf"));
+    await act(() => { type(" "); submit(); });
+    expect(onOpen).not.toHaveBeenCalled();
+    await act(() => {
+      input.dispatchEvent(new Event("compositionstart", { bubbles: true }));
+      type("partial.pdf");
+      submit();
+    });
+    expect(onOpen).not.toHaveBeenCalled();
+    await act(() => {
+      input.dispatchEvent(new Event("compositionend", { bubbles: true }));
+      type("  current.pdf  ");
+      submit();
+    });
+    expect(onOpen).toHaveBeenCalledExactlyOnceWith("current.pdf");
+  });
+
   it("hosted drops the duplicate icon and name but keeps the open controls and a heading", async () => {
     hostInShell(true);
     await mount();

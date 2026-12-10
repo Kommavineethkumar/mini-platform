@@ -1,8 +1,9 @@
 // @vitest-environment happy-dom
 // Labs: Stain, washes and vouches kept across a reload, in a real DOM. A wash comes back on its own run's card after a new
 // view, a vouch only on its own step; the memory sheet lists them with when they end and Take back; a press that ended, a
-// deleted chat or the lab off brings nothing back. Nothing here allows the call: the card still sends the person to the
-// shell's review, and the step's stain is untouched.
+// deleted chat or the lab off brings nothing back. They are kept in the Agent's own host storage (the SDK's `kv`, shared by
+// every view here, as the host's is), so a new view on the same storage is a reload. Nothing here allows the call: the card
+// still sends the person to the shell's review, and the step's stain is untouched.
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -13,11 +14,14 @@ import { Controller } from "../src/ui/controller";
 import { StainKept } from "../src/ui/StainKeptList";
 import { StainSent } from "../src/ui/StainSent";
 import { STAIN_KEPT_KEY } from "../src/ui/stainKept";
+import { STAIN_SENT_KEY } from "../src/ui/stainKnown";
 
 function must<T>(v: T | null | undefined, what = "value"): T { if (v == null) throw new Error(`missing ${what}`); return v; }
 
+/** The Agent's host storage, as every view of it sees it (the host's, not the page's). */
+let data = new Map<string, unknown>();
+
 function stub(settings: Record<string, unknown>) {
-  const data = new Map<string, unknown>();
   return {
     context: { workspace: "test" }, settings,
     on: () => () => undefined,
@@ -37,7 +41,7 @@ const init = { settings: {}, token: "fake", hostUrl: "http://invalid", app: { id
 
 let root: HTMLElement;
 const controllers: Controller[] = [];
-beforeEach(() => { root = document.createElement("div"); document.body.append(root); localStorage.clear(); });
+beforeEach(() => { root = document.createElement("div"); document.body.append(root); localStorage.clear(); data = new Map(); });
 afterEach(async () => {
   await act(() => render(null, root));
   root.remove();
@@ -69,6 +73,7 @@ async function setup(settings: Record<string, unknown>, r: Run, cv = conv()) {
   const c = new Controller(stub(settings) as never, init);
   controllers.push(c);
   await c.load();
+  await c.stainStored();
   c.set({ runs: { [r.id]: r }, conv: cv });
   return c;
 }
@@ -80,7 +85,10 @@ const press = async (c: Controller, step: Step, b: HTMLButtonElement | undefined
 };
 const buttons = () => [...root.querySelectorAll("button")];
 const byText = (t: string) => buttons().find((b) => b.textContent?.trim() === t);
-const kept = () => JSON.parse(localStorage.getItem(STAIN_KEPT_KEY) ?? "[]") as { how: string; runId: string; conversationId: string; workspace: string; until: number; at: number }[];
+type Kept = { how: string; runId: string; conversationId: string; workspace: string; until: number; at: number };
+const kept = () => (data.get(STAIN_KEPT_KEY) ?? []) as Kept[];
+/** Every change written through to storage. */
+const stored = (c: Controller) => act(() => c.stainStored());
 
 describe("washes and vouches kept across a reload (Labs: Stain)", () => {
   it("brings a wash back on its own run's card after a reload, lists it, and Take back marks it again", async () => {
@@ -88,7 +96,10 @@ describe("washes and vouches kept across a reload (Labs: Stain)", () => {
     const a = await setup({ labsStain: true }, run([step]));
     await show(a, step);
     await press(a, step, byText("Wash"));
+    await stored(a);
     expect(kept()).toMatchObject([{ how: "wash", runId: "r1", conversationId: "conv_1", workspace: "test" }]);
+    // in host storage, not the page's
+    expect(localStorage.getItem(STAIN_KEPT_KEY)).toBeNull();
     expect(kept()[0]!.until - kept()[0]!.at).toBe(WASH_KEEP_MS);
     a.dispose();
 
@@ -109,7 +120,8 @@ describe("washes and vouches kept across a reload (Labs: Stain)", () => {
     expect(root.textContent).toContain("Washed in its chat: in your own message. From harbourferries.example.");
     expect(root.textContent).toContain("Ends in 23 h");
     await act(() => byText("Take back")!.click());
-    expect(localStorage.getItem(STAIN_KEPT_KEY)).toBeNull();
+    await stored(b);
+    expect(data.has(STAIN_KEPT_KEY)).toBe(false);
     await show(b, step);
     expect(root.querySelector(".stain-item.washed")).toBeNull();
     expect(byText("Wash")).toBeTruthy();
@@ -120,7 +132,9 @@ describe("washes and vouches kept across a reload (Labs: Stain)", () => {
     const a = await setup({ labsStain: true }, run([step]));
     await show(a, step);
     await press(a, step, byText("Wash"));
+    await stored(a);
     a.dispose();
+    expect(kept()).toHaveLength(1);
     const b = await setup({ labsStain: true }, run([step], { id: "r2", conversationId: "conv_2", prompt: "Change my sailing" }), conv({ id: "conv_2" }));
     await act(() => render(<RequestCard step={step} c={b} runId="r2" />, root));
     expect(root.querySelector(".stain-item.washed")).toBeNull();
@@ -137,6 +151,7 @@ describe("washes and vouches kept across a reload (Labs: Stain)", () => {
     await act(() => must([...root.querySelectorAll<HTMLButtonElement>("button.stain-word")].find((b) => b.textContent === "HF-2291-ZQ81-PLM"), "word button").click());
     await act(() => new Promise((r) => setTimeout(r, VOUCH_ARM_MS + 50)));
     await press(a, step, byText("I checked this"));
+    await stored(a);
     a.dispose();
 
     const other = stained({ id: "s2" });
@@ -149,7 +164,8 @@ describe("washes and vouches kept across a reload (Labs: Stain)", () => {
     await act(() => render(<StainKept c={b} />, root));
     expect(root.textContent).toContain("Vouched for one send: you checked it. From harbourferries.example.");
     await act(() => byText("Take back all")!.click());
-    expect(localStorage.getItem(STAIN_KEPT_KEY)).toBeNull();
+    await stored(b);
+    expect(data.has(STAIN_KEPT_KEY)).toBe(false);
   });
 
   it("brings back nothing that ended, nothing of a deleted chat, and nothing with the lab off", async () => {
@@ -157,18 +173,30 @@ describe("washes and vouches kept across a reload (Labs: Stain)", () => {
     const a = await setup({ labsStain: true }, run([step]));
     await show(a, step);
     await press(a, step, byText("Wash"));
+    await stored(a);
     a.dispose();
-    const saved = localStorage.getItem(STAIN_KEPT_KEY)!;
+    const saved = kept();
 
     // ended: the press was made over a day ago
-    localStorage.setItem(STAIN_KEPT_KEY, JSON.stringify(kept().map((e) => ({ ...e, at: e.at - WASH_KEEP_MS, until: e.until - WASH_KEEP_MS }))));
+    data.set(STAIN_KEPT_KEY, saved.map((e) => ({ ...e, at: e.at - WASH_KEEP_MS, until: e.until - WASH_KEEP_MS })));
     const b = await setup({ labsStain: true }, run([step]));
     await show(b, step);
     expect(root.querySelector(".stain-item.washed")).toBeNull();
     b.dispose();
 
+    // edited in storage to last two days, or to cover another value: not believed
+    data.set(STAIN_KEPT_KEY, saved.map((e) => ({ ...e, until: e.at + 2 * WASH_KEEP_MS })));
+    const e1 = await setup({ labsStain: true }, run([step]));
+    await show(e1, step);
+    expect(root.querySelector(".stain-item.washed")).toBeNull();
+    e1.dispose();
+    data.set(STAIN_KEPT_KEY, saved.map((e) => ({ ...e, key: "hf-2291-zq81-plm" })));
+    const e2 = await setup({ labsStain: true }, run([step]));
+    expect(e2.stainRecord("r1")).toBeUndefined();
+    e2.dispose();
+
     // the lab off: nothing is read or shown
-    localStorage.setItem(STAIN_KEPT_KEY, saved);
+    data.set(STAIN_KEPT_KEY, saved);
     const off = await setup({}, run([step]));
     expect(off.stainRecord("r1")).toBeUndefined();
     await act(() => render(<StainKept c={off} />, root));
@@ -179,11 +207,43 @@ describe("washes and vouches kept across a reload (Labs: Stain)", () => {
     const d = await setup({ labsStain: true }, run([step]));
     expect(d.stainRecord("r1")?.entries).toHaveLength(1);
     (d as unknown as { forgetDeleted(id: string, runs: string[]): void }).forgetDeleted("conv_1", ["r1"]);
+    await stored(d);
+    expect(data.has(STAIN_KEPT_KEY)).toBe(false);
+  });
+
+  it("moves presses kept in localStorage by an older version into host storage once", async () => {
+    const step = stained();
+    const a = await setup({ labsStain: true }, run([step]));
+    await show(a, step);
+    await press(a, step, byText("Wash"));
+    await stored(a);
+    a.dispose();
+    const saved = kept();
+    data = new Map();
+    localStorage.setItem(STAIN_KEPT_KEY, JSON.stringify(saved));
+    const b = await setup({ labsStain: true }, run([step]));
+    await show(b, step);
+    expect(root.querySelector(".stain-item.washed")?.textContent).toContain("Washed by you: it is in your own message.");
+    expect(kept()).toEqual(saved);
     expect(localStorage.getItem(STAIN_KEPT_KEY)).toBeNull();
   });
 
+  it("two views of the Agent pressing at once keep both presses", async () => {
+    const step = stained();
+    const other = stained({ id: "s2", request: "req_2" });
+    const a = await setup({ labsStain: true }, run([step]));
+    const b = await setup({ labsStain: true }, run([other], { id: "r2", conversationId: "conv_2", prompt: `Email ${REFUNDS} please` }), conv({ id: "conv_2" }));
+    await show(a, step);
+    await press(a, step, byText("Wash"));
+    await act(() => render(<RequestCard step={other} c={b} runId="r2" />, root));
+    await act(() => must(byText("Wash"), "Wash").click());
+    await stored(a);
+    await stored(b);
+    expect(kept().map((e) => e.runId).sort()).toEqual(["r1", "r2"]);
+  });
+
   it("forgetting an address the person allowed a send to takes back the wash it gave", async () => {
-    localStorage.setItem("mini.agent.stainSent.v1", JSON.stringify([{ address: "priya@acme.example", workspace: "test", at: 1 }]));
+    data.set(STAIN_SENT_KEY, [{ address: "priya@acme.example", workspace: "test", at: 1 }]);
     const step = stained({
       input: { to: ["priya@acme.example"] },
       stain: { flag: "stained", from: ["harbourferries.example"], to: "priya@acme.example", text: "Has text.", fields: ["to.0"], values: ["priya@acme.example"], items: [{ origin: "harbourferries.example", value: "priya@acme.example", field: "to.0" }] },
@@ -191,10 +251,13 @@ describe("washes and vouches kept across a reload (Labs: Stain)", () => {
     const c = await setup({ labsStain: true }, run([step], { prompt: "Change my sailing" }));
     await show(c, step);
     await press(c, step, byText("Wash"));
+    await stored(c);
     expect(kept()).toHaveLength(1);
     await act(() => render(<StainSent c={c} />, root));
     await act(() => byText("Forget all")!.click());
-    expect(localStorage.getItem(STAIN_KEPT_KEY)).toBeNull();
+    await stored(c);
+    expect(data.has(STAIN_KEPT_KEY)).toBe(false);
+    expect(data.has(STAIN_SENT_KEY)).toBe(false);
     await show(c, step);
     expect(root.querySelector(".stain-item.washed")).toBeNull();
   });

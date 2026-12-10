@@ -103,7 +103,7 @@ describe("trash", () => {
     const { ctx, store } = fakeCtx();
     const { id } = await worker["notes.create.v1"]({ text: "Groceries #home\n- [ ] milk", pinned: true }, ctx);
     const keep = await worker["notes.create.v1"]({ text: "Keep me" }, ctx);
-    expect(await worker["notes.delete.v1"]({ id }, ctx)).toEqual({ deleted: true });
+    expect(await worker["notes.delete.v1"]({ id }, ctx)).toMatchObject({ deleted: true, undo: { action: "notes.restore.v1", input: { id } } });
 
     expect((store.get(`note:${id}`) as Note).trashedAt).toEqual(expect.any(Number));
     expect((await worker["notes.list.v1"](undefined, ctx)).notes.map((n) => n.id)).toEqual([keep.id]);

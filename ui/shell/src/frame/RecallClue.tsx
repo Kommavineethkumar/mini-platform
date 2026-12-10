@@ -20,6 +20,11 @@
 // leave nothing, one line offers to loosen the weakest clue ("Nothing left. Loosen “yesterday”?", `weakestClue`): a sure
 // clue becomes a maybe, a maybe is dropped, only on the person's press, and "Put it back" undoes it. Layouts said "Not it"
 // to stay hidden for this search.
+//
+// The sketch (frame/RecallSketch.tsx): "Sketch where it was" in the head swaps the chips for a miniature screen, to find
+// one thing (a page, a note, a file) by where it stood and what stood beside it. It opens on its own when the search
+// already said what stood beside the thing ("the pdf left of notes"). A pick there is handed on as `thing:<id>/<n>`
+// (so the palette runs `recall:thing:<id>/<n>`, which opens that one view beside the pane you are in, with Undo).
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Button, Kbd } from "@mini/kit";
 import {
@@ -29,6 +34,8 @@ import {
 import { fuzzyCluesFromQuery, paneLabel, viewsOf } from "../state/recallMatch";
 import { noteNotIt, notItMarks, recallAppName, recallRecord } from "../state/layoutRecallStore";
 import { shapeLabel } from "../state/savedLayouts";
+import { sketchFromQuery } from "../state/recallSketch";
+import { RecallSketch } from "./RecallSketch";
 import "./recallClue.css";
 
 /** The most results listed at once. */
@@ -86,7 +93,7 @@ function PanePicker({ entry, picks, onToggle, onRestore, onCancel, when }: { ent
 }
 
 /** One row of chips: a single tab stop, arrows move between chips, Space or Return picks, S marks a picked one sure or maybe. */
-function ChipGroup({ label, chips, picked, onPick, id, onLevel, levelOf }: {
+export function ChipGroup({ label, chips, picked, onPick, id, onLevel, levelOf }: {
   label: string; chips: readonly Chip[]; picked: readonly string[]; onPick: (id: string) => void; id: string;
   onLevel?: (id: string) => void; levelOf?: (id: string) => "sure" | "maybe";
 }) {
@@ -122,6 +129,8 @@ export function RecallClue({ seed, onBack, onPick }: { seed: string; onBack: () 
   // Marks from earlier searches, read once: a "Not it" now hides the layout here and ranks it lower next time.
   const marks = useMemo(() => notItMarks(now), [now]);
   const [clues, setClues] = useState<RecallClues>(() => fuzzyCluesFromQuery(seed, record, now, recallAppName));
+  // The sketch, in place of the chips: opens by itself when the search named what stood beside the thing.
+  const [sketching, setSketching] = useState(() => !!sketchFromQuery(seed, choices.apps, now));
   const [hidden, setHidden] = useState<ReadonlySet<string>>(new Set());
   const [active, setActive] = useState(0);
   const [note, setNote] = useState("");
@@ -221,15 +230,36 @@ export function RecallClue({ seed, onBack, onPick }: { seed: string; onBack: () 
     : sureCount ? `${many(results.length)} with what you are sure of, best fit first.`
     : `${many(results.length)}, best fit first. Maybe clues only change the order.`;
 
+  const switchMode = (to: boolean) => {
+    setSketching(to);
+    setTimeout(() => root.current?.querySelector<HTMLElement>('.rcl-chip[tabindex="0"]')?.focus({ preventScroll: true }), 0);
+  };
+  const head = (
+    <div class="rcl-head">
+      <Button size="sm" kind="ghost" icon="left" onClick={onBack}>Search</Button>
+      <div class="rcl-title">
+        <b>{sketching ? "Things I had" : "Layouts I had"}</b>
+        <span class="muted">{sketching ? "Draw where it was and what was beside it. One clue is enough." : "Pick what you remember. One clue is enough."}</span>
+      </div>
+      <span style={{ flex: 1 }} />
+      <fieldset class="rcl-modes" aria-label="Find">
+        <Button size="sm" kind="ghost" pressed={!sketching} onClick={() => switchMode(false)}>A layout</Button>
+        <Button size="sm" kind="ghost" pressed={sketching} onClick={() => switchMode(true)}>Sketch where it was</Button>
+      </fieldset>
+    </div>
+  );
+  if (sketching) {
+    return (
+      <section class="rcl rsk" ref={root} aria-label="Things I had: sketch where it was">
+        {head}
+        <RecallSketch seed={seed} onOpen={(ref) => onPick(`thing:${ref}`)} />
+      </section>
+    );
+  }
+
   return (
     <div class="rcl" ref={root} role="region" aria-label="Layouts I had: narrow it down">
-      <div class="rcl-head">
-        <Button size="sm" kind="ghost" icon="left" onClick={onBack}>Search</Button>
-        <div class="rcl-title">
-          <b>Layouts I had</b>
-          <span class="muted">Pick what you remember. One clue is enough.</span>
-        </div>
-      </div>
+      {head}
       <div class="rcl-clues">
         {choices.apps.length > 0 && <ChipGroup id="rcl-apps" label="Apps that were open" chips={choices.apps.map((a) => ({ id: a.id, label: a.name }))} picked={clues.apps} onPick={toggleApp}
           onLevel={(id) => flipLevel(clueKey.app(id))} levelOf={(id) => clueLevel(clues, clueKey.app(id))} />}
@@ -302,10 +332,11 @@ export function RecallClue({ seed, onBack, onPick }: { seed: string; onBack: () 
 }
 
 /** In the palette's detail panel for a "Layouts I had" row: the way into the clue form. */
-export function RecallNarrowHint({ onNarrow }: { onNarrow: () => void }) {
+export function RecallNarrowHint({ onNarrow, thing = false }: { onNarrow: () => void; thing?: boolean }) {
   return (
     <div class="rcl-hint">
-      <div class="muted">Not sure? Narrow it down by the apps that were open, roughly when, and the room. Press <Kbd>⇥</Kbd>.</div>
+      <div class="muted">Not sure? Narrow it down by the apps that were open, roughly when, and the room, or sketch where it was. Press <Kbd>⇥</Kbd>.</div>
+      {thing && <div class="muted"><Kbd>↵</Kbd> opens it beside the pane you are in. <Kbd>⇧↵</Kbd> opens it here, in that pane's place.</div>}
       <div><Button size="sm" icon="search" onClick={onNarrow}>Narrow it down…</Button></div>
     </div>
   );

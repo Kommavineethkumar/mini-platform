@@ -1,6 +1,7 @@
 /* Quick Style's Material section (frame/MaterialTray.tsx). Each swatch is a small slab of its material: the plane, the texture
    and "Aa" in the material's ink, from the --material-* tokens (ui/kit/src/tokens.css); a photo's swatch gets its derived
    colours as --mt-* custom properties. The textures repeat the chrome's own (frame/materials.css) at the swatch's scale. */
+.mt-host { display: flex; flex-direction: column; gap: var(--sp-15); min-width: 0; }
 .mt-tray { display: grid; grid-template-columns: repeat(auto-fill, minmax(58px, 1fr)); gap: var(--sp-15); }
 .mt-sw { display: flex; flex-direction: column; align-items: center; gap: var(--sp-1); min-height: var(--hit); padding: var(--sp-1) var(--sp-05); border: 0; border-radius: var(--r-lg); background: transparent; color: var(--ink2); font: inherit; cursor: grab; touch-action: manipulation; }
 .mt-sw:active { cursor: grabbing; }
@@ -25,6 +26,17 @@
 .mt-undo { display: flex; align-items: center; gap: var(--sp-2); }
 .mt-undo-t { flex: 1; min-width: 0; color: var(--muted); }
 .mt-photo-b { align-self: flex-start; }
+
+/* Settings › Appearance › Material (pages/settings/Appearance.tsx): the same tray under its row, the full width of the page. The
+   Look panel's own button and note styles (quickStyle.css) load only with that panel, so the tray carries them here too. */
+.mt-set { flex: 1 1 100%; min-width: 0; }
+.mt-set .mt-tray { grid-template-columns: repeat(auto-fill, minmax(72px, 96px)); }
+.mt-set .mt-note { color: var(--muted); font-size: var(--fs-sm); line-height: 1.35; }
+.mt-set .mt-btn { display: inline-flex; align-items: center; gap: var(--sp-15); min-height: var(--hit-sm); padding: 0 var(--sp-25); border: 0; border-radius: var(--r-sm); background: var(--fill2, var(--hover)); color: var(--ink); font: inherit; font-size: var(--fs-sm); cursor: default; }
+.mt-set .mt-btn:hover { background: var(--ns-row-active, var(--hover)); }
+.mt-set .mt-btn.primary { background: var(--accent-fill); color: var(--on-accent); font-weight: var(--fw-semibold); }
+.mt-set .mt-btn:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+.mt-set .mt-undo-t { font-size: var(--fs-sm); }
 
 /* Theme from a photo */
 .mt-photo { display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-2); border-radius: var(--r-lg); background: var(--fill, var(--hover)); }

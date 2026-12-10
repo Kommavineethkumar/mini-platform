@@ -24,7 +24,7 @@ const freePort = () => new Promise((ok, no) => { const s = createServer(); s.onc
  * `stop()` sends SIGTERM, keeps the profile and resolves only once the process has exited (it throws if the host is still
  * running after STOP_WAIT_MS; the host handles SIGTERM in crates/mini/src/main.rs). `restart()` refuses while the old process
  * is alive, otherwise starts the host again on the same profile and port (as quitting and reopening Mini does) and updates
- * `shellToken` on this object. `close()` ends whichever run is current (no wait if it has already exited) and removes both folders.
+ * `shellToken` on this object. `close()` removes both folders only after the current process has exited.
  */
 const STOP_WAIT_MS = 15000;
 export async function startRealHost(binary, packageDir = resolve(here, "../../packages")) {
@@ -38,50 +38,84 @@ export async function startRealHost(binary, packageDir = resolve(here, "../../pa
     const at = out.length;
     proc = spawn(binary, ["serve", "--dev", "--port", String(port), "--profile", profile], { stdio: ["ignore", "pipe", "pipe"] });
     proc.stdout.on("data", (d) => { out += d; }); proc.stderr.on("data", (d) => { out += d; });
+    let spawnError;
+    proc.once("error", (error) => { spawnError = error; });
     const deadline = Date.now() + 20000;
     for (;;) {
       if (/Mini host running/.test(out.slice(at))) break;
-      if (proc.exitCode !== null || Date.now() > deadline) { proc.kill(); throw new Error(`mini serve did not start:\n${out.slice(at)}`); }
+      if (spawnError) throw new Error(`mini serve could not launch (${spawnError.code ?? "unknown error"})`, { cause: spawnError });
+      if (exited()) throw new Error(`mini serve stopped during startup (${proc.signalCode ?? `exit ${proc.exitCode}`}):\n${out.slice(at)}`);
+      if (Date.now() > deadline) throw new Error(`mini serve did not start within 20 seconds:\n${out.slice(at)}`);
       await new Promise((r) => setTimeout(r, 100));
     }
-    return (await (await fetch(`${url}/api/v1/dev/shell-token`)).json()).token;
+    const response = await fetch(`${url}/api/v1/dev/shell-token`);
+    if (!response.ok) throw new Error(`mini serve declined the test token request (${response.status})`);
+    const value = await response.json().catch(() => null);
+    if (typeof value?.token !== "string" || !value.token.trim()) throw new Error("mini serve did not return a valid test token");
+    return value.token;
   };
   const exited = () => proc.exitCode !== null || proc.signalCode !== null;
   // SIGTERM, then wait for the process to be gone. A host that does not quit cleanly is a finding, so this throws rather than
-  // escalating to SIGKILL; the caller's close() still sends SIGTERM again and removes the folders.
+  // escalating to SIGKILL; keep the profile if the process is still running.
   const end = async () => {
     if (exited()) return;
     const gone = new Promise((r) => proc.once("exit", r));
     proc.kill("SIGTERM");
-    await Promise.race([gone, new Promise((r) => setTimeout(r, STOP_WAIT_MS))]);
+    let timeout;
+    try { await Promise.race([gone, new Promise((r) => { timeout = setTimeout(r, STOP_WAIT_MS); })]); }
+    finally { clearTimeout(timeout); }
     if (!exited()) throw new Error(`mini serve (pid ${proc.pid}) still running ${STOP_WAIT_MS} ms after SIGTERM; it did not quit cleanly:\n${out.slice(-2000)}`);
   };
-  let token = await launch();
+  let token, ws;
   const call = async (method, path, body) => {
     const r = await fetch(url + path, { method, headers: { Authorization: `Bearer ${token}`, "content-type": "application/json" }, body: body ? JSON.stringify(body) : undefined });
     const text = await r.text(); let json; try { json = JSON.parse(text); } catch { json = text; }
     if (!r.ok) throw new Error(`${method} ${path}: ${r.status} ${text.slice(0, 300)}`);
     return json;
   };
-  const ws = await call("POST", "/api/v1/local/workspaces", { name: "e2e", folder: workspace });
-  await call("PUT", "/api/v1/contexts/active", { workspace: ws.id });
-  const installed = new Set();
-  const install = async (appId) => {
-    if (installed.has(appId)) return; installed.add(appId);
-    const r = await call("POST", "/api/v1/apps/install", { source: { kind: "file", path: resolve(packageDir, `${appId}.minipkg`) } });
-    if (r.status === "review") await call("POST", "/api/v1/apps/install/confirm", { reviewId: r.review.id, grants: r.review.capabilities.filter((c) => !c.autoGranted).map((c) => c.id) });
+  try {
+    token = await launch();
+    ws = await call("POST", "/api/v1/local/workspaces", { name: "e2e", folder: workspace });
+    await call("PUT", "/api/v1/contexts/active", { workspace: ws.id });
+  } catch (error) {
+    if (proc?.pid && !exited()) await end();
+    rmSync(dir, { recursive: true, force: true });
+    throw error;
+  }
+  const installed = new Map();
+  const install = (appId) => {
+    const existing = installed.get(appId);
+    if (existing) return existing;
+    const request = (async () => {
+      const r = await call("POST", "/api/v1/apps/install", { source: { kind: "file", path: resolve(packageDir, `${appId}.minipkg`) } });
+      if (r.status === "review") await call("POST", "/api/v1/apps/install/confirm", { reviewId: r.review.id, grants: r.review.capabilities.filter((c) => !c.autoGranted).map((c) => c.id) });
+    })().catch((error) => {
+      installed.delete(appId);
+      throw error;
+    });
+    installed.set(appId, request);
+    return request;
   };
   const host = {
     url, shellToken: token, workspace, workspaceId: ws.id, install, binary, log: () => out,
     close: async () => {
-      if (!exited()) { proc.kill("SIGTERM"); await new Promise((r) => { proc.once("exit", r); setTimeout(r, 3000); }); }
+      await end();
       rmSync(dir, { recursive: true, force: true });
     },
     stop: end,
     restart: async () => {
       await end();
       if (!exited()) throw new Error(`restart refused: the previous mini serve (pid ${proc.pid}) is still running`);
-      token = await launch(); host.shellToken = token; return host;
+      token = host.shellToken = undefined;
+      try {
+        token = await launch();
+        host.shellToken = token;
+        return host;
+      } catch (error) {
+        // The disposable profile is still useful, but this child never finished restarting.
+        if (proc?.pid && !exited()) await end();
+        throw error;
+      }
     },
   };
   return host;
@@ -89,7 +123,7 @@ export async function startRealHost(binary, packageDir = resolve(here, "../../pa
 
 /** The dev host's shell page, pointed at the real workspace, or given a whole `context` (account, org, workspace) when one is passed.
  *  `settings`: the app's saved settings the shell hands the app in `init`, as Mini's shell does (the fake shell otherwise sends `{}`). */
-function shellPage(context, workspaceId, settings) {
+export function shellPage(context, workspaceId, settings) {
   let html = readFileSync(join(here, "../dev-host/shell.html"), "utf8");
   // Each swap must find its marker exactly once: a shell.html edit that moves one must fail here, not run the app unpointed.
   const swap = (marker, value) => {

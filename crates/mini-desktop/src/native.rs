@@ -23,6 +23,7 @@ use crate::memory_pressure::PressureLevel;
 use crate::registry::{WindowInfo, MAIN_WINDOW};
 use crate::binding::{notice_request, rebind_steps, restore_may_switch, settle, Binding, NoticeClick, RebindStep, Environments, Generation, OpenFor, Remembered, Settle, SwitchReply, Ticket};
 use mini_host::environments::BindError;
+use mini_host::os::Os;
 use crate::window_state::{full_stage_width, grown_width, place_pop, plan_restore, pop_key, strip_width, EnvironmentId, MonitorRect, OpenPop, OpenPops, PopStates, POP_WORKSPACE, WindowState, MAX_POP_WINDOWS, MIN_HEIGHT, MIN_WIDTH, POP_MIN_HEIGHT, POP_MIN_WIDTH, STRIP_MIN_WIDTH};
 use crate::geometry::{self, Viewport};
 use crate::occlusion::{Effect, Mode, Occlusion, Shot};
@@ -707,7 +708,7 @@ const MENUBAR_H: f64 = 380.0;
 const AUX_KEEP_HIDDEN: std::time::Duration = std::time::Duration::from_secs(60);
 /// Hidden auxiliary webviews are let go only on macOS (the one platform where an auxiliary window is already dropped
 /// mid-session, the island).
-const RELEASE_HIDDEN_AUX: bool = cfg!(target_os = "macos");
+const RELEASE_HIDDEN_AUX: bool = Os::current().is_mac();
 
 /// When a hidden palette or menu bar popover is let go: [`AUX_KEEP_HIDDEN`] after it was hidden (at once if memory was
 /// already tight), never while shown.
@@ -789,6 +790,8 @@ pub struct Native {
     glance: crate::glance::GlanceCache,
     /// Developer mode as the host last said: shell and page views allow their own inspector while it is on.
     developer_mode: bool,
+    /// Reduce transparency is "Off" in Settings: windows keep their glass under the system's Reduce Transparency.
+    forced_glass: bool,
     #[cfg(any(target_os = "linux", windows))]
     keepers: HashMap<Store, Keeper>,
     /// `main` first, then pop-outs by id.
@@ -848,6 +851,9 @@ pub struct Native {
     /// Windows: what is behind the windows (Mica, Acrylic or nothing).
     #[cfg(windows)]
     backdrop: crate::win::Backdrop,
+    /// Windows: the backdrop this start asked for (an opaque `backdrop` then means the system could not draw it).
+    #[cfg(windows)]
+    backdrop_wanted: crate::win::Backdrop,
 }
 
 pub struct MainView<'a> {
@@ -867,6 +873,8 @@ pub struct MainView<'a> {
     pub environment: Option<EnvironmentId>,
     #[cfg(windows)]
     pub backdrop: crate::win::Backdrop,
+    #[cfg(windows)]
+    pub backdrop_wanted: crate::win::Backdrop,
 }
 
 /// What building one shell webview needs besides the window.
@@ -889,12 +897,8 @@ struct ShellSpec {
     notify: Notify,
 }
 
-#[cfg(target_os = "macos")]
-const PLATFORM: &str = "macos";
-#[cfg(windows)]
-const PLATFORM: &str = "windows";
-#[cfg(target_os = "linux")]
-const PLATFORM: &str = "linux";
+/// The platform as the shell names it (`window.__MINI__.platform`).
+const PLATFORM: &str = Os::current().id();
 
 /// The geometry of a window while it is normal; when it is maximized, full screen or minimized, the last
 /// normal geometry (with the maximized flag). The environment is carried over from `last`: geometry never changes it.
@@ -965,7 +969,7 @@ pub fn confine_download(downloads: &Path, wanted: &Path) -> PathBuf {
 
 impl Native {
     pub fn new(view: MainView<'_>, registry: Registry, sink: Arc<dyn EventSink>) -> anyhow::Result<Native> {
-        let MainView { window, profile, dev_tools, desktop_services, make_ipc, notify, vibrant, ground, environments, environment, #[cfg(windows)] backdrop } = view;
+        let MainView { window, profile, dev_tools, desktop_services, make_ipc, notify, vibrant, ground, environments, environment, #[cfg(windows)] backdrop, #[cfg(windows)] backdrop_wanted } = view;
         #[allow(unused_mut)]
         let mut contexts = Contexts::new(profile);
 
@@ -1043,6 +1047,7 @@ impl Native {
                 "keepRunning": false,
             }),
             developer_mode: false,
+            forced_glass: false,
             #[cfg(any(target_os = "linux", windows))]
             keepers: HashMap::new(),
             windows,
@@ -1078,6 +1083,8 @@ impl Native {
             local_title,
             #[cfg(windows)]
             backdrop,
+            #[cfg(windows)]
+            backdrop_wanted,
         })
     }
 
@@ -1885,7 +1892,8 @@ impl Native {
         self.resize_window(MAIN_WINDOW);
     }
 
-    /// Follow the shell's theme (macOS window appearance, the Windows title bar and Mica; nothing on Linux).
+    /// Follow the shell's theme (macOS window appearance, the Windows title bar and Mica; on Linux the app-wide GTK
+    /// dark preference, or the desktop's own for System: see `gtk_appearance.rs`).
     pub fn set_appearance(&self, id: &str, appearance: crate::ipc::Appearance) {
         #[cfg(target_os = "macos")]
         if id == MAIN_WINDOW {
@@ -1908,7 +1916,67 @@ impl Native {
         #[cfg(windows)]
         crate::win::set_appearance(&w.window, appearance, self.backdrop);
         #[cfg(target_os = "linux")]
-        let _ = (w, appearance);
+        {
+            let _ = w;
+            crate::gtk_appearance::set_appearance(appearance);
+        }
+    }
+
+    /// Settings › Appearance › Window backdrop: save a new choice (it takes effect at the next start, since the main
+    /// window cannot become transparent once created), then tell the asking shell what is saved, what this start asked
+    /// for, what the window really shows, and whether `MINI_WINDOWS_BACKDROP` overrides the choice.
+    pub fn backdrop(&self, id: &str, choice: Option<crate::window_state::Backdrop>, profile: &std::path::Path) {
+        use crate::window_state::Backdrop;
+        if let Some(b) = choice {
+            b.save_with(profile, self.saver());
+        }
+        let saved = choice.unwrap_or_else(|| Backdrop::load(profile));
+        #[cfg(windows)]
+        let (wanted, active) = (self.backdrop_wanted, self.backdrop);
+        #[cfg(not(windows))]
+        let (wanted, active) = (Backdrop::None, Backdrop::None);
+        self.run_in_shell_of(id, &Backdrop::state_script(saved, wanted, active, Backdrop::env_override()));
+    }
+
+    /// The person's Reduce transparency choice is "Off" (`on`) or no longer is: every shell window keeps its glass while
+    /// the system's Reduce Transparency is on, or follows the system again. Any window may say so; the choice is one
+    /// per profile, so it applies to all of them and to the windows opened later.
+    pub fn set_forced_glass(&mut self, on: bool) {
+        self.forced_glass = on;
+        let ids: Vec<String> = self.windows.keys().cloned().collect();
+        for id in ids {
+            self.apply_forced_glass(&id);
+        }
+    }
+
+    /// The system's Reduce Transparency, Increase Contrast or Low Power Mode changed: every window, key or not, takes
+    /// it up. Native Liquid Glass that the machine can no longer draw, or should not while saving power, is taken down
+    /// and its shell told, so it falls back to Classic.
+    pub fn display_options_changed(&mut self) {
+        let ids: Vec<String> = self.windows.keys().cloned().collect();
+        for id in ids {
+            #[cfg(target_os = "macos")]
+            if let Some(w) = self.windows.get_mut(&id) {
+                let low_power = crate::engine_warmup::low_power_mode();
+                if w.glass.is_some() && (low_power || !crate::glass::supported()) {
+                    w.glass = None;
+                }
+                // Every shell hears the new state, glass or not: support may have come back, and contrast may differ.
+                let script = crate::glass::state_script(crate::glass::supported(), w.glass.is_some(), crate::glass::increase_contrast(), low_power);
+                let _ = w.main.evaluate_script(&script);
+            }
+            self.apply_forced_glass(&id);
+        }
+    }
+
+    /// Bring window `id` in line with [`Native::set_forced_glass`] (macOS; nothing elsewhere).
+    fn apply_forced_glass(&self, id: &str) {
+        #[cfg(target_os = "macos")]
+        if let Some(w) = self.windows.get(id) {
+            crate::macos::set_forced_glass(&w.window, self.forced_glass, w.glass.is_some());
+        }
+        #[cfg(not(target_os = "macos"))]
+        let _ = id;
     }
 
     /// A shell reported its viewport size: learn WebKit's top inset (if any) and re-place that window's pages.
@@ -1933,7 +2001,11 @@ impl Native {
         #[cfg(target_os = "macos")]
         match msg {
             GlassIpc::Config { enabled, wallpaper, reflection } => {
-                if !enabled {
+                // Reduce transparency "Off" keeps asking for glass under the system's Reduce Transparency, which
+                // native glass cannot be drawn under: the window stays Classic, with the forced blur behind it.
+                // Low Power Mode keeps the window solid: a shell that has not heard of it yet may still ask for glass.
+                let low_power = crate::engine_warmup::low_power_mode();
+                if !enabled || low_power || !crate::glass::supported() {
                     w.glass = None;
                 } else if w.glass.is_none() {
                     w.glass = crate::glass::GlassLayer::install(&w.main.webview());
@@ -1944,7 +2016,9 @@ impl Native {
                     g.set_contrast(contrast);
                     g.set_reflection(reflection);
                 }
-                let _ = w.main.evaluate_script(&state_script(crate::glass::supported(), w.glass.is_some(), contrast));
+                let _ = w.main.evaluate_script(&state_script(crate::glass::supported(), w.glass.is_some(), contrast, low_power));
+                // Taking glass down shows the vibrancy view again; forced glass decides afresh whether it stays shown.
+                self.apply_forced_glass(id);
             }
             GlassIpc::Sync(panels) => {
                 if let Some(g) = &mut w.glass {
@@ -1959,7 +2033,7 @@ impl Native {
         }
         #[cfg(not(target_os = "macos"))]
         if let GlassIpc::Config { .. } = msg {
-            let _ = w.main.evaluate_script(&state_script(false, false, false));
+            let _ = w.main.evaluate_script(&state_script(false, false, false, false));
         }
     }
 
@@ -1967,13 +2041,17 @@ impl Native {
     /// re-reads Increase Contrast (changing it in System Settings takes the keyboard away and back) and, when it
     /// changed, tells the shell again with the glass state.
     pub fn glass_key(&mut self, id: &str, key: bool) {
+        // The system's Reduce Transparency may have changed while the window was not key (there is no observer for it).
+        if key && self.forced_glass {
+            self.apply_forced_glass(id);
+        }
         #[cfg(target_os = "macos")]
         if let Some(w) = self.windows.get_mut(id) {
             let Some(g) = &mut w.glass else { return };
             g.set_active(key);
             let contrast = crate::glass::increase_contrast();
             if key && g.set_contrast(contrast) {
-                let _ = w.main.evaluate_script(&crate::glass::state_script(crate::glass::supported(), true, contrast));
+                let _ = w.main.evaluate_script(&crate::glass::state_script(crate::glass::supported(), true, contrast, crate::engine_warmup::low_power_mode()));
             }
         }
         #[cfg(not(target_os = "macos"))]
@@ -2892,7 +2970,7 @@ impl Native {
     /// turns on, destroy it when it turns off, and in between show, hide and place it. Cheap enough to call on every
     /// glance model, snapshot and main-window move. Only macOS draws an island; elsewhere this does nothing.
     pub fn sync_island(&mut self, target: &EventLoopWindowTarget<UserEvent>) {
-        if !cfg!(target_os = "macos") || !self.island_on {
+        if !Os::current().is_mac() || !self.island_on {
             if let Some(i) = self.island.take() {
                 self.by_tao.remove(&i.window.id());
                 i.window.set_visible(false);
@@ -3120,7 +3198,7 @@ impl Native {
     fn clipboard_watched(&self) -> bool {
         if !self.desktop_services { return false; }
         clipboard_watch_needed(
-            cfg!(target_os = "macos") && !self.locked,
+            Os::current().is_mac() && !self.locked,
             self.palette.as_ref().is_some_and(|p| p.shown),
             app_active(),
             self.windows.values().any(|w| on_screen(&w.window)),
@@ -3507,7 +3585,7 @@ impl Native {
                 Ok(c) => {
                     let slot = slot.clone();
                     native_input(c, &events, ticket, Box::new(move |r| reply_with(&slot, r.map(|()| {
-                        if cfg!(target_os = "macos") { json!({ "delivered": true, "trusted": false }) } else { json!({ "trusted": true }) }
+                        if Os::current().is_mac() { json!({ "delivered": true, "trusted": false }) } else { json!({ "trusted": true }) }
                     }))));
                 }
                 Err(e) => answer(&slot, Err(e)),
@@ -4010,7 +4088,7 @@ impl Native {
         // Console (and, where the engine has no network feed of its own, network) hooks, at document start in
         // every frame; they report through wry's IPC with a nonce only they know.
         let nonce = crate::ipc::new_nonce();
-        let hooks = automation::hooks_script(&nonce, !cfg!(windows), !crate::autostate::NETWORK_COMPLETE);
+        let hooks = automation::hooks_script(&nonce, !Os::current().is_windows(), !crate::autostate::NETWORK_COMPLETE);
         let on_hook = {
             let (page, notify, registry) = (id.to_string(), self.notify.clone(), reg.clone());
             let shared = shared.clone();
@@ -4156,7 +4234,7 @@ impl ShellSetup {
     /// and the init scripts (installed by the build) still run before its first script. Otherwise (a local
     /// window, or Linux/Windows where the engine layer is a builder setting) wry loads as part of the build.
     fn build_steps(&self) -> &'static [ShellStep] {
-        if self.engine_clipboard_off && cfg!(target_os = "macos") {
+        if self.engine_clipboard_off && Os::current().is_mac() {
             &[ShellStep::Build { load: false }, ShellStep::SwitchClipboardOff, ShellStep::Load]
         } else {
             &[ShellStep::Build { load: true }]
@@ -4436,7 +4514,7 @@ fn with_download_hooks<'a>(
     active: &ActiveMap,
 ) -> WebViewBuilder<'a> {
     // Who gets the event: this page, or (shared Linux context) whichever page of the store was active last.
-    let shared = cfg!(target_os = "linux") && store != Store::Private;
+    let shared = Os::current().is_linux() && store != Store::Private;
     if shared && !registered.insert(store) {
         return builder;
     }

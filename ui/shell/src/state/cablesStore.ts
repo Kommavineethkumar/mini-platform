@@ -10,6 +10,9 @@
 //     never reported, and an empty one cancels.
 //   - "next-event": Schedule's read-only widget action is asked at plugging and every SCHEDULE_POLL_MS; when the next
 //     event changes, it crosses.
+//   - "block" (only an arrow drawn with a pen plugs one, Circle it): Notes is asked for the paragraph it follows every
+//     BLOCK_POLL_MS (`ink.follow.read`, read only); a change crosses once two looks agree, and what the cable carried last
+//     is taken back first, so the input holds the paragraph as it is now. A deleted paragraph unplugs its cable.
 // Crossing means the shell posts `cable.in {text, from, port}` to the input pane's frame and the app answers whether it
 // took it (Notes adds a line to the open note, the Agent puts a draft in its message box and never sends it). Undo posts
 // `cable.undo {text}`. With Living seams on, each crossing that lands is also on the seam's ledger, as kind "cable".
@@ -24,7 +27,7 @@ import { lockedPanes } from "./paneLocks";
 import { recordSeam } from "./seamsSession";
 import { appById } from "./store";
 import {
-  SCHEDULE_APP, SCHEDULE_POLL_MS, SETTLE_MS, addCrossing, cableLine, canPlug, cleanText, gate, markCrossing, nextEventOf, passed, PLUG_WORDS, previewOf, replyOutcome,
+  BLOCK_POLL_MS, SCHEDULE_APP, SCHEDULE_POLL_MS, SETTLE_MS, addCrossing, cableLine, canPlug, cleanText, gate, markCrossing, nextEventOf, passed, PLUG_WORDS, previewOf, replyOutcome,
   type Cable, type CableEnd, type CableFrom, type Crossing, type OutputPort,
 } from "./cables";
 
@@ -77,8 +80,12 @@ const newId = (p: string) => `${p}${++seq}_${deps.now().toString(36)}`;
 const times = new Map<string, number[]>();
 const lastText = new Map<string, string>();
 const lastEvent = new Map<string, string>();
+/** Crossings being taken back right now. */
+const undoing = new Set<string>();
 /** Per output pane: the selection waiting to settle. */
 const settling = new Map<string, { text: string; timer: ReturnType<typeof setTimeout> }>();
+/** Per "block" cable: a changed paragraph seen at the last look, which crosses when the next look agrees. */
+const seenBlock = new Map<string, string>();
 
 // ---------------------------------------------------------------- plugging
 
@@ -96,7 +103,7 @@ export function plugCable(from: unknown, to: unknown): string | null {
 }
 
 function forget(id: string): void {
-  times.delete(id); lastText.delete(id); lastEvent.delete(id);
+  times.delete(id); lastText.delete(id); lastEvent.delete(id); seenBlock.delete(id);
 }
 
 /** Unplug a cable: nothing more crosses, and its list is forgotten (what already crossed stays where it landed). */
@@ -122,7 +129,7 @@ export function pauseCable(id: string, paused: boolean): void {
 /** Unplug every cable and forget everything. */
 export function clearCables(): void {
   for (const s of settling.values()) clearTimeout(s.timer);
-  settling.clear(); times.clear(); lastText.clear(); lastEvent.clear();
+  settling.clear(); times.clear(); lastText.clear(); lastEvent.clear(); undoing.clear(); seenBlock.clear();
   batch(() => { cables.value = []; crossings.value = []; cablePick.value = null; cableBeads.value = {}; });
 }
 
@@ -161,16 +168,21 @@ export async function cross(c: Cable, raw: string): Promise<Crossing | null> {
   return x;
 }
 
-/** Take a crossing back: the input app removes what it added, if it is still there. True when it did. */
-export async function undoCrossing(id: string): Promise<boolean> {
+/** Take a crossing back: the input app removes what it added, if it is still there. True when it did. `quiet` says nothing. */
+export async function undoCrossing(id: string, quiet = false): Promise<boolean> {
   const x = crossings.peek().find((c) => c.id === id);
   const c = x && cables.peek().find((k) => k.id === x.cable);
-  if (!x || !c || x.state !== "landed") return false;
-  const reply = await deps.call(c.to.item, "cable.undo", { text: x.text, port: c.to.port });
+  // One ask at a time: a second press while the app is still answering would be told "no longer there" and put the
+  // crossing back to landed, though the first press took it back.
+  if (!x || !c || x.state !== "landed" || undoing.has(id)) return false;
+  undoing.add(id);
+  let reply: FrameCommandReply;
+  try { reply = await deps.call(c.to.item, "cable.undo", { text: x.text, port: c.to.port }); }
+  finally { undoing.delete(id); }
   const out = replyOutcome(reply, deps.nameOf(c.to.app), true);
   if (!crossings.peek().some((k) => k.id === id)) return out.ok;
   crossings.value = out.ok ? markCrossing(crossings.peek(), id, "undone") : markCrossing(crossings.peek(), id, "landed", out.note);
-  announce(out.ok ? `Taken back from ${deps.nameOf(c.to.app)}.` : out.note);
+  if (!quiet) announce(out.ok ? `Taken back from ${deps.nameOf(c.to.app)}.` : out.note);
   return out.ok;
 }
 
@@ -218,9 +230,65 @@ export async function pollSchedule(list: readonly Cable[] = liveCables.peek().fi
   }
 }
 
+const isRec = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
+
+/**
+ * Carry a followed paragraph's text along "block" cable `c`. What the cable carried last is taken back first (when it is
+ * still there as it landed), so the input holds the paragraph as it is now; if the person changed it there, it stays and
+ * the new text lands after it. Nothing is taken back when nothing could cross now (held, too soon, a pane off screen).
+ */
+export async function carryBlock(c: Cable, raw: string): Promise<Crossing | null> {
+  const text = cleanText(raw);
+  const cur = cables.peek().find((x) => x.id === c.id);
+  if (!text || !cur || !labCables.peek()) return null;
+  const shown = visibleFrames.peek();
+  const free = !cur.paused && shown.has(cur.from.item) && shown.has(cur.to.item) && !lockedPanes.peek().has(cur.to.item) && gate(times.get(cur.id) ?? [], deps.now()) === "ok";
+  if (free) {
+    const prev = [...crossings.peek()].reverse().find((x) => x.cable === cur.id && x.state === "landed");
+    if (prev) await undoCrossing(prev.id, true);
+  }
+  const x = await cross(cur, text);
+  if (x) lastText.set(cur.id, text);
+  return x;
+}
+
+let blockPolling = false;
+/**
+ * Look at the paragraph each of `list` (default: every live "block" cable) follows, and carry it when it changed and two
+ * looks agree. A cable plugged back in (Undo of an unplug) starts from what the paragraph says now. A paragraph Notes says
+ * is gone unplugs its cable; one in a note that is not open now is waited for.
+ */
+export async function pollBlocks(list: readonly Cable[] = liveCables.peek().filter((c) => c.from.port === "block")): Promise<void> {
+  if (blockPolling || !labCables.peek()) return;
+  blockPolling = true;
+  try {
+    for (const c of list) {
+      if (c.from.port !== "block" || !c.from.block || c.paused || !cables.peek().some((k) => k.id === c.id)) continue;
+      const reply = await deps.call(c.from.item, "ink.follow.read", { token: c.from.block });
+      if (!labCables.peek() || !cables.peek().some((k) => k.id === c.id)) continue;
+      const o = reply.output;
+      if (isRec(o) && o.ok === false && o.gone === true) {
+        unplugCable(c.id);
+        announce("The paragraph that cable followed is gone, so it is unplugged. What it carried stays where it landed.");
+        continue;
+      }
+      if (!isRec(o) || o.ok !== true || typeof o.text !== "string") continue;
+      const text = cleanText(o.text);
+      if (!text) continue;
+      const last = lastText.get(c.id);
+      if (last === undefined) { lastText.set(c.id, text); continue; }
+      if (text === last) { seenBlock.delete(c.id); continue; }
+      if (seenBlock.get(c.id) !== text) { seenBlock.set(c.id, text); continue; }
+      seenBlock.delete(c.id);
+      await carryBlock(c, text);
+    }
+  } finally { blockPolling = false; }
+}
+
 // ---------------------------------------------------------------- wiring
 
 let pollTimer: ReturnType<typeof setInterval> | null = null;
+let blockTimer: ReturnType<typeof setInterval> | null = null;
 let stopEffects: (() => void) | null = null;
 
 /** Follow the lab, the layout and the panes on screen. Idempotent; called once at start. */
@@ -235,15 +303,25 @@ export function wireCables(): void {
       if (want && !pollTimer) pollTimer = setInterval(() => void pollSchedule(), SCHEDULE_POLL_MS);
       else if (!want && pollTimer) { clearInterval(pollTimer); pollTimer = null; }
     }),
+    // A followed paragraph is asked about only while a live cable follows it.
+    effect(() => {
+      const want = labCables.value && liveCables.value.some((c) => c.from.port === "block" && !c.paused);
+      if (want && !blockTimer) blockTimer = setInterval(() => void pollBlocks(), BLOCK_POLL_MS);
+      else if (!want && blockTimer) { clearInterval(blockTimer); blockTimer = null; }
+    }),
   ];
-  stopEffects = () => { for (const s of stops) s(); if (pollTimer) { clearInterval(pollTimer); pollTimer = null; } };
+  stopEffects = () => {
+    for (const s of stops) s();
+    if (pollTimer) { clearInterval(pollTimer); pollTimer = null; }
+    if (blockTimer) { clearInterval(blockTimer); blockTimer = null; }
+  };
 }
 
 /** Test hook: stop following and forget everything. */
 export function resetCablesForTest(): void {
   stopEffects?.(); stopEffects = null;
   clearCables();
-  seq = 0;
+  seq = 0; blockPolling = false;
 }
 
 /** One line for the list: what crossed, and where it stands. */

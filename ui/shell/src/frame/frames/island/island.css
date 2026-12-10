@@ -21,7 +21,7 @@
   --is-orb-shadow: inset 0 -3px 6px color-mix(in srgb, var(--ink) 18%, transparent), 0 2px 6px -1px color-mix(in srgb, var(--ink) 35%, transparent);
   --is-fill: color-mix(in srgb, var(--ink) 6%, transparent);
   /* The island: its distance from the window's bottom, its height closed (6 + 44 + 6), and the room the stage keeps under it. */
-  --is-gap: 16px; --is-h: 56px; --is-clear: 12px;
+  --is-gap: 16px; --is-h: 56px; --is-clear: 12px; --is-shelf-min: 120px; --is-top-clear: 8px;
   /* The mock's chrome type is core.css's body: 15px/1.55 with no tracking. The line height and tracking are the mock's (the shell's body is 1.45
      with a little negative tracking, which no token undoes); 15px is the well's text, its input inheriting the body. */
   --is-lh: 1.55; --is-well-fs: calc(15px * var(--text-scale, 1));
@@ -143,7 +143,7 @@
   margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: calc(12px * var(--text-scale, 1)); font-weight: var(--fw-medium); color: var(--faint);
 }
 :root[data-frame="island"] .is-row ul {
-  display: flex; gap: var(--sp-15); min-width: 0; margin: 0; padding: var(--sp-15) 28px var(--sp-15) 3px; overflow-x: auto; list-style: none; scrollbar-width: none;
+  display: flex; gap: var(--sp-15); min-width: 0; margin: 0; padding: var(--sp-15) 28px var(--sp-15) 3px; overflow-x: auto; list-style: none; scrollbar-width: none; scroll-padding-inline: 8px 36px;
   -webkit-mask: linear-gradient(to right, var(--ink) calc(100% - 28px), transparent); mask: linear-gradient(to right, var(--ink) calc(100% - 28px), transparent);
 }
 :root[data-frame="island"] .is-row ul::-webkit-scrollbar { display: none; }
@@ -230,7 +230,11 @@
 :root[data-frame="island"]:is([data-transparency="reduced"], [data-contrast="more"]) :is(.is-isle, .is-tag) {
   background-color: var(--raised); -webkit-backdrop-filter: none; backdrop-filter: none; box-shadow: 0 0 0 1px var(--hair);
 }
-@media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
+/* Mini's "Off" (html[data-transparency="full"]) cancels the system's Reduce Transparency only; the :where() guard adds no specificity. */
+@media (prefers-reduced-transparency: reduce) {
+  :root[data-frame="island"] :is(.is-isle, .is-tag):where(:not(:root[data-transparency="full"] *)) { background-color: var(--raised); -webkit-backdrop-filter: none; backdrop-filter: none; box-shadow: 0 0 0 1px var(--hair); }
+}
+@media (prefers-contrast: more) {
   :root[data-frame="island"] :is(.is-isle, .is-tag) { background-color: var(--raised); -webkit-backdrop-filter: none; backdrop-filter: none; box-shadow: 0 0 0 1px var(--hair); }
 }
 
@@ -258,7 +262,10 @@
 :root[data-frame="island"][data-pointer="coarse"]:is([data-fo-glass="false"], [data-transparency="reduced"], [data-contrast="more"]) .is-tag::before {
   background: var(--raised); -webkit-backdrop-filter: none; backdrop-filter: none; box-shadow: 0 0 0 1px var(--hair);
 }
-@media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
+@media (prefers-reduced-transparency: reduce) {
+  :root[data-frame="island"][data-pointer="coarse"] .is-tag:where(:not(:root[data-transparency="full"] *))::before { background: var(--raised); -webkit-backdrop-filter: none; backdrop-filter: none; box-shadow: 0 0 0 1px var(--hair); }
+}
+@media (prefers-contrast: more) {
   :root[data-frame="island"][data-pointer="coarse"] .is-tag::before { background: var(--raised); -webkit-backdrop-filter: none; backdrop-filter: none; box-shadow: 0 0 0 1px var(--hair); }
 }
 
@@ -272,7 +279,7 @@
   :root[data-frame="island"][data-pointer="coarse"] .is-bar { grid-template-rows: 44px 44px; }
   :root[data-frame="island"] .is-row { grid-template-columns: 64px minmax(0, 1fr) 32px; padding-left: var(--sp-4); }
   :root[data-frame="island"][data-pointer="coarse"] .is-row { grid-template-columns: 64px minmax(0, 1fr) 44px; }
-  :root[data-frame="island"] .is-rows { max-height: calc(100 * var(--dvh) - 190px); overflow-y: auto; }
+  :root[data-frame="island"] .is-rows { overflow-y: auto; }
 }
 
 /* ───────────── reduced motion: nothing turns or spins, the rim is shown still, the shelf opens at once ───────────── */
@@ -331,13 +338,21 @@
 /* Pressed reads one step past hover: the round fill doubles. */
 :root[data-frame="island"] { --is-press: color-mix(in srgb, var(--ink) 14%, transparent); }
 :root[data-frame="island"] :is(.is-ib:not(:disabled), .is-add, .is-x):active::after { background: var(--is-press); }
-:root[data-frame="island"] :is(.is-pl, .is-me, .is-key):active { background: var(--is-press); }
+:root[data-frame="island"] :is(.is-pl:not([data-on]), .is-me, .is-key):active { background: var(--is-press); }
+/* The selected pill is a solid accent fill with its own ink: pressed it stays solid (a step toward the ink) rather than taking the clear press wash, which left its light ink on a pale fill. */
+:root[data-frame="island"] .is-pl[data-on]:active { background: color-mix(in srgb, var(--accent-fill) 82%, var(--on-accent)); }
 
 /* A hit box is square; the drawn shape (::after) is round, so the focus ring follows the shape, not the box. */
 :root[data-frame="island"] :is(.is-ib, .is-add, .is-x, .is-orb):focus-visible { border-radius: var(--r-round); outline-offset: -2px; }
+/* A pill's hit box fills its row's height, so the default outside ring would be cut at the row's top and bottom edges: draw it inside. */
+:root[data-frame="island"] .is-hit:focus-visible { outline-offset: -2px; }
 
 /* The shelf grows with what is open, and sits over the page: bound it so a long list scrolls inside the island and never reaches the top
-   of the window, where it would cover the pane's tag and the page's own header. */
+   of the window, where it would cover the pane's tag and the page's own header. In a window too short for that, the shelf keeps a floor
+   (--is-shelf-min) so its rows can still be scrolled to and focused, and a ceiling that keeps the island's top on the screen. */
 /* biome-ignore lint/style/noDescendingSpecificity: rule order is part of the shipped cascade; reordering was not shown cascade-neutral on this visual release */
-:root[data-frame="island"] .is-shelf { max-height: min(60 * var(--dvh), calc(100 * var(--dvh) - var(--is-h) - var(--is-gap) - 140px)); }
+:root[data-frame="island"] .is-shelf {
+  max-height: min(calc(100 * var(--dvh) - var(--is-h) - var(--is-gap) - var(--is-top-clear)),
+    max(var(--is-shelf-min), min(60 * var(--dvh), calc(100 * var(--dvh) - var(--is-h) - var(--is-gap) - 140px))));
+}
 :root[data-frame="island"] .is-isle[data-open] .is-rows { overflow-y: auto; overscroll-behavior: contain; }

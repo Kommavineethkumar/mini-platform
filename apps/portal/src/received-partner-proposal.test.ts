@@ -48,6 +48,18 @@ const incoming = {
 } as PersonMessage;
 const topic = () => root.textContent ?? "";
 const button = (label: string) => [...document.querySelectorAll("button")].find(b => b.textContent?.trim() === label);
+/** The button labelled `label` (fails the test when there is none). */
+const mustButton = (label: string): HTMLButtonElement => {
+  const b = button(label);
+  if (!b) throw new Error(`No button "${label}"`);
+  return b;
+};
+/** The page's one note field (fails the test when there is none). */
+const textarea = (root: ParentNode): HTMLTextAreaElement => {
+  const t = root.querySelector<HTMLTextAreaElement>("textarea");
+  if (!t) throw new Error("No textarea");
+  return t;
+};
 async function click(label: string) {
   await vi.waitFor(() => expect(button(label)?.disabled, topic()).toBe(false));
   await act(async () => { button(label)?.click(); });
@@ -386,7 +398,9 @@ it.skipIf(!process.env.MINI_P69_RESULT_VISIT)("recipient reads exact result stat
   await vi.waitFor(() => expect(topic()).toContain(revision === 1 ? "The recipient accepted these terms." : "The sender accepted the revised terms."));
   expect(topic()).not.toContain("Launch packet");
   expect(request.mock.calls.filter(([, , p]) => p.endsWith("/result-status"))).toHaveLength(0);
-  await click("Check attached result");
+  const check = button("Check attached result");
+  if (!check || check.disabled) throw new Error("Missing result status check");
+  await act(() => { check.click(); check.click(); });
   if (mode === "unavailable-v2") {
     await vi.waitFor(() => expect(topic()).toContain("The attached result is no longer available. The agreement is unchanged."));
     expect(topic()).not.toContain("Launch packet");
@@ -398,9 +412,16 @@ it.skipIf(!process.env.MINI_P69_RESULT_VISIT)("recipient reads exact result stat
   }
   expect(request.mock.calls.filter(([, , p]) => p.endsWith("/result-open"))).toHaveLength(0);
   if (mode === "available-v2") {
-    await click("Open attached artifact");
+    const open = button("Open attached artifact");
+    if (!open || open.disabled) throw new Error("Missing available result");
+    await act(() => { open.click(); open.click(); });
     await vi.waitFor(() => expect(topic()).toContain("Only the approved fixture result"));
     expect(topic()).toContain("Read-only attached artifact");
+    expect(topic()).toContain("This result has not been accepted.");
+    const opens = request.mock.calls.filter(([, , p]) => p.endsWith("/result-open"));
+    expect(opens.map(([a, m, , body]) => [a, m, body])).toEqual([
+      ["recipient", "POST", { conversationId, messageId, resultDigest: expect.stringMatching(/^[a-f0-9]{64}$/) }],
+    ]);
   }
   expect(topic()).toContain("Review the same release");
   expect(request.mock.calls.filter(([, , p]) => p.endsWith("/result-status")).map(([a,m,,b]) => [a,m,b])).toEqual([
@@ -411,7 +432,7 @@ it.skipIf(!process.env.MINI_P69_RESULT_VISIT)("recipient reads exact result stat
   expect(topic()).not.toContain("Only the approved fixture result");
 });
 
-it("a delayed artifact response cannot repaint content after the result is closed", async () => {
+it("opens a delayed artifact once and never repaints it after the result is closed", async () => {
   const v = verified(); v.proposal.accepted = true;
   let release!: (value: unknown) => void;
   const agreement = { revision: 1, digest: v.proposal.reviewDigest };
@@ -429,11 +450,23 @@ it("a delayed artifact response cannot repaint content after the result is close
   });
   await show();
   await click("Check for partner proposal");
-  await click("Check attached result");
-  await click("Open attached artifact");
-  await click("Close result details");
+  const check = button("Check attached result");
+  if (!check || check.disabled) throw new Error("Missing result status check");
+  await act(() => { check.click(); check.click(); });
+  expect(request.mock.calls.filter(([, , p]) => p.endsWith("/result-status")).map(c => c[3])).toEqual([{ conversationId, messageId }]);
+  await vi.waitFor(() => expect(button("Open attached artifact")?.disabled).toBe(false));
+  const open = button("Open attached artifact");
+  if (!open) throw new Error("Missing attached artifact button");
+  await act(() => { open.click(); open.click(); });
+  expect(request.mock.calls.filter(([, , p]) => p.endsWith("/result-open")).map(c => c[3])).toEqual([{ conversationId, messageId, resultDigest }]);
+  const close = button("Close result details");
+  if (!close) throw new Error("Missing close result button");
+  await act(() => { close.focus(); close.click(); });
+  expect(document.activeElement).toBe(check);
   await act(async () => { release({ messageId, agreement, resultDigest, readOnly: true, resultAccepted: false, workStarted: false,
     artifact: { ...artifact, content: "<strong>Hidden fixture bytes</strong>" } }); });
+  expect(document.activeElement).toBe(check);
+  expect(request.mock.calls.filter(([, , p]) => p.endsWith("/result-status"))).toHaveLength(1);
   expect(topic()).not.toContain("Hidden fixture bytes");
   expect(topic()).not.toContain("Checked fixture result");
   expect(topic()).toContain("The recipient accepted these terms.");
@@ -479,10 +512,16 @@ it("P126 opens only the current revised result and ignores a delayed same-title 
   expect(topic()).toContain("Launch packet");
   expect(topic()).not.toContain(exactBytes);
   expect(button("Open attached artifact")).toBeUndefined();
-  await click("Open revised artifact");
+  const open = button("Open revised artifact");
+  if (!open || open.disabled) throw new Error("Missing available revised result");
+  await act(() => { open.click(); open.click(); });
   await vi.waitFor(() => expect(topic()).toContain(exactBytes));
+  expect(topic()).toContain("Read-only revised artifact");
+  expect(topic()).toContain("This revision has not been approved.");
   const opens = request.mock.calls.filter(([, , p]) => p.endsWith("/result-version-open"));
-  expect(opens.map(c => c[3])).toEqual([{ conversationId, messageId, version: 2, resultDigest: revisedDigest }]);
+  expect(opens.map(([a, m, , body]) => [a, m, body])).toEqual([
+    ["recipient", "POST", { conversationId, messageId, version: 2, resultDigest: revisedDigest }],
+  ]);
   if (!base) {
     await act(async () => { release({ messageId, agreement, resultDigest, readOnly: true, resultAccepted: false,
       workStarted: false, artifact: { ...artifact, content: "Original same-title artifact must not return" } }); });
@@ -690,7 +729,7 @@ it.each(["matching change request", "approval recorded elsewhere"] as const)(
     const agreement = { revision: 1, digest: v.proposal.reviewDigest };
     const resultDigest = "d".repeat(64);
     const artifact = { title: "Original partner result", kind: "report", expiresAt: Date.now() + 60_000 };
-    const note = "Please add the restore check.";
+    const note = "Please add the restore check.\nKeep the original acceptance criteria.";
     let change: unknown = null;
     let approved: unknown = null;
     const reads = () => request.mock.calls.filter(([, , p]) => p.endsWith("/result-change-status"));
@@ -710,9 +749,30 @@ it.each(["matching change request", "approval recorded elsewhere"] as const)(
     await show();
     await click("Check for partner proposal"); await click("Check attached result"); await click("Open attached artifact");
     await click("Review change request");
-    const input = root.querySelector<HTMLTextAreaElement>("textarea")!;
-    await act(async () => { input.value = note; input.dispatchEvent(new Event("input", { bubbles: true })); });
-    await click("Review and send changes"); await click("Cancel");
+    const fillNote = async () => {
+      const input = textarea(root);
+      await act(async () => { input.value = note; input.dispatchEvent(new Event("input", { bubbles: true })); });
+    };
+    await fillNote();
+    const staleSend = mustButton("Review and send changes");
+    await act(() => { mustButton("Cancel change request").click(); staleSend.click(); });
+    expect(button("Confirm change request")).toBeUndefined();
+    expect(root.querySelector("textarea")).toBeNull();
+    expect(reads()).toHaveLength(0);
+    expect(writes()).toHaveLength(0);
+    expect(store.size).toBe(0);
+    await click("Review change request");
+    await fillNote();
+    await act(() => { mustButton("Review and send changes").click(); mustButton("Cancel change request").click(); });
+    await click("Confirm change request");
+    expect(reads()).toHaveLength(0);
+    expect(writes()).toHaveLength(0);
+    expect(store.size).toBe(0);
+    await click("Review change request");
+    await fillNote();
+    await click("Review and send changes");
+    expect(root.querySelector('fieldset[aria-label="Note to the sender"]')?.textContent).toBe(note);
+    await click("Cancel");
     expect(reads()).toHaveLength(0);
     expect(writes()).toHaveLength(0);
     expect(store.size).toBe(0);
@@ -760,7 +820,7 @@ it.skipIf(!process.env.MINI_P125_INSTALLED_RECEIVER)("P125 installed recipient r
   const binary = process.env.MINI_P69_HOST;
   const packageDigest = process.env.MINI_P69_PORTAL_SHA256;
   const workspaceId = process.env.MINI_P69_RECEIVER_WORKSPACE;
-  const note = "Please add the restore check.";
+  const note = "Please add the restore check.\nKeep the original acceptance criteria.";
   const resultDigest = process.env.MINI_P125_RESULT_DIGEST;
   if (!binary || !workspaceId || !/^[a-f0-9]{64}$/.test(packageDigest ?? "") || !/^[a-f0-9]{64}$/.test(resultDigest ?? "") ||
       createHash("sha256").update(readFileSync(binary)).digest("hex") !== process.env.MINI_P69_HOST_SHA256) {
@@ -803,9 +863,10 @@ it.skipIf(!process.env.MINI_P125_INSTALLED_RECEIVER)("P125 installed recipient r
     await click("Check attached result");
     await click("Open attached artifact");
     await click("Review change request");
-    const field = root.querySelector<HTMLTextAreaElement>("textarea")!;
+    const field = textarea(root);
     await act(async () => { field.value = note; field.dispatchEvent(new Event("input", { bubbles: true })); });
     await click("Review and send changes");
+    expect(root.querySelector('[role="group"][aria-label="Note to the sender"]')?.textContent).toBe(note);
     await click("Confirm change request");
     await vi.waitFor(() => expect(topic()).toContain("Portal did not confirm the change request."));
     expect(committed).toBe(true);
@@ -870,7 +931,7 @@ it.each(["empty", "late request", "replaced marker"] as const)(
     await show();
     await click("Check for partner proposal"); await click("Check attached result"); await click("Open attached artifact");
     await click("Review change request");
-    const input = root.querySelector<HTMLTextAreaElement>("textarea")!;
+    const input = textarea(root);
     await act(async () => { input.value = note; input.dispatchEvent(new Event("input", { bubbles: true })); });
     await click("Review and send changes"); await click("Confirm change request");
     await vi.waitFor(() => expect(topic()).toContain("Portal did not confirm the change request."));

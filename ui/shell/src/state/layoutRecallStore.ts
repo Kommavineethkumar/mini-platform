@@ -6,28 +6,40 @@
 import { effect, signal } from "@preact/signals";
 import { api } from "../api/client";
 import { coreLabsFrom, labRecall } from "./labs";
-import type { ShellLayout } from "./layout";
+import type { ShellLayout, ViewItem } from "./layout";
 import {
-  NOT_IT_KEY, RECALL_DWELL_MS, RECALL_KEY, captureRecall, emptyRecall, markNotIt, noteRecall, parseNotIt, parseRecall, pruneRecall, recallApps, recallParams as recallParamsOf, recallToSaved,
-  recallWhen, touchRecall, type NotItMarks, type RecallEntry, type RecallRecord, type RecallWhere,
+  NOT_IT_KEY, RECALL_DWELL_MS, RECALL_KEY, RECALL_TITLES_KEY, captureRecall, stripRecallTitles, emptyRecall, markNotIt, noteRecall, parseNotIt, parseRecall, pruneRecall, recallApps, recallParams as recallParamsOf, recallToSaved,
+  recallWhen, touchRecall, type NotItMarks, type RecallEntry, type RecallRecord, type RecallView, type RecallWhere,
 } from "./layoutRecall";
 import { PREVIEW } from "./packPreview";
 import { thingLabel } from "./recallBeside";
+import { blocks, leftOutPhrase, listed, mayNeedCheck, presenceMessage, recallPresence, type Presence } from "./recallCheck";
 import { recallSubset, viewsOf } from "./recallMatch";
 import { currentRoom } from "./roomsStore";
 import { bundleEnv, savedLayoutFor } from "./savedLayouts";
-import { activeWorkspaceId, appById, contexts, focusView, isRuntimeWindow, itemTitle, layout, maxPanes, openView, recordLayout, replaceLayout, toast, undoLayout } from "./store";
+import { activeWorkspaceId, appById, contexts, focusView, focusedId, isRuntimeWindow, itemTitle, layout, maxPanes, newItemId, openView, recordLayout, replaceLayout, titles, toast, undoLayout } from "./store";
+import { lockedPanes } from "./paneLocks";
 import { orderedWorkspaces } from "./workspaceStepModel";
 
 function read(): RecallRecord {
   try { const v = localStorage.getItem(RECALL_KEY); return v ? parseRecall(JSON.parse(v)) : emptyRecall; } catch { return emptyRecall; }
 }
-function write(r: RecallRecord) {
-  if (PREVIEW) return; // a pack preview shares the person's origin and never writes what they did
+/** False when the store refused the write, so what was there before is still there. */
+function write(r: RecallRecord): boolean {
+  if (PREVIEW) return true; // a pack preview shares the person's origin and never writes what they did
   try {
     if (r.entries.length) localStorage.setItem(RECALL_KEY, JSON.stringify(r));
     else localStorage.removeItem(RECALL_KEY);
-  } catch { /* private mode or full: kept for this session */ }
+    return true;
+  } catch { return false; /* private mode or full: kept for this session */ }
+}
+/**
+ * Write a record that has just had its titles taken out. If the store refuses it (full), the copy on this device would
+ * still hold them, so that copy is deleted: this window keeps the layouts until it closes, and no title stays behind.
+ */
+function writeBare(r: RecallRecord): void {
+  if (write(r) || PREVIEW) return;
+  try { localStorage.removeItem(RECALL_KEY); } catch { /* a store that refuses everything kept nothing */ }
 }
 
 /** The record, loaded the first time the lab is on (empty until then, so nothing is read with the lab off). */
@@ -37,9 +49,11 @@ function ensureLoaded(now: number) {
   if (loaded) return;
   loaded = true;
   const r = read();
-  const p = pruneRecall(r, now);
+  // Titles left in storage while "Keep titles too" is off (turned off in another window, or a hand-edited store) are dropped.
+  const bare = keepRecallTitles() ? r : stripRecallTitles(r);
+  const p = pruneRecall(bare, now);
   layoutRecall.value = p;
-  if (p !== r) write(p);
+  if (bare !== r) writeBare(p); else if (p !== r) write(p);
 }
 function commit(r: RecallRecord) {
   if (r === layoutRecall.peek()) return;
@@ -66,8 +80,47 @@ function where(): RecallWhere {
 let seq = 0;
 const newId = (now: number) => `rc_${now.toString(36)}${(++seq).toString(36)}`;
 function capture(l: ShellLayout, now: number): RecallEntry | null {
-  return captureRecall(l, { maxCols: maxPanes.peek(), now, where: where(), name: (i) => itemTitle(i).app, id: newId(now) });
+  // Only the title the app itself reported for the view (never a page's text), and only with "Keep titles too" on.
+  const title = keepRecallTitles() ? (i: ViewItem) => titles.peek()[i.id]?.title : undefined;
+  return captureRecall(l, { maxCols: maxPanes.peek(), now, where: where(), name: (i) => itemTitle(i).app, id: newId(now), who: true, ...(title ? { title } : {}) });
 }
+
+// ------------------------------------------------------------------ "Keep titles too" (Settings › Privacy)
+
+/**
+ * Whether the layout record also keeps the title each view showed, so "the Atlas notes" can be found by its name. A choice
+ * on this device, off until the person turns it on; it changes nothing while the lab is off.
+ */
+export const recallTitlesOn = signal(false);
+let titlesRead = false;
+export function keepRecallTitles(): boolean {
+  if (!titlesRead) {
+    titlesRead = true;
+    try { recallTitlesOn.value = localStorage.getItem(RECALL_TITLES_KEY) === "1"; } catch { recallTitlesOn.value = false; }
+  }
+  return recallTitlesOn.peek();
+}
+/**
+ * The person's press on "Keep titles too". On: titles are kept from the next layout that stands. Off: no more are kept
+ * and every title already in the record on this device is taken out now (the apps, places and times stay).
+ */
+export function setKeepRecallTitles(on: boolean, now = Date.now()): void {
+  titlesRead = true;
+  recallTitlesOn.value = on;
+  if (!PREVIEW) {
+    try { if (on) localStorage.setItem(RECALL_TITLES_KEY, "1"); else localStorage.removeItem(RECALL_TITLES_KEY); } catch { /* kept for this session */ }
+  }
+  if (on) return;
+  // Read the stored record even with the lab off, so turning this off always leaves no title behind.
+  const r = loaded ? layoutRecall.peek() : pruneRecall(read(), now);
+  const bare = stripRecallTitles(r);
+  if (bare === r) return;
+  if (loaded) layoutRecall.value = bare;
+  writeBare(bare);
+}
+
+/** How many kept layouts hold at least one title, for the Privacy page. */
+export const titledLayouts = (r: RecallRecord): number => r.entries.filter((e) => e.panes.some((p) => p.title) || !!e.dock?.title).length;
 
 /**
  * How many layouts are kept on this device, for the data receipt (state/receiptSources.ts). Read even with the lab off: the
@@ -124,42 +177,124 @@ export function forgetLayoutHistory(): void {
  * `picks` ("Restore these" in the clue form) brings back only those views, numbered as `viewsOf` numbers them (columns left
  * to right, then the dock), closed up left to right at their remembered widths, through the same undoable path.
  */
-export function restoreRecalled(id: string, now = Date.now(), picks?: readonly number[]): boolean {
+export function restoreRecalled(id: string, now = Date.now(), picks?: readonly number[], presence?: readonly Presence[]): boolean {
   const whole = recallRecord(now).entries.find((x) => x.id === id);
   if (!whole) { toast("That layout is no longer in your layout history.", { icon: "warn" }); return false; }
-  const e = picks ? recallSubset(whole, picks) : whole;
+  // Is it still there? (`withRecallPresence`): a pane whose note or file is gone, in Trash or kept in another workspace is
+  // left out and named, never opened empty.
+  const views = viewsOf(whole);
+  const asked = picks ?? views.map((_, i) => i);
+  const out = presence ? asked.filter((i) => blocks(presence[i])) : [];
+  const gone = out.map((i) => leftOutPhrase(views[i] as (typeof views)[number], (presence as NonNullable<typeof presence>)[i] as NonNullable<typeof presence>[number], whole));
+  const keep = out.length ? asked.filter((i) => !out.includes(i)) : picks;
+  if (keep && !keep.length && out.length) { toast(`Nothing ${picks ? "you picked" : "in that layout"} can be opened again: ${listed(gone)}.`, { icon: "warn" }); return false; }
+  const e = keep ? recallSubset(whole, keep) : whole;
   if (!e) { toast("Pick at least one pane to bring back.", { icon: "warn" }); return false; }
   const r = savedLayoutFor(layout.peek(), recallToSaved(e), bundleEnv());
   if (r.layout === layout.peek()) { toast("Nothing in that layout can be opened here.", { icon: "warn" }); return false; }
   replaceLayout(r.layout, r.closed, r.focus);
   const left = r.skipped.length ? ` ${r.skipped.length === 1 ? "One app is" : `${r.skipped.length} apps are`} not installed and ${r.skipped.length === 1 ? "was" : "were"} left out.` : "";
   const part = e !== whole ? ` (${e.panes.length + (e.dock ? 1 : 0)} of ${whole.panes.length + (whole.dock ? 1 : 0)} panes)` : "";
-  toast(`Brought back ${recallApps(e, recallAppName)}${part} from ${recallWhen(e.at, now).replace(/^(Today|Yesterday)/, (m) => m.toLowerCase())}.${left}`, { icon: r.skipped.length ? "warn" : "check", action: "Undo", onAction: () => { undoLayout(); } });
+  const lost = gone.length ? ` Left out: ${listed(gone)}.` : "";
+  toast(`Brought back ${recallApps(e, recallAppName)}${part} from ${recallWhen(e.at, now).replace(/^(Today|Yesterday)/, (m) => m.toLowerCase())}.${left}${lost}`, { icon: r.skipped.length || gone.length ? "warn" : "check", action: "Undo", onAction: () => { undoLayout(); } });
   return true;
 }
+
+/** Where a recalled thing opens: beside the pane you are in (a new column), or here, in that pane's place. */
+export type RecallOpenWhere = "beside" | "here";
 
 /**
  * "Things I had" (state/recallBeside.ts): open one recorded view again, the thing found by what stood beside it. It opens
  * as a new view beside the pane you are in (its kept site, note or file path; never page text), after an undo step, so
  * "Undo" on the toast puts the panes back as they were. The same thing already on screen is only focused. False when the
  * entry or its app is gone.
+ *
+ * `where` "here" (the hub's "the answer reopens in the pane you are in"; Open here, or Shift+Return): it takes the place of
+ * the focused column instead, at that column's width. The view it replaces is closed like any replaced view (its frame is
+ * kept alive for a while) and Undo on the toast brings it back. A pane lent to you view only, the dock, or no focused
+ * column at all is never replaced: the thing opens beside, and the toast says why when you asked for here.
  */
-export function openRecalledThing(id: string, index: number, now = Date.now()): boolean {
+export function openRecalledThing(id: string, index: number, now = Date.now(), presence?: readonly Presence[], where: RecallOpenWhere = "beside"): boolean {
   const e = recallRecord(now).entries.find((x) => x.id === id);
   const v = e ? viewsOf(e)[index] : undefined;
   if (!e || !v) { toast("That is no longer in your layout history.", { icon: "warn" }); return false; }
+  const stale = presence?.[index];
+  const why = stale ? presenceMessage(v, stale, e, recallAppName(v.appId, v.app)) : null;
+  if (why) { toast(why, { icon: "warn" }); return false; }
   const label = thingLabel(v, recallAppName);
   if (!appById.peek().get(v.appId)?.enabled) { toast(`${label} can't be opened here: its app is not installed.`, { icon: "warn" }); return false; }
   const same = JSON.stringify(v.params ?? {});
   const open = layout.peek().items.find((i) => i.appId === v.appId && i.viewId === v.viewId && JSON.stringify(recallParamsOf(i) ?? {}) === same);
   if (open) { focusView(open.id); toast(`${label} is already open.`, { icon: "check" }); return true; }
+  const when = recallWhen(e.until, now).replace(/^(Today|Yesterday)/, (m) => m.toLowerCase());
+  let instead = "";
+  if (where === "here") {
+    const r = replaceFocused(v);
+    if (r.ok) {
+      toast(`Opened ${label} here, in place of ${r.replaced}, from ${when}.`, { icon: "check", action: "Undo", onAction: () => { undoLayout(); } });
+      return true;
+    }
+    instead = ` ${r.why}`;
+  }
   const before = layout.peek();
   recordLayout();
   const opened = openView({ appId: v.appId, viewId: v.viewId, ...(v.params ? { params: { ...v.params } } : {}), placement: "beside", newInstance: true });
   // Nothing changed on screen (it opened in a window of its own, or not at all): take back the undo step just added.
   if (layout.peek() === before) { undoLayout(); return !!opened; }
-  toast(`Opened ${label}, from ${recallWhen(e.until, now).replace(/^(Today|Yesterday)/, (m) => m.toLowerCase())}.`, { icon: "check", action: "Undo", onAction: () => { undoLayout(); } });
+  toast(`Opened ${label}, from ${when}.${instead}`, { icon: "check", action: "Undo", onAction: () => { undoLayout(); } });
   return true;
+}
+
+/**
+ * Put view `v` in the focused column's place, through `replaceLayout` (an undo step first; the replaced view is closed like
+ * any replaced view, so its frame is parked and Undo brings it back). Refused, with the reason the toast gives, when no
+ * column has the focus, the focus is in the dock, the column is lent to you view only, or the app has no such view.
+ */
+function replaceFocused(v: RecallView): { ok: true; replaced: string } | { ok: false; why: string } {
+  const l = layout.peek();
+  const target = l.items.find((i) => i.id === focusedId.peek() && i.slot === "pane");
+  if (!target) return { ok: false, why: "No pane had the focus, so it opened beside." };
+  if (lockedPanes.peek().has(target.id)) return { ok: false, why: "The pane you are in is lent to you view only, so it opened beside it." };
+  const app = appById.peek().get(v.appId);
+  if (!app?.manifest.views.some((x) => x.id === v.viewId)) return { ok: false, why: "That view can't take a pane's place, so it opened beside." };
+  const item: ViewItem = {
+    id: newItemId(), appId: v.appId, viewId: v.viewId, slot: "pane",
+    ...(target.col !== undefined ? { col: target.col } : {}), ...(target.size !== undefined ? { size: target.size } : {}),
+    ...(v.params ? { params: { ...v.params } } : {}),
+  };
+  const replaced = itemTitle(target).app || target.appId;
+  replaceLayout({ ...l, items: l.items.map((i) => (i === target ? item : i)) }, [target], item.id);
+  return { ok: true, replaced };
+}
+
+// ------------------------------------------------------------------ is it still there?
+
+/**
+ * Before a recalled layout or thing opens: look up each kept note, Editor file and Files folder of entry `id` (only the views
+ * numbered `indexes`, else all) through its own app's read-only action in the workspace in front (state/recallCheck.ts), then
+ * call `run` with where each stands, numbered as `viewsOf` numbers them. A layout with nothing to check runs at once, as
+ * before. When the lab was switched off or the workspace changed while the apps answered, nothing opens and the toast says so.
+ * A check that cannot run leaves that view "unknown", and it opens as before.
+ */
+export function withRecallPresence(id: string, indexes: readonly number[] | undefined, run: (presence?: readonly Presence[]) => void, now = Date.now()): void {
+  const e = recallRecord(now).entries.find((x) => x.id === id);
+  const views = e ? viewsOf(e) : [];
+  const want = new Set(indexes ?? views.map((_, i) => i));
+  if (!e || !views.some((v, i) => want.has(i) && mayNeedCheck(v))) { run(); return; }
+  const ctx = contexts.peek()?.active;
+  const ws = ctx?.workspace ?? "";
+  void (async () => {
+    let presence: Presence[];
+    try {
+      const actions = await api.actions();
+      const asked = views.filter((v, i) => want.has(i) && mayNeedCheck(v));
+      const found = await recallPresence(asked, e.workspace, { actions, invoke: api.invoke, ...(ctx ? { context: ctx } : {}) });
+      presence = views.map((v) => { const k = asked.indexOf(v); return k >= 0 ? (found[k] ?? "unknown") : "unknown"; });
+    } catch { presence = views.map(() => "unknown"); }
+    if (!labRecall.peek()) return;
+    if ((contexts.peek()?.active?.workspace ?? "") !== ws) { toast("The workspace changed before that opened. Ask again here.", { icon: "warn" }); return; }
+    run(presence);
+  })();
 }
 
 // ------------------------------------------------------------------ recording
@@ -205,9 +340,19 @@ export function wireLayoutRecall(): () => void {
     onLayout(on, l, Date.now());
   });
   const onStorage = (e: StorageEvent) => {
-    if (e.key === RECALL_KEY && loaded) layoutRecall.value = read();
+    // A key of null is the whole storage cleared (or forgotten) in another window: everything is re-read from scratch.
+    const all = e.key === null;
+    // "Keep titles too" changed in another window: read again when next needed.
+    if (all || e.key === RECALL_TITLES_KEY) titlesRead = false;
+    if (!labRecall.peek()) {
+      // Lab off: read nothing now; whatever this window held is dropped so it is read afresh if the lab is turned back on.
+      if (loaded && (all || e.key === RECALL_KEY)) { loaded = false; layoutRecall.value = emptyRecall; }
+      if (notItLoaded && (all || e.key === NOT_IT_KEY)) { notItLoaded = false; recallNotIt.value = {}; }
+      return;
+    }
+    if ((all || e.key === RECALL_KEY) && loaded) layoutRecall.value = keepRecallTitles() ? read() : stripRecallTitles(read());
     // "Not it" said in the floating palette (a window of its own on the same device) ranks lower here too.
-    if (e.key === NOT_IT_KEY && notItLoaded) { notItLoaded = false; ensureNotIt(); }
+    if ((all || e.key === NOT_IT_KEY) && notItLoaded) { notItLoaded = false; ensureNotIt(); }
   };
   if (typeof window !== "undefined") window.addEventListener("storage", onStorage);
   dispose = () => {
@@ -228,16 +373,27 @@ export function wireLayoutRecall(): () => void {
  * marks again from this device's storage, which the main window keeps current. Resolves once read; a failed read leaves
  * the switch as it was (off at start).
  */
+let refreshSeq = 0;
 export async function refreshRecallForFloating(now = Date.now()): Promise<void> {
-  try { labRecall.value = coreLabsFrom((await api.coreSettings()) as Record<string, unknown>).recall === true; }
+  const mine = ++refreshSeq;
+  try {
+    const on = coreLabsFrom((await api.coreSettings()) as Record<string, unknown>).recall === true;
+    // A newer refresh started while this one waited (shown, hidden, shown again): its answer is the fresh one.
+    if (mine !== refreshSeq) return;
+    labRecall.value = on;
+  }
   catch { /* offline or an older host: the switch stays as it is */ }
+  if (mine !== refreshSeq) return;
   loaded = false;
   notItLoaded = false;
+  titlesRead = false;
   if (labRecall.peek()) { ensureLoaded(now); ensureNotIt(); }
 }
 
 /** Tests: forget what this module holds in memory (not localStorage). */
 export function __resetRecallForTests(): void {
+  titlesRead = false;
+  recallTitlesOn.value = false;
   dispose?.();
   stop();
   standing = null;

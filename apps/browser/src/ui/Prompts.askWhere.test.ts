@@ -23,7 +23,7 @@ vi.mock("../mini", () => ({
   },
 }));
 
-const { PermissionBar, TaskPermissions } = await import("./Prompts");
+const { PermissionBar, TaskPermissions, cardMayTakeFocus } = await import("./Prompts");
 const Live = await import("../live");
 const A = await import("../askWhere");
 const { ASK_GUARD_MS, embeddedAsker, endTasks, parsePrompt, permissionKey, permissionsPhrase, registrableDomain, originParts, taskAllows } = await import("../core/prompts");
@@ -169,6 +169,36 @@ describe("with the switch on", () => {
     expect(document.activeElement).toBe(field);
     await act(async () => { field.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); await new Promise((r) => setTimeout(r, 0)); });
     expect(wv.answerPermission).not.toHaveBeenCalled();
+  });
+
+  it("round twenty-six: a card in a pane the person is not in never takes focus; it takes it when they come back", async () => {
+    // A split: the Browser pane is not focused, so its document has nothing focused and no focus of its own.
+    const has = vi.spyOn(document, "hasFocus").mockReturnValue(false);
+    await mount(h(PermissionBar, { prompt: ask(), extra: 0, privateTab: false, tab: tab() }));
+    const card = root.querySelector(".ask-where");
+    expect(document.activeElement).not.toBe(card);
+    // The person moves to the Browser pane: the waiting card takes focus then, so Tab and Escape reach it.
+    has.mockReturnValue(true);
+    await act(async () => { window.dispatchEvent(new Event("focus")); await new Promise((r) => setTimeout(r, 0)); });
+    expect(document.activeElement).toBe(card);
+    // Coming back never takes focus from a field they moved to, nor after the card was answered.
+    const field = document.createElement("input");
+    document.body.appendChild(field);
+    field.focus();
+    await act(async () => { window.dispatchEvent(new Event("focus")); });
+    expect(document.activeElement).toBe(field);
+    has.mockRestore();
+    expect(wv.answerPermission).not.toHaveBeenCalled();
+  });
+
+  it("cardMayTakeFocus: only from nothing, and only while the Browser's own document has focus", () => {
+    const body = {} as HTMLElement, field = {} as Element;
+    expect(cardMayTakeFocus({ activeElement: body, body, hasFocus: () => true })).toBe(true);
+    expect(cardMayTakeFocus({ activeElement: null, body, hasFocus: () => true })).toBe(true);
+    expect(cardMayTakeFocus({ activeElement: body, body, hasFocus: () => false })).toBe(false);
+    expect(cardMayTakeFocus({ activeElement: field, body, hasFocus: () => true })).toBe(false);
+    // An engine with no hasFocus is treated as focused, as before.
+    expect(cardMayTakeFocus({ activeElement: body, body })).toBe(true);
   });
 
   it("hangs from the address field when there is one", async () => {

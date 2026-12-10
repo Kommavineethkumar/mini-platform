@@ -107,6 +107,13 @@
   animation-delay: var(--reel-delay, 0ms);
 }
 
+/* The selected card keeps the palette's selection fill: its words are drawn in the ink that goes on that fill (native.css),
+   so the card's own pale ground under them would leave the title and the line below it unreadable. */
+.pal-item.pal-reel-card[aria-selected="true"] {
+  background: var(--accent-fill);
+  border-color: transparent;
+}
+
 .pal-reel-owner {
   display: inline-flex;
   align-items: center;
@@ -114,6 +121,7 @@
   font-size: var(--fs-meta);
   color: var(--muted);
 }
+.pal-item.pal-reel-card[aria-selected="true"] .pal-reel-owner { color: var(--on-accent); }
 
 @keyframes pal-reel-land {
   from { opacity: 0; transform: translateY(10px) scale(0.97); filter: blur(4px); }

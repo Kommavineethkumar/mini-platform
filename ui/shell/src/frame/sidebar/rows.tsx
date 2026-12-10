@@ -7,6 +7,7 @@ import { folded, now, toggleFold } from "../../state/sidebar";
 import { domainOf, keyOf, snoozeChoices, type Node, type SbEntry } from "../../state/sidebarModel";
 import type { PaneName } from "../../state/threadModel";
 import { sidebarCommand } from "./commands";
+import { runRowAction } from "./placeUndo";
 import { Spark } from "./Spark";
 import { dropOnRow, endDrag, frontTab, keyMove, leave, overRow, pairTabs, pairTabWithAgent, sbDrag, sbDrop, startDrag, tabOf } from "./dnd";
 import { labPair } from "../../state/labSignals";
@@ -82,6 +83,8 @@ function Meta({ e }: { e: SbEntry }) {
 
 export interface MenuAt {
   e: SbEntry; x: number; y: number; snooze?: boolean;
+  /** With `snooze`: the "Pick a time…" panel (SnoozePicker.tsx) in place of the four choices. */
+  pick?: boolean;
   /** Rooms with the Kin lab on, for a row that has kin: the menu offers "Show kin" (or "Hide kin" when it is shown). */
   kin?: { run: () => void; shown?: boolean };
 }
@@ -147,8 +150,8 @@ export function useOpen(id: string, defaultOpen = true) {
   return defaultOpen ? !folded.value.has(id) : folded.value.has(`open:${id}`);
 }
 
-/** The snooze menu (direction 06). */
-export function SnoozeMenu({ e, x, y, onClose }: { e: SbEntry; x: number; y: number; onClose: () => void }) {
+/** The snooze menu (direction 06), and "Pick a time…" (flow TAB-08), which opens the picker in its place. */
+export function SnoozeMenu({ e, x, y, onClose, onPick }: { e: SbEntry; x: number; y: number; onClose: () => void; onPick?: () => void }) {
   const choices = snoozeChoices(now.value);
   return (
     <Popover x={x} y={y} width={232} onClose={onClose} label="Snooze until">
@@ -156,6 +159,7 @@ export function SnoozeMenu({ e, x, y, onClose }: { e: SbEntry; x: number; y: num
       {choices.map((c) => (
         <MenuItem key={c.id} icon={c.icon} shortcut={c.hint} onClick={() => { onClose(); void sidebarCommand(e, "snooze", { until: c.until }); }}>{c.label}</MenuItem>
       ))}
+      {onPick && <><MenuSep /><MenuItem icon="cal" onClick={() => { onClose(); onPick(); }}>Pick a time…</MenuItem></>}
     </Popover>
   );
 }
@@ -176,7 +180,7 @@ export function EntryMenu({ m, onClose, onSnooze, snooze }: { m: MenuAt; onClose
       {front && <MenuItem icon="beside" onClick={() => { onClose(); pairTabs(e, front); }}>Split with {front.title}</MenuItem>}
       {toAgent && <MenuItem icon="agent" onClick={() => { onClose(); pairTabWithAgent(tabOf(e), e); }}>Ask the Agent beside it</MenuItem>}
       {acts.length > 0 && <MenuSep />}
-      {acts.map((a) => <MenuItem key={a.id} danger={a.destructive} onClick={() => { onClose(); void sidebarCommand(e, "action", { action: a.id }); }}>{a.label}</MenuItem>)}
+      {acts.map((a) => <MenuItem key={a.id} danger={a.destructive} onClick={() => { onClose(); void runRowAction(e, a.id); }}>{a.label}</MenuItem>)}
       {(snooze || e.kind === "tab") && <><MenuSep /><MenuItem icon="clock" onClick={() => { onClose(); onSnooze({ ...m, snooze: true }); }}>Snooze…</MenuItem></>}
       {(e.kind === "tab" || e.kind === "session") && <MenuItem icon="x" onClick={() => { onClose(); void sidebarCommand(e, "close"); }}>Close</MenuItem>}
     </Popover>

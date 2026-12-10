@@ -1,6 +1,6 @@
 // Release readiness decision records (PORTAL_API.md § Release decision records): a read-only record two teams sign off on and
 // decide. Every sign-off shows the version and hash the lead saw; changed evidence stays visible. Nothing here ships anything.
-import { useState } from "preact/hooks";
+import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Button, KV, Pill, Section, TextArea, ago } from "@mini/kit";
 import * as api from "../portal";
 import { toPortalError } from "../host";
@@ -47,16 +47,23 @@ function Record({ account, org, id, onBack }: { account: string; org: string; id
   }, [version]);
   // Browsing a different revision is a different review, not a refresh of the previous evidence.
   const visible = { ...res, data: res.data?.requestedVersion === version ? res.data : undefined };
-  const [reason, setReason] = useState("");
+  const [reason, paintReason] = useState("");
+  const currentReason = useRef("");
+  const setReason = (text: string) => { currentReason.current = text; paintReason(text); };
+  const live = useRef(true);
+  const reviewEpoch = useRef(0);
+  const writing = useRef(false);
+  useLayoutEffect(() => { live.current = true; return () => { live.current = false; }; }, []);
   const [rejected, setRejected] = useState<{ version: number; hash: string } | null>(null);
   const [busy, wrap] = useBusy();
   const reviewLatest = () => {
+    reviewEpoch.current++;
     if (version === undefined) return res.reload();
     setVersion(undefined);
   };
   return (
     <>
-      <Button onClick={onBack}>Back to records</Button>
+      <Button onClick={() => { live.current = false; onBack(); }}>Back to records</Button>
       <Async res={visible}>{(d) => {
         const sel = d.selected;
         const mine = d.actions.filter((a) => a.workspaceId === d.viewer.workspaceId && a.onSelectedVersion);
@@ -64,19 +71,26 @@ function Record({ account, org, id, onBack }: { account: string; org: string; id
         const decided = mine.some((a) => a.kind === "decision");
         const mustReview = rejected?.version === sel.version && rejected.hash === sel.contentHash;
         const act = d.viewer.canAct && sel.isLatest && !d.needsSync && !mustReview;
+        const epoch = reviewEpoch.current;
         const again = () => res.reload();
-        const saveReview = (done: string, write: () => Promise<unknown>) => wrap(() => run({
-          done,
-          fail: (e) => {
-            const error = toPortalError(e);
-            const code = (error.detail as { code?: unknown } | undefined)?.code;
-            if (code === "stale_version" || code === "version_mismatch" || code === "evidence_changed") {
-              setRejected({ version: sel.version, hash: sel.contentHash });
-              setReason("");
-            }
-            return error.message;
-          },
-        }, write, again));
+        const saveReview = async (done: string, write: () => Promise<unknown>) => {
+          if (!act || !live.current || writing.current || reviewEpoch.current !== epoch) return;
+          writing.current = true;
+          try {
+            await wrap(() => run({
+              done,
+              fail: (e) => {
+                const error = toPortalError(e);
+                const code = (error.detail as { code?: unknown } | undefined)?.code;
+                if (code === "stale_version" || code === "version_mismatch" || code === "evidence_changed") {
+                  setRejected({ version: sel.version, hash: sel.contentHash });
+                  setReason("");
+                }
+                return error.message;
+              },
+            }, write, again));
+          } finally { writing.current = false; }
+        };
         return (
           <>
             <h2>{d.record.title}</h2>
@@ -87,7 +101,7 @@ function Record({ account, org, id, onBack }: { account: string; org: string; id
               ["Agreement", sel.agreement],
             ]} />
             <Section title="Versions">
-              {d.versions.map((v) => <Button key={v.version} disabled={busy} onClick={() => { if (v.version !== d.selected.version) { setReason(""); setVersion(v.version); } }}>{`v${v.version} · ${v.signoffs} sign-off(s) · ${v.decisions} decision(s)`}</Button>)}
+              {d.versions.map((v) => <Button key={v.version} disabled={busy} onClick={() => { if (!writing.current && v.version !== d.selected.version) { reviewEpoch.current++; setReason(""); setVersion(v.version); } }}>{`v${v.version} · ${v.signoffs} sign-off(s) · ${v.decisions} decision(s)`}</Button>)}
             </Section>
             {mustReview && !d.needsSync && (
               <>
@@ -114,7 +128,11 @@ function Record({ account, org, id, onBack }: { account: string; org: string; id
             {act && signed && !decided && (
               <>
                 <TextArea label="Why" value={reason} onInput={setReason} />
-                {(["proceed", "hold"] as const).map((c) => <Button key={c} disabled={busy || !reason.trim()} onClick={() => saveReview(`Decision recorded: ${c}`, () => api.releaseDecide(account, org, id, { version: sel.version, contentHash: sel.contentHash, choice: c, reason }))}>{c === "proceed" ? "Proceed" : "Hold"}</Button>)}
+                {(["proceed", "hold"] as const).map((c) => <Button key={c} disabled={busy || !reason.trim()} onClick={() => {
+                  const text = currentReason.current;
+                  if (!text.trim()) return;
+                  void saveReview(`Decision recorded: ${c}`, () => api.releaseDecide(account, org, id, { version: sel.version, contentHash: sel.contentHash, choice: c, reason: text }));
+                }}>{c === "proceed" ? "Proceed" : "Hold"}</Button>)}
               </>
             )}
             {!d.viewer.isLead && d.record.state === "open" && <Note>You can read this record. Only the two team leads sign off and decide.</Note>}

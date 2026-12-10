@@ -57,6 +57,34 @@ describe("stream view", () => {
     expect(root.querySelector(".st-entries")).not.toBeNull();
   });
 
+  it("goes back to the one-line off message, and stops reading notes, when the lab is turned off while it is open", async () => {
+    const { mini, calls, emit } = stub({ labsStream: true }, list);
+    await act(() => { render(<StreamView mini={mini} now={now} />, root); });
+    await settle();
+    expect(root.querySelector(".st-entries")).not.toBeNull();
+    const before = calls.length;
+    await act(() => emit("settings", { labsStream: false }));
+    await settle();
+    expect(root.textContent).toBe("Stream is off. You can turn it on in Settings › Labs.");
+    expect(root.querySelector("textarea")).toBeNull();
+    expect(calls).toHaveLength(before);
+  });
+
+  it("says so, and keeps the box, when there are no notes yet", async () => {
+    const { mini } = stub({ labsStream: true }, () => ({ status: "ok", output: { notes: [] }, invocation: "i" }));
+    await act(() => { render(<StreamView mini={mini} now={now} />, root); });
+    await settle();
+    expect(root.textContent).toContain("Nothing here yet. Write your first thought in the box below.");
+    expect(need(root.querySelector<HTMLTextAreaElement>("textarea")).disabled).toBe(false);
+  });
+
+  it("says in plain words when Mini does not let the Agent read the notes", async () => {
+    const { mini } = stub({ labsStream: true }, () => { throw new MiniApiError("forbidden", "no", 403); });
+    await act(() => { render(<StreamView mini={mini} now={now} />, root); });
+    await settle();
+    expect(root.querySelector(".st-note")?.textContent).toBe("Mini did not let the Agent read your notes, so there is nothing to show.");
+  });
+
   it("shows the notes by day, oldest first, with times and link cards", async () => {
     const { mini } = stub({ labsStream: true }, list);
     await act(() => { render(<StreamView mini={mini} now={now} />, root); });

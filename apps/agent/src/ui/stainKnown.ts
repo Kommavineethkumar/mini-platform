@@ -5,8 +5,8 @@
 //   the account and workspace they were read in, and read again when either changes. A personal workspace has no portal
 //   account, so it feeds nothing. Mini keeps no contact book the Agent can read, so contacts stay empty.
 // - Sent: the addresses of sends the person allowed that ran and carried nothing from a web page (`sentRecipients`), kept
-//   in the Agent's own local storage on this device, per workspace, capped, so a reload does not lose them. Forgotten from
-//   the memory sheet (StainSent.tsx).
+//   in the Agent's own host storage on this device (ui/stainStorage.ts: never synced to another device or member), per
+//   workspace, capped, so a reload does not lose them. Forgotten from the memory sheet (StainSent.tsx).
 //
 // None of this changes a call, the stain the host is told about or the host's card: a wash only changes what the Agent's
 // card says, and the host still asks with only Allow once and Don't allow.
@@ -88,7 +88,8 @@ export async function loadStainPeople(mini: PortalLike): Promise<StainPeople | u
 
 // ---------------------------------------------------------------- sent, kept on this device
 
-/** The Agent's own local storage key for addresses the person allowed a clean send to. */
+/** The key of the addresses the person allowed a clean send to, in the Agent's own host storage (and in `localStorage` where
+ *  there is none). */
 export const STAIN_SENT_KEY = "mini.agent.stainSent.v1";
 /** The most addresses kept, across workspaces; the oldest goes first. */
 export const MAX_STAIN_SENT = 200;
@@ -100,16 +101,6 @@ export interface StainSentEntry {
   /** When it was last allowed. */
   at: number;
 }
-
-type StorageLike = Pick<Storage, "getItem" | "setItem" | "removeItem">;
-
-const local = (): StorageLike | undefined => {
-  try {
-    return typeof localStorage === "undefined" ? undefined : localStorage;
-  } catch {
-    return undefined;
-  }
-};
 
 /** Keep only well-formed entries, one per address and workspace (the newest), newest last, capped. */
 export function cleanStainSent(raw: unknown): StainSentEntry[] {
@@ -126,44 +117,23 @@ export function cleanStainSent(raw: unknown): StainSentEntry[] {
   return [...by.values()].sort((a, b) => a.at - b.at).slice(-MAX_STAIN_SENT);
 }
 
-export function readStainSent(store: StorageLike | undefined = local()): StainSentEntry[] {
-  try {
-    const raw = store?.getItem(STAIN_SENT_KEY);
-    return raw ? cleanStainSent(JSON.parse(raw)) : [];
-  } catch {
-    return [];
-  }
-}
-
-function write(list: StainSentEntry[], store: StorageLike | undefined): void {
-  try {
-    if (!list.length) store?.removeItem(STAIN_SENT_KEY);
-    else store?.setItem(STAIN_SENT_KEY, JSON.stringify(list));
-  } catch {
-    // full or blocked storage: the list lives on in memory for this session
-  }
-}
-
 /**
  * Add addresses the person allowed a clean send to, in `workspace`. Returns the new list, or undefined when nothing new was
- * added (an address already kept is not written again, so a run's every update does not touch storage).
+ * added (an address already kept is not written again, so a run's every update does not touch storage). Pure: the caller
+ * stores it.
  */
-export function rememberStainSent(list: readonly StainSentEntry[], addresses: readonly string[], workspace: string | undefined, now: number, store: StorageLike | undefined = local()): StainSentEntry[] | undefined {
+export function rememberStainSent(list: readonly StainSentEntry[], addresses: readonly string[], workspace: string | undefined, now: number): StainSentEntry[] | undefined {
   if (!workspace || !addresses.length) return undefined;
   const have = new Set(list.filter((e) => e.workspace === workspace).map((e) => e.address));
   const fresh = [...new Set(addresses.map(stainAddress).filter((a): a is string => !!a && !have.has(a)))];
   if (!fresh.length) return undefined;
-  const next = cleanStainSent([...list, ...fresh.map((address) => ({ address, workspace, at: now }))]);
-  write(next, store);
-  return next;
+  return cleanStainSent([...list, ...fresh.map((address) => ({ address, workspace, at: now }))]);
 }
 
 /** Forget one kept address (in one workspace), or every kept address of a workspace when `address` is left out. */
-export function forgetStainSent(list: readonly StainSentEntry[], workspace: string | undefined, address?: string, store: StorageLike | undefined = local()): StainSentEntry[] {
+export function forgetStainSent(list: readonly StainSentEntry[], workspace: string | undefined, address?: string): StainSentEntry[] {
   const a = address === undefined ? undefined : stainAddress(address) ?? address;
-  const next = list.filter((e) => e.workspace !== workspace || (a !== undefined && e.address !== a));
-  write(next, store);
-  return next;
+  return list.filter((e) => e.workspace !== workspace || (a !== undefined && e.address !== a));
 }
 
 /** The kept addresses of one workspace, newest first. */

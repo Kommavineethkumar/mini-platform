@@ -16,16 +16,25 @@ import { FOCUS_DIM_COMMANDS, FOCUS_DIM_PALETTE_COMMANDS } from "./focusDimComman
 import { RIM_COMMANDS, RIM_PALETTE_COMMANDS } from "./rimCommands";
 import { TAPE_COMMANDS, TAPE_PALETTE_COMMANDS } from "./tapeCommands";
 import { WIPE_COMMANDS, WIPE_PALETTE_COMMANDS } from "./wipeCommands";
+import { switchTheme } from "../state/themeWipeShell";
 import { ZOOM_COMMANDS, ZOOM_PALETTE_COMMANDS } from "./zoomCommands";
+import { COMMONS_COMMANDS, COMMONS_PALETTE_COMMANDS } from "./commonsCommands";
+import { CUESHEET_COMMANDS, CUESHEET_PALETTE_COMMANDS } from "./cueSheetCommands";
+import { TABLET_COMMANDS, TABLET_PALETTE_COMMANDS } from "./tabletRoomsCommands";
+import { CHROME_COMMANDS, CHROME_PALETTE_COMMANDS } from "./chromeCommands";
+import { CIRCLE_COMMANDS, CIRCLE_PALETTE_COMMANDS } from "./circleItCommands";
+import { TAIL_COMMANDS, TAIL_PALETTE_COMMANDS } from "./pointerTailCommands";
+import { CC_COMMANDS, CC_PALETTE_COMMANDS } from "./islandControlsCommands";
 
 import { REHEARSE_COMMANDS, REHEARSE_PALETTE_COMMANDS } from "./rehearseCommands";
 import { SAYIT_COMMANDS, SAYIT_PALETTE_COMMANDS } from "./sayItCommands";
+import type { InvokeResponse } from "@mini/types";
 import { RECDO_COMMANDS, RECDO_PALETTE_COMMANDS } from "./recdoCommands";
 import { noteRecdoAction } from "../state/recdoStore";
 import { startVoice, voiceAvailable } from "./voice/start";
 import { openInbox } from "../state/inbox";
 import { askToOpenBuilder, builderInstalled } from "../state/builderHook";
-import { navigate, openView, paletteOpen, paletteSeed, pendingRequests, refreshRequests, resolvedTheme, reviewRequestId, setMode, setTheme, shortcutsOpen, failToast, toast, toggleAgentPanel, closeView, agentApp } from "../state/store";
+import { navigate, openView, paletteOpen, paletteSeed, pendingRequests, refreshRequests, resolvedTheme, reviewRequestId, setMode, shortcutsOpen, failToast, toast, toggleAgentPanel, closeView, agentApp } from "../state/store";
 import { protection } from "../state/lock";
 import { launcherApps, openLauncher } from "../state/launcher";
 import { apps } from "../state/store";
@@ -61,9 +70,11 @@ import { RECALL_PREFIX, RECALL_THING_PREFIX, runRecallCommand, runRecallThingCom
 import { canGlide, glideCommand } from "./glideCommands";
 import { MISE_PREFIX, MISE_PUT_BACK, misePaletteCommands, runMiseCommand } from "./miseCommands";
 import { NEXT_DO, NEXT_NOT_NOW, nextThingPaletteCommands, runNextThingCommand } from "./nextThingCommands";
+import { DESKTAB_NAMES, deskTabPaletteCommands, runDeskTabCommand } from "./deskTabCommands";
 import { TILE_OPEN, TILE_PREFIX, TILE_UNDO, intentTilePaletteCommands, runIntentTileCommand } from "./intentTileCommands";
 import { SEASON_BACK, SEASON_EDIT, SEASON_PREFIX, runSeasonsCommand, seasonsPaletteCommands } from "./seasonsCommands";
 import { LANES_ADD, LANES_LIST, LANES_PREFIX, LANES_SHOW, lanesPaletteCommands, runLanesCommand } from "./lanesCommands";
+import { FORK_NAMES, forkPaletteCommands, runForkCommand } from "./forkCommands";
 
 /** Put the keyboard in the pane in column `i` (from 0); says so when the window has no such pane. */
 function focusPaneAt(i: number): void {
@@ -154,7 +165,7 @@ export const COMMANDS: Record<string, () => void> = {
   editShortcuts: () => { paletteOpen.value = false; navigate("settings/shortcuts"); },
   // Focus pane N (the Hyper layer's digits, state/shortcutsModel.ts): the Nth column on screen, if there is one.
   ...Object.fromEntries(Array.from({ length: PANE_KEYS }, (_, i) => [paneFocusCommand(i + 1), () => focusPaneAt(i)])),
-  toggleTheme: () => setTheme(resolvedTheme.value === "dark" ? "light" : "dark"),
+  toggleTheme: () => switchTheme(resolvedTheme.value === "dark" ? "light" : "dark"),
   "layoutColumns.1": () => setMode(1),
   "layoutColumns.2": () => setMode(2),
   "layoutColumns.3": () => setMode(3),
@@ -215,6 +226,18 @@ export const COMMANDS: Record<string, () => void> = {
   ...WIPE_COMMANDS,
   // Zoom out to the desk: every room at once (labs.zoomout; frame/zoomCommands.ts).
   ...ZOOM_COMMANDS,
+  // Standing in the Commons: the panes around you, the one you face focused (labs.commons; frame/commonsCommands.ts).
+  ...COMMONS_COMMANDS,
+  // Cue sheet: this Room's meeting as cues (labs.cuesheet; frame/cueSheetCommands.ts).
+  ...CUESHEET_COMMANDS,
+  ...TABLET_COMMANDS,
+  // Chrome on demand: each pane's pace and "Show the top bar" (labs.chromeond; frame/chromeCommands.ts).
+  ...CHROME_COMMANDS,
+  ...CIRCLE_COMMANDS,
+  // Pointer tail: unfurl it from the palette (labs.pointertail; frame/pointerTailCommands.ts).
+  ...TAIL_COMMANDS,
+  // One island as a controller: open its control centre from the palette (labs.islandcc; frame/islandControlsCommands.ts).
+  ...CC_COMMANDS,
 
   // Rehearsal: "Getting started" (labs.rehearse; frame/rehearseCommands.ts).
   ...REHEARSE_COMMANDS,
@@ -284,6 +307,13 @@ export const PALETTE_COMMANDS: { name: string; title: string; sub: string; keywo
   ...TAPE_PALETTE_COMMANDS,
   ...WIPE_PALETTE_COMMANDS,
   ...ZOOM_PALETTE_COMMANDS,
+  ...COMMONS_PALETTE_COMMANDS,
+  ...CUESHEET_PALETTE_COMMANDS,
+  ...TABLET_PALETTE_COMMANDS,
+  ...CHROME_PALETTE_COMMANDS,
+  ...CIRCLE_PALETTE_COMMANDS,
+  ...TAIL_PALETTE_COMMANDS,
+  ...CC_PALETTE_COMMANDS,
 
   ...REHEARSE_PALETTE_COMMANDS,
 
@@ -311,6 +341,11 @@ export function paletteCommands(): typeof PALETTE_COMMANDS {
     ...seasonsPaletteCommands(),
     // Lanes (labs.lanes; frame/lanesCommands.ts): the room you are in as lanes or a list, open a lane, add one.
     ...lanesPaletteCommands(),
+    // Fork the moment (labs.fork; frame/forkCommands.ts): Fork from here while Tape's scrubber is on a moment, and
+    // Keep fork, Back and Close fork while you are in a fork you have not kept.
+    ...forkPaletteCommands(),
+    // Tab for the desk (labs.desktab; frame/deskTabCommands.ts): finish or ignore the repeated move of the moment.
+    ...deskTabPaletteCommands(),
     ...otherWorkspaces().map((w) => ({
       name: `${WORKSPACE}${w.context.workspace}`, title: `Switch to workspace: ${w.label}`, sub: w.context.org ? "Organisation workspace" : "Your workspace", icon: "layers",
       keywords: ["workspace", "switch", "go", "profile", "space", ...w.label.toLowerCase().split(/\s+/)],
@@ -347,6 +382,10 @@ export function runCommand(name: string): boolean {
   if (name.startsWith(SEASON_PREFIX) || name === SEASON_BACK || name === SEASON_EDIT) return runSeasonsCommand(name);
   // Lanes (labs.lanes; frame/lanesCommands.ts).
   if (name.startsWith(LANES_PREFIX) || name === LANES_SHOW || name === LANES_LIST || name === LANES_ADD) return runLanesCommand(name);
+  // Fork the moment (labs.fork; frame/forkCommands.ts).
+  if (FORK_NAMES.includes(name)) return runForkCommand(name);
+  // Tab for the desk (labs.desktab; frame/deskTabCommands.ts).
+  if (DESKTAB_NAMES.includes(name)) return runDeskTabCommand(name);
   const run = Object.prototype.hasOwnProperty.call(COMMANDS, name) ? COMMANDS[name] : undefined;
   if (run) run();
   return Boolean(run);
@@ -429,21 +468,33 @@ export function handlePaletteDispatch(payload: Record<string, unknown>): void {
   if (kind === "action" && typeof payload.actionId === "string") {
     const input = payload.input && typeof payload.input === "object" && !Array.isArray(payload.input) ? (payload.input as Record<string, unknown>) : {};
     const title = typeof payload.title === "string" ? payload.title : payload.actionId;
-    const actionId = payload.actionId;
-    void api.invoke({ action: actionId, input }).then((r) => {
-      // Recipes by doing (labs.recdo): kept only while the person is recording (state/recdoStore.ts looks the action up).
-      void noteRecdoAction({ id: actionId, title }, input, r.status);
-      if (r.status === "ok") {
-        const msg = r.output && typeof r.output === "object" && typeof (r.output as { message?: unknown }).message === "string"
-          ? (r.output as { message: string }).message
-          : `${title} done.`;
-        toast(msg, { icon: "check" });
-      } else if (r.status === "pending") {
-        void refreshRequests().catch(() => {});
-        toast(`${title} is waiting for approval.`, { icon: "shield", action: "Review", onAction: () => { reviewRequestId.value = r.request; } });
-      } else {
-        toast(r.error?.message ?? "That action was denied.", { icon: "warn" });
-      }
-    }).catch((e) => failToast(e));
+    // `asked`: the standalone bar's confirm step ran it (its second press). It can only make a recorded step ask more, never less.
+    void runDispatchedAction(payload.actionId, input, title, { asked: payload.asked === true });
   }
+}
+
+/**
+ * Run an app action the way a palette dispatch does: through the host's ordinary path (its rules and approvals apply), told to
+ * Recipes by doing, with the usual toasts. Resolves with the host's answer, or null when the call failed. Say it, see it runs its
+ * Focus block and other plain actions through this too, so it can keep the answer's undo (frame/sayItRun.ts). `asked`: the bar's
+ * confirm step ran it, so Recipes by doing keeps it as a step that asks again.
+ */
+export async function runDispatchedAction(actionId: string, input: Record<string, unknown>, title: string, opts: { asked?: boolean } = {}): Promise<InvokeResponse | null> {
+  let r: InvokeResponse;
+  try { r = await api.invoke({ action: actionId, input }); } catch (e) { failToast(e); return null; }
+  // Recipes by doing (labs.recdo): kept only while the person is recording (state/recdoStore.ts looks the action up).
+  void noteRecdoAction({ id: actionId, title }, input, r.status, !!opts.asked);
+  if (r.status === "ok") {
+    const msg = r.output && typeof r.output === "object" && typeof (r.output as { message?: unknown }).message === "string"
+      ? (r.output as { message: string }).message
+      : `${title} done.`;
+    toast(msg, { icon: "check" });
+  } else if (r.status === "pending") {
+    void refreshRequests().catch(() => {});
+    const request = r.request;
+    toast(`${title} is waiting for approval.`, { icon: "shield", private: true, action: "Review", onAction: () => { reviewRequestId.value = request; } });
+  } else {
+    toast(r.error?.message ?? "That action was denied.", { icon: "warn" });
+  }
+  return r;
 }

@@ -35,13 +35,14 @@ function frame(answer: (m: Posted) => Record<string, unknown> | undefined) {
   const win = { postMessage: vi.fn() } as unknown as Window & { postMessage: ReturnType<typeof vi.fn> };
   win.postMessage.mockImplementation((m: Posted) => {
     if (m.type !== "command") return;
-    const reply = answer(m);
+    // Round thirty: Hand across also asks where the pane is being read; this pane is at its top.
+    const reply = m.name === "view.position" ? { output: null } : answer(m);
     if (reply) queueMicrotask(() => window.dispatchEvent(new MessageEvent("message", { data: { mini: 1, type: "commandResult", re: m.id, ...reply }, source: win as unknown as MessageEventSource, origin: "null" })));
   });
   const r = registerFrame({ itemId: "n1", appId: NOTES, win, hostOrigin: "http://127.0.0.1:7410", handler: vi.fn() });
   markReady(r.ctx);
   regs.push(r);
-  return { sent: () => win.postMessage.mock.calls.map(([m]) => m as Posted).filter((m) => m.type === "command") };
+  return { sent: () => win.postMessage.mock.calls.map(([m]) => m as Posted).filter((m) => m.type === "command" && m.name !== "view.position") };
 }
 
 beforeEach(() => {

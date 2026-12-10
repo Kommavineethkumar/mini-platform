@@ -46,3 +46,39 @@ it("only hands project search picks to Agent while their search is open", async 
     root.remove();
   }
 });
+
+it("rechecks only the sources picked when Ask the Agent is clicked before repaint", async () => {
+  const root = document.createElement("div");
+  document.body.append(root);
+  const project = { id: "p1", name: "Pilot", workspaceId: "ws1", workspaceName: "Team" };
+  const rows = [{ id: "first", title: "Old pick" }, { id: "second", title: "New pick" }];
+  mocks.projectSearch.mockReset().mockResolvedValue(normSearch({ project, results: rows.map(row => ({ ...row, source: "note", projectId: "p1" })) }, "p1"));
+  mocks.snapshot.mockReset().mockImplementation(async (id: string): Promise<Snapshot> => ({
+    id, projectId: "p1", workspaceId: "ws1", title: id === "first" ? "Old pick" : "New pick",
+    kind: "note", authorId: "u1", createdAt: 1, body: id === "first" ? "Old fixture source" : "New fixture source",
+  }));
+  mocks.openView.mockClear();
+  const button = (label: string) => {
+    const found = [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === label);
+    if (!found) throw new Error(`Missing ${label}`);
+    return found;
+  };
+  try {
+    await act(() => render(<ProjectSearch projectId="p1" projectName="Pilot" />, root));
+    await act(async () => button("Search").click());
+    const first = root.querySelector<HTMLInputElement>('[aria-label=\'Send "Old pick" to the Agent\']');
+    const second = root.querySelector<HTMLInputElement>('[aria-label=\'Send "New pick" to the Agent\']');
+    if (!first || !second) throw new Error("Missing result picks");
+    await act(() => first.click());
+    const ask = button("Ask the Agent with 1");
+    await act(async () => { first.click(); second.click(); ask.click(); });
+    await vi.waitFor(() => expect(mocks.openView).toHaveBeenCalledTimes(1));
+    expect(mocks.snapshot.mock.calls.map(([id]) => id)).toEqual(["second"]);
+    expect(mocks.openView).toHaveBeenCalledWith(expect.objectContaining({
+      params: expect.objectContaining({ attachments: [expect.objectContaining({ text: expect.stringContaining("New fixture source") })] }),
+    }));
+  } finally {
+    await act(() => render(null, root));
+    root.remove();
+  }
+});

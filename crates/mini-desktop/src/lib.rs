@@ -25,6 +25,7 @@ pub mod glance;
 pub mod island;
 pub mod glass;
 pub mod ipc;
+pub mod linux_display; // Linux: Wayland or X11 for this start, and the fall back to XWayland after failed Wayland starts
 pub mod login;
 pub mod magnet;
 pub mod memory_pressure;
@@ -57,6 +58,8 @@ mod auto_gtk;
 mod lift_gtk;
 #[cfg(target_os = "linux")]
 mod gtk_cookies;
+#[cfg(target_os = "linux")]
+mod gtk_appearance;
 #[cfg(windows)]
 mod auto_win;
 #[cfg(windows)]
@@ -99,8 +102,8 @@ impl Default for DesktopOptions {
 
 /// Is there a display to open a window on? Linux needs `DISPLAY` or `WAYLAND_DISPLAY`; macOS and Windows
 /// always have one (a Windows session without a desktop cannot run a window at all, and says so itself).
-pub fn display_available_with(get: impl Fn(&str) -> Option<String>) -> bool {
-    if cfg!(any(target_os = "macos", windows)) {
+pub fn display_available_with(os: mini_host::os::Os, get: impl Fn(&str) -> Option<String>) -> bool {
+    if !os.is_linux() {
         return true;
     }
     ["DISPLAY", "WAYLAND_DISPLAY"].iter().any(|k| get(k).is_some_and(|v| !v.is_empty()))
@@ -120,14 +123,15 @@ mod tests {
         let x11 = |k: &str| (k == "DISPLAY").then(|| ":0".to_string());
         let wayland = |k: &str| (k == "WAYLAND_DISPLAY").then(|| "wayland-0".to_string());
         let empty = |_: &str| Some(String::new());
-        if cfg!(any(target_os = "macos", windows)) {
-            assert!(display_available_with(none));
-        } else {
-            assert!(!display_available_with(none));
-            assert!(!display_available_with(empty));
-            assert!(display_available_with(x11));
-            assert!(display_available_with(wayland));
+        use mini_host::os::Os;
+        for os in [Os::Mac, Os::Windows] {
+            assert!(display_available_with(os, none), "{os:?}");
+            assert!(display_available_with(os, empty), "{os:?}");
         }
+        assert!(!display_available_with(Os::Linux, none));
+        assert!(!display_available_with(Os::Linux, empty));
+        assert!(display_available_with(Os::Linux, x11));
+        assert!(display_available_with(Os::Linux, wayland));
     }
 
     #[test]

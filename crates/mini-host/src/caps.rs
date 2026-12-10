@@ -184,6 +184,8 @@ pub(crate) async fn call_in(
         }
     }
 
+    // Labs "Stain": a page an agent run fetches is indexed by its addresses (stain_origins.rs); keep what was asked for.
+    let fetch_args = (cap == "net.fetch" && matches!(actor, Actor::Agent { .. })).then(|| args.clone());
     let mut call = CapCall {
         actor: actor.clone(),
         app_id: Some(app.id.clone()),
@@ -227,6 +229,9 @@ pub(crate) async fn call_in(
             )),
         },
     };
+    if let (Some(fetch_args), Ok(CapOutput::Json(out))) = (&fetch_args, &result) {
+        crate::stain_origins::note_fetch(state, &actor, fetch_args, out);
+    }
     if cap == "host.pty" && op == "spawn" && result.is_ok() {
         state.emit(Event::new("sessions.changed", json!({ "appId": app.id })));
     }
@@ -486,6 +491,29 @@ async fn actions_invoke(state: &S, app: &InstalledApp, call: CapCall) -> MiniRes
             let state = state.clone();
             let (app_id, args) = (app.id.clone(), call.args.clone());
             let out = tokio::task::spawn_blocking(move || crate::trust::vouch_on_request(&state, &app_id, &args)).await.map_err(|e| MiniError::internal(e.to_string()))??;
+            Ok(CapOutput::Json(out))
+        }
+        // Stain (TRUST-HOST.md Part 2): is this address, carried in the app's own pending stained request, the person's own?
+        "own" => {
+            let state = state.clone();
+            let (app_id, args) = (app.id.clone(), call.args.clone());
+            let out = tokio::task::spawn_blocking(move || crate::trust::own_on_request(&state, &app_id, &args)).await.map_err(|e| MiniError::internal(e.to_string()))??;
+            Ok(CapOutput::Json(out))
+        }
+        // Stain (TRUST-HOST.md Part 2): the person swapped an address a page gave the app's own pending stained request for one
+        // they trust, on its card. The request's input, card and input hash are rewritten; it still asks.
+        "swap" => {
+            let state = state.clone();
+            let (app_id, args) = (app.id.clone(), call.args.clone());
+            let out = tokio::task::spawn_blocking(move || crate::trust::swap_on_request(&state, &app_id, &args)).await.map_err(|e| MiniError::internal(e.to_string()))??;
+            Ok(CapOutput::Json(out))
+        }
+        // Stain (TRUST-HOST.md Part 2): Undo on the card for the swaps on the app's own pending stained request. The request's
+        // input, card and input hash go back to the call as it was asked; it still asks.
+        "unswap" => {
+            let state = state.clone();
+            let (app_id, args) = (app.id.clone(), call.args.clone());
+            let out = tokio::task::spawn_blocking(move || crate::trust::unswap_on_request(&state, &app_id, &args)).await.map_err(|e| MiniError::internal(e.to_string()))??;
             Ok(CapOutput::Json(out))
         }
         other => Err(MiniError::not_found(format!("actions.invoke has no operation {other}."))),

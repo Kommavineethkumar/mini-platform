@@ -1,10 +1,10 @@
 // One person: title, who they report to, who reports to them and their teams. Org owners and admins set the title and
 // the manager; anyone sets their own title. A manager that would make a loop is refused by the portal in plain words,
 // shown here as it comes.
-import { useState } from "preact/hooks";
+import { useRef, useState } from "preact/hooks";
 import { Button, ErrorNote, Field, KV, Pill, Section, Select, Sheet } from "@mini/kit";
 import * as api from "../portal";
-import { toast, useBusy } from "../kitx";
+import { toast } from "../kitx";
 import { chainAbove, managerChoices } from "../orgchart";
 import { ROLE_LABEL } from "../perms";
 import { useSession } from "../session";
@@ -21,16 +21,34 @@ export function PersonSheet({ person, people, onOpen, onClose, onSaved }: { pers
   const [title, setTitle] = useState(person.title ?? "");
   const [manager, setManager] = useState(person.managerUserId ?? "");
   const [error, setError] = useState<string | null>(null);
-  const [busy, wrap] = useBusy();
+  const [busy, setBusy] = useState(false);
+  const draft = useRef({ title, manager });
+  const saving = useRef(false);
+  const closed = useRef(false);
+  const leave = (action: () => void) => {
+    if (closed.current) return;
+    closed.current = true;
+    action();
+  };
   const above = chainAbove(people, person.userId);
   const reports = people.filter((p) => p.managerUserId === person.userId).sort((a, b) => a.name.localeCompare(b.name));
-  const body: { title?: string | null; managerUserId?: string | null } = {};
-  if (mayTitle && title.trim() !== (person.title ?? "")) body.title = title.trim() || null;
-  if (mayManager && manager !== (person.managerUserId ?? "")) body.managerUserId = manager || null;
-  const changed = Object.keys(body).length > 0;
+  const changes = (title: string, manager: string) => {
+    const body: { title?: string | null; managerUserId?: string | null } = {};
+    if (mayTitle && title.trim() !== (person.title ?? "")) body.title = title.trim() || null;
+    if (mayManager && manager !== (person.managerUserId ?? "")) body.managerUserId = manager || null;
+    return body;
+  };
+  const changed = Object.keys(changes(title, manager)).length > 0;
   const tooLong = title.trim().length > TITLE_MAX;
 
-  const save = () => wrap(async () => {
+  const save = async () => {
+    if (closed.current || saving.current || !mayTitle) return;
+    const { title, manager } = draft.current;
+    if (title.trim().length > TITLE_MAX) return;
+    const body = changes(title, manager);
+    if (!Object.keys(body).length) return;
+    saving.current = true;
+    setBusy(true);
     setError(null);
     try {
       await api.patchMember(bare(s.org.id), person.userId, body);
@@ -38,13 +56,17 @@ export function PersonSheet({ person, people, onOpen, onClose, onSaved }: { pers
       await onSaved();
     } catch (e) {
       setError((e as Error).message);
+    } finally {
+      saving.current = false;
+      setBusy(false);
     }
-  });
+  };
 
-  const link = (p: Person) => <button type="button" class="portal-linkbtn" onClick={() => onOpen(p)}>{p.name}</button>;
+  const close = () => leave(onClose);
+  const link = (p: Person) => <button type="button" class="portal-linkbtn" onClick={() => leave(() => onOpen(p))}>{p.name}</button>;
   return (
-    <Sheet title={person.name} sub={[person.title, person.role ? ROLE_LABEL[person.role as keyof typeof ROLE_LABEL] ?? person.role : null].filter(Boolean).join(" · ")} width={460} onClose={onClose}
-      footer={mayTitle ? <><span style={{ flex: 1 }} /><Button onClick={onClose}>Close</Button><Button kind="primary" disabled={busy || !changed || tooLong} onClick={save}>Save {self ? "your details" : person.name}</Button></> : <Button onClick={onClose}>Close</Button>}>
+    <Sheet title={person.name} sub={[person.title, person.role ? ROLE_LABEL[person.role as keyof typeof ROLE_LABEL] ?? person.role : null].filter(Boolean).join(" · ")} width={460} onClose={close}
+      footer={mayTitle ? <><span style={{ flex: 1 }} /><Button onClick={close}>Close</Button><Button kind="primary" disabled={busy || !changed || tooLong} onClick={save}>Save {self ? "your details" : person.name}</Button></> : <Button onClick={close}>Close</Button>}>
       <KV keyWidth={110} rows={[
         ...(person.email ? [["Email", <span class="ell">{person.email}</span>] as [string, any]] : []),
         ["Reports to", above.length ? <span>{above.map((p, i) => <>{i > 0 && <span class="muted"> › </span>}{link(p)}</>)}</span> : <span class="muted">Nobody</span>],
@@ -65,10 +87,10 @@ export function PersonSheet({ person, people, onOpen, onClose, onSaved }: { pers
       </Section>
       {mayTitle && (
         <Section title={self && !s.isAdmin ? "Your title" : "Role in the company"}>
-          <Field label="Title" value={title} onInput={(v) => { setTitle(v); setError(null); }} placeholder="For example Staff engineer" onEnter={() => changed && !tooLong && void save()}
+          <Field label="Title" value={title} onInput={(v) => { draft.current.title = v; setTitle(v); setError(null); }} placeholder="For example Staff engineer" onEnter={save}
             error={tooLong ? `A title is at most ${TITLE_MAX} characters.` : undefined} />
           {mayManager && (
-            <Select label="Manager" value={manager} onChange={(v) => { setManager(v); setError(null); }}
+            <Select label="Manager" value={manager} onChange={(v) => { draft.current.manager = v; setManager(v); setError(null); }}
               hint="People who report to this person are not offered."
               options={[{ value: "", label: "No manager" }, ...managerChoices(people, person.userId).map((p) => ({ value: p.userId, label: p.title ? `${p.name}, ${p.title}` : p.name }))]} />
           )}

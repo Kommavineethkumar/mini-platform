@@ -6,17 +6,19 @@ import { bytes } from "../common/format";
 import { useAction, useLoad } from "../common/hooks";
 import type { PageProps } from "../common/shell";
 import { ConfirmDialog, ErrorState, Loading } from "../common/ui";
+import { labEngineSites } from "../../state/labSignals";
 import { useCoreSettings } from "./core";
 import { engineBus, switchWatcher } from "./engineLive";
 import {
   ASK_KEY, BROWSER_APP, SYSTEM, applyProgress, currentEngineId, engineStatus, engineTitle, featureRows, platformOf, previewNote, progressFraction, progressText, ramNote, shortName,
-  sizeText, startProblem, switchCopy, switchToast, switchWarnings, type EngineStatus, type ProgressMap,
+  sizeText, staleAdvice, stalePill, stalenessOf, startProblem, switchCopy, switchToast, switchWarnings, type EngineStatus, type ProgressMap,
 } from "./engineLogic";
+import { EMPTY_SITE_RULES, browserRulesIo, loadSiteRules, removeSiteRule, siteRuleRows, siteRuleText, type SiteRules, type SiteRulesIo } from "./engineSites";
 import { RowMenu, SectionHead, Setting, SettingGroup } from "./SettingsUi";
 
 const platform = () => platformOf(typeof navigator !== "undefined" ? navigator.userAgent : "");
 
-export function Engine(props: PageProps) {
+export function Engine(props: PageProps & { siteRulesIo?: SiteRulesIo }) {
   const list = useLoad(() => api.engines(), []);
   const cs = useCoreSettings();
   const browser = useLoad(() => api.settings(BROWSER_APP).then((s) => ({ ok: true as const, s })).catch(() => ({ ok: false as const, s: {} as Record<string, unknown> })), []);
@@ -46,6 +48,9 @@ export function Engine(props: PageProps) {
   }, [props.params, list.data]);
   const ordered = useMemo(() => [...engines].sort((a, b) => Number(b.builtIn) - Number(a.builtIn) || Number(b.available) - Number(a.available)), [engines]);
   const ask = browser.data?.s?.[ASK_KEY] !== false;
+  const nowStale = now ? stalenessOf(now) : undefined;
+  const rulesIo = useMemo(() => props.siteRulesIo ?? browserRulesIo(api), [props.siteRulesIo]);
+  const seeUpdates = () => props.navigate("library", { tab: "updates" });
 
   const download = (e: EngineInfo) => act.run(async () => {
     setProgress((p) => ({ ...p, [e.id]: { id: e.id, phase: "downloading", received: 0, total: e.downloadBytes } }));
@@ -97,13 +102,24 @@ export function Engine(props: PageProps) {
             <SettingGroup id="engine-default" data-testid="engine-current">
               <Setting id="default-engine" title="Default engine for new tabs" sub={now ? engineTitle(now, platform()) : "Built-in"}
                 help="One profile is shared by every engine: tabs, history, bookmarks and passwords stay in Mini, and cookies are carried across when you switch."
-                control={now && startProblem(now) ? <Pill kind="warn">Cannot start</Pill> : now && !now.available ? <Pill kind="neutral">Not available</Pill> : <Pill kind="ok" dot>Active</Pill>} />
+                control={now && startProblem(now) ? <Pill kind="warn">Cannot start</Pill> : nowStale?.level === "refused" ? <Pill kind="warn">Refused</Pill> : now && !now.available ? <Pill kind="neutral">Not available</Pill> : nowStale ? <Pill kind="warn">Update soon</Pill> : <Pill kind="ok" dot>Active</Pill>} />
             </SettingGroup>
             {now && startProblem(now) && (
               <div class="card" role="alert" data-testid="engine-current-problem" style={{ padding: "var(--sp-3) var(--sp-4)", display: "flex", flexDirection: "column", gap: "var(--sp-2)", borderColor: "var(--warn-ink)" }}>
                 <div style={{ display: "flex", gap: "var(--sp-2)", alignItems: "flex-start", fontSize: "var(--fs-body)" }}><Icon name="warn" size={14} /><span>{shortName(now)} is selected, but it cannot start. {startProblem(now)}</span></div>
                 <div style={{ display: "flex", gap: "var(--sp-2)" }}>
                   <Button size="sm" onClick={() => void check(now)} disabled={act.busy || sw.busy}>Try again</Button>
+                  <Button size="sm" kind="primary" onClick={() => void useBuiltIn()} disabled={act.busy || sw.busy}>Use Built-in</Button>
+                </div>
+              </div>
+            )}
+
+            {now && nowStale?.level === "refused" && !startProblem(now) && (
+              <div class="card" role="alert" data-testid="engine-current-stale" style={{ padding: "var(--sp-3) var(--sp-4)", display: "flex", flexDirection: "column", gap: "var(--sp-2)", borderColor: "var(--warn-ink)" }}>
+                <div style={{ display: "flex", gap: "var(--sp-2)", alignItems: "flex-start", fontSize: "var(--fs-body)" }}><Icon name="warn" size={14} /><span>{shortName(now)} is the default, but Mini will not start it. {nowStale.text}</span></div>
+                <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>{staleAdvice(nowStale, shortName(now), true)}</div>
+                <div style={{ display: "flex", gap: "var(--sp-2)" }}>
+                  <Button size="sm" onClick={seeUpdates}>See updates</Button>
                   <Button size="sm" kind="primary" onClick={() => void useBuiltIn()} disabled={act.busy || sw.busy}>Use Built-in</Button>
                 </div>
               </div>
@@ -117,12 +133,14 @@ export function Engine(props: PageProps) {
                   <EngineRow key={e.id} e={e} status={engineStatus(e, current, pr)} progress={pr} busy={act.busy || sw.busy || cancel.busy} cancelBusy={cancel.busy}
                     onDownload={() => void download(e)} onStop={() => void stop(e)} onSwitch={() => { sw.setError(undefined); setConfirm(e); }}
                     onRemove={() => { act.setError(undefined); setRemove(e); }} onGet={() => props.navigate("library", { appId: e.id })}
-                    onCheck={() => void check(e)} onBuiltIn={() => void useBuiltIn()} inUse={e.id === current} />
+                    onCheck={() => void check(e)} onBuiltIn={() => void useBuiltIn()} onUpdates={seeUpdates} inUse={e.id === current} />
                   );
                 })}
                 {ordered.length === 0 && <div class="muted" style={{ fontSize: "var(--fs-body)" }}>This version of Mini did not list any engines.</div>}
               </div>
             </SettingGroup>
+
+            {labEngineSites.value && <SiteRulesGroup io={rulesIo} engines={engines} toast={props.toast} />}
 
             <SettingGroup id="engine-ask-group">
               <Setting id="engine-ask" title="Ask before opening a tab in another engine"
@@ -157,20 +175,24 @@ export function EngineRow(p: {
   onDownload: () => void; onStop: () => void; onSwitch: () => void; onRemove: () => void; onGet: () => void;
   /** Start the engine now / go back to Built-in (shown with the reason when the engine's last start failed). */
   onCheck?: () => void; onBuiltIn?: () => void; inUse?: boolean;
+  /** Library › Updates, offered when the host says the pack is behind upstream (ENG-08). */
+  onUpdates?: () => void;
 }) {
   const { e, status } = p;
   const grey = status === "unavailable";
   const frac = progressFraction(p.progress);
-  const pill = PILL[status];
+  const stale = stalenessOf(e);
+  const pill = stale?.level === "refused" && status === "unavailable" ? undefined : PILL[status];
   const facts = [e.version ? `Version ${e.version}` : undefined, e.builtIn ? "0 MB to download" : e.diskBytes ? `${bytes(e.diskBytes)} on disk` : `Download ${sizeText(e)}`].filter(Boolean).join(" · ");
   return (
-    <div class="card" data-engine={e.id} data-status={status} style={{ padding: "var(--sp-35) var(--sp-4)", display: "flex", flexDirection: "column", gap: "var(--sp-25)", opacity: grey ? 0.62 : 1 }}>
+    <div class="card" data-engine={e.id} data-status={status} style={{ padding: "var(--sp-35) var(--sp-4)", display: "flex", flexDirection: "column", gap: "var(--sp-25)" }}>
       <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-3)" }}>
-        <Tile icon={e.builtIn ? "globe" : e.family === "chromium" ? "puzzle" : "cpu"} size={34} radius={10} />
+        <span style={{ display: "inline-flex", opacity: grey ? 0.62 : 1 }}><Tile icon={e.builtIn ? "globe" : e.family === "chromium" ? "puzzle" : "cpu"} size={34} radius={10} /></span>
         <div style={{ flex: 1, minWidth: 0 }}>
           <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)", flexWrap: "wrap" }}>
             <span style={{ fontSize: textPx(13.5), fontWeight: "var(--fw-semibold)" }}>{engineTitle(e, platform())}</span>
             {pill && <Pill kind={pill.kind} dot={status === "current"}>{pill.text}</Pill>}
+            {stale && <span data-testid="engine-stale-pill"><Pill kind="warn">{stalePill(stale)}</Pill></span>}
           </div>
           <div class="muted" style={{ fontSize: "var(--fs-sm)", marginTop: "var(--sp-05)" }}>{facts}</div>
         </div>
@@ -188,7 +210,16 @@ export function EngineRow(p: {
       {previewNote(e) && <div style={{ fontSize: "var(--fs-sm)" }}>{previewNote(e)}</div>}
       <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>{ramNote(e)}</div>
 
-      {grey && p.e.reason && <div role="note" style={{ display: "flex", gap: "var(--sp-2)", alignItems: "center", fontSize: textPx(12.5) }}><Icon name="info" size={13} />{p.e.reason}</div>}
+      {stale && (
+        <Banner tone="warn" role={stale.level === "refused" ? "alert" : "note"} attrs={{ "data-testid": "engine-stale", "data-stale": stale.level }}
+          action={p.onUpdates || (stale.level === "refused" && p.inUse && p.onBuiltIn) ? <>
+            {p.onUpdates && <Button size="sm" onClick={p.onUpdates}>See updates</Button>}
+            {stale.level === "refused" && p.inUse && p.onBuiltIn && <Button size="sm" kind="primary" onClick={p.onBuiltIn} disabled={p.busy}>Use Built-in</Button>}
+          </> : undefined}>
+          {stale.text} {staleAdvice(stale, shortName(e), !!p.inUse)}
+        </Banner>
+      )}
+      {grey && p.e.reason && !stale && <div role="note" style={{ display: "flex", gap: "var(--sp-2)", alignItems: "center", fontSize: textPx(12.5) }}><Icon name="info" size={13} />{p.e.reason}</div>}
       {status === "downloading" && (
         <div>
           <div role="progressbar" aria-label={`Downloading ${shortName(e)}`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={frac === undefined ? undefined : Math.round(frac * 100)}
@@ -239,6 +270,7 @@ function RowActions({ e, status, busy, cancelBusy, onDownload, onStop, onSwitch,
 /** The confirm step of a switch: what carries over, what may not, and the sign-out warning. */
 export function SwitchDialog({ from, to, busy, error, onClose, onConfirm }: { from?: EngineInfo; to: EngineInfo; busy: boolean; error?: string; onClose: () => void; onConfirm: () => void }) {
   const c = switchCopy(from, to);
+  const stale = stalenessOf(to);
   return (
     <Dialog title={c.title} sub={c.lead} width={500} onClose={onClose} label="Switch engine"
       footer={<><Button onClick={onClose} disabled={busy}>Cancel</Button><Button kind="primary" onClick={onConfirm} disabled={busy}>{busy ? "Switching..." : c.confirm}</Button></>}>
@@ -254,9 +286,52 @@ export function SwitchDialog({ from, to, busy, error, onClose, onConfirm }: { fr
           {c.mayNot.map((t) => <li key={t} style={{ display: "flex", gap: 7, alignItems: "flex-start" }}><span style={{ color: "var(--warn-ink)", display: "flex", paddingTop: "var(--sp-05)" }}><Icon name="warn" size={13} /></span>{t}</li>)}
         </ul>
       </div>
+      {stale && <Banner tone="warn" role="note" attrs={{ "data-testid": "switch-stale" }}>{stale.text} {staleAdvice(stale, shortName(to), false)}</Banner>}
       <Banner tone="warn" role="note">{c.warning}</Banner>
       <ErrorNote error={error} />
     </Dialog>
   );
 }
 
+
+/**
+ * Engine per site (ENG-07): every rule the Browser's site menu saved, with Remove. Reads and edits the Browser's own store, so a
+ * removal is the same as "Stop opening … in …" there; the Browser re-reads its rules when the store changes.
+ */
+export function SiteRulesGroup({ io, engines, toast }: { io: SiteRulesIo; engines: EngineInfo[]; toast: (t: string) => void }) {
+  const rules = useLoad<SiteRules>(() => loadSiteRules(io), [io]);
+  const [shown, setShown] = useState<SiteRules | undefined>();
+  const remove = useAction();
+  useEffect(() => { if (rules.data) setShown(rules.data); }, [rules.data]);
+  const rows = siteRuleRows(shown ?? rules.data ?? {}, engines);
+  const drop = async (host: string) => {
+    const next = await remove.run(() => removeSiteRule(io, host));
+    if (!next) return;
+    setShown(next);
+    toast(`${host} opens in the default engine again`);
+  };
+  return (
+    <SettingGroup id="engine-sites" title="Engine per site" sub="Sites you chose to always open in one engine, from the site menu in the Browser" data-testid="engine-sites">
+      {rules.error && !rules.data ? (
+        <div role="note" class="muted" style={{ display: "flex", gap: "var(--sp-2)", alignItems: "center", fontSize: "var(--fs-sm)", padding: "var(--sp-2) 0" }}>
+          <span style={{ flex: 1 }}>The Browser's site rules could not be read. {rules.error}</span>
+          <Button size="sm" onClick={() => void rules.reload()}>Try again</Button>
+        </div>
+      ) : rules.loading && !rules.data ? (
+        <div class="muted" style={{ fontSize: "var(--fs-sm)", padding: "var(--sp-2) 0" }}>Reading site rules…</div>
+      ) : rows.length === 0 ? (
+        <div class="muted" data-testid="engine-sites-empty" style={{ fontSize: "var(--fs-sm)", padding: "var(--sp-2) 0" }}>{EMPTY_SITE_RULES}</div>
+      ) : (
+        <ul aria-label="Engine per site" style={{ listStyle: "none", margin: 0, padding: 0 }}>
+          {rows.map((r) => (
+            <li key={r.host} data-site-rule={r.host}>
+              <Setting title={r.host} sub={siteRuleText(r)}
+                control={<Button size="sm" onClick={() => void drop(r.host)} disabled={remove.busy} label={`Remove the rule for ${r.host}`}>Remove</Button>} />
+            </li>
+          ))}
+        </ul>
+      )}
+      <ErrorNote error={remove.error} />
+    </SettingGroup>
+  );
+}

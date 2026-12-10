@@ -4,10 +4,16 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { render } from "preact";
 import { act } from "preact/test-utils";
+import { BoardBotsBar } from "../src/BoardBotsBar";
 import { FeedbackPanel, type FeedbackProps, type FeedbackRoom } from "../src/FeedbackPanel";
-import { newReply, newThread, type Note, type Reply, type ReplyId, type Thread, type ThreadId, type ThreadView } from "../src/feedback";
+import { newReply, newThread, resolution, type Note, type Reply, type ReplyId, type Thread, type ThreadId, type ThreadView } from "../src/feedback";
 import type { BoardBot, TagStatus } from "../src/boardBots";
 import type { BoardBotsView } from "../src/useBoardBots";
+
+const need = <T,>(v: T | null | undefined, what: string): T => {
+  if (v == null) throw new Error(`Missing ${what}`);
+  return v;
+};
 
 const T = "t:aaaaaaaaaaaa" as ThreadId;
 const FRAME = "f1:1" as const;
@@ -28,14 +34,14 @@ function fakeRoom(entries: { id: string; value: Note; seq: number }[]) {
 let host: HTMLElement | null = null;
 afterEach(() => { if (host) { render(null, host); host.remove(); host = null; } });
 
-function mount(tagBots?: BoardBotsView, extra: { id: string; value: Reply; seq: number }[] = []) {
+function mount(tagBots?: BoardBotsView, extra: { id: string; value: Reply; seq: number }[] = [], suppliedRoom?: FeedbackRoom) {
   const head: Thread = newThread(FRAME, ME, "First pass", 1);
   const entries: { id: string; value: Note; seq: number }[] = [{ id: T, value: head, seq: 1 }, ...extra];
   const views: ThreadView[] = [{ id: T, value: head, replies: extra.map((e) => ({ id: e.id as ReplyId, value: e.value })), orphan: false }];
   const el = document.createElement("div");
   host = el;
   document.body.append(el);
-  const room = fakeRoom(entries);
+  const room = suppliedRoom ?? fakeRoom(entries);
   act(() => {
     render(<FeedbackPanel room={room} state={{ entries, arrangement: {}, peers: [], readOnly: false, status: "live" } as unknown as FeedbackProps["state"]} error={null} views={views}
       focus={FRAME} frameName={() => "Frame 1"} frameExists={() => true} framesReady me={ME} composeRequest={0}
@@ -76,6 +82,93 @@ describe("Tag a bot on the board, in Comments", () => {
     expect(el.querySelector("[aria-label='Bots to tag']")).toBeNull();
   });
 
+  it("inserts the keyboard-selected bot without letting an old tag replace it", async () => {
+    const el = mount(view({ bots: [
+      { ...reviewer, title: "Review brief" },
+      { key: "k2", botId: "bot_full", title: "Review full", added: 2 },
+    ] }));
+    const area = must(el.querySelector<HTMLTextAreaElement>("textarea[aria-label='Comment on Frame 1']"));
+    await type(area, "Thoughts @Rev");
+    const rows = el.querySelectorAll<HTMLButtonElement>(".fb-taglist button");
+    expect(rows).toHaveLength(2);
+    expect(rows[0]?.textContent).toContain("Review brief");
+    expect(rows[1]?.textContent).toContain("Review full");
+    const key = (key: string) => area.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }));
+    await act(() => { key("ArrowDown"); key("Enter"); need(rows[0], "first bot row").click(); });
+    expect(area.value).toBe("Thoughts @Review full ");
+    expect(el.querySelector("[aria-label='Bots to tag']")).toBeNull();
+    expect(el.textContent).not.toContain("Thoughts @Review full");
+  });
+
+  it("ignores an old Canvas bot suggestion immediately after Escape", async () => {
+    const room = fakeRoom([]);
+    const el = mount(view(), [], room);
+    const area = must(el.querySelector<HTMLTextAreaElement>('textarea[aria-label="Comment on Frame 1"]'));
+    await type(area, "Thoughts @Rev");
+    const tag = must(el.querySelector<HTMLButtonElement>(".fb-taglist button"));
+    await act(() => {
+      area.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+      tag.click();
+    });
+    expect(area.value).toBe("Thoughts @Rev");
+    expect(el.querySelector(".fb-taglist")).toBeNull();
+    expect(room.update).not.toHaveBeenCalled();
+
+    await type(area, "More thoughts @Rev");
+    await act(() => { must(el.querySelector<HTMLButtonElement>(".fb-taglist button")).click(); });
+    expect(area.value).toBe("More thoughts @Reviewer ");
+    expect(room.update).not.toHaveBeenCalled();
+  });
+
+  it("keeps a teammate reply open when Escape is held after dismissing bot tags", async () => {
+    const room = fakeRoom([]);
+    const el = mount(view(), [], room);
+    const reply = () => must([...el.querySelectorAll("button")].find(b => b.textContent === "Reply"));
+    await act(() => { reply().click(); });
+    const area = must(el.querySelector<HTMLTextAreaElement>('textarea[aria-label="Reply to You"]'));
+    const draft = "Thoughts @Rev";
+    await type(area, draft);
+    expect(el.querySelector("[aria-label='Bots to tag']")).not.toBeNull();
+    const pressEscape = (repeat = false) => area.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", repeat, bubbles: true, cancelable: true }));
+    await act(() => { pressEscape(); });
+    expect(el.querySelector("[aria-label='Bots to tag']")).toBeNull();
+    await act(() => { pressEscape(true); });
+    expect(el.querySelector('textarea[aria-label="Reply to You"]')).toBe(area);
+    expect(document.activeElement).toBe(area);
+    expect(area.value).toBe(draft);
+    await act(() => { pressEscape(); });
+    expect(el.querySelector('textarea[aria-label="Reply to You"]')).toBeNull();
+    await act(() => { reply().click(); });
+    expect(el.querySelector<HTMLTextAreaElement>('textarea[aria-label="Reply to You"]')?.value).toBe(draft);
+    expect(room.update).not.toHaveBeenCalled();
+  });
+
+  it("keeps a reply unsent when a teammate resolves its thread before the view updates", async () => {
+    const open = newThread(FRAME, ME, "First pass", 1);
+    const entry = { id: T, value: open, seq: 1 };
+    const room = fakeRoom([entry]);
+    const el = mount(undefined, [], room);
+    const reply = must([...el.querySelectorAll("button")].find(b => b.textContent === "Reply"));
+    await act(() => { reply.click(); });
+    const area = must(el.querySelector<HTMLTextAreaElement>('textarea[aria-label="Reply to You"]'));
+    const draft = "Try the alternate layout";
+    await type(area, draft);
+    const form = must(area.closest("form"));
+    const submit = () => form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+    entry.value = { ...open, ...resolution({ id: "usr_asha", name: "Asha" }, 2) };
+    entry.seq++;
+    await act(async () => { submit(); });
+    expect(room.update).not.toHaveBeenCalled();
+    expect(area.value).toBe(draft);
+    expect(el.textContent).toContain("This thread is no longer open for replies.");
+
+    entry.value = { ...open, ...resolution(null, 3) };
+    entry.seq++;
+    await act(async () => { submit(); });
+    expect(room.update).toHaveBeenCalledExactlyOnceWith(expect.any(String), expect.objectContaining({ thread: T, text: draft }));
+    expect(el.textContent).not.toContain("This thread is no longer open for replies.");
+  });
+
   it("asks for my bots when adding one, and removes one", async () => {
     const v = view();
     const el = mount(v);
@@ -85,6 +178,37 @@ describe("Tag a bot on the board, in Comments", () => {
     const remove = must(el.querySelector<HTMLButtonElement>("button[aria-label='Remove Reviewer from this board']"));
     await act(async () => { remove.click(); });
     expect(v.remove).toHaveBeenCalledWith("k1");
+  });
+
+  it("adds the current bot and purpose once, preserving them when the board refuses", async () => {
+    let refuse!: (message: string) => void;
+    const held = new Promise<string>(resolve => { refuse = resolve; });
+    const crit = { id: "bot_crit", title: "Critic" };
+    const add = vi.fn().mockReturnValueOnce(held).mockResolvedValue(null);
+    const el = mount(view({ mine: [{ id: "bot_rev", title: "Reviewer" }, crit], add }));
+    const button = (label: string) => must([...el.querySelectorAll("button")].find(b => b.textContent === label));
+    await act(() => { button("Add a bot").click(); });
+    const form = must(el.querySelector<HTMLFormElement>(".fb-bots-add"));
+    const bot = must(form.querySelector("select"));
+    const purpose = must(form.querySelector("input"));
+    const submit = () => form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+    await act(() => {
+      bot.value = crit.id;
+      bot.dispatchEvent(new Event("change", { bubbles: true }));
+      purpose.value = "Compare design alternatives";
+      purpose.dispatchEvent(new Event("input", { bubbles: true }));
+      submit(); submit(); button("Cancel").click();
+    });
+    expect(add).toHaveBeenCalledExactlyOnceWith(crit, "Compare design alternatives");
+    expect(el.querySelector(".fb-bots-add")).toBe(form);
+    await act(async () => { refuse("Board refused the addition"); await held; });
+    expect(el.textContent).toContain("Board refused the addition");
+    expect(bot.value).toBe(crit.id);
+    expect(purpose.value).toBe("Compare design alternatives");
+    await act(async () => { submit(); });
+    expect(add).toHaveBeenCalledTimes(2);
+    expect(add).toHaveBeenLastCalledWith(crit, "Compare design alternatives");
+    expect(el.querySelector(".fb-bots-add")).toBeNull();
   });
 
   it("gives each tagged bot its own line, and marks my bot's reply as mine and a teammate's as a bot's", () => {
@@ -101,4 +225,53 @@ describe("Tag a bot on the board, in Comments", () => {
     ]);
     expect([...el.querySelectorAll(".fb-replies .chat-who")].map((w) => w.textContent)).toEqual(["Reviewer Your bot", "Critic Bot"]);
   });
+});
+
+it("keeps attached bots visible in view-only mode without offering edits", async () => {
+  const v = view({ mine: [{ id: "bot_new", title: "Checker" }] });
+  const el = document.createElement("div");
+  host = el;
+  document.body.append(el);
+  const draw = (readOnly: boolean) => render(<BoardBotsBar view={v} readOnly={readOnly} />, el);
+  await act(() => draw(false));
+  await act(() => must([...el.querySelectorAll("button")].find(b => b.textContent === "Add a bot")).click());
+  const form = must(el.querySelector("form"));
+  const remove = must(el.querySelector<HTMLButtonElement>('[aria-label="Remove Reviewer from this board"]'));
+  await act(() => draw(true));
+  expect(el.textContent).toContain("@Reviewer");
+  expect(el.textContent).toContain("view only");
+  expect(el.querySelector("form")).toBeNull();
+  expect(el.querySelector('[aria-label="Remove Reviewer from this board"]')).toBeNull();
+  expect(el.textContent).not.toContain("Add a bot");
+  await act(() => {
+    form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+    remove.click();
+  });
+  expect(v.add).not.toHaveBeenCalled();
+  expect(v.remove).not.toHaveBeenCalled();
+});
+
+it("sends only completed Canvas feedback, without tagging or posting during composition", async () => {
+  const room = fakeRoom([]);
+  const el = mount(view(), [], room);
+  const area = need(el.querySelector<HTMLTextAreaElement>("textarea[aria-label='Comment on Frame 1']"), "comment field");
+  const form = need(area.closest("form"), "comment form");
+  await type(area, "Review @Rev");
+  const staleTag = need(el.querySelector<HTMLButtonElement>(".fb-taglist button"), "suggestion");
+  await act(() => {
+    area.dispatchEvent(new Event("compositionstart", { bubbles: true }));
+    staleTag.click();
+    area.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+    form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+  });
+  expect(area.value).toBe("Review @Rev");
+  expect(room.update).not.toHaveBeenCalled();
+
+  await type(area, "Completed review comment");
+  await act(() => {
+    area.dispatchEvent(new Event("compositionend", { bubbles: true }));
+    form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+  });
+  expect(room.update).toHaveBeenCalledTimes(1);
+  expect(room.update).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({ text: "Completed review comment" }));
 });

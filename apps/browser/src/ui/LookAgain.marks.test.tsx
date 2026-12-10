@@ -77,6 +77,10 @@ const steps = () => root.querySelector<HTMLElement>(".la-steps[role=group]");
 const live = () => steps()?.querySelector("[aria-live]")?.textContent ?? "";
 const press = async (el: Element, key: string) => { await act(async () => { el.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true })); }); await settle(); };
 const click = async (el: HTMLElement) => { await act(async () => { el.click(); }); await settle(); };
+function must<T>(x: T | null | undefined): T {
+  if (x == null) throw new Error("expected a value");
+  return x;
+}
 
 /** A page seen on Tuesday whose Bravo paragraph went, with Charlie and Delta added and a fare that went up. */
 const changed = async () => {
@@ -146,11 +150,24 @@ describe("with the switch on", () => {
     expect(steps()?.textContent).toContain("2 of 3");
   });
 
-  it("marking counts as seeing: the next visit has no chip", async () => {
+  it("each mark counts as seen once stepped to; the removed text waits for the panel, then the next visit has no chip", async () => {
     await changed();
     await click(root.querySelector<HTMLButtonElement>(".la-show button")!);
-    expect(L.changeNotes.value.t1.seen).toBe(true);
+    expect(L.changeNotes.value.t1.seenIds).toHaveLength(1);
+    await click(must(button("Next change", must(steps()))));
+    await click(must(button("Next change", must(steps()))));
+    expect(L.changeNotes.value.t1.seenIds).toHaveLength(3);
+    // Bravo went from the page, so no mark can show it: the baseline stays and the chip says what is left.
+    expect(L.changeNotes.value.t1.seen).toBe(false);
+    expect(chip()?.textContent).toMatch(/\(1 not seen yet\)$/);
     expect(panel()).toBeNull();
+    t += 60_000;
+    await visit(P("Alpha"), P("Charlie"), `Day return €24, ${filler}`, P("Delta"));
+    expect(chip()?.textContent).toMatch(/^Changed since Tue: .*\(1 not seen yet\)$/);
+    // The panel shows the removed paragraph; the three seen on the last visit say so.
+    await openPanel();
+    expect([...must(panel()).querySelectorAll("li")].map((li) => li.querySelector(".la-seen-t")?.textContent ?? "")).toEqual(["", "Seen", "Seen", "Seen"]);
+    expect(L.changeNotes.value.t1.seen).toBe(true);
     t += 60_000;
     await visit(P("Alpha"), P("Charlie"), `Day return €24, ${filler}`, P("Delta"));
     expect(chip()).toBeNull();

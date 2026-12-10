@@ -9,10 +9,12 @@ import { api } from "../../api/client";
 import { Appearance } from "../settings/Appearance";
 import { sectionOf } from "../settings";
 import { searchSettings } from "../settings/search";
+import { labA11yPreview } from "../../state/labSignals";
 
 const props = { navigate: () => {}, openApp: () => {}, toast: () => {} };
 let root: HTMLDivElement;
 beforeEach(() => {
+  labA11yPreview.value = false; // the plain rows are what shows with the previewing lab (on by default) turned off
   root = document.createElement("div"); document.body.appendChild(root);
   vi.stubGlobal("fetch", async () => ({ ok: true, status: 200, statusText: "OK", json: async () => ({}), text: async () => "{}" }));
   vi.spyOn(api, "coreSettings").mockResolvedValue({});

@@ -81,6 +81,25 @@ it("creates a Login with TOTP, refreshes the list, and selects the new metadata"
   expect(host.textContent).toContain("2FA");
 });
 
+it("saves the current secure note once before the form repaints", async () => {
+  mock.create.mockImplementation(() => new Promise(() => {}));
+  await act(async () => render(<App />, host)); await flush();
+  await act(() => press("New item"));
+  await act(() => press("Secure Note"));
+  await fill("Name", "Fixture note");
+  await fill("Secure note", "Earlier text");
+  const note = input("Secure note");
+  const form = note.closest("form") as HTMLFormElement;
+  await act(() => {
+    note.value = "Latest fixture text";
+    note.dispatchEvent(new Event("input", { bubbles: true }));
+    form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+    form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+  });
+  expect(mock.create.mock.calls).toEqual([[{ kind: "note", name: "Fixture note", text: "Latest fixture text" }]]);
+  expect(note.value).toBe("");
+});
+
 it("clears entered secrets from the form while a save is still pending", async () => {
   mock.create.mockImplementation(() => new Promise(() => {}));
   await act(async () => render(<App />, host)); await flush();
@@ -148,6 +167,32 @@ it("requires inline delete confirmation and removes the item after confirmation"
   await act(async () => button("Confirm delete")!.click()); await flush();
   expect(mock.remove).toHaveBeenCalledWith("v1");
   expect(host.textContent).toContain("Your vault is ready for its first item");
+});
+
+it("retires a canceled delete, requests one confirmed deletion, and keeps a later review open", async () => {
+  mock.items = [
+    { id: "v1", kind: "note", name: "First fixture note" },
+    { id: "v2", kind: "note", name: "Second fixture note" },
+  ];
+  let finish: () => void = () => { throw new Error("No pending deletion"); };
+  mock.remove.mockImplementationOnce(() => new Promise(resolve => {
+    finish = () => resolve({ ok: true, id: "v1" });
+  }));
+  await act(async () => render(<App />, host)); await flush();
+  const select = (index: number) => (host.querySelectorAll<HTMLButtonElement>(".item")[index] as HTMLButtonElement).click();
+  await act(() => select(0));
+  await act(() => press("Delete"));
+  await act(() => { const confirm = button("Confirm delete") as HTMLButtonElement; press("Cancel"); confirm.click(); });
+  expect(mock.remove).not.toHaveBeenCalled();
+  await act(() => press("Delete"));
+  await act(() => { const confirm = button("Confirm delete") as HTMLButtonElement; confirm.click(); confirm.click(); });
+  expect(mock.remove.mock.calls).toEqual([["v1"]]);
+  await act(() => select(1));
+  await act(() => press("Delete"));
+  await act(() => finish()); await flush();
+  expect(host.querySelector(".detail h3")?.textContent).toBe("Second fixture note");
+  expect(button("Confirm delete")).toBeDefined();
+  expect(host.querySelectorAll(".item")).toHaveLength(1);
 });
 
 it("shows locked-vault status and disables item creation", async () => {

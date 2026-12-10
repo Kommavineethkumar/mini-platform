@@ -82,6 +82,50 @@ it("does not show a previously opened comparison after the selected actor change
   expect(evidence()).toBeNull();
 });
 
+it("retires a cancelled rehearsal decision before repaint and posts only the latest fresh feedback", async () => {
+  const row = { id: "asr_current", service: { id: "svc", name: "Current rehearsal", revision: 2 },
+    decision: null, publishedAt: 1, otherWorkspaceName: "Engineering" };
+  const publication = { ...row, published: true, portalVerifiedReplay: false, failed: false, incomplete: false,
+    author: { id: "author", name: "Author" }, reviewer: { id: "reviewer", name: "Reviewer" },
+    providerWorkspace: { id: "eng", name: "Engineering" }, reviewerWorkspace: { id: "ops", name: "Operations" },
+    comparisonDigest: "a".repeat(64), reviewBinding: "b".repeat(64),
+    comparison: { fixtureDigest: "c".repeat(64), names: { current: "standard", candidate: "codex-wire" },
+      configs: { current: agentRehearsalConfig("standard"), candidate: agentRehearsalConfig("codex-wire") }, rows: [] },
+  };
+  fx.request.mockImplementation(async (_account, method, path, body) => {
+    if (method === "POST") return { decision: { publicationId: row.id, reviewBinding: publication.reviewBinding,
+      reviewer: publication.reviewer, decision: "request_changes", feedback: body.feedback, recordedAt: 2 } };
+    if (path.endsWith(`/${row.id}`)) return { publication, decision: null, feedbackVersion: 1 };
+    return { rehearsals: [row], nextBefore: null };
+  });
+  const button = (label: string) => need([...root.querySelectorAll("button")].find(b => b.textContent?.trim() === label), label);
+  const posts = () => fx.request.mock.calls.filter(c => c[1] === "POST");
+  await show("receiver", "reviewer", "ops", true);
+  await click(/Open Current rehearsal/);
+  await click("Request changes");
+  await typeFeedback("Discard this private note.");
+  const oldConfirm = button("Confirm decision");
+  await act(async () => {
+    button("Cancel decision").click();
+    oldConfirm.click();
+    await new Promise<void>(resolve => setTimeout(resolve, 0));
+  });
+  expect(posts()).toHaveLength(0);
+  await click("Request changes");
+  expect(editor()?.value).toBe("");
+  await typeFeedback("Earlier words");
+  await act(() => {
+    const field = need(editor(), "feedback");
+    field.value = "Confirm the pilot evidence first.";
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+    const confirm = button("Confirm decision");
+    confirm.click(); confirm.click();
+  });
+  await vi.waitFor(() => expect(posts()).toHaveLength(1));
+  expect(posts()[0]?.[2]).toBe(`/agent-service-rehearsals/${row.id}/decision`);
+  expect(posts()[0]?.[3]).toMatchObject({ decision: "request_changes", feedback: "Confirm the pilot evidence first." });
+});
+
 it("keeps an unconfirmed reviewer decision locked across reopening and reads back a late receipt before dismissing", async () => {
   const row = { id: "asr_saved", service: { id: "svc", name: "Saved release rehearsal", revision: 2 },
     decision: null, publishedAt: 1, otherWorkspaceName: "Engineering" };

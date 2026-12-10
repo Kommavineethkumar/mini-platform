@@ -89,16 +89,21 @@ export function App() {
   const [presetStatus, setPresetStatus] = useState<"loading" | "loaded" | "unavailable" | "stale">("loading");
   const refreshPresets = useRef<() => void>(() => {});
   const savePresetFlight = useRef<number>();
+  const presetNameInput = useRef<HTMLInputElement>(null);
+  const presetMinutesInput = useRef<HTMLInputElement>(null);
   const presetChoiceRevision = useRef(0);
   const [savingPresetAt, setSavingPresetAt] = useState<number>();
   const [drafts, setDrafts] = useState(() => new Map<string | undefined, SetupDraft>());
+  const currentDrafts = useRef(drafts);
   const [recent, setRecent] = useState<Digest[]>([]), [celebration, setCelebration] = useState("");
   const workspace = useRef(mini.context?.workspace);
   const [draftWorkspace, setDraftWorkspace] = useState(workspace.current);
   const { title, presetTitle, presetMinutes, chosen } = drafts.get(draftWorkspace) ?? emptySetup;
   const updateDraft = (patch: Partial<SetupDraft>) => {
     if (draftWorkspace !== workspace.current || draftWorkspace !== mini.context?.workspace) return;
-    setDrafts(current => new Map(current).set(draftWorkspace, { ...(current.get(draftWorkspace) ?? emptySetup), ...patch }));
+    const current = currentDrafts.current;
+    currentDrafts.current = new Map(current).set(draftWorkspace, { ...(current.get(draftWorkspace) ?? emptySetup), ...patch });
+    setDrafts(currentDrafts.current);
   };
   const shell = inShell();
   const [syncedAt, setSyncedAt] = useState(() => Date.now());
@@ -156,13 +161,16 @@ export function App() {
     const version = generation.current;
     if (presetStatus !== "loaded" || savePresetFlight.current === version ||
         draftWorkspace !== workspace.current || draftWorkspace !== mini.context?.workspace) return;
-    const minutes = Number(presetMinutes);
-    if (!presetTitle.trim() || !Number.isInteger(minutes) || minutes < 15 || minutes > 180) {
+    const submittedName = presetNameInput.current?.value ?? presetTitle;
+    const submittedMinutes = presetMinutesInput.current?.value ?? presetMinutes;
+    const name = submittedName.trim();
+    const minutes = Number(submittedMinutes);
+    if (!name || !Number.isInteger(minutes) || minutes < 15 || minutes > 180) {
       setError("Enter a name and 15–180 minutes.");
       return;
     }
     const choiceAtSave = presetChoiceRevision.current;
-    const added = { title: presetTitle.trim(), minutes };
+    const added = { title: name, minutes };
     const next = [...presets, added];
     savePresetFlight.current = version;
     setSavingPresetAt(version);
@@ -170,7 +178,12 @@ export function App() {
       await mini.call("focus.presets.save.v1", { presets: next, expectedPresets: presets, expectedWorkspace: workspace.current });
       if (!alive.current || version !== generation.current || draftWorkspace !== mini.context?.workspace) return;
       setPresets(next);
-      updateDraft({ ...(choiceAtSave === presetChoiceRevision.current ? { chosen: added } : {}), presetTitle: "" });
+      const current = currentDrafts.current.get(draftWorkspace) ?? emptySetup;
+      const unchanged = current.presetTitle === submittedName && current.presetMinutes === submittedMinutes;
+      updateDraft({
+        ...(choiceAtSave === presetChoiceRevision.current ? { chosen: added } : {}),
+        ...(unchanged ? { presetTitle: "" } : {}),
+      });
       setError("");
     } catch (e) {
       if (alive.current && version === generation.current && draftWorkspace === mini.context?.workspace) {
@@ -188,6 +201,9 @@ export function App() {
     try {
       if (workspace.current !== mini.context?.workspace) throw new Error(WORKSPACE_CHANGED);
       await mini.call(`focus.session.${name}.v1`, { ...input, expectedWorkspace: workspace.current });
+      // Recipes by doing (labs): the person started a block from this screen, so a recipe being recorded may keep it as a step,
+      // with the same input the action takes (never the workspace guard). The shell keeps it only while recording; it runs nothing.
+      if (name === "start") mini.actions?.did?.("focus.session.start.v1", { ...input });
       if (!alive.current || version !== generation.current) return;
       setError("");
       if (name === "start") setCelebration("");
@@ -263,8 +279,11 @@ export function App() {
 
   const paused = state?.status === "paused", active = state?.status === "active" || paused;
   const preferred = presets.findIndex(p => p.minutes === 25);
-  const selected = chosen ? presets.findIndex(p => p.title === chosen.title && p.minutes === chosen.minutes) : -1;
-  const index = selected >= 0 ? selected : preferred >= 0 ? preferred : 0;
+  const indexFor = (choice?: Preset) => {
+    const selected = choice ? presets.findIndex(p => p.title === choice.title && p.minutes === choice.minutes) : -1;
+    return selected >= 0 ? selected : preferred >= 0 ? preferred : 0;
+  };
+  const index = indexFor(chosen);
   const preset = presets[index];
   const minutes = preset?.minutes ?? 25;
   const start = () => {
@@ -272,7 +291,9 @@ export function App() {
     if (startInFlight.current === version || draftWorkspace !== workspace.current || draftWorkspace !== mini.context?.workspace) return;
     startInFlight.current = version;
     setStartingAt(version);
-    void act("start", { title: title.trim() || preset?.title || "", minutes }).finally(() => {
+    const current = currentDrafts.current.get(draftWorkspace) ?? emptySetup;
+    const selectedPreset = presets[indexFor(current.chosen)];
+    void act("start", { title: current.title.trim() || selectedPreset?.title || "", minutes: selectedPreset?.minutes ?? 25 }).finally(() => {
       if (startInFlight.current !== version) return;
       startInFlight.current = undefined;
       if (alive.current && generation.current === version) setStartingAt(undefined);
@@ -297,6 +318,13 @@ export function App() {
   const toggle = () => controlTimer(paused ? "resume" : "pause");
   const savingPreset = savingPresetAt === generation.current;
   const completed = !active && state?.session?.status === "completed";
+  const linkedHourId = completed ? state.session?.linkedHourId : undefined;
+  const completedGeneration = generation.current;
+  const closeOutHour = () => {
+    if (!linkedHourId || !alive.current || generation.current !== completedGeneration ||
+        draftWorkspace !== workspace.current || draftWorkspace !== mini.context?.workspace) return;
+    mini.ui.openView({ app: "dev.mini.capital", view: "main", params: { closeHourId: linkedHourId } });
+  };
   const today = state?.todayCount ?? 0;
 
   return <main class={`focus${shell ? " in-shell" : ""}`}>
@@ -338,8 +366,8 @@ export function App() {
       <details class="custom">
         <summary><Icon name="plus" size={12} />Custom preset</summary>
         <div class="custom-row">
-          <label>Name<input value={presetTitle} readOnly={savingPreset} onInput={e => updateDraft({ presetTitle: e.currentTarget.value })} placeholder="e.g. Writing" /></label>
-          <label class="mins">Minutes<input type="number" min="15" max="180" value={presetMinutes} readOnly={savingPreset} onInput={e => updateDraft({ presetMinutes: e.currentTarget.value })} /></label>
+          <label>Name<input ref={presetNameInput} value={presetTitle} readOnly={savingPreset} onInput={e => updateDraft({ presetTitle: e.currentTarget.value })} placeholder="e.g. Writing" /></label>
+          <label class="mins">Minutes<input ref={presetMinutesInput} type="number" min="15" max="180" value={presetMinutes} readOnly={savingPreset} onInput={e => updateDraft({ presetMinutes: e.currentTarget.value })} /></label>
           <button type="button" class="sec-btn" disabled={savingPreset || presetStatus !== "loaded"} onClick={() => void savePreset()}>{savingPreset ? "Saving preset…" : "Save"}</button>
         </div>
         {presetStatus === "loading" && <p role="status">Checking focus presets…</p>}
@@ -349,7 +377,7 @@ export function App() {
         </div>}
       </details>
       {completed && <p class="done" role="status">{celebration || state?.lastDigest?.summary || "Block complete."} Take a breath.</p>}
-      {completed && state?.session?.linkedHourId && <button type="button" class="sec-btn" onClick={() => mini.ui.openView({ app: "dev.mini.capital", view: "main", params: { closeHourId: state?.session?.linkedHourId } })}><Icon name="chart" size={13} />Close out hour in Capital</button>}
+      {linkedHourId && <button type="button" class="sec-btn" onClick={closeOutHour}><Icon name="chart" size={13} />Close out hour in Capital</button>}
     </section>}
     <p class="stats" data-mini-region="stats" data-mini-region-label="Stats">
       <span class="stat"><b>{today}</b> {today === 1 ? "block" : "blocks"} completed today</span>

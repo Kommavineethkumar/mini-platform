@@ -93,7 +93,8 @@ export interface PointChange {
   title: string;
   /** The value before, in the control's words. */
   was: string;
-  restore: () => void;
+  /** Put the value before back. A promise says later whether it did (false: it was left, and the step said why). */
+  restore: (() => void) | (() => Promise<boolean>);
 }
 
 /** The open panel's changes, oldest first. Cleared when the panel closes or another part opens. */
@@ -122,8 +123,10 @@ export function undoPointChange(): boolean {
   const last = stack.at(-1);
   if (!last) return false;
   pointUndo.value = stack.slice(0, -1);
-  last.restore();
-  announce(`Undid ${last.title}. Back to ${last.was}.`, { key: "point" });
+  const done = last.restore();
+  const said = () => announce(`Undid ${last.title}. Back to ${last.was}.`, { key: "point" });
+  if (done instanceof Promise) void done.then((ok) => { if (ok) said(); });
+  else said();
   return true;
 }
 

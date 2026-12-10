@@ -42,6 +42,23 @@ describe("System Monitor as a pond (Labs)", () => {
     expect(qa(".tile")).toHaveLength(4);
   });
 
+  it("follows the switch while the page is open: off takes the pond away, on brings it back", async () => {
+    const { live, actions } = await mount(true);
+    const again = async (pond: boolean) => {
+      await act(() => { render(<App mode="diagnostics" live={live} actions={actions} appVersion="1.0.0" openDiagnostics={() => {}} pond={pond} />, host); });
+      await flush();
+    };
+    await act(() => { qa("[role=tablist] [role=tab]")[1]?.click(); });
+    expect(q(".pond-list")).not.toBeNull();
+    await again(false);
+    expect(q("[role=tablist]")).toBeNull();
+    expect(q(".pond, .pond-list")).toBeNull();
+    expect(qa(".tile")).toHaveLength(4);
+    await again(true);
+    expect(qa("[role=tablist] [role=tab]").map((t) => t.textContent)).toEqual(["Pond", "List", "Numbers"]);
+    expect(qa(".tile")).toHaveLength(0);
+  });
+
   it("opens on the pond, with List and Numbers one press away", async () => {
     await mount(true);
     const tabs = qa("[role=tablist] [role=tab]");

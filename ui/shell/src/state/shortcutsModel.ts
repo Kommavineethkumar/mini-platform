@@ -178,6 +178,8 @@ export const DEFAULT_KEYS: Readonly<Record<string, string>> = {
   workspaceNext: "Ctrl+Shift+]",
   "lasso.capture": "Mod+Shift+2",
   "zoomout.toggle": "Mod+Shift+D",
+  "commons.toggle": "Mod+Shift+H",
+  "cuesheet.go": "Mod+Shift+G",
 };
 
 /** How many panes a Hyper digit can reach. */
@@ -409,13 +411,14 @@ export const EXTRA_COMMANDS: CommandLike[] = [
   { name: "closeView", title: "Close view", keywords: ["close", "tab", "view"] },
   { name: "layoutEdit.toggle", title: "Edit layout", keywords: ["layout", "edit"] },
   { name: "toggleSkin", title: "Fill window (Full skin)", keywords: ["full", "skin", "fill"] },
+  { name: "commons.toggle", title: "Stand in the Commons, or go back to the panes", sub: "Standing in the Commons (Labs)", keywords: ["commons", "stand", "around me", "turn", "labs"] },
   ...Array.from({ length: PANE_KEYS }, (_, i) => ({ name: paneFocusCommand(i + 1), title: `Focus pane ${i + 1}`, sub: `Move the keyboard to pane ${i + 1}`, keywords: ["pane", "focus", "go to", String(i + 1)] })),
 ];
 
 const GROUP_ORDER = ["The bar and Mini", "Panes", "Layout", "Workspaces", "Windows", "Voice and Lasso", "More"];
 function groupOf(name: string): string {
   if (/^(pane\.|closeView$|detachPane$|reloadView$)/.test(name)) return "Panes";
-  if (/^(layout|arrange\.|zoomout\.|stage|toggleSkin$|saveLayout$|saveRecipe$|focusMode$|peekSidebar$|toggleSidebar$|toggleAgent$|quickStyle\.)/.test(name)) return "Layout";
+  if (/^(layout|arrange\.|zoomout\.|commons\.|stage|toggleSkin$|saveLayout$|saveRecipe$|focusMode$|peekSidebar$|toggleSidebar$|toggleAgent$|quickStyle\.)/.test(name)) return "Layout";
   if (/^(workspace|newFromKit$|publishKit$|reviewKitUpdate$|rooms\.)/.test(name)) return "Workspaces";
   if (/^(openWindows$|closeWindow$|layoutLab$)/.test(name)) return "Windows";
   if (/^(voice$|lasso\.)/.test(name)) return "Voice and Lasso";

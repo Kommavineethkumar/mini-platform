@@ -205,6 +205,12 @@ impl Chromium {
             }
             "Network.requestWillBeSent" | "Network.responseReceived" | "Network.loadingFinished" | "Network.loadingFailed" => {
                 if let (Some((_, t)), Some(s)) = (self.tab_any_session(pack, store, sess), sess) {
+                    // Look again (`docCache`): a document's own response, kept by loader until the main frame commits one.
+                    if m == "Network.responseReceived" && p["type"].as_str() == Some("Document") && s == t.session {
+                        if let Some(loader) = p["loaderId"].as_str() {
+                            t.auto.doc_response(loader, crate::engines::sites::cdp_cache_control(&p["response"]["headers"]).as_deref());
+                        }
+                    }
                     t.auto.network_event(s, m, p, now_ms());
                 }
                 true
@@ -289,6 +295,7 @@ impl Chromium {
                         }
                         // X-ray: the new document's other origins are counted from here.
                         t.auto.sites_start(p["frame"]["url"].as_str().unwrap_or(""), now_ms());
+                        t.auto.doc_commit(p["frame"]["loaderId"].as_str());
                         self.revoke_once(pack, store, &t, p["frame"]["securityOrigin"].as_str().unwrap_or(""));
                     }
                 }

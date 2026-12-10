@@ -165,3 +165,32 @@ it("opens the row selected by rapid arrow keys before the chooser repaints", () 
     root.remove();
   }
 });
+
+it.each(["Escape", "outside click"])("retires Quick Open selections after %s", (dismiss) => {
+  const root = document.createElement("div");
+  document.body.append(root);
+  const pick = vi.fn(), close = vi.fn();
+  const draw = (key: string) => render(<QuickOpen key={key} files={["first.txt"]} open={[]} loading={false}
+    truncated={false} onPick={pick} onClose={close} />, root);
+  const key = (input: HTMLInputElement, name: string) => input.dispatchEvent(new KeyboardEvent("keydown",
+    { key: name, bubbles: true, cancelable: true }));
+  try {
+    act(() => draw("first"));
+    const input = must(root.querySelector("input"));
+    const row = must(root.querySelector<HTMLElement>('[role="option"]'));
+    act(() => {
+      if (dismiss === "Escape") key(input, "Escape");
+      else must(root.querySelector<HTMLElement>(".qo-scrim")).click();
+      key(input, "Enter");
+      row.click();
+    });
+    expect(pick).not.toHaveBeenCalled();
+    expect(close).toHaveBeenCalledOnce();
+    act(() => draw("fresh"));
+    act(() => { key(must(root.querySelector("input")), "Enter"); });
+    expect(pick).toHaveBeenCalledExactlyOnceWith("first.txt");
+  } finally {
+    act(() => render(null, root));
+    root.remove();
+  }
+});

@@ -30,7 +30,7 @@ export type Actions = {
     output: { task: SlimTask };
   };
   "teamboard.projects.list.v1": { input: Record<string, never>; output: { projects: { id: string; name: string }[] } };
-  "teamboard.project.people.v1": { input: { project: string }; output: { people: { id: string; name: string; email?: string }[] } };
+  "teamboard.project.people.v1": { input: { project?: string }; output: { people: { id: string; name: string; email?: string }[] } };
   "teamboard.task.update.v1": {
     input: { id: string; title?: string; notes?: string; column?: string; assignee?: string | null; due?: string | null; labels?: string[]; fields?: Record<string, unknown> };
     output: { task: SlimTask };

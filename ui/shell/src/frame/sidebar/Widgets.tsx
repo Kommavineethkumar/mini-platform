@@ -12,6 +12,7 @@ import {
   appById, moveInSidebar, openWidgetTarget, placeWidget, readWidget, removeFromSidebar, resizeInSidebar, resumeWidget, sidebarFull, sidebarWidgets, styleInSidebar, unwatchWidgets, watchWidgets, widgetNow, widgetStates,
 } from "../../state/widgets";
 import { SIDEBAR_WIDGETS_MAX, type GalleryWidget } from "../../state/widgetsModel";
+import { recordWidgetUse } from "../../state/usage";
 import { buttonAllowed, instanceKey, statusLine, type SidebarWidget } from "../../state/widgetsModel";
 import { RedactedView, WidgetView } from "../WidgetView";
 
@@ -25,6 +26,8 @@ export async function runWidgetButton(appId: string, action: NonNullable<WidgetI
     if (r.status === "denied") toast(r.error.message, { icon: "warn" });
     else if (r.status === "pending") toast("Waiting for your approval in Requests.");
     else refresh();
+    // A button that ran (or waits for approval) is a use of the widget (Apps that grow counts it on this device; nothing is sent).
+    if (r.status !== "denied") recordWidgetUse(appId);
   } catch (e) { failToast(e); }
 }
 
@@ -58,7 +61,7 @@ function Card({ w, index, count }: { w: SidebarWidget; index: number; count: num
   const size = w.size ?? "s";
   const click = () => {
     if (def?.detail) openWidgetTarget({ app: w.app, view: def.detail.view, params: def.detail.params });
-    else if (def?.detailAction) setDetail(true);
+    else if (def?.detailAction) { recordWidgetUse(w.app); setDetail(true); }
     else if (app) openWidgetTarget({ app: w.app });
   };
   const fix = () => {
@@ -73,7 +76,7 @@ function Card({ w, index, count }: { w: SidebarWidget; index: number; count: num
     <section class={`sw sw-${size} wg-themed${theme.class ? ` ${theme.class}` : ""}`} aria-label={title} data-widget={`${w.app}/${w.widget}`}
       data-wpreset={theme["data-wpreset"]} data-wmode={theme["data-wmode"]} data-wtint={theme["data-wtint"]} style={theme.style}>
       <header class="sw-h">
-        <button type="button" class="sw-title" onClick={() => setExpanded(!expanded)} aria-expanded={expanded}>
+        <button type="button" class="sw-title" onClick={() => { if (!expanded) recordWidgetUse(w.app); setExpanded(!expanded); }} aria-expanded={expanded}>
           <span class="sw-icon"><AppIcon src={api.iconUrl(w.app)} size={18} fallback="box" /></span>
           <span class="sw-text"><span class="t" data-cut-tip="">{title}</span>{subtitle && <span class="sw-subtitle" data-cut-tip="">{subtitle}</span>}</span>
           <Icon name={expanded ? "up" : "down"} size={12} />

@@ -3,7 +3,7 @@
 // One card for every request: four cells (What, Where, Cost, Undo) that Mini states, and the buttons the matrix in
 // section 5.4 allows for the action's kind and risk. The host will build `detail.card` (spec step 2); until it does, the
 // shell builds the same card from what the request already carries, and is pessimistic wherever it cannot see.
-import type { ActionKind, ApprovalRequest, Decision, RequestBind, Risk, Rule, TrustLine as HostTrustLine } from "@mini/types";
+import type { ActionKind, ApprovalRequest, ContextsTree, Decision, RequestBind, Risk, Rule, TrustLine as HostTrustLine } from "@mini/types";
 
 // ---------------------------------------------------------------- types (spec 5.2)
 
@@ -17,8 +17,13 @@ export type RiskClass = "read" | "write_local" | "write_external" | "send_publis
 export type CardFlag = "injection" | "stained" | "outside_org" | "public" | "sudo" | "new_site" | "mixed_script" | "legacy_expired";
 /** Flags that leave only a one-time yes (Once and Deny). */
 export const ONCE_ONLY_FLAGS: readonly CardFlag[] = ["injection", "stained"];
-/** Where stained text came from and where it would go (`detail.stain`, TRUST-HOST.md Part 2). */
-export interface CardStain { from: string[]; to?: string }
+/**
+ * Where stained text came from and where it would go (`detail.stain`, TRUST-HOST.md Part 2), and on a host-found stain the
+ * values the host matched (`values`, at most 8, with `more` past them).
+ */
+export interface CardStain { from: string[]; to?: string; values?: CardStainValue[]; more?: number }
+/** One value a host-found stain names (`detail.stain.values`): the token as kept, where in the input, and its sites. */
+export interface CardStainValue { kind: "address" | "link" | "amount" | "iban" | "phone"; value: string; at: string; from: string[] }
 
 /**
  * A guest's card (TRUST-HOST.md Part 5, `card.guest`): the external agent entering a pane over MCP, the pane, the rule an Always
@@ -417,7 +422,140 @@ const isHost = (v: unknown): v is string => typeof v === "string" && v.length <=
 export function stainOf(r: Pick<ApprovalRequest, "detail">): CardStain | undefined {
   const st = isRecord(r.detail) ? r.detail.stain : undefined;
   if (!isRecord(st) || !Array.isArray(st.from) || st.from.length < 1 || st.from.length > 8 || !st.from.every(isHost)) return undefined;
-  return { from: [...st.from], ...(isHost(st.to) ? { to: st.to } : {}) };
+  const values = stainValuesOf(st);
+  const more = values && typeof st.more === "number" && Number.isInteger(st.more) && st.more > 0 ? st.more : undefined;
+  return { from: [...st.from], ...(isHost(st.to) ? { to: st.to } : {}), ...(values ? { values } : {}), ...(more ? { more } : {}) };
+}
+
+const STAIN_VALUE_KINDS = new Set(["address", "link", "amount", "iban", "phone"]);
+/** The most values a stain lists, and the longest value or path the host keeps (its `MAX_STAIN_LISTED`, `MAX_STAIN_VALUE_CHARS`). */
+const STAIN_LISTED_MAX = 8;
+const STAIN_VALUE_CHARS = 120;
+const isStainText = (v: unknown): v is string => typeof v === "string" && v.length > 0 && [...v].length <= STAIN_VALUE_CHARS;
+
+/**
+ * A host-found stain's `values` (Labs Stain: the values the host matched to a page), when the list has the shape the host
+ * writes: 1 to 8 entries of a known kind, a value and a path of at most 120 characters, and 1 to 8 source hosts. Any entry
+ * of another shape drops the whole list, so the card never names a value the host did not.
+ */
+function stainValuesOf(st: Record<string, unknown>): CardStainValue[] | undefined {
+  const list = st.values;
+  if (!Array.isArray(list) || list.length < 1 || list.length > STAIN_LISTED_MAX) return undefined;
+  const out: CardStainValue[] = [];
+  for (const v of list) {
+    if (!isRecord(v) || !STAIN_VALUE_KINDS.has(v.kind as string) || !isStainText(v.value) || !isStainText(v.at)) return undefined;
+    if (!Array.isArray(v.from) || v.from.length < 1 || v.from.length > 8 || !v.from.every(isHost)) return undefined;
+    out.push({ kind: v.kind as CardStainValue["kind"], value: v.value, at: v.at, from: [...v.from] });
+  }
+  return out;
+}
+
+/**
+ * The lines under a stained note that name the host's matched values (TRUST-HOST.md, Stain): "Marked: {value} in {path},
+ * from {sites}", one a value, then "and {n} more" past the eighth. Plain text: no value is a link. None without `values`.
+ */
+export function stainValueLines(st: CardStain | undefined): string[] {
+  if (!st?.values?.length) return [];
+  const lines = st.values.slice(0, STAIN_LISTED_MAX).map((v) => `Marked: ${v.value} in ${v.at}, from ${v.from.join(", ")}`);
+  return st.more ? [...lines, `and ${st.more} more`] : lines;
+}
+
+// ---------------------------------------------------------------- "Send to my address instead" (Labs Stain, Mini's own card)
+
+/** One swap the host lists on a waiting request (`detail.stainSwapped`): the marked address (lower case) and what replaced it. */
+export interface CardStainSwap { from: string; to: string }
+
+/** The most own addresses Mini's card offers in place of a marked one. */
+export const OWN_SWAP_MAX = 3;
+/** The app id of Mini's own Agent, whose card holds its own swaps (the host's `stain_origins::AGENT_APP`). */
+const MINI_AGENT_APP = "dev.mini.agent";
+const ADDRESS_MAX = 320;
+const isAddress = (v: unknown): v is string => typeof v === "string" && v.length <= ADDRESS_MAX && /^[^\s@",;<>]+@[^\s@",;<>]+$/.test(v);
+
+/**
+ * The swaps the host lists on a request (`detail.stainSwapped`, at most 8), when the list has the shape the host writes; any
+ * entry of another shape drops the whole list, so the card never says a swap the host did not make.
+ */
+export function stainSwapsOf(r: Pick<ApprovalRequest, "detail">): CardStainSwap[] {
+  const list = isRecord(r.detail) ? r.detail.stainSwapped : undefined;
+  if (!Array.isArray(list) || list.length > STAIN_LISTED_MAX) return [];
+  const out: CardStainSwap[] = [];
+  for (const v of list) {
+    if (!isRecord(v) || !isAddress(v.from) || !isAddress(v.to)) return [];
+    out.push({ from: v.from, to: v.to });
+  }
+  return out;
+}
+
+/**
+ * The person's own addresses as Mini's card may offer them: each signed-in Portal account's address, in lower case, once, at
+ * most three, in the order the accounts are listed. The host checks the one picked against the same accounts (`card::own_of`).
+ */
+export function ownAddressesOf(tree: Pick<ContextsTree, "accounts"> | null | undefined): string[] {
+  const out: string[] = [];
+  for (const a of tree?.accounts ?? []) {
+    const e = typeof a.user?.email === "string" ? a.user.email.trim().toLowerCase() : "";
+    if (isAddress(e) && !out.includes(e)) out.push(e);
+    if (out.length === OWN_SWAP_MAX) break;
+  }
+  return out;
+}
+
+/**
+ * Whether Mini's own card swaps addresses on this request (`POST /requests/{id}/stain-swap`): a waiting action the person decides
+ * themselves, made by any caller but Mini's own Agent, which shows the send on its own card with its own swaps (two surfaces
+ * rewriting one send would each show a send the other changed). A guest, or another app's agent, has no card Mini knows.
+ */
+export function swapsOnMiniCard(r: Pick<ApprovalRequest, "actor" | "kind" | "status" | "routedTo">): boolean {
+  if (r.kind !== "action" || r.status !== "pending" || r.routedTo !== "user") return false;
+  return !(r.actor.kind === "agent" && r.actor.appId === MINI_AGENT_APP);
+}
+
+/** One row under a stained note: a marked value, with the own addresses it may be swapped for, or a swap already made. */
+export type StainValueRow =
+  | { kind: "marked"; text: string; value?: string; swapTo: string[] }
+  | { kind: "swapped"; text: string; to: string }
+  | { kind: "more"; text: string };
+
+/**
+ * The rows Mini's card shows under a stained note (Labs Stain): each value the host marked ("Marked: {value} in {path}, from
+ * {sites}"), with the person's own addresses it may be swapped for when it is an address and `canSwap`; then each swap made on
+ * the send ("Swapped for {to} on this send. Mini still asks you to allow it."); then "and {n} more". An address that is already
+ * one of the person's own is offered nothing.
+ */
+export function stainValueRows(st: CardStain | undefined, swaps: readonly CardStainSwap[], own: readonly string[], canSwap: boolean): StainValueRow[] {
+  const lines = stainValueLines(st);
+  const values = st?.values?.slice(0, STAIN_LISTED_MAX) ?? [];
+  const rows: StainValueRow[] = values.map((v, i) => {
+    const mine = v.value.toLowerCase();
+    const swapTo = canSwap && v.kind === "address" && !own.includes(mine) ? own.slice(0, OWN_SWAP_MAX) : [];
+    return { kind: "marked", text: lines[i] ?? "", ...(v.kind === "address" ? { value: v.value } : {}), swapTo };
+  });
+  for (const s of swaps) rows.push({ kind: "swapped", text: `Swapped for ${s.to} on this send. Mini still asks you to allow it.`, to: s.to });
+  if (st?.more && values.length) rows.push({ kind: "more", text: `and ${st.more} more` });
+  return rows;
+}
+
+const SWAP_REFUSALS: Record<string, string> = {
+  not_marked: "Mini didn't mark that address on this send, so it can't be swapped here.",
+  not_carried: "This send no longer has that address.",
+  not_own: "That isn't one of your own signed-in addresses.",
+  stained_value: "A web page in this run showed that address, so it can't stand in for one.",
+  same_value: "That is already the address on this send.",
+  not_swapped: "Nothing was swapped on this send.",
+  not_stained: "This send has no marked values.",
+  decided: "This request is already decided.",
+  agent_card: "Mini's Agent shows this send on its own card. Swap the address there.",
+  routed: "An admin of your organization decides this request.",
+};
+
+/** A refused swap or undo in one plain line: the host's reason in Mini's words, or what the error says. */
+export function swapRefusalText(e: unknown, otherwise: (e: unknown) => string): string {
+  const d = (e as { detail?: unknown } | null)?.detail;
+  const reason = isRecord(d) ? d.reason : undefined;
+  const known = typeof reason === "string" && Object.hasOwn(SWAP_REFUSALS, reason) ? SWAP_REFUSALS[reason] : undefined;
+  const [first = ""] = (known ?? otherwise(e)).split("\n");
+  return first.slice(0, 200);
 }
 
 /**
@@ -887,13 +1025,32 @@ function whoName(who: HostTrustLine["who"]): string {
   return who.name || "an app";
 }
 
+/** What the person did on a vouch record's send: "Vouched", "Washed" (a wash only, no vouch count) or "Vouched and washed". */
+export function vouchVerb(v: NonNullable<HostTrustLine["vouch"]>): string {
+  const vouched = typeof v.count === "number";
+  if (v.washed && vouched) return "Vouched and washed";
+  return v.washed ? "Washed" : "Vouched";
+}
+
 /**
  * A vouch record's sentence (Labs Stain, moonshots.html#stain): "Vouched by you from harbourferries.example: the agent's send to
- * claims.example". A record of one send, not a yes, so it never starts with "Let".
+ * claims.example", "Washed by you from …" for a wash, or "Vouched and washed by you from …" for both. A record of one send,
+ * not a yes, so it never starts with "Let".
  */
 export function vouchSentence(v: NonNullable<HostTrustLine["vouch"]>, who: string, whereLabel: string): string {
   const to = v.to ?? (whereLabel === "Anywhere" ? "another site" : whereLabel);
-  return `Vouched by you from ${v.from.join(", ")}: ${who}'s send to ${to}`;
+  return `${vouchVerb(v)} by you from ${v.from.join(", ")}: ${who}'s send to ${to}`;
+}
+
+/**
+ * A vouch record's counts in words, for its details: "You vouched for 1 of its 2 marked values" and "You washed 2 of its 2
+ * marked values", each only when the record has it.
+ */
+export function vouchCountRows(v: NonNullable<HostTrustLine["vouch"]>): [string, string][] {
+  const rows: [string, string][] = [];
+  if (typeof v.count === "number" && typeof v.of === "number") rows.push(["Vouched for", `You vouched for ${v.count} of its ${v.of} marked values`]);
+  if (v.washed) rows.push(["Washed", `You washed ${v.washed.count} of its ${v.washed.of} marked values`]);
+  return rows;
 }
 
 /** A ledger line from the host's read model (TRUST-HOST.md). The status is worked out again against `now`. */

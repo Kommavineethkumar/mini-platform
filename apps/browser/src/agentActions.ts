@@ -17,8 +17,11 @@ import { PROMPT_ACTIONS, withPrompts } from "./agentPrompts";
 import { takeNotes } from "./agentNotes";
 import { assertAllowed } from "./orgPolicy";
 import { runOf } from "./agent";
+import { foundByOn, runWithChat, sameRun } from "./core/kinFound";
 
 export async function navigateAction(input: { url?: string; newTab?: boolean; tabId?: string; runId?: string; runName?: string; incognito?: boolean }) {
+  // Kin: the chat whose run this is, checked against the caller in agent.ts; it rides on the tab's run (never a private tab's).
+  const found = foundByOn(input);
   await assertNotStopped();
   const url = typeof input?.url === "string" ? normalizeWebUrl(input.url) : null;
   if (!url) throw new MiniApiError("invalid_input", "url must be a web address such as https://example.com.");
@@ -37,7 +40,7 @@ export async function navigateAction(input: { url?: string; newTab?: boolean; ta
     // A follow-up agent tab nests under the agent tab it grew from.
     const parent = [...agentTabs()].sort((a, b) => b.lastActive - a.lastActive)[0]?.id;
     const incognito = input.incognito === true;
-    await dispatch({ type: "open", id, url, agent: true, private: incognito, activate: !act?.private, now: Date.now(), parentId: parent ?? null, ...(runOf(input) ? { run: runOf(input) } : {}) });
+    await dispatch({ type: "open", id, url, agent: true, private: incognito, activate: !act?.private, now: Date.now(), parentId: parent ?? null, ...(runOf(input) ? { run: runWithChat(runOf(input), found, incognito) } : {}) });
     void mini.cap("notify", "toast", { text: `The agent opened ${hostOf(url)} in its own ${incognito ? "private " : ""}tab` }).catch(() => {});
     tab = tabs.value.tabs.find((t) => t.id === id);
     if (!tab) throw new MiniApiError("internal", "The new tab did not open.");
@@ -48,7 +51,8 @@ export async function navigateAction(input: { url?: string; newTab?: boolean; ta
   } else {
     noteTab(input, tab.id);
     // The visits that follow belong to this run (a tab can be reused by a later run).
-    if (tab.agent && runOf(input) && (tab.run?.id !== input.runId || tab.run?.name !== input.runName)) await dispatch({ type: "update", id: tab.id, patch: { run: runOf(input) } });
+    const run = runWithChat(runOf(input), found, tab.private || input.incognito === true);
+    if (tab.agent && run && !sameRun(tab.run, run)) await dispatch({ type: "update", id: tab.id, patch: { run } });
     await dispatch({ type: "touch", id: tab.id, now: Date.now() }, { type: "unsnooze", id: tab.id, now: Date.now() });
     await navigate(tab.id, url);
     await waitLoaded(tab.id, 20000);

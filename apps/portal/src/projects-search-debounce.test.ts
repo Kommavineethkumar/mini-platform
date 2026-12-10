@@ -4,7 +4,7 @@ import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
-const spy = vi.hoisted(() => ({ filterRows: vi.fn(), postCheckIn:vi.fn(), getUpdates:vi.fn(async ():Promise<unknown[]> => []), getMilestones:vi.fn(async ():Promise<unknown[]> => []), deleteUpdate:vi.fn(), deleteMilestone:vi.fn() }));
+const spy = vi.hoisted(() => ({ filterRows: vi.fn(), postCheckIn:vi.fn(), getUpdates:vi.fn(async ():Promise<unknown[]> => []), getMilestones:vi.fn(async ():Promise<unknown[]> => []), deleteUpdate:vi.fn(), deleteMilestone:vi.fn(), patchProject:vi.fn(), createMilestone:vi.fn() }));
 vi.mock("./projects", async (orig) => {
   const real = await orig<typeof import("./projects")>();
   spy.filterRows.mockImplementation(real.filterRows);
@@ -14,14 +14,14 @@ vi.mock("./portal", async (orig) => ({
   ...(await orig<typeof import("./portal")>()),
   orgTasks: async () => [], projects: async () => [], projectSummaries: async () => null,
   projectUpdates:spy.getUpdates, postProjectUpdate:spy.postCheckIn, deleteProjectUpdate:spy.deleteUpdate,
-  milestones:spy.getMilestones, deleteMilestone:spy.deleteMilestone,
+  milestones:spy.getMilestones, deleteMilestone:spy.deleteMilestone, patchProject:spy.patchProject, createMilestone:spy.createMilestone,
 }));
 vi.mock("./session", async (orig) => ({
   ...(await orig<typeof import("./session")>()),
   useSession: () => session,
 }));
 const session = {
-  account: "acct", isAdmin: true, role: "owner", nav: { section: "projects", params: {} }, me: { user: { id: "u1", name: "Uma", email: "u@x.test" } },
+  account: "acct", people: [], isAdmin: true, role: "owner", nav: { section: "projects", params: {} }, me: { user: { id: "u1", name: "Uma", email: "u@x.test" } },
   org: { id: "org_1", name: "Acme", role: "owner", workspaces: [{ id: "ws_1", name: "Engineering", projects: [{ id: "p1", name: "Payments" }, { id: "p2", name: "Search" }] }] },
   badges: { approvals: 0, catalog: 0, devices: 0, members: 0, invited: 0 }, go: () => {},
 } as never;
@@ -55,6 +55,66 @@ it("filters once for a burst of keystrokes, after the pause", async () => {
   expect(after[0][1]).toMatchObject({ q: "payme" });
 });
 
+
+it("saves current Portal project fields once and ignores a canceled editor", async () => {
+  const workspaces: MeWorkspace[] = [{ id: "ws_1", name: "Engineering", role: "admin", projects: [{ id: "p1", name: "Payments", role: "manager" }] }];
+  const row = rollupProjects({ workspaces, tasks: [], meId: "u1", today: "2026-12-08", orgAdmin: true }).find(row => row.projectId === "p1");
+  if (!row) throw new Error("Missing project");
+  await act(() => render(h(ProjectSheet, { row, initialTab: "updates", tasks: [], today: "2026-12-08", onClose: () => {}, onChanged: async () => {} }), root));
+  const button = (label: string) => {
+    const found = [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === label);
+    if (!found) throw new Error(`Missing ${label}`);
+    return found;
+  };
+  const type = (value: string) => {
+    const field = root.querySelector<HTMLTextAreaElement>('textarea[placeholder="What this project delivers and for whom"]');
+    if (!field) throw new Error("Missing project description");
+    field.value = value;
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+  };
+  await act(() => button("Edit project").click());
+  await act(() => type("First draft"));
+  await act(() => { const save = button("Save project"); button("Cancel").click(); save.click(); });
+  expect(spy.patchProject).not.toHaveBeenCalled();
+  await act(() => button("Edit project").click());
+  await act(() => type("Previous draft"));
+  await act(() => { type("Latest reviewed scope"); const save = button("Save project"); save.click(); save.click(); });
+  expect(spy.patchProject).toHaveBeenCalledExactlyOnceWith("p1", { description: "Latest reviewed scope" });
+});
+
+it("adds only the current milestone draft and honors Cancel", async () => {
+  const workspaces: MeWorkspace[] = [{ id: "ws_1", name: "Engineering", role: "admin", projects: [{ id: "p1", name: "Payments", role: "manager" }] }];
+  const row = rollupProjects({ workspaces, tasks: [], meId: "u1", today: "2026-12-08", orgAdmin: true }).find(row => row.projectId === "p1");
+  if (!row) throw new Error("Missing project");
+  await act(() => render(h(ProjectSheet, { row, initialTab: "milestones", tasks: [], today: "2026-12-08", onClose: () => {}, onChanged: async () => {} }), root));
+  const button = (label: string) => {
+    const found = [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === label);
+    if (!found) throw new Error(`Missing ${label}`);
+    return found;
+  };
+  const input = (placeholder: string, text: string) => {
+    const field = root.querySelector<HTMLInputElement | HTMLTextAreaElement>(`[placeholder="${placeholder}"]`);
+    if (!field) throw new Error(`Missing ${placeholder}`);
+    field.value = text;
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+    return field;
+  };
+  await act(() => button("New milestone").click());
+  await act(() => { input("Beta", "Canceled milestone"); });
+  await act(() => { const stale = button("Add milestone"); button("Cancel").click(); stale.click(); });
+  expect(spy.createMilestone).not.toHaveBeenCalled();
+  await act(() => button("New milestone").click());
+  await act(() => { input("Beta", "Earlier milestone"); });
+  await act(() => { input("Beta", " "); button("Add milestone").click(); });
+  expect(spy.createMilestone).not.toHaveBeenCalled();
+  await act(() => {
+    const name = input("Beta", "Latest milestone");
+    input("Optional: what is done when this is done", "Latest description");
+    name.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+    button("Add milestone").click();
+  });
+  expect(spy.createMilestone).toHaveBeenCalledExactlyOnceWith("p1", { title: "Latest milestone", description: "Latest description" });
+});
 
 it("posts a project check-in only once and locks its reviewed contents until the reply", async () => {
   const workspaces: MeWorkspace[] = [{ id:"ws_1", name:"Engineering", role:"admin", projects:[{ id:"p1", name:"Payments", role:"manager" }] }];

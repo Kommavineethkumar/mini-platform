@@ -7,7 +7,7 @@
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { bringResultsAcross, customsResultNote, tagResults, walledHistory } from "../src/core/customs-results";
+import { bringResultsAcross, customsResultNote, tagMessage, tagResults, walledHistory } from "../src/core/customs-results";
 import { compactConversation } from "../src/core/compact";
 import { runTurn } from "../src/core/loop";
 import { bringLabel, cleanStop, customsChipText, stopKey } from "../src/core/memory";
@@ -147,7 +147,7 @@ describe("a chat that read a page in Birch, continued in Atlas", () => {
 });
 
 describe("a compaction summary", () => {
-  it("is written without any Room's tool results", async () => {
+  it("of a history kept in one Room is written from that Room's view and kept there (round twenty-one)", async () => {
     const p = new FakePlatform({ script: [[text("Summary: they talked."), done()]] });
     const history: ModelMessage[] = [
       { role: "user", content: "Read the Birch page" },
@@ -160,8 +160,32 @@ describe("a compaction summary", () => {
     const conv = { id: "c1", title: "t", createdAt: 1, updatedAt: 1, items: [], history } as Conversation;
     const r = await compactConversation(p, conv, { now: 1, newId: (x) => `${x}_1` });
     expect(r?.summarized).toBe(true);
+    // Birch's own view: the summary may hold what Birch read, so it is kept in Birch.
+    expect(sent(p)).toContain("48,000");
+    const atlas = JSON.stringify(walledHistory(conv.history, "rm_atlas001").messages);
+    expect(atlas).not.toContain("Summary: they talked.");
+    expect(atlas).toContain("written in another room (Client Birch)");
+    expect(JSON.stringify(walledHistory(conv.history, "rm_birch001").messages)).toContain("Summary: they talked.");
+  });
+
+  it("of a history that mixes Rooms is written without any Room's results or messages", async () => {
+    const p = new FakePlatform({ script: [[text("Summary: they talked."), done()]] });
+    const history: ModelMessage[] = [
+      { role: "user", content: tagMessage("Read the Atlas notes, 400 seats", ATLAS) },
+      { role: "assistant", content: [{ type: "tool_use", id: "t1", name: "web__fetch__v1", input: { url: URL } }] },
+      { role: "user", content: tagResults([{ type: "tool_result", toolUseId: "t1", content: PAGE }], BIRCH) },
+      { role: "assistant", content: [{ type: "text", text: "Done." }] },
+      { role: "user", content: "Something new" },
+      { role: "assistant", content: [{ type: "text", text: "Sure." }] },
+    ];
+    const conv = { id: "c1", title: "t", createdAt: 1, updatedAt: 1, items: [], history } as Conversation;
+    const r = await compactConversation(p, conv, { now: 1, newId: (x) => `${x}_1` });
+    expect(r?.summarized).toBe(true);
     expect(sent(p)).not.toContain("48,000");
     expect(sent(p)).not.toContain(URL);
+    expect(sent(p)).not.toContain("400 seats");
+    // A shared summary: every Room reads it.
+    expect(JSON.stringify(walledHistory(conv.history, "rm_atlas001").messages)).toContain("Summary: they talked.");
   });
 });
 

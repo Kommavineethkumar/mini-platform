@@ -4,9 +4,9 @@
 // person can do about one value, with their own press on the Agent's request card:
 //
 // - Wash: the value is one the person already trusts (their own address, a contact, a member of their team workspace, an
-//   address they allowed a send to before, or text in their own message). Their press marks it washed for the rest of the run (a day at
-//   most, kept on this device across a reload: ui/stainKept.ts), so every later call that carries the same value shows it as
-//   washed.
+//   address they allowed a send to before, or text they typed in their own message, not pasted or handed in). Their press
+//   marks it washed for the rest of the run (a day at most, kept on this device across a reload: ui/stainKept.ts), so every
+//   later call that carries the same value shows it as washed.
 // - Vouch: any other value. Their press says "I wrote this" or "I checked this" for this one send only; other copies stay
 //   marked.
 //
@@ -15,6 +15,7 @@
 // words for its own card (washedForHost, vouchedForHost); a vouched send the person then allows once leaves a one-day
 // "Vouched by you" record in the Trust ledger, never a yes. Pure, no I/O.
 import { normalizeStain, type StainFlag, type StainMatch, type StainSource } from "./stain";
+import { amountOf, amountWashKey, amountsIn, canonNumber, sameAmount } from "./stain-amount";
 import type { Run } from "./types";
 
 /**
@@ -41,6 +42,12 @@ export interface KnownRecipients {
   sentBefore?: readonly string[];
   /** Their own words in this task (the message that started it). Never a mail, a page or a model's words. */
   typed?: string;
+  /**
+   * Text that came into their message without being typed (moonshots.html#stain, "a paste from anywhere else is
+   * unplaceable"): what they pasted or dropped into the composer, and what another view handed in to fill it. A value found
+   * there is not their own words, so it is not washed as "in your own message", even where they also typed it.
+   */
+  pasted?: readonly string[];
 }
 
 export interface WashMatch {
@@ -101,7 +108,34 @@ const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "obj
 export function washKey(value: string): string | undefined {
   const n = normalizeStain(value);
   if (!n || n.length > 80 || n.endsWith("…")) return undefined;
+  // An amount by what it says, so "€22" and "22.00 EUR" are one value: one wash covers both spellings.
+  const money = amountOf(n);
+  if (money) return amountWashKey(money);
   return isEmail(n) || HOST_WHOLE.test(n) ? n.toLowerCase() : n;
+}
+
+/**
+ * The numbers a message writes as words of their own, in one form ("Refund 22, please" is 22). Numbers next to each other
+ * are one number grouped by spaces ("pay 2 450" is 2450, not 2 and not 450).
+ */
+function typedNumbers(typed: string): string[] {
+  const out: string[] = [];
+  let run: string[] = [];
+  const end = () => {
+    const n = run.length ? canonNumber(run.join(" ")) : undefined;
+    if (n) out.push(n);
+    run = [];
+  };
+  for (const w of typed.split(" ")) {
+    const x = w.replace(/^[(["']+|[.,;:!?)\]"']+$/g, "");
+    if (/^\d[\d.,]*$/.test(x)) {
+      run.push(x);
+      // Closing punctuation ends the number: "pay 2, 450 more" is two numbers.
+      if (x !== w.replace(/^[(["']+/, "")) end();
+    } else end();
+  }
+  end();
+  return out;
 }
 
 /** Why the person already trusts this value, or undefined. Exact matches only: a look-alike address is not washable. */
@@ -122,13 +156,92 @@ export function washableBy(value: string, known: KnownRecipients): WashMatch | u
     if ((known.sentBefore ?? []).some(same)) return { source: "sent", label: "you allowed a send to it before on this device" };
   }
   const typed = known.typed ? normalizeStain(known.typed) : "";
-  if (typed) {
-    const inTyped = isEmail(key)
-      ? [...typed.matchAll(EMAIL_ANY)].some((m) => m[0].toLowerCase() === key)
-      : (HOST_WHOLE.test(key) ? typed.toLowerCase() : typed).includes(key);
-    if (inTyped) return { source: "typed", label: "in your own message" };
-  }
+  if (typed && inWords(value, key, typed) && !handedIn(value, known)) return { source: "typed", label: "in your own message" };
   return undefined;
+}
+
+/**
+ * Whether a value stands in a piece of text, as `washableBy` reads the person's message: an amount in any spelling (a bare
+ * number also as a word of its own, never as part of a longer number or a reference), an address as a whole address
+ * case-blind, a site name case-blind, anything else verbatim.
+ */
+function inWords(value: string, key: string, text: string): boolean {
+  if (!text) return false;
+  const money = amountOf(normalizeStain(value), true);
+  if (money) {
+    // The same amount in any spelling; a bare number (an amount field's) also as a number written on its own. Never as part
+    // of a longer number or a reference: a number grouped with spaces ("2 450 EUR") is read once, as written.
+    return amountsIn(text, true).some((a) => sameAmount(a, money)) || (!money.cur && typedNumbers(text).includes(money.num));
+  }
+  return isEmail(key)
+    ? [...text.matchAll(EMAIL_ANY)].some((m) => m[0].toLowerCase() === key)
+    : (HOST_WHOLE.test(key) ? text.toLowerCase() : text).includes(key);
+}
+
+/** The most pieces of pasted or handed-in text read for one value, newest first. */
+export const MAX_PASTED = 50;
+
+/** Whether a value stands in text that came into the person's message without being typed (`known.pasted`). */
+export function handedIn(value: string, known: KnownRecipients): boolean {
+  const key = washKey(value);
+  if (!key) return false;
+  const pasted = known.pasted ?? [];
+  for (let i = pasted.length - 1, n = 0; i >= 0 && n < MAX_PASTED; i--, n++) {
+    const p = pasted[i];
+    if (typeof p === "string" && inWords(value, key, normalizeStain(p))) return true;
+  }
+  return false;
+}
+
+/**
+ * Whether a value is in the person's message only because it was pasted or handed in there: their message holds it, and so
+ * does text they did not type. Such a value is not washable as their own words; the card says why.
+ */
+export function pastedNotTyped(value: string, known: KnownRecipients): boolean {
+  const key = washKey(value);
+  const typed = known.typed ? normalizeStain(known.typed) : "";
+  return !!key && !!typed && inWords(value, key, typed) && handedIn(value, known);
+}
+
+/** The most clean addresses the Swap menu offers for one value. */
+export const MAX_SWAPS = 3;
+
+/** The edit distance between two strings (insert, delete or change one character), for ranking only. */
+export function editDistance(a: string, b: string): number {
+  let prev = Array.from({ length: b.length + 1 }, (_, j) => j);
+  for (let i = 1; i <= a.length; i++) {
+    const row = [i];
+    for (let j = 1; j <= b.length; j++) {
+      const change = (prev[j - 1] ?? 0) + (a[i - 1] === b[j - 1] ? 0 : 1);
+      row.push(Math.min((prev[j] ?? 0) + 1, (row[j - 1] ?? 0) + 1, change));
+    }
+    prev = row;
+  }
+  return prev[b.length] ?? 0;
+}
+
+/**
+ * Swap (moonshots.html#stain, "a Swap menu with the three nearest Contacts"): for a marked address that is not washable, the
+ * person's clean addresses it could be swapped for, nearest first, at most `max`. Clean is what `washableBy` accepts: their
+ * own addresses, contacts, workspace members, addresses they allowed a send to before, and addresses in their own message.
+ * Nearest is the same domain first, then the smallest edit distance between the local parts, then alphabetical. Nothing
+ * for a value that is not an address or is already washable.
+ */
+export function swapChoices(value: string, known: KnownRecipients, max = MAX_SWAPS): string[] {
+  const key = washKey(value);
+  if (!key || !isEmail(key) || washableBy(value, known)) return [];
+  const clean = cleanAddresses(known);
+  clean.delete(key);
+  const [local, domain] = key.split("@") as [string, string];
+  const rank = (a: string) => {
+    const [l, d] = a.split("@") as [string, string];
+    return { other: d === domain ? 0 : 1, dist: editDistance(local, l) };
+  };
+  return [...clean]
+    .map((a) => ({ a, ...rank(a) }))
+    .sort((x, y) => x.other - y.other || x.dist - y.dist || (x.a < y.a ? -1 : x.a > y.a ? 1 : 0))
+    .slice(0, Math.max(0, max))
+    .map((x) => x.a);
 }
 
 /** The recipient addresses of one call's input (`to`, `recipients`, `recipient`, `email`, `cc`, `bcc`). */
@@ -163,6 +276,59 @@ export function sentRecipients(runs: readonly Pick<Run, "steps">[]): string[] {
   return [...out];
 }
 
+/**
+ * The person's clean addresses, lower case: what `washableBy` accepts as an address (their own, contacts, workspace
+ * members, addresses they allowed a send to before, and addresses they typed in their own message, not pasted).
+ */
+function cleanAddresses(known: KnownRecipients): Set<string> {
+  const typed = known.typed ? [...normalizeStain(known.typed).matchAll(EMAIL_ANY)].map((m) => m[0]) : [];
+  const pool = [
+    ...(known.own ?? []),
+    ...(known.contacts ?? []).map((c) => c?.address),
+    ...(known.members ?? []).map((m) => m?.address),
+    ...(known.sent ?? []),
+    ...(known.sentBefore ?? []),
+    ...typed,
+  ];
+  const clean = new Set<string>();
+  for (const a of pool) {
+    const n = typeof a === "string" ? normalizeStain(a).toLowerCase() : "";
+    if (isEmail(n) && washableBy(n, known)) clean.add(n);
+  }
+  return clean;
+}
+
+/** The most of the person's clean addresses the card's shelf holds. */
+export const MAX_SHELF = 8;
+
+/** One of the person's clean addresses on the card's shelf, with why it is clean. */
+export interface ShelfAddress {
+  address: string;
+  source: WashSource;
+  /** Plain words for why: "in your contacts as Ops desk". */
+  label: string;
+}
+
+const SHELF_ORDER: Record<WashSource, number> = { yours: 0, contact: 1, member: 2, sent: 3, typed: 4 };
+
+/**
+ * Wash by drop (moonshots.html#stain: "Pick up Ops desk from Contacts and drop it on any copy"): the person's clean
+ * addresses the card offers to pick up and drop on a marked address, at most `max`. Their own addresses first, then
+ * contacts, workspace members, sends they allowed before and addresses in their own message; alphabetical within each.
+ * The same addresses `swapChoices` ranks, so a drop can only ever put one of the person's own trusted addresses in place of
+ * a page's; the host still asks, with only Allow once and Don't allow.
+ */
+export function washShelf(known: KnownRecipients, max = MAX_SHELF): ShelfAddress[] {
+  const out: ShelfAddress[] = [];
+  for (const address of cleanAddresses(known)) {
+    const w = washableBy(address, known);
+    if (w) out.push({ address, source: w.source, label: w.label });
+  }
+  return out
+    .sort((x, y) => SHELF_ORDER[x.source] - SHELF_ORDER[y.source] || (x.address < y.address ? -1 : x.address > y.address ? 1 : 0))
+    .slice(0, Math.max(0, max));
+}
+
 /** The stained values of a flag, with where each came from. Steps saved before `items` existed fall back to `values`. */
 export function stainItems(flag: StainFlag): StainMatch[] {
   if (Array.isArray(flag.items) && flag.items.length) return flag.items.slice(0, MAX_ITEMS);
@@ -182,6 +348,8 @@ export interface StainItemView extends StainMatch {
   line: string;
   /** When the press that cleaned it was made (for Undo). */
   at?: number;
+  /** A stained value that is in the person's message only as pasted or handed-in text (`pastedNotTyped`). */
+  pasted?: boolean;
 }
 
 export interface StainView {
@@ -212,6 +380,9 @@ function entryFor(rec: WashRecord | undefined, key: string, stepId: string): Was
   return undefined;
 }
 
+/** Where a value came from, in words: its page's site, and the app it came back through when it did (./stain-carry.ts). */
+export const fromWords = (m: Pick<StainMatch, "origin" | "via">): string => (m.via ? `From ${m.origin}, by way of ${m.via}` : `From ${m.origin}`);
+
 /** What the card says about each stained value of a step, given the run's presses and what the person trusts. */
 export function viewStain(flag: StainFlag, rec: WashRecord | undefined, known: KnownRecipients, stepId: string): StainView {
   const items: StainItemView[] = stainItems(flag).map((m) => {
@@ -220,8 +391,10 @@ export function viewStain(flag: StainFlag, rec: WashRecord | undefined, known: K
     if (e?.how === "wash") return { ...m, key, state: "washed", source: e.source, at: e.at, line: `Washed by you: ${SOURCE_DONE[e.source ?? "typed"]}.` };
     if (e?.how === "vouch") return { ...m, key, state: "vouched", said: e.said, at: e.at, line: `You vouched for this send only: ${SAID_DONE[e.said ?? "checked"]}.` };
     const w = key ? washableBy(m.value, known) : undefined;
-    if (w) return { ...m, key, state: "washable", source: w.source, line: `From ${m.origin}, and ${w.label}.` };
-    return { ...m, ...(key ? { key } : {}), state: "stained", line: `From ${m.origin}.` };
+    if (w) return { ...m, key, state: "washable", source: w.source, line: `${fromWords(m)}, and ${w.label}.` };
+    // In their message, but pasted or handed in there: say why there is no Wash, so it doesn't read as a fault.
+    if (key && pastedNotTyped(m.value, known)) return { ...m, key, state: "stained", pasted: true, line: `${fromWords(m)}. It is in your message, but it was pasted or handed in there, not typed, so it can't be washed.` };
+    return { ...m, ...(key ? { key } : {}), state: "stained", line: `${fromWords(m)}.` };
   });
   const clean = items.length > 0 && items.every((i) => i.state === "washed" || i.state === "vouched");
   const line = clean
@@ -281,8 +454,13 @@ const EDGE = /^[\s.:!?*#,;()[\]{}"'`<>]+|[\s.:!?*#,;()[\]{}"'`<>]+$/g;
 /** Whether picked text is exactly the value: the same words (an address or a site name case-blind), punctuation at the ends aside. */
 export function pickMatches(picked: string, value: string): boolean {
   const want = washKey(value);
-  const got = washKey(normalizeStain(picked).replace(EDGE, ""));
-  return !!want && got === want;
+  const p = normalizeStain(picked).replace(EDGE, "");
+  const got = washKey(p);
+  if (want && got === want) return true;
+  // An amount field's bare number ("22") is picked as the page wrote it ("€22"): the same number, with the page's currency.
+  const money = want ? amountOf(normalizeStain(value), true) : undefined;
+  const pick = money ? amountOf(p) : undefined;
+  return !!money && !!pick && sameAmount(pick, money);
 }
 
 /** The text of ticked words, when they sit next to each other; undefined otherwise (a gap, or nothing ticked). */

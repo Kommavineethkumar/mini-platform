@@ -1,0 +1,386 @@
+// Typeset Reader, pages: the typeset article shown as pages (Reader settings › Layout › Pages). One page in a narrow pane and a
+// two-page spread in a wide one, "Page 3 of 11", the arrows, the jump box and the keys; a resize keeps the reader on the same
+// text, not the same page number; highlights and the length switch keep working; find lands on the match's page; and with
+// reduced motion the pages turn without moving.
+//
+// jsdom lays nothing out, so a small stand-in lays the article out the way CSS columns would: it reads the page size the view
+// sets (--ts-page-w, --ts-page-h, --ts-gap) and fills each page with as many characters as its lines hold, in order.
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { h, render } from "preact";
+import { act } from "preact/test-utils";
+import { signal } from "@preact/signals";
+import { DEFAULT_SETTINGS, type Settings } from "../core/types";
+import type { Article } from "../core/reader";
+const must = <T,>(v: T | null | undefined, what: string): T => { if (v == null) throw new Error(`${what} is not there`); return v; };
+
+const settings = signal<Settings>({ ...DEFAULT_SETTINGS });
+vi.mock("../state", () => ({ settings }));
+vi.mock("../mini", () => ({ mini: {
+  kv: {}, app: { id: "dev.mini.browser" }, context: { workspace: "w1" },
+  intents: { send: async () => ({ ok: true }) }, ui: { openView: () => {} },
+  on: () => () => {},
+} }));
+vi.mock("../live", () => ({ quietToast: () => {} }));
+vi.mock("../clipboard", () => ({ copyText: async () => true }));
+
+const { TypesetView } = await import("./Typeset");
+const { DEFAULT_READER, ReaderControls } = await import("./Reader");
+const S = await import("../highlights");
+const { readerFinder } = await import("../typesetFind");
+
+// Forty paragraphs, each about 300 characters, each with a word of its own ("marker7") to find.
+const para = (i: number) => `Paragraph ${i} marker${i}. ${"The pond lay still beneath the winter sky, and the woods stood quiet around it. ".repeat(4)}`.trim();
+const article: Article & { url: string } = {
+  url: "https://example.com/long", title: "A long walk", byline: "", siteName: "Walden", minutes: 12, words: 2400, text: "", typeset: true, lang: "en",
+  notes: [{ id: "n1", label: "1", text: "A note on the pond.", kind: "footnote" }],
+  blocks: Array.from({ length: 40 }, (_, i) => ({ t: "p" as const, text: para(i), ...(i === 3 ? { refs: [{ at: 5, note: "n1" }] } : {}) })),
+};
+
+// ---- The pane (a ResizeObserver reports its size) and the stand-in layout.
+let pane = { width: 0, height: 0 };
+const observers = new Set<{ cb: ResizeObserverCallback; el: Element }>();
+class FakeResizeObserver {
+  constructor(private cb: ResizeObserverCallback) {}
+  observe(el: Element) { observers.add({ cb: this.cb, el }); }
+  disconnect() { for (const o of observers) if (o.cb === this.cb) observers.delete(o); }
+  unobserve() {}
+}
+const resize = async (width: number, height = 600) => {
+  pane = { width, height };
+  await act(async () => { for (const o of observers) o.cb([{ contentRect: { width, height } } as ResizeObserverEntry], {} as ResizeObserver); });
+  await settle();
+};
+
+let root: HTMLElement;
+const reader = () => must(root.querySelector<HTMLElement>(".reader.typeset"), "typeset reader");
+const px = (name: string) => Number.parseFloat(reader().style.getPropertyValue(name));
+/** Where each block lands: its pieces, each on a page, as CSS columns would break them. */
+function layout(): Map<number, { page: number; chars: number }[]> {
+  const pageW = px("--ts-page-w"), pageH = px("--ts-page-h"), lh = px("--ts-lh");
+  const cap = Math.floor(pageW / 8) * Math.round(pageH / lh);
+  const out = new Map<number, { page: number; chars: number }[]>();
+  let used = cap * 0.2; // the title and byline take the top of the first page
+  for (const el of root.querySelectorAll<HTMLElement>(".ts-in [data-b]")) {
+    const b = Number(el.dataset.b);
+    let left = (el.textContent ?? "").length;
+    const pieces: { page: number; chars: number }[] = [];
+    while (left > 0) {
+      const page = Math.floor(used / cap);
+      const room = cap - (used - page * cap);
+      const take = Math.min(room, left);
+      pieces.push({ page, chars: take });
+      used += take; left -= take;
+    }
+    out.set(b, pieces);
+  }
+  return out;
+}
+const pageCountNow = () => { let n = 0; for (const p of layout().values()) for (const x of p) n = Math.max(n, x.page + 1); return n; };
+/** The first character on a page: its block and where in the block. */
+function topOf(page: number): { block: number; char: number } {
+  for (const [block, pieces] of layout()) {
+    let char = 0;
+    for (const p of pieces) { if (p.page === page) return { block, char }; char += p.chars; }
+  }
+  throw new Error(`nothing on page ${page}`);
+}
+/** The page a character is on, in the layout now. */
+function pageOfChar(c: { block: number; char: number }): number {
+  let seen = 0;
+  for (const p of must(layout().get(c.block), `block ${c.block}`)) { if (seen + p.chars > c.char) return p.page; seen += p.chars; }
+  throw new Error("past the block");
+}
+/** The page a block starts on, in the layout now. */
+const pageOfBlock = (b: number) => must(layout().get(b)?.[0], `block ${b}`).page;
+
+let realScrollWidth: PropertyDescriptor | undefined;
+beforeEach(() => {
+  root = document.createElement("div"); document.body.appendChild(root);
+  S.resetHighlightsForTests({ async get() { return undefined; }, async set() {} });
+  settings.value = { ...DEFAULT_SETTINGS, labsTypeset: true };
+  pane = { width: 0, height: 0 };
+  observers.clear();
+  vi.stubGlobal("ResizeObserver", FakeResizeObserver);
+  vi.spyOn(Element.prototype, "getClientRects").mockImplementation(function (this: Element) {
+    const b = (this as HTMLElement).dataset?.b;
+    if (b === undefined || !this.closest(".ts-pages")) return [] as unknown as DOMRectList;
+    const pitch = px("--ts-page-w") + px("--ts-gap");
+    return (layout().get(Number(b)) ?? []).map((p) => ({ left: p.page * pitch, top: 0, width: px("--ts-page-w"), height: p.chars, right: 0, bottom: 0, x: 0, y: 0, toJSON() {} })) as unknown as DOMRectList;
+  });
+  realScrollWidth = Object.getOwnPropertyDescriptor(Element.prototype, "scrollWidth");
+  Object.defineProperty(Element.prototype, "scrollWidth", { configurable: true, get(this: Element) {
+    if (!this.classList.contains("ts-in") || !this.closest(".ts-pages")) return 0;
+    const pitch = px("--ts-page-w") + px("--ts-gap");
+    return pageCountNow() * pitch - px("--ts-gap");
+  } });
+  Object.defineProperty(HTMLElement.prototype, "clientWidth", { configurable: true, get(this: HTMLElement) { return this.classList.contains("reader") ? pane.width : 0; } });
+  Object.defineProperty(HTMLElement.prototype, "clientHeight", { configurable: true, get(this: HTMLElement) { return this.classList.contains("reader") ? pane.height : 0; } });
+});
+afterEach(() => {
+  render(null, root); root.remove(); document.getSelection()?.removeAllRanges();
+  vi.restoreAllMocks(); vi.unstubAllGlobals();
+  if (realScrollWidth) Object.defineProperty(Element.prototype, "scrollWidth", realScrollWidth);
+  // jsdom's own clientWidth and clientHeight are 0; put plain zero getters back on the prototype.
+  Object.defineProperty(HTMLElement.prototype, "clientWidth", { configurable: true, get() { return 0; } });
+  Object.defineProperty(HTMLElement.prototype, "clientHeight", { configurable: true, get() { return 0; } });
+  document.documentElement.removeAttribute("data-motion");
+});
+
+const settle = async () => { for (let i = 0; i < 4; i++) await act(async () => { await new Promise((r) => setTimeout(r, 0)); }); };
+const page = { url: article.url, title: article.title };
+const paged = { ...DEFAULT_READER, paged: true };
+const show = async (props: Partial<Parameters<typeof TypesetView>[0]> = {}, width = 800) => {
+  pane = { width, height: 600 };
+  await act(async () => { render(h(TypesetView, { article, prefs: paged, page, ...props }), root); });
+  await settle();
+};
+const label = () => must(root.querySelector(".ts-pager .ts-count"), "page count").textContent;
+const key = async (k: string, shift = false, target: Element = reader()) => {
+  await act(async () => { target.dispatchEvent(new KeyboardEvent("keydown", { key: k, shiftKey: shift, bubbles: true, cancelable: true })); });
+  await settle();
+};
+const button = (name: string) => must(root.querySelector<HTMLButtonElement>(`button[aria-label="${name}"]`), name);
+/** The first page of the view shown, from the shift the view sets (0 for the first page). */
+const shownAt = () => Math.round(-px("--ts-shift") / (px("--ts-page-w") + px("--ts-gap")));
+
+describe("pages", () => {
+  it("scrolls by default, with no page bar", async () => {
+    await show({ prefs: DEFAULT_READER });
+    expect(reader().classList.contains("paged")).toBe(false);
+    expect(root.querySelector(".ts-pager")).toBeNull();
+    expect(root.querySelector(".ts-pages")).toBeNull();
+    expect(reader().getAttribute("tabindex")).toBeNull();
+  });
+
+  it("lays the article out as pages a whole number of lines tall and says which page of how many", async () => {
+    await show();
+    expect(reader().classList.contains("paged")).toBe(true);
+    expect(must(root.querySelector(".ts-page"), "page").classList.contains("ts-pages")).toBe(true);
+    expect(px("--ts-page-w")).toBe(752);
+    expect(px("--ts-page-h") % px("--ts-lh")).toBeCloseTo(0, 5);
+    expect(reader().style.getPropertyValue("--ts-cols")).toBe("1");
+    const n = pageCountNow();
+    expect(n).toBeGreaterThan(5);
+    expect(label()).toBe(`Page 1 of ${n}`);
+    expect(button("Previous page").disabled).toBe(true);
+    expect(button("Next page").disabled).toBe(false);
+    // A page this wide keeps its own margin for the notes.
+    expect(must(root.querySelector(".ts-page"), "page").classList.contains("ts-pmargin")).toBe(true);
+  });
+
+  it("turns pages with the arrows, Page Up and Down, Space, and goes to the ends with Home and End", async () => {
+    await show();
+    const n = pageCountNow();
+    await key("ArrowRight");
+    expect(label()).toBe(`Page 2 of ${n}`);
+    expect(shownAt()).toBe(1);
+    await key("PageDown");
+    await key(" ");
+    expect(label()).toBe(`Page 4 of ${n}`);
+    await key(" ", true);
+    await key("ArrowUp");
+    expect(label()).toBe(`Page 2 of ${n}`);
+    await key("PageUp");
+    await key("ArrowLeft");
+    expect(label()).toBe(`Page 1 of ${n}`);
+    await key("End");
+    expect(label()).toBe(`Page ${n} of ${n}`);
+    expect(button("Next page").disabled).toBe(true);
+    await key("Home");
+    expect(label()).toBe(`Page 1 of ${n}`);
+  });
+
+  it("leaves keys alone in the jump box and with a modifier held", async () => {
+    await show();
+    const n = pageCountNow();
+    await key("ArrowRight", false, must(root.querySelector(".ts-jump"), "jump box"));
+    expect(label()).toBe(`Page 1 of ${n}`);
+    await act(async () => { reader().dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", metaKey: true, bubbles: true })); });
+    expect(label()).toBe(`Page 1 of ${n}`);
+  });
+
+  it("turns with the arrows under the page and jumps to a page typed in", async () => {
+    await show();
+    const n = pageCountNow();
+    await act(async () => { button("Next page").click(); });
+    expect(label()).toBe(`Page 2 of ${n}`);
+    await act(async () => { button("Previous page").click(); });
+    expect(label()).toBe(`Page 1 of ${n}`);
+    const box = must(root.querySelector<HTMLInputElement>(".ts-jump"), "jump box");
+    expect(box.getAttribute("aria-label")).toBe(`Go to page, 1 to ${n}`);
+    await act(async () => { box.value = "5"; box.dispatchEvent(new Event("input", { bubbles: true })); });
+    await act(async () => { box.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true })); });
+    await settle();
+    expect(label()).toBe(`Page 5 of ${n}`);
+    await act(async () => { box.value = "999"; box.dispatchEvent(new Event("input", { bubbles: true })); });
+    await act(async () => { box.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true })); });
+    await settle();
+    expect(label()).toBe(`Page ${n} of ${n}`);
+  });
+});
+
+describe("the book spread", () => {
+  it("shows two pages side by side in a wide pane and turns two at a time; one page when narrow", async () => {
+    await show({}, 1400);
+    expect(reader().style.getPropertyValue("--ts-cols")).toBe("2");
+    expect(must(root.querySelector(".ts-page"), "page").classList.contains("ts-spread")).toBe(true);
+    const n = pageCountNow();
+    expect(label()).toBe(`Pages 1–2 of ${n}`);
+    await key("ArrowRight");
+    expect(label()).toBe(`Pages 3–4 of ${n}`);
+    expect(shownAt()).toBe(2);
+    expect(button("Previous pages")).toBeTruthy();
+    await resize(800);
+    expect(reader().style.getPropertyValue("--ts-cols")).toBe("1");
+    expect(must(root.querySelector(".ts-page"), "page").classList.contains("ts-spread")).toBe(false);
+    expect(label()).toMatch(/^Page \d+ of \d+$/);
+  });
+
+  it("keeps the reader on the same text, not the same page number, as the pane is resized", async () => {
+    await show({}, 800);
+    // Turn to the page where paragraph 20 starts, and note the first character on it (it may be the end of paragraph 19).
+    const target = pageOfBlock(20);
+    for (let i = 0; i < target; i++) await key("ArrowRight");
+    expect(shownAt()).toBe(target);
+    const top = topOf(target);
+    const onScreen = (c: { block: number; char: number }) => { const p = pageOfChar(c); const at = shownAt(); const per = Number(reader().style.getPropertyValue("--ts-cols")); return p >= at && p < at + per; };
+    expect(onScreen(top)).toBe(true);
+    // Wider: a spread of two narrower pages; the same text is on another page number, and in view.
+    await resize(1100);
+    expect(reader().style.getPropertyValue("--ts-cols")).toBe("2");
+    expect(pageOfChar(top)).not.toBe(target);
+    expect(onScreen(top)).toBe(true);
+    // Narrower still: one small page; the same text again.
+    await resize(480);
+    expect(pageOfChar(top)).not.toBe(target);
+    expect(onScreen(top)).toBe(true);
+    // And back: the same page as before, not one that drifted.
+    await resize(800);
+    expect(shownAt()).toBe(target);
+  });
+
+  it("keeps the place when the text size changes (the tab's zoom)", async () => {
+    await show({}, 800);
+    const target = pageOfBlock(30);
+    const box = must(root.querySelector<HTMLInputElement>(".ts-jump"), "jump box");
+    await act(async () => { box.value = String(target + 1); box.dispatchEvent(new Event("input", { bubbles: true })); });
+    await act(async () => { box.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true })); });
+    await settle();
+    expect(shownAt()).toBe(target);
+    const top = topOf(target);
+    await show({ pageZoom: 1.5 }, 800);
+    expect(px("--ts-base")).toBe(28.5);
+    const p = pageOfChar(top);
+    expect(p).toBeGreaterThan(target);
+    expect(shownAt()).toBe(p);
+  });
+});
+
+describe("motion", () => {
+  it("animates a page turn the reader asks for, but never a relayout", async () => {
+    await show();
+    const turn = () => must(root.querySelector<HTMLElement>(".ts-in"), "pages").dataset.turn;
+    expect(turn()).toBe("still");
+    await key("ArrowRight");
+    expect(turn()).toBe("move");
+    await resize(1400);
+    expect(turn()).toBe("still");
+  });
+
+  it("turns without moving under reduced motion", async () => {
+    document.documentElement.setAttribute("data-motion", "reduced");
+    await show();
+    await key("ArrowRight");
+    expect(must(root.querySelector<HTMLElement>(".ts-in"), "pages").dataset.turn).toBe("still");
+    expect(label()).toMatch(/^Page 2 of/);
+  });
+});
+
+describe("in pages, the rest keeps working", () => {
+  it("marks a passage and writes a margin note", async () => {
+    await show();
+    const el = must(root.querySelector<HTMLElement>('[data-b="1"]'), "paragraph 1");
+    const text = must(el.firstChild as Text | null, "text");
+    const r = document.createRange(); r.setStart(text, 0); r.setEnd(text, 11);
+    const sel = must(document.getSelection(), "selection");
+    sel.removeAllRanges(); sel.addRange(r);
+    await act(async () => { el.dispatchEvent(new MouseEvent("mouseup", { bubbles: true })); });
+    await settle();
+    await act(async () => { button("Add a margin note").click(); });
+    await settle();
+    expect(root.querySelector(".ts-mine textarea")).not.toBeNull();
+    expect(root.querySelector('mark[data-hl]')?.textContent).toBe("Paragraph 1");
+  });
+
+  it("puts the length switch under the pages, where it can be reached from any page", async () => {
+    const asked: string[] = [];
+    const condenser = { text: async (req: { text: string; level: "short" | "line" }) => { asked.push(req.level); return { text: "A short walk.", level: req.level, words: 3, sourceWords: 2400, unchanged: false }; } };
+    await show({ zoom: { condenser, private: false } });
+    expect(root.querySelector(".ts-in .ts-zoom")).toBeNull();
+    await key("End");
+    const short = must([...root.querySelectorAll<HTMLButtonElement>(".ts-pager .ts-zoom button")].find((b) => b.textContent === "Short"), "Short");
+    await act(async () => { short.click(); });
+    await settle();
+    expect(asked).toEqual(["short"]);
+  });
+
+  it("opens a note's page when its reference is pressed", async () => {
+    await show({}, 560);
+    expect(must(root.querySelector(".ts-page"), "page").classList.contains("ts-pmargin")).toBe(false);
+    const ref = must(root.querySelector<HTMLButtonElement>('[data-b="3"] button.ts-ref'), "reference");
+    await act(async () => { ref.click(); });
+    expect(document.activeElement?.id).toBe("ts-note-n1");
+  });
+});
+
+describe("find in page", () => {
+  it("searches the article shown and lands on the match's page", async () => {
+    await show();
+    const find = must(readerFinder.value, "finder");
+    let r!: ReturnType<typeof find>;
+    await act(async () => { r = find("marker25", false); });
+    await settle();
+    expect(r).toEqual({ found: true, count: 1, index: 1 });
+    expect(shownAt()).toBe(pageOfBlock(25));
+    expect(label()).toBe(`Page ${pageOfBlock(25) + 1} of ${pageCountNow()}`);
+    await act(async () => { r = find("walden pond", false); });
+    expect(r).toEqual({ found: false, count: 0 });
+  });
+
+  it("steps through matches from where the reader is, and lands in the spread that holds each", async () => {
+    await show({}, 1400);
+    const find = must(readerFinder.value, "finder");
+    await key("End");
+    let r!: ReturnType<typeof find>;
+    // "Paragraph 3" also matches 30 to 39; a fresh search starts at the reader's place, near the end.
+    await act(async () => { r = find("paragraph 3", false); });
+    await settle();
+    expect(r.count).toBe(11);
+    expect(r.index).toBeGreaterThan(1);
+    await act(async () => { r = find("paragraph 3", false); });
+    await settle();
+    const per = 2;
+    const index = must(r.index, "match index");
+    const want = pageOfBlock(index === 1 ? 3 : 28 + index);
+    expect(shownAt()).toBe(want - (want % per));
+  });
+
+  it("is there only while the typeset page is shown", async () => {
+    await show();
+    expect(readerFinder.value).not.toBeNull();
+    await act(async () => { render(null, root); });
+    expect(readerFinder.value).toBeNull();
+  });
+});
+
+describe("Reader settings", () => {
+  it("offers Scroll or Pages with Typeset Reader on, and remembers the choice with the other Reader settings", async () => {
+    const changes: unknown[] = [];
+    await act(async () => { render(h(ReaderControls, { prefs: DEFAULT_READER, typeset: true, onChange: (p) => changes.push(p), onAsk: () => {} }), root); });
+    const pages = must([...root.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent === "Pages"), "Pages");
+    await act(async () => { pages.click(); });
+    expect(changes).toEqual([expect.objectContaining({ paged: true })]);
+    await act(async () => { render(h(ReaderControls, { prefs: DEFAULT_READER, typeset: false, onChange: () => {}, onAsk: () => {} }), root); });
+    expect([...root.querySelectorAll("button")].some((b) => b.textContent === "Pages")).toBe(false);
+  });
+});

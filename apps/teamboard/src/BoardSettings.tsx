@@ -1,5 +1,5 @@
 // The admin's board settings: fields, columns and card fields, with a live preview of a card. Saved at the level the admin picks.
-import { useMemo, useState } from "preact/hooks";
+import { useMemo, useRef, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
 import { Button, Checkbox, Dialog, EmptyPanel, ErrorNote, Icon, IconButton, NumberField, Pill, Select, Sheet } from "@mini/kit";
 import { FIELD_TYPES, NEW_ID, OPTION_COLORS, cardFieldDefs, cleanSetup, colorHue, explain, fieldTypeIcon, fieldTypeLabel, moveEntry, sampleValue, setupProblems, slugId, templateName, visibleFields } from "./core";
@@ -34,7 +34,19 @@ export function BoardSettings({ api, data, today, onClose, onSaved }: { api: Boa
   const [saveTpl, setSaveTpl] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [discard, setDiscard] = useState(false);
+  const [discard, showDiscard] = useState<symbol>();
+  const discardReview = useRef<symbol>();
+  const setDiscard = (review?: symbol) => {
+    discardReview.current = review;
+    showDiscard(review);
+  };
+  const savingNow = useRef(false);
+  const closed = useRef(false);
+  const leave = () => {
+    if (closed.current) return;
+    closed.current = true;
+    onClose();
+  };
 
   const draft = { columns, fields, cardFields };
   const problems = useMemo(() => setupProblems(draft), [columns, fields, cardFields]);
@@ -50,7 +62,8 @@ export function BoardSettings({ api, data, today, onClose, onSaved }: { api: Boa
   const tasksIn = (id: string) => data.tasks.filter((t) => t.column === id).length;
 
   const save = async () => {
-    if (!dirty || problems.length || reviewInvalid || saving) return;
+    if (closed.current || discardReview.current || !dirty || problems.length || reviewInvalid || savingNow.current) return;
+    savingNow.current = true;
     setSaving(true); setError(null);
     try {
       const clean = cleanSetup(draft);
@@ -70,10 +83,16 @@ export function BoardSettings({ api, data, today, onClose, onSaved }: { api: Boa
       await api.putConfig(targetOf(board, level), values);
       mini.ui.toast("Board settings saved");
       onSaved();
-      onClose();
+      leave();
     } catch (e) { setError(explain(e)); setSaving(false); }
+    finally { savingNow.current = false; }
   };
-  const close = () => { if (dirty && !discard) setDiscard(true); else onClose(); };
+  const close = () => {
+    if (closed.current || savingNow.current) return;
+    if (discardReview.current) setDiscard();
+    else if (dirty) setDiscard(Symbol());
+    else leave();
+  };
 
   const setColumn = (i: number, name: string) => setColumns((cs) => cs.map((c, k) => (k === i ? { ...c, name } : c)));
   const addColumn = () => setColumns((cs) => [...cs, { id: slugId("New column", cs.map((c) => c.id), "column"), name: "" }]);
@@ -92,12 +111,12 @@ export function BoardSettings({ api, data, today, onClose, onSaved }: { api: Boa
         title="Board settings"
         sub={<>This board uses {SOURCE_WORDS[board.sources?.fields ?? "default"] ?? "its setup"}.{board.template ? ` Last template: ${templateName(board.template)}.` : ""}</>}
         footer={discard ? (
-          <><span class="grow muted">Discard your changes?</span><Button onClick={() => setDiscard(false)}>Keep editing</Button><Button kind="danger" onClick={onClose}>Discard</Button></>
+          <><span class="grow muted">Discard your changes?</span><Button onClick={() => { if (discardReview.current === discard) setDiscard(); }}>Keep editing</Button><Button kind="danger" onClick={() => { if (discardReview.current === discard) leave(); }}>Discard</Button></>
         ) : (
           <>
             {can.levels?.org && <Button kind="ghost" icon="copy" onClick={() => setSaveTpl(true)} disabled={dirty}>Save as template</Button>}
             <span class="grow" />
-            <Button onClick={close}>{dirty ? "Cancel" : "Close"}</Button>
+            <Button onClick={close} disabled={saving}>{dirty ? "Cancel" : "Close"}</Button>
             <Button kind="primary" onClick={() => void save()} disabled={!dirty || problems.length > 0 || reviewInvalid || saving}>{saving ? "Saving…" : "Save"}</Button>
           </>
         )}>

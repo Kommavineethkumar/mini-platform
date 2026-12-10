@@ -236,6 +236,30 @@ it("reviews the current task, showing a teammate title and applying only the dra
   expect(f.live().title).toBe("Teammate checklist");
 });
 
+it("uses the current conflict choice and retires the reviewed edit when going back", async () => {
+  const f = fixture();
+  f.set("Teammate notes", first);
+  await show(f.request as PortalClient["request"]);
+  await notes("My notes");
+  const radio = (label: string) => must([...root.querySelectorAll("label")].find(node => node.textContent?.trim() === label)?.querySelector("input"), label);
+  const ready = async () => {
+    await click("Review edits");
+    await vi.waitFor(() => expect(root.textContent).toContain("Both versions changed"));
+    await act(() => radio("Use my notes").click());
+    return must(button("Apply reviewed edits"), "Apply reviewed edits");
+  };
+  let apply = await ready();
+  await act(() => { radio("Keep latest notes").click(); apply.click(); });
+  expect(f.patches()).toHaveLength(0);
+  await act(() => radio("Use my notes").click());
+  apply = must(button("Apply reviewed edits"));
+  await act(() => { must(button("Back to editing")).click(); apply.click(); });
+  expect(f.patches()).toHaveLength(0);
+  apply = await ready();
+  await act(() => { apply.click(); apply.click(); });
+  expect(f.patches()).toEqual([["PATCH", "/tasks/t1", { notes: "My notes", reviewedRevision: first }]]);
+});
+
 it("does not retry a stale Apply and makes the reviewer choose after a contradictory edit", async () => {
   const f = fixture();
   await show(f.request as PortalClient["request"]);
@@ -362,6 +386,52 @@ async function resolveTitle(text: string) {
   await act(async () => { radio.click(); });
 }
 const resolvedText = () => root.querySelector('[aria-label="Resolved edits"]')?.textContent;
+
+it("compares the current proposal pair and applies only its latest conflict choice", async () => {
+  const a = { id: "a", createdAt: 1, createdBy: { id: "1", name: "One" } };
+  const b = { id: "b", createdAt: 1, createdBy: { id: "2", name: "Two" } };
+  const c = { id: "c", createdAt: 1, createdBy: { id: "3", name: "Three" } };
+  const people = [a, b, c];
+  const request = vi.fn(async (_m: string, path: string, body?: { leftId?: string; rightId?: string }) => {
+    if (path.endsWith("/edit-proposals")) return { proposals: people };
+    if (path.endsWith("/preview")) return { taskId: "t1", left: people.find(p => p.id === body?.leftId),
+      right: people.find(p => p.id === body?.rightId), mergeRevision: first, safePatch: {},
+      conflicts: [{ field: "title", current: task.title, left: "First title", right: "Other title" }] };
+    if (path.endsWith("/apply")) return { applied: true, task: { ...task, title: "Other title" } };
+    if (path.endsWith("/comments")) return { comments: [] };
+    return {};
+  });
+  await show(request as PortalClient["request"], { initial: { ...task, projectId: "p1" } });
+  await click("Compare proposals");
+  await vi.waitFor(() => expect(root.querySelector('option[value="a"]')).not.toBeNull());
+  await useProposal("First proposal", a.id);
+  await useProposal("Second proposal", b.id);
+  const label = must([...root.querySelectorAll("label")].find(el => el.textContent?.trim() === "Second proposal"));
+  const select = (id: string) => {
+    const picker = must(document.getElementById(label.htmlFor)) as HTMLSelectElement;
+    picker.value = id;
+    picker.dispatchEvent(new Event("change", { bubbles: true }));
+  };
+  const compare = must(button("Compare"));
+  await act(() => { select(c.id); compare.click(); });
+  expect(request.mock.calls.filter(call => call[1].endsWith("/preview"))).toEqual([
+    ["POST", "/tasks/t1/edit-proposals/preview", { leftId: "a", rightId: "c" }],
+  ]);
+  await vi.waitFor(() => expect(resolvedText()).toContain("Choose a value"));
+  await resolveTitle("First title");
+  const apply = must(button("Apply compared edits"));
+  await act(() => { select(b.id); apply.click(); });
+  expect(request.mock.calls.filter(call => call[1].endsWith("/apply"))).toHaveLength(0);
+  await vi.waitFor(() => expect(button("Compare")?.disabled, root.textContent ?? "").toBe(false));
+  await click("Compare");
+  await vi.waitFor(() => expect(resolvedText() ?? "", root.textContent ?? "").toContain("Choose a value"));
+  await resolveTitle("First title");
+  const other = must([...root.querySelectorAll("label")].find(el => el.textContent?.includes("Other title"))?.querySelector("input"));
+  await act(() => { other.click(); must(button("Apply compared edits")).click(); });
+  expect(request.mock.calls.filter(call => call[1].endsWith("/apply"))).toEqual([
+    ["POST", "/tasks/t1/edit-proposals/apply", { leftId: "a", rightId: "b", mergeRevision: first, choices: { title: "right" } }],
+  ]);
+});
 
 it("stops an apply preview being reused when its selected pair changes", async () => {
   const a = { id: "a", createdAt: 1, createdBy: { id: "1", name: "First" } };

@@ -8,7 +8,7 @@ import { Portal, useOverlayHold } from "@mini/kit";
 import { labTalkpoint } from "../state/labSignals";
 import { lassoCapturing } from "../state/lassoCapture";
 import { phase as layoutEditPhase } from "../state/layoutEdit";
-import { isRuntimeWindow } from "../state/store";
+import { isRuntimeWindow, islandOpen } from "../state/store";
 import { BAND_H } from "../state/island";
 import { extendPath, markLabel, pathD, type Pt, type ShellMark } from "../state/talkPoint";
 import { escapeTalkMark, markFrom, talkMarks, talkTarget, voiceLive } from "../state/talkPointLive";
@@ -66,7 +66,7 @@ function MarkLayer() {
   const cancel = () => { drawing.current = null; setPath(null); };
 
   return (
-    <div class="tp" style={{ top: `${BAND_H}px` }} role="application" aria-label={`Talk and point. ${hint.replaceAll(" · ", ". ")}.`} aria-describedby="tp-hint"
+    <div class="tp" data-yield={islandOpen.value ? "" : undefined} style={{ top: `${BAND_H}px` }} role="application" aria-label={`Talk and point. ${hint.replaceAll(" · ", ". ")}.`} aria-describedby="tp-hint"
       onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={cancel} onContextMenu={(e) => e.preventDefault()}>
       <svg class="tp-ink" aria-hidden="true" style={{ top: `${-BAND_H}px`, height: `calc(var(--vvh) + ${BAND_H}px)` }}>
         {marks.map((m) => (m.path ? <path key={m.n} d={pathD(m.path)} /> : null))}

@@ -1,0 +1,54 @@
+// @vitest-environment happy-dom
+import { render } from "preact";
+import { act } from "preact/test-utils";
+import { afterEach, expect, it, vi } from "vitest";
+import { SaveTemplateDialog } from "../src/Templates";
+
+const need = <T,>(v: T | null | undefined, what: string): T => {
+  if (v == null) throw new Error(`Missing ${what}`);
+  return v;
+};
+
+vi.mock("@mini/sdk", () => ({ mini: { ui: { toast: vi.fn() } } }));
+const root = document.createElement("div");
+afterEach(() => { act(() => render(null, root)); root.remove(); });
+
+it("saves the finished organisation template once and keeps it on refusal", async () => {
+  let refuse!: (error: Error) => void;
+  const held = new Promise<never>((_, reject) => { refuse = reject; });
+  const saveTemplate = vi.fn().mockReturnValueOnce(held).mockResolvedValue({});
+  const onClose = vi.fn();
+  document.body.append(root);
+  await act(() => { render(<SaveTemplateDialog api={{ saveTemplate } as never}
+    board={{ workspaceId: "fixture-ws", projectId: "fixture-p" } as never} onClose={onClose} />, root); });
+  const name = need(document.querySelector<HTMLInputElement>("#tpl-name"), "name");
+  const desc = need(document.querySelector<HTMLInputElement>("#tpl-desc"), "desc");
+  const button = (label: string) => need([...document.querySelectorAll("button")].find(b => b.textContent === label), "button");
+  const type = (el: HTMLInputElement, value: string) => {
+    el.value = value;
+    el.dispatchEvent(new Event("input", { bubbles: true }));
+  };
+  const enter = (init: KeyboardEventInit = {}) => name.dispatchEvent(new KeyboardEvent("keydown",
+    { key: "Enter", bubbles: true, cancelable: true, ...init }));
+  await act(() => { type(name, "Draft name"); });
+  await act(() => { enter({ isComposing: true }); enter({ repeat: true }); });
+  expect(saveTemplate).not.toHaveBeenCalled();
+  await act(() => {
+    type(name, "Design review");
+    type(desc, "Use after peer review");
+    enter();
+    button("Save template").click();
+    button("Cancel").click();
+  });
+  const source = { workspaceId: "fixture-ws", projectId: "fixture-p" };
+  expect(saveTemplate).toHaveBeenCalledExactlyOnceWith("Design review", "Use after peer review", source);
+  expect(onClose).not.toHaveBeenCalled();
+  await act(async () => { refuse(new Error("Template not saved")); await held.catch(() => {}); });
+  expect(document.querySelector('[role="alert"]')?.textContent).toContain("Template not saved");
+  expect(name.value).toBe("Design review");
+  expect(desc.value).toBe("Use after peer review");
+  await act(async () => { button("Save template").click(); });
+  expect(saveTemplate).toHaveBeenCalledTimes(2);
+  expect(saveTemplate).toHaveBeenLastCalledWith("Design review", "Use after peer review", source);
+  expect(onClose).toHaveBeenCalledTimes(1);
+});

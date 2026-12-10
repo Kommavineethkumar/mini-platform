@@ -63,11 +63,15 @@ export function linkStore(sessionId: string): PrefStore {
 
 export type Feedback = "run" | "ok" | "err";
 
-export interface RemoteSettings { followActiveByDefault: boolean; showTopbarActivities: boolean; hapticFeedback: boolean; requestDetails: boolean }
+export interface RemoteSettings {
+  followActiveByDefault: boolean; showTopbarActivities: boolean; hapticFeedback: boolean; requestDetails: boolean;
+  /** Labs, Pocket Mini (one-thumb ⌘K on the phone remote): off unless set to true. */
+  labsPocket: boolean;
+}
 
 export function readSettings(v: Record<string, unknown> | null | undefined): RemoteSettings {
   const s = v ?? {};
-  return { followActiveByDefault: s.followActiveByDefault !== false, showTopbarActivities: s.showTopbarActivities !== false, hapticFeedback: s.hapticFeedback !== false, requestDetails: s.requestDetails !== false };
+  return { followActiveByDefault: s.followActiveByDefault !== false, showTopbarActivities: s.showTopbarActivities !== false, hapticFeedback: s.hapticFeedback !== false, requestDetails: s.requestDetails !== false, labsPocket: s.labsPocket === true };
 }
 
 /** Something the action sheet asks before running: a form for inputs, or a confirmation. */

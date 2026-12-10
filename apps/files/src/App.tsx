@@ -6,6 +6,9 @@ import type { RewindItem } from "@mini/kit";
 import { api, explain } from "./api";
 import { fileIcon, fileTone, formatBytes, handOffPdf, previewOf, unifiedDiff, type Checkpoint, type FileEntry, type Preview, type RestoreReview } from "./core";
 import { joinPath, normalizePath, requireLeafName, WORKSPACE } from "./policy";
+import { BarDryRunView, useBarDryRun } from "./BarDryRun";
+import { dryRowMark } from "./barPreview";
+import { chooseFolderTarget, FOLDER_SEEN_KEY, NO_FOLDER_RETRY_MS, noFolderReason, noFolderView, type NoFolderReason, type NoFolderView } from "./noFolder";
 
 // Keep path labels and actions in one small local helper set.
 const parent = (path: string) => path.slice(0, Math.max(0, path.lastIndexOf("/")));
@@ -76,6 +79,11 @@ function jsonNode(value: unknown, label: string, depth: number, budget: JsonBudg
   </details>;
 }
 
+/** A storage call that may be missing (an older SDK, a test) or fail: the no-folder memory is a nicety, never a blocker. */
+async function quietly<T>(run: () => Promise<T> | undefined): Promise<T | undefined> {
+  try { return await run(); } catch { return undefined; }
+}
+
 /** What the editor holds: the file's own bytes. JSON and HTML previews are renderings of it, so they carry it separately. */
 const rawText = (p: Preview | null): string | undefined => p ? p.source ?? p.content : undefined;
 
@@ -86,6 +94,16 @@ export function App() {
   const [selection, setSelection] = useState<string | null>(null);
   const [preview, setPreview] = useState<Preview | null>(null);
   const [error, setError] = useState("");
+  // No folder yet (APP-FILES-07): the host refused with its no-folder reason, so the tree is replaced by an empty state.
+  const [noFolder, paintNoFolder] = useState<NoFolderView | null>(null);
+  const noFolderRef = useRef<NoFolderView | null>(null);
+  const setNoFolder = useCallback((next: NoFolderView | null) => {
+    if (noFolderRef.current?.kind === next?.kind && noFolderRef.current?.body === next?.body) return;
+    noFolderRef.current = next; paintNoFolder(next);
+  }, []);
+  const folderSeen = useRef(false);
+  const seenLookup = useRef<{ workspace: string | undefined; seen: boolean }>();
+  const noFolderLookup = useRef(0);
   const [query, setQuery] = useState("");
   const [searchResult, setSearchResult] = useState<{ key: string; rows?: { path: string; kind: string; size: number; snippet?: string }[]; error?: string }>();
   const [filter, setFilter] = useState<Filter>("all");
@@ -95,7 +113,9 @@ export function App() {
   const [bookmarkPending, setBookmarkPending] = useState(false);
   const [busy, setBusy] = useState(false);
   const [edit, setEdit] = useState(false);
-  const [draft, setDraft] = useState("");
+  const [draft, paintDraft] = useState("");
+  const currentDraft = useRef("");
+  const setDraft = useCallback((text: string) => { currentDraft.current = text; paintDraft(text); }, []);
   const [openedRevision, setOpenedRevision] = useState<string>();
   const draftRevision = useRef(0);
   const writingFile = useRef(false);
@@ -113,13 +133,27 @@ export function App() {
   const [checkpointRows, setCheckpointRows] = useState<Checkpoint[]>([]);
   const [diffText, setDiffText] = useState("");
   const [inspectId, setInspectId] = useState<string>(CURRENT_ID);
-  const [restoreTarget, setRestoreTarget] = useState<RestoreChoice | null>(null);
+  const [restoreTarget, paintRestoreTarget] = useState<RestoreChoice | null>(null);
+  const activeRestoreTarget = useRef<RestoreChoice | null>(null);
+  const setRestoreTarget = (choice: RestoreChoice | null) => {
+    activeRestoreTarget.current = choice ? { ...choice } : null;
+    paintRestoreTarget(activeRestoreTarget.current);
+  };
   const restoreComparison = useRef<RestoreChoice | null>(null);
   const [restoring, setRestoring] = useState(false);
   const restoreFlight = useRef(false);
   const [isNarrowWidth, setIsNarrowWidth] = useState(false);
   const [showPreview, setShowPreview] = useState(false);
-  const [pendingNav, setPendingNav] = useState<(() => void) | null>(null);
+  const [pendingNav, paintPendingNav] = useState<(() => void) | null>(null);
+  const currentPendingNav = useRef<typeof pendingNav>(null);
+  const editActionEpoch = useRef(0);
+  const renderedEditEpoch = editActionEpoch.current;
+  const setPendingNav = useCallback((action: typeof pendingNav) => {
+    editActionEpoch.current++;
+    const review = action ? () => action() : null;
+    currentPendingNav.current = review;
+    paintPendingNav(() => review);
+  }, []);
   const [nameDialog, showNameDialog] = useState<{ mode: NameMode; target: string; workspace?: string } | null>(null);
   const activeNameDialog = useRef<typeof nameDialog>(null);
   const setNameDialog = (next: typeof nameDialog) => {
@@ -147,8 +181,26 @@ export function App() {
 
   const dirty = edit && !!preview && draft !== (rawText(preview) ?? "");
   dirtyRef.current = dirty;
+  /** Files lists this workspace's folder: remember it, so a later no-folder refusal reads as "moved or removed". */
+  function markFolderSeen() {
+    if (folderSeen.current) return;
+    folderSeen.current = true;
+    const workspace = mini.context?.workspace;
+    void quietly(() => mini.kv?.set(FOLDER_SEEN_KEY, true, workspace));
+  }
+  /** Show the empty state for the host's no-folder refusal, worded for never had one, moved or removed, or a team workspace. */
+  async function showNoFolder(reason: NoFolderReason) {
+    const lookup = ++noFolderLookup.current;
+    const workspace = mini.context?.workspace;
+    const known = seenLookup.current?.workspace === workspace ? seenLookup.current.seen : undefined;
+    const hadFolder = folderSeen.current || (known ?? (await quietly(() => mini.kv?.get<boolean>(FOLDER_SEEN_KEY, workspace))) === true);
+    seenLookup.current = { workspace, seen: hadFolder };
+    if (lookup !== noFolderLookup.current || workspace !== mini.context?.workspace) return;
+    setError(""); setEntries([]); setPath("");
+    setNoFolder(noFolderView({ workspace, reason, hadFolder }));
+  }
   /** Unsaved edits are never dropped silently: navigation asks first, then runs `action`. */
-  const guard = useCallback((action: () => void) => { if (dirtyRef.current) setPendingNav(() => action); else action(); }, []);
+  const guard = useCallback((action: () => void) => { if (dirtyRef.current) setPendingNav(action); else action(); }, [setPendingNav]);
   const loadFolder = useCallback(async (folder: string, force = false): Promise<FileEntry[]> => {
     if (!force && dirtyRef.current) { guard(() => void loadFolder(folder, true)); return []; }
     const request = ++folderRequest.current;
@@ -156,9 +208,14 @@ export function App() {
     try {
       const result = await api.list(folder, true);
       if (request !== folderRequest.current) return [];
+      noFolderLookup.current++;
+      setNoFolder(null);
+      markFolderSeen();
       setPath(result.path); setEntries(result.entries); return result.entries;
     } catch (e) {
-      if (request === folderRequest.current) setError(explain(e));
+      if (request !== folderRequest.current) return [];
+      const reason = noFolderReason(e);
+      if (reason) void showNoFolder(reason); else setError(explain(e));
       return [];
     } finally { if (request === folderRequest.current) setBusy(false); }
   }, [guard]);
@@ -171,8 +228,42 @@ export function App() {
       const value = await api.read(file);
       if (request !== previewRequest.current) return;
       setPreview(value.preview); setOpenedRevision(value.revision); setDraft(rawText(value.preview) ?? "");
-    } catch (e) { if (request === previewRequest.current) { setPreview(null); setError(explain(e)); } }
+    } catch (e) {
+      if (request !== previewRequest.current) return;
+      setPreview(null);
+      const reason = noFolderReason(e);
+      if (reason) { setSelection(null); void showNoFolder(reason); } else setError(explain(e));
+    }
   }, [guard, closeDiskReview]);
+  /** After the workspace root loads: preview its first file, unless the pane is narrow. */
+  const openFirstFile = useCallback((items: FileEntry[]) => {
+    const first = items.find((item) => item.kind === "file" && !item.hidden && !item.blocked);
+    // A narrow pane shows either the list or a file: do not hide the list behind a file nobody chose.
+    const narrowPane = mini.view.slot === "sidebar-panel" || window.innerWidth < 620;
+    if (first && !narrowPane) void openFile(first.path);
+  }, [openFile]);
+  // While the no-folder state shows, look again when the view comes back on screen, when the window gets focus and every
+  // few seconds while it is visible: once a folder is chosen (Settings › Workspaces), the tree loads without a reload.
+  const showingNoFolder = !!noFolder;
+  const mounted = useRef(true);
+  useEffect(() => () => { mounted.current = false; }, []);
+  useEffect(() => {
+    if (!showingNoFolder) return;
+    let flight = false, live = true;
+    const retry = () => {
+      if (flight || !live || dirtyRef.current) return;
+      flight = true;
+      // A success clears the state, which ends this effect; the tree's first file still opens unless Files went away.
+      void loadFolder("", true).then((items) => {
+        if (!mounted.current || noFolderRef.current) return;
+        openFirstFile(items);
+        try { mini.ui.toast("Files is showing this workspace's folder"); } catch { /* not hosted */ }
+      }).finally(() => { flight = false; });
+    };
+    const offActive = mini.activeInterval?.(retry, NO_FOLDER_RETRY_MS, { resume: "always" });
+    window.addEventListener("focus", retry);
+    return () => { live = false; offActive?.(); window.removeEventListener("focus", retry); };
+  }, [showingNoFolder, loadFolder, openFirstFile]);
   const loadCheckpointList = useCallback(async (filePath?: string, relevant: () => boolean = () => true) => {
     const request = ++checkpointListRequest.current;
     diffRequest.current++;
@@ -202,12 +293,7 @@ export function App() {
     try { if (typeof initial?.path === "string") initialFile = normalizePath(initial.path); }
     catch (e) { setError(explain(e)); }
     if (initialFile) { void loadFolder(parent(initialFile)); void openFile(initialFile); }
-    else void loadFolder("").then((items) => {
-      const first = items.find((item) => item.kind === "file" && !item.hidden && !item.blocked);
-      // A narrow pane shows either the list or a file: do not hide the list behind a file nobody chose.
-      const narrowPane = mini.view.slot === "sidebar-panel" || window.innerWidth < 620;
-      if (first && !narrowPane) void openFile(first.path);
-    });
+    else void loadFolder("").then(openFirstFile);
     void api.recent().then((r) => setRecent((r.items ?? []).map((i: any) => i.id))).catch(() => {});
     void api.bookmarks().then((r) => setBookmarks(r.bookmarks)).catch(() => {});
     const ro = new ResizeObserver(([entry]) => {
@@ -268,8 +354,18 @@ export function App() {
     }
   }, [entries, filter, recentSet, searching, result]);
   const selectEntry = (entry: FileEntry | { path: string; kind: string; size: number; snippet?: string }) => {
+    if (filterRef.current && filterRef.current.value !== query) return;
     if ((entry as FileEntry).blocked) { setError((entry as FileEntry).blockReason ?? "This credential path is blocked."); return; }
-    if (entry.kind === "dir") { previewRequest.current++; closeDiskReview(); setQuery(""); setSearchResult(undefined); setFilter("all"); void loadFolder(entry.path); setSelection(null); setPreview(null); return; }
+    if (entry.kind === "dir") {
+      guard(() => {
+        previewRequest.current++;
+        closeDiskReview();
+        setQuery(""); setSearchResult(undefined); setFilter("all");
+        void loadFolder(entry.path, true);
+        setSelection(null); setPreview(null);
+      });
+      return;
+    }
     void openFile(entry.path);
   };
   const goBack = () => { const next = parent(path); setQuery(""); setSearchResult(undefined); void loadFolder(next); };
@@ -291,8 +387,15 @@ export function App() {
     finally { creatingCheckpoint.current = false; setCheckpointCreating(false); }
   };
   checkpointAction.current = createCheckpoint;
-  const cancelEdit = () => { if (dirtyRef.current) setPendingNav(() => () => {}); else { setEdit(false); setDraft(rawText(preview) ?? ""); } };
-  const discardAndGo = () => { const go = pendingNav; setPendingNav(null); setEdit(false); setDraft(rawText(preview) ?? ""); dirtyRef.current = false; go?.(); };
+  const cancelEdit = () => { if (dirtyRef.current) setPendingNav(() => {}); else { editActionEpoch.current++; setEdit(false); setDraft(rawText(preview) ?? ""); } };
+  const discardAndGo = () => {
+    if (!pendingNav || currentPendingNav.current !== pendingNav) return;
+    setPendingNav(null);
+    setEdit(false);
+    setDraft(rawText(preview) ?? "");
+    dirtyRef.current = false;
+    pendingNav();
+  };
   const openNameDialog = (mode: NameMode, target: string) => { setNameDialog({ mode, target, workspace: mini.context?.workspace }); setNameValue(mode === "rename" ? target.split("/").at(-1) ?? "" : ""); setNameError(""); };
   const restoreNow = async ({ checkpoint: target, review }: RestoreChoice) => {
     if (restoreFlight.current) return;
@@ -301,6 +404,14 @@ export function App() {
     try { await api.restore(target.id, review); setRestoreTarget(null); await openFile(target.path, true); await loadCheckpointList(target.path); mini.ui.toast("Checkpoint restored"); }
     catch (e) { restoreComparison.current = null; setRestoreTarget(null); setDiffText(""); setError(explain(e)); }
     finally { restoreFlight.current = false; setRestoring(false); }
+  };
+  const confirmRestore = (target: RestoreChoice) => {
+    if (activeRestoreTarget.current !== target || restoreFlight.current) return;
+    activeRestoreTarget.current = null;
+    if (dirtyRef.current) {
+      setRestoreTarget(null);
+      guard(() => void restoreNow(target));
+    } else void restoreNow(target);
   };
   const closeNameDialog = () => { if (!submittingName.current) setNameDialog(null); };
   const submitName = async () => {
@@ -329,14 +440,18 @@ export function App() {
         else if (workspace === mini.context?.workspace) mini.ui.toast(`Created ${created.path}`);
       } else if (nameDialog.mode === "copy") {
         const original = nameDialog.target;
-        if (!edit || selection !== original) throw new Error("Reopen Save a copy from the file you are editing.");
+        const workspace = nameDialog.workspace, originalView = previewRequest.current;
+        if (workspace !== mini.context?.workspace || !edit || selection !== original) {
+          throw new Error("The file or workspace changed. Reopen Save a copy from the file you are editing.");
+        }
         const folder = parent(original);
         const destination = joinPath(folder, name);
         if (destination === original) throw new Error("Choose a different name for the copy.");
-        await api.create(destination, draft);
+        await api.create(destination, currentDraft.current);
         setNameDialog(null);
-        if (path === folder) await loadFolder(folder, true);
-        mini.ui.toast(`Saved a copy as ${name}`);
+        if (workspace !== mini.context?.workspace) return;
+        if (path === folder && originalView === previewRequest.current) await loadFolder(folder, true);
+        if (workspace === mini.context?.workspace) mini.ui.toast(`Saved a copy as ${name}`);
       } else {
         const workspace = nameDialog.workspace;
         const originalFolder = folderRequest.current, originalPreview = previewRequest.current;
@@ -365,21 +480,22 @@ export function App() {
     finally { submittingName.current = false; setNamePending(false); }
   };
   const saveEdit = async () => {
-    if (!selection || writingFile.current) return;
+    if (!selection || !edit || writingFile.current || currentPendingNav.current || renderedEditEpoch !== editActionEpoch.current) return;
     if (!openedRevision || !/^[0-9a-f]{16}$/.test(openedRevision)) {
       setSaveError("Files could not verify the opened file version. Your draft is still here; copy it before reopening the file.");
       return;
     }
     const revision = draftRevision.current;
+    const text = currentDraft.current;
     const view = previewRequest.current;
     writingFile.current = true;
     setSavingFile(true);
     setSaveError("");
     try {
-      const saved = await api.write(selection, draft, openedRevision);
+      const saved = await api.write(selection, text, openedRevision);
       if (view !== previewRequest.current) return;
       setOpenedRevision(saved.revision);
-      setPreview((old) => old ? { ...previewOf(selection, draft, saved.bytes), hint: old.hint } : old);
+      setPreview((old) => old ? { ...previewOf(selection, text, saved.bytes), hint: old.hint } : old);
       const unchanged = revision === draftRevision.current;
       if (unchanged) setEdit(false);
       setError("");
@@ -436,6 +552,14 @@ export function App() {
     else void inspectCheckpoint(id, true);
   };
   const timeline = useMemo(() => rewindItems(checkpointRows, selection), [checkpointRows, selection]);
+  // The bar knows the pane (labs `labs.bar`): a dry run of one of Files' actions, drawn from what this view holds now.
+  const dryRun = useBarDryRun(() => ({
+    folder: path, entries: noFolderRef.current || (busy && !entries.length) ? null : entries, selection,
+    text: preview && preview.kind !== "oversize" && preview.kind !== "binary" ? rawText(preview) : undefined,
+    dirty: dirtyRef.current, bookmarks, checkpoints: checkpointRows,
+    inspected: inspectId !== CURRENT_ID && diffText ? { id: inspectId, diff: diffText } : null,
+  }));
+  const dryMark = dryRowMark(dryRun, path);
   const copyPath = () => (selection ? copyText(selection) : false);
   const openCheckpoints = useCallback(() => { setCheckpointOpen(true); void loadCheckpointList(selection ?? undefined); }, [loadCheckpointList, selection]);
   const toggleBookmark = async () => {
@@ -501,10 +625,18 @@ export function App() {
     if (preview.kind === "csv") return <div class="csv-wrap"><table><tbody>{(preview.rows ?? []).map((row, ri) => <tr key={ri}>{row.map((cell, ci) => ri === 0 ? <th key={ci} scope="col">{cell}</th> : <td key={ci}>{cell}</td>)}</tr>)}</tbody></table></div>;
     const content = edit ? draft : preview.kind === "html" ? preview.content ?? "" : preview.content ?? "";
     if (preview.kind === "json" && !edit && preview.tree !== undefined) return <div class="json-tree" role="tree" aria-label="JSON preview">{jsonNode(preview.tree, "root", 0, { nodes: 0, truncated: false })}</div>;
-    return <div class="text-preview">{preview.outline?.length ? <nav aria-label="Markdown outline" class="outline">{preview.outline.map((item, idx) => <span key={`${idx}:${item}`}>{item}</span>)}</nav> : null}{edit ? <textarea aria-label={`Edit ${basename(selection)}`} value={draft} onInput={(e) => { draftRevision.current++; setDraft(e.currentTarget.value); }} /> : preview.kind === "markdown" ? <pre class="markdown">{content}</pre> : <div class="numbered-code" role="group" aria-label="Code preview with line numbers"><pre class="line-numbers" aria-hidden="true">{content.split("\n").map((_, index) => index + 1).join("\n")}</pre><pre class="code">{content}</pre></div>}</div>;
+    return <div class="text-preview">{preview.outline?.length ? <nav aria-label="Markdown outline" class="outline">{preview.outline.map((item, idx) => <span key={`${idx}:${item}`}>{item}</span>)}</nav> : null}{edit ? <textarea aria-label={`Edit ${basename(selection)}`} value={draft} onInput={(e) => { const text = e.currentTarget.value; draftRevision.current++; dirtyRef.current = text !== (rawText(preview) ?? ""); setDraft(text); }} /> : preview.kind === "markdown" ? <pre class="markdown">{content}</pre> : <div class="numbered-code" role="group" aria-label="Code preview with line numbers"><pre class="line-numbers" aria-hidden="true">{content.split("\n").map((_, index) => index + 1).join("\n")}</pre><pre class="code">{content}</pre></div>}</div>;
   };
 
   const shell = inShell();
+  if (noFolder) {
+    const workspace = mini.context?.workspace;
+    return <main class={`files no-folder${narrow ? " narrow" : ""}${shell ? " in-shell" : ""}`} ref={rootRef}>
+      <EmptyPanel fill level={2} announce focusAction icon="folder" title={noFolder.title} body={noFolder.body}
+        attrs={{ role: "region", "data-no-folder": noFolder.kind, "data-mini-region": "no-folder", "data-mini-region-label": "No folder" }}
+        action={noFolder.canChoose && workspace ? { label: "Choose folder", icon: "folder", onClick: () => mini.ui.openView(chooseFolderTarget(workspace)) } : undefined} />
+    </main>;
+  }
   const rootSwitch = <div class="root-switch"><Icon name="folder" size={14} /><Select popup ariaLabel="Workspace folder" value={bookmarks.includes(path) ? path : ""} onChange={(next) => { void loadFolder(next); }} options={[{ value: "", label: "Active workspace" }, ...bookmarks.map((b) => ({ value: b, label: b || "Workspace root" }))]} /></div>;
   const folderActions = <><IconButton icon="plus" label="New file" onClick={() => guard(() => openNameDialog("create", path))} />{selection && <IconButton icon="edit" label="Rename file" onClick={() => openNameDialog("rename", selection)} />}{path && <IconButton icon="folder" label="Rename folder" onClick={() => openNameDialog("rename", path)} />}{selection && <IconButton icon="history" label="Create checkpoint" disabled={checkpointCreating} onClick={() => void createCheckpoint()} />}<IconButton icon="clock" label="Open checkpoints" onClick={openCheckpoints} /><IconButton icon="star" label={bookmarks.includes(path) ? "Remove folder bookmark" : "Bookmark this folder"} active={bookmarks.includes(path)} disabled={bookmarkPending} onClick={() => void toggleBookmark()} /></>;
   const crumbs = <><IconButton icon="left" label="Go to parent folder" onClick={goBack} disabled={!path} /><nav aria-label="Breadcrumbs"> <button onClick={() => void loadFolder("")}>Workspace</button>{path.split("/").filter(Boolean).map((part, index, all) => { const to = all.slice(0, index + 1).join("/"); return <span key={to} class="crumb"><span aria-hidden="true">/</span><button onClick={() => void loadFolder(to)}>{part}</button></span>; })}</nav></>;
@@ -521,12 +653,14 @@ export function App() {
         <div class="quick-filters" role="group" aria-label="Quick filters" data-mini-region="file-column/filters" data-mini-region-label="Quick filters">{(["all", "files", "folders", "recent", "blocked"] as Filter[]).map((f) => <Chip key={f} pressed={filter === f} onClick={() => { setFilter(f); setQuery(""); }}>{f === "all" ? "All" : f[0]!.toUpperCase() + f.slice(1)}</Chip>)}</div>
         {error && <Banner class="error-note" tone="danger" dismissLabel="Dismiss message" onDismiss={() => setError("")}>{error}</Banner>}
         {busy && !entries.length ? <div class="loading"><Spinner/> Loading workspace</div> : <div class="file-list" role="listbox" aria-label="Files and folders" data-mini-region="file-column/list" data-mini-region-label="File list" tabIndex={0} onKeyDown={onListKey}>
+          {dryMark?.ghost && dryMark.name && <div class="file-row dry-ghost" aria-hidden="true" data-dry-row="new"><span class={`ficon tone-${fileTone({ kind: "file", name: dryMark.name })}`}><Icon name={fileIcon({ kind: "file", name: dryMark.name })} size={14}/></span><span class="file-name">{dryMark.name}</span><span class="row-meta">New</span></div>}
           {shown.map((entry) => {
             const name = entry.path.split("/").at(-1) || entry.path;
             const blocked = "blocked" in entry && entry.blocked;
             const selected = selection === entry.path;
-            return <button key={entry.path} role="option" aria-selected={selected} class={`file-row ${selected ? "selected" : ""} ${blocked ? "blocked" : ""}`} onClick={() => selectEntry(entry)} title={blocked ? (entry as FileEntry).blockReason : entry.path}>
-              <span class={`ficon tone-${blocked ? "blocked" : fileTone({ kind: entry.kind, name })}`} aria-hidden="true"><Icon name={blocked ? "lock" : fileIcon({ kind: entry.kind, name })} size={14}/></span><span class="file-name">{name}</span>{blocked ? <Badge kind="warn">Blocked</Badge> : entry.kind === "dir" ? <span class="row-meta">Folder</span> : <span class="row-meta mono">{formatBytes(entry.size)}</span>}
+            const dry = dryMark && !dryMark.ghost && dryMark.path === entry.path ? dryMark : null;
+            return <button key={entry.path} role="option" aria-selected={selected} class={`file-row ${selected ? "selected" : ""} ${blocked ? "blocked" : ""}${dry ? " dry-mark" : ""}`} data-dry-row={dry ? "touched" : undefined} onClick={() => selectEntry(entry)} title={blocked ? (entry as FileEntry).blockReason : entry.path}>
+              <span class={`ficon tone-${blocked ? "blocked" : fileTone({ kind: entry.kind, name })}`} aria-hidden="true"><Icon name={blocked ? "lock" : fileIcon({ kind: entry.kind, name })} size={14}/></span><span class={`file-name${dry?.name ? " dry-old" : ""}`}>{name}</span>{dry?.name && <span class="dry-name" aria-hidden="true">{dry.name}</span>}{blocked ? <Badge kind="warn">Blocked</Badge> : entry.kind === "dir" ? <span class="row-meta">Folder</span> : <span class="row-meta mono">{formatBytes(entry.size)}</span>}
             </button>;
           })}
           {searching && !result && <p class="muted" role="status">Searching files…</p>}
@@ -535,7 +669,7 @@ export function App() {
         </div>}
       </section>
       <section class={`preview-column ${narrow && !showPreview ? "hidden-narrow" : ""}`} aria-label="File preview" data-mini-region="preview" data-mini-region-label="Preview">
-        <div class="preview-head" data-mini-region="preview/header" data-mini-region-label="Preview header">{narrow && <IconButton icon="left" label="Back to files" onClick={() => setShowPreview(false)} />}<div class="preview-title"><span class="ficon" aria-hidden="true"><Icon name={selection ? "file" : "reader"} size={14}/></span><strong>{selection ? basename(selection) : "Preview"}</strong>{selection && <span class="preview-path">{selection}</span>}{selection && <IconSwapButton icon="copy" activeIcon="check" label="Copy path" activeLabel="Copied path" size={14} onClick={copyPath} />}</div><span class="toolbar-grow" />{selection && rawText(preview) !== undefined && <>{edit ? <><Button size="sm" onClick={cancelEdit}>Cancel</Button><Button size="sm" kind="primary" disabled={savingFile} onClick={() => void saveEdit()}>{savingFile ? "Saving file…" : "Save file"}</Button></> : <Button size="sm" onClick={() => setEdit(true)}>Edit</Button>}</>}</div>
+        <div class="preview-head" data-mini-region="preview/header" data-mini-region-label="Preview header">{narrow && <IconButton icon="left" label="Back to files" onClick={() => setShowPreview(false)} />}<div class="preview-title"><span class="ficon" aria-hidden="true"><Icon name={selection ? "file" : "reader"} size={14}/></span><strong>{selection ? basename(selection) : "Preview"}</strong>{selection && <span class="preview-path">{selection}</span>}{selection && <IconSwapButton icon="copy" activeIcon="check" label="Copy path" activeLabel="Copied path" size={14} onClick={copyPath} />}</div><span class="toolbar-grow" />{selection && rawText(preview) !== undefined && <>{edit ? <><Button size="sm" onClick={cancelEdit}>Cancel</Button><Button size="sm" kind="primary" disabled={savingFile || !!pendingNav} onClick={() => void saveEdit()}>{savingFile ? "Saving file…" : "Save file"}</Button></> : <Button size="sm" onClick={() => setEdit(true)}>Edit</Button>}</>}</div>
         {edit && saveError && <Banner class="error-note" tone="danger" role="alert" dismissLabel="Dismiss save error" onDismiss={() => setSaveError("")}>{saveError}<Button size="sm" onClick={() => void compareWithDisk()}>Compare with disk</Button>{selection && <Button size="sm" onClick={() => openNameDialog("copy", selection)}>Save a copy</Button>}</Banner>}
         {preview?.size !== undefined && <div class="preview-meta"><Pill icon={preview.kind === "markdown" ? "note" : preview.kind === "csv" ? "grid" : preview.kind === "pdf" ? "doc" : "code"}>{preview.kind}</Pill><span class="mono">{formatBytes(preview.size)}</span>{preview.language && <span class="mono">{preview.language}</span>}</div>}
         <div class="preview-content" data-mini-region="preview/content" data-mini-region-label="Preview content">{renderPreview()}</div>
@@ -552,6 +686,7 @@ export function App() {
       <div class="checkpoint-list">{checkpointRows.map((cp) => <article key={cp.id} class={`checkpoint-card${inspectId === cp.id ? " inspected" : ""}`}><button class="checkpoint-main" aria-pressed={inspectId === cp.id} onClick={() => void inspectCheckpoint(cp.id)}><Icon name="history"/><span><strong>{cp.label}</strong><small>{cp.path} · {formatBytes(cp.size)} · {new Date(cp.createdAt).toLocaleString()}</small></span></button><Button size="sm" onClick={() => askRestore(cp.id)}>Restore</Button></article>)}{!checkpointRows.length && <div class="empty-list"><span class="empty-icon" aria-hidden="true"><Icon name="history" size={20}/></span><strong>No checkpoints yet</strong><span>Create one before changing a file. Files also checkpoints automatically before writes.</span></div>}</div>
       {diffText && <section class="diff-panel" aria-label="Checkpoint difference"><strong>Checkpoint comparison</strong><pre>{diffText}</pre></section>}
     </Sheet>}
-    {restoreTarget && <Dialog title="Restore this checkpoint?" sub={`${restoreTarget.checkpoint.path} will be replaced with the saved version. The current file will be checkpointed first.`} onClose={() => { if (!restoreFlight.current) setRestoreTarget(null); }} footer={<><Button disabled={restoring} onClick={() => setRestoreTarget(null)}>Cancel</Button><Button disabled={restoring} kind="danger" onClick={() => { const target = restoreTarget; if (dirtyRef.current) { setRestoreTarget(null); guard(() => void restoreNow(target)); } else void restoreNow(target); }}>Restore file</Button></>}><p class="restore-copy">Restore only if the current file still matches this comparison.</p><pre aria-label="Reviewed checkpoint comparison" style={{ maxHeight: "18rem", overflow: "auto" }}>{restoreTarget.diff}</pre></Dialog>}
+    {dryRun && <BarDryRunView run={dryRun} />}
+    {restoreTarget && <Dialog title="Restore this checkpoint?" sub={`${restoreTarget.checkpoint.path} will be replaced with the saved version. The current file will be checkpointed first.`} onClose={() => { if (!restoreFlight.current) setRestoreTarget(null); }} footer={<><Button disabled={restoring} onClick={() => setRestoreTarget(null)}>Cancel</Button><Button disabled={restoring} kind="danger" onClick={() => confirmRestore(restoreTarget)}>Restore file</Button></>}><p class="restore-copy">Restore only if the current file still matches this comparison.</p><pre aria-label="Reviewed checkpoint comparison" style={{ maxHeight: "18rem", overflow: "auto" }}>{restoreTarget.diff}</pre></Dialog>}
   </main>;
 }

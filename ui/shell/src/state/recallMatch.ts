@@ -56,7 +56,7 @@ export function wordFit(q: string, w: string): number {
   return 0;
 }
 
-const wordsOf = (s: string) => s.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
+const wordsOf = (s: string) => s.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean);
 
 // ------------------------------------------------------------------ kinds of thing ("the PDF", "a web page")
 
@@ -368,9 +368,31 @@ export function paramFacets(v: RecallView, pane: number): Facet[] {
     const ext = /\.([a-z0-9]{1,5})$/i.exec(base)?.[1]?.toLowerCase();
     out.push({ words: wordsOf(base).filter((x) => x !== ext), weight: 0.85, phrase: base.length > 40 ? `${base.slice(0, 39)}…` : base, pane });
     if (ext === "pdf") out.push({ words: ["pdf", "pdfs"], weight: 0.9, phrase: "a PDF", pane });
+    const shape = ext ? SHAPES.find((x) => x.exts.includes(ext)) : undefined;
+    if (shape) out.push({ words: [...shape.words], weight: 0.9, phrase: shape.phrase, pane });
   }
   return out;
 }
+
+/**
+ * The shape of a thing, read from a kept file's extension (nothing is opened or read): "the table", "the picture", "the
+ * code". A title that says it ("Q3 pricing table") is found by its own words.
+ */
+export const SHAPES: readonly { id: "table" | "image" | "code"; exts: readonly string[]; words: readonly string[]; phrase: string }[] = [
+  { id: "table", exts: ["csv", "tsv", "xlsx", "xls", "ods", "numbers"], words: ["table", "tables", "spreadsheet", "spreadsheets", "sheet", "sheets", "csv"], phrase: "a table" },
+  { id: "image", exts: ["png", "jpg", "jpeg", "gif", "webp", "svg", "heic", "bmp", "tif", "tiff"], words: ["image", "images", "picture", "pictures", "photo", "photos", "screenshot", "png", "jpg"], phrase: "a picture" },
+  { id: "code", exts: ["ts", "tsx", "js", "jsx", "mjs", "py", "rs", "go", "java", "kt", "swift", "c", "h", "cpp", "cs", "rb", "php", "sh", "sql"], words: ["code", "source", "script"], phrase: "code" },
+];
+
+/** A view's kept title as words it can be found by ("Atlas notes" finds "the Atlas notes"). Short and joining words are left out. */
+export function titleFacet(v: RecallView, pane: number): Facet | undefined {
+  if (!v.title) return undefined;
+  const words = [...new Set(wordsOf(v.title).filter((w) => w.length > 2 && !FILLER.has(w)))];
+  if (!words.length) return undefined;
+  return { words, weight: 0.95, phrase: titlePhrase(v.title), pane };
+}
+/** How a result quotes a kept title: “Atlas notes”, cut at 40 characters. */
+export const titlePhrase = (t: string) => `“${t.length > 40 ? `${t.slice(0, 39)}…` : t}”`;
 const decodeSafe = (s: string) => { try { return decodeURIComponent(s); } catch { return s; } };
 
 /** Everything one view can be found by: its app (name, misspelled, a kind of thing), its view, and a kept site or file. */
@@ -381,6 +403,8 @@ export function viewFacets(v: RecallView, pane: number, appName: AppName = keepN
   if (v.viewId !== "main") out.push({ words: wordsOf(v.viewId), weight: 0.9, phrase: name, pane });
   for (const k of KINDS) if (k.apps.includes(tail) || k.apps.includes(name.toLowerCase())) out.push({ words: [...k.words], weight: 0.9, phrase: k.phrase ?? name, pane });
   out.push(...paramFacets(v, pane));
+  const t = titleFacet(v, pane);
+  if (t) out.push(t);
   return out;
 }
 /** Everything entry `e` can be found by. Views are numbered left to right, then the dock. */
@@ -439,7 +463,7 @@ const and = (xs: readonly string[]) => (xs.length <= 1 ? xs.join("") : `${xs.sli
 const bare = (phrase: string) => phrase.replace(/^an? /, "");
 
 /** The words of a typed clue: lower case, split on anything that is not a letter, digit or colon. */
-export const clueWords = (query: string) => query.toLowerCase().split(/[^a-z0-9:]+/).filter(Boolean);
+export const clueWords = (query: string) => query.toLowerCase().split(/[^\p{L}\p{N}:]+/u).filter(Boolean);
 
 /**
  * The recorded layouts a half-remembered clue points to, best first, one per distinct layout (its best-fitting time, the

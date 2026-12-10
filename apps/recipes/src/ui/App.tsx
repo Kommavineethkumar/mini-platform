@@ -9,6 +9,7 @@ import { Editor } from "./Editor";
 import { HeartbeatSheet } from "./Heartbeat";
 import { AppTiles, StatusPill, useData } from "./parts";
 import { RoutineSheet } from "./RoutineSheet";
+import { useSidebarRows } from "./sidebarRows";
 
 type Tab = "recipes" | "routines";
 type Panel =
@@ -69,6 +70,13 @@ export function App() {
     });
     return () => { ro.disconnect(); off(); };
   }, []);
+
+  // A recipe's row in Mini's sidebar (flow TAB-30) opens it here, as "Open in Recipes" does.
+  useSidebarRows((recipeId) => {
+    void refresh.current();
+    setTab("recipes");
+    setPanel({ kind: "detail", id: recipeId });
+  });
 
   // The device's time zone is kept so routines made without one (by the agent, the CLI) still fire at local times.
   useEffect(() => {
@@ -163,8 +171,8 @@ export function App() {
       )}
       {panel.kind === "edit" && (
         <Editor key={panel.id ?? "new"} recipe={panel.id ? find(panel.id) : undefined} actions={d.actions} routines={d.routines ?? []} onClose={close}
-          onDeleted={() => { void d.refresh(); setPanel({ kind: "none" }); }}
-          onSaved={(r) => { void d.refresh(); setPanel({ kind: "detail", id: r.id }); }} />
+          onDeleted={() => { void d.refresh(); setPanel(current => current === panel ? { kind: "none" } : current); }}
+          onSaved={(r) => { void d.refresh(); setPanel(current => current === panel ? { kind: "detail", id: r.id } : current); }} />
       )}
       {panel.kind === "heartbeat" && (
         <HeartbeatSheet key={panel.routineId ?? panel.chat ?? "new"} routine={d.routines?.find((x) => x.id === panel.routineId)} presetChat={panel.chat} bot={panel.bot === true} initialLabel={panel.label} initialPrompt={panel.prompt} initialSchedule={panel.schedule} initialMode={panel.mode}

@@ -5,7 +5,7 @@
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
-import { isPointPartId, parsePointPartDef } from "@mini/types/pointParts";
+import { isPointPartId, parsePointPartDef, POINT_PART_ROWS_MAX } from "@mini/types/pointParts";
 import { AGENT_POINT_PARTS, watchPointParts } from "../src/pointParts";
 import { readSettings } from "../src/core/settings";
 
@@ -25,6 +25,9 @@ describe("the Agent's part map", () => {
       expect(ui).toContain(`data-mini-region="${id}"`);
       expect(parsePointPartDef(def)).toEqual(def);
       expect(def.row && keys.has(def.row)).toBe(true);
+      // A part may name a few more rows; each is a real setting too, and the shared check keeps them all.
+      for (const r of def.rows ?? []) expect(keys.has(r), r).toBe(true);
+      expect(1 + (def.rows?.length ?? 0)).toBeLessThanOrEqual(POINT_PART_ROWS_MAX);
     }
   });
 
@@ -37,10 +40,18 @@ describe("the Agent's part map", () => {
       maxConcurrentRuns: [1, (s) => s.maxRuns],
       labsPorthole: [true, (s) => s.labsPorthole],
       labsStream: [true, (s) => s.labsStream],
+      defaultInteractionMode: ["plan", (s) => s.interactionMode],
+      research: [true, (s) => s.research],
+      labsShades: [true, (s) => s.labsShades],
+      defaultModel: ["some-model", (s) => s.model],
+      defaultThinking: ["hard", (s) => s.thinking],
+      labsZoom: [true, (s) => s.labsZoom],
+      labsReplay: [true, (s) => s.labsReplay],
+      tokenBudget: [1234, (s) => s.tokenBudget],
+      costBudgetUsd: ["2", (s) => s.costBudgetUsd],
     };
     const base = readSettings({});
-    for (const def of Object.values(AGENT_POINT_PARTS)) {
-      const row = must(def.row, "part row");
+    for (const row of Object.values(AGENT_POINT_PARTS).flatMap((def) => [must(def.row, "part row"), ...(def.rows ?? [])])) {
       const change = changes[row];
       expect(change, row).toBeDefined();
       const [value, field] = must(change, `change for ${row}`);

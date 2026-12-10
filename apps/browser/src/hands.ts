@@ -1,7 +1,7 @@
 // Visible hands (Labs, agent.html#hands): where the agent's cursor is on each page and where it pointed before, kept by the
 // Browser beside the engine's overlay (overlay.ts), plus the moment the person grabbed it. The rules are in core/hands.ts; the
 // layer the person presses is ui/HandsLayer.tsx. With the Labs switch (`labsHands`) off nothing here is recorded or drawn.
-import { computed, signal } from "@preact/signals";
+import { computed, effect, signal } from "@preact/signals";
 import { emptyTrack, moveCursor, type HandsTarget, type HandsTrack } from "./core/hands";
 import { settings } from "./state";
 import type { Tab } from "./core/types";
@@ -13,6 +13,23 @@ export const handsOn = computed(() => settings.value.labsHands === true);
 export const handsTracks = signal<Record<string, HandsTrack>>({});
 /** When the person last grabbed the cursor, per tab id: the hint by the cursor shows for a moment after it. */
 export const grabbedAt = signal<Record<string, number>>({});
+
+let handsOffHandler: ((tracked: string[]) => void) | undefined;
+/** overlay.ts takes down what the engine draws of the hands when the switch goes off. */
+export function setHandsOffHandler(fn: (tracked: string[]) => void): void { handsOffHandler = fn; }
+
+// Turning the switch off while the Browser is open: the cursors, trails and the record of a grab go with it, so nothing stale
+// comes back when it is turned on again.
+let wasOn = handsOn.peek();
+effect(() => {
+  const on = handsOn.value;
+  if (wasOn && !on) {
+    handsOffHandler?.(Object.keys(handsTracks.peek()));
+    handsTracks.value = {};
+    grabbedAt.value = {};
+  }
+  wasOn = on;
+});
 
 /** overlay.ts pointed the cursor at a new target: record it (only with the switch on). */
 export function noteTarget(wvId: string, target: HandsTarget | undefined): void {

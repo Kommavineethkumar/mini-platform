@@ -26,10 +26,15 @@ export function BookmarkDialog(props: { title: string; folders: BookmarkFolder[]
   const composing = useRef(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const close = () => { if (!saving.current && !composing.current) props.onClose(); };
+  const retired = useRef(false);
+  const close = () => {
+    if (retired.current || saving.current || composing.current) return;
+    retired.current = true;
+    props.onClose();
+  };
   const save = async () => {
     const { name, folder } = draft.current;
-    if (saving.current || composing.current || (folder !== NO_FOLDER && !props.folders.some((f) => f.id === folder))) return;
+    if (retired.current || saving.current || composing.current || (folder !== NO_FOLDER && !props.folders.some((f) => f.id === folder))) return;
     saving.current = true;
     setBusy(true);
     setError("");

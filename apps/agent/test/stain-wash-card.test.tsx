@@ -14,8 +14,10 @@ import { STAIN_SENT_KEY } from "../src/ui/stainKnown";
 
 function must<T>(v: T | null | undefined, what = "value"): T { if (v == null) throw new Error(`missing ${what}`); return v; }
 
+/** The Agent's host storage, as every view of it sees it (the host's, not the page's). */
+let data = new Map<string, unknown>();
+
 function stub(settings: Record<string, unknown>) {
-  const data = new Map<string, unknown>();
   return {
     context: { workspace: "test" }, settings,
     on: () => () => undefined,
@@ -35,7 +37,7 @@ const init = { settings: {}, token: "fake", hostUrl: "http://invalid", app: { id
 
 let root: HTMLElement;
 const controllers: Controller[] = [];
-beforeEach(() => { root = document.createElement("div"); document.body.append(root); localStorage.clear(); });
+beforeEach(() => { root = document.createElement("div"); document.body.append(root); localStorage.clear(); data = new Map(); });
 afterEach(async () => {
   await act(() => render(null, root));
   root.remove();
@@ -83,16 +85,19 @@ const byText = (t: string) => buttons().find((b) => b.textContent?.trim() === t)
 const byWord = (t: string) => [...root.querySelectorAll<HTMLButtonElement>("button.stain-word")].find((b) => b.textContent === t);
 
 describe("the wash and Vouch on the request card (Labs: Stain)", () => {
-  it("tells the host what was vouched for on a waiting step, and nothing once the step is done or the lab is off", async () => {
+  it("tells the host what was washed and vouched for on a waiting step, and nothing once the step is done", async () => {
     const step = stained();
     const c = await setup({ labsStain: true }, run([step]));
     const calls: unknown[][] = [];
     (c as unknown as { mini: { cap: (...a: unknown[]) => Promise<unknown> } }).mini.cap = async (...a: unknown[]) => { calls.push(a); return {}; };
     const key = "HF-2291-ZQ81-PLM";
     expect(c.vouchStain("r1", "s1", key, "checked", key)).toBe(true);
-    expect(calls).toEqual([["actions.invoke", "vouched", { request: "req_1", vouched: { count: 1, of: 2 } }]]);
+    expect(calls).toEqual([["actions.invoke", "vouched", { request: "req_1", washed: null, vouched: { count: 1, of: 2 } }]]);
     expect(c.unwashStain("r1", "s1", key)).toBe(true);
-    expect(calls[1]).toEqual(["actions.invoke", "vouched", { request: "req_1", vouched: null }]);
+    expect(calls[1]).toEqual(["actions.invoke", "vouched", { request: "req_1", washed: null, vouched: null }]);
+    // a wash pressed on the waiting card is told the same way (a value the person typed: their own message)
+    expect(c.washStain("r1", "s1", "refunds@harbourferries-claims.example")).toBe(true);
+    expect(calls[2]).toEqual(["actions.invoke", "vouched", { request: "req_1", washed: { count: 1, of: 2 }, vouched: null }]);
 
     const done = stained({ status: "ok" });
     const d = await setup({ labsStain: true }, run([done]));
@@ -292,16 +297,119 @@ describe("what feeds the wash (Labs: Stain)", () => {
     expect(c.stainKnown("r1").members).toBeUndefined();
   });
 
+  describe("the person's own address in a personal workspace, from the host", () => {
+    const toMe = (o: Partial<Step> = {}) => stained({
+      input: { to: ["Me <me@home.example>", "stranger@else.example"], body: "Ref HF-2291-ZQ81-PLM" },
+      stain: {
+        flag: "stained", from: ["harbourferries.example"], to: "me@home.example", text: "Has text from harbourferries.example that would be sent to home.example.",
+        fields: ["to.0", "to.1", "body"], values: ["me@home.example", "stranger@else.example", "HF-2291-ZQ81-PLM"],
+        items: [
+          { origin: "harbourferries.example", value: "me@home.example", field: "to.0" },
+          { origin: "harbourferries.example", value: "stranger@else.example", field: "to.1" },
+          { origin: "harbourferries.example", value: "HF-2291-ZQ81-PLM", field: "body" },
+        ],
+      },
+      ...o,
+    });
+    /** The host's answer: only me@home.example is the person's own. Every call is kept. */
+    const host = (c: Controller, calls: unknown[][]) => {
+      (c as unknown as { mini: { cap: (...a: unknown[]) => Promise<unknown> } }).mini.cap = async (...a: unknown[]) => {
+        calls.push(a);
+        const args = a[2] as { value?: string } | undefined;
+        return a[1] === "own" ? { own: args?.value === "me@home.example" } : {};
+      };
+    };
+    const ownCalls = (calls: unknown[][]) => calls.filter((a) => a[0] === "actions.invoke" && a[1] === "own");
+
+    it("a step whose marked text came from no site is never asked about: the host holds no stain for its request", async () => {
+      const stain = toMe().stain;
+      if (!stain) throw new Error("missing stain");
+      // The text came from a tool, not a web page: no origin is a host, so the call went to the host without a stain.
+      const step = toMe({ stain: { ...stain, from: ["Harbour desk"], items: stain.items?.map((i) => ({ ...i, origin: "Harbour desk" })) } });
+      const c = await setup({ labsStain: true }, run([step], { prompt: "Change my sailing" }));
+      const calls: unknown[][] = [];
+      host(c, calls);
+      await show(c, step);
+      await settle();
+      await show(c, step);
+      expect(root.querySelectorAll(".stain-item").length).toBeGreaterThan(0);
+      expect(calls.filter((a) => a[0] === "actions.invoke" && (a[1] === "own" || a[1] === "vouched"))).toEqual([]);
+    });
+
+    it("a marked address the host says is the person's own can be washed as their own address; another stays marked", async () => {
+      const step = toMe();
+      const c = await setup({ labsStain: true }, run([step], { prompt: "Change my sailing" }));
+      const calls: unknown[][] = [];
+      host(c, calls);
+      await show(c, step);
+      await settle();
+      await show(c, step);
+      // asked once for each address the waiting step carries, with the request and the value only
+      expect(ownCalls(calls)).toEqual([
+        ["actions.invoke", "own", { request: "req_1", value: "me@home.example" }],
+        ["actions.invoke", "own", { request: "req_1", value: "stranger@else.example" }],
+      ]);
+      const rows = [...root.querySelectorAll(".stain-item")];
+      expect(rows).toHaveLength(3);
+      expect(rows[0]?.textContent).toContain("From harbourferries.example, and your own address.");
+      expect(rows[1]?.textContent).toContain("From harbourferries.example.");
+      expect(rows[1]?.classList.contains("washable")).toBe(false);
+      expect(c.stainKnown("r1").own).toEqual(["me@home.example"]);
+      await press(c, step, byText("Wash"));
+      expect(root.querySelector(".stain-item.washed")?.textContent).toContain("Washed by you: it is your own address.");
+      expect(c.state.runs.r1?.steps[0]?.stain).toEqual(toMe().stain);
+      expect(byText("Review")).toBeTruthy();
+      // never asked again for the same values
+      await show(c, step);
+      await settle();
+      expect(ownCalls(calls)).toHaveLength(2);
+    });
+
+    it("asks nothing for a step that is not waiting, or with the lab off, and a failed ask washes nothing", async () => {
+      const done = toMe({ status: "ok" });
+      const d = await setup({ labsStain: true }, run([done], { prompt: "Change my sailing" }));
+      const calls: unknown[][] = [];
+      host(d, calls);
+      await show(d, done);
+      await settle();
+      expect(ownCalls(calls)).toEqual([]);
+      d.dispose();
+
+      const step = toMe();
+      const off = await setup({}, run([step], { prompt: "Change my sailing" }));
+      host(off, calls);
+      await show(off, step);
+      await settle();
+      expect(ownCalls(calls)).toEqual([]);
+      off.dispose();
+
+      const failing = await setup({ labsStain: true }, run([step], { prompt: "Change my sailing" }));
+      (failing as unknown as { mini: { cap: (...a: unknown[]) => Promise<unknown> } }).mini.cap = async (...a: unknown[]) => {
+        calls.push(a);
+        throw new Error("no");
+      };
+      await show(failing, step);
+      await settle();
+      await show(failing, step);
+      expect(ownCalls(calls)).toHaveLength(2);
+      expect(root.querySelector(".stain-item.washable")).toBeNull();
+      expect(failing.stainKnown("r1").own).toBeUndefined();
+    });
+  });
+
   it("keeps a clean send's recipient across a reload, shows it in the memory sheet, and forgets it there", async () => {
     const sent: Step = { id: "s0", kind: "tool", action: "mail.send.v1", title: "Send mail", status: "ok", startedAt: 1, risk: "send_publish", request: "req_0", input: { to: ["Priya@Acme.example"] } };
     const a = await setup({ labsStain: true }, run([]));
     (a as unknown as { onEvent(ev: unknown): void }).onEvent({ type: "run", run: run([sent], { id: "r0", conversationId: "conv_0" }) });
-    expect(JSON.parse(localStorage.getItem(STAIN_SENT_KEY) ?? "[]")).toMatchObject([{ address: "priya@acme.example", workspace: "test" }]);
+    await act(() => a.stainStored());
+    expect(data.get(STAIN_SENT_KEY)).toMatchObject([{ address: "priya@acme.example", workspace: "test" }]);
+    expect(localStorage.getItem(STAIN_SENT_KEY)).toBeNull();
     a.dispose();
 
     // a new view (a reload), another chat
     const step = toPriya();
     const b = await setup({ labsStain: true }, run([step], { prompt: "Change my sailing" }));
+    await act(() => b.stainStored());
     await show(b, step);
     expect(root.querySelector(".stain-item.washable")?.textContent).toContain("you allowed a send to it before on this device");
     await press(b, step, byText("Wash"));
@@ -311,7 +419,8 @@ describe("what feeds the wash (Labs: Stain)", () => {
     await act(() => render(<StainSent c={b} />, root));
     expect(root.textContent).toContain("priya@acme.example");
     await act(() => byText("Forget all")!.click());
-    expect(localStorage.getItem(STAIN_SENT_KEY)).toBeNull();
+    await act(() => b.stainStored());
+    expect(data.has(STAIN_SENT_KEY)).toBe(false);
     expect(b.stainKnown("r1").sentBefore).toBeUndefined();
   });
 
@@ -321,9 +430,181 @@ describe("what feeds the wash (Labs: Stain)", () => {
     const ev = (steps: Step[]) => (on as unknown as { onEvent(ev: unknown): void }).onEvent({ type: "run", run: run(steps, { id: "r0", conversationId: "conv_0" }) });
     ev([{ ...base, stain: toPriya().stain }]);
     ev([{ ...base, request: undefined }]);
-    expect(localStorage.getItem(STAIN_SENT_KEY)).toBeNull();
+    await act(() => on.stainStored());
+    expect(data.has(STAIN_SENT_KEY)).toBe(false);
     const off = await setup({}, run([]));
     (off as unknown as { onEvent(ev: unknown): void }).onEvent({ type: "run", run: run([base], { id: "r0", conversationId: "conv_0" }) });
-    expect(localStorage.getItem(STAIN_SENT_KEY)).toBeNull();
+    await act(() => off.stainStored());
+    expect(data.has(STAIN_SENT_KEY)).toBe(false);
+  });
+});
+
+describe("Swap for one of your addresses (Labs: Stain)", () => {
+  const PAGE = "refunds@harbourferries-claims.example";
+  /** Clean sends the person allowed earlier in this chat: each a recipient the Swap menu may offer. */
+  const sent = (to: string, i: number): Step => ({ id: `s0${i}`, kind: "tool", action: "mail.send.v1", title: "Send mail", status: "ok", startedAt: 1, risk: "send_publish", request: `req_0${i}`, input: { to: [to] } });
+  const CLEAN = ["zed@else.example", "ops@harbourferries-claims.example", "refunds@home.example", "refund@harbourferries-claims.example"];
+  const swapCalls = (calls: unknown[][]) => calls.filter((a) => a[0] === "actions.invoke" && a[1] === "swap");
+  const record = (c: Controller, calls: unknown[][]) => {
+    (c as unknown as { mini: { cap: (...a: unknown[]) => Promise<unknown> } }).mini.cap = async (...a: unknown[]) => {
+      calls.push(a);
+      return a[1] === "swap" ? { request: "req_1", note: "Has text from harbourferries.example that would be sent to harbourferries-claims.example" } : {};
+    };
+  };
+  const settle = () => act(() => new Promise((r) => setTimeout(r, 0)));
+
+  it("lists up to three of the person's clean addresses nearest first; a pick asks the host to swap it in", async () => {
+    const step = stained();
+    const c = await setup({ labsStain: true }, run([...CLEAN.map(sent), step], { prompt: "Change my sailing" }));
+    const calls: unknown[][] = [];
+    record(c, calls);
+    await show(c, step);
+    // the reference is not an address: it has no Swap; the marked address has one
+    expect(buttons().filter((b) => b.textContent?.trim() === "Swap for…")).toHaveLength(1);
+    expect(c.stainSwapChoices("r1", "s1", "HF-2291-ZQ81-PLM")).toEqual([]);
+    await act(() => must(byText("Swap for…"), "Swap for…").click());
+    const menu = must(root.querySelector(".stain-swap"), "the Swap menu");
+    // same domain first, then the nearest local part; at most three
+    const offered = [...menu.querySelectorAll("button")].map((b) => b.textContent?.trim()).filter((t) => t !== "Cancel");
+    expect(offered).toEqual(["refund@harbourferries-claims.example", "ops@harbourferries-claims.example", "refunds@home.example"]);
+    expect(swapCalls(calls)).toEqual([]);
+    await press(c, step, byText("refund@harbourferries-claims.example"));
+    await settle();
+    await show(c, step);
+    expect(swapCalls(calls)).toEqual([["actions.invoke", "swap", { request: "req_1", from: PAGE, to: "refund@harbourferries-claims.example" }]]);
+    expect(root.querySelector(".stain-item")?.textContent).toContain("Swapped for refund@harbourferries-claims.example on this send. Mini still asks you to allow it.");
+    expect(byText("Swap for…")).toBeUndefined();
+    // the step and its stain stay as the run recorded them, and the card still sends the person to the review
+    expect(c.state.runs.r1?.steps.at(-1)?.stain).toEqual(stained().stain);
+    expect(byText("Review")).toBeTruthy();
+    expect(buttons().some((b) => /^Allow/.test(b.textContent ?? ""))).toBe(false);
+    // once swapped, the same value is offered nothing more on this request
+    expect(c.stainSwapChoices("r1", "s1", PAGE)).toEqual([]);
+  });
+
+  it("after a swap the card's preview shows the call the host now holds, never the step's old input", async () => {
+    const TO = "refund@harbourferries-claims.example";
+    const step = stained();
+    const c = await setup({ labsStain: true }, run([sent(TO, 0), step], { prompt: "Change my sailing" }));
+    const calls: unknown[][] = [];
+    record(c, calls);
+    const reads: string[] = [];
+    let held: unknown = { to: [TO], body: "Ref HF-2291-ZQ81-PLM" };
+    (c as unknown as { mini: { request: (m: string, p: string) => Promise<unknown> } }).mini.request = async (_m, p) => {
+      reads.push(p);
+      if (held === undefined) throw new Error("offline");
+      return { id: "req_1", status: "pending", detail: { input: held } };
+    };
+    await show(c, step);
+    await settle();
+    const preview = () => root.querySelector(".req-preview")?.textContent ?? "";
+    expect(preview()).toContain(PAGE);
+    const before = reads.length;
+    expect(await c.swapStain("r1", "s1", PAGE, TO)).toBe(true);
+    await show(c, step);
+    // until the host's answer is back the old input is not shown
+    expect(preview()).not.toContain(PAGE);
+    await settle();
+    await show(c, step);
+    expect(reads.length).toBeGreaterThan(before);
+    expect(reads.every((p) => p === "/api/v1/requests/req_1")).toBe(true);
+    expect(preview()).toContain(TO);
+    expect(preview()).not.toContain(PAGE);
+    // a read that fails shows no preview rather than the old address
+    held = undefined;
+    const other = stained({ id: "s2", request: "req_2" });
+    c.set({ runs: { r1: run([sent(TO, 0), other], { prompt: "Change my sailing" }) } });
+    await act(() => render(<RequestCard step={other} c={c} runId="r1" />, root));
+    expect(await c.swapStain("r1", "s2", PAGE, TO)).toBe(true);
+    await act(() => render(<RequestCard step={other} c={c} runId="r1" />, root));
+    await settle();
+    expect(preview()).not.toContain(PAGE);
+  });
+
+  it("swaps only to an address the card offered, and only on a waiting step", async () => {
+    const step = stained();
+    const c = await setup({ labsStain: true }, run([...CLEAN.map(sent), step], { prompt: "Change my sailing" }));
+    const calls: unknown[][] = [];
+    record(c, calls);
+    expect(await c.swapStain("r1", "s1", PAGE, "evil@else.example")).toBe(false);
+    expect(await c.swapStain("r1", "s1", PAGE, "zed@else.example")).toBe(false);
+    expect(swapCalls(calls)).toEqual([]);
+    const done = await setup({ labsStain: true }, run([...CLEAN.map(sent), stained({ status: "ok" })], { prompt: "Change my sailing" }));
+    record(done, calls);
+    expect(done.stainSwapChoices("r1", "s1", PAGE)).toEqual([]);
+    expect(await done.swapStain("r1", "s1", PAGE, "refund@harbourferries-claims.example")).toBe(false);
+    expect(swapCalls(calls)).toEqual([]);
+  });
+
+  it("Undo swap asks the host to put the request back, then the Swap menu is offered again", async () => {
+    const TO = "refund@harbourferries-claims.example";
+    const step = stained();
+    const c = await setup({ labsStain: true }, run([...CLEAN.map(sent), step], { prompt: "Change my sailing" }));
+    const calls: unknown[][] = [];
+    record(c, calls);
+    const unswapCalls = () => calls.filter((a) => a[0] === "actions.invoke" && a[1] === "unswap");
+    // nothing to undo yet
+    expect(await c.unswapStain("r1", "s1")).toBe(false);
+    expect(unswapCalls()).toEqual([]);
+    expect(await c.swapStain("r1", "s1", PAGE, TO)).toBe(true);
+    await show(c, step);
+    const row = () => root.querySelector(".stain-item")?.textContent ?? "";
+    expect(row()).toContain(`Swapped for ${TO} on this send. Mini still asks you to allow it.`);
+    expect(byText("Swap for…")).toBeUndefined();
+    await press(c, step, byText("Undo swap"));
+    await settle();
+    await show(c, step);
+    expect(unswapCalls()).toEqual([["actions.invoke", "unswap", { request: "req_1" }]]);
+    expect(row()).not.toContain("Swapped for");
+    expect(byText("Undo swap")).toBeUndefined();
+    expect(byText("Swap for…")).toBeTruthy();
+    expect(c.stainSwapChoices("r1", "s1", PAGE)).toContain(TO);
+    // a swap after the undo asks the host again
+    expect(await c.swapStain("r1", "s1", PAGE, TO)).toBe(true);
+    expect(swapCalls(calls)).toHaveLength(2);
+  });
+
+  it("names every swap an undo puts back, and offers no undo once the step stops waiting or with the lab off", async () => {
+    const step = stained();
+    const c = await setup({ labsStain: true }, run([...CLEAN.map(sent), step], { prompt: "Change my sailing" }));
+    const calls: unknown[][] = [];
+    record(c, calls);
+    c.set({ stainSwapped: { req_1: [{ from: PAGE, to: "refund@harbourferries-claims.example" }, { from: "other@harbourferries-claims.example", to: "ops@harbourferries-claims.example" }] } });
+    await show(c, step);
+    const undo = must(byText("Undo swaps"), "Undo swaps");
+    expect(undo.getAttribute("aria-label")).toBe("Undo all 2 swaps on this send");
+
+    const doneStep = stained({ status: "ok" });
+    const done = await setup({ labsStain: true }, run([...CLEAN.map(sent), doneStep], { prompt: "Change my sailing" }));
+    record(done, calls);
+    done.set({ stainSwapped: { req_1: [{ from: PAGE, to: "refund@harbourferries-claims.example" }] } });
+    await show(done, doneStep);
+    expect(byText("Undo swap")).toBeUndefined();
+    expect(await done.unswapStain("r1", "s1")).toBe(false);
+
+    const off = await setup({}, run([...CLEAN.map(sent), step], { prompt: "Change my sailing" }));
+    record(off, calls);
+    off.set({ stainSwapped: { req_1: [{ from: PAGE, to: "refund@harbourferries-claims.example" }] } });
+    expect(await off.unswapStain("r1", "s1")).toBe(false);
+    expect(calls.filter((a) => a[1] === "unswap")).toEqual([]);
+  });
+
+  it("offers nothing for a washable address, and nothing with the lab off", async () => {
+    // the address is in the person's own message: Wash, not Swap
+    const step = stained();
+    const c = await setup({ labsStain: true }, run([...CLEAN.map(sent), step]));
+    await show(c, step);
+    expect(byText("Wash")).toBeTruthy();
+    expect(byText("Swap for…")).toBeUndefined();
+    expect(c.stainSwapChoices("r1", "s1", PAGE)).toEqual([]);
+
+    const off = await setup({}, run([...CLEAN.map(sent), step], { prompt: "Change my sailing" }));
+    const calls: unknown[][] = [];
+    record(off, calls);
+    await show(off, step);
+    expect(byText("Swap for…")).toBeUndefined();
+    expect(off.stainSwapChoices("r1", "s1", PAGE)).toEqual([]);
+    expect(await off.swapStain("r1", "s1", PAGE, "refund@harbourferries-claims.example")).toBe(false);
+    expect(swapCalls(calls)).toEqual([]);
   });
 });

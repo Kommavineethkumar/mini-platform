@@ -19,6 +19,8 @@ import { crewOn } from "../core/crew";
 import { CrewCard } from "./CrewCard";
 import { DiffView } from "./DiffView";
 import { bringLabel, crossingLabel, customsChipText, sendBackLabel } from "../core/memory/customs";
+import { isHallway, roomOfContext } from "../core/memory/rooms";
+import { BACKGROUND_WALL } from "../core/customs-lab";
 import { CustomsNote } from "./CustomsNote";
 import { CustomsBring } from "./CustomsBring";
 import { ReplayRunContext, ReplayStepActions, useReplayStep } from "./ReplayStepEntry";
@@ -135,7 +137,13 @@ function Clip({ text, lines, more = "Show more", term }: { text: string; lines: 
  * with the chat. The button stays in place and enabled while that happens, so the viewer hands focus back to it on
  * close, and pressing it again after a failed fetch tries once more.
  */
-export function OutputNote({ step, shown, c }: { step: Step; shown: number; c?: Controller }) {
+interface OutputNoteProps { step: Step; shown: number; c?: Controller }
+
+export function OutputNote(props: OutputNoteProps) {
+  return <StepOutputNote key={props.step.outputRef ?? null} {...props} />;
+}
+
+function StepOutputNote({ step, shown, c }: OutputNoteProps) {
   // undefined: closed. "loading" and "failed": the fetch of the viewer's code. Otherwise the viewer, open.
   const [view, setView] = useState<{ Viewer: typeof import("./run/OutputViewer").OutputViewer } | "loading" | "failed" | undefined>();
   const kv = c?.store?.kv;
@@ -399,12 +407,24 @@ function CustomsStopRow({ step, c }: { step: Step; c?: Controller }) {
   // Round thirteen: what was brought across can be sent back; after a reload the chat on screen says whether it was.
   const results = stop.kind === "results";
   const admitted = !st && !!c && !!runId && results && !!c.customsAdmitted?.(runId, step.id);
+  // Round twenty-four: a run in the hallway reads only what belongs to no Room. Every Room reads the hallway, so nothing is
+  // brought into it; the one way is to ask in the Room that keeps it.
+  const hallway = !!runId && isHallway(roomOfContext(c?.state.runs[runId]?.context)?.id);
+  // Round twenty-six: a run no Agent window started (a schedule, a bot, another app's ask) keeps to the hallway too.
+  const background = hallway && !!runId && c?.state.runs[runId]?.origin === "worker";
+  // Round thirty-five: notes in Notes a run wrote in another Room are never brought across (they are Notes', not the
+  // Agent's); the one way is to ask in that Room.
+  const notes = stop.kind === "notes";
   return (
-    <div class="step-customs" role="group" aria-label={stop.kind === "results" ? "Customs: tool results kept in another room" : "Customs: kept in another room"}
+    <div class="step-customs" role="group" aria-label={results ? "Customs: tool results kept in another room" : notes ? "Customs: notes in Notes kept in another room" : "Customs: kept in another room"}
       style={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: "var(--sp-15)", margin: "var(--sp-05) 0 var(--sp-15) 26px" /* style-ok: lines up with the step row's indent above */, fontSize: "var(--fs-meta)" }}>
       <Pill kind="warn" icon="lock">Customs</Pill>
       <span class="muted">{customsChipText(stop)}</span>
-      {st?.state === "brought" || (results && admitted)
+      {hallway
+        ? <span class="muted">{background ? BACKGROUND_WALL : "The hallway reads only what belongs to no room."}</span>
+        : notes
+        ? null
+        : st?.state === "brought" || (results && admitted)
         ? <>
             <span role="status">{st?.text ?? "Already in this room."}</span>
             {results && c && runId && <Button size="sm" kind="ghost" onClick={() => void c.sendBack(runId, step.id)}>{sendBackLabel(stop)}</Button>}
@@ -637,11 +657,12 @@ export interface RunHooks {
   onApprovePlan?: (run: Run, mode?: Mode) => void;
   onRevisePlan?: (run: Run, feedback: string) => void;
   onApplyFix?: (run: Run, prompt: string) => void;
-  onForkFromRun?: (run: Run) => void;
+  /** The ⋯ menu under a finished run (Copy, Fork from here), given the run and its reply as text. */
+  menu?: (run: Run, reply: string) => ComponentChildren;
 }
 
 /** The line under a finished run: how long it took, what it cost, which model, and the way to its trace. */
-function RunFooter({ run, c, onForkFromRun }: { run: Run; c: Controller; onForkFromRun?: (run: Run) => void }) {
+function RunFooter({ run, c, menu }: { run: Run; c: Controller; menu?: ComponentChildren }) {
   const t = run.tokens;
   const tries = run.attempts?.length ?? 0;
   const meta = [
@@ -656,7 +677,7 @@ function RunFooter({ run, c, onForkFromRun }: { run: Run; c: Controller; onForkF
       {run.escalatedAt && <span class="run-escalated" title={run.escalationReason ? `Escalated to the primary model: ${run.escalationReason}` : "Escalated to the primary model"}><Pill kind="agent" icon="zap">Escalated</Pill></span>}
       {tries > 1 && <Pill kind="neutral" icon="refresh">{tries} attempts</Pill>}
       <LinkButton onClick={() => openRun(c, run.id)}>Open trace</LinkButton>
-      {onForkFromRun && <LinkButton onClick={() => onForkFromRun(run)}>Fork from here</LinkButton>}
+      {menu}
     </div>
   );
 }
@@ -677,7 +698,7 @@ export function LiveRunBody({ runId, c, ...rest }: { runId: string; c: Controlle
   return run ? <RunBody run={run} c={c} {...rest} /> : null;
 }
 
-export function RunBody({ run, c, compact, by, onApprovePlan, onRevisePlan, onApplyFix, onForkFromRun, shareAnswer }: { run: Run; c: Controller; compact?: boolean; by?: RunActor } & RunHooks) {
+export function RunBody({ run, c, compact, by, onApprovePlan, onRevisePlan, onApplyFix, menu, shareAnswer }: { run: Run; c: Controller; compact?: boolean; by?: RunActor } & RunHooks) {
   const groups = groupSegments(run);
   const live = isLiveRun(run);
   const lastIsText = groups.length > 0 && groups[groups.length - 1].kind === "text";
@@ -749,7 +770,7 @@ export function RunBody({ run, c, compact, by, onApprovePlan, onRevisePlan, onAp
           {acts.latest && run.status === "done" && <IconButton icon="refresh" size={14} label="Retry: send this message again" onClick={retry} />}
         </div>
       )}
-      {!compact && !live && <RunFooter run={run} c={c} onForkFromRun={onForkFromRun} />}
+      {!compact && !live && <RunFooter run={run} c={c} menu={menu?.(run, reply)} />}
       {!compact && <Sources sources={run.sources} />}
     </>
   );
@@ -777,5 +798,7 @@ export function ChildJobCards({ run, c }: { run?: Run; c: Controller }) {
 /** A finished reply: as it is, or shortened when the chat is pinched (only inside a ZoomRegion with the lab on). */
 function ZoomedReply({ text }: { text: string }) {
   const plain = useMemo(() => replyForZoom(text), [text]);
+  // A reply whose code cannot be kept word for word stays as written at every level.
+  if (!plain.codeSafe) return <Markdown text={text} />;
   return <Condensed text={plain.text} kind="reply" keep={plain.keep}><Markdown text={text} /></Condensed>;
 }

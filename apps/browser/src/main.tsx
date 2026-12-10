@@ -8,7 +8,7 @@ import { handleViewParams } from "./viewHandoff";
 import { incomingPacketRevision, packetRevisionLink } from "./packetRevisionLink";
 import { quietToast } from "./live";
 import { boot, refreshTabs, tabs } from "./state";
-import { owners, pages } from "./pages";
+import { anchorIn, evalIn, owners, pages } from "./pages";
 import { ownerOf } from "./core/ownership";
 import { ErrorNote } from "@mini/kit";
 import { Main, mainMounted } from "./ui/Main";
@@ -22,8 +22,13 @@ import { watchPointParts } from "./pointParts";
 import { startXrayHold } from "./xrayHold";
 import { startXrayCuts } from "./xrayCuts";
 import { startAskArm } from "./askArm";
+import { startAskEarly } from "./askEarly";
 import { startHighlightsLive } from "./highlightsLive";
 import { startDuplicate } from "./duplicate";
+import { watchPremended } from "./premended";
+
+// The shell says whether Pre-mended is on (premended.ts) right after the handshake, before the view loads: listen first.
+watchPremended(mini);
 
 // The layout editor's page script is loaded lazily only when site layout editing starts (~40 KB off boot chunk).
 setRuntimeSource(() => import("@mini/sdk/layout-edit.iife?raw").then((m) => m.default));
@@ -80,6 +85,7 @@ async function start() {
     startXrayHold();
     startXrayCuts();
     startAskArm();
+    startAskEarly({ run: (tabId, script) => evalIn(tabId, script), engine: (tabId, a) => anchorIn(tabId, a) });
     startHighlightsLive();
     startDuplicate();
   } catch (e) {

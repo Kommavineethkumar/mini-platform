@@ -146,7 +146,7 @@ describe("with the lab on", () => {
     expect(placedOf(roomsState.value)).toEqual(["rm_atlas"]);
     expect(dnd.value).toBe(false);
     expect(seasonsState.value).toMatchObject({ on: { id: "s_work", how: "back" }, back: null, quietOwned: false });
-    expect(toasts.value.at(-1)?.text).toBe("Back to Work. Put the panes back.");
+    expect(toasts.value.at(-1)?.text).toMatch(/^Back to Work\. Put the panes back\. Because you went back to it at .+\.$/);
     // Gone back to by hand: the schedule does not offer Weekend again in this stretch.
     expect(seasonPlan.value.kind).toBe("stay");
   });
@@ -157,7 +157,7 @@ describe("with the lab on", () => {
     layout.value = start;
     expect(await goBackSeason()).toBe(true);
     expect(layout.value).toEqual(start);
-    expect(toasts.value.at(-1)?.text).toBe("Back to Work. Your panes changed since, so they stay as they are.");
+    expect(toasts.value.at(-1)?.text).toMatch(/^Back to Work\. Your panes changed since, so they stay as they are\. Because you went back to it at .+\.$/);
     expect(await goBackSeason()).toBe(false);
   });
 
@@ -254,6 +254,6 @@ describe("with the lab on", () => {
     expect(await turnOnSeason("s_work")).toBe(true);
     expect(layout.value).toEqual(start);
     expect(placedOf(roomsState.value)).toEqual(["rm_atlas"]);
-    expect(toasts.value.at(-1)!.text).toBe("Work is on. Its room is in another workspace, so the panes stay.");
+    expect(toasts.value.at(-1)?.text).toMatch(/^Work is on\. Its room is in another workspace, so the panes stay\. Because you chose it at .+\.$/);
   });
 });

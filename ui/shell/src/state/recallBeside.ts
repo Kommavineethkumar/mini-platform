@@ -8,7 +8,8 @@
 // Pure: the palette rows (frame/recallCommands.ts) call it.
 import type { RecallEntry, RecallRecord, RecallView } from "./layoutRecall";
 import {
-  FILLER, FUZZY_MIN, bestFacet, clueWords, describeWhen, paramFacets, readSureness, readTime, timeFit, viewFacets, viewsOf, type Facet,
+  FILLER, FUZZY_MIN, assignSureness, bestFacet, clueWords, describeWhen, paramFacets, readSureness, readTime, timeFit, titlePhrase, viewFacets, viewsOf,
+  type Facet, type TimeSpec,
 } from "./recallMatch";
 
 type AppName = (appId: string, recorded: string) => string;
@@ -48,15 +49,51 @@ export interface BesideClue { thing: string[]; near: string[]; side: BesideSide 
  * the thing, the words after it name the neighbour. Null when there is no relation or nothing named after it.
  */
 export function readBeside(words: readonly string[]): BesideClue | null {
+  return relationIn(words)?.clue ?? null;
+}
+
+/** `readBeside`, with where the relation starts in `words` (the thing's words stand before it, the neighbour's from it on). */
+function relationIn(words: readonly string[]): { clue: BesideClue; at: number } | null {
   for (let k = 0; k < words.length; k++) {
     const rel = RELATIONS.find((r) => r.words.every((w, j) => words[k + j] === w));
     if (!rel) continue;
     const keep = (xs: readonly string[]) => xs.filter((w) => !FILLER.has(w) && !/^\d+$/.test(w) && !RELATIONS.some((r) => r.words.length === 1 && r.words[0] === w));
     const near = keep(words.slice(k + rel.words.length));
     if (!near.length) return null;
-    return { thing: keep(words.slice(0, k)), near, side: rel.side };
+    return { clue: { thing: keep(words.slice(0, k)), near, side: rel.side }, at: k };
   }
   return null;
+}
+
+/** The three clues a typed "beside" search can hold, each of which a how-sure word can mark. */
+export type BesideClueKey = "thing" | "near" | "time";
+
+/** A typed "beside" search read whole: the clue, the time, and how sure the person said each part was. */
+export interface BesideQuery { clue: BesideClue; time?: TimeSpec; levels: ReadonlyMap<BesideClueKey, "sure" | "maybe"> }
+
+/**
+ * Read a typed "beside" search with its how-sure words ("the PDF definitely left of Notes, I think Tuesday"): the words
+ * come out first (`readSureness`) and mark the clue that follows them, or for "for sure" the one before (`assignSureness`).
+ * The relation and the neighbour are one clue, so "definitely left of Notes" and "left of Notes for sure" both mark it.
+ * `fits` keeps only the thing and neighbour words that name something; a mark never lands on a word that was left out.
+ * Null without a relation and a neighbour.
+ */
+export function readBesideQuery(query: string, now: number, fits: (w: string) => boolean = () => true): BesideQuery | null {
+  const { words: all, marks } = readSureness(clueWords(query));
+  const { time, rest, restAt } = readTime(all, now);
+  const found = relationIn(rest);
+  if (!found) return null;
+  const clue = { ...found.clue, thing: found.clue.thing.filter(fits), near: found.clue.near.filter(fits) };
+  const spots: { at: number; key: BesideClueKey }[] = [];
+  rest.forEach((w, j) => {
+    const at = restAt[j];
+    if (at === undefined) return;
+    if (j >= found.at) spots.push({ at, key: "near" });
+    else if (clue.thing.includes(w)) spots.push({ at, key: "thing" });
+  });
+  if (time) all.forEach((_, i) => { if (!restAt.includes(i)) spots.push({ at: i, key: "time" }); });
+  const levels = assignSureness(marks, spots) as Map<BesideClueKey, "sure" | "maybe">;
+  return { clue, ...(time ? { time } : {}), levels };
 }
 
 /** Where view `a` stood relative to view `b` of the same layout: the side, and whether they touched. Null if neither. */
@@ -74,24 +111,24 @@ export function sideOf(e: Pick<RecallEntry, "panes" | "dock">, a: number, b: num
 }
 
 /** How well the remembered side fits where the thing really stood: a wrong side still counts a little (people mix them up). */
-function sideFit(want: BesideSide, got: { side: Exclude<BesideSide, "beside">; touching: boolean }): number {
+export function sideFit(want: BesideSide, got: { side: Exclude<BesideSide, "beside">; touching: boolean }): number {
   if (want === "beside") return got.touching ? 1 : 0.8;
   if (want === got.side) return got.touching ? 1 : 0.85;
   const across = (want === "left" && got.side === "right") || (want === "right" && got.side === "left");
   return across ? 0.5 : 0.4;
 }
 
-const SIDE_WORDS: Record<Exclude<BesideSide, "beside">, string> = { left: "Left of", right: "Right of", below: "Under", above: "Above" };
-const WANT_WORDS: Record<BesideSide, string> = { beside: "beside", left: "left of", right: "right of", below: "under", above: "above" };
+export const SIDE_WORDS: Record<Exclude<BesideSide, "beside">, string> = { left: "Left of", right: "Right of", below: "Under", above: "Above" };
+export const WANT_WORDS: Record<BesideSide, string> = { beside: "beside", left: "left of", right: "right of", below: "under", above: "above" };
 
 /** The site or file a view kept, for a result's name ("example.com", "report.pdf"), or undefined. */
 export function viewPlace(v: RecallView): string | undefined {
   return paramFacets(v, 0).find((f) => !/^an? /.test(f.phrase))?.phrase;
 }
-/** How a result names the thing: "Reader, report.pdf", or the app alone when it kept no site or file. */
+/** How a result names the thing: "Notes, “Atlas notes”" (a kept title), "Reader, report.pdf", or the app alone. */
 export function thingLabel(v: RecallView, appName: AppName = keepName): string {
   const name = appName(v.appId, v.app) || v.app || v.appId;
-  const place = viewPlace(v);
+  const place = v.title ? titlePhrase(v.title) : viewPlace(v);
   return place ? `${name}, ${place}` : name;
 }
 
@@ -108,28 +145,44 @@ export interface BesideHit {
   misses: string[];
   score: number;
   at: number;
+  /**
+   * True when the search said how sure ("definitely left of Notes", "I think Tuesday"). Then `sure` holds the clues typed
+   * as sure (every one of which this thing fits: one that misses a sure clue is left out), and `maybeFits` and
+   * `maybeMisses` the others, for the same line a pressed chip gives (`clueLine`): "Sure: left of Notes. Maybe, fits: Tuesday."
+   */
+  howSure: boolean;
+  sure: string[];
+  maybeFits: string[];
+  maybeMisses: string[];
 }
 
 /** Two results are the same thing when the app, the view and the kept site or file match. */
 const thingKey = (v: RecallView) => `${v.appId}/${v.viewId}/${JSON.stringify(v.params ?? {})}`;
+
+type BesideOptions = { limit?: number; appName?: AppName; locale?: string; /** Read these clues as maybes, whatever was typed. */ asMaybe?: ReadonlySet<BesideClueKey> };
 
 /**
  * The things a "beside" clue points to, best first, one per distinct thing (its best-fitting moment, the newest on a tie).
  * Each name word counts by how well it fits (`viewFacets`: a misspelled app, a kind of thing, a site or file name); the
  * neighbour counts once, times how well the side fits; a time counts as one more clue. Words that fit nothing anywhere in
  * the record are ignored. Without a relation and a neighbour that fits something, it finds nothing.
+ *
+ * How sure, in words: a clue typed as sure leaves out things that miss it. A sure thing needs every one of its words to
+ * fit; a sure neighbour must have stood on the side said (for "beside", right next to it, either side); a sure time needs
+ * the thing inside it, not a day or an hour off. A maybe clue never leaves a thing out; it only changes the order.
  */
-export function besideRecall(r: RecallRecord, query: string, now: number, o: { limit?: number; appName?: AppName; locale?: string } = {}): BesideHit[] {
+export function besideRecall(r: RecallRecord, query: string, now: number, o: BesideOptions = {}): BesideHit[] {
   const appName = o.appName ?? keepName;
-  const { words: all } = readSureness(clueWords(query));
-  const { time, rest } = readTime(all, now);
-  const clue = readBeside(rest);
-  if (!clue || !r.entries.length) return [];
+  if (!r.entries.length) return [];
   const facets = r.entries.map((e) => viewsOf(e).map((v, i) => viewFacets(v, i, appName)));
-  const fitsSomewhere = (w: string) => facets.some((vs) => vs.some((fs) => bestFacet(w, fs).score > 0));
-  const thing = clue.thing.filter(fitsSomewhere);
-  const near = clue.near.filter(fitsSomewhere);
+  const read = readBesideQuery(query, now, fitsIn(r, appName, facets));
+  if (!read) return [];
+  const { clue, time } = read;
+  const { thing, near } = clue;
   if (!near.length) return [];
+  const isSure = (k: BesideClueKey) => read.levels.get(k) === "sure" && !o.asMaybe?.has(k);
+  const thingSure = isSure("thing") && thing.length > 0, nearSure = isSure("near"), timeSure = isSure("time") && !!time;
+  const howSure = read.levels.size > 0;
   const avg = (ws: readonly string[], fs: readonly Facet[]) => ws.reduce((n, w) => n + bestFacet(w, fs).score, 0) / ws.length;
   const best = new Map<string, BesideHit>();
   for (let k = r.entries.length - 1; k >= 0; k--) {
@@ -140,13 +193,18 @@ export function besideRecall(r: RecallRecord, query: string, now: number, o: { l
     for (let a = 0; a < views.length; a++) {
       const v = views[a];
       if (!v) continue;
-      const thingFit = thing.length ? avg(thing, fs[a] ?? []) : 1;
+      const own = fs[a] ?? [];
+      const thingFit = thing.length ? avg(thing, own) : 1;
       if (thing.length && thingFit <= 0) continue;
-      // The neighbour that fits best (its name times the side), among the other views of this layout.
+      // A thing typed as sure has to fit every word of it.
+      if (thingSure && thing.some((w) => !(bestFacet(w, own).score > 0))) continue;
+      // The neighbour that fits best (its name times the side), among the other views of this layout. A neighbour typed
+      // as sure counts only on the side said (for "beside", only right next to the thing).
       let nb: { fit: number; b: number; got: NonNullable<ReturnType<typeof sideOf>> } | undefined;
       for (let b = 0; b < views.length; b++) {
         const got = sideOf(e, a, b);
         if (!got) continue;
+        if (nearSure && (clue.side === "beside" ? !got.touching : got.side !== clue.side)) continue;
         const name = avg(near, fs[b] ?? []);
         if (name <= 0) continue;
         const fit = name * sideFit(clue.side, got);
@@ -154,15 +212,22 @@ export function besideRecall(r: RecallRecord, query: string, now: number, o: { l
       }
       if (!nb) continue;
       let sum = thingFit + nb.fit, weight = 2, at = e.at;
-      const misses: string[] = [];
+      const misses: string[] = [], sure: string[] = [], maybeFits: string[] = [];
       const nbView = views[nb.b];
       if (!nbView) continue;
       const nbName = appName(nbView.appId, nbView.app) || nbView.app;
+      if (thing.length) {
+        const phrases = [...new Set(thing.map((w) => bestFacet(w, own).f?.phrase).filter((x): x is string => !!x))];
+        (thingSure ? sure : maybeFits).push(...phrases);
+      }
       if (clue.side !== "beside" && clue.side !== nb.got.side) misses.push(`${SIDE_WORDS[nb.got.side].toLowerCase()} ${nbName}, not ${WANT_WORDS[clue.side].replace(/ of$/, "")}`);
+      else (nearSure ? sure : maybeFits).push(`${WANT_WORDS[clue.side]} ${nbName}`);
       if (time) {
         const tf = timeFit(e, time);
+        if (timeSure && tf.fit < 1) continue;
         sum += tf.fit; weight += 1; at = tf.at;
         if (tf.fit < 1) misses.push(tf.fit > 0 ? `close to ${time.label}` : `not ${time.label}`);
+        else (timeSure ? sure : maybeFits).push(time.label);
       }
       const score = sum / weight;
       if (score < FUZZY_MIN) continue;
@@ -170,8 +235,51 @@ export function besideRecall(r: RecallRecord, query: string, now: number, o: { l
       const prev = best.get(key);
       if (prev && prev.score >= score) continue;
       const reason = `${SIDE_WORDS[nb.got.side]} ${nbName}, ${describeWhen(at, now, o.locale)}`;
-      best.set(key, { entry: e, index: a, view: v, label: thingLabel(v, appName), reason, misses, score, at });
+      best.set(key, { entry: e, index: a, view: v, label: thingLabel(v, appName), reason, misses, score, at, howSure, sure, maybeFits, maybeMisses: misses });
     }
   }
   return [...best.values()].sort((x, y) => y.score - x.score || y.at - x.at).slice(0, o.limit ?? 5);
+}
+
+/** Does a word name something anywhere in the record (an app, a kind of thing, a kept site or file)? */
+function fitsIn(r: RecallRecord, appName: AppName, facets = r.entries.map((e) => viewsOf(e).map((v, i) => viewFacets(v, i, appName)))): (w: string) => boolean {
+  return (w) => facets.some((vs) => vs.some((fs) => bestFacet(w, fs).score > 0));
+}
+
+/** What one press could loosen when the clues typed as sure leave no thing: the clue, how it reads, and how many come back. */
+export interface BesideLoosening { key: BesideClueKey; name: string; back: number }
+
+/**
+ * When a typed "beside" search finds nothing only because of a clue typed as sure: the sure clue that, read as a maybe,
+ * brings the most things back ("left of Notes", "the PDF", "yesterday"). Null when there is no sure clue, when something
+ * is already found, or when no single loosening brings anything back. Nothing is loosened here; it only names the clue.
+ */
+export function besideLoosening(r: RecallRecord, query: string, now: number, o: { appName?: AppName } = {}): BesideLoosening | null {
+  if (!r.entries.length) return null;
+  const appName = o.appName ?? keepName;
+  const read = readBesideQuery(query, now, fitsIn(r, appName));
+  if (!read || ![...read.levels.values()].includes("sure")) return null;
+  if (besideRecall(r, query, now, { ...o, limit: 1 }).length) return null;
+  let best: BesideLoosening | null = null;
+  for (const [key, level] of read.levels) {
+    if (level !== "sure") continue;
+    const back = besideRecall(r, query, now, { ...o, limit: 50, asMaybe: new Set([key]) }).length;
+    if (!back || (best && best.back >= back)) continue;
+    best = { key, name: besideClueName(r, read, key, appName), back };
+  }
+  return best;
+}
+
+/** How a "beside" clue reads: "left of Notes", "the PDF" (by the name it fits best in the record), "yesterday". */
+function besideClueName(r: RecallRecord, read: BesideQuery, key: BesideClueKey, appName: AppName): string {
+  if (key === "time") return read.time?.label ?? "";
+  const words = key === "thing" ? read.clue.thing : read.clue.near;
+  const phrases: string[] = [];
+  for (const w of words) {
+    let top = 0, phrase = "";
+    for (const e of r.entries) viewsOf(e).forEach((v, i) => { const b = bestFacet(w, viewFacets(v, i, appName)); if (b.score > top && b.f) { top = b.score; phrase = b.f.phrase; } });
+    if (phrase && !phrases.includes(phrase)) phrases.push(phrase);
+  }
+  const named = phrases.join(" ") || words.join(" ");
+  return key === "near" ? `${WANT_WORDS[read.clue.side]} ${named}` : named;
 }

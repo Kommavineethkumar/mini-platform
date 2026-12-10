@@ -98,6 +98,13 @@
           "tzOffsetMinutes": {
             "type": "integer",
             "description": "Minutes east of UTC for dates in templates"
+          },
+          "confirmed": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            },
+            "description": "Indexes of the steps that ask first which the person said yes to for this run (taken only from the person or Recipes' own view)"
           }
         },
         "required": [
@@ -734,6 +741,11 @@
     {
       "id": "schedule",
       "reason": "Run your routines on time."
+    },
+    {
+      "id": "shell.sidebar",
+      "reason": "Show your running and recently run recipes in Mini's sidebar",
+      "privacy": "private"
     }
   ],
   "settings": [

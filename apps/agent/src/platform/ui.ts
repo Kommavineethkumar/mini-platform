@@ -2,7 +2,7 @@
 import type { Mini } from "@mini/sdk";
 import { asSkillBody, asSkills, skillContext } from "../core/skills";
 import type { AgentEvent, AgentPlatform, BudgetQuestion, CompleteRequest, InvokeExtra, InvokeResponse, MailPort, Mode, ModelChunk, Run, RunContext, WaitResult } from "../core/types";
-import { answerOf, askAndWait, asActions, asWaitStatus, batchKvReader, islandText } from "./common";
+import { answerOf, askAndWait, asActions, asWaitStatus, batchKvReader, islandText, swappedInputOf } from "./common";
 export { islandText };
 
 export interface UiPlatformOptions {
@@ -146,7 +146,9 @@ export function createUiPlatform(o: UiPlatformOptions): AgentPlatform {
         // This view invokes with `waitMs: 0`: Mini's host answers `pending` at once and that invocation ends there (it is
         // never resumed). An approval is only recorded on the request, used up by the next matching invoke, so an
         // `allowed` answer without a result means the action has not run (`WaitResult.execution`).
-        return { status, decision: typeof req.decision === "string" ? req.decision : undefined, answer: answerOf(req), result, ...(status === "allowed" && !result ? { execution: "not_run" as const } : {}) };
+        // Stain (labs): a request whose address the person swapped on the card binds its approval to the rewritten input.
+        const swapped = swappedInputOf(req);
+        return { status, decision: typeof req.decision === "string" ? req.decision : undefined, answer: answerOf(req), result, ...(status === "allowed" && !result ? { execution: "not_run" as const } : {}), ...(status === "allowed" && !result && swapped ? { input: swapped } : {}) };
       } catch {
         if (!signal?.aborted) await backOff(signal);
         return { status: "pending" };

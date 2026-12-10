@@ -86,6 +86,25 @@ describe("review panel", () => {
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 
+  it("sends the current new comment once without changing its original selected passage", async () => {
+    const { c, request } = client();
+    let excerpt = "two percent";
+    await act(() => render(<ReviewPanel {...base} client={c} active={active()} selection={() => excerpt} />, host));
+    const box = must(host.querySelector<HTMLTextAreaElement>("#note-body"));
+    const form = must(box.form);
+    await type(box, "Old wording");
+    excerpt = "after the fix";
+    await act(() => {
+      box.value = "Final wording";
+      box.dispatchEvent(new Event("input", { bubbles: true }));
+      form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+      form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+    });
+    const posts = request.mock.calls.filter(([, method]) => method === "POST");
+    expect(posts).toHaveLength(1);
+    expect(posts[0]?.[3]).toMatchObject({ revision: 1, contentHash: "abc", page: 2, body: "Final wording", quote: "two percent" });
+  });
+
   it("quotes the passage picked in the document, tied to the revision and hash on screen", async () => {
     const { c, request } = client();
     await act(async () => { render(<ReviewPanel {...base} client={c} active={active()} selection={() => "two percent"} />, host); });
@@ -328,9 +347,16 @@ describe("review panel", () => {
     expect(field().value).toBe("First review reply");
     expect(posts()).toHaveLength(0);
     try {
-      await submit(must(field().form, "reply form"));
+      await act(() => {
+        const reply = field();
+        reply.value = "First review reply, with the final words";
+        reply.dispatchEvent(new Event("input", { bubbles: true }));
+        const form = must(reply.form, "reply form");
+        form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+        form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+      });
       expect(posts().map((call) => [call[2], call[3]])).toEqual([
-        ["/document-reviews/drv_1/comments/note_same/replies", { body:"First review reply" }],
+        ["/document-reviews/drv_1/comments/note_same/replies", { body:"First review reply, with the final words" }],
       ]);
       await show("drv_2", 1);
       expect(field().value).toBe("Second review reply");

@@ -10,8 +10,18 @@
 // Round fourteen: a Copy to a room or a window first asks the app behind the pane for a duplicate (frame/paperDuplicate.ts), only
 // on the press of Hand across; the Copy pane opens what the app made ("Copy of Queue notes"), with Undo on its notice. An app that
 // makes none keeps today's Copy, and its notice says that it opens the same item.
+// Round twenty-five, drag it over: a pane dropped on another Room's row in the Rooms sidebar opens this dialog with that Room
+// picked (frame/paperDrop.ts); nothing crosses until Hand across is pressed.
 // Round eighteen: a Give with "Keep a copy for me" to a room or a window asks the app the same way, on the same press; the holder
 // gets the pane as it was, and the giver's pane turns to the duplicate. With none, the kept copy opens the same item, as before.
+// Round twenty-eight, "put it beside my Sheet": with a Room picked, "Where in Client Birch" lists the spots the pane can land
+// (state/paperRooms.ts `landingSpots`), each named after the pane it sits beside; the first is picked, which is where a pass
+// went before. A spot is always empty or new: nothing of the room's is covered.
+// Round thirty, "open it where I am reading": with a Room or window picked, Hand across first asks the pane where it is being
+// read (frame/paperPosition.ts), unless the person turned that off; the pass carries that place, and the first time a window
+// shows the passed pane it opens there. Only the scroll position goes with it.
+// Round thirty-three, a lend that follows its owner's scroll: the holder's band has "Follow along", and the owner's strip then says
+// "follows your scroll" (frame/paperFollow.ts). Only the holder's press starts it; their own scrolling stops it.
 import { useEffect, useRef, useState } from "preact/hooks";
 import { Banner, Button, Icon, MenuItem, MenuSep, Segmented, Toggle, useFocusScope, useOverlayHold, Checkbox, Radio } from "@mini/kit";
 import "./layoutPicker.css";
@@ -19,7 +29,8 @@ import "./shareLayout.css";
 import "./passingPaper.css";
 import { labPaper } from "../state/labs";
 import type { ViewItem } from "../state/layout";
-import { itemTitle, toast } from "../state/store";
+import { apps, itemTitle, toast } from "../state/store";
+import { landingSpots, spotKey, type LandingSpot } from "../state/paperRooms";
 import type { Person } from "../state/sharedLayouts";
 import {
   MODE_WORDS, askPending, canAskBack, crossedOpen, endLend, entryText, giverKeeps, holderMayEdit, holderRoomId, holderWindowId, isActiveLend, isRoomHolder, isWindowHolder, lendEnd,
@@ -29,6 +40,8 @@ import { currentRoomId, rooms } from "../state/roomsStore";
 import { peerWindows } from "../state/store";
 import { askBackHere, askedHere, borrowed, callOffHere, giveBackHere, keepHere, lentOut, looseWindows, passProblem, passToRoom, passToWindow, reconcilePaper, windowName } from "../state/paperRoomsStore";
 import { askDuplicate } from "./paperDuplicate";
+import { askReading, canAskReading, watchReading } from "./paperPosition";
+import { followHere, followedOut, following, stopFollowing, watchFollow } from "./paperFollow";
 
 /** The Share layout dialog's people source, loaded when the dialog opens so the pane menu does not pull layout sharing in. */
 const findPeople = (q: string): Promise<Person[]> => import("../state/sharedLayouts").then((m) => m.findPeople(q));
@@ -39,6 +52,9 @@ export const PREVIEW_LINE = "Passing to a person is a preview: nothing is sent, 
 export const DEVICE_LINE = "Passing to a room happens at once, on this device. Nothing leaves it.";
 /** The line over the other windows a pane can be lent to. */
 export const WINDOWS_LINE = "A pane opens in another window beside its panes, at once, while that window is in no room. Nothing leaves this device.";
+
+/** An app's name, for the spots a pane can land beside. */
+const appName = (appId: string) => apps.peek().find((a) => a.id === appId)?.manifest.name ?? "a pane";
 
 /** A pane's name as the log shows it: the view's own title, else the app's name. */
 export function paneName(item: ViewItem): string {
@@ -66,11 +82,23 @@ export function PassingPaperMount() {
   const d = passDialogFor.value;
   return (
     <>
+      <ReadingWatch />
       {d && <PassDialog key={d.pane.key} />}
       {crossedOpen.value && <CrossedPanel />}
     </>
   );
 }
+
+/** While the lab is on: a pane passed to this window, or into the room it is in, opens where its giver was reading. */
+function ReadingWatch() {
+  useEffect(() => watchReading(), []);
+  // Round thirty-three: a lend whose holder pressed "Follow along" scrolls with its owner's pane (frame/paperFollow.ts).
+  useEffect(() => watchFollow(), []);
+  return null;
+}
+
+/** The checkbox's words: what goes with the pane when it is left on. */
+export const READING_SUB = "It opens scrolled to the same place as your pane. Only that place goes with it, nothing you typed or selected.";
 
 /** A press on the dim backdrop (not the dialog) closes it, as the Share layout dialog does. */
 function useBackdrop(close: () => void) {
@@ -103,10 +131,18 @@ function PassDialog() {
   const [canEdit, setCanEdit] = useState(false);
   const [ends, setEnds] = useState<Ends>("never");
   const [keepCopy, setKeepCopy] = useState(false);
+  /** Round thirty: open it over there where the person is reading now (a room or a window on this device only). */
+  const [atReading, setAtReading] = useState(true);
   const [q, setQ] = useState("");
   const [people, setPeople] = useState<Person[]>([]);
-  const [who, setWho] = useState<Holder | null>(null);
+  // A pane dropped on a Room's row (frame/paperDrop.ts) opens with that Room picked; the person still picks how and presses.
+  const [who, setWho] = useState<Holder | null>(() => {
+    const r = d.to ? rooms.peek().find((x) => x.id === d.to?.roomId && x.id !== currentRoomId.peek()) : undefined;
+    return r ? roomHolder(r) : null;
+  });
   const [msg, setMsg] = useState<string | null>(null);
+  /** The picked spot in the picked room, by `spotKey`; null: the room's first spot. */
+  const [spotPick, setSpotPick] = useState<string | null>(null);
   const [copying, setCopying] = useState(false);
   /** While the app makes its copy the dialog stays: a Copy the person pressed either lands or says why not. */
   const busy = useRef(false);
@@ -130,25 +166,45 @@ function PassDialog() {
   const typed = q.trim();
   const offerName = typed.length > 0 && !people.some((p) => p.name.toLowerCase() === typed.toLowerCase());
   const standing = paneStanding(paperView.value, d.pane.key, Date.now());
+  const roomPicked = who ? holderRoomId(who) : null;
+  const target = roomPicked ? others.find((r) => r.id === roomPicked) : undefined;
+  const spots = target ? landingSpots(target, appName) : [];
+  const spot: LandingSpot | undefined = spots.find((x) => spotKey(x.spot) === spotPick) ?? spots[0];
+  // The notice names the spot only when the person picked one other than where a pass goes by itself.
+  const at = spot ? { spot: spot.spot, ...(spot !== spots[0] ? { where: spot.label } : {}) } : {};
+  const pickWho = (h: Holder) => { setWho(h); setMsg(null); setSpotPick(null); };
   const blocked = standing.given ? `You gave this pane to ${standing.given.holder.name}. It is theirs now.`
     : standing.lend && mode !== "copy" ? `Lent to ${standing.lend.holder.name} now. End the lend in What crossed first, or send a copy.` : null;
 
   const go = () => {
     if (!who || busy.current) return;
+    const windowId = holderWindowId(who), roomTo = holderRoomId(who);
+    const ask = !!(windowId || roomTo) && atReading;
+    // A Copy (or a Give that keeps one) asks where the pane is being read while the app makes its copy.
+    if (mode === "copy" && (windowId || roomTo)) { void copyAcross(windowId, roomTo, "copy", ask); return; }
+    if (mode === "give" && keepCopy && (windowId || roomTo)) { void copyAcross(windowId, roomTo, "give", ask); return; }
+    // Where the pane is being read is asked only of a frame that is there to answer; otherwise the pass goes at once, as before.
+    if (ask && canAskReading(d.pane.key, d.pane.appId)) {
+      busy.current = true; setMsg(null);
+      void askReading(d.pane.key, d.pane.appId).catch(() => null).then((reading) => { busy.current = false; send(who, reading); });
+      return;
+    }
+    send(who, null);
+  };
+
+  const send = (who: Holder, reading: unknown) => {
     const now = Date.now();
     const windowId = holderWindowId(who);
-    const roomTo = holderRoomId(who);
-    if (mode === "copy" && (windowId || roomTo)) { void copyAcross(windowId, roomTo); return; }
-    if (mode === "give" && keepCopy && (windowId || roomTo)) { void copyAcross(windowId, roomTo, "give"); return; }
+    const carry = reading ? { reading } : {};
     if (windowId) {
-      const rw = passToWindow({ itemId: d.pane.key, title: d.pane.title, windowId, mode, canEdit, until: mode === "lend" ? endTime(ends, now) : undefined, keepCopy: mode === "give" && keepCopy }, now);
+      const rw = passToWindow({ itemId: d.pane.key, title: d.pane.title, windowId, mode, canEdit, until: mode === "lend" ? endTime(ends, now) : undefined, keepCopy: mode === "give" && keepCopy, ...carry }, now);
       if (!rw.ok) { setMsg(rw.message); return; }
       close();
       return;
     }
     const roomId = holderRoomId(who);
     if (roomId) {
-      const rr = passToRoom({ itemId: d.pane.key, title: d.pane.title, mode, roomId, canEdit, until: mode === "lend" ? endTime(ends, now) : undefined, keepCopy: mode === "give" && keepCopy }, now);
+      const rr = passToRoom({ itemId: d.pane.key, title: d.pane.title, mode, roomId, canEdit, until: mode === "lend" ? endTime(ends, now) : undefined, keepCopy: mode === "give" && keepCopy, ...at, ...carry }, now);
       if (!rr.ok) { setMsg(rr.message); return; }
       close();
       return;
@@ -156,7 +212,7 @@ function PassDialog() {
     const r = recordPass({ pane: d.pane, mode, holder: who, canEdit, until: mode === "lend" ? endTime(ends, now) : undefined, keepCopy: mode === "give" && keepCopy, params: d.params }, now);
     if (!r.ok) { setMsg(r.message); return; }
     close();
-    toast(`${MODE_WORDS[mode].verb} ${r.pass.pane.title} to ${who.name}. Nothing was sent: this is a preview.`, { icon: "users", action: "What crossed", onAction: () => { crossedOpen.value = true; } });
+    toast(`${MODE_WORDS[mode].verb} ${r.pass.pane.title} to ${who.name}. Nothing was sent: this is a preview.`, { icon: "users", private: true, action: "What crossed", onAction: () => { crossedOpen.value = true; } });
   };
 
   /**
@@ -164,16 +220,21 @@ function PassDialog() {
    * would be refused; then the app behind the pane is asked for a duplicate; then the pass. A Copy sends the duplicate; a Give
    * sends the pane as it was and leaves the duplicate here. A copy the app made stays if the pass is refused after all.
    */
-  const copyAcross = async (windowId: string | null, roomTo: string | null, how: "copy" | "give" = "copy") => {
+  const copyAcross = async (windowId: string | null, roomTo: string | null, how: "copy" | "give" = "copy", withReading = false) => {
     const base = { itemId: d.pane.key, title: d.pane.title, mode: how };
-    const problem = passProblem(windowId ? { ...base, windowId } : { ...base, roomId: roomTo as string });
+    const problem = passProblem(windowId ? { ...base, windowId } : { ...base, roomId: roomTo as string, ...at });
     if (problem) { setMsg(problem); return; }
     busy.current = true; setCopying(true); setMsg(null);
-    const copy = await askDuplicate(d.pane.key, d.pane.appId, d.params).catch(() => null);
+    // Where the pane is being read is read from the pane as it is, before the app's copy changes anything.
+    const [copy, reading] = await Promise.all([
+      askDuplicate(d.pane.key, d.pane.appId, d.params).catch(() => null),
+      withReading ? askReading(d.pane.key, d.pane.appId).catch(() => null) : Promise.resolve(null),
+    ]);
+    const carry = reading ? { reading } : {};
     busy.current = false; setCopying(false);
     const made = copy ? (how === "copy" ? { copy } : { kept: copy }) : {};
-    const extra = how === "give" ? { keepCopy: true, ...made } : made;
-    const r = windowId ? passToWindow({ ...base, windowId, ...extra }) : passToRoom({ ...base, roomId: roomTo as string, ...extra });
+    const extra = how === "give" ? { keepCopy: true, ...made, ...carry } : { ...made, ...carry };
+    const r = windowId ? passToWindow({ ...base, windowId, ...extra }) : passToRoom({ ...base, roomId: roomTo as string, ...extra, ...at });
     if (!r.ok) { setMsg(copy ? `${r.message} “${copy.title}” was already made and stays in the app.` : r.message); return; }
     close();
   };
@@ -211,9 +272,20 @@ function PassDialog() {
             <div class="sl-people" role="radiogroup" aria-label="Rooms">
               {others.map((r) => {
                 const h = roomHolder(r);
-                return <label key={r.id} class="sl-opt"><input type="radio" name="pp-who" checked={who?.userId === h.userId} onChange={() => { setWho(h); setMsg(null); }} />{r.name}</label>;
+                return <label key={r.id} class="sl-opt"><input type="radio" name="pp-who" checked={who?.userId === h.userId} onChange={() => pickWho(h)} />{r.name}</label>;
               })}
             </div>
+            {target && spots.length > 1 && (
+              <>
+                <div class="sl-h" id="pp-where-h">Where in {target.name}</div>
+                <div class="sl-people" role="radiogroup" aria-labelledby="pp-where-h" data-pp-where="">
+                  {spots.map((x) => {
+                    const k = spotKey(x.spot);
+                    return <Radio key={k} name="pp-where" checked={spot ? spotKey(spot.spot) === k : false} onChange={() => { setSpotPick(k); setMsg(null); }} label={x.label} />;
+                  })}
+                </div>
+              </>
+            )}
           </>
         ) : (
           <div class="lp-empty">No other rooms yet. Save another arrangement as a room to pass panes between rooms.</div>
@@ -226,7 +298,7 @@ function PassDialog() {
             <div class="sl-people" role="radiogroup" aria-label="Windows">
               {windows.map((w) => {
                 const h = windowHolder({ windowId: w.windowId, name: windowName(w) });
-                return <label key={w.windowId} class="sl-opt"><input type="radio" name="pp-who" checked={who?.userId === h.userId} onChange={() => { setWho(h); setMsg(null); }} />{h.name}</label>;
+                return <label key={w.windowId} class="sl-opt"><input type="radio" name="pp-who" checked={who?.userId === h.userId} onChange={() => pickWho(h)} />{h.name}</label>;
               })}
             </div>
           </>
@@ -237,7 +309,7 @@ function PassDialog() {
         <input class="lp-input" type="search" aria-label="Find a person" placeholder="Name or email" value={q} onInput={(e) => setQ((e.currentTarget as HTMLInputElement).value)} />
         <div class="sl-people" role="radiogroup" aria-label="People">
           {people.map((p) => (
-            <Radio key={p.userId} name="pp-who" checked={who?.userId === p.userId} onChange={() => { setWho(p); setMsg(null); }} label={p.name} />
+            <Radio key={p.userId} name="pp-who" checked={who?.userId === p.userId} onChange={() => pickWho(p)} label={p.name} />
           ))}
           {offerName && (
             <Radio name="pp-who" checked={who?.userId === LOCAL_PREFIX + typed} onChange={() => setWho({ userId: LOCAL_PREFIX + typed, name: typed })} label={typed} sub="just a name, for this preview" />
@@ -245,6 +317,10 @@ function PassDialog() {
           {!people.length && !offerName && <div class="lp-empty">No one found. Type a name to try it out.</div>}
         </div>
 
+        {/* Round thirty: only for a room or a window here; a pass to a person carries nothing. */}
+        {who && (isRoomHolder(who) || isWindowHolder(who)) && (
+          <Checkbox checked={atReading} onChange={() => setAtReading(!atReading)} label="Open it where I am reading" sub={READING_SUB} />
+        )}
         {blocked && <Banner tone="warn">{blocked}</Banner>}
         {msg && <Banner tone="danger" role="status">{msg}</Banner>}
         <div class="sl-ft">
@@ -306,7 +382,7 @@ function CrossedPanel() {
   const end = (p: PanePass) => {
     const r = endLend(p.id);
     paperNow.value = Date.now();
-    toast(r.changed ? `Ended the lend of ${p.pane.title} to ${p.holder.name}.` : r.message, { icon: r.changed ? "check" : "info" });
+    toast(r.changed ? `Ended the lend of ${p.pane.title} to ${p.holder.name}.` : r.message, { private: true, icon: r.changed ? "check" : "info" });
   };
 
   return (
@@ -351,6 +427,7 @@ function CrossedPanel() {
  * "Lent to" strip. Each is drawn only where the record says so; nothing here moves a pane but the person's press.
  */
 export function LentBand({ item }: { item: ViewItem }) {
+  if (!labPaper.value) return null;
   const passId = borrowed.value.get(item.id) ?? askedHere.value.get(item.id);
   if (!passId) return <LentToStrip item={item} />;
   const p = paper.value.passes.find((x) => x.id === passId);
@@ -372,11 +449,14 @@ export function LentBand({ item }: { item: ViewItem }) {
     );
   }
   const edit = holderMayEdit(p, now);
+  const follows = following.value.has(passId);
+  const tail = `${edit ? "you can edit it" : "view only"}${follows ? " · following its scroll" : ""}`;
   return (
     <div class="pp-band" role="note" data-pp-band="" data-pp-ask={asked ? "" : undefined} aria-label={asked ? `${asker} asks for ${p.pane.title} back` : `Lent from ${from}`}>
       <Icon name="users" size={14} />
-      <span class="grow">{asked ? `${asker} asks for it back · ${edit ? "you can edit it" : "view only"}` : `Lent from ${from} · ${edit ? "you can edit it" : "view only"}`}</span>
+      <span class="grow">{asked ? `${asker} asks for it back · ${tail}` : `Lent from ${from} · ${tail}`}</span>
       {asked && <Button size="sm" onClick={() => keepHere(passId)}>Keep it for now</Button>}
+      <Button size="sm" pressed={follows} title={`Scroll with ${from}'s pane. Your own scrolling stops it.`} onClick={() => { if (follows) stopFollowing(passId); else followHere(passId); }}>Follow along</Button>
       <Button size="sm" onClick={() => giveBackHere(passId)}>Give it back</Button>
     </div>
   );
@@ -401,12 +481,12 @@ function LentToStrip({ item }: { item: ViewItem }) {
   const end = () => {
     const r = endLend(passId);
     if (r.changed) reconcilePaper();
-    toast(r.changed ? `Ended the lend of ${p.pane.title} to ${p.holder.name}.` : r.message, { icon: r.changed ? "check" : "info" });
+    toast(r.changed ? `Ended the lend of ${p.pane.title} to ${p.holder.name}.` : r.message, { private: true, icon: r.changed ? "check" : "info" });
   };
   return (
     <div class="pp-strip" role="note" data-pp-strip="" aria-label={`Lent to ${p.holder.name}`}>
       <Icon name="users" size={14} />
-      <span class="grow">{lentToText(p, now)}</span>
+      <span class="grow">{lentToText(p, now)}{followedOut.value.has(passId) ? " · follows your scroll" : ""}</span>
       {canAskBack(p, now) && <Button size="sm" onClick={() => askBackHere(passId)}>Ask for it back</Button>}
       <Button size="sm" onClick={end}>End lend</Button>
     </div>

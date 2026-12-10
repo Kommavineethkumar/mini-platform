@@ -26,8 +26,8 @@ const input = () => {
   return el;
 };
 const noop = () => {};
-const show = async (url: string, onGo: (url: string) => void = noop) => {
-  await act(async () => render(h(Omnibox, { tab: { id: "a", url, title: "A", lastActive: 1 } as unknown as Tab, onGo, onBeside: noop, onAsk: noop, onSwitch: noop, onSite: noop }), root));
+const show = async (url: string, onGo: (url: string) => void = noop, id = "a") => {
+  await act(async () => render(h(Omnibox, { tab: { id, url, title: "A", lastActive: 1 } as unknown as Tab, onGo, onBeside: noop, onAsk: noop, onSwitch: noop, onSite: noop }), root));
 };
 const type = async (text: string) => { await act(async () => { input().value = text; input().dispatchEvent(new Event("input", { bubbles: true })); }); };
 const shownRows = () => [...root.querySelectorAll('[role="option"] .mini-lr-title > span:first-child')].map((e) => e.textContent);
@@ -68,17 +68,38 @@ describe("Omnibox typing", () => {
     await act(() => input().focus());
     await type("github.com/org/repo");
     await act(() => { vi.advanceTimersByTime(100); });
-    const target = visits.find(v => v.title === shownRows()[2]);
+    const target = visits.find(v => v.title === shownRows()[2]) as (typeof visits)[number];
     expect(target).toBeDefined();
     expect(shownRows()[2]).not.toBe(shownRows()[0]);
     const key = (name: string, repeat = false) => input().dispatchEvent(new KeyboardEvent("keydown",
       { key: name, bubbles: true, cancelable: true, repeat }));
     await act(() => { key("ArrowDown"); key("ArrowDown", true); key(action); });
-    if (action === "Enter") expect(onGo).toHaveBeenCalledExactlyOnceWith(target!.url);
+    if (action === "Enter") expect(onGo).toHaveBeenCalledExactlyOnceWith(target.url);
     else {
-      expect(input().value).toBe(target!.url.replace("https://", ""));
+      expect(input().value).toBe(target.url.replace("https://", ""));
       expect(onGo).not.toHaveBeenCalled();
     }
+  });
+
+  it("completes the current query when Tab and Enter arrive before repaint", async () => {
+    const onGo = vi.fn();
+    const target = "https://example.org/docs/getting-started";
+    history.value = [...visits, { url: target, title: "Example docs", visitedAt: 2000, by: "you" }];
+    await show("https://example.com/path", onGo);
+    await act(() => input().focus());
+    await type("github.com/org/repo");
+    await act(() => { vi.advanceTimersByTime(100); });
+    const field = input();
+    let completed = "";
+    await act(() => {
+      field.value = "example.org/docs";
+      field.dispatchEvent(new Event("input", { bubbles: true }));
+      field.dispatchEvent(new KeyboardEvent("keydown", { key: "Tab", bubbles: true, cancelable: true }));
+      completed = field.value;
+      field.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+    });
+    expect(completed).toBe("example.org/docs/getting-started");
+    expect(onGo).toHaveBeenCalledExactlyOnceWith(target);
   });
 
   it("goes to the pick for the text typed last, even before the list catches up", async () => {
@@ -186,4 +207,181 @@ it("still accepts a current suggestion when its row rather than the field has fo
   if (!row) throw new Error("Expected a suggestion");
   await act(() => { row.focus(); expect(document.activeElement).toBe(row); row.click(); });
   expect(onGo).toHaveBeenCalledExactlyOnceWith("https://new.example.test/latest");
+});
+
+it("keeps address suggestions focused until focus actually leaves the address controls", async () => {
+  vi.useFakeTimers();
+  try {
+    const onGo = vi.fn();
+    const outside = document.createElement("button");
+    document.body.append(outside);
+    try {
+      await show("https://example.com/current", onGo);
+      await act(() => { input().focus(); });
+      await type("https://new.example.test/draft");
+      await act(() => { vi.advanceTimersByTime(80); });
+      expect(shownRows()[0]).toBe("new.example.test/draft");
+      const row = root.querySelector<HTMLElement>('[role="option"]');
+      if (!row) throw new Error("Expected a suggestion");
+      await act(() => { row.focus(); });
+      await act(() => { vi.advanceTimersByTime(150); });
+      expect(document.activeElement).toBe(row);
+      expect(input().getAttribute("aria-expanded")).toBe("true");
+      await act(() => { outside.focus(); row.click(); });
+      expect(document.activeElement).toBe(outside);
+      expect(input().getAttribute("aria-expanded")).toBe("false");
+      expect(input().value).toBe("example.com");
+      expect(onGo).not.toHaveBeenCalled();
+    } finally { outside.remove(); }
+  } finally { vi.useRealTimers(); }
+});
+
+it("returns from a focused suggestion to the unsent address on Escape", async () => {
+  vi.useFakeTimers();
+  try {
+    const onGo = vi.fn();
+    const draft = "https://example.org/draft";
+    await show("https://example.com/current", onGo);
+    await act(() => { input().focus(); });
+    await type(draft);
+    await act(() => { vi.advanceTimersByTime(80); });
+    const row = root.querySelector<HTMLElement>('[role="option"]');
+    if (!row) throw new Error("Expected a suggestion");
+    await act(() => { row.focus(); });
+    expect(document.activeElement).toBe(row);
+    const esc = (repeat = false) => new KeyboardEvent("keydown", { key: "Escape", repeat, bubbles: true, cancelable: true });
+    await act(() => { row.dispatchEvent(esc()); });
+    expect(document.activeElement).toBe(input());
+    expect(input().value).toBe(draft);
+    expect(input().getAttribute("aria-expanded")).toBe("false");
+    await act(() => { input().dispatchEvent(esc(true)); });
+    expect(document.activeElement).toBe(input());
+    expect(onGo).not.toHaveBeenCalled();
+    await act(() => { input().dispatchEvent(esc()); });
+    await act(() => { vi.advanceTimersByTime(150); });
+    expect(document.activeElement).not.toBe(input());
+    expect(input().value).toBe("example.com");
+  } finally { vi.useRealTimers(); }
+});
+
+it.each(["field", "suggestion"] as const)("blocks a stale address suggestion immediately after Escape from the %s", async (from) => {
+  vi.useFakeTimers();
+  try {
+    const onGo = vi.fn();
+    await show("https://example.com/current", onGo);
+    await act(() => { input().focus(); });
+    await type("https://example.org/draft");
+    await act(() => { vi.advanceTimersByTime(80); });
+    const row = root.querySelector<HTMLElement>('[role="option"]');
+    if (!row) throw new Error("Expected a suggestion");
+    await act(() => { if (from === "suggestion") row.focus(); });
+    const key = (el: HTMLElement, key: string) => el.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }));
+    await act(() => {
+      key(from === "suggestion" ? row : input(), "Escape");
+      row.click();
+    });
+    expect(onGo).not.toHaveBeenCalled();
+    expect(input().value).toBe("https://example.org/draft");
+    expect(document.activeElement).toBe(input());
+    expect(input().getAttribute("aria-expanded")).toBe("false");
+
+    await type("https://example.org/fresh");
+    await act(() => { vi.advanceTimersByTime(80); });
+    const fresh = root.querySelector<HTMLElement>('[role="option"]');
+    if (!fresh) throw new Error("Expected a fresh suggestion");
+    await act(() => { fresh.click(); });
+    expect(onGo).toHaveBeenCalledExactlyOnceWith("https://example.org/fresh");
+  } finally { vi.useRealTimers(); }
+});
+
+it.each(["field", "suggestion"] as const)("retires the in-pane address draft when its window blurs with focus on the %s", async (focus) => {
+  const onGo = vi.fn();
+  await show("https://example.com/current", onGo);
+  await act(() => { input().focus(); });
+  await type("https://old.example.test/abandoned");
+  expect(document.activeElement).toBe(input());
+  expect(input().getAttribute("aria-expanded")).toBe("true");
+  const oldSuggestion = root.querySelector<HTMLElement>('[role="option"]');
+  if (!oldSuggestion) throw new Error("Expected a suggestion for the draft");
+  await act(() => {
+    if (focus === "suggestion") oldSuggestion.focus();
+    window.dispatchEvent(new Event("blur"));
+    oldSuggestion.click();
+  });
+  expect(document.activeElement).not.toBe(input());
+  expect(input().getAttribute("aria-expanded")).toBe("false");
+  expect(input().value).toBe("example.com");
+  expect(onGo).not.toHaveBeenCalled();
+  await act(() => { input().focus(); });
+  await type("https://new.example.test/chosen");
+  await act(() => { input().dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); });
+  expect(onGo).toHaveBeenCalledExactlyOnceWith("https://new.example.test/chosen");
+});
+
+it("does not carry an in-pane address draft to another tab with the same URL", async () => {
+  const url = "https://example.com/current";
+  const onGo = vi.fn();
+  await show(url, onGo);
+  await act(() => { input().focus(); });
+  await type("https://example.org/abandoned");
+  const old = root.querySelector<HTMLElement>('[role="option"]');
+  if (!old) throw new Error("Expected a suggestion before switching tabs");
+  await show(url, onGo, "b");
+  expect(input().value).toBe("example.com");
+  expect(input().getAttribute("aria-expanded")).toBe("false");
+  expect(document.activeElement).not.toBe(input());
+  await act(() => { old.click(); });
+  expect(onGo).not.toHaveBeenCalled();
+  await act(() => { input().focus(); });
+  await type("https://example.org/chosen");
+  await act(() => { input().dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); });
+  expect(onGo).toHaveBeenCalledExactlyOnceWith("https://example.org/chosen");
+});
+
+it("does not suggest or navigate from in-pane address text while an input method is composing", async () => {
+  const navigate = vi.fn();
+  await show("https://example.com/path", navigate);
+  const field = input();
+  await act(() => field.focus());
+  await type("https://example.test/previous");
+  await vi.waitFor(() => expect(shownRows().length).toBeGreaterThan(0));
+  const stale = root.querySelector<HTMLElement>('[role="option"]');
+  if (!stale) throw new Error("Missing suggestion before composition");
+  const enter = () => field.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+  suggestCalls.length = 0;
+  await act(() => {
+    field.dispatchEvent(new Event("compositionstart", { bubbles: true }));
+    stale.click();
+    enter();
+  });
+  await type("https://example.test/unfinished");
+  await act(async () => { await new Promise(resolve => setTimeout(resolve, 100)); });
+  expect(navigate).not.toHaveBeenCalled();
+  expect(suggestCalls).toEqual([]);
+  expect(shownRows()).toEqual([]);
+
+  await act(() => {
+    field.value = "https://example.test/completed";
+    field.dispatchEvent(new Event("compositionend", { bubbles: true }));
+    enter();
+  });
+  expect(navigate).toHaveBeenCalledExactlyOnceWith("https://example.test/completed");
+});
+
+it("keeps an in-pane address focused when Escape is held after dismissing suggestions", async () => {
+  const navigate = vi.fn();
+  await show("https://example.com/path", navigate);
+  const field = input();
+  await act(() => field.focus());
+  await type("unfinished");
+  await vi.waitFor(() => expect(shownRows().length).toBeGreaterThan(0));
+  const pressEscape = (repeat: boolean) => field.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", repeat, bubbles: true, cancelable: true }));
+  await act(() => { pressEscape(false); });
+  expect(shownRows()).toEqual([]);
+  await act(() => { pressEscape(true); pressEscape(true); });
+  expect(document.activeElement).toBe(field);
+  expect(field.value).toBe("unfinished");
+  await act(() => { pressEscape(false); });
+  expect(document.activeElement).not.toBe(field);
+  expect(navigate).not.toHaveBeenCalled();
 });

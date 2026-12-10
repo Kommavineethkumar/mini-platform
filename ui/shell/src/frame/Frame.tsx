@@ -1,34 +1,58 @@
 // The frame: sidebar + top band + panes + overlays, global shortcuts and focus tracking.
 import { wireCables } from "../state/cablesStore";
-import { labZoomOut, wireLabs } from "../state/labs";
+import { wireCircleIt } from "../state/circleitStore";
+import { CircleIt } from "./CircleIt";
+import { PointerTail } from "./PointerTail";
+import { wirePointerTail } from "../state/pointerTailStore";
+import { wireIslandControls } from "../state/islandControlsStore";
+import { wireSurface } from "../state/oneSurfaceStore";
+import { wireTabletRooms } from "../state/tabletRoomsStore";
+import { wirePhoneShell } from "../state/phoneShellStore";
+import { labZoomOut, wireLabs, labCommons, labCueSheet } from "../state/labs";
+import { isCommonsKey } from "./commonsCommands";
+import { CUE_GO } from "./cueSheetCommands";
+import { wireLabKeys } from "./labKeys";
+import { wireFrameSwipes } from "./frameSwipes";
 import { wireLayoutRecall } from "../state/layoutRecallStore";
 import { wireCairn } from "../state/cairnStore";
 import { wireReceiptNote } from "../state/receiptNote";
 import { wireMise } from "../state/miseStore";
 import { wireSayItRun } from "./sayItRun";
 import { wireRecdo } from "../state/recdoStore";
+import { wireDeskTab } from "../state/deskTabStore";
+import { wireCueSheet } from "../state/cueSheetStore";
 import { wireCallAgent } from "./callAgent";
+import { wirePremendedPortal } from "./premendedPortal";
+import { wireTouchPortal } from "./touchPortal";
 import { wireNextThing } from "../state/nextThingStore";
+import { wireDeskHour } from "../state/deskHourStore";
 import { wireDashWrite } from "../state/dashWriteStore";
 import { wireGrow } from "../state/growStore";
 import { wireQuiet } from "../state/quietHour";
 import { wireFocusDim } from "../state/focusDim";
 import { wireSeasons } from "../state/seasonsStore";
 import { wireMaterials } from "../state/materialsStore";
-import { wireGlance } from "../state/glanceSafeStore";
+import { followGlanceLab, glanceAudience } from "../state/glanceSafeStore";
+import { glanceWindowTitle } from "../state/glanceSafe";
 import { wireDeskTape } from "../state/deskTapeStore";
+import { bandSettled, wireChromeOnDemand } from "../state/chromeOnDemand";
+import { wireBaton } from "../state/baton";
+import { ChromeSeam } from "./ChromeSeam";
+import { currentPeekEdge, edgeRevealOn, sidebarPeeking } from "../state/sidebarPeek";
+import { PEEK_DELAY_MS } from "../state/sidebarPeekModel";
 import { effect } from "@preact/signals";
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useRef } from "preact/hooks";
 import { Button, useExit } from "@mini/kit";
 import { columns } from "../state/layout";
 import {
   apps, dragging, finishOnboarding, focusView, focused, appById, itemTitle, layout, paletteOpen,
-  setMode, shortcutsOpen, sidebarHidden, sidebarHoverReveal, sidebarSheet, sidebarTint, sidebarWidth, sidebarTransparency, titles, activeLabel, islandOpen, resolvedTheme, soloPane, firstRunChoice,
+  setMode, shortcutsOpen, sidebarHidden, sidebarSheet, sidebarTint, sidebarWidth, sidebarTransparency, titles, activeLabel, islandOpen, resolvedTheme, soloPane, firstRunChoice,
 } from "../state/store";
 import { pushFocusedAppMenu, runNativeAppMenuCommand, shellAppActions } from "../state/nativeAppMenu";
 import { setAppMenuHandler } from "../state/desktopBridge";
 import { installOcclusion, occlude, postDesktop } from "../state/occlusion";
 import { installGlassBridge } from "../state/glassBridge";
+import { installWindowBackdrop } from "../state/windowBackdrop";
 import { effectiveLook } from "../state/glass";
 import { closeThisWindow } from "../state/popWindows";
 import { installMenus } from "../state/menus";
@@ -65,7 +89,7 @@ import { ResumeStrip, resumeShown } from "./ResumeStrip";
 import { FirstRunChoice } from "./FirstRunChoice";
 import { layoutMode, wireLayoutMode } from "../state/layoutMode";
 import { exitSkin, shellSkin, shellStageMode, stageHostResize, stagedSidebarMode, toggleSkin, wireStageMode } from "../state/stageMode";
-import { sidebarResizing, layout as layoutState, wireKindFixes } from "../state/store";
+import { desktopAppearance, sidebarResizing, layout as layoutState, wireKindFixes } from "../state/store";
 import { SkinExit } from "./SkinExit";
 import { MagnetOverlay } from "./MagnetOverlay";
 import { RuntimeSwitcher, openRuntimeSwitcher, toggleRuntimeSwitcher } from "./RuntimeSwitcher";
@@ -76,19 +100,27 @@ import { wireSharedLayouts } from "../state/sharedLayouts";
 import { whenIdle } from "../state/idle";
 import { wireFrameLink } from "./layoutEdit/frameLink";
 import { handleCentrally } from "./bridge";
+import { glideFromFrame } from "../state/glideStore";
 import { isQuickStyleKey, toggleQuickStyle } from "../state/quickStyle";
 import { LayoutEditHost } from "./layoutEdit/LayoutEditHost";
-import { settingsKey } from "./layoutEdit/pointGesture";
+import { settingsKey, settingsKeyFromFrame } from "./layoutEdit/pointGesture";
 import { runForwardedHyper, shellKeyStillBound, shortcutKey, wireShortcuts } from "../state/shortcuts";
 import { wireThemeWipe } from "../state/themeWipeShell";
 import { HyperMap } from "./HyperMap";
 import { Glide } from "./Glide";
+import { pastedHandFromFrame } from "./PastedHand";
+import { RemoteHandMount } from "./RemoteHand";
 import { windowBarKey } from "./palette/barPanes";
+import { FirstHintMount } from "./FirstHint";
+import { fastUse, wireFirstHints } from "../state/firstHints";
 
 const isMac = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
 
 /** The shell's reserved global shortcuts (@mini/types/shellKeys): pressed in the shell, or in an app frame and forwarded as `shell.key`. */
 function runShellKey(k: ShellKey) {
+  // The keys first-run hints teach (state/firstHints.ts): a person who presses one knows it, so its hint never shows.
+  if (k === "Mod+K" || k === "Mod+Shift+K") fastUse("palette");
+  else if (k === "Mod+\\") fastUse("sidebar");
   if (k === "Mod+K") paletteOpen.value = !paletteOpen.value;
   else if (k === "Mod+Shift+K") windowBarKey(); // with labs.bar the bar for the whole window; otherwise ⌘K (frame/palette/barPanes.ts)
   else if (k === "Mod+Shift+A") toggleLauncher();
@@ -99,8 +131,17 @@ function runShellKey(k: ShellKey) {
 // Keyboard focus in an app frame keeps keydown from the shell's window; the frame's SDK runtime forwards the reserved
 // combos instead. Not while the layout editor is on: its keys come first in the shell too.
 function wireShellKeys() {
-  handleCentrally("shell.key", (_ctx, msg) => { if (layoutEditPhase.peek() === "off" && shellKeyStillBound(msg.combo)) runShellKey(msg.combo); });
+  handleCentrally("shell.key", (ctx, msg) => {
+    if (layoutEditPhase.peek() !== "off" || !shellKeyStillBound(msg.combo)) return;
+    // ⌘, from an app that says where its pointer is: that app's part, with labs.point (layoutEdit/pointGesture.ts).
+    if (msg.combo === "Mod+,") settingsKeyFromFrame(ctx, msg.point);
+    else runShellKey(msg.combo);
+  });
   handleCentrally("shell.hyper", (_ctx, msg) => { if (layoutEditPhase.peek() === "off") runForwardedHyper(msg.code); });
+  // The Glide chord from a frame (lab `labs.glide`; the frame listens for it only while the shell says the lab is on).
+  handleCentrally("shell.glide", (_ctx, msg) => { if (layoutEditPhase.peek() === "off") glideFromFrame(msg.act); });
+  // Escape or a press in a frame while Copy as call's ring is up (the frame says so only while asked): the ring goes.
+  handleCentrally("shell.dismiss", () => pastedHandFromFrame());
 }
 const desktop = !!(window as any).__MINI__?.token;
 /** macOS draws its traffic lights over the top-left corner of the window; Windows and Linux keep a native title bar. The room
@@ -126,9 +167,10 @@ effect(() => {
 // The kit places menus, dialogs and sheets outside the shell's tree: it learns from <html> that the window buttons are shown.
 effect(() => { document.documentElement.toggleAttribute("data-traffic-room", trafficRoom()); });
 // The window's glass and traffic lights follow the shell's theme (macOS appearance).
-effect(() => postDesktop({ type: "window", op: "appearance", value: resolvedTheme.value }));
+effect(() => postDesktop({ type: "window", op: "appearance", value: desktopAppearance.value }));
 // Liquid Glass: settings and `data-glass` rects to the native layer; its `supported` answer enables the Look switch.
 installGlassBridge({ dark: () => resolvedTheme.value === "dark" });
+installWindowBackdrop();
 
 /** Ctrl+Alt+key on the focused pane. True when the key is one of ours (it is then consumed even if the action is refused, and the refusal is spoken). */
 function arrangeKey(e: KeyboardEvent): boolean {
@@ -149,7 +191,7 @@ function arrangeKey(e: KeyboardEvent): boolean {
   else if (e.shiftKey) return false;
   else if (c === "BracketLeft") a = { kind: "attachBeside", side: "left" };
   else if (c === "BracketRight") a = { kind: "attachBeside", side: "right" };
-  else if (c === "Backslash") a = { kind: "split", axis: "row" };
+  else if (c === "Backslash") { a = { kind: "split", axis: "row" }; fastUse("split"); }
   else if (c === "KeyD") a = { kind: "detach" };
   else if (c === "KeyA") {
     // A lone view's controls are in the band (zero redundancy), not in its pane.
@@ -213,12 +255,12 @@ function useGlobalKeys() {
       // ponytail: Cmd+S belongs to editors and web pages; only the focused native shell may use it.
       const mini = (window as Window & { __MINI__?: { desktop?: boolean; platform?: string } }).__MINI__;
       if (mini?.desktop && mini.platform === "macos" && e.key === "s" && e.metaKey && !e.ctrlKey && !e.altKey && !e.shiftKey && !e.repeat && !e.isComposing && !e.defaultPrevented && document.hasFocus()) {
-        if (!editableSaveTarget(e) && !topbarShortcut(e, isMac)) { e.preventDefault(); e.stopPropagation(); toggleSidebar(); return; }
+        if (!editableSaveTarget(e) && !topbarShortcut(e, isMac)) { e.preventDefault(); e.stopPropagation(); toggleSidebar(); fastUse("sidebar"); return; }
       }
       // Focus mode (⌘⇧\\) and peeking at the hidden sidebar (⌘⌥\\): by code, as Shift and Alt change what `\\` types.
       if (e.code === "Backslash" && (isMac ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey) && (e.shiftKey !== e.altKey) && !e.repeat && !e.isComposing && !e.defaultPrevented) {
         e.preventDefault(); e.stopPropagation();
-        if (e.shiftKey) runCommandSoon("focusMode"); else runCommandSoon("peekSidebar");
+        if (e.shiftKey) runCommandSoon("focusMode"); else { runCommandSoon("peekSidebar"); fastUse("sidebar"); }
         return;
       }
       // Pane arrangement by keyboard (collaborative-sdk-and-accessibility.md § 6.2): Ctrl+Alt on every platform. AltGr
@@ -241,6 +283,10 @@ function useGlobalKeys() {
       if (e.code === "Digit2" && mod && e.shiftKey && !e.altKey && !e.repeat && !e.isComposing && !e.defaultPrevented && lassoPrefs.peek().enabled && !paletteOpen.value && !launcherOpen.value) { stop(); runCommandSoon("lasso.capture"); return; }
       // Zoom out to the desk (⌘⇧D / Ctrl+Shift+D; labs.zoomout): by code, and before the Browser's ⌘D, which would take it. With the lab off the key is left alone.
       if (e.code === "KeyD" && mod && e.shiftKey && !e.altKey && !e.repeat && !e.isComposing && !e.defaultPrevented && labZoomOut.peek() && !paletteOpen.value && !launcherOpen.value && layoutEditPhase.peek() === "off") { stop(); runCommandSoon("zoomout.toggle"); return; }
+      // Standing in the Commons (⌘⇧H / Ctrl+Shift+H; labs.commons): in and out of the view, by code. With the lab off the key is left alone.
+      if (isCommonsKey(e, isMac) && labCommons.peek() && !paletteOpen.value && !launcherOpen.value && layoutEditPhase.peek() === "off") { stop(); runCommandSoon("commons.toggle"); return; }
+      // The cue sheet's key (⌘⇧G / Ctrl+Shift+G; labs.cuesheet): open the sheet, then the next cue. By code, before the Browser's keys. With the lab off the key is left alone.
+      if (e.code === "KeyG" && mod && e.shiftKey && !e.altKey && !e.repeat && !e.isComposing && !e.defaultPrevented && labCueSheet.peek() && !paletteOpen.value && !launcherOpen.value && layoutEditPhase.peek() === "off") { stop(); runCommandSoon(CUE_GO); return; }
       const focusedItem = focused.value ?? layout.value.items.find((i) => i.slot !== "sidebar-panel");
       if (focusedItem?.appId === "dev.mini.browser" && !paletteOpen.value && !launcherOpen.value && !e.defaultPrevented) {
         const cmd = browserShortcutCommand(e, mod);
@@ -253,7 +299,7 @@ function useGlobalKeys() {
       else if ((k === "f" || k === "F") && e.shiftKey) { if (layoutMode.value === "shell") { stop(); toggleSkin(); } }
       // Not Backquote: ⌘` and ⌘~ cycle the app's windows on macOS and must stay the system's.
       else if ((k === "m" || k === "M") && e.shiftKey) { stop(); toggleRuntimeSwitcher(); }
-      else if (k === "1" || k === "2" || k === "3") { stop(); setMode(Number(k) as 1 | 2 | 3); }
+      else if (k === "1" || k === "2" || k === "3") { stop(); setMode(Number(k) as 1 | 2 | 3); if (k !== "1") fastUse("split"); }
       else if ((k === "w" || k === "W") && e.shiftKey) { stop(); closeThisWindow(); }
       else if (k === "w" || k === "W") { stop(); runCommandSoon("closeView"); }
     };
@@ -281,7 +327,7 @@ const COVER_KEEPS = ".main, .frame-layer, .toasts, .sr-only, .vi-host, .vi-sessi
 export function Frame() {
   useGlobalKeys();
   useEffect(() => installFocusKeeper(), []);
-  useEffect(() => { wireLayoutMode(); wireStageMode(); wireLabs(); wireLayoutEdit(); wireFrameLink(); wireShellKeys(); wireLayoutRecall(); wireShortcuts(); wireCairn(); wireReceiptNote(); wireMise(); wireDeskTape(); wireThemeWipe(); wireSeasons(); wireGlance(); wireQuiet(); wireKindFixes(); wireCables(); wireNextThing(); wireDashWrite(); wireGrow(); wireMaterials(); wireFocusDim(); wireSayItRun(); wireRecdo(); wireCallAgent(); }, []);
+  useEffect(() => { wireLayoutMode(); wireStageMode(); wireLabs(); wireLayoutEdit(); wireFrameLink(); wireShellKeys(); wireLayoutRecall(); wireShortcuts(); wireCairn(); wireReceiptNote(); wireMise(); wireDeskTape(); wireThemeWipe(); wireSeasons(); wireQuiet(); wireKindFixes(); wireCables(); wireNextThing(); wireDashWrite(); wireGrow(); wireMaterials(); wireFocusDim(); wireSayItRun(); wireRecdo(); wireCallAgent(); wireSurface(); wireTabletRooms(); wirePhoneShell(); wireChromeOnDemand(); wireCircleIt(); wireBaton(); wireDeskTab(); wirePointerTail(); wireCueSheet(); wireLabKeys(); wirePremendedPortal(); wireTouchPortal(); wireIslandControls(); wireDeskHour(); wireFrameSwipes(); wireFirstHints(); }, []);
   // The team's layout is read from the host and lands after the first screen either way: its wiring waits for a quiet
   // moment, so the app on screen has the main thread and the connections first.
   useEffect(() => whenIdle(wireSharedLayouts), []);
@@ -298,15 +344,20 @@ export function Frame() {
   // A grip drag (Panes `resizing`) or a pane drag: read here, in render, so the class follows both signals.
   const interacting = isInteracting();
   const focusCol = !layout.value.items.length || !focused.value ? "none" : cols[0]?.id === focused.value.id ? "first" : "other";
-  const [peek, setPeek] = useState(false);
+  // Edge reveal (flow TAB-27): the pointer resting at the edge (or on the rail) slides the sidebar over the panes; it never
+  // takes focus, and goes when the pointer leaves, on Escape or when a row is picked (state/sidebarPeek.ts).
+  const peek = sidebarPeeking.value;
   const timer = useRef<ReturnType<typeof setTimeout>>();
   const peekHovered = useRef(false);
   const cancelPeek = () => clearTimeout(timer.current);
+  const showPeek = () => { if (!edgeRevealOn.peek() || sidebarSheet.peek()) return; peekHovered.current = true; sidebarPeeking.value = true; sidebarSheet.value = true; };
   const startPeek = () => {
-    if (sidebarSheet.value || !sidebarHoverReveal.value) return;
+    if (sidebarSheet.value || !edgeRevealOn.value) return;
     cancelPeek();
-    timer.current = setTimeout(() => { if (!sidebarHoverReveal.value) return; peekHovered.current = true; setPeek(true); sidebarSheet.value = true; }, 150);
+    timer.current = setTimeout(showPeek, PEEK_DELAY_MS);
   };
+  // A press on the edge reveals at once; preventing the press keeps focus where it was.
+  const pressEdge = (event: MouseEvent) => { if (event.button !== 0) return; event.preventDefault(); cancelPeek(); showPeek(); };
   const leavePeek = (event: MouseEvent, menuFocused = false) => {
     cancelPeek();
     if (event.relatedTarget instanceof Node && document.querySelector(".sidebar.sheet")?.contains(event.relatedTarget)) return;
@@ -317,8 +368,8 @@ export function Frame() {
     const next = event.relatedTarget;
     if (!peekHovered.current && !(next instanceof Node && document.querySelector(".sidebar.sheet")?.contains(next))) sidebarSheet.value = false;
   };
-  useEffect(() => { if (!sidebarSheet.value) setPeek(false); }, [sidebarSheet.value]);
-  useEffect(() => { if (!sidebarHoverReveal.value && peek) sidebarSheet.value = false; }, [sidebarHoverReveal.value, peek]);
+  // Turning the setting off, a lock, Presenting or Glance-safe puts a pointer peek away (and stops one on its way).
+  useEffect(() => { if (edgeRevealOn.value) return; cancelPeek(); if (peek) sidebarSheet.value = false; }, [edgeRevealOn.value, peek]);
   useEffect(() => { cancelPeek(); }, [mode]);
   useEffect(() => cancelPeek, []);
   const f = focused.value;
@@ -369,25 +420,33 @@ export function Frame() {
     watch.observe(root, { childList: true, subtree: true });
     return () => watch.disconnect();
   }), []);
+  // Glance-safe (Labs): listen and tick only while the lab is on; turning it off lets go of everything it set.
+  useEffect(() => followGlanceLab(), []);
   // Keep document.title reactive in a signal effect so tab title / terminal cwd updates never re-render <Frame>.
   useEffect(() => effect(() => {
     const cur = focused.value;
     const live = cur ? titles.value[cur.id]?.title : "";
     const t = cur ? live || itemTitle(cur).title || itemTitle(cur).app : "";
-    document.title = [t, activeLabel.value.workspace, "Mini"].filter(Boolean).join(" · ");
+    // Glance-safe (Labs): the window title shows outside the window (Mission Control, the Window menu, a shared window), so it
+    // gets the short line the sidebar gives a row whenever the sidebar would.
+    const shown = cur ? glanceWindowTitle(t, itemTitle(cur).app, glanceAudience.value) : t;
+    document.title = [shown, activeLabel.value.workspace, "Mini"].filter(Boolean).join(" · ");
   }), []);
 
   return (
     <div ref={shell} class={`shell ${mode === "rail" ? "rail" : mode === "hidden" ? "nosb" : ""}${desktop ? " desktop" : ""}${trafficRoom() ? " traffic" : ""}${frameless ? " frameless" : ""}${dragging.value ? " is-dragging" : ""}${dragging.value?.startsWith(SIDEBAR_DRAG) ? " sb-dragging" : ""}${(interacting && !dragging.value) || bandDockResizing.value ? " is-resizing" : ""}${lm !== "shell" ? " focus-mode" : ""}${sidebarResizing.value ? " sb-live" : ""}${stageHostResize.value ? " host-stage" : ""}${soloPane.value ? " solo-pane" : ""}${themesCover ? " is-covered" : ""}`} data-tint={sidebarTint.value} data-layout-mode={lm} data-stage={stage} data-skin={shellSkin.value} data-focus-col={focusCol}
+      data-chrome={!def && bandSettled.value ? "seam" : undefined}
       style={def ? undefined : { "--sbw": mode === "full" ? sidebarWidthPx() : mode === "rail" ? "68px" : "0px" }}>
       <a class="skip" href="#main" onClick={(e) => { e.preventDefault(); const id = focused.value?.id; giveFocus((id ? document.querySelector<HTMLElement>(`iframe[data-item="${CSS.escape(id)}"]`) : null) ?? frontPane()); }}>Skip to content</a>
       {def ? <><def.Chrome /><FrameInbox /></> : (
         <>
           {mode !== "hidden" && <Sidebar onPeekEnter={startPeek} onPeekCancel={cancelPeek} onPeekLeave={leavePeek} />}
-          {mode === "hidden" && lm === "shell" && sidebarHidden.value && sidebarHoverReveal.value && <div class="sb-edge" onMouseEnter={startPeek} onMouseLeave={leavePeek} />}
+          {mode === "hidden" && lm === "shell" && sidebarHidden.value && edgeRevealOn.value && <div class="sb-edge" data-edge={currentPeekEdge()} aria-hidden="true" onMouseEnter={startPeek} onMouseLeave={leavePeek} onMouseDown={pressEdge} />}
           <TopBand />
         </>
       )}
+      {/* Chrome on demand (labs.chromeond): the seam the band settles into, and its ways back. */}
+      <ChromeSeam band={!def} traffic={trafficRoom()} />
       <main id="main" class={`main${resumeShown.value ? " has-resume" : ""}${bandDockHeight() ? " has-banddock" : ""}`} style={bandDockHeight() ? { "--bdock-h": `${bandDockHeight()}px` } : undefined} data-glass="" data-glass-id="stage" data-glass-tint="content"><ResumeStrip /><BandDock /><Panes />{firstRunChoice.value && <FirstRunChoice />}</main>
       {/* Every app iframe of the window: placed over the slots above, never re-parented (frame/layer/). */}
       <FrameLayer />
@@ -404,6 +463,14 @@ export function Frame() {
       <LayoutEditHost />
       <HyperMap />
       <Glide />
+      {/* Phone as a remote hand (labs): the person's own second cursor from their paired phone, above everything here. */}
+      <RemoteHandMount />
+      {/* Circle it (labs): the pen's trace and the prompt that says what Mini read; nothing acts before Do it. */}
+      <CircleIt />
+      {/* Pointer tail (labs): what is running, beside the pointer; hold it for Stop and Steer. */}
+      <PointerTail />
+      {/* First-run hints (flow ONB-22): the faster key, once, beside the control just used the slow way. */}
+      <FirstHintMount />
       <Overlays />
     </div>
   );
@@ -415,6 +482,9 @@ export function Frame() {
  *  Under Liquid Glass the page and the escape hatch are glass like the stage and the band's capsule they stand in for,
  *  so their text gets the same legibility floor (glassBridge.ts) instead of sitting on the bare wallpaper. */
 export function Gate() {
+  // Setup reads lab switches too (the one-sentence setup, the look picker), and when it is what Mini starts on,
+  // Frame has never been on screen to follow them.
+  useEffect(() => { wireLabs(); }, []);
   return (
     <div class={`shell setup${desktop ? " desktop" : ""}${trafficRoom() ? " traffic" : ""}${frameless ? " frameless" : ""}`} data-tint={sidebarTint.value}
       style={{ "--sbw": `${sidebarWidth.value}px` }}>

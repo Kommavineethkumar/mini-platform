@@ -7,7 +7,7 @@
 // Progress (path, step, quick start, picked apps, name) is kept in localStorage, so quitting half-way resumes at the same
 // step. Picked apps are installed on the last step, so a quit before it leaves the profile untouched (first run shows again).
 import "./onboarding.css";
-import { useEffect, useMemo, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Breath, Button, Dialog, Empty, ErrorNote, Field, Icon, Pill, ProgressLine, Segmented, Spinner, StatePanel, Stepper, Tile, textPx, useScrollEdges } from "@mini/kit";
 import type { AccountNode, CatalogEntry } from "@mini/types";
 import { api, type DataProtectionStatus, type DetectedState, type DetectedView, type EnvProvider, type InstallReview, type ProviderDiscovery } from "../../api/client";
@@ -145,12 +145,13 @@ export function OnboardingPage(props: PageProps) {
 
   /** Quick start: connect a model if one is found, then the full starter pack on the last screen. Personal only. */
   const quickStart = async () => {
+    clearPending(); // a sentence kept earlier (then Back) is not what this path asked for
     try { await applyWorkspaceName(name); } catch { /* keeps the default name; Settings can rename it */ }
     const connected = await autoConnectModel(setQuickNote);
     if (connected) props.toast(`Connected ${connected}. The agent is ready.`);
     setStart("me"); setExpress(true); setPicked(undefined); go("done", 1);
   };
-  const begin = () => { setExpress(false); go(nextStep(start, "welcome", false), 1); };
+  const begin = () => { clearPending(); setExpress(false); go(nextStep(start, "welcome", false), 1); };
   /** Fifteen seconds: That's it keeps the sentence for the last step, which installs the starter pack and then applies it. */
   const keepFifteen = (answers: FifteenAnswers, undone: ChoiceId[], startedAt: number) => {
     savePending(answers, undone, startedAt);
@@ -667,12 +668,22 @@ export function ModelStep(c: Ctx) {
 
 // ------------------------------------------------------------------ account (Join / portal)
 /** A user-triggered paste: the clipboard is read only on this click, never on its own. */
-function PasteInvite({ onPaste }: { onPaste: (text: string) => boolean }) {
+function PasteInvite({ version, onPaste }: { version: () => number; onPaste: (text: string) => boolean }) {
   const [note, setNote] = useState<string | undefined>();
+  const request = useRef(0);
+  useLayoutEffect(() => () => { request.current++; }, []);
   if (typeof navigator === "undefined" || !navigator.clipboard?.readText) return null;
   const click = async () => {
-    try { setNote(onPaste(await navigator.clipboard.readText()) ? undefined : "The clipboard does not hold an invite link."); }
-    catch { setNote("Mini could not read the clipboard. Paste the link into the field instead."); }
+    const read = ++request.current;
+    const edit = version();
+    const current = () => read === request.current && version() === edit;
+    setNote(undefined);
+    try {
+      const text = await navigator.clipboard.readText();
+      if (current()) setNote(onPaste(text) ? undefined : "The clipboard does not hold an invite link.");
+    } catch {
+      if (current()) setNote("Mini could not read the clipboard. Paste the link into the field instead.");
+    }
   };
   return <div style={{ display: "flex", gap: "var(--sp-2)", alignItems: "center" }}><Button kind="" icon="copy" onClick={() => void click()}>Paste invite link</Button>{note && <span role="status" class="muted">{note}</span>}</div>;
 }
@@ -747,7 +758,7 @@ function Account(c: Ctx & { initialPortal?: string; setupCode?: string; onConnec
       {gate.stage === "door" && <DoorPanel m={gate.model} />}
       {gate.stage === "reading" && <p role="status" class="muted">Reading the invite…</p>}
       {gate.showing && conn.busy && <ConnectProgress onCancel={conn.cancel} />}
-      {!gate.showing && conn.f.mode === "invite" && !busyAfter && <PasteInvite onPaste={(text) => { const p = parseInvite(text); if (p) conn.set({ invite: text, ...(p.portalUrl ? { portal: p.portalUrl } : {}) }); return !!p; }} />}
+      {!gate.showing && conn.f.mode === "invite" && !conn.busy && !busyAfter && <PasteInvite version={() => conn.editVersion.current} onPaste={(text) => { const p = parseInvite(text); if (p) conn.set({ invite: text, ...(p.portalUrl ? { portal: p.portalUrl } : {}) }); return !!p; }} />}
       {offline && <StatePanel kind="offline" title="You are offline" message="Connect to the internet, then try again. What you typed is kept." action={{ label: "Try again", onClick: () => setOffline(!navigator.onLine) }} />}
       {!gate.showing && <fieldset disabled={busyAfter} style={{ display: "contents" }}><ConnectFields c={conn} onSubmit={doorApplies(conn.f) ? () => { setProblem(undefined); void gate.ask(); } : undefined} /></fieldset>}
       {busyAfter && <p role="status">{opening ? "Opening your team workspace…" : "Checking your team workspace…"}</p>}

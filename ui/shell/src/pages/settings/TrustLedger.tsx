@@ -33,7 +33,7 @@ import {
   viewLines, wasShortened,
   type LedgerSort, type LedgerView, type LineForm, type Struck,
 } from "./trustLogic";
-import { KIND_TITLE, RISK_WORD, kindOf, type TrustLine } from "../../state/trustModel";
+import { KIND_TITLE, RISK_WORD, kindOf, vouchVerb, type TrustLine } from "../../state/trustModel";
 import { RowMenu, SettingGroup } from "./SettingsUi";
 import { LeashBeads } from "../../frame/LeashProposal";
 import { LeashStrip } from "./LeashStrip";
@@ -311,7 +311,7 @@ export function TrustLedger({ rules, orgNameOf, reload, toast, focusLine }: {
                         </div>
                       )}
                       <div class="tl-chips">
-                        <span class="tl-chip">{SOURCE_WORD[l.source]}</span>
+                        <span class="tl-chip">{l.source === "vouch" && l.vouch && vouchVerb(l.vouch) === "Washed" ? "Wash" : SOURCE_WORD[l.source]}</span>
                         {isHarnessLine(l) && <span class="tl-chip">{l.scope?.label || "This conversation"}</span>}
                         {l.source === "vouch" && <span class="tl-chip">{l.scope?.label || "This send only"}</span>}
                         {l.session && <span class="tl-chip" title={l.session.id}>{l.scope?.label || "This MCP session"}</span>}

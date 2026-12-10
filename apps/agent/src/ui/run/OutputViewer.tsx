@@ -49,7 +49,13 @@ export function parseMatches(text: string): Match[] {
   return out;
 }
 
-export function OutputViewer({ store, outputRef, title, totalChars, onClose }: { store: KvStore; outputRef: string; title: string; totalChars?: number; onClose: () => void }) {
+interface OutputViewerProps { store: KvStore; outputRef: string; title: string; totalChars?: number; onClose: () => void }
+
+export function OutputViewer(props: OutputViewerProps) {
+  return <StepOutput key={props.outputRef} {...props} />;
+}
+
+function StepOutput({ store, outputRef, title, totalChars, onClose }: OutputViewerProps) {
   const [text, setText] = useState("");
   const [page, setPage] = useState<ReadOutputResult | null | undefined>(undefined);
   const [pageReadFailed, setPageReadFailed] = useState(false);
@@ -57,6 +63,9 @@ export function OutputViewer({ store, outputRef, title, totalChars, onClose }: {
   const [busy, setBusy] = useState(false);
   const [query, setQuery] = useState("");
   const queryRevision = useRef(0);
+  const composing = useRef(false);
+  const [composingText, setComposingText] = useState(false);
+  const updateQuery = (next: string) => { queryRevision.current++; setFailedJump(undefined); setQuery(next); };
   const [searchAttempt, setSearchAttempt] = useState(0);
   const searchInput = useRef<HTMLInputElement>(null);
   const [found, setFound] = useState<{ query: string; matches: Match[]; total: number } | undefined>();
@@ -67,7 +76,7 @@ export function OutputViewer({ store, outputRef, title, totalChars, onClose }: {
   const loaded = useRef({ text: "", remaining: 0 });
   const moreInFlight = useRef<Promise<number> | null>(null);
   const body = useRef<HTMLDivElement>(null);
-  useEffect(() => () => { alive.current = false; }, []);
+  useLayoutEffect(() => () => { alive.current = false; }, []);
 
   /** Read the next page and add it to what is shown. Resolves to how much is left, or -1 when the output is gone. */
   const more = (): Promise<number> => {
@@ -101,7 +110,7 @@ export function OutputViewer({ store, outputRef, title, totalChars, onClose }: {
   // Search runs over everything that was kept, not only the pages on screen.
   useEffect(() => {
     const q = query.trim();
-    if (!q) {
+    if (!q || composingText) {
       setFound(undefined);
       setSearchFailure(undefined);
       return;
@@ -109,9 +118,11 @@ export function OutputViewer({ store, outputRef, title, totalChars, onClose }: {
     setFound(undefined);
     setSearchFailure(undefined);
     let live = true;
+    const current = () => live && alive.current && !composing.current && searchInput.current?.value.trim() === q;
     const t = setTimeout(() => {
+      if (!current()) return;
       void readStepOutput(store, outputRef, { grep: q, length: OUTPUT_PAGE_CHARS, reportReadError: true }).then((r) => {
-        if (!live || !alive.current) return;
+        if (!current()) return;
         if (!r) {
           setSearchFailure(q);
           return;
@@ -120,7 +131,7 @@ export function OutputViewer({ store, outputRef, title, totalChars, onClose }: {
         setSearchFailure(undefined);
         setActive(0);
       }, () => {
-        if (!live || !alive.current) return;
+        if (!current()) return;
         setSearchFailure(q);
       });
     }, SEARCH_DEBOUNCE_MS);
@@ -128,9 +139,9 @@ export function OutputViewer({ store, outputRef, title, totalChars, onClose }: {
       live = false;
       clearTimeout(t);
     };
-  }, [query, outputRef, searchAttempt]);
+  }, [query, outputRef, searchAttempt, composingText]);
 
-  const currentQuery = query.trim();
+  const currentQuery = composingText ? "" : query.trim();
   const currentSearchFailed = searchFailure === currentQuery;
   const currentFound = !currentSearchFailed && found?.query === currentQuery ? found : undefined;
 
@@ -139,7 +150,8 @@ export function OutputViewer({ store, outputRef, title, totalChars, onClose }: {
   }, [active, focusLine, currentFound?.query]);
 
   /** Leave the search and show the output at one of its lines, reading further pages until that line is there. */
-  const jump = async (line: number) => {
+  const jump = async (line: number, matchedQuery: string) => {
+    if (!alive.current || composing.current || searchInput.current?.value.trim() !== matchedQuery) return;
     const revision = queryRevision.current;
     setFailedJump(undefined);
     setBusy(true);
@@ -157,7 +169,7 @@ export function OutputViewer({ store, outputRef, title, totalChars, onClose }: {
   };
   const step = (d: number) => {
     const n = currentFound?.matches.length ?? 0;
-    if (n) setActive((active + d + n) % n);
+    if (n) setActive(index => (index + d + n) % n);
   };
 
   const total = page?.total ?? 0;
@@ -176,9 +188,11 @@ export function OutputViewer({ store, outputRef, title, totalChars, onClose }: {
         <div class="out-search" role="search" style={{ display: "flex", alignItems: "center", gap: "var(--sp-15)" }}>
           <Icon name="search" size={13} color="var(--muted)" />
           <input ref={searchInput} class="inp" type="search" aria-label="Search the full output" placeholder="Search the full output" value={query} spellcheck={false} autoComplete="off" style={{ flex: 1, minWidth: 0 }}
-            onInput={(e) => { queryRevision.current++; setFailedJump(undefined); setQuery(e.currentTarget.value); }}
+            onInput={(e) => updateQuery(e.currentTarget.value)}
+            onCompositionStart={() => { queryRevision.current++; composing.current = true; setComposingText(true); setFailedJump(undefined); }}
+            onCompositionEnd={(e) => { composing.current = false; setComposingText(false); updateQuery(e.currentTarget.value); }}
             onKeyDown={(e) => {
-              if (e.key !== "Enter" || e.isComposing) return;
+              if (e.key !== "Enter" || composing.current || e.isComposing || e.keyCode === 229) return;
               e.preventDefault();
               step(e.shiftKey ? -1 : 1);
             }} />
@@ -196,7 +210,7 @@ export function OutputViewer({ store, outputRef, title, totalChars, onClose }: {
           searchInput.current?.focus();
           setSearchAttempt(count => count + 1);
         }}>Retry search</Button></Banner>}
-        {currentFound && failedJump !== undefined && <Banner tone="warn" role="alert">Could not load line {num(failedJump)}. <Button size="sm" disabled={busy} label={`Retry jump to line ${num(failedJump)}`} onClick={() => void jump(failedJump)}>Retry jump</Button></Banner>}
+        {currentFound && failedJump !== undefined && <Banner tone="warn" role="alert">Could not load line {num(failedJump)}. <Button size="sm" disabled={busy} label={`Retry jump to line ${num(failedJump)}`} onClick={() => void jump(failedJump, currentFound.query)}>Retry jump</Button></Banner>}
         {pageReadFailed && <Banner tone="warn" role="alert">Could not read the output. <Button size="sm" onClick={() => void loadMore()}>Retry output</Button></Banner>}
         {page === null ? (
           <div class="muted" role="status">This output is no longer kept.</div>
@@ -206,7 +220,7 @@ export function OutputViewer({ store, outputRef, title, totalChars, onClose }: {
           <div ref={body} class="out-matches" role="list" aria-label={`Lines matching ${currentFound.query}`}>
             {currentFound.total > currentFound.matches.length && currentFound.matches.length > 0 && <div class="muted" style={{ fontSize: "var(--fs-meta)", padding: "var(--sp-05) 0 var(--sp-15)" }}>Showing the first {currentFound.matches.length} of {num(currentFound.total)} matching lines.</div>}
             {currentFound.matches.map((m, i) => (
-              <button type="button" role="listitem" key={`${m.line}:${i}`} class="out-match" aria-current={i === active ? "true" : undefined} title={`Show line ${m.line} in the output`} onClick={() => void jump(m.line)}>
+              <button type="button" role="listitem" key={`${m.line}:${i}`} class="out-match" aria-current={i === active ? "true" : undefined} title={`Show line ${m.line} in the output`} onClick={() => void jump(m.line, currentFound.query)}>
                 <span class="muted num n">{m.line}</span>
                 <span class="t">{highlight(m.text, currentFound.query)}</span>
               </button>

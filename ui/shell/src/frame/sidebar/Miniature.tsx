@@ -13,7 +13,7 @@ import { cellsOf, type Cell, type PaneKey, type Room } from "../../state/rooms";
 import { beginRoomResize, endRoomResize, focusRoomPane, resizeRoomPanes, toggleZoom } from "../../state/roomsStore";
 import { appName } from "../../state/sidebar";
 import { colorOf } from "../../state/sidebarModel";
-import { appById, layout, maxPanes, sidebarWidth, winW } from "../../state/store";
+import { appById, layout, maxPanes, sidebarWidth, tabletMode, winW } from "../../state/store";
 import { endDrag, placeExternal, sbDrag } from "./dnd";
 
 const paneName = (c: Pick<Cell, "appId" | "viewId">) => (c.appId === CORE ? pageTitle(c.viewId) : appName(c.appId));
@@ -66,7 +66,9 @@ export function Miniature({ room, size, loose, focusKey, ring }: MiniatureProps)
     const name = paneName(x);
     const title = x.title ?? "";
     const kin = big && !!ring?.has(x.key);
-    const label = `${name} pane${title ? `: ${title}` : ""}${kin ? ", shows a related tab" : ""}${hidden ? ", hidden, window too narrow" : ""}${missing ? ", app not installed" : ""}`;
+    // Rooms on a tablet (labs.tabletrooms): a third column waits as the slide-over.
+    const slide = tabletMode.value && x.key === "c2";
+    const label = `${name} pane${title ? `: ${title}` : ""}${kin ? ", shows a related tab" : ""}${hidden ? ", hidden, window too narrow" : ""}${slide ? ", in the slide-over" : ""}${missing ? ", app not installed" : ""}`;
     const isDock = x.key === "dock";
     const style = isDock ? { gridColumn: c.dock?.span === "all" ? "1 / -1" : "1", gridRow: 2 } : { gridColumn: withGrips ? k * 2 + 1 : k + 1, gridRow: 1 };
     const attrs = { "data-key": `cell:${room.id}:${x.key}`, "data-hidden": hidden ? "" : undefined, "data-missing": missing ? "" : undefined, "data-dock": isDock ? "" : undefined, "data-kin": kin ? "" : undefined, style };

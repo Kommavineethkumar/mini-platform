@@ -72,7 +72,11 @@ export function wrongProject(review: Review, ctx: { workspace?: string; project?
 export class Reviews {
   private byId = new Map<string, Review>();
   add(review: Review): { duplicate: boolean } {
-    if (this.byId.has(review.id)) return { duplicate: true };
+    const original = this.byId.get(review.id);
+    if (original) {
+      if (JSON.stringify(original) !== JSON.stringify(review)) throw new Error("A different review already uses this ID.");
+      return { duplicate: true };
+    }
     this.byId.set(review.id, review);
     return { duplicate: false };
   }

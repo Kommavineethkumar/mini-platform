@@ -246,6 +246,8 @@ a.chip:hover { background: var(--sel); color: var(--ink); }
 
 /* Tasks (H3) */
 .tasks-head { display: flex; align-items: center; gap: var(--sp-25); flex-wrap: wrap; }
+.tasks-group { display: flex; flex-direction: column; gap: var(--sp-15); }
+.tasks-group-head { display: flex; align-items: baseline; gap: var(--sp-2); flex-wrap: wrap; }
 .trow { display: flex; align-items: center; gap: var(--sp-25); padding: 9px 0; border-bottom: 1px solid var(--hair); }
 .trow .t { font-size: 13.5px; font-weight: var(--fw-semibold); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .trow .s { font-size: var(--fs-sm); margin-top: 1px; }
@@ -569,6 +571,27 @@ button.bot-working-open:hover { background: var(--wash); }
 :hover > .ag-turn-actions, :focus-within > .ag-turn-actions, .ag-turn-actions:focus-within { opacity: 1; }
 .ag-turn-actions button { height: 24px; min-width: 24px; padding: 0 var(--sp-15); border: 0; border-radius: var(--r-sm); background: transparent; color: var(--muted); font: inherit; font-size: var(--fs-meta); }
 .ag-turn-actions button:hover { background: var(--hover); color: var(--ink); }
+
+/* AGT-23: the ⋯ menu on a message or answer, the Fork confirm card, and Compare branches */
+.ag-msg-menu.wide { width: min(300px, calc(100vw - 8px)); }
+.ag-msg-menu .mrow:disabled { opacity: .5; }
+.ag-fork-card { display: flex; flex-direction: column; gap: var(--sp-15); padding: var(--sp-1); font-size: var(--fs-sm); }
+.ag-fork-line { margin: 0; }
+.ag-fork-card-acts { display: flex; justify-content: flex-end; gap: var(--sp-15); padding-top: var(--sp-1); }
+.ag-compare-open { display: inline-flex; align-items: center; gap: var(--sp-1); border: 0; border-radius: var(--r-pill); background: transparent; color: var(--ink2); font: inherit; padding: var(--sp-05) var(--sp-15); }
+.ag-compare-open:hover { background: var(--hover); color: var(--ink); }
+.ag-compare { flex: 1; min-height: 0; overflow: auto; display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-3); }
+.ag-compare-head { display: flex; align-items: center; gap: var(--sp-2); flex-wrap: wrap; }
+.ag-compare-split, .ag-compare-note { margin: 0; font-size: var(--fs-sm); }
+.ag-compare-cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: var(--sp-2); align-items: start; }
+.ag-cmp-col { display: flex; flex-direction: column; gap: var(--sp-15); min-width: 0; padding: var(--sp-25); border-radius: var(--r-lg); background: var(--raised); box-shadow: inset 0 0 0 1px var(--hair); }
+.ag-cmp-col.accent { box-shadow: inset 0 0 0 1px var(--agent-line); }
+.ag-cmp-col header { display: flex; flex-direction: column; gap: 1px; }
+.ag-cmp-col ol { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-15); }
+.ag-cmp-item { display: flex; flex-direction: column; gap: var(--sp-05); font-size: var(--fs-sm); }
+.ag-cmp-text { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.ag-cmp-item .who { display: inline-flex; align-items: center; gap: var(--sp-05); font-size: var(--fs-meta); color: var(--muted); font-weight: var(--fw-semibold); }
+.ag-cmp-said { padding: var(--sp-1) var(--sp-15); border-radius: var(--r-md); background: var(--fill2); }
 
 /* ---------------------------------------------------------------- inspector drawer */
 .ag-inspector { display: flex; flex-direction: column; flex: none; width: 320px; min-height: 0; background: var(--side); border-left: 1px solid var(--hair); }
@@ -1116,9 +1139,10 @@ button.todo-strip:hover { background: var(--hover); }
 }
 /* Where transparency is reduced or cannot be drawn, the glass is the solid surface the kit's own glass becomes. */
 :root[data-transparency="reduced"] .ag-hero { --hero-glass: var(--sheet); --hero-glass-filter: none; --hero-chip: var(--raised); }
+/* Mini's Reduce transparency "Off" (data-transparency="full") cancels the system's request; the zero-specificity :where() guard leaves the cascade as it was. */
 @media (prefers-reduced-transparency: reduce) {
-  :root.dark:not([data-transparency="reduced"]) .ag-hero { --hero-glass: rgba(12,14,10,.74); --hero-glass-filter: none; --hero-chip: rgba(14,17,12,.72); }
-  :root:not(.dark) .ag-hero { --hero-glass: var(--sheet); --hero-glass-filter: none; --hero-chip: var(--raised); }
+  :root.dark:not([data-transparency="reduced"]):where(:not([data-transparency="full"])) .ag-hero { --hero-glass: rgba(12,14,10,.74); --hero-glass-filter: none; --hero-chip: rgba(14,17,12,.72); }
+  :root:not(.dark):where(:not([data-transparency="full"])) .ag-hero { --hero-glass: var(--sheet); --hero-glass-filter: none; --hero-chip: var(--raised); }
 }
 @media (prefers-contrast: more), (forced-colors: active) {
   :root .ag-hero { --hero-glass: var(--sheet); --hero-glass-filter: none; --hero-chip: var(--raised); }
@@ -1133,7 +1157,11 @@ button.todo-strip:hover { background: var(--hover); }
 
 /* Thread cushions turn solid wherever the hero's glass does. */
 :root[data-transparency="reduced"] .ag-art-thread { --cushion: var(--ground); --cushion-raised: var(--raised); --cushion-filter: none; }
-@media (prefers-reduced-transparency: reduce), (prefers-contrast: more), (forced-colors: active) {
+/* Two blocks with the same declarations: only the system's Reduce Transparency yields to Mini's "Off". Keep them in step. */
+@media (prefers-reduced-transparency: reduce) {
+  :root:where(:not([data-transparency="full"])) .ag-art-thread { --cushion: var(--ground); --cushion-raised: var(--raised); --cushion-filter: none; }
+}
+@media (prefers-contrast: more), (forced-colors: active) {
   :root .ag-art-thread { --cushion: var(--ground); --cushion-raised: var(--raised); --cushion-filter: none; }
 }
 @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
@@ -1347,7 +1375,7 @@ button.todo-strip:hover { background: var(--hover); }
 .stain-line { color: var(--warn-ink); }
 .stain-item.washed .stain-line, .stain-item.vouched .stain-line { color: var(--ok-ink); }
 .stain-acts { display: flex; align-items: center; gap: var(--sp-15); flex-wrap: wrap; }
-.stain-vouch { flex-basis: 100%; display: flex; flex-direction: column; gap: var(--sp-15); padding: var(--sp-2); border-radius: var(--r-md); background: var(--raised); color: var(--ink); box-shadow: inset 0 0 0 1px var(--hair); }
+.stain-vouch, .stain-swap { flex-basis: 100%; display: flex; flex-direction: column; gap: var(--sp-15); padding: var(--sp-2); border-radius: var(--r-md); background: var(--raised); color: var(--ink); box-shadow: inset 0 0 0 1px var(--hair); }
 .stain-note { color: var(--warn-ink); }
 .stain-note.clean { color: var(--ok-ink); }
 /* Vouch from the source: the value's page text, each word a toggle the person ticks; nothing is pre-marked, so finding the
@@ -1358,6 +1386,21 @@ button.todo-strip:hover { background: var(--hover); }
 .stain-word[aria-pressed="true"] { background: var(--sel-strong); box-shadow: inset 0 calc(-1 * var(--bw)) 0 var(--warn); }
 .stain-word:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
 @media (forced-colors: active) { .stain-word[aria-pressed="true"] { outline: 1px solid Highlight; } }
+/* Wash by drop: the person's own clean addresses on a shelf, each picked up with a press or a drag, and the marked addresses
+   that take a drop. A held address takes the selection wash; while one is held the marked addresses show a dashed edge. */
+.stain-shelf { flex-basis: 100%; display: flex; flex-direction: column; gap: var(--sp-15); color: var(--ink); }
+.stain-chips { display: flex; flex-wrap: wrap; gap: var(--sp-15); }
+.stain-chip { font: inherit; display: inline-flex; flex-direction: column; align-items: flex-start; gap: var(--sp-05); max-width: 100%; padding: var(--sp-1) var(--sp-2); border: 0; border-radius: var(--r-sm); background: var(--raised); color: var(--ink); box-shadow: inset 0 0 0 var(--bw) var(--hair); cursor: grab; text-align: start; }
+.stain-chip:hover { background: var(--hover); }
+.stain-chip[aria-pressed="true"] { background: var(--sel-strong); box-shadow: inset 0 0 0 var(--bw) var(--ok); }
+.stain-chip:focus-visible, .stain-drop:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+.stain-chip-addr { font-family: var(--mono); overflow-wrap: anywhere; }
+.stain-chip-why { color: var(--ink2); }
+.stain-drop { font-size: inherit; text-align: start; background: none; border: 0; margin: 0; padding: 0 var(--sp-05); border-radius: var(--r-2xs); cursor: pointer; }
+.stain-drop:hover { background: var(--hover); }
+.stain-drop.armed { box-shadow: inset 0 0 0 var(--bw) var(--warn); outline: var(--bw) dashed var(--warn); outline-offset: 1px; }
+.stain-drop.over { background: var(--sel-strong); }
+@media (forced-colors: active) { .stain-chip[aria-pressed="true"], .stain-drop.over { outline: 1px solid Highlight; } }
 .stain-pick { color: var(--ink2); }
 .stain-pick.exact { color: var(--ok-ink); }
 /* Labs: Pinch to shorten (labsZoom): the region adds no box of its own, and the length control rides at the top of the thread. */
@@ -1377,3 +1420,45 @@ button.todo-strip:hover { background: var(--hover); }
 .ag-shade-dots i.stopped { opacity: .2; }
 @keyframes ag-shade-beat { 50% { transform: scale(.7); } }
 @media (prefers-reduced-motion: reduce) { .ag-shade-dots i.working { animation: none; } }
+
+/* Labs · The night crew (NightCrew.tsx): a board, three colleagues and a standup. */
+.nc-page { height: 100%; overflow: auto; padding: var(--sp-4); display: flex; flex-direction: column; gap: var(--sp-3); }
+.nc-head { display: flex; align-items: flex-start; gap: var(--sp-3); justify-content: space-between; }
+.nc-head h2 { display: flex; align-items: center; gap: var(--sp-2); margin: 0 0 var(--sp-1); font-size: var(--fs-head); }
+.nc-head p { margin: 0; max-width: 70ch; }
+.nc-ctl { display: flex; align-items: center; gap: var(--sp-25); flex-wrap: wrap; }
+.nc-ctl input[type="range"] { accent-color: var(--accent); min-width: 160px; }
+.nc-budget { display: inline-flex; gap: var(--sp-15); align-items: baseline; }
+.nc-live { display: inline-flex; align-items: center; gap: var(--sp-15); font-size: var(--fs-meta); }
+.nc-note { margin: 0; font-size: var(--fs-meta); }
+.nc-err { color: var(--danger); margin: 0; font-size: var(--fs-meta); }
+.nc-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(220px, 320px); gap: var(--sp-4); align-items: start; }
+@media (max-width: 760px) { .nc-grid { grid-template-columns: minmax(0, 1fr); } }
+.nc-crew { list-style: none; margin: 0 0 var(--sp-3); padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: var(--sp-2); }
+.nc-member { padding: var(--sp-25); border-radius: var(--r-md); background: var(--wash); display: flex; flex-direction: column; gap: var(--sp-1); }
+.nc-member.off { opacity: 0.6; }
+.nc-mhead { display: flex; align-items: baseline; gap: var(--sp-15); }
+.nc-tools, .nc-spend { font-size: var(--fs-meta); }
+.nc-meter { height: 4px; border-radius: var(--r-pill); background: var(--hair); overflow: hidden; }
+.nc-meter-fill { display: block; height: 100%; background: var(--agent); }
+.nc-add { display: flex; gap: var(--sp-2); align-items: center; flex-wrap: wrap; margin-bottom: var(--sp-3); }
+.nc-add .inp { flex: 1; min-width: 200px; }
+.nc-guess { font-size: var(--fs-meta); }
+.nc-board { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: var(--sp-25); align-items: start; }
+.nc-col { min-width: 0; }
+.nc-col ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-15); }
+.nc-colh { display: flex; align-items: center; gap: var(--sp-15); margin: 0 0 var(--sp-15); font-size: var(--fs-meta); text-transform: uppercase; }
+.nc-none { font-size: var(--fs-meta); margin: 0; }
+.nc-card { padding: var(--sp-2); border-radius: var(--r-md); background: var(--raised); box-shadow: inset 0 0 0 var(--bw) var(--hair); display: flex; flex-direction: column; gap: var(--sp-1); }
+.nc-card.need { box-shadow: inset 0 0 0 var(--bw) var(--warn); }
+.nc-ctitle { display: flex; align-items: center; gap: var(--sp-15); flex-wrap: wrap; overflow-wrap: anywhere; }
+.nc-cwhy { display: flex; align-items: center; gap: var(--sp-1); font-size: var(--fs-meta); }
+.nc-cact { display: flex; align-items: center; gap: var(--sp-1); flex-wrap: wrap; }
+.nc-more, .nc-link { border: 0; padding: 0; background: transparent; font: inherit; font-size: var(--fs-meta); cursor: pointer; text-align: left; text-decoration: underline; }
+.nc-link { color: var(--accent); }
+.nc-result { white-space: pre-wrap; font-size: var(--fs-meta); padding: var(--sp-15); border-radius: var(--r-sm); background: var(--wash); max-height: 240px; overflow: auto; }
+.nc-paper { padding: var(--sp-3); border-radius: var(--r-md); background: var(--raised); box-shadow: inset 0 0 0 var(--bw) var(--hair); }
+.nc-paper h3 { margin: 0 0 var(--sp-2); font-size: var(--fs-body); }
+.nc-paper h4 { margin: var(--sp-25) 0 var(--sp-1); font-size: var(--fs-meta); text-transform: uppercase; }
+.nc-paper p { margin: 0 0 var(--sp-15); }
+.nc-needs, .nc-lines { margin: 0; padding-left: var(--sp-25); display: flex; flex-direction: column; gap: var(--sp-1); }

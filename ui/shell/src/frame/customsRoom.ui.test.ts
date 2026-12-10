@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 // Customs (labs): while `labs.customs` is on, the Agent's frame hears which Room its window is in (`init.room`, then a
-// `room` message on every change, `null` when it leaves). Other apps never hear it, and with the lab off nothing is sent.
+// `room` message on every change, the hallway when it leaves). Other apps never hear it, and with the lab off nothing is sent.
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
@@ -84,11 +84,28 @@ describe("the Room the Agent hears (Customs)", () => {
     expect(m.customs.customsRoom.value).toEqual({ id: "rm_atlas001", name: "Client Atlas" });
     expect(m.customs.roomFor("dev.mini.agent")).toEqual({ id: "rm_atlas001", name: "Client Atlas" });
     expect(m.customs.roomFor("dev.test.app")).toBeNull();
+    // Outside every Room the Agent hears the hallway (it then reads only what belongs to no Room); no other app does.
     m.rooms.currentRoomId.value = null;
+    expect(m.customs.roomFor("dev.mini.agent")).toEqual({ id: "", name: "", hallway: true });
+    expect(m.customs.roomFor("dev.test.app")).toBeNull();
+    m.labs.labCustoms.value = false;
     expect(m.customs.roomFor("dev.mini.agent")).toBeNull();
   });
 
-  it("goes to the Agent in init and on every change, and null once the window leaves the Room or the lab goes off", async () => {
+  it("tells the Agent when the window steps out into the hallway and back, and nothing once the lab goes off", async () => {
+    twoRooms();
+    m.rooms.currentRoomId.value = null;
+    m.labs.labCustoms.value = true;
+    const posted = await open(AGENT);
+    expect(posted.find((p) => p.type === "init")).toMatchObject({ room: { id: "", name: "", hallway: true } });
+    await act(() => { m.rooms.currentRoomId.value = "rm_atlas001"; });
+    await act(() => { m.rooms.currentRoomId.value = null; });
+    await act(() => { m.rooms.currentRoomId.value = null; }); // a repeat says nothing
+    await act(() => { m.labs.labCustoms.value = false; });
+    expect(posted.filter((p) => p.type === "room").map((p) => p.room)).toEqual([{ id: "rm_atlas001", name: "Client Atlas" }, { id: "", name: "", hallway: true }, null]);
+  });
+
+  it("goes to the Agent in init and on every change, and null once the lab goes off", async () => {
     twoRooms();
     m.labs.labCustoms.value = true;
     const posted = await open(AGENT);

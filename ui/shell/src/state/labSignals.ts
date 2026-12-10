@@ -3,6 +3,9 @@
 // them in step with core settings.
 import { signal } from "@preact/signals";
 
+/** True once the core settings have been read at least once, so "off" means switched off, not "not read yet". */
+export const labsKnown = signal(false);
+
 /** Shell-side lab switches, followed from core settings. */
 export const labKin = signal(false);
 export const labPoint = signal(false);
@@ -30,7 +33,7 @@ export const labWipe = signal(false);
 export const labLeash = signal(false);
 export const labBackdrop = signal(false);
 /** Accessibility that previews (labs.a11ypreview). */
-export const labA11yPreview = signal(false);
+export const labA11yPreview = signal(true);
 
 export const labSeasons = signal(false);
 
@@ -93,3 +96,69 @@ export const labGrow = signal(false);
 
 /** Recipes by doing (labs.recdo): Record, do a task once in Mini, Stop, and get a draft recipe of step cards to correct and save. */
 export const labRecdo = signal(false);
+
+/** One surface (labs.surface): a note and a canvas sticky as one object, each showing where else it lives. */
+export const labSurface = signal(false);
+
+/** Fork the moment, desk scope (labs.fork): "Fork from here" in Rewind the desk opens a new Room laid out as the desk was. Needs labs.tape. */
+export const labFork = signal(false);
+
+/** Change it by pointing, in place (labs.pointlive): an app's plain choice changes right in the pointing panel, with Undo. */
+export const labPointLive = signal(false);
+
+/** Rooms on a tablet (labs.tabletrooms): at tablet width or on a touch-first screen, Rooms as a sheet of cards, swipes between rooms, two panes and a slide-over. */
+export const labTabletRooms = signal(false);
+
+/** Say it, land it (labs.sayland): a thought said or typed on the paired phone lands in the right Room's Notes (or as an Agent draft), settled on the phone first. */
+export const labSayLand = signal(false);
+
+/** Recent answers in the bar (labs.baranswers): an action's answer, run from the bar, stays under that app's commands for a while, in memory only. */
+export const labBarAnswers = signal(false);
+/** Requests wait for an answer (labs.tidesnooze): under Tide, a request's toast can only be answered or snoozed, and says how long it has waited. */
+export const labTideSnooze = signal(false);
+
+/** Chrome on demand (labs.chromeond): after sustained typing or reading in a pane, at that pane's pace, the top band settles into a seam; the window's buttons stay in a corner tab. */
+export const labChromeOnDemand = signal(false);
+
+/** Phone as a remote hand (mobile.html#remote-hand): the paired phone's pad drives the person's own second cursor inside Mini (state/remoteHandStore.ts). */
+export const labRemoteHand = signal(false);
+
+/** Circle it (labs.circleit): with a pen, a loop, strike, arrow or scribble over a pane is read as a command on what is under it, confirmed before it acts. */
+export const labCircleIt = signal(false);
+
+export const labBaton = signal(false);
+
+/** Tab for the desk (labs.desktab): after the same move twice, the third shows as a ghost where it would land; Tab does it once. */
+export const labDeskTab = signal(false);
+
+/** Standing in the Commons, the flat fallback (labs.commons): the panes on screen stand around you as cards; the one you face is the focused pane (state/commonsStore.ts). */
+export const labCommons = signal(false);
+
+/** Pointer tail (labs.pointertail): while the window is focused, what is running follows the pointer (or the caret) as a small tail; hold it for Stop and Steer (state/pointerTailStore.ts). */
+export const labPointerTail = signal(false);
+
+/** Cue sheet (labs.cuesheet): a meeting as a run of cues for your own desk, per Room; Next cue arranges the panes (state/cueSheetStore.ts). */
+export const labCueSheet = signal(false);
+
+/** Rooms that drift (labs.drift): the Room list can be ordered by Pull, rooms that need you or that you keep coming back to first, each moved row saying why. */
+export const labDrift = signal(false);
+
+/** One island as a controller (labs.islandcc): press and hold the island (or hold Enter on it) for a small control centre: Mic, Do Not Disturb, Presenting and Pause all (state/islandControlsStore.ts). */
+export const labIslandControls = signal(false);
+
+/** The run on the phone (labs.runcard): the Mac publishes a card for each running Agent run to the paired phone, with Stop and Steer chips (state/runCardStore.ts). */
+export const labRunCard = signal(false);
+
+/** A street, not a store (labs.street): Library › Apps as a street of shopfronts, approved apps on the high street (pages/library/Street.tsx). */
+export const labStreet = signal(false);
+
+/** The shell at phone widths (labs.phoneshell): under 520 px one pane at a time, Rooms and the sidebar as sheets, and a one-thumb fan of the focused pane's commands (state/phoneShell.ts). */
+export const labPhoneShell = signal(false);
+
+/** Blocked or yanked, in words (labs.libblocked): a Library card for a blocked or yanked app says who did it and when, and a plain line replaces Get (pages/library/blockLine.ts). */
+export const labLibBlocked = signal(false);
+
+/** Add-on performance warning (labs.addonperf): three or more add-on frames open in one app show a quiet warning in its settings and Library sheet (pages/library/AddOnLoad.tsx). */
+export const labAddonPerf = signal(false);
+/** Engine per site, in Settings (labs.enginesites): Settings › Browser engine lists the Browser's per-site engine rules with Remove, reading the Browser's own storage with a Browser token (pages/settings/engineSites.ts). */
+export const labEngineSites = signal(false);

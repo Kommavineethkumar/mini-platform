@@ -12,6 +12,7 @@ import { fakeCtx } from "./fake-ctx";
 
 const wired = vi.hoisted(() => ({
   checkpoints: vi.fn(), diff: vi.fn(), restore: vi.fn(), toast: vi.fn(),
+  context: { workspace: "fixture-workspace" },
   read: vi.fn(), write: vi.fn(), create: vi.fn(),
 }));
 vi.mock("../src/api", () => ({
@@ -25,6 +26,7 @@ vi.mock("../src/api", () => ({
 }));
 vi.mock("@mini/sdk", () => ({ mini: {
   view: { params: {}, slot: "full-page" }, on: () => () => {}, handle: () => () => {},
+  context: wired.context,
   ui: { setTitle() {}, toast: wired.toast },
 } }));
 if (!globalThis.ResizeObserver) globalThis.ResizeObserver = class {
@@ -35,6 +37,7 @@ if (!globalThis.ResizeObserver) globalThis.ResizeObserver = class {
 
 async function diskFixture() {
   vi.clearAllMocks();
+  wired.context.workspace = "fixture-workspace";
   const root = await mkdtemp(join(tmpdir(), "mini-files-restore-probe-"));
   const f = join(root, "fixture.txt");
   const { ctx, store } = fakeCtx();
@@ -130,6 +133,40 @@ it("refuses a stale restore and accepts a fresh comparison on disposable bytes",
   }
 });
 
+it("keeps the current file when a canceled checkpoint confirmation fires again", async () => {
+  const { f, ctx, rootEl, press, cleanup } = await diskFixture();
+  try {
+    await writeFile(f, "Saved checkpoint contents");
+    const { checkpoint } = await worker["files.checkpoint.create.v1"]({ path: "fixture.txt" }, ctx);
+    await writeFile(f, "Current fixture contents");
+    wired.checkpoints.mockImplementation((path?: string) => worker["files.checkpoint.list.v1"]({ path }, ctx));
+    wired.diff.mockImplementation((id: string) => worker["files.checkpoint.diff.v1"]({ id }, ctx));
+    wired.restore.mockImplementation((id: string, review: RestoreReview) => worker["files.checkpoint.restore.v1"]({ id, review }, ctx));
+    await act(() => render(<App />, rootEl));
+    await press("Open checkpoints");
+    await vi.waitFor(() => expect(rootEl.querySelector(".checkpoint-main")).toBeTruthy());
+    await press("Restore");
+    await vi.waitFor(() => expect(rootEl.querySelector('[aria-label="Reviewed checkpoint comparison"]')).not.toBeNull());
+    const dialog = rootEl.querySelector('[role="dialog"][aria-label="Restore this checkpoint?"]');
+    const buttons = [...(dialog?.querySelectorAll("button") ?? [])];
+    const cancel = buttons.find(b => b.textContent?.trim() === "Cancel");
+    const stale = buttons.find(b => b.textContent?.trim() === "Restore file");
+    if (!cancel || !stale) throw new Error("Checkpoint confirmation controls missing");
+    await act(() => { cancel.click(); stale.click(); });
+    expect(wired.restore).not.toHaveBeenCalled();
+    expect(await readFile(f, "utf8")).toBe("Current fixture contents");
+    await press("Restore");
+    await vi.waitFor(() => expect(rootEl.querySelector('[aria-label="Reviewed checkpoint comparison"]')).not.toBeNull());
+    await press("Restore file");
+    await vi.waitFor(() => expect(wired.toast).toHaveBeenCalledWith("Checkpoint restored"));
+    expect(wired.restore).toHaveBeenCalledTimes(1);
+    expect(wired.restore.mock.calls[0]?.[0]).toBe(checkpoint.id);
+    expect(await readFile(f, "utf8")).toBe("Saved checkpoint contents");
+  } finally {
+    await cleanup();
+  }
+});
+
 it("keeps a private edit when an external save changes the opened file", async () => {
   const { f, ctx, writes, rootEl, press, cleanup } = await diskFixture();
   try {
@@ -179,6 +216,73 @@ it("keeps a private edit when an external save changes the opened file", async (
   }
 });
 
+it("protects an immediate unsaved edit and ignores stale discard after Keep editing", async () => {
+  const { f, writes, rootEl, press, cleanup } = await diskFixture();
+  try {
+    await writeFile(f, "Current fixture bytes");
+    await act(() => render(<App />, rootEl));
+    await vi.waitFor(() => expect(rootEl.textContent).toContain("Current fixture bytes"));
+    await press("Edit");
+    const area = rootEl.querySelector<HTMLTextAreaElement>("textarea");
+    const cancel = [...rootEl.querySelectorAll("button")].find(b => b.textContent?.trim() === "Cancel");
+    if (!area || !cancel) throw new Error("Missing Files editor controls");
+    await act(() => {
+      area.value = "Keep this final edit";
+      area.dispatchEvent(new Event("input", { bubbles: true }));
+      cancel.click();
+    });
+    const dialog = rootEl.querySelector('[role="dialog"][aria-label="Discard unsaved changes?"]');
+    const buttons = [...(dialog?.querySelectorAll("button") ?? [])];
+    const keep = buttons.find(b => b.textContent?.trim() === "Keep editing");
+    const stale = buttons.find(b => b.textContent?.trim() === "Discard changes");
+    if (!keep || !stale) throw new Error("Missing Files discard review");
+    await act(() => { keep.click(); stale.click(); });
+    expect(rootEl.querySelector("textarea")?.value).toBe("Keep this final edit");
+    expect(await readFile(f, "utf8")).toBe("Current fixture bytes");
+    expect(writes).toEqual([]);
+    await press("Cancel");
+    await press("Discard changes");
+    expect(rootEl.querySelector("textarea")).toBeNull();
+    expect(await readFile(f, "utf8")).toBe("Current fixture bytes");
+  } finally {
+    await cleanup();
+  }
+});
+
+it("writes the latest file draft before repaint and keeps newer typing while it saves", async () => {
+  const { f, ctx, writes, rootEl, press, cleanup } = await diskFixture();
+  let release: () => void = () => {};
+  const wait = new Promise<void>(resolve => { release = resolve; });
+  try {
+    await writeFile(f, "Original fixture");
+    wired.write.mockImplementation(async (path: string, content: string, expectedRevision: string) => {
+      await wait;
+      return worker["files.write.v1"]({ path, content, expectedRevision }, ctx);
+    });
+    await act(() => render(<App />, rootEl));
+    await vi.waitFor(() => expect(rootEl.textContent).toContain("Original fixture"));
+    await press("Edit");
+    const area = rootEl.querySelector<HTMLTextAreaElement>("textarea");
+    const save = [...rootEl.querySelectorAll("button")].find(b => b.textContent?.trim() === "Save file");
+    if (!area || !save) throw new Error("Missing file editor controls");
+    const type = (value: string) => { area.value = value; area.dispatchEvent(new Event("input", { bubbles: true })); };
+    await act(() => type("Previous draft"));
+    await act(() => { type("Latest at Save"); save.click(); save.click(); });
+    expect(wired.write.mock.calls).toEqual([["fixture.txt", "Latest at Save", expect.any(String)]]);
+    await act(() => type("Newer unsaved draft"));
+    await act(async () => { release(); await wait; });
+    await vi.waitFor(() => expect(wired.toast).toHaveBeenCalledWith("Earlier edit saved. Newer typing is still unsaved."));
+    expect(await readFile(f, "utf8")).toBe("Latest at Save");
+    expect(area.value).toBe("Newer unsaved draft");
+    expect(writes).toEqual(["Latest at Save"]);
+    await press("Save file");
+    await vi.waitFor(() => expect(writes).toEqual(["Latest at Save", "Newer unsaved draft"]));
+  } finally {
+    release();
+    await cleanup();
+  }
+});
+
 it("saves a rejected draft only to a deliberately named new file", async () => {
   const { root, f, ctx, writes, rootEl, press, cleanup } = await diskFixture();
   const type = (el: HTMLInputElement | HTMLTextAreaElement, value: string) => act(async () => {
@@ -219,16 +323,67 @@ it("saves a rejected draft only to a deliberately named new file", async () => {
     expect(await readFile(join(root, "race.txt"), "utf8")).toBe("Another writer won");
 
     await type(name, "copy.txt");
+    wired.context.workspace = "different-fixture-workspace";
     await press("Create copy");
+    expect(wired.create).toHaveBeenCalledTimes(2);
+    expect(rootEl.textContent).toContain("Reopen Save a copy");
+    wired.context.workspace = "fixture-workspace";
+    const area = rootEl.querySelector<HTMLTextAreaElement>("textarea");
+    const create = [...rootEl.querySelectorAll("button")].find(b => b.textContent?.trim() === "Create copy");
+    if (!area || !create) throw new Error("Missing Files copy controls");
+    await act(() => {
+      area.value = "latest draft at copy";
+      area.dispatchEvent(new Event("input", { bubbles: true }));
+      create.click(); create.click();
+    });
     await vi.waitFor(() => expect(wired.toast).toHaveBeenCalledWith("Saved a copy as copy.txt"));
     expect(wired.create.mock.calls).toEqual([
-      ["taken.txt", "my draft\n"], ["race.txt", "my draft\n"], ["copy.txt", "my draft\n"],
+      ["taken.txt", "my draft\n"], ["race.txt", "my draft\n"], ["copy.txt", "latest draft at copy"],
     ]);
-    expect(await readFile(join(root, "copy.txt"), "utf8")).toBe("my draft\n");
+    expect(await readFile(join(root, "copy.txt"), "utf8")).toBe("latest draft at copy");
     expect(await readFile(f, "utf8")).toBe("external B");
     expect(writes).toEqual([]);
-    expect(rootEl.querySelector<HTMLTextAreaElement>("textarea")?.value).toBe("my draft\n");
+    expect(rootEl.querySelector<HTMLTextAreaElement>("textarea")?.value).toBe("latest draft at copy");
   } finally {
     await cleanup();
   }
+});
+
+it("leaves the disk unchanged when an old Save fires during discard review", async () => {
+  const { f, ctx, writes, rootEl, press, cleanup } = await diskFixture();
+  try {
+    await writeFile(f, "Original fixture");
+    wired.write.mockImplementation((path: string, content: string, expectedRevision: string) =>
+      worker["files.write.v1"]({ path, content, expectedRevision }, ctx));
+    await act(() => render(<App />, rootEl));
+    await vi.waitFor(() => expect(rootEl.textContent).toContain("Original fixture"));
+    await press("Edit");
+    const field = rootEl.querySelector<HTMLTextAreaElement>("textarea");
+    const button = (label: string) => {
+      const found = [...rootEl.querySelectorAll("button")].find(b => b.textContent?.trim() === label);
+      if (!found) throw new Error(`Missing ${label} control`);
+      return found;
+    };
+    if (!field) throw new Error("Missing Files draft editor");
+    const type = (value: string) => {
+      field.value = value;
+      field.dispatchEvent(new Event("input", { bubbles: true }));
+    };
+    const save = button("Save file");
+    await act(async () => { type("Discard this edit"); button("Cancel").click(); save.click(); });
+    expect(wired.write).not.toHaveBeenCalled();
+    await act(async () => { button("Discard changes").click(); save.click(); });
+    expect(wired.write).not.toHaveBeenCalled();
+    expect(await readFile(f, "utf8")).toBe("Original fixture");
+    expect(writes).toEqual([]);
+
+    await press("Edit");
+    const fresh = rootEl.querySelector<HTMLTextAreaElement>("textarea");
+    if (!fresh) throw new Error("Missing fresh Files editor");
+    await act(() => { fresh.value = "Save this edit"; fresh.dispatchEvent(new Event("input", { bubbles: true })); });
+    await press("Save file");
+    await vi.waitFor(() => expect(wired.toast).toHaveBeenCalledWith("Saved with a checkpoint"));
+    expect(writes).toEqual(["Save this edit"]);
+    expect(await readFile(f, "utf8")).toBe("Save this edit");
+  } finally { await cleanup(); }
 });

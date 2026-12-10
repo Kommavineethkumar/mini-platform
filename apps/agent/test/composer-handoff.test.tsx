@@ -339,7 +339,7 @@ it.skipIf(!process.env.MINI_P427_FIXTURE)("joins Browser selection, scripted Age
   }
 }, 18000);
 
-it("prepares the explicit project before the first Send and keeps the Browser draft and chips", async () => {
+it.each([false, true])("prepares the explicit project without reusing a canceled review (reopen: %s)", async reopen => {
   const { mini, requests } = stubMini();
   const scope = { account: "account", org: "account/org", workspace: "account/workspace", project: "account/project" };
   const c = new Controller({ ...mini, context: scope, portal: { request: async () => ({
@@ -359,12 +359,24 @@ it("prepares the explicit project before the first Send and keeps the Browser dr
     await click("Use current project…");
     await vi.waitFor(() => expect(root.textContent).toContain("Fixture Organisation / Brief review"));
     expect(root.textContent).toContain("Portal account: Fixture Author");
-    await click("Cancel");
+    const prepare = vi.spyOn(c, "prepareCurrentProjectDraft");
+    const oldConfirm = must(button("Use this project"));
+    await act(async () => {
+      must(button("Cancel")).click();
+      if (reopen) must(button("Use current project…")).click();
+      oldConfirm.click();
+    });
+    expect(prepare).not.toHaveBeenCalled();
     expect(c.state.conv).toBeUndefined();
     expect(requests).toHaveLength(0);
-    await click("Use current project…");
+    if (!reopen) await click("Use current project…");
     await vi.waitFor(() => expect(button("Use this project")).toBeTruthy());
-    await click("Use this project");
+    await act(async () => {
+      const apply = must(button("Use this project"));
+      apply.click();
+      apply.click();
+    });
+    expect(prepare).toHaveBeenCalledTimes(1);
     await settle(c);
     expect(requests).toHaveLength(0);
     expect(c.state.conv?.projectId).toBe(scope.project);

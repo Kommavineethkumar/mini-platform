@@ -11,6 +11,7 @@ import { act } from "preact/test-utils";
 import {
   ApprovalCard, GUARD_MS, approvalDecisions, approvalPrimary, approvalRisk, decisionLabel, decisionResult, type ApprovalCardProps,
 } from "./approvalCard";
+import { HAND_PRESS_ATTR } from "@mini/types/remoteHand";
 
 let root: HTMLElement;
 beforeEach(() => { vi.useFakeTimers(); root = document.createElement("div"); document.body.appendChild(root); });
@@ -198,6 +199,23 @@ describe("ApprovalCard guard and sending", () => {
     mount({ onDecide, error: "The answer could not be sent." });
     click(verb("deny"));
     expect(onDecide.mock.calls.map((c) => c[0])).toEqual(["once", "deny"]);
+  });
+
+  it("ignores every grant while a remote-hand press is being dispatched, but still takes Don't allow", () => {
+    const onDecide = vi.fn();
+    ready({ onDecide });
+    document.documentElement.setAttribute(HAND_PRESS_ATTR, "");
+    try {
+      for (const d of ["once", "task", "always"]) click(verb(d));
+      expect(onDecide).not.toHaveBeenCalled();
+      click(verb("deny"));
+      expect(onDecide).toHaveBeenCalledWith("deny");
+    } finally {
+      document.documentElement.removeAttribute(HAND_PRESS_ATTR);
+    }
+    mount({ onDecide, error: "The answer could not be sent." });
+    click(verb("once"));
+    expect(onDecide.mock.calls.map((c) => c[0])).toEqual(["deny", "once"]);
   });
 
   it("marks every verb inert while sending, the sent one busy, and keeps focus", () => {

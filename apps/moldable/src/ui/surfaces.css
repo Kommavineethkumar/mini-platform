@@ -71,6 +71,23 @@
 .sf-tool-edit { display: flex; flex-direction: column; gap: var(--sp-2); padding-bottom: var(--sp-3); }
 .sf-tool-edit > .mo-editor { margin: 0 var(--sp-3); }
 .sf-preview { display: flex; flex-direction: column; gap: var(--sp-2); padding: 0 var(--sp-3); }
+/* Moldable by talking (Labs): the request, the proposed changes with their before and after, and the kept changes. */
+.sf-talk, .sf-talked { display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-2) 0 0; border-top: 1px solid var(--hair); }
+.sf-talked { margin: 0 var(--sp-3); }
+.sf-sub { margin: 0; font-size: var(--fs-meta); font-weight: var(--fw-semibold); text-transform: uppercase; letter-spacing: .05em; color: var(--muted); }
+.sf-talk-ask { display: flex; gap: var(--sp-2); align-items: flex-start; }
+.sf-talk-ideas, .sf-talk-acts { display: flex; flex-wrap: wrap; gap: var(--sp-15); }
+.sf-talk-ideas { margin: 0; padding: 0; border: 0; min-width: 0; }
+.sf-talk-missed { padding: var(--sp-2); border-radius: var(--r-md); background: var(--warn-wash); color: var(--ink); }
+.sf-talk-missed p, .sf-talk-missed ul { margin: 0 0 var(--sp-1); }
+.sf-hunks, .sf-talked ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-2); }
+.sf-hunk { display: flex; flex-direction: column; gap: var(--sp-15); padding: var(--sp-2); border-radius: var(--r-md); background: var(--raised); box-shadow: var(--card-shadow); }
+.sf-hunk-head { margin: 0; font-weight: var(--fw-semibold); }
+.sf-hunk-part { display: inline-block; margin-right: var(--sp-1); padding: 0 var(--sp-15); border-radius: var(--r-pill); background: var(--fill); color: var(--muted); font-size: var(--fs-meta); font-weight: var(--fw-semibold); }
+.sf-hunk-diff { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: var(--sp-2); }
+.sf-still caption { text-align: left; font-size: var(--fs-meta); font-weight: var(--fw-semibold); color: var(--muted); padding-bottom: var(--sp-05); }
+.sf-talk-status { display: block; }
+.sf-talked-row { display: flex; gap: var(--sp-2); align-items: center; justify-content: space-between; }
 
 /* code */
 .sf-code { display: flex; flex-direction: column; }
@@ -90,3 +107,8 @@
 .sf-spot-list { max-height: 50vh; overflow: auto; }
 .sf-spot-head { font-size: var(--fs-meta); font-weight: var(--fw-semibold); color: var(--muted); padding: var(--sp-15) var(--sp-2) var(--sp-05); }
 .sf-spot-keys { display: flex; gap: var(--sp-2); align-items: center; }
+/* Moldable by talking: still befores and afters of lists, bar charts and trees. */
+.sf-still-fig { margin: 0; min-width: 0; }
+.sf-still-fig figcaption { font-size: var(--fs-meta); font-weight: var(--fw-semibold); color: var(--muted); padding-bottom: var(--sp-05); }
+.sf-still-lines { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.sf-still-indent { padding-left: calc(var(--level, 0) * 14px); } /* style-ok: the tree view's own indent step */

@@ -7,14 +7,16 @@
 // pane or sheet the map takes its compact form (two columns of one-line tiles, the list under it). On an installed app's
 // page, "Used versus allowed" sets what agents used in the last 30 days (activity log) against what the app holds: each
 // lit tile says how often, tiles no agent used take a dashed line, and a summary says it in words. It only shows.
+// Across your apps (Settings, Privacy and data): every installed app on one map; a lit tile names the apps that can reach
+// it, and a press picks it so the page can list them (each with its own Revoke there). The map itself never acts.
 import { useEffect, useRef, useState } from "preact/hooks";
 import { Icon, useRovingGrid } from "@mini/kit";
 import type { Grant } from "@mini/types";
 import { useAction } from "./hooks";
 import {
   TOUCH_UNDO_MS, USE_WINDOW_DAYS, andList, lastUsedText, opsText, plainWords, revokeFromMap, switchedOff, tileName, tileStatus, touchAreas, undoMapRevoke, undoRefusal,
-  useStateOf, useSummary, useText,
-  type AgentUse, type MapRevoke, type PlainLine, type RevokeApi, type TouchLine, type TouchTile, type UseState,
+  holdersText, useStateOf, useSummary, useText,
+  type AgentUse, type MapMode, type MapRevoke, type PlainLine, type RevokeApi, type TouchLine, type TouchTile, type UseState,
 } from "./touchMap";
 import "./touchMap.css";
 
@@ -44,6 +46,13 @@ export interface CapabilityMapProps {
    * it is narrower than 460px (a split pane, a sheet); this forces it in a wider place.
    */
   compact?: boolean;
+  /**
+   * Across your apps: a press on a lit tile picks it (the page lists the apps that hold it) instead of revoking.
+   * `holders` names the apps that can reach each lit tile; `picked` is the tile picked now.
+   */
+  onPick?: (id: string) => void;
+  picked?: string;
+  holders?: Readonly<Record<string, readonly string[]>>;
 }
 
 /** A tile revoked a moment ago. `onUndo` absent: the host cannot put it back, and `note` says why. */
@@ -55,12 +64,13 @@ export function CapabilityMap(props: CapabilityMapProps) {
   const areas = touchAreas(props.lines);
   const tiles = areas.flatMap((a) => a.tiles);
   const grid = useRovingGrid<HTMLDivElement>(tiles.length);
-  const mode = props.onRevoke ? "installed" : "review";
+  const mode: MapMode = props.onPick ? "across" : props.onRevoke ? "installed" : "review";
   const [uid] = useState(() => `cmap${++seq}`);
   const anyLit = tiles.some((t) => t.state === "lit");
   const anyNew = tiles.some((t) => t.isNew && !t.wider);
   const anyWider = tiles.some((t) => t.wider);
-  const says = plainWords(areas, mode, props.appName);
+  const who = (id: string) => { const n = props.holders?.[id]; return n?.length ? holdersText(n) : undefined; };
+  const says = plainWords(areas, mode, props.appName, mode === "across" ? who : undefined);
   const off = mode === "review" ? switchedOff(areas) : [];
   // The tile and its line light together: the tile under the pointer, else the tile with focus; a line under the
   // pointer lights its tile. Focus never moves on its own, and the list adds no Tab stop.
@@ -102,6 +112,7 @@ export function CapabilityMap(props: CapabilityMapProps) {
                   {a.tiles.map((t) => {
                     i++;
                     return <Tile key={t.id} t={t} mode={mode} current={current === t.id} tabIndex={grid.tabIndex(i)} busy={props.busy} onToggle={props.onToggle} onRevoke={props.onRevoke}
+                      onPick={props.onPick} picked={props.picked === t.id} who={mode === "across" && t.state === "lit" ? who(t.id) : undefined}
                       recent={mode === "installed" ? props.recent?.find((r) => r.id === t.id) : undefined}
                       lastUsed={mode === "installed" && t.state === "lit" ? props.lastUsed?.[t.id] : undefined}
                       used={use && t.state === "lit" ? { state: useStateOf(t.id, use, since), text: useText(t.id, use, since), tip: opsText(use.byCap[t.id]) } : undefined} />;
@@ -120,16 +131,20 @@ export function CapabilityMap(props: CapabilityMapProps) {
         </section>
       )}
       <div class="cmap-foot muted">
-        {anyLit ? "Nothing else is lit: it cannot reach anything else." : "Nothing is lit: it reaches nothing outside itself."}
+        {mode === "across"
+          ? (anyLit ? "Nothing else is lit: no app can reach anything else. Press a lit area to see which apps can reach it." : "Nothing is lit: no app reaches anything outside itself.")
+          : anyLit ? "Nothing else is lit: it cannot reach anything else." : "Nothing is lit: it reaches nothing outside itself."}
         {mode === "installed" && anyLit && " Press a lit area to revoke it."}
       </div>
     </section>
   );
 }
 
-function Tile({ t, mode, current, tabIndex, busy, onToggle, onRevoke, recent, lastUsed, used }: {
-  t: TouchTile; mode: "review" | "installed"; current: boolean; tabIndex: 0 | -1; busy?: boolean;
+function Tile({ t, mode, current, tabIndex, busy, onToggle, onRevoke, onPick, picked, who, recent, lastUsed, used }: {
+  t: TouchTile; mode: MapMode; current: boolean; tabIndex: 0 | -1; busy?: boolean;
   onToggle?: (id: string, on: boolean) => void; onRevoke?: (id: string) => void;
+  /** Across your apps: a press picks the tile; `who` names the apps that can reach it. */
+  onPick?: (id: string) => void; picked?: boolean; who?: string;
   recent?: RecentRevoke; lastUsed?: number;
   /** Agent use of this lit tile in the window (Used versus allowed): replaces the plain "Last used" line. */
   used?: { state: UseState; text: string; tip: string };
@@ -162,6 +177,7 @@ function Tile({ t, mode, current, tabIndex, busy, onToggle, onRevoke, recent, la
       </span>
       {t.state !== "dim" && <span class="cmap-sentence">{t.info.sentence}</span>}
       {t.dropped && <span class="cmap-tags" aria-hidden="true"><span class="cmap-tag" data-k="dropped">No longer asks</span></span>}
+      {who && <span class="cmap-last" data-testid="cmap-who">{who}</span>}
       {used ? <span class="cmap-last" data-testid="cmap-use-line">{used.text}</span>
         : lastUsed !== undefined && <span class="cmap-last" data-testid="cmap-last">{lastUsedText(lastUsed)}</span>}
       {(t.state === "off" || t.perUse || t.autoGranted) && (
@@ -184,10 +200,19 @@ function Tile({ t, mode, current, tabIndex, busy, onToggle, onRevoke, recent, la
     "data-cap": t.id,
     "data-current": current ? "" : undefined,
     "data-use": used?.state,
+    "data-picked": picked ? "" : undefined,
     title: t.state === "dim" ? `${t.name}: out of reach${t.dropped ? ". This version no longer asks for it" : ""}` : [t.info.sentence, t.reason ? `Why: ${t.reason}` : "", used?.tip ?? ""].filter(Boolean).join(". "),
   };
   const toggles = mode === "review" && onToggle && t.asked && !t.autoGranted;
   const revokes = mode === "installed" && onRevoke && t.state === "lit" && !t.autoGranted;
+  const picks = mode === "across" && onPick && t.state === "lit";
+  if (picks) {
+    return (
+      <li class="cmap-cell" data-grid-cell>
+        <button type="button" {...attrs} data-grid-focus tabIndex={tabIndex} aria-pressed={Boolean(picked)} onClick={() => onPick?.(t.id)}>{body}</button>
+      </li>
+    );
+  }
   if (toggles || revokes) {
     return (
       <li class="cmap-cell" data-grid-cell>

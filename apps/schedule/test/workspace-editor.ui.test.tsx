@@ -70,3 +70,46 @@ it("closes the old schedule editor before the replacement workspace is ready", a
     root.remove();
   }
 });
+
+it.each(["Day", "Week"])("counts every quick navigation action in %s view", async (view) => {
+  const root = document.createElement("div");
+  document.body.append(root);
+  const update = vi.fn(async () => {});
+  mock.room.mockImplementation(async (name: string) => ({
+    scope: { key: name, kind: "workspace", label: { workspace: "Test team" } },
+    status: "connected", close: vi.fn(), update,
+  }));
+  const button = (label: string) => {
+    const found = [...root.querySelectorAll("button")].find(node =>
+      (node.getAttribute("aria-label") ?? node.textContent?.trim()) === label);
+    if (!found) throw new Error(`Missing ${label} button`);
+    return found;
+  };
+  const range = () => root.querySelector("h1.range")?.textContent;
+  try {
+    await act(async () => render(<App />, root));
+    await vi.waitFor(() => expect(range()).toBeTruthy());
+    await act(() => button(view).click());
+    const next = button(`Next ${view.toLowerCase()}`);
+    const previous = button(`Previous ${view.toLowerCase()}`);
+    const first = range();
+    await act(() => next.click());
+    const second = range();
+    expect(second).not.toBe(first);
+    await act(() => next.click());
+    const third = range();
+    expect(third).not.toBe(second);
+    await act(() => { previous.click(); previous.click(); });
+    expect(range()).toBe(first);
+    await act(() => { next.click(); next.click(); });
+    expect(range()).toBe(third);
+    await act(() => { previous.click(); next.click(); });
+    expect(range()).toBe(third);
+    await act(() => button("Today").click());
+    expect(range()).toBe(first);
+    expect(update).not.toHaveBeenCalled();
+  } finally {
+    await act(() => render(null, root));
+    root.remove();
+  }
+});

@@ -6,7 +6,7 @@ import { Button, Checkbox, ErrorNote, Field, textPx } from "@mini/kit";
 import { api } from "../../api/client";
 import { eventTaps } from "../../state/store";
 import { useAction, useLoad } from "../common/hooks";
-import { ConfirmDialog } from "../common/ui";
+import { ConfirmDialog, ErrorState, Loading } from "../common/ui";
 import { Setting, SettingGroup } from "./SettingsUi";
 import { byAgent, docText, issuerProblem, keyLine, liveGrants, nextKeyText, nextStep, rotateConfirmText, rotationUntil, type AgentIdsStatus } from "./agentIdsModel";
 import "./agentIds.css";
@@ -21,9 +21,9 @@ export function AgentIds({ wagServers, toast }: { wagServers: number; toast: (ms
   // The confirmation's "The key leaked" box: drop the old key from the public keys at once.
   const [leaked, setLeaked] = useState(false);
   const data: AgentIdsStatus | undefined = st.data;
-  // A new ID was signed somewhere in Mini: show it at once.
+  // A new ID was signed somewhere in Mini, or a switch changed (this lab's, from another window): show it at once.
   useEffect(() => {
-    const tap = (ev: { type: string }) => { if (ev.type === "wag.issued") void st.reload(); };
+    const tap = (ev: { type: string }) => { if (ev.type === "wag.issued" || ev.type === "settings.changed") void st.reload(); };
     eventTaps.add(tap);
     return () => { eventTaps.delete(tap); };
   }, []);
@@ -34,7 +34,17 @@ export function AgentIds({ wagServers, toast }: { wagServers: number; toast: (ms
     const t = setTimeout(() => setNow(Date.now()), 1000);
     return () => clearTimeout(t);
   }, [now, live.length]);
-  if (!data?.enabled) return null;
+  // The lab is on (the caller checked), so a load that has no answer yet says so instead of leaving a gap.
+  if (!data) {
+    if (!st.error && !st.loading) return null;
+    return (
+      <SettingGroup id="agent-ids" title="Agent IDs">
+        {st.error ? <ErrorState error={st.error} cause={st.cause} onRetry={st.reload} title="Mini cannot load Agent IDs" safe="Your keys and the issuer address were not changed." />
+          : <Loading rows={2} />}
+      </SettingGroup>
+    );
+  }
+  if (!data.enabled) return null;
   const value = draft ?? data.issuer ?? "";
   const problem = issuerProblem(value);
   const step = nextStep(data, wagServers);

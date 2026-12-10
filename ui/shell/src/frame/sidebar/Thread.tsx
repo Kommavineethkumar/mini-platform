@@ -5,19 +5,25 @@
 // back (`data-back`), and with two or more panes open a pane map and a pane mark on each row that is on screen. The pure parts
 // (beads, lenses, app context, pane map) are state/threadModel.ts; rows are the shared EntryRow. Styles: thread.css.
 import "./thread.css";
-import type { ComponentChildren } from "preact";
-import { useRef, useState } from "preact/hooks";
-import { AppIcon, Field, Icon, rovingNext, shortcutTitle, useFlip } from "@mini/kit";
+import { Fragment, type ComponentChildren } from "preact";
+import { useEffect, useRef, useState } from "preact/hooks";
+import { AppIcon, Button, Field, Icon, rovingNext, shortcutTitle, useFlip } from "@mini/kit";
+import { sidebarRowsPrivate } from "@mini/types";
 import { api } from "../../api/client";
+import { announce } from "../../state/announce";
 import { accentFor, accentPref, contrastPref } from "../../state/appearance";
 import { appLooks, effectiveLook } from "../../state/appLooks";
-import { floated, lastVisit, setTabsSort, tabsSort, weightOf } from "../../state/gravity";
-import { labGravity } from "../../state/labs";
+import { floated, lastVisit, liftTabs, notNowResurface, resurfaceNotNow, setTabsSort, tabsSort, weightOf } from "../../state/gravity";
+import { resurfaceOf, resurfaceSentence, type Resurface } from "../../state/gravityResurface";
+import { labGravity, labKin } from "../../state/labs";
 import { pageTitle } from "../../state/pages";
+import { filterLens } from "../../state/tabFilter";
+import { kinGraph, kinLabel, kinMarkLabel, kinRelLabel, type KinGraph } from "../../state/rooms";
+import { currentRoom, hideKin, kinShown, rooms, toggleKin } from "../../state/roomsStore";
 import { CORE } from "../../state/layout";
 import { appName, entries, folded, lensFor, lensIsAuto, now, setLens, toggleFold } from "../../state/sidebar";
 import { TABS_SORTS, WEIGHT_WORD, daysSince, keyOf, pileSubtitle, weighLens, weightLevel, type Pile, type SbEntry, type TabsSort } from "../../state/sidebarModel";
-import { appById, focusView, focused, layout, resolvedTheme } from "../../state/store";
+import { appById, focusView, focused, layout, resolvedTheme, toast } from "../../state/store";
 import {
   LENSES, NO_PILE, appContext, buildLensStacks, buildLensTabs, buildThread, isBack, onScreenApps, paneColumns, paneMap,
   type AppContext, type Bead, type Lens, type LensGroup, type PaneCell, type PaneMap, type RibbonHour,
@@ -26,6 +32,10 @@ import { pressTopbarAction, running, strip } from "../../state/topbarActions";
 import { sidebarCommand } from "./commands";
 import { endDrag, placeExternal, sbDrag } from "./dnd";
 import { EntryIcon, EntryRow, Moon, PANE_LABEL, type MenuAt } from "./rows";
+import { KinThread, focusRowOf } from "./Rooms";
+import { KinLooseOffers } from "./kinLoose";
+import { GravitySank, sankNotice } from "./GravitySank";
+import { newlySunk } from "../../state/gravitySank";
 import { PileThumbs, pileDrop, tidyLoose } from "./Stacks";
 
 // ---------------------------------------------------------------- what is in front
@@ -203,6 +213,56 @@ const WeightCue = ({ level }: { level: 1 | 2 | 3 }) => (
   <span class="th-weight" data-level={level} aria-hidden="true"><i class="th-wd" /><i class="th-wd" /><i class="th-wd" /></span>
 );
 
+/** How long the toast's Undo stays up after related tabs were brought back. */
+export const RESURFACE_UNDO_MS = 10_000;
+
+/**
+ * Bring the offered tabs back (the person's press): they leave Later and float up with the "back" cue. A toast offers Undo,
+ * which puts back only the weights nothing has changed since. Returns the keys brought back.
+ */
+export function bringBack(offer: Resurface, now: number = Date.now()): string[] {
+  const keys = offer.rows.map((r) => keyOf(r.entry));
+  const undo = liftTabs(keys, now);
+  const words = keys.length === 1 ? `Brought “${offer.rows[0].entry.title}” back from Later.` : `Brought ${keys.length} tabs back from Later.`;
+  announce(words);
+  toast(words, {
+    action: "Undo", ttl: RESURFACE_UNDO_MS, icon: "history", undo: true,
+    onAction: () => {
+      const n = undo();
+      if (!labGravity.peek()) return;
+      announce(n ? (n === 1 ? "Put back in Later." : `Put ${n} tabs back in Later.`) : "Those tabs were opened since, so they stay up.");
+    },
+  });
+  return keys;
+}
+
+/**
+ * Sunk tabs related to the row in front (Gravity, by weight): the reason for each, and two presses. Nothing moves until
+ * "Bring back" is pressed; "Not now" hides this offer for the session.
+ */
+function RelatedSunk({ offer, onBrought, onNotNow }: { offer: Resurface; onBrought: (keys: string[]) => void; onNotNow: () => void }) {
+  const n = offer.rows.length;
+  return (
+    // biome-ignore lint/a11y/useSemanticElements: a panel of the list, not a form; a fieldset brings a form's box and disabled semantics
+    <div class="th-resurface" role="group" aria-label={`Sunk tabs related to ${offer.about}`}>
+      <p class="th-rs-t">{resurfaceSentence(offer)}</p>
+      <ul class="th-rs-list">
+        {offer.rows.map((r) => (
+          <li key={keyOf(r.entry)}>
+            <EntryIcon e={r.entry} size={13} />
+            <span class="t" data-cut-tip="">{r.entry.title}</span>
+            <span class="sb-meta">{r.why}</span>
+          </li>
+        ))}
+      </ul>
+      <div class="th-rs-acts">
+        <Button kind="primary" size="sm" label={n === 1 ? `Bring back ${offer.rows[0].entry.title}` : `Bring back ${n} tabs`} onClick={() => onBrought(bringBack(offer))}>Bring back</Button>
+        <Button kind="ghost" size="sm" label={`Not now, keep ${n === 1 ? "it" : "them"} in Later`} onClick={() => { notNowResurface(offer.id); onNotNow(); }}>Not now</Button>
+      </div>
+    </div>
+  );
+}
+
 // ---------------------------------------------------------------- the list
 
 /** Tabs touched per hour today, coloured by stack. Read as a picture; the label gives the numbers. */
@@ -240,6 +300,8 @@ export function ThreadList({ onMenu }: { onMenu: (m: MenuAt) => void }) {
   const sel = selected ? keyOf(selected) : "";
   const [pick, setPick] = useState<{ sel: string; id: string } | null>(null);
   const [tabQuery, setTabQuery] = useState("");
+  // The filter belongs to the Tabs lens: leaving it (another lens, or an app remembered with another lens) clears it.
+  useEffect(() => { if (lens !== "tabs") setTabQuery(""); }, [lens]);
   const chosen = pick && pick.sel === sel ? pick.id : undefined;
 
   const t = now.value;
@@ -256,6 +318,28 @@ export function ThreadList({ onMenu }: { onMenu: (m: MenuAt) => void }) {
       : { ...lensTabs, sunk: [] as typeof lensTabs.rows }
     : null;
   const lifted = byWeight ? floated.value : null;
+  // Gravity (lab): sunk tabs related to the row in front are offered back, only on the person's press.
+  const rowPrivate = (e: SbEntry) => e.private ?? sidebarRowsPrivate(appById.value.get(e.appId)?.manifest);
+  const offer = tabs && byWeight && gravity ? resurfaceOf(selected, tabs.sunk.map((r) => r.entry), list, rowPrivate) : null;
+  const shownOffer = offer && !resurfaceNotNow.value.has(offer.id) ? offer : null;
+  // Gravity (lab): tabs that sank since the person last looked are named once, with why, when no related offer is up.
+  const sunkNow = tabs && byWeight && gravity ? newlySunk(tabs.sunk.map((r) => r.entry), (e) => lastVisit(e, t), {}, rowPrivate) : [];
+  const sank = sunkNow.length && !shownOffer ? sankNotice(sunkNow.map((r) => r.entry), (e) => lastVisit(e, t), t, rowPrivate) : null;
+  /** After "Bring back" the offer goes: the keyboard moves to the first tab brought back. */
+  const focusBrought = (keys: string[]) => requestAnimationFrame(() => {
+    const row = [...(root.current?.querySelectorAll<HTMLElement>(".sb-item[data-entry]") ?? [])].find((el) => el.dataset.entry === keys[0]);
+    row?.querySelector<HTMLElement>(".sb-r")?.focus();
+  });
+  /** After "Show" the notice goes and Later opens: the keyboard moves to the first tab that sank. */
+  const focusSunk = (keys: string[]) => requestAnimationFrame(() => {
+    const row = [...(root.current?.querySelectorAll<HTMLElement>(".th-later .sb-item[data-entry]") ?? [])].find((el) => el.dataset.entry === keys[0]);
+    row?.querySelector<HTMLElement>(".sb-r")?.focus();
+  });
+  /** After "Not now" the offer goes too: the keyboard goes back to the row it was about, else to the first row of the list. */
+  const focusFront = () => requestAnimationFrame(() => {
+    const rows = [...(root.current?.querySelectorAll<HTMLElement>(".sb-item[data-entry]") ?? [])];
+    (rows.find((el) => el.dataset.entry === sel) ?? rows[0])?.querySelector<HTMLElement>(".sb-r")?.focus();
+  });
 
   // Rows slide to their place when the lens (or the order) changes: a stable key per row (the entry's key).
   const order: string[] = [lens];
@@ -264,9 +348,86 @@ export function ThreadList({ onMenu }: { onMenu: (m: MenuAt) => void }) {
   if (tabs) order.push(...tabs.rows.map((r) => keyOf(r.entry)));
   useFlip(order, root, { selector: ".sb-item[data-flip-key]" });
 
-  const rowOf = (e: SbEntry, sibs: string, extra: { dim?: boolean; meta?: ComponentChildren; metaLabel?: string } = {}) => (
-    <EntryRow key={keyOf(e)} node={{ entry: e, children: [] }} onMenu={onMenu} snooze back={isBack(v.ctx, e)} pane={v.map.paneOf(e)} sibs={sibs} {...extra} />
-  );
+  // ---- Kin (lab), the same pull-a-thread as the Rooms sidebar (Rooms.tsx `KinThread`): a small mark on rows that have kin,
+  // "Show kin" in the row menu and on K, the thread listed under the row, every row on it lit and the rest dimmed. Looking
+  // changes nothing; moving or stacking waits for the person's press in the thread, with Undo.
+  const graph: KinGraph | null = labKin.value ? kinGraph(list, rooms.value) : null;
+  const shownKey = graph && kinShown.value && list.some((e) => keyOf(e) === kinShown.value) ? kinShown.value : null;
+  const kinThread = shownKey && graph ? graph.thread(shownKey) : [];
+  const kinBy = new Map(kinThread.map((r) => [r.key, r] as const));
+  const here = currentRoom.value;
+  const menuFor = (m: MenuAt) => {
+    const k = keyOf(m.e);
+    if (graph?.of(k).length) onMenu({ ...m, kin: { run: () => { toggleKin(k); }, shown: shownKey === k } });
+    else onMenu(m);
+  };
+  const drawn = new Set<string>();
+  /** The kin words a row carries: its relation while a thread is shown, else the mark when it has kin. */
+  const kinOf = (k: string): { meta?: ComponentChildren; metaLabel?: string; dim?: boolean } => {
+    if (!graph) return {};
+    const rel = kinBy.get(k);
+    if (rel) {
+      const words = (rel.depth ?? 1) > 1 ? (rel.dir === "from" ? "further back" : "further on") : kinLabel(rel.rel, rel.dir);
+      return { meta: <span class="rm-kin-rel">{words}</span>, metaLabel: kinRelLabel(rel) };
+    }
+    const mine = graph.of(k);
+    const mark = mine.length ? kinMarkLabel(mine) : "";
+    return {
+      meta: mark ? <span class="rm-kin-mark" title={mark} aria-hidden="true"><Icon name="branch" size={11} /></span> : undefined,
+      metaLabel: mark || undefined,
+      dim: !!shownKey && shownKey !== k,
+    };
+  };
+
+  const rowOf = (e: SbEntry, sibs: string, extra: { dim?: boolean; meta?: ComponentChildren; metaLabel?: string } = {}) => {
+    const k = keyOf(e);
+    const kin = kinOf(k);
+    if (shownKey === k) drawn.add(k);
+    return (
+      <Fragment key={k}>
+        <EntryRow node={{ entry: e, children: [] }} onMenu={menuFor} snooze back={isBack(v.ctx, e)} pane={v.map.paneOf(e)} sibs={sibs}
+          dim={extra.dim || kin.dim} meta={kin.meta || extra.meta ? <>{kin.meta}{extra.meta}</> : undefined}
+          metaLabel={[kin.metaLabel, extra.metaLabel].filter(Boolean).join(", ") || undefined} />
+        {shownKey === k && <KinThread entry={e} list={kinThread} here={here} />}
+      </Fragment>
+    );
+  };
+
+  // The Tabs lens's keys (TAB-14: the filter field and the arrow keys through the rows, `listKey` below), listened to on the
+  // list itself like Kin's and before it, so an Escape the filter field takes does not also put a kin thread away.
+  const tabKeys = useRef<(ev: KeyboardEvent) => void>(() => {});
+  useEffect(() => {
+    const el = root.current;
+    if (!el) return;
+    const onKey = (ev: KeyboardEvent) => tabKeys.current(ev);
+    el.addEventListener("keydown", onKey);
+    return () => el.removeEventListener("keydown", onKey);
+  }, []);
+
+  // K on a focused row shows (or hides) its kin; Escape puts everything back. Listened to on the list itself, so the rows
+  // stay the shared EntryRow.
+  useEffect(() => {
+    const el = root.current;
+    if (!el) return;
+    const onKey = (ev: KeyboardEvent) => {
+      if (!labKin.peek() || ev.ctrlKey || ev.metaKey || ev.altKey) return;
+      const t = ev.target as HTMLElement;
+      if ((ev.key === "k" || ev.key === "K") && t.classList?.contains("sb-r")) {
+        const k = t.closest<HTMLElement>("[data-entry]")?.dataset.entry;
+        if (!k) return;
+        ev.preventDefault();
+        toggleKin(k);
+      } else if (ev.key === "Escape") {
+        const k = kinShown.peek();
+        if (!k) return;
+        ev.preventDefault();
+        hideKin();
+        focusRowOf(k);
+      }
+    };
+    el.addEventListener("keydown", onKey);
+    return () => el.removeEventListener("keydown", onKey);
+  }, []);
 
   /** A sunk tab in Later: how long ago it was last visited. Opening it floats it back (it is focused, then its visit counts). */
   const sunkRow = (e: SbEntry, sibs: string) => {
@@ -303,6 +464,7 @@ export function ThreadList({ onMenu }: { onMenu: (m: MenuAt) => void }) {
           <button type="button" class="t" aria-expanded={open} onClick={() => flip("thread:loose", active)}>{loose.length} loose {loose.length === 1 ? "tab" : "tabs"}</button>
           <button type="button" class="sb-tidy" onClick={() => tidyLoose(loose, piles)} aria-label="Tidy: ask the agent to sort loose tabs into piles"><Icon name="wand" size={13} />Tidy</button>
         </div>
+        <KinLooseOffers loose={loose} />
         {open && loose.map((e) => rowOf(e, "thread:loose"))}
       </div>
     );
@@ -403,6 +565,37 @@ export function ThreadList({ onMenu }: { onMenu: (m: MenuAt) => void }) {
     </>
   );
 
+  // ---- Tabs: the filter field (TAB-14) and moving through the rows with the arrow keys
+  const filterInput = () => root.current?.querySelector<HTMLInputElement>(".sb-filter input") ?? null;
+  /** The list's row buttons in order (not those of a kin thread, which has its own keys). */
+  const rowButtons = () => [...(root.current?.querySelectorAll<HTMLElement>(".sb-item > .sb-r") ?? [])].filter((b) => !b.closest(".rm-kin"));
+  /** In the Tabs lens, ↑ and ↓ step through the rows; ↑ on the first row, or Escape on a row while filtering, goes back to the
+   * field. Alt+↑ / Alt+↓ still move a row (rows.tsx), and Enter or Space on a row opens it, as anywhere. */
+  const fieldKeys = useRef<(ev: KeyboardEvent) => void>(() => {});
+  const listKey = (ev: KeyboardEvent) => {
+    if (lens !== "tabs" || ev.defaultPrevented || ev.isComposing || ev.ctrlKey || ev.metaKey || ev.altKey || ev.shiftKey) return;
+    const t = ev.target as HTMLElement;
+    if (t.closest?.(".sb-filter")) { fieldKeys.current(ev); return; }
+    if (!t.classList?.contains("sb-r") || t.closest(".rm-kin")) return;
+    const field = filterInput();
+    if (ev.key === "Escape") {
+      if (!tabQuery || !field || kinShown.peek()) return;
+      ev.preventDefault(); ev.stopImmediatePropagation();
+      field.focus();
+      return;
+    }
+    if (ev.key !== "ArrowDown" && ev.key !== "ArrowUp") return;
+    const rows = rowButtons();
+    const at = rows.indexOf(t);
+    if (at < 0) return;
+    ev.preventDefault();
+    if (ev.key === "ArrowDown") rows[Math.min(rows.length - 1, at + 1)]?.focus();
+    else if (at > 0) rows[at - 1]?.focus();
+    else field?.focus();
+  };
+
+  tabKeys.current = listKey;
+
   // ---- Tabs: one list, newest first, a dot for the stack
   const tabsView = (m: NonNullable<typeof tabs>) => {
     const earlierOpen = m.earlier ? isOpen("thread:earlier", false) : false;
@@ -420,22 +613,52 @@ export function ThreadList({ onMenu }: { onMenu: (m: MenuAt) => void }) {
         metaLabel: [up ? "floated back up" : "", base.metaLabel, level ? `${WEIGHT_WORD[level]} weight` : ""].filter(Boolean).join(", "),
       };
     };
-    // Filter by typing: rows that do not match hide; the rest keep their order (recency, or weight with Gravity on). Sunk tabs
-    // that match show too, after the others: nothing is out of reach because it sank.
-    const q = tabQuery.trim().toLowerCase();
-    const match = (e: SbEntry) => e.title.toLowerCase().includes(q);
-    const hits = q ? m.rows.filter((r) => match(r.entry)) : m.rows;
-    const sunkHits = q ? m.sunk.filter((r) => match(r.entry)) : [];
+    // Filter by typing (TAB-14, state/tabFilter.ts): rows that do not match hide; the rest keep their order (recency, or weight
+    // with Gravity on). Rows folded into Earlier that match list after the others, dimmed, and sunk tabs that match come last:
+    // nothing is out of reach because it is old or sank. A row matches by its title or its site, ignoring case and accents.
+    const f = filterLens({ rows: m.rows, earlier: m.earlier?.rows ?? [], sunk: m.sunk }, tabQuery, (r) => r.entry);
+    const q = f.active;
+    const firstHit = f.hits[0] ?? f.earlierHits[0] ?? f.sunkHits[0];
+    /** Enter in the field opens the first match, as Enter on a row opens that row. */
+    const openFirst = () => {
+      if (!q || !firstHit) return;
+      rowButtons().find((b) => b.closest<HTMLElement>("[data-entry]")?.dataset.entry === keyOf(firstHit.entry))?.click();
+    };
+    const clearFilter = () => { setTabQuery(""); filterInput()?.focus(); };
+    /** Escape clears the field, and a second Escape leaves it (to the row in front, else the first row); ↓ moves into the rows. */
+    fieldKeys.current = (ev: KeyboardEvent) => {
+      if (!(ev.target as HTMLElement).matches?.("input")) return;
+      if (ev.key === "Escape") {
+        ev.preventDefault(); ev.stopImmediatePropagation();
+        if (tabQuery) { setTabQuery(""); return; }
+        const rows = rowButtons();
+        const front = rows.find((b) => b.closest<HTMLElement>("[data-entry]")?.dataset.entry === sel) ?? rows[0];
+        if (front) front.focus(); else (ev.target as HTMLElement).blur();
+      } else if (ev.key === "ArrowDown") {
+        const first = rowButtons()[0];
+        if (!first) return;
+        ev.preventDefault();
+        first.focus();
+      }
+    };
     const floatedTitles = lifted ? m.rows.filter((r) => lifted.has(keyOf(r.entry))).map((r) => r.entry.title) : [];
     return (
       <>
-        <div class="sb-filter"><Field type="search" icon="search" ariaLabel="Filter tabs" placeholder="Filter tabs" value={tabQuery} onInput={setTabQuery} /></div>
+        <div class="sb-filter">
+          <Field type="search" icon="search" ariaLabel="Filter tabs" placeholder="Filter tabs" value={tabQuery} onInput={setTabQuery} onEnter={openFirst}
+            trailing={tabQuery ? <button type="button" class="sb-filter-x" aria-label="Clear filter" title="Clear filter" onClick={clearFilter}><Icon name="x" size={11} stroke={1.7} /></button> : undefined} />
+        </div>
+        {/* The count, and "No tabs match": one polite live region that is always there (empty and unseen with no query), so a
+            screen reader hears each new count without the list being read again. */}
+        <div class={q ? "sb-sechead sb-filter-n" : "sr-only sb-filter-n"} role="status" aria-live="polite" aria-atomic="true">{f.line}</div>
         {gravity && <div class="sb-filter"><SortControl /></div>}
         {gravity && <span class="sr-only" role="status">{floatedTitles.length ? `${floatedTitles.join(", ")} floated back up` : ""}</span>}
-        {q && <div class="sb-sechead" role="status">{hits.length + sunkHits.length} of {m.rows.length + m.sunk.length} tabs match</div>}
-        {hits.map((r) => rowOf(r.entry, "thread:tabs", dot(r)))}
-        {sunkHits.map((r) => sunkRow(r.entry, "thread:tabs"))}
-        {m.earlier && (
+        {!q && shownOffer && <RelatedSunk offer={shownOffer} onBrought={focusBrought} onNotNow={focusFront} />}
+        {!q && sank && <GravitySank notice={sank} all={sunkNow} now={t} onBrought={focusBrought} onShown={focusSunk} onLeft={focusFront} />}
+        {f.hits.map((r) => rowOf(r.entry, "thread:tabs", dot(r)))}
+        {f.earlierHits.map((r) => rowOf(r.entry, "thread:earlier", { dim: true, ...dot(r) }))}
+        {f.sunkHits.map((r) => sunkRow(r.entry, "thread:tabs"))}
+        {!q && m.earlier && (
           <>
             <div class="sb-item">
               <button type="button" class="sb-r" aria-expanded={earlierOpen} onClick={() => flip("thread:earlier", false)}
@@ -448,15 +671,20 @@ export function ThreadList({ onMenu }: { onMenu: (m: MenuAt) => void }) {
             {earlierOpen && m.earlier.rows.map((r) => rowOf(r.entry, "thread:earlier", { dim: true, ...dot(r) }))}
           </>
         )}
-        {!m.rows.length && !m.earlier && !m.sunk.length && <div class="sb-empty">Nothing open yet. Tabs, chats and runs show up here, newest first.</div>}
-        {later(m.later, m.sunk.filter((r) => !sunkHits.includes(r)).map((r) => r.entry))}
+        {!q && !m.rows.length && !m.earlier && !m.sunk.length && <div class="sb-empty">Nothing open yet. Tabs, chats and runs show up here, newest first.</div>}
+        {later(m.later, m.sunk.filter((r) => !f.sunkHits.includes(r)).map((r) => r.entry))}
       </>
     );
   };
 
+  const body = day ? dayView(day) : stacks ? stacksView(stacks) : tabs ? tabsView(tabs) : null;
+  // When the row whose kin is shown is not drawn (its stack is folded, it is filtered out or it sank), the thread still lists
+  // at the top, so "Show kin for this tab" from the palette always shows something.
+  const away = shownKey && !drawn.has(shownKey) ? list.find((e) => keyOf(e) === shownKey) : undefined;
   return (
-    <div class="th-list" ref={root} data-lens={lens} style={{ "--th-accent": accentVar(v.appId) }}>
-      {day ? dayView(day) : stacks ? stacksView(stacks) : tabs ? tabsView(tabs) : null}
+    <div class="th-list" ref={root} data-lens={lens} data-kin={shownKey ? "" : undefined} style={{ "--th-accent": accentVar(v.appId) }}>
+      {away && <KinThread entry={away} list={kinThread} here={here} />}
+      {body}
     </div>
   );
 }

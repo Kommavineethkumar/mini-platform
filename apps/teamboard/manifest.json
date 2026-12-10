@@ -241,18 +241,15 @@
     {
       "id": "teamboard.project.people.v1",
       "title": "List the people on a project",
-      "description": "Lists the people who can be assigned tasks on a project (id, name, email).",
+      "description": "Lists the people who can be assigned tasks on a project, or on the current board when no project is named (id, name, email).",
       "input": {
         "type": "object",
         "properties": {
           "project": {
             "type": "string",
-            "description": "Project id"
+            "description": "Project id (from teamboard.projects.list.v1). Leave out for the current board; a personal board has no projects."
           }
-        },
-        "required": [
-          "project"
-        ]
+        }
       },
       "output": {
         "type": "object",

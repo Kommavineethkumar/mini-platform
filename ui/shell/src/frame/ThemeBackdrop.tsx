@@ -115,11 +115,18 @@ export function ThemeBackdrop({ spec, avoid, label }: {
     const at = (e: PointerEvent) => { const b = canvas.getBoundingClientRect(); return { x: e.clientX - b.left, y: e.clientY - b.top }; };
     const onMove = (e: PointerEvent) => { pointer = at(e); };
     const onDown = (e: PointerEvent) => { pressed = at(e); };
+    // The pointer is gone when it leaves the window (a `pointerout` that goes to no element: `pointerleave` does not bubble to
+    // the document), when a touch lifts or is cancelled, or when the window loses focus: particles then stop parting round it.
     const onLeave = () => { pointer = null; };
+    const onOut = (e: PointerEvent) => { if (!e.relatedTarget) pointer = null; };
+    const onUp = (e: PointerEvent) => { if (e.pointerType === "touch") pointer = null; };
     const wake = () => loop.wake();
     window.addEventListener("pointermove", onMove, { passive: true });
     window.addEventListener("pointerdown", onDown, { passive: true, capture: true });
-    document.addEventListener("pointerleave", onLeave);
+    window.addEventListener("pointerout", onOut, { passive: true });
+    window.addEventListener("pointerup", onUp, { passive: true });
+    window.addEventListener("pointercancel", onLeave, { passive: true });
+    window.addEventListener("blur", onLeave);
     document.addEventListener("visibilitychange", wake);
     const offMotion = onMotion(wake);
     const offHidden = onFrameHidden(wake);
@@ -129,7 +136,10 @@ export function ThemeBackdrop({ spec, avoid, label }: {
       ro?.disconnect();
       window.removeEventListener("pointermove", onMove);
       window.removeEventListener("pointerdown", onDown, { capture: true });
-      document.removeEventListener("pointerleave", onLeave);
+      window.removeEventListener("pointerout", onOut);
+      window.removeEventListener("pointerup", onUp);
+      window.removeEventListener("pointercancel", onLeave);
+      window.removeEventListener("blur", onLeave);
       document.removeEventListener("visibilitychange", wake);
       offMotion(); offHidden();
     };

@@ -8,7 +8,8 @@ import { columns } from "../../state/layout";
 import { isNoHandler, orderFrames } from "../../state/uiFrames";
 import { hideOptimistically, isSynthetic, snoozeOptimistically } from "../../state/sidebar";
 import type { SbEntry } from "../../state/sidebarModel";
-import { PLACE_HOME_ACTION, PLACE_SPOT_ACTION } from "../../state/places";
+import { opensPlace as goesToPlace } from "../../state/places";
+import { putPeekAway } from "../../state/sidebarPeek";
 
 export type SidebarCmd = "activate" | "close" | "snooze" | "move" | "action";
 
@@ -43,9 +44,12 @@ export async function sidebarCommand(e: SbEntry, cmd: SidebarCmd, extra: Record<
     && (i.slot === "dock" || columns(layout.value).slice(0, layout.value.mode).some((c) => c.id === i.id)) && frameById(i.id));
   // Activating: show the app's main view (open it if needed, focus it otherwise). Going back to a place from a row's menu
   // ("Back to …", "Back to where you were") shows it too, so the place opens where the person can see it and never in a
-  // hidden frame (a pinned note's place is in Notes' main view).
-  const opensPlace = cmd === "action" && (extra.action === PLACE_SPOT_ACTION || extra.action === PLACE_HOME_ACTION);
+  // hidden frame (a pinned note's place is in Notes' main view). Another place on a pinned page ("Back to Bulk API, halfway
+  // down") is one too.
+  const opensPlace = cmd === "action" && goesToPlace(extra.action);
   if (cmd === "activate" || opensPlace) {
+    // Picking a row in a sidebar the pointer revealed (flow TAB-27) puts it away, as opening something does.
+    putPeekAway();
     const main = owner ?? layout.value.items.find((i) => i.appId === e.appId && i.viewId === mainView && i.slot !== "sidebar-panel")
       ?? layout.value.items.find((i) => i.appId === e.appId && i.slot !== "sidebar-panel");
     if (main) focusView(main.id);
@@ -66,7 +70,7 @@ export async function sidebarCommand(e: SbEntry, cmd: SidebarCmd, extra: Record<
     if (!(await waitReady(next.ctx, 8000))) continue;
     const res = await callFrame(next.ctx, `sidebar.${cmd}`, args, 5000);
     if (isNoHandler(res.error) || res.error?.code === "timeout") continue;
-    if (res.error) { toast(res.error.message ?? `${app.manifest.name} could not do that.`, { icon: "warn" }); return null; }
+    if (res.error) { toast(res.error.message ?? `${app.manifest.name} could not do that.`, { private: true, icon: "warn" }); return null; }
     return res.output ?? null;
   }
   if (cmd === "activate" || tried.size) return null;
@@ -78,6 +82,8 @@ export async function sidebarCommand(e: SbEntry, cmd: SidebarCmd, extra: Record<
     const ctx = await frameFor(id, 8000);
     if (!ctx) return null;
     const res = await callFrame(ctx, `sidebar.${cmd}`, args, 5000);
+    // The app's refusal is said here too: with the app not open, this is the only place its words can reach the person.
+    if (res.error && !isNoHandler(res.error) && res.error.code !== "timeout") { toast(res.error.message ?? `${app.manifest.name} could not do that.`, { icon: "warn" }); return null; }
     return res.output ?? null;
   } finally {
     setTimeout(() => { hiddenFrames.value = hiddenFrames.value.filter((h) => h.id !== id); }, 3000);

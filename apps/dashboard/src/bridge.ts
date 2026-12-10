@@ -16,7 +16,7 @@ export interface Bridge {
   /** The widgets of Library apps that are not installed (the catalog shows them; the Dashboard cannot read the catalogue itself). */
   onLibrary(fn: Listener<unknown>): () => void;
   /** Tell the shell what the person pressed on a card, whether the Dashboard is on screen, or to place a widget in its sidebar. */
-  send(type: "suggestion.act" | "suggestions.watch" | "widget.place" | "dashwrite.clear", payload: Record<string, unknown>): void;
+  send(type: "suggestion.act" | "suggestions.watch" | "widget.place" | "dashwrite.clear" | "calls.show", payload: Record<string, unknown>): void;
 }
 
 interface Env {

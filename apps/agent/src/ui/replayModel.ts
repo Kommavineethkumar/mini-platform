@@ -4,9 +4,13 @@
 // message is sent, switches back to the thread that was set aside and writes those files again as the runs left them.
 // What Undo needs is kept on the chat (`Conversation.replayUndo`), so it survives a reload; once it can no longer be
 // undone (a message sent since, a branch it names dropped or shortened) the toast says so instead of vanishing.
-// What the runs did outside Mini (mail sent, pages acted on) is listed and never rewound.
+// What the runs did outside Mini (mail sent, pages acted on) is listed and never rewound. Steps of the set-aside turns
+// whose app named its own way back are offered in the check, each with a box (core/replay-turn-apps.ts): the ticked
+// ones are taken back through their apps after the files, and Undo puts them back first, also after a reload.
 import { branchFromItem, findCheckpointForItem, switchBranch } from "../core/branch";
 import { keepFiles, reapplyScopeFiles, replayScope, replayTurns, rewindScopeFiles, snapshotLabel, type ReapplyResult, type ReplayScope } from "../core/replay";
+import { runAppTakeBacks, undoAppTakeBacks, type AppTakeBackCheck, type AppTakeBackRun, type AppUndoRun } from "../core/replay-to-step-apps";
+import { checkTurnApps } from "../core/replay-turn-apps";
 import { readSettings } from "../core/settings";
 import type { AgentPlatform, Conversation, FileSnapshot, ReplayUndoRecord, RewindFilesResult, Run } from "../core/types";
 import type { UiState } from "./uiState";
@@ -25,17 +29,24 @@ export type UndoState = { kind: "ready"; u: ReplayUndo } | { kind: "gone"; u: Re
 export interface ReplayPreview {
   scope?: ReplayScope;
   plan?: RewindFilesResult;
+  /** Steps of the set-aside turns their apps can take back (ready, newest first) and the ones the check refused. */
+  apps?: AppTakeBackCheck;
   error?: string;
 }
 
-export type RewindOutcome = { ok: true; files: RewindFilesResult; kept: string[] } | { ok: false; error: string };
+export type RewindOutcome = { ok: true; files: RewindFilesResult; kept: string[]; apps?: AppTakeBackRun } | { ok: false; error: string };
 
 /** The person's choices for one rewind. */
 export interface RewindChoice {
   /** Files (by the label the preview names them) to keep as they are now: not put back, and not written by Undo. */
   keep?: readonly string[];
+  /**
+   * Steps of the set-aside turns (`WorldStep.id`, from the preview's `apps.ready`) to take back through their own apps.
+   * Checked again on the press; none is taken back unless named here.
+   */
+  apps?: readonly string[];
 }
-export type UndoOutcome = { ok: true; files: ReapplyResult } | { ok: false; error: string };
+export type UndoOutcome = { ok: true; files: ReapplyResult; apps?: AppUndoRun } | { ok: false; error: string };
 
 export interface ReplayHost {
   readonly state: UiState;
@@ -65,6 +76,14 @@ export function replayLocked(s: Pick<UiState, "conv" | "sessions">): boolean {
   if (!conv) return true;
   const sess = s.sessions[conv.id];
   return !!sess?.running || !!sess?.queue?.length || conv.lastStatus === "running" || conv.lastStatus === "waiting";
+}
+
+/** Why taking steps back (or putting them back) through their apps must stop before the next one, or undefined to go on. */
+function stopReason(h: Pick<ReplayHost, "mini" | "state">, convId: string): string | undefined {
+  if (!replayOn(h)) return "Replay was turned off.";
+  if (h.state.conv?.id !== convId) return "The chat was closed.";
+  if (replayLocked(h.state)) return "Wait for the run to finish first.";
+  return undefined;
 }
 
 /** Chats whose rewind is still putting files back: Undo waits for it. */
@@ -123,12 +142,37 @@ export async function previewReplay(h: ReplayHost, itemId: string): Promise<Repl
   if (!conv) return { error: "Open the chat first." };
   const r = replayScope(conv, itemId, h.state.runs);
   if (!r.ok) return { error: r.reason };
+  let apps: AppTakeBackCheck | undefined;
+  let scope = r.scope;
   try {
-    const plan = r.scope.files.length ? await rewindScopeFiles(h.platform, conv, r.scope, { dryRun: true }) : undefined;
-    return { scope: r.scope, ...(plan ? { plan } : {}) };
-  } catch (e) {
-    return { scope: r.scope, error: errText(e) };
+    apps = await checkTurnApps(h.platform, conv, h.state.runs, itemId);
+    // A step its app was checked for is listed with the apps (ready, or why not), not as "Can't be taken back".
+    const checked = new Set([...apps.ready, ...apps.refused].map((a) => a.id));
+    if (checked.size) {
+      const again = replayScope(conv, itemId, h.state.runs, { except: checked });
+      if (again.ok) scope = again.scope;
+    }
+  } catch {
+    apps = undefined;
   }
+  const withApps = apps && (apps.ready.length || apps.refused.length) ? { apps } : {};
+  try {
+    const plan = scope.files.length ? await rewindScopeFiles(h.platform, conv, scope, { dryRun: true }) : undefined;
+    return { scope, ...(plan ? { plan } : {}), ...withApps };
+  } catch (e) {
+    return { scope, ...withApps, error: errText(e) };
+  }
+}
+
+/**
+ * The scrubber's light check: which steps of the turns a rewind to just before `itemId` sets aside their own apps can
+ * take back (ready, newest first) and which the check refused. Reads the kept answers and the action list only; the file
+ * plan is left to the scrubber's own preview. Empty when no step there named a way back.
+ */
+export async function checkRewindApps(h: ReplayHost, itemId: string): Promise<AppTakeBackCheck> {
+  const conv = h.state.conv;
+  if (!conv || !replayOn(h)) return { ready: [], refused: [] };
+  return checkTurnApps(h.platform, conv, h.state.runs, itemId);
 }
 
 /**
@@ -145,6 +189,18 @@ export async function rewindToMessage(h: ReplayHost, itemId: string, choice: Rew
   if (!found.ok) return { ok: false, error: found.reason };
   // Files the person chose to keep are left out of what is put back; the turns are set aside all the same.
   const r = { ok: true as const, scope: keepFiles(found.scope, choice.keep) };
+  // Only steps the person left ticked, checked again now, while the turns are still in the chat: a step its app can no
+  // longer take back is not run.
+  const want = new Set(choice.apps ?? []);
+  let apps: AppTakeBackCheck["ready"] = [];
+  if (want.size) {
+    try {
+      apps = (await checkTurnApps(h.platform, before, h.state.runs, itemId)).ready.filter((a) => want.has(a.id));
+    } catch (e) {
+      return { ok: false, error: `Mini could not check the steps their apps take back: ${errText(e)}` };
+    }
+    if (h.state.conv?.id !== before.id || replayLocked(h.state)) return { ok: false, error: "Wait for the run to finish first." };
+  }
   const text = (before.items.find((i) => i.id === itemId) as { text?: string } | undefined)?.text ?? "";
   let made: { branchId: string; parentBranchId: string; hadBranches: boolean } | undefined;
   let refused: string | undefined;
@@ -172,6 +228,17 @@ export async function rewindToMessage(h: ReplayHost, itemId: string, choice: Rew
     } catch (e) {
       files = { checkpointId: `replay:${itemId}`, plan: [], restored: 0, deleted: 0, skipped: 0, conflicts: [], errors: [errText(e)], changed: [] };
     }
+    // Then the ticked steps through their own apps, newest first; it stops at the first refused or waiting for an OK.
+    let appsRun: AppTakeBackRun | undefined;
+    if (apps.length) {
+      try {
+        appsRun = await runAppTakeBacks(h.platform, saved, apps, () => stopReason(h, convId));
+      } catch (e) {
+        const [first, ...rest] = apps;
+        appsRun = { done: [], left: rest.map((a) => ({ id: a.id, title: a.title, turn: a.turn })) };
+        if (first) appsRun.stopped = { id: first.id, title: first.title, turn: first.turn, why: "refused", reason: errText(e) };
+      }
+    }
     const m = made as { branchId: string };
     try {
       await h.editConv((c) => {
@@ -179,11 +246,13 @@ export async function rewindToMessage(h: ReplayHost, itemId: string, choice: Rew
         rewinding.delete(convId);
         if (c.replayUndo?.branchId !== m.branchId) return false;
         c.replayUndo.changed = [...files.changed];
+        if (appsRun?.done.length) c.replayUndo.apps = appsRun.done;
+        if (appsRun?.stopped) c.replayUndo.appsStopped = appsRun.stopped;
       });
     } catch {
       // A run started meanwhile (a message was sent): this rewind can no longer be undone anyway.
     }
-    return { ok: true, files, kept: r.scope.kept };
+    return { ok: true, files, kept: r.scope.kept, ...(appsRun ? { apps: appsRun } : {}) };
   } finally {
     // Shown again once nothing is putting files back (the edit above usually did this already).
     if (rewinding.delete(convId)) h.set({});
@@ -218,15 +287,26 @@ export async function undoRewind(h: ReplayHost): Promise<UndoOutcome> {
   }
   if (!ok) return { ok: false, error: "The chat changed since the rewind, so it was left as it is." };
   await h.open(saved.id);
+  // The steps taken back through their apps first, the last one first, each on its app's own way back (checked against
+  // the catalog again); then the files, the reverse of the rewind.
+  let apps: AppUndoRun | undefined;
+  if (u.apps?.length) {
+    try {
+      apps = await undoAppTakeBacks(h.platform, saved, u.apps, () => stopReason(h, saved.id));
+    } catch (e) {
+      apps = { undone: [], left: u.apps.map((d) => ({ id: d.id, title: d.title, turn: d.turn, reason: errText(e) })) };
+    }
+  }
+  const withApps = apps ? { apps } : {};
   const files = undoFiles(saved, u.runIds);
   const labels = u.changed ?? [...new Set(files.map(snapshotLabel))];
   const kept = new Set(files.map(snapshotLabel));
   const lost = labels.filter((l) => !kept.has(l)).map((path) => ({ path, reason: "No kept copy of it is left, so it was not written again." }));
   try {
     const res = await reapplyScopeFiles(h.platform, saved, files, labels.filter((l) => kept.has(l)), u.itemId);
-    return { ok: true, files: { ...res, skipped: [...res.skipped, ...lost] } };
+    return { ok: true, files: { ...res, skipped: [...res.skipped, ...lost] }, ...withApps };
   } catch (e) {
-    return { ok: true, files: { changed: [], skipped: lost, errors: [errText(e)] } };
+    return { ok: true, files: { changed: [], skipped: lost, errors: [errText(e)] }, ...withApps };
   }
 }
 

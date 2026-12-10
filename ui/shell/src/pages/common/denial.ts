@@ -264,6 +264,7 @@ const AREA_NAME: Record<string, string> = {
 const KEY_AREA: Record<string, string> = {
   "agent.highRisk": "Agent, high-risk actions",
   "agent.domains": "Agent, sites the agent may work on",
+  "agent.stain": "Agent, text from web pages",
   "agent.allowRead": "Agent, modes", "agent.allowAsk": "Agent, modes", "agent.allowFull": "Agent, modes", "agent.fullModeForGuests": "Agent, modes",
   "models.allowedProviders": "Models, providers", "models.allowOwnKeys": "Models, your own keys", "models.gatewayAllowedModels": "Models, gateway models",
   "services.allowThirdParty": "Services, services from outside Mini",

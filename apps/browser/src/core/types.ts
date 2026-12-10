@@ -1,5 +1,5 @@
 // Shared data model. Pure types, used by the UI and the worker.
-import type { Spot } from "./place";
+import type { GivenPlace, MorePlace, Spot } from "./place";
 
 export interface Tab {
   id: string;
@@ -29,10 +29,18 @@ export interface Tab {
   openedAt?: number;
   /** The tab that opened this one (link, pop-up, agent follow-up), so the sidebar can nest it. */
   parentId?: string | null;
+  /**
+   * Kin: the row in another app this tab was opened from (a link followed in a Terminal session, a pinned PDF or a pinned
+   * file, handed over as `open.url` with the host-stamped sender; core/kinOpened.ts). Never on a private or agent tab.
+   */
+  openedBy?: { appId: string; id: string };
   /** Hidden from every list until this time (ms); the tab then comes back. */
   snoozedUntil?: number | null;
-  /** Agent tabs: the run that drives the tab now, so its visits carry the run's name in History. */
-  run?: { id: string; name?: string };
+  /**
+   * Agent tabs: the run that drives the tab now, so its visits carry the run's name in History. `foundBy` (Kin): the chat
+   * whose run that is, when the Agent may name it (core/kinFound.ts); the tab publishes it as a `found` link.
+   */
+  run?: { id: string; name?: string; foundBy?: { appId: string; id: string } };
   /**
    * The project profile the tab lives in (`project-<key>`, core/identity.ts); absent = the personal profile. Set when the tab
    * opens and never changed: a tab does not move between profiles. Never set on private or agent tabs.
@@ -44,8 +52,15 @@ export interface Tab {
    * Pins as places (core/place.ts): the page a pinned tab was pinned on, which it comes back to with "Back to …". Kept only on
    * a pinned tab that is neither private nor the agent's; `settleHome` adds and drops it as the pin changes. `spot` is where the
    * person was on that page when they last kept it (core/place.ts `Spot`), and `moved` says the page lost it when last opened.
+   * `more` holds other places kept on the same page (two pins on one page are two places, at most `MAX_MORE_PLACES`), and
+   * `gone` the one most recently forgotten, so Undo can bring it back for a short while.
    */
-  home?: { url: string; title: string; spot?: Spot; moved?: boolean };
+  home?: { url: string; title: string; spot?: Spot; moved?: boolean; more?: MorePlace[]; gone?: { place: MorePlace; at: number } };
+  /**
+   * Pins as places: the place this tab gave up last (unpinned, or swapped by "Pin this page instead"), kept on this device for a
+   * minute so Mini's Undo can bring it back (core/place.ts `givePlace`). Never published; never on a private or agent tab.
+   */
+  given?: GivenPlace;
 }
 
 export interface Group { id: string; name: string; color: string; collapsed: boolean }
@@ -96,9 +111,13 @@ export interface Settings {
   labsTypeset: boolean;
   /** Labs, X-ray (core/xray.ts): site information lists the other sites this page sent requests to, as counts the engine keeps. Off by default. */
   labsXray: boolean;
+  /** Labs, The web, rewritten for you (core/rewrite.ts, ui/Rewrite.tsx): in Reader, rewrite the article shorter, plainer or for a goal, every sentence tied to its source. Off by default. */
+  labsRewrite: boolean;
 
   /** Labs, Engine as a lens (engines/lens.ts): a colour ring on the address says which engine draws this tab, and its lens turns it, remembered per site. Off by default. */
   labsLens: boolean;
+  /** Labs, The extension-shaped hole (core/extHole.ts): on a store listing, a dashed toolbar piece says what the extension does and what in Mini does the same job. Off by default. */
+  labsExtHole: boolean;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -117,8 +136,10 @@ export const DEFAULT_SETTINGS: Settings = {
   labsDownloads: false,
   labsTypeset: false,
   labsXray: false,
+  labsRewrite: false,
 
   labsLens: false,
+  labsExtHole: false,
 };
 
 export const KV = {
@@ -149,6 +170,8 @@ export const KV = {
   thumbs: "browser.thumbs",
   /** Labs, X-ray cuts (xrayCuts.ts): per page site, the other sites its pages load nothing from. Never from private tabs. */
   xrayCuts: "browser.xrayCuts",
+  /** Labs, X-ray: page sites whose cuts are paused, the list kept for when they resume (xrayCuts.ts). Never from private tabs. */
+  xrayPaused: "browser.xrayPaused",
   /** Remembered permission answers by origin. */
   sitePerms: "browser.sitePerms.v2",
   /** Labs, Ask from where it asked: where on the page each remembered answer asked from (a control's name or a frame's site), by the same keys. */

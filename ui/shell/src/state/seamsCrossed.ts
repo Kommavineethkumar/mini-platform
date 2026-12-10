@@ -14,6 +14,11 @@
 // any origin but the one that wrote it, so another frame never sees it.
 //
 // Nothing here is kept with the lab (`labs.seams`) off, and turning it off forgets it all. In memory only.
+//
+// The drag glow (the hub's "drag glow needs a pointer"): while a pane's frame has a drag under way, `seamDragFrom` names
+// that pane, so the seams beside it can glow softly to show where a drop would cross (frame/SeamReach.tsx). It names a pane
+// and nothing else; the drag's end, a drop, the lab going off or DRAG_GLOW_MS without an end put it out.
+import { signal } from "@preact/signals";
 import { watchClipboardWrites } from "@mini/sdk/seam";
 import type { SeamPlace } from "@mini/types/seam";
 import { labSeams } from "./labs";
@@ -32,15 +37,15 @@ export const CROSSING_INTERVAL_MS = 1000;
 
 type Pane = SeamEnd & { item: string };
 /** What a pane lifted, and when (ms since the epoch); a drag also when its frame said it ended; where in the app, if it said. */
-export interface Lift { end: Pane; at: number; endedAt?: number; place?: SeamPlace }
+export interface Lift { end: Pane; at: number; endedAt?: number; place?: SeamPlace; source?: string }
 /** The latest copy and the latest drag. */
 export interface Lifts { copy: Lift | null; drag: Lift | null }
 
 export const NO_LIFTS: Lifts = { copy: null, drag: null };
 
 /** `lifts` after `from` said `seam.lifted`. Never changes `lifts`. */
-export function liftAfter(lifts: Lifts, from: Pane, m: { via: "copy" | "drag"; ended: boolean; place?: SeamPlace }, at: number): Lifts {
-  const lift: Lift = m.place ? { end: from, at, place: m.place } : { end: from, at };
+export function liftAfter(lifts: Lifts, from: Pane, m: { via: "copy" | "drag"; ended: boolean; place?: SeamPlace; source?: string }, at: number): Lifts {
+  const lift: Lift = { end: from, at, ...(m.place ? { place: m.place } : {}), ...(m.source ? { source: m.source } : {}) };
   if (m.via === "copy") return { ...lifts, copy: lift };
   if (!m.ended) return { ...lifts, drag: lift };
   const d = lifts.drag;
@@ -48,13 +53,13 @@ export function liftAfter(lifts: Lifts, from: Pane, m: { via: "copy" | "drag"; e
 }
 
 /** Where a crossing into `to` came from, or null when that cannot be told (see the top of this file). With the place the source app gave, if any. */
-export function crossingSource(lifts: Lifts, to: SeamEnd, via: "paste" | "drop", now: number): (SeamEnd & { place?: SeamPlace }) | null {
+export function crossingSource(lifts: Lifts, to: SeamEnd, via: "paste" | "drop", now: number): (SeamEnd & { place?: SeamPlace; source?: string }) | null {
   if (!to.item) return null;
   const l = via === "paste" ? lifts.copy : lifts.drag;
   if (!l || l.end.item === to.item || now < l.at) return null;
   if (now - l.at > (via === "paste" ? COPY_LIFE_MS : DRAG_LIFE_MS)) return null;
   if (via === "drop" && l.endedAt !== undefined && now - l.endedAt > DRAG_END_GRACE_MS) return null;
-  return l.place ? { app: l.end.app, item: l.end.item, place: l.place } : { app: l.end.app, item: l.end.item };
+  return { app: l.end.app, item: l.end.item, ...(l.place ? { place: l.place } : {}), ...(l.source ? { source: l.source } : {}) };
 }
 
 /** Per pane: whether a report at `now` is looked at (at most one per `intervalMs`). Pure apart from its own map. */
@@ -67,6 +72,21 @@ export function createCrossingGate(intervalMs = CROSSING_INTERVAL_MS) {
     if (last.size > 64) for (const k of [...last.keys()].slice(0, last.size - 64)) last.delete(k);
     return true;
   };
+}
+
+// ---------------------------------------------------------------- the drag glow
+
+/** The longest a drag glow stays without its drag's end (a frame that went away mid-drag never says it ended). */
+export const DRAG_GLOW_MS = 20_000;
+
+/** The pane (layout item) whose frame has a drag under way, while the lab is on; null otherwise. */
+export const seamDragFrom = signal<string | null>(null);
+
+let glowTimer: ReturnType<typeof setTimeout> | null = null;
+function setDragGlow(item: string | null): void {
+  if (glowTimer) { clearTimeout(glowTimer); glowTimer = null; }
+  if (item) glowTimer = setTimeout(() => { glowTimer = null; seamDragFrom.value = null; }, DRAG_GLOW_MS);
+  if (seamDragFrom.peek() !== item) seamDragFrom.value = item;
 }
 
 // ---------------------------------------------------------------- the session's lifts
@@ -101,7 +121,7 @@ function watchShell(on: boolean): void {
 }
 
 labSeams.subscribe((on) => {
-  if (!on) { lifts = NO_LIFTS; gate = createCrossingGate(); }
+  if (!on) { lifts = NO_LIFTS; gate = createCrossingGate(); setDragGlow(null); }
   watchShell(on);
 });
 
@@ -109,10 +129,11 @@ labSeams.subscribe((on) => {
  * An app frame said it lifted something (`seam.lifted`). Kept only with the lab on. A hidden frame is not where the person
  * is, so its copy is not kept as a source; it only makes the last copy unknown (the clipboard changed). True when kept.
  */
-export function recordAppLift(from: SeamEnd, m: { via: "copy" | "drag"; ended: boolean; place?: SeamPlace }, opts: { hidden?: boolean } = {}, at: number = Date.now()): boolean {
+export function recordAppLift(from: SeamEnd, m: { via: "copy" | "drag"; ended: boolean; place?: SeamPlace; source?: string }, opts: { hidden?: boolean } = {}, at: number = Date.now()): boolean {
   if (!labSeams.peek() || !from.item) return false;
   if (opts.hidden) { if (m.via === "copy") forgetCopy(); return false; }
   lifts = liftAfter(lifts, { app: from.app, item: from.item }, m, at);
+  if (m.via === "drag") { if (!m.ended) setDragGlow(from.item); else if (seamDragFrom.peek() === from.item) setDragGlow(null); }
   return true;
 }
 
@@ -122,10 +143,12 @@ export function recordAppLift(from: SeamEnd, m: { via: "copy" | "drag"; ended: b
  */
 export function recordAppCrossing(to: SeamEnd, c: { kind: SeamContent; via: "paste" | "drop"; landing?: string }, at: number = Date.now()): boolean {
   if (!labSeams.peek() || !to.item) return false;
+  // A drop ends the drag it brought, whether or not it crossed: the glow goes out.
+  if (c.via === "drop") setDragGlow(null);
   const from = crossingSource(lifts, to, c.via, at);
   if (!from) return false;
   if (!gate(to.item, at)) return false;
   if (c.via === "drop") lifts = { ...lifts, drag: null };
-  const { place, ...end } = from;
-  return recordSeam({ from: end, to, kind: c.via, content: c.kind, ...(place ? { place } : {}), ...(c.landing ? { landing: c.landing } : {}) }, at);
+  const { place, source, ...end } = from;
+  return recordSeam({ from: end, to, kind: c.via, content: c.kind, ...(place ? { place } : {}), ...(c.landing ? { landing: c.landing } : {}), ...(source ? { source } : {}) }, at);
 }

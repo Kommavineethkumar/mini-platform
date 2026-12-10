@@ -8,7 +8,27 @@ export interface Note {
   updatedAt: number;
   /** Set while the note is in Trash: it is kept, but hidden from lists, search, widgets and the sidebar until restored. */
   trashedAt?: number;
+  /**
+   * Baton (labs): "agent" when the text was last written by an agent (Mini's Agent or an external one), so the pane that
+   * is open on the note can hold that edit instead of putting it under the person's cursor. Gone after anyone else writes.
+   */
+  editedBy?: "agent";
+  /**
+   * Kin: the entry this note was saved from, when another app captured it into Notes and named its own sidebar entry
+   * (the Browser's "Save page to Notes" names the tab). The app is the sender the host vouched for, never a value the data
+   * claims. Ids only: published as a `cites` link to that entry, so the tab shows "Cited in" this note.
+   */
+  source?: NoteSource;
+  /**
+   * Kin: the Agent chat whose run created this note, when an agent run called `notes.create.v1` and its guard named the chat
+   * (`kinFrom`). The app is the caller the host vouched for (`actor.appId`), never a value the data claims. Ids only:
+   * published as a `made` link to that chat's own sidebar entry, so the note reads "Made by Ring buffers chat".
+   */
+  madeBy?: NoteSource;
 }
+
+/** Where a captured note came from, or the chat that made it: a sidebar entry of another app, by ids only. */
+export interface NoteSource { appId: string; id: string }
 
 /** A note as returned by the actions: the stored fields plus derived `title`. */
 export interface NoteView extends Note { title: string }
@@ -18,18 +38,50 @@ export const KEY_PREFIX = "note:";
 export const MAX_TEXT = 200_000;
 
 export type NotesActions = {
-  "notes.create.v1": { input: { text: string; pinned?: boolean; expectedWorkspace?: string; url?: string; sourceTitle?: string; app?: string }; output: { id: string; note: NoteView } };
+  "notes.create.v1": { input: { text: string; pinned?: boolean; expectedWorkspace?: string; url?: string; sourceTitle?: string; app?: string; kinFrom?: string }; output: { id: string; note: NoteView; undo?: UndoHint } };
   "notes.list.v1": { input: { pinned?: boolean; limit?: number } | undefined; output: { notes: NoteView[] } };
   "notes.search.v1": { input: { query: string; limit?: number }; output: { notes: SearchHit[] } };
-  "notes.update.v1": { input: { id: string; text?: string; pinned?: boolean; expectedWorkspace?: string }; output: { note: NoteView } };
-  "notes.delete.v1": { input: { id: string; permanent?: boolean; expectedWorkspace?: string; expectedTrashedAt?: number }; output: { deleted: boolean } };
-  "notes.restore.v1": { input: { id: string; expectedWorkspace?: string }; output: { note: NoteView; restored: boolean } };
+  "notes.update.v1": { input: { id: string; text?: string; pinned?: boolean; expectedWorkspace?: string }; output: { note: NoteView; undo?: UndoHint } };
+  "notes.delete.v1": { input: { id: string; permanent?: boolean; expectedWorkspace?: string; expectedTrashedAt?: number; expectedUpdatedAt?: number }; output: { deleted: boolean; undo?: UndoHint } };
+  "notes.restore.v1": { input: { id: string; expectedWorkspace?: string }; output: { note: NoteView; restored: boolean; undo?: UndoHint } };
   "notes.trash.list.v1": { input: { limit?: number } | undefined; output: { notes: NoteView[] } };
   "notes.widget.pinned.v1": { input: { limit?: number } | undefined; output: PinnedWidget };
   "notes.widget.recent.v1": { input: { limit?: number } | undefined; output: PinnedWidget };
   "notes.revisions.list.v1": { input: { id: string }; output: { revisions: RevisionView[] } };
-  "notes.revisions.restore.v1": { input: { id: string; revisionId: string; expectedWorkspace?: string }; output: { note: NoteView; restored: boolean } };
+  "notes.revisions.restore.v1": { input: { id: string; revisionId: string; expectedWorkspace?: string; expectedUpdatedAt?: number }; output: { note: NoteView; restored: boolean; undo?: UndoHint } };
 };
+
+/**
+ * How a change can be taken back (CONTRACT "Undo from the bar"): one of Notes' own actions with its input, and what it
+ * does in a line. Mini's bar offers it for ten minutes after the person ran the change there, and runs it only on their
+ * press. Each undo carries `expectedUpdatedAt`, so it never touches a note that changed since.
+ */
+export interface UndoHint { action: string; input: Record<string, unknown>; title: string }
+
+/** The undo of a new note: move it to Trash, while it is as it was made. */
+export const undoCreate = (n: Pick<Note, "id" | "text" | "updatedAt">): UndoHint =>
+  ({ action: "notes.delete.v1", input: { id: n.id, expectedUpdatedAt: n.updatedAt }, title: `Move “${titleOf(n.text)}” to Trash` });
+
+/** The undo of a move to Trash: take the note out again. */
+export const undoTrash = (n: Pick<Note, "id" | "text">): UndoHint =>
+  ({ action: "notes.restore.v1", input: { id: n.id }, title: `Take “${titleOf(n.text)}” out of Trash` });
+
+/** The undo of taking a note out of Trash: move it back, while it is as it came out. */
+export const undoRestore = (n: Pick<Note, "id" | "text" | "updatedAt">): UndoHint =>
+  ({ action: "notes.delete.v1", input: { id: n.id, expectedUpdatedAt: n.updatedAt }, title: `Move “${titleOf(n.text)}” back to Trash` });
+
+/**
+ * The undo of a change to a note's text: restore the newest kept version that holds the text before the change, while
+ * the note is still as the change left it. Null when no kept version holds that text (an edit inside a burst keeps none).
+ */
+export function undoText(revs: readonly Revision[], before: string, after: Pick<Note, "id" | "text" | "updatedAt">): UndoHint | null {
+  const rev = [...revs].reverse().find((r) => r.text === before);
+  if (!rev || before === after.text) return null;
+  return { action: "notes.revisions.restore.v1", input: { id: after.id, revisionId: rev.id, expectedUpdatedAt: after.updatedAt }, title: `Put back “${titleOf(before)}” as it was` };
+}
+
+/** Thrown when an undo finds the note changed since the change it would take back. */
+export const CHANGED_SINCE = "That note changed since, so it was left as it is.";
 
 /** `WidgetData` (CONTRACT § 3.7) of the "Pinned notes" widget. Structural: no imports in this file. */
 export interface PinnedWidget {
@@ -142,6 +194,22 @@ export function tagsOf(text: string, max = 3): string[] {
 }
 
 export const view = (n: Note): NoteView => ({ ...n, title: titleOf(n.text) });
+
+/** Whether a worker call comes from an agent (Mini's Agent or an external one), from its `ctx.actor`. Structural: no imports here. */
+export const byAgent = (actor: unknown): boolean => {
+  const kind = (actor as { kind?: unknown } | null | undefined)?.kind;
+  return kind === "agent" || kind === "external";
+};
+
+/**
+ * Baton (labs): `next` with its writer stamped after a text change: `editedBy: "agent"` for an agent's write, and no
+ * stamp for anyone else's. A change that only pins or unpins keeps the stamp as it was.
+ */
+export function stampWriter(cur: Note, next: Note, agent: boolean): Note {
+  if (next.text === cur.text) return next;
+  const { editedBy: _was, ...rest } = next;
+  return agent ? { ...rest, editedBy: "agent" } : rest;
+}
 
 /**
  * The order of the list, as a comparison. `title` reads a row's title, so a caller that kept each note's title
@@ -269,9 +337,10 @@ export function clampLimit(v: unknown, def: number, max: number): number {
 
 /**
  * A pinned note as an entry in Mini's sidebar (`shell.sidebar`, kind `item`). `from` is Kin (CONTRACT § 3.4): the notes this
- * one cites, as `cites` links to their ids in this app. Structural type: no imports here.
+ * one cites, as `cites` links to their ids in this app, after the entry a capture was saved from (with that app's id).
+ * Structural type: no imports here.
  */
-export interface NoteEntry { id: string; kind: "item"; title: string; subtitle?: string; lastActiveAt: number; actions: { id: string; label: string }[]; from?: { rel: "cites"; id: string }[] }
+export interface NoteEntry { id: string; kind: "item"; title: string; subtitle?: string; lastActiveAt: number; actions: { id: string; label: string }[]; from?: { rel: "cites" | "made"; id: string; appId?: string }[] }
 
 /** Kin links on one entry, at most (the host cuts the rest). */
 export const MAX_CITES = 3;
@@ -290,12 +359,26 @@ export function citesOf(note: Pick<Note, "id" | "text">, among: Note[]): { rel: 
   return out;
 }
 
+/** A captured note's link to the entry it was saved from, first among its Kin links (as an opener comes first). */
+export function sourceLinks(note: Pick<Note, "source">): { rel: "cites"; id: string; appId: string }[] {
+  const s = note.source;
+  return s && typeof s.appId === "string" && typeof s.id === "string" && s.appId && s.id ? [{ rel: "cites", id: s.id, appId: s.appId }] : [];
+}
+
+/** A note an Agent run created: its `made` link to that run's chat, first among its Kin links (as an opener comes first). */
+export function madeLinks(note: Pick<Note, "madeBy">): { rel: "made"; id: string; appId: string }[] {
+  const m = note.madeBy;
+  return m && typeof m.appId === "string" && typeof m.id === "string" && m.appId && m.id ? [{ rel: "made", id: m.id, appId: m.appId }] : [];
+}
+
 /**
  * Pinned notes, most recently edited first, at most 50, for the sidebar's "Notes" section. Each carries the pinned notes it
  * cites (`citesOf` among the published ones), so Rooms can show "cites it" and "cited by it". A link to a note that is
- * not published here is left out: the sidebar could never name it.
+ * not published here is left out: the sidebar could never name it. A note an Agent run created names that run's chat first
+ * (`madeLinks`: "Made by Ring buffers chat"); a captured note cites the entry it was saved from next (`sourceLinks`), so the
+ * Browser tab it came from shows "Cited in" it.
  */
-export function sidebarEntries(notes: Note[], placeOf: (n: Note) => PlaceState = () => null): NoteEntry[] {
+export function sidebarEntries(notes: Note[], placeOf: (n: Note) => PlaceState = () => null, moreOf: (n: Note) => readonly MorePlaceRow[] = () => []): NoteEntry[] {
   const shown = notes
     .filter((n) => n.pinned && !isTrashed(n))
     .sort((a, b) => b.updatedAt - a.updatedAt)
@@ -304,9 +387,34 @@ export function sidebarEntries(notes: Note[], placeOf: (n: Note) => PlaceState =
     const place = placeOf(n);
     const preview = previewOf(n.text, 80);
     const sub = place === "moved" ? (preview ? `Your spot here moved · ${preview}` : "Your spot here moved") : preview;
-    const from = citesOf(n, shown);
-    return { id: n.id, kind: "item" as const, title: titleOf(n.text), ...(sub ? { subtitle: sub } : {}), lastActiveAt: n.updatedAt, actions: placeActions(place), ...(from.length ? { from } : {}) };
+    const from = [...madeLinks(n), ...sourceLinks(n), ...citesOf(n, shown)].slice(0, MAX_CITES);
+    return { id: n.id, kind: "item" as const, title: titleOf(n.text), ...(sub ? { subtitle: sub } : {}), lastActiveAt: n.updatedAt, actions: placeActions(place, moreOf(n)), ...(from.length ? { from } : {}) };
   });
+}
+
+/** A recently edited note in Mini's sidebar (flow TAB-30): its title only, no preview, no menu. Structural type. */
+export interface RecentNoteEntry { id: string; kind: "item"; title: string; lastActiveAt: number }
+
+/** Recently edited notes the sidebar lists under the pinned ones: a handful. */
+export const RECENT_IN_SIDEBAR = 5;
+/** How many of the newest edited notes the recent rows are picked from (pinned ones among them are dropped). */
+export const RECENT_WINDOW = RECENT_IN_SIDEBAR * 2;
+
+/**
+ * Of the `window` most recently edited live notes, the ones that are not pinned (pinned ones already have their own row),
+ * newest first, at most `limit`, titles only: a sidebar glance never carries a note's text. Notes in Trash are left out;
+ * equal edit times keep the order given (key order, as the index and a window read give them), so the newest `window`
+ * notes the worker reads give the same rows as the whole library. Pure, tested.
+ */
+export function recentEntries(notes: Note[], limit = RECENT_IN_SIDEBAR, window = RECENT_WINDOW): RecentNoteEntry[] {
+  return notes
+    .filter((n) => !isTrashed(n))
+    .map((n, at) => ({ n, at }))
+    .sort((a, b) => b.n.updatedAt - a.n.updatedAt || a.at - b.at)
+    .slice(0, Math.max(0, window))
+    .filter(({ n }) => !n.pinned)
+    .slice(0, Math.max(0, limit))
+    .map(({ n }) => ({ id: n.id, kind: "item" as const, title: titleOf(n.text), lastActiveAt: n.updatedAt }));
 }
 
 /**
@@ -315,17 +423,26 @@ export function sidebarEntries(notes: Note[], placeOf: (n: Note) => PlaceState =
  */
 export type PlaceState = "kept" | "moved" | null;
 
+/** Another place kept in a pinned note (place.ts `morePlaceStates`): its id, its name and whether the note lost it. */
+export interface MorePlaceRow { id: string; name: string; moved: boolean }
+/** At most this many more places in one note (place.ts `MAX_MORE_PLACES`). */
+const MORE_PLACES_MAX = 3;
+
 /**
  * A pinned note's menu, with the same action ids as a pinned Browser tab so Mini's Places section reads both alike:
  * `place` goes back to the kept spot, `spot` keeps where the person is in the open note, `forgetSpot` drops a spot the note
- * lost, `unpin` ends the place. Each acts only on the person's press.
+ * lost, `unpin` ends the place. More places in one note (place.ts): `addPlace` keeps another where the person is, once the
+ * first spot is kept; each one kept is `place:<id>` ("Back to Queue notes, under Durable queues"), or `movedPlace:<id>` when
+ * the note lost it. Each acts only on the person's press.
  */
-export function placeActions(place: PlaceState): { id: string; label: string }[] {
+export function placeActions(place: PlaceState, more: readonly MorePlaceRow[] = []): { id: string; label: string }[] {
   return [
     ...(place === "kept" ? [{ id: "place", label: "Back to where you were" }] : []),
     { id: "unpin", label: "Unpin" },
     { id: "spot", label: "Remember this spot" },
+    ...(place === "kept" && more.length < MORE_PLACES_MAX ? [{ id: "addPlace", label: "Keep another place in this note" }] : []),
     ...(place === "moved" ? [{ id: "forgetSpot", label: "Forget the moved spot" }] : []),
+    ...more.map((p) => (p.moved ? { id: `movedPlace:${p.id}`, label: `Forget the moved place ${p.name}` } : { id: `place:${p.id}`, label: `Back to ${p.name}` })),
   ];
 }
 
@@ -381,9 +498,18 @@ export function revisionSummary(text: string, current: string): string {
 
 export const CURRENT_REVISION = "current";
 
-/** Revisions oldest first, ending with the note as it is now: the items of a RewindScrubber. Structural: no kit import here. */
-export function revisionTimeline(revs: Revision[], current: { text: string; updatedAt: number }): { id: string; label: string; ts: number; summary?: string }[] {
-  const items = [...revs].sort((a, b) => a.at - b.at || a.savedAt - b.savedAt).map((r) => ({ id: r.id, label: titleOf(r.text), ts: r.at, summary: revisionSummary(r.text, current.text) }));
+/** What History says of a version that is an Agent's edit Baton (labs) is holding, not yet taken or dropped. */
+export const HELD_FROM_AGENT = "held, from the Agent";
+
+/**
+ * Revisions oldest first, ending with the note as it is now: the items of a RewindScrubber. Structural: no kit import here.
+ * A version whose text is in `held` (Baton: an Agent's write with an edit still waiting) says so in its summary.
+ */
+export function revisionTimeline(revs: Revision[], current: { text: string; updatedAt: number }, held?: ReadonlySet<string>): { id: string; label: string; ts: number; summary?: string }[] {
+  const items = [...revs].sort((a, b) => a.at - b.at || a.savedAt - b.savedAt).map((r) => {
+    const summary = revisionSummary(r.text, current.text);
+    return { id: r.id, label: titleOf(r.text), ts: r.at, summary: held?.has(r.text) ? `${summary} · ${HELD_FROM_AGENT}` : summary };
+  });
   const last = items[items.length - 1]?.ts ?? 0;
   items.push({ id: CURRENT_REVISION, label: "Current version", ts: Math.max(current.updatedAt, last + 1), summary: `${wordCount(current.text)} words · what you see now` });
   return items;

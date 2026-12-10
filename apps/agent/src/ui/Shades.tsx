@@ -80,7 +80,7 @@ export function NowStrip({ c, s, quiet = false }: { c: Controller; s: UiState; q
   }, [waitingId, runId]);
   if (line?.kind === "request") {
     return (
-      <section class="ag-shade-now wait" aria-label={`Waiting for you: ${line.text}`}>
+      <section class="ag-shade-now wait" role="status" aria-label={`Waiting for you: ${line.text}`}>
         <Icon name="hand" size={13} color="var(--warn-ink)" />
         <span class="ag-shade-k">Waiting for you</span>
         <span class="ag-shade-t" title={line.text}>{line.text}</span>
@@ -146,7 +146,7 @@ function AskLine({ c, line, step, now }: { c: Controller; line: { text: string; 
     }
   };
   return (
-    <section class="ag-shade-now wait" aria-label={line.text}>
+    <section class="ag-shade-now wait" role="status" aria-label={line.text}>
       <Icon name="info" size={13} color="var(--agent-ink)" />
       <span class="ag-shade-t" title={state.error ?? state.done ?? line.text}>{state.error ?? state.done ?? line.text}</span>
       <span class="ag-shade-time" aria-hidden="true">{elapsed(now - line.since)}</span>
@@ -199,7 +199,7 @@ function EndStrip({ c, s, watched }: { c: Controller; s: UiState; watched: { cur
   if (!end || dismissed === end.runId) return null;
   if (end.kind === "failed") {
     return (
-      <section class="ag-shade-now ended" aria-label={end.text}>
+      <section class="ag-shade-now ended" role="status" aria-label={end.text}>
         <Icon name="warn" size={13} color="var(--warn-ink)" />
         <span class="ag-shade-t" title={end.text}>{end.text}</span>
         <span style={{ flex: 1 }} />

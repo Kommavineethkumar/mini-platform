@@ -3,7 +3,7 @@
 // backdrop or the focus makes the overlay modal or keyboard-owning. happy-dom has no layout, so each element's box is
 // set by hand.
 import { afterEach, describe, expect, it } from "vitest";
-import { measureOverlays } from "./occlusion";
+import { liftable, measureOverlays, occlude } from "./occlusion";
 
 function el(cls: string, box: { x: number; y: number; w: number; h: number } | null, radius = ""): HTMLElement {
   const e = document.createElement("div");
@@ -57,4 +57,23 @@ describe("measureOverlays", () => {
     for (let i = 0; i < 70; i++) el("mini-toast", { x: i, y: 0, w: 10, h: 10 });
     expect(measureOverlays(document, null).rects.length).toBe(64);
   });
+});
+
+it("keeps the page outside the hosted Browser address box available for a click while it owns the keyboard", () => {
+  const address = el("bb-addr", { x: 300, y: 6, w: 560, h: 208 });
+  const input = document.createElement("input");
+  address.appendChild(input);
+  const release = occlude("address");
+  try {
+    expect(liftable.value).toBe(true);
+    expect(measureOverlays(document, input)).toEqual({
+      rects: [{ x: 300, y: 6, w: 560, h: 208, r: 0 }], modal: false, keyboard: true,
+    });
+    expect(measureOverlays(document, document.body).keyboard).toBe(false);
+    const releaseLayout = occlude("layout");
+    try { expect(liftable.value).toBe(false); }
+    finally { releaseLayout(); }
+    expect(liftable.value).toBe(true);
+  } finally { release(); }
+  expect(liftable.value).toBe(false);
 });

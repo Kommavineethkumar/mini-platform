@@ -1,7 +1,7 @@
 // The Theme pack row of Appearance: choose a pack, add one of your own from a `theme.json`, save any pack as a file to
 // change, and take out one you added. A file goes through the same checks as the packs that ship with Mini
 // (state/themePack.ts); when it fails, every reason is listed under the row and nothing changes.
-import { useRef, useState } from "preact/hooks";
+import { useEffect, useRef, useState } from "preact/hooks";
 import { Button, Select } from "@mini/kit";
 import { BUILTIN_PACKS, addUserPack, dropUserPack, installedPacks, isUserPack, packById, packFile, themePackPref, userPacks } from "../../state/themePack";
 import { openCore } from "../../state/store";
@@ -9,6 +9,7 @@ import { switchPack } from "../../state/themeWipeShell";
 import { Setting } from "./SettingsUi";
 import { labBackdrop } from "../../state/labSignals";
 import { BackdropEditor } from "./BackdropEditor";
+import { packsKept } from "./backdropSave";
 
 /** The Select's value for "no pack": a pack id is never empty, so this cannot collide with one. */
 const NO_PACK = "";
@@ -39,6 +40,8 @@ export function ThemePackSetting() {
   const [errors, setErrors] = useState<string[]>([]);
   const [editing, setEditing] = useState(false);
   const [note, setNote] = useState("");
+  // Turning the lab off (here, or from another window) closes the editor, and it stays closed if the lab comes back.
+  useEffect(() => { if (!labBackdrop.value) setEditing(false); }, [labBackdrop.value]);
   const chosen = themePackPref.value;
   const pack = packById(chosen);
   const own = userPacks.value;
@@ -60,7 +63,10 @@ export function ThemePackSetting() {
               onChange={(e) => { const el = e.currentTarget as HTMLInputElement; void open(el.files?.[0]); el.value = ""; }} />
           </div>
         } />
-      {editing && pack && <BackdropEditor pack={pack} onClose={() => setEditing(false)} onSaved={setNote} />}
+      {editing && pack && labBackdrop.value && (
+        <BackdropEditor pack={pack} onClose={() => setEditing(false)}
+          onSaved={(m) => setNote(packsKept() ? m : `${m}, but only until this window closes: Mini couldn't keep it on this device.`)} />
+      )}
       {note && <div role="status" style={{ padding: "0 var(--sp-4) var(--sp-3)", fontSize: "var(--fs-sm)" }}>{note}</div>}
       {errors.length > 0 && (
         <div role="alert" style={{ padding: "0 var(--sp-4) var(--sp-3)", fontSize: "var(--fs-sm)", color: "var(--danger)" }}>

@@ -3,8 +3,8 @@
 import { describe, expect, it } from "vitest";
 import { render, renderDeep, resolveInputs, validateRecipe } from "../../../../apps/recipes/src/core";
 import {
-  MAX_EVENTS, NAVIGATE_ACTION, PRIVATE_LEFT, addEvent, captureAction, draftFrom, draftInputs, inputName, isSensitiveField, looksLikeCardNumber,
-  newRecording, noteLeft, recordableUrl, removeStep, saveProblem, toRecipe, toggleParam, type Draft, type RecEvent, type Recording,
+  MAX_EVENTS, NAVIGATE_ACTION, PRIVATE_LEFT, addEvent, appStepAsks, captureAction, draftFrom, draftInputs, inputName, isSensitiveField, looksLikeCardNumber,
+  newRecording, noteLeft, readsAsFinal, recordableUrl, removeStep, saveProblem, toRecipe, toggleParam, type Draft, type RecEvent, type Recording,
 } from "./recdo";
 
 const T0 = Date.UTC(2026, 11, 9, 9, 0);
@@ -192,5 +192,42 @@ describe("saving", () => {
     let wide = newRecording(T0);
     wide = addEvent(wide, act("notes.create.v1", "Create a note", Object.fromEntries(Array.from({ length: 9 }, (_, i) => [`d${i}`, `2026-01-0${i + 1}`]))));
     expect(saveProblem(draftFrom(wide), "x")).toMatch(/at most 8 inputs; this one has 9/);
+  });
+
+  it("a step the person confirmed when they did it is saved as one that asks again at every run, never as one that skips it", () => {
+    const seen = { ...NOTES, id: "notes.tidy.v1", title: "Tidy the list", sideEffect: "local" };
+    const asked = captureAction(seen, { list: "Groceries" }, T0, { ask: true });
+    expect(asked).toEqual({ event: { kind: "action", at: T0, ...NOTES, action: "notes.tidy.v1", title: "Tidy the list", sideEffect: "local", input: { list: "Groceries" }, ask: true } });
+    expect(captureAction(seen, { list: "Groceries" }, T0)).not.toHaveProperty("event.ask");
+    // The same rules as any step: a password field leaves it out, asked or not.
+    expect(captureAction(seen, { password: "x" }, T0, { ask: true })).toHaveProperty("left");
+    if (!("event" in asked)) throw new Error("expected an event");
+    const d = draftFrom(rec([asked.event, act("notes.create.v1", "Create a note", { title: "Daily" }, T0 + 20_000)]));
+    expect(d.steps[0]).toMatchObject({ ask: true, note: expect.stringMatching(/asks you again before this step every time it runs/) });
+    expect(d.steps[1]).not.toHaveProperty("ask");
+    const r = validateRecipe(toRecipe(d, "Tidy", T0));
+    expect(r.steps.map((x) => [x.action, x.ask])).toEqual([["notes.tidy.v1", true], ["notes.create.v1", undefined]]);
+  });
+});
+
+describe("a step done inside an app's own screen (appStepAsks)", () => {
+  it("asks again for one that sends out, deletes, does not say, or has a declared confirm", () => {
+    expect(appStepAsks({ id: "checkin.post.v1", title: "Post a check-in", sideEffect: "external" }, false)).toBe(true);
+    expect(appStepAsks({ id: "notes.tidy.v1", title: "Tidy", sideEffect: "destructive" }, false)).toBe(true);
+    expect(appStepAsks({ id: "notes.tidy.v1", title: "Tidy" }, false)).toBe(true);
+    expect(appStepAsks({ id: "notes.tidy.v1", title: "Tidy", sideEffect: "local" }, true)).toBe(true);
+  });
+
+  it("asks again for one whose id or title reads like it sends, posts, deletes, pays, submits or approves", () => {
+    for (const [id, title] of [["notes.share.v1", "Share"], ["mail.sendDraft.v1", "Send"], ["shop.order.v1", "Order"], ["forms.go.v1", "Submit the form"], ["team.approve.v1", "Approve"], ["bills.pay.v1", "Pay"], ["board.publish.v1", "Publish"]]) {
+      expect(appStepAsks({ id: id as string, title, sideEffect: "local" }, false), id).toBe(true);
+    }
+  });
+
+  it("does not for a plain local action", () => {
+    expect(appStepAsks({ id: "notes.create.v1", title: "Create a note", sideEffect: "local" }, false)).toBe(false);
+    expect(appStepAsks({ id: "focus.session.start.v1", title: "Session Start", sideEffect: "local" }, false)).toBe(false);
+    expect(readsAsFinal("Create a note")).toBe(false);
+    expect(readsAsFinal(undefined)).toBe(false);
   });
 });

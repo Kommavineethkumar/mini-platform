@@ -17,6 +17,7 @@ export function useChatZoom(c: Controller, chatId: string | undefined): { conden
   const [level, setLevel] = useState<ZoomLevel>("full");
   useEffect(() => {
     if (typeof mini?.on !== "function") return;
+    setOn(zoomOn(mini.settings)); // a change between the first render and now
     const off = mini.on("settings", (v) => setOn(zoomOn(v as Record<string, unknown>)));
     return typeof off === "function" ? () => { (off as () => void)(); } : undefined;
   }, [mini]);

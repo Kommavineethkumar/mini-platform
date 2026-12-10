@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { ReadAllOptions } from "../session";
 import { copyName, saveCopy } from "./save";
 
@@ -52,12 +52,12 @@ export function useSaveCopy(input: SaveCopyInput): SaveCopy {
   };
 
   const start = () => {
-    if (running.current) return;
-    const { read, name, ranged } = latest.current;
+    if (!mounted.current || running.current) return;
+    const { read, name, ranged, generation } = latest.current;
     const ctrl = new AbortController();
     running.current = ctrl;
     // This read's own state updates; none once it is no longer the read in flight (stopped, or the hook unmounted).
-    const live = () => running.current === ctrl && mounted.current;
+    const live = () => running.current === ctrl && mounted.current && latest.current.generation === generation;
     if (ranged) setPreparing(0);
     const onProgress = ranged
       ? (done: number, total: number) => { if (live()) setPreparing(total > 0 ? Math.floor((done / total) * 100) : 0); }
@@ -85,12 +85,12 @@ export function useSaveCopy(input: SaveCopyInput): SaveCopy {
 
   // Another document, or the PDF closed: whatever was being prepared is dropped, as if cancelled.
   const first = useRef(true);
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (first.current) { first.current = false; return; }
     stop();
   }, [input.generation]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     mounted.current = true;
     return () => { mounted.current = false; stop(); };
   }, []);

@@ -769,6 +769,22 @@ async fn drive(ready: Ready, out: PathBuf) {
         );
     }
 
+    // Look again (`docCache`): the page's own response allowed a copy; the host's "not found" page says no-store.
+    let doc = step!("docCache", call(&ready, "docCache", json!({"id": id})).await);
+    check!(
+        "docCache reads the page's own response: a copy may be kept",
+        doc.as_ref().is_some_and(|v| v["noStore"] == json!(false) && v["private"] == json!(false)),
+        format!("{doc:?}")
+    );
+    step!("open a missing page", call(&ready, "navigate", json!({"id": id, "url": format!("{}/no-such-page.txt", ready.host_url)})).await);
+    tokio::time::sleep(Duration::from_millis(1500)).await;
+    let gone = step!("docCache after", call(&ready, "docCache", json!({"id": id})).await);
+    check!(
+        "docCache says no-store for a page whose response asked for no copy",
+        gone.as_ref().is_some_and(|v| v["noStore"] == json!(true)),
+        format!("{gone:?}")
+    );
+
     println!("HANDS pictures in {}", out.display());
     println!("HANDS RESULT {}", if failed { "FAIL" } else { "OK" });
     ready.quit();

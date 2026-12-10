@@ -600,23 +600,38 @@ function RecipientPicker({ r, label, id, hint, onEdit }: { r: Recipients; label:
   const input = useRef<HTMLInputElement>(null);
   const current = () => input.current?.value === r.text;
   const edit = (action: () => void) => { onEdit?.(); action(); };
-  const [active, setActive] = useState(0);
+  const [highlight, renderHighlight] = useState(0);
+  const selection = useRef(0);
+  const picked = useRef(false);
+  const setActive = (index: number) => { selection.current = index; renderHighlight(index); };
   const [focused, setFocused] = useState(false);
   const options = focused && r.text.trim() ? suggest(r.people.filter((p) => !r.chips.some((c) => c.address === p.address)), r.text) : [];
   const listId = `${id}-list`;
+  const indexOf = (index: number) => Math.max(0, Math.min(index, options.length - 1));
+  const active = indexOf(highlight);
+  const choose = (p: Person) => {
+    if (picked.current || !current()) return;
+    picked.current = true;
+    edit(() => r.add({ address: p.address, label: p.name }));
+    setActive(0);
+  };
   const onKey = (e: KeyboardEvent) => {
     if (e.defaultPrevented || e.isComposing || e.keyCode === 229) return;
-    if (options.length && (e.key === "ArrowDown" || e.key === "ArrowUp")) { e.preventDefault(); setActive((a) => (a + (e.key === "ArrowDown" ? 1 : options.length - 1)) % options.length); return; }
+    if (options.length && (e.key === "ArrowDown" || e.key === "ArrowUp")) {
+      e.preventDefault();
+      if (current()) setActive((indexOf(selection.current) + (e.key === "ArrowDown" ? 1 : options.length - 1)) % options.length);
+      return;
+    }
     if (e.key === "Enter" || e.key === "," || e.key === ";") {
       if (!r.text.trim() && current()) return;
       e.preventDefault();
-      if (!current() || e.repeat) return;
-      const p = options[active];
-      edit(() => { if (p) r.add({ address: p.address, label: p.name }); else r.commit(); });
+      if (!current() || e.repeat || picked.current) return;
+      const p = options[indexOf(selection.current)];
+      if (p) choose(p); else edit(() => { r.commit(); });
       setActive(0);
       return;
     }
-    if (e.key === "Backspace" && current() && !r.text && r.chips.length) edit(() => r.remove(r.chips[r.chips.length - 1]!.address));
+    if (e.key === "Backspace" && current() && !r.text && r.chips.length) { const last = r.chips[r.chips.length - 1]; if (last) edit(() => r.remove(last.address)); }
     if (e.key === "Escape" && options.length) { e.preventDefault(); e.stopPropagation(); setFocused(false); }
   };
   return (
@@ -632,13 +647,13 @@ function RecipientPicker({ r, label, id, hint, onEdit }: { r: Recipients; label:
         <input ref={input} id={id} value={r.text} autoComplete="off" role="combobox" aria-autocomplete="list" aria-expanded={options.length > 0} aria-controls={listId}
           aria-activedescendant={options.length ? `${listId}-${active}` : undefined} aria-invalid={r.error ? true : undefined} aria-describedby={`${id}-hint`}
           placeholder={r.chips.length && r.o.single ? "" : "Name, email or address"}
-          onInput={(e) => { edit(() => r.setText(e.currentTarget.value)); setActive(0); }} onKeyDown={onKey}
-          onFocus={() => setFocused(true)} onBlur={() => { setFocused(false); if (current()) r.commit(); }} />
+          onInput={(e) => { picked.current = false; edit(() => r.setText(e.currentTarget.value)); setActive(0); }} onKeyDown={onKey}
+          onFocus={() => setFocused(true)} onBlur={() => { setFocused(false); if (current() && !picked.current) r.commit(); }} />
       </div>
       {options.length > 0 && (
         <ul id={listId} class="msg-people msg-people-below" role="listbox" aria-label={`${label}: people`}>
           {options.map((p, i) => (
-            <li key={p.address} id={`${listId}-${i}`} role="option" aria-selected={i === active} onMouseDown={(e) => { e.preventDefault(); if (current()) edit(() => r.add({ address: p.address, label: p.name })); }}>
+            <li key={p.address} id={`${listId}-${i}`} role="option" aria-selected={i === active} onMouseDown={(e) => { e.preventDefault(); choose(p); }}>
               {p.name}{p.email && <span class="muted"> {p.email}</span>}
             </li>
           ))}

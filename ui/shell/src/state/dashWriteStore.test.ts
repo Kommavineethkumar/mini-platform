@@ -112,6 +112,33 @@ describe("Schedule and forgetting", () => {
     expect(JSON.stringify(h)).not.toContain("Board review");
   });
 
+  it("drops a Schedule answer that arrives after the lab went off, and keeps none of its times", async () => {
+    let answer: (v: unknown) => void = () => {};
+    vi.spyOn(api, "widgetRead").mockReturnValue(new Promise((r) => { answer = r; }) as never);
+    labDashWrite.value = true;
+    wireDashWrite();
+    const pending = pullDashEvents();
+    labDashWrite.value = false;
+    answer({ status: "ok", data: { items: [{ id: "e1", title: "Board review", time: Date.now() + 3_600_000 }] } });
+    await pending;
+    expect(dashEvents.value).toEqual([]);
+    expect(dashWriteHints.value).toEqual([]);
+  });
+
+  it("an older Schedule read never overwrites a newer one", async () => {
+    const answers: ((v: unknown) => void)[] = [];
+    vi.spyOn(api, "widgetRead").mockImplementation(() => new Promise((r) => { answers.push(r); }) as never);
+    labDashWrite.value = true;
+    const first = pullDashEvents();
+    const second = pullDashEvents();
+    const items = (t: number) => ({ status: "ok", data: { items: [{ id: "e", title: "x", time: t }] } });
+    answers[1]?.(items(Date.now() + 7_200_000));
+    await second;
+    answers[0]?.(items(Date.now() + 3_600_000));
+    await first;
+    expect(dashEvents.value).toEqual([Date.now() + 7_200_000]);
+  });
+
   it("forgets the opens it noticed", () => {
     labDashWrite.value = true;
     wireDashWrite();

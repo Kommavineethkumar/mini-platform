@@ -10,6 +10,20 @@
 .bb-pill:hover, .bb-pill.open { background: var(--fill2, var(--fill)); box-shadow: inset 0 0 0 1px var(--hair2, var(--hair)); color: var(--ink); }
 .bb-pill.private { background: var(--private-wash, var(--fill)); box-shadow: inset 0 0 0 1px var(--private, var(--hair)); }
 .bb-pill.agent { box-shadow: inset 0 0 0 1px var(--agent-line, var(--hair)); }
+/* Engine as a lens (the Browser's Labs switch): the pill wears the ring its address field wears while the band carries the bar.
+   Peer hues, so each reads in light, dark and high contrast: green built-in, blue WebKit, orange Chromium. The private and agent
+   outlines stay inside the ring, so the ring never hides who holds the tab. */
+.bb-pill.lens-builtin { --bb-lens: var(--peer-2); }
+.bb-pill.lens-webkit { --bb-lens: var(--peer-1); }
+.bb-pill.lens-chromium { --bb-lens: var(--peer-0); }
+.bb-pill.lens, .bb-pill.lens:hover, .bb-pill.lens.open { box-shadow: 0 0 0 var(--bw-strong, 2px) var(--bb-lens); }
+.bb-pill.lens.private { box-shadow: 0 0 0 var(--bw-strong, 2px) var(--bb-lens), inset 0 0 0 1px var(--private, var(--hair)); }
+.bb-pill.lens.agent { box-shadow: 0 0 0 var(--bw-strong, 2px) var(--bb-lens), inset 0 0 0 1px var(--agent-line, var(--hair)); }
+/* The ring is drawn outside the pill, so it never covers the address or the mark: the pill's left margin already leaves it room,
+   and on the right it takes its own (the change chip sits only a 2 px gap away). Forced colours drop shadows, so there the ring
+   is an outline in the system's text colour; the engine's name on the mark still says which. */
+.bb-pill.lens { margin-right: var(--sp-05); }
+@media (forced-colors: active) { .bb-pill.lens { outline: var(--bw-strong, 2px) solid CanvasText; } }
 .bb-pill button { border: 0; background: transparent; color: inherit; font: inherit; cursor: text; }
 .bb-lock { display: inline-flex; align-items: center; justify-content: center; flex: none; min-width: 24px; height: 24px; margin-left: var(--sp-05); padding: 0 var(--sp-1); border-radius: var(--r-sm); cursor: default !important; color: var(--muted); }
 .bb-lock:hover { background: var(--hover); color: var(--ink); }
@@ -38,6 +52,7 @@
 .bb-field input { flex: 1; min-width: 0; border: 0; outline: 0; background: transparent; color: var(--ink); font: inherit; font-size: var(--fs-body); height: 28px; padding: 0; }
 .bb-field input::placeholder { color: var(--faint, var(--muted)); }
 .bb-sug { margin-top: var(--sp-15); padding: var(--sp-1); border-radius: var(--r-xl); background: var(--raised); box-shadow: var(--pill-shadow), 0 0 0 1px var(--hair); max-height: min(calc(60 * var(--dvh)), 420px); overflow-y: auto; }
+.bb-sug .bb-note { flex: none; margin-left: var(--sp-1); }
 .bb-foot { display: flex; gap: var(--sp-35); padding: var(--sp-15) var(--sp-25) var(--sp-1); color: var(--muted); font-size: calc(11px * var(--text-scale)); border-top: 1px solid var(--hair); margin-top: var(--sp-1); }
 
 /* Page items. A chip (zoom, reader) shows its text; a dot says something is in progress or unseen. */
@@ -49,6 +64,11 @@
 .bb-btn.chip { width: auto; min-width: var(--icon-hit, 26px); gap: 5px; padding: 0 var(--sp-2); font-size: var(--fs-sm); }
 /* A chip can be short of the 24 px hit target; an invisible strip grows the hit area, the drawn chip stays. */
 .bb-btn.chip { position: relative; }
+/* An empty place (the Browser's extension-shaped hole): a dashed outline, drawn inside the button so the band keeps its height. A border
+   keeps its style in forced colours, where it takes the button's text colour. */
+.bb-btn.hollow { border: var(--bw-md, 1.5px) dashed var(--hair3, currentColor); }
+.bb-btn.hollow.on { border-color: var(--accent); }
+@media (forced-colors: active) { .bb-btn.hollow { border-color: ButtonText; } }
 .bb-btn.chip::after { content: ""; position: absolute; left: 0; right: 0; top: 50%; height: max(100%, 24px); transform: translateY(-50%); }
 .bb-dot { position: absolute; right: 4px; top: 4px; width: 6px; height: 6px; border-radius: var(--r-round); background: var(--agent); box-shadow: 0 0 0 1.5px var(--ground); pointer-events: none; }
 .bb-reload-as { position: relative; }
@@ -72,3 +92,10 @@
 .bb-cust-opt { margin-top: var(--sp-3); padding-top: var(--sp-3); border-top: 1px solid var(--hair); }
 
 @media (prefers-reduced-motion: reduce) { .bb-pill { transition: none; } }
+/* The lens mark in the pill: a dot in the engine's colour and its name. After the pill's own button rule, so it reads as a button. */
+.bb-pill .bb-lens { flex: none; display: inline-flex; align-items: center; justify-content: center; gap: var(--sp-1); height: 20px; min-width: 20px; margin-right: var(--sp-1); padding: 0 var(--sp-15, 6px);
+  border-radius: var(--r-pill); background: color-mix(in srgb, var(--bb-lens) 14%, transparent); color: var(--ink); font-size: var(--fs-meta); font-weight: var(--fw-medium); white-space: nowrap; cursor: pointer; }
+.bb-pill .bb-lens:hover { background: color-mix(in srgb, var(--bb-lens) 24%, transparent); }
+.bb-pill .bb-lens:focus-visible { outline: var(--bw-strong, 2px) solid var(--bb-lens); outline-offset: 1px; }
+.bb-lens-dot { display: block; flex: none; width: 8px; height: 8px; border-radius: var(--r-round, 50%); background: var(--bb-lens); }
+.bb-lens-site { color: var(--muted); font-weight: var(--fw-regular); }

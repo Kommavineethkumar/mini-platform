@@ -1,13 +1,10 @@
 // The capabilities an app can ask for, and what the person is told about each at install.
-// `CAPABILITY_IDS` is the host's list (crates/mini-contract CAPABILITIES) and `review` uses the same sentences as the shell's
-// install review (ui/shell/src/pages/common/capabilities.ts); test/capabilities.test.ts pins both.
+// The list and the install-review sentences are the shared table in sdk/types/capabilities.ts (the same one the shell reads);
+// test/capabilities.test.ts pins both. What stays here is Builder-only: starter picks, least-privilege hints, manifest helpers.
+import { CAPABILITY_IDS, capabilityInfo, type CapInfo } from "@mini/types";
 import type { CapDraft } from "./types";
 
-export const CAPABILITY_IDS = [
-  "storage.kv", "storage.docs", "storage.person", "host.fs", "host.git", "host.pty", "host.process", "net.fetch", "host.webview", "vault", "model", "condense",
-  "actions.invoke", "notify", "portal.api", "shell.views", "activity.read", "browser.data", "schedule", "speech", "device.microphone",
-  "shell.sidebar", "host.service", "host.metrics", "system.read", "collab.messages",
-] as const;
+export { CAPABILITY_IDS };
 
 /** Granted without a review prompt (crates/mini-contract AUTO_GRANTED). */
 export const AUTO_GRANTED: readonly string[] = ["storage.kv", "storage.docs", "notify", "shell.sidebar"];
@@ -15,53 +12,12 @@ export const AUTO_GRANTED: readonly string[] = ["storage.kv", "storage.docs", "n
 /** The ones a starter app is likely to want, in the order Builder lists them. The rest sit under "More". */
 export const COMMON: readonly string[] = ["storage.kv", "notify", "host.fs", "net.fetch", "schedule", "actions.invoke", "shell.views", "model"];
 
-export interface Review {
-  id: string;
-  title: string;
-  /** The sentence in the install review. */
-  sentence: string;
-  /** Shown with a warning mark in the review. */
-  sensitive: boolean;
-}
+/** The sentence in the install review; `sensitive` is shown with a warning mark (and the words "Look closely"), never by colour alone. */
+export type Review = CapInfo;
 
-const list = (v: unknown): string[] => (Array.isArray(v) ? v.map(String) : []);
-const join = (xs: string[], max = 3) => (xs.length <= max ? xs.join(", ") : `${xs.slice(0, max).join(", ")} and ${xs.length - max} more`);
-
-/** What the install review says about a capability request. Same words as the shell. */
+/** What the install review says about a capability request. The shell's words, from the shared table. An id it does not know reads as sensitive. */
 export function review(c: Pick<CapDraft, "id" | "hosts" | "roots" | "mode">): Review {
-  const id = c.id;
-  const hosts = list(c.hosts);
-  const roots = list(c.roots);
-  const rw = c.mode === "rw";
-  switch (id) {
-    case "storage.kv": return { id, title: "Its own storage", sentence: "Keep its own data on this Mac", sensitive: false };
-    case "storage.docs": return { id, title: "Its own search index", sentence: "Search its own documents in this workspace", sensitive: false };
-    case "host.fs": return { id, title: rw ? "Files (read and change)" : "Files (read)", sentence: `${rw ? "Read and change" : "Read"} files in ${roots.length ? join(roots) : "folders you pick"}`, sensitive: rw };
-    case "host.git": return { id, title: rw ? "Git (read and change)" : "Git (read)", sentence: `${rw ? "See and change (stage, commit, worktrees)" : "See (status, diffs, history)"} git repositories in ${roots.length ? join(roots) : "folders you pick"}`, sensitive: rw };
-    case "host.pty": return { id, title: "Terminal", sentence: "Open terminal sessions on this Mac", sensitive: true };
-    case "host.process": return { id, title: "Run programs", sentence: "Run programs on this Mac", sensitive: true };
-    case "net.fetch": {
-      const wide = hosts.some((h) => h === "*" || h === "*.*");
-      return { id, title: "Network", sentence: hosts.length ? `Send and receive data with ${wide ? "any website" : join(hosts)}` : "Send and receive data over the internet", sensitive: wide || !hosts.length };
-    }
-    case "host.webview": return { id, title: "Web pages", sentence: "Show web pages inside Mini", sensitive: false };
-    case "vault": return { id, title: "Vault", sentence: "Use saved logins and keys when you or a rule allows it. Secrets are never shown to the app", sensitive: true };
-    case "model": return { id, title: "AI models", sentence: "Ask your connected AI models, using your keys", sensitive: false };
-    case "condense": return { id, title: "Shorten text", sentence: "Shorten text it shows you with your AI model, for display only", sensitive: false };
-    case "actions.invoke": return { id, title: "Other apps", sentence: "Use actions that other apps offer", sensitive: false };
-    case "notify": return { id, title: "Notifications", sentence: "Show progress and messages in Mini", sensitive: false };
-    case "portal.api": return { id, title: "Portal", sentence: "Talk to your organisation's portal as you", sensitive: true };
-    case "shell.views": return { id, title: "Other apps", sentence: "Open other apps and hand them what to do", sensitive: false };
-    case "schedule": return { id, title: "Schedule", sentence: "Run its own actions on a schedule while Mini is open", sensitive: false };
-    case "speech": return { id, title: "Speech on this device", sentence: "Download speech models to this computer when you ask, and remove them", sensitive: false };
-    case "device.microphone": return { id, title: "Microphone", sentence: "Use your microphone while you talk to it", sensitive: true };
-    case "activity.read": return { id, title: "Activity log", sentence: "Read the activity log", sensitive: true };
-    case "host.metrics": return { id, title: "Mini's own resource use", sentence: "See how much memory, processor and disk space Mini itself uses (never your other programs)", sensitive: false };
-    case "system.read": return { id, title: "This computer's resource use", sentence: "Read numbers about this computer", sensitive: false };
-    case "collab.messages": return { id, title: "Team messages", sentence: "Read and send your team chats, mentions and mail as you", sensitive: true };
-    case "browser.data": return { id, title: "Browser data", sentence: "Read and change browser history, bookmarks and downloads", sensitive: true };
-    default: return { id, title: id, sentence: "Use a Mini capability", sensitive: false };
-  }
+  return capabilityInfo(c.id, { hosts: c.hosts, roots: c.roots, mode: c.mode });
 }
 
 /** One line on what to ask for instead, shown beside a capability that is wider than a starter app usually needs. */

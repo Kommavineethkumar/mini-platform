@@ -3,16 +3,19 @@
 // nothing and the Tabs lens sorts as it always has. Weights stay on this device (localStorage, at most `GRAVITY.maxKeys`), like the
 // sidebar's other per-row state, and are never kept for a pinned, private or redacted row. Floating back (a tab visited
 // `GRAVITY.floatVisits` times within `GRAVITY.floatWindowMs`) adds `GRAVITY.floatBoost` once and lights the row's cue for `CUE_MS`;
-// the visits it counts are kept in memory only.
+// the visits it counts are kept in memory only. A tab on screen in a pane other than the focused one holds its weight and counts as
+// seen (`holdOnScreen`, the hub's "anything in a pane stays full"), so a page kept open beside the work does not fade or sink.
 import { computed, effect, signal } from "@preact/signals";
 import { sidebarRowsPrivate } from "@mini/types";
 import { labGravity } from "./labs";
 import { entries } from "./sidebar";
 import {
-  GRAVITY, GRAVITY_IDLE, addWeight, decayed, forgetWeights, gravityEligible, gravityStep, isTabsSort, keyOf, lastVisitOf, noteVisit,
-  parseWeights, pruneWeights, serializeWeights, type GravityTrack, type Returns, type SbEntry, type TabsSort, type Weights,
+  GRAVITY, GRAVITY_IDLE, addWeight, decayed, forgetWeights, gravityEligible, gravityStep, holdOnScreen, isTabsSort, keyOf, lastVisitOf, noteVisit,
+  parseWeights, pruneWeights, serializeWeights, type GravityTrack, type Returns, type SbEntry, type TabsSort, type Weight, type Weights,
 } from "./sidebarModel";
-import { appById } from "./store";
+import { appById, focusedId, layout } from "./store";
+import type { ShellLayout } from "./layout";
+import { paneMap } from "./threadModel";
 import { visibleInterval } from "./visibleInterval";
 
 const WEIGHTS_KEY = "mini.sidebar.gravity";
@@ -68,8 +71,23 @@ export function focusKeyOf(list: readonly SbEntry[], isPrivate: (appId: string) 
   return e && gravityEligible(e, isPrivate(e.appId)) ? keyOf(e) : null;
 }
 
+/**
+ * The tabs on screen in a pane that may carry weight, other than the focused one (its visit is timed instead): each pane's active
+ * row, as the sidebar's pane map reads it. None while the window is hidden, and none with a single pane (its tab is the focused one).
+ */
+export function onScreenKeysOf(
+  list: readonly SbEntry[], l: ShellLayout = layout.peek(), focusId: string | null = focusedId.peek(),
+  isPrivate: (appId: string) => boolean = appPrivate, shown = visible(),
+): string[] {
+  if (!shown) return [];
+  const map = paneMap(l, focusId, list);
+  return list.filter((e) => !e.selected && gravityEligible(e, isPrivate(e.appId)) && map.paneOf(e) !== null).map(keyOf);
+}
+
 let track: GravityTrack = GRAVITY_IDLE;
 let returns: Returns = {};
+/** What each tab on screen holds (`holdOnScreen`), in memory only. */
+let held: Record<string, number> = {};
 const sameWeights = (a: Weights, b: Weights) => a === b || JSON.stringify(serializeWeights(a)) === JSON.stringify(serializeWeights(b));
 
 /**
@@ -77,11 +95,13 @@ const sameWeights = (a: Weights, b: Weights) => a === b || JSON.stringify(serial
  * Reads storage first so two windows add to the same weights. Does nothing with the lab off.
  */
 export function gravityTick(now: number = Date.now(), list: readonly SbEntry[] = entries.peek()): void {
-  if (!labGravity.peek()) { track = GRAVITY_IDLE; returns = {}; return; }
+  if (!labGravity.peek()) { track = GRAVITY_IDLE; returns = {}; held = {}; return; }
   const stored = parseWeights(readJson(WEIGHTS_KEY));
   const step = gravityStep(stored, track, focusKeyOf(list), now);
   track = step.track;
-  let weights = step.weights;
+  const hold = holdOnScreen(step.weights, held, onScreenKeysOf(list), now);
+  held = hold.held;
+  let weights = hold.weights;
   if (step.visited) {
     const r = noteVisit(returns, step.visited, now);
     returns = r.returns;
@@ -94,6 +114,45 @@ export function gravityTick(now: number = Date.now(), list: readonly SbEntry[] =
   if (!sameWeights(next, gravityWeights.peek())) gravityWeights.value = next;
 }
 
+/**
+ * Bring sunk tabs back on the person's press (the related-tabs offer, gravityResurface.ts): each gets `GRAVITY.floatBoost` and
+ * counts as visited now, so it leaves Later and floats up with the "back" cue. Returns an undo that puts back each weight as it
+ * was, but only for a tab whose weight is still the one this press wrote (a visit since keeps its own). Does nothing with the
+ * lab off, or for a key that may not carry weight (`keys` come from rows the weight sort sank, never pinned).
+ */
+export function liftTabs(keys: readonly string[], now: number = Date.now()): () => number {
+  if (!labGravity.peek() || !keys.length) return () => 0;
+  const stored = parseWeights(readJson(WEIGHTS_KEY));
+  const before = new Map(keys.map((k) => [k, stored[k]] as const));
+  let next = stored;
+  for (const k of keys) next = addWeight(next, k, GRAVITY.floatBoost, now);
+  const wrote = new Map(keys.map((k) => [k, next[k]] as const));
+  writeJson(WEIGHTS_KEY, serializeWeights(next));
+  gravityWeights.value = next;
+  for (const k of keys) cue(k);
+  return () => {
+    // Switched off since the press: the lab writes nothing more, so the weights stay as they are.
+    if (!labGravity.peek()) return 0;
+    const cur = parseWeights(readJson(WEIGHTS_KEY));
+    const out: Record<string, Weight> = { ...cur };
+    let n = 0;
+    for (const [k, w] of wrote) {
+      const c = cur[k];
+      // Stored weights are rounded to 3 places, so compare as stored.
+      if (!c || !w || c.at !== w.at || Math.abs(c.w - w.w) > 0.001) continue;
+      const was = before.get(k);
+      if (was) out[k] = was; else delete out[k];
+      n++;
+    }
+    if (n) { writeJson(WEIGHTS_KEY, serializeWeights(out)); gravityWeights.value = out; }
+    return n;
+  };
+}
+
+/** Related-tabs offers the person said "Not now" to this session (by `Resurface.id`), so the same offer does not come back. */
+export const resurfaceNotNow = signal<ReadonlySet<string>>(new Set());
+export function notNowResurface(id: string) { resurfaceNotNow.value = new Set([...resurfaceNotNow.peek(), id]); }
+
 let wired = false;
 /** Follow the focus while the lab is on. Idempotent; called once by the sidebar. */
 export function wireGravity(): void {
@@ -103,12 +162,31 @@ export function wireGravity(): void {
   effect(() => {
     const on = labGravity.value;
     const list = entries.value;
-    if (!on) { track = GRAVITY_IDLE; return; }
+    // A pane opened, closed or refocused changes what is on screen.
+    void layout.value; void focusedId.value;
+    if (!on) {
+      track = GRAVITY_IDLE;
+      returns = {};
+      held = {};
+      for (const t of cueTimers.values()) clearTimeout(t);
+      cueTimers.clear();
+      if (floated.peek().size) floated.value = new Set();
+      return;
+    }
     gravityTick(Date.now(), list);
   });
   // Dwell keeps adding while a tab stays focused; hiding the window ends the visit.
-  visibleInterval(() => gravityTick(), TICK_MS);
-  if (typeof document !== "undefined") document.addEventListener("visibilitychange", () => gravityTick());
+  // The clock and the listener exist only while the lab is on: with it off nothing is left running.
+  effect(() => {
+    if (!labGravity.value) return undefined;
+    const stop = visibleInterval(() => gravityTick(), TICK_MS);
+    const onVisibility = (): void => gravityTick();
+    if (typeof document !== "undefined") document.addEventListener("visibilitychange", onVisibility);
+    return () => {
+      stop();
+      if (typeof document !== "undefined") document.removeEventListener("visibilitychange", onVisibility);
+    };
+  });
   if (typeof window !== "undefined") {
     window.addEventListener("storage", (ev) => {
       if (ev.key === WEIGHTS_KEY) gravityWeights.value = parseWeights(readJson(WEIGHTS_KEY));
@@ -121,9 +199,11 @@ export function wireGravity(): void {
 export function resetGravityForTest(): void {
   track = GRAVITY_IDLE;
   returns = {};
+  held = {};
   for (const t of cueTimers.values()) clearTimeout(t);
   cueTimers.clear();
   floated.value = new Set();
+  resurfaceNotNow.value = new Set();
   wired = false;
   gravityWeights.value = parseWeights(readJson(WEIGHTS_KEY));
   const v = readJson(SORT_KEY);

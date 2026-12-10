@@ -30,6 +30,16 @@ export interface TermSettings {
   commandMarks: boolean;
   /** Labs: Co-pilot terminal. Ghost suggestions from your own history and a built-in list, a plain line of what a command does, and a warning on destructive ones. */
   labsCopilot: boolean;
+  /** Labs: Drop files to paste paths. A file dropped on a terminal pastes its path at the prompt, quoted for the shell (never its contents, never Enter). */
+  labsTermDrop: boolean;
+  /** Ask the host to load its hooks into zsh, bash and fish, so commands (and coding agents) are noticed without prompt setup. */
+  shellIntegration: boolean;
+  /** Show coding agents running in sessions. Off: the host's `agent` is ignored everywhere. */
+  agentDetect: boolean;
+  /** Alert when an agent waits for the person. */
+  agentNotifyWaiting: boolean;
+  /** Alert when an agent finishes or fails. */
+  agentNotifyDone: boolean;
 }
 
 export const FONT_MIN = 9;
@@ -55,6 +65,11 @@ export const DEFAULTS: TermSettings = {
   fileLinks: true,
   commandMarks: true,
   labsCopilot: false,
+  labsTermDrop: false,
+  shellIntegration: true,
+  agentDetect: true,
+  agentNotifyWaiting: true,
+  agentNotifyDone: true,
 };
 
 export function osOf(platform = "", userAgent = ""): OsKind {
@@ -142,6 +157,11 @@ export function readSettings(raw: Record<string, unknown> | undefined | null): T
     fileLinks: typeof r.fileLinks === "boolean" ? r.fileLinks : DEFAULTS.fileLinks,
     commandMarks: typeof r.commandMarks === "boolean" ? r.commandMarks : DEFAULTS.commandMarks,
     labsCopilot: typeof r.labsCopilot === "boolean" ? r.labsCopilot : DEFAULTS.labsCopilot,
+    labsTermDrop: typeof r.labsTermDrop === "boolean" ? r.labsTermDrop : DEFAULTS.labsTermDrop,
+    shellIntegration: typeof r.shellIntegration === "boolean" ? r.shellIntegration : DEFAULTS.shellIntegration,
+    agentDetect: typeof r.agentDetect === "boolean" ? r.agentDetect : DEFAULTS.agentDetect,
+    agentNotifyWaiting: typeof r.agentNotifyWaiting === "boolean" ? r.agentNotifyWaiting : DEFAULTS.agentNotifyWaiting,
+    agentNotifyDone: typeof r.agentNotifyDone === "boolean" ? r.agentNotifyDone : DEFAULTS.agentNotifyDone,
   };
 }
 

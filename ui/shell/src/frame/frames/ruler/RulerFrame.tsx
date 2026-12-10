@@ -156,6 +156,19 @@ function Ruler() {
 
   useIndicator(run, noMark, '.ruler-hit[aria-current="true"]', currentKey, { axis: "y", scrollMargin: SCROLL_MARGIN });
 
+  // Rows hidden below the run's end mark it (data-more), so ruler.css fades the last row instead of cutting it silently.
+  useEffect(() => {
+    const el = run.current;
+    if (!el) return;
+    const mark = () => el.toggleAttribute("data-more", el.scrollTop + el.clientHeight < el.scrollHeight - 1);
+    mark();
+    const ro = new ResizeObserver(mark);
+    ro.observe(el);
+    for (const c of el.children) ro.observe(c);
+    el.addEventListener("scroll", mark, { passive: true });
+    return () => { ro.disconnect(); el.removeEventListener("scroll", mark); };
+  }, [lists]);
+
   // While open: a press outside closes it, and so does focus landing outside it, except in a menu its own keys opened
   // (the Layout and account menus are drawn in the overlay layer, not inside the ruler: the ruler stays open under them).
   useEffect(() => {

@@ -78,7 +78,7 @@ Browser solo, sidebar in any state:
 6. **Fallbacks, no regression:** below 720 px or on a coarse pointer (§ 4b), in popped runtime windows, standalone, and on a host that does not offer the new capability, the in-pane bar renders exactly as today.
 7. **Voice:** while Voice owns the band the chrome is inert (existing behaviour for everything under the island app). Optional: keep nav + pill inside the `keep` corner when it fits.
 
-How it is built: two bridge messages and a set of commands, no new host capability. The Browser posts `toolbar.state` (URL, security, back / forward / loading, items, the "more" menu entries, tab count; validated in `state/bridgeMsg.ts`, one definition in `sdk/types/toolbar.ts`). The shell draws the band controls (`frame/BrowserBand.tsx`) and sends the app `command`s named `toolbar.*`: `toolbar.item {id, anchor}` for every press, `toolbar.suggest {text}` and `toolbar.commit {text, row, alt, meta}` for the address field, and `toolbar.hosted {on, tabs}` to say whether the app's own bar and tab strip step aside. `toolbar.omnibox` (app to shell) routes ⌘L into the band. An app can also say what Reload is on its page (`reload`: its own command id, label, tooltip and dot, as the Browser's Look again does); the band then draws that in Reload's place and sends the app's id, with Option-click still a plain `reload`. It can also say what changed on the page since the person last looked (`changes`: its own command id, the sentence, a count of 1 to 9999, and `open` while its panel is open, as the Browser's Look again chip does); the band draws a chip with the count by the address pill, the sentence as its name and tooltip, and a press sends the app's id. Neither id may be back, forward, reload or stop, and a malformed field is dropped. Nothing is stored on the host except the person's choices (`toolbar.items.<appId>`, `toolbar.multipane`), as core settings like AK17. Pop-ups the app already owned (site information, downloads, reader settings, engine options) still open in the app, hung from the button's position in the band; the shell draws only the "more" menu, the tab list, the address field and the Customize dialog. An old shell never sends `toolbar.hosted`, an old app never publishes a state, so each side falls back to today's bar.
+How it is built: two bridge messages and a set of commands, no new host capability. The Browser posts `toolbar.state` (URL, security, back / forward / loading, items, the "more" menu entries, tab count; validated in `state/bridgeMsg.ts`, one definition in `sdk/types/toolbar.ts`). The shell draws the band controls (`frame/BrowserBand.tsx`) and sends the app `command`s named `toolbar.*`: `toolbar.item {id, anchor}` for every press, `toolbar.suggest {text}` and `toolbar.commit {text, row, alt, meta}` for the address field, and `toolbar.hosted {on, tabs}` to say whether the app's own bar and tab strip step aside. `toolbar.omnibox` (app to shell) routes ⌘L into the band. An app can also say what Reload is on its page (`reload`: its own command id, label, tooltip and dot, as the Browser's Look again does); the band then draws that in Reload's place and sends the app's id, with Option-click still a plain `reload`. It can also say what changed on the page since the person last looked (`changes`: its own command id, the sentence, a count of 1 to 9999, and `open` while its panel is open, as the Browser's Look again chip does); the band draws a chip with the count by the address pill, the sentence as its name and tooltip, and a press sends the app's id. It can also say which engine draws the page (`lens`: its own command id, one of `builtin`, `webkit` or `chromium`, the engine's name and the sentence its own ring says, as the Browser's Engine as a lens does while that Labs switch is on); the band rings the pill in the engine's colour and puts a mark with the name in it, and a press sends the app's id. None of these ids may be back, forward, reload or stop, and a malformed field is dropped. Nothing is stored on the host except the person's choices (`toolbar.items.<appId>`, `toolbar.multipane`), as core settings like AK17. Pop-ups the app already owned (site information, downloads, reader settings, engine options) still open in the app, hung from the button's position in the band; the shell draws only the "more" menu, the tab list, the address field and the Customize dialog. An old shell never sends `toolbar.hosted`, an old app never publishes a state, so each side falls back to today's bar.
 
 ## 5. Risks
 
@@ -176,3 +176,28 @@ Work this adds: a `browserChromeMode()` model with tests (width, maxPanes, point
 - **Pop-ups drawn by the shell.** Site information, downloads, reader settings and engine options still open inside the app's frame, under the button. If one ever needs to float over the island or the sidebar, it would have to move into the shell.
 
 **Checks.** Shell 1716 tests, Browser 896 tests, both typecheck; new tests: `state/toolbarModel.test.ts` (contract, choices, tiers, fitting, ownership), `frame/browserBand.ui.test.ts` (band behaviour with the real frame), Browser `core/toolbar.test.ts` and `ui/Main.toolbar.test.ts`. The Chrome script above is not part of `pnpm test`, like `density.browser.mjs`.
+
+### Native click-away smoke test
+
+Use a known matching Mini build and an isolated Browser profile. Do not close or
+replace a running Mini. From the source checkout, serve the fixture only on
+loopback: `python3 -m http.server 8765 --bind 127.0.0.1 --directory tools/e2e/fixtures`.
+Open `http://127.0.0.1:8765/native-address-focus.html` in that test instance.
+
+1. With the test Mini window already active, identify the address field being
+   tested (hosted top bar or Browser pane). Open it and type a draft; do not submit.
+2. Click **Page input** once outside the address panel and type `k` once, without
+   activating a different app between the click and the key.
+3. The address panel loses focus, the page reports **Page received one click,
+   then k.**, the field contains `k`, and the URL stays on the fixture.
+   The page only reports success after trusted text input, not on keydown alone.
+   An extra click or key invalidates the check. Record the build, address field,
+   and result. Reload before testing the other bar.
+
+An inactive-window click is a separate case. A hidden desktop window, scripted
+DOM event, or external browser run is not evidence for this native journey.
+
+
+To check the fixture itself, not Mini, run
+`CHROME=/path/to/chrome node tools/e2e/native-address-focus-fixture.e2e.mjs`.
+If Playwright Chromium is already installed, you can omit `CHROME`.

@@ -6,6 +6,8 @@ import type { LiveHooks } from "../src/live";
 
 const fixture = vi.hoisted(() => ({
   panes: new Map<string, LiveHooks>(),
+  insert: vi.fn(), type: vi.fn(),
+  find: vi.fn(async (_id: string, _query: string, _options: unknown, _dir: 1 | -1, _incremental: boolean) => true),
   settings: vi.fn(async () => {}),
   spawn: vi.fn<() => Promise<{ id: string }>>(),
   kill: vi.fn<(id: string) => Promise<void>>(),
@@ -39,7 +41,7 @@ vi.mock("@mini/sdk", () => ({
       kill: (id: string) => fixture.kill.getMockImplementation()
         ? fixture.kill(id)
         : Promise.resolve(removeFixtureSession(id)) },
-    kv: { get: async () => undefined, set: async () => {}, delete: async () => {} },
+    kv: { get: async (key: string) => key === "snippets/v1" ? [{ id: "fixture", name: "Fixture label", text: "fixture text", run: false }] : undefined, set: async () => {}, delete: async () => {} },
     actions: { list: async () => [] }, ui: { setTitle: () => {}, toast: fixture.toast, toastError: fixture.toastError },
     updateSettings: fixture.settings,
   },
@@ -53,8 +55,10 @@ vi.mock("../src/live", async (actual) => {
     bind(id: string) { this.id = id; fixture.panes.set(id, this.o.hooks); }
     term = { getSelection: () => "", cols: 80, rows: 24 };
     fullText() { return ""; }
+    insert(text: string) { fixture.insert(this.id, text); }
+    type(text: string) { fixture.type(this.id, text); }
     preloadFind() {}
-    async find() { return true; }
+    find(query: string, options: unknown, dir: 1 | -1, incremental: boolean) { return fixture.find(this.id, query, options, dir, incremental); }
     clearFind() {}
     place() {}
     show() { this.shown = true; }
@@ -74,6 +78,8 @@ afterEach(async () => {
   await act(async () => { render(null, root); });
   root.remove();
   fixture.panes.clear();
+  fixture.insert.mockClear(); fixture.type.mockClear();
+  fixture.find.mockClear();
   fixture.settings.mockClear();
   fixture.toast.mockClear(); fixture.toastError.mockClear();
   fixture.snapshot.mockReset();
@@ -87,6 +93,33 @@ afterEach(async () => {
 const dialog = () => document.querySelector('[role="dialog"]');
 const pasteButton = () => [...(dialog()?.querySelectorAll("button") ?? [])].find(el => el.textContent === "Paste");
 const tab = () => [...root.querySelectorAll<HTMLElement>('[role="tab"]')].find(t => t.textContent?.includes("Second terminal"));
+
+it("steps through the latest query and options even before Find repaints", async () => {
+  document.body.append(root);
+  await act(async () => { render(<App />, root); });
+  await vi.waitFor(() => expect(fixture.panes.has("one")).toBe(true));
+  await act(() => (root.querySelector('button[aria-label^="Find in this session"]') as HTMLButtonElement).click());
+  await vi.waitFor(() => expect(root.querySelector('input[aria-label="Find in terminal output"]')).not.toBeNull());
+  const input = root.querySelector('input[aria-label="Find in terminal output"]') as HTMLInputElement;
+  const type = (value: string) => {
+    input.value = value;
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  };
+  await act(() => type("old query"));
+  fixture.find.mockClear();
+  await act(() => {
+    type("new query");
+    (root.querySelector('button[title="Match case"]') as HTMLButtonElement).click();
+    (root.querySelector('button[title="Regular expression"]') as HTMLButtonElement).click();
+    input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", shiftKey: true, bubbles: true, cancelable: true }));
+  });
+  expect(fixture.find.mock.calls).toEqual([
+    ["one", "new query", { caseSensitive: false, regex: false }, 1, true],
+    ["one", "new query", { caseSensitive: true, regex: false }, 1, false],
+    ["one", "new query", { caseSensitive: true, regex: true }, 1, false],
+    ["one", "new query", { caseSensitive: true, regex: true }, -1, false],
+  ]);
+});
 
 it("does not end a tab rename during composition, and saves the final name only once", async () => {
   fixture.rename.mockResolvedValue(undefined);
@@ -219,7 +252,7 @@ it("starts a fresh Find when switching panes and rejects late background pane co
   const field = () => root.querySelector<HTMLInputElement>('input[aria-label="Find in terminal output"]');
   const openFind = async () => {
     await act(() => {
-      root.querySelector<HTMLButtonElement>('button[aria-label^="Find in this session"]')!.click();
+      (root.querySelector('button[aria-label^="Find in this session"]') as HTMLButtonElement).click();
     });
     await vi.waitFor(() => expect(field()).not.toBeNull());
   };
@@ -284,4 +317,56 @@ it("reports unavailable scrollback without exporting a blank file and permits a 
     expect(download).toHaveBeenCalledTimes(1);
     expect(fixture.toast).toHaveBeenLastCalledWith(expect.stringMatching(/^Saved /));
   } finally { download.mockRestore(); }
+});
+
+it("never inserts a snippet into the next terminal after switching panes", async () => {
+  document.body.append(root);
+  await act(() => render(<App />, root));
+  await vi.waitFor(() => expect(fixture.panes.has("one")).toBe(true));
+  const opener = () => {
+    const found = root.querySelector<HTMLButtonElement>('button[aria-label^="Snippets ("]');
+    if (!found) throw new Error("Missing snippets control");
+    return found;
+  };
+  const snippet = () => root.querySelector<HTMLElement>('[aria-label="Snippets"] [role="option"]');
+  await act(() => opener().click());
+  await vi.waitFor(() => expect(snippet()).not.toBeNull());
+  const old = snippet(), second = tab();
+  if (!old || !second) throw new Error("Missing snippet or second Terminal tab");
+  await act(() => { second.click(); old.click(); });
+  expect(fixture.insert).not.toHaveBeenCalled();
+  expect(fixture.type).not.toHaveBeenCalled();
+  expect(snippet()).toBeNull();
+
+  await act(() => opener().click());
+  await vi.waitFor(() => expect(snippet()).not.toBeNull());
+  await act(() => snippet()?.click());
+  expect(fixture.insert).toHaveBeenCalledExactlyOnceWith("two", "fixture text");
+  expect(fixture.type).not.toHaveBeenCalled();
+});
+
+it("leaves both terminals untouched when an old history result fires on tab switch", async () => {
+  document.body.append(root);
+  await act(() => render(<App />, root));
+  await vi.waitFor(() => expect(fixture.panes.has("one")).toBe(true));
+  fixture.panes.get("one")?.onCommand?.("fixture history line", "one");
+  const opener = () => {
+    const found = root.querySelector<HTMLButtonElement>('button[aria-label^="Command history"]');
+    if (!found) throw new Error("Missing command history control");
+    return found;
+  };
+  const item = () => root.querySelector<HTMLElement>('[aria-label="Command history"] [role="option"]');
+  await act(() => opener().click());
+  await vi.waitFor(() => expect(item()).not.toBeNull());
+  const old = item(), second = tab();
+  if (!old || !second) throw new Error("Missing history item or second Terminal tab");
+  await act(() => { second.click(); old.click(); });
+  expect(fixture.insert).not.toHaveBeenCalled();
+  expect(fixture.type).not.toHaveBeenCalled();
+  expect(item()).toBeNull();
+  await act(() => opener().click());
+  await vi.waitFor(() => expect(item()).not.toBeNull());
+  await act(() => item()?.click());
+  expect(fixture.insert).toHaveBeenCalledExactlyOnceWith("two", "fixture history line");
+  expect(fixture.type).not.toHaveBeenCalled();
 });

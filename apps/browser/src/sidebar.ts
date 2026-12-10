@@ -181,13 +181,13 @@ async function perform(e: Effect): Promise<void> {
     case "resume": await resume(e.id); break;
     case "home": {
       // Pins as places: once the place's page has loaded, bring it back to where the person was (placeSpot.ts).
-      if (e.spot) placeSpots().restoreOnLoad(e.id, e.url, e.spot);
+      if (e.spot) placeSpots().restoreOnLoad(e.id, e.url, e.spot, e.placeId);
       // Look again (Labs, off): with an earlier reading of the place, the return says whether it changed since you were here.
       await returnToPlace(e.id, e.url, () => reopenOrNavigate(e.id, e.url)).went;
       break;
     }
-    case "place": noteAtPlace(e.id); void placeSpots().restore(e.id, e.spot, (s) => evalIn(e.id, s), [0, 700]); break;
-    case "spot": await placeSpots().keepHere(e.id, (s) => evalIn(e.id, s), e.quiet); break;
+    case "place": noteAtPlace(e.id); void placeSpots().restore(e.id, e.spot, (s) => evalIn(e.id, s), [0, 700], e.placeId); break;
+    case "spot": await placeSpots().keepHere(e.id, (s) => evalIn(e.id, s), e.quiet, e.add); break;
     case "reopen": {
       await reopenTab(e.id, { engine: e.engine });
       mini.ui.toast(`Reopened in ${shortName(engineById(e.engine))}. Some sites may ask you to sign in again.`);
@@ -217,7 +217,7 @@ async function perform(e: Effect): Promise<void> {
 }
 
 /** One sidebar command from the shell. Returns what the shell gets back in `commandResult`. */
-export async function handleSidebarCommand(name: string, args: unknown): Promise<{ ok: true }> {
+export async function handleSidebarCommand(name: string, args: unknown): Promise<{ ok: true; groupId?: string; ids?: string[]; undo?: string }> {
   // Another Browser view may have changed the tab list since this one looked.
   await refreshTabs().catch(() => {});
   let plan;
@@ -230,7 +230,7 @@ export async function handleSidebarCommand(name: string, args: unknown): Promise
   for (const e of plan.effects) await perform(e);
   // The tab list changed on disk: publish without waiting for the effect's debounce so the sidebar answers at once.
   schedulePublish(0);
-  return { ok: true };
+  return { ok: true, ...plan.result };
 }
 
 export function registerSidebarCommands() {

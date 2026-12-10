@@ -85,6 +85,44 @@ export function startProblem(e: Pick<EngineInfo, "builtIn" | "available" | "down
   return typeof m === "string" && m.trim() ? m.trim() : undefined;
 }
 
+/**
+ * How far an engine pack is behind upstream Chrome, as the host reports it on the engine row (ER1, ENG-08): a warning past 21 days,
+ * a refusal to start past 42. Only the host's own words and count are used: no age is worked out here. Undefined when the host
+ * reports nothing to say (Built-in, a pack without `minUpstream`, a build that is recent enough).
+ */
+export interface Staleness { level: "warn" | "refused"; days?: number; text: string }
+
+export function stalenessOf(e: Pick<EngineInfo, "builtIn" | "stale" | "staleDays" | "warning" | "reason">): Staleness | undefined {
+  if (e.builtIn) return undefined;
+  const days = typeof e.staleDays === "number" && Number.isFinite(e.staleDays) && e.staleDays >= 0 ? Math.floor(e.staleDays) : undefined;
+  const words = (v: unknown) => (typeof v === "string" && v.trim() ? v.trim() : undefined);
+  if (e.stale === "warn") {
+    const text = words(e.warning);
+    return text ? { level: "warn", days, text } : undefined;
+  }
+  if (e.stale === "refused") {
+    const text = words(e.reason) ?? words(e.warning);
+    return text ? { level: "refused", days, text } : undefined;
+  }
+  return undefined;
+}
+
+/** The chip on the engine row: "23 days behind", "Refused · 44 days behind" (no number when the host gave none). */
+export function stalePill(s: Staleness): string {
+  const age = s.days !== undefined ? `${s.days} ${s.days === 1 ? "day" : "days"} behind` : undefined;
+  if (s.level === "refused") return age ? `Refused · ${age}` : "Refused: too old";
+  return age ?? "Update soon";
+}
+
+/** The engine-pack age past which the host will not start a pack (ER1, CONTRACT § 3.6); the host's sentence carries the pack's own count. */
+export const REFUSE_AFTER_DAYS = 42;
+
+/** The plain line under the host's sentence: what the person can do about it here. */
+export function staleAdvice(s: Staleness, name: string, inUse: boolean): string {
+  if (s.level === "refused") return inUse ? `Make Built-in the default, or look for an update to ${name} in Library › Updates.` : `Look for an update to ${name} in Library › Updates to use it again.`;
+  return `${name} still starts for now; Mini stops starting an engine more than ${REFUSE_AFTER_DAYS} days behind. Look for an update in Library › Updates.`;
+}
+
 export interface FeatureRow { label: string; value: string; on: boolean }
 export function featureRows(e: EngineInfo): FeatureRow[] {
   const f = e.features ?? {};

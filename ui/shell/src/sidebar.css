@@ -229,6 +229,8 @@
 /* resize grip, sheet and scrim (narrow windows) */
 .sb-grip { position: absolute; top: 0; bottom: 0; right: -5px; width: 11px; cursor: col-resize; z-index: 8; touch-action: none; }
 .sb-edge { position: fixed; left: 0; top: 0; bottom: 0; width: 8px; z-index: 44; }
+/* Right-to-left layouts reveal from the right edge (flow TAB-27), and the peek slides in from that side. */
+.sb-edge[data-edge="right"] { left: auto; right: 0; }
 .sb-grip::after { content: ""; position: absolute; top: 0; bottom: 0; left: 5px; width: 1px; border-radius: 1px; background: transparent; transition: background var(--t-quick), width var(--dur-fast) var(--ease), left var(--dur-fast) var(--ease); }
 .sb-grip:hover::after, .sb-grip:focus-visible::after { background: var(--sb-accent); }
 /* The line alone is 1 px of accent (3 px scaled): the ring is the indicator (2.4.7, 2.4.11), drawn inside the grip so no
@@ -266,6 +268,8 @@
    not read through it as a faded second column, so the rail's contents step out while a sheet is shown. */
 .shell:has(> .sidebar.sheet) > .sidebar.rail > * { visibility: hidden; }
 @keyframes sb-in { from { opacity: 0; transform: translateX(-16px) } to { opacity: 1; transform: none } }
+.sidebar.sheet[data-edge="right"] { left: auto; right: calc(8px + var(--safe-right, 0px)); animation-name: sb-in-end; }
+@keyframes sb-in-end { from { opacity: 0; transform: translateX(16px) } to { opacity: 1; transform: none } }
 .sb-scrim { position: fixed; inset: 0; background: var(--scrim-dark); z-index: 44; animation: mini-fade var(--t-quick) var(--e-quick); }
 
 /* rail (narrow window or collapsed) */
@@ -367,8 +371,9 @@
 .sidebar .sb-sites-heading { align-items: center; padding: var(--sp-2) var(--sp-25) var(--sp-15) var(--sp-4); font-size: calc(13px * var(--text-scale, 1)); }
 .sidebar .sb-sites-heading span { font-size: calc(11.5px * var(--text-scale, 1)); font-variant-numeric: tabular-nums; }
 
+/* Mini's "Off" (html[data-transparency="full"]) cancels the system's Reduce Transparency; the :where() guard adds no specificity. */
 @media (prefers-reduced-transparency: reduce) {
-  .sidebar.sheet {
+  .sidebar.sheet:where(:not(:root[data-transparency="full"] *)) {
     background: linear-gradient(var(--sb-tint, transparent), var(--sb-tint, transparent)), var(--sb-ring);
     -webkit-backdrop-filter: none; backdrop-filter: none;
   }

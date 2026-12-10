@@ -2,7 +2,7 @@
 import { Button, Checkbox, Field, Icon, Pill, Select, Sheet } from "@mini/kit";
 import { mini } from "@mini/sdk";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
-import { type Recipe, type RunOutput, AGENT_APP, MODE_INFO, appInfo, composePrompt, dateVars, deviceTzOffset, render, resolveInputs } from "../core";
+import { type Recipe, type RunOutput, AGENT_APP, MODE_INFO, appInfo, askSteps, composePrompt, dateVars, deviceTzOffset, render, resolveInputs } from "../core";
 import { api, explain, handOff, openLibrary } from "./api";
 import { AppTiles, RunResult, StepsPreview } from "./parts";
 
@@ -52,15 +52,20 @@ export function Detail({ recipe, presetInputs, installed, onClose, onEdit, onRou
     return composePrompt(recipe, render(recipe.prompt, vars));
   }, [recipe, values]);
 
-  const run = async () => {
+  // Steps that ask first (recorded from a press you confirmed): Run asks about them here, every time, before anything runs.
+  const asking = askSteps(recipe);
+  const [askOpen, setAskOpen] = useState(false);
+  const run = async (confirmed?: number[]) => {
     if (running.current) return;
     setError(null); setResult(null);
     const reviewed = draft.current;
     try { resolveInputs(recipe, reviewed); } catch (e) { setError((e as Error).message); return; }
+    if (asking.length && !confirmed) { setAskOpen(true); return; }
+    setAskOpen(false);
     running.current = true;
     setBusy(true);
     try {
-      const out = await api.run(recipe.id, reviewed, backgroundChoice.current);
+      const out = confirmed?.length ? await api.run(recipe.id, reviewed, backgroundChoice.current, confirmed) : await api.run(recipe.id, reviewed, backgroundChoice.current);
       setResult(out);
       if (out.handoff) { handOff(out); mini.ui.toast("Sent to the agent"); }
       else if (out.status === "ok") mini.ui.toast(`${recipe.title}: ${out.summary}`);
@@ -73,7 +78,7 @@ export function Detail({ recipe, presetInputs, installed, onClose, onEdit, onRou
         <Button icon="edit" kind="ghost" onClick={onEdit}>Edit</Button>
         <span style={{ flex: 1 }} />
         <Button icon="clock" onClick={() => onRoutine(draft.current)}>Make it a routine</Button>
-        <Button kind="primary" icon="play" onClick={run} disabled={busy || missing.length > 0}>{busy ? "Running…" : "Run"}</Button>
+        <Button kind="primary" icon="play" onClick={() => void run()} disabled={busy || askOpen || missing.length > 0}>{busy ? "Running…" : "Run"}</Button>
       </>}>
       <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)" }}>
         <AppTiles recipe={recipe} installed={installed} />
@@ -113,6 +118,18 @@ export function Detail({ recipe, presetInputs, installed, onClose, onEdit, onRou
         <Checkbox checked={background} onChange={(next) => { backgroundChoice.current = next; setBackground(next); }} label="Run the agent part in the background" sub="Without opening the Agent; the answer shows here when it is done." />
       )}
 
+      {askOpen && (
+        <fieldset class="rc-ask">
+          <legend class="lbl">{asking.length === 1 ? "This step asks you first" : "These steps ask you first"}</legend>
+          <ul>{asking.map((i) => <li key={i}>Step {i + 1}: {recipe.steps[i]?.label ?? recipe.steps[i]?.action}</li>)}</ul>
+          <div class="rc-sub">You confirmed {asking.length === 1 ? "it" : "them"} when you did {asking.length === 1 ? "it" : "them"}, so the recipe asks again each run. Run without {asking.length === 1 ? "it" : "them"} and {asking.length === 1 ? "it is" : "they are"} skipped.</div>
+          <div style={{ display: "flex", gap: "var(--sp-2)", flexWrap: "wrap" }}>
+            <Button kind="primary" onClick={() => void run(asking)}>{asking.length === 1 ? "Run it too" : "Run them too"}</Button>
+            <Button onClick={() => void run([])}>{asking.length === 1 ? "Run without it" : "Run without them"}</Button>
+            <Button kind="ghost" onClick={() => setAskOpen(false)}>Cancel</Button>
+          </div>
+        </fieldset>
+      )}
       {error && <div class="rc-err" role="alert">{error}</div>}
       {result && <RunResult run={result} />}
     </Sheet>

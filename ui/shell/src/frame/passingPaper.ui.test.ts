@@ -186,6 +186,31 @@ describe("passing to a room on this device", () => {
     expect(must(toasts.value.at(-1)).text).toBe("Lent Notes: Venue shortlist to Client Birch.");
   });
 
+  it("lists where in the room it can land and puts it beside the pane the person picked (round twenty-eight)", () => {
+    withRoom();
+    // Client Birch: Sheets and the Terminal side by side
+    act(() => {
+      apps.value = [...apps.value, { id: "sheets", manifest: { name: "Sheets", category: "tool", views: [{ id: "main", title: "Sheets", slots: ["pane"] }] } } as never, { id: "term", manifest: { name: "Terminal", category: "tool", views: [{ id: "main", title: "Terminal", slots: ["pane"] }] } } as never];
+      roomsState.value = { ...roomsState.value, rooms: roomsState.value.rooms.map((r) => ({ ...r, tabs: {}, layout: { ...r.layout, mode: 2, weights: [1, 1], panes: [{ col: 0, appId: "sheets", viewId: "main" }, { col: 1, appId: "term", viewId: "main" }] } })) };
+    });
+    act(() => { passDialogFor.value = { pane: { key: "n1", appId: item.appId, viewId: "main", title: "Notes: Venue shortlist" }, params: item.params }; });
+    const dlg = must($('[role="dialog"][aria-labelledby="pp-t"]'));
+    // nothing to place until a room is picked
+    expect(dlg.querySelector("[data-pp-where]")).toBeNull();
+    click(must([...dlg.querySelectorAll<HTMLLabelElement>(".sl-opt")].find((l) => l.textContent === "Client Birch")).querySelector("input"));
+    expect(dlg.textContent).toContain("Where in Client Birch");
+    const where = must(dlg.querySelector<HTMLElement>("[data-pp-where]"));
+    const opts = [...where.querySelectorAll<HTMLInputElement>('input[type="radio"]')];
+    expect(opts.map((o) => o.closest("label")?.textContent?.trim())).toEqual(["Beside Terminal", "Beside Sheets", "In the dock, under the panes"]);
+    expect(opts.map((o) => o.checked)).toEqual([true, false, false]);
+    click(opts[1]);
+    click(byText("button", "Hand across"));
+    expect($('[role="dialog"]')).toBeNull();
+    expect(paper.value.passes[0]).toMatchObject({ mode: "lend", place: { roomId: "rm_bbbb2222", key: "c1", inserted: true } });
+    expect(roomsState.value.rooms[0]?.layout.panes?.map((p) => p.appId)).toEqual(["sheets", item.appId, "term"]);
+    expect(must(toasts.value.at(-1)).text).toBe("Lent Notes: Venue shortlist to Client Birch, beside Sheets.");
+  });
+
   it("says why a pass to a full room is refused, and changes nothing", () => {
     withRoom();
     act(() => { roomsState.value = { ...roomsState.value, rooms: roomsState.value.rooms.map((r) => ({ ...r, layout: { ...r.layout, mode: 3, weights: [1, 1, 1], panes: [0, 1, 2].map((col) => ({ col, appId: "term", viewId: "main" })), dock: { size: 200, span: "first", appId: "term", viewId: "main" } } })) }; });
@@ -228,6 +253,7 @@ describe("end times", () => {
 describe("the owner's strip, asks for it back, and windows", () => {
   const birchPlace = { roomId: "rm_bbbb2222", key: "c1", appId: item.appId, viewId: "main" };
   const birch = { userId: "room:rm_bbbb2222", name: "Client Birch" };
+  beforeEach(() => { labPaper.value = true; });
   function lent(mode: "lend" | "give" = "lend") {
     const r = recordPass({ pane: { key: "n1", appId: item.appId, viewId: "main", title: "Notes" }, mode, holder: birch, place: birchPlace, from: { name: "Research", roomId: "rm_aaaa1111", key: "c0" } });
     if (!r.ok) throw new Error(r.message);

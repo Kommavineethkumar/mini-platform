@@ -8,11 +8,15 @@
 // On a lane's name: F2 renames, Alt+Up and Alt+Down move the lane. The model is state/lanes.ts, the actions
 // state/lanesStore.ts. Styles: lanes.css.
 import "./lanes.css";
+import type { ComponentChild } from "preact";
 import { useRef, useState } from "preact/hooks";
 import { Icon, MenuItem, MenuSep, Popover, useFlip } from "@mini/kit";
 import { MAX_LANES, type Lane, type LaneGroup } from "../../state/lanes";
-import { addLaneTo, currentLanes, moveItemToLane, moveLaneBy, openLane, removeLaneWithUndo, renameLaneTo, stepItemLane, stepItemWithin } from "../../state/lanesStore";
-import type { Room } from "../../state/rooms";
+import { peekName, type PeekItem } from "../../state/lanesPeek";
+import {
+  addLaneTo, currentLanes, dropIntoLane, hidePeek, moveItemToLane, moveLaneBy, openLane, openPeekItem, peekedLanes, removeLaneWithUndo, renameLaneTo, stepItemLane, stepItemWithin,
+} from "../../state/lanesStore";
+import { isPrivate, type Room } from "../../state/rooms";
 import { keyOf, type SbEntry } from "../../state/sidebarModel";
 import { sidebarCommand } from "./commands";
 import { endDrag, sbDrag, startDrag } from "./dnd";
@@ -45,8 +49,9 @@ export function Lanes({ onMenu }: { onMenu: (m: MenuAt) => void }) {
   const land = (k: string) => { setLanded(k); setTimeout(() => setLanded((x) => (x === k ? null : x)), LANDED_MS); };
   const moved = (e: SbEntry, ok: boolean) => { const k = keyOf(e); if (ok) land(k); setActive(k); focusItem(k); };
 
-  // ---- drag and drop: a chip dragged within the room's lanes. A drop elsewhere (another room's row, the hallway) is theirs.
-  const dragOk = () => { const src = sbDrag.value; return !!src && inRoom.has(keyOf(src)) && !src.private && !src.redacted; };
+  // ---- drag and drop: a chip dragged within the room's lanes, or a tab from outside the room (the hallway) dropped onto a
+  // lane, which puts it in the room and that lane in one move. A drop elsewhere (another room's row, the hallway) is theirs.
+  const dragOk = () => { const src = sbDrag.value; return !!src && !isPrivate(src); };
   const overChip = (g: LaneGroup, i: number, ev: DragEvent) => {
     if (!dragOk()) return;
     ev.preventDefault();
@@ -77,7 +82,7 @@ export function Lanes({ onMenu }: { onMenu: (m: MenuAt) => void }) {
     ev.preventDefault();
     ev.stopPropagation();
     endDrag();
-    moved(src, moveItemToLane(room.id, src, g.lane.id, at, shownIn(g)));
+    moved(src, inRoom.has(keyOf(src)) ? moveItemToLane(room.id, src, g.lane.id, at, shownIn(g)) : dropIntoLane(room.id, src, g.lane.id, at, shownIn(g)));
   };
 
   // ---- keys on a chip
@@ -203,5 +208,100 @@ function LaneNameField({ lane, done }: { lane: Lane; done: (value: string | null
       ref={(el) => { if (el && !settled.current && document.activeElement !== el) { el.focus(); el.select(); } }}
       onKeyDown={(ev) => { ev.stopPropagation(); if (ev.key === "Enter") finish(ev.currentTarget.value); else if (ev.key === "Escape") finish(null); }}
       onBlur={(ev) => finish(ev.currentTarget.value)} />
+  );
+}
+
+const PANE_WORDS: Record<string, string> = { c0: "left pane", c1: "middle pane", c2: "right pane", dock: "dock", side: "sidebar panel" };
+
+/**
+ * A room you are not in, shown as lanes, read only (state/lanesPeek.ts): its open items and the ones it remembers, in its
+ * own lanes, with what the room does not keep said under them. Nothing can be moved or renamed here. Pressing an item
+ * enters the room first, then brings the item up. Arrows move between items, Escape (or Done) closes it.
+ */
+export function LanesPeek({ onDone }: { onDone?: (roomId: string) => void }) {
+  const now = peekedLanes.value;
+  const root = useRef<HTMLElement>(null);
+  const [active, setActive] = useState<string | null>(null);
+  if (!now) return null;
+  const { room, peek } = now;
+  const flat = peek.groups.flatMap((g) => g.items.map((i) => i.key));
+  const tabKey = active && flat.includes(active) ? active : flat[0] ?? null;
+  const close = () => { hidePeek(); onDone?.(room.id); };
+  const go = (k: string | undefined) => {
+    if (!k) return;
+    setActive(k);
+    requestAnimationFrame(() => root.current?.querySelector<HTMLElement>(`[data-peek-item="${CSS.escape(k)}"]`)?.focus());
+  };
+  const onKey = (k: string) => (ev: KeyboardEvent) => {
+    const at = flat.indexOf(k);
+    if (ev.key === "ArrowRight" || ev.key === "ArrowDown") { ev.preventDefault(); go(flat[Math.min(flat.length - 1, at + 1)]); }
+    else if (ev.key === "ArrowLeft" || ev.key === "ArrowUp") { ev.preventDefault(); go(flat[Math.max(0, at - 1)]); }
+    else if (ev.key === "Home") { ev.preventDefault(); go(flat[0]); }
+    else if (ev.key === "End") { ev.preventDefault(); go(flat[flat.length - 1]); }
+  };
+  const item = (g: { lane: Lane }, i: PeekItem) => {
+    const name = peekName(i);
+    const where = [i.entry ? "" : "not open", i.pane ? `was in the ${PANE_WORDS[i.pane] ?? "room"}` : ""].filter(Boolean).join(", ");
+    return (
+      <li key={i.key} class="rm-chip rm-peek-chip" data-closed={i.entry ? undefined : ""}>
+        <button type="button" class="rm-chip-b" data-peek-item={i.key} tabIndex={tabKey === i.key ? 0 : -1} title={i.entry ? `Enter ${room.name} and show ${name}` : `${name}: not open. Enter ${room.name}`}
+          aria-label={`${name}, in ${g.lane.name}${where ? `, ${where}` : ""}. Enters ${room.name}`}
+          onFocus={() => setActive(i.key)} onKeyDown={onKey(i.key)} onClick={() => { openPeekItem(room.id, i, (e) => sidebarCommand(e, "activate")); }}>
+          {i.entry ? <EntryIcon e={i.entry} size={13} /> : <Icon name="clock" size={13} />}
+          <span class="t">{name}</span>
+        </button>
+      </li>
+    );
+  };
+  return (
+    <section class="rm-lanes rm-peek" aria-label={`${room.name} in lanes, read only`} ref={root}
+      onKeyDown={(ev) => { if (ev.key === "Escape") { ev.preventDefault(); ev.stopPropagation(); close(); } }}>
+      <header class="rm-peek-head">
+        <span class="t">{room.name}</span>
+        <span class="rm-badge">Read only</span>
+        <button type="button" class="rm-ghost" onClick={close} aria-label={`Done, hide ${room.name}'s lanes`}>Done</button>
+      </header>
+      <p class="rm-peek-sub">{`${peek.open} open, ${peek.closed} not open. Pressing one enters ${room.name} first.`}</p>
+      {peek.groups.map((g) => (
+        <section key={g.lane.id} class="rm-lane" aria-label={`${g.lane.name}, ${g.items.length} ${g.items.length === 1 ? "item" : "items"}`} data-lane={g.lane.id}>
+          <header class="rm-lane-head">
+            <span class="rm-lane-name">{g.lane.name}</span>
+            <span class="sb-meta num" aria-hidden="true">{g.items.length}</span>
+          </header>
+          {g.items.length ? <ul class="rm-lane-items" aria-label={g.lane.name}>{g.items.map((i) => item(g, i))}</ul> : <p class="rm-lane-empty">Nothing here</p>}
+        </section>
+      ))}
+      {peek.missing.length > 0 && (
+        <ul class="rm-peek-missing" aria-label="Not kept for this room">{peek.missing.map((m) => <li key={m}>{m}</li>)}</ul>
+      )}
+    </section>
+  );
+}
+
+/**
+ * The rail (the sidebar collapsed, as Dusk sets it): with the room you are in shown as lanes, its items come in their lanes,
+ * each lane a small labelled group of icons (empty lanes left out), then the other tabs as the rail always lists them.
+ * `button` draws one item the way the rail draws a tab. Null when the room is not shown as lanes.
+ */
+export function RailLanes({ button, rest }: { button: (e: SbEntry) => ComponentChild; rest: readonly SbEntry[] }) {
+  const now = currentLanes.value;
+  if (!now) return null;
+  const inRoom = new Set(now.groups.flatMap((g) => g.rows.map((r) => keyOf(r.entry))));
+  const others = rest.filter((e) => !inRoom.has(keyOf(e)));
+  return (
+    <>
+      {now.groups.filter((g) => g.rows.length).map((g) => (
+        <section key={g.lane.id} class="rm-rail-lane" aria-label={`${now.room.name}, ${g.lane.name}, ${g.rows.length} ${g.rows.length === 1 ? "item" : "items"}`} data-lane={g.lane.id}>
+          <span class="rm-rail-name" title={g.lane.name} aria-hidden="true">{g.lane.name}</span>
+          {g.rows.map((r) => button(r.entry))}
+        </section>
+      ))}
+      {others.length > 0 && (
+        <section class="rm-rail-lane rm-rail-rest" aria-label={`Not in ${now.room.name}, ${others.length} ${others.length === 1 ? "tab" : "tabs"}`}>
+          <span class="rm-rail-name" aria-hidden="true">Other</span>
+          {others.map((e) => button(e))}
+        </section>
+      )}
+    </>
   );
 }

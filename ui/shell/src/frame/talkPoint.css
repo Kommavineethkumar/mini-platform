@@ -3,6 +3,8 @@
 .tp { position: fixed; left: 0; right: 0; bottom: 0; z-index: 64; /* style-ok: over the shell like pointing (.pt), under the kit's menu backdrop (69) */
   cursor: crosshair; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-app-region: no-drag; outline: none;
   font: calc(12px * var(--text-scale, 1))/1.4 var(--sans, system-ui); color: var(--ink); }
+/* The activity card (Island) drops under the layer and carries End: while it is open the layer lets the pointer through, so a person can always stop Voice with the pointer. */
+.tp[data-yield] { pointer-events: none; }
 .tp-ink { position: absolute; left: 0; width: 100%; overflow: visible; pointer-events: none; }
 .tp-ink path { fill: none; stroke: var(--danger); stroke-width: 2.5; stroke-linecap: round; stroke-linejoin: round; opacity: .9; }
 .tp-ink path.live { opacity: 1; }

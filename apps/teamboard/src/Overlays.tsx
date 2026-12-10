@@ -35,14 +35,18 @@ export function ShareDialog({ api, board, filter, shown, total, view, scope, onC
   const live = useRef(false);
   useLayoutEffect(() => { live.current = true; return () => { live.current = false; }; }, []);
   const [busy, setBusy] = useState(false);
-  const close = () => { if (!sending.current) onClose(); };
+  const close = () => {
+    if (!live.current || sending.current) return;
+    live.current = false;
+    onClose();
+  };
   const [error, setError] = useState<string | null>(null);
   const who = [board.workspace?.name, board.project?.name].filter(Boolean).join(" · ") || "this workspace";
   const filterWords = useMemo(() => describeFilter(filter), [filter]);
 
   const share = async () => {
     const reviewed = { ...draft.current };
-    if (sending.current || !reviewed.title.trim()) return;
+    if (!live.current || sending.current || !reviewed.title.trim()) return;
     sending.current = true;
     setBusy(true); setError(null);
     let req: SnapshotRequest | null = null;

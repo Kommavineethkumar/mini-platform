@@ -277,7 +277,11 @@ pub fn island_url(host_url: &str) -> String {
 #[derive(Debug, Clone, PartialEq)]
 pub enum WindowOp {
     Minimize,
+    /// Toggle maximized (the caption's Maximize button).
     Zoom,
+    /// A double click on the title-bar drag area: what the OS setting asks for (macOS: "Double-click a window's title
+    /// bar to" — zoom, minimize or nothing); elsewhere, the maximize toggle.
+    TitleDoubleClick,
     /// The main window: quit. A pop-out: close just that window (and its view).
     Close,
     StartDrag,
@@ -287,8 +291,14 @@ pub enum WindowOp {
     Title(String),
     /// Follow the shell's theme (macOS: the window's `NSAppearance`, so vibrancy and the traffic lights match).
     Appearance(Appearance),
+    /// Keep the window's glass while the system's Reduce Transparency is on (`true`: the person chose "Off" for
+    /// Reduce transparency in Settings), or follow the system again. macOS only; nothing elsewhere.
+    ForceGlass(bool),
     /// The main window's ground: the scheme and the stage colour the shell paints, kept for the next start's first frame.
     Ground { rgb: [u8; 3], dark: bool },
+    /// Windows: save the backdrop for the next start (`Some`), or just ask what it is (`None`). Either way the
+    /// host answers with `window.__MINI_SHELL__.backdrop(...)`. Ignored elsewhere.
+    Backdrop(Option<crate::window_state::Backdrop>),
     /// Any shell window: show the main window (un-hide, un-minimize, focus).
     ShowMain,
     /// Shrink the window to the launcher strip, or bring back its full-stage width. The left edge and the height stay.
@@ -724,6 +734,7 @@ fn without_local_resources(msg: ShellIpc) -> ShellIpc {
 pub enum InCallback {
     Minimize,
     Zoom,
+    TitleDoubleClick,
     StartDrag,
     Log { error: bool, text: String },
     /// This computer's main window asked to close: quit, or hide when background Mini is on.
@@ -742,6 +753,7 @@ pub fn in_callback(sender: &Sender, msg: ShellIpc) -> InCallback {
     match msg {
         ShellIpc::Window(WindowOp::Minimize) => InCallback::Minimize,
         ShellIpc::Window(WindowOp::Zoom) => InCallback::Zoom,
+        ShellIpc::Window(WindowOp::TitleDoubleClick) => InCallback::TitleDoubleClick,
         ShellIpc::Window(WindowOp::StartDrag) => InCallback::StartDrag,
         ShellIpc::Window(WindowOp::Close) if sender.window == MAIN_WINDOW => {
             if sender.is_remote() {
@@ -933,6 +945,7 @@ pub fn parse(body: &str) -> MiniResult<ShellIpc> {
         Some("window") => match v.get("op").and_then(|o| o.as_str()) {
             Some("minimize") => Ok(ShellIpc::Window(WindowOp::Minimize)),
             Some("zoom") => Ok(ShellIpc::Window(WindowOp::Zoom)),
+            Some("titleDoubleClick") => Ok(ShellIpc::Window(WindowOp::TitleDoubleClick)),
             Some("close") => Ok(ShellIpc::Window(WindowOp::Close)),
             Some("startDrag") => Ok(ShellIpc::Window(WindowOp::StartDrag)),
             Some("moveBack") => Ok(ShellIpc::Window(WindowOp::MoveBack)),
@@ -946,6 +959,10 @@ pub fn parse(body: &str) -> MiniResult<ShellIpc> {
                 Some("dark") => Ok(ShellIpc::Window(WindowOp::Appearance(Appearance::Dark))),
                 _ => Err(MiniError::invalid("appearance must be system, light or dark.")),
             },
+            Some("forceGlass") => {
+                let on = v.get("value").and_then(|x| x.as_bool()).ok_or_else(|| MiniError::invalid("value must be true or false."))?;
+                Ok(ShellIpc::Window(WindowOp::ForceGlass(on)))
+            }
             Some("ground") => {
                 let rgb = v.get("value").and_then(|o| o.as_str()).and_then(crate::window_state::Ground::parse_hex).ok_or_else(|| MiniError::invalid("ground must be #rrggbb."))?;
                 let dark = match v.get("scheme").and_then(|o| o.as_str()) {
@@ -955,6 +972,13 @@ pub fn parse(body: &str) -> MiniResult<ShellIpc> {
                 };
                 Ok(ShellIpc::Window(WindowOp::Ground { rgb, dark }))
             }
+            Some("backdrop") => match v.get("value") {
+                None | Some(Value::Null) => Ok(ShellIpc::Window(WindowOp::Backdrop(None))),
+                Some(b) => {
+                    let b = b.as_str().and_then(crate::window_state::Backdrop::parse).ok_or_else(|| MiniError::invalid("backdrop must be none, mica or acrylic."))?;
+                    Ok(ShellIpc::Window(WindowOp::Backdrop(Some(b))))
+                }
+            },
             Some("showMain") => Ok(ShellIpc::Window(WindowOp::ShowMain)),
             Some("stage") => match v.get("value").and_then(|o| o.as_str()) {
                 Some("strip") => {
@@ -1138,7 +1162,7 @@ pub fn open_envelope(body: &str, nonce: &str) -> Option<String> {
 /// (Windows opens links with `ShellExecute` instead, which takes no command line.)
 #[cfg(not(windows))]
 pub fn external_command(url: &str) -> (&'static str, Vec<String>) {
-    if cfg!(target_os = "macos") {
+    if mini_host::os::Os::current().is_mac() {
         ("open", vec![url.to_string()])
     } else {
         ("xdg-open", vec![url.to_string()])
@@ -1198,7 +1222,7 @@ mod tests {
 
     #[test]
     fn window_ops_parse() {
-        for (op, want) in [("minimize", WindowOp::Minimize), ("zoom", WindowOp::Zoom), ("close", WindowOp::Close), ("startDrag", WindowOp::StartDrag), ("moveBack", WindowOp::MoveBack)] {
+        for (op, want) in [("minimize", WindowOp::Minimize), ("zoom", WindowOp::Zoom), ("titleDoubleClick", WindowOp::TitleDoubleClick), ("close", WindowOp::Close), ("startDrag", WindowOp::StartDrag), ("moveBack", WindowOp::MoveBack)] {
             assert_eq!(parse(&format!(r#"{{"type":"window","op":"{op}"}}"#)).unwrap(), ShellIpc::Window(want));
         }
         assert!(parse(r#"{"type":"window","op":"fullscreen"}"#).is_err());
@@ -1209,6 +1233,9 @@ mod tests {
     fn window_float_parses_a_boolean_only() {
         assert_eq!(parse(r#"{"type":"window","op":"float","value":true}"#).unwrap(), ShellIpc::Window(WindowOp::Float(true)));
         assert_eq!(parse(r#"{"type":"window","op":"float","value":false}"#).unwrap(), ShellIpc::Window(WindowOp::Float(false)));
+        assert_eq!(parse(r#"{"type":"window","op":"forceGlass","value":true}"#).unwrap(), ShellIpc::Window(WindowOp::ForceGlass(true)));
+        assert_eq!(parse(r#"{"type":"window","op":"forceGlass","value":false}"#).unwrap(), ShellIpc::Window(WindowOp::ForceGlass(false)));
+        assert!(parse(r#"{"type":"window","op":"forceGlass","value":"full"}"#).is_err());
         for bad in [r#"{"type":"window","op":"float"}"#, r#"{"type":"window","op":"float","value":"yes"}"#, r#"{"type":"window","op":"float","value":1}"#] {
             assert!(parse(bad).is_err(), "{bad}");
         }
@@ -1320,6 +1347,13 @@ mod tests {
         assert_eq!(parse(r##"{"type":"window","op":"ground","value":"#ebebea","scheme":"light"}"##).unwrap(), ShellIpc::Window(WindowOp::Ground { rgb: [235, 235, 234], dark: false }));
         assert!(parse(r##"{"type":"window","op":"ground","value":"red","scheme":"light"}"##).is_err());
         assert!(parse(r##"{"type":"window","op":"ground","value":"#ebebea"}"##).is_err());
+        use crate::window_state::Backdrop;
+        assert_eq!(parse(r#"{"type":"window","op":"backdrop"}"#).unwrap(), ShellIpc::Window(WindowOp::Backdrop(None)));
+        assert_eq!(parse(r#"{"type":"window","op":"backdrop","value":null}"#).unwrap(), ShellIpc::Window(WindowOp::Backdrop(None)));
+        assert_eq!(parse(r#"{"type":"window","op":"backdrop","value":"mica"}"#).unwrap(), ShellIpc::Window(WindowOp::Backdrop(Some(Backdrop::Mica))));
+        assert_eq!(parse(r#"{"type":"window","op":"backdrop","value":"none"}"#).unwrap(), ShellIpc::Window(WindowOp::Backdrop(Some(Backdrop::None))));
+        assert!(parse(r#"{"type":"window","op":"backdrop","value":"tabbed"}"#).is_err());
+        assert!(parse(r#"{"type":"window","op":"backdrop","value":1}"#).is_err());
     }
 
     #[test]
@@ -1889,11 +1923,13 @@ mod tests {
         let mut all: Vec<ShellIpc> = [
             WindowOp::Minimize,
             WindowOp::Zoom,
+            WindowOp::TitleDoubleClick,
             WindowOp::Close,
             WindowOp::StartDrag,
             WindowOp::MoveBack,
             WindowOp::Title("t".into()),
             WindowOp::Appearance(Appearance::Dark),
+            WindowOp::ForceGlass(true),
             WindowOp::ShowMain,
             WindowOp::Stage(StageOp::Full),
             WindowOp::Grow { edge: GrowEdge::Right, by: 10.0 },
@@ -2095,6 +2131,7 @@ mod tests {
         for sender in [&remote_main, &local_main] {
             assert_eq!(in_callback(sender, ShellIpc::Window(WindowOp::Minimize)), InCallback::Minimize);
             assert_eq!(in_callback(sender, ShellIpc::Window(WindowOp::Zoom)), InCallback::Zoom);
+            assert_eq!(in_callback(sender, ShellIpc::Window(WindowOp::TitleDoubleClick)), InCallback::TitleDoubleClick);
             assert_eq!(in_callback(sender, ShellIpc::Window(WindowOp::StartDrag)), InCallback::StartDrag);
         }
         // Everything a remote page may not have is never handled in the callback: it goes to the event loop,

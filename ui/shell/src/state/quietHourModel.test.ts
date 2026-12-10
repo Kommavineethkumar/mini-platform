@@ -76,6 +76,11 @@ describe("quiet hour: the account", () => {
     expect(accountHeadline(account({}))).toBe("1 hour quiet. Nothing arrived, so nothing was held back.");
   });
 
+  it("starts with a capital when the hour ended within its first minute", () => {
+    const a = account({});
+    expect(accountHeadline({ ...a, endedAt: a.startedAt + 20_000 })).toBe("Less than a minute quiet. Nothing arrived, so nothing was held back.");
+  });
+
   it("counts what was held, what came through and what still waits", () => {
     const a = account({
       endedAt: 25 * 60_000,

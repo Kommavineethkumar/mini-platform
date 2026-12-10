@@ -6,6 +6,8 @@ import { mini } from "@mini/sdk";
 import { PortalError, plainText, toPortalError } from "./host";
 import type { LiveScope } from "./live";
 import { avatarLook, initialsOf } from "./avatar";
+import { missingRouteToast, premendedOn, usePremended } from "./premended";
+import { PremendedError } from "./premendedCard";
 
 // ---------------------------------------------------------------- toasts
 
@@ -19,7 +21,9 @@ const emitToasts = () => toastSubs.forEach((f) => f());
 /** `undo` puts a way back on the toast (instead of Dismiss) and keeps it up for 12 seconds so it can be reached. */
 export function toast(text: string, kind: "ok" | "error" = "ok", undo?: ToastUndo) {
   const id = ++toastSeq;
-  toasts = [...toasts.slice(-3), { id, text: kind === "error" ? plainText(text) : text, icon: kind === "ok" ? "check" : "warn", undo }];
+  const next: ToastItem = { id, text: kind === "error" ? plainText(text) : text, icon: kind === "ok" ? "check" : "warn", undo };
+  // Saying the same thing again replaces the one showing instead of stacking a copy under it.
+  toasts = [...toasts.filter((t) => t.undo || t.text !== next.text || t.icon !== next.icon).slice(-3), next];
   emitToasts();
   setTimeout(() => { toasts = toasts.filter((t) => t.id !== id); emitToasts(); }, undo ? 12000 : kind === "ok" ? 4000 : 7000);
 }
@@ -81,7 +85,11 @@ export function ConfirmHost() {
 
 // ---------------------------------------------------------------- data
 
-export interface Resource<T> { data: T | undefined; error: PortalError | null; loading: boolean; reload: () => Promise<void>; set: (v: T) => void }
+export interface Resource<T> {
+  data: T | undefined; error: PortalError | null; loading: boolean; reload: () => Promise<void>; set: (v: T) => void;
+  /** When `data` was loaded or set (ms since epoch); kept while a reload fails, so a page can say how old it is. */
+  loadedAt?: number;
+}
 
 /**
  * Whether a `mini:portal.invalidate` flush (its `detail`) should reload a resource that declared `live`. Without a
@@ -101,7 +109,7 @@ export function flushReloads(detail: unknown, live: readonly LiveScope[] | undef
  * declare it, so that a change to tasks does not refetch the catalog.
  */
 export function useResource<T>(fn: () => Promise<T>, deps: unknown[], skip = false, live?: readonly LiveScope[]): Resource<T> {
-  const [state, setState] = useState<{ data?: T; error: PortalError | null; loading: boolean }>({ error: null, loading: !skip });
+  const [state, setState] = useState<{ data?: T; error: PortalError | null; loading: boolean; loadedAt?: number }>({ error: null, loading: !skip });
   const seq = useRef(0);
   const fnRef = useRef(fn);
   fnRef.current = fn;
@@ -112,9 +120,9 @@ export function useResource<T>(fn: () => Promise<T>, deps: unknown[], skip = fal
     setState((s) => ({ ...s, loading: true, error: null }));
     try {
       const data = await fnRef.current();
-      if (mine === seq.current) setState({ data, error: null, loading: false });
+      if (mine === seq.current) setState({ data, error: null, loading: false, loadedAt: Date.now() });
     } catch (e) {
-      if (mine === seq.current) setState((s) => ({ data: s.data, error: toPortalError(e), loading: false }));
+      if (mine === seq.current) setState((s) => ({ data: s.data, error: toPortalError(e), loading: false, loadedAt: s.loadedAt }));
     }
   }, []);
   useEffect(() => {
@@ -123,16 +131,16 @@ export function useResource<T>(fn: () => Promise<T>, deps: unknown[], skip = fal
     window.addEventListener("mini:portal.invalidate", onPortalChange);
     return () => { window.removeEventListener("mini:portal.invalidate", onPortalChange); seq.current++; };
   }, [...deps, skip]);
-  return { data: state.data, error: state.error, loading: state.loading, reload: load, set: (v: T) => setState({ data: v, error: null, loading: false }) };
+  return { data: state.data, error: state.error, loading: state.loading, loadedAt: state.loadedAt, reload: load, set: (v: T) => setState({ data: v, error: null, loading: false, loadedAt: Date.now() }) };
 }
 
 /** Standard loading, error and empty handling around a resource. */
 export function Async<T>({ res, children, isEmpty, empty, rows = 4 }: { res: Resource<T>; children: (data: T) => ComponentChildren; isEmpty?: (d: T) => boolean; empty?: ComponentChildren; rows?: number }) {
-  if (res.error && res.data === undefined) return <ErrorState error={res.error} onRetry={res.reload} />;
+  if (res.error && res.data === undefined) return <ErrorState error={res.error} onRetry={res.reload} read />;
   if (res.data === undefined) return <LoadingRows rows={rows} />;
   return (
     <>
-      {res.error && <div style={{ marginBottom: "var(--sp-25)" }}><ErrorState error={res.error} onRetry={res.reload} /></div>}
+      {res.error && <div style={{ marginBottom: "var(--sp-25)" }}><ErrorState error={res.error} onRetry={res.reload} read loadedAt={res.loadedAt} /></div>}
       {isEmpty?.(res.data) && empty ? empty : children(res.data)}
     </>
   );
@@ -146,7 +154,14 @@ export function LoadingRows({ rows = 4 }: { rows?: number }) {
   );
 }
 
-export function ErrorState({ error, onRetry }: { error: PortalError | string; onRetry?: () => void }) {
+/**
+ * A failed load. With Pre-mended on (the shell's word, premended.ts), a portal failure is the three-part card: what happened,
+ * what is safe (`read`: a failed read changed nothing; `loadedAt`: the page still shows data from then), and the one thing
+ * to do. A caller's own sentence (a string) keeps today's line either way.
+ */
+export function ErrorState({ error, onRetry, read, loadedAt }: { error: PortalError | string; onRetry?: () => void; read?: boolean; loadedAt?: number }) {
+  const mended = usePremended();
+  if (mended && typeof error !== "string") return <PremendedError error={error} onRetry={onRetry ? () => onRetry() : undefined} read={read} loadedAt={loadedAt} />;
   const e = typeof error === "string" ? { message: error, code: "" } : error;
   return (
     <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-25)" }}>
@@ -166,7 +181,9 @@ export async function run<T>(what: { doing?: string; done: string | ((r: T) => s
     try { await after?.(); } catch { /* the refresh failing is shown by its own resource */ }
     return true;
   } catch (e) {
-    toast(what.fail ? what.fail(e) : toPortalError(e).message, "error");
+    // Pre-mended (STA-06): a route this portal does not have says so, instead of the portal's bare "No such endpoint.".
+    const pe = toPortalError(e);
+    toast(what.fail ? what.fail(e) : (premendedOn() && missingRouteToast(pe)) || pe.message, "error");
     return false;
   }
 }

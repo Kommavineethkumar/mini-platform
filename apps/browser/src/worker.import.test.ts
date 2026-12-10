@@ -103,3 +103,30 @@ describe("browser.bookmarks.import.undo.v1", () => {
     await expect(undo({}, ctx())).rejects.toMatchObject({ code: "invalid_input" });
   });
 });
+
+describe("an import that fails part way", () => {
+  /** A context whose writes to one key fail on demand. */
+  function flaky(failing: { set?: string; swap?: string }, initial: Record<string, unknown> = {}) {
+    const c = ctx(initial);
+    const inner = c.cap;
+    const cap = async (capability: string, op: string, args: { key: string }) => {
+      if (op === "set" && args.key === failing.set) throw new Error("storage full");
+      if (op === "compareExchange" && args.key === failing.swap) throw new Error("storage full");
+      return inner(capability, op, args);
+    };
+    return { ...c, cap };
+  }
+
+  it("never leaves bookmarks behind that have no undo record", async () => {
+    const c = flaky({ set: KV.bookmarkImports }, { [KV.bookmarks]: mine });
+    await expect(imp({ html: FILE }, c)).rejects.toThrow("storage full");
+    expect(c.kv.get(KV.bookmarks)).toEqual(mine);
+  });
+
+  it("drops the undo record when the bookmarks could not be written", async () => {
+    const c = flaky({ swap: KV.bookmarks }, { [KV.bookmarks]: mine });
+    await expect(imp({ html: FILE }, c)).rejects.toThrow("storage full");
+    expect(c.kv.get(KV.bookmarks)).toEqual(mine);
+    expect(c.kv.get(KV.bookmarkImports) ?? []).toEqual([]);
+  });
+});

@@ -26,7 +26,14 @@ export function App() {
   const [ctx, setCtx] = useState<Context>(mini.context as Context);
   const activeContext = useRef(ctx);
   const [mode, setMode] = useState<"checkins" | "gates" | "check">("checkins");
-  const [form, setForm] = useState<Draft>(empty), [health, setHealth] = useState<Health>("on_track"), [share, setShare] = useState(false);
+  const [form, paintForm] = useState<Draft>(empty), [health, paintHealth] = useState<Health>("on_track"), [share, paintShare] = useState(false);
+  const currentForm = useRef(form), currentHealth = useRef(health), currentShare = useRef(share);
+  const setForm = (next: Draft | ((current: Draft) => Draft)) => {
+    currentForm.current = typeof next === "function" ? next(currentForm.current) : next;
+    paintForm(currentForm.current);
+  };
+  const setHealth = (next: Health) => { currentHealth.current = next; paintHealth(next); };
+  const setShare = (next: boolean) => { currentShare.current = next; paintShare(next); };
   const [feed, setFeed] = useState<Update[] | null>(null), [list, setList] = useState<Milestone[]>([]), [selected, setSelected] = useState("");
   const [tasks, setTasks] = useState<Task[]>([]), [doneColumn, setDoneColumn] = useState("done"), [checklist, setChecklist] = useState<Signoff[]>([]);
   const [loadingSigns, setLoadingSigns] = useState(false);
@@ -34,7 +41,12 @@ export function App() {
   const writingSigns = useRef(false);
   const [gatesLoaded, setGatesLoaded] = useState(false), [signsLoaded, setSignsLoaded] = useState(false);
   const [gathered, setGathered] = useState<Gathered | null>(null), [picked, setPicked] = useState<Set<string>>(new Set()), [moved, setMoved] = useState<Record<string, Bucket>>({}), [healthTouched, setHealthTouched] = useState(false);
-  const [newItem, setNewItem] = useState(""), [newMilestone, setNewMilestone] = useState("");
+  const [newItem, paintNewItem] = useState(""), [newMilestone, setNewMilestone] = useState("");
+  const currentNewItem = useRef("");
+  const setNewItem = (text: string) => {
+    currentNewItem.current = text;
+    paintNewItem(text);
+  };
   const [error, setError] = useState<string | null>(null), [notice, setNotice] = useState(""), [busy, setBusy] = useState(false);
   const draftRevision = useRef(0), contextRevision = useRef(0);
   const [signReadError, setSignReadError] = useState<string | null>(null);
@@ -270,7 +282,10 @@ export function App() {
     {mode === "check" ? <CheckPanel ctx={ctx} /> : mode === "checkins" ? <section class="stack">
       <div class="composer stack" data-mini-region="composer" data-mini-region-label="Check-in form">
       <div class="actions"><Button disabled={busy} onClick={() => void draftFromTasks()}>Draft from my tasks</Button>
-      <Button onClick={() => mini.ui.openView({ app: "dev.mini.agent", view: "panel", slot: "sidebar-panel", params: { prompt: `Refine this check-in while preserving its meaning:\n\n${markdown(form)}`, send: false, source: "checkin" } })}>Ask Agent to refine</Button></div>
+      <Button onClick={() => {
+        if (activeContext.current !== ctx) return;
+        mini.ui.openView({ app: "dev.mini.agent", view: "panel", slot: "sidebar-panel", params: { prompt: `Refine this check-in while preserving its meaning:\n\n${markdown(currentForm.current)}`, send: false, source: "checkin" } });
+      }}>Ask Agent to refine</Button></div>
       <div class="actions"><Button disabled={busy} onClick={() => void pullSources()}>Pull from sources</Button></div>
       {gathered ? <section class="stack" aria-label="Draft sources">
         <p class="muted">Nothing is shared unless you pick it.</p>
@@ -298,8 +313,10 @@ export function App() {
         </>}
       </div>}
       <Button kind="primary" disabled={busy || !!heldCheckin} onClick={() => {
-        if (posting.current) return;
+        if (posting.current || activeContext.current !== ctx) return;
         posting.current = true;
+        const submitted = { ...currentForm.current, health: currentHealth.current };
+        const shareSnapshot = currentShare.current;
         const revision = draftRevision.current, scope = contextRevision.current;
         const isCurrent = () => scope === contextRevision.current;
         void run(async () => {
@@ -308,7 +325,7 @@ export function App() {
             if (!isCurrent()) return;
             let u: Update;
             if (!identity) {
-              u = await post(client, ctx, { ...form, health });
+              u = await post(client, ctx, submitted);
             } else {
               const journal = checkinJournal(mini.kv, identity);
               const held = await journal.read();
@@ -318,11 +335,11 @@ export function App() {
               const capability = await probeReceipt(client, identity, operation);
               if (!isCurrent()) return;
               if (capability.state === "unsupported") {
-                try { u = await post(client, ctx, { ...form, health }); }
+                try { u = await post(client, ctx, submitted); }
                 catch (e) { throw new Error(`Could not confirm the check-in. Review recent posts before trying again. ${explain(e)}`); }
               } else {
                 if (capability.state !== "not_recorded") throw new Error("Portal has already seen this check-in operation.");
-                const payload = { body: markdown(form), health };
+                const payload = { body: markdown(submitted), health: submitted.health };
                 const saved = await journal.hold(operation, payload);
                 if (!isCurrent()) return;
                 if (!saved) {
@@ -343,7 +360,7 @@ export function App() {
               setFeed(f => f?.some(x => x.id === u.id) ? f : [u, ...(f ?? [])]);
               if (revision === draftRevision.current) setForm(empty);
             }
-            if (share && isCurrent()) {
+            if (shareSnapshot && isCurrent()) {
               try { await snapshot(client, ctx, "note", "Project check-in", "Health: " + healthLabel(u.health) + "\n\n" + u.body); }
               catch (e) { throw new Error(`Check-in posted, but the snapshot was not shared. ${explain(e)}`); }
             }
@@ -370,7 +387,13 @@ export function App() {
           setSignReadAttempt(attempt => attempt + 1);
         }}>Reload sign-offs</Button></div>}
         {checklist.map(s => <div class="signoff" key={s.id}><Checkbox checked={!!s.reviewedAt} label={s.title} sub={s.reviewedAt ? `Reviewed by ${s.reviewer} · ${new Date(s.reviewedAt).toLocaleString()}` : undefined} disabled={busy || loadingSigns || !signsLoaded} onChange={v => runSigns(async () => { const reviewer = v ? await viewerName() : undefined; await saveSigns(checklist.map(x => x.id === s.id ? { ...x, reviewedAt: v ? Date.now() : null, reviewer } : x)); })} /><Button size="sm" disabled={busy || loadingSigns || !signsLoaded} onClick={() => runSigns(() => saveSigns(checklist.filter(x => x.id !== s.id)))}>Remove {s.title}</Button></div>)}
-        <div class="actions"><Field label="Sign-off item" value={newItem} onInput={setNewItem} placeholder="QA smoke pass" /><Button disabled={busy || loadingSigns || !signsLoaded || !newItem.trim()} onClick={() => runSigns(async () => { await saveSigns([...checklist, { id: crypto.randomUUID(), title: newItem.trim(), reviewedAt: null }], () => setNewItem(current => current === newItem ? "" : current)); })}>Add sign-off</Button></div>
+        <div class="actions"><Field label="Sign-off item" value={newItem} onInput={setNewItem} placeholder="QA smoke pass" /><Button disabled={busy || loadingSigns || !signsLoaded || !newItem.trim()} onClick={() => {
+          const text = currentNewItem.current;
+          if (!text.trim()) return;
+          runSigns(() => saveSigns([...checklist, { id: crypto.randomUUID(), title: text.trim(), reviewedAt: null }], () => {
+            if (currentNewItem.current === text) setNewItem("");
+          }));
+        }}>Add sign-off</Button></div>
         {!personal(ctx) && ctx.org && <Button kind="primary" disabled={busy || loadingSigns || !gatesLoaded || !signsLoaded} onClick={() => {
           if (capturingRelease.current) return;
           capturingRelease.current = true;

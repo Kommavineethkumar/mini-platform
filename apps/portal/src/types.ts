@@ -3,8 +3,8 @@ import type { BotLookInfo, TaskAssignee } from "@mini/types";
 import type { OrgRole } from "./perms";
 
 export interface User { id: string; email: string; name: string; isOperator?: boolean }
-export interface MeProject { id: string; name: string; role: string }
-export interface MeWorkspace { id: string; name: string; role: string; projects: MeProject[] }
+export interface MeProject { id: string; name: string; slug?: string; role: string }
+export interface MeWorkspace { id: string; name: string; slug?: string; role: string; projects: MeProject[] }
 export interface MeOrg { id: string; name: string; role: OrgRole | string; slug?: string; workspaces: MeWorkspace[] }
 export interface Me { user: User; orgs: MeOrg[] }
 

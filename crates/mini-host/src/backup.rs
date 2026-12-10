@@ -7,7 +7,8 @@
 //! What is in it: sealed app data (`storage.kv`), local workspace identities without folder paths, activity,
 //! decided requests, browsing history and, unless left out, the vault. What is not: settings, installed apps, permissions and
 //! rules (they are not private content and are set up again on a new computer), Notes (plain files the person
-//! already has), website data of the web engine.
+//! already has), website data of the web engine, Labs Stain's origin index (kv `core:stain-origins`, a day's memory of this
+//! device's agent runs).
 //!
 //! Who: the Mini window and the CLI (`mini backup`, `mini restore`); the CLI raises an approval like `mini export`.
 //! External agents (MCP) cannot. Secrets arrive in the request body only (never a query or a log line).
@@ -130,7 +131,14 @@ fn section_digest(v: &Value) -> String {
 
 /// Everything that goes into a backup, with counts and a digest per section for the integrity check on restore.
 fn collect(s: &S, include_vault: bool) -> MiniResult<Value> {
-    let kv: Vec<Value> = s.store.kv_dump()?.into_iter().map(|(ns, k, v, at)| json!({ "namespace": ns, "key": k, "value": v, "updatedAt": at })).collect();
+    // Labs Stain's origin index is a day's memory of one device's agent runs, never carried to another computer.
+    let kv: Vec<Value> = s
+        .store
+        .kv_dump()?
+        .into_iter()
+        .filter(|(ns, ..)| ns != crate::stain_origins::NS)
+        .map(|(ns, k, v, at)| json!({ "namespace": ns, "key": k, "value": v, "updatedAt": at }))
+        .collect();
     let mut workspaces = s.store.workspace_list()?;
     for workspace in &mut workspaces {
         workspace.folder = None;
@@ -274,7 +282,7 @@ fn restore(s: &S, bytes: &[u8], secret: &Secret) -> MiniResult<Value> {
     let mut kept: Vec<&Value> = Vec::with_capacity(kv.len());
     for e in &kv {
         let Some(ns) = e["namespace"].as_str() else { continue };
-        if ns == DATA_VERSION_NS || ns == JOURNAL_NS {
+        if ns == DATA_VERSION_NS || ns == JOURNAL_NS || ns == crate::stain_origins::NS {
             continue;
         }
         let Some(app_id) = ns.strip_prefix("app:").and_then(|r| r.split(':').next()) else {

@@ -5,12 +5,11 @@
 // Values come from the action's input schema as placeholders (`"<title>"`, `<count>`), never from anything typed in the
 // palette's form, so a copied line holds no names, paths or secrets.
 import type { ActionInfo } from "@mini/types";
+import { isSecretKey, looksSecret, scrubSecrets, shellWord } from "@mini/types/callLine";
 import type { Field } from "../../state/schema";
 
 /** Quote a word for a POSIX shell only when it needs it (action ids are dotted words and never do). */
-export function shellWord(s: string): string {
-  return /^[\w.:@/+-]+$/.test(s) ? s : `'${s.replace(/'/g, `'\\''`)}'`;
-}
+export { shellWord };
 
 /** The placeholder for one input field: strings and choices in quotes, everything else bare, so the type shows. */
 export function placeholder(f: Field): string {
@@ -42,9 +41,14 @@ export function controlCallLine(actionId: string, fields: readonly Field[], fixe
   const given = fixed && typeof fixed === "object" && !Array.isArray(fixed) ? (fixed as Record<string, unknown>) : {};
   const parts: string[] = [];
   for (const [k, v] of Object.entries(given)) {
-    const json = JSON.stringify(v);
+    // A value an app put in its control can still be a secret: it goes in as a placeholder, never as itself.
+    const f = fields.find((x) => x.key === k);
+    const json = isSecretKey(k) || looksSecret(v) ? (f ? placeholder(f) : JSON.stringify(`<${k}>`)) : JSON.stringify(scrubSecrets(v));
     if (json !== undefined) parts.push(`${JSON.stringify(k)}:${json}`);
   }
   for (const f of fields) if (f.required && !(f.key in given)) parts.push(`${JSON.stringify(f.key)}:${placeholder(f)}`);
   return `mini call ${shellWord(actionId)}${parts.length ? ` ${shellWord(`{${parts.join(",")}}`)}` : ""}`;
 }
+
+// The secret checks are shared with the Dashboard's own tiles (@mini/types/callLine), so every line hides the same values.
+export { isSecretKey, looksSecret, scrubSecrets };

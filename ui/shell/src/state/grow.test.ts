@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
-  GROW, dayOf, duration, emptyGrow, growTile, noteDwell, noteInstalled, noteOpen, nudgeText, parseGrow, pruneGrow, resumeGrow, snoozeNudge,
-  type GrowState,
+  GROW, dayOf, duration, emptyGrow, growTile, noteDwell, noteInstalled, noteOpen, noteWidget, nudgeText, parseGrow, projectTile, pruneGrow, resumeGrow,
+  snoozeNudge, type GrowState,
 } from "./grow";
 
 const DAY = 86_400_000;
@@ -130,5 +130,92 @@ describe("grow tiles", () => {
     expect(duration(60)).toBe("about 1 minute");
     expect(duration(3600)).toBe("about an hour");
     expect(duration(4 * 3600 + 600)).toBe("about 4 hours");
+  });
+});
+
+describe("growth from widget use", () => {
+  const base = () => noteInstalled(emptyGrow(T0), ["notes"], T0);
+  const widgets = (s: GrowState, at: number, n: number) => { let x = s; for (let i = 0; i < n; i++) x = noteWidget(x, "notes", at); return x; };
+
+  it("counts a widget used toward its app, at a quarter of an open", () => {
+    const now = T0 + 10 * DAY;
+    const viaWidgets = widgets(base(), T0 + 9 * DAY, 12);
+    expect(viaWidgets.apps.notes.days).toEqual([[dayOf(T0 + 9 * DAY), 0, 0, 12]]);
+    expect(viaWidgets.apps.notes.last).toBe(T0 + 9 * DAY);
+    expect(growTile(app, viaWidgets.apps.notes, T0, now)).toMatchObject({ size: 2, sentence: "Medium because you used its widgets 12 times in the last 30 days." });
+    // The same number of opens makes a bigger tile.
+    expect(growTile(app, used(base(), "notes", T0 + 9 * DAY, 12).apps.notes, T0, now).size).toBe(3);
+    // Opens, minutes and widgets add up, and the sentence names all three.
+    const mixed = widgets(used(base(), "notes", T0 + 9 * DAY, 3, 10), T0 + 9 * DAY, 4);
+    expect(mixed.apps.notes.days).toEqual([[dayOf(T0 + 9 * DAY), 3, 600, 4]]);
+    expect(growTile(app, mixed.apps.notes, T0, now).sentence)
+      .toBe("Medium because you opened it 3 times, used it for about 10 minutes and used its widgets 4 times in the last 30 days.");
+  });
+
+  it("is use: a widget kept in use keeps its app from wilting, and lifts a Not now", () => {
+    const s = snoozeNudge(used(base(), "notes", T0, 4), "notes", T0 + 43 * DAY);
+    const kept = noteWidget(s, "notes", T0 + 44 * DAY);
+    expect(kept.apps.notes.snooze).toBeUndefined();
+    expect(growTile(app, kept.apps.notes, T0, T0 + 50 * DAY)).toMatchObject({ stage: "growing", nudge: false });
+    const fading = growTile(app, noteWidget(used(base(), "notes", T0, 4), "notes", T0 + 20 * DAY).apps.notes, T0, T0 + 40 * DAY);
+    expect(fading).toMatchObject({ size: 1, stage: "fading", weeks: 2 });
+    expect(fading.sentence).toBe("Small because you used its widgets once in the last 30 days, and fading because you haven't used it or its widgets in 2 weeks.");
+  });
+
+  it("reads back days with widget uses, and days written before them unchanged", () => {
+    const s = noteWidget(noteOpen(noteInstalled(emptyGrow(T0), ["notes"], T0), "notes", T0), "notes", T0);
+    expect(parseGrow(JSON.stringify(s), T0 + 1)).toEqual(s);
+    const old = parseGrow(JSON.stringify({ since: T0, apps: { x: { days: [[dayOf(T0), 2, 30], [dayOf(T0 + DAY), 1, 0, -1], [dayOf(T0 + 2 * DAY), 1, 0, 2, 9]], seen: T0 } }, known: ["x"] }), T0);
+    expect(old.apps.x.days).toEqual([[dayOf(T0), 2, 30]]);
+  });
+});
+
+describe("weeks from now (a preview)", () => {
+  const base = () => noteInstalled(emptyGrow(T0), ["notes"], T0);
+
+  it("at 0 weeks is the live tile, and never changes the record", () => {
+    const s = used(base(), "notes", T0, 4);
+    const before = JSON.stringify(s);
+    expect(projectTile(app, s.apps.notes, T0, T0 + 20 * DAY, 0)).toEqual(growTile(app, s.apps.notes, T0, T0 + 20 * DAY));
+    for (let w = 1; w <= GROW.previewWeeks; w++) projectTile(app, s.apps.notes, T0, T0 + 20 * DAY, w);
+    expect(JSON.stringify(s)).toBe(before);
+  });
+
+  it("repeats the last 30 days: an app used once in three weeks is used again on the same rhythm", () => {
+    const s = used(base(), "notes", T0, 4);
+    // Live, 20 days on, it is fading; kept up at once in 21 days, in 4 weeks it would have been used again 6 days before.
+    expect(growTile(app, s.apps.notes, T0, T0 + 20 * DAY).stage).toBe("fading");
+    expect(projectTile(app, s.apps.notes, T0, T0 + 20 * DAY, 4)).toMatchObject({
+      size: 2, stage: "growing", nudge: false,
+      sentence: "Would be medium in 4 weeks if you keep using it as you do now, about one day a month.",
+    });
+  });
+
+  it("an app used every day grows; one not used lately goes on to wilt, without a nudge", () => {
+    let s = base();
+    for (let d = 0; d < 10; d++) s = used(s, "notes", T0 + d * DAY, 2);
+    const now = T0 + 9 * DAY + 3_600_000;
+    expect(growTile(app, s.apps.notes, T0, now).size).toBe(3);
+    expect(projectTile(app, s.apps.notes, T0, now, 1).size).toBe(3);
+    expect(projectTile(app, s.apps.notes, T0, now, 4)).toMatchObject({ size: 4, stage: "growing", sentence: "Would be very large in 4 weeks if you keep using it as you do now, about every day." });
+
+    const idle = used(base(), "notes", T0, 4);
+    expect(growTile(app, idle.apps.notes, T0, T0 + 35 * DAY)).toMatchObject({ stage: "fading", weeks: 5 });
+    expect(projectTile(app, idle.apps.notes, T0, T0 + 35 * DAY, 2)).toMatchObject({
+      size: 1, stage: "wilted", weeks: 7, nudge: false,
+      sentence: "Would be small and wilted in 2 weeks if it stays unopened: unused for 7 weeks by then.",
+    });
+    // Further than the slider goes is read as its end.
+    expect(projectTile(app, idle.apps.notes, T0, T0 + 35 * DAY, 99).weeks).toBe(projectTile(app, idle.apps.notes, T0, T0 + 35 * DAY, GROW.previewWeeks).weeks);
+  });
+
+  it("takes the host's counters as they are, and says an app without a window stays as it is", () => {
+    const s = base();
+    expect(projectTile(app, s.apps.notes, T0, T0 + 5 * DAY, 3, { opens: 6, windowDays: 7 })).toMatchObject({
+      size: 2, stage: "growing", sentence: "Would be medium in 3 weeks if you keep using it as you do now, opened 6 times in the last 7 days.",
+    });
+    expect(projectTile({ id: "notes", opens: false }, s.apps.notes, T0, T0 + 5 * DAY, 1)).toMatchObject({
+      stage: "still", nudge: false, sentence: "Would be medium in 1 week, as now: it has no window to open, so it neither grows nor wilts.",
+    });
   });
 });

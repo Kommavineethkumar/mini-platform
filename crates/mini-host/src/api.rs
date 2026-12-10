@@ -136,11 +136,14 @@ pub fn router(state: S, mcp_stub: bool) -> Router {
         .route("/trust/{id}/renew/preview", post(preview_renew_trust))
         .route("/trust/keep", post(keep_trust))
         .route("/trust/export", get(export_trust))
+        .route("/trust/stain-stats", get(stain_stats))
         .route("/trust/leash/rewound", post(leash_rewound))
         .route("/requests", get(list_requests))
         .route("/requests/{id}", get(get_request))
         .route("/requests/{id}/wait", get(wait_request))
         .route("/requests/{id}/decide", post(decide_request))
+        .route("/requests/{id}/stain-swap", post(stain_swap_request))
+        .route("/requests/{id}/stain-unswap", post(stain_unswap_request))
         .route("/activity", get(activity))
         .route("/activity/stats", get(activity_stats))
         // `model/transcribe` takes up to 25 MB of audio (about 34 MB as base64 in JSON): the default 2 MB limit
@@ -1912,6 +1915,13 @@ async fn export_trust(State(s): State<S>, c: Caller) -> ApiResult<Json<Value>> {
     ok(off_worker(move || Ok(crate::trust::export(&s)?)).await?)
 }
 
+/// `GET /api/v1/trust/stain-stats` (Labs "Stain"): the last 30 days of stained cards on this device, counts and vouch
+/// speeds only: `{ days, stained, allowed, denied, vouched, vouchShare, medianVouchMs, theatre }`. Shell only.
+async fn stain_stats(State(s): State<S>, c: Caller) -> ApiResult<Json<Value>> {
+    c.need_shell()?;
+    ok(off_worker(move || Ok(crate::stain_stats::summary(&s, mini_contract::now_ms())?)).await?)
+}
+
 /// Renew and keep (TRUST-HOST.md Part 6): only the person, in the shell. A remote (phone) session and a surface token are
 /// refused, as for the leash answers.
 fn need_ledger(c: &Caller) -> Result<(), ApiError> {
@@ -2096,6 +2106,9 @@ struct DecideBody {
     answer: Option<Value>,
     /// Where the person decided, when not in the main window: `menubar` or `island`.
     via: Option<String>,
+    /// How many Stain swaps the surface showed on this request (`detail.stainSwaps`); an allow of a swapped request needs it.
+    #[serde(rename = "seenSwaps")]
+    seen_swaps: Option<u64>,
 }
 
 async fn decide_request(State(s): State<S>, c: Caller, Path(id): Path<String>, JsonBody(b): JsonBody<DecideBody>) -> ApiResult<Json<Value>> {
@@ -2103,7 +2116,22 @@ async fn decide_request(State(s): State<S>, c: Caller, Path(id): Path<String>, J
     if c.relay_session.is_some() && dispatch::get_request(&s, &id)?.kind == RequestKind::AgentConnect {
         return Err(err(ErrorCode::Forbidden, "Authorize persistent agent access from the local Mini shell."));
     }
-    ok(to_value(&dispatch::decide_from(&s, &id, b.decision, b.limits, b.note, b.answer, "user", b.via.as_deref())?))
+    ok(to_value(&dispatch::decide_from_seen(&s, &id, b.decision, b.limits, b.note, b.answer, "user", b.via.as_deref(), b.seen_swaps)?))
+}
+
+/// `POST /api/v1/requests/{id}/stain-swap {from, to}` (Labs Stain, "Send to my address instead" on Mini's own card): the
+/// person puts one of their own signed-in addresses in place of an address the host marked on a waiting stained request
+/// (`trust::person_swap`). The shell's alone, as deciding is: never an app, an agent run or a guest.
+async fn stain_swap_request(State(s): State<S>, c: Caller, Path(id): Path<String>, JsonBody(b): JsonBody<Value>) -> ApiResult<Json<Value>> {
+    c.need_shell()?;
+    ok(off_worker(move || Ok(crate::trust::person_swap(&s, &id, &b)?)).await?)
+}
+
+/// `POST /api/v1/requests/{id}/stain-unswap {}` (Labs Stain, "Undo swap" on Mini's own card): every swap on the waiting
+/// request is undone in one step (`trust::person_unswap`). The shell's alone.
+async fn stain_unswap_request(State(s): State<S>, c: Caller, Path(id): Path<String>) -> ApiResult<Json<Value>> {
+    c.need_shell()?;
+    ok(off_worker(move || Ok(crate::trust::person_unswap(&s, &id)?)).await?)
 }
 
 // ---------------------------------------------------------------- activity

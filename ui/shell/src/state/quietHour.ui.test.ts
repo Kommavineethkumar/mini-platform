@@ -163,4 +163,48 @@ describe("quiet hour", () => {
     expect(quietRun.value).toBeNull();
     expect(quietAccount.value?.endedBy).toBe("lab-off");
   });
+
+  it("starts one hour when asked twice before Do Not Disturb is saved", async () => {
+    let release = () => {};
+    vi.spyOn(api, "saveCoreSettings").mockImplementation((patch: Record<string, unknown>) => new Promise((res) => { saved.push(patch); release = () => res({} as never); }));
+    const first = startQuiet(60);
+    const second = startQuiet(15);
+    expect(await second).toBe(false);
+    release();
+    expect(await first).toBe(true);
+    expect(saved).toHaveLength(1);
+    expect(quietRun.value?.minutes).toBe(60);
+  });
+
+  it("starts no hour when the lab is turned off while Do Not Disturb is being saved, and puts Do Not Disturb back", async () => {
+    let release = () => {};
+    const save = vi.spyOn(api, "saveCoreSettings").mockImplementation((patch: Record<string, unknown>) => new Promise((res) => { saved.push(patch); release = () => res({} as never); }));
+    const start = startQuiet(60);
+    labQuiet.value = false;
+    save.mockImplementation(async (patch: Record<string, unknown>) => { saved.push(patch); return {} as never; });
+    release();
+    expect(await start).toBe(false);
+    await flush();
+    expect(quietRun.value).toBeNull();
+    expect(quietActive.value).toBe(false);
+    expect(dnd.value).toBe(false);
+    toast("Saved");
+    expect(toasts.value).toHaveLength(1);
+  });
+
+  it("an hour started while the last one's account is still being put together keeps its own log", async () => {
+    await startQuiet(60);
+    toast("First hour", { from: "Mail" });
+    let answer = (_: never) => {};
+    vi.spyOn(api, "proactive").mockImplementationOnce(() => new Promise((res) => { answer = res as (_: never) => void; }));
+    const ending = endQuiet("you");
+    await flush();
+    expect(quietRun.value).toBeNull();
+    expect(await startQuiet(60)).toBe(true);
+    toast("Second hour", { from: "Chat" });
+    answer({ dnd: false, apps: [] } as never);
+    const account = await ending;
+    expect(account?.entries.map((e) => e.text)).toEqual(["First hour"]);
+    expect(quietLog.value.map((e) => e.text)).toEqual(["Second hour"]);
+  });
 });

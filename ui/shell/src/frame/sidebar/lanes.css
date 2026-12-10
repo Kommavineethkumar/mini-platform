@@ -31,6 +31,21 @@
 /* Just landed: a soft ring that fades. */
 .rm-chip[data-landed] .rm-chip-b { animation: rm-landed var(--dur-slow) var(--ease) 2; }
 
+/* A room you are not in, as lanes, read only (LanesPeek): the same bands and chips, quieter, with what the room does not
+   keep said underneath. An item that is not open now is dimmed. */
+.rm-peek { margin-top: var(--sp-1); }
+.rm-peek-head { display: flex; align-items: center; gap: var(--sp-1); padding: 0 var(--sp-05) 0 var(--sp-1); }
+.rm-peek-head .t { flex: 1; min-width: 0; color: var(--sb-label); font-size: var(--fs-meta); font-weight: 600; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.rm-peek-sub { margin: 0; padding: 0 var(--sp-1); color: var(--sb-label3); font-size: var(--fs-meta); }
+.rm-peek .rm-lane-name { cursor: default; }
+.rm-peek-chip[data-closed] .rm-chip-b { background: none; color: var(--sb-label2); box-shadow: inset 0 0 0 1px var(--sb-sep); }
+.rm-peek-missing { margin: 0; padding: 0 var(--sp-1) 0 var(--sp-35); color: var(--sb-label3); font-size: var(--fs-meta); }
+
+/* The rail (the sidebar collapsed, as Dusk sets it): the room's lanes as small labelled groups of icons. */
+.rm-rail-lane { display: flex; flex-direction: column; align-items: center; gap: var(--sp-05); width: 100%; padding-top: var(--sp-05); border-top: 1px solid var(--sb-sep); }
+.rm-rail-lane:first-child { border-top: 0; padding-top: 0; }
+.rm-rail-name { max-width: 100%; padding: 0 var(--sp-05); color: var(--sb-label3); font-size: var(--fs-micro); font-weight: 600; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+
 @keyframes rm-lanes-in { from { opacity: .4; transform: scaleY(.96); transform-origin: top; } to { opacity: 1; transform: none; } }
 @keyframes rm-landed { 50% { box-shadow: 0 0 0 var(--bw-strong) color-mix(in srgb, var(--sb-accent) 45%, transparent); } }
 
@@ -45,3 +60,4 @@
 
 /* The toggle beside the room's name. */
 .rm-lanes-tgl[aria-pressed="true"] { background: var(--sb-fill2); color: var(--sb-label); }
+

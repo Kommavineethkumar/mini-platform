@@ -62,7 +62,7 @@ describe("context review panel (Prompt 35)", () => {
     await act(() => { render(<ContextReviewPanel c={c as never} s={{ contextReview: review() } as never} />, root); });
     const remove = [...root.querySelectorAll("button")].filter((b) => b.textContent === "Remove")[1];
     await act(() => { remove.click(); });
-    expect(c.toggleReviewItem).toHaveBeenCalledWith(removedId);
+    expect(c.toggleReviewItem).toHaveBeenCalledWith(removedId, expect.objectContaining({ convId: "c1" }));
     const launched = vi.fn();
     await act(() => { render(<ContextReviewPanel c={c as never} s={{ contextReview: review({ removed: [removedId] }) } as never} onLaunched={launched} />, root); });
     expect(root.textContent).toContain("1 of 2 items");
@@ -95,7 +95,7 @@ describe("context review panel (Prompt 35)", () => {
     expect(root.textContent).not.toContain("query-marker");
     const remove = need([...need(preview[1]?.closest("li"), "preview item").querySelectorAll("button")].find(b => b.textContent === "Remove"), "Remove button");
     await act(() => { remove.click(); });
-    expect(c.toggleReviewItem).toHaveBeenCalledWith(items[1].id);
+    expect(c.toggleReviewItem).toHaveBeenCalledWith(items[1].id, initial);
     expect(JSON.stringify(items)).not.toContain("BRAVO");
     const scripted = new FakePlatform({ script: [[text("ok"), done()]] });
     const destination = { provider: "mock", model: "test-model" };
@@ -254,6 +254,36 @@ describe("controller review steps (Prompt 35)", () => {
     expect(h.state.contextReview?.text).toBe("New review with different text");
   });
 
+  it("Cancel closes this context review without deleting another view's newer saved draft", async () => {
+    const p = agentsHost({ current: "ALPHA-RULES" });
+    const { h, sent } = fakeHost(p, conv);
+    const { h: other } = fakeHost(p, conv);
+    await reviews.openReview(h, "Earlier private draft");
+    await reviews.openReview(other, "Newer private draft");
+    await reviews.discardReview(h);
+    expect(h.state.contextReview).toBeUndefined();
+    expect(sent).toHaveLength(0);
+    await reviews.restoreReview(h, "c1");
+    expect(h.state.contextReview?.text).toBe("Newer private draft");
+    await reviews.discardReview(h);
+    other.set({ contextReview: undefined });
+    await reviews.restoreReview(other, "c1");
+    expect(other.state.contextReview).toBeUndefined();
+  });
+
+  it("Cancel still forgets the exact saved review after its recheck fails", async () => {
+    const p = agentsHost({ current: "ALPHA-RULES" });
+    const { h } = fakeHost(p, conv);
+    await reviews.openReview(h, "Private draft to forget");
+    h.set({ contextReview: undefined });
+    vi.spyOn(h, "runOptions").mockImplementationOnce(() => { throw new Error("Fixture recheck refused"); });
+    await reviews.restoreReview(h, "c1");
+    expect(h.state.contextReview?.error).toContain("Fixture recheck refused");
+    await reviews.discardReview(h);
+    await reviews.restoreReview(h, "c1");
+    expect(h.state.contextReview).toBeUndefined();
+  });
+
   it("does not delete a newer review saved by another view while Launch is pending", async () => {
     const p = agentsHost({ current: "ALPHA-RULES" });
     const { h } = fakeHost(p, conv);
@@ -310,6 +340,112 @@ describe("controller review steps (Prompt 35)", () => {
     expect(h.state.contextReview?.text).toBe("Replacement review");
     expect(h.state.contextReview?.error).toBeUndefined();
     expect(p.store.set).toHaveBeenCalledTimes(2);
+  });
+
+  it("old Agent review controls neither start nor cancel the replacement review before repaint", async () => {
+    const p = agentsHost({ current: "ALPHA-RULES" });
+    const { h, sent } = fakeHost(p, conv, [brief]);
+    const c = {
+      launchReview: (policy?: ContextReview["onProblem"], expected?: ContextReviewState) => reviews.launchReview(h, policy, expected),
+      discardReview: (expected?: ContextReviewState) => reviews.discardReview(h, expected),
+    };
+    const launched = vi.fn();
+    const show = () => render(<ContextReviewPanel c={c as never} s={h.state} onLaunched={launched} />, root);
+    const control = (label: string) => need([...root.querySelectorAll("button")].find(b => b.textContent === label), label);
+    await reviews.openReview(h, "Original request");
+    await act(show);
+    const oldLaunch = control("Launch");
+    const oldCancel = control("Cancel review");
+    await reviews.openReview(h, "Replacement request");
+    await act(async () => {
+      oldLaunch.click();
+      oldCancel.click();
+      await Promise.resolve();
+    });
+    expect(sent).toEqual([]);
+    expect(launched).not.toHaveBeenCalled();
+    expect(h.state.contextReview?.text).toBe("Replacement request");
+    await act(show);
+    await act(async () => { control("Launch").click(); await Promise.resolve(); });
+    await vi.waitFor(() => expect(launched).toHaveBeenCalledExactlyOnceWith("Replacement request"));
+    expect(sent.map(run => run.text)).toEqual(["Replacement request"]);
+  });
+
+  it("old Agent review controls cannot remove an item or recheck the replacement draft", async () => {
+    const p = agentsHost({ current: "ALPHA-RULES" });
+    const { h, sent } = fakeHost(p, conv, [brief]);
+    const c = {
+      toggleReviewItem: (id: string, expected?: ContextReviewState) => reviews.toggleItem(h, id, expected),
+      refreshReview: (expected?: ContextReviewState) => reviews.refreshReview(h, expected),
+    };
+    const show = () => render(<ContextReviewPanel c={c as never} s={h.state} />, root);
+    const control = (label: string) => need([...root.querySelectorAll("button")].find(b => b.textContent === label), label);
+    await reviews.openReview(h, "Original request");
+    const original = need(h.state.contextReview, "original review");
+    h.set({ contextReview: { ...original, recheck: { clean: false, items: original.preview.items.map(item => ({ item, state: "changed", removed: false })), scopeChanged: false, destinationChanged: false } } });
+    await act(show);
+    const oldRemove = control("Remove");
+    const oldRefresh = control("Review again");
+    await reviews.openReview(h, "Replacement request");
+    const replacement = need(h.state.contextReview, "replacement review");
+    const options = vi.spyOn(h, "runOptions");
+    await act(async () => {
+      oldRemove.click();
+      oldRefresh.click();
+      await Promise.resolve();
+    });
+    expect(h.state.contextReview).toBe(replacement);
+    expect(h.state.contextReview?.removed).toEqual([]);
+    expect(options).not.toHaveBeenCalled();
+    await act(show);
+    await act(async () => { control("Remove").click(); });
+    expect(h.state.contextReview?.removed).toHaveLength(1);
+    expect(sent).toEqual([]);
+  });
+
+  it("an older context restore does not replace a freshly opened review of the same chat", async () => {
+    const p = agentsHost({ current: "ALPHA-RULES" });
+    const { h, sent } = fakeHost(p, conv);
+    await reviews.openReview(h, "Saved earlier review");
+    h.set({ contextReview: undefined });
+    let release = () => {};
+    const held = new Promise<void>(resolve => { release = resolve; });
+    const list = vi.spyOn(p, "listTools").mockImplementationOnce(async () => { await held; return p.actions; });
+    const restoring = reviews.restoreReview(h, "c1");
+    try {
+      await vi.waitFor(() => expect(list).toHaveBeenCalledTimes(1));
+      await reviews.openReview(h, "New deliberate review");
+    } finally {
+      release();
+      await restoring;
+    }
+    expect(h.state.contextReview?.text).toBe("New deliberate review");
+    expect(sent).toEqual([]);
+    h.set({ contextReview: undefined });
+    await reviews.restoreReview(h, "c1");
+    expect(h.state.contextReview?.text).toBe("New deliberate review");
+  });
+
+  it("a blocked run's delayed review does not replace a newer context review", async () => {
+    const p = agentsHost({ current: "ALPHA-RULES" });
+    const { h, sent } = fakeHost(p, conv, [brief]);
+    const blocked = { conversationId: conv.id, startedAt: 2, prompt: "Previously blocked request" } as Run;
+    let release = () => {};
+    const held = new Promise<void>(resolve => { release = resolve; });
+    const tools = vi.spyOn(p, "listTools").mockImplementationOnce(async () => { await held; return p.actions; });
+    const retry = reviews.reviewRunAgain(h, blocked);
+    try {
+      await vi.waitFor(() => expect(tools).toHaveBeenCalledTimes(1));
+      await reviews.openReview(h, "New context request");
+    } finally {
+      release();
+      await retry;
+    }
+    expect(h.state.contextReview?.text).toBe("New context request");
+    h.set({ contextReview: undefined });
+    await reviews.restoreReview(h, conv.id);
+    expect(h.state.contextReview?.text).toBe("New context request");
+    expect(sent).toEqual([]);
   });
 
   it("a reopened draft whose file changed is marked and cannot launch until reviewed again", async () => {

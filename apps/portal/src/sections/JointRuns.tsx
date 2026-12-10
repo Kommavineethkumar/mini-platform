@@ -1,4 +1,4 @@
-import { useMemo, useState } from "preact/hooks";
+import { useMemo, useRef, useState } from "preact/hooks";
 import { Button, Card, Field, Pill, Select } from "@mini/kit";
 import * as api from "../portal";
 import { Async, EmptyState, Note, Page, PageHead, run, useBusy, useResource } from "../kitx";
@@ -52,6 +52,8 @@ function Propose({ account, workspaces, canSend, busy, awaitingReceipt, onSubmit
 }) {
   const [d, setD] = useState<ProposeDraft>(blankPropose());
   const [requesting, setRequesting] = useState("");
+  const currentDraft = useRef(d);
+  const currentRequester = useRef(requesting);
   const [show, setShow] = useState(false);
   const locked = busy || awaitingReceipt;
   const orderRes = useResource(async () => ({
@@ -66,18 +68,25 @@ function Propose({ account, workspaces, canSend, busy, awaitingReceipt, onSubmit
   if (!requesting) errors.requesting = "Choose the requesting workspace.";
   if (!selected) errors.workOrderId = "Choose an accepted work order.";
   if (!workspaces.some(workspace => workspace.id === d.sponsorId)) errors.sponsorId = "Choose the sponsoring workspace.";
-  const set = (k: keyof ProposeDraft) => (v: string) => setD((x) => ({ ...x, [k]: v }));
+  const set = (k: keyof ProposeDraft) => (v: string) => {
+    currentDraft.current = { ...currentDraft.current, [k]: v };
+    setD(currentDraft.current);
+  };
   const err = (k: string) => (show ? errors[k] : undefined);
   const submit = () => {
     setShow(true);
-    if (!canSend || api.getAccount() !== account || !selected || Object.keys(errors).length) return;
-    const body = proposeBody(d, selected.from.id, selected.to.id, `jr-${crypto.randomUUID()}`);
+    const draft = currentDraft.current;
+    const order = orders.find(order => order.id === draft.workOrderId && order.from.id === currentRequester.current);
+    if (!canSend || api.getAccount() !== account || !order || Object.keys(validatePropose(draft)).length ||
+        !workspaces.some(workspace => workspace.id === draft.sponsorId)) return;
+    const body = proposeBody(draft, order.from.id, order.to.id, `jr-${crypto.randomUUID()}`);
     void onSubmit(body);
   };
   return (
     <Card>
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(210px, 1fr))", gap: "var(--sp-35)" }}>
         <Select label="Requesting workspace" disabled={locked} value={requesting} options={options} onChange={value => {
+          currentRequester.current = value;
           setRequesting(value); set("workOrderId")("");
         }} />
         <Select label="Accepted work order" value={selected?.id ?? ""} disabled={locked || !orders.length}

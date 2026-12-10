@@ -78,3 +78,33 @@ it.each(["cancel", "delete"] as const)("does not repeat recipe deletion after %s
     Object.defineProperty(mini, "ui", originalUI);
   }
 });
+
+it("retires the canceled recipe editor before a stale Save can fire", async () => {
+  const root = document.body.appendChild(document.createElement("div"));
+  const fixture = { ...recipe, actions: [] };
+  const close = vi.fn(), saved = vi.fn();
+  const save = vi.spyOn(api, "save").mockResolvedValue(fixture);
+  const originalUI = Object.getOwnPropertyDescriptor(mini, "ui");
+  Object.defineProperty(mini, "ui", { configurable: true, value: { toast() {} } });
+  const button = (name: string) => {
+    const found = [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === name);
+    if (!found) throw new Error(`Missing ${name}`);
+    return found;
+  };
+  const show = (key: string) => act(() => render(<Editor key={key} recipe={fixture} actions={[]} onClose={close} onSaved={saved} />, root));
+  try {
+    await show("original");
+    const cancel = button("Cancel"), staleSave = button("Save");
+    await act(() => { cancel.click(); staleSave.click(); cancel.click(); });
+    expect(save).not.toHaveBeenCalled();
+    expect(close).toHaveBeenCalledTimes(1);
+    await show("fresh");
+    await act(() => { const currentSave = button("Save"); currentSave.click(); currentSave.click(); });
+    expect(save).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ id: fixture.id, title: fixture.title }));
+    expect(saved).toHaveBeenCalledExactlyOnceWith(fixture);
+  } finally {
+    await act(() => render(null, root));
+    root.remove();
+    if (originalUI) Object.defineProperty(mini, "ui", originalUI);
+  }
+});

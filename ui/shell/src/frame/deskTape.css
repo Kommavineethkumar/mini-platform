@@ -4,6 +4,10 @@
 .dt-stage { display: flex; flex-direction: column; gap: var(--sp-15); }
 .dt-when { color: var(--muted); font-size: var(--fs-meta); font-variant-numeric: tabular-nums; }
 .dt-ft { flex-wrap: wrap; }
+/* Fork the moment (labs.fork): "Fork from here" under the scrubber, with what it does. */
+.dt-fork { display: flex; align-items: center; flex-wrap: wrap; gap: var(--sp-2); }
+.dt-fork .sl-btn { display: inline-flex; align-items: center; gap: var(--sp-1); }
+.dt-fork-sub { flex: 1 1 200px; color: var(--muted); font-size: var(--fs-meta); }
 
 .dt-desk { display: flex; flex-direction: column; gap: var(--sp-05); width: 100%; aspect-ratio: 16 / 7; min-height: 0; }
 .dt-desk.big { gap: var(--sp-1); aspect-ratio: 16 / 8; }

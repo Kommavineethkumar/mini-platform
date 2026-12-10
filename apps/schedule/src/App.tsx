@@ -20,7 +20,7 @@ import {
   DEFAULT_SHOWN, OVERLAY_APP, OVERLAY_ICON, OVERLAY_LABEL, OVERLAY_SOURCES, SHOWN_KEY, gatherOverlays, installedApps, overlaysOnDay, parseShown,
   type Gathered, type OverlayClient, type OverlayItem, type Shown,
 } from "./overlays";
-import { nowOnDay, planTarget, riverLab, riverTasks, taskBlock, type Reach, type RiverTask } from "./river";
+import { LAYOUT_KEY, nowOnDay, parseLayout, planTarget, riverLab, riverTasks, taskBlock, type Reach, type RiverLayout, type RiverTask } from "./river";
 
 type Room = CollabRoom<ScheduleEvent, never>;
 type View = "week" | "day" | "agenda" | "river";
@@ -132,7 +132,15 @@ export function App() {
   const [gathered, setGathered] = useState<Gathered | null>(null);
   // The day as a river (Labs): Schedule's own `labsRiver` setting, followed live. Off, the River view is not offered.
   const [river, setRiver] = useState(() => { try { return riverLab(mini.settings); } catch { return false; /* not hosted yet */ } });
-  const [planned, setPlanned] = useState<Planned | null>(null);
+  const riverRef = useRef(river);
+  riverRef.current = river;
+  // Which way the river runs, remembered on this device (a narrow pane always runs down, whatever is chosen).
+  const [riverLayout, setRiverLayout] = useState<RiverLayout>("vertical");
+  const [planned, renderPlanned] = useState<Planned | null>(null);
+  const latestPlan = useRef<Planned | null>(null);
+  const setPlanned = (next: Planned | null) => { latestPlan.current = next; renderPlanned(next); };
+  const undoing = useRef(new Set<Planned>());
+  const [, showUndoState] = useState(0);
   const rs = useCollabRoom<ScheduleEvent, never>(room);
   const ps = useCollabRoom<ScheduleEvent, never>(privateRoom);
 
@@ -213,6 +221,18 @@ export function App() {
     return () => { alive = false; };
   }, []);
 
+  useEffect(() => {
+    let alive = true;
+    mini.cap<{ value?: unknown }>("storage.kv", "get", { key: LAYOUT_KEY })
+      .then((r) => { if (alive) setRiverLayout(parseLayout(r?.value)); })
+      .catch(() => { /* nothing remembered, or no storage: the river runs down */ });
+    return () => { alive = false; };
+  }, []);
+  const chooseRiverLayout = (l: RiverLayout) => {
+    setRiverLayout(l);
+    mini.cap("storage.kv", "set", { key: LAYOUT_KEY, value: l }).catch(() => { /* kept for this session only */ });
+  };
+
   // Ask the apps that are shown, each on its own: one that is missing or fails is "unavailable" and nothing else changes.
   // Paused while hidden; toggling chips off filters locally without refetching other apps.
   useEffect(() => {
@@ -278,6 +298,11 @@ export function App() {
   const overlays = useMemo<OverlayItem[]>(
     () => (gathered?.items ?? []).filter((i) => shownSources[i.source] && (!q || i.title.toLowerCase().includes(q))),
     [gathered, shownSources, q],
+  );
+  const todayStart = startOfDay(now);
+  const todayOccurrences = useMemo(
+    () => (view === "river" ? expandEvents(stored, { start: todayStart, end: addDays(todayStart, 1) }) : []),
+    [view, stored, todayStart],
   );
   const next = useMemo(() => upNext(expandEvents(stored, { start: now, end: addDays(startOfDay(now), NEXT_DAYS) }), now, 3), [stored, now]);
   const tasks = useMemo<RiverTask[]>(
@@ -447,7 +472,7 @@ export function App() {
     if (problem) { setNotice(problem); return; }
     const id = crypto.randomUUID();
     target.update(id, value).then((entry) => {
-      if (roomFor(planWhere === "private") !== target) return;
+      if (!riverRef.current || roomFor(planWhere === "private") !== target) return;
       setPlanned({ id, private: planWhere === "private", seq: entry.seq, title: value.title, when: rangeLabel(value.start, value.end, hour12) });
     }, (e) => { if (roomFor(planWhere === "private") === target) setNotice(explain(e)); });
   };
@@ -455,17 +480,23 @@ export function App() {
   /** Take the block just planned back off, unless it was changed since (then it is opened like any other event). */
   const undoPlanned = async () => {
     const p = planned;
-    if (!p) return;
+    if (!p || latestPlan.current !== p || undoing.current.has(p)) return;
     setNotice(null); setInfo(null);
     const target = roomFor(p.private);
     const current = target?.get(p.id);
     if (!target || !current) { setPlanned(null); setInfo("That block is already gone."); return; }
     if (current.seq !== p.seq) { setPlanned(null); setNotice("That block changed after you planned it, so it was left as it is. Open it to delete it."); return; }
+    const relevant = () => latestPlan.current === p && roomFor(p.private) === target;
+    undoing.current.add(p);
+    showUndoState(n => n + 1);
     try {
       await target.remove(p.id, { ifSeq: p.seq });
-      setPlanned(null);
-      setInfo(`Took “${p.title}” back off the river.`);
-    } catch (e) { setNotice(explain(e)); }
+      if (relevant()) {
+        setPlanned(null);
+        setInfo(`Took “${p.title}” back off the river.`);
+      }
+    } catch (e) { if (relevant()) setNotice(explain(e)); }
+    finally { undoing.current.delete(p); if (relevant()) showUndoState(n => n + 1); }
   };
 
   const openTask = (t: RiverTask) => {
@@ -490,8 +521,8 @@ export function App() {
     <main class="schedule-app">
       <header class="bar">
         <div class="group">
-          <IconButton icon="left" label={oneDay ? "Previous day" : "Previous week"} onClick={() => setAnchor(addDays(startOfDay(anchor), -step))} />
-          <IconButton icon="right" label={oneDay ? "Next day" : "Next week"} onClick={() => setAnchor(addDays(startOfDay(anchor), step))} />
+          <IconButton icon="left" label={oneDay ? "Previous day" : "Previous week"} onClick={() => setAnchor(current => addDays(startOfDay(current), -step))} />
+          <IconButton icon="right" label={oneDay ? "Next day" : "Next week"} onClick={() => setAnchor(current => addDays(startOfDay(current), step))} />
           <Button size="sm" onClick={() => setAnchor(startOfDay(now))}>Today</Button>
         </div>
         <h1 class="range" aria-live="polite">{rangeTitle(days)}</h1>
@@ -561,15 +592,20 @@ export function App() {
         <River
           day={riverDay}
           entries={occurrences}
+          today={todayOccurrences}
+          layout={riverLayout}
+          onLayout={chooseRiverLayout}
           tasks={tasks}
           tasksNote={tasksNote}
           now={now}
           hour12={hour12}
           cannotPlan={cannotPlan}
+          onlyMe={planWhere === "private"}
           planned={planned ? { title: planned.title, when: planned.when } : null}
           onOpen={openOccurrence}
           onOpenTask={openTask}
           onPlan={planTask}
+          undoPending={!!planned && undoing.current.has(planned)}
           onUndo={() => void undoPlanned()}
           onDismissPlanned={() => setPlanned(null)}
         />

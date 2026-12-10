@@ -9,7 +9,8 @@ import worker from "../src/worker";
 const say = (t: string) => [{ type: "text", text: t }, { type: "done", stopReason: "end_turn", usage: { inputTokens: 5, outputTokens: 2 } }];
 const AGENT = { kind: "app", appId: "dev.mini.agent" };
 
-function fakeCtx(o: { answer?: () => string; notes?: () => unknown[]; settings?: Record<string, unknown> } = {}) {
+function fakeCtx(o: { answer?: () => string; notes?: () => unknown[]; settings?: Record<string, unknown>; script?: () => unknown[] | undefined; more?: { id: string; title: string; sideEffect: string }[] } = {}) {
+  const offeredTools: string[] = [];
   const kv = new Map<string, unknown>();
   const host = new Map<string, Record<string, unknown>>();
   const prompts: string[] = [];
@@ -34,9 +35,12 @@ function fakeCtx(o: { answer?: () => string; notes?: () => unknown[]; settings?:
       if (cap === "storage.kv" && op === "list") return { keys: [...kv.keys()].filter((k) => k.startsWith(args.prefix ?? "")) };
       if (cap === "model" && op === "complete") {
         prompts.push(JSON.stringify(args.messages ?? args));
+        offeredTools.push(...((args.tools ?? []) as { name: string }[]).map((t) => t.name));
+        const scripted = o.script?.();
+        if (scripted) return scripted;
         return say(o.answer?.() ?? "Friday is a holiday\n\nYou noted the office is closed that day.");
       }
-      if (cap === "actions.invoke" && op === "list") return { actions: [{ id: "notes.list.v1", title: "List notes", sideEffect: "none" }, { id: "notes.search.v1", title: "Search notes", sideEffect: "none" }] };
+      if (cap === "actions.invoke" && op === "list") return { actions: [{ id: "notes.list.v1", title: "List notes", sideEffect: "none" }, { id: "notes.search.v1", title: "Search notes", sideEffect: "none" }, ...(o.more ?? [])] };
       if (cap === "actions.invoke" && op === "invoke") {
         invoked.push({ action: args.action, input: args.input });
         if (args.action === "notes.list.v1") return { status: "ok", output: { notes: o.notes?.() ?? [] }, invocation: "i" };
@@ -56,7 +60,7 @@ function fakeCtx(o: { answer?: () => string; notes?: () => unknown[]; settings?:
       throw Object.assign(new Error(`unexpected ${cap}/${op}`), { code: "not_found" });
     },
   };
-  return { ctx, kv, host, prompts, invoked };
+  return { ctx, kv, host, prompts, invoked, offeredTools };
 }
 
 const as = (ctx: Record<string, any>, actor: unknown) => ({ ...ctx, actor }) as never;
@@ -100,6 +104,25 @@ describe("Stream companions in the worker", () => {
     const calls = f.prompts.length;
     expect(await trigger(f.ctx, { event: STREAM_SWEEP_EVENT })).toMatchObject({ fired: false });
     expect(f.prompts.length).toBe(calls);
+  });
+
+  it("are never offered a tool that changes anything, and a write the model asks for anyway is not run", async () => {
+    let turn = 0;
+    const f = fakeCtx({
+      more: [{ id: "notes.create.v1", title: "Create a note", sideEffect: "local" }, { id: "notes.delete.v1", title: "Delete a note", sideEffect: "destructive" }, { id: "web.fetch.v1", title: "Fetch a page", sideEffect: "network" }],
+      notes: () => [{ id: "n_1", text: "Ship on Friday", createdAt: Date.now() + 60_000, updatedAt: Date.now() + 60_000 }],
+      script: () => (turn++ === 0 ? [{ type: "tool_use", id: "t1", name: "notes_create_v1", input: { text: "injected" } }, { type: "tool_use", id: "t2", name: "bash_background", input: { command: "touch x" } }, { type: "done", stopReason: "tool_use", usage: { inputTokens: 5, outputTokens: 2 } }] : undefined),
+    });
+    await makeCompanion(f);
+    await trigger(f.ctx, { event: STREAM_SWEEP_EVENT });
+    expect(f.offeredTools.length).toBeGreaterThan(0);
+    // none of the Notes writes or the network action reached the model as a tool, and asking for one anyway ran nothing
+    expect(f.offeredTools.filter((n) => ["notes_create_v1", "notes_delete_v1", "web_fetch_v1"].includes(n))).toEqual([]);
+    const answer = f.prompts.join("\n");
+    expect(answer).toContain("Unknown tool");
+    expect(answer).toContain("notes_create_v1");
+    expect(answer).toContain("Background commands are unavailable in read mode");
+    expect(f.invoked.map((i) => i.action).filter((a) => a !== "notes.list.v1" && a !== "notes.search.v1")).toEqual([]);
   });
 
   it("keep nothing when the companion passes", async () => {

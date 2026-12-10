@@ -7,6 +7,9 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .canvas-app .bar .group { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--sp-05); max-width: 100%; }
 .canvas-app .bar .grow { flex: 1; }
 .canvas-app .cap-note { flex: none; margin: 0; padding: var(--sp-15) var(--sp-3); border-bottom: 1px solid var(--hair); background: var(--warn-wash); color: var(--ink2); font-size: var(--fs-sm); }
+/* One surface (labs): where else the selected sticky lives */
+.canvas-app .surface-strip { flex: none; margin: 0; min-inline-size: 0; border: 0; display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-15); padding: var(--sp-1) var(--sp-3); border-bottom: 1px solid var(--hair); color: var(--ink2); font-size: var(--fs-sm); }
+.canvas-app .surface-strip .grow { flex: 1; }
 
 .canvas-app .main { flex: 1; display: flex; min-height: 0; }
 .canvas-app .stage { position: relative; flex: 1; min-width: 0; overflow: hidden; touch-action: none; }

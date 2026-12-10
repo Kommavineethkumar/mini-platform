@@ -18,6 +18,7 @@ const fx = vi.hoisted(() => ({
   toasts: [] as string[],
   handled: [] as string[],
   calls: [] as { id: string; input: unknown }[],
+  sent: [] as { intent: string; data: unknown }[],
 }));
 const kvHost = vi.hoisted(() => {
   const data = new Map<string, unknown>();
@@ -44,7 +45,7 @@ vi.mock("@mini/sdk", () => {
       on: (name: string, cb: (data: never) => void) => { fx.listeners.set(name, cb); return () => { fx.listeners.delete(name); }; },
       handle: (id: string) => { fx.handled.push(id); return () => {}; },
       ui: { setTitle: () => {}, toast: (t: string) => { fx.toasts.push(t); } },
-      intents: { initial: () => null },
+      intents: { initial: () => null, send: async (req: { intent: string; data: unknown }) => { fx.sent.push(req); return { ok: true, handler: "dev.mini.browser/main" }; } },
       typed: () => ({ call: async (id: string, input: unknown) => {
         fx.calls.push({ id, input });
         return id === "reader.library.list.v1" ? { documents: [] } : id === "reader.prefs.get.v1" ? { prefs: {} } : {};
@@ -115,7 +116,7 @@ beforeAll(async () => {
 }, 30_000);
 beforeEach(async () => {
   kvHost.data.clear(); sidebar.handlers.clear(); sidebar.set.mockClear(); stub.scrollToPage.mockClear();
-  fx.toasts.length = 0; fx.disk.clear(); stub.at = { page: 1, y: 0 };
+  fx.toasts.length = 0; fx.sent.length = 0; fx.disk.clear(); stub.at = { page: 1, y: 0 };
   fx.disk.set("papers/paper.pdf", { bytes: synthPdf(PAPER), mtime: 1000 });
   fx.disk.set("other.pdf", { bytes: synthPdf(2), mtime: 1000 });
   document.body.append(host);
@@ -158,4 +159,20 @@ it("carries nothing without a stamped sender, or for a download from a private t
   await delivered(fromPrivateTab, BROWSER);
   await press("Pin to the sidebar");
   expect(rowFrom()).toBeUndefined();
+});
+
+// The other way: a web link followed in a pinned PDF names the PDF's row, so the Browser's new tab reads "Opened from" it.
+const follow = async (url: string) => { await act(async () => { must(stub.props).onLink({ kind: "url", url }); }); await flush(); };
+
+it("a link followed in a pinned PDF names its row in open.url; an unpinned one names nothing", async () => {
+  await open("papers/paper.pdf");
+  await follow("https://queues.example/paper");
+  expect(fx.sent.at(-1)).toEqual({ intent: "open.url", data: { url: "https://queues.example/paper" } });
+  await press("Pin to the sidebar");
+  await follow("https://queues.example/paper");
+  expect(fx.sent.at(-1)).toEqual({ intent: "open.url", data: { url: "https://queues.example/paper", kinFrom: "papers/paper.pdf" } });
+  expect(must(lastRows()[0]).id).toBe("papers/paper.pdf"); // the id named is the row's own
+  await open("other.pdf");
+  await follow("https://other.example/");
+  expect(fx.sent.at(-1)).toEqual({ intent: "open.url", data: { url: "https://other.example/" } });
 });

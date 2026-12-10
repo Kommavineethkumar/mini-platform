@@ -1,0 +1,80 @@
+import { describe, expect, it } from "vitest";
+import type { ActionInfo } from "@mini/types";
+import { UNDO_INPUT_MAX, UNDO_TTL_MS, barUndo, forgetBarUndo, isUndoKey, keepUndo, recordBarUndo, undoAction, undoItem, undoOf, undoOfItem } from "./barUndo";
+
+const NOTES = "dev.mini.notes";
+const act = (id: string, sideEffect: ActionInfo["sideEffect"], appId = NOTES): ActionInfo =>
+  ({ id, appId, appName: "Notes", title: id === "notes.delete.v1" ? "Delete a note" : id, sideEffect, handler: "worker", input: { type: "object", properties: {} } }) as unknown as ActionInfo;
+const must = <T>(v: T | null | undefined, what = "value"): T => { if (v == null) throw new Error(`${what} is not there`); return v; };
+const CATALOG = [act("notes.delete.v1", "destructive"), act("notes.restore.v1", "local"), act("notes.share.v1", "external"), act("files.trash.v1", "local", "dev.mini.files")];
+const ran = { id: "notes.create.v1", appId: NOTES, appName: "Notes", title: "Create a note" };
+
+describe("an action's undo hint", () => {
+  it("reads the action, its input and its line", () => {
+    expect(undoOf({ id: "n_1", undo: { action: "notes.delete.v1", input: { id: "n_1", expectedUpdatedAt: 5 }, title: "Move “Standup” to Trash" } }))
+      .toEqual({ action: "notes.delete.v1", input: { id: "n_1", expectedUpdatedAt: 5 }, line: "Move “Standup” to Trash" });
+    expect(undoOf({ undo: { action: "notes.restore.v1" } })).toEqual({ action: "notes.restore.v1", input: {}, line: null });
+  });
+
+  it("makes the line one plain line of at most 80 characters", () => {
+    expect(undoOf({ undo: { action: "a.b", title: "Put\nback‮ it" } })?.line).toBe("Put back it");
+    expect([...(undoOf({ undo: { action: "a.b", title: "x".repeat(200) } })?.line ?? "")]).toHaveLength(80);
+  });
+
+  it("is no undo when malformed, too large or holding a secret", () => {
+    for (const out of [null, "done", { undo: "notes.delete.v1" }, { undo: { action: "" } }, { undo: { action: "has space" } }, { undo: { action: "a.b", input: [1] } },
+      { undo: { action: "a.b", input: { text: "x".repeat(UNDO_INPUT_MAX) } } }, { undo: { action: "a.b", input: { password: "hunter2" } } },
+      { undo: { action: "a.b", input: { nested: { apiToken: "t" } } } }, { undo: { action: "a.b", input: { card: "4111 1111 1111 1111" } } }]) {
+      expect(undoOf(out)).toBeNull();
+    }
+  });
+});
+
+describe("the bar's one undo", () => {
+  const ctx = { workspace: "ws", now: 1_000, id: "u1" };
+  it("keeps the newest change's undo, and an older one when the newest has none", () => {
+    const a = must(keepUndo(null, ran, { undo: { action: "notes.delete.v1", input: { id: "n_1" } } }, ctx), "undo");
+    expect(a).toMatchObject({ id: "u1", appId: NOTES, appName: "Notes", from: "Create a note", action: "notes.delete.v1", workspace: "ws", at: 1_000 });
+    expect(keepUndo(a, ran, { id: "n_2" }, { ...ctx, id: "u2" })).toBe(a);
+    expect(keepUndo(a, ran, { undo: { action: "notes.restore.v1" } }, { ...ctx, id: "u3" })?.id).toBe("u3");
+  });
+
+  it("is offered only as the app's own listed action, in its workspace, for ten minutes, and never one that sends", () => {
+    const u = must(keepUndo(null, ran, { undo: { action: "notes.restore.v1" } }, ctx), "undo");
+    expect(undoAction(u, CATALOG, "ws", 1_000)?.id).toBe("notes.restore.v1");
+    expect(undoAction(u, CATALOG, "ws", 1_000 + UNDO_TTL_MS - 1)?.id).toBe("notes.restore.v1");
+    expect(undoAction(u, CATALOG, "ws", 1_000 + UNDO_TTL_MS)).toBeNull();
+    expect(undoAction(u, CATALOG, "other", 1_000)).toBeNull();
+    expect(undoAction(u, [], "ws", 1_000)).toBeNull();
+    expect(undoAction({ ...u, action: "files.trash.v1" }, CATALOG, "ws", 1_000)).toBeNull();
+    expect(undoAction({ ...u, action: "notes.share.v1" }, CATALOG, "ws", 1_000)).toBeNull();
+    expect(undoAction(null, CATALOG, "ws", 1_000)).toBeNull();
+  });
+
+  it("reads as one row that names the change, what the undo does, where and when", () => {
+    const u = must(keepUndo(null, ran, { undo: { action: "notes.delete.v1", title: "Move “Standup” to Trash" } }, ctx), "undo");
+    const row = undoItem(u, must(CATALOG[0], "catalog"), 61_000);
+    expect(row.title).toBe("Undo Create a note");
+    expect(row.sub).toBe("Move “Standup” to Trash · Notes · 1m ago");
+    expect(undoOfItem(row)?.action.id).toBe("notes.delete.v1");
+    expect(undoItem({ ...u, line: null }, must(CATALOG[0], "catalog"), 61_000).sub?.startsWith("Delete a note · Notes")).toBe(true);
+    expect(undoOfItem({ id: "answer:x", kind: "view", title: "x" })).toBeNull();
+  });
+
+  it("⌘Z or Ctrl+Z alone is the key", () => {
+    expect(isUndoKey({ key: "z", code: "KeyZ", altKey: false, shiftKey: false }, true)).toBe(true);
+    expect(isUndoKey({ key: "z", code: "KeyZ", altKey: false, shiftKey: false }, false)).toBe(false);
+    expect(isUndoKey({ key: "Z", code: "KeyZ", altKey: false, shiftKey: true }, true)).toBe(false);
+    expect(isUndoKey({ key: "Ω", code: "KeyZ", altKey: true, shiftKey: false }, true)).toBe(false);
+  });
+
+  it("lives in memory: recorded, then forgotten once used", () => {
+    forgetBarUndo();
+    recordBarUndo(ran, { undo: { action: "notes.restore.v1" } }, "ws", 5);
+    const id = must(barUndo.value, "the bar undo").id;
+    forgetBarUndo("not-it");
+    expect(barUndo.value?.id).toBe(id);
+    forgetBarUndo(id);
+    expect(barUndo.value).toBeNull();
+  });
+});

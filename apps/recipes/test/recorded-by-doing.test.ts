@@ -51,4 +51,44 @@ describe("a recipe recorded by doing", () => {
     expect(a.id).not.toBe(b.id);
     expect((await worker["recipes.list.v1"]({ category: "mine" }, ctx)).recipes).toHaveLength(2);
   });
+
+  it("a step recorded from a press the person confirmed asks again: it runs only on their yes for that run, never from an agent or a routine", async () => {
+    const tidy: RecEvent = { kind: "action", at: T0, appId: "dev.mini.notes", appName: "Notes", action: "notes.tidy.v1", title: "Tidy the list", sideEffect: "local", input: { list: "Groceries" }, ask: true };
+    const make = { kind: "action", at: T0 + 20_000, appId: "dev.mini.notes", appName: "Notes", action: "notes.create.v1", title: "Create a note", sideEffect: "local", input: { title: "Done" } } as RecEvent;
+    const recipe = toRecipe(draftFrom([tidy, make].reduce((r, e) => addEvent(r, e), newRecording(T0))), "Tidy and note", T0);
+    const actions = [...ACTIONS, { id: "notes.tidy.v1", appId: "dev.mini.notes", sideEffect: "local" }];
+    const calls: string[] = [];
+    const { ctx } = fakeCtx({ actions, invoke: (action) => { calls.push(action); return { ok: true }; } });
+    const saved = (await worker["recipes.save.v1"]({ recipe: recipe as never }, ctx)).recipe;
+    expect(saved.steps.map((s) => s.ask)).toEqual([true, undefined]);
+
+    // No yes: the confirmed step is skipped and the run says so; the rest goes ahead.
+    const plain = await worker["recipes.run.v1"]({ id: saved.id }, ctx);
+    expect(calls).toEqual(["notes.create.v1"]);
+    expect(plain.status).toBe("partial");
+    expect(plain.steps[0]).toMatchObject({ status: "skipped", error: "it asks you first, and was not confirmed for this run" });
+
+    // The person's yes, in Recipes' own Run: it runs.
+    calls.length = 0;
+    const yes = await worker["recipes.run.v1"]({ id: saved.id, confirmed: [0] }, ctx);
+    expect(calls).toEqual(["notes.tidy.v1", "notes.create.v1"]);
+    expect(yes.status).toBe("ok");
+
+    // The same yes from an agent or another app counts for nothing.
+    for (const actor of [{ kind: "agent", runId: "r1", appId: "dev.mini.agent" }, { kind: "app", appId: "dev.acme.other" }, { kind: "system" }]) {
+      calls.length = 0;
+      const out = await worker["recipes.run.v1"]({ id: saved.id, confirmed: [0] }, { ...ctx, actor: actor as never });
+      expect(calls).toEqual(["notes.create.v1"]);
+      expect(out.steps[0]).toMatchObject({ status: "skipped" });
+    }
+
+    // A routine never asks, so it skips it.
+    const { ctx: rctx, store } = fakeCtx({ actions, invoke: (action) => { calls.push(action); return { ok: true }; } });
+    await worker["recipes.save.v1"]({ recipe: saved as never }, rctx);
+    store.set("routine:rt_1", { id: "rt_1", recipeId: saved.id, label: "R", inputs: {}, schedule: { kind: "minutes", every: 1 }, tzOffsetMinutes: 0, notify: "none", allow: [], enabled: true, createdAt: 1, updatedAt: 1 });
+    calls.length = 0;
+    const rec = await worker["recipes.routine.fire.v1"]({ routineId: "rt_1" }, rctx);
+    expect(calls).toEqual(["notes.create.v1"]);
+    expect(rec.steps[0]).toMatchObject({ status: "skipped" });
+  });
 });

@@ -2,7 +2,9 @@
 // labs.tape) is on: a desk that has stood for `TAPE_DWELL_MS` is noted as a moment in a dated record kept in this
 // device's localStorage (30 days, capped), Rewind the desk (frame/DeskTape.tsx) scrubs it, Tape (frame/sidebar/Tape.tsx)
 // shows it as a film, and "Put the desk back like this" applies a moment through the saved-layout path (`replaceLayout`,
-// which records one undo step first). With the lab off nothing is recorded or read.
+// which records one undo step first). With the lab off nothing is recorded, shown or followed: the desk is not read at all.
+// A film kept from before stays in localStorage (a switch is not a delete), is still pruned to its 30 days when Mini
+// starts, and can be forgotten from Settings, Privacy and data.
 //
 // This is its own record, not Half-remembered's (labs.recall): Tape keeps each pane's address and has a shorter retention
 // and a blank for private, locked and Presenting panes, so it cannot share that 90-day record. It reuses Half-remembered's
@@ -29,20 +31,25 @@ import { orderedWorkspaces } from "./workspaceStepModel";
 function read(): TapeRecord {
   try { const v = localStorage.getItem(TAPE_KEY); return v ? parseTape(JSON.parse(v)) : emptyTape; } catch { return emptyTape; }
 }
-function write(t: TapeRecord) {
-  if (PREVIEW) return; // a pack preview shares the person's origin and never writes what they did
+/** False when the film could not be stored (private mode or a full disk): it then lives only in this session. */
+function write(t: TapeRecord): boolean {
+  if (PREVIEW) return true; // a pack preview shares the person's origin and never writes what they did
   try {
     if (t.moments.length) localStorage.setItem(TAPE_KEY, JSON.stringify(t));
     else localStorage.removeItem(TAPE_KEY);
-  } catch { /* private mode or full: kept for this session */ }
+    return true;
+  } catch { return false; }
 }
+let saveWarned = false;
 
-/** The tape, loaded the first time the lab is on (empty until then, so nothing is read with the lab off). */
+/** The tape, loaded the first time the lab is on (what is stored is not shown with the lab off: `tapeRecord` is empty then). */
 export const deskTape = signal<TapeRecord>(emptyTape);
 /** The moment the panes show as a diagram (Tape's hover or pressed frame); null shows the live desk. */
 export const tapePreview = signal<string | null>(null);
 /** Rewind the desk is open. */
 export const rewindOpen = signal(false);
+/** The moment Rewind the desk's scrubber is on while it is open; null on "The desk now" or while it is closed. */
+export const rewindPick = signal<string | null>(null);
 
 let loaded = false;
 function ensureLoaded(now: number) {
@@ -56,14 +63,33 @@ function ensureLoaded(now: number) {
 function commit(t: TapeRecord) {
   if (t === deskTape.peek()) return;
   deskTape.value = t;
-  write(t);
+  if (write(t)) { saveWarned = false; return; }
+  if (saveWarned) return;
+  saveWarned = true;
+  toast("Mini couldn't keep the tape on this computer, so it will be gone when you close Mini.", { icon: "warn" });
+}
+
+/** Drop what is past its 30 days from what is stored, whether or not the lab is on. Nothing is written when nothing is dropped. */
+function sweepStored(now: number): void {
+  const t = read();
+  const p = pruneTape(t, now);
+  if (p !== t) write(p);
+}
+/** How many moments a film kept on this device holds (the lab on or off): what Settings says is kept. */
+export function keptTapeCount(now = Date.now()): number {
+  return pruneTape(read(), now).moments.length;
 }
 
 /** The tape the surfaces may read: empty while the lab is off. */
 export function tapeRecord(now = Date.now()): TapeRecord {
   if (!labTape.peek()) return emptyTape;
   ensureLoaded(now);
+  commit(pruneTape(deskTape.peek(), now)); // a long session or a lab switched back on: nothing past 30 days is shown
   return deskTape.peek();
+}
+/** What is kept on this device whatever the lab switch says (the data receipt counts the store, not the switch). Read only, nothing is loaded or written. */
+export function keptTape(now = Date.now()): TapeRecord {
+  return pruneTape(loaded ? deskTape.peek() : read(), now);
 }
 export const tapeMoment = (id: string | null | undefined): TapeMoment | undefined => (id ? tapeRecord().moments.find((m) => m.id === id) : undefined);
 
@@ -178,6 +204,7 @@ function stop() { if (timer !== undefined) clearTimeout(timer); timer = undefine
 function onDesk(on: boolean, l: ShellLayout, rows: readonly SbEntry[], now: number) {
   if (!on) { stop(); standing = null; return; }
   ensureLoaded(now);
+  commit(pruneTape(deskTape.peek(), now));
   const draft = capture(l, now, rows, "draft");
   const draftSig = draft?.sig ?? "";
   if (standing && standing.draft === draftSig) return; // a title or a badge changed, not the desk
@@ -205,21 +232,32 @@ let dispose: (() => void) | null = null;
 export function wireDeskTape(): () => void {
   if (dispose) return dispose;
   if (isRuntimeWindow) return () => {};
+  // A film kept from before is still held to its 30 days with the lab off.
+  sweepStored(Date.now());
+  // With the lab off this reads nothing of the desk: only `labTape` is subscribed to, and what was running stops.
   const off = effect(() => {
-    const on = labTape.value;
+    if (!labTape.value) { stop(); standing = null; return; }
     const l = layout.value;
     const rows = entries.value;
     void activeWorkspaceId.value; void presenting.value; void lockedNow.value; void currentRoom.value;
-    onDesk(on, l, rows, Date.now());
+    onDesk(true, l, rows, Date.now());
   });
-  const offLab = effect(() => { if (!labTape.value) { tapePreview.value = null; rewindOpen.value = false; } });
-  const onStorage = (e: StorageEvent) => { if (e.key === TAPE_KEY && loaded) deskTape.value = read(); };
-  if (typeof window !== "undefined") window.addEventListener("storage", onStorage);
+  const offLab = effect(() => { if (!labTape.value) { tapePreview.value = null; rewindOpen.value = false; rewindPick.value = null; } });
+  // Another window's changes matter only while the lab is on; on switching it back on the film is read afresh.
+  let wasOff = !labTape.peek();
+  const offStorage = effect(() => {
+    if (!labTape.value) { wasOff = true; return; }
+    if (wasOff && loaded) { loaded = false; ensureLoaded(Date.now()); }
+    wasOff = false;
+    if (typeof window === "undefined") return;
+    const onStorage = (e: StorageEvent) => { if (e.key === TAPE_KEY && loaded) deskTape.value = read(); };
+    window.addEventListener("storage", onStorage);
+    return () => window.removeEventListener("storage", onStorage);
+  });
   dispose = () => {
-    off(); offLab();
+    off(); offLab(); offStorage();
     stop();
     standing = null;
-    if (typeof window !== "undefined") window.removeEventListener("storage", onStorage);
     dispose = null;
   };
   return dispose;
@@ -231,8 +269,10 @@ export function __resetTapeForTests(): void {
   stop();
   standing = null;
   loaded = false;
+  saveWarned = false;
   deskTape.value = emptyTape;
   tapePreview.value = null;
   rewindOpen.value = false;
+  rewindPick.value = null;
   beforeTape = "thread";
 }

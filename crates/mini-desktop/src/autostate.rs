@@ -11,7 +11,7 @@ use std::time::Instant;
 
 /// Whether this engine reports every request with method and status (`network` result `complete`): WebKitGTK
 /// (resource-load signals) and WebView2 (CDP `Network.*`) do; WKWebView only has resource timing.
-pub const NETWORK_COMPLETE: bool = cfg!(any(target_os = "linux", windows));
+pub const NETWORK_COMPLETE: bool = !mini_host::os::Os::current().is_mac();
 
 /// Entries kept per page and per log.
 pub const RING: usize = 500;
@@ -176,6 +176,9 @@ pub struct PageLogs {
     last_mark_event: Option<Instant>,
     /// X-ray: the other origins the current top-level document sent requests to (`origins`).
     sites: mini_host::engines::sites::SiteCounts,
+    /// Look again: the current top document's `Cache-Control` (`docCache`); `None` until the engine reports its response,
+    /// `Some(None)` when the response had none.
+    doc_cache: Option<Option<String>>,
 }
 
 /// Least time between two `domChanged` events of one page (the page side holds 50 ms; this is the host's own cap).
@@ -187,7 +190,7 @@ pub const GRAB_EVENT_GAP: std::time::Duration = std::time::Duration::from_millis
 
 impl PageLogs {
     pub fn new(network_complete: bool) -> PageLogs {
-        PageLogs { console: Ring::default(), network: Ring::default(), network_complete, last_error_event: None, watch_until: None, last_dom_event: None, grab: false, last_grab_event: None, mark_press: false, last_mark_event: None, sites: Default::default() }
+        PageLogs { console: Ring::default(), network: Ring::default(), network_complete, last_error_event: None, watch_until: None, last_dom_event: None, grab: false, last_grab_event: None, mark_press: false, last_mark_event: None, sites: Default::default(), doc_cache: None }
     }
 
     /// The overlay asked for presses on the agent's cursor (`true`), or stopped asking or went (`false`).
@@ -257,6 +260,19 @@ impl PageLogs {
     /// A new top-level document started loading at `url`: X-ray counts its other origins afresh.
     pub fn page_started(&mut self, url: &str) {
         self.sites.start(url, now_ms());
+        self.doc_cache = None;
+    }
+
+    /// The top document's own response arrived, with this `Cache-Control` (`None`: it had none).
+    pub fn doc_response(&mut self, cache_control: Option<String>) {
+        self.doc_cache = Some(cache_control);
+    }
+
+    /// `docCache` result (CONTRACT § 3.1.1): `{top, noStore, private}`, `null`s while the response is unknown (an engine
+    /// that does not report it, or a page restored without a response).
+    pub fn doc_cache_result(&self) -> Value {
+        let top = self.sites.result(self.network_complete)["top"].as_str().map(str::to_string);
+        mini_host::engines::sites::doc_cache_result(top.as_deref(), self.doc_cache.as_ref().map(Option::as_deref))
     }
 
     /// `origins` result (CONTRACT § 3.1.1): `{top, origins:[{origin, count, failed, kinds}], other, since, complete}`.
@@ -944,5 +960,18 @@ mod tests {
         assert_eq!(kind_of_mime("application/vnd.api+json", false), "fetch");
         assert_eq!(kind_of_mime("video/mp4", false), "media");
         assert_eq!(kind_of_mime("", false), "other");
+    }
+
+    #[test]
+    fn look_again_hears_the_top_document_s_cache_rules_and_forgets_them_with_the_document() {
+        let mut logs = PageLogs::new(true);
+        logs.page_started("https://a.test/");
+        assert_eq!(logs.doc_cache_result(), json!({"top": "https://a.test", "noStore": null, "private": null}));
+        logs.doc_response(Some("private, max-age=0".into()));
+        assert_eq!(logs.doc_cache_result(), json!({"top": "https://a.test", "noStore": false, "private": true}));
+        logs.page_started("https://b.test/");
+        assert_eq!(logs.doc_cache_result()["private"], json!(null));
+        logs.doc_response(None);
+        assert_eq!(logs.doc_cache_result(), json!({"top": "https://b.test", "noStore": false, "private": false}));
     }
 }

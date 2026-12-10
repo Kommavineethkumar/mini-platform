@@ -6,7 +6,8 @@ export function WindowCaption() {
   if (!mini?.desktop || mini.platform !== "windows") return null;
   const op = (name: string) => () => postDesktop({ type: "window", op: name });
   return (
-    <div class="win-caption nodrag" role="group" aria-label="Window controls">
+    // The window itself is the OS's: the remote hand never presses these (`data-mini-hand="refuse"`, @mini/types/remoteHand).
+    <div class="win-caption nodrag" role="group" aria-label="Window controls" data-mini-hand="refuse">
       <button type="button" class="win-cap" aria-label="Minimize" title="Minimize" onClick={op("minimize")}>
         <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"><path d="M0 5h10" stroke="currentColor" stroke-width="1" /></svg>
       </button>

@@ -436,8 +436,22 @@ describe("a vouch record (Labs Stain)", () => {
     expect(l.sentence).toBe("Vouched by you from harbourferries.example: the agent's send to claims.example");
     expect(canRenew(l, NOW)).toBe(false);
     expect(struckMessage(l)).toBe("Forgot: Vouched by you from harbourferries.example: the agent's send to claims.example. It was for one send, and the next one asks again.");
-    expect(restoreRefusal(new HostError(409, { code: "conflict" as never, message: "x", detail: { reason: "vouch_cannot_restore" } }))).toBe("A vouch was for one send, so there is nothing to put back.");
+    expect(restoreRefusal(new HostError(409, { code: "conflict" as never, message: "x", detail: { reason: "vouch_cannot_restore" } }))).toBe("This record was for one send, so there is nothing to put back.");
     // without the record's own words it says where the send went
     expect(vouch({ vouch: { from: ["a.example", "b.example"], count: 1, of: 1 } }).sentence).toBe("Vouched by you from a.example, b.example: the agent's send to claims.example");
+  });
+  it("reads a wash as washed, and both as vouched and washed, with the counts in its details", () => {
+    const washed = vouch({ vouch: { from: ["harbourferries.example"], to: "claims.example", washed: { count: 2, of: 2 } } });
+    expect(washed.sentence).toBe("Washed by you from harbourferries.example: the agent's send to claims.example");
+    expect(canRenew(washed, NOW)).toBe(false);
+    expect(struckMessage(washed)).toBe("Forgot: Washed by you from harbourferries.example: the agent's send to claims.example. It was for one send, and the next one asks again.");
+    let rows = Object.fromEntries(detailRows(washed, NOW));
+    expect(rows.Washed).toBe("You washed 2 of its 2 marked values");
+    expect(rows["Vouched for"]).toBeUndefined();
+    const both = vouch({ vouch: { from: ["harbourferries.example"], to: "claims.example", count: 1, of: 3, washed: { count: 2, of: 3 } } });
+    expect(both.sentence).toBe("Vouched and washed by you from harbourferries.example: the agent's send to claims.example");
+    rows = Object.fromEntries(detailRows(both, NOW));
+    expect([rows["Vouched for"], rows.Washed]).toEqual(["You vouched for 1 of its 3 marked values", "You washed 2 of its 3 marked values"]);
+    expect(Object.fromEntries(detailRows(vouch(), NOW))["Vouched for"]).toBe("You vouched for 1 of its 2 marked values");
   });
 });

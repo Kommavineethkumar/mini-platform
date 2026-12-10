@@ -872,15 +872,27 @@ describe("task graph in the Agent app", () => {
       await vi.waitFor(() => expect(preview()?.textContent).toContain(two.email));
       expect(preview()?.textContent).toContain(one.email);
       expect(preview()?.textContent).not.toContain(self.email);
-      await select(two.userId);
-      await click("Review recipient");
+      await select(one.userId);
+      const picker = need(preview()?.querySelector("select"), "recipient picker");
+      const review = need([...root.querySelectorAll("button")].find(b => b.textContent?.trim() === "Review recipient"), "Review recipient");
+      await act(() => {
+        picker.value = two.userId;
+        picker.dispatchEvent(new Event("change", { bubbles: true }));
+        review.click();
+      });
       await vi.waitFor(() => expect(reviewed()?.textContent).toContain(two.email));
       expect(reviewed()?.textContent).not.toContain(one.email);
       expect(reviewed()?.textContent).toContain("No progress was sent");
       expect(reviewed()?.textContent).not.toContain(original.title);
       expect([...need(reviewed(), "reviewed panel").querySelectorAll("button")].map(b => b.textContent)).toEqual(["Change recipient", "Send progress checkpoint"]);
 
-      await click("Change recipient");
+      const buttons = [...need(reviewed(), "reviewed panel").querySelectorAll("button")];
+      const change = need(buttons.find(b => b.textContent?.trim() === "Change recipient"), "Change recipient");
+      const send = need(buttons.find(b => b.textContent?.trim() === "Send progress checkpoint"), "Send progress checkpoint");
+      await act(() => { change.click(); send.click(); });
+      await vi.waitFor(() => expect(reviewed()).toBeNull());
+      expect(calls).toHaveLength(4);
+      expect(preview()?.textContent).not.toContain("needs checking");
       members = [self,one];
       await click("Review recipient");
       await vi.waitFor(() => expect(preview()?.textContent).toContain("The project teammate changed"));

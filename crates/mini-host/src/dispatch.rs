@@ -832,6 +832,16 @@ fn check_surface(r: &ApprovalRequest, decision: Decision, via: &str) -> MiniResu
 /// `decide_full`, also recording which surface the person decided on (one of `DECIDE_SURFACES`).
 #[allow(clippy::too_many_arguments)]
 pub fn decide_from(state: &HostState, id: &str, decision: Decision, limits: Option<Value>, note: Option<String>, answer: Option<Value>, by: &str, via: Option<&str>) -> MiniResult<ApprovalRequest> {
+    decide_from_seen(state, id, decision, limits, note, answer, by, via, None)
+}
+
+/// [`decide_from`], told how many Stain swaps the deciding surface showed (`seen_swaps`). A swap rewrites a waiting send
+/// (`trust::swap_on_request`), so a yes is taken only from a surface that showed the send as it is now: when the request has
+/// been swapped, an allow must carry the same count, or it is refused with `conflict`, `reason: "changed"`, and nothing is
+/// decided; so is an allow that carries a count when the person has since undone the swaps (`trust::unswap_on_request`). A
+/// surface that does not say (the island, the menu bar, the phone, an admin) can still say no.
+#[allow(clippy::too_many_arguments)]
+pub fn decide_from_seen(state: &HostState, id: &str, decision: Decision, limits: Option<Value>, note: Option<String>, answer: Option<Value>, by: &str, via: Option<&str>, seen_swaps: Option<u64>) -> MiniResult<ApprovalRequest> {
     if let Some(v) = via {
         if !DECIDE_SURFACES.contains(&v) {
             return Err(MiniError::invalid("`via` is menubar, island, phone, lock or dashboard.").with_detail(json!({ "reason": "unknown_surface" })));
@@ -844,6 +854,12 @@ pub fn decide_from(state: &HostState, id: &str, decision: Decision, limits: Opti
     if r.routed_to != by {
         let message = if by == "user" { "An admin of your organization decides this request." } else { "This request is assigned to a different approver." };
         return Err(MiniError::forbidden(message).with_detail(json!({ "routedTo": r.routed_to })));
+    }
+    // A surface that says it showed swaps must show the count the request has now: one that showed a swap the person then
+    // undid (`trust::unswap_on_request`) showed a send that is no longer the one asked about.
+    let swaps = r.detail.get("stainSwaps").and_then(Value::as_u64).unwrap_or(0);
+    if (swaps > 0 || seen_swaps.is_some_and(|n| n > 0)) && decision != Decision::Deny && seen_swaps.unwrap_or(0) != swaps {
+        return Err(MiniError::new(ErrorCode::Conflict, "This send changed since you saw it. Look at it again before you allow it.").with_detail(json!({ "reason": "changed" })));
     }
     let is_question = r.kind == RequestKind::Question;
     if is_question && !matches!(decision, Decision::Answer | Decision::Deny) {
@@ -967,8 +983,11 @@ pub fn decide_from(state: &HostState, id: &str, decision: Decision, limits: Opti
     if matches!(r.decision, Some(Decision::AllowTask | Decision::AllowTaskSite | Decision::AllowTaskWhere)) && r.task.is_some() {
         state.emit(Event::new("trust.changed", json!({ "line": format!("req:{}", r.id) })));
     }
-    // Stain: a stained call the person vouched for and allowed once leaves a one-day record in the ledger (never a yes).
+    // Stain: a stained call the person vouched for, or washed, and allowed once leaves a one-day record in the ledger
+    // (never a yes).
     trust::vouched(state, &r, now)?;
+    // Stain's own health check: the person's Allow once or Don't allow on a stained card, and whether it carried a vouch.
+    crate::stain_stats::decided(state, &r, by, now);
     if r.kind == RequestKind::AgentConnect {
         if let Some(agent_id) = r.detail.get("agentId").and_then(|v| v.as_str()) {
             state.store.agent_set_status(agent_id, if decision == Decision::Deny { "denied" } else { "active" })?;
@@ -1665,6 +1684,42 @@ async fn invoke_inner(state: &S, actor: Actor, req: InvokeRequest, mode: Option<
         }
     }
 
+    // Labs "Stain", found by the host (stain_origins.rs): a call that leaves Mini and carries an address, a bank account
+    // number or a phone number the same run read on a web page, or that amount in an amount field, is stained even when
+    // the caller declared nothing. A declared stain gains the sites the host found (at most 8 in all) and is never taken away.
+    if def.side_effect == SideEffect::External {
+        // A link followed exactly as the page wrote it (a navigation) and text going back to its own site are no stain,
+        // as the Agent's own check has it (`stainFlag` in apps/agent/src/core/stain.ts).
+        let site = site_for_action(&def, &req.input);
+        // Its declared amount (`card.cost.money`) is read as an amount field, beside `amount` and `price`.
+        let money = def.card.as_ref().and_then(|c| c.cost.as_ref()).and_then(|c| c.money.as_ref());
+        let links_ok = def.id.starts_with("browser.navigate.");
+        // A stain the host finds by itself also names the values it matched (`stain.values`, with `more` past the first 8),
+        // so a surface with no list of its own (a guest's card) can show which of them came from a page. A declared stain
+        // keeps the caller's own words: the host only adds its sites.
+        let found = if stain.is_none() {
+            crate::stain_origins::found_values(state, &actor, task, &req.input, links_ok, site.as_deref(), money)
+        } else {
+            crate::stain_origins::Found { sites: crate::stain_origins::found(state, &actor, task, &req.input, links_ok, site.as_deref(), money), ..Default::default() }
+        };
+        if !found.sites.is_empty() {
+            match stain.as_mut() {
+                Some(st) => {
+                    for h in found.sites {
+                        if st.from.len() < mini_contract::card::MAX_STAIN_FROM && !st.from.contains(&h) {
+                            st.from.push(h);
+                        }
+                    }
+                }
+                None => {
+                    let to = site_for_action(&def, &req.input).or_else(|| where_for_action(&def, &req.input)).filter(|h| mini_contract::card::is_lower_host(h));
+                    let values = (!found.values.is_empty()).then_some(found.values);
+                    let more = (values.is_some() && found.more > 0).then_some(found.more);
+                    stain = Some(Stain { from: found.sites, to, washed: None, vouched: None, found_by: Some(mini_contract::STAIN_FOUND_BY_HOST.into()), values, more });
+                }
+            }
+        }
+    }
     // Earned leash: a run that made a stained call is flagged; its uses do not count towards a proposal.
     if let (Some(_), Some(t)) = (&stain, task) {
         crate::leash::flag_run(state, t);
@@ -1706,6 +1761,38 @@ async fn invoke_inner(state: &S, actor: Actor, req: InvokeRequest, mode: Option<
                     }
                 }
             }
+        }
+    }
+    // Org policy `agent.stain`: a stained call by anyone but the person may be refused or routed to the org's admins. It
+    // only adds a block or a route: a block from another rule stays, and so does a route `agent.highRisk` already chose.
+    if stain.is_some() && ctx.org.is_some() && !matches!(actor, Actor::User | Actor::System) {
+        let own_eff;
+        let eff = match &org_eff {
+            Some(e) => e,
+            None => {
+                own_eff = crate::policy::effective(state, &ctx);
+                &own_eff
+            }
+        };
+        use crate::policy::RiskDecision;
+        match crate::policy::stain_rule(eff) {
+            RiskDecision::Blocked => {
+                if !matches!(verdict, Verdict::Deny(_)) {
+                    verdict = Verdict::Deny(
+                        MiniError::new(ErrorCode::DeniedByRule, "Your organization's policy doesn't let the agent send text from a web page.")
+                            .with_detail(json!({ "policy": "agent.stain" })),
+                    );
+                }
+            }
+            RiskDecision::Admin { route_to, sla_minutes } => {
+                if matches!(verdict, Verdict::Allow) {
+                    verdict = Verdict::Ask;
+                }
+                if matches!(verdict, Verdict::Ask) && routed.is_none() {
+                    routed = Some((json!({ "policy": "agent.stain", "routeTo": route_to, "slaMinutes": sla_minutes }), eff.org.clone().unwrap_or_default()));
+                }
+            }
+            RiskDecision::Member => {}
         }
     }
     // Org policy `agent.domains`: an agent in an org's context may only act on the listed sites. It applies to
@@ -1842,6 +1929,10 @@ async fn invoke_inner(state: &S, actor: Actor, req: InvokeRequest, mode: Option<
                     crate::leash::narrow_to_task(&mut nr);
                 }
                 let request = create_request_bound(state, nr, Some(&hash))?;
+                // Stain's own health check: one stained card the person is asked, counted once when it is made.
+                if crate::stain_stats::counts(&request) {
+                    crate::stain_stats::note(state, crate::stain_stats::Count::Stained, request.created_at);
+                }
                 if let Some((policy_detail, _)) = &routed {
                     crate::policy::route_to_admins(state, &request, &ctx, policy_detail);
                 }
@@ -1850,6 +1941,16 @@ async fn invoke_inner(state: &S, actor: Actor, req: InvokeRequest, mode: Option<
                 }
                 let decided = wait_request(state, &request.id, req.wait_ms).await?;
                 match decided.status {
+                    // Stain: the person swapped a page's address on the card while this call was held, so the input it was
+                    // asked with is no longer the one they allowed. The call goes through the whole path again with the
+                    // request's own input (rules, policy and stain checked anew), where the allow-once, bound to that input,
+                    // covers it once; the held input never runs. What says so is the input the request is bound to, not only
+                    // the record's own count: a write that put an older record back (one read before the swap) leaves the
+                    // binding as the swap set it, and then the held input asks again instead of running.
+                    RequestStatus::Allowed if crate::trust::swapped(&decided) || state.store.request_input_hash(&decided.id)?.as_deref() != Some(hash.as_str()) => {
+                        let again = InvokeRequest { input: decided.detail["input"].clone(), wait_ms: 0, ..req.clone() };
+                        return run_swapped(state, actor, again, mode, via_intent, via, caller).await;
+                    }
                     RequestStatus::Allowed => {
                         use_decided(state, &decided)?;
                         approved_by = Some(decided.id.clone());
@@ -1894,6 +1995,10 @@ async fn invoke_inner(state: &S, actor: Actor, req: InvokeRequest, mode: Option<
     }
     match result {
         Ok(output) => {
+            // Labs "Stain": page content an agent run or a guest gets back (the Browser's `untrusted` envelope) is indexed by
+            // its addresses, amounts, account and phone numbers, so a later call of the same run that carries one is stained
+            // by the host (stain_origins.rs).
+            crate::stain_origins::note_action_output(state, &actor, req.task.as_deref(), &output);
             // A read (`sideEffect: none`) an app's own view makes of its own action is not worth a row: any view that
             // refreshes would fill the log (CR RC5). Writes, other actors and other apps' actions are always logged.
             let own_quiet_read = def.side_effect == SideEffect::None && matches!(&actor, Actor::App { app_id } if app_id == &app.id);
@@ -1911,6 +2016,20 @@ async fn invoke_inner(state: &S, actor: Actor, req: InvokeRequest, mode: Option<
             Err(e)
         }
     }
+}
+
+/// A held call whose request the person swapped an address on (Stain, `trust::swap_on_request`) and then allowed: the same
+/// call again, from the start, with the request's own input and no wait. Boxed so the call path can go through itself once.
+fn run_swapped<'a>(
+    state: &'a S,
+    actor: Actor,
+    req: InvokeRequest,
+    mode: Option<String>,
+    via_intent: bool,
+    via: Option<&'static str>,
+    caller: Option<&'a InstalledApp>,
+) -> std::pin::Pin<Box<dyn std::future::Future<Output = MiniResult<InvokeResponse>> + Send + 'a>> {
+    Box::pin(invoke_inner(state, actor, req, mode, via_intent, via, caller))
 }
 
 /// The `action.invoke` activity row of one call.

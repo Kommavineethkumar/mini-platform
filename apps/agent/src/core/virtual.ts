@@ -45,6 +45,8 @@ const MAX_FINDINGS = 40;
 export interface VirtualSpecOptions {
   ask: boolean;
   delegate: boolean;
+  /** False when the host has no background processes: their tools are left out. */
+  background?: boolean;
   activate?: boolean;
   escalate?: boolean;
   bot?: boolean;
@@ -103,7 +105,9 @@ const QUESTION_SCHEMA = {
 
 export function virtualSpecs(o: VirtualSpecOptions): ToolSpec[] {
   const specs: ToolSpec[] = [
-    ...BG_SPECS,
+    // Offered only where the host can run them: a tool that can only fail costs the model a turn and its trust in
+    // the result before it.
+    ...(o.background === false ? [] : BG_SPECS),
     {
       name: TODO_TOOL,
       description:

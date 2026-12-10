@@ -16,6 +16,7 @@ export * from "./surfaces";
 // Fixed top-bar actions (AK17) and presentation levels of widgets (AK9): ./topbar, ./redaction.
 import type { TopbarBlock } from "./topbar";
 import type { ToolbarState } from "./toolbar";
+import type { HandTarget } from "./remoteHand";
 export * from "./topbar";
 // Background work (AK11) and the host event allowlist (AK11, AK18): ./background, ./eventsAllowlist.
 import type { BackgroundBlock } from "./background";
@@ -43,7 +44,8 @@ export * from "./bot";
 import type { CollabRole, CollabScope, WireLocal } from "./collab";
 import type { LayoutEditFromApp, LayoutEditToApp, SiteLayoutFromBrowser, SiteLayoutToBrowser } from "./layoutEdit";
 export * from "./shellKeys"; // the shell's reserved global shortcuts, forwarded by an app frame as `shell.key`
-import type { ShellKey } from "./shellKeys";
+import type { ChromeAct, DismissBy, GlideAct, ShellKey, LabKey } from "./shellKeys";
+import type { SwipeDir } from "./swipes";
 export * as layoutEdit from "./layoutEdit"; // the layout editor's model (docs/design/layout-editor/DESIGN.md); a namespace because the names are generic
 export * as layoutBundle from "./layoutBundle"; // shareable layouts: the bundle, its codec and the message lane (docs/superpowers/specs/2026-11-21-shareable-layouts-design.md)
 export * as topbarActivities from "./topbarActivities"; // proactive top-bar activities (AK18); a namespace because the names are generic
@@ -90,10 +92,9 @@ export interface FsReadRange { size: number; offset: number; length: number; eof
 export interface FsByteRange { start: number; end: number }
 export interface SettingDef { key: string; type: "string" | "number" | "boolean" | "enum" | "secret"; title: string; description?: string; options?: string[]; default?: unknown }
 
-export type CapabilityId =
-  | "storage.kv" | "host.fs" | "host.git" | "host.pty" | "host.process" | "net.fetch" | "host.webview" | "vault" | "model" | "condense"
-  | "actions.invoke" | "notify" | "portal.api" | "shell.views" | "activity.read" | "browser.data"
-  | "schedule" | "speech" | "device.microphone" | "shell.sidebar" | "host.service" | "host.metrics" | "system.read" | "collab.messages";
+import type { CAPABILITY_IDS } from "./capabilities";
+export * from "./capabilities"; // the capability list and what each means to a person, shared by the shell and Builder
+export type CapabilityId = (typeof CAPABILITY_IDS)[number];
 
 export interface Manifest {
   schema: "mini.app/v1";
@@ -103,6 +104,12 @@ export interface Manifest {
   entry: { ui?: string; worker?: string };
   views: ViewDef[]; actions: ActionDef[]; capabilities: CapabilityRequest[]; settings?: SettingDef[];
   roles?: string[];
+  /**
+   * The app needs a computer: a large screen and a keyboard. Leave it out (or `false`) unless the app plainly cannot work on a
+   * small screen. With the shell at phone widths (`labs.phoneshell`) on, its panes are left out of stepping there, with a line
+   * saying why and that a wider window shows them; at other widths, or with the lab off, it changes nothing. CONTRACT § 2.
+   */
+  needsComputer?: boolean;
   /** The oldest Mini this app works with (semver, inclusive). An older Mini refuses the install. */
   minHost?: string;
   /** The newest Mini this app works with (semver, inclusive). A newer Mini refuses the install. */
@@ -251,9 +258,9 @@ export interface IntentDataMap {
   "share.text": { text: string; title?: string };
   "share.url": { url: string; title?: string; excerpt?: string };
   "share.file": { path: string; mime?: string } | { name: string; mime: string; base64: string };
-  "open.url": { url: string };
+  "open.url": { url: string; /** Kin: the sender's own sidebar entry the link was followed from (`KIN_SOURCE_FIELD`); the Browser's tab reads "Opened from" it. */ kinFrom?: string };
   "open.file": { path: string; mime?: string; page?: Record<string, unknown>; /** Kin: the sender's own sidebar entry it came from (`KIN_SOURCE_FIELD`). */ kinFrom?: string };
-  "create.note": { text: string; title?: string };
+  "create.note": { text: string; title?: string; /** Kin: the sender's own sidebar entry the text was captured from (`KIN_SOURCE_FIELD`); Notes cites it. */ kinFrom?: string };
   "create.task": { title: string; notes?: string; due?: string | number };
   "ask.agent": { prompt: string; attachments?: { kind: string; title: string; text?: string; url?: string }[] };
 }
@@ -317,8 +324,12 @@ export interface Scope { kind: ScopeKind; id?: string }
 
 export interface Context { account?: string; org?: string; workspace: string; project?: string }
 
-/** The Room (sidebar Rooms) the shell's window is in, as the Customs lab tells the Agent (`room` bridge message). */
-export interface RoomContext { id: string; name: string }
+/**
+ * The Room (sidebar Rooms) the shell's window is in, as the Customs lab tells the Agent (`room` bridge message). In the
+ * hallway (the lab on and the window in no Room) the shell sends `{ id: "", name: "", hallway: true }`: the Agent then
+ * reads only what belongs to no Room. An SDK or app that does not know `hallway` sees an empty id, which is no Room.
+ */
+export interface RoomContext { id: string; name: string; hallway?: true }
 /**
  * Customs, the crossing (`room.ask`, CONTRACT § 5): why the shell did not take a question to another Room. `declined`: the
  * person pressed Cancel on the shell's card. `refused`: the shell will not ask (not the Agent, the lab off, a hidden view,
@@ -358,10 +369,30 @@ export interface InvokeRequest {
  */
 /**
  * A stained call (TRUST-HOST.md Part 2): text from the sites `from` that would reach `to`. `washed` and `vouched` are words on
- * the host's card from Mini's Agent (a vouch also leaves a one-day "Vouched by you" ledger record once the person allows the
- * send once); neither changes what the card offers.
+ * the host's card from Mini's Agent (a vouch or a wash also leaves a one-day "Vouched by you" or "Washed by you" ledger
+ * record once the person allows the send once); neither changes what the card offers.
  */
-export interface TrustStain { from: string[]; to?: string; washed?: { count: number; of: number }; vouched?: { count: number; of: number } }
+export interface TrustStain {
+  from: string[]; to?: string; washed?: { count: number; of: number }; vouched?: { count: number; of: number };
+  /** On a request's `detail.stain` only: "host" when the host found the stain by itself (Labs Stain's origin index). Never sent by a caller. */
+  foundBy?: "host";
+  /**
+   * On a host-found stain only (`foundBy: "host"`): the values in the call's input the host matched to a page the run read, at
+   * most 8 in input order, so a surface with no list of its own (a guest's card) can say which came from a page. Absent on
+   * requests made before the host listed them. Never sent by a caller.
+   */
+  values?: TrustStainValue[];
+  /** How many more matched values there were than `values` lists (absent when it lists them all). */
+  more?: number;
+}
+/**
+ * One value a host-found stain names: its kind, the token as the host keeps it (an amount as `EUR 22.00`, an IBAN and a phone
+ * number as stored; at most 120 characters), the input path it is at (`to`, `body`, `recipients[1]`), and the site or sites
+ * whose page gave it.
+ */
+export interface TrustStainValue {
+  kind: "address" | "link" | "amount" | "iban" | "phone"; value: string; at: string; from: string[];
+}
 export type InvokeResponse =
   | { status: "ok"; output: unknown; invocation: string }
   | { status: "pending"; request: string; expiresAt: number; invocation: string }
@@ -458,10 +489,11 @@ export interface TrustLine {
    */
   agentIds?: TrustLineAgentIds;
   /**
-   * A vouch record (`source: "vouch"`, Labs Stain): "Vouched by you from <from>" for one send to `to`, kept for a day. A record,
-   * never a yes: it covers no call, and striking it forgets it (it cannot be restored).
+   * A vouch record (`source: "vouch"`, Labs Stain): "Vouched by you from <from>" (or "Washed by you", or both) for one send to
+   * `to`, kept for a day. `count`/`of` are the vouch, left out when the person only washed; `washed` the wash, left out when
+   * there was none. A record, never a yes: it covers no call, and striking it forgets it (it cannot be restored).
    */
-  vouch?: { from: string[]; to?: string; count: number; of: number };
+  vouch?: { from: string[]; to?: string; count?: number; of?: number; washed?: { count: number; of: number } };
 }
 
 /** One Agent ID Mini issued: `agent/<name>`, its scope and workspace, and when (never the grant or its id). */
@@ -597,6 +629,15 @@ export interface TrustKeepBody { ids: string[]; days?: number }
 export interface TrustKeepResult { kept: TrustLine[]; skipped: { id: string; reason: "not_found" | "org_line" | "not_a_yes" | "has_end" }[] }
 /** `GET /api/v1/trust/export` (spec 6.10): every line, request ids left out. */
 export interface TrustExport { format: "mini-trust.v1"; exportedAt: number; device: { name: string; os: string }; lines: TrustLine[] }
+/**
+ * `GET /api/v1/trust/stain-stats` (Labs "Stain", shell only): Stain's own health check over the last `days` days, kept only on
+ * this device. Counts and durations only. `stained` counts the stained cards the person was asked; `allowed` and `denied` their
+ * own Allow once and Don't allow on them; `vouched` the allowed ones that carried a vouch. `vouchShare` is `vouched / (allowed +
+ * denied)` (null when nothing was decided) and `medianVouchMs` the median time from a card being made to the first vouch on it
+ * (null with no vouch). `theatre` is the spec's kill criterion: at least 10 decided and more than 3 in 10 vouched, or at least 5
+ * vouches and a median under 2 seconds.
+ */
+export interface StainStats { days: number; stained: number; allowed: number; denied: number; vouched: number; vouchShare: number | null; medianVouchMs: number | null; theatre: boolean }
 
 export type RequestKind = "action" | "capability" | "credential" | "agent_connect" | "install" | "update" | "question";
 export type RequestStatus = "pending" | "allowed" | "denied" | "expired";
@@ -659,6 +700,17 @@ export interface HostEventMap {
   "schedule.paused": { id: string; reason: string; failures: number };
   "service.exited": { appId: string; id: string; code: number | null; signal: string | null; expected: boolean };
   "pty.exit": { id: string; exitCode: number | null };
+  /** A terminal's coding agent started, changed status or ended (`agent: null`). Same shape as `info().agent`. */
+  "pty.agent": {
+    id: string;
+    agent: {
+      id: string; label: string;
+      status: "working" | "waiting" | "done" | "failed" | "cancelled";
+      reason: "permission" | "question" | "input" | null;
+      title: string | null; tool: string | null; detail: string | null; error: string | null;
+      rich: boolean; since: number; startedAt: number;
+    } | null;
+  };
   "mcp.changed": { server: string };
   "models.changed": { provider: string; deleted?: boolean };
   "rules.changed": { rule: string };
@@ -721,13 +773,60 @@ export type BridgeMessage =
   | { mini: 1; type: "setTitle"; title: string; subtitle?: string }
   | { mini: 1; type: "island"; state: string; text: string; progress?: number }
   // `context` opens the view in another workspace the person has (the shell switches to it first; CONTRACT § 5).
-  | { mini: 1; type: "openView"; app?: string; view: string; slot?: Slot; params?: unknown; context?: Context }
+  // `undoName` (this app's own views and Mini's pages): the shell says "Opened “name” in a pane", with Undo while the panes
+  // are as that open left them (a new pane only); 1 to 200 characters, no control characters.
+  | { mini: 1; type: "openView"; app?: string; view: string; slot?: Slot; params?: unknown; context?: Context; undoName?: string }
   | { mini: 1; type: "toast"; text: string; action?: string }
   | { mini: 1; type: "focus" }
   // One of the shell's reserved global shortcuts (./shellKeys), pressed while this frame had keyboard focus and not taken by the app.
-  | { mini: 1; type: "shell.key"; combo: ShellKey }
+  // With "Mod+," an app that named its parts adds `point` (./pointParts `ShellKeyPoint`): whether the pointer points here, and the named part under it.
+  | { mini: 1; type: "shell.key"; combo: ShellKey; point?: { here: boolean; part: { id: string; label: string; section: "settings" | "widgets" | "surfaces" | "updates" | "granted" | "data"; row?: string; rect: { x: number; y: number; w: number; h: number } } | null } }
   // A Hyper chord (./shellKeys `hyperCodeOf`) pressed while this frame had keyboard focus: the physical key's code only.
   | { mini: 1; type: "shell.hyper"; code: string }
+  // Shell → app: which held chords the shell keeps for itself right now. `glide` is Control+Tab (the lab `labs.glide`); sent
+  // only once that is on, and again when it goes off. While it is on the frame forwards the chord as `shell.glide`.
+  // `dismiss` is true only while the shell shows a note that goes on Escape or a press anywhere (./shellKeys `DismissBy`);
+  // while it is, the frame says `shell.dismiss`. Left out, it stays as it was (off, in a frame never told).
+  | { mini: 1; type: "shell.chords"; glide: boolean; dismiss?: boolean }
+  // Escape pressed in this frame, or its page pressed, while the shell asked (`shell.chords {dismiss: true}`): the kind only.
+  | { mini: 1; type: "shell.dismiss"; by: DismissBy }
+  // Copy as call (labs.copycall), the Dashboard → shell: the show-calls chord or Escape pressed with the keyboard in its frame, so
+  // the window's one show-calls toggle follows (`show` is the state asked for). Read from the Dashboard only, with the lab on.
+  | { mini: 1; type: "calls.show"; show: boolean }
+  // Copy as call (labs.copycall), the Agent → shell: "Open in the bar" pressed on a `mini call` line it shows. The shell puts the
+  // line in ⌘K's bar as if pasted, only while that frame has the keyboard; its confirm step's own press is what runs it.
+  | { mini: 1; type: "calls.open"; line: string }
+  // Shell → app: which lab keys (./shellKeys `LAB_KEYS`) the shell keeps in this frame right now: those whose lab is on, less any
+  // this app uses for itself. Sent with `init` when there are any, and again whenever the list changes (an empty list: none).
+  | { mini: 1; type: "shell.keys"; keys: LabKey[] }
+  // One of those lab keys (./shellKeys `labKeyOf`) pressed while this frame had keyboard focus and not taken by the app: its name only.
+  | { mini: 1; type: "shell.labkey"; combo: LabKey }
+  // The Glide chord (./shellKeys `isGlideChord`) while this frame had keyboard focus: a Tab, a Shift+Tab, or Control let go.
+  | { mini: 1; type: "shell.glide"; act: GlideAct }
+  // Shell → app: Chrome on demand (the lab `labs.chromeond`) wants to hear when the person types or reads in this frame;
+  // sent once that is on, and again (`watch: false`) when it goes off. While it is on the frame says `shell.busy`.
+  | { mini: 1; type: "shell.chrome"; watch: boolean }
+  // Typing or reading in this frame, at most once a second per kind, or a way back to the band (F6, a tap of Alt) pressed
+  // here (./shellKeys `ChromeAct`): the kind only, never a key or anything on the page.
+  | { mini: 1; type: "shell.busy"; act: ChromeAct }
+  // Shell → app: the shell at phone widths (the lab `labs.phoneshell`) or Rooms on a tablet (`labs.tabletrooms`) is on at its
+  // widths and wants to hear of a pane or room swipe that starts over this frame; sent once that holds (and to each frame at
+  // `init` while it does), and again (`watch: false`) when it stops. While it holds the frame says `shell.swipe`.
+  | { mini: 1; type: "shell.swipes"; watch: boolean }
+  // A two-finger swipe, or one along the bottom edge (./swipes `classifySwipe`), over this frame that the app did not take for
+  // itself: the direction only, never a position or anything on the page.
+  | { mini: 1; type: "shell.swipe"; dir: SwipeDir }
+  // Shell → app: Circle it (the lab `labs.circleit`, ./ink) wants this frame's pen strokes; sent once that is on, and again
+  // (`on: false`) when it goes off. While it is on the frame forwards each pen stroke as `ink.stroke`.
+  | { mini: 1; type: "ink.watch"; on: boolean }
+  // A pen stroke in this frame while Circle it is on (./ink `parseInkStroke`): points in the frame's viewport, nothing else.
+  | { mini: 1; type: "ink.stroke"; phase: "start" | "move" | "end" | "cancel"; pts: [number, number][] }
+  // Shell → app: Pointer tail (the lab `labs.pointertail`, ./tail) wants to know where the pointer and the caret are in this
+  // frame; sent once that is on, and again (`on: false`) when it goes off. While it is on the frame says `tail.at`.
+  | { mini: 1; type: "tail.watch"; on: boolean }
+  // Where the pointer is in this frame, the caret's box while the person types in a text field here, the pointer leaving the
+  // frame, or Shift+Escape pressed here (./tail `parseTailAt`: exactly one of them). Positions in the frame's viewport only.
+  | { mini: 1; type: "tail.at"; x?: number; y?: number; caret?: { x: number; y: number; w: number; h: number }; out?: true; unfurl?: true }
   | { mini: 1; type: "requestRect"; id?: string }
   | { mini: 1; type: "theme"; theme: "light" | "dark" }
   // shell → app frames (never native pages): the accent chosen in Mini for the current theme, `#rgb`/`#rrggbb`/`rgb(r, g, b)`
@@ -738,9 +837,10 @@ export type BridgeMessage =
   // `init` when "more" and on every change; the SDK sets or removes `data-contrast="more"` on the root. Older shells never send it.
   | { mini: 1; type: "contrast"; contrast: "more" | null }
   // shell → app frames (never native pages): Text size as a multiplier (0.75-1.6, null for the design size), Compact density
-  // and Reduce transparency (null for comfortable and for following the system). Sent after `init` when any is not the
+  // and Reduce transparency (null for comfortable and for following the system; "full" keeps translucency even when the
+  // system asks for less, and SDKs from before it ignore that value). Sent after `init` when any is not the
   // default and on every change; the SDK writes `--text-scale`, `data-density` and `data-transparency` on the root.
-  | { mini: 1; type: "appearance"; textScale: number | null; density: "compact" | null; transparency: "reduced" | null }
+  | { mini: 1; type: "appearance"; textScale: number | null; density: "compact" | null; transparency: "reduced" | "full" | null }
   // shell → app frames (never native pages): the tokens of the theme pack chosen in Mini, for the current theme, or null for
   // Mini's own colours. Sent after `init` when a pack is on and on every change; each message replaces the last. The SDK keeps
   // only kit surface, text and radius names and a pack's own `x-` names, with plain colours and px lengths. Older shells never send it.
@@ -799,7 +899,23 @@ export type BridgeMessage =
   | { mini: 1; type: "seam.crossed"; kind: "text" | "link" | "file" | "image"; via?: "paste" | "drop"; landing?: string }
   // App → shell: this frame copied something or started (or ended) a drag (`./seam` `parseSeamLifted`, CONTRACT § 5 "Seam crossings").
   // Nothing about what (`place`, ids only, is where in the app, set with `mini.seam.place`); the SDK sends it by itself. The shell uses it to tell a paste or drop from another pane from one from outside Mini.
-  | { mini: 1; type: "seam.lifted"; via: "copy" | "drag"; ended?: true; place?: Record<string, string | number | boolean> }
+  | { mini: 1; type: "seam.lifted"; via: "copy" | "drag"; ended?: true; place?: Record<string, string | number | boolean>; source?: string }
+  // App → shell: the passage a lift named with `source` (a token, ids only, `mini.seam.source`) changed in the app since (`mini.seam.changed`,
+  // `./seam` `parseSeamChanged`). Nothing about how. The seam's ledger may then offer "Take the change"; only the person's press runs it.
+  | { mini: 1; type: "seam.changed"; source: string }
+  // App → shell: Recipes by doing (labs `recdo`; `./actionDid`, CONTRACT § 5 "Actions done in an app's own screen"). The person just ran one
+  // of this app's own declared actions from its own screen: the action's id and its input only (`mini.actions.did`). The shell runs nothing;
+  // it keeps it as a recipe step only while a recording is on, only for an action the sending app declares and input its schema takes.
+  | { mini: 1; type: "action.did"; action: string; input: Record<string, unknown> }
+  // App → shell: One surface (labs `surface`; `./oneSurface`, CONTRACT § 5 "One surface"). An item here is the same object as an item in
+  // another app; the shell keeps the links on this device and answers with the commands `surface.state` and `surface.take`. Ignored with the lab off.
+  | { mini: 1; type: "surface.hello" }
+  | { mini: 1; type: "surface.put"; place: { scope: string; item: string; where: string; params: Record<string, string> }; text: string; to: string }
+  | { mini: 1; type: "surface.edit"; id: string; text: string }
+  | { mini: 1; type: "surface.seen"; id: string; rev: number }
+  | { mini: 1; type: "surface.unlink"; id: string; why: "copy" | "deleted" }
+  | { mini: 1; type: "surface.open"; id: string; app: string }
+  | { mini: 1; type: "surface.restore"; id: string; place: { scope: string; item: string; where: string; params: Record<string, string> } }
   // Shell → app while the person points at parts of Mini (`./pointParts`, CONTRACT § 5 "Pointing at an app's parts"): look at (x, y) in the
   // frame's viewport; `point.end` when pointing stops. App → shell: the named part there and its settings section, or `part: null`. Optional.
   | { mini: 1; type: "point.at"; x: number; y: number; seq: number }
@@ -807,7 +923,25 @@ export type BridgeMessage =
   | { mini: 1; type: "point.part"; seq: number; part: { id: string; label: string; section: "settings" | "widgets" | "surfaces" | "updates" | "granted" | "data"; row?: string; rect: { x: number; y: number; w: number; h: number } } | null }
   // Keyboard reach: shell → app `point.list` asks for every named part on screen; app → shell `point.parts` lists them (at most 32). Optional.
   | { mini: 1; type: "point.list"; seq: number }
+  // The two-finger hold over an app (touch): app → shell `point.hold` says two fingers rested still here and names the part between
+  // them (or null); shell → app `point.held` says the shell opened a panel for it, so the frame keeps the lifting fingers' click. Optional.
+  | { mini: 1; type: "point.hold"; seq: number; part: { id: string; label: string; section: "settings" | "widgets" | "surfaces" | "updates" | "granted" | "data"; row?: string; rect: { x: number; y: number; w: number; h: number } } | null }
+  | { mini: 1; type: "point.held"; seq: number }
+  // Phone as a remote hand (labs `remotehand`; `./remoteHand`, CONTRACT § 5 "The remote hand"): shell → app `hand.at` asks what a remote
+  // click at (x, y) in the frame's viewport would reach, app → shell `hand.target` says (or `target: null`); the shell decides, then
+  // `hand.press` (with the target's signature) presses there only if the same target is still there and may be pressed; `hand.done` says
+  // what happened. The SDK answers by itself. The remote hand never presses an approval, a send, a payment, a delete or a submit.
+  | { mini: 1; type: "hand.at"; x: number; y: number; seq: number }
+  | { mini: 1; type: "hand.press"; x: number; y: number; seq: number; expect: string }
+  | { mini: 1; type: "hand.target"; seq: number; target: HandTarget | null }
+  | { mini: 1; type: "hand.done"; seq: number; done: boolean; act?: "click" | "caret" | "none"; why?: "none" | "changed" | "refused"; say?: string }
   | { mini: 1; type: "point.parts"; seq: number; parts: { id: string; label: string; section: "settings" | "widgets" | "surfaces" | "updates" | "granted" | "data"; row?: string; rect: { x: number; y: number; w: number; h: number } }[] }
+  // The bar knows the pane, a dry run in the pane (labs `bar`; `./barPreview`, CONTRACT § 5 "A dry run in the pane"): shell → app
+  // `bar.preview` asks the frame to draw what one of its own actions would do with the input typed so far, `bar.preview.end` takes it
+  // away; app → shell `bar.preview.shown` says whether it drew it. Nothing is stored, sent or changed for it. Optional both ways.
+  | { mini: 1; type: "bar.preview"; seq: number; action: string; input: Record<string, string | number | boolean> }
+  | { mini: 1; type: "bar.preview.end"; seq: number }
+  | { mini: 1; type: "bar.preview.shown"; seq: number; shown: boolean; label?: string }
   // App → shell: Liquid Glass, the app's `data-glass` elements in its viewport's CSS pixels (`mini.glass.track`, CONTRACT § 5). At most 32;
   // ids `[A-Za-z0-9][A-Za-z0-9._-]{0,47}`, unique; `depth` the drop shadow, an integer 0..=2 (absent: 1); `group` an id of
   // the same pattern, panels sharing it blend natively (per app). List order is draw order. The shell answers nothing.
@@ -830,6 +964,9 @@ export type BridgeMessage =
   | { mini: 1; type: "island.mode"; id: string; mode: "rest" | "bar" | "stage" }
   | { mini: 1; type: "island.dock"; w: number; h: number }
   | { mini: 1; type: "island.start" }
+  // The Island app's pill pressed and held (CONTRACT § 5 "Island hold"; the shell's lab `labs.islandcc`): a gesture only, sent while
+  // the last `island.state` said `hold: true`; `held` opens the shell's island control centre.
+  | { mini: 1; type: "island.hold"; phase: "start" | "held" | "end" }
   // Developer mode (Browser Inspect Element): the app asks, the shell answers with whether it is on now.
   | { mini: 1; type: "developerMode.ask"; id: string }
   // An app's own thread (the Agent's cards): `request.review` opens the shell's review dialog over the pane; `question.answer`
@@ -839,7 +976,7 @@ export type BridgeMessage =
   | { mini: 1; type: "question.answer.result"; re: string; ok: boolean; error?: string }
   // shell → Island app: the answer to `island.mode` (`phase` start | end | refused), the ordered activities to draw, and an app → shell press on an entry.
   | { mini: 1; type: "island.mode"; re?: string; mode: "rest" | "bar" | "stage"; from?: string; phase: "start" | "end" | "refused"; reason?: string; durationMs?: number; reduceMotion?: boolean; bar?: BridgeRect; stage?: BridgeRect; safeLeft?: number; chip?: { right: number; width: number } }
-  | { mini: 1; type: "island.state"; v: number; now: number; items: Record<string, unknown>[]; reduceMotion: boolean }
+  | { mini: 1; type: "island.state"; v: number; now: number; items: Record<string, unknown>[]; reduceMotion: boolean; hold?: boolean }
   | { mini: 1; type: "island.act"; op: "action" | "open" | "dismiss"; key: string; action?: string }
   // Collaborative rooms (`mini.collab`): shell → app `collab.scope` (a push, or the answer to `collab.scope.get` with `re`);
   // `collab.local` both ways (the shell relays it to the app's other frames and windows); app → shell status and mode.

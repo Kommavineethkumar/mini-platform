@@ -6,12 +6,20 @@
 // takes the existing path (`Controller.rewindToMessage`, to just before the next turn's message, so this turn is kept).
 // Each file that would go back has a ticked box in the side list: untick it to keep that file as it is now while the turns
 // go back. Escape closes it; it is closed while a run goes.
+//
+// Steps of the later turns with no kept copy whose app named its own way back (a note made, moved to Trash) are checked
+// for each previewed turn, read only, and listed with a ticked box and the app's own words instead of under "Can't be
+// taken back". Rewind to here takes the ticked ones back through their apps after the files (checked again on the press,
+// newest first, stopping at the first refusal or OK request), and Undo rewind puts them back, also after a reload.
 import { Button, Checkbox, Icon, RewindScrubber, reducedMotion, type RewindItem } from "@mini/kit";
 import type { JSX } from "preact";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { replayAt, replayTurns } from "../core/replay";
+import { replayAt, replayScope, replayTurns } from "../core/replay";
+import type { AppTakeBackCheck } from "../core/replay-to-step-apps";
+import { turnInverseIds } from "../core/replay-turn-apps";
 import type { Conversation } from "../core/types";
 import type { Controller } from "./controller";
+import { inverseLine } from "./ReplayInverse";
 import { ReplayWorld } from "./ReplayWorld";
 import type { UiState } from "./uiState";
 
@@ -23,6 +31,15 @@ const OUTSIDE_SHOWN = 6;
 
 /** How a turn is named on the slider and to screen readers: "Turn 3 of 7: ‘Rewrite it’". */
 export const turnText = (n: number, total: number, text: string) => `Turn ${n} of ${total}: ‘${clip(text)}’`;
+
+/** How long the scrubber rests on a turn before it checks that turn's later steps with their apps. */
+const CHECK_AFTER_MS = 150;
+
+/** The status line's words for the steps their apps take back at this turn: "; 1 step goes back through its app". */
+export function appsStatus(n: number): string {
+  if (!n) return "";
+  return `; ${plural(n, "step")} ${n === 1 ? "goes back through its app" : "go back through their apps"}`;
+}
 
 /** The header's "Replay" control: opens and closes the scrubber; disabled while a run goes. */
 export function ReplayControl({ open, locked, onToggle }: { open: boolean; locked: boolean; onToggle: () => void }) {
@@ -63,17 +80,70 @@ export interface ReplayScrubberProps {
 export function ReplayScrubber({ c, s, conv, locked, onPreview, onClose, focus }: ReplayScrubberProps) {
   const turns = useMemo(() => replayTurns(conv), [conv.items]);
   const total = turns.length;
-  const [turn, setTurn] = useState(focus?.turn ?? total);
+  const turnNow = useRef(focus?.turn ?? total);
+  const [turn, setTurn] = useState(turnNow.current);
+  const selectTurn = (next: number) => { turnNow.current = next; setTurn(next); };
   const [busy, setBusy] = useState(false);
+  const action = useRef<"ready" | "rewinding" | "closed">("ready");
+  useLayoutEffect(() => () => { action.current = "closed"; }, []);
   const [error, setError] = useState("");
   /** Files the person unticked: kept as they are now by "Rewind to here", at whichever turn. */
-  const [keep, setKeep] = useState<ReadonlySet<string>>(() => new Set());
-  const toggle = (label: string, back: boolean) => setKeep((k) => { const n = new Set(k); if (back) n.delete(label); else n.add(label); return n; });
+  const keepNow = useRef<ReadonlySet<string>>(new Set());
+  const [keep, setKeep] = useState(keepNow.current);
+  const toggle = (label: string, back: boolean) => {
+    if (action.current !== "ready") return;
+    const next = new Set(keepNow.current);
+    if (back) next.delete(label); else next.add(label);
+    keepNow.current = next;
+    setKeep(next);
+  };
+  /** Steps the person unticked: left as they are by "Rewind to here", at whichever turn. */
+  const leaveNow = useRef<ReadonlySet<string>>(new Set());
+  const [leave, setLeave] = useState(leaveNow.current);
+  const toggleStep = (id: string, back: boolean) => {
+    if (action.current !== "ready") return;
+    const next = new Set(leaveNow.current);
+    if (back) next.delete(id); else next.add(id);
+    leaveNow.current = next;
+    setLeave(next);
+  };
+  /** The apps' check for one turn's rewind point; `apps` is absent while it runs, `failed` when it could not. */
+  type AppsAt = { itemId: string; apps?: AppTakeBackCheck; failed?: boolean };
+  const [appsAt, setAppsAt] = useState<AppsAt | undefined>(undefined);
+  const appsNow = useRef<AppsAt | undefined>(undefined);
   const root = useRef<HTMLDivElement>(null);
   const drag = useRef<{ id: number; el: HTMLElement } | null>(null);
   const k = Math.max(1, Math.min(total, turn));
   const point = useMemo(() => (total ? replayAt(conv, s.runs, k, turns) : undefined), [conv, s.runs, k, turns]);
   const cur = turns[k - 1];
+  const rewindId = point?.rewindItemId;
+  /** Steps of the turns this rewind sets aside that named a way back: only these need the apps' check. */
+  const candidates = useMemo(() => (rewindId ? turnInverseIds(conv, s.runs, rewindId, turns) : []), [conv, s.runs, rewindId, turns]);
+  const candidateKey = candidates.join(" ");
+  useEffect(() => {
+    if (!rewindId || !candidates.length) { appsNow.current = undefined; setAppsAt(undefined); return; }
+    const pending: AppsAt = { itemId: rewindId };
+    appsNow.current = pending;
+    setAppsAt(pending);
+    let live = true;
+    const timer = setTimeout(() => {
+      void c.checkRewindApps(rewindId).then(
+        (apps) => { if (live) { const done = { itemId: rewindId, apps }; appsNow.current = done; setAppsAt(done); } },
+        () => { if (live) { const done = { itemId: rewindId, failed: true }; appsNow.current = done; setAppsAt(done); } },
+      );
+    }, CHECK_AFTER_MS);
+    return () => { live = false; clearTimeout(timer); };
+  }, [rewindId, candidateKey, conv, s.runs]);
+  const checked = appsAt && appsAt.itemId === rewindId ? appsAt : undefined;
+  const appsReady = checked?.apps?.ready ?? [];
+  const appsRefused = checked?.apps?.refused ?? [];
+  /** What stays done: the steps the apps were checked for are listed with them instead. */
+  const outside = useMemo(() => {
+    const ids = new Set([...appsReady, ...appsRefused].map((a) => a.id));
+    if (!point || !rewindId || !ids.size) return point?.outside ?? [];
+    const again = replayScope(conv, rewindId, s.runs, { except: ids });
+    return again.ok ? again.scope.outside : point.outside;
+  }, [point, rewindId, checked, conv, s.runs]);
   const value = cur ? turnText(k, total, cur.text) : "";
 
   // The kit sorts by time; a strictly rising stand-in keeps the turns in thread order even when two share a clock time.
@@ -113,7 +183,7 @@ export function ReplayScrubber({ c, s, conv, locked, onPreview, onClose, focus }
   useEffect(() => {
     if (!focus) return;
     setError("");
-    setTurn(Math.max(1, Math.min(total, focus.turn)));
+    selectTurn(Math.max(1, Math.min(total, focus.turn)));
     if (!focus.rewind) return;
     const raf = typeof requestAnimationFrame === "function" ? requestAnimationFrame : (f: () => void) => setTimeout(f, 0) as unknown as number;
     raf(() => [...(root.current?.querySelectorAll<HTMLButtonElement>(".mk-rewind button") ?? [])].find((b) => !b.disabled && b.textContent?.trim() === "Rewind to here")?.focus());
@@ -121,7 +191,7 @@ export function ReplayScrubber({ c, s, conv, locked, onPreview, onClose, focus }
   // The kit's value text adds a relative time; the turn and its message are what a screen reader should hear.
   useLayoutEffect(() => { root.current?.querySelector('[role="slider"]')?.setAttribute("aria-valuetext", value); });
 
-  const pick = (i: number) => { setError(""); setTurn(Math.max(1, Math.min(total, i + 1))); };
+  const pick = (i: number) => { setError(""); selectTurn(Math.max(1, Math.min(total, i + 1))); };
   const fromPointer = (e: PointerEvent, el: HTMLElement) => {
     const r = el.getBoundingClientRect();
     if (!r.width || total < 2) return;
@@ -137,16 +207,31 @@ export function ReplayScrubber({ c, s, conv, locked, onPreview, onClose, focus }
   const onPointerMove = (e: PointerEvent) => { const d = drag.current; if (d && d.id === e.pointerId) fromPointer(e, d.el); };
   const onPointerUp = (e: PointerEvent) => { if (drag.current?.id === e.pointerId) drag.current = null; };
 
+  const close = () => {
+    if (action.current !== "ready") return;
+    action.current = "closed";
+    onClose();
+  };
   const rewind = async () => {
     const id = point?.rewindItemId;
-    if (!id || busy) return;
+    if (!id || action.current !== "ready" || k !== Math.max(1, Math.min(total, turnNow.current))) return;
     if (locked) { setError("Wait for the run to finish first."); return; }
+    // The steps their apps take back are only ever the ones the person has seen listed for this turn.
+    const seen = candidates.length ? appsNow.current : undefined;
+    if (candidates.length && (!seen || seen.itemId !== id || (!seen.apps && !seen.failed))) {
+      setError("Still checking which steps their apps can take back. Try again in a moment.");
+      return;
+    }
+    const steps = (seen?.apps?.ready ?? []).filter((a) => !leaveNow.current.has(a.id)).map((a) => a.id);
+    action.current = "rewinding";
     setBusy(true);
     setError("");
-    const kept = (point?.files ?? []).filter((f) => f.changedIn !== undefined && keep.has(f.label)).map((f) => f.label);
-    const r = await c.rewindToMessage(id, { keep: kept }).catch((e: unknown) => ({ ok: false as const, error: e instanceof Error ? e.message : String(e) }));
+    const kept = (point?.files ?? []).filter((f) => f.changedIn !== undefined && keepNow.current.has(f.label)).map((f) => f.label);
+    const r = await c.rewindToMessage(id, { keep: kept, ...(steps.length ? { apps: steps } : {}) }).catch((e: unknown) => ({ ok: false as const, error: e instanceof Error ? e.message : String(e) }));
+    if (action.current !== "rewinding") return;
+    action.current = "ready";
     setBusy(false);
-    if (r.ok) onClose();
+    if (r.ok) close();
     else setError(r.error);
   };
 
@@ -154,22 +239,23 @@ export function ReplayScrubber({ c, s, conv, locked, onPreview, onClose, focus }
     if (e.key !== "Escape") return;
     e.preventDefault();
     e.stopPropagation();
-    onClose();
+    close();
   };
 
   if (!total || !point) {
     return (
       <div class="ag-replay-scrub" role="region" aria-label="Replay this chat" onKeyDown={onKeyDown} style={{ padding: "var(--sp-2) var(--sp-4)" }}>
         <span class="muted">Nothing to replay yet: send a message first.</span>
-        <Button size="sm" kind="ghost" onClick={onClose}>Close</Button>
+        <Button size="sm" kind="ghost" onClick={close}>Close</Button>
       </div>
     );
   }
 
   const changing = point.files.filter((f) => f.changedIn !== undefined && !keep.has(f.label));
   const keeping = point.files.filter((f) => f.changedIn !== undefined && keep.has(f.label));
+  const takingBack = appsReady.filter((a) => !leave.has(a.id)).length;
   const status = point.rewindItemId
-    ? `Rewind to here keeps turn ${k} and sets aside ${plural(point.laterTurns, "later turn")}${changing.length ? `; ${plural(changing.length, "file")} ${changing.length === 1 ? "goes" : "go"} back` : ""}${keeping.length ? `; ${plural(keeping.length, "file")} ${keeping.length === 1 ? "stays" : "stay"} as ${keeping.length === 1 ? "it is" : "they are"} now` : ""}.`
+    ? `Rewind to here keeps turn ${k} and sets aside ${plural(point.laterTurns, "later turn")}${changing.length ? `; ${plural(changing.length, "file")} ${changing.length === 1 ? "goes" : "go"} back` : ""}${keeping.length ? `; ${plural(keeping.length, "file")} ${keeping.length === 1 ? "stays" : "stay"} as ${keeping.length === 1 ? "it is" : "they are"} now` : ""}${appsStatus(takingBack)}.`
     : "This is the chat as it is now. Move back to preview an earlier turn.";
   return (
     <div ref={root} class="ag-replay-scrub" role="region" aria-label="Replay this chat" onKeyDown={onKeyDown}
@@ -181,7 +267,7 @@ export function ReplayScrubber({ c, s, conv, locked, onPreview, onClose, focus }
         <div role="status" class="muted" style={{ fontSize: "var(--fs-sm)" }}>{status}</div>
         {error && <div role="alert" style={{ color: "var(--danger-ink)", fontSize: "var(--fs-sm)" }}>{error}</div>}
         <div style={{ display: "flex", justifyContent: "flex-end" }}>
-          <Button size="sm" kind="ghost" onClick={onClose} title="Close the replay (Escape); nothing was changed">Close</Button>
+          <Button size="sm" kind="ghost" disabled={busy} onClick={close} title="Close the replay (Escape); nothing was changed">Close</Button>
         </div>
       </div>
       <aside class="ag-replay-side" aria-label={`At turn ${k}`} style={{ display: "flex", flexDirection: "column", gap: "var(--sp-15)", fontSize: "var(--fs-sm)", minWidth: 0 }}>
@@ -202,9 +288,32 @@ export function ReplayScrubber({ c, s, conv, locked, onPreview, onClose, focus }
           </ul>
         ) : <span class="muted">No kept file changes in this chat.</span>}
         {point.untracked > 0 && <span class="muted">{plural(point.untracked, "later turn")} changed files that are no longer kept; those stay as they are.</span>}
-        {point.outside.length > 0 && (
+        {candidates.length > 0 && !checked?.apps && !checked?.failed && <span class="muted" role="status">Checking which later steps their apps can take back…</span>}
+        {checked?.failed && <span class="muted">Mini could not check the later steps with their apps, so they stay as they are.</span>}
+        {appsReady.length > 0 && (
+          <>
+            <b>Taken back through their apps</b>
+            <span class="muted">Newest first, after the files. Untick a step to leave it as it is.</span>
+            <ul aria-label="Steps their apps take back" style={{ margin: 0, padding: 0, listStyle: "none", display: "flex", flexDirection: "column", gap: "var(--sp-1)" }}>
+              {appsReady.map((a) => (
+                <li key={a.id}>
+                  <Checkbox checked={!leave.has(a.id)} disabled={busy} onChange={(on) => toggleStep(a.id, on)}
+                    label={<span style={{ fontSize: "var(--fs-sm)" }}>“{a.title}” in turn {a.turn}</span>}
+                    sub={`${inverseLine(a.scope)}${a.scope.destructive ? ` It removes or overwrites something in ${a.scope.appName}.` : ""}`} />
+                </li>
+              ))}
+            </ul>
+            <span class="muted">Each app leaves a step alone if it changed since. If one says no or asks for your OK, Mini stops there.</span>
+          </>
+        )}
+        {appsRefused.length > 0 && (
+          <ul aria-label="Steps their apps can't take back" class="muted" style={{ margin: 0, paddingLeft: "var(--sp-4)" }}>
+            {appsRefused.map((a) => <li key={a.id}>“{a.title}” in turn {a.turn} stays: {a.reason}</li>)}
+          </ul>
+        )}
+        {outside.length > 0 && (
           <div role="note" class="ag-replay-outside" style={{ padding: "var(--sp-15) var(--sp-2)", borderRadius: "var(--r-md)", background: "var(--warn-wash)", color: "var(--warn-ink)" }}>
-            <Icon name="warn" size={13} /> <b>Can't be taken back after this point:</b> {point.outside.slice(0, OUTSIDE_SHOWN).join(", ")}{point.outside.length > OUTSIDE_SHOWN ? `, and ${point.outside.length - OUTSIDE_SHOWN} more` : ""}.
+            <Icon name="warn" size={13} /> <b>Can't be taken back after this point:</b> {outside.slice(0, OUTSIDE_SHOWN).join(", ")}{outside.length > OUTSIDE_SHOWN ? `, and ${outside.length - OUTSIDE_SHOWN} more` : ""}.
           </div>
         )}
       </aside>

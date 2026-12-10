@@ -1,13 +1,18 @@
 import { useEffect } from "preact/hooks";
 import { Button, Icon } from "@mini/kit";
 import { lazyComponent } from "./frame/lazy";
-import { boot, firstRun, init, isAuxiliaryWindow, isIslandWindow, isMenubarWindow, isPaletteWindow, isRuntimeWindow, resolvedTheme } from "./state/store";
+import { boot, firstRun, init, isAuxiliaryWindow, isIslandWindow, isMenubarWindow, isPaletteWindow, isRuntimeWindow, desktopAppearance, resolvedTheme } from "./state/store";
 import { useLockScreen } from "./frame/LockScreen";
 import { postDesktop } from "./state/popWindows";
 import { themePackPref } from "./state/themePack";
+import { transparencyPref } from "./state/appearance";
 import { groundHex } from "./state/ground";
 import { PREVIEW } from "./state/packPreview";
 import { loadWindowModule, windowModule, windowModuleError } from "./windowModule";
+import { effect } from "@preact/signals";
+import { labPremended, labsKnown } from "./state/labSignals";
+import { HostLost } from "./frame/HostLost";
+import { keepBootSwitch, readBootSwitch } from "./frame/hostLostModel";
 
 // Each kind of window loads only what it draws: the frame (frame/WindowApp.tsx, through windowModule.ts) for a main or
 // runtime window, one small chunk for the palette, the menu bar popover or the notch island.
@@ -27,7 +32,21 @@ export function preloadWindow() {
   else quiet(loadWindowModule());
 }
 
-function Failed({ detail }: { detail?: string }) {
+/** Local storage, or undefined where the window has none it may use. */
+const store = (): Storage | undefined => { try { return typeof localStorage === "undefined" ? undefined : localStorage; } catch { return undefined; } };
+
+/** Pre-mended (STA-10): keep the last switch value read from the host on this device, so a window that cannot reach its
+ *  host at start can still follow it. Only once the host's settings were read; "not read yet" keeps nothing. */
+let keeping = false;
+function keepPremendedSwitch() {
+  if (keeping) return;
+  keeping = true;
+  effect(() => { if (labsKnown.value) keepBootSwitch(store(), labPremended.value); });
+}
+
+function Failed({ detail, code }: { detail?: string; code?: boolean }) {
+  // With Pre-mended on (as this device last read it), the three-part card: what happened, what is safe, the one thing to do.
+  if (readBootSwitch(store())) return <HostLost error={detail ?? ""} code={code} />;
   return (
     <div class="boot" role="alert">
       <Icon name="warn" size={22} />
@@ -40,13 +59,17 @@ function Failed({ detail }: { detail?: string }) {
 
 export function App() {
   useEffect(() => {
-    if (!isAuxiliaryWindow) preloadWindow();
+    if (!isAuxiliaryWindow) { preloadWindow(); keepPremendedSwitch(); }
     void init();
   }, []);
   const b = boot.value;
   useEffect(() => {
-    if (isAuxiliaryWindow) postDesktop({ type: "window", op: "appearance", value: resolvedTheme.value });
-  }, [resolvedTheme.value]);
+    if (isAuxiliaryWindow) postDesktop({ type: "window", op: "appearance", value: desktopAppearance.value });
+  }, [desktopAppearance.value]);
+  // Reduce transparency "Off": the desktop keeps the window's glass under the system's own Reduce Transparency. Every
+  // window says so (the choice is one per profile), so a window opened later is covered by its own shell.
+  const forceGlass = transparencyPref.value === "full";
+  useEffect(() => { postDesktop({ type: "window", op: "forceGlass", value: forceGlass }); }, [forceGlass]);
   // The main window tells the desktop app the stage's ground (the pack's, in this scheme), which it keeps for the next
   // start: the window and its web view are that colour before the page loads (crates/mini-desktop window_state::Ground).
   useEffect(() => {
@@ -62,7 +85,7 @@ export function App() {
   if (isPaletteWindow) return b.state === "loading" ? <Connecting /> : <Palette standalone />;
   // A main or runtime window: its code arrives alongside the host's answer, and the frame needs both.
   const win = windowModule.value;
-  if (!win && windowModuleError.value) return <Failed detail={windowModuleError.value} />;
+  if (!win && windowModuleError.value) return <Failed detail={windowModuleError.value} code />;
   if (b.state === "loading" || !win) return <Connecting />;
   return <win.WindowApp />;
 }

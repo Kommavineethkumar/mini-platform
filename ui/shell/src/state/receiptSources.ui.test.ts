@@ -8,11 +8,13 @@ import { journal, journalKey, __resetJournalForTests } from "./journalStore";
 import { cairnState, cairnKey, resetCairnForTest } from "./cairnStore";
 import { emptyCairn, type Stone } from "./cairn";
 import { emptyJournal, type JournalEntry } from "./journal";
-import { labRecall } from "./labs";
+import { labCairn, labRecall, labTape } from "./labs";
 import { activeWorkspaceId, apps, toasts } from "./store";
 import {
-  HOST_PAGE, RECEIPT_SOURCES, activitySource, agentMemorySource, cookiesSource, downloadsSource, historySource, journalSource, layoutsSource, lookAgainSource, readReceipt, stonesSource, usageSource,
+  HOST_PAGE, RECEIPT_SOURCES, activitySource, agentMemorySource, cookiesSource, downloadsSource, historySource, journalSource, layoutsSource, lookAgainSource, readReceipt, stonesSource, tapeSource, usageSource,
 } from "./receiptSources";
+import { TAPE_KEY } from "./deskTape";
+import { __resetTapeForTests } from "./deskTapeStore";
 import type { ShellApp } from "../api/client";
 
 const now = new Date(2026, 11, 3, 15, 0).getTime();
@@ -97,7 +99,37 @@ describe("journal", () => {
   });
 });
 
+describe("desk tape (labs.tape)", () => {
+  const moment = (id: string, at: number) => ({ id, at, until: at, mode: 1, weights: [1], workspace: "", panes: [{ col: 0, appId: "notes", viewId: "main", app: "Notes", address: "https://example.com/a" }] });
+  beforeEach(() => { __resetTapeForTests(); labTape.value = false; });
+  afterEach(() => { __resetTapeForTests(); labTape.value = false; });
+
+  it("lists what the device holds even with the lab off, counts only what has not aged out, and forgets all of it", async () => {
+    localStorage.setItem(TAPE_KEY, JSON.stringify({ moments: [moment("old", now - 40 * 86_400_000), moment("a", now - 3_600_000), moment("b", midnight - 3_600_000)] }));
+    const l = await tapeSource.read(ctx);
+    expect(l).toMatchObject({ id: "tape", count: 2, today: 1, undoable: false, keepsFor: "for 30 days", forgetWhat: "the desk tape" });
+    expect(localStorage.getItem(TAPE_KEY)).toContain('"old"'); // reading counts, it does not rewrite
+    expect(await l?.forget?.()).toEqual({ forgot: true });
+    expect(localStorage.getItem(TAPE_KEY)).toBeNull();
+    expect(await tapeSource.read(ctx)).toBeNull();
+  });
+
+  it("is not listed when nothing is kept", async () => {
+    expect(await tapeSource.read(ctx)).toBeNull();
+  });
+});
+
 describe("stones (Cairn)", () => {
+  beforeEach(() => { labCairn.value = true; });
+  afterEach(() => { labCairn.value = false; });
+  it("shows no line while the lab is off, and the stored stones return when it is on again", async () => {
+    resetCairnForTest({ ...emptyCairn(), stones: [stone("s1", now - 60_000)] });
+    labCairn.value = false;
+    expect(await stonesSource.read(ctx)).toBeNull();
+    expect(cairnState.value.stones).toHaveLength(1);
+    labCairn.value = true;
+    expect(await stonesSource.read(ctx)).toMatchObject({ count: 1 });
+  });
   it("counts live stones, forgets them all and puts them back on Undo", async () => {
     resetCairnForTest({ ...emptyCairn(), stones: [stone("s1", now - 60_000), stone("s2", now - 30_000, { state: "kept", keptAt: now - 30_000 })] });
     const l = (await stonesSource.read(ctx))!;
@@ -175,6 +207,6 @@ describe("the whole receipt", () => {
     const r = await readReceipt(now);
     expect(r.failed).toEqual(["history"]);
     expect(r.lines.map((l) => l.id)).toEqual(["layouts", "usage", "activity"]);
-    expect(RECEIPT_SOURCES.map((s) => s.id)).toEqual(["history", "layouts", "journal", "stones", "usage", "activity", "lookagain", "downloads", "cookies", "agent-memory"]);
+    expect(RECEIPT_SOURCES.map((s) => s.id)).toEqual(["history", "layouts", "journal", "tape", "stones", "usage", "activity", "lookagain", "downloads", "cookies", "agent-memory"]);
   });
 });

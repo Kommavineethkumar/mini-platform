@@ -20,8 +20,9 @@ import { dropThumbs, maybeCapture } from "./thumbs";
 import { fetchIcon } from "./icons";
 import { dropExpiredPrompts, dropTabPrompts, noteDownload, permitFor, prompts, queuePrompt, quietToast, rememberedAnswer } from "./live";
 import { forgetNotes, noteForAgent } from "./agentNotes";
-import { allowedForTask, endFinishedTasks } from "./askWhere";
+import { allowedForTask, endFinishedTasks, noteAnsweredAsBefore } from "./askWhere";
 import { endPageMarks } from "./askPageMarks";
+import { endBeforeMarks, markAsBefore } from "./askBeforeMarks";
 import { askingLines } from "./askPulse";
 import * as miniEnv from "./mini";
 import { hostRole, iframeRect, isVisible, mini, refreshRect, standalone, viewInstance } from "./mini";
@@ -29,11 +30,13 @@ import { occlusionHolders, setLocalOcclusion } from "./shell";
 import { onEngineGrab, refreshFrame, setEngineHandsCheck } from "./overlay";
 import { onMarkPressed } from "./highlightsLive";
 import { forgetTabRead, noteLoaded, startLookAgain } from "./lookAgain";
+import { startKeptMarks } from "./lookAgainMarks";
 import { notePlaceLoaded } from "./placeSpot";
 import { PageLoads } from "./pageLoads";
 import { canBack, canForward, step, trailAt, visit, type Trail } from "./core/trail";
 import { wv, type AnchorArgs, type InspectOptions, type NavigationResult, type WebviewEvent } from "./webview";
 import { activeTab, dispatch, noteTitle, noteVisit, settings, tabs, uid } from "./state";
+import { noteCrash } from "./core/pageFailure";
 import { engineFailureText, needsAsk, shortName, siteOf, type AskFor, type EngineKind, type Target } from "./engines/model";
 import { acceptedSite, acceptSite, currentEngine, decline, declinedFor, engineById, enginesSettled, forgetTab, targetFor } from "./engines/registry";
 import { blockedTabs, downloadVerdict, enforceTab, forgetBlocked, orgPolicy } from "./orgPolicy";
@@ -1459,6 +1462,8 @@ export function startPageEffects() {
     timersStop,
     // Look again (Labs): forget what was kept when the switch goes off.
     startLookAgain(),
+    // Look again (Labs): marks the person left up are drawn again while changes on their page are unseen.
+    startKeptMarks(),
     effect(() => {
       const q = prompts.value;
       untracked(() => {
@@ -1507,7 +1512,7 @@ export function startPageEffects() {
       const open = new Set(tabs.value.tabs.map((t) => t.id));
       // Labs, Ask from where it asked: a tab that closed, left its site or was let go by its run ends its task's answers.
       // A yes's mark on the page goes with its task, or, for Allow once, when the tab navigates (askPageMarks.ts).
-      untracked(() => { endFinishedTasks(tabs.value.tabs); endPageMarks(tabs.value.tabs); });
+      untracked(() => { endFinishedTasks(tabs.value.tabs); endPageMarks(tabs.value.tabs); endBeforeMarks(tabs.value.tabs); });
       dropThumbs(open);
       for (const id of [...pageEpoch.keys()]) if (!open.has(id)) pageEpoch.delete(id);
     }),
@@ -1894,6 +1899,12 @@ export async function evalIn<T = any>(tabId: string, script: string): Promise<T>
   throw new MiniApiError("not_found", "The page is not open yet.");
 }
 
+/** Look again: what the page's own response said about keeping a copy, where the engine's page layer draws the tab; null otherwise. */
+async function docCacheIn(tabId: string): Promise<{ noStore: boolean | null; private: boolean | null } | null> {
+  const info = pages.value[tabId];
+  return info?.wvId ? wv.docCache(info.wvId) : null;
+}
+
 /** Ask from where it asked: the engine's own answer for a tab its page layer draws (`anchor`), or null where there is none. */
 export async function anchorIn(tabId: string, a: AnchorArgs): Promise<unknown> {
   const info = pages.value[tabId];
@@ -2017,7 +2028,7 @@ function afterLoad(tabId: string) {
   void fetchIcon(t.url, (s) => evalIn(tabId, s));
   scheduleThumb(tabId);
   // Look again (Labs): with the switch on, read the page's text a moment from now and keep it (lookAgain.ts decides).
-  noteLoaded(tabId, (s) => evalIn(tabId, s));
+  noteLoaded(tabId, (s) => evalIn(tabId, s), undefined, () => docCacheIn(tabId));
   // Pins as places: "Back to …" waits for the place's page to bring it back to the kept spot.
   notePlaceLoaded(tabId, (s) => evalIn(tabId, s));
 }
@@ -2134,6 +2145,8 @@ function onEvent(e: WebviewEvent) {
       sentBounds.delete(e.id); sentVis.delete(e.id);
       const { wvId: _w, ...rest } = pages.value[tabId] ?? { loading: false };
       loads.drop(tabId);
+      // Pre-mended (STA-03): a crash soon after an earlier one in this tab is told as "crashed twice" (core/pageFailure.ts).
+      if (e.reason === "crashed") noteCrash(tabId);
       pages.value = { ...pages.value, [tabId]: { ...rest, loading: false, failed: e.error || e.reason || "The page closed unexpectedly. Try again or open it in Built-in.", failedEngine: rest.engine } };
       break;
     }
@@ -2153,7 +2166,14 @@ function autoAnswer(p: Prompt, tab: Tab): boolean {
     // one was allowed, refused when any was blocked, and asked otherwise, so a remembered yes never covers more than it said.
     const known = (p.includes && p.includes.length > 1 ? p.includes : [p.permission]).map((x) => rememberedAnswer(p.origin, x, tab.profile));
     const decided = known.includes("deny") ? "deny" : known.every((k) => k === "allow") ? "allow" : null;
-    if (decided) { quiet(wv.answerPermission(p.wvId, p.requestId, decided === "allow")); return true; }
+    if (decided) {
+      quiet(wv.answerPermission(p.wvId, p.requestId, decided === "allow"));
+      // Labs, Ask from where it asked: the mark in the address says it was settled as before (shown only, after the answer).
+      noteAnsweredAsBefore(tab, p.origin, p.includes && p.includes.length > 1 ? p.includes : [p.permission], decided);
+      // Round thirty-one: and the button that asked keeps a small mark saying so (askBeforeMarks.ts), shown only.
+      void markAsBefore(tab, p.origin, p.includes && p.includes.length > 1 ? p.includes : [p.permission], decided, p.requestId, { run: (s) => evalIn(tab.id, s), engine: (a) => anchorIn(tab.id, a) });
+      return true;
+    }
   }
   // Labs, Ask from where it asked: the person allowed this for the task that is still going on this tab (askWhere.ts).
   if (p.kind === "permission" && allowedForTask(tab, p.origin, permissionKey(p))) {

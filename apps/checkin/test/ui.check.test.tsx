@@ -163,9 +163,11 @@ it("accepts one Weekly Check decision when Approve and Remove arrive before repa
 it.each([
   ["Run this week now", "manual", { run: { status: "awaiting_approval" } }, "Digest ready. Waiting for approval before publishing."],
   ["Run this week now", "manual", { run: null, unknown: true }, "This check no longer exists."],
-  ["Retry", "retry", { run: { status: "failed" } }, "The check failed. See the run for details."],
-  ["Retry", "retry", { run: { status: "publishing" } }, "Publication is not confirmed yet."],
-  ["Retry", "retry", { run: { status: "published", publication: { updateId: "fixture" } } }, "Published to the project."],
+  ["Retry", "retry", { run: { period: "2026-W46", status: "failed" } }, "The check failed. See the run for details."],
+  ["Retry", "retry", { run: { period: "2026-W46", status: "publishing" } }, "Publication is not confirmed yet."],
+  ["Retry", "retry", { run: { period: "2026-W46", status: "published", publication: { updateId: "fixture" } } }, "Published to the project."],
+  ["Retry", "retry", { run: { period: "2026-W48", status: "published", publication: { updateId: "wrong-week" } } }, "Could not confirm the retry for 2026-W46."],
+  ["Retry", "retry", { run: null, retryUnavailable: true }, "This run is no longer eligible for retry. Nothing was started."],
 ] as const)("shows the worker outcome for %s: %o", async (label, trigger, result, message) => {
   mocks.call.mockImplementation(async (action: string) => action === "checkin.check.list.v1" ? listed : result);
   await act(() => render(<CheckPanel ctx={ctx} />, host));
@@ -222,4 +224,58 @@ it("refreshes the Weekly Check audience before offering another approval", async
   await flush();
   expect(mocks.call).toHaveBeenCalledWith("checkin.check.approve.v1", { checkId: "chk1", period: "2026-W48", reviewedScopeHash: "new-scope" });
   expect(host.querySelector('[aria-live="polite"]')?.textContent).toBe("Published to the project.");
+});
+
+it("keeps the weekly check on Cancel and removes it only after one fresh confirmation", async () => {
+  let removed = false;
+  mocks.call.mockImplementation(async (action: string) => {
+    if (action === "checkin.check.list.v1") return removed ? { checks: [] } : listed;
+    if (action === "checkin.check.remove.v1") { removed = true; return { removed: true }; }
+    throw new Error(`Unexpected call: ${action}`);
+  });
+  await act(() => render(<CheckPanel ctx={ctx} />, host));
+  await flush();
+  const removals = () => mocks.call.mock.calls.filter(([action]) => action === "checkin.check.remove.v1");
+  await act(() => button("Remove").click());
+  expect(removals()).toEqual([]);
+  expect(host.textContent).toContain("deletes its run history");
+  await act(() => {
+    const confirm = button("Remove check");
+    button("Keep check").click();
+    confirm.click();
+  });
+  expect(removals()).toEqual([]);
+  expect(host.textContent).toContain("Every Monday at 09:00");
+  await act(() => button("Remove").click());
+  await act(() => { const confirm = button("Remove check"); confirm.click(); confirm.click(); });
+  await flush();
+  expect(removals()).toEqual([["checkin.check.remove.v1", { checkId: "chk1" }]]);
+  expect(host.textContent).toContain("Check removed.");
+});
+
+it("distinguishes a saved Weekly Check from a failed host schedule update", async () => {
+  let saved = false;
+  const scheduleWarning = "The host schedule was not updated: scheduler unavailable";
+  mocks.call.mockImplementation(async (action: string) => {
+    if (action === "checkin.check.list.v1") return saved ? listed : { checks: [] };
+    if (action === "checkin.check.preview.v1") return {
+      check, gathered, digest: { title: "Weekly check", body: "## Overdue", health: "at_risk" },
+      audience: check.scope.audience, scopeHash: "reviewed", when: { rule: "Every Monday at 09:00", next: "Mon 30 Nov" }, definitions: {},
+    };
+    if (action === "checkin.check.save.v1") { saved = true; return { check, note: scheduleWarning }; }
+    if (action === "checkin.check.pause.v1") return { check: { ...check, status: "paused" }, note: scheduleWarning };
+    throw new Error(`Unexpected call: ${action}`);
+  });
+  await act(() => render(<CheckPanel ctx={ctx} />, host));
+  await flush();
+  await act(() => button("Preview").click());
+  await flush();
+  await act(() => button("Schedule").click());
+  await flush();
+  expect(host.querySelector('[aria-live="polite"]')?.textContent).toBe(`Check saved. ${scheduleWarning}`);
+  expect(button("Schedule")).toBeUndefined();
+  await act(() => button("Pause").click());
+  await flush();
+  expect(host.querySelector('[aria-live="polite"]')?.textContent).toBe(`Pause saved. ${scheduleWarning}`);
+  expect(mocks.call.mock.calls.filter(([action]) => action === "checkin.check.save.v1")).toHaveLength(1);
 });

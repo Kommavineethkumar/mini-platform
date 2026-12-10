@@ -11,6 +11,8 @@ export function ReceivedPartnerResultPanel({ account, org, recipientId, conversa
   agreement: api.PartnerResultAgreement; workspace?: string;
 }) {
   const version = useRef(0);
+  const checkControl = useRef<HTMLSpanElement>(null);
+  const returnCheckFocus = useRef(false);
   const [result, setResult] = useState<api.ReceivedPartnerResult>();
   const [busy, setBusy] = useState(false);
   const [opening, setOpening] = useState(false);
@@ -32,7 +34,12 @@ export function ReceivedPartnerResultPanel({ account, org, recipientId, conversa
     agreement.revision, agreement.digest, workspace);
   const stored = typeof pending === "object" && pending.v === 1 ? pending : undefined;
   const pendingChanges = typeof pending === "object" && pending.v === 2 ? pending : undefined;
-  const [changeNote, setChangeNote] = useState<string>();
+  const [changeDraft, setChangeDraft] = useState<{ note: string }>();
+  const liveChangeDraft = useRef<typeof changeDraft>();
+  const setChangeNote = (note?: string) => {
+    liveChangeDraft.current = note === undefined ? undefined : { note };
+    setChangeDraft(liveChangeDraft.current);
+  };
   const [changes, setChanges] = useState<api.PartnerResultChangeRequest>();
   const [originalFeedback, setOriginalFeedback] = useState<api.PartnerResultChangeRequest>();
   const [dismissibleChange, setDismissibleChange] = useState<string>();
@@ -47,8 +54,15 @@ export function ReceivedPartnerResultPanel({ account, org, recipientId, conversa
   const sameWorkspace = () => !!workspace && mini.context?.workspace === workspace;
 
 
-  function clear() {
+  useLayoutEffect(() => {
+    if (!returnCheckFocus.current) return;
+    returnCheckFocus.current = false;
+    checkControl.current?.querySelector("button")?.focus();
+  });
+
+  function clear(event: MouseEvent) {
     if (actionLock.current) return;
+    returnCheckFocus.current = event.currentTarget === document.activeElement;
     version.current++;
     setBusy(false); setOpening(false); setDeciding(false); setResult(undefined); setOpened(undefined); setProblem(""); setChangeNote(undefined);
     setRevised(undefined); setRevisedOpen(undefined); setOriginalFeedback(undefined);
@@ -89,7 +103,8 @@ export function ReceivedPartnerResultPanel({ account, org, recipientId, conversa
     seenRevision.current = r.resultDigest;
     setRevised(r);
   }
-  async function check() {
+  async function check(reviewed: number) {
+    if (reviewed !== version.current) return;
     const current = ++version.current;
     setBusy(true); setResult(undefined); setOpened(undefined); setProblem(""); setChangeNote(undefined);
     setRevised(undefined); setRevisedOpen(undefined); setOriginalFeedback(undefined);
@@ -126,7 +141,8 @@ export function ReceivedPartnerResultPanel({ account, org, recipientId, conversa
       if (current === version.current) setBusy(false);
     }
   }
-  async function open(expected: Extract<api.ReceivedPartnerResult, { state: "available" }>) {
+  async function open(expected: Extract<api.ReceivedPartnerResult, { state: "available" }>, reviewed: number) {
+    if (reviewed !== version.current) return;
     const current = ++version.current;
     setOpening(true); setOpened(undefined); setProblem(""); setChangeNote(undefined);
     try {
@@ -154,9 +170,9 @@ export function ReceivedPartnerResultPanel({ account, org, recipientId, conversa
       if (current === version.current) setOpening(false);
     }
   }
-  async function openRevision(expected: api.PartnerResultVersion) {
+  async function openRevision(expected: api.PartnerResultVersion, reviewed: number) {
     const summary = expected.artifact;
-    if (opening || !summary || !expected.available || seenRevision.current !== expected.resultDigest) return;
+    if (reviewed !== version.current || opening || !summary || !expected.available || seenRevision.current !== expected.resultDigest) return;
     const current = ++version.current;
     setOpening(true); setRevisedOpen(undefined); setProblem("");
     try {
@@ -391,8 +407,9 @@ export function ReceivedPartnerResultPanel({ account, org, recipientId, conversa
       if (current === version.current) setBusy(false);
     }
   }
-  async function requestChanges() {
-    const note = changeNote?.trim();
+  async function requestChanges(draft: NonNullable<typeof changeDraft>) {
+    if (liveChangeDraft.current !== draft) return;
+    const note = draft.note.trim();
     if (!opened || opened.resultAccepted || decision || changes || pending || actionLock.current ||
         !sameWorkspace() || !validPartnerChangeNote(note)) return;
     const expected = opened.resultDigest, current = ++version.current;
@@ -401,10 +418,15 @@ export function ReceivedPartnerResultPanel({ account, org, recipientId, conversa
     let local: PendingPartnerChanges | undefined;
     try {
       const ok = await confirmDialog({ title: "Send this change request?", confirmLabel: "Confirm change request",
-        body: "Your note will be visible to the sender. This does not change the agreement or start work.", danger: false });
-      if (!ok || !here()) return;
+        body: <>
+          <p>Your note will be visible to the sender. This does not change the agreement or start work.</p>
+          <fieldset aria-label="Note to the sender" style={{ border: 0, margin: 0, padding: 0, minWidth: 0 }}>
+            <p style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{note}</p>
+          </fieldset>
+        </>, danger: false });
+      if (!ok || !here() || liveChangeDraft.current !== draft) return;
       const previous = verifyChanges(await api.readReceivedPartnerResultChanges(account, org, conversationId, messageId, expected), expected);
-      if (!here()) return;
+      if (!here() || liveChangeDraft.current !== draft) return;
       if (previous) {
         setChanges(previous); setChangeNote(undefined);
         setProblem(previous.note === note ? "This change request was already recorded. Nothing was sent again."
@@ -493,8 +515,9 @@ export function ReceivedPartnerResultPanel({ account, org, recipientId, conversa
     }
   }
   const shownFeedback = originalFeedback ?? changes;
+  const reviewed = version.current;
   return <div>
-    <Button size="sm" disabled={busy || opening || deciding} onClick={() => void check()}>{busy ? "Checking attached result…" : "Check attached result"}</Button>{" "}
+    <span ref={checkControl}><Button size="sm" disabled={busy || opening || deciding} onClick={() => void check(reviewed)}>{busy ? "Checking attached result…" : "Check attached result"}</Button></span>{" "}
     {(busy || result || revised || problem) && <Button size="sm" disabled={deciding} onClick={clear}>Close result details</Button>}
     {!pendingChanges && (!seenRevision.current || stored) && <Button size="sm" disabled={busy || opening || deciding || pending === "loading"} onClick={() => void readDecision()}>{stored ? seenRevision.current ? "Check original result approval" : "Check recorded approval" : "Check result approval"}</Button>}
     {(pendingChanges || opened && !stored && !changes) && <Button size="sm" disabled={busy || opening || deciding} onClick={() => void readChanges()}>{seenRevision.current ? "Check changes to original result" : "Check recorded changes"}</Button>}
@@ -521,7 +544,7 @@ export function ReceivedPartnerResultPanel({ account, org, recipientId, conversa
       <Button size="sm" disabled={busy || opening || deciding} onClick={() => void readOriginalFeedback(revised)}>Read original feedback</Button>
       {revised.artifact ? <>
         <KV rows={[[ "Title", revised.artifact.title ], [ "Kind", revised.artifact.kind ], [ "Expires", fmtTime(revised.artifact.expiresAt) ]]} />
-        <Button size="sm" disabled={busy || opening || deciding} onClick={() => void openRevision(revised)}>
+        <Button size="sm" disabled={busy || opening || deciding} onClick={() => void openRevision(revised, reviewed)}>
           {opening ? "Opening revised artifact…" : "Open revised artifact"}
         </Button>
         {revisedOpen && <Section title="Read-only revised artifact" sub="Revocation stops future opens but cannot recall copies already made.">
@@ -538,18 +561,18 @@ export function ReceivedPartnerResultPanel({ account, org, recipientId, conversa
     {result?.state === "available" && <Section title={`Attached result · Agreement revision ${result.agreement.revision}`}
       sub={changes ? "Changes were requested for this result." : result.accepted || opened?.resultAccepted || decision ? "The recipient accepted the result." : "Result details only. This result has not been accepted."}>
       <KV rows={[["Title", result.artifact.title], ["Kind", result.artifact.kind], ["Expires", fmtTime(result.artifact.expiresAt)]]} />
-      <Button size="sm" disabled={opening || deciding} onClick={() => void open(result)}>{opening ? "Opening attached artifact…" : "Open attached artifact"}</Button>
+      <Button size="sm" disabled={opening || deciding} onClick={() => void open(result, reviewed)}>{opening ? "Opening attached artifact…" : "Open attached artifact"}</Button>
       {opened && <Section title="Read-only attached artifact" sub="Revocation stops future opens but cannot recall copies already made.">
         <pre style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere", maxHeight: "32rem", overflow: "auto" }}>{opened.artifact.content}</pre>
-        {!opened.resultAccepted && !decision && !changes && !pending && (changeNote === undefined ? <>
+        {!opened.resultAccepted && !decision && !changes && !pending && (changeDraft === undefined ? <>
           <Button size="sm" kind="primary" disabled={deciding} onClick={() => void approve()}>Review result acceptance</Button>
           <Button size="sm" disabled={deciding} onClick={() => setChangeNote("")}>Review change request</Button>
         </> : <>
-          <label>Requested changes<textarea value={changeNote} disabled={deciding} onInput={e => setChangeNote(e.currentTarget.value)} /></label>
+          <label>Requested changes<textarea value={changeDraft.note} disabled={deciding} onInput={e => setChangeNote(e.currentTarget.value)} /></label>
           <p class="muted">Write up to 500 characters for the sender. Mini won’t send anything before you confirm.</p>
           <Button size="sm" disabled={deciding} onClick={() => setChangeNote(undefined)}>Cancel change request</Button>
-          <Button size="sm" kind="primary" disabled={deciding || !validPartnerChangeNote(changeNote.trim())}
-            onClick={() => void requestChanges()}>Review and send changes</Button>
+          <Button size="sm" kind="primary" disabled={deciding || !validPartnerChangeNote(changeDraft.note.trim())}
+            onClick={() => void requestChanges(changeDraft)}>Review and send changes</Button>
         </>)}
       </Section>}
     </Section>}

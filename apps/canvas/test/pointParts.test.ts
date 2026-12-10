@@ -5,7 +5,7 @@
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
-import { isPointPartId, parsePointPartDef } from "@mini/types/pointParts";
+import { isPointPartId, parsePointPartDef, POINT_PART_ROWS_MAX } from "@mini/types/pointParts";
 import { CANVAS_POINT_PARTS, watchPointParts } from "../src/pointParts";
 import { tagBotsOn } from "../src/boardBots";
 import { reviewRoundOn } from "../src/review";
@@ -23,6 +23,9 @@ describe("the Canvas's part map", () => {
       expect(ui).toContain(`data-mini-region="${id}"`);
       expect(parsePointPartDef(def)).toEqual(def);
       expect(def.row && keys.has(def.row)).toBe(true);
+      // A part may name a few more rows; each is a real setting too, and the shared check keeps them all.
+      for (const r of def.rows ?? []) expect(keys.has(r), r).toBe(true);
+      expect(1 + (def.rows?.length ?? 0)).toBeLessThanOrEqual(POINT_PART_ROWS_MAX);
     }
   });
 

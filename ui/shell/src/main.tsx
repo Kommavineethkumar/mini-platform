@@ -1,4 +1,5 @@
 import { receiveGlance, receiveGlanceResult, receiveIslandShape } from "./state/glancePresenter";
+import { handleNativePageFocus } from "./state/menusCore";
 import { receiveFullScreen } from "./state/fullScreen";
 import { render } from "preact";
 import { installAssetRecovery } from "./state/assetRecovery";
@@ -20,7 +21,7 @@ import "./frame/frames/tint/tint.css";
 import "./motion.css";
 import { App, preloadWindow } from "./App";
 import { previewPackId } from "./state/packPreview";
-import { focusView, init, isAuxiliaryWindow, isRuntimeWindow, openView, receivePopParams } from "./state/store";
+import { focusView, init, isAuxiliaryWindow, isRuntimeWindow, openView, receivePopParams, viewsCameBack } from "./state/store";
 import { receiveScreenShared } from "./state/glanceSafeStore";
 import { parsePopBack, receiveWindowResult, receiveWindows } from "./state/popWindows";
 import { receiveMagnet } from "./state/magnet";
@@ -77,7 +78,7 @@ function bootShell() {
     };
   }).__MINI_SHELL__ = {
     command: runCommandSoon, // before the command list has loaded: taken (true), and run once it has
-    nativePageFocus: focusView,
+    nativePageFocus: (instance) => handleNativePageFocus(focusView, instance),
     // Windows (CONTRACT § 5): the desktop's answer to a `window.open` request, and a pop-out asking to move back here.
     windowResult: receiveWindowResult,
     windows: receiveWindows,
@@ -85,7 +86,8 @@ function bootShell() {
     popBack(raw: unknown) {
       const v = parsePopBack(raw);
       if (!v) return false;
-      openView({ appId: v.appId, viewId: v.viewId, params: v.params });
+      const id = openView({ appId: v.appId, viewId: v.viewId, params: v.params });
+      if (id) viewsCameBack([id]);
       return true;
     },
     // Runtimes (docs/design/magnetic-layout-and-runtimes.md § 2.5, § 2.7): views crossing windows, and the magnetic offer.

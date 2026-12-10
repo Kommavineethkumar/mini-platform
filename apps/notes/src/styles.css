@@ -75,6 +75,12 @@ body { overflow: hidden; background: var(--ground); }
 
 .notes .collaboration { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-15); padding: var(--sp-15) var(--sp-35); border-bottom: 1px solid var(--hair); color: var(--muted); font-size: var(--fs-sm); }
 .notes .collaboration .num { font-family: var(--mono); font-variant-numeric: tabular-nums; }
+/* One surface (labs): where else the open note lives, or the press that puts it on a canvas */
+.notes .surface-strip { flex: none; margin: 0; min-inline-size: 0; border: 0; display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-15); padding: var(--sp-1) var(--sp-35); border-bottom: 1px solid var(--hair); color: var(--muted); font-size: var(--fs-sm); }
+.notes .surface-strip .grow { flex: 1; }
+.notes .surface-also { color: var(--ink2); }
+.notes .surface-warn { color: var(--warn-ink); }
+.notes .surface-delete { margin: var(--sp-2) 0 0; }
 
 /* Quiet borderless editorial prompt when no note is open */
 
@@ -171,3 +177,39 @@ body { overflow: hidden; background: var(--ground); }
 .notes .brief-diff .d-mine { background: var(--sel); }
 .notes .brief-diff .d-theirs { background: var(--wash); }
 .notes .brief-diff .d-tag { display: inline-block; min-width: 7ch; color: var(--muted); }
+
+/* Baton (labs): who has the pen, the marker, and the review of the Agent's held edits. Tokens only. */
+.notes .baton-strip { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-15); padding: var(--sp-1) var(--sp-35); border-bottom: 1px solid var(--hair); color: var(--muted); font-size: var(--fs-sm); }
+.notes .baton-strip .grow, .notes .baton-review .grow { flex: 1; }
+.notes .baton-holder { color: var(--ink2); }
+.notes .baton-marker { color: var(--agent-ink); box-shadow: inset 0 0 0 1px var(--agent-line); background: var(--agent-wash); }
+.notes .baton-marker.on { background: var(--agent-wash); color: var(--ink); }
+.notes .baton-review { margin: var(--sp-2) var(--sp-3) 0; padding: var(--sp-25) var(--sp-3); border: 1px solid var(--agent-line); border-radius: var(--r-md); background: var(--wash); color: var(--ink); display: flex; flex-direction: column; gap: var(--sp-15); max-height: 45%; overflow: auto; }
+.notes .baton-title { margin: 0; font-weight: var(--fw-semibold); font-size: var(--fs-body); }
+.notes .baton-help, .notes .baton-note { margin: 0; font-size: var(--fs-sm); color: var(--muted); }
+.notes .baton-items { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-2); }
+.notes .baton-item { display: flex; flex-direction: column; gap: var(--sp-1); padding-top: var(--sp-15); border-top: 1px solid var(--hair); }
+.notes .baton-where { font-size: var(--fs-meta); color: var(--muted); }
+.notes .baton-item.clash .baton-where { color: var(--warn-ink); }
+.notes .baton-lines { display: flex; gap: var(--sp-2); font-size: var(--fs-sm); }
+.notes .baton-side { flex: none; width: 6.5em; color: var(--muted); }
+.notes .baton-lines del, .notes .baton-lines ins, .notes .baton-text { white-space: pre-wrap; overflow-wrap: anywhere; min-width: 0; }
+.notes .baton-lines del { color: var(--muted); }
+.notes .baton-lines ins { text-decoration: none; color: var(--agent-ink); }
+.notes .baton-acts { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-15); }
+.notes .baton-review .btn:focus-visible, .notes .baton-strip .btn:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+
+/* The bar knows the pane: a dry run drawn along the bottom of Notes' pane while the command bar is open over it (the bar
+   covers the top). Only drawn: nothing in it takes a press, so the pointer goes through to what is under it. */
+.notes .bar-dry { position: fixed; left: var(--sp-3); right: var(--sp-3); bottom: var(--sp-3); z-index: 5; /* style-ok: above the list and editor, below kit dialogs */ max-height: 45%; overflow: hidden; display: flex; flex-direction: column; gap: var(--sp-05); padding: var(--sp-2) var(--sp-15); border: 2px dashed var(--accent); border-radius: var(--r-lg); background: var(--raised); color: var(--ink); pointer-events: none; }
+.notes .bar-dry-cap { display: flex; align-items: center; gap: var(--sp-15); padding: 0 var(--sp-1); font-size: var(--fs-sm); color: var(--ink2); min-width: 0; }
+.notes .bar-dry-tag { flex: none; padding: var(--sp-05) var(--sp-15); border-radius: var(--r-pill); background: color-mix(in srgb, var(--accent) 16%, transparent); color: var(--ink); font-size: var(--fs-meta); font-weight: var(--fw-semibold); }
+.notes .bar-dry-what { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.notes .bar-dry .bar-dry-row { width: auto; margin: 0; }
+.notes .bar-dry-more { padding: 0 var(--sp-25); font-size: var(--fs-meta); color: var(--muted); }
+@media (prefers-reduced-motion: no-preference) {
+  :root:not([data-motion="reduced"]) .notes .bar-dry { animation: mini-fade var(--dur-base) var(--ease); }
+}
+@media (forced-colors: active) {
+  .notes .bar-dry { border-color: Highlight; background: Canvas; color: CanvasText; }
+}

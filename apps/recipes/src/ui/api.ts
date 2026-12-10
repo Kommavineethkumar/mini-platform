@@ -47,8 +47,9 @@ export const api = {
   },
   save: (recipe: Recipe) => recipes.call("recipes.save.v1", { recipe }).then((r) => r.recipe),
   remove: (id: string) => recipes.call("recipes.delete.v1", { id }),
-  run: (id: string, inputs: Record<string, string>, headless = false): Promise<RunOutput> =>
-    recipes.call("recipes.run.v1", { id, inputs, headless, tzOffsetMinutes: deviceTzOffset() }),
+  /** `confirmed`: the steps that ask first which the person said yes to for this run. */
+  run: (id: string, inputs: Record<string, string>, headless = false, confirmed: number[] = []): Promise<RunOutput> =>
+    recipes.call("recipes.run.v1", { id, inputs, headless, tzOffsetMinutes: deviceTzOffset(), ...(confirmed.length ? { confirmed } : {}) }),
   /** Run a routine here and now, as you (a failure is recorded but does not count towards auto-pause). */
   fire: (routineId: string) => recipes.call(FIRE_ACTION as "recipes.routine.fire.v1", { routineId, manual: true }),
 

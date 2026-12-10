@@ -1,0 +1,93 @@
+/* Cue sheet (CueSheet.tsx, labs.cuesheet): the group at the foot of the sidebar (Previous cue, the live cue, Next cue) and the
+   sheet beside it. Kit tokens only, so a theme, an accent, light or dark repaints all of it. The sheet holds occlusion while it
+   is open (useOverlayHold("cuesheet")); the group is part of the sidebar and holds none. */
+
+/* ───────────── the group in the sidebar ───────────── */
+.cs-group { display: flex; align-items: center; gap: var(--sp-05); margin: var(--sp-1) var(--sp-3); min-width: 0; }
+.cs-group .cs-chip { margin: 0; min-width: 0; flex: 0 1 auto; }
+.cs-chip-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--sb-label2, var(--muted)); }
+.cs-step { flex: none; display: grid; place-items: center; width: 24px; height: 24px; border: 0; border-radius: var(--r-pill);
+  background: var(--sb-fill, var(--fill)); color: var(--sb-label2, var(--ink2)); cursor: pointer; }
+.cs-step:hover:not(:disabled) { background: var(--sb-fill2, var(--fill2)); color: var(--sb-label, var(--ink)); }
+.cs-step:disabled { opacity: var(--op-disabled); cursor: default; }
+.cs-step:focus-visible, .cs-chip:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+/* ───────────── the sheet ───────────── */
+.cs-wrap { position: fixed; z-index: 32; /* style-ok: over panes (1) and occlusion pictures (20), under menus (35) and dialogs, as Rehearsal's list */
+  -webkit-app-region: no-drag; }
+.cs-panel { box-sizing: border-box; width: 400px; max-width: calc(100vw - var(--sp-6)); max-height: calc(var(--vvh) - var(--sp-8)); overflow: auto;
+  display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-25) var(--sp-3); border-radius: var(--r-lg);
+  background: var(--pop); color: var(--ink); box-shadow: var(--pop-shadow); font-size: var(--fs-body); line-height: var(--lh);
+  animation: cs-pop var(--dur-fast) var(--ease); }
+@keyframes cs-pop { from { opacity: 0; transform: translateY(4px) scale(.98); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { .cs-panel { animation: none; } }
+.cs-head { display: flex; align-items: center; gap: var(--sp-2); }
+.cs-title { flex: 1; min-width: 0; font-weight: var(--fw-semibold); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cs-x { flex: none; display: grid; place-items: center; width: 22px; height: 22px; border: 0; border-radius: var(--r-pill); background: none; color: var(--muted); cursor: pointer; }
+.cs-x:hover { background: var(--hover); color: var(--ink); }
+
+.cs-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-15); }
+.cs-grow { flex: 1 1 auto; min-width: 0; }
+.cs-note { margin: 0; color: var(--muted); font-size: var(--fs-sm); overflow-wrap: anywhere; }
+.cs-h { margin: var(--sp-1) 0 0; font-size: var(--fs-micro); font-weight: var(--fw-semibold); letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
+.cs-empty { display: grid; gap: var(--sp-2); }
+.cs-empty p { margin: 0; color: var(--ink2); }
+
+.cs-go { flex: none; padding: var(--sp-05) var(--sp-25); border: 0; border-radius: var(--r-pill); background: var(--accent-fill); color: var(--on-accent);
+  font: inherit; font-weight: var(--fw-semibold); cursor: pointer; }
+.cs-go:disabled { opacity: var(--op-disabled); cursor: default; }
+.cs-quiet { flex: none; display: inline-flex; align-items: center; gap: var(--sp-05); border: 0; background: none; color: var(--ink2); font: inherit; font-size: var(--fs-sm);
+  cursor: pointer; padding: var(--sp-05) var(--sp-1); border-radius: var(--r-sm); }
+.cs-quiet:hover:not(:disabled) { color: var(--ink); background: var(--hover); }
+.cs-quiet:disabled { opacity: var(--op-disabled); cursor: default; }
+.cs-go:focus-visible, .cs-quiet:focus-visible, .cs-x:focus-visible, .cs-src:focus-visible, .cs-cue button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+.cs-cues { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--sp-05); }
+.cs-cue button { display: grid; gap: var(--sp-05); width: 100%; padding: var(--sp-1) var(--sp-15); border: 0; border-radius: var(--r-md);
+  background: none; color: var(--ink); font: inherit; text-align: start; cursor: pointer; box-shadow: inset 0 0 0 1px var(--hair); }
+.cs-cue button:hover { background: var(--hover); }
+.cs-cue[data-shown] button { background: var(--sel); }
+.cs-cue button[aria-current="step"] { box-shadow: inset 0 0 0 1.5px var(--accent); /* style-ok: the live cue's ring, drawn inside so it does not move the row */ }
+
+.cs-scrub { display: grid; gap: var(--sp-05); padding: var(--sp-1) var(--sp-15); border-radius: var(--r-md); background: var(--fill); }
+.cs-scrub label { font-size: var(--fs-sm); color: var(--ink2); }
+.cs-scrub input[type="range"] { width: 100%; accent-color: var(--accent); }
+
+.cs-detail { display: grid; gap: var(--sp-15); }
+.cs-detail[data-replay] { padding: var(--sp-15); border-radius: var(--r-md); box-shadow: inset 0 0 0 1px var(--accent); }
+.cs-badge { margin: 0; justify-self: start; padding: 0 var(--sp-15); border-radius: var(--r-pill); background: var(--sel); color: var(--accent-text); font-size: var(--fs-micro); font-weight: var(--fw-semibold); }
+.cs-mini { flex: none; }
+.cs-field { display: grid; gap: var(--sp-05); font-size: var(--fs-micro); color: var(--muted); }
+.cs-field input, .cs-compose input, .cs-edit input, .cs-find input, .cs-brief-in, .cs-pick {
+  box-sizing: border-box; min-height: var(--hit-sm); padding: var(--sp-05) var(--sp-15); border: 0; border-radius: var(--r-sm);
+  background: var(--field); color: var(--ink); font: inherit; font-size: var(--fs-body); box-shadow: inset 0 0 0 1px var(--hair2); }
+.cs-pick { max-width: 140px; }
+.cs-brief-in { width: 100%; resize: vertical; }
+.cs-field input:focus-visible, .cs-compose input:focus-visible, .cs-edit input:focus-visible, .cs-find input:focus-visible, .cs-brief-in:focus-visible, .cs-pick:focus-visible {
+  outline: 2px solid var(--accent); outline-offset: 0; }
+.cs-brief { margin: 0; padding: var(--sp-1) var(--sp-15); border-inline-start: 3px solid var(--agent); /* style-ok: the Agent's mark, as in the hub's mock */
+  border-radius: 0 var(--r-sm) var(--r-sm) 0; background: var(--agent-wash); color: var(--ink); overflow-wrap: anywhere; }
+
+.cs-objs, .cs-min { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--sp-05); }
+.cs-objs li, .cs-min li { display: flex; align-items: flex-start; gap: var(--sp-1); }
+.cs-src, .cs-text { flex: 1; min-width: 0; display: grid; gap: var(--sp-05); padding: var(--sp-05) var(--sp-1); border-radius: var(--r-sm); text-align: start; overflow-wrap: anywhere; }
+.cs-src { border: 0; background: none; color: var(--ink); font: inherit; cursor: pointer; box-shadow: inset 0 0 0 1px var(--hair); }
+.cs-src:hover { background: var(--hover); }
+.cs-src small, .cs-text small, .cs-cue button small { color: var(--muted); font-size: var(--fs-micro); }
+.cs-acts { flex: none; display: inline-flex; gap: var(--sp-05); }
+.cs-drafts li { padding-inline-start: var(--sp-1); border-inline-start: 2px dashed var(--agent-line); /* style-ok: a drafted line, not yet a minute */ }
+.cs-find { display: grid; gap: var(--sp-1); }
+
+@media (forced-colors: active) {
+  .cs-panel { border: 1px solid CanvasText; }
+  .cs-cue button[aria-current="step"], .cs-detail[data-replay] { outline: 2px solid Highlight; }
+}
+/* Looking ahead: each pane a cue would open, keep or leave out, and what it would park, in words beside the miniature. */
+.cs-panes { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--sp-05); flex: 1; min-width: 0; }
+.cs-panes li { display: flex; align-items: baseline; gap: var(--sp-1); font-size: var(--fs-sm); }
+.cs-panes .cs-where { flex: none; min-width: calc(var(--sp-12) + var(--sp-2)); color: var(--muted); font-size: var(--fs-micro); }
+.cs-panes b { font-weight: var(--fw-medium); overflow-wrap: anywhere; }
+.cs-panes li small { color: var(--ink2); }
+.cs-panes li[data-fate="opens"] small { color: var(--accent-text); }
+.cs-panes li[data-fate="missing"] small, .cs-panes li[data-fate="parks"] small { color: var(--muted); }
+.cs-panes li[data-fate="missing"] b { text-decoration: line-through; color: var(--muted); }

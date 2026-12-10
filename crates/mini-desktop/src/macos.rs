@@ -191,6 +191,12 @@ define_class!(
             self.post(UserEvent::Screen { activated: false });
         }
 
+        /// Reduce Transparency, Increase Contrast or another accessibility display option changed in System Settings.
+        #[unsafe(method(miniDisplayOptionsChanged:))]
+        fn display_options_changed(&self, _note: Option<&AnyObject>) {
+            self.post(UserEvent::DisplayOptions);
+        }
+
         /// Mini became the active app: the clipboard is looked at once (something may have been copied elsewhere).
         #[unsafe(method(miniAppActivated:))]
         fn app_activated(&self, _note: Option<&AnyObject>) {
@@ -313,9 +319,11 @@ fn submenu(mtm: MainThreadMarker, title: &str, items: &[Retained<NSMenuItem>]) -
 
 /// Install the menu bar. The returned controller must stay alive as long as the menu is in use.
 pub fn install(mtm: MainThreadMarker, proxy: EventLoopProxy<UserEvent>, app_name: &str, dev: bool) -> MenuController {
+    observe_power_state(proxy.clone());
     let target = MenuTarget::new(mtm, proxy);
     observe(&target, sel!(miniOcclusionChanged:), "NSWindowDidChangeOcclusionStateNotification");
     observe(&target, sel!(miniAppActivated:), "NSApplicationDidBecomeActiveNotification");
+    observe_workspace(&target, sel!(miniDisplayOptionsChanged:), "NSWorkspaceAccessibilityDisplayOptionsDidChangeNotification");
     // Menu items hold their target weakly; `Retained<MenuTarget>` derefs to NSObject.
     let t: &AnyObject = &target;
     let cmd = NSEventModifierFlags::Command;
@@ -325,7 +333,10 @@ pub fn install(mtm: MainThreadMarker, proxy: EventLoopProxy<UserEvent>, app_name
     let none = NSEventModifierFlags::empty();
     let sep = || NSMenuItem::separatorItem(mtm);
 
-    // Mini
+    // Mini. Services sits where every Mac app has it, above Hide; AppKit fills it (`setServicesMenu` below) with what
+    // other apps offer for the current selection, and it keeps its own item enabling.
+    let (services_top, services_menu) = submenu(mtm, "Services", &[]);
+    services_menu.setAutoenablesItems(true);
     let mini_items = [
         item(mtm, &format!("About {app_name}"), Some(sel!(orderFrontStandardAboutPanel:)), "", none, None),
         sep(),
@@ -334,6 +345,8 @@ pub fn install(mtm: MainThreadMarker, proxy: EventLoopProxy<UserEvent>, app_name
         item(mtm, "Diagnostics", Some(sel!(miniDiagnostics:)), "", none, Some(t)),
         sep(),
         item(mtm, &format!("Lock {app_name}"), Some(sel!(miniLock:)), "l", cmd | ctrl, Some(t)),
+        sep(),
+        services_top,
         sep(),
         item(mtm, &format!("Hide {app_name}"), Some(sel!(hide:)), "h", cmd, None),
         item(mtm, "Hide Others", Some(sel!(hideOtherApplications:)), "h", cmd | opt, None),
@@ -421,7 +434,133 @@ pub fn install(mtm: MainThreadMarker, proxy: EventLoopProxy<UserEvent>, app_name
     let app = NSApplication::sharedApplication(mtm);
     app.setMainMenu(Some(&bar));
     app.setWindowsMenu(Some(&window_menu));
+    app.setServicesMenu(Some(&services_menu));
+    install_dock_menu(mtm, &app, &target);
     MenuController { target, app_menu_top, app_submenu }
+}
+
+// ---------------------------------------------------------------- Dock menu
+
+/// What Mini adds to the Dock icon's menu (right-click or long-press). The Dock lists the open windows and Quit by
+/// itself; these are app-level commands that make sense with no window focused. Each one sends the selector its
+/// menu-bar twin sends to the same [`MenuTarget`], so both post the same event.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum DockItem {
+    /// Window ▸ Show Main Window: a Dock click does not bring back a hidden main window while a pop-out is showing.
+    ShowMain,
+    /// File ▸ Global Command Palette.
+    PaletteGlobal,
+    /// Mini ▸ Settings…
+    Settings,
+}
+
+const DOCK_ITEMS: [DockItem; 3] = [DockItem::ShowMain, DockItem::PaletteGlobal, DockItem::Settings];
+
+impl DockItem {
+    fn title(self) -> &'static str {
+        match self {
+            DockItem::ShowMain => "Show Main Window",
+            DockItem::PaletteGlobal => "Global Command Palette",
+            DockItem::Settings => "Settings…",
+        }
+    }
+
+    fn selector(self) -> Sel {
+        match self {
+            DockItem::ShowMain => sel!(miniShowMain:),
+            DockItem::PaletteGlobal => sel!(miniPaletteGlobal:),
+            DockItem::Settings => sel!(miniSettings:),
+        }
+    }
+}
+
+/// The Dock menu and the target its items send to (items hold their target weakly), kept for the life of the app.
+struct DockMenu {
+    menu: Retained<NSMenu>,
+    _target: Retained<MenuTarget>,
+}
+
+thread_local! {
+    /// Set once on the main thread; `applicationDockMenu:` hands out this same menu every time.
+    static DOCK_MENU: std::cell::OnceCell<DockMenu> = const { std::cell::OnceCell::new() };
+}
+
+/// `- (NSMenu *)applicationDockMenu:(NSApplication *)sender`, as the C function the runtime calls.
+type DockMenuImp = extern "C-unwind" fn(*mut AnyObject, Sel, *mut AnyObject) -> *mut NSMenu;
+
+/// The Objective-C type encoding of [`DockMenuImp`]: returns an object; takes `self`, `_cmd` and one object.
+const DOCK_MENU_TYPES: &std::ffi::CStr = c"@@:@";
+
+/// AppKit asks the app delegate for this on the main thread each time the Dock menu opens. Null (no menu was built,
+/// or the thread is going away) means "nothing to add".
+extern "C-unwind" fn application_dock_menu(_this: *mut AnyObject, _cmd: Sel, _app: *mut AnyObject) -> *mut NSMenu {
+    DOCK_MENU
+        .try_with(|cell| cell.get().map_or(std::ptr::null_mut(), |dock| Retained::as_ptr(&dock.menu).cast_mut()))
+        .unwrap_or(std::ptr::null_mut())
+}
+
+#[derive(Debug, PartialEq, Eq)]
+enum DockMethod {
+    Added,
+    /// The class (or a superclass) already has an implementation: it is left alone.
+    AlreadyAnswers,
+    Failed,
+}
+
+/// Give `cls` an `applicationDockMenu:` unless it already has one. Never replaces an implementation.
+fn add_dock_menu_method(cls: &objc2::runtime::AnyClass) -> DockMethod {
+    let sel = sel!(applicationDockMenu:);
+    if cls.responds_to(sel) || cls.instance_method(sel).is_some() {
+        return DockMethod::AlreadyAnswers;
+    }
+    // SAFETY: only the pointer type changes. The runtime calls an IMP with (receiver, selector, declared arguments),
+    // which for `DOCK_MENU_TYPES` is exactly the `DockMenuImp` signature.
+    let imp = unsafe { std::mem::transmute::<DockMenuImp, objc2::runtime::Imp>(application_dock_menu) };
+    // SAFETY: `cls` is a registered class (it has a live instance), `imp` matches `DOCK_MENU_TYPES`, and the encoding
+    // is a NUL-terminated static string. `class_addMethod` adds to this class only and refuses (returns NO) when the
+    // class already has the method, so nothing is replaced. The function it installs is never unloaded.
+    let added = unsafe { objc2::ffi::class_addMethod(std::ptr::from_ref(cls).cast_mut(), sel, imp, DOCK_MENU_TYPES.as_ptr()) };
+    if added.as_bool() {
+        DockMethod::Added
+    } else {
+        DockMethod::Failed
+    }
+}
+
+/// Add the Dock menu. tao owns the app delegate and has no `applicationDockMenu:`, so the method is added to the
+/// delegate's class at run time: once, and only when nothing answers that selector yet (a later tao may bring its
+/// own). Any failure is logged and leaves Mini without a Dock menu.
+fn install_dock_menu(mtm: MainThreadMarker, app: &NSApplication, target: &Retained<MenuTarget>) {
+    if DOCK_MENU.with(|cell| cell.get().is_some()) {
+        return;
+    }
+    // SAFETY: `delegate` is a plain getter that returns an object or nil; the app is used on the main thread (`mtm`).
+    let delegate: Option<Retained<AnyObject>> = unsafe { msg_send![app, delegate] };
+    let Some(delegate) = delegate else {
+        return tracing::debug!("no Dock menu: the app has no delegate yet");
+    };
+    let sel = sel!(applicationDockMenu:);
+    // SAFETY: `respondsToSelector:` is an NSObject-protocol method taking a selector and returning BOOL.
+    let answers: bool = unsafe { msg_send![&*delegate, respondsToSelector: sel] };
+    if answers {
+        return tracing::debug!("no Dock menu from Mini: the app delegate already has one");
+    }
+
+    // Items are always enabled (no auto-enabling), so they work with no key window and with the main window hidden.
+    let menu = NSMenu::initWithTitle(NSMenu::alloc(mtm), &NSString::from_str(""));
+    menu.setAutoenablesItems(false);
+    let t: &AnyObject = target;
+    for dock_item in DOCK_ITEMS {
+        menu.addItem(&item(mtm, dock_item.title(), Some(dock_item.selector()), "", NSEventModifierFlags::empty(), Some(t)));
+    }
+    // The menu is in place before the method exists, so the method never sees an empty slot.
+    DOCK_MENU.with(|cell| {
+        let _ = cell.set(DockMenu { menu, _target: target.clone() });
+    });
+    match add_dock_menu_method(delegate.class()) {
+        DockMethod::Added => {}
+        outcome => tracing::debug!(?outcome, "no Dock menu: the method was not added to the app delegate's class"),
+    }
 }
 
 // ---------------------------------------------------------------- floating panels, screens, pasteboard
@@ -565,7 +704,7 @@ use objc2_app_kit::{
     NSVisualEffectView, NSWindow, NSWindowButton, NSWindowOcclusionState, NSWindowOrderingMode, NSWindowStyleMask,
 };
 use objc2_foundation::{NSDictionary, NSError, NSPoint, NSRect, NSSize};
-use objc2_foundation::NSNumber;
+use objc2_foundation::{NSNumber, NSUserDefaults};
 use objc2_web_kit::{WKContentMode, WKSnapshotConfiguration, WKWebView};
 use tao::platform::macos::WindowExtMacOS;
 use tao::window::Window;
@@ -588,6 +727,34 @@ fn observe(target: &MenuTarget, action: Sel, name: &str) {
         let center: *mut AnyObject = msg_send![objc2::class!(NSNotificationCenter), defaultCenter];
         if let Some(center) = center.as_ref() {
             let _: () = msg_send![center, addObserver: target, selector: action, name: &*name, object: none];
+        }
+    }
+}
+
+/// [`observe`] for a notification that `NSWorkspace` posts to its own center instead of the default one.
+fn observe_workspace(target: &MenuTarget, action: Sel, name: &str) {
+    let name = NSString::from_str(name);
+    let none: Option<&AnyObject> = None;
+    let center = objc2_app_kit::NSWorkspace::sharedWorkspace().notificationCenter();
+    unsafe {
+        let _: () = msg_send![&*center, addObserver: target, selector: action, name: &*name, object: none];
+    }
+}
+
+/// Post [`UserEvent::DisplayOptions`] whenever Low Power Mode goes on or off. Foundation posts that notification on
+/// whichever thread noticed, so the observer is a block on the main queue rather than a selector on the main-thread-only
+/// [`MenuTarget`]. The notification center keeps the observer (and the block) for the life of the app.
+fn observe_power_state(proxy: EventLoopProxy<UserEvent>) {
+    let block = block2::RcBlock::new(move |_note: std::ptr::NonNull<AnyObject>| {
+        let _ = proxy.send_event(UserEvent::DisplayOptions);
+    });
+    let name = NSString::from_str("NSProcessInfoPowerStateDidChangeNotification");
+    let none: Option<&AnyObject> = None;
+    unsafe {
+        let center: *mut AnyObject = msg_send![objc2::class!(NSNotificationCenter), defaultCenter];
+        let queue: *mut AnyObject = msg_send![objc2::class!(NSOperationQueue), mainQueue];
+        if let (Some(center), Some(queue)) = (center.as_ref(), queue.as_ref()) {
+            let _observer: *mut AnyObject = msg_send![center, addObserverForName: &*name, object: none, queue: queue, usingBlock: &*block];
         }
     }
 }
@@ -623,11 +790,12 @@ pub fn focus_window(window: &Window) {
     }
 }
 
-/// The window as glass: an `NSVisualEffectView` (`Popover` material, behind-window blending, active state following
-/// the window's appearance) under the transparent shell webview. `Popover` gives airy behind-window vibrancy in both
-/// light and dark modes (much clearer than `UnderWindowBackground` or `Sidebar`'s heavier fill), and `Active` keeps
-/// the glass live when another window has focus; System Reduce Transparency is still honoured by AppKit. Tagged with
-/// [`VIBRANCY_ID`], so native Liquid Glass can find it with [`vibrancy_view`] and hide it while it is on.
+/// The window as glass: an `NSVisualEffectView` (`Popover` material, behind-window blending, always in the active
+/// state) under the transparent shell webview. `Popover` gives airy behind-window vibrancy in both light and dark
+/// modes (much clearer than `UnderWindowBackground` or `Sidebar`'s heavier fill), and `Active` keeps the glass live
+/// when another window has focus; System Reduce Transparency is still honoured by AppKit, and Low Power Mode hides
+/// the view for a solid window ([`set_forced_glass`]). Tagged with [`VIBRANCY_ID`], so native Liquid Glass can find
+/// it with [`vibrancy_view`] and hide it while it is on.
 pub fn install_vibrancy(window: &Window) {
     let (Some(mtm), Some(win)) = (MainThreadMarker::new(), ns_window(window)) else { return };
     let Some(content) = win.contentView() else { return };
@@ -637,8 +805,80 @@ pub fn install_vibrancy(window: &Window) {
     effect.setState(NSVisualEffectState::Active);
     effect.setAutoresizingMask(NSAutoresizingMaskOptions::ViewWidthSizable | NSAutoresizingMaskOptions::ViewHeightSizable);
     effect.setIdentifier(Some(ns_string!(VIBRANCY_ID)));
+    // A window opened under Low Power Mode starts solid, with no blur to pay for before its shell first reports in.
+    effect.setHidden(crate::engine_warmup::low_power_mode());
     // Below every other subview (the shell webview and the pages).
     content.addSubview_positioned_relativeTo(&effect, NSWindowOrderingMode::Below, None);
+    match_backing_to_shadow(win);
+}
+
+/// Alpha of a transparent window's background: all but clear while it casts a system shadow, fully clear otherwise.
+const fn backing_alpha(has_shadow: bool) -> f64 {
+    if has_shadow { 0.01 } else { 0.0 }
+}
+
+/// Give a transparent window a background that is not quite clear while it has a system shadow: with a fully clear
+/// one AppKit can leave a visible gap between the shadow and the content. Windows without a shadow (the notch island,
+/// a window under Liquid Glass) stay fully clear. Under Low Power Mode a glass window (one with a vibrancy view) gets
+/// the system's solid window colour instead: nothing behind it is blurred then, and nothing should show through. Call
+/// again whenever the window's shadow is turned on or off, and when Low Power Mode changes.
+pub fn match_backing_to_shadow(win: &NSWindow) {
+    if win.isOpaque() {
+        return;
+    }
+    let solid = crate::engine_warmup::low_power_mode() && win.contentView().is_some_and(|c| vibrancy_view(&c).is_some());
+    let colour = if solid { NSColor::windowBackgroundColor() } else { NSColor::clearColor().colorWithAlphaComponent(backing_alpha(win.hasShadow())) };
+    win.setBackgroundColor(Some(&colour));
+}
+
+/// How far the window server blurs what is behind a forced-glass window, in points.
+const FORCED_BLUR_RADIUS: i32 = 30;
+
+/// Keep `window`'s glass while System Reduce Transparency is on (`on`: Settings › Appearance › Reduce transparency is
+/// "Off"), or go back to what AppKit does. AppKit swaps the `NSVisualEffectView` material for a solid fill under that
+/// system setting, so the view is hidden and the window server blurs behind the window instead ([`set_window_blur`]);
+/// the shell's own tint is all that is painted over it. With the system setting off there is nothing to override: the
+/// material is the glass. `glass_on`: native Liquid Glass has the vibrancy view hidden for its own reasons, so it stays
+/// hidden. Low Power Mode outranks all of it: a live blur behind the window is paid for on every frame, so there is
+/// neither material nor forced blur then and the window's background turns solid ([`match_backing_to_shadow`]). The
+/// caller asks again when the system's display options or Low Power Mode change and when the window becomes key.
+pub fn set_forced_glass(window: &Window, on: bool, glass_on: bool) {
+    let Some(win) = ns_window(window) else { return };
+    let Some(view) = win.contentView().and_then(|c| vibrancy_view(&c)) else { return };
+    let low_power = crate::engine_warmup::low_power_mode();
+    // Increase Contrast wins over "Off": it asks for solid surfaces, and macOS turns Reduce Transparency on with it.
+    let workspace = objc2_app_kit::NSWorkspace::sharedWorkspace();
+    let force = on
+        && !low_power
+        && workspace.accessibilityDisplayShouldReduceTransparency()
+        && !workspace.accessibilityDisplayShouldIncreaseContrast();
+    // Only hide the material once the blur is really on, so a miss leaves the solid fallback and not a bare window.
+    let blurred = set_window_blur(win, if force { FORCED_BLUR_RADIUS } else { 0 });
+    let hidden = glass_on || low_power || (force && blurred);
+    if view.isHidden() != hidden {
+        view.setHidden(hidden);
+        win.invalidateShadow();
+    }
+    match_backing_to_shadow(win);
+}
+
+/// Ask the window server to blur what is behind `win`. `CGSSetWindowBackgroundBlurRadius` is private API, so both
+/// symbols are looked up at run time; false when either is missing or the call fails, and nothing has changed then.
+fn set_window_blur(win: &NSWindow, radius: i32) -> bool {
+    type Connection = unsafe extern "C" fn() -> i32;
+    type SetBlur = unsafe extern "C" fn(i32, i32, i32) -> i32;
+    // SAFETY: the names are NUL-terminated literals; each pointer is checked before it is called, with the signatures
+    // these two functions have had since macOS 10.5 (connection id, window number, radius; a `CGError` back).
+    unsafe {
+        let connection = libc::dlsym(libc::RTLD_DEFAULT, c"CGSDefaultConnectionForThread".as_ptr());
+        let set_blur = libc::dlsym(libc::RTLD_DEFAULT, c"CGSSetWindowBackgroundBlurRadius".as_ptr());
+        if connection.is_null() || set_blur.is_null() {
+            return false;
+        }
+        let connection = std::mem::transmute::<*mut libc::c_void, Connection>(connection);
+        let set_blur = std::mem::transmute::<*mut libc::c_void, SetBlur>(set_blur);
+        set_blur(connection(), win.windowNumber() as i32, radius) == 0
+    }
 }
 
 /// The identifier [`install_vibrancy`] gives its view.
@@ -653,6 +893,48 @@ pub fn vibrancy_view(content: &NSView) -> Option<Retained<NSView>> {
 /// reaches the top edge).
 pub fn is_full_screen(window: &Window) -> bool {
     ns_window(window).is_some_and(|win| win.styleMask().contains(NSWindowStyleMask::FullScreen))
+}
+
+/// What a double click on a title bar does, per System Settings → Desktop & Dock → "Double-click a window's title
+/// bar to".
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TitleDoubleClick {
+    Zoom,
+    Minimize,
+    Nothing,
+}
+
+/// The action for the global default `AppleActionOnDoubleClick` (`"Maximize"`, `"Minimize"` or `"None"`), falling
+/// back to the older boolean `AppleMiniaturizeOnDoubleClick`, then to AppKit's own default: zoom.
+fn title_double_click_from(action: Option<&str>, miniaturize: bool) -> TitleDoubleClick {
+    match action {
+        Some("Minimize") => TitleDoubleClick::Minimize,
+        Some("None") => TitleDoubleClick::Nothing,
+        Some(_) => TitleDoubleClick::Zoom,
+        None if miniaturize => TitleDoubleClick::Minimize,
+        None => TitleDoubleClick::Zoom,
+    }
+}
+
+/// The user's title-bar double-click setting, read fresh on every double click (it can change while Mini runs).
+pub fn title_double_click() -> TitleDoubleClick {
+    let defaults = NSUserDefaults::standardUserDefaults();
+    let action = defaults.stringForKey(&NSString::from_str("AppleActionOnDoubleClick")).map(|s| s.to_string());
+    let miniaturize = defaults.boolForKey(&NSString::from_str("AppleMiniaturizeOnDoubleClick"));
+    title_double_click_from(action.as_deref(), miniaturize)
+}
+
+/// Turn off AppKit's autofill heuristic controller for this app, which other apps with custom text input report
+/// makes typing lag on macOS 26. Registered (not set), so a value the user or an admin sets explicitly still wins
+/// and nothing is written to disk. Call before the event loop runs, so it is in place before launch finishes.
+pub fn register_launch_defaults() {
+    // Unmeasured for WKWebView: Mini has no reproduction of the lag; this follows the reports from native text views.
+    let key = NSString::from_str("NSAutoFillHeuristicControllerEnabled");
+    let off = NSNumber::new_bool(false);
+    let value: &AnyObject = &off;
+    let defaults = NSDictionary::from_slices(&[&*key], &[value]);
+    // SAFETY: every value is an NSNumber, a property-list type, which is all `registerDefaults:` accepts.
+    unsafe { NSUserDefaults::standardUserDefaults().registerDefaults(&defaults) };
 }
 
 /// Put the traffic lights on the sidebar's first row (`pop`: on a pop-out's slim title bar): grow the title bar
@@ -1202,6 +1484,52 @@ pub fn switch_off_script_clipboard(view: &wry::WebView) -> EngineClipboard {
 mod tests {
     use super::*;
     use objc2::AnyThread as _;
+
+    #[test]
+    fn title_double_click_follows_the_user_default() {
+        assert_eq!(title_double_click_from(Some("Minimize"), false), TitleDoubleClick::Minimize);
+        assert_eq!(title_double_click_from(Some("Maximize"), true), TitleDoubleClick::Zoom);
+        assert_eq!(title_double_click_from(Some("None"), true), TitleDoubleClick::Nothing);
+        assert_eq!(title_double_click_from(None, true), TitleDoubleClick::Minimize);
+        assert_eq!(title_double_click_from(None, false), TitleDoubleClick::Zoom);
+    }
+
+    #[test]
+    fn only_a_shadowed_window_gets_a_near_clear_backing() {
+        assert_eq!(backing_alpha(true), 0.01);
+        assert_eq!(backing_alpha(false), 0.0);
+    }
+
+    #[test]
+    fn dock_items_reuse_the_menu_bar_selectors() {
+        let items: Vec<(&str, &std::ffi::CStr)> = DOCK_ITEMS.iter().map(|i| (i.title(), i.selector().name())).collect();
+        assert_eq!(items, [("Show Main Window", c"miniShowMain:"), ("Global Command Palette", c"miniPaletteGlobal:"), ("Settings…", c"miniSettings:")]);
+        // Each selector is a real `MenuTarget` method, so a Dock item cannot point at nothing.
+        let target = <MenuTarget as objc2::ClassType>::class();
+        for dock_item in DOCK_ITEMS {
+            assert!(target.responds_to(dock_item.selector()), "{dock_item:?}");
+        }
+    }
+
+    #[test]
+    fn the_dock_menu_method_is_added_once_and_never_replaces_one() {
+        let builder = objc2::runtime::ClassBuilder::new(c"MiniDockMenuTestDelegate", objc2::class!(NSObject)).expect("a fresh class name");
+        let cls = builder.register();
+        let sel = sel!(applicationDockMenu:);
+        assert!(!cls.responds_to(sel));
+        assert_eq!(add_dock_menu_method(cls), DockMethod::Added);
+        assert!(cls.responds_to(sel));
+        assert_eq!(add_dock_menu_method(cls), DockMethod::AlreadyAnswers);
+        // A subclass inherits the method, and that counts as answering too.
+        let sub = objc2::runtime::ClassBuilder::new(c"MiniDockMenuTestSubDelegate", cls).expect("a fresh class name").register();
+        assert_eq!(add_dock_menu_method(sub), DockMethod::AlreadyAnswers);
+
+        // Calling it goes through the declared type encoding; no menu was built on this thread, so it answers nil.
+        let delegate: Retained<AnyObject> = unsafe { msg_send![cls, new] };
+        let none: Option<&AnyObject> = None;
+        let menu: Option<Retained<NSMenu>> = unsafe { msg_send![&*delegate, applicationDockMenu: none] };
+        assert!(menu.is_none());
+    }
 
     /// A 1×1 8-bit grey uncompressed TIFF (little-endian), as WebKit's image would hand over.
     fn tiny_tiff() -> Vec<u8> {

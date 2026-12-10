@@ -37,8 +37,15 @@ const MINI = typeof window === "undefined" ? undefined : (window as unknown as {
 /** "this Mac" on macOS, "this computer" elsewhere. */
 export const deviceWord = () => (MINI?.platform === "macos" ? "this Mac" : "this computer");
 
+/** A read let something go (drafts from before midnight, kept lines out of time): the stored copy still holds it. */
+let droppedOnRead = false;
 function read(ws: string): JournalState {
-  try { return dissolve(parseJournal(local?.getItem(journalKey(ws)) ?? null), Date.now()); } catch { return emptyJournal(); }
+  try {
+    const stored = parseJournal(local?.getItem(journalKey(ws)) ?? null);
+    const kept = dissolve(stored, Date.now());
+    if (kept !== stored) droppedOnRead = true;
+    return kept;
+  } catch { return emptyJournal(); }
 }
 function readPrefs(): JournalPrefs {
   try { return parsePrefs(local?.getItem(PREFS_KEY) ?? null); } catch { return parsePrefs(null); }
@@ -70,6 +77,14 @@ function commit(next: JournalState) {
   writeWs = loadedWs;
   if (!writeTimer) writeTimer = setTimeout(flushJournal, SAVE_DELAY);
 }
+/** Drafts dissolve at midnight on the device too, even when the app was closed over midnight or the lab is off: write back what a read let go. */
+function persistDropped() {
+  if (!droppedOnRead) return;
+  droppedOnRead = false;
+  writeWs = loadedWs;
+  if (!writeTimer) writeTimer = setTimeout(flushJournal, SAVE_DELAY);
+}
+persistDropped();
 function savePrefs(next: JournalPrefs) {
   journalPrefs.value = next;
   try { local?.setItem(PREFS_KEY, JSON.stringify(next)); } catch { /* kept for this session */ }
@@ -89,6 +104,7 @@ effect(() => {
   flushJournal();
   loadedWs = ws;
   batch(() => { journal.value = read(ws); journalLit.value = null; });
+  persistDropped();
 });
 
 // ---------------------------------------------------------------- recording
@@ -255,7 +271,7 @@ export function redoEntry(id: string): boolean {
   journalLit.value = id;
   if (p.address) {
     if (!openUrl(p.address, p.app === BROWSER_APP ? p.app : undefined)) return false;
-    toast(`Opened “${p.title || p.address}” again.`, { icon: "check" });
+    toast(`Opened “${p.title || p.address}” again.`, { private: true, icon: "check" });
     return true;
   }
   const ok = p.app === CORE ? (openCore(p.view), true) : openView({ appId: p.app, viewId: p.view }) !== null;
@@ -308,7 +324,7 @@ export function notThisEntry(id: string): boolean {
   commit(r.state);
   if (journalLit.peek() === id) journalLit.value = null;
   const name = r.rule?.name ?? r.removed.roomName;
-  toast(name ? `Removed. Mini won't draft about ${name} until you press Draft again.` : "Removed.", {
+  toast(name ? `Removed. Mini won't draft about ${name} until you press Draft again.` : "Removed.", { private: true,
     action: "Undo", ttl: UNDO_MS, icon: "trash",
     onAction: () => { commit(undoNotThis(journal.peek(), r.removed!, r.index, r.rule)); announce(name ? `The entry is back and Mini may draft about ${name} again` : "The entry is back"); },
   });
@@ -356,4 +372,5 @@ export function __resetJournalForTests(ws = activeWorkspaceId.peek()) {
   clearTimeout(settleTimer); settleTimer = undefined;
   loadedWs = ws;
   batch(() => { journal.value = read(ws); journalPrefs.value = readPrefs(); journalLit.value = null; });
+  droppedOnRead = false;
 }

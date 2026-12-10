@@ -26,8 +26,13 @@
 // Copy does. The holder gets the pane as it was; the giver's pane shows the duplicate (`keptAs` names it). That kept duplicate is
 // the giver's own pane again, so it can be passed on; a kept copy that opens the same item cannot.
 //
+// Round thirty, still on this device: where the pane was being read goes with it (`reading`, fractions of how far its main
+// scroller can move; @mini/types/viewPosition). The first time a window shows the passed pane it opens there
+// (frame/paperPosition.ts). Only that position crosses, and only when the person left "Open it where I am reading" on.
+//
 // Everything above the "store" line is pure and tested in passingPaper.test.ts.
 import { computed, signal } from "@preact/signals";
+import { parseReadingSpot, type ReadingSpot } from "@mini/types/viewPosition";
 
 export type PassMode = "lend" | "give" | "copy";
 export const PASS_MODES: readonly PassMode[] = ["lend", "give", "copy"];
@@ -53,7 +58,11 @@ export const holderWindowId = (h: Pick<Holder, "userId">) => (isWindowHolder(h) 
  * On this device: the room's pane the pass put the pane in. `grew`: the room gained a column for it; `newDock`: the room had no
  * dock before. Both let taking it back leave the room as it was. `cleared`: it has been taken out of the room again.
  */
-export interface PanePlace { roomId: string; key: string; appId: string; viewId: string; grew?: true; newDock?: true; cleared?: true }
+/**
+ * `grew`: the room grew a column (or `newDock`, a dock) for it. `inserted`: that column went in beside a pane, inside the room,
+ * so the panes after it moved one column along (round twenty-eight); taking it out moves them back.
+ */
+export interface PanePlace { roomId: string; key: string; appId: string; viewId: string; grew?: true; inserted?: true; newDock?: true; cleared?: true }
 /**
  * On this device: the window a pass went to (a window in no Room). `tab`: that browser tab's own name, the same across its
  * reloads (its `windowId` is not). `from`, `fromTab`: the window that passed it, so a give leaves that window once it opens.
@@ -107,6 +116,8 @@ export interface PanePass {
   /** Give only: when the holder gave it back on an ask, and where in the room it came from it went. */
   givenBackAt?: number;
   back?: PanePlace;
+  /** On this device only: where the pane was being read when it crossed, so it opens there. Absent: it opens at its top. */
+  reading?: ReadingSpot;
 }
 
 export type EndReason = "ended" | "expired" | "returned" | "undone";
@@ -219,6 +230,8 @@ export interface PassInput {
   from?: PaneFrom;
   /** On this device: the window it goes to (a give's or a copy's view as it is now goes with it, from `params`). */
   window?: WindowPlace;
+  /** On this device: where the pane was being read (`view.position`'s answer). Kept only for a pass to a room or a window. */
+  reading?: unknown;
 }
 
 export type PassResult = { ok: true; state: PaperState; pass: PanePass } | { ok: false; state: PaperState; message: string };
@@ -287,6 +300,8 @@ export function passPane(s: PaperState, input: PassInput, now: number, newId: ()
   if (place) pass.place = place;
   if (from) pass.from = from;
   if (win) pass.window = win;
+  const reading = pass.place || pass.window ? parseReadingSpot(input.reading) : null;
+  if (reading) pass.reading = reading;
   const entry: CrossedEntry = { id: newId(), passId: pass.id, what: title, to: pass.holder.name, mode: pass.mode, canEdit: pass.canEdit, at: now };
   return { ok: true, pass, state: capped({ passes: [...s.passes, pass], log: [entry, ...s.log] }, now) };
 }
@@ -297,6 +312,7 @@ function cleanPlace(v: unknown): PanePlace | undefined {
   if (!str(o.roomId) || !str(o.key) || !str(o.appId) || !str(o.viewId)) return undefined;
   const p: PanePlace = { roomId: clip(o.roomId), key: clip(o.key), appId: clip(o.appId), viewId: clip(o.viewId) };
   if (o.grew === true) p.grew = true;
+  if (o.inserted === true && p.grew) p.inserted = true;
   if (o.newDock === true) p.newDock = true;
   if (o.cleared === true) p.cleared = true;
   return p;
@@ -419,6 +435,31 @@ export function rebindWindow(s: PaperState, passId: string, windowId: string): P
   return { ...s, passes: s.passes.map((x) => (x.id === passId ? { ...x, holder, window: { ...p.window!, windowId: id } } : x)) };
 }
 
+/**
+ * A column went into (`delta` 1) or out of (-1) a room inside it: every column key the record keeps for that room at or after
+ * column `from` moves by `delta`, so each pass still names the pane it means (where it went, where a give went back to, and
+ * where a lend from that room is followed). `except`: the pass that made the change. The same object when nothing moves.
+ */
+export function shiftRoomKeys(s: PaperState, roomId: string, from: number, delta: 1 | -1, except?: string): PaperState {
+  const move = (key: string): string => {
+    const m = /^c(\d)$/.exec(key);
+    if (!m) return key;
+    const n = Number(m[1]);
+    return n >= from ? `c${Math.max(0, n + delta)}` : key;
+  };
+  let changed = false;
+  const passes = s.passes.map((p) => {
+    if (p.id === except) return p;
+    let q = p;
+    if (p.place?.roomId === roomId && move(p.place.key) !== p.place.key) q = { ...q, place: { ...p.place, key: move(p.place.key) } };
+    if (p.back?.roomId === roomId && move(p.back.key) !== p.back.key) q = { ...q, back: { ...p.back, key: move(p.back.key) } };
+    if (p.from?.roomId === roomId && p.from.key && move(p.from.key) !== p.from.key) q = { ...q, from: { ...p.from, key: move(p.from.key) } };
+    if (q !== p) changed = true;
+    return q;
+  });
+  return changed ? { ...s, passes } : s;
+}
+
 /** Mark a pass's pane as taken out of its room again. The same object when there is nothing to mark. */
 export function markCleared(s: PaperState, passId: string): PaperState {
   const p = s.passes.find((x) => x.id === passId);
@@ -515,6 +556,8 @@ function readPass(v: unknown): PanePass | null {
     const sn = o.snapshot as Record<string, unknown>;
     p.snapshot = snapshotOf(typeof sn.title === "string" ? clip(sn.title) : p.pane.title, sn.params, num(sn.at) ? sn.at : p.at);
   }
+  const reading = p.place || p.window ? parseReadingSpot(o.reading) : null;
+  if (reading) p.reading = reading;
   return p;
 }
 
@@ -555,7 +598,8 @@ export const paper = signal<PaperState>(load());
 // Another window of this Mini recorded a pass (or ended one): follow it, so a lend ended there ends here at once.
 if (typeof window !== "undefined") window.addEventListener("storage", (e) => { if (e.key === PAPER_KEY) paper.value = load(); });
 /** The pane the "Pass this pane…" dialog is about, or null. */
-export const passDialogFor = signal<{ pane: PaneRef; params?: unknown } | null>(null);
+/** `to`: a Room picked before the dialog opened (a pane dropped on that Room in the sidebar, frame/paperDrop.ts); still only picked. */
+export const passDialogFor = signal<{ pane: PaneRef; params?: unknown; to?: { roomId: string } } | null>(null);
 /** Whether the "What crossed" panel is open. */
 export const crossedOpen = signal(false);
 /** Ticks while "What crossed" is open, so a lend's end time shows as it passes. */
@@ -619,6 +663,9 @@ export function rebindPass(passId: string, windowId: string): void { commit(rebi
 
 /** Record that a pass's pane is out of its room again. */
 export function clearPlace(passId: string): void { commit(markCleared(paper.peek(), passId)); }
+
+/** A column went into or out of a room inside it: the record's keys for that room follow their panes (`shiftRoomKeys`). */
+export function shiftPlaces(roomId: string, from: number, delta: 1 | -1, except?: string): void { commit(shiftRoomKeys(paper.peek(), roomId, from, delta, except)); }
 
 /** "Ask for it back", on this device. Nothing moves until the holder answers. */
 export function askForBack(passId: string, now = Date.now()): RevokeResult {

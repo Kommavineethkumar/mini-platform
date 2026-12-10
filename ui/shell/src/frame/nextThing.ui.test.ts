@@ -19,7 +19,7 @@ import { emptyHistory } from "../state/layoutHistory";
 import { NOTES_APP, SCHEDULE_APP } from "../state/mise";
 import { __resetMiseForTests, miseEvents } from "../state/miseStore";
 import { NEXT_KEY, QUIET_MS } from "../state/nextThing";
-import { __resetNextForTests, nextClock, nextEvents, nextState, theNextThing, wireNextThing } from "../state/nextThingStore";
+import { __resetNextForTests, nextClock, nextEvents, nextState, pullNextEvents, theNextThing, wireNextThing } from "../state/nextThingStore";
 import { emptyRooms, type Room } from "../state/rooms";
 import { __resetRoomsForTests, currentRoomId, roomsState } from "../state/roomsStore";
 import { apps, layout, layoutHistory, toasts, undoLayout, winW } from "../state/store";
@@ -45,6 +45,12 @@ let root: HTMLElement;
 const byText = (text: string) => [...document.querySelectorAll<HTMLElement>("button")].find((e) => e.textContent?.trim() === text);
 const click = (el: Element | null | undefined) => act(() => { (el as HTMLElement).click(); });
 const flush = async () => { for (let i = 0; i < 5; i++) await Promise.resolve(); };
+/** The Undo of the toast shown last. */
+const lastUndo = (): (() => void) => {
+  const act = toasts.value.at(-1)?.onAction;
+  if (!act) throw new Error("the last toast has no action");
+  return act;
+};
 
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval", "Date"] });
@@ -170,6 +176,59 @@ describe("with the lab on", () => {
     act(() => { toasts.value.at(-1)!.onAction!(); });
     expect(nextState.value.quietUntil).toBe(0);
     expect(theNextThing.value?.key).toBe(key);
+  });
+
+  it("Undo of one Not now leaves a later answer alone", () => {
+    roomsState.value = { ...emptyRooms(), rooms: [writing([daysAgo(7, 9, 40), daysAgo(14, 9, 40)])] };
+    act(() => render(h(NextThingCard, {}), root));
+    const roomKey = theNextThing.value?.key ?? "";
+    click(byText("Not now"));
+    const undoRoom = lastUndo();
+    // A meeting comes up and is answered too.
+    vi.setSystemTime(NOW + MIN);
+    act(() => { nextEvents.value = [review]; nextClock.value = NOW + MIN; });
+    const meetingKey = theNextThing.value?.key ?? "";
+    expect(theNextThing.value?.kind).toBe("meeting");
+    click(byText("Not now"));
+    expect(nextState.value.snoozed[meetingKey]).toBeGreaterThan(NOW);
+    // The first toast's Undo takes back the room's answer only.
+    act(() => { undoRoom(); });
+    expect(nextState.value.snoozed[roomKey]).toBeUndefined();
+    expect(nextState.value.dismissed["room:rm_writing"]).toBeUndefined();
+    expect(nextState.value.snoozed[meetingKey]).toBeGreaterThan(NOW);
+    expect(nextState.value.quietUntil).toBe(NOW + MIN + QUIET_MS);
+    expect(JSON.parse(localStorage.getItem(NEXT_KEY) ?? "{}").snoozed[meetingKey]).toBeGreaterThan(NOW);
+  });
+
+  it("an Undo pressed after the lab went off writes nothing", () => {
+    roomsState.value = { ...emptyRooms(), rooms: [writing([daysAgo(7, 9, 40), daysAgo(14, 9, 40)])] };
+    act(() => render(h(NextThingCard, {}), root));
+    click(byText("Not now"));
+    const undo = lastUndo();
+    const stored = localStorage.getItem(NEXT_KEY);
+    act(() => { labNextThing.value = false; });
+    act(() => { undo(); });
+    expect(localStorage.getItem(NEXT_KEY)).toBe(stored);
+  });
+
+  it("an answer from Schedule that arrives after the lab went off, or after a newer one, is not kept", async () => {
+    const answers: ((v: unknown) => void)[] = [];
+    vi.spyOn(api, "widgetRead").mockImplementation(() => new Promise((res) => { answers.push(res as (v: unknown) => void); }) as never);
+    const row = (id: string) => ({ data: { items: [{ id, title: "Design review", time: review.start }] } });
+    const first = pullNextEvents();
+    const second = pullNextEvents();
+    answers[1]?.(row("new"));
+    await second;
+    expect(nextEvents.value.map((e) => e.id)).toEqual(["new"]);
+    answers[0]?.(row("old"));
+    await first;
+    expect(nextEvents.value.map((e) => e.id)).toEqual(["new"]);
+    const third = pullNextEvents();
+    labNextThing.value = false;
+    nextEvents.value = [];
+    answers[2]?.(row("late"));
+    await third;
+    expect(nextEvents.value).toEqual([]);
   });
 
   it("the tab you keep coming back to, from Gravity's weights (only with Gravity on, never a private row)", () => {

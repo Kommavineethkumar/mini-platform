@@ -171,6 +171,39 @@ describe("focus dims the world", () => {
     expect(focusRun.value).toBeNull();
   });
 
+  it("turning the lab off opens no digest, and brings no old sheet or digest back when it is turned on", async () => {
+    startFocus();
+    pendingRequests.value = [req("a")];
+    await flush();
+    labFocusDim.value = false;
+    await flush();
+    expect(focusDigestOpen.value).toBe(false);
+    labFocusDim.value = true;
+    await flush();
+    expect(focusDigestOpen.value).toBe(false);
+  });
+
+  it("a block started while the last one's digest is still settling keeps its own log, and the digest does not open over it", async () => {
+    startFocus();
+    pendingRequests.value = [req("a")];
+    await flush();
+    pendingRequests.value = [];
+    let settle: (r: never[]) => void = () => {};
+    vi.mocked(api.requests).mockReturnValue(new Promise<never[]>((r) => { settle = r; }));
+    const ending = endFocus("you");
+    expect(focusRun.value).toBeNull();
+    expect(startFocus()).toBe(true);
+    pendingRequests.value = [req("b")];
+    await flush();
+    expect(focusLog.value.map((e) => e.requestId)).toEqual(["b"]);
+    settle([]);
+    const d = await ending;
+    expect(d?.entries.map((e) => e.requestId)).toEqual(["a"]);
+    expect(focusLog.value.map((e) => e.requestId)).toEqual(["b"]);
+    expect(focusDigestOpen.value).toBe(false);
+    expect(focusRun.value).not.toBeNull();
+  });
+
   it("shares the toast gate with a quiet hour: a notice is taken once", async () => {
     vi.spyOn(api, "saveCoreSettings").mockResolvedValue({} as never);
     vi.spyOn(api, "coreSettings").mockResolvedValue({});

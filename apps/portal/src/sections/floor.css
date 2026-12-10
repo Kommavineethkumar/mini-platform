@@ -56,6 +56,49 @@ span.floor-fixture { cursor: default; }
 .floor-listbtn { text-align: left; }
 .floor-listhead { font-size: var(--fs-body); font-weight: var(--fw-semibold); margin: var(--sp-3) 0 var(--sp-1); }
 
+/* The draft-rule tray (admins who may dry-run policy drafts): beside the plan, under it in a narrow pane. */
+.floor-withtray { display: grid; grid-template-columns: minmax(0, 1fr) minmax(min(100%, 260px), 320px); gap: var(--sp-3); align-items: start; }
+@media (max-width: 760px) { .floor-withtray { grid-template-columns: minmax(0, 1fr); } }
+.floor-main { min-width: 0; }
+.floor-tray { display: flex; flex-direction: column; gap: var(--sp-2); min-width: 0; padding: var(--sp-3); border-radius: var(--r-lg); background: var(--raised); box-shadow: inset 0 0 0 var(--bw) var(--hair2); }
+.floor-trayrules, .floor-drycounts, .floor-drylines { list-style: none; margin: 0; padding: 0; }
+.floor-trayhead, .floor-dryhead { margin: 0; font-size: var(--fs-body); font-weight: var(--fw-semibold); }
+.floor-traynote, .floor-traystatus, .floor-drynote { margin: 0; font-size: var(--fs-sm); }
+.floor-traystatus:empty { display: none; }
+.floor-trayrules { display: flex; flex-direction: column; gap: var(--sp-25); }
+.floor-trayrule { display: flex; flex-direction: column; gap: var(--sp-1); }
+.floor-trayfields { display: flex; flex-wrap: wrap; gap: var(--sp-1); align-items: center; }
+.floor-trayfields .inp { height: var(--hit-sm); font-size: var(--fs-sm); flex: 1 1 8em; width: auto; min-width: 0; }
+.floor-trayfields .inp.mono { flex-basis: 100%; }
+.floor-traypick { display: flex; flex-wrap: wrap; gap: var(--sp-2); align-items: flex-end; }
+.floor-trayproblem { color: var(--danger-ink); }
+
+/* A draft rule is a chip you carry: a grip and a dashed edge say "drag me". */
+.floor-chip { all: unset; box-sizing: border-box; display: inline-flex; align-items: center; gap: var(--sp-1); max-width: 100%; min-height: var(--hit-sm); padding: 0 var(--sp-2); border-radius: var(--r-pill); background: var(--wash); border: var(--bw) dashed var(--hair3); font-size: var(--fs-sm); cursor: grab; touch-action: none; user-select: none; }
+.floor-chip:focus-visible { outline: var(--focus-ring); outline-offset: var(--bw-md); }
+.floor-chipgrip { color: var(--muted); letter-spacing: calc(-1 * var(--bw-md)); }
+.floor-chip-dragging { position: relative; cursor: grabbing; pointer-events: none; background: var(--raised); box-shadow: 0 0 0 var(--bw-md) var(--accent); }
+.floor-dropover { outline: var(--bw-heavy) dashed var(--accent); outline-offset: var(--bw-md); }
+
+/* Counts-only dots: a row per outcome, each its own shape as well as colour; the number beside it says the count. */
+.floor-dots { display: flex; flex-direction: column; gap: var(--sp-05); }
+.floor-dotrow { display: inline-flex; align-items: center; gap: var(--sp-05); font-size: var(--fs-micro); }
+.floor-dotrow i { display: inline-block; width: var(--sp-15); height: var(--sp-15); background: currentColor; }
+.floor-dotrow b { font-weight: var(--fw-semibold); margin-left: var(--sp-05); color: var(--ink2); }
+.floor-dotrow[data-outcome="allowed"] { color: var(--ok); }
+.floor-dotrow[data-outcome="allowed"] i { border-radius: var(--r-round); }
+.floor-dotrow[data-outcome="asked"] { color: var(--warn); }
+.floor-dotrow[data-outcome="asked"] i { border-radius: var(--r-2xs); }
+.floor-dotrow[data-outcome="refused"] { color: var(--danger); }
+.floor-dotrow[data-outcome="refused"] i { border-radius: var(--r-2xs); transform: rotate(45deg) scale(.85); }
+.floor-dotrow i[data-empty] { background: transparent; box-shadow: inset 0 0 0 var(--bw) currentColor; }
+
+.floor-dry { display: flex; flex-direction: column; gap: var(--sp-2); padding-top: var(--sp-2); border-top: var(--bw) solid var(--hair); }
+.floor-drylead { margin: 0; font-size: var(--fs-body); }
+.floor-drycounts, .floor-drylines, .floor-drymissing { display: flex; flex-direction: column; gap: var(--sp-1); font-size: var(--fs-sm); }
+.floor-drycounts li { display: flex; align-items: center; gap: var(--sp-2); }
+.floor-drymissing { margin: 0; padding-left: var(--sp-4); }
+
 /* A waiting count pops in once. Running agents spin their BotAvatar ring, which stops under reduced motion (tokens.css); so does this. */
 @media (prefers-reduced-motion: no-preference) {
   .floor-room[data-state="waiting"] .floor-waiting { animation: floor-nudge 2.4s var(--ease) 1; }
@@ -64,7 +107,9 @@ span.floor-fixture { cursor: default; }
 @keyframes floor-nudge { 0% { transform: scale(.6); } 60% { transform: scale(1.1); } 100% { transform: none; } }
 
 @media (forced-colors: active) {
-  .floor, .floor-room, .floor-fixture { border: var(--bw) solid CanvasText; box-shadow: none; }
+  .floor, .floor-room, .floor-fixture, .floor-tray { border: var(--bw) solid CanvasText; box-shadow: none; }
+  .floor-dotrow i { forced-color-adjust: none; background: CanvasText; }
+  .floor-dropover { outline-color: Highlight; }
   .floor-room[data-state="waiting"], .floor-room[data-state="over"] { border-width: var(--bw-heavy); }
   .floor-waiting, .floor-key-wait { forced-color-adjust: none; background: Highlight; color: HighlightText; }
 }

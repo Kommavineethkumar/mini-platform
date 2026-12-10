@@ -97,6 +97,13 @@ async function restoreDnd(was: { on: boolean; until: number | null }, now: numbe
   if (was.on && was.until && was.until > now) await setDnd(true, was.until - now);
   else await setDnd(was.on && !was.until);
 }
+/** After an await: the lab is still on and the season still exists. */
+const stillHere = (id: string) => labSeasons.peek() && seasonsState.peek().seasons.some((x) => x.id === id);
+/** A change that stopped part-way: put back the start page and Do Not Disturb it had already set (the panes stay). */
+async function undoAwaited(b: SeasonBack): Promise<void> {
+  if (b.start !== null) { try { await api.saveCoreSettings({ [START_KEY]: b.start }); } catch { /* the start page stays as it was saved */ } }
+  if (b.dnd) await restoreDnd(b.dnd, Date.now());
+}
 
 /**
  * Change season: enter its room, place its rooms, set its start page and its quiet, then say so with Go back. `how` says
@@ -137,9 +144,12 @@ export async function turnOnSeason(id: string, how: Exclude<SeasonHow, "back"> =
         catch { said.push("The start page could not be changed"); }
       }
     }
+    // The lab was turned off, or the season deleted, while the start page was being saved: put that back and stop.
+    if (!stillHere(id)) { await undoAwaited(back); return false; }
     let quietOwned = st.quietOwned;
     const dndWas = { on: dnd.peek(), until: dndEnds.peek() ?? null };
-    if (season.quiet && !dndWas.on) {
+    if (season.quiet && (!dndWas.on || st.quietOwned)) {
+      // Also when a quiet season replaces a quiet season that owned Do Not Disturb: its timer ends at the old season's end.
       const next = nextChange(st.seasons, now);
       await setDnd(true, next ? next.at - now : undefined);
       back.dnd = dndWas;
@@ -151,11 +161,17 @@ export async function turnOnSeason(id: string, how: Exclude<SeasonHow, "back"> =
       quietOwned = false;
       said.push("Do Not Disturb off");
     }
+    if (!stillHere(id)) { await undoAwaited(back); return false; }
     commit({ ...seasonsState.peek(), on: { id, how, at: now }, back, snoozed: null, quietOwned });
     changedTo = back.entered ? sigOf(layout.peek()) : null;
     seasonsClock.value = now;
-    toast(`${season.name} is on.${sentence(said)}`, { icon: "check", action: "Go back", onAction: () => { void goBackSeason(); } });
-    announce(`${season.name} is on.${sentence(said)} Go back is in the season chip.`);
+    const why = seasonWhy(seasonsState.peek(), now, WORDS).because;
+    toast(`${season.name} is on.${sentence(said)} ${why}`, {
+      icon: "check", action: "Go back",
+      // Only the latest change can be undone from its toast: an older toast must not undo a newer step.
+      onAction: () => { if (seasonsState.peek().back?.at === now) void goBackSeason(); else announce("That is not the latest change. Go back is in the season chip."); },
+    });
+    announce(`${season.name} is on.${sentence(said)} ${why} Go back is in the season chip.`);
     return true;
   } finally {
     switching = false;
@@ -182,13 +198,16 @@ export async function goBackSeason(): Promise<boolean> {
     if (b.pins && b.workspace === ws) placeRooms(b.pins);
     if (b.start !== null) { try { await api.saveCoreSettings({ [START_KEY]: b.start }); } catch { said.push("The start page could not be put back"); } }
     if (b.dnd) await restoreDnd(b.dnd, now);
+    // The lab was turned off while this was under way: turning it off already cleared the seasons, so say nothing.
+    if (!labSeasons.peek()) return false;
     const to = b.from ? seasonsState.peek().seasons.find((x) => x.id === b.from) ?? null : null;
     commit({ ...seasonsState.peek(), on: to ? { id: to.id, how: "back", at: now } : null, back: null, quietOwned: b.quietOwned });
     changedTo = null;
     seasonsClock.value = now;
     const msg = to ? `Back to ${to.name}.` : "Back to no season.";
-    toast(`${msg}${sentence(said)}`, { icon: "refresh" });
-    announce(`${msg}${sentence(said)}`);
+    const why = to ? seasonWhy(seasonsState.peek(), now, WORDS).because : `Because you went back at ${WORDS.time(now)}.`;
+    toast(`${msg}${sentence(said)} ${why}`, { icon: "refresh" });
+    announce(`${msg}${sentence(said)} ${why}`);
     return true;
   } finally {
     switching = false;
@@ -242,12 +261,15 @@ export function addStarterSeasons(): void {
 export const updateSeason = (id: string, patch: Partial<Omit<Season, "id">>) => commit(editSeason(seasonsState.peek(), id, patch));
 export const moveSeasonBy = (id: string, dir: -1 | 1) => commit(moveSeason(seasonsState.peek(), id, dir));
 export const setSeasonsAsk = (ask: boolean) => commit({ ...seasonsState.peek(), ask });
-/** Delete with an Undo for ten seconds. Nothing the season set is changed back. */
+/** Delete with an Undo for ten seconds. Nothing the season set is changed back, except Do Not Disturb it turned on: no chip is left to explain it. */
 export function deleteSeason(id: string): boolean {
-  const { state, removed, index } = removeSeason(seasonsState.peek(), id);
+  const before = seasonsState.peek();
+  const { state, removed, index } = removeSeason(before, id);
   if (!removed) return false;
-  commit(state);
-  toast(`Deleted the season ${removed.name}.`, { icon: "trash", ttl: 10_000, action: "Undo", onAction: () => commit(restoreSeason(seasonsState.peek(), removed, index)) });
+  const release = before.on?.id === id && before.quietOwned && dnd.peek();
+  commit(release ? { ...state, quietOwned: false } : state);
+  if (release) void setDnd(false);
+  toast(`Deleted the season ${removed.name}.${release ? " Do Not Disturb is off." : ""}`, { icon: "trash", ttl: 10_000, action: "Undo", onAction: () => commit(restoreSeason(seasonsState.peek(), removed, index)) });
   return true;
 }
 
@@ -264,11 +286,25 @@ export function wireSeasons(): void {
   if (wired) return;
   wired = true;
   wireProactive();
+  let labWas = labSeasons.peek();
   stops.push(effect(() => {
     const on = labSeasons.value;
     stopTick?.();
     stopTick = null;
-    if (!on) return;
+    if (!on) {
+      // Turned off: no chip is left to explain what a season set, so no season is on and its Do Not Disturb ends. Do Not Disturb
+      // the person turned on themselves stays. The start page and the order of Rooms stay too: the store keeps one step back, not
+      // what they were before every season, and they may have changed them since.
+      if (labWas) untracked(() => {
+        const st = seasonsState.peek();
+        if (st.quietOwned && dnd.peek()) void setDnd(false);
+        commit({ ...st, on: null, back: null, quietOwned: false, snoozed: null });
+        changedTo = null;
+      });
+      labWas = false;
+      return;
+    }
+    labWas = true;
     const tick = () => { seasonsClock.value = Date.now(); commit(pruneSeasons(seasonsState.peek(), Date.now())); };
     tick();
     stopTick = visibleInterval(tick, SEASONS_TICK_MS);

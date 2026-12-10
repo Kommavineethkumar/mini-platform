@@ -18,7 +18,7 @@ it.each(["typing", "choosing a teammate"])("sends exactly what is in the Canvas 
   };
   document.body.append(root);
   await act(() => render(<ChatPanel chat={chat} peers={[]} onClose={() => {}} />, root));
-  const input = root.querySelector<HTMLTextAreaElement>('[aria-label="Message"]')!;
+  const input = root.querySelector('[aria-label="Message"]') as HTMLTextAreaElement;
   const type = (value: string) => {
     input.value = value;
     input.setSelectionRange(value.length, value.length);
@@ -34,4 +34,214 @@ it.each(["typing", "choosing a teammate"])("sends exactly what is in the Canvas 
   });
   const expected = edit === "typing" ? "Revised wording" : encodeMentions("Ready for @Reviewer ", [{ address: "user:usr_reviewer", name: "Reviewer" }]).trim();
   expect(send).toHaveBeenCalledExactlyOnceWith(expected, undefined);
+});
+
+it("does not restore a saved Canvas chat draft over text entered before repaint", async () => {
+  const saved = { v: 1 as const, id: "saved-fixture", text: "Earlier private wording", picked: [] };
+  const send = vi.fn(async () => undefined);
+  const chat: CanvasChat = {
+    identity: "fixture", status: "ready", error: null, conversation: null, canWrite: true,
+    items: [], failed: {}, refusals: [], dismissRefusal: async () => true, me: "user:usr_me",
+    names: {}, unread: 0, send,
+    async readSendReceipt() { return undefined; }, markRead() {},
+  };
+  const save = vi.fn(async () => {});
+  const remove = vi.fn(async () => {});
+  const kv: import("@mini/sdk").Kv = {
+    async get<T>(key: string) { return key === "draft" ? saved as T : undefined; },
+    set: save, delete: remove, list: async () => [],
+  };
+  document.body.append(root);
+  await act(() => render(<ChatPanel chat={chat} peers={[]} onClose={() => {}}
+    draftStorage={{ kv, key: "draft", workspace: "fixture-workspace" }} />, root));
+  const input = root.querySelector('[aria-label="Message"]') as HTMLTextAreaElement;
+  const restore = () => [...root.querySelectorAll("button")].find(b => b.textContent === "Use saved draft") as HTMLButtonElement;
+  const type = (value: string) => {
+    input.value = value;
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  };
+  await vi.waitFor(() => expect(input.value).toBe(saved.text));
+  await act(() => type(""));
+  const oldRestore = restore();
+  expect(oldRestore.disabled).toBe(false);
+  await act(() => {
+    type("New private wording");
+    oldRestore.click();
+  });
+  expect(input.value).toBe("New private wording");
+  expect(restore().disabled).toBe(true);
+  await act(() => type(""));
+  await act(() => restore().click());
+  expect(input.value).toBe(saved.text);
+  expect(send).not.toHaveBeenCalled();
+  expect(save).not.toHaveBeenCalled();
+  expect(remove).not.toHaveBeenCalled();
+});
+
+it.each(["new query before Enter", "stale pointer option"] as const)("keeps Canvas chat private during %s", async action => {
+  const send = vi.fn(async () => undefined);
+  const chat: CanvasChat = {
+    identity: "fixture", status: "ready", error: null, conversation: null, canWrite: true,
+    items: [], failed: {}, refusals: [], dismissRefusal: async () => true, me: "user:usr_me",
+    names: { "user:usr_reviewer": "Reviewer", "user:usr_tester": "Tester" }, unread: 0, send,
+    async readSendReceipt() { return undefined; }, markRead() {},
+  };
+  document.body.append(root);
+  await act(() => render(<ChatPanel chat={chat} peers={[]} onClose={() => {}} />, root));
+  const input = root.querySelector<HTMLTextAreaElement>('[aria-label="Message"]');
+  if (!input) throw new Error("Missing Canvas chat composer");
+  const type = (value: string) => {
+    input.value = value;
+    input.setSelectionRange(value.length, value.length);
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  };
+  const enter = () => { input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true })); };
+  await act(() => type(action === "new query before Enter" ? "Earlier" : "Hi @Rev"));
+  const old = root.querySelector('[role="option"]');
+  await act(() => {
+    type("Ready for @Tes");
+    if (action === "new query before Enter") enter();
+    else old?.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true }));
+  });
+  expect(send).not.toHaveBeenCalled();
+  if (action === "stale pointer option") {
+    expect(input.value).toBe("Ready for @Tes");
+    expect(root.querySelector('[role="option"]')?.textContent).toBe("Tester");
+    await act(() => enter());
+  }
+  expect(input.value).toBe("Ready for @Tester ");
+  expect(send).not.toHaveBeenCalled();
+  await act(() => enter());
+  expect(send).toHaveBeenCalledExactlyOnceWith(encodeMentions("Ready for @Tester ", [{ address: "user:usr_tester", name: "Tester" }]).trim(), undefined);
+});
+
+it.each(["edited", "unchanged"] as const)("discards the saved Canvas chat copy while keeping an %s composer correctly", async (mode) => {
+  const saved = { v: 1 as const, id: "fixture-draft", text: "Saved wording", picked: [] };
+  const send = vi.fn(async () => undefined);
+  const chat: CanvasChat = {
+    identity: "fixture", status: "ready", error: null, conversation: null, canWrite: true,
+    items: [], failed: {}, refusals: [], dismissRefusal: async () => true, me: "user:usr_me",
+    names: {}, unread: 0, send,
+    async readSendReceipt() { return undefined; }, markRead() {},
+  };
+  const remove = vi.fn(async () => true);
+  const kv: import("@mini/sdk").Kv = {
+    async get<T>(key: string) { return key === "draft" ? saved as T : undefined; },
+    set: vi.fn(async () => {}), delete: vi.fn(async () => {}), list: async () => [], compareExchange: remove,
+  };
+  document.body.append(root);
+  await act(() => render(<ChatPanel chat={chat} peers={[]} onClose={() => {}}
+    draftStorage={{ kv, key: "draft", workspace: "fixture-workspace" }} />, root));
+  const input = root.querySelector<HTMLTextAreaElement>('[aria-label="Message"]');
+  if (!input) throw new Error("Missing Canvas chat composer");
+  await vi.waitFor(() => expect(input.value).toBe(saved.text));
+  const discard = [...root.querySelectorAll("button")].find(button => button.textContent === "Discard saved draft");
+  if (!discard) throw new Error("Missing saved draft control");
+  await act(async () => {
+    if (mode === "edited") {
+      input.value = "New private wording";
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    }
+    discard.click();
+  });
+  expect(remove).toHaveBeenCalledExactlyOnceWith("draft", saved, undefined, "fixture-workspace");
+  await vi.waitFor(() => expect([...root.querySelectorAll("button")].some(button => button.textContent === "Discard saved draft")).toBe(false));
+  expect(input.value).toBe(mode === "edited" ? "New private wording" : "");
+  expect(send).not.toHaveBeenCalled();
+});
+
+it("does not send from the Canvas chat button until composition ends", async () => {
+  const send = vi.fn(async () => undefined);
+  const chat: CanvasChat = {
+    identity: "fixture", status: "ready", error: null, conversation: null, canWrite: true,
+    items: [], failed: {}, refusals: [], dismissRefusal: async () => true, me: "user:usr_me",
+    names: {}, unread: 0, send,
+    async readSendReceipt() { return undefined; }, markRead() {},
+  };
+  document.body.append(root);
+  await act(() => render(<ChatPanel chat={chat} peers={[]} onClose={() => {}} />, root));
+  const field = root.querySelector<HTMLTextAreaElement>('[aria-label="Message"]');
+  const button = [...root.querySelectorAll("button")].find(item => item.textContent === "Send");
+  if (!field || !button) throw new Error("Missing chat composer");
+  const type = (text: string) => {
+    field.value = text;
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+  };
+  await act(() => {
+    field.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true }));
+    type("途中");
+  });
+  await act(() => {
+    field.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+    button.click();
+  });
+  expect(send).not.toHaveBeenCalled();
+  expect(field.value).toBe("途中");
+  await act(() => {
+    field.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true }));
+    type("完成した文字");
+    button.click();
+  });
+  expect(send).toHaveBeenCalledExactlyOnceWith("完成した文字", undefined);
+});
+
+
+it("does not send or close twice from a dismissed Canvas chat", async () => {
+  const send = vi.fn(async () => undefined);
+  const close = vi.fn();
+  const chat: CanvasChat = {
+    identity: "fixture", status: "ready", error: null, conversation: null, canWrite: true,
+    items: [], failed: {}, refusals: [], dismissRefusal: async () => true, me: "user:usr_me",
+    names: {}, unread: 0, send,
+    async readSendReceipt() { return undefined; }, markRead() {},
+  };
+  document.body.append(root);
+  await act(() => render(<ChatPanel chat={chat} peers={[]} onClose={close} />, root));
+  const field = root.querySelector<HTMLTextAreaElement>('[aria-label="Message"]');
+  const dismiss = root.querySelector<HTMLButtonElement>('button[aria-label="Close chat"]');
+  const submit = root.querySelector<HTMLButtonElement>('button[type="submit"]');
+  if (!field || !dismiss || !submit) throw new Error("Missing chat controls");
+  await act(() => {
+    field.value = "Private words";
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await act(() => {
+    dismiss.click();
+    submit.click();
+    dismiss.click();
+  });
+  expect(close).toHaveBeenCalledTimes(1);
+  expect(send).not.toHaveBeenCalled();
+});
+
+
+it("keeps Canvas room chat open when Escape repeats after dismissing mentions", async () => {
+  const send = vi.fn(async () => undefined);
+  const close = vi.fn();
+  const chat: CanvasChat = {
+    identity: "fixture", status: "ready", error: null, conversation: null, canWrite: true,
+    items: [], failed: {}, refusals: [], dismissRefusal: async () => true, me: "user:usr_me",
+    names: { "user:usr_tester": "Tester" }, unread: 0, send,
+    async readSendReceipt() { return undefined; }, markRead() {},
+  };
+  document.body.append(root);
+  await act(() => render(<ChatPanel chat={chat} peers={[]} onClose={close} />, root));
+  const field = root.querySelector<HTMLTextAreaElement>('[aria-label="Message"]');
+  if (!field) throw new Error("Missing chat composer");
+  await act(() => {
+    field.value = "Need @Tes";
+    field.setSelectionRange(field.value.length, field.value.length);
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  expect(root.querySelector('[role="option"]')?.textContent).toBe("Tester");
+  const escape = (repeat = false) => field.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", repeat, bubbles: true, cancelable: true }));
+  await act(() => { escape(); });
+  expect(root.querySelector('[role="option"]')).toBeNull();
+  expect(close).not.toHaveBeenCalled();
+  await act(() => { escape(true); escape(true); });
+  expect(close).not.toHaveBeenCalled();
+  expect(field.value).toBe("Need @Tes");
+  expect(send).not.toHaveBeenCalled();
+  await act(() => { escape(); });
+  expect(close).toHaveBeenCalledTimes(1);
 });

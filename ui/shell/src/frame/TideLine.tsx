@@ -9,7 +9,10 @@
 //
 // Where it came from: a notice an app raised remembers the app, and over the bridge the pane (state/store.ts
 // `NoticeSource`). Its row offers Open, which only focuses that pane (`tidePane`); when the pane is closed or in another
-// workspace the row says so instead. A shell notice has no Open. No notice ever runs an app action from here except its
+// workspace the row says so instead. A shell notice has no Open. When the pane is closed, or the app is not open in this
+// workspace, the row offers Open beside instead (`tideBeside`, the hub's "or splits beside the focused pane"): one press
+// opens the app at its start in a new pane beside the focused one, only when there is room for one more column, so it
+// never closes a pane. The notice then belongs to that new pane, so a later Open goes there. No notice ever runs an app action from here except its
 // own Undo: any other app action keeps only its label, and Open takes the person to the app to do it there.
 // Urgency: notices that need the person (an error, or an action still to do) sort above plain information
 // (`tideUrgency`), and the count takes the tone of the most urgent one. Within the same urgency, notices from the app in
@@ -30,13 +33,14 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { JSX } from "preact";
 import { Button, Icon } from "@mini/kit";
-import { activeWorkspaceId, appById, clearTide, dropTideItems, endTideActions, focusView, focusedId, keepTideItems, layout, restoreTideItems, runTideAction, tide, tideActionLeft, type NoticeSource, type TideItem } from "../state/store";
-import { findItem, type ShellLayout } from "../state/layout";
+import { activeWorkspaceId, appById, clearTide, dropTideItems, endTideActions, focusView, focusedId, keepTideItems, layout, maxPanes, openView, restoreTideItems, runTideAction, tide, tideActionLeft, withPane, type NoticeSource, type TideItem } from "../state/store";
+import { columns, findItem, type ShellLayout } from "../state/layout";
 import { openOnStage } from "../state/stageMode";
 import { focusFrontView } from "./focusReturn";
 import { LIFTABLE_REASONS, desktopHeld, lifted, liftsAtRest, occlude, occluded, snapshots, unliftableHeld, whenOcclusionReady } from "../state/occlusion";
 import { overlapsAny, seamHoldWanted, type Box } from "../state/seamsOcclusion";
 import "./tideLine.css";
+import { noticeSourceMark } from "./tideSource";
 
 /** How high the line rises: one step per missed notice, up to this many (2 px, then 1 px more each). */
 export const TIDE_LEVELS = 5;
@@ -97,6 +101,28 @@ export function tidePane(src: NoticeSource | undefined, l: ShellLayout, workspac
   }
   const it = l.items.find((i) => i.appId === src.app);
   return it ? { item: it.id } : { why: `${name} is not open in this workspace.` };
+}
+/** What Open beside needs to know about the app that sent a notice: whether it is on here, and whether its first view
+ *  can be a pane. */
+export interface BesideApp { name: string; enabled: boolean; paneOk: boolean }
+/** When Open can't focus the pane that sent a notice (`pane` says why), whether the app can open in a new pane beside the
+ *  focused one instead: the app is installed and on, its first view can be a pane, and the layout has room for one more
+ *  column (`room`, the most panes this window holds, never more than 3), so opening it never closes a pane. `{ app }` to
+ *  offer it, `{ why }` when only the room is missing, null otherwise (a shell notice, a pane Open can focus, a notice from
+ *  another workspace, an app that is not on here). */
+export function tideBeside(src: NoticeSource | undefined, pane: ReturnType<typeof tidePane>, l: ShellLayout, workspace: string, app: BesideApp | undefined, room: number): { app: string } | { why: string } | null {
+  if (!src || !pane || "item" in pane) return null;
+  if (src.workspace && workspace && src.workspace !== workspace) return null;
+  if (!app?.enabled || !app.paneOk) return null;
+  if (columns(l).length >= Math.min(3, room)) return { why: `To open ${app.name} beside, close a pane first.` };
+  return { app: src.app };
+}
+/** The installed app behind a notice, as Open beside reads it. */
+function besideApp(appId: string): BesideApp | undefined {
+  const a = appById.value.get(appId);
+  if (!a) return undefined;
+  const view = a.manifest.views[0];
+  return { name: a.manifest.name, enabled: !!a.enabled, paneOk: !!view && withPane(view.slots ?? ["pane"]).includes("pane") };
 }
 /** The app's name for a notice: what the bridge gave, else the installed app's name, else its id. */
 const appName = (t: Pick<TideItem, "source" | "from">) => t.from ?? (t.source ? appById.value.get(t.source.app)?.manifest.name ?? t.source.app : "");
@@ -309,6 +335,19 @@ export function TideLine() {
   };
   /** Open: focus the pane that raised it (nothing else runs), and put the keyboard there. The notice stays. */
   const openPane = (item: string) => { close(false); openOnStage(() => focusView(item)); focusFrontView(); };
+  /** Open beside: the app at its start in a new pane beside the focused one (nothing in it runs). The notices of this row
+   *  now belong to that pane, so Open goes there next time. They stay in the tray. */
+  const openBeside = (g: TideGroup, appId: string) => {
+    close(false);
+    openOnStage(() => {
+      const id = openView({ appId, slot: "pane", placement: "beside", newInstance: true });
+      if (!id) return;
+      const ids = new Set(g.ids);
+      const source: NoticeSource = ws ? { app: appId, item: id, workspace: ws } : { app: appId, item: id };
+      tide.value = tide.value.map((t) => (ids.has(t.id) ? { ...t, source } : t));
+    });
+    focusFrontView();
+  };
   const ws = activeWorkspaceId.value;
   const { tone, needing } = tideTone(items, now);
   const keep = (g: TideGroup) => keepTideItems(g.ids, !g.kept);
@@ -399,7 +438,10 @@ export function TideLine() {
             onPointerCancel={(e) => onPointerEnd(e, true)} onWheel={onWheel}>
             {groups.map((g, i) => {
               const pane = tidePane(g.item.source, l, ws, appName(g.item));
+              const src = g.item.source;
+              const beside = src ? tideBeside(src, pane, l, ws, besideApp(src.app), maxPanes.value) : null;
               return <TideRow key={g.key} g={g} now={now} pane={pane} onOpen={pane && "item" in pane ? () => openPane(pane.item) : undefined}
+                beside={beside} onBeside={beside && "app" in beside ? () => openBeside(g, beside.app) : undefined}
                 onRun={() => run(g, i)} onDone={() => done(g, i)} onKeep={() => keep(g)} dx={drag?.key === g.key ? drag.dx : 0} />;
             })}
           </ul>
@@ -416,16 +458,21 @@ export function TideLine() {
   );
 }
 
-function TideRow({ g, now, pane, onOpen, onRun, onDone, onKeep, dx = 0 }: {
+function TideRow({ g, now, pane, onOpen, beside, onBeside, onRun, onDone, onKeep, dx = 0 }: {
   g: TideGroup; now: number; pane: ReturnType<typeof tidePane>; onOpen?: () => void; onRun: () => void; onDone: () => void; onKeep: () => void;
+  /** Open beside, when the pane that sent it is gone (`tideBeside`). */
+  beside?: ReturnType<typeof tideBeside>; onBeside?: () => void;
   /** How far the row is being swiped, in px (0 at rest). */
   dx?: number;
 }) {
   const whyId = useId();
   const t = g.item;
   const a = tideAction(t, now);
-  const from = t.source ? `From ${appName(t)}` : "";
-  const meta = [agoText(now - t.missedAt), from, g.times > 1 ? `${g.times} times` : "", a?.live ? `${t.action} for ${leftText(a.left)} more` : "", g.kept ? "Kept" : ""].filter(Boolean).join(" · ");
+  // Where it came from, in words and the app's hue, as its toast said it (frame/tideSource.tsx).
+  const mark = t.source ? noticeSourceMark(t, (id) => appById.value.get(id)?.manifest.name) : undefined;
+  const from = mark ? `From ${mark.name}` : "";
+  const rest = [g.times > 1 ? `${g.times} times` : "", a?.live ? `${t.action} for ${leftText(a.left)} more` : "", g.kept ? "Kept" : ""].filter(Boolean).join(" · ");
+  const meta = [agoText(now - t.missedAt), from, rest].filter(Boolean).join(" · ");
   const label = g.times > 1 ? `${t.text} (${g.times} times)` : t.text;
   const swipe = dx ? tideSwipe(dx) : null;
   const cue = swipe === "done" ? "Done" : swipe === "keep" ? (g.kept ? "Stop keeping" : "Keep") : null;
@@ -441,12 +488,17 @@ function TideRow({ g, now, pane, onOpen, onRun, onDone, onKeep, dx = 0 }: {
       <span class="tide-ic"><Icon name={t.icon ?? "check"} size={14} /></span>
       <span class="tide-body">
         <span class="tide-text">{t.text}</span>
-        <span class="tide-when">{meta}</span>
+        {mark
+          ? <span class="tide-when">{agoText(now - t.missedAt)} · <span class="tide-src-dot" aria-hidden="true" style={{ "--src-hue": String(mark.hue) }} />{from}{rest ? ` · ${rest}` : ""}</span>
+          : <span class="tide-when">{meta}</span>}
         {a && !a.live && <span id={whyId} class="tide-why">{a.why}</span>}
         {pane && "why" in pane && <span class="tide-why tide-gone">{pane.why}</span>}
+        {beside && "why" in beside && <span class="tide-why tide-room">{beside.why}</span>}
       </span>
       {a?.live && <Button size="sm" onClick={onRun}>{t.action}</Button>}
       {onOpen && <Button size="sm" kind="ghost" class="tide-open" label={`Open the ${appName(t)} pane: ${t.text}`} title={`Go to the ${appName(t)} pane`} onClick={onOpen}>Open</Button>}
+      {onBeside && <Button size="sm" kind="ghost" class="tide-beside" label={`Open ${appName(t)} beside the focused pane: ${t.text}`}
+        title={`Open ${appName(t)} in a new pane beside this one. It opens at its start, not at this notice.`} onClick={onBeside}>Open beside</Button>}
       <button type="button" class="ib tide-keep" aria-pressed={g.kept} aria-label={g.kept ? `Stop keeping: ${t.text}` : `Keep: ${t.text}`}
         title={g.kept ? "Stop keeping" : "Keep"} onClick={onKeep}><Icon name="bookmark" size={12} /></button>
       <button type="button" class="ib tide-x" aria-label={`Done: ${label}`} title="Done" onClick={onDone}><Icon name="check" size={12} /></button>

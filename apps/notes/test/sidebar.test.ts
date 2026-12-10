@@ -14,6 +14,8 @@ describe("sidebar entries", () => {
 });
 
 import worker from "../src/worker";
+import type { WorkerCtx } from "@mini/sdk/worker";
+import type { SidebarEntry } from "@mini/types";
 import { fakeCtx } from "./fake-ctx";
 
 describe("worker publishes pinned notes", () => {
@@ -27,7 +29,8 @@ describe("worker publishes pinned notes", () => {
     }) as any;
     const w = worker as any;
     const { id } = await w["notes.create.v1"]({ text: "Plain" }, f.ctx);
-    expect(published).toHaveLength(0);
+    // Unpinned, it is a recent row (flow TAB-30): its title only, no preview and no menu.
+    expect(published).toEqual([{ op: "set", args: { entries: [{ id, kind: "item", title: "Plain", lastActiveAt: expect.any(Number) }] } }]);
     await w["notes.update.v1"]({ id, pinned: true }, f.ctx);
     expect(published.at(-1)).toEqual({ op: "set", args: { entries: [expect.objectContaining({ id, kind: "item", title: "Plain" })] } });
     await w["notes.delete.v1"]({ id }, f.ctx);
@@ -88,5 +91,196 @@ describe("the worker publishes cites", () => {
     expect(published.at(-1).find((x: any) => x.id === plan)).not.toHaveProperty("from");
     await w["notes.update.v1"]({ id: plan, text: "Plan\nRead [[Durable queues]] first" }, f.ctx);
     expect(published.at(-1).find((x: any) => x.id === plan).from).toEqual([{ rel: "cites", id: dq }]);
+  });
+});
+
+describe("Kin: a note saved from a Browser tab cites that tab (CONTRACT § 3.4 `cites`, `create.note` `kinFrom`)", () => {
+  it("keeps the source only when the host delivered it from another app, ids only", async () => {
+    const { captureSource } = await import("../src/worker");
+    const browser = { kind: "app", appId: "dev.mini.browser" };
+    expect(captureSource(" t7 ", browser)).toEqual({ appId: "dev.mini.browser", id: "t7" });
+    expect(captureSource("t7", { kind: "user" })).toBeUndefined();
+    expect(captureSource("t7", { kind: "agent", runId: "r", appId: "dev.mini.agent" })).toBeUndefined();
+    expect(captureSource("t7", { kind: "app", appId: "dev.mini.notes" })).toBeUndefined();
+    expect(captureSource("", browser)).toBeUndefined();
+    expect(captureSource(7, browser)).toBeUndefined();
+    expect(captureSource("x".repeat(257), browser)).toBeUndefined();
+    expect(captureSource(undefined, browser)).toBeUndefined();
+  });
+
+  it("publishes the tab first, before the notes it links, at most three, and the host keeps it unchanged", async () => {
+    const { checkEntryKin } = await import("@mini/types");
+    const tab = { appId: "dev.mini.browser", id: "t7" };
+    const e = sidebarEntries([
+      n("cap", "Ring buffers\n[[A]] [[B]] [[C]]", { pinned: true, updatedAt: 9, source: tab }),
+      ...["A", "B", "C"].map((t, i) => n(t.toLowerCase(), t, { pinned: true, updatedAt: i + 1 })),
+    ]);
+    const cap = e.find((x) => x.id === "cap");
+    if (!cap) throw new Error("the capture has no row");
+    expect(cap.from).toEqual([{ rel: "cites", id: "t7", appId: "dev.mini.browser" }, { rel: "cites", id: "a" }, { rel: "cites", id: "b" }]);
+    expect(checkEntryKin(cap)).toEqual({ ok: true, from: cap.from });
+    // An unpinned capture has no row, so it cites nothing in the sidebar.
+    expect(sidebarEntries([n("loose", "Ring buffers", { source: tab })])).toEqual([]);
+  });
+
+  it("stores the source on a capture from the Browser and publishes it once the note is pinned; a person's note keeps none", async () => {
+    const f = fakeCtx();
+    const published: SidebarEntry[][] = [];
+    const base = f.ctx.cap.bind(f.ctx);
+    f.ctx.cap = (async (capability: string, op: string, args?: unknown) => {
+      if (capability === "shell.sidebar") { const { entries } = args as { entries: SidebarEntry[] }; published.push(entries); return { count: entries.length }; }
+      return base(capability, op, args);
+    }) as WorkerCtx["cap"];
+    const w = worker;
+    f.ctx.actor = { kind: "app", appId: "dev.mini.browser" };
+    const { id, note } = await w["notes.create.v1"]({ text: "Ring buffers\nhttps://example.test/rb\n\nquote", kinFrom: "t7" }, f.ctx);
+    expect(note.source).toEqual({ appId: "dev.mini.browser", id: "t7" });
+    // Unpinned, it is only a recent row, which cites nothing.
+    expect(published).toEqual([[{ id, kind: "item", title: "Ring buffers", lastActiveAt: expect.any(Number) }]]);
+    f.ctx.actor = { kind: "user" };
+    await w["notes.update.v1"]({ id, pinned: true }, f.ctx);
+    expect(published.at(-1)?.find((x) => x.id === id)?.from).toEqual([{ rel: "cites", id: "t7", appId: "dev.mini.browser" }]);
+    // Editing the text keeps where it was saved from.
+    await w["notes.update.v1"]({ id, text: "Ring buffers, rewritten" }, f.ctx);
+    expect(published.at(-1)?.find((x) => x.id === id)?.from).toEqual([{ rel: "cites", id: "t7", appId: "dev.mini.browser" }]);
+    const own = await w["notes.create.v1"]({ text: "Mine", kinFrom: "t7", pinned: true }, f.ctx);
+    expect(own.note).not.toHaveProperty("source");
+  });
+});
+
+describe("Kin: a note an Agent run created is made by its chat (CONTRACT § 3.4 `made`, `notes.create.v1` `kinFrom`)", () => {
+  const agent = { kind: "agent", runId: "r1", appId: "dev.mini.agent" };
+
+  it("keeps the maker only from an agent run's call, with the app the host stamped, ids only", async () => {
+    const { makerOf, captureSource } = await import("../src/worker");
+    expect(makerOf(" c1 ", agent)).toEqual({ appId: "dev.mini.agent", id: "c1" });
+    expect(makerOf("c1", { kind: "user" })).toBeUndefined();
+    expect(makerOf("c1", { kind: "app", appId: "dev.mini.browser" })).toBeUndefined();
+    expect(makerOf("c1", { kind: "external", agentId: "x", name: "X" })).toBeUndefined();
+    expect(makerOf("c1", { kind: "agent", runId: "r1" })).toBeUndefined();
+    expect(makerOf("c1", { kind: "agent", runId: "r1", appId: "dev.mini.notes" })).toBeUndefined();
+    expect(makerOf("", agent)).toBeUndefined();
+    expect(makerOf(7, agent)).toBeUndefined();
+    expect(makerOf({ id: "c1", appId: "dev.mini.browser" }, agent)).toBeUndefined();
+    expect(makerOf("x".repeat(257), agent)).toBeUndefined();
+    expect(makerOf(undefined, agent)).toBeUndefined();
+    // An agent's call is never a capture, and an app's capture is never made by it.
+    expect(captureSource("c1", agent)).toBeUndefined();
+  });
+
+  it("publishes the maker first, then the notes it links, at most three, and the host keeps it unchanged", async () => {
+    const { checkEntryKin } = await import("@mini/types");
+    const e = sidebarEntries([
+      n("plan", "Queue plan\n[[A]] [[B]] [[C]]", { pinned: true, updatedAt: 9, madeBy: { appId: "dev.mini.agent", id: "c1" } }),
+      ...["A", "B", "C"].map((t, i) => n(t.toLowerCase(), t, { pinned: true, updatedAt: i + 1 })),
+    ]);
+    const plan = e.find((x) => x.id === "plan");
+    if (!plan) throw new Error("the note has no row");
+    expect(plan.from).toEqual([{ rel: "made", id: "c1", appId: "dev.mini.agent" }, { rel: "cites", id: "a" }, { rel: "cites", id: "b" }]);
+    expect(checkEntryKin(plan)).toEqual({ ok: true, from: plan.from });
+    expect(sidebarEntries([n("loose", "Queue plan", { madeBy: { appId: "dev.mini.agent", id: "c1" } })])).toEqual([]);
+  });
+
+  it("stores the chat on a note an agent run creates, publishes it once pinned, and keeps it through edits; a person's note keeps none", async () => {
+    const f = fakeCtx();
+    const published: SidebarEntry[][] = [];
+    const base = f.ctx.cap.bind(f.ctx);
+    f.ctx.cap = (async (capability: string, op: string, args?: unknown) => {
+      if (capability === "shell.sidebar") { const { entries } = args as { entries: SidebarEntry[] }; published.push(entries); return { count: entries.length }; }
+      return base(capability, op, args);
+    }) as WorkerCtx["cap"];
+    const w = worker;
+    f.ctx.actor = agent as never;
+    const { id, note } = await w["notes.create.v1"]({ text: "Queue plan\n\n- ring buffer", kinFrom: "c1", pinned: true }, f.ctx);
+    expect(note.madeBy).toEqual({ appId: "dev.mini.agent", id: "c1" });
+    expect(note).not.toHaveProperty("source");
+    expect(published.at(-1)?.find((x) => x.id === id)?.from).toEqual([{ rel: "made", id: "c1", appId: "dev.mini.agent" }]);
+    f.ctx.actor = { kind: "user" };
+    await w["notes.update.v1"]({ id, text: "Queue plan, rewritten" }, f.ctx);
+    expect(published.at(-1)?.find((x) => x.id === id)?.from).toEqual([{ rel: "made", id: "c1", appId: "dev.mini.agent" }]);
+    // A note an agent run creates without a chat named (a run walled in a Room) keeps none.
+    f.ctx.actor = agent as never;
+    const quiet = await w["notes.create.v1"]({ text: "Quiet", pinned: true }, f.ctx);
+    expect(quiet.note).not.toHaveProperty("madeBy");
+    f.ctx.actor = { kind: "user" };
+    const own = await w["notes.create.v1"]({ text: "Mine", kinFrom: "c1", pinned: true }, f.ctx);
+    expect(own.note).not.toHaveProperty("madeBy");
+    expect(published.at(-1)?.find((x) => x.id === own.id)).not.toHaveProperty("from");
+  });
+});
+
+describe("recently edited notes in the sidebar (flow TAB-30)", () => {
+  it("lists a handful of the newest unpinned live notes, titles only, newest first", async () => {
+    const { recentEntries, RECENT_IN_SIDEBAR } = await import("../src/core");
+    const notes = [
+      n("a", "# Standup Dec 3\nsecret body", { updatedAt: 30 }),
+      n("b", "Pinned plan", { pinned: true, updatedAt: 40 }),
+      n("c", "Gone", { updatedAt: 50, trashedAt: 51 }),
+      n("d", "", { updatedAt: 20 }),
+      ...["e", "f", "g", "h"].map((id, i) => n(id, `Note ${id}`, { updatedAt: 10 - i })),
+    ];
+    const e = recentEntries(notes);
+    expect(e).toEqual([
+      { id: "a", kind: "item", title: "Standup Dec 3", lastActiveAt: 30 },
+      { id: "d", kind: "item", title: "Untitled", lastActiveAt: 20 },
+      { id: "e", kind: "item", title: "Note e", lastActiveAt: 10 },
+      { id: "f", kind: "item", title: "Note f", lastActiveAt: 9 },
+      { id: "g", kind: "item", title: "Note g", lastActiveAt: 8 },
+    ]);
+    expect(e).toHaveLength(RECENT_IN_SIDEBAR);
+    // Nothing of a note's text but its title leaves Notes: no subtitle, no menu, no kin.
+    expect(JSON.stringify(e)).not.toContain("secret");
+    for (const row of e) expect(Object.keys(row).sort()).toEqual(["id", "kind", "lastActiveAt", "title"]);
+  });
+
+  it("picks from the newest few edits, so a window read gives the same rows as the whole library; ties keep the order given", async () => {
+    const { recentEntries, RECENT_WINDOW } = await import("../src/core");
+    // Ten pinned notes edited last fill the window: the older unpinned ones are not recent any more.
+    const pins = Array.from({ length: RECENT_WINDOW }, (_, i) => n(`p${i}`, `Pin ${i}`, { pinned: true, updatedAt: 100 + i }));
+    const old = [n("o1", "Old one", { updatedAt: 5 })];
+    expect(recentEntries([...pins, ...old])).toEqual([]);
+    const lib = [...pins.slice(3), n("t2", "Tie two", { updatedAt: 99 }), n("t1", "Tie one", { updatedAt: 99 }), ...old];
+    const newest = [...lib].sort((x, y) => y.updatedAt - x.updatedAt).slice(0, RECENT_WINDOW);
+    expect(recentEntries(lib).map((x) => x.id)).toEqual(["t2", "t1", "o1"]);
+    expect(recentEntries(newest)).toEqual(recentEntries(lib));
+    expect(recentEntries(lib, 1).map((x) => x.id)).toEqual(["t2"]);
+  });
+
+  it("the worker keeps the rows in step: an edit moves a note up, a pin moves it to the pinned rows, Trash takes it out", async () => {
+    const f = fakeCtx();
+    const published: SidebarEntry[][] = [];
+    const base = f.ctx.cap.bind(f.ctx);
+    f.ctx.cap = (async (capability: string, op: string, args?: unknown) => {
+      if (capability === "shell.sidebar") { const { entries } = args as { entries: SidebarEntry[] }; published.push(entries); return { count: entries.length }; }
+      return base(capability, op, args);
+    }) as WorkerCtx["cap"];
+    const w = worker;
+    const ids = (e?: SidebarEntry[]) => (e ?? []).map((x) => x.id);
+    let t = 1_000;
+    const now = Date.now;
+    Date.now = () => t;
+    try {
+      const { id: a } = await w["notes.create.v1"]({ text: "Alpha" }, f.ctx);
+      t += 10;
+      const { id: b } = await w["notes.create.v1"]({ text: "Beta" }, f.ctx);
+      expect(ids(published.at(-1))).toEqual([b, a]);
+      t += 10;
+      await w["notes.update.v1"]({ id: a, text: "Alpha, renamed\nbody" }, f.ctx);
+      expect(published.at(-1)?.map((x) => [x.id, x.title])).toEqual([[a, "Alpha, renamed"], [b, "Beta"]]);
+      t += 10;
+      await w["notes.update.v1"]({ id: b, pinned: true }, f.ctx);
+      // One row per note: the pinned row (with its menu) first, the recent ones after it.
+      expect(ids(published.at(-1))).toEqual([b, a]);
+      expect(published.at(-1)?.[0]).toHaveProperty("actions");
+      expect(published.at(-1)?.[1]).not.toHaveProperty("actions");
+      t += 10;
+      await w["notes.delete.v1"]({ id: a }, f.ctx);
+      expect(ids(published.at(-1))).toEqual([b]);
+      t += 10;
+      await w["notes.restore.v1"]({ id: a }, f.ctx);
+      expect(ids(published.at(-1))).toEqual([b, a]);
+      await w["notes.delete.v1"]({ id: a, permanent: true }, f.ctx);
+      expect(ids(published.at(-1))).toEqual([b]);
+    } finally { Date.now = now; }
   });
 });

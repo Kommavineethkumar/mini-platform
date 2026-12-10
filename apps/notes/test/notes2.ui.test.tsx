@@ -19,13 +19,14 @@ const apiMocks = vi.hoisted(() => ({
   revisions: vi.fn(async () => [] as any[]),
   restoreRevision: vi.fn(),
 }));
-const sdk = vi.hoisted(() => ({ listeners: new Map<string, (a: any) => void>(), toast: vi.fn(), params: { noteId: "n_1" } as Record<string, unknown> }));
+const sdk = vi.hoisted(() => ({ listeners: new Map<string, (a: any) => void>(), toast: vi.fn(), did: vi.fn(() => true), params: { noteId: "n_1" } as Record<string, unknown> }));
 vi.mock("../src/api", () => ({ api: apiMocks, explain: (e: unknown) => String((e as Error)?.message ?? e) }));
 vi.mock("@mini/sdk", () => ({
   mini: {
     context: { workspace: "local:ws_1" }, settings: {}, view: { get params() { return sdk.params; }, slot: "pane" },
     on: (name: string, cb: (a: any) => void) => { sdk.listeners.set(name, cb); return () => {}; }, handle: () => () => {}, sidebar: { on: () => () => {} },
     ui: { setTitle: vi.fn(), toast: sdk.toast, openView: vi.fn() },
+    actions: { did: sdk.did },
   },
 }));
 import { App } from "../src/App";
@@ -118,6 +119,38 @@ describe("tags and backlinks", () => {
     expect(apiMocks.create).not.toHaveBeenCalled();
     await click(buttons(/^Create note$/)[0]);
     expect(apiMocks.create).toHaveBeenCalledWith("Missing Note\n\n", false, "local:ws_1");
+    expect(host.querySelector(".bar .grow")?.textContent).toBe("Missing Note");
+    // Recipes by doing: the press is described to the shell as the action it is, with the input that action takes.
+    expect(sdk.did).toHaveBeenCalledExactlyOnceWith("notes.create.v1", { text: "Missing Note\n\n" });
+  });
+
+  it("describes nothing when Create note is cancelled or the create fails", async () => {
+    await mount();
+    await click(tab("Preview"));
+    await click(host.querySelector(".md-wiki.missing") ?? undefined);
+    await click(buttons(/^Cancel$/)[0]);
+    apiMocks.create.mockRejectedValueOnce(new Error("Disk full"));
+    await click(host.querySelector(".md-wiki.missing") ?? undefined);
+    await click(buttons(/^Create note$/)[0]);
+    expect(apiMocks.create).toHaveBeenCalledTimes(1);
+    expect(sdk.did).not.toHaveBeenCalled();
+  });
+
+  it("does not create a linked note after Cancel retires its review", async () => {
+    await mount();
+    await click(tab("Preview"));
+    const missingLink = () => host.querySelector(".md-wiki.missing") as HTMLElement;
+    await click(missingLink());
+    const confirm = buttons(/^Create note$/)[0] as HTMLButtonElement;
+    await act(() => { buttons(/^Cancel$/)[0]?.click(); confirm.click(); });
+    await tick();
+    expect(apiMocks.create).not.toHaveBeenCalled();
+    expect(host.querySelector(".bar .grow")?.textContent).toBe("Plan");
+
+    await click(missingLink());
+    await act(() => { const create = buttons(/^Create note$/)[0] as HTMLButtonElement; create.click(); create.click(); });
+    await tick();
+    expect(apiMocks.create).toHaveBeenCalledExactlyOnceWith("Missing Note\n\n", false, "local:ws_1");
     expect(host.querySelector(".bar .grow")?.textContent).toBe("Missing Note");
   });
 
@@ -293,6 +326,29 @@ describe("Trash", () => {
     expect(host.querySelector("textarea")?.value).toBe(GONE.text);
   });
 
+  it("restores the note without opening it after leaving Trash", async () => {
+    apiMocks.trash.mockResolvedValue([GONE]);
+    sdk.params = { trash: true };
+    const restored = { ...PLAN, id: GONE.id, title: GONE.title, text: GONE.text };
+    let finish!: (note: typeof PLAN) => void;
+    const pending = new Promise<typeof PLAN>(resolve => { finish = resolve; });
+    apiMocks.restore.mockImplementationOnce(() => pending);
+    await mount();
+    await click(host.querySelector(".item") ?? undefined);
+    await click(buttons(/^Restore$/)[0]);
+    expect(apiMocks.restore).toHaveBeenCalledExactlyOnceWith(GONE.id, "local:ws_1");
+    await click(buttons(/^Show all notes$/)[0]);
+    apiMocks.list.mockResolvedValue([PLAN, ROAD, restored]);
+
+    await act(async () => { finish(restored); await pending; });
+    await tick();
+    expect(sdk.toast).toHaveBeenCalledExactlyOnceWith("Note restored");
+    expect(host.querySelector("textarea")).toBeNull();
+    const opened = [...host.querySelectorAll(".item")].find(row => row.textContent?.includes(GONE.title));
+    await click(opened);
+    expect(host.querySelector("textarea")?.value).toBe(GONE.text);
+  });
+
   it("restores one exact note through the worker while the reply is held", async () => {
     const { ctx, calls } = fakeCtx();
     const created = await worker["notes.create.v1"]({ text: GONE.text }, ctx);
@@ -365,6 +421,25 @@ describe("Trash", () => {
     await tick();
     expect(host.querySelector("textarea")?.value).toBe(other.text);
     expect(host.querySelector(".trash-open")?.textContent).toBe("Trash");
+  });
+
+  it.each(["Empty Trash", "Delete permanently"])("ignores stale %s confirmation after Cancel", async (action) => {
+    apiMocks.trash.mockResolvedValue([GONE]);
+    sdk.params = { trash: true };
+    await mount();
+    if (action === "Delete permanently") await click(host.querySelector(".item") ?? undefined);
+    const open = () => buttons(new RegExp(`^${action}$`))[0];
+    await click(open());
+    const dialog = document.querySelector('[role="dialog"]');
+    const cancel = [...(dialog?.querySelectorAll("button") ?? [])].find(button => button.textContent?.trim() === "Cancel");
+    const confirm = [...(dialog?.querySelectorAll("button") ?? [])].find(button => button.textContent?.trim() === action);
+    if (!cancel || !confirm) throw new Error("Trash confirmation missing");
+    await act(() => { cancel.click(); confirm.click(); confirm.click(); });
+    expect(apiMocks.remove).not.toHaveBeenCalled();
+    expect(sdk.toast).not.toHaveBeenCalledWith(expect.stringContaining("deleted permanently"));
+    await click(open());
+    await click(buttons(new RegExp(`^${action}$`)).pop());
+    expect(apiMocks.remove).toHaveBeenCalledExactlyOnceWith(GONE.id, "local:ws_1", true, GONE.trashedAt);
   });
 
   it("requires a fresh Empty Trash review if another note arrives before confirmation", async () => {

@@ -15,11 +15,11 @@ const STEP = 15;
 const SLOP = 4;
 const HOURS = Array.from({ length: 24 }, (_, h) => h);
 
-type Gesture =
+type Gesture = { pointerId: number } & (
   /** `grab`: milliseconds from the event's start to where the pointer took hold of it. */
   | { kind: "move"; id: string; base: ScheduleEvent; grab: number; x: number; y: number; live: boolean; value: ScheduleEvent }
   | { kind: "resize"; id: string; base: ScheduleEvent; x: number; y: number; live: boolean; value: ScheduleEvent }
-  | { kind: "draw"; day: number; anchor: number; x: number; y: number; live: boolean; from: number; to: number };
+  | { kind: "draw"; day: number; anchor: number; x: number; y: number; live: boolean; from: number; to: number });
 
 /** What the grid lays out in a day: an event's occurrence, or an item from another app that has a time. */
 interface Cell extends Span { occ?: Occurrence; item?: OverlayItem }
@@ -79,7 +79,10 @@ export function WeekGrid({ days, entries, overlays, now, hour12, readOnly, onOpe
     return { day, minute };
   };
 
-  const begin = (g: Gesture, box: DOMRect | null) => { boxRef.current = box; live.current = g; setGesture(g); };
+  const begin = (g: Gesture, box: DOMRect | null) => {
+    if (live.current) return;
+    boxRef.current = box; live.current = g; setGesture(g);
+  };
 
   // A layout effect, not a passive one: a passive effect runs after the next paint, and a quick click releases before
   // then, so its pointerup was never heard (the event did not open and the drag stayed armed).
@@ -87,7 +90,7 @@ export function WeekGrid({ days, entries, overlays, now, hour12, readOnly, onOpe
     if (!gesture) return;
     const move = (e: PointerEvent) => {
       const g = live.current;
-      if (!g) return;
+      if (!g || e.pointerId !== g.pointerId) return;
       const far = g.live || Math.hypot(e.clientX - g.x, e.clientY - g.y) >= SLOP;
       if (!far) return;
       const at = locate(e.clientX, e.clientY, boxRef.current);
@@ -129,8 +132,8 @@ export function WeekGrid({ days, entries, overlays, now, hour12, readOnly, onOpe
       } else if (!g.live) onOpen(g.id);
       else if (g.value.start !== g.base.start || g.value.end !== g.base.end) onChange(g.id, g.value);
     };
-    const up = () => finish(true);
-    const cancel = () => finish(false);
+    const up = (e: PointerEvent) => { if (live.current?.pointerId === e.pointerId) finish(true); };
+    const cancel = (e: PointerEvent) => { if (live.current?.pointerId === e.pointerId) finish(false); };
     const key = (e: KeyboardEvent) => { if (e.key === "Escape") finish(false); };
     window.addEventListener("pointermove", move);
     window.addEventListener("pointerup", up);
@@ -216,7 +219,7 @@ export function WeekGrid({ days, entries, overlays, now, hour12, readOnly, onOpe
             const at = locate(e.clientX, e.clientY, box);
             // How far into the event it was grabbed (in ms), so it does not jump to the pointer, on whichever day of it.
             const grab = at ? Math.max(0, atMinute(at.day, Math.round(at.minute)) - v.start) : 0;
-            begin({ kind: "move", id: occ.id, base: v, grab, x: e.clientX, y: e.clientY, live: false, value: v }, box);
+            begin({ kind: "move", pointerId: e.pointerId, id: occ.id, base: v, grab, x: e.clientX, y: e.clientY, live: false, value: v }, box);
           }}
           onClick={(e) => { if (locked || e.detail === 0) onOpen(occ.id); }}
           onKeyDown={(e) => nudge(e, entry, locked)}
@@ -242,7 +245,7 @@ export function WeekGrid({ days, entries, overlays, now, hour12, readOnly, onOpe
               if (e.button !== 0) return;
               e.stopPropagation();
               const box = columns.current?.getBoundingClientRect() ?? null;
-              begin({ kind: "resize", id: occ.id, base: v, x: e.clientX, y: e.clientY, live: true, value: v }, box);
+              begin({ kind: "resize", pointerId: e.pointerId, id: occ.id, base: v, x: e.clientX, y: e.clientY, live: true, value: v }, box);
             }}
           />
         )}
@@ -318,7 +321,7 @@ export function WeekGrid({ days, entries, overlays, now, hour12, readOnly, onOpe
                   const at = locate(e.clientX, e.clientY, box);
                   if (!at) return;
                   const anchor = snap(at.minute, STEP);
-                  begin({ kind: "draw", day: d, anchor, x: e.clientX, y: e.clientY, live: false, from: anchor, to: anchor }, box);
+                  begin({ kind: "draw", pointerId: e.pointerId, day: d, anchor, x: e.clientX, y: e.clientY, live: false, from: anchor, to: anchor }, box);
                 }}
               >
                 {(layouts[i] ?? []).map((b) => block(b, d))}
