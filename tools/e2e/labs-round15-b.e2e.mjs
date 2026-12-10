@@ -199,11 +199,19 @@ try {
       await delay(900);
       assert.match(await ghost.textContent(), /Done: Create a note with “Row 11”/);
       await snap(page, "labs-r15b-desktab-done");
+      // A new note's undo moves it to Trash, a step Tab never runs: this Done line offers no Undo, and ⌘Z does nothing.
+      assert.equal(await ghost.getByRole("button", { name: "Undo", exact: true }).count(), 0, "no Undo button on the Done line");
       await page.keyboard.up("Tab");
       assert.equal(await active(), before, "the press that finished did not also move the focus");
+      await page.keyboard.press(`${MOD}+z`);
+      await delay(300);
+      assert.doesNotMatch((await ghost.textContent()) ?? "", /Undone/, "⌘Z undid nothing");
       const held = await notesHeld();
       assert.ok(held.includes("Row 11"), `Row 11 is in Notes: ${held.slice(0, 300)}`);
       assert.ok(!held.includes("Row 12"), "one move, not two");
+      const undoRows = await rowsFor("repeated move");
+      assert.ok(!undoRows.some((r) => r.includes("Undo the repeated move")), `no Undo in the command bar: ${undoRows.join(" | ")}`);
+      await closePalette();
       console.log(`       Notes' open pane ${await inFrames("Row 11", true) ? "shows" : "does not show"} the new note without being asked`);
     });
 
