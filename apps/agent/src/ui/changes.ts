@@ -109,7 +109,7 @@ const COMMENTS_GUIDE = 'Each note quotes the line it was left on in "excerpt". L
 /** Line notes as one pinned text: only what the model can use, fenced as JSON so a quoted line cannot break out. */
 export function commentsContext(comments: readonly LineComment[]): string {
   const notes = comments.map(({ path, side, line, excerpt, text, stale }) => ({ path, side, line, excerpt, text, ...(stale ? { stale: true } : {}) }));
-  return `Diff review comments\n${COMMENTS_GUIDE}\n\`\`\`json\n${JSON.stringify(notes, null, 2).replace(/`/g, "\\u0060")}\n\`\`\``;
+  return "Diff review comments\n" + COMMENTS_GUIDE + "\n```json\n" + JSON.stringify(notes, null, 2).replace(/`/g, "\\u0060") + "\n```";
 }
 
 export function prPrefill(title: string, summary: string, evidence: readonly string[] = []) {

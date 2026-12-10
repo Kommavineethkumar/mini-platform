@@ -41,10 +41,10 @@ export function addNote(notes: ReviewNote[], comment: LineComment, scope: Change
 /** New text for one note. A sent note is queued again: what the agent was given is no longer what the note says. */
 export function editNote(notes: ReviewNote[], id: string, text: string, now: number): ReviewNote[] {
   const next = clip(text.trim(), MAX_NOTE_TEXT);
-  const at = notes.findIndex((n) => n.id === id);
-  if (at < 0 || !next || notes[at]!.text === next) return notes;
-  const { sentAt: _sentAt, ...rest } = notes[at]!;
-  return notes.map((n, i) => (i === at ? { ...rest, text: next, updatedAt: now } : n));
+  const note = notes.find((n) => n.id === id);
+  if (!note || !next || note.text === next) return notes;
+  const { sentAt: _sentAt, ...rest } = note;
+  return notes.map((n) => (n === note ? { ...rest, text: next, updatedAt: now } : n));
 }
 
 /** `notes` without the ones `drop` picks; the same array when it picks none. */

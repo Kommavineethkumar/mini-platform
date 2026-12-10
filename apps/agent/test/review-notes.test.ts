@@ -12,13 +12,15 @@ const comment = (over: Partial<LineComment> = {}): LineComment => ({ repo: "/r",
 const queue = (...comments: Partial<LineComment>[]): ReviewNote[] =>
   comments.reduce<ReviewNote[]>((notes, over, i) => addNote(notes, comment(over), "unstaged", 100 + i, `n${i + 1}`), []);
 const parsed = (content: string) => JSON.parse(content.split("\n").slice(3, -1).join("\n")) as LineComment[];
+/** A value the test knows is there. */
+const the = <T,>(value: T | undefined): T => { if (value === undefined) throw new Error("Missing value"); return value; };
 const pin = (content: string, i = 0): PinnedContextItem => ({ id: `p${i}`, kind: "text", label: "Diff review comments", content, addedAt: 0 });
 
 describe("the queue of review notes", () => {
   it("adds a trimmed, clipped note and refuses empty text or a full queue", () => {
     const notes = addNote([], comment({ text: `  ${"t".repeat(MAX_NOTE_TEXT + 50)}  `, excerpt: "e".repeat(MAX_NOTE_EXCERPT + 50), stale: true }), "staged", 7, "n1");
     expect(notes).toHaveLength(1);
-    const note = notes[0]!;
+    const note = the(notes[0]);
     expect(note).toMatchObject({ id: "n1", scope: "staged", createdAt: 7, path: "src/a.ts", patchHash: "h1" });
     expect(note.text).toHaveLength(MAX_NOTE_TEXT);
     expect(note.text.endsWith("…")).toBe(true);
@@ -33,19 +35,19 @@ describe("the queue of review notes", () => {
 
   it("does not cut a note in the middle of a character", () => {
     const [note] = addNote([], comment({ text: `${"t".repeat(MAX_NOTE_TEXT - 2)}😀😀` }), "unstaged", 1, "n1");
-    expect(note!.text).toBe(`${"t".repeat(MAX_NOTE_TEXT - 2)}…`);
+    expect(note?.text).toBe(`${"t".repeat(MAX_NOTE_TEXT - 2)}…`);
   });
 
   it("edits a note, queues a sent one again, and leaves the queue alone when nothing changes", () => {
     const sent = markSent(queue({}), snapshotOf(queue({})), 500);
-    expect(sent[0]!.sentAt).toBe(500);
+    expect(sent[0]?.sentAt).toBe(500);
     const edited = editNote(sent, "n1", "  Rename it  ", 600);
     expect(edited[0]).toMatchObject({ text: "Rename it", updatedAt: 600 });
-    expect("sentAt" in edited[0]!).toBe(false);
+    expect("sentAt" in the(edited[0])).toBe(false);
     expect(editNote(sent, "n1", "Check this", 600)).toBe(sent);
     expect(editNote(sent, "n1", "   ", 600)).toBe(sent);
     expect(editNote(sent, "missing", "Other", 600)).toBe(sent);
-    expect(editNote(sent, "n1", "x".repeat(MAX_NOTE_TEXT + 9), 600)[0]!.text).toHaveLength(MAX_NOTE_TEXT);
+    expect(editNote(sent, "n1", "x".repeat(MAX_NOTE_TEXT + 9), 600)[0]?.text).toHaveLength(MAX_NOTE_TEXT);
   });
 
   it("lists unsent notes, of one file when asked, in queue order", () => {
@@ -85,8 +87,8 @@ describe("the queue of review notes", () => {
     expect(stale[1]).toBe(notes[1]);
     expect(applyStale(stale, new Map([[unstagedA, "h2"]]))).toBe(stale);
     const fresh = applyStale(stale, new Map([[unstagedA, "h1"]]));
-    expect("stale" in fresh[0]!).toBe(false);
-    expect(applyStale(notes, new Map([[patchKey({ scope: "unstaged", path: "b.ts" }), null]]))[1]!.stale).toBe(true);
+    expect("stale" in the(fresh[0])).toBe(false);
+    expect(applyStale(notes, new Map([[patchKey({ scope: "unstaged", path: "b.ts" }), null]]))[1]?.stale).toBe(true);
     expect(applyStale(notes, new Map())).toBe(notes);
     // The same path in another scope is another patch.
     expect(patchKey({ scope: "staged", path: "src/a.ts" })).not.toBe(unstagedA);
@@ -108,8 +110,8 @@ describe("pinned texts for a batch of notes", () => {
     const notes = queue({}, { text: "Second" });
     const pins = notePins(notes);
     expect(pins).toHaveLength(1);
-    expect(pins[0]!.content).toBe(commentsContext(notes));
-    expect(pins[0]!.notes).toEqual(notes);
+    expect(pins[0]?.content).toBe(commentsContext(notes));
+    expect(pins[0]?.notes).toEqual(notes);
   });
 
   it("splits a long batch into whole, parseable chunks in order", () => {
@@ -128,12 +130,13 @@ describe("pinned texts for a batch of notes", () => {
     const original = structuredClone(notes);
     const pins = notePins(notes);
     expect(pins).toHaveLength(1);
-    expect(pins[0]!.content.length).toBeLessThanOrEqual(NOTE_PIN_BUDGET);
-    const [sent] = parsed(pins[0]!.content);
-    expect(sent!.text.length).toBeGreaterThan(0);
-    expect(notes[0]!.text.startsWith(sent!.text.replace(/…$/, ""))).toBe(true);
-    expect(pins[0]!.notes).toEqual(original);
-    expect(pins[0]!.notes[0]).toBe(notes[0]);
+    const only = the(pins[0]);
+    expect(only.content.length).toBeLessThanOrEqual(NOTE_PIN_BUDGET);
+    const sent = the(parsed(only.content)[0]);
+    expect(sent.text.length).toBeGreaterThan(0);
+    expect(the(notes[0]).text.startsWith(sent.text.replace(/…$/, ""))).toBe(true);
+    expect(only.notes).toEqual(original);
+    expect(only.notes[0]).toBe(notes[0]);
     expect(notes).toEqual(original);
   });
 
@@ -158,7 +161,7 @@ describe("pinned texts for a batch of notes", () => {
 describe("what a chat can still take whole", () => {
   const cut = "…[cut]";
   const chunks = (count: number) => notePins(queue(...Array.from({ length: count * 9 }, (_, i) => ({ text: `${i} ${"w".repeat(320)}`, line: i + 1 })))).map((p) => p.content);
-  const lastText = (content: string) => parsed(content).at(-1)!.text;
+  const lastText = (content: string) => the(parsed(content).at(-1)).text;
 
   it("fits exactly the chunks the prompt shows whole", () => {
     for (const existing of [[], [pin("x".repeat(9_000), 90)], [pin("x".repeat(2_500), 90), pin("y".repeat(2_500), 91)]] as PinnedContextItem[][]) {
@@ -168,10 +171,10 @@ describe("what a chat can still take whole", () => {
       expect(fit).toBeGreaterThan(0);
       expect(fit).toBeLessThan(contents.length);
       const block = pinnedContextBlock([...existing, ...contents.slice(0, fit).map(pin)]);
-      expect(block).toContain(lastText(contents[fit - 1]!));
+      expect(block).toContain(lastText(the(contents[fit - 1])));
       expect(block.split(cut).length - 1).toBe(existing.filter((p) => p.content.length > 4_000).length);
       const over = pinnedContextBlock([...existing, ...contents.slice(0, fit + 1).map(pin)]);
-      expect(over.includes(lastText(contents[fit]!)) && over.split(cut).length === block.split(cut).length).toBe(false);
+      expect(over.includes(lastText(the(contents[fit]))) && over.split(cut).length === block.split(cut).length).toBe(false);
     }
   });
 
