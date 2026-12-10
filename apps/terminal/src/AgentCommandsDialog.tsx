@@ -38,7 +38,7 @@ export function AgentCommandsDialog(props: { patterns: AgentPattern[]; onSave: (
             <LinkButton tone="danger" onClick={() => setList(list.filter((x) => x.pattern !== p.pattern))}>Remove</LinkButton>
           </div>
         ))}
-        {!list.length && <p class="muted" style={{ fontSize: "12.5px" }}>No commands added yet.</p>}
+        {!list.length && <p class="muted" style={{ fontSize: "var(--fs-sm)" }}>No commands added yet.</p>}
       </div>
       <form class="pform agadd" onSubmit={(e) => { e.preventDefault(); add(); }}>
         <label class="pfield"><span>Command pattern</span>

@@ -420,9 +420,9 @@ export function ReceivedPartnerResultPanel({ account, org, recipientId, conversa
       const ok = await confirmDialog({ title: "Send this change request?", confirmLabel: "Confirm change request",
         body: <>
           <p>Your note will be visible to the sender. This does not change the agreement or start work.</p>
-          <div role="group" aria-label="Note to the sender">
+          <fieldset aria-label="Note to the sender" style={{ border: 0, margin: 0, padding: 0, minWidth: 0 }}>
             <p style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{note}</p>
-          </div>
+          </fieldset>
         </>, danger: false });
       if (!ok || !here() || liveChangeDraft.current !== draft) return;
       const previous = verifyChanges(await api.readReceivedPartnerResultChanges(account, org, conversationId, messageId, expected), expected);
