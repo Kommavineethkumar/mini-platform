@@ -194,3 +194,40 @@ it("does not save a milestone from a retained control after Back", async () => {
     root.remove();
   }
 });
+
+it("does not close a newer milestone editor when an older save finishes", async () => {
+  const root = document.body.appendChild(document.createElement("div"));
+  const first: Milestone = { id: "one", title: "First milestone", dueDate: null, status: "open" };
+  const second: Milestone = { ...first, id: "two", title: "Second milestone" };
+  let resolve!: (value: Milestone) => void;
+  const pending = new Promise<Milestone>(finish => { resolve = finish; });
+  const save = vi.fn<BoardApi["updateMilestone"]>(async () => second).mockReturnValueOnce(pending);
+  const changed = vi.fn();
+  const api = { ...boardApi({ request: vi.fn() }, { account: "acct", workspace: "work", project: "proj" }), updateMilestone: save };
+  const button = (label: string) => [...root.querySelectorAll<HTMLButtonElement>("button")].find(b => b.textContent?.trim() === label)!;
+  const input = () => root.querySelector<HTMLInputElement>("#ms-title");
+  const edit = (value: string) => { const field = input()!; field.value = value; field.dispatchEvent(new Event("input", { bubbles: true })); };
+  const show = (milestones: Milestone[]) => act(() => render(<MilestoneManager milestones={milestones} tasks={[]} doneColumn={undefined}
+    api={api} canWrite focus="one" onClose={() => {}} onChanged={changed} onOpenTask={() => {}} />, root));
+  try {
+    await show([first, second]);
+    await act(() => edit("Submitted earlier"));
+    await act(() => button("Save").click());
+    expect(save).toHaveBeenCalledExactlyOnceWith("one", { title: "Submitted earlier" });
+
+    await show([second]);
+    await act(() => root.querySelector<HTMLButtonElement>(".ms-row")!.click());
+    await act(() => edit("New unsent title"));
+    await act(async () => { resolve(first); await pending; });
+    await vi.waitFor(() => expect(input()?.value).toBe("New unsent title"));
+    expect(changed).not.toHaveBeenCalled();
+
+    await act(async () => button("Save").click());
+    expect(save).toHaveBeenLastCalledWith("two", { title: "New unsent title" });
+    expect(changed).toHaveBeenCalledTimes(1);
+  } finally {
+    resolve(first);
+    await act(() => render(null, root));
+    root.remove();
+  }
+});

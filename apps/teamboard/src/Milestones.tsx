@@ -90,7 +90,13 @@ function MilestoneForm({ milestone, tasks, doneColumn, api, canWrite, onBack, on
     setConfirmDelete(undefined);
   };
   const begin = () => { operation.current = "write"; setSaving(true); setError(null); };
-  const end = () => { operation.current = undefined; setSaving(false); };
+  const end = () => { operation.current = undefined; if (active.current) setSaving(false); };
+  const finish = () => {
+    if (!active.current) return;
+    active.current = false;
+    onChanged();
+    onBack();
+  };
   const [error, setError] = useState<string | null>(null);
   const mine = milestone ? tasks.filter((t) => t.milestoneId === milestone.id) : [];
   const p = milestone ? milestoneProgress(milestone, tasks, doneColumn) : null;
@@ -133,9 +139,8 @@ function MilestoneForm({ milestone, tasks, doneColumn, api, canWrite, onBack, on
     try {
       if (milestone) await api.updateMilestone(milestone.id, patch);
       else await api.createMilestone({ title: title.trim(), ...(description.trim() ? { description } : {}), ...(due ? { dueDate: due } : {}) });
-      onChanged();
-      onBack();
-    } catch (e) { setError(explain(e)); } finally { end(); }
+      finish();
+    } catch (e) { if (active.current) setError(explain(e)); } finally { end(); }
   };
   const remove = async () => {
     if (!active.current || !canWrite || !milestone || !confirmDelete || operation.current !== confirmDelete.token) return;
@@ -146,8 +151,8 @@ function MilestoneForm({ milestone, tasks, doneColumn, api, canWrite, onBack, on
     }
     begin();
     setConfirmDelete(undefined);
-    try { await api.deleteMilestone(milestone.id); onChanged(); onBack(); }
-    catch (e) { setError(explain(e)); } finally { end(); }
+    try { await api.deleteMilestone(milestone.id); finish(); }
+    catch (e) { if (active.current) setError(explain(e)); } finally { end(); }
   };
 
   return (
