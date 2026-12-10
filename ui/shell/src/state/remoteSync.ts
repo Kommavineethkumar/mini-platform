@@ -11,6 +11,8 @@ import { SAYLAND_VIEW } from "../../../../apps/remote/src/sayland";
 import { sayDigest, takeFromPhone, wireSayLand } from "./saylandStore";
 import { REMOTEHAND_VIEW } from "../../../../apps/remote/src/remotehand";
 import { endHand, handDigest, takeHandFromPhone, wireRemoteHand } from "./remoteHandStore";
+import { RUNCARD_VIEW } from "../../../../apps/remote/src/runcard";
+import { runCardDigest, takeRunCardFromPhone, wireRunCard } from "./runCardStore";
 import { statusView, wireStatus } from "./status";
 import { CORE } from "./layout";
 import { appById, eventTaps, focused, focusedId, focusView, islands, isRuntimeWindow, layout, openView, popMode, relayFollowHostApps, relaySessionId, setRelayFollowHostApps, titles } from "./store";
@@ -23,6 +25,7 @@ export function wireRemoteSync(): void {
   wireStatus();
   wireSayLand();
   wireRemoteHand();
+  wireRunCard();
   let lastActiveAppId: string | null = null;
   let lastPushed: string | undefined;
   let pending: ShellRemoteStatePayload | undefined;
@@ -59,7 +62,7 @@ export function wireRemoteSync(): void {
       statusItems: [...statusView.value.shown, ...statusView.value.more],
       nameOf, locked: lockedNow.value, widgetsWhenLocked: audience.value.widgetsWhenLocked,
       presenting: presenting.value,
-      ...(myRelay ? { followHostApps: relayFollowHostApps.value } : { sayland: sayDigest.value, remotehand: handDigest.value }),
+      ...(myRelay ? { followHostApps: relayFollowHostApps.value } : { sayland: sayDigest.value, remotehand: handDigest.value, runcard: runCardDigest.value }),
     }, lastActiveAppId);
     lastActiveAppId = payload.activeAppId;
     pending = payload;
@@ -89,6 +92,12 @@ export function wireRemoteSync(): void {
           if (myRelay !== null || cmd.targetRelaySession) break;
           if (cmd.via === "paired") takeHandFromPhone(cmd.params);
           else if (cmd.via === "host") endHand();
+          break;
+        }
+        // The run on the phone (labs.runcard): a Stop or Steer from the paired phone's run card, for the desktop shell only. It opens
+        // nothing, and only what the host took from a paired phone counts (never the Remote pane on this Mac, nor a relay session).
+        if (cmd.appId === CORE && cmd.viewId === RUNCARD_VIEW) {
+          if (myRelay === null && !cmd.targetRelaySession && cmd.via === "paired") void takeRunCardFromPhone(cmd.params);
           break;
         }
         if (!shouldHandleViewCmd(cmd.targetRelaySession)) break;

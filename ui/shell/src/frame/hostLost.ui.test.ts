@@ -11,7 +11,7 @@ import { HostError } from "../api/client";
 
 let root: HTMLElement;
 beforeEach(() => { root = document.createElement("div"); document.body.append(root); });
-afterEach(() => { act(() => { render(null, root); }); root.remove(); localStorage.clear(); vi.useRealTimers(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
+afterEach(() => { act(() => { render(null, root); }); root.remove(); localStorage.clear(); sessionStorage.clear(); vi.useRealTimers(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
 const flush = async () => { for (let i = 0; i < 6; i++) await act(async () => { await Promise.resolve(); }); };
 const facts = () => [...root.querySelectorAll(".mini-fail-facts > .mini-fail-fact")].map((f) => [f.querySelector("dt")?.textContent, f.querySelector("dd")?.textContent]);
@@ -40,6 +40,40 @@ describe("HostLost", () => {
     await act(async () => { vi.advanceTimersByTime(8000); }); await flush();
     expect(probe).toHaveBeenCalledTimes(3);
     expect(restart).toHaveBeenCalledTimes(1);
+  });
+
+  it("starts again by itself once: back on the card with the host answering, it stops and offers Reload", async () => {
+    const probe = vi.fn().mockResolvedValue({});
+    const restart = vi.fn();
+    const props = { error: "Cannot reach Mini on this Mac. Is it still running?", probe, restart };
+    await act(async () => { render(h(HostLost, props), root); });
+    act(() => { must(button("Try again"), "Try again").click(); });
+    await flush();
+    expect(restart).toHaveBeenCalledTimes(1);
+    // The window reloaded and failed the same way: the same card, in the same window's session.
+    act(() => { render(null, root); });
+    await act(async () => { render(h(HostLost, props), root); });
+    act(() => { must(button("Try again"), "Try again").click(); });
+    await flush();
+    expect(restart).toHaveBeenCalledTimes(1);
+    expect(facts()[0][1]).toContain("started again by itself and still could not open your desk");
+    expect(root.querySelector(".mini-retry-in")).toBeNull();
+    act(() => { must(button("Reload the window"), "Reload").click(); });
+    expect(restart).toHaveBeenCalledTimes(2);
+  });
+
+  it("an ask that never gets a reply counts as no answer, and the card asks again", async () => {
+    vi.useFakeTimers();
+    const probe = vi.fn(() => new Promise(() => {}));
+    const restart = vi.fn();
+    await act(async () => { render(h(HostLost, { error: "Failed to fetch", probe, restart }), root); });
+    await act(async () => { vi.advanceTimersByTime(2000); }); await flush();
+    expect(button("Trying again…")?.disabled).toBe(true);
+    await act(async () => { vi.advanceTimersByTime(10_000); }); await flush();
+    expect(must(button("Try again"), "Try again").disabled).toBe(false);
+    await act(async () => { vi.advanceTimersByTime(4000); }); await flush();
+    expect(probe).toHaveBeenCalledTimes(2);
+    expect(restart).not.toHaveBeenCalled();
   });
 
   it("a refusal is the host answering, so the window starts again", async () => {

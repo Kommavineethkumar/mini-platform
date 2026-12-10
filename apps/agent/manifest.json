@@ -2086,6 +2086,10 @@
           "task": {
             "type": "string",
             "description": "Run id."
+          },
+          "card": {
+            "type": "boolean",
+            "description": "Also return the run's card for the paired phone: its title, its plan's step titles with the current one, and progress (no page or file content)."
           }
         },
         "required": [
@@ -2115,6 +2119,21 @@
           },
           "steps": {
             "type": "integer"
+          },
+          "card": {
+            "type": "object",
+            "description": "With card: true. The run's title, from (plan, todo or none), steps ({title, state}), current, done, total, waiting, lastAction (an action id) and private.",
+            "properties": {
+              "title": { "type": "string" },
+              "from": { "type": "string", "enum": ["plan", "todo", "none"] },
+              "steps": { "type": "array" },
+              "current": { "type": "integer" },
+              "done": { "type": "integer" },
+              "total": { "type": "integer" },
+              "waiting": { "type": "boolean" },
+              "lastAction": { "type": "string" },
+              "private": { "type": "boolean" }
+            }
           }
         }
       },

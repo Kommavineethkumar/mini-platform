@@ -2,6 +2,7 @@
 // Island app would (state/islandActivities.ts), and is what the person sees when that app is not installed, is turned off or has stopped
 // answering. When the Island app is live this renders only an empty slot (the app's box sits over it) and the shell's own "Mic in use" chip.
 import { useRef } from "preact/hooks";
+import type { JSX } from "preact";
 import { AppIcon, Breath, Button, Icon, IconButton, NeedsRing, ProgressLine, Shimmer, useExit, useFocusScope, textPx } from "@mini/kit";
 import { KIND_ICON, compactText, DEFAULT_VISIBLE } from "@mini/sdk/activities";
 import type { PresentedActivity } from "@mini/sdk/island";
@@ -22,6 +23,10 @@ import { startVoice, voiceAvailable } from "./voice/start";
 import { dock, pillW, takeover } from "./voice/hostState";
 import { routeEnv } from "./voice/routeEnv";
 import { tailShown } from "../state/pointerTailStore";
+import { labIslandControls } from "../state/labSignals";
+import { CC_HINT } from "../state/islandControls";
+import { ccOpen, ccPress, openControls, openEntry, pressCancel, pressEnd, pressMove, pressStart } from "../state/islandControlsStore";
+import { IslandControls } from "./IslandControls";
 
 const legacyState = (a: PresentedActivity) => a.legacy?.state ?? "";
 const label = (a: PresentedActivity) => (a.legacy ? ISLAND_LABEL[(legacyState(a) as keyof typeof ISLAND_LABEL)] ?? "Working" : ({ progress: "Working", timer: "Timer", recording: "Recording", media: "Playing", agent: "Agent", download: "Downloading", call: "On a call", generic: "Activity" } as const)[a.kind]);
@@ -76,7 +81,7 @@ function Row({ a, now }: { a: PresentedActivity; now: number }) {
   const actions = a.endedAt ? [] : a.actions ?? [];
   return (
     <div class="isl-act" data-kind={a.kind} data-stale={a.stale || undefined}>
-      <button type="button" class="isl-run" onClick={() => act("open", a)} style={{ border: 0, background: "transparent", padding: 0, textAlign: "left", flex: 1, minWidth: 0 }}>
+      <button type="button" class="isl-run" onClick={() => { if (labIslandControls.peek()) openEntry(a.key, a.appId); else act("open", a); }} style={{ border: 0, background: "transparent", padding: 0, textAlign: "left", flex: 1, minWidth: 0 }}>
         <span style={{ color: "var(--agent)", display: "flex" }}><AppIcon src={api.iconUrl(a.appId)} size={14} fallback={a.icon ?? KIND_ICON[a.kind]} /></span>
         <span style={{ fontWeight: "var(--fw-semibold)" }}>{nameOf(a.appId)}</span>
         <Bar a={a} />
@@ -127,6 +132,13 @@ function Card() {
           </div>
         ))}
         {more > 0 && <button type="button" class="btn ghost sm" onClick={openRequests} style={{ alignSelf: "flex-start", color: "var(--muted)" }}>{more} more waiting. Open requests</button>}
+        {labIslandControls.value && (
+          // One island as a controller (labs.islandcc): the visible way in, beside the hint that a press and hold opens it too.
+          <div class="isl-cc-foot" style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)", fontSize: "var(--fs-sm)" }}>
+            <span class="muted" style={{ flex: 1 }}>Hold the island, or hold Enter on it, for controls.</span>
+            <Button size="sm" icon="gear" onClick={() => { openControls(); }}>Controls</Button>
+          </div>
+        )}
       </div>
     </>
   );
@@ -145,16 +157,45 @@ export function IslandView() {
   const now = activityNow.value;
   // Pointer tail (labs.pointertail): while the window is focused (and not on touch) the tail is the status, so the island's
   // pill steps aside; Voice, "Mic in use" and the live region below stay. Unfocused, the island is the status again.
-  const tail = !byApp && tailShown.value;
+  // One island as a controller (labs.islandcc): while the island is pressed or its control centre is open, it stays where it
+  // is (a press on an unfocused window focuses it, which would otherwise hand the status to the Pointer tail mid-press).
+  const cc = labIslandControls.value;
+  const ccUp = cc && ccOpen.value;
+  const press = cc ? ccPress.value : "idle";
+  const tail = !byApp && tailShown.value && !ccUp && press === "idle";
   // With the Island app presenting, its docked pill steps aside the same way (frame/voice/IslandHost.tsx); the shell's quiet
   // Voice pill stands in for it, so Voice is still one press away.
   const appTailed = byApp && tailShown.value && takeover.value === "rest" && dock.value.h <= 48;
-  const bare = byApp || (tail && !voice && !mic);
+  const bare = !ccUp && (byApp || (tail && !voice && !mic));
+  const swallow = useRef(false);
+  const holdProps: JSX.HTMLAttributes<HTMLButtonElement> = cc ? {
+    onPointerDown: (ev) => { if (ev.button === 0) pressStart({ x: ev.clientX, y: ev.clientY }); },
+    onPointerMove: (ev) => { pressMove({ x: ev.clientX, y: ev.clientY }); },
+    onPointerUp: () => { const r = pressEnd(); swallow.current = r === "held" || r === "cancelled"; },
+    onPointerCancel: () => { pressCancel(); },
+    onPointerLeave: () => { pressCancel(); },
+    // A long press on touch would open the system menu.
+    onContextMenu: (ev) => { if (ccPress.peek() !== "idle" || ccOpen.peek()) ev.preventDefault(); },
+    onKeyDown: (ev) => {
+      if (ev.key !== "Enter" || ev.altKey || ev.metaKey || ev.ctrlKey || ev.shiftKey) return;
+      ev.preventDefault(); // the button would click on Enter's way down: the click waits for the release
+      if (!ev.repeat) pressStart();
+    },
+    onKeyUp: (ev) => {
+      if (ev.key !== "Enter") return;
+      ev.preventDefault();
+      if (pressEnd() === "click") islandOpen.value = !islandOpen.peek();
+    },
+  } : {};
+  const onIsland = () => { if (swallow.current) { swallow.current = false; return; } islandOpen.value = !open; };
   return (
     <>
-      <div class="island-wrap" role="group" aria-label="Activity island" data-presenter={byApp ? "app" : "builtin"} data-tail={tail || undefined} style={bare ? { background: "transparent", boxShadow: "none" } : undefined}
+      <div class="island-wrap" role="group" aria-label="Activity island" data-presenter={byApp ? "app" : "builtin"} data-tail={tail || undefined} data-cc={ccUp || undefined} data-cc-press={press !== "idle" ? press : undefined} style={bare ? { background: "transparent", boxShadow: "none" } : undefined}
         data-glass={bare ? undefined : ""} data-glass-id={bare ? undefined : "island"} data-glass-depth={bare ? undefined : "1"}>
-        {byApp
+        {ccUp
+          // The control centre takes the island's own place in the band, at its height: it never covers a pane header.
+          ? <IslandControls />
+          : byApp
           // The Island app draws the pill in a box over this slot; the slot keeps the band's layout steady. Under Liquid
           // Glass the shell's own pills are glass capsules (liquid.css); the app's box is the app's to mark.
           ? (
@@ -171,7 +212,8 @@ export function IslandView() {
           )
           : (
             <>
-              {!tail && <button type="button" class="island" aria-haspopup="dialog" aria-expanded={open} aria-label={`${text}. ${open ? "Close" : "Open"} activity`} onClick={() => { islandOpen.value = !open; }}>
+              {!tail && <button type="button" class="island" aria-haspopup="dialog" aria-expanded={open} aria-label={`${text}. ${open ? "Close" : "Open"} activity`} aria-describedby={cc ? "isl-cc-hint" : undefined}
+                title={cc ? `Click for every entry. ${CC_HINT}.` : undefined} {...holdProps} onClick={onIsland}>
                 <Face a={e} now={now} />
                 {shown.length > 1 && (
                   <span class="isl-more" aria-hidden="true">
@@ -180,6 +222,7 @@ export function IslandView() {
                   </span>
                 )}
               </button>}
+              {cc && !tail && <span id="isl-cc-hint" class="isl-cc-hint">{CC_HINT}</span>}
               {voice && <button type="button" class="voice" aria-label="Start voice" title="Start voice" onClick={() => startVoice("button")}><Icon name="mic" size={13} />{!e && <span>Voice</span>}</button>}
             </>
           )}

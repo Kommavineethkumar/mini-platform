@@ -1921,3 +1921,118 @@ the open note; the person's first keystroke takes the pen back.
   setting `labsExtHole`; Labs entry in ui/shell/src/state/labs.ts and search words in pages/settings/search.ts. Tests:
   core/extHole.test.ts, extHole.test.ts, ui/ExtHole.test.tsx, ui/Main.exthole.test.ts, core/toolbar.test.ts,
   settings.extHole.test.ts, ui/shell/src/state/labs.ui.test.ts.
+
+## One island as a controller (`command.html#island`, "One island (for an unfocused window)"; core Labs `islandcc`, off by default)
+- Switch: core lab `labs.islandcc` (signal `labIslandControls`, Settings › Labs › One island as a controller), off by default.
+  Search finds it by "One island as a controller", "Island controls", "Control centre" and "Pause all".
+- What it does: the island is a controller, not only a status light. A click (or a short Enter, or Space) still opens the card
+  with every entry, as before. A press and hold of 500 ms (8 px slop), or a held Enter while the island has focus, turns the
+  island into a small control centre in the island's own place in the top band, at the island's height, so it never reaches
+  down over a pane header. The hint "Hold for controls" shows beside the island while it has keyboard focus or is being
+  pressed (and is its `aria-describedby`); the island's tooltip says it; the card gains a line saying so and a Controls
+  button; the command bar has "Open the island controls". A long press on touch does not open the system menu.
+- The controls, each one of the shell's own switches, used exactly as its own button uses it (no new state):
+  Mic (starts the shell's voice capture, `startVoice`; stops the microphone the way the "Mic in use" chip does; left out when
+  no voice app is there and nothing holds the microphone), Do Not Disturb (Mini's one Do Not Disturb, `state/proactive.ts`,
+  on until turned off; while a quiet hour holds it the switch only shows it, and the hour's own chip ends it), Presenting
+  (the Presenting switch, `state/audience.ts`) and Pause all. Pause all asks each working Agent run (from the sidebar's run
+  rows; not runs waiting on the person, not other apps' runs) to pause through the Agent's own `agent.run.pause.v1`, invoked
+  as the person like any other action, so grants and approvals apply as before. It then reads "Resume all": one press resumes
+  exactly the runs paused here that are still live. A run that was already paused elsewhere (the action answers `paused`) is
+  not counted, so it is never resumed from here; a pause that needs an approval is not counted either, and says so. Nothing
+  is approved, answered or stopped. The list of runs paused here is session memory only.
+- Open: with the lab on, Open on a card entry lands in the pane that owns it (the focused pane when it is the app's, else the
+  app's first pane) or, with none open, splits beside the focused pane, and only then asks the app to open the entry
+  (`openPlan`, `landThen`). Each entry already names its app.
+- Keyboard: the control centre is a toolbar (arrow keys, Home, End); focus starts on the first control; Escape, Close or a
+  press anywhere else folds it back into the island and focus returns to the island. A live region says what each press did.
+- With the Pointer tail (labs.pointertail): both draw the island's one list (`state/islandPresented.ts`). A press on the island
+  of an unfocused window focuses the window, which hands the status to the tail; while the island is pressed or the control
+  centre is open, the island keeps its place, and the tail takes over once it is let go or folded. With the tail showing, the
+  command bar opens the control centre in the band. When the Island app presents the island, its docked pill steps aside
+  (inert, aria-hidden, `frame/voice/IslandHost.tsx`) while the control centre has the island's place.
+- Where it lives: `ui/shell/src/state/islandControls.ts` (model), `state/islandControlsStore.ts` (store, deps injectable),
+  `frame/IslandControls.tsx` + `frame/islandControls.css` (view), `frame/Island.tsx` (press and hold, hint, card footer,
+  Open), `frame/islandControlsCommands.ts` (palette), `frame/voice/IslandHost.tsx` (the app pill steps aside).
+  Tests: `state/islandControls.test.ts`, `frame/IslandControls.ui.test.ts`.
+- Not built: a press and hold on the Island app's own pill (it is drawn in the app's frame, so the shell cannot see the
+  press; it would need a new `island.*` bridge message and an SDK change), so with the Island app presenting, the control
+  centre opens from the command bar only. Per-platform
+  surfaces (the notch, the Windows/Linux float, the tray) are the host's and were not touched.
+
+## The run on the phone (`mobile.html#live-run`, "The run as a Live Activity"; core Labs `runcard`, off by default)
+- Built as the Companion's web version only. The native iOS Live Activity, the island and the Android ongoing notification need a
+  native host that does not exist yet, so the card lives inside Remote on the paired phone (apps/remote), not on the lock screen.
+- Switch: core lab `labs.runcard` (signal `labRunCard`, Settings › Labs › The run on the phone), off by default. It gates both
+  ends, the same way Phone as a remote hand is wired: with it off the Mac asks the Agent nothing, publishes no cards, and ignores a
+  Stop or Steer that reaches it anyway; the phone then shows no card.
+- Phone (apps/remote): a pinned card above Controls for each running Agent run (at most 6): "Agent · <pane or app>", the current
+  step as the headline, a progress bar and percent, "Step 3 of 5" (or "Waiting for your approval on the Mac"), and the plan's steps
+  with the current one marked (`aria-current="step"`). Stop is two presses on purpose: Stop opens "Stop “<run>”? Edits so far stay
+  on the Mac." with Keep running and Stop run. Steer opens three fixed chips (Skip this step; Slower, ask me first; Wrap up now) and
+  the line "Open Mini to steer in your own words." There is no text box. Under the card the Mac's answer to this phone's own last
+  press: sent, stopping, ended, refused, or "That steer needs your approval first. Decide on the Mac; nothing was approved here."
+  Nothing on the card approves anything. The buttons are inert offline.
+- Mac (ui/shell): while the lab is on, in the desktop shell (not a Relay session), the store keeps a card for each live Agent run
+  the sidebar lists (the same rows Pointer tail and the sidebar's Stop use). While at least one is live it asks the Agent every
+  3 s through its read-only `agent.run.get.v1 {card: true}`; with no live run it asks nothing. A card is replaced only when a
+  step, the state or the words change, so the phone's card moves only on a step change. "Where" is the app whose action the run
+  used last, called "<App> pane" when that app is open in a pane.
+- From the phone, over the existing link (`focus_app core/runcard`, `openIfClosed: false`), and taken only when the host marked
+  it as from a paired phone (`via: "paired"`), in the desktop shell, for a run on a card now, once per press id:
+  Stop is the run's sidebar row's own Stop (`sidebar.action {action: "stop"}`); Steer sends the chip's own fixed words (never
+  words from the phone) through the Agent's existing `agent.run.steer.v1`, invoked as the person like any command-bar action, so
+  rules and approvals still apply; the press's id is the steer id, so a retry or a second Mini window delivers it once. A
+  pending (approval) answer is told to the phone as such.
+- What crosses to the phone: the run's title, the pane or app name, step titles (from an approved plan, else the model's
+  checklist) with their states, and counts. No page text, file content, tool input or output. A run that may not share (walled in
+  a Room, a private tab, Incognito: the Agent's `runMayShare`, now in core/run-card.ts), a private sidebar row, or any run while
+  Mini is locked and hides widgets when locked, goes as "A private run" with counts only. No new route, host op or Rust change.
+- Agent (apps/agent): `agent.run.get.v1` takes `card: true` and adds `card` (title, from, steps, current, done, total, waiting,
+  lastAction as an action id, private), built by core/run-card.ts; at most 12 steps, a window around the current one.
+- Missing: the native Live Activity / ongoing notification and lock-screen surfaces (no native host); headless runs the sidebar
+  does not list (CLI, routines) get no card; a run with neither a plan nor a checklist shows counts with no step titles; the Mac
+  polls (one read-only invoke per live run every 3 s) instead of hearing run changes pushed; each open Mini window keeps its own
+  cards and asks on its own; a phone paired with selected apps only cannot send core commands, so its card has no working
+  Stop or Steer (the host refuses them); "Undo for 10 min" from the hub mock is not offered (Stop keeps edits, it does not undo
+  them); not yet tried on a real phone against a running Mini.
+- Code: apps/agent/src/core/run-card.ts, worker.ts (`agent.run.get.v1`), manifest.json, ui/sidebar.ts (re-export);
+  apps/remote/src/runcard.ts (wire, digest, chips, words), ui/RunCards.tsx, ui/Mobile.tsx, model.ts, protocol.ts, styles.css
+  (`.rc-*`); ui/shell/src/state/runCard.ts (model), runCardStore.ts (store), remoteSync.ts and remoteSyncModel.ts (wire, publish),
+  labs.ts, labSignals.ts, pages/settings/search.ts. Tests: apps/agent/test/run-card.test.ts and lane-f5.test.ts;
+  apps/remote/test/runcard.test.tsx; ui/shell/src/state/runCardStore.ui.test.ts, remoteSync.test.ts, labs.ui.test.ts.
+
+## A street, not a store (`portal.html`, "A street, not a store")
+- Switch: Settings › Labs › A street, not a store (`labs.street`, signal `labStreet`), off by default. Core, not the Portal's own
+  app setting: the Library it changes is the shell's page (ui/shell/src/pages/library), not a Portal section, so the Portal app
+  could not draw it; Apps that grow is built the same way. With it off Library › Apps is the usual grid.
+- Library › Apps gets Walk the street | Plain list (the street first; the choice kept on this device in localStorage
+  `mini.street.view`). Plain list is the usual card grid, so it is always one press away. Updates and Installed are unchanged.
+- The layout is worked out from the catalogue the Library already loads (`api.catalogWithStatus`), after the Library's own search,
+  scope and kind filters. The high street is every listing from a connected portal scoped to one of your organisations, workspaces
+  or projects, sorted by name, under a sky band named after the organisation ("Halcyon Works high street"). Each shop has an awning
+  in its own hue (the grid's `appHue`) and a brass plaque: "Approved by Halcyon Works", "Approved for Design", "Required by …".
+  Everything else stands in its maker's lane, grouped by publisher and by where it comes from (Comes with Mini, Listed on a
+  connected portal, Listed for you only), so a portal listing whose publisher says "Mini" never joins Mini's built-in lane.
+- A boarded-up shop is a version the portal operator blocked (`blocked` on the catalogue entry): planks over the front, a red lamp,
+  and a door that says "Version 1.0.0 was blocked by your portal's operator on …", that an installed copy keeps working, and that
+  the portal doesn't say why, so ask an admin. That is all the Portal sends (who blocked it and why are never sent), so nothing more
+  is claimed. A copy the organisation rolled back is "Closed for now" and says which version it stays on.
+- Press a shop, or walk to it with the arrow keys (one Tab stop; arrows step in walking order, Home and End go to the ends) and
+  press Enter, to walk up to its door: name and maker, where it stands, the listing's summary, what it can touch (the listing's
+  capabilities as plain sentences, sensitive ones marked; when the listing doesn't say, it says the install review lists them
+  first), and Add…, Update…, Settings and More about it. Esc (or Back to the street) steps back to the same shop. Add… is the
+  Library's own Get, which opens the usual install review (who is it for, then what it may reach); Update… is the Library's
+  Update; More about it opens the usual detail sheet. Nothing is approved, requested, installed or sent from the street, and
+  apps the catalogue does not list stay out of reach as today.
+- In a half-width pane (a container query at 560px) the high street and the lanes fold to a single column. With reduced motion
+  (system or Mini's own setting) the door does not "walk up" and shops do not animate. Every colour and size comes from the kit's
+  tokens; the illustration is CSS shapes (gradients for the sky, awnings, planks and the road), with no images.
+- Not built: the hub's "Ask … to add it" request button for apps the organisation has not approved (no new request path; the
+  install review and the Portal decide as they do today); reading why a version was blocked (the Portal does not send it);
+  per-version block checks for apps not installed here (the detail sheet still does that on open); curated lane order or lane
+  art beyond the maker's name. Not yet looked at in a running Mini against a real portal.
+- Code: ui/shell/src/pages/library/streetModel.ts (pure: places, plaques, lanes, boarded and closed reasons, walking order, the
+  remembered view), Street.tsx (`StreetView`, the door), the `.street` / `.st-*` rules in library.css, the switch in index.tsx;
+  Labs entry in ui/shell/src/state/labs.ts and labSignals.ts, search words in pages/settings/search.ts. Tests:
+  pages/library/streetModel.test.ts, pages/tests/library.street.ui.test.ts, state/labs.ui.test.ts.

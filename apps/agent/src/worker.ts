@@ -1,3 +1,4 @@
+import { runCard } from "./core/run-card";
 import { ChildControl } from "./core/child-control";
 // Headless actions: external agents and the CLI delegate to Mini's agent through these.
 import { indexedSearchKeys, type WorkerCtx } from "@mini/sdk/worker";
@@ -2535,7 +2536,7 @@ export default {
   },
 
   /** One run: its status and the plain text of its answer (CR V1: Voice speaks it). */
-  async "agent.run.get.v1"(input: { task?: string }, ctx: WorkerCtx) {
+  async "agent.run.get.v1"(input: { task?: string; card?: boolean }, ctx: WorkerCtx) {
     const store = new AgentStore(createWorkerPlatform(ctx).store);
     const id = typeof input?.task === "string" ? input.task : "";
     const run = id ? await store.getRun(id) : undefined;
@@ -2549,6 +2550,8 @@ export default {
       ...(run.status !== "running" && run.status !== "waiting" && text ? { text: text.length > 8000 ? `${text.slice(0, 8000)}…` : text } : {}),
       ...(run.error ? { error: run.error } : {}),
       steps: run.steps.filter((x) => x.kind === "tool").length,
+      // The run on the phone (labs.runcard): its title, plan step titles and progress only (core/run-card.ts).
+      ...(input?.card === true ? { card: runCard(run) } : {}),
     };
   },
 

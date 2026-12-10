@@ -54,10 +54,15 @@ function DeleteReview({ c, cv, running, onClose, onLoaded, bare }: DeleteConfirm
     return () => { live = false; };
   }, [cv.id]);
   const w = deleteWords(cv);
-  const submitted = useRef(false);
+  const finished = useRef(false);
+  const claimReview = () => {
+    if (finished.current) return false;
+    finished.current = true;
+    return true;
+  };
+  const cancel = () => { if (claimReview()) onClose(); };
   const del = async () => {
-    if (loading || submitted.current) return;
-    submitted.current = true;
+    if (loading || !claimReview()) return;
     const cleanup = {
       forgetMemory: !!preview?.learned.length && choices.current.forgetMemory,
       deleteFiles: !cv.bot && !!preview?.removable.length && choices.current.deleteFiles,
@@ -94,9 +99,9 @@ function DeleteReview({ c, cv, running, onClose, onLoaded, bare }: DeleteConfirm
         <div class="muted">{count(kept.length, "file")} the agent wrote {kept.length === 1 ? "stays where it is: it" : "stay where they are: they"} replaced something or can't be removed from here.</div>
       )}
       <div class="delete-confirm-actions">
-        {bare && <Button size="sm" onClick={onClose}>Cancel</Button>}
+        {bare && <Button size="sm" onClick={cancel}>Cancel</Button>}
         <Button size="sm" kind="danger" disabled={loading} onClick={() => void del()}>{w.action}</Button>
-        {!bare && <Button size="sm" onClick={onClose}>Cancel</Button>}
+        {!bare && <Button size="sm" onClick={cancel}>Cancel</Button>}
       </div>
     </>
   );

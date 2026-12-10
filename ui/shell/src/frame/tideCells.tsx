@@ -2,16 +2,19 @@
 // ... It shows the four-cell card"). The toast draws the card's Line form (TRUST-SPEC 5.11): line 1 "What → Where", line 2
 // "Cost · Undo glyph and word", the same two lines the island and the menu bar draw (`lineOf` in state/glanceModel.ts).
 // With Tide on, a toast allows once in place only when it shows these lines, so a yes from a toast is always a yes to cells
-// the person could read; a card whose What, Where or Undo is unknown or does not fit offers Review instead. The Approve in a
+// the person could read; a card with a cell that is unknown or does not fit offers Review instead. The Approve in a
 // toast also keeps the card's click-through guard (TRUST-SPEC 5.10): it does nothing for CLICK_GUARD_MS after the toast
 // appears, or after another request slides into its place under the pointer. Nothing here answers, hides or times a request.
 import "./tideCells.css";
-import { lineOf, type GlanceLine } from "../state/glanceModel";
+import { fits, lineOf, type GlanceLine } from "../state/glanceModel";
 import { CLICK_GUARD_MS, UNDO_GLYPH, cardKey, type ApprovalCard } from "../state/trustModel";
 
 /** The Line form a request's toast shows under Tide, or none (then the toast offers Review only). */
 export function toastLine(card: ApprovalCard | undefined): GlanceLine | undefined {
-  return card ? lineOf(card) : undefined;
+  // The island and the menu bar draw "Not stated" for a Cost that does not fit, and never allow in place on it. A toast
+  // that offers Approve must show the card's own Cost, so here a Cost that is known but does not fit means no line.
+  if (!card || (!card.cost.unknown && !fits(card.cost))) return undefined;
+  return lineOf(card);
 }
 
 /** The two lines. The glyph is never alone (its words follow it), and a screen reader hears each cell's name. */
