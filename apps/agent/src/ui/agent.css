@@ -1355,6 +1355,21 @@ button.todo-strip:hover { background: var(--hover); }
 .stain-word[aria-pressed="true"] { background: var(--sel-strong); box-shadow: inset 0 calc(-1 * var(--bw)) 0 var(--warn); }
 .stain-word:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
 @media (forced-colors: active) { .stain-word[aria-pressed="true"] { outline: 1px solid Highlight; } }
+/* Wash by drop: the person's own clean addresses on a shelf, each picked up with a press or a drag, and the marked addresses
+   that take a drop. A held address takes the selection wash; while one is held the marked addresses show a dashed edge. */
+.stain-shelf { flex-basis: 100%; display: flex; flex-direction: column; gap: var(--sp-15); color: var(--ink); }
+.stain-chips { display: flex; flex-wrap: wrap; gap: var(--sp-15); }
+.stain-chip { font: inherit; display: inline-flex; flex-direction: column; align-items: flex-start; gap: var(--sp-05); max-width: 100%; padding: var(--sp-1) var(--sp-2); border: 0; border-radius: var(--r-sm); background: var(--raised); color: var(--ink); box-shadow: inset 0 0 0 var(--bw) var(--hair); cursor: grab; text-align: start; }
+.stain-chip:hover { background: var(--hover); }
+.stain-chip[aria-pressed="true"] { background: var(--sel-strong); box-shadow: inset 0 0 0 var(--bw) var(--ok); }
+.stain-chip:focus-visible, .stain-drop:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+.stain-chip-addr { font-family: var(--mono); overflow-wrap: anywhere; }
+.stain-chip-why { color: var(--ink2); }
+.stain-drop { font-size: inherit; text-align: start; background: none; border: 0; margin: 0; padding: 0 var(--sp-05); border-radius: var(--r-2xs); cursor: pointer; }
+.stain-drop:hover { background: var(--hover); }
+.stain-drop.armed { box-shadow: inset 0 0 0 var(--bw) var(--warn); outline: var(--bw) dashed var(--warn); outline-offset: 1px; }
+.stain-drop.over { background: var(--sel-strong); }
+@media (forced-colors: active) { .stain-chip[aria-pressed="true"], .stain-drop.over { outline: 1px solid Highlight; } }
 .stain-pick { color: var(--ink2); }
 .stain-pick.exact { color: var(--ok-ink); }
 /* Labs: Pinch to shorten (labsZoom): the region adds no box of its own, and the length control rides at the top of the thread. */

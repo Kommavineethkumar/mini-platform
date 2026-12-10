@@ -2,18 +2,26 @@
 // about each one by their own press. A value they already trust (their own words, a send they allowed before in this chat)
 // can be washed for the rest of the run; any other value can be vouched for, for this one send only ("I wrote this" or
 // "I checked this"), once they have found its exact text in the page text it came from and ticked it, and after a short
-// wait. Undo marks it again.
+// wait. Undo marks it again. A marked address that is not washable can take one of the person's own clean addresses in its
+// place, from the Swap for… menu or by picking one up from the card's shelf and dropping it on any copy (wash by drop); the
+// host then rewrites the waiting call and still asks.
 //
 // Nothing here allows, skips or changes the call: the host still asks in the shell's review, with only Allow once and Don't
 // allow (core/stain-wash.ts). This section only changes what the card says and which presses it offers.
 import { Button } from "@mini/kit";
 import { Fragment } from "preact";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
-import { VOUCH_ARM_MS, WASH_UNDO_MS, sourceWords, stainOn, tickedText, viewStain, vouchPicked, type StainItemView, type VouchSaid } from "../core/stain-wash";
+import { VOUCH_ARM_MS, WASH_UNDO_MS, sourceWords, stainOn, tickedText, viewStain, vouchPicked, type ShelfAddress, type StainItemView, type VouchSaid } from "../core/stain-wash";
 import type { Step } from "../core/types";
 import type { Controller } from "./controller";
 
 type StainCtl = Pick<Controller, "stainKnown" | "stainRecord" | "washStain" | "vouchStain" | "unwashStain" | "stainSwapChoices" | "stainSwapsOf" | "swapStain">;
+type DropCtl = Pick<Controller, "stainShelf" | "stainCanDrop" | "dropStain">;
+
+const hasDropCtl = (c: unknown): c is DropCtl => typeof (c as Partial<DropCtl>)?.dropStain === "function" && typeof (c as Partial<DropCtl>)?.stainShelf === "function";
+
+/** The drag type a shelf address travels under: never plain text, so a drop anywhere else on the page carries nothing. */
+export const STAIN_DRAG_TYPE = "application/x-mini-stain-address";
 
 const hasStainCtl = (c: unknown): c is StainCtl => typeof (c as Partial<StainCtl>)?.washStain === "function" && typeof (c as Partial<StainCtl>)?.stainRecord === "function";
 
@@ -137,7 +145,77 @@ function SwapMenu({ item, choices, onPick, onCancel }: { item: StainItemView; ch
   );
 }
 
-function ItemRow({ item, c, runId, stepId, request }: { item: StainItemView; c: StainCtl; runId: string; stepId: string; request?: string }) {
+/** What a marked address that can take a drop needs: the address being held, if any, and the drop itself. */
+interface DropTarget {
+  held?: string;
+  onDrop: (to: string) => void;
+}
+
+const dragHasAddress = (e: DragEvent) => [...(e.dataTransfer?.types ?? [])].includes(STAIN_DRAG_TYPE);
+
+/**
+ * Wash by drop: a marked address as a press target. With an address picked up from the shelf, a press (or Enter) drops it
+ * here; a drag from the shelf drops on release. With nothing held, a press or W opens the Swap for… menu.
+ */
+function DropValue({ item, drop, onChoose }: { item: StainItemView; drop: DropTarget; onChoose: () => void }) {
+  const [over, setOver] = useState(false);
+  return (
+    <button type="button" class={`stain-val stain-drop${drop.held ? " armed" : ""}${over ? " over" : ""}`} title={item.value}
+      aria-keyshortcuts="W"
+      aria-label={drop.held ? `Drop ${drop.held} on ${item.value}` : `${item.value}, marked. Choose one of your addresses for it`}
+      onClick={() => (drop.held ? drop.onDrop(drop.held) : onChoose())}
+      onKeyDown={(e) => {
+        if ((e.key === "w" || e.key === "W") && !e.metaKey && !e.ctrlKey && !e.altKey) { e.preventDefault(); onChoose(); }
+      }}
+      onDragOver={(e) => {
+        if (!dragHasAddress(e)) return;
+        e.preventDefault();
+        if (e.dataTransfer) e.dataTransfer.dropEffect = "copy";
+        setOver(true);
+      }}
+      onDragLeave={() => setOver(false)}
+      onDrop={(e) => {
+        setOver(false);
+        const to = e.dataTransfer?.getData(STAIN_DRAG_TYPE);
+        if (!to) return;
+        e.preventDefault();
+        drop.onDrop(to);
+      }}>{item.value}</button>
+  );
+}
+
+/**
+ * The card's shelf: the person's own clean addresses (their own, contacts, workspace members, sends they allowed before,
+ * addresses they typed), each a press that picks it up (Enter, a click, or a drag). Pressing it again puts it down.
+ */
+function Shelf({ shelf, held, said, onHold }: { shelf: ShelfAddress[]; held?: string; said?: string; onHold: (address: string | undefined) => void }) {
+  return (
+    // biome-ignore lint/a11y/useSemanticElements: a panel of the card, not a form; a fieldset brings a form's box and disabled semantics
+    <div class="stain-shelf" role="group" aria-label="Your addresses">
+      <span class="stain-shelf-say">{said || "Your addresses. Pick one up and drop it on a marked address to send there instead."}</span>
+      <div class="stain-chips">
+        {shelf.map((a) => (
+          <button key={a.address} type="button" class="stain-chip" draggable aria-pressed={held === a.address}
+            aria-label={`${held === a.address ? "Put down" : "Pick up"} ${a.address}, ${a.label}`}
+            onClick={() => onHold(held === a.address ? undefined : a.address)}
+            onDragStart={(e) => {
+              if (!e.dataTransfer) return;
+              e.dataTransfer.setData(STAIN_DRAG_TYPE, a.address);
+              e.dataTransfer.effectAllowed = "copy";
+              onHold(a.address);
+            }}
+            onDragEnd={() => onHold(undefined)}>
+            <span class="stain-chip-addr">{a.address}</span>
+            <span class="stain-chip-why">{a.label}</span>
+          </button>
+        ))}
+      </div>
+      <span class="muted">A swap can't be undone here. If it's wrong, don't allow the send.</span>
+    </div>
+  );
+}
+
+function ItemRow({ item, c, runId, stepId, request, drop }: { item: StainItemView; c: StainCtl; runId: string; stepId: string; request?: string; drop?: DropTarget }) {
   const [vouching, setVouching] = useState(false);
   const [swapping, setSwapping] = useState(false);
   const key = item.key;
@@ -151,7 +229,9 @@ function ItemRow({ item, c, runId, stepId, request }: { item: StainItemView; c: 
     <li class={`stain-item ${item.state}`}>
       <span class={`stain-mark${clean ? " clean" : ""}`} aria-hidden="true" />
       <span class="stain-body">
-        <code class="stain-val" title={item.value}>{item.value}</code>
+        {drop && !swappedTo
+          ? <DropValue item={item} drop={drop} onChoose={() => { if (choices.length) { setVouching(false); setSwapping(true); } }} />
+          : <code class="stain-val" title={item.value}>{item.value}</code>}
         <span class="stain-line">{swappedTo ? `Swapped for ${swappedTo} on this send. Mini still asks you to allow it.` : item.line}</span>
       </span>
       {item.key && (
@@ -176,6 +256,9 @@ function ItemRow({ item, c, runId, stepId, request }: { item: StainItemView; c: 
 
 /** The stained values of a waiting step, for the request card. Nothing with the lab off, or on a step with no stain. */
 export function StainValues({ step, c, runId: given }: { step: Step; c: Controller; runId?: string }) {
+  // Wash by drop: the address picked up from the shelf, and the last thing a drop said (for the live region).
+  const [held, setHeld] = useState<string | undefined>(undefined);
+  const [said, setSaid] = useState("");
   if (!step.stain || !stainOn((c as Partial<Controller>).mini?.settings) || !hasStainCtl(c)) return null;
   // The run that recorded the step (a sub-agent's step shows on its lead run's card).
   const runs = (c as Partial<Controller>).state?.runs ?? {};
@@ -183,9 +266,39 @@ export function StainValues({ step, c, runId: given }: { step: Step; c: Controll
   if (!runId) return null;
   const view = viewStain(step.stain, c.stainRecord(runId), c.stainKnown(runId), step.id);
   if (!view.items.length) return null;
+  const waiting = step.status === "waiting" ? step.request : undefined;
+  const shelf = waiting && hasDropCtl(c) ? c.stainShelf(runId, step.id) : [];
+  // What is held must still be on the shelf (the step may have moved on, or the address stopped being clean).
+  const holding = held && shelf.some((a) => a.address === held) ? held : undefined;
+  const dropOn = (i: StainItemView): DropTarget | undefined => {
+    const key = i.key;
+    if (!shelf.length || !key || i.state !== "stained" || !hasDropCtl(c) || !c.stainCanDrop(runId, step.id, key)) return undefined;
+    return {
+      held: holding,
+      onDrop: (to) => {
+        setHeld(undefined);
+        void c.dropStain(runId, step.id, key, to).then((ok) =>
+          setSaid(ok ? `Swapped ${i.value} for ${to} on this send. Mini still asks you to allow it.` : `${i.value} was not swapped. Nothing changed.`));
+      },
+    };
+  };
+  const hold = (a: string | undefined) => {
+    setHeld(a);
+    // Putting down clears only the holding line, never what a drop said (a drag ends after its drop).
+    setSaid((was) => (a ? `Holding ${a}. Drop it on a marked address, or press Escape to put it down.` : was.startsWith("Holding ") ? "" : was));
+  };
+  const onKey = (e: KeyboardEvent) => {
+    if (e.key !== "Escape" || !holding) return;
+    e.preventDefault();
+    e.stopPropagation();
+    hold(undefined);
+  };
   return (
-    <div class="stain-values" role="group" aria-label="Text from other sites">
-      <ul class="stain-list">{view.items.map((i) => <ItemRow key={`${i.field}\n${i.value}`} item={i} c={c} runId={runId} stepId={step.id} request={step.status === "waiting" ? step.request : undefined} />)}</ul>
+    // biome-ignore lint/a11y/useSemanticElements: a part of the card, not a form; a fieldset brings a form's box and disabled semantics
+    <div class="stain-values" role="group" aria-label="Text from other sites" onKeyDown={onKey}>
+      <ul class="stain-list">{view.items.map((i) => <ItemRow key={`${i.field}\n${i.value}`} item={i} c={c} runId={runId} stepId={step.id} request={waiting} drop={dropOn(i)} />)}</ul>
+      {shelf.length > 0 && <Shelf shelf={shelf} held={holding} said={said} onHold={hold} />}
+      <span class="sr-only" role="status">{said}</span>
       <div class={`stain-note${view.clean ? " clean" : ""}`} role="status">{view.line}</div>
     </div>
   );
