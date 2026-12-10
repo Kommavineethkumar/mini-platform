@@ -21,14 +21,14 @@ import { routeEnv } from "../frame/voice/routeEnv";
 import { audienceContext, presenting, setPresenting } from "./audience";
 import { activityState, routeAct } from "./islandActivities";
 import {
-  CC_HOLD_MS, CC_SLOP, controlsFor, openPlan, pausable, pausedNote, pressNext, prunePaused, resumable, resumedNote,
+  CC_HEADLESS_NOTE, CC_HOLD_MS, CC_SLOP, controlsFor, openPlan, pausable, pausedNote, pressNext, prunePaused, resumable, resumedNote,
   type Control, type ControlId, type PlaceItem, type PressPhase, type PressResult,
 } from "./islandControls";
 import { labIslandControls } from "./labSignals";
 import { runsFrom, type TailRun } from "./pointerTail";
 import { dnd, setDnd } from "./proactive";
 import { quietActive } from "./quietSignals";
-import { entries } from "./sidebar";
+import { sidebarEntries } from "./sidebar";
 import { appById, failToast, focusView, focusedId, islandEntries, islandOpen, layout, openView, toast } from "./store";
 
 /** The Agent's pause action (apps/agent/src/worker.ts), the way the Browser, Remote and the CLI already pause a run. */
@@ -74,7 +74,10 @@ export const ccDeps: CcDeps = {
   presenting: () => presenting.value,
   setPresenting,
   quietHour: () => quietActive.value,
-  runs: () => runsFrom(entries.value),
+  // The rows as published, before the sidebar's privacy step: Presenting (a switch of this same control centre) takes the
+  // actions off a private row, a hidden row or an app-scoped sidebar drops it, and a run that cannot be seen here could be
+  // neither paused nor brought back. Only ids and state are read; the title is left behind.
+  runs: () => runsFrom(sidebarEntries.value.filter((e) => appById.value.get(e.appId)?.enabled)).map((r) => ({ ...r, title: "" })),
   pause: (runId, resume) => api.invoke({ action: PAUSE_ACTION, input: resume ? { task: runId, resume: true } : { task: runId } }),
   items: () => layout.value.items.map((i) => ({ id: i.id, appId: i.appId, slot: i.slot })),
   focusedId: () => focusedId.value,
@@ -112,7 +115,13 @@ export const ccControls = computed<Control[]>(() => {
 
 let holdTimer: ReturnType<typeof setTimeout> | null = null;
 let from: { x: number; y: number } | null = null;
-const clearHold = () => { if (holdTimer) clearTimeout(holdTimer); holdTimer = null; };
+/** The window lost focus mid-press: it is not a hold, and the control centre does not open behind another window. */
+const onWindowBlur = () => { pressCancel(); };
+const clearHold = () => {
+  if (holdTimer) clearTimeout(holdTimer);
+  holdTimer = null;
+  if (typeof window !== "undefined") window.removeEventListener("blur", onWindowBlur);
+};
 
 function step(ev: "down" | "timer" | "slop" | "up"): PressResult | undefined {
   const r = pressNext(ccPress.peek(), ev);
@@ -127,8 +136,9 @@ export function pressStart(at?: { x: number; y: number }): void {
   from = at ?? null;
   step("down");
   clearHold();
+  if (typeof window !== "undefined") window.addEventListener("blur", onWindowBlur);
   holdTimer = setTimeout(() => {
-    holdTimer = null;
+    clearHold();
     step("timer");
     // The island gives its place to the control centre, so the release may land anywhere: any release ends the press.
     if (typeof window === "undefined") return;
@@ -143,6 +153,12 @@ export function pressStart(at?: { x: number; y: number }): void {
 export function pressMove(at: { x: number; y: number }): void {
   if (ccPress.peek() !== "pressing" || !from) return;
   if (Math.hypot(at.x - from.x, at.y - from.y) > CC_SLOP) { clearHold(); step("slop"); }
+}
+/** Escape while pressing: not a hold, and the release that follows is not a click either. */
+export function pressAbort(): void {
+  if (ccPress.peek() !== "pressing") return;
+  clearHold();
+  step("slop");
 }
 /** Let go: "click" (a short press: the card), "held" (the control centre opened), "cancelled" or "none". */
 export function pressEnd(): PressResult {
@@ -170,14 +186,14 @@ export function closeControls(): void { ccOpen.value = false; }
 // ---------------------------------------------------------------- the controls
 
 /** The pause action's answer, when it ran. */
-const outOf = (r: InvokeResponse) => (r.status === "ok" ? (r.output as { requested?: unknown; paused?: unknown } | null) : null);
+const outOf = (r: InvokeResponse) => (r.status === "ok" ? (r.output as { requested?: unknown; paused?: unknown; headless?: unknown } | null) : null);
 const answered = (r: InvokeResponse) => r.status === "ok" && outOf(r)?.requested !== false;
 
 async function pauseAll(): Promise<void> {
   const list = pausable(deps.runs(), ccPaused.peek());
   if (!list.length) { ccNote.value = pausedNote(0, 0); return; }
   ccBusy.value = true;
-  let failed = 0, asked = 0;
+  let failed = 0, asked = 0, headless = false, said = false;
   const mine = new Set(ccPaused.peek());
   try {
     const res = await Promise.all(list.map((r) => deps.pause(r.runId, false).catch(() => null)));
@@ -186,36 +202,46 @@ async function pauseAll(): Promise<void> {
       if (!run) return;
       if (!r || !answered(r)) {
         failed++; asked++;
-        if (r?.status === "pending") toast("This needs your approval. Open Requests to decide.", { icon: "warn" });
+        if (r?.status === "pending") { said = true; toast("This needs your approval. Open Requests to decide.", { icon: "warn" }); }
         return;
       }
       // Already paused before this press (paused somewhere else): not ours to bring back.
       if (outOf(r)?.paused === true) return;
       asked++;
       mine.add(run.runId);
+      if (outOf(r)?.headless === true) headless = true;
     });
   } finally {
     ccPaused.value = mine;
     ccBusy.value = false;
   }
-  ccNote.value = asked ? pausedNote(asked, failed) : "Those runs were already paused.";
+  const note = asked ? pausedNote(asked, failed) : "Those runs were already paused.";
+  ccNote.value = headless ? `${note} ${CC_HEADLESS_NOTE}` : note;
+  // The live region is for a screen reader. A press that left a run unpaused, changed nothing on screen, or paused a run
+  // that cannot wait for long, says so where it can be seen too.
+  if (!said && (failed || !asked || headless)) toast(ccNote.value, { icon: "warn" });
 }
 
 async function resumeAll(): Promise<void> {
   const ids = resumable(deps.runs(), ccPaused.peek());
   if (!ids.length) { ccPaused.value = new Set(); ccNote.value = resumedNote(0, 0); return; }
   ccBusy.value = true;
-  let failed = 0;
+  let failed = 0, gone = 0;
   const left = new Set<string>();
   try {
     const res = await Promise.all(ids.map((id) => deps.pause(id, true).catch(() => null)));
-    res.forEach((r, i) => { if (r?.status !== "ok") { failed++; const id = ids[i]; if (id) left.add(id); } });
+    res.forEach((r, i) => {
+      if (r?.status !== "ok") { failed++; const id = ids[i]; if (id) left.add(id); }
+      // The run ended meanwhile (the Agent answers `requested: false`): nothing was resumed, and it is not said to have been.
+      else if (outOf(r)?.requested === false) gone++;
+    });
   } finally {
     // One press brings them back: a run that could not be resumed stays in the list for another try.
     ccPaused.value = left;
     ccBusy.value = false;
   }
-  ccNote.value = resumedNote(ids.length, failed);
+  ccNote.value = resumedNote(ids.length - gone, failed);
+  if (failed) toast(ccNote.value, { icon: "warn" });
 }
 
 /** Press one control. */

@@ -25,7 +25,7 @@ import { routeEnv } from "./voice/routeEnv";
 import { tailShown } from "../state/pointerTailStore";
 import { labIslandControls } from "../state/labSignals";
 import { CC_HINT } from "../state/islandControls";
-import { ccOpen, ccPress, openControls, openEntry, pressCancel, pressEnd, pressMove, pressStart } from "../state/islandControlsStore";
+import { ccOpen, ccPress, openControls, openEntry, pressAbort, pressCancel, pressEnd, pressMove, pressStart } from "../state/islandControlsStore";
 import { IslandControls } from "./IslandControls";
 
 const legacyState = (a: PresentedActivity) => a.legacy?.state ?? "";
@@ -176,7 +176,11 @@ export function IslandView() {
     onPointerLeave: () => { pressCancel(); },
     // A long press on touch would open the system menu.
     onContextMenu: (ev) => { if (ccPress.peek() !== "idle" || ccOpen.peek()) ev.preventDefault(); },
+    // Focus left while Enter (or the pointer) was still down: the release will not come back here, so it is not a hold.
+    onBlur: () => { if (ccPress.peek() === "pressing") pressCancel(); },
     onKeyDown: (ev) => {
+      // Escape lets go of a press without opening anything: neither the control centre nor, on release, the card.
+      if (ev.key === "Escape" && ccPress.peek() === "pressing") { ev.preventDefault(); ev.stopPropagation(); pressAbort(); return; }
       if (ev.key !== "Enter" || ev.altKey || ev.metaKey || ev.ctrlKey || ev.shiftKey) return;
       ev.preventDefault(); // the button would click on Enter's way down: the click waits for the release
       if (!ev.repeat) pressStart();

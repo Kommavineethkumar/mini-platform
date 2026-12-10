@@ -30,10 +30,15 @@ export function IslandControls() {
   const busy = ccBusy.value;
   const onKey = (e: KeyboardEvent) => {
     if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); closeControls(); return; }
+    // The Enter that opened this is still held and repeating, and focus is now on the first switch: a repeat presses nothing
+    // (it would start the microphone, or flip Do Not Disturb, over and over until the key is let go).
+    if ((e.key === "Enter" || e.key === " ") && e.repeat) { e.preventDefault(); return; }
     if (e.key !== "ArrowRight" && e.key !== "ArrowLeft" && e.key !== "Home" && e.key !== "End") return;
     const list = [...(ref.current?.querySelectorAll<HTMLButtonElement>("button:not(:disabled)") ?? [])];
+    // Right to left, the next switch is on the left.
+    const fwd = ref.current && getComputedStyle(ref.current).direction === "rtl" ? "ArrowLeft" : "ArrowRight";
     const at = list.indexOf(document.activeElement as HTMLButtonElement);
-    const next = e.key === "Home" ? 0 : e.key === "End" ? list.length - 1 : (at + (e.key === "ArrowRight" ? 1 : -1) + list.length) % list.length;
+    const next = e.key === "Home" ? 0 : e.key === "End" ? list.length - 1 : (at + (e.key === fwd ? 1 : -1) + list.length) % list.length;
     list[next]?.focus();
     e.preventDefault();
   };
