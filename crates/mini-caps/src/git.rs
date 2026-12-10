@@ -8,6 +8,10 @@
 //!
 //! Ops: `status`, `diff` (unstaged / `staged` / against a `base`), `branches`, `worktrees`, `worktreeAdd`,
 //! `worktreeRemove`, `stage`, `unstage`, `discard`, `commit`, `log`. Writes need `mode: "rw"` in the grant.
+//!
+//! `worktreeAdd` can also seed the new worktree from the main checkout: `share` links git-ignored folders into it and
+//! `copy` copies git-ignored files. Only literal relative paths are taken, only paths git ignores, and nothing the branch
+//! already holds is replaced.
 use crate::roots::Roots;
 use crate::util::*;
 use mini_contract::*;
@@ -28,6 +32,13 @@ const MAX_LOG: u64 = 500;
 const UNTRACKED_TEXT_MAX: u64 = 256 * 1024;
 /// Where `worktreeAdd` puts a worktree when no `path` is given, relative to the repository's top level.
 pub const WORKTREE_DIR: &str = ".mini/worktrees";
+/// Most folders `worktreeAdd` links into a new worktree (`share`), and most files it copies (`copy`).
+const MAX_SHARE: usize = 32;
+const MAX_COPY: usize = 64;
+/// A file larger than this is not copied into a new worktree.
+const MAX_COPY_BYTES: u64 = 1024 * 1024;
+/// Longest `share` / `copy` path, in bytes.
+const MAX_SEED_PATH: usize = 512;
 const PASS_ENV: &[&str] = &["PATH", "HOME", "USER", "LOGNAME", "LANG", "LC_ALL", "LC_CTYPE", "TMPDIR", "SHELL"];
 
 pub struct GitCap;
@@ -631,19 +642,175 @@ fn canon_eq(a: &str, b: &Path) -> bool {
     Path::new(a).canonicalize().map(|p| p == b).unwrap_or(false)
 }
 
-/// Keep `.mini/worktrees/` out of the main checkout's status without touching tracked files.
-fn exclude_worktree_dir(repo: &Repo) {
+/// Add `lines` to the common git dir's `info/exclude` (shared by every worktree), skipping the ones already there.
+/// Best effort: a repository whose exclude file cannot be written still works, it only shows more untracked paths.
+fn exclude_lines(repo: &Repo, comment: &str, lines: &[String]) {
     let Ok(out) = run_git(&repo.top, &[s("rev-parse"), s("--git-common-dir")]) else { return };
     if out.code != Some(0) { return; }
     let common = PathBuf::from(out.stdout.trim());
     let common = if common.is_absolute() { common } else { repo.top.join(common) };
     let file = common.join("info").join("exclude");
-    let line = format!("/{WORKTREE_DIR}/");
     let cur = std::fs::read_to_string(&file).unwrap_or_default();
-    if cur.lines().any(|l| l.trim() == line) { return; }
+    let new: Vec<&String> = lines.iter().filter(|line| !cur.lines().any(|l| l.trim() == line.as_str())).collect();
+    if new.is_empty() { return; }
     let _ = std::fs::create_dir_all(common.join("info"));
     let sep = if cur.is_empty() || cur.ends_with('\n') { "" } else { "\n" };
-    let _ = std::fs::write(&file, format!("{cur}{sep}# Mini agent worktrees\n{line}\n"));
+    let mut text = format!("{cur}{sep}# {comment}\n");
+    for line in new {
+        text.push_str(line);
+        text.push('\n');
+    }
+    let _ = std::fs::write(&file, text);
+}
+
+/// Keep `.mini/worktrees/` out of the main checkout's status without touching tracked files.
+fn exclude_worktree_dir(repo: &Repo) {
+    exclude_lines(repo, "Mini agent worktrees", &[format!("/{WORKTREE_DIR}/")]);
+}
+
+/// Keep the links `worktreeAdd` made out of every worktree's status. A `.gitignore` line such as `node_modules/` matches
+/// folders only and git sees a link as a file, so without this the link would show as untracked in the new worktree. The
+/// line changes nothing in the main checkout, where the path is already ignored.
+fn exclude_seeded(repo: &Repo, rels: &[String]) {
+    let lines: Vec<String> = rels.iter().map(|rel| format!("/{rel}")).collect();
+    exclude_lines(repo, "Mini shared worktree folders", &lines);
+}
+
+/// A `share` / `copy` path in its normal form (`./` and a trailing `/` dropped), or `None` when it is not a plain relative
+/// path inside the repository. Strict on purpose: the path is joined onto two folders, handed to `git check-ignore` and
+/// written as a line into `info/exclude`, where a newline or a pattern character would add ignore rules for every
+/// worktree of the repository.
+/// Nothing under `.git` or [`WORKTREE_DIR`] is accepted, nor a parent of [`WORKTREE_DIR`] (a link to it from inside a
+/// worktree would lead back onto the worktree).
+fn seed_rel(raw: &str) -> Option<String> {
+    let rel = raw.strip_prefix("./").unwrap_or(raw);
+    let rel = rel.strip_suffix('/').unwrap_or(rel);
+    if rel.is_empty() || rel.len() > MAX_SEED_PATH || rel.starts_with(['/', '!', '#', ':', ' ']) || rel.ends_with(' ') {
+        return None;
+    }
+    if rel.chars().any(|c| c.is_control() || matches!(c, '\\' | '*' | '?' | '[')) {
+        return None;
+    }
+    if rel.split('/').any(|seg| seg.is_empty() || seg == "." || seg == ".." || seg.eq_ignore_ascii_case(".git")) {
+        return None;
+    }
+    let lower = rel.to_ascii_lowercase();
+    let reserved = WORKTREE_DIR.to_ascii_lowercase();
+    let within = |inner: &str, outer: &str| inner == outer || inner.strip_prefix(outer).is_some_and(|rest| rest.starts_with('/'));
+    if within(&lower, &reserved) || within(&reserved, &lower) {
+        return None;
+    }
+    Some(rel.to_string())
+}
+
+/// The `share` or `copy` list of a `worktreeAdd` call: at most `max` safe relative paths, duplicates dropped.
+fn seed_paths(args: &Value, key: &str, max: usize) -> MiniResult<Vec<String>> {
+    let list = match args.get(key) {
+        None | Some(Value::Null) => return Ok(Vec::new()),
+        Some(Value::Array(list)) => list,
+        Some(_) => return Err(MiniError::invalid(format!("`{key}` must be a list of paths"))),
+    };
+    if list.len() > max {
+        return Err(MiniError::invalid(format!("`{key}` takes at most {max} paths")));
+    }
+    let mut out: Vec<String> = Vec::with_capacity(list.len());
+    for entry in list {
+        let rel = entry.as_str().and_then(seed_rel).ok_or_else(|| MiniError::invalid(format!("`{key}` holds something that is not a plain relative path inside the repository")))?;
+        if !out.contains(&rel) { out.push(rel); }
+    }
+    Ok(out)
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum SeedKind {
+    Share,
+    Copy,
+}
+
+#[cfg(unix)]
+fn link_dir(source: &Path, dest: &Path) -> std::io::Result<()> {
+    std::os::unix::fs::symlink(source, dest)
+}
+
+#[cfg(windows)]
+fn link_dir(source: &Path, dest: &Path) -> std::io::Result<()> {
+    std::os::windows::fs::symlink_dir(source, dest)
+}
+
+/// Make the folders between `wt` and `dest` one at a time, refusing to pass through a link or a file: a link the branch
+/// tracks must not send the new entry outside the worktree.
+fn seed_parent(wt: &Path, rel: &str) -> Option<PathBuf> {
+    let mut dir = wt.to_path_buf();
+    let mut segs: Vec<&str> = rel.split('/').collect();
+    segs.pop();
+    for seg in segs {
+        dir.push(seg);
+        match std::fs::symlink_metadata(&dir) {
+            Ok(m) if m.is_dir() => {}
+            Ok(_) => return None,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => std::fs::create_dir(&dir).ok()?,
+            Err(_) => return None,
+        }
+    }
+    dir.canonicalize().ok().filter(|canon| canon.starts_with(wt)).map(|_| dir)
+}
+
+/// Link or copy one path from the main checkout (`top`) into the new worktree (`wt`). `Err` holds the reason it was left
+/// alone; nothing already in the worktree is ever replaced.
+fn seed_one(top: &Path, wt: &Path, rel: &str, kind: SeedKind) -> Result<(), &'static str> {
+    // A link anywhere on the way to the source could lead out of the repository, so the source is walked, not resolved.
+    let mut source = top.to_path_buf();
+    let mut meta = None;
+    for seg in rel.split('/') {
+        source.push(seg);
+        let m = match std::fs::symlink_metadata(&source) {
+            Ok(m) => m,
+            Err(e) if matches!(e.kind(), std::io::ErrorKind::NotFound | std::io::ErrorKind::NotADirectory) => return Err("missing"),
+            Err(_) => return Err("failed"),
+        };
+        if m.file_type().is_symlink() { return Err("symlink"); }
+        meta = Some(m);
+    }
+    let meta = meta.ok_or("failed")?;
+    match kind {
+        SeedKind::Share if !meta.is_dir() => return Err("not_directory"),
+        SeedKind::Copy if !meta.is_file() => return Err("not_file"),
+        SeedKind::Copy if meta.len() > MAX_COPY_BYTES => return Err("too_large"),
+        _ => {}
+    }
+    // The worktree must not be linked onto a folder that holds it, and nothing is taken from inside it.
+    if wt.starts_with(&source) || source.starts_with(wt) { return Err("failed"); }
+    // `check-ignore` refuses the literal-pathspec mode every other call here runs in. Turning it off for this one call is
+    // safe: [`seed_rel`] already refused every pattern character and a leading `:`.
+    let ignored = run_git(top, &[s("--no-literal-pathspecs"), s("check-ignore"), s("-q"), s("--"), s(rel)]).map_err(|_| "failed")?;
+    match ignored.code {
+        Some(0) => {}
+        Some(1) => return Err("not_ignored"),
+        _ => return Err("failed"),
+    }
+    let dest = wt.join(rel);
+    if std::fs::symlink_metadata(&dest).is_ok() { return Err("exists"); }
+    let parent = seed_parent(wt, rel).ok_or("failed")?;
+    let dest = parent.join(dest.file_name().ok_or("failed")?);
+    match kind {
+        SeedKind::Share => link_dir(&source, &dest).map_err(|_| "failed"),
+        SeedKind::Copy => std::fs::copy(&source, &dest).map(|_| ()).map_err(|_| "failed"),
+    }
+}
+
+/// Link the `share` folders and copy the `copy` files from the main checkout into a worktree that was just made. Never
+/// fails the call: each entry reports `{ path, kind, done, reason? }` and the worktree stands either way.
+fn seed_worktree(top: &Path, wt: &Path, share: &[String], copy: &[String]) -> Vec<Value> {
+    let entries = share.iter().map(|rel| (rel, SeedKind::Share)).chain(copy.iter().map(|rel| (rel, SeedKind::Copy)));
+    entries
+        .map(|(rel, kind)| {
+            let kind_name = if kind == SeedKind::Share { "share" } else { "copy" };
+            match seed_one(top, wt, rel, kind) {
+                Ok(()) => json!({ "path": rel, "kind": kind_name, "done": true }),
+                Err(reason) => json!({ "path": rel, "kind": kind_name, "done": false, "reason": reason }),
+            }
+        })
+        .collect()
 }
 
 fn op_worktree_add(repo: &Repo, call: &CapCall) -> MiniResult<Value> {
@@ -652,6 +819,9 @@ fn op_worktree_add(repo: &Repo, call: &CapCall) -> MiniResult<Value> {
     let branch = branch_arg(args, "branch")?;
     let base = rev_arg(args, "base")?;
     let create = opt_bool(args, "newBranch").unwrap_or(true);
+    // Checked before anything is made, so a bad list leaves no worktree behind.
+    let share = seed_paths(args, "share", MAX_SHARE)?;
+    let copy = seed_paths(args, "copy", MAX_COPY)?;
     let target = match opt_str(args, "path") {
         Some(p) => repo.roots.user_path(p, call.env.as_ref(), &call.context)?,
         None => repo.top.join(WORKTREE_DIR).join(worktree_slug(&branch)),
@@ -673,7 +843,14 @@ fn op_worktree_add(repo: &Repo, call: &CapCall) -> MiniResult<Value> {
     let path = target.canonicalize().unwrap_or(target);
     let head = run_git(&path, &[s("rev-parse"), s("HEAD")]).ok().filter(|o| o.code == Some(0)).map(|o| o.stdout.trim().to_string());
     let workspace_folder = call.env.workspace_folder(&call.context).and_then(|w| w.canonicalize().ok());
-    Ok(json!({ "path": path.to_string_lossy(), "branch": branch, "head": head, "base": base, "repo": repo.top.to_string_lossy(), "workspaceFolder": workspace_folder }))
+    let mut added = json!({ "path": path.to_string_lossy(), "branch": branch, "head": head, "base": base, "repo": repo.top.to_string_lossy(), "workspaceFolder": workspace_folder });
+    if !share.is_empty() || !copy.is_empty() {
+        let seeded = seed_worktree(&repo.top, &path, &share, &copy);
+        let linked: Vec<String> = seeded.iter().filter(|e| e["kind"] == "share" && e["done"] == true).filter_map(|e| e["path"].as_str().map(str::to_string)).collect();
+        exclude_seeded(repo, &linked);
+        added["seeded"] = Value::Array(seeded);
+    }
+    Ok(added)
 }
 
 fn op_worktree_remove(repo: &Repo, call: &CapCall) -> MiniResult<Value> {
@@ -1087,6 +1264,271 @@ mod tests {
         assert!(!path.exists());
         let br = git(&env, "branches", json!({})).await.unwrap();
         assert_eq!(br["branches"].as_array().unwrap().len(), 1);
+    }
+
+    /// Ignore `lines` in the main checkout and commit the `.gitignore`.
+    fn ignore(dir: &Path, lines: &str) {
+        std::fs::write(dir.join(".gitignore"), lines).unwrap();
+        sh(dir, &["add", ".gitignore"]);
+        sh(dir, &["commit", "-qm", "ignore"]);
+    }
+
+    fn seeded(w: &Value) -> Vec<(String, bool, Option<String>)> {
+        w["seeded"].as_array().unwrap().iter().map(|e| (e["path"].as_str().unwrap().to_string(), e["done"].as_bool().unwrap(), e["reason"].as_str().map(str::to_string))).collect()
+    }
+
+    fn left(path: &str, reason: &str) -> (String, bool, Option<String>) {
+        (path.to_string(), false, Some(reason.to_string()))
+    }
+
+    #[tokio::test]
+    async fn worktree_add_links_an_ignored_directory() {
+        let (env, dir, _t) = repo();
+        ignore(&dir, "node_modules/\n");
+        std::fs::create_dir_all(dir.join("node_modules")).unwrap();
+        std::fs::write(dir.join("node_modules/x.js"), "x").unwrap();
+        let w = git(&env, "worktreeAdd", json!({"branch": "seed", "share": ["./node_modules/", "node_modules"]})).await.unwrap();
+        assert_eq!(w["seeded"], json!([{ "path": "node_modules", "kind": "share", "done": true }]));
+        let path = PathBuf::from(w["path"].as_str().unwrap());
+        let link = path.join("node_modules");
+        assert!(std::fs::symlink_metadata(&link).unwrap().file_type().is_symlink());
+        assert_eq!(std::fs::read_to_string(link.join("x.js")).unwrap(), "x");
+        // `node_modules/` matches folders only, and git sees the link as a file: the exclude line keeps it out of status.
+        let st = git(&env, "status", json!({"repo": path.to_string_lossy()})).await.unwrap();
+        assert_eq!(st["clean"], true, "{st}");
+        assert_eq!(git(&env, "status", json!({})).await.unwrap()["clean"], true);
+        // A second worktree sharing the same folder adds no second exclude line.
+        git(&env, "worktreeAdd", json!({"branch": "seed-2", "share": ["node_modules"]})).await.unwrap();
+        let exclude = std::fs::read_to_string(dir.join(".git/info/exclude")).unwrap();
+        assert_eq!(exclude.lines().filter(|l| *l == "/node_modules").count(), 1, "{exclude}");
+    }
+
+    #[tokio::test]
+    async fn worktree_add_copies_an_ignored_file() {
+        let (env, dir, _t) = repo();
+        ignore(&dir, ".env.local\nconf/\n");
+        std::fs::write(dir.join(".env.local"), b"KEY=1\n\x00\xff").unwrap();
+        std::fs::create_dir_all(dir.join("conf/deep")).unwrap();
+        std::fs::write(dir.join("conf/deep/local.json"), "{}").unwrap();
+        let w = git(&env, "worktreeAdd", json!({"branch": "seed", "copy": [".env.local", "conf/deep/local.json"]})).await.unwrap();
+        assert_eq!(seeded(&w), vec![(".env.local".to_string(), true, None), ("conf/deep/local.json".to_string(), true, None)]);
+        assert_eq!(w["seeded"][0]["kind"], "copy");
+        let path = PathBuf::from(w["path"].as_str().unwrap());
+        let meta = std::fs::symlink_metadata(path.join(".env.local")).unwrap();
+        assert!(meta.file_type().is_file());
+        assert_eq!(std::fs::read(path.join(".env.local")).unwrap(), b"KEY=1\n\x00\xff");
+        assert_eq!(std::fs::read_to_string(path.join("conf/deep/local.json")).unwrap(), "{}");
+        // A copy is the worktree's own file: changing it leaves the main checkout's alone, and it stays out of status.
+        std::fs::write(path.join(".env.local"), "KEY=2").unwrap();
+        assert_eq!(std::fs::read(dir.join(".env.local")).unwrap(), b"KEY=1\n\x00\xff");
+        assert_eq!(git(&env, "status", json!({"repo": path.to_string_lossy()})).await.unwrap()["clean"], true);
+    }
+
+    #[tokio::test]
+    async fn worktree_add_skips_paths_that_are_not_ignored() {
+        let (env, dir, _t) = repo();
+        std::fs::write(dir.join("a.txt"), "changed and not committed\n").unwrap();
+        std::fs::write(dir.join("loose.txt"), "untracked").unwrap();
+        std::fs::create_dir_all(dir.join("src")).unwrap();
+        std::fs::write(dir.join("src/b.txt"), "untracked").unwrap();
+        let w = git(&env, "worktreeAdd", json!({"branch": "seed", "share": ["src"], "copy": ["a.txt", "loose.txt"]})).await.unwrap();
+        assert_eq!(seeded(&w), vec![left("src", "not_ignored"), left("a.txt", "not_ignored"), left("loose.txt", "not_ignored")]);
+        let path = PathBuf::from(w["path"].as_str().unwrap());
+        assert_eq!(std::fs::read_to_string(path.join("a.txt")).unwrap(), "one\ntwo\n");
+        assert!(!path.join("loose.txt").exists());
+        assert!(std::fs::symlink_metadata(path.join("src")).is_err());
+        // Nothing was linked, so nothing was added to the shared exclude file.
+        assert!(!std::fs::read_to_string(dir.join(".git/info/exclude")).unwrap_or_default().contains("/src"));
+    }
+
+    #[tokio::test]
+    async fn worktree_add_reports_missing_wrong_kind_and_oversize() {
+        let (env, dir, _t) = repo();
+        ignore(&dir, "cache/\n*.bin\n.env\n");
+        std::fs::create_dir_all(dir.join("cache")).unwrap();
+        std::fs::write(dir.join(".env"), "K=1").unwrap();
+        std::fs::write(dir.join("big.bin"), vec![0u8; MAX_COPY_BYTES as usize + 1]).unwrap();
+        std::fs::write(dir.join("edge.bin"), vec![1u8; MAX_COPY_BYTES as usize]).unwrap();
+        let w = git(&env, "worktreeAdd", json!({"branch": "seed", "share": ["nowhere", ".env", ".env/inside"], "copy": ["gone.bin", "cache", "big.bin", "edge.bin"]})).await.unwrap();
+        assert_eq!(seeded(&w), vec![
+            left("nowhere", "missing"),
+            left(".env", "not_directory"),
+            left(".env/inside", "missing"),
+            left("gone.bin", "missing"),
+            left("cache", "not_file"),
+            left("big.bin", "too_large"),
+            ("edge.bin".to_string(), true, None),
+        ]);
+        let path = PathBuf::from(w["path"].as_str().unwrap());
+        assert!(!path.join("big.bin").exists());
+        assert_eq!(std::fs::metadata(path.join("edge.bin")).unwrap().len(), MAX_COPY_BYTES);
+    }
+
+    #[tokio::test]
+    async fn worktree_add_never_overwrites_a_tracked_path() {
+        let (env, dir, _t) = repo();
+        ignore(&dir, ".env.local\nvendor/\n");
+        // Another branch tracks both paths (force-added past the ignore rule); the main checkout only has them on disk.
+        sh(&dir, &["checkout", "-q", "-b", "tracks"]);
+        std::fs::write(dir.join(".env.local"), "tracked").unwrap();
+        std::fs::create_dir_all(dir.join("vendor")).unwrap();
+        std::fs::write(dir.join("vendor/lib.js"), "tracked").unwrap();
+        sh(&dir, &["add", "-f", ".env.local", "vendor/lib.js"]);
+        sh(&dir, &["commit", "-qm", "track ignored paths"]);
+        sh(&dir, &["checkout", "-q", "main"]);
+        std::fs::write(dir.join(".env.local"), "local secret").unwrap();
+        std::fs::create_dir_all(dir.join("vendor")).unwrap();
+        std::fs::write(dir.join("vendor/lib.js"), "local").unwrap();
+        let w = git(&env, "worktreeAdd", json!({"branch": "seed", "base": "tracks", "share": ["vendor"], "copy": [".env.local"]})).await.unwrap();
+        assert_eq!(seeded(&w), vec![left("vendor", "exists"), left(".env.local", "exists")]);
+        let path = PathBuf::from(w["path"].as_str().unwrap());
+        assert_eq!(std::fs::read_to_string(path.join(".env.local")).unwrap(), "tracked");
+        assert!(std::fs::symlink_metadata(path.join("vendor")).unwrap().is_dir());
+        assert_eq!(std::fs::read_to_string(path.join("vendor/lib.js")).unwrap(), "tracked");
+        // A path the checked-out branch itself tracks is not subject to ignore rules at all.
+        sh(&dir, &["checkout", "-q", "tracks"]);
+        let w = git(&env, "worktreeAdd", json!({"branch": "seed-2", "copy": [".env.local"]})).await.unwrap();
+        assert_eq!(seeded(&w), vec![left(".env.local", "not_ignored")]);
+    }
+
+    #[tokio::test]
+    async fn worktree_add_refuses_unsafe_seed_paths() {
+        let (env, dir, _t) = repo();
+        let many: Vec<String> = (0..=MAX_SHARE).map(|n| format!("d{n}")).collect();
+        let many_files: Vec<String> = (0..=MAX_COPY).map(|n| format!("f{n}")).collect();
+        let long = "a".repeat(MAX_SEED_PATH + 1);
+        let bad = [
+            json!({"share": ["../x"]}),
+            json!({"share": ["/abs"]}),
+            json!({"copy": [".git/config"]}),
+            json!({"copy": ["sub/.GIT/config"]}),
+            json!({"share": ["a//b"]}),
+            json!({"share": ["a/./b"]}),
+            json!({"share": ["a/../b"]}),
+            json!({"share": [""]}),
+            json!({"share": ["./"]}),
+            json!({"share": [".mini/worktrees/y"]}),
+            json!({"share": [".mini/worktrees"]}),
+            json!({"share": [".mini"]}),
+            json!({"share": [".Mini/"]}),
+            json!({"copy": ["a\nb"]}),
+            json!({"copy": ["a\n*"]}),
+            json!({"copy": ["a\u{0}b"]}),
+            json!({"copy": ["a\u{7f}b"]}),
+            json!({"copy": ["a[b]"]}),
+            json!({"copy": ["*.env"]}),
+            json!({"copy": ["a?"]}),
+            json!({"copy": ["a\\b"]}),
+            json!({"copy": ["#note"]}),
+            json!({"copy": ["!keep"]}),
+            json!({"copy": [":(top)a.txt"]}),
+            json!({"copy": [" lead"]}),
+            json!({"copy": ["trail "]}),
+            json!({"copy": [long]}),
+            json!({"share": [7]}),
+            json!({"share": "node_modules"}),
+            json!({"copy": {"0": ".env"}}),
+            json!({"share": many}),
+            json!({"copy": many_files}),
+        ];
+        for (n, extra) in bad.iter().enumerate() {
+            let mut args = json!({"branch": format!("bad-{n}")});
+            args.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+            let e = git(&env, "worktreeAdd", args).await.unwrap_err();
+            assert_eq!(e.code, ErrorCode::InvalidInput, "{extra}");
+        }
+        // Refused before git ran: no worktree folder, no branch, no exclude line.
+        assert!(!dir.join(WORKTREE_DIR).exists());
+        assert_eq!(git(&env, "branches", json!({})).await.unwrap()["branches"].as_array().unwrap().len(), 1);
+        assert!(!dir.join(".git/info/exclude").exists() || !std::fs::read_to_string(dir.join(".git/info/exclude")).unwrap().contains("Mini"));
+        // The limits themselves are accepted, and names that only look unusual are plain paths.
+        assert_eq!(seed_paths(&json!({"share": many[..MAX_SHARE]}), "share", MAX_SHARE).unwrap().len(), MAX_SHARE);
+        assert_eq!(seed_rel(".mini-cache/x y/#1/!z").as_deref(), Some(".mini-cache/x y/#1/!z"));
+        assert_eq!(seed_rel(".mini/worktrees-old").as_deref(), Some(".mini/worktrees-old"));
+        assert_eq!(seed_rel(".gitignore.local").as_deref(), Some(".gitignore.local"));
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn worktree_add_refuses_a_source_behind_a_symlink() {
+        let (env, dir, tmp) = repo();
+        let outside = tmp.path().canonicalize().unwrap().join("outside");
+        std::fs::create_dir_all(outside.join("inner")).unwrap();
+        std::fs::write(outside.join("secret.txt"), "not yours").unwrap();
+        ignore(&dir, "linked\nlinked-file\n");
+        std::os::unix::fs::symlink(&outside, dir.join("linked")).unwrap();
+        std::os::unix::fs::symlink(outside.join("secret.txt"), dir.join("linked-file")).unwrap();
+        let w = git(&env, "worktreeAdd", json!({"branch": "seed", "share": ["linked", "linked/inner"], "copy": ["linked-file", "linked/secret.txt"]})).await.unwrap();
+        assert_eq!(seeded(&w), vec![left("linked", "symlink"), left("linked/inner", "symlink"), left("linked-file", "symlink"), left("linked/secret.txt", "symlink")]);
+        let path = PathBuf::from(w["path"].as_str().unwrap());
+        assert!(std::fs::symlink_metadata(path.join("linked")).is_err());
+        assert!(std::fs::symlink_metadata(path.join("linked-file")).is_err());
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn worktree_add_never_seeds_through_a_link_the_branch_tracks() {
+        let (env, dir, tmp) = repo();
+        let outside = tmp.path().canonicalize().unwrap().join("outside");
+        std::fs::create_dir_all(&outside).unwrap();
+        // A branch that tracks `conf` as a link out of the repository, while the main checkout has a real, ignored folder.
+        sh(&dir, &["checkout", "-q", "-b", "tracks"]);
+        std::os::unix::fs::symlink(&outside, dir.join("conf")).unwrap();
+        sh(&dir, &["add", "conf"]);
+        sh(&dir, &["commit", "-qm", "conf is a link"]);
+        sh(&dir, &["checkout", "-q", "main"]);
+        ignore(&dir, "conf/\n");
+        std::fs::create_dir_all(dir.join("conf/deep")).unwrap();
+        std::fs::write(dir.join("conf/deep/local.json"), "{}").unwrap();
+        let w = git(&env, "worktreeAdd", json!({"branch": "seed", "base": "tracks", "copy": ["conf/deep/local.json"]})).await.unwrap();
+        assert_eq!(seeded(&w), vec![left("conf/deep/local.json", "failed")]);
+        assert_eq!(std::fs::read_dir(&outside).unwrap().count(), 0, "nothing was made outside the worktree");
+    }
+
+    #[tokio::test]
+    async fn worktree_add_never_links_a_folder_that_holds_the_worktree() {
+        let (env, dir, _t) = repo();
+        ignore(&dir, "trees/\n");
+        std::fs::create_dir_all(dir.join("trees")).unwrap();
+        let w = git(&env, "worktreeAdd", json!({"branch": "seed", "path": "trees/one", "share": ["trees", "trees/one"]})).await.unwrap();
+        assert_eq!(seeded(&w), vec![left("trees", "failed"), left("trees/one", "failed")]);
+        let path = PathBuf::from(w["path"].as_str().unwrap());
+        assert!(std::fs::symlink_metadata(path.join("trees")).is_err());
+    }
+
+    #[tokio::test]
+    async fn removing_a_worktree_keeps_the_shared_directory() {
+        let (env, dir, _t) = repo();
+        ignore(&dir, "node_modules/\n.env.local\n");
+        std::fs::create_dir_all(dir.join("node_modules/pkg")).unwrap();
+        std::fs::write(dir.join("node_modules/x.js"), "x").unwrap();
+        std::fs::write(dir.join("node_modules/pkg/index.js"), "y").unwrap();
+        std::fs::write(dir.join(".env.local"), "K=1").unwrap();
+        let w = git(&env, "worktreeAdd", json!({"branch": "seed", "share": ["node_modules"], "copy": [".env.local"]})).await.unwrap();
+        let path = PathBuf::from(w["path"].as_str().unwrap());
+        // Ignored entries do not make a worktree dirty, so the plain removal goes through; git unlinks the link itself.
+        git(&env, "worktreeRemove", json!({"path": path.to_string_lossy()})).await.unwrap();
+        assert!(!path.exists());
+        assert_eq!(std::fs::read_to_string(dir.join("node_modules/x.js")).unwrap(), "x");
+        assert_eq!(std::fs::read_to_string(dir.join("node_modules/pkg/index.js")).unwrap(), "y");
+        assert_eq!(std::fs::read_to_string(dir.join(".env.local")).unwrap(), "K=1");
+        // And straight to `force`, the way the Agent removes a worktree with changes.
+        let w = git(&env, "worktreeAdd", json!({"branch": "seed-2", "share": ["node_modules"]})).await.unwrap();
+        let path = PathBuf::from(w["path"].as_str().unwrap());
+        std::fs::write(path.join("a.txt"), "dirty").unwrap();
+        git(&env, "worktreeRemove", json!({"path": path.to_string_lossy(), "force": true, "deleteBranch": true})).await.unwrap();
+        assert!(!path.exists());
+        assert_eq!(std::fs::read_to_string(dir.join("node_modules/x.js")).unwrap(), "x");
+        assert_eq!(std::fs::read_to_string(dir.join("node_modules/pkg/index.js")).unwrap(), "y");
+    }
+
+    #[tokio::test]
+    async fn worktree_add_without_seed_args_has_no_seeded_field() {
+        let (env, _dir, _t) = repo();
+        let keys = |w: Value| { let mut k: Vec<String> = w.as_object().unwrap().keys().cloned().collect(); k.sort(); k };
+        let plain = ["base", "branch", "head", "path", "repo", "workspaceFolder"];
+        assert_eq!(keys(git(&env, "worktreeAdd", json!({"branch": "plain"})).await.unwrap()), plain);
+        assert_eq!(keys(git(&env, "worktreeAdd", json!({"branch": "empty", "share": [], "copy": null})).await.unwrap()), plain);
     }
 
     #[tokio::test]
