@@ -43,6 +43,7 @@ pub mod logfile;
 mod logs_api;
 pub mod mcp_client;
 pub mod metrics;
+pub mod os; // the operating system as a value, so product code branches at run time instead of with `#[cfg]`
 mod acp_registration;
 mod agent_failure; // why a local agent failed, read from what it says
 mod agent_autoreg; // detected agents and env keys become providers by themselves

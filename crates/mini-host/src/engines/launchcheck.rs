@@ -14,21 +14,10 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::Duration;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Os {
-    Mac,
-    Linux,
-    Windows,
-}
+pub use crate::os::Os;
 
 pub fn this_os() -> Os {
-    if cfg!(target_os = "macos") {
-        Os::Mac
-    } else if cfg!(windows) {
-        Os::Windows
-    } else {
-        Os::Linux
-    }
+    Os::current()
 }
 
 /// The processor families Mini cares about.

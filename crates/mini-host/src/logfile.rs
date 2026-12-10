@@ -39,24 +39,7 @@ impl Kind {
 
 const STEMS: [&str; 2] = ["mini", "portal"];
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Os {
-    Mac,
-    Windows,
-    Linux,
-}
-
-impl Os {
-    pub fn current() -> Os {
-        if cfg!(target_os = "macos") {
-            Os::Mac
-        } else if cfg!(windows) {
-            Os::Windows
-        } else {
-            Os::Linux
-        }
-    }
-}
+pub use crate::os::Os;
 
 /// The log folder for `os`, reading the environment through `var` (so every OS can be tested anywhere).
 pub fn log_dir_for(os: Os, var: &dyn Fn(&str) -> Option<std::ffi::OsString>) -> PathBuf {
