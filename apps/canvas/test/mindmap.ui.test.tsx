@@ -325,6 +325,6 @@ describe("Escape in the text field keeps the text", () => {
     await key("f");
     await drag([0, 0], [200, 150]);
     expect([...(await stored()).values()].some((v) => v.kind === "frame")).toBe(true);
-    for (const at of [[100, 0], [100, 75], [4, -8]] as const) { await dbl(...at); expect(field()).toBeNull(); }
+    for (const [x, y] of [[100, 0], [100, 75], [4, -8]]) { await dbl(x, y); expect(field()).toBeNull(); }
   });
 });
