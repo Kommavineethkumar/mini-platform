@@ -575,7 +575,7 @@ To change a colour, select the node and use the `Fill` and `Outline` swatches in
 
 ### Copy as an outline
 
-Select exactly one node and run `Copy as outline` from the command menu. Canvas copies the branch under the selected node as a Markdown bullet list, two spaces for each level, and shows `Copied the branch as an outline.` If the root is selected, this is the whole map. Line breaks inside a label become spaces. Only the text and its nesting are copied, not colours, folds or shapes. With nothing selected, or more than one node, the message is `Select one mind map node to copy its branch as an outline.` If the clipboard is refused, it is `Could not copy the outline here: the clipboard was refused.` This command also works on a view-only board.
+Select exactly one node and run `Copy as outline` from the command menu. Canvas copies the branch under the selected node as a Markdown bullet list, two spaces for each level, and shows `Copied the branch as an outline.` If the root is selected, this is the whole map. Line breaks inside a label become spaces. Only the text and its nesting are copied, not colours, folds or shapes. Pasting the copy back with `Paste as mind map` gives the same tree when every node has text. A node with no text is written as a bare bullet, which is skipped when read, so it is left out and its children hang from the node above it; and a label that starts with a task box (`[ ]` or `[x]`) comes back without the box. With nothing selected, or more than one node, the message is `Select one mind map node to copy its branch as an outline.` If the clipboard is refused, it is `Could not copy the outline here: the clipboard was refused.` This command also works on a view-only board.
 
 ### Delete
 
