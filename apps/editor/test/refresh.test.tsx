@@ -309,7 +309,7 @@ it("retires a canceled Editor copy and uses the latest name on a fresh confirmat
   await act(() => fill("old-name.txt"));
   await act(() => { const create = button("Create copy"); fill("reviewed.txt"); create.click(); create.click(); });
   expect(mocks.cap.mock.calls.filter(([cap, op]) => cap === "host.fs" && op === "create"))
-    .toEqual([["host.fs", "create", { path: `\${workspace}/reviewed.txt`, content: "a local draft", createDirs: true }]]);
+    .toEqual([["host.fs", "create", { path: `${"$"}{workspace}/reviewed.txt`, content: "a local draft", createDirs: true }]]);
   expect(mocks.write).not.toHaveBeenCalled();
   expect(disk["a.txt"]?.text).toBe("different disk version");
 });

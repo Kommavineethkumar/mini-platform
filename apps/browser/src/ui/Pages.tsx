@@ -326,7 +326,12 @@ export function HistoryPage({ onOpen, onOpenAtChange, viewer }: { onOpen(url: st
 
 export function BookmarksPage({ onOpen }: { onOpen(url: string): void }) {
   const [selectedFolder, setFolder] = useState("all");
-  const [name, setName] = useState("");
+  const [name, paintName] = useState("");
+  const folderDraft = useRef({ name: "" });
+  const setName = (next: string) => {
+    folderDraft.current = { name: next };
+    paintName(next);
+  };
   const [creating, setCreating] = useState(false);
   const [folderProblem, setFolderProblem] = useState("");
   const [deletingFolder, setDeletingFolder] = useState(false);
@@ -340,17 +345,19 @@ export function BookmarksPage({ onOpen }: { onOpen(url: string): void }) {
     </button>
   );
   const addFolder = async () => {
-    if (folderWrite.current || !name.trim()) return;
+    const requested = folderDraft.current;
+    if (folderWrite.current || !requested.name.trim()) return;
     folderWrite.current = true;
     setCreating(true);
     setFolderProblem("");
     const id = uid("f");
     try {
-      const next = await mutateBookmarks(s => bm.addFolder(s, id, name));
+      const next = await mutateBookmarks(s => bm.addFolder(s, id, requested.name));
+      if (folderDraft.current !== requested) return;
       if (next.folders.some(f => f.id === id)) setName("");
       else setFolderProblem("A folder with that name already exists.");
     } catch {
-      setFolderProblem("Couldn’t save the folder. The name is still in the field.");
+      if (folderDraft.current === requested) setFolderProblem("Couldn’t save the folder. The name is still in the field.");
     } finally {
       folderWrite.current = false;
       setCreating(false);
