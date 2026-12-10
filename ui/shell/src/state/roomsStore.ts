@@ -400,8 +400,10 @@ export function stepRoom(dir: 1 | -1): boolean {
   const list = rooms.peek();
   if (!list.length) return false;
   const at = list.findIndex((r) => r.id === currentRoomId.peek());
-  const next = list[(at + dir + list.length) % list.length]!;
-  return enterRoom(next.id);
+  // In no room yet: forwards starts at the first room and backwards at the last (not the one before it).
+  const to = at < 0 ? (dir === 1 ? 0 : list.length - 1) : (at + dir + list.length) % list.length;
+  const next = list[to];
+  return next ? enterRoom(next.id) : false;
 }
 
 // ---------------------------------------------------------------- Kin: show a tab's thread (spec 3.8)

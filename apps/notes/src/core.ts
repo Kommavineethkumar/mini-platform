@@ -13,7 +13,16 @@ export interface Note {
    * is open on the note can hold that edit instead of putting it under the person's cursor. Gone after anyone else writes.
    */
   editedBy?: "agent";
+  /**
+   * Kin: the entry this note was saved from, when another app captured it into Notes and named its own sidebar entry
+   * (the Browser's "Save page to Notes" names the tab). The app is the sender the host vouched for, never a value the data
+   * claims. Ids only: published as a `cites` link to that entry, so the tab shows "Cited in" this note.
+   */
+  source?: NoteSource;
 }
+
+/** Where a captured note came from: a sidebar entry of another app, by ids only. */
+export interface NoteSource { appId: string; id: string }
 
 /** A note as returned by the actions: the stored fields plus derived `title`. */
 export interface NoteView extends Note { title: string }
@@ -23,7 +32,7 @@ export const KEY_PREFIX = "note:";
 export const MAX_TEXT = 200_000;
 
 export type NotesActions = {
-  "notes.create.v1": { input: { text: string; pinned?: boolean; expectedWorkspace?: string; url?: string; sourceTitle?: string; app?: string }; output: { id: string; note: NoteView; undo?: UndoHint } };
+  "notes.create.v1": { input: { text: string; pinned?: boolean; expectedWorkspace?: string; url?: string; sourceTitle?: string; app?: string; kinFrom?: string }; output: { id: string; note: NoteView; undo?: UndoHint } };
   "notes.list.v1": { input: { pinned?: boolean; limit?: number } | undefined; output: { notes: NoteView[] } };
   "notes.search.v1": { input: { query: string; limit?: number }; output: { notes: SearchHit[] } };
   "notes.update.v1": { input: { id: string; text?: string; pinned?: boolean; expectedWorkspace?: string }; output: { note: NoteView; undo?: UndoHint } };
@@ -318,9 +327,10 @@ export function clampLimit(v: unknown, def: number, max: number): number {
 
 /**
  * A pinned note as an entry in Mini's sidebar (`shell.sidebar`, kind `item`). `from` is Kin (CONTRACT § 3.4): the notes this
- * one cites, as `cites` links to their ids in this app. Structural type: no imports here.
+ * one cites, as `cites` links to their ids in this app, after the entry a capture was saved from (with that app's id).
+ * Structural type: no imports here.
  */
-export interface NoteEntry { id: string; kind: "item"; title: string; subtitle?: string; lastActiveAt: number; actions: { id: string; label: string }[]; from?: { rel: "cites"; id: string }[] }
+export interface NoteEntry { id: string; kind: "item"; title: string; subtitle?: string; lastActiveAt: number; actions: { id: string; label: string }[]; from?: { rel: "cites"; id: string; appId?: string }[] }
 
 /** Kin links on one entry, at most (the host cuts the rest). */
 export const MAX_CITES = 3;
@@ -339,10 +349,17 @@ export function citesOf(note: Pick<Note, "id" | "text">, among: Note[]): { rel: 
   return out;
 }
 
+/** A captured note's link to the entry it was saved from, first among its Kin links (as an opener comes first). */
+export function sourceLinks(note: Pick<Note, "source">): { rel: "cites"; id: string; appId: string }[] {
+  const s = note.source;
+  return s && typeof s.appId === "string" && typeof s.id === "string" && s.appId && s.id ? [{ rel: "cites", id: s.id, appId: s.appId }] : [];
+}
+
 /**
  * Pinned notes, most recently edited first, at most 50, for the sidebar's "Notes" section. Each carries the pinned notes it
  * cites (`citesOf` among the published ones), so Rooms can show "cites it" and "cited by it". A link to a note that is
- * not published here is left out: the sidebar could never name it.
+ * not published here is left out: the sidebar could never name it. A captured note cites the entry it was saved from first
+ * (`sourceLinks`), so the Browser tab it came from shows "Cited in" it.
  */
 export function sidebarEntries(notes: Note[], placeOf: (n: Note) => PlaceState = () => null): NoteEntry[] {
   const shown = notes
@@ -353,7 +370,7 @@ export function sidebarEntries(notes: Note[], placeOf: (n: Note) => PlaceState =
     const place = placeOf(n);
     const preview = previewOf(n.text, 80);
     const sub = place === "moved" ? (preview ? `Your spot here moved · ${preview}` : "Your spot here moved") : preview;
-    const from = citesOf(n, shown);
+    const from = [...sourceLinks(n), ...citesOf(n, shown)].slice(0, MAX_CITES);
     return { id: n.id, kind: "item" as const, title: titleOf(n.text), ...(sub ? { subtitle: sub } : {}), lastActiveAt: n.updatedAt, actions: placeActions(place), ...(from.length ? { from } : {}) };
   });
 }

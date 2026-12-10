@@ -355,3 +355,72 @@ export function markPlaceMoved(t: Tab, id: string, moved: boolean): Tab {
   next[i] = moved ? { ...p, moved: true } : p;
   return withHome(t, setMore(t.home, next));
 }
+
+// ---------------------------------------------------------------- a place given up, kept a minute for Undo
+//
+// Unpinning a tab ends its place, and "Pin this page instead" swaps the place for the page the tab is on; either way the
+// place, its spot and its other places on the page were gone for good. Now the one given up is kept on the tab as `given`
+// for `PLACE_UNDO_MS`, on this device only, so Mini's Undo can bring it back on the person's press ("undoPlace", sent only by
+// Mini, never in the menu). Nothing of it is published. A private or agent tab keeps none.
+
+/** The action Mini sends to bring back a place just given up. */
+export const UNDO_PLACE = "undoPlace";
+
+/** A place given up: by unpinning (`unpinned`) or by "Pin this page instead" (`swapped`, with the page it was swapped for). */
+export interface GivenPlace {
+  home: { url: string; title: string; spot?: Spot; moved?: boolean; more?: MorePlace[] };
+  at: number;
+  by: "unpinned" | "swapped";
+  /** For `swapped`: the page that became the place, so Undo holds only while it still is. */
+  made?: string;
+}
+
+/** Is a kept given-up place well formed (for reading the tab list back from storage). */
+export function isGivenPlace(v: unknown): v is GivenPlace {
+  if (!v || typeof v !== "object" || Array.isArray(v)) return false;
+  const r = v as Record<string, unknown>;
+  const h = r.home as Record<string, unknown> | undefined;
+  if (!h || typeof h !== "object" || Array.isArray(h) || typeof h.url !== "string" || !h.url || typeof h.title !== "string") return false;
+  if (h.spot !== undefined && !isSpot(h.spot)) return false;
+  if (h.moved !== undefined && h.moved !== true) return false;
+  if (h.more !== undefined && !isMorePlaces(h.more)) return false;
+  if (h.gone !== undefined) return false;
+  if (typeof r.at !== "number" || !Number.isFinite(r.at) || r.at < 0) return false;
+  if (r.by !== "unpinned" && r.by !== "swapped") return false;
+  return r.by === "swapped" ? typeof r.made === "string" && !!r.made : r.made === undefined;
+}
+
+const withoutGiven = (t: Tab): Tab => {
+  if (!t.given) return t;
+  const { given: _g, ...rest } = t;
+  return rest;
+};
+
+/** Keep the tab's place as given up at `now` (unpinning or swapping it). The place's own "just forgotten" place is not kept. */
+export function givePlace(t: Tab, by: GivenPlace["by"], now: number): Tab {
+  if (!placeable(t) || !t.home) return withoutGiven(t);
+  const { gone: _g, ...home } = t.home;
+  return { ...t, given: { home, at: now, by, ...(by === "swapped" ? { made: placeKey(t.url) } : {}) } };
+}
+
+/** Can Undo bring the given-up place back now: kept less than `PLACE_UNDO_MS` ago, and the tab is as the change left it. */
+export function canTakeBackPlace(t: Tab, now: number): boolean {
+  const g = t.given;
+  if (!g || t.private || t.agent || now - g.at < 0 || now - g.at > PLACE_UNDO_MS) return false;
+  if (g.by === "unpinned") return !t.pinned && !t.group;
+  return t.pinned && !!t.home && !!g.made && placeKey(t.home.url) === g.made;
+}
+
+/** Undo `givePlace`: pin the tab again (an unpinned one) and make the given-up place its place, spot and other places with it. */
+export function takeBackPlace(t: Tab, now: number): Tab {
+  if (!canTakeBackPlace(t, now) || !t.given) return t;
+  const { given, ...rest } = t;
+  return { ...rest, pinned: true, group: null, home: given.home };
+}
+
+/** Forget a given-up place once Undo can no longer bring it back (or the tab can never keep one). */
+export function dropStaleGiven(t: Tab, now: number): Tab {
+  const g = t.given;
+  if (!g) return t;
+  return t.private || t.agent || now - g.at > PLACE_UNDO_MS || now - g.at < 0 ? withoutGiven(t) : t;
+}

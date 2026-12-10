@@ -15,7 +15,8 @@ import { SECTION_LABELS, type Part, type PartSetting } from "./partRegistry";
 import { controlFor, type PartControl } from "./pointControls";
 import { boxOf } from "./shellRegions";
 import { changePartSetting, closePart, openAppSettings, openPart, openSetting, partName, partOf, pointPhase, pointTarget, pointTargets, pointUndo, stopPointing, targetAt, undoPointChange } from "./point";
-import { appControlKind, appPartValues, changeAppPartSetting, controlValue, forgetAppPartValues, loadAppPartValues, type AppControlKind } from "./pointAppControls";
+import { appControlKind, appPartValues, changeAppPartSetting, controlValue, forgetAppPartValues, heldReason, heldWords, loadAppPartValues, type AppControlKind } from "./pointAppControls";
+import { labPointLive } from "../../state/labSignals";
 import { APP_SECTION_LABELS, appNameOf, appSettingsOf, askFrameLists, clearFramePart, settingOfPart, showFramePart, type AppSettingInfo, framePart, framePartFor, heldFramePart, pointStops, probeFrame, stepStop, type FramePart } from "./pointFrame";
 import "./point.css";
 
@@ -261,6 +262,9 @@ function AppPartPanel({ fp, ready }: { fp: FramePart; ready: boolean }) {
   useEffect(() => { let on = true; void appSettingsOf(fp.appId).then((d) => { if (on) setDefs(d); }); return () => { on = false; }; }, [fp.appId]);
   const setting = defs ? settingOfPart(defs, fp.part) : undefined;
   const kind = setting ? appControlKind(fp.appId, setting) : undefined;
+  // With changes in place on, a plain choice that still only opens the app's settings says why (the Agent's, a lab, a guard).
+  const plain = setting && (setting.type === "boolean" || (setting.type === "enum" && (setting.options?.length ?? 0) >= 2));
+  const held = plain && labPointLive.value ? heldReason(fp.appId, setting) : undefined;
   // A plain choice reads the app's values now; until they arrive (or if they never do) the row opens the app's settings.
   useEffect(() => {
     if (kind) void loadAppPartValues(fp.appId);
@@ -313,12 +317,13 @@ function AppPartPanel({ fp, ready }: { fp: FramePart; ready: boolean }) {
           : setting
           ? (
             <button type="button" class="pt-link" data-point-setting={setting.key} onClick={open}>
-              <span class="pt-row-t"><span class="pt-title">{setting.title}</span><span class="pt-sub">{setting.description ?? `Opens on its row in ${app} settings.`}</span></span>
+              <span class="pt-row-t"><span class="pt-title">{setting.title}</span><span class="pt-sub">{setting.description ?? `Opens on its row in ${app} settings.`}</span>{held && <span class="pt-sub" data-point-held={held}>{heldWords(held, app)}</span>}</span>
               <span class="sr-only">. Opens in {app} settings</span>
               <span class="pt-go" aria-hidden="true"><Icon name="right" size={13} /></span>
             </button>
           )
           : <div class="pt-row"><span class="pt-row-t"><span class="pt-sub">{`Under ${where} in ${app} settings.`}</span></span></div>}
+        {live && vals?.note && <div class="pt-row" data-point-note=""><span class="pt-sub">{vals.note}</span></div>}
       </div>
       <div class="pt-foot">
         {undo && <Button size="sm" label={`Undo ${undo.title}`} title={`Undo ${undo.title} (${formatShortcut("Mod+Z")})`} onClick={undoAndRefocus}>Undo</Button>}

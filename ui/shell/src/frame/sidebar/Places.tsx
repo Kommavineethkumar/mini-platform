@@ -5,7 +5,8 @@
 // note at its heading anchor, and remove unpins the note. Folded until the person opens it, since the favourites grid already shows the same pins. Rides on Gravity's
 // switch. Nothing here acts without a press, and nothing of the spot itself (scroll, selection) reaches the shell.
 // More places on one page: the other places a pinned tab keeps on its page ("Bulk API, halfway down") are listed under it,
-// each opened on its own; removing one forgets it, with Undo for `PLACE_UNDO_MS`.
+// each opened on its own; removing one forgets it, with Undo for `PLACE_UNDO_MS`. Removing the first place unpins it, with
+// Undo when the app kept the place (the Browser keeps it a minute; placeUndo.ts).
 import { Icon } from "@mini/kit";
 import { buildArc, flatten, keyOf, type ArcModel } from "../../state/sidebarModel";
 import { appName, entries, now } from "../../state/sidebar";
@@ -15,6 +16,7 @@ import { toast } from "../../state/store";
 import { announce } from "../../state/announce";
 import { EntryIcon, SectionHead, useOpen } from "./rows";
 import { sidebarCommand } from "./commands";
+import { offerPlaceUndo } from "./placeUndo";
 
 export const PLACES_SECTION = "places";
 
@@ -38,7 +40,9 @@ export const PLACE_UNDO_MS = 10_000;
 export async function removePlace(p: Place): Promise<void> {
   if (!p.remove) return;
   const done = await sidebarCommand(p.entry, "action", { action: p.remove });
-  if (!p.more || done === null) return;
+  // The page's first place: unpinning ends it; when the app kept it a while, the toast offers Undo (placeUndo.ts).
+  if (!p.more) { if (done !== null) offerPlaceUndo(p.entry, p.remove, done, p.name); return; }
+  if (done === null) return;
   const words = `Forgot the place ${p.name}.`;
   announce(words);
   toast(words, {

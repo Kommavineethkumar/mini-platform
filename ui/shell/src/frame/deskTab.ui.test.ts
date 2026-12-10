@@ -10,7 +10,7 @@ import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import type { InvokeRequest, InvokeResponse } from "@mini/types";
 import type { ActionSeen } from "../state/recdo";
-import { deskTabDone, deskTabLog, deskTabNext, finishDeskTab, observeDeskTab, resetDeskTabForTests, setDeskTabDeps, wireDeskTab } from "../state/deskTabStore";
+import { PROBLEM_MS, deskTabDone, deskTabLog, deskTabNext, deskTabProblem, finishDeskTab, observeDeskTab, resetDeskTabForTests, setDeskTabDeps, wireDeskTab } from "../state/deskTabStore";
 import { labDeskTab } from "../state/labs";
 import type { ShellLayout, ViewItem } from "../state/layout";
 import { protection } from "../state/lock";
@@ -21,7 +21,8 @@ import type { OpenRequest } from "../state/store";
 import { apps, layout, paletteOpen } from "../state/store";
 import { DESKTAB_FINISH, DESKTAB_IGNORE } from "./deskTabCommands";
 import { paletteCommands, runCommand } from "./commands";
-import { DESK_TAB_HOLD, DeskTabMount, deskTabKey } from "./DeskTab";
+import { DESK_TAB_HOLD, DeskTabMount, deskTabKey, keysBlocked } from "./DeskTab";
+import { FRESH_MS } from "../state/deskTab";
 import { LIFTABLE_REASONS, OVERLAY_BOX_SELECTOR, occlusionReasons } from "../state/occlusion";
 
 const BROWSER = "dev.mini.browser";
@@ -258,6 +259,123 @@ describe("with the lab on", () => {
     await act(async () => { await finishDeskTab(); });
     expect(invoked).toHaveLength(1);
     expect(said.at(-1)).toContain("waits for your approval");
+    expect(deskTabNext.value).toBeNull();
+  });
+
+  it("a press that stopped short keeps saying why on screen after the ghost has gone, until the next step or a while has passed", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    answer = "pending";
+    mount();
+    await ran(APPEND, { list: "Groceries", text: "Row 3" });
+    await ran(APPEND, { list: "Groceries", text: "Row 4" });
+    await act(async () => { await finishDeskTab(); });
+    mount();
+    expect(deskTabNext.value).toBeNull();
+    expect(ghost()?.hasAttribute("data-stopped")).toBe(true);
+    expect(ghost()?.textContent).toContain("waits for your approval");
+    expect(root.querySelector("button")).toBeNull();
+    await act(async () => { vi.advanceTimersByTime(PROBLEM_MS + 10); });
+    mount();
+    expect(ghost()).toBeNull();
+  });
+
+  it("why the last press stopped goes when the person does something else", async () => {
+    answer = "pending";
+    await ran(APPEND, { list: "Groceries", text: "Row 3" });
+    await ran(APPEND, { list: "Groceries", text: "Row 4" });
+    await act(async () => { await finishDeskTab(); });
+    expect(deskTabProblem.value).toContain("waits for your approval");
+    answer = "ok";
+    await ran(APPEND, { list: "Chores", text: "Sweep" });
+    expect(deskTabProblem.value).toBeNull();
+  });
+
+  it("says aloud that a ghost has come, once per move", async () => {
+    mount();
+    await ran(APPEND, { list: "Groceries", text: "Row 3" });
+    expect(said).toEqual([]);
+    await ran(APPEND, { list: "Groceries", text: "Row 4" });
+    expect(said).toHaveLength(1);
+    expect(said[0]).toContain("Add a line with “Row 5”");
+    expect(said[0]).toContain("Tab finishes it and Escape ignores it");
+    mount();
+    expect(said).toHaveLength(1);
+  });
+
+  it("on the ghost's own buttons Tab moves the focus as usual and Esc still ignores; a menu or a dialog keeps both keys", async () => {
+    mount();
+    await ran(APPEND, { list: "Groceries", text: "Row 3" });
+    await ran(APPEND, { list: "Groceries", text: "Row 4" });
+    mount();
+    byText("Finish")?.focus();
+    expect(keysBlocked("Tab")).toBe(true);
+    expect(keysBlocked("Escape")).toBe(false);
+    await key("Tab");
+    expect(invoked).toEqual([]);
+    (document.activeElement as HTMLElement).blur();
+    const menu = document.createElement("div");
+    menu.setAttribute("role", "menu");
+    document.body.appendChild(menu);
+    expect(keysBlocked("Tab")).toBe(true);
+    expect(keysBlocked("Escape")).toBe(true);
+    await key("Tab");
+    await key("Escape");
+    menu.remove();
+    expect(invoked).toEqual([]);
+    expect(deskTabNext.value).not.toBeNull();
+    expect(keysBlocked("Tab")).toBe(false);
+  });
+
+  it("a Tab still held after the finish does not walk the focus away", async () => {
+    mount();
+    await ran(APPEND, { list: "Groceries", text: "Row 3" });
+    await ran(APPEND, { list: "Groceries", text: "Row 4" });
+    mount();
+    await key("Tab");
+    expect(invoked).toHaveLength(1);
+    const held = new KeyboardEvent("keydown", { key: "Tab", bubbles: true, cancelable: true, repeat: true });
+    await act(async () => { window.dispatchEvent(held); });
+    expect(held.defaultPrevented).toBe(true);
+    await keyUp("Tab");
+    const fresh = new KeyboardEvent("keydown", { key: "Tab", bubbles: true, cancelable: true });
+    await act(async () => { window.dispatchEvent(fresh); });
+    expect(fresh.defaultPrevented).toBe(false);
+  });
+
+  it("the lab turned off while a step runs: nothing is said or shown after, and no further step runs", async () => {
+    mount();
+    await ran(APPEND, { list: "Groceries", text: "Row 3" });
+    await ran(APPEND, { list: "Groceries", text: "Row 4" });
+    said = [];
+    let release: (r: InvokeResponse) => void = () => {};
+    setDeskTabDeps({ invoke: (r) => { invoked.push(r); return new Promise<InvokeResponse>((res) => { release = res; }); } });
+    let p: Promise<boolean> = Promise.resolve(false);
+    await act(async () => { p = finishDeskTab(); await Promise.resolve(); });
+    act(() => { labDeskTab.value = false; });
+    await act(async () => { release({ status: "ok", output: {} } as never); await p; });
+    mount();
+    expect(await p).toBe(false);
+    expect(deskTabDone.value).toBeNull();
+    expect(deskTabProblem.value).toBeNull();
+    expect(said).toEqual([]);
+    expect(ghost()).toBeNull();
+  });
+
+  it("a move that went stale while the machine slept is not run by a late press", async () => {
+    await ran(APPEND, { list: "Groceries", text: "Row 3" });
+    await ran(APPEND, { list: "Groceries", text: "Row 4" });
+    expect(deskTabNext.value).not.toBeNull();
+    tick(FRESH_MS + 60_000);
+    let ok = true;
+    await act(async () => { ok = await finishDeskTab(); });
+    expect(ok).toBe(false);
+    expect(invoked).toEqual([]);
+  });
+
+  it("an action whose app said nothing about what it changes is never offered", async () => {
+    const BARE = { ...APPEND, sideEffect: undefined };
+    await ran(BARE as never, { list: "Groceries", text: "Row 3" });
+    await ran(BARE as never, { list: "Groceries", text: "Row 4" });
     expect(deskTabNext.value).toBeNull();
   });
 

@@ -30,7 +30,9 @@ const nameOf = (item: ViewItem): CardName => {
   const live = titles.value[item.id]?.title || t.title;
   return { app: t.app, ...(live ? { title: live } : {}) };
 };
-const editable = (t: EventTarget | null) => t instanceof HTMLElement && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName));
+/** A field that has its own use for Escape. The view's own Turn slider is not one: Escape goes back from it like from a card. */
+const editable = (t: EventTarget | null) => t instanceof HTMLElement && !t.closest(".cm-turn")
+  && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName));
 
 export function Commons() {
   const cards = commonsCards.value;
@@ -60,6 +62,11 @@ export function Commons() {
 
   // Where each card stood last time, so a card that crosses the seam behind you jumps instead of sweeping across the dial.
   useEffect(() => { lastX.current = nextX; });
+  // Coming in, the keyboard is on the card you face, so the arrow keys turn at once.
+  useEffect(() => {
+    const i = Math.max(commonsFacing.peek(), 0);
+    dial.current?.querySelector<HTMLElement>(`.cm-card[data-i="${i}"]`)?.focus({ preventScroll: true });
+  }, []);
   // Who else is here is read again while the view is up.
   useEffect(() => watchPresence(), []);
 

@@ -23,6 +23,7 @@ import { RecdoMount } from "./Recdo";
 import { DeskTabMount } from "./DeskTab";
 import { RoomsSheetMount } from "./TabletRooms";
 import { CueSheetMount } from "./CueSheet";
+import { PastedHandMount } from "./PastedHand"; // Copy as call: where a pasted line's action lives (labs.copycall)
 
 const IncomingReview = lazyComponent(() => import("./IncomingReview").then((m) => m.IncomingReview));
 const UpdateReview = lazyComponent(() => import("./UpdateReview").then((m) => m.UpdateReview));
@@ -73,6 +74,7 @@ export function Overlays() {
       <RoomAskCardMount />
       <BuilderDialog />
       <QuickStyleMount />
+      <PastedHandMount />
       <AppContextMenu />
       <Toasts />
       <GlanceAwayMount />

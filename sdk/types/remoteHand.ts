@@ -56,9 +56,12 @@ export interface HandTarget {
   /** A page or plug-in inside the pane (iframe, frame, webview, embed, object). */
   nested: boolean;
   disabled: boolean;
+  /** Inside a question that holds the window until it is answered (`role="alertdialog"`, or `aria-modal="true"`): only its no
+   * is pressed. Left out by a frame built before this field: read as false. */
+  modal?: boolean;
 }
 
-export type HandRefusal = "approval" | "decision" | "marked" | "danger" | "submit" | "file" | "choice" | "away" | "nested" | "words";
+export type HandRefusal = "approval" | "decision" | "marked" | "danger" | "submit" | "file" | "choice" | "away" | "nested" | "words" | "modal";
 export type HandVerdict =
   | { ok: true; act: "click" | "caret" | "none" }
   | { ok: false; why: HandRefusal; say: string };
@@ -86,7 +89,25 @@ export function handWords(raw: unknown, max = HAND_NAME_MAX): string {
  * paying and buying, deleting and clearing, signing and submitting, installing and trusting. Deliberately wide: a refused press
  * costs a reach for the Mac, a wrong one cannot be taken back.
  */
-const RISKY = /\b(allow|allows|allowed|approve|approves|approved|grant|grants|granted|always|accept|accepts|agree|agrees|confirm|confirms|authori[sz]e|consent|trust|send|sends|resend|share|shares|publish|post|reply|forward|pay|pays|payment|buy|purchase|checkout|order|subscribe|transfer|donate|delete|deletes|remove|removes|erase|trash|discard|destroy|wipe|empty|clear|forget|revoke|unpair|disconnect|uninstall|install|reset|sign|signs|submit|submits|unlock|remember|access|permission|permissions|connect|connects|enable|enables|invite|join)\b|ask again|without asking|full auto/i;
+const RISKY_VERBS = [
+  "allow", "approve", "grant", "always", "accept", "agree", "confirm", "authorise", "authorize", "consent", "trust", "send", "resend",
+  "share", "publish", "post", "reply", "forward", "pay", "payment", "buy", "purchase", "checkout", "order", "subscribe", "transfer",
+  "donate", "delete", "remove", "erase", "trash", "discard", "destroy", "wipe", "empty", "clear", "forget", "revoke", "pair", "unpair",
+  "disconnect", "uninstall", "install", "reset", "sign", "submit", "unlock", "remember", "access", "permission", "connect", "enable",
+  "invite", "join",
+  // A plain yes to a question the hand cannot read, and what an agent's leash, trust line or run is answered with.
+  "yes", "ok", "okay", "continue", "proceed", "keep", "renew", "extend", "raise", "restore", "overwrite", "replace", "run", "execute",
+  "update", "upgrade", "apply", "save",
+] as const;
+/** A verb and its plain endings (share, shares, shared, sharing; reply, replies, replied, replying). */
+function forms(v: string): string[] {
+  const out = [v, `${v}s`, `${v}es`, `${v}ed`, `${v}ing`];
+  if (v.endsWith("e")) out.push(`${v}d`, `${v.slice(0, -1)}ing`);
+  if (v.endsWith("y")) out.push(`${v.slice(0, -1)}ies`, `${v.slice(0, -1)}ied`);
+  if (/[^aeiou][aeiou][^aeiouwxy]$/.test(v)) out.push(`${v}${v.slice(-1)}ed`, `${v}${v.slice(-1)}ing`);
+  return out;
+}
+const RISKY = new RegExp(`\\b(?:${RISKY_VERBS.flatMap(forms).join("|")})\\b|ask again|without asking|full auto|turn on|switch on`, "i");
 /** A whole name that only says no: pressing it refuses, which the remote hand may do. */
 const ONLY_NO = /^(?:(?:don['’]t|do not|never) (?:allow|connect)(?: this| it)?|deny|refuse|reject|decline|not now|no|no thanks|cancel|dismiss|close)$/i;
 
@@ -106,6 +127,8 @@ export function handVerdict(t: HandTarget): HandVerdict {
   if (t.approval && !denies) return { ok: false, why: "approval", say: needs(t, t.interactive ? "Approving" : "The approval card") };
   if (t.decision && t.decision !== "deny") return { ok: false, why: "decision", say: needs(t, "Approving") };
   if (t.marked) return { ok: false, why: "marked", say: needs(t, "That control") };
+  // A question that holds the window (a confirm, an install review, a pairing prompt): the hand may say no to it, nothing else.
+  if (t.modal && !denies) return { ok: false, why: "modal", say: needs(t, "Answering that") };
   // Not a control the hand recognises (text, a picture, or a div with its own click handler): still refused when its own short
   // name says one of the verbs, or it is styled as danger, since a handler on it could do what it says.
   if (!t.interactive) {
@@ -126,7 +149,7 @@ export function handVerdict(t: HandTarget): HandVerdict {
 
 /** A target's signature: the press goes ahead only if what is at the point still has it (nothing swapped in under the cursor). */
 export const handSignature = (t: HandTarget): string =>
-  [t.tag, t.role, t.type, t.decision, t.approval ? 1 : 0, t.editable ? 1 : 0, t.danger ? 1 : 0, t.submit ? 1 : 0, t.choice ? 1 : 0, t.name].join("|");
+  [t.tag, t.role, t.type, t.decision, t.approval ? 1 : 0, t.editable ? 1 : 0, t.danger ? 1 : 0, t.submit ? 1 : 0, t.choice ? 1 : 0, t.modal ? 1 : 0, t.name].join("|");
 
 // ---------------------------------------------------------------- reading the DOM
 
@@ -140,6 +163,9 @@ const CHOICE_INPUTS = new Set(["checkbox", "radio", "range", "color"]);
 const NESTED = new Set(["iframe", "frame", "webview", "embed", "object", "portal"]);
 const TEXT_INPUT = new Set(["", "text", "search", "email", "url", "tel", "password", "number", "date", "time", "datetime-local", "month", "week"]);
 const APPROVAL = ".mini-approval, [data-mini-approval]";
+const MODAL = '[role="alertdialog"], [aria-modal="true"]';
+/** How much of a control's name is read for a refused verb (the name kept and shown is HAND_NAME_MAX). */
+const FULL_NAME_MAX = 2000;
 
 const attr = (el: Element, name: string) => el.getAttribute(name) ?? "";
 
@@ -153,20 +179,29 @@ export function controlOf(hit: Element): Element | null {
   return c;
 }
 
-function nameOf(el: Element, doc: Document | null): string {
+const nameOf = (el: Element, doc: Document | null): string => handWords(fullNameOf(el, doc));
+
+/** The whole name, uncut: what is judged for a verb the cut name no longer shows. */
+function fullNameOf(el: Element, doc: Document | null): string {
   const label = attr(el, "aria-label");
-  if (label.trim()) return handWords(label);
+  if (label.trim()) return handWords(label, FULL_NAME_MAX);
   const by = attr(el, "aria-labelledby").split(/\s+/).filter(Boolean).map((id) => doc?.getElementById(id)?.textContent ?? "").join(" ");
-  if (by.trim()) return handWords(by);
+  if (by.trim()) return handWords(by, FULL_NAME_MAX);
   const tag = el.tagName.toLowerCase();
   if (tag === "input") {
     const i = el as HTMLInputElement;
     const labels = i.labels ? Array.from(i.labels).map((l) => l.textContent ?? "").join(" ") : "";
     const type = (i.type || "").toLowerCase();
     const own = type === "submit" || type === "button" || type === "reset" ? i.value : "";
-    return handWords(own || labels || attr(el, "title") || attr(el, "placeholder"));
+    return handWords(own || labels || attr(el, "title") || attr(el, "placeholder"), FULL_NAME_MAX);
   }
-  return handWords(el.textContent || attr(el, "title"));
+  return handWords(el.textContent || attr(el, "title"), FULL_NAME_MAX);
+}
+
+/** A control whose name runs past what is kept, with one of the refused verbs only in the part cut off. */
+function hidesVerb(el: Element, doc: Document | null): boolean {
+  const full = fullNameOf(el, doc);
+  return full.length > HAND_NAME_MAX && RISKY.test(full) && !RISKY.test(handWords(full));
 }
 
 function leaves(a: Element, doc: Document | null): boolean {
@@ -222,7 +257,7 @@ export function describeTarget(hit: Element): HandTarget {
     editable,
     approval: !!hit.closest(APPROVAL) || !!el.closest(APPROVAL),
     decision: decisionEl ? handWords(attr(decisionEl, "data-decision"), 24) : "",
-    marked: !!hit.closest(`[${HAND_MARK}="refuse"]`) || !!el.closest(`[${HAND_MARK}="refuse"]`),
+    marked: !!hit.closest(`[${HAND_MARK}="refuse"]`) || !!el.closest(`[${HAND_MARK}="refuse"]`) || (!!ctl && hidesVerb(el, doc)),
     danger: isDanger(el),
     submit: !!ctl && (((tag === "button" || tag === "input") && (type === "submit" || type === "reset" || type === "image") && (tag === "input" || inForm))),
     file: tag === "input" && type === "file",
@@ -231,6 +266,7 @@ export function describeTarget(hit: Element): HandTarget {
     away: tag === "a" && leaves(el, doc),
     nested,
     disabled: !!ctl && ((el as HTMLButtonElement).disabled === true || attr(el, "aria-disabled") === "true"),
+    modal: !!hit.closest(MODAL),
   };
 }
 
@@ -333,11 +369,13 @@ export function parseHandTarget(v: unknown): HandTarget | null {
   if (tag === null || role === null || type === null || name === null || decision === null || !/^[a-z][a-z0-9-]*$/.test(tag)) return null;
   const flags = ["interactive", "editable", "approval", "marked", "danger", "submit", "file", "choice", "away", "nested", "disabled"] as const;
   if (flags.some((k) => typeof v[k] !== "boolean")) return null;
+  if (v.modal !== undefined && typeof v.modal !== "boolean") return null;
   const b = (k: (typeof flags)[number]) => v[k] as boolean;
   return {
     tag, role, type, name, decision,
     interactive: b("interactive"), editable: b("editable"), approval: b("approval"), marked: b("marked"), danger: b("danger"),
     submit: b("submit"), file: b("file"), choice: b("choice"), away: b("away"), nested: b("nested"), disabled: b("disabled"),
+    modal: v.modal === true,
   };
 }
 

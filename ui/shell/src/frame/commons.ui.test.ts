@@ -249,6 +249,48 @@ describe("Standing in the Commons", () => {
     expect(root.querySelectorAll(".panes > .pane")).toHaveLength(3);
   });
 
+  it("comes up with the keyboard on the card you face, so the arrow keys turn at once", () => {
+    open();
+    expect(document.activeElement).toBe(card(0));
+    key(document.activeElement as HTMLElement, "ArrowRight");
+    expect(focusedId.value).toBe(BROWSER.id);
+  });
+
+  it("Escape goes back from the Turn slider too, and a real field keeps its Escape", () => {
+    open();
+    const slider = must(q<HTMLInputElement>(".cm-turn input"));
+    slider.focus();
+    key(slider, "Escape");
+    expect(commonsOpen.value).toBe(false);
+    open();
+    const field = document.createElement("input");
+    must(q(".cm")).appendChild(field);
+    key(field, "Escape");
+    expect(commonsOpen.value).toBe(true);
+    field.remove();
+  });
+
+  it("leaving the shell's own layout mode takes the view down for good: it does not come back by itself", () => {
+    open();
+    act(() => { layoutMode.value = "browser"; });
+    expect(commonsOpen.value).toBe(false);
+    act(() => { layoutMode.value = "shell"; });
+    expect(commonsOpen.value).toBe(false);
+    expect(q(".cm")).toBeNull();
+  });
+
+  it("when the focused pane has no card, coming in faces the nearest card and focuses it, so the line under the dial is true", () => {
+    // Three panes, room for two columns: the third is not on screen, and it has the focus.
+    const THIRD = { id: "i-third", appId: "dev.mini.notes", viewId: "main", slot: "pane" } as const;
+    act(() => { layout.value = { mode: 2, items: [NOTES, BROWSER, THIRD] } as never; focusedId.value = THIRD.id; });
+    open();
+    expect(cards()).toHaveLength(2);
+    expect(front()).not.toBeNull();
+    expect(front()).not.toBe(THIRD.id);
+    expect(focusedId.value).toBe(front());
+    expect(say()).toContain("It is the focused pane");
+  });
+
   it("does not open in a focused layout mode, and says nothing on screen while there are no panes", () => {
     layoutMode.value = "browser";
     open();

@@ -194,6 +194,10 @@ export function batonSwitch(args: unknown): boolean | null {
 /** What the marker says: how many of the Agent's edits wait. */
 export const markerWords = (n: number): string => `${n} Agent ${n === 1 ? "edit" : "edits"} waiting`;
 
+/** What the person is told when waiting edits stop waiting without their press (another note opened, or the lab turned off). */
+export const setAsideWords = (n: number): string =>
+  `${n} Agent ${n === 1 ? "edit was" : "edits were"} set aside, not put in. ${n === 1 ? "It is" : "They are"} in that note's History.`;
+
 /** What the review says above its list, in plain words. */
 export function reviewWords(items: readonly Rebased[]): string {
   const clean = items.filter((i) => i.kind === "clean").length;

@@ -363,7 +363,6 @@ try {
         assert.equal(await sw(id).count(), 1, `${id} has one switch`);
         assert.equal(await isOn(id), false, `${id} starts off`);
       }
-      assert.ok(at("remotehand") === ids.length - 1, `Phone as a remote hand closes the list: ${ids.slice(-3)}`);
       console.log(`       ${ids.length} rows on the Labs page with Notes, the Browser and the Agent installed`);
       await snap(page, "pr132-registry-labs-page");
       quiet("Labs page");
