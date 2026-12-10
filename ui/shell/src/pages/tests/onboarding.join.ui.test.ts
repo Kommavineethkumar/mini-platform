@@ -264,6 +264,23 @@ describe("join step: Paste invite link", () => {
     expect(input("portal").value).toBe("https://team.example.test");
   });
 
+  it("keeps the newest typed invite when a clipboard read finishes late", async () => {
+    mockHost();
+    const connect = vi.spyOn(api, "connectAccount");
+    let finish = (_value: string) => {};
+    const readText = vi.fn(() => new Promise<string>(resolve => { finish = resolve; }));
+    withClipboard(readText);
+    await openJoin();
+    await click(button("Paste invite link"));
+    const recent = "https://new-team.example.test/invite/9876543210zyxwvutsrq";
+    await fill("invite", recent);
+    await act(async () => { finish(INVITE); });
+    expect(input("invite").value).toBe(recent);
+    expect(input("portal").value).toBe("https://new-team.example.test");
+    expect(readText).toHaveBeenCalledTimes(1);
+    expect(connect).not.toHaveBeenCalled();
+  });
+
   it("fills both from a mini:// link", async () => {
     mockHost();
     withClipboard(vi.fn().mockResolvedValue("mini://join?portal=https%3A%2F%2Facme.mini.host&token=zyxwvutsrqponmlk9876"));

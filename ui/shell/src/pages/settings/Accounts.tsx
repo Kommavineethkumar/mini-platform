@@ -90,6 +90,7 @@ export const CONNECT_ERROR_ID = "connect-error";
 
 /** Form state and submit for connecting an account; shared by the dialog and onboarding. */
 export function useConnect(initial: Partial<ConnectForm> | undefined, onDone: (message: string, res: unknown) => void) {
+  const editVersion = useRef(0);
   const [f, setF] = useState<ConnectForm>({ mode: "signin", portal: "", email: "", password: "", name: "", invite: "", ...initial });
   const [errs, setErrs] = useState<ReturnType<typeof validateConnect>>({});
   const [busy, setBusy] = useState(false);
@@ -114,6 +115,7 @@ export function useConnect(initial: Partial<ConnectForm> | undefined, onDone: (m
     return () => window.removeEventListener("online", on);
   }, []);
   const set = (patch: Partial<ConnectForm>) => {
+    editVersion.current++;
     setF((x) => {
       const next = { ...x, ...patch };
       if (next.portal !== x.portal) { delete next.setupCode; delete next.recoveryCode; }
@@ -125,6 +127,7 @@ export function useConnect(initial: Partial<ConnectForm> | undefined, onDone: (m
   };
   const go = async () => {
     if (attempt.current.pending) return;
+    editVersion.current++;
     const e = validateConnect(f);
     setErrs(e);
     if (Object.keys(e).length) { askFocus("invalid"); return; }
@@ -187,7 +190,7 @@ export function useConnect(initial: Partial<ConnectForm> | undefined, onDone: (m
     el?.focus();
     if (focusReq.field === "password") el?.select();
   }, [focusReq]);
-  return { f, set, errs, go, busy, stopped, cancel, root, error: failure?.message, detail: failure?.detail, atFault: atFault(failure?.field) };
+  return { f, set, errs, go, busy, stopped, cancel, root, editVersion, error: failure?.message, detail: failure?.detail, atFault: atFault(failure?.field) };
 }
 
 /** Visible progress while the portal is checked: a spinner and Cancel at once, and a longer-wait line after a few seconds. */
