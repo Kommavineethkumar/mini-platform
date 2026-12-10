@@ -1009,7 +1009,7 @@ Reads one window of a declared program as text and presses a control or sets a f
 
 **Reading and acting are different.** For an agent actor, a rule or a yes for the task can cover `windows` and `snapshot`. `press` and `setValue` are asked every time, offer only "Allow once", and the card names the control as it is at that moment. A snapshot is kept for two minutes (the host holds the 16 newest) and is used up by one `press` or `setValue`. An agent in read-only mode is refused with `denied_by_rule`.
 
-**Errors.** `forbidden` with `detail.reason` `lab_off`, `permission_denied`, `app_not_declared`, `app_blocked` or `secure_field`; `conflict` with `screen_locked`, `snapshot_stale` or `element_not_enabled`; `rate_limited` above 60 calls per 10 seconds per app.
+**Errors.** `forbidden` with `detail.reason` `lab_off`, `permission_denied`, `app_not_declared`, `app_blocked` or `secure_field`; `conflict` with `screen_locked`, `snapshot_stale`, `snapshot_expiring` or `element_not_enabled`; `rate_limited` above 60 calls per 10 seconds per app. `snapshot_expiring` (with `detail.expiresInMs`) answers a `press` or `setValue` whose snapshot has under 16 seconds left: the person would not have time to read the request, so none is made. Take a new snapshot and ask again.
 
 ## 4. Actors, invocation and requests
 

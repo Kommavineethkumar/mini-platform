@@ -160,8 +160,16 @@ pub(crate) async fn call_in(
         if let Some(e) = desktop_gate::refusal(op, desktop_gate::lab_on(state), allowed_by_org) {
             return Err(e);
         }
-        if desktop_gate::asks(op) && !matches!(actor, Actor::User | Actor::System) {
-            desktop_check(state, &actor, &app, op, &args, &constraints, &ctx).await?;
+        if desktop_gate::asks(op) {
+            // The provider answers an app or its agent only (`owner` in mini-desktop), and a snapshot belongs to the app
+            // that took it. Say so before a card goes up: a yes to a call that cannot run is a yes the person gave for
+            // nothing.
+            if matches!(actor, Actor::External { .. }) {
+                return Err(MiniError::forbidden("Only an app you allowed can read and press in other programs."));
+            }
+            if !matches!(actor, Actor::User | Actor::System) {
+                desktop_check(state, &actor, &app, op, &args, &constraints, &ctx).await?;
+            }
         }
     }
 
@@ -406,6 +414,11 @@ async fn desktop_check(state: &S, actor: &Actor, app: &InstalledApp, op: &str, a
     } else {
         None
     };
+    // A card that would close before anyone could read it is not shown: the caller is told to look again instead.
+    if let Some(left) = snapshot_left.filter(|left| desktop_too_late(*left)) {
+        return Err(MiniError::new(ErrorCode::Conflict, "That snapshot is about to run out. Take a new one, then ask again.")
+            .with_detail(json!({ "reason": "snapshot_expiring", "expiresInMs": left })));
+    }
     let who = if actor.is_agentic() { actor.label() } else { app.manifest.name.clone() };
     let mut req = dispatch::new_request(
         RequestKind::Capability,
@@ -441,6 +454,15 @@ async fn desktop_check(state: &S, actor: &Actor, app: &InstalledApp, op: &str, a
 fn desktop_wait_ms(snapshot_left: Option<u64>) -> u64 {
     const MARGIN_MS: u64 = 1000;
     snapshot_left.map_or(CAP_WAIT_MS, |left| left.saturating_sub(MARGIN_MS).min(CAP_WAIT_MS))
+}
+
+/// The least time a person is given to read a `host.desktop` card and answer it.
+const DESKTOP_ANSWER_MS: u64 = 15_000;
+
+/// Whether the snapshot a `press` or `setValue` is about has too little time left to ask about: the card would be up for
+/// less than [`DESKTOP_ANSWER_MS`], and the caller would be told nobody answered when nobody could have.
+fn desktop_too_late(snapshot_left: u64) -> bool {
+    desktop_wait_ms(Some(snapshot_left)) < DESKTOP_ANSWER_MS
 }
 
 fn task_of(actor: &Actor) -> Option<&str> {
@@ -1371,6 +1393,17 @@ mod tests {
     }
 
     #[test]
+    fn a_snapshot_about_to_run_out_is_too_late_to_ask_about() {
+        // The card has to be up for the reading time, after the second kept for the answer to travel.
+        for left in [0, 1000, 5000, DESKTOP_ANSWER_MS, DESKTOP_ANSWER_MS + 999] {
+            assert!(desktop_too_late(left), "{left}");
+        }
+        for left in [DESKTOP_ANSWER_MS + 1000, 30_000, CAP_WAIT_MS, 10 * CAP_WAIT_MS] {
+            assert!(!desktop_too_late(left), "{left}");
+        }
+    }
+
+    #[test]
     fn an_idempotency_key_that_is_not_text_is_refused_not_dropped() {
         assert_eq!(invoke_key_arg(&json!({})).unwrap(), None);
         assert_eq!(invoke_key_arg(&json!({ "idempotencyKey": null })).unwrap(), None);
@@ -1382,28 +1415,39 @@ mod tests {
         }
     }
 
-    /// A `host.desktop` provider that reaches nothing.
-    struct QuietDesktop;
+    /// A `host.desktop` provider that reaches nothing. It says a described control's snapshot has this long left, or, as
+    /// an older provider would, does not say.
+    struct QuietDesktop(Option<u64>);
     impl mini_contract::Capability for QuietDesktop {
         fn id(&self) -> &'static str {
             desktop_gate::CAPABILITY
         }
         fn ops(&self) -> &'static [&'static str] {
-            &["status", "windows"]
+            &["status", "windows", "snapshot", "describe", "press", "setValue"]
         }
         fn op_side_effect(&self, _op: &str) -> SideEffect {
             SideEffect::External
         }
-        fn call(&self, _call: CapCall) -> mini_contract::BoxFuture<'static, MiniResult<CapOutput>> {
-            Box::pin(async { Ok(CapOutput::Json(json!({ "ok": true }))) })
+        fn call(&self, call: CapCall) -> mini_contract::BoxFuture<'static, MiniResult<CapOutput>> {
+            let left = self.0.filter(|_| call.op == "describe");
+            Box::pin(async move {
+                Ok(CapOutput::Json(match left {
+                    Some(ms) => json!({ "app": { "name": "Notes", "bundleId": "com.apple.Notes" }, "window": "Notes", "role": "Button", "label": "Save", "actions": ["press"], "expiresInMs": ms }),
+                    None => json!({ "ok": true }),
+                }))
+            })
         }
     }
 
     /// The profile of [`host`] (a personal workspace, and an account in `org_b`) with the provider, the Labs switch on
     /// and an app that was granted `host.desktop`.
     fn desk_host() -> (tempfile::TempDir, crate::Host) {
+        desk_host_with(QuietDesktop(None))
+    }
+
+    fn desk_host_with(provider: QuietDesktop) -> (tempfile::TempDir, crate::Host) {
         let dir = tempfile::tempdir().unwrap();
-        let host = HostBuilder::new(dir.path().join("profile")).memory_keystore().port(0).ui_dir(None).capability(std::sync::Arc::new(QuietDesktop)).build().unwrap();
+        let host = HostBuilder::new(dir.path().join("profile")).memory_keystore().port(0).ui_dir(None).capability(std::sync::Arc::new(provider)).build().unwrap();
         let st = &host.state;
         st.store.workspace_insert(&mini_store::LocalWorkspace { id: "local:ws_home".into(), name: "Home".into(), folder: None, created_at: 1 }).unwrap();
         st.store
@@ -1441,6 +1485,46 @@ mod tests {
 
     async fn desk_windows(h: &crate::Host, ctx: Context) -> MiniResult<CapOutput> {
         call(&h.state, Actor::User, "test.desk".into(), Some(ctx), desktop_gate::CAPABILITY, "windows", json!({})).await
+    }
+
+    #[tokio::test]
+    async fn an_outside_agent_is_refused_before_the_person_is_asked_about_another_program() {
+        let (_d, h) = desk_host();
+        let outside = Actor::External { agent_id: "ag".into(), name: "Agent".into() };
+        // `QuietDesktop` would answer anyone, so the refusal is the gate's; the time limit fails the test if a card went up
+        // and the call sat waiting for an answer.
+        for op in ["windows", "snapshot", "press", "setValue"] {
+            let made = call(&h.state, outside.clone(), "test.desk".into(), Some(here()), desktop_gate::CAPABILITY, op, json!({ "value": "x" }));
+            let Ok(Err(e)) = tokio::time::timeout(std::time::Duration::from_secs(5), made).await else { panic!("{op}: asked, or allowed") };
+            assert_eq!(e.code, ErrorCode::Forbidden, "{op}");
+            assert!(e.message.contains("Only an app you allowed"), "{op}: {}", e.message);
+        }
+        assert_eq!(h.state.store.request_count_pending().unwrap(), 0);
+        // The switch and the organisation's rule still answer first, with their own reasons.
+        h.state.store.setting_set(desktop_gate::SETTING, &json!(false)).unwrap();
+        let Err(e) = call(&h.state, outside, "test.desk".into(), Some(here()), desktop_gate::CAPABILITY, "windows", json!({})).await else { panic!("allowed with the switch off") };
+        assert_eq!(e.detail.as_ref().and_then(|d| d["reason"].as_str()), Some("lab_off"));
+    }
+
+    #[tokio::test]
+    async fn a_press_on_a_snapshot_about_to_run_out_is_refused_without_asking() {
+        // Four seconds left: the card would close before anyone could answer it, and the caller would hear "nobody answered".
+        let (_d, h) = desk_host_with(QuietDesktop(Some(4000)));
+        let app = Actor::App { app_id: "test.desk".into() };
+        for (op, args) in [("press", json!({ "snapshot": "s1", "element": 1 })), ("setValue", json!({ "snapshot": "s1", "element": 1, "value": "x" }))] {
+            let made = call(&h.state, app.clone(), "test.desk".into(), Some(here()), desktop_gate::CAPABILITY, op, args);
+            let Ok(Err(e)) = tokio::time::timeout(std::time::Duration::from_secs(5), made).await else { panic!("{op}: asked, or allowed") };
+            assert_eq!(e.code, ErrorCode::Conflict, "{op}");
+            assert_eq!(e.detail.as_ref().and_then(|d| d["reason"].as_str()), Some("snapshot_expiring"), "{op}");
+            assert_eq!(e.detail.as_ref().and_then(|d| d["expiresInMs"].as_u64()), Some(4000), "{op}");
+        }
+        assert_eq!(h.state.store.request_count_pending().unwrap(), 0);
+
+        // With time to answer, the person is asked: the request is there, waiting.
+        let (_d, h) = desk_host_with(QuietDesktop(Some(60_000)));
+        let made = call(&h.state, app, "test.desk".into(), Some(here()), desktop_gate::CAPABILITY, "press", json!({ "snapshot": "s1", "element": 1 }));
+        assert!(tokio::time::timeout(std::time::Duration::from_millis(300), made).await.is_err(), "answered without asking");
+        assert_eq!(h.state.store.request_count_pending().unwrap(), 1);
     }
 
     fn publish_devices(h: &crate::Host, devices: Value) {
