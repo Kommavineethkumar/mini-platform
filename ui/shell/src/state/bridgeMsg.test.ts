@@ -43,6 +43,13 @@ describe("bridge message validation", () => {
     expect(ok({ mini: 1, type: "shell.busy", act: "click" })).toBeNull();
     expect(ok({ mini: 1, type: "shell.busy" })).toBeNull();
   });
+  it("accepts a pane or room swipe from a frame by its direction alone (labs.phoneshell, labs.tabletrooms)", () => {
+    for (const dir of ["next", "prev"]) expect(ok({ mini: 1, type: "shell.swipe", dir })).toEqual({ type: "shell.swipe", dir });
+    // Anything else the frame sends along is dropped: the direction is all the shell keeps.
+    expect(ok({ mini: 1, type: "shell.swipe", dir: "next", x: 120, y: 300, target: "div.carousel" })).toEqual({ type: "shell.swipe", dir: "next" });
+    for (const dir of ["left", "up", "", 1, null, ["next"]]) expect(ok({ mini: 1, type: "shell.swipe", dir })).toBeNull();
+    expect(ok({ mini: 1, type: "shell.swipe" })).toBeNull();
+  });
   it("accepts only the frame we created", () => {
     expect(parseAppMessage(ev({ mini: 1, type: "hello" }, { source: {} }), win)).toBeNull();
     expect(parseAppMessage(ev({ mini: 1, type: "hello" }, { source: null }), null)).toBeNull();
