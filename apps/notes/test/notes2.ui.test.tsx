@@ -127,10 +127,10 @@ describe("tags and backlinks", () => {
   it("describes nothing when Create note is cancelled or the create fails", async () => {
     await mount();
     await click(tab("Preview"));
-    await click(host.querySelector(".md-wiki.missing")!);
+    await click(host.querySelector(".md-wiki.missing") ?? undefined);
     await click(buttons(/^Cancel$/)[0]);
     apiMocks.create.mockRejectedValueOnce(new Error("Disk full"));
-    await click(host.querySelector(".md-wiki.missing")!);
+    await click(host.querySelector(".md-wiki.missing") ?? undefined);
     await click(buttons(/^Create note$/)[0]);
     expect(apiMocks.create).toHaveBeenCalledTimes(1);
     expect(sdk.did).not.toHaveBeenCalled();

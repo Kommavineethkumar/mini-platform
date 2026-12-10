@@ -733,11 +733,12 @@ export const LABS: readonly Lab[] = [
   },
   // Agent hub: Recipes by doing (agent.html#recipes-by-doing; CRITIQUE row 2/4/2: Chrome DevTools Recorder, Automator's record).
   // Core, because recording happens in the shell across apps; saving goes through the Recipes app's own recipes.save.v1 and a
-  // saved recipe runs through Recipes' ordinary run and approval path (state/recdo.ts, recdoStore.ts, frame/Recdo.tsx).
+  // saved recipe runs through Recipes' ordinary run and approval path (state/recdo.ts, recdoStore.ts, frame/Recdo.tsx). Apps describe
+  // actions done in their own screen with `mini.actions.did` (@mini/types/actionDid; recdoStore.ts `noteAppDid`).
   {
     id: "recdo",
     name: "Recipes by doing",
-    sentence: "Press Record, do a task once in Mini as usual, and press Stop: Mini shows what it understood as a draft recipe, one card per step, with the values it thinks should change each time highlighted. Tap a value to make it fixed or an input, take out a card you don't want, and save it as an ordinary recipe. A red Recording pill shows the whole time. It records the app actions you run from the command bar or the top bar's action buttons, the pages you open in Browser and the apps you open, never a private tab, a password, card or code field; a step you confirmed when you did it asks you again each time the recipe runs. Nothing is sent anywhere, and nothing runs until you run the saved recipe from Recipes.",
+    sentence: "Press Record, do a task once in Mini as usual, and press Stop: Mini shows what it understood as a draft recipe, one card per step, with the values it thinks should change each time highlighted. Tap a value to make it fixed or an input, take out a card you don't want, and save it as an ordinary recipe. A red Recording pill shows the whole time. It records the app actions you run from the command bar or the top bar's action buttons, and those you do inside an app that tells Mini (Create note in Notes, Start in Focus), the pages you open in Browser and the apps you open, never a private tab, a password, card or code field; a step you confirmed when you did it, or one done inside an app that sends, deletes or approves, asks you again each time the recipe runs. Nothing is sent anywhere, and nothing runs until you run the saved recipe from Recipes.",
     where: "Command bar: \"Record a recipe\" (needs the Recipes app and the classic top bar)",
     switch: { kind: "core", key: "labs.recdo" },
   },

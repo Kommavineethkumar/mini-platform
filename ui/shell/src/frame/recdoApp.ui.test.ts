@@ -173,7 +173,7 @@ describe("noteAppDid", () => {
     expect(invoked).toEqual([]);
     expect(await saveDraft()).toBe(true);
     expect(invoked.map((r) => r.action)).toEqual(["recipes.save.v1"]);
-    const saved = validateRecipe((invoked[0]?.input as { recipe: unknown }).recipe);
+    const saved = validateRecipe((invoked[0]?.input as { recipe: unknown } | undefined)?.recipe);
     expect(saved.steps.map((s) => [s.action, !!s.ask])).toEqual([["notes.create.v1", false], ["notes.tidy.v1", true]]);
     expect(saved.mode).toBe("ask");
   });
@@ -192,7 +192,9 @@ describe("from an app frame", () => {
   const frameFor = async (hidden = false) => {
     const app = apps.value.find((a) => a.id === NOTES) as InstalledApp;
     await act(async () => { render(h(AppFrame, { item: notesItem, app, hidden }), root); });
-    return frameById(notesItem.id)!;
+    const frame = frameById(notesItem.id);
+    if (!frame) throw new Error("missing: the Notes frame");
+    return frame;
   };
 
   it("takes the app from the frame, never from the message, and runs nothing", async () => {

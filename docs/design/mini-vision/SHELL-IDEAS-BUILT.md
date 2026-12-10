@@ -1215,8 +1215,8 @@ admin and one team (tools/e2e/labs-app-misc.e2e.mjs): off shows Numbers only; on
   standalone bar sends `asked: true` in its `palette.dispatch` payload (frame/commands.ts `handlePaletteDispatch`, which takes
   only `true`, and that can only make a step ask more), and state/recdoStore.ts `noteRecdoAction` keeps it. Tab for the desk
   hears such a run as one that asked first, so it is not offered again as a move. A run with no confirm records as before.
-- Missing: actions done inside an app's own screen (needs the activity stream to carry inputs, or apps to publish such events);
-  shell commands and pane opens as steps (Recipes has no step kind for them); recording in pop-out windows, under frame styles and
+- Missing: actions done inside an app's own screen in apps that do not describe them yet (the follow-up below added
+  `mini.actions.did`, wired in Notes and Focus); shell commands and pane opens as steps (Recipes has no step kind for them); recording in pop-out windows, under frame styles and
   in full skin (needs a pill those surfaces carry); a model pass for naming and generalising; a ring on the pane being recorded.
   Not yet looked at in a running Mini.
 - Code: ui/shell/src/state/recdo.ts (pure model), state/recdoStore.ts (recording, desk watching, save, wiring in Frame.tsx),
@@ -1224,6 +1224,37 @@ admin and one team (tools/e2e/labs-app-misc.e2e.mjs): off shows Numbers only; on
   frame/Palette.tsx and frame/commands.ts. Tests: state/recdo.test.ts, frame/recdo.ui.test.ts, state/labs.ui.test.ts,
   apps/recipes/test/recorded-by-doing.test.ts (a recorded recipe saved and run through the real worker, an asked step only on the
   person's yes), apps/recipes/test/ask-step.test.tsx (Run asks about it first).
+
+### Recipes by doing, the follow-up: actions done inside an app's own screen
+- Same switch (`labs.recdo`), still off by default. No new permission, nothing stored or sent, nothing runs.
+- An app may now say that the person just ran one of its own declared actions from its own screen: `mini.actions.did(name,
+  input)` in `@mini/sdk` (sdk/js/src/actionDid.ts), app → shell `{mini:1, type:"action.did", action, input}`. Only the action's id
+  and the same input it would take through `invoke`; `mini.actions.did` returns false before `ready()` and for an id that is not an
+  action id or input that is not plain JSON data (at most 16 KB, 8 deep, no `__proto__`-style keys). The check is shared:
+  `@mini/types/actionDid` (`parseActionDid`, used by the SDK and by the shell's state/bridgeMsg.ts, and `checkActionInput`).
+- The shell keeps it (state/recdoStore.ts `noteAppDid`, called from frame/AppFrame.tsx) only while a recording is on in this
+  window (the lab on, Mini not locked), only from that app's own frame while it is on screen (who sent it comes from the frame,
+  never from the message, so an app can only describe its own actions), only for an action that app's manifest declares (and
+  the app enabled), and only when the input passes that action's own input schema, read strictly: a schema keyword the checker
+  does not know (`$ref`, `oneOf` …) refuses rather than guesses, and an action with no input schema takes only `{}`. Anything else
+  is dropped without a word. Tab for the desk does not hear it.
+- It is then recorded as a command-bar step is (state/recdo.ts `captureAction`): never a password, card or code field (the step is
+  left out and the draft says so), never Recipes' own actions. Since the shell cannot see whether the app's screen asked first,
+  `appStepAsks` records as a step that asks again at every run (`ask: true`) any action that sends out (`external`), deletes
+  (`destructive`) or says neither `none` nor `local`, one whose top-bar entry declares a `confirm`, and one whose id or title
+  reads like it sends, posts, deletes, pays, submits or approves (the same wide word list Tab for the desk never suggests, now
+  kept in state/recdo.ts `NEVER` and shared with state/deskTab.ts). Such a step is never saved as one that skips the question.
+- Wired in two bundled apps, where the person plainly runs a declared, local action from the app's UI: Notes' "Create this note?"
+  dialog (a `[[link]]` to a missing note) describes `notes.create.v1 {text}` once the note is made; Focus's Start describes
+  `focus.session.start.v1 {title, minutes}` once the block started (never the `expectedWorkspace` guard). Schedule has no
+  declared action to add an event, so it is not wired.
+- Missing: Notes' ordinary new note (it is created by the first pause in typing and then updated, so there is no one press to
+  describe as `notes.create.v1`); other apps; a rate limit of its own (a recording keeps at most 40 events anyway, and every card
+  can be taken out before Save). Not yet looked at in a running Mini.
+- Code: sdk/types/actionDid.ts, sdk/js/src/actionDid.ts (`mini.actions.did`), ui/shell/src/state/bridgeMsg.ts,
+  frame/AppFrame.tsx, state/recdoStore.ts `noteAppDid`, state/recdo.ts `appStepAsks`; apps/notes/src/App.tsx, apps/focus/src/App.tsx.
+  Tests: sdk/js/test/actionDid.test.ts, ui/shell/src/frame/recdoApp.ui.test.ts, state/recdo.test.ts, frame/bridgeTypes.test.ts,
+  apps/notes/test/notes2.ui.test.tsx, apps/focus/test/ui.test.tsx.
 
 ## From sentence to app (`portal.html#sentence`; CRITIQUE row 2/4/3: Replit Agent, Lovable, GPT builder, Shortcuts "describe")
 
