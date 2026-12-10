@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { parseAppMessage, parseGlassPanels, GLASS_FRAME_MAX } from "./bridgeMsg";
-import { GLASS_DEFAULTS, glassSupported, glassWallpaper, setGlassSupported } from "./glass";
+import { batterySaver, GLASS_DEFAULTS, glassSupported, glassWallpaper, liquidBlocked, setGlassSupported } from "./glass";
 import {
   buildPanels, chromeContrast, clip, configMessage, fogTint, glassBackdrop, depthOf, floorAlpha, floorTint, glassNativeEnabled, increaseContrast, isPanelId, MAX_PANELS, MAX_TINT_ALPHA, measureFrames, measureShell, parseCssRgb,
   parseGlassState, placeFramePanels, receiveGlassState, registerGlassFrame, TINT_FLOOR, TINT_FLOOR_CONTRAST, TINT_FLOOR_DENSE, tintRgba, wallpaperPath, type Measured, type PanelLook,
@@ -312,6 +312,17 @@ describe("the desktop's answer", () => {
     expect(glassNativeEnabled.value).toBe(true);
     expect(receiveGlassState({ supported: false, enabled: false })).toBe(true);
     expect(glassSupported.value).toBe(false);
+  });
+  it("takes the host's Low Power Mode as battery saver, and keeps it when an answer leaves it out", () => {
+    expect(parseGlassState({ supported: true, enabled: false, lowPower: true })).toEqual({ supported: true, enabled: false, increaseContrast: false, lowPower: true });
+    expect(parseGlassState({ supported: true, enabled: false, lowPower: 1 })).toBeNull();
+    expect(receiveGlassState({ supported: true, enabled: false, lowPower: true })).toBe(true);
+    expect(batterySaver.value).toBe(true);
+    expect(liquidBlocked.value).toBe(true);
+    expect(receiveGlassState({ supported: true, enabled: false })).toBe(true);
+    expect(batterySaver.value).toBe(true);
+    expect(receiveGlassState({ supported: true, enabled: false, lowPower: false })).toBe(true);
+    expect(batterySaver.value).toBe(false);
   });
   it("takes the host's Increase Contrast (absent: off) and rejects a malformed one", () => {
     expect(parseGlassState({ supported: true, enabled: true })).toEqual({ supported: true, enabled: true, increaseContrast: false });

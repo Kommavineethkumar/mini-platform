@@ -262,7 +262,8 @@ pub(crate) enum UserEvent {
     /// it re-decides its timers; an activation also looks at the clipboard.
     #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     Screen { activated: bool },
-    /// macOS: an accessibility display option (Reduce Transparency, Increase Contrast) changed in System Settings.
+    /// macOS: an accessibility display option (Reduce Transparency, Increase Contrast) changed in System Settings, or
+    /// Low Power Mode went on or off.
     #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     DisplayOptions,
     Quit,

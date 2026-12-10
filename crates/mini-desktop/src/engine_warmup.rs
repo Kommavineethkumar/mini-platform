@@ -60,7 +60,7 @@ impl Foreground {
 
 /// macOS Low Power Mode (macOS 12+; `false` before, and on other platforms).
 #[cfg(target_os = "macos")]
-fn low_power_mode() -> bool {
+pub(crate) fn low_power_mode() -> bool {
     use objc2::runtime::{AnyClass, AnyObject};
     use objc2::{msg_send, sel};
     let Some(class) = AnyClass::get(c"NSProcessInfo") else { return false };
@@ -75,7 +75,7 @@ fn low_power_mode() -> bool {
 }
 
 #[cfg(not(target_os = "macos"))]
-fn low_power_mode() -> bool {
+pub(crate) fn low_power_mode() -> bool {
     false
 }
 

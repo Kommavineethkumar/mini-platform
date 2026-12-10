@@ -319,6 +319,7 @@ fn submenu(mtm: MainThreadMarker, title: &str, items: &[Retained<NSMenuItem>]) -
 
 /// Install the menu bar. The returned controller must stay alive as long as the menu is in use.
 pub fn install(mtm: MainThreadMarker, proxy: EventLoopProxy<UserEvent>, app_name: &str, dev: bool) -> MenuController {
+    observe_power_state(proxy.clone());
     let target = MenuTarget::new(mtm, proxy);
     observe(&target, sel!(miniOcclusionChanged:), "NSWindowDidChangeOcclusionStateNotification");
     observe(&target, sel!(miniAppActivated:), "NSApplicationDidBecomeActiveNotification");
@@ -609,6 +610,24 @@ fn observe_workspace(target: &MenuTarget, action: Sel, name: &str) {
     }
 }
 
+/// Post [`UserEvent::DisplayOptions`] whenever Low Power Mode goes on or off. Foundation posts that notification on
+/// whichever thread noticed, so the observer is a block on the main queue rather than a selector on the main-thread-only
+/// [`MenuTarget`]. The notification center keeps the observer (and the block) for the life of the app.
+fn observe_power_state(proxy: EventLoopProxy<UserEvent>) {
+    let block = block2::RcBlock::new(move |_note: std::ptr::NonNull<AnyObject>| {
+        let _ = proxy.send_event(UserEvent::DisplayOptions);
+    });
+    let name = NSString::from_str("NSProcessInfoPowerStateDidChangeNotification");
+    let none: Option<&AnyObject> = None;
+    unsafe {
+        let center: *mut AnyObject = msg_send![objc2::class!(NSNotificationCenter), defaultCenter];
+        let queue: *mut AnyObject = msg_send![objc2::class!(NSOperationQueue), mainQueue];
+        if let (Some(center), Some(queue)) = (center.as_ref(), queue.as_ref()) {
+            let _observer: *mut AnyObject = msg_send![center, addObserverForName: &*name, object: none, queue: queue, usingBlock: &*block];
+        }
+    }
+}
+
 /// Whether `window` is entirely covered (another window, another Space, the screen off). AppKit reports a shown,
 /// unminimized window as covered only when none of it can be seen.
 pub fn window_occluded(window: &Window) -> bool {
@@ -640,11 +659,12 @@ pub fn focus_window(window: &Window) {
     }
 }
 
-/// The window as glass: an `NSVisualEffectView` (`Popover` material, behind-window blending, active state following
-/// the window's appearance) under the transparent shell webview. `Popover` gives airy behind-window vibrancy in both
-/// light and dark modes (much clearer than `UnderWindowBackground` or `Sidebar`'s heavier fill), and `Active` keeps
-/// the glass live when another window has focus; System Reduce Transparency is still honoured by AppKit. Tagged with
-/// [`VIBRANCY_ID`], so native Liquid Glass can find it with [`vibrancy_view`] and hide it while it is on.
+/// The window as glass: an `NSVisualEffectView` (`Popover` material, behind-window blending, always in the active
+/// state) under the transparent shell webview. `Popover` gives airy behind-window vibrancy in both light and dark
+/// modes (much clearer than `UnderWindowBackground` or `Sidebar`'s heavier fill), and `Active` keeps the glass live
+/// when another window has focus; System Reduce Transparency is still honoured by AppKit, and Low Power Mode hides
+/// the view for a solid window ([`set_forced_glass`]). Tagged with [`VIBRANCY_ID`], so native Liquid Glass can find
+/// it with [`vibrancy_view`] and hide it while it is on.
 pub fn install_vibrancy(window: &Window) {
     let (Some(mtm), Some(win)) = (MainThreadMarker::new(), ns_window(window)) else { return };
     let Some(content) = win.contentView() else { return };
@@ -654,6 +674,8 @@ pub fn install_vibrancy(window: &Window) {
     effect.setState(NSVisualEffectState::Active);
     effect.setAutoresizingMask(NSAutoresizingMaskOptions::ViewWidthSizable | NSAutoresizingMaskOptions::ViewHeightSizable);
     effect.setIdentifier(Some(ns_string!(VIBRANCY_ID)));
+    // A window opened under Low Power Mode starts solid, with no blur to pay for before its shell first reports in.
+    effect.setHidden(crate::engine_warmup::low_power_mode());
     // Below every other subview (the shell webview and the pages).
     content.addSubview_positioned_relativeTo(&effect, NSWindowOrderingMode::Below, None);
     match_backing_to_shadow(win);
@@ -666,12 +688,15 @@ const fn backing_alpha(has_shadow: bool) -> f64 {
 
 /// Give a transparent window a background that is not quite clear while it has a system shadow: with a fully clear
 /// one AppKit can leave a visible gap between the shadow and the content. Windows without a shadow (the notch island,
-/// a window under Liquid Glass) stay fully clear. Call again whenever the window's shadow is turned on or off.
+/// a window under Liquid Glass) stay fully clear. Under Low Power Mode a glass window (one with a vibrancy view) gets
+/// the system's solid window colour instead: nothing behind it is blurred then, and nothing should show through. Call
+/// again whenever the window's shadow is turned on or off, and when Low Power Mode changes.
 pub fn match_backing_to_shadow(win: &NSWindow) {
     if win.isOpaque() {
         return;
     }
-    let colour = NSColor::clearColor().colorWithAlphaComponent(backing_alpha(win.hasShadow()));
+    let solid = crate::engine_warmup::low_power_mode() && win.contentView().is_some_and(|c| vibrancy_view(&c).is_some());
+    let colour = if solid { NSColor::windowBackgroundColor() } else { NSColor::clearColor().colorWithAlphaComponent(backing_alpha(win.hasShadow())) };
     win.setBackgroundColor(Some(&colour));
 }
 
@@ -683,22 +708,27 @@ const FORCED_BLUR_RADIUS: i32 = 30;
 /// system setting, so the view is hidden and the window server blurs behind the window instead ([`set_window_blur`]);
 /// the shell's own tint is all that is painted over it. With the system setting off there is nothing to override: the
 /// material is the glass. `glass_on`: native Liquid Glass has the vibrancy view hidden for its own reasons, so it stays
-/// hidden. The caller asks again when the system's display options change and when the window becomes key.
+/// hidden. Low Power Mode outranks all of it: a live blur behind the window is paid for on every frame, so there is
+/// neither material nor forced blur then and the window's background turns solid ([`match_backing_to_shadow`]). The
+/// caller asks again when the system's display options or Low Power Mode change and when the window becomes key.
 pub fn set_forced_glass(window: &Window, on: bool, glass_on: bool) {
     let Some(win) = ns_window(window) else { return };
     let Some(view) = win.contentView().and_then(|c| vibrancy_view(&c)) else { return };
+    let low_power = crate::engine_warmup::low_power_mode();
     // Increase Contrast wins over "Off": it asks for solid surfaces, and macOS turns Reduce Transparency on with it.
     let workspace = objc2_app_kit::NSWorkspace::sharedWorkspace();
     let force = on
+        && !low_power
         && workspace.accessibilityDisplayShouldReduceTransparency()
         && !workspace.accessibilityDisplayShouldIncreaseContrast();
     // Only hide the material once the blur is really on, so a miss leaves the solid fallback and not a bare window.
     let blurred = set_window_blur(win, if force { FORCED_BLUR_RADIUS } else { 0 });
-    let hidden = glass_on || (force && blurred);
+    let hidden = glass_on || low_power || (force && blurred);
     if view.isHidden() != hidden {
         view.setHidden(hidden);
         win.invalidateShadow();
     }
+    match_backing_to_shadow(win);
 }
 
 /// Ask the window server to blur what is behind `win`. `CGSSetWindowBackgroundBlurRadius` is private API, so both
