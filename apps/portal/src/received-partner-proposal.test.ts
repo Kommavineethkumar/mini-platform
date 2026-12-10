@@ -543,6 +543,39 @@ it("P126 opens only the current revised result and ignores a delayed same-title 
 });
 
 
+it("cannot approve an original partner result from a closed review", async () => {
+  const v = verified(); v.proposal.accepted = true;
+  const agreement = { revision: 1, digest: v.proposal.reviewDigest };
+  const resultDigest = "c".repeat(64);
+  const artifact = { title: "Checked fixture result", kind: "report", expiresAt: Date.now() + 60_000 };
+  request.mockImplementation(async (_a, _m, p) => {
+    if (p.endsWith("/review")) return v;
+    if (p.endsWith("/result-status")) return { messageId, result: { state: "available", agreement, resultDigest,
+      attachedAt: 2, artifact, readOnly: true, accepted: false, workStarted: false } };
+    if (p.endsWith("/result-open")) return { messageId, agreement, resultDigest, readOnly: true, resultAccepted: false, workStarted: false,
+      artifact: { ...artifact, content: "Synthetic partner report" } };
+    if (p.endsWith("/result-accept")) throw new Error("Fixture withheld request before Portal");
+    throw new Error("Unexpected request");
+  });
+  await show();
+  await click("Check for partner proposal");
+  await click("Check attached result");
+  await click("Open attached artifact");
+  await vi.waitFor(() => expect(button("Review result acceptance")?.disabled).toBe(false));
+  const stale = button("Review result acceptance")!;
+  await act(() => { button("Close result details")!.click(); stale.click(); });
+  expect(button("Confirm result acceptance")).toBeUndefined();
+  expect(request.mock.calls.filter(([, , path]) => path.endsWith("/result-accept"))).toHaveLength(0);
+  expect(store.size).toBe(0);
+
+  await click("Check attached result");
+  await click("Open attached artifact");
+  await click("Review result acceptance");
+  await click("Confirm result acceptance");
+  await vi.waitFor(() => expect(topic()).toContain("Portal did not confirm acceptance."));
+  expect(request.mock.calls.filter(([, , path]) => path.endsWith("/result-accept"))).toHaveLength(1);
+});
+
 it("keeps an unconfirmed result approval across reopening and checks without another send", async () => {
   const v = verified(); v.proposal.accepted = true;
   const agreement = { revision: 1, digest: v.proposal.reviewDigest };

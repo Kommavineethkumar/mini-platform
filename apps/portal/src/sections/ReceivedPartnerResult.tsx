@@ -298,8 +298,8 @@ export function ReceivedPartnerResultPanel({ account, org, recipientId, conversa
       if (current === version.current) setPending(undefined);
     }
   }
-  async function approve() {
-    if (!opened || opened.resultAccepted || decision || changes || pending || actionLock.current || !sameWorkspace()) return;
+  async function approve(reviewed: number) {
+    if (reviewed !== version.current || !opened || opened.resultAccepted || decision || changes || pending || actionLock.current || !sameWorkspace()) return;
     const expected = opened.resultDigest;
     const current = ++version.current;
     actionLock.current = true;
@@ -565,7 +565,7 @@ export function ReceivedPartnerResultPanel({ account, org, recipientId, conversa
       {opened && <Section title="Read-only attached artifact" sub="Revocation stops future opens but cannot recall copies already made.">
         <pre style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere", maxHeight: "32rem", overflow: "auto" }}>{opened.artifact.content}</pre>
         {!opened.resultAccepted && !decision && !changes && !pending && (changeDraft === undefined ? <>
-          <Button size="sm" kind="primary" disabled={deciding} onClick={() => void approve()}>Review result acceptance</Button>
+          <Button size="sm" kind="primary" disabled={deciding} onClick={() => void approve(reviewed)}>Review result acceptance</Button>
           <Button size="sm" disabled={deciding} onClick={() => setChangeNote("")}>Review change request</Button>
         </> : <>
           <label>Requested changes<textarea value={changeDraft.note} disabled={deciding} onInput={e => setChangeNote(e.currentTarget.value)} /></label>
