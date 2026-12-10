@@ -16,7 +16,7 @@ import { validTree, walkTree, type TreeNode } from "./graph/types";
 import { refusalFor } from "./graphBoard";
 import type { Changes, RefineResult } from "./diagramRefine";
 import { addChildrenOps, replaceMapOps, type MindCtx, type MindPlan } from "./mindOps";
-import { isMindNode, mindForest, mindTree, subtreeOf } from "./mindTree";
+import { isMindNode, mindForest, mindTree, subtreeOf, type Forest } from "./mindTree";
 import { attached, isBox, isConnector, type BoxShape, type Doc, type DocOp, type ShapeId } from "./model";
 
 /**
@@ -51,6 +51,8 @@ export function mindSelection(doc: Doc, ids: readonly ShapeId[]): ShapeId | null
 export interface MindTarget {
   root: ShapeId;
   path: "map" | "branch";
+  /** Set when the selection was several branches and `root` is the node above them, which was not itself selected. */
+  several?: true;
 }
 
 /**
@@ -59,7 +61,10 @@ export interface MindTarget {
  * branch root: the selection is one connected subtree under it, so two siblings are not), and every selected connector
  * joins two nodes under it. The branch is that node and everything under it, folded nodes and nodes that are not selected
  * included, so a node picked alone is its own branch with what hangs from it. When the branch root is the map's root the
- * branch is the whole map and the path is "map", however much of it was selected.
+ * branch is the whole map and the path is "map", however much of it was selected. When no selected node is above the
+ * rest (several branches of one map: two siblings, or nodes in different subtrees) the branch root is their nearest common
+ * ancestor, which is not selected: its whole branch is refined, unselected branches under it included, and `several` says
+ * so. Nodes of two maps, or a box that is not a mind-map node, are not a target at all.
  */
 export function mindTarget(doc: Doc, ids: readonly ShapeId[]): MindTarget | null {
   const whole = mindSelection(doc, ids);
@@ -72,14 +77,28 @@ export function mindTarget(doc: Doc, ids: readonly ShapeId[]): MindTarget | null
     picked.push(id);
   }
   const top = picked.find((id) => { const under = new Set(subtreeOf(forest, id)); return picked.every((p) => under.has(p)); });
-  if (top === undefined) return null;
-  const inside = new Set(subtreeOf(forest, top));
+  const above = top ?? commonAncestor(forest, picked);
+  if (above === null) return null;
+  const inside = new Set(subtreeOf(forest, above));
   for (const id of ids) {
     const s = doc.get(id);
     if (isConnector(s) && [s.from, s.to].some((e) => !attached(e) || !inside.has(e.shape))) return null;
   }
-  const map = forest.nodes.get(top)?.root;
-  return { root: top, path: top === map ? "map" : "branch" };
+  const map = forest.nodes.get(above)?.root;
+  return { root: above, path: above === map ? "map" : "branch", ...(top === undefined ? { several: true as const } : {}) };
+}
+
+/** The lowest node that is, or is above, every one of `nodes`; null for none, or when they are nodes of different maps. */
+function commonAncestor(forest: Forest, nodes: readonly ShapeId[]): ShapeId | null {
+  const [first, ...rest] = nodes;
+  if (first === undefined) return null;
+  const climb = (id: ShapeId): ShapeId[] => {
+    const chain: ShapeId[] = [];
+    for (let at: ShapeId | null = id; at !== null && !chain.includes(at); at = forest.nodes.get(at)?.parent ?? null) chain.push(at);
+    return chain;
+  };
+  const others = rest.map((id) => new Set(climb(id)));
+  return climb(first).find((id) => others.every((up) => up.has(id))) ?? null;
 }
 
 /** The node `ids` is, when it is one node of a mind map and nothing else: the node "Suggest children" adds to. */

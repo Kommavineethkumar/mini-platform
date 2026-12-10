@@ -459,9 +459,15 @@ describe("refining a mind map on the board", () => {
 
 describe("refining one branch of a mind map", () => {
   const MAP = "mindmap\n  Launch\n    Pricing\n      Tiers\n    Press\n    Docs";
-  const NOTE = { map: /^Sent as a mind map: the whole map is refined/, branch: /^Sent as a mind map: only this branch is sent and refined/, flowchart: /^Sent as a flowchart: new shapes are ordinary boxes/ };
-  const seededMap = async () => {
-    call.mockReturnValueOnce(answer(MAP));
+  const NOTE = {
+    map: /^Sent as a mind map: the whole map is refined/,
+    branch: /^Sent as a mind map: only this branch is sent and refined/,
+    flowchart: /^Sent as a flowchart: new shapes are ordinary boxes/,
+    severalMap: /^Sent as a mind map: you picked several branches, and their nearest common parent is the map's centre “Launch”, so the whole map is sent and refined, including branches you did not pick\.$/,
+    severalBranch: /^Sent as a mind map: you picked several branches, so everything under their nearest common parent “Pricing” is sent and refined, including branches you did not pick\. The rest of the map stays as it is\.$/,
+  };
+  const seededMap = async (map = MAP) => {
+    call.mockReturnValueOnce(answer(map));
     await mount();
     await describe_("Our launch");
     await click(button("Insert", need(panel(), "the panel")));
@@ -475,6 +481,12 @@ describe("refining one branch of a mind map", () => {
     for (const type of ["pointerdown", "pointerup"]) {
       await act(async () => { canvas().dispatchEvent(new PointerEvent(type, { clientX: s.x + s.w / 2 + 40, clientY: s.y + s.h / 2 + 40, bubbles: true, button: 0, pointerId: 1 })); });
     }
+    await tick(20);
+  };
+  /** Adds one more node to the selection, as a shift-click does. */
+  const pickAlso = async (text: string) => {
+    const s = need((await boxes()).find((b) => b.text === text), `the "${text}" node`);
+    await act(async () => { for (const type of ["pointerdown", "pointerup"]) canvas().dispatchEvent(new PointerEvent(type, { clientX: s.x + s.w / 2 + 40, clientY: s.y + s.h / 2 + 40, bubbles: true, button: 0, pointerId: 1, shiftKey: true })); });
     await tick(20);
   };
   const note = () => panel()?.querySelector(".canvas-diagram-path")?.textContent ?? "";
@@ -502,12 +514,9 @@ describe("refining one branch of a mind map", () => {
   it("says that a selection that is not one mind map, or one branch, goes as a flowchart", async () => {
     await seededMap();
     await pick("Pricing");
-    // Two siblings are not one branch.
-    const press = need((await boxes()).find((b) => b.text === "Press"), "Press");
-    await act(async () => { for (const type of ["pointerdown", "pointerup"]) canvas().dispatchEvent(new PointerEvent(type, { clientX: press.x + press.w / 2 + 40, clientY: press.y + press.h / 2 + 40, bubbles: true, button: 0, pointerId: 1, shiftKey: true })); });
-    await tick(20);
+    await pickAlso("Press");
     expect(await command("Refine diagram")).toBe(true);
-    expect(note()).toMatch(NOTE.flowchart);
+    expect(note()).toMatch(NOTE.severalMap);
     await cancel();
 
     // A node with a shape that is not part of the map.
@@ -517,6 +526,52 @@ describe("refining one branch of a mind map", () => {
     await key("a", { ctrlKey: true });
     expect(await command("Refine diagram")).toBe(true);
     expect(note()).toMatch(NOTE.flowchart);
+  });
+
+  const WIDE = "mindmap\n  Launch\n    Pricing\n      Tiers\n      Discounts\n    Press\n    Docs";
+
+  it("says that several branches go as the branch above them, naming it, and that unpicked branches under it are sent too", async () => {
+    await seededMap(WIDE);
+    await pick("Tiers");
+    await pickAlso("Discounts");
+    expect(await command("Refine diagram")).toBe(true);
+    expect(note()).toMatch(NOTE.severalBranch);
+    await cancel();
+    // A node and one in another branch have the map's centre above them: the whole map.
+    await pick("Tiers");
+    await pickAlso("Docs");
+    expect(await command("Refine diagram")).toBe(true);
+    expect(note()).toMatch(NOTE.severalMap);
+  });
+
+  it("sends the branch above several picked ones as a mind map and writes the answer as one undo step, the rest of the map as it was", async () => {
+    await seededMap(WIDE);
+    const before = await boxes(), lineCount = (await lines()).length;
+    await pick("Tiers");
+    await pickAlso("Discounts");
+    expect(await command("Refine diagram")).toBe(true);
+    await typeInto(field("What to change"), "Add a Gold tier");
+    let sent = "";
+    call.mockImplementationOnce((req: Req) => {
+      sent = req.messages[0]?.content ?? "";
+      return answer("mindmap\n  Pricing\n    Tiers\n      Gold\n    Discounts");
+    });
+    await click(button("Refine", need(panel(), "the panel")));
+    expect(shown(sent)).toBe("mindmap\n  Pricing\n    Tiers\n    Discounts");
+    for (const other of ["Launch", "Press", "Docs"]) expect(sent).not.toContain(other);
+    await click(button("Apply", need(panel(), "the panel")));
+    const now = await boxes();
+    expect(now.map((s) => s.text).sort()).toEqual(["Discounts", "Docs", "Gold", "Launch", "Press", "Pricing", "Tiers"]);
+    expect(now.every((s) => s.mind)).toBe(true);
+    expect(await lines()).toHaveLength(lineCount + 1);
+    for (const text of ["Launch", "Press", "Docs"]) {
+      const was = need(before.find((s) => s.text === text), text), is = need(now.find((s) => s.text === text), text);
+      expect({ ...is, x: 0, y: 0 }).toEqual({ ...was, x: 0, y: 0 });
+    }
+    await key("z", { ctrlKey: true });
+    await tick(40);
+    expect(await boxes()).toEqual(before);
+    expect(await lines()).toHaveLength(lineCount);
   });
 
   it("sends only the branch as a mind map, shows what applying does, and writes it as one undo step", async () => {

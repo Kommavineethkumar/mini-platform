@@ -56,11 +56,13 @@ export interface DiagramFeature {
 
 /**
  * `mind` is the map, or the branch of one, a refine is of when the selection is one (and `base` is then null); `node` the
- * mind-map node children are for. `path` is how a refine is sent, which the panel says before it is.
+ * mind-map node children are for. `path` is how a refine is sent, which the panel says before it is; `under` names the node above several picked branches.
  */
-interface Open { mode: DiagramMode; base: RefineBase | null; mind: MindBase | null; node: ShapeId | null; subject: string; path: RefinePath | null }
+interface Open { mode: DiagramMode; base: RefineBase | null; mind: MindBase | null; node: ShapeId | null; subject: string; path: RefinePath | null; under: string | null }
 
 const count = (n: number): string => `${n} ${n === 1 ? "shape" : "shapes"}`;
+/** A node's text as the panel names it: quoted, and cut when long. */
+const quoted = (text: string): string => { const t = text.trim(); return t ? `“${t.length > 40 ? `${t.slice(0, 40)}…` : t}”` : "(no text)"; };
 
 export function useDiagram(host: DiagramHost): DiagramFeature {
   const [open, setOpen] = useState<Open | null>(null);
@@ -108,15 +110,15 @@ export function useDiagram(host: DiagramHost): DiagramFeature {
     drop();
     setState(null);
     setAsk("");
-    if (mode === "new") { setOpen({ mode, base: null, mind: null, node: null, subject: "", path: null }); return; }
+    if (mode === "new") { setOpen({ mode, base: null, mind: null, node: null, subject: "", path: null, under: null }); return; }
     const world = h.layout();
     const target = mode === "refine" ? mindTarget(world.doc, h.selection) : null, mind = target ? mindBase(world.doc, target.root) : null;
-    if (target && mind) { setOpen({ mode, base: null, mind, node: null, subject: count(mind.nodes), path: target.path }); return; }
+    if (target && mind) { setOpen({ mode, base: null, mind, node: null, subject: count(mind.nodes), path: target.path, under: target.several ? quoted(mind.tree.label) : null }); return; }
     const base = refineBase(world.doc, world.tree, h.selection);
     if (!base) { h.say("Nothing in the selection can be read as a diagram.", false); return; }
     if (mode === "children" && base.graph.nodes.length !== 1) { h.say("Select one shape to suggest children for.", false); return; }
     const label = base.graph.nodes[0]?.label.trim();
-    const at: Open = { mode, base, mind: null, node: mode === "children" ? mindNodeOf(world.doc, h.selection) : null, subject: mode === "children" ? (label ? `“${label}”` : "this shape") : count(base.graph.nodes.length), path: mode === "refine" ? "flowchart" : null };
+    const at: Open = { mode, base, mind: null, node: mode === "children" ? mindNodeOf(world.doc, h.selection) : null, subject: mode === "children" ? (label ? `“${label}”` : "this shape") : count(base.graph.nodes.length), path: mode === "refine" ? "flowchart" : null, under: null };
     setOpen(at);
     if (mode === "children") start(at, "", "mindmap");
   }, [start, drop]);
@@ -182,7 +184,7 @@ export function useDiagram(host: DiagramHost): DiagramFeature {
   const full = ready && open?.mode === "new" ? (refusalFor(size, ready.read.cost.total)?.message ?? null) : null;
 
   const overlay = open && usable
-    ? <DiagramPanel mode={open.mode} subject={open.subject} path={open.path} ask={ask} want={want} state={state} written={written} change={change} full={full}
+    ? <DiagramPanel mode={open.mode} subject={open.subject} path={open.path} under={open.under} ask={ask} want={want} state={state} written={written} change={change} full={full}
         onAsk={setAsk} onWant={setWant} onSend={() => start(open, ask, want)} onCancel={() => { drop(); if (open.mode === "children") close(); else setState(null); }}
         onDone={done} onBack={() => { drop(); setState(null); }} onClose={close} />
     : null;

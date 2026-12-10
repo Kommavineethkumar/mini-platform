@@ -20,12 +20,25 @@ const PATH_NOTE: Record<RefinePath, string> = {
   flowchart: "Sent as a flowchart: new shapes are ordinary boxes, not mind-map nodes.",
 };
 
+/** The sentence for several branches of one mind map: the branch above them all is sent, unselected branches under it too. */
+const SEVERAL_NOTE = {
+  map: (under: string) => `Sent as a mind map: you picked several branches, and their nearest common parent is the map's centre ${under}, so the whole map is sent and refined, including branches you did not pick.`,
+  branch: (under: string) => `Sent as a mind map: you picked several branches, so everything under their nearest common parent ${under} is sent and refined, including branches you did not pick. The rest of the map stays as it is.`,
+};
+
+/** What the refine line says: `under` is the node above several picked branches (its text, quoted), or null for one map or branch. */
+export function pathNote(path: RefinePath, under: string | null): string {
+  return under !== null && path !== "flowchart" ? SEVERAL_NOTE[path](under) : PATH_NOTE[path];
+}
+
 export interface DiagramPanelProps {
   mode: DiagramMode;
   /** What is being refined, in a few words: "5 shapes" or the shape's label. */
   subject: string;
   /** For a refine: which of the three ways it goes, said before it is sent. Null for the other modes. */
   path: RefinePath | null;
+  /** For a refine of several branches of one mind map: the text of the node above them, which is what is sent. Else null. */
+  under?: string | null;
   ask: string;
   want: Want;
   /** Null before anything was asked. */
@@ -83,7 +96,7 @@ export function DiagramPanel(p: DiagramPanelProps) {
       {mode === "new" && !state && (
         <div class="canvas-diagram-row"><Segmented label="Diagram kind" items={WANTS} value={p.want} onChange={p.onWant} /></div>
       )}
-      {!state && mode === "refine" && p.path && <p class="canvas-diagram-note canvas-diagram-path">{PATH_NOTE[p.path]}</p>}
+      {!state && mode === "refine" && p.path && <p class="canvas-diagram-note canvas-diagram-path">{pathNote(p.path, p.under ?? null)}</p>}
       {!state && mode !== "children" && <p class="canvas-diagram-note">Your words{mode === "refine" ? " and the diagram's labels" : ""} are sent to the model set in Settings › Models. Nothing is added to the board until you say so.</p>}
       {asking && (
         <p class="canvas-diagram-wait" role="status" aria-live="polite">

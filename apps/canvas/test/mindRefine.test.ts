@@ -372,11 +372,32 @@ describe("which branch a selection is", () => {
     expect(mindTarget(b.doc, b.all)).toEqual({ root: b.id("Launch"), path: "map" });
   });
 
-  it("is not one for nodes that are not one subtree: two siblings, or a node and a cousin's child", () => {
+  it("is the branch of the nearest common parent for nodes that are not one subtree, marked as several branches", () => {
     const b = new Board(wide());
-    expect(mindTarget(b.doc, [b.id("Pricing"), b.id("Press")])).toBeNull();
-    expect(mindTarget(b.doc, [b.id("Pricing"), b.id("Embargo")])).toBeNull();
-    expect(mindTarget(b.doc, [b.id("Tiers"), b.id("Discounts")])).toBeNull();
+    // Two siblings without their parent: the parent's branch; under the root that is the whole map.
+    expect(mindTarget(b.doc, [b.id("Tiers"), b.id("Discounts")])).toEqual({ root: b.id("Pricing"), path: "branch", several: true });
+    expect(mindTarget(b.doc, [b.id("Pricing"), b.id("Press")])).toEqual({ root: b.id("Launch"), path: "map", several: true });
+    // Nodes in different subtrees: the lowest node above both, however deep.
+    expect(mindTarget(b.doc, [b.id("Pricing"), b.id("Embargo")])).toEqual({ root: b.id("Launch"), path: "map", several: true });
+    const deep = new Board(t("A", t("B", t("C", t("D")), t("E", t("F"))), t("G")));
+    expect(mindTarget(deep.doc, [deep.id("D"), deep.id("F")])).toEqual({ root: deep.id("B"), path: "branch", several: true });
+    expect(mindTarget(deep.doc, [deep.id("D"), deep.id("E")])).toEqual({ root: deep.id("B"), path: "branch", several: true });
+    expect(mindTarget(deep.doc, [deep.id("D"), deep.id("G")])).toEqual({ root: deep.id("A"), path: "map", several: true });
+    // The common node itself selected is the single-branch case, not several.
+    expect(mindTarget(deep.doc, [deep.id("B"), deep.id("D"), deep.id("F")])).toEqual({ root: deep.id("B"), path: "branch" });
+    // All of a map but its root: still not the whole selection, but the root is the common parent.
+    const rest = b.all.filter((id) => id !== b.id("Launch") && !isConnector(b.doc.get(id)));
+    expect(mindTarget(b.doc, rest)).toEqual({ root: b.id("Launch"), path: "map", several: true });
+  });
+
+  it("takes selected connectors the same way for several branches: inside the common branch they change nothing", () => {
+    const b = new Board(wide());
+    const lines = [...mindForest(b.doc).nodes.values()].filter((n) => n.parent === b.id("Pricing")).map((n) => n.line as ShapeId);
+    expect(mindTarget(b.doc, [b.id("Tiers"), b.id("Discounts"), ...lines])).toEqual({ root: b.id("Pricing"), path: "branch", several: true });
+    // The line that holds Pricing to the root is outside the Pricing branch.
+    const above = must(mindForest(b.doc).nodes.get(b.id("Pricing"))?.line);
+    expect(mindTarget(b.doc, [b.id("Tiers"), b.id("Discounts"), above])).toBeNull();
+    expect(mindTarget(b.doc, [b.id("Pricing"), b.id("Press"), above])).toEqual({ root: b.id("Launch"), path: "map", several: true });
   });
 
   it("is not one for a selection with something else in it, two maps, a connector that leaves the branch, or nothing", () => {
@@ -386,11 +407,14 @@ describe("which branch a selection is", () => {
     const withNote = new Map(b.doc).set(note, { kind: "rect", parent: { id: "root", pos: "Z" }, x: 900, y: 0, w: 80, h: 40, rot: 0, fill: "accent", stroke: "accent", text: "note" });
     expect(mindTarget(withNote, [b.id("Pricing"), note])).toBeNull();
     expect(mindTarget(withNote, [note])).toBeNull();
+    // Several branches of a map plus a note, or across two maps, stay the flowchart path.
+    expect(mindTarget(withNote, [b.id("Tiers"), b.id("Discounts"), note])).toBeNull();
 
     const two = new Board(wide());
     two.put(t("Hiring", t("Roles")), "both", { x: 0, y: 900 });
     expect(mindTarget(two.doc, [two.id("Pricing"), two.id("Roles")])).toBeNull();
     expect(mindTarget(two.doc, [two.id("Launch"), two.id("Hiring")])).toBeNull();
+    expect(mindTarget(two.doc, [two.id("Pricing"), two.id("Press"), two.id("Roles")])).toBeNull();
 
     // The line that holds Pricing to the root is not inside the branch; one tied to a note is not either.
     const above = must(mindForest(b.doc).nodes.get(b.id("Pricing"))?.line);
