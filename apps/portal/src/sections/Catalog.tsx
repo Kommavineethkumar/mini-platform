@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
+import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Button, Dialog, Field, FilePicker, ListRow, Pill, Section, Segmented, Select, Sheet, Table, Tabs, TextArea, Tile, Who, ago } from "@mini/kit";
 import * as api from "../portal";
 import { mini, publishPackage, toPortalError, type PortalError, uploadPackage } from "../host";
@@ -227,8 +227,17 @@ function PublishDialog({ onClose, onDone }: { onClose: () => void; onDone: () =>
   };
   const [err, setErr] = useState("");
   const wsList = useResource(() => api.workspaces(org), [org]);
-  const projects = s.org.workspaces.flatMap((w) => w.projects.map((p) => ({ id: bare(p.id), name: `${w.name} › ${p.name}` })));
-  const targets = kind === "workspace" ? (wsList.data ?? []).map((w) => ({ id: bare(w.id), name: w.name })) : kind === "project" ? projects : [];
+  const projects = s.org.workspaces.flatMap((w) => w.projects.map((p) => ({
+    id: bare(p.id), name: `${w.name} › ${p.name}`, path: `${w.slug || bare(w.id)}/${p.slug || bare(p.id)}`,
+  })));
+  const targets = kind === "workspace" ? (wsList.data ?? []).map((w) => ({
+    id: bare(w.id), name: w.name, path: w.slug || bare(w.id),
+  })) : kind === "project" ? projects : [];
+  const seen = new Set<string>(), duplicates = new Set<string>();
+  for (const { name } of targets) {
+    if (seen.has(name)) duplicates.add(name);
+    seen.add(name);
+  }
   const canRequire = kind === "org" || kind === "workspace";
 
   const submit = async () => {
@@ -279,7 +288,7 @@ function PublishDialog({ onClose, onDone }: { onClose: () => void; onDone: () =>
       )}
       <div style={{ display: "grid", gridTemplateColumns: kind === "workspace" || kind === "project" ? "1fr 1fr" : "1fr", gap: "var(--sp-35)" }}>
         <Select label="Who gets it" value={kind} disabled={busy} onChange={(kind) => changeAudience({ kind, target: "", availability: "available" })} options={[{ value: "user", label: "Only me (private)" }, { value: "project", label: "A project" }, { value: "workspace", label: "A workspace" }, { value: "org", label: `Everyone in ${s.org.name}` }]} />
-        {(kind === "workspace" || kind === "project") && <Select label={kind === "workspace" ? "Workspace" : "Project"} value={target} disabled={busy} onChange={(target) => changeAudience({ target })} options={[{ value: "", label: targets.length ? "Choose…" : "None available" }, ...targets.map((t) => ({ value: t.id, label: t.name }))]} />}
+        {(kind === "workspace" || kind === "project") && <Select label={kind === "workspace" ? "Workspace" : "Project"} value={target} disabled={busy} onChange={(target) => changeAudience({ target })} options={[{ value: "", label: targets.length ? "Choose…" : "None available" }, ...targets.map((t) => ({ value: t.id, label: duplicates.has(t.name) ? `${t.name} · ${t.path}` : t.name }))]} />}
       </div>
       {canRequire && <Select label="Make it" value={availability} disabled={busy} onChange={(availability) => changeAudience({ availability })} options={[{ value: "available", label: "Suggested (members choose)" }, { value: "required", label: "Required (installed for everyone)" }]} />}
       <Note>{kind === "user" ? "Private listings are available to you straight away." : "Project, workspace and organisation listings wait for an approver unless you are allowed to approve that scope yourself."}</Note>

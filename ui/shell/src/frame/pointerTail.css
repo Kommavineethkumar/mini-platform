@@ -13,8 +13,11 @@
   background: var(--pop); color: var(--ink); border: var(--bw) solid var(--hair2); box-shadow: var(--pill-shadow);
   font-size: var(--fs-sm); white-space: nowrap; }
 .ptail-pill b { font-weight: var(--fw-semibold); flex: none; }
-.ptail-line { color: var(--muted); min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.ptail-line { color: var(--muted); min-width: 0; overflow: hidden; text-overflow: ellipsis; flex: 0 100 auto; }
 .ptail-more { color: var(--muted); flex: none; }
+/* The pane (app) the top one belongs to. It gives way before the label: the line ellipsizes first, then this, and the pill keeps
+   its size limit, so the measured tail (and so where it is put, never over the caret's line) includes it. */
+.ptail-where { color: var(--muted); font-style: normal; flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ptail[data-parked] .ptail-line { display: none; }
 .ptail[data-holding] .ptail-pill { outline: var(--bw-strong) solid var(--focus-ring); outline-offset: 2px; }
 .ptail-braid { display: inline-flex; align-items: center; gap: var(--sp-05); flex: none; }

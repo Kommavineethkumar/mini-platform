@@ -18,6 +18,7 @@ const PRESENTER_FEATURES = ["actions", "compact", "expanded", "voice-surface", "
 
 function Bar({ settings }: { settings: { current: Record<string, unknown> } }) {
   const [items, setItems] = useState<PresentedActivity[]>([]);
+  const [hold, setHold] = useState(false);
   const [max, setMax] = useState(clampVisible(settings.current.maxVisible));
   const [vb, setVb] = useState(settings.current.voiceButton !== false);
   const [voiceUp, setVoiceUp] = useState(false);
@@ -31,7 +32,7 @@ function Bar({ settings }: { settings: { current: Record<string, unknown> } }) {
 
   useEffect(() => {
     // ---- the activity list, from the shell; and the proof to the shell that this presenter is alive
-    const offState = mini.island.onState((e) => setItems(e.items));
+    const offState = mini.island.onState((e) => { setItems(e.items); setHold(e.hold); });
     const presenter = mini.link.provide("island.activities", { version: "1.0.0", features: PRESENTER_FEATURES });
     const offSettings = mini.on("settings", (s: Record<string, unknown>) => { settings.current = s; setMax(clampVisible(s.maxVisible)); setVb(s.voiceButton !== false); });
 
@@ -63,7 +64,7 @@ function Bar({ settings }: { settings: { current: Record<string, unknown> } }) {
     <>
       <div class="surface" hidden={!surface}>{surface && <VoiceSurface feed={feed} modes={modes} call={call} openSettings={() => mini.ui.openView({ app: "core", view: "settings", params: { section: "models" } })} />}</div>
       <div class="docked" hidden={surface}>
-        <Dock items={items} max={max} voiceUp={voiceUp} voiceButton={vb} onStartVoice={() => call("start", { source: "button" })} collapse={collapse} />
+        <Dock items={items} max={max} voiceUp={voiceUp} voiceButton={vb} onStartVoice={() => call("start", { source: "button" })} collapse={collapse} hold={hold} />
       </div>
     </>
   );

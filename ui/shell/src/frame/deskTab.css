@@ -21,3 +21,4 @@
 @media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .desktab { animation: none; } }
 :root[data-motion="reduced"] .desktab { animation: none; }
 @media (forced-colors: active) { .desktab { border-color: CanvasText; } .desktab-ghost { opacity: 1; } }
+.desktab-acts .desktab-hint { align-self: center; }

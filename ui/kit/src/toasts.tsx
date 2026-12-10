@@ -9,7 +9,12 @@ import type { ComponentChildren, JSX } from "preact";
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Button, Icon } from "./components";
 
-export interface ToastAction { label: string; kind?: "" | "primary" | "danger" | "ghost"; run: () => void | Promise<unknown> }
+export interface ToastAction {
+  label: string; kind?: "" | "primary" | "danger" | "ghost"; run: () => void | Promise<unknown>;
+  /** True: drawn but not pressable yet. The owner clears it when the action may act (the shell's click-through guard on a
+   *  request's Approve, TRUST-SPEC 5.10), so a press is never taken and then silently dropped. */
+  disabled?: boolean;
+}
 export interface StackToast {
   id: string | number;
   text: ComponentChildren;
@@ -266,7 +271,7 @@ function ToastCard({ t, i, y, z, hidden, behind, fh, refFn, onDismiss, ms, pause
       {t.detail != null && t.detail !== false && <span class="td">{t.detail}</span>}
       {t.actions && t.actions.length > 0 && (
         <span class="ta">
-          {t.actions.map((a, n) => <Button key={a.label} size="sm" kind={a.kind ?? ""} disabled={busy !== null} describedBy={described} onClick={() => void run(a, n)}>{busy === n ? "…" : a.label}</Button>)}
+          {t.actions.map((a, n) => <Button key={a.label} size="sm" kind={a.kind ?? ""} disabled={busy !== null || a.disabled === true} describedBy={described} onClick={() => void run(a, n)}>{busy === n ? "…" : a.label}</Button>)}
         </span>
       )}
       {!fixed && <button type="button" class="ib tx" aria-label="Dismiss" title="Dismiss" aria-describedby={described} onClick={() => leave()}><Icon name="x" size={13} /></button>}

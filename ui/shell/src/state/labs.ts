@@ -871,12 +871,13 @@ export const LABS: readonly Lab[] = [
   // a strike offers to cut it (with Undo), an arrow from a block into another pane offers to plug it in as a patch cable, and
   // a scribble across the seam offers to unplug the cable there. The reading is on this device and deterministic, and
   // nothing acts until the person presses Do it (state/circleit.ts, state/circleitStore.ts, frame/CircleIt.tsx; Notes'
-  // src/ink.ts; the SDK forwards pen points only, sdk/js/src/ink.ts). Arrows and scribbles need Patch cables on.
+  // src/ink.ts, the Editor's src/ink.ts; the SDK forwards pen points only, sdk/js/src/ink.ts). Arrows and scribbles need
+  // Patch cables on. "Ask the Agent about this" only puts a draft in the Agent's message box (source "ink", never sent).
   {
     id: "circleit",
     name: "Circle it",
-    sentence: "With a pen, a stroke over a pane is a command, not a drawing: circle a paragraph or list item in Notes to pick it, strike through it to cut it, draw an arrow from it into another pane to plug it in there as a patch cable, or scribble across the seam between two panes to unplug the cable there. Mini says what it read first (\"Cut this paragraph?\") and does it only when you press Do it; every cut has Undo. A stroke it cannot read does nothing. A mouse and a finger work as before, and each command is also in the command bar.",
-    where: "Notes and the seams between panes, with a pen; the command bar: \"Pick the paragraph at the cursor\", \"Cut the paragraph at the cursor\"",
+    sentence: "With a pen, a stroke over a pane is a command, not a drawing: circle a paragraph or list item in Notes (or a paragraph in the Editor) to pick it or to ask the Agent about it, strike through it to cut it, draw an arrow from a paragraph in Notes into another pane to plug it in there as a patch cable that follows the paragraph as you change it, or scribble across the seam between two panes to unplug the cable there. Mini says what it read first (\"Cut this paragraph?\") and does it only when you press Do it; asking the Agent only puts the paragraph in its message box, and nothing is sent. Every cut, plug and unplug has Undo, which stays a short while after (⌘Z too, outside a text field). A stroke it cannot read does nothing. A mouse and a finger work as before, and each command is also in the command bar.",
+    where: "Notes, the Editor and the seams between panes, with a pen; the command bar: \"Pick the paragraph at the cursor\", \"Cut the paragraph at the cursor\", \"Undo the last pen command\"",
     switch: { kind: "core", key: "labs.circleit" },
     alsoNeeds: "cables",
     alsoNeedsFor: "arrows and scribbles",
@@ -887,7 +888,7 @@ export const LABS: readonly Lab[] = [
   {
     id: "baton",
     name: "Baton",
-    sentence: "While you type in a note you hold the pen: an edit the Agent makes to that note waits beside it instead of landing under your cursor, and a marker says how many wait. When you stop for a moment, or press the marker, Mini lays them onto what you wrote since: the ones that still fit are listed to take one at a time or all at once, and the ones that touch lines you changed are shown with both versions, never merged on their own. Hand the pen to the Agent with one press; typing takes it back. Notes on this device only; what the Agent wrote is always kept in the note's History.",
+    sentence: "While you type in a note you hold the pen: an edit the Agent makes to that note waits beside it instead of landing under your cursor, and a marker says how many wait. When you stop for a moment, or press the marker, Mini lays them onto what you wrote since, word by word: the ones that still fit (even on a line you changed, if you changed different words) are listed to take one at a time or all at once, and the ones that change the same words you did are shown with both versions, never merged on their own. Waiting edits stay with the note on this device until you take or drop them, so a reload keeps them, and History marks the Agent's text as held. Hand the pen to the Agent with one press; typing takes it back. Notes on this device only; what the Agent wrote is always kept in the note's History.",
     where: "Notes: the line under a note's toolbar",
     switch: { kind: "core", key: "labs.baton" },
   },
@@ -898,8 +899,8 @@ export const LABS: readonly Lab[] = [
   {
     id: "desktab",
     name: "Tab for the desk",
-    sentence: "When you have just done the same move twice, like running the same command with the next row, or opening the next page of a list in the same pane, Mini shows the third one as a faint ghost where it would land. Tab does exactly one more, visibly, and stops; Esc ignores it. It only repeats what you did yourself, in panes still on the desk, and never sends, deletes, posts or approves anything. Nothing is kept after the window closes.",
-    where: "A ghost over the pane it would land in; the command bar: \"Finish the repeated move\"",
+    sentence: "When you have just done the same move twice, like running the same command or top-bar button with the next row, letter or weekday, or opening the next page of a list in the same pane, Mini shows the third one as a faint ghost where it would land. Tab does exactly one more, visibly, and stops; Esc ignores it. Right after, Undo (or ⌘Z) takes that move back when every step of it can be, like closing the page it opened. It only repeats what you did yourself, in panes still on the desk, and never sends, deletes, posts or approves anything. Nothing is kept after the window closes.",
+    where: "A ghost over the pane it would land in; the command bar: \"Finish the repeated move\", and \"Undo the repeated move\" right after",
     switch: { kind: "core", key: "labs.desktab" },
   },
   // Frontier hub: Standing in the Commons (frontier.html#standing-room), its flat fallback, which the hub's "Bets worth placing"
@@ -921,7 +922,7 @@ export const LABS: readonly Lab[] = [
   {
     id: "pointertail",
     name: "Pointer tail",
-    sentence: "While the window is focused, what is running (an Agent run, a download, a timer, voice) follows your pointer as a small tail, or the text cursor while you type, and braids when several things run. Press and hold the tail, or press Shift+Esc, and it unfurls into each run's Stop and Steer. After 3 seconds of stillness it parks at the edge of the pane you are working in. A waiting approval is only a mark that opens the usual approval card. When the window is not focused, and on touch, the island shows the status as before.",
+    sentence: "While the window is focused, what is running (an Agent run, a download, a timer, voice) follows your pointer as a small tail, or the text cursor while you type, and braids when several things run. Press and hold the tail, or press Shift+Esc, and it unfurls into each run's Stop and Steer. After 3 seconds of stillness it parks at the edge of the pane you are working in. A waiting approval is only a mark that opens the usual approval card. The tail names the app each thing belongs to, and Open lands in that app's pane or splits beside the one you are in. When the window is not focused, on touch and in tablet mode, the island shows the status as before and Shift+Esc stays with the app you are in.",
     where: "Everywhere in the window; the command bar: \"Unfurl the pointer tail\"",
     switch: { kind: "core", key: "labs.pointertail" },
   },
@@ -967,7 +968,7 @@ export const LABS: readonly Lab[] = [
   {
     id: "islandcc",
     name: "One island as a controller",
-    sentence: "Press and hold the island at the top of the window, or hold Enter while it has focus, and it turns into a small control centre: Mic starts or stops voice, Do Not Disturb holds back alerts from apps, Presenting hides private details, and Pause all pauses every working Agent run. Resume all brings back exactly the runs paused there, never one paused somewhere else, and nothing is ever approved. A click still opens the card with every entry; each names its app, and Open lands in the pane that owns it or splits beside the one you are in.",
+    sentence: "Press and hold the island at the top of the window (the Island app's pill too), or hold Enter while it has focus, and it turns into a small control centre: Mic starts or stops voice, Do Not Disturb holds back alerts from apps, Presenting hides private details, and Pause all pauses every working Agent run. Resume all brings back exactly the runs paused there, never one paused somewhere else, and nothing is ever approved. A click still opens the card with every entry; each names its app, and Open lands in the pane that owns it or splits beside the one you are in.",
     where: "The island at the top of the window; the command bar: \"Open the island controls\"",
     switch: { kind: "core", key: "labs.islandcc" },
   },

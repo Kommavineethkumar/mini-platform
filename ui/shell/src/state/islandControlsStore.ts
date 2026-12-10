@@ -10,6 +10,7 @@
 //                   It never approves anything and never resumes a run it did not pause (one already paused elsewhere is
 //                   left out of the list it brings back).
 //   Open            an island entry lands in the pane that owns it, or splits beside the focused pane
+//   The Island app's pill  a press and hold there (`island.hold`, a gesture only) opens the same control centre (`appHold`)
 // Session only: the list of runs paused here is kept in this window's memory and nothing is stored or sent.
 import { computed, effect, signal } from "@preact/signals";
 import type { InvokeResponse } from "@mini/types";
@@ -157,6 +158,34 @@ export function pressCancel(): void {
   if (ccPress.peek() !== "idle") ccPress.value = "idle";
 }
 
+// ---------------------------------------------------------------- the Island app's pill
+
+/** A press the Island app reported that never ended (its frame went away mid-press) is let go after this. */
+export const APP_PRESS_MAX_MS = CC_HOLD_MS * 4;
+let appPressTimer: ReturnType<typeof setTimeout> | null = null;
+const clearAppPress = () => { if (appPressTimer) clearTimeout(appPressTimer); appPressTimer = null; };
+
+/**
+ * The Island app's own pill was pressed and held (`island.hold`, a gesture only; frame/voice/IslandHost.tsx passes on only what
+ * the Island app's presenting frame says). The app times the hold by the same rule as the island here (`ISLAND_HOLD`); the shell
+ * only follows it: `start` keeps the island where it is while pressed, `held` opens the control centre, `end` lets go. With the
+ * lab off nothing happens. It opens the controls and nothing else: every control still does only what its own button does.
+ */
+export function appHold(phase: "start" | "held" | "end"): void {
+  if (!labIslandControls.peek()) return;
+  if (phase === "start") {
+    if (ccOpen.peek() || ccPress.peek() !== "idle") return;
+    ccPress.value = "pressing";
+    clearAppPress();
+    appPressTimer = setTimeout(() => { appPressTimer = null; if (ccPress.peek() === "pressing") ccPress.value = "idle"; }, APP_PRESS_MAX_MS);
+    return;
+  }
+  // A hold, or the press is over: the island no longer waits on it (once open, the control centre keeps the island's place).
+  clearAppPress();
+  if (phase === "held" && !holdTimer) { if (ccPress.peek() !== "idle") ccPress.value = "idle"; openControls(); return; }
+  if (phase === "end" && !holdTimer && ccPress.peek() === "pressing") ccPress.value = "idle";
+}
+
 export function openControls(): boolean {
   if (!labIslandControls.peek()) return false;
   islandOpen.value = false;
@@ -268,6 +297,7 @@ export function wireIslandControls(): void {
 
 /** Test hook: back to a clean slate. */
 export function resetIslandControlsForTest(): void {
+  clearAppPress();
   pressCancel();
   ccOpen.value = false;
   ccPaused.value = new Set();

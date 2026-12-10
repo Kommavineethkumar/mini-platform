@@ -131,6 +131,17 @@ export function braid(items: readonly TailItem[]): { tints: string[]; more: numb
   return { tints: items.slice(0, BRAID_MAX).map((i) => KIND_TINT[i.kind]), more: Math.max(0, items.length - 1) };
 }
 
+/**
+ * The pane an item belongs to, by its app's name, for the tail to name ("in Browser"), since Open lands in that app's pane. None
+ * for Mini's own entries and for an approval (Review opens the shell's own card, not a pane), and none when the label already
+ * names the app (an app's own "working" line is labelled with the app's name; an Agent run with "Agent run").
+ */
+export function whereOf(item: TailItem, name: (appId: string) => string): string {
+  if (item.kind === "approval" || item.appId.startsWith("core")) return "";
+  const n = name(item.appId).trim();
+  return n && !item.label.toLowerCase().includes(n.toLowerCase()) ? n : "";
+}
+
 /** What a screen reader would hear for the tail (the island's live region says it; the tail itself is hidden from it until unfurled). */
 export function tailSummary(items: readonly TailItem[]): string {
   const top = items[0];

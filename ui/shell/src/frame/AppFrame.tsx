@@ -40,7 +40,8 @@ import { clearLassoSelection, setLassoSelection, toShellRect } from "../state/la
 import type { FrameHandoff, HandoffInit } from "../state/popHandoff";
 import { announce, announceFromFrame, forgetFrameAnnouncer } from "../state/announce";
 import { readSettings } from "./settingsPush";
-import { labChromeOnDemand, labCircleIt, labGlide, labPointerTail, labPremended } from "../state/labSignals";
+import { labChromeOnDemand, labCircleIt, labGlide, labPremended } from "../state/labSignals";
+import { tailWatched } from "../state/pointerTailStore";
 import { pastedHandUp } from "./PastedHand";
 import { ErrorState } from "../pages/common/ui";
 import { faultNote, stoppedAgain, stoppedCard, type LastStop } from "./appStopped";
@@ -343,8 +344,9 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
             if (labChromeOnDemand.peek()) post(reg.ctx, { type: "shell.chrome", watch: true });
             // Circle it (lab `labs.circleit`): the frame forwards pen strokes, points only, only while the lab is on.
             if (labCircleIt.peek()) post(reg.ctx, { type: "ink.watch", on: true });
-            // Pointer tail (lab `labs.pointertail`): the frame says where the pointer and the caret are, positions only, only while the lab is on.
-            if (labPointerTail.peek()) post(reg.ctx, { type: "tail.watch", on: true });
+            // Pointer tail (lab `labs.pointertail`): the frame says where the pointer and the caret are, positions only, only while the lab is
+            // on and the tail can show (not in tablet mode, not on touch), so Shift+Esc stays the app's wherever the tail is not drawn.
+            if (tailWatched.peek()) post(reg.ctx, { type: "tail.watch", on: true });
             // Baton (lab `labs.baton`): a Notes frame hears the switch only while the lab is on (state/baton.ts).
             postBatonTo(reg.ctx);
             post(reg.ctx, { type: "audience", audience: audienceNow });

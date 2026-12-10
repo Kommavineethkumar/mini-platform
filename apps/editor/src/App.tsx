@@ -22,6 +22,7 @@ import { type DirState, Tree } from "./Tree";
 import { makeEditorDuplicate, type DuplicateDeps } from "./duplicate";
 import { createSeamFollow, editorSeamRefusal, FileRefs, landSeams, placeSeams, SEAM_SOURCE, SEAM_UNDO, SEAM_UPDATE, seamTarget, sourceChangedSeam, sourceSeams, swapChange, undoChange } from "./seams";
 import { SEAM_TAKE_MAX } from "@mini/types/seam";
+import { INK_AT, INK_CUT, INK_PICK, INK_UNCUT, makeEditorInk } from "./ink";
 
 const LazyDiffView = lazyModule(() => import("./DiffView").then((m) => m.DiffView));
 const LazyFindInFiles = lazyModule(() => import("./FindInFiles").then((m) => m.FindInFiles));
@@ -1082,6 +1083,46 @@ export function App() {
     const offTake = mini.handle(SEAM_SOURCE, (input: unknown) => seamActs.current.source(input));
     const offUpdate = mini.handle(SEAM_UPDATE, (input: unknown) => seamActs.current.update(input));
     return () => { offSource(); offLand(); offUndo(); offTake(); offUpdate(); };
+  }, []);
+
+  // Circle it (labs; src/ink.ts): the shell reads a pen stroke over this pane and asks which paragraph of the file in front
+  // is under it (`ink.at`, read only, through CodeMirror's own hit-test). Only after the person pressed Do it does it pick
+  // (select) a paragraph or cut one, which goes through CodeMirror like typing (so the Editor's own ⌘Z takes it back too);
+  // a cut can be put back (`ink.uncut`). Only the shell sends these commands. Nothing is saved by them.
+  const inkActs = useRef<ReturnType<typeof makeEditorInk> | null>(null);
+  inkActs.current ??= makeEditorInk({
+    front: () => {
+      const v = view.current, path = activeRef.current;
+      if (!v || !path || modeRef.current !== "edit" || !tabsRef.current.some((t) => t.path === path && t.kind === "text")) return null;
+      return { path, doc: v.state.doc.toString() };
+    },
+    posAt: (x, y) => {
+      const v = view.current;
+      if (!v) return null;
+      const r = v.scrollDOM.getBoundingClientRect();
+      if (!(r.width > 0 && r.height > 0 && x >= r.left && x <= r.right && y >= r.top && y <= r.bottom)) return null;
+      try { return v.posAtCoords({ x, y }); } catch { return null; }
+    },
+    caret: () => view.current?.state.selection.main.head ?? null,
+    select: (from, to) => {
+      const v = view.current;
+      if (!v) return;
+      v.dispatch({ selection: { anchor: from, head: to }, scrollIntoView: true });
+      v.focus();
+    },
+    change: (c, how) => view.current?.dispatch({ changes: c, userEvent: how }),
+  });
+  useEffect(() => {
+    const ink = () => inkActs.current;
+    const offs = [
+      mini.handle(INK_AT, (input: unknown) => ink()?.at(input) ?? { block: null }),
+      mini.handle(INK_PICK, (input: unknown) => ink()?.pick(input) ?? { ok: false, reason: "The Editor is not ready." }),
+      mini.handle(INK_CUT, (input: unknown) => ink()?.cut(input) ?? { ok: false, reason: "The Editor is not ready." }),
+      mini.handle(INK_UNCUT, (input: unknown) => ink()?.uncut(input) ?? { ok: false, reason: "The Editor is not ready." }),
+      // A new workspace: a cut from the one being left names nothing here.
+      mini.on("context", () => ink()?.clear()),
+    ];
+    return () => { for (const off of offs) off(); };
   }, []);
 
   // ------------------------------------------------------------------ lifecycle

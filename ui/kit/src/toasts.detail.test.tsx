@@ -40,3 +40,25 @@ describe("a toast's detail", () => {
     expect(plain.querySelector(".td")).toBeNull();
   });
 });
+
+describe("a toast's disabled action", () => {
+  it("is drawn disabled and does not run, while the actions beside it still do", () => {
+    let approved = 0;
+    let denied = 0;
+    const draw = (disabled: boolean) => act(() => {
+      render(<ToastStack items={[{ id: "req:1", text: "Edit the note", kind: "needs",
+        actions: [{ label: "Deny", run: () => { denied++; } }, { label: "Approve", kind: "primary", disabled, run: () => { approved++; } }] }]} onDismiss={() => {}} />, root);
+    });
+    const button = (label: string) => must([...root.querySelectorAll<HTMLButtonElement>(".ta button")].find((b) => b.textContent === label), label);
+    draw(true);
+    expect(button("Approve").disabled).toBe(true);
+    expect(button("Deny").disabled).toBe(false);
+    act(() => { button("Approve").click(); });
+    expect(approved).toBe(0);
+    draw(false);
+    expect(button("Approve").disabled).toBe(false);
+    act(() => { button("Approve").click(); });
+    expect(approved).toBe(1);
+    expect(denied).toBe(0);
+  });
+});
