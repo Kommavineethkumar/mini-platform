@@ -1,0 +1,210 @@
+// @vitest-environment happy-dom
+// AGT-09 in the UI: the "Halted safely" card under a stopped or paused run in the thread and on the run page, and the
+// Tasks page's row menu (Pause, Take over, Hand back, Stop with a help sentence each, Stop kept on the row).
+import { render } from "preact";
+import { act } from "preact/test-utils";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { Run, Step } from "../src/core/types";
+import { Controller } from "../src/ui/controller";
+import { RunBody } from "../src/ui/parts";
+import { RunView } from "../src/ui/RunView";
+import { Tasks } from "../src/ui/Tasks";
+
+type KvCapArg = { key: string; expected: { present: boolean; value?: unknown }; replacement: { present: boolean; value?: unknown } };
+
+/** A stub Mini whose model answers only when `release()` is called. */
+function stub() {
+  const data = new Map<string, unknown>();
+  const views: unknown[] = [];
+  const gates: (() => void)[] = [];
+  let streams = 0;
+  const mini = {
+    context: { workspace: "test" }, settings: {},
+    on: () => () => {},
+    kv: { get: async (k: string) => data.get(k), set: async (k: string, v: unknown) => void data.set(k, structuredClone(v)), delete: async (k: string) => void data.delete(k) },
+    model: { models: async () => [{ id: "fake", provider: "test", default: true }] },
+    cap: async (cap: string, op: string, arg: KvCapArg): Promise<unknown> => {
+      if (cap === "storage.kv" && op === "compareExchange") {
+        const expected = arg.expected.present ? arg.expected.value : undefined;
+        if (JSON.stringify(data.get(arg.key)) !== JSON.stringify(expected)) return { swapped: false };
+        if (arg.replacement.present) data.set(arg.key, structuredClone(arg.replacement.value)); else data.delete(arg.key);
+        return { swapped: true };
+      }
+      if (cap === "actions.invoke" && op === "skills") return { skills: [] };
+      return { actions: [] };
+    },
+    capStream: async function* () {
+      streams++;
+      await new Promise<void>((r) => gates.push(r));
+      yield { type: "text", text: "Done." };
+      yield { type: "done", stopReason: "end_turn", usage: { inputTokens: 1, outputTokens: 1 } };
+    },
+    actions: { list: async () => [] },
+    activity: { list: async () => [] },
+    ui: { setTitle() {}, island() {}, toast() {}, openView(v: unknown) { views.push(v); } },
+    invoke: async () => ({ status: "ok", output: {} }),
+  };
+  return { mini, views, release: () => { for (const g of gates.splice(0)) g(); }, streams: () => streams };
+}
+
+const init = { settings: {}, token: "fake", hostUrl: "http://invalid", app: { id: "dev.mini.agent", version: "1" }, view: { id: "main", instance: "i", slot: "pane" }, context: { workspace: "test" }, theme: "light" } as never;
+
+let root: HTMLElement;
+const controllers: Controller[] = [];
+const releases: (() => void)[] = [];
+beforeEach(() => { root = document.createElement("div"); document.body.append(root); });
+afterEach(async () => {
+  await act(() => render(null, root));
+  root.remove();
+  for (const r of releases.splice(0)) r();
+  for (const c of controllers.splice(0)) c.dispose();
+  vi.restoreAllMocks();
+});
+
+async function setup() {
+  const s = stub();
+  const c = new Controller(s.mini as never, init);
+  controllers.push(c);
+  releases.push(s.release);
+  await c.load();
+  return { c, ...s };
+}
+const settle = async (ms = 0) => { await act(async () => { await new Promise((r) => setTimeout(r, ms)); }); };
+const until = async (check: () => void | Promise<void>) => { await vi.waitFor(check, { timeout: 5000, interval: 5 }); await settle(); };
+const btn = (text: string, within: ParentNode = document) => [...within.querySelectorAll("button")].find((b) => b.textContent?.trim() === text);
+const click = async (el: Element | null | undefined) => { if (!el) throw new Error("nothing to click"); await act(async () => { (el as HTMLElement).click(); }); };
+
+let n = 0;
+const step = (title: string, o: Partial<Step> = {}): Step => ({ id: `s${++n}`, kind: "tool", action: "files.move.v1", title, status: "ok", risk: "write_local", startedAt: 1, endedAt: 2, ...o });
+const run = (o: Partial<Run> = {}): Run => ({ id: "r_halt", conversationId: "conv_x", title: "Tidy Downloads", prompt: "Tidy Downloads", status: "stopped", reason: "stopped", startedAt: 1, endedAt: 2, mode: "ask", research: false, maxSteps: 25,
+  steps: [step("Move a file"), step("Move invoice-0912.pdf")], segments: [], tokens: { inputTokens: 1, outputTokens: 1 }, grantsUsed: [], sources: [], origin: "ui",
+  todo: [{ text: "Move invoice-0911.pdf", status: "done" }, { text: "Move invoice-0912.pdf", status: "done" }, { text: "Move photo.jpg", status: "pending" }], ...o } as Run);
+
+describe("AGT-09 · the Halted safely card in the thread", () => {
+  it("replaces the generic “Stopped.” with what finished and what was left, and opens the trace where it stopped", async () => {
+    const { c, views } = await setup();
+    await act(() => render(<RunBody run={run()} c={c} />, root));
+    const card = root.querySelector<HTMLElement>(".halted-card")!;
+    expect(card).toBeTruthy();
+    expect(card.querySelector("b")!.textContent).toBe("Halted safely");
+    expect(card.getAttribute("aria-labelledby")).toBe("halted-r_halt");
+    expect(card.textContent).toContain("Stopped before it finished.");
+    expect(card.textContent).toContain("It finished “Move invoice-0912.pdf” and stopped before the next step. 2 of 3 checklist items are done; 1 is left.");
+    expect([...card.querySelectorAll(".halted-left li")].map((li) => li.textContent)).toEqual(["Move photo.jpg"]);
+    expect(card.textContent).toContain("What went through: Move a file, Move invoice-0912.pdf.");
+    expect(root.textContent).not.toMatch(/(^|\s)Stopped\.(\s|$)/);
+    await click(btn("Look at where it stopped", card));
+    expect(views.at(-1)).toEqual({ view: "run", params: { runId: "r_halt" }, slot: "pane" });
+  });
+
+  it("warns when a change was cut off half way, and drops “safely”", async () => {
+    const { c } = await setup();
+    await act(() => render(<RunBody run={run({ steps: [step("Move a file"), step("Move photo.jpg", { status: "stopped" })] })} c={c} />, root));
+    const card = root.querySelector<HTMLElement>(".halted-card.unsure")!;
+    expect(card.querySelector("b")!.textContent).toBe("Halted");
+    expect(card.querySelector(".halted-unsure")!.textContent).toBe("“Move photo.jpg” was going when it stopped and may not have finished.");
+  });
+
+  it("keeps Continue on a step-limit stop, and shows the card on a paused run with Resume (or Hand back) and Stop", async () => {
+    const { c } = await setup();
+    await act(() => render(<RunBody run={run({ reason: "max_steps", maxSteps: 3 })} c={c} />, root));
+    expect(root.querySelector(".halted-card")!.textContent).toContain("Reached the step limit (3 steps).");
+    const resume = vi.spyOn(c, "requestResume").mockResolvedValue(undefined as never);
+    const handBack = vi.spyOn(c, "handBack").mockResolvedValue(undefined as never);
+    const stop = vi.spyOn(c, "requestStop").mockResolvedValue(undefined as never);
+    await act(() => render(<RunBody run={run({ status: "running", paused: true, endedAt: undefined })} c={c} />, root));
+    const card = root.querySelector<HTMLElement>(".halted-card")!;
+    expect(card.textContent).toContain("is holding before the next step");
+    await click(btn("Resume", card));
+    expect(resume).toHaveBeenCalledWith("r_halt");
+    await click(btn("Stop", card));
+    expect(stop).toHaveBeenCalledWith("r_halt");
+    await act(() => render(<RunBody run={run({ status: "running", paused: true, takenOver: true, endedAt: undefined })} c={c} />, root));
+    await click(btn("Hand back", root.querySelector<HTMLElement>(".halted-card")!));
+    expect(handBack).toHaveBeenCalledWith("r_halt");
+    // A run that is going, or that ended well, has no card.
+    await act(() => render(<RunBody run={run({ status: "running", endedAt: undefined })} c={c} />, root));
+    expect(root.querySelector(".halted-card")).toBeNull();
+    await act(() => render(<RunBody run={run({ status: "done", reason: "end_turn" })} c={c} />, root));
+    expect(root.querySelector(".halted-card")).toBeNull();
+  });
+
+  it("shows on the run page too, in place of the old one-line limit note", async () => {
+    const { c } = await setup();
+    await c.store.saveRun(run({ reason: "budget", budget: 5000 }));
+    await act(() => render(<RunView c={c} runId="r_halt" />, root));
+    await until(() => expect(root.querySelector(".halted-card")).toBeTruthy());
+    expect(root.querySelector(".halted-card")!.textContent).toContain("Stopped at the token budget (5,000 tokens).");
+  });
+});
+
+describe("AGT-09 · the Tasks row menu", () => {
+  async function running() {
+    const f = await setup();
+    await act(async () => { void f.c.send("Tidy Downloads"); });
+    await until(() => expect(f.streams()).toBe(1));
+    await act(() => render(<Tasks c={f.c} onOpenChat={() => {}} />, root));
+    await until(async () => {
+      await act(() => f.c.loadTasks());
+      expect(root.querySelector(".trow")?.textContent).toContain("Tidy Downloads");
+    });
+    return f;
+  }
+  const row = () => [...root.querySelectorAll<HTMLElement>(".trow")].find((r) => r.textContent?.includes("Tidy Downloads"))!;
+  const menu = () => document.querySelector<HTMLElement>('[role="menu"]');
+
+  it("puts Pause, Take over and Stop in one menu with a help sentence each; Stop stays on the row", async () => {
+    const { c } = await running();
+    expect(btn("Pause", row())).toBeUndefined();
+    expect(btn("Take over", row())).toBeUndefined();
+    expect(btn("Stop", row())).toBeTruthy();
+    const opener = btn("Control", row())!;
+    expect(opener.getAttribute("aria-haspopup")).toBe("menu");
+    expect(opener.getAttribute("aria-label")).toBe("Control Tidy Downloads");
+    await click(opener);
+    expect(opener.getAttribute("aria-expanded")).toBe("true");
+    const m = menu()!;
+    expect(m.getAttribute("aria-label")).toBe("Controls for Tidy Downloads");
+    const items = [...m.querySelectorAll<HTMLElement>('[role="menuitem"]')];
+    expect(items.map((i) => i.querySelector(".run-menu-label")!.textContent)).toEqual(["Pause", "Take over", "Stop"]);
+    expect(items.map((i) => i.querySelector(".run-menu-help")!.textContent)).toEqual([
+      "Lets the step that is going finish, then holds before the next one.",
+      "Pauses it and gives you its chat and browser tab to steer yourself.",
+      "Ends the run. What it finished stays; its chat says what was left.",
+    ]);
+    const pause = vi.spyOn(c, "requestPause");
+    await click(items[0]);
+    expect(pause).toHaveBeenCalledWith(c.state.tasks.runs[0].id);
+    expect(menu()).toBeNull();
+  });
+
+  it("Take over and Stop in the menu call the same controls the row had", async () => {
+    const { c } = await running();
+    const id = c.state.tasks.runs[0].id;
+    const take = vi.spyOn(c, "takeOver").mockResolvedValue(undefined as never);
+    const stop = vi.spyOn(c, "requestStop").mockResolvedValue(undefined as never);
+    await click(btn("Control", row()));
+    await click(menu()!.querySelectorAll<HTMLElement>('[role="menuitem"]')[1]);
+    expect(take).toHaveBeenCalledWith(id, c.state.tasks.runs[0].conversationId);
+    await click(btn("Control", row()));
+    await click(menu()!.querySelectorAll<HTMLElement>('[role="menuitem"]')[2]);
+    expect(stop).toHaveBeenCalledWith(id);
+    stop.mockClear();
+    await click(btn("Stop", row()));
+    expect(stop).toHaveBeenCalledWith(id);
+  });
+
+  it("offers Hand back once the run is taken over, from a button that says so", async () => {
+    const { c } = await running();
+    const r = c.state.tasks.runs[0];
+    await act(() => { c.set({ tasks: { ...c.state.tasks, runs: [{ ...r, paused: true, takenOver: true }] } }); });
+    const opener = btn("Hand back…", row())!;
+    expect(opener.getAttribute("aria-label")).toBe("Hand back Tidy Downloads");
+    const hand = vi.spyOn(c, "handBack").mockResolvedValue(undefined as never);
+    await click(opener);
+    const labels = [...menu()!.querySelectorAll(".run-menu-label")].map((x) => x.textContent);
+    expect(labels).toEqual(["Hand back", "Stop"]);
+    await click(menu()!.querySelector<HTMLElement>('[role="menuitem"]'));
+    expect(hand).toHaveBeenCalledWith(r.id);
+  });
+});

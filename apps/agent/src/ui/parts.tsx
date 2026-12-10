@@ -17,6 +17,7 @@ import { ChatAnswerShare } from "./ChatAnswerShare";
 import { crewOn } from "../core/crew";
 import { CrewCard } from "./CrewCard";
 import { DiffView } from "./DiffView";
+import { HaltedCard } from "./HaltedCard";
 import { bringLabel, crossingLabel, customsChipText, sendBackLabel } from "../core/memory/customs";
 import { isHallway, roomOfContext } from "../core/memory/rooms";
 import { BACKGROUND_WALL } from "../core/customs-lab";
@@ -681,6 +682,20 @@ function RunFooter({ run, c, menu }: { run: Run; c: Controller; menu?: Component
   );
 }
 
+/** What a paused run's card offers (AGT-09): carry on (Resume, or Hand back after a take over), or Stop. Each is the
+ *  controller's existing control; a stand-in controller without them shows none. */
+function PausedActions({ run, c }: { run: Run; c: Controller }) {
+  if (typeof c.requestStop !== "function") return null;
+  return (
+    <>
+      {run.takenOver
+        ? <Button size="sm" kind="primary" icon="play" onClick={() => void c.handBack(run.id)}>Hand back</Button>
+        : <Button size="sm" kind="primary" icon="play" onClick={() => void c.requestResume(run.id)}>Resume</Button>}
+      <Button size="sm" icon="stop" onClick={() => void c.requestStop(run.id)}>Stop</Button>
+    </>
+  );
+}
+
 /** Who a run is shown as coming from when it is a bot's: its name, its avatar as it is now, and its state in words. */
 export interface RunActor { name: string; face: ComponentChildren; line: string }
 
@@ -741,26 +756,20 @@ export function RunBody({ run, c, compact, by, onApprovePlan, onRevisePlan, onAp
           <Button size="sm" kind="ghost" onClick={() => void c.discardInterrupted(run.id)}>Discard</Button>
         </div>
       )}
-      {maxSteps && !live && (
-        <div class="run-limit" role="status">
-          <Icon name="clock" size={13} />
-          <span>Reached the step limit ({run.maxSteps} steps).</span>
-          <span style={{ flex: 1 }} />
-          {acts.latest && <Button size="sm" kind="primary" icon="play" onClick={() => void c.continueAfterMaxSteps(run.id)}>Continue</Button>}
-        </div>
-      )}
       {run.status === "error" && (
         <div class="run-failed">
           <ErrorNote error={`${by ? `${by.name}'s run` : "The run"} failed: ${run.error ?? "unknown error"}`} />
           {acts.can && <Button size="sm" icon="refresh" onClick={retry}>Retry</Button>}
         </div>
       )}
-      {run.status === "stopped" && !maxSteps && run.reason !== "budget" && (
-        <div class="run-stopped"><span class="muted">{run.reason === "cost_budget" || run.reason === "max_cost" ? "Stopped at the cost budget." : "Stopped."}</span>{acts.can && <Button size="sm" kind="ghost" icon="refresh" onClick={retry}>Retry</Button>}</div>
+      {run.status === "stopped" && (
+        <HaltedCard run={run} actions={<>
+          {maxSteps && acts.latest && <Button size="sm" kind="primary" icon="play" onClick={() => void c.continueAfterMaxSteps(run.id)}>Continue</Button>}
+          {!maxSteps && acts.can && <Button size="sm" kind="ghost" icon="refresh" onClick={retry}>Retry</Button>}
+          <Button size="sm" kind="ghost" onClick={() => openRun(c, run.id)}>Look at where it stopped</Button>
+        </>} />
       )}
-      {run.status === "stopped" && run.reason === "budget" && (
-        <div class="run-stopped"><span class="muted">Stopped at the token budget.</span>{acts.can && <Button size="sm" kind="ghost" icon="refresh" onClick={retry}>Retry</Button>}</div>
-      )}
+      {live && run.paused && <HaltedCard run={run} actions={<PausedActions run={run} c={c} />} />}
       {(reply || (acts.latest && run.status === "done")) && (
         <div class="msg-actions">
           {shareAnswer && !compact && !live && <ChatAnswerShare run={run} c={c} />}
