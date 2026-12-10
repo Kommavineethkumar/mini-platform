@@ -57,6 +57,7 @@ import { AgentStore, K, QUEUED_FRESH_MS, convSummary, titleFrom } from "../core/
 import { editTranscript } from "../core/reviewed-edit";
 import { parseGoalCommand } from "../core/templates";
 import { INTERACTION_MODES, type ActionInfo, type AgentEvent, type AgentPlatform, type BudgetQuestion, type ChatSchedule, type ContextAttachment, type Conversation, type ConversationSummary, type InteractionMode, type Mode, type ModelMessage, type PermissionRule, type PinnedContextItem, type PromptTemplate, type RewindFilesResult, type RewindPlanStep, type Run, type RunSummary, type Thinking, type TodoItem, type RunContext, type SkillInfo } from "../core/types";
+import { type SideAnswer, askAside, sideTranscript } from "../core/side-chat";
 import { asActions, asModels, asProviderGroups, modelKey, parseModelKey, windowFor } from "../platform/common";
 import { createUiPlatform } from "../platform/ui";
 import { createMailPort, type BotMailPort } from "../platform/mail";
@@ -2963,6 +2964,17 @@ export class Controller {
    * "Tidy now": one Dream pass over what this chat can see, whether or not one ran today. It follows the setting:
    * it changes notes when tidying is set to apply, and only suggests when it is set to ask first.
    */
+  /**
+   * A side question about the open chat: one request to the chat's model over what was said so far, with no tools.
+   * Nothing is saved or added to the chat.
+   */
+  async askAside(question: string, o: { signal?: AbortSignal; onText?: (text: string) => void } = {}): Promise<SideAnswer> {
+    if (!this.state.model) return { ok: false, error: "Add a model in Settings › Models first." };
+    const pm = parseModelKey(this.state.model);
+    const transcript = sideTranscript(this.state.conv?.items ?? [], this.state.runs);
+    return askAside((req, signal) => this.platform.complete(req, signal), { provider: pm.provider, model: pm.model, transcript, question, ...o });
+  }
+
   async tidyMemory(): Promise<void> {
     if (this.state.memory.tidying) return;
     const cfg = readSettings(this.mini.settings);

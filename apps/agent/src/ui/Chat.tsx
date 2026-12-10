@@ -18,6 +18,7 @@ import { DeleteConfirm } from "./DeleteConfirm";
 import { DitherBackdrop } from "./DitherBackdrop";
 import { useLook } from "./look";
 import { ColumnResizer, LookPanel } from "./LookPanel";
+import { SideChat } from "./SideChat";
 import { imageSrc } from "./images";
 import { lazyModule } from "./lazy";
 import { REVEAL_ITEM, scrollToItem } from "./scrollItem";
@@ -636,6 +637,8 @@ export function Chat({ c }: { c: Controller }) {
   }, [earlier.reveal]);
   const wide = useWide(720);
   const [lookOpen, setLookOpen] = useState(false);
+  const [asideOpen, setAsideOpen] = useState(false);
+  const closeAside = useCallback(() => setAsideOpen(false), []);
   const closeLook = useCallback(() => setLookOpen(false), []);
   const waiting = attention(s);
   // The backdrop is a choice (settings `lookBackdrop`): the artwork, or the plain ground.
@@ -735,6 +738,7 @@ export function Chat({ c }: { c: Controller }) {
       <main class={`ag-main${hero ? (art ? " ag-hero" : " ag-hero ag-plain") : page === "chat" && art ? " ag-art-thread" : ""}`} data-mini-region="main" data-mini-region-label="Chat area">
         {page === "chat" && art && <DitherBackdrop variant={hero ? "hero" : "thread"} />}
         {lookOpen && <LookPanel mini={c.mini} onClose={closeLook} />}
+        {asideOpen && page === "chat" && conv && <SideChat key={conv.id} c={c} onClose={closeAside} />}
         <header class={`ag-head ag-topbar${hosted ? " hosted" : ""}`} data-mini-region="header" data-mini-region-label="Header">
           <span class="ag-list-toggle">
             <IconButton icon="sidebar" label={listOpen ? "Hide chats" : "Show chats"} expanded={listOpen} color={onArt} onClick={() => setShowList(!listOpen)} />
@@ -778,6 +782,7 @@ export function Chat({ c }: { c: Controller }) {
           <IconButton icon="kanban" label="Bot work" active={page === "work"} pressed={page === "work"} color={onArt} onClick={() => setPage(page === "work" ? "chat" : "work")} />
           {page === "chat" && s.session.running && <Button size="sm" icon="stop" onClick={() => c.stop()}>Stop</Button>}
           {v2 && <IconButton icon="search" label="Command palette" haspopup="dialog" expanded={!!s.paletteOpen} color={onArt} onClick={() => c.togglePalette()} />}
+          {page === "chat" && conv && <IconButton icon="beside" label="Side question" haspopup="dialog" expanded={asideOpen} color={onArt} onClick={() => { setLookOpen(false); setAsideOpen((v) => !v); }} />}
           <IconButton icon="gear" label="Appearance" haspopup="dialog" expanded={lookOpen} color={onArt} onClick={() => setLookOpen((v) => !v)} />
           {replay !== undefined && page === "chat" && conv && <ReplayControl open={!!scrubbing} locked={replay} onToggle={() => setScrub(scrubbing ? null : { convId: conv.id })} />}
           {currentRun && <IconButton icon="history" label="Open run inspector" onClick={() => openRun(c, currentRun.id)} />}
