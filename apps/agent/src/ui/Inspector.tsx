@@ -349,6 +349,7 @@ const CTX_PARTS: [keyof ContextBreakdown, string, string][] = [
 function ContextTab({ c, s, conv }: { c: Controller; s: UiState; conv?: Conversation }) {
   const [pin, setPin] = useState("");
   const [pattern, setPattern] = useState("");
+  const [everywhere, setEverywhere] = useState(false);
   const [decision, setDecision] = useState<PermissionDecision>("ask");
   const m = c.contextMeter();
   const b = m?.breakdown;
@@ -362,9 +363,12 @@ function ContextTab({ c, s, conv }: { c: Controller; s: UiState; conv?: Conversa
     if (!text) return;
     void c.pinContext({ kind: "text", label: text.length > 40 ? `${text.slice(0, 39)}…` : text, content: text }).then(() => setPin(""), fail);
   };
+  const shared = s.workspaceRules ?? [];
+  useEffect(() => { void c.refreshWorkspaceRules().catch(fail); }, [c]);
   const addRule = () => {
     if (!pattern.trim()) return;
-    void c.addPermissionRule({ actionPattern: pattern.trim(), decision, scope: conv?.bot ? "bot" : "chat" }).then(() => setPattern(""), fail);
+    const added = everywhere ? c.addWorkspaceRule({ actionPattern: pattern.trim(), decision }) : c.addPermissionRule({ actionPattern: pattern.trim(), decision, scope: conv?.bot ? "bot" : "chat" });
+    void added.then(() => setPattern(""), fail);
   };
   return (
     <>
@@ -445,8 +449,26 @@ function ContextTab({ c, s, conv }: { c: Controller; s: UiState; conv?: Conversa
             ))}
           </ul>
         )}
+        {shared.length > 0 && (
+          <>
+            <div class="muted" style={{ fontSize: "var(--fs-meta)", margin: "0 0 var(--sp-05)" }}>Every chat in this workspace</div>
+            <ul class="ag-rule-list" aria-label="Workspace permission rules" style={{ listStyle: "none", margin: "0 0 var(--sp-15)", padding: 0 }}>
+              {shared.map((r) => (
+                <li key={r.id}>
+                  <Pill kind={r.decision === "allow" ? "ok" : r.decision === "deny" ? "danger" : "neutral"}>{r.decision}</Pill>
+                  <code style={{ flex: 1, minWidth: 0, overflowWrap: "anywhere", fontSize: "var(--fs-meta)" }}>{r.actionPattern}{r.inputPrefix ? ` (${r.inputPrefix}…)` : ""}{r.host ? ` @ ${r.host}` : ""}</code>
+                  <IconButton icon="x" size={12} label={`Remove workspace rule ${r.decision} ${r.actionPattern}`} disabled={locked} onClick={() => void c.removeWorkspaceRule(r.id).catch(fail)} />
+                </li>
+              ))}
+            </ul>
+          </>
+        )}
         {conv && (
           <form style={{ display: "flex", gap: "var(--sp-15)", flexWrap: "wrap" }} onSubmit={(e) => { e.preventDefault(); addRule(); }}>
+            <select class="inp" aria-label="Applies to" value={everywhere ? "workspace" : "here"} disabled={locked} onChange={(e) => setEverywhere(e.currentTarget.value === "workspace")}>
+              <option value="here">{conv.bot ? "This bot" : "This chat"}</option>
+              <option value="workspace">Every chat</option>
+            </select>
             <select class="inp" aria-label="Decision" value={decision} disabled={locked} onChange={(e) => setDecision(e.currentTarget.value as PermissionDecision)}>
               <option value="allow">Allow</option>
               <option value="ask">Ask</option>

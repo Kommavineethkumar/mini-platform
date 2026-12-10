@@ -1,3 +1,4 @@
+import { addWorkspaceRule, readWorkspaceRules, removeWorkspaceRule, withWorkspaceRules } from "../core/workspace-rules";
 import type { HeldReportReview } from "../core/work-run";
 import { Scheduler, nextRun, parseScheduleCommand } from "../core/scheduler";
 import { registerBotSchedules, startControllerScheduler } from "./controllerSchedules";
@@ -4823,6 +4824,19 @@ export class Controller {
     });
   }
 
+  /** Workspace-wide rules (core/workspace-rules.ts): every chat's runs in this workspace take them in, next to the chat's own. */
+  async refreshWorkspaceRules(): Promise<void> {
+    this.set({ workspaceRules: await readWorkspaceRules(this.platform.store) });
+  }
+
+  async addWorkspaceRule(rule: Omit<PermissionRule, "id" | "createdAt" | "scope">): Promise<void> {
+    this.set({ workspaceRules: await addWorkspaceRule(this.platform.store, rule, partId("rule")) });
+  }
+
+  async removeWorkspaceRule(id: string): Promise<void> {
+    this.set({ workspaceRules: await removeWorkspaceRule(this.platform.store, id) });
+  }
+
   async removePermissionRule(id: string): Promise<void> {
     await this.editConv((c) => {
       if (!c.permissionRules?.some((r) => r.id === id)) return false;
@@ -5094,7 +5108,7 @@ export class Controller {
       const list = await this.mini.kv.get<PromptTemplate[]>(TEMPLATES_KEY);
       if (Array.isArray(list)) this.set({ templates: list.filter((t) => t && typeof t.name === "string" && typeof t.body === "string") });
     } catch { /* Built-ins remain available. */ }
-    const result = await loadFileCommands(this.platform, { mode: this.state.mode, task: "Load slash commands", scope: context, rules: this.state.conv?.permissionRules });
+    const result = await loadFileCommands(this.platform, { mode: this.state.mode, task: "Load slash commands", scope: context, rules: withWorkspaceRules(this.state.conv?.permissionRules, await readWorkspaceRules(this.platform.store)) });
     if (generation !== this.templateLoad || this.disposed) return;
     this.set({ templates: [...result.commands, ...this.state.templates.filter(t => !t.id.startsWith("file:") && !result.commands.some(c => c.name === t.name))] });
     if (result.warnings.length) this.note(result.warnings.join("\n"));

@@ -594,6 +594,31 @@ describe("6 · Inspector", () => {
     expect(c.state.conv?.permissionRules?.map((r) => r.actionPattern)).toEqual(["notes.*"]);
   });
 
+  it("Context: a rule for every chat in the workspace is kept apart from the chat's own, saved, and removable", async () => {
+    const { c } = await openOn();
+    await click(tab("Context"));
+    const body = pane().querySelector<HTMLElement>(".ag-inspector-body")!;
+    expect(body.querySelector('[aria-label="Workspace permission rules"]')).toBeNull();
+    const where = byLabel<HTMLSelectElement>("Applies to", body)!;
+    expect([...where.options].map((o) => o.textContent)).toEqual(["This chat", "Every chat"]);
+    await act(() => { where.value = "workspace"; where.dispatchEvent(new Event("change", { bubbles: true })); });
+    const decision = byLabel<HTMLSelectElement>("Decision", body)!;
+    await act(() => { decision.value = "deny"; decision.dispatchEvent(new Event("change", { bubbles: true })); });
+    const pattern = byLabel<HTMLInputElement>("Action pattern", body)!;
+    await type(pattern, "files.delete.*");
+    await act(async () => { pattern.form!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); await new Promise((r) => setTimeout(r, 30)); });
+    expect(c.state.workspaceRules?.map((r) => `${r.decision} ${r.actionPattern} ${r.scope}`)).toEqual(["deny files.delete.* workspace"]);
+    expect(c.state.conv?.permissionRules?.map((r) => r.actionPattern)).toEqual(["mail.send.v1"]);
+    expect(body.querySelector('[aria-label="Workspace permission rules"]')!.textContent).toContain("files.delete.*");
+    c.set({ workspaceRules: undefined });
+    await act(async () => { await c.refreshWorkspaceRules(); });
+    expect(c.state.workspaceRules?.map((r) => r.actionPattern)).toEqual(["files.delete.*"]);
+    await click(byLabel("Remove workspace rule deny files.delete.*", body));
+    await settle(30);
+    expect(c.state.workspaceRules).toEqual([]);
+    expect(body.querySelector('[aria-label="Workspace permission rules"]')).toBeNull();
+  });
+
   it("says so when there is nothing to show, and gives a bot its own tab", async () => {
     const { c } = await setup();
     await act(() => c.toggleInspector(true, "plan"));

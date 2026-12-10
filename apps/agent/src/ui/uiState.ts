@@ -238,6 +238,8 @@ export interface UiState {
   /** The open context review, if any (Prompt 35). */
   contextReview?: ContextReviewState;
   schedules?: import("../core/types").ChatSchedule[];
+  /** The workspace-wide permission rules, once read (core/workspace-rules.ts). */
+  workspaceRules?: import("../core/types").PermissionRule[];
   ready: boolean;
   convs: ConversationSummary[];
   conv?: Conversation;
