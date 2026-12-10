@@ -33,6 +33,7 @@ pub use topbar::{TopbarAction, TopbarBlock};
 pub mod sidebar_privacy; // AK9 gap (phase 3): `private` marks on sidebar rows, the app's `shell.sidebar` privacy declaration
 pub mod suggestions; // AK10: widget suggestions, `relevance` rules of widget surfaces
 pub mod namespace; // the reserved first-party namespace `dev.mini.*` (ids and publisher ids)
+pub mod desktop; // `host.desktop`: the programs a grant may name, and the ones no grant reaches
 pub mod card; // Trust: the approval card, the manifest hint `ActionDef.card`, stain, ledger-made line constraints
 pub mod action_preview; // CONTRACT § 3 "Action previews": the optional `ActionDef.preview` hint, kept only when valid
 pub use action_preview::ActionPreview;
@@ -633,6 +634,7 @@ pub const CAPABILITIES: &[&str] = &[
     "host.metrics",
     "system.read",
     "collab.messages",
+    "host.desktop",
 ];
 
 /// Capabilities granted without a review prompt. (`shell.views` is not here: an app may always open
@@ -720,6 +722,9 @@ impl Manifest {
             if !CAPABILITIES.contains(&c.id.as_str()) {
                 return Err(MiniError::invalid(format!("unknown capability {}", c.id)));
             }
+        }
+        if let Some(c) = self.declares(desktop::CAPABILITY) {
+            desktop::parse_apps(&c.constraints)?;
         }
         self.validate_widgets()?;
         self.validate_intents()?;
@@ -1683,6 +1688,23 @@ mod tests {
         assert_eq!(m.declares("net.fetch").unwrap().constraints["hosts"][0], "a.example.com");
         let back: Manifest = serde_json::from_value(serde_json::to_value(&m).unwrap()).unwrap();
         assert_eq!(back, m);
+    }
+
+    #[test]
+    fn host_desktop_is_installed_only_with_a_list_of_programs() {
+        use serde_json::json;
+        let declare = |extra: Value| {
+            let mut m = sample();
+            let mut c = extra;
+            c["id"] = json!("host.desktop");
+            m.capabilities.push(serde_json::from_value(c).unwrap());
+            m.validate()
+        };
+        declare(json!({ "apps": ["com.apple.mail", "com.apple.Notes"], "reason": "File the receipt into your notes" })).unwrap();
+        assert!(declare(json!({})).unwrap_err().message.contains("needs apps"));
+        assert!(declare(json!({ "apps": ["*"] })).is_err());
+        assert!(declare(json!({ "apps": ["com.apple.Terminal"] })).unwrap_err().message.contains("com.apple.Terminal"));
+        assert!(!AUTO_GRANTED.contains(&"host.desktop"));
     }
 
     #[test]
