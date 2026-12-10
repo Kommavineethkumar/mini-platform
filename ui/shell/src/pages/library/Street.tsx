@@ -52,7 +52,8 @@ export function StreetView({ entries, tree, onGet, onUpdate, onDetails, onSettin
 
   const onShopKey = (ev: KeyboardEvent, s: Shop) => {
     if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); enter(s); return; }
-    const next = step(index.get(s.key) ?? 0, street.order.length, ev.key);
+    const rtl = (ev.currentTarget as HTMLElement).closest("[dir]")?.getAttribute("dir") === "rtl";
+    const next = step(index.get(s.key) ?? 0, street.order.length, ev.key, rtl);
     if (next === null) return;
     ev.preventDefault();
     walkTo(next);

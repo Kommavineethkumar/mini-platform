@@ -114,6 +114,30 @@ export function washKey(value: string): string | undefined {
   return isEmail(n) || HOST_WHOLE.test(n) ? n.toLowerCase() : n;
 }
 
+/**
+ * The numbers a message writes as words of their own, in one form ("Refund 22, please" is 22). Numbers next to each other
+ * are one number grouped by spaces ("pay 2 450" is 2450, not 2 and not 450).
+ */
+function typedNumbers(typed: string): string[] {
+  const out: string[] = [];
+  let run: string[] = [];
+  const end = () => {
+    const n = run.length ? canonNumber(run.join(" ")) : undefined;
+    if (n) out.push(n);
+    run = [];
+  };
+  for (const w of typed.split(" ")) {
+    const x = w.replace(/^[(["']+|[.,;:!?)\]"']+$/g, "");
+    if (/^\d[\d.,]*$/.test(x)) {
+      run.push(x);
+      // Closing punctuation ends the number: "pay 2, 450 more" is two numbers.
+      if (x !== w.replace(/^[(["']+/, "")) end();
+    } else end();
+  }
+  end();
+  return out;
+}
+
 /** Why the person already trusts this value, or undefined. Exact matches only: a look-alike address is not washable. */
 export function washableBy(value: string, known: KnownRecipients): WashMatch | undefined {
   const key = washKey(value);
@@ -145,7 +169,9 @@ function inWords(value: string, key: string, text: string): boolean {
   if (!text) return false;
   const money = amountOf(normalizeStain(value), true);
   if (money) {
-    return amountsIn(text).some((a) => sameAmount(a, money)) || (!money.cur && text.split(" ").some((w) => { const x = w.replace(/^[(["']+|[.,;:!?)\]"']+$/g, ""); return /^\d[\d.,]*$/.test(x) && canonNumber(x) === money.num; }));
+    // The same amount in any spelling; a bare number (an amount field's) also as a number written on its own. Never as part
+    // of a longer number or a reference: a number grouped with spaces ("2 450 EUR") is read once, as written.
+    return amountsIn(text, true).some((a) => sameAmount(a, money)) || (!money.cur && typedNumbers(text).includes(money.num));
   }
   return isEmail(key)
     ? [...text.matchAll(EMAIL_ANY)].some((m) => m[0].toLowerCase() === key)

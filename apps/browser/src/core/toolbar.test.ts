@@ -119,6 +119,18 @@ describe("toolbarItems", () => {
     expect(parseToolbarState(JSON.parse(JSON.stringify(s)))).toEqual(s);
     expect(s.items.find((x) => x.id === EXT_HOLE_ITEM)?.title.length).toBeLessThanOrEqual(120);
   });
+  it("the hole is dashed in the shell's band too: hollow while it is empty, and the flag survives the shell's validation", () => {
+    const empty = toolbarState({ ...base, extHole: { label: "An extension would fill this place." } });
+    expect(empty.items.find((x) => x.id === EXT_HOLE_ITEM)?.hollow).toBe(true);
+    expect(parseToolbarState(JSON.parse(JSON.stringify(empty)))?.items.find((x) => x.id === EXT_HOLE_ITEM)?.hollow).toBe(true);
+    const filled = byId({ ...base, extHole: { label: "Filled", filled: "Reader" } })[EXT_HOLE_ITEM];
+    expect(filled && "hollow" in filled).toBe(false);
+    // Only the hole is hollow, and only `true` counts (an app cannot smuggle another value through).
+    expect(empty.items.filter((x) => x.hollow).map((x) => x.id)).toEqual([EXT_HOLE_ITEM]);
+    const forged = JSON.parse(JSON.stringify(empty)) as { items: Record<string, unknown>[] };
+    for (const it of forged.items) it.hollow = "yes";
+    expect(parseToolbarState(forged)?.items.some((x) => "hollow" in x)).toBe(false);
+  });
 });
 
 describe("toolbarMenu", () => {

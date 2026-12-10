@@ -104,6 +104,9 @@ export function installTail(t: TailTransport, doc: Document): () => void {
     point = { x: r1(e.clientX), y: r1(e.clientY) };
     pointTimer ??= setTimeout(flushPoint, TAIL_POINT_MS);
   };
+  // A `pointerover` that comes from nothing is the pointer arriving in this document. It can arrive without moving: the
+  // shell's tail slid under a resting pointer and on again (which this document saw as the pointer leaving, and said so).
+  const over = (e: PointerEvent) => { if (!e.relatedTarget) move(e); };
   // A `pointerout` that goes to nothing is the pointer leaving this document (into another pane, the band, or off the window).
   const out = (e: PointerEvent) => {
     if (!e.isTrusted || e.relatedTarget || e.pointerType === "touch") return;
@@ -124,6 +127,7 @@ export function installTail(t: TailTransport, doc: Document): () => void {
     t.post("tail.at", { unfurl: true });
   };
   win.addEventListener("pointermove", move, { capture: true, passive: true });
+  win.addEventListener("pointerover", over, { capture: true, passive: true });
   win.addEventListener("pointerout", out, { capture: true, passive: true });
   win.addEventListener("input", typed, true);
   win.addEventListener("keyup", typed, true);
@@ -133,6 +137,7 @@ export function installTail(t: TailTransport, doc: Document): () => void {
     if (caretTimer) clearTimeout(caretTimer);
     pointTimer = caretTimer = null; point = null;
     win.removeEventListener("pointermove", move, { capture: true });
+    win.removeEventListener("pointerover", over, { capture: true });
     win.removeEventListener("pointerout", out, { capture: true });
     win.removeEventListener("input", typed, true);
     win.removeEventListener("keyup", typed, true);

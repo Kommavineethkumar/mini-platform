@@ -311,3 +311,18 @@ it("the band's lens mark opens the lens while Engine as a lens is on, the plain 
     await act(async () => { settings.value = before; });
   }
 });
+
+it("rejects a hosted address command from a previous tab, even if both tabs are blank", async () => {
+  await call("toolbar.item", { id: "menu:newTab" });
+  const first = must(tabs.value.activeId);
+  await call("toolbar.item", { id: "menu:newTab" });
+  const second = must(tabs.value.activeId);
+  expect(second).not.toBe(first);
+  const before = tabs.value.tabs.find(tab => tab.id === second)?.url;
+  expect(before).toBe(tabs.value.tabs.find(tab => tab.id === first)?.url);
+  const request = { text: "https://fixture.example/obsolete-draft", row: null, alt: false, meta: false };
+  expect(await call("toolbar.commit", { ...request, tabId: first })).toEqual({ ok: false });
+  expect(tabs.value.tabs.find(tab => tab.id === second)?.url).toBe(before);
+  expect(await call("toolbar.commit", { ...request, text: "https://fixture.example/chosen", tabId: second })).toEqual({ ok: true });
+  expect(tabs.value.tabs.find(tab => tab.id === second)?.url).toBe("https://fixture.example/chosen");
+});

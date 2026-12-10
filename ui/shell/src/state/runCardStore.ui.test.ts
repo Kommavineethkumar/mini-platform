@@ -221,4 +221,47 @@ describe("the store", () => {
     await pollRunCards();
     expect(runCards.value[0]).toMatchObject({ title: "Fix the rail contrast", steps: [] });
   });
+
+  it("takes the card away when the lab goes off mid-run, and nothing more is asked or acted on", async () => {
+    labRunCard.value = true;
+    h.entries.value = [row("r1")];
+    await flush();
+    expect(runCardDigest.value?.runs).toHaveLength(1);
+    labRunCard.value = false;
+    await flush();
+    expect(runCardDigest.value).toBeNull();
+    expect(runCards.value).toEqual([]);
+    const n = get.mock.calls.length;
+    await vi.advanceTimersByTimeAsync(POLL_MS * 3);
+    expect(get).toHaveBeenCalledTimes(n);
+    await takeRunCardFromPhone({ runcard: 1, kind: "stop", run: "r1", cmd: "c20" });
+    await takeRunCardFromPhone({ runcard: 1, kind: "steer", run: "r1", chip: "skip", cmd: "c21" });
+    expect(stop).not.toHaveBeenCalled();
+    expect(steer).not.toHaveBeenCalled();
+  });
+
+  it("keeps nothing that lands after the lab went off, so it cannot come back when turned on again", async () => {
+    labRunCard.value = true;
+    h.entries.value = [row("r1")];
+    await flush();
+    // A steer and a read in flight when the lab goes off.
+    let answerSteer: (r: InvokeResponse) => void = () => {};
+    steer.mockImplementation(() => new Promise<InvokeResponse>((res) => { answerSteer = res; }));
+    let answerGet: (r: InvokeResponse) => void = () => {};
+    get.mockImplementation(() => new Promise<InvokeResponse>((res) => { answerGet = res; }));
+    const pressed = takeRunCardFromPhone({ runcard: 1, kind: "steer", run: "r1", chip: "ask", cmd: "c22" });
+    const asked = pollRunCards();
+    labRunCard.value = false;
+    await flush();
+    answerSteer(ok({ steered: true }));
+    answerGet(ok({ card: agentCard({ title: "Old words from before" }) }));
+    await pressed;
+    await asked;
+    // Back on, with the Agent not answering yet: no old outcome, no old card words.
+    get.mockImplementation(() => new Promise<InvokeResponse>(() => {}));
+    labRunCard.value = true;
+    await flush();
+    expect(runCardDigest.value?.last).toBeNull();
+    expect(runCards.value[0]?.title).not.toBe("Old words from before");
+  });
 });

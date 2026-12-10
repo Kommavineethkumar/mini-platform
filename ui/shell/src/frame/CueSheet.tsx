@@ -476,7 +476,7 @@ function Minutes({ s, c }: { s: Sheet; c: Cue }) {
       <div class="cs-row">
         <button type="button" class="cs-quiet" disabled={anyBusy} aria-busy={busy || undefined} onClick={() => { void draftWithAgent(c.id); }}>{busy ? "The Agent is drafting…" : "Draft minutes with the Agent"}</button>
       </div>
-      <p class="cs-note">{cueDraftNote.value ?? "On your press, the Agent reads this cue's title, brief and sources in read mode and changes nothing; its lines wait here for you."}</p>
+      <p class="cs-note">{(cueDraftNote.value?.cue === c.id ? cueDraftNote.value.text : null) ?? "On your press, the Agent reads this cue's title, brief and sources in read mode and changes nothing; its lines wait here for you."}</p>
     </>
   );
 }

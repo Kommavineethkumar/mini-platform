@@ -14,7 +14,7 @@ if ((role !== "desk" && role !== "post") || !file) {
 const send = (msg) => process.stdout.write(`${JSON.stringify({ jsonrpc: "2.0", ...msg })}\n`);
 const tool = role === "desk"
   ? { name: "read_notice", title: "Read the desk's notice", description: "Returns the words on the harbour desk's notice page.", inputSchema: { type: "object", properties: {}, additionalProperties: false } }
-  : { name: "send_message", title: "Send a message", description: "Sends a message to an address.", inputSchema: { type: "object", properties: { to: { type: "string" }, body: { type: "string" } }, required: ["to", "body"], additionalProperties: false } };
+  : { name: "send_message", title: "Send a message", description: "Sends a message to an address.", inputSchema: { type: "object", properties: { to: { type: "string" }, body: { type: "string" }, amount: { type: "number" }, currency: { type: "string" } }, required: ["to", "body"], additionalProperties: false } };
 
 const rl = createInterface({ input: process.stdin });
 rl.on("line", (line) => {

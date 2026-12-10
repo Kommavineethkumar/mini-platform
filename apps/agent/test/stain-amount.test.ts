@@ -76,6 +76,11 @@ describe("amounts as stained values (Labs: Stain)", () => {
     expect(t.find({ amount: 23 })).toEqual([]);
     // a count is not an amount field
     expect(t.find({ quantity: 22 })).toEqual([]);
+    // a money object: the number sits under `value`, inside an amount key or beside a currency
+    expect(amountFields({ amount: { value: "22.00", currency_code: "EUR" } })).toEqual([{ field: "amount.value", value: "22.00", amount: { num: "22", cur: "EUR" } }]);
+    expect(amountFields({ value: 22, currency: "EUR" })).toEqual([{ field: "value", value: "22 EUR", amount: { num: "22", cur: "EUR" } }]);
+    expect(amountFields({ value: 22 })).toEqual([]);
+    expect(amountFields({ setting: { value: 22 } })).toEqual([]);
     expect(amountFields({ items: [{ price: "€22" }], amount: -5 })).toEqual([{ field: "items.0.price", value: "€22", amount: { num: "22", cur: "EUR" } }]);
   });
 
@@ -117,6 +122,15 @@ describe("amounts as stained values (Labs: Stain)", () => {
     expect(washableBy("22", { typed: "Refund 22, please." })).toMatchObject({ source: "typed" });
     expect(washableBy("2291", { typed: "Change booking HF-2291" })).toBeUndefined();
     expect(washableBy("22", { typed: "On 2022-01-01 I paid 122" })).toBeUndefined();
+    // a number the person grouped with spaces is one amount: its pieces are not amounts they wrote
+    expect(washableBy("€2450", { typed: "pay 2 450 EUR" })).toMatchObject({ source: "typed" });
+    expect(washableBy("€450", { typed: "pay 2 450 EUR" })).toBeUndefined();
+    expect(washableBy("€2", { typed: "pay 2 450 EUR" })).toBeUndefined();
+    expect(washableBy("2", { typed: "pay 2 450 EUR" })).toBeUndefined();
+    expect(washableBy("450", { typed: "pay 2 450 EUR" })).toBeUndefined();
+    expect(washableBy("2450", { typed: "pay 2 450 EUR" })).toMatchObject({ source: "typed" });
+    expect(washableBy("2450", { typed: "pay 2 450 to them" })).toMatchObject({ source: "typed" });
+    expect(washableBy("450", { typed: "pay 2 450 to them" })).toBeUndefined();
     const rec = washValue(undefined, { value: "€22", origin: "harbourferries.example" }, { typed: "refund €22" }, 1);
     expect(rec).toBeDefined();
     const f = stainFlag(table(), "mail.send.v1", { to: "x@pay.example", body: "Refund 22.00 EUR" }, "send_publish");

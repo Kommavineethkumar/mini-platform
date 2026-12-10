@@ -22,6 +22,11 @@ describe("bridge message validation", () => {
     expect(ok({ mini: 1, type: "shell.glide", act: "release", key: "Control" })).toEqual({ type: "shell.glide", act: "release" });
     expect(ok({ mini: 1, type: "shell.glide", act: "open" })).toBeNull();
     expect(ok({ mini: 1, type: "shell.glide" })).toBeNull();
+    // Copy as call's ring: Escape or a press in a frame, the kind only; a position or a key sent along is dropped.
+    expect(ok({ mini: 1, type: "shell.dismiss", by: "escape", key: "Escape" })).toEqual({ type: "shell.dismiss", by: "escape" });
+    expect(ok({ mini: 1, type: "shell.dismiss", by: "press", x: 4, y: 5 })).toEqual({ type: "shell.dismiss", by: "press" });
+    expect(ok({ mini: 1, type: "shell.dismiss", by: "key" })).toBeNull();
+    expect(ok({ mini: 1, type: "shell.dismiss" })).toBeNull();
   });
   it("accepts Chrome on demand's activity by its kind alone (labs.chromeond)", () => {
     for (const act of ["type", "read", "f6", "alt"]) expect(ok({ mini: 1, type: "shell.busy", act })).toEqual({ type: "shell.busy", act });

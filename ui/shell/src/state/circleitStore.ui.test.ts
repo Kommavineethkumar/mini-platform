@@ -396,6 +396,29 @@ describe("Undo after the prompt closes", () => {
     labCircleIt.value = false;
     expect(inkUndoKept.value).toBeNull();
   });
+
+  it("turning the lab off while Mini is working leaves no prompt or Undo when the work lands", async () => {
+    wireCircleIt();
+    let land: () => void = () => {};
+    setInkDepsForTest({
+      frameAt: (item) => ({ n1: { x: 0, y: 30 } } as Record<string, { x: number; y: number }>)[item] ?? null,
+      panes: () => [NOTES, AGENT, BROWSER],
+      nameOf: (a) => NAMES[a] ?? a,
+      call: async (item, name, args) => {
+        calls.push({ item, name, args });
+        if (name === "ink.cut") await new Promise<void>((r) => { land = r; });
+        return name === "ink.at" ? { output: { block } } : { output: { ok: true, token: "cut1" } };
+      },
+    });
+    await draw(line({ x: 40, y: 200 }, { x: 300, y: 203 }));
+    const done = inkDo();
+    expect(inkPrompt.value).toMatchObject({ state: "working" });
+    labCircleIt.value = false;
+    expect(inkPrompt.value).toBeNull();
+    land(); await done; await flush();
+    expect(inkPrompt.value).toBeNull();
+    expect(inkUndoKept.value).toBeNull();
+  });
 });
 
 describe("the Editor", () => {

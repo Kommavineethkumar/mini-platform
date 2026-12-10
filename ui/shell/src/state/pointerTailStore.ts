@@ -41,12 +41,18 @@ export const STEER_ACTION = "agent.run.steer.v1";
 export const STEER_MAX = 2000;
 /** The pointer left a frame: if no other part of the window says where it went within this, it left the window. */
 export const OUT_GRACE_MS = 200;
+/** The least time between two reports of one kind from one frame; faster ones are dropped (the SDK says at most every 32 ms). */
+export const FRAME_MIN_MS = 16;
+/** A frame's Shift+Esc opens the menu at most this often. */
+export const FRAME_UNFURL_MS = 300;
 
 export interface TailDeps {
   /** The panes on screen, in the window's coordinates. */
   panes: () => Box[];
-  /** Where a frame's viewport starts in the window, or null when it is not on screen. */
-  frameAt: (item: string) => Pt | null;
+  /** Where a frame's viewport starts in the window (and how big it is), or null when it is not on screen. */
+  frameAt: (item: string) => (Pt & Partial<Size>) | null;
+  /** That frame is what the person sees at `p` (window coordinates): no page, sheet or dialog of the shell lies over it there. */
+  frameShows: (item: string, p: Pt) => boolean;
   view: () => Size;
   /** The window is visible and focused (focus inside an app's frame counts). */
   focused: () => boolean;
@@ -71,7 +77,15 @@ export const tailDeps: TailDeps = {
     const f = frameEl(item);
     if (!f) return null;
     const r = f.getBoundingClientRect();
-    return r.width > 0 && r.height > 0 ? { x: r.left, y: r.top } : null;
+    return r.width > 0 && r.height > 0 ? { x: r.left, y: r.top, w: r.width, h: r.height } : null;
+  },
+  frameShows: (item, p) => {
+    const f = frameEl(item);
+    if (!f) return false;
+    if (typeof document.elementFromPoint !== "function") return true;
+    const top = document.elementFromPoint(p.x, p.y);
+    // The tail's own pill may be what lies at the point (it sits beside the pointer and under the caret's line).
+    return top === f || !!top?.closest(".ptail");
   },
   view: () => (typeof window === "undefined" ? { w: 1200, h: 800 } : { w: window.innerWidth, h: window.innerHeight }),
   focused: windowAttended,
@@ -122,6 +136,8 @@ let parkTimer: ReturnType<typeof setTimeout> | null = null;
 let holdTimer: ReturnType<typeof setTimeout> | null = null;
 let outTimer: ReturnType<typeof setTimeout> | null = null;
 let holdFrom: Pt | null = null;
+/** When each frame last got a report of each kind through (`item:kind`), against a hostile frame's flood. */
+const frameSeen = new Map<string, number>();
 
 const dist = (a: Pt, b: Pt) => Math.hypot(a.x - b.x, a.y - b.y);
 const clear = (t: ReturnType<typeof setTimeout> | null) => { if (t) clearTimeout(t); return null; };
@@ -195,15 +211,33 @@ function pointerLeft(): void {
   outTimer = setTimeout(pointerGone, OUT_GRACE_MS);
 }
 
-/** A frame's `tail.at` (checked in bridgeMsg.ts), turned into the window's coordinates. Read only with the lab on. */
+const within = (v: number, max: number | undefined) => (max === undefined ? v : Math.min(Math.max(v, 0), max));
+
+/** A frame's `tail.at` (checked in bridgeMsg.ts), turned into the window's coordinates. Read only with the lab on, and only
+ *  from a frame that is on screen: a position is kept inside that frame's own rectangle, a flood is dropped, and a position
+ *  where the shell has something over the frame (the Settings page, a sheet, a dialog) is not one the person's pointer or
+ *  caret can be at, so it is dropped too. */
 export function tailFromFrame(item: string, m: TailAtMessage): void {
   if (!labPointerTail.peek()) return;
-  if ("unfurl" in m) { if (tailShown.peek()) toggleTail(); return; }
-  if ("out" in m) { pointerLeft(); return; }
   const f = deps.frameAt(item);
   if (!f) return;
-  if ("caret" in m) caretAt({ x: f.x + m.caret.x, y: f.y + m.caret.y, w: m.caret.w, h: m.caret.h });
-  else pointerAt({ x: f.x + m.x, y: f.y + m.y });
+  const kind = "unfurl" in m ? "unfurl" : "out" in m ? "out" : "caret" in m ? "caret" : "pointer";
+  const key = `${item}:${kind}`, now = Date.now(), last = frameSeen.get(key);
+  if (last !== undefined && now - last < (kind === "unfurl" ? FRAME_UNFURL_MS : FRAME_MIN_MS)) return;
+  frameSeen.set(key, now);
+  if ("unfurl" in m) { if (tailShown.peek()) toggleTail(); return; }
+  if ("out" in m) { pointerLeft(); return; }
+  // Just inside the frame's far edges, so the frame itself is what is asked about there.
+  const seen = (x: number, y: number) =>
+    deps.frameShows(item, { x: f.x + (f.w === undefined ? x : Math.min(x, Math.max(f.w - 1, 0))), y: f.y + (f.h === undefined ? y : Math.min(y, Math.max(f.h - 1, 0))) });
+  if ("caret" in m) {
+    const x = within(m.caret.x, f.w), y = within(m.caret.y, f.h);
+    if (!seen(x, y)) return;
+    caretAt({ x: f.x + x, y: f.y + y, w: within(m.caret.w, f.w === undefined ? undefined : f.w - x), h: within(m.caret.h, f.h === undefined ? undefined : f.h - y) });
+  } else {
+    const x = within(m.x, f.w), y = within(m.y, f.h);
+    if (seen(x, y)) pointerAt({ x: f.x + x, y: f.y + y });
+  }
 }
 
 /** The view measured the folded tail. */
@@ -325,7 +359,7 @@ function syncFocus(): void {
 
 function resetState(): void {
   parkTimer = clear(parkTimer); holdTimer = clear(holdTimer); outTimer = clear(outTimer);
-  pointer = null; lastMove = null; caret = null; caretPointer = null; holdFrom = null;
+  pointer = null; lastMove = null; caret = null; caretPointer = null; holdFrom = null; frameSeen.clear();
   tailOpen.value = false; tailSteer.value = null; tailHolding.value = false; tailParked.value = true;
 }
 
