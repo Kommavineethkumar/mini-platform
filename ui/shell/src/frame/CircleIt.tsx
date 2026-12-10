@@ -100,7 +100,7 @@ export function CircleIt() {
         </section>
       )}
       {kept?.closed && !p && (
-        <div class="ink-undo" role="group" aria-label="Circle it: undo">
+        <div class="ink-undo">
           <span class="ink-undo-what">{kept.what}</span>
           <Button size="sm" label={`Undo: ${kept.what}`} title="Undo (⌘Z outside a text field)" onClick={() => { void inkUndo(); }}>Undo</Button>
         </div>

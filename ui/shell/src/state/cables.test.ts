@@ -155,7 +155,9 @@ describe("the followed paragraph port", () => {
     expect(portAnchor("block")).toBe("selection");
     expect(portAnchor("agent-draft")).toBe("agent-draft");
     const to = { app: AGENT_APP, item: "a1", port: "agent-draft" };
-    const one = { id: "c1", from: cableFrom(P)!, to: cableTo(to)!, at: 1 };
+    const f = cableFrom(P), t = cableTo(to);
+    if (!f || !t) throw new Error("ends");
+    const one = { id: "c1", from: f, to: t, at: 1 };
     expect(canPlug([one], P, to)).toEqual({ ok: false, reason: "twice" });
     expect(canPlug([one], { ...P, block: "follow2" }, to).ok).toBe(true);
   });
