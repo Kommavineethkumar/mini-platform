@@ -22,6 +22,7 @@ import { dropExpiredPrompts, dropTabPrompts, noteDownload, permitFor, prompts, q
 import { forgetNotes, noteForAgent } from "./agentNotes";
 import { allowedForTask, endFinishedTasks, noteAnsweredAsBefore } from "./askWhere";
 import { endPageMarks } from "./askPageMarks";
+import { endBeforeMarks, markAsBefore } from "./askBeforeMarks";
 import { askingLines } from "./askPulse";
 import * as miniEnv from "./mini";
 import { hostRole, iframeRect, isVisible, mini, refreshRect, standalone, viewInstance } from "./mini";
@@ -29,6 +30,7 @@ import { occlusionHolders, setLocalOcclusion } from "./shell";
 import { onEngineGrab, refreshFrame, setEngineHandsCheck } from "./overlay";
 import { onMarkPressed } from "./highlightsLive";
 import { forgetTabRead, noteLoaded, startLookAgain } from "./lookAgain";
+import { startKeptMarks } from "./lookAgainMarks";
 import { notePlaceLoaded } from "./placeSpot";
 import { PageLoads } from "./pageLoads";
 import { canBack, canForward, step, trailAt, visit, type Trail } from "./core/trail";
@@ -1459,6 +1461,8 @@ export function startPageEffects() {
     timersStop,
     // Look again (Labs): forget what was kept when the switch goes off.
     startLookAgain(),
+    // Look again (Labs): marks the person left up are drawn again while changes on their page are unseen.
+    startKeptMarks(),
     effect(() => {
       const q = prompts.value;
       untracked(() => {
@@ -1507,7 +1511,7 @@ export function startPageEffects() {
       const open = new Set(tabs.value.tabs.map((t) => t.id));
       // Labs, Ask from where it asked: a tab that closed, left its site or was let go by its run ends its task's answers.
       // A yes's mark on the page goes with its task, or, for Allow once, when the tab navigates (askPageMarks.ts).
-      untracked(() => { endFinishedTasks(tabs.value.tabs); endPageMarks(tabs.value.tabs); });
+      untracked(() => { endFinishedTasks(tabs.value.tabs); endPageMarks(tabs.value.tabs); endBeforeMarks(tabs.value.tabs); });
       dropThumbs(open);
       for (const id of [...pageEpoch.keys()]) if (!open.has(id)) pageEpoch.delete(id);
     }),
@@ -2163,6 +2167,8 @@ function autoAnswer(p: Prompt, tab: Tab): boolean {
       quiet(wv.answerPermission(p.wvId, p.requestId, decided === "allow"));
       // Labs, Ask from where it asked: the mark in the address says it was settled as before (shown only, after the answer).
       noteAnsweredAsBefore(tab, p.origin, p.includes && p.includes.length > 1 ? p.includes : [p.permission], decided);
+      // Round thirty-one: and the button that asked keeps a small mark saying so (askBeforeMarks.ts), shown only.
+      void markAsBefore(tab, p.origin, p.includes && p.includes.length > 1 ? p.includes : [p.permission], decided, p.requestId, { run: (s) => evalIn(tab.id, s), engine: (a) => anchorIn(tab.id, a) });
       return true;
     }
   }

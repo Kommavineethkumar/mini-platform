@@ -3,7 +3,7 @@
 import { defineWorker, indexedDocumentList, indexedSearchKeys } from "@mini/sdk/worker";
 import type { DocumentOrder, WorkerCtx } from "@mini/sdk/worker";
 import { APP_ID, KEY_PREFIX, byAgent, stampWriter, type NoteSource, type NotesActions, type Note, REV_PREFIX, type Revision, type SearchHit, captureText, clampLimit, isTrashed, liveNotes, noteOrder, trashOrder, trashedNotes, pinnedWidget, recentWidget, newId, recordRevision, requireId, requireRevisionId, requireText, revisionView, searchNotes, searchRanker, sidebarEntries, sortNotes, titleOf, view, words, CHANGED_SINCE, undoCreate, undoRestore, undoText, undoTrash } from "./core";
-import { placeStateOf, spotKey } from "./place";
+import { morePlaceStates, placesKey, placeStateOf, spotKey } from "./place";
 import { heldKey } from "./baton";
 import { KIN_SOURCE_FIELD, kinSourceOf } from "@mini/types";
 
@@ -347,9 +347,10 @@ const IN_TRASH = "That note is in Trash. Restore it to change it.";
 /** Entries `sidebarEntries` keeps. */
 const SIDEBAR_LIMIT = 50;
 
-/** Drop a note's kept spot (place.ts). Never fails the action: a stale spot is only ever read to say "moved". */
+/** Drop a note's kept spot and its more places (place.ts). Never fails the action: a stale spot is only ever read to say "moved". */
 async function forgetSpot(ctx: WorkerCtx, id: string) {
   try { await ctx.cap("storage.kv", "delete", { key: spotKey(id) }); } catch (e) { ctx.log("spot not removed", String((e as Error)?.message ?? e)); }
+  try { await ctx.cap("storage.kv", "delete", { key: placesKey(id) }); } catch (e) { ctx.log("places not removed", String((e as Error)?.message ?? e)); }
 }
 
 /** Baton (labs): a note deleted for good takes the Agent's edits its pane was holding with it. */
@@ -364,8 +365,10 @@ async function publishPinned(ctx: WorkerCtx) {
     const shown = pinned.notes.filter((n) => n.pinned);
     // Pins as places: each pinned note's kept spot (place.ts), read only to say whether it is still in the note.
     let spots = new Map<string, unknown>();
-    try { spots = await readMany(ctx, shown.map((n) => spotKey(n.id))); } catch (e) { ctx.log("spots not read", String((e as Error)?.message ?? e)); }
-    await ctx.cap("shell.sidebar", "set", { entries: sidebarEntries(pinned.notes, (n) => placeStateOf(n.text, spots.get(spotKey(n.id)))) });
+    try { spots = await readMany(ctx, shown.flatMap((n) => [spotKey(n.id), placesKey(n.id)])); } catch (e) { ctx.log("spots not read", String((e as Error)?.message ?? e)); }
+    await ctx.cap("shell.sidebar", "set", {
+      entries: sidebarEntries(pinned.notes, (n) => placeStateOf(n.text, spots.get(spotKey(n.id))), (n) => morePlaceStates(titleOf(n.text), n.text, spots.get(placesKey(n.id)))),
+    });
   } catch (e) { ctx.log("sidebar not updated", String((e as Error)?.message ?? e)); }
 }
 

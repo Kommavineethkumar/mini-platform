@@ -36,6 +36,10 @@
 // right, right to left, down into the dock or up out of it), so the traffic has a direction at a glance. It is drawn only
 // for a crossing that just happened, never for history a mark shows again, and not at all under reduced motion; the glow
 // and the ledger stay. Kinds only, like everything here.
+//
+// What the Agent moved (round thirty-one, state/seamsAgent.ts): an action the Agent called in the app of the pane across
+// the seam is a crossing too. Its row says it in the app's own words for that action ("The Agent changed Notes: Update a
+// note (you said yes to it)", "The Agent read from Notes: Search notes"), never what it put in or got back.
 import type { RefObject } from "preact";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Icon } from "@mini/kit";
@@ -43,14 +47,14 @@ import { announce } from "../state/announce";
 import { labSeams } from "../state/labs";
 import { desktopHeld, lifted, liftsAtRest, occlude, occluded, snapshots, unliftableHeld } from "../state/occlusion";
 import {
-  changedCount, dockChangedCount, dockLedgerLine, dockLedgerRows, kindsLine, ledgerLine, ledgerRows, namesLine, quietIn, rowLine, rowLineFrom, sessionLine,
+  actionTitleWords, agentOtherSide, agentRowLine, changedCount, dockChangedCount, dockLedgerLine, dockLedgerRows, kindsLine, ledgerLine, ledgerRows, namesLine, quietIn, rowLine, rowLineFrom, sessionLine,
   type DividerSeam, type DockSeam, type LedgerRow, type ShownPane,
 } from "../state/seamDivider";
 import { clearSeams, seamLog, seamTotal } from "../state/seamsSession";
 import { overlapsAny, SEAM_HOLD_REASON, seamHoldWanted, type Box } from "../state/seamsOcclusion";
 import { takeChange } from "../state/seamTake";
 import { undoCrossing } from "../state/seamUndo";
-import { deliverParams, focusView } from "../state/store";
+import { appById, deliverParams, focusView } from "../state/store";
 import { focusFrontView } from "./focusReturn";
 import "./seam.css";
 
@@ -111,7 +115,15 @@ export function goToSource(row: Pick<LedgerRow, "source" | "place">): void {
 }
 
 /** One crossing's kind in words, for Undo's label. */
-const CONTENT_WORD: Record<LedgerRow["content"], string> = { text: "text", link: "link", file: "file", image: "picture" };
+const CONTENT_WORD: Record<LedgerRow["content"], string> = { text: "text", link: "link", file: "file", image: "picture", change: "change", read: "read" };
+
+/** The title the app of pane `pane` gives action `action` in its manifest, fit for a row; "" when it declares none. */
+export function actionTitleIn(shown: readonly ShownPane[], pane: string, action: string | undefined): string {
+  if (!action) return "";
+  const app = shown.find((p) => p.id === pane)?.appId;
+  const def = app ? appById.value.get(app)?.manifest.actions?.find((a) => a.id === action) : undefined;
+  return actionTitleWords(def?.title);
+}
 
 /** Which way the bead runs for a crossing from `side`: out of the left pane runs right, out of the dock runs up. */
 export function beadDirection(side: LedgerRow["side"]): "ltr" | "rtl" | "up" | "down" {
@@ -137,18 +149,24 @@ function useQuiet(lastAt: number): boolean {
   return quietIn(lastAt, now) <= 0;
 }
 
-/** A mark's words for a seam: who is on each side, its ledger line and its rows' pane names. */
-interface SeamWords { between: string; line: string; nameOf: (pane: string) => string; rowOf: (r: LedgerRow) => string }
+/** A mark's words for a seam: who is on each side, its ledger line, its rows' pane names, and each row in words. */
+interface SeamWords { between: string; line: string; nameOf: (pane: string) => string; rowOf: (r: LedgerRow) => string; heardOf: (r: LedgerRow) => string }
 
-function wordsOf(seam: DividerSeam | DockSeam, leftName: string, rightName: string, names: Readonly<Record<string, string>>, at: string): SeamWords {
-  if ("edge" in seam) {
-    const nameOf = (pane: string) => names[pane] ?? "a pane";
-    const dockName = nameOf(seam.dock);
-    const withNames = seam.with.map(nameOf);
-    return { between: `${dockName} and ${namesLine(withNames)}`, line: dockLedgerLine(seam, dockName, withNames, at), nameOf, rowOf: (r) => rowLineFrom(r, nameOf(r.source)) };
+function wordsOf(seam: DividerSeam | DockSeam, leftName: string, rightName: string, names: Readonly<Record<string, string>>, at: string, shown: readonly ShownPane[]): SeamWords {
+  const dock = "edge" in seam;
+  const nameOf = dock ? (pane: string) => names[pane] ?? "a pane" : (pane: string) => (pane === (seam as DividerSeam).left ? leftName : rightName);
+  const plainRow = dock ? (r: LedgerRow) => rowLineFrom(r, nameOf(r.source)) : (r: LedgerRow) => rowLine(r, leftName, rightName);
+  // The Agent's own crossings say what it did in the other pane's app, by that app's title for the action.
+  const agentRow = (r: LedgerRow) => { const other = agentOtherSide(r); return agentRowLine(r, nameOf(other), actionTitleIn(shown, other, r.action)); };
+  const rowOf = (r: LedgerRow) => (r.kind === "agent" ? agentRow(r) : plainRow(r));
+  const heardOf = (r: LedgerRow) => (r.kind === "agent" ? `${agentRow(r)}.` : `${plainRow(r)} into ${nameOf(r.target)}.`);
+  if (dock) {
+    const d = seam as DockSeam;
+    const dockName = nameOf(d.dock);
+    const withNames = d.with.map(nameOf);
+    return { between: `${dockName} and ${namesLine(withNames)}`, line: dockLedgerLine(d, dockName, withNames, at), nameOf, rowOf, heardOf };
   }
-  const nameOf = (pane: string) => (pane === seam.left ? leftName : rightName);
-  return { between: `${leftName} and ${rightName}`, line: ledgerLine(seam, leftName, rightName, at), nameOf, rowOf: (r) => rowLine(r, leftName, rightName) };
+  return { between: `${leftName} and ${rightName}`, line: ledgerLine(seam as DividerSeam, leftName, rightName, at), nameOf, rowOf, heardOf };
 }
 
 export function SeamMark({ seam, leftName = "", rightName = "", names = {}, style, shown = [] }: {
@@ -170,7 +188,7 @@ export function SeamMark({ seam, leftName = "", rightName = "", names = {}, styl
   const fresh = was !== seam.count;
   const ref = useRef<HTMLDivElement>(null);
   const badgeRef = useRef<HTMLButtonElement>(null);
-  const words = wordsOf(seam, leftName, rightName, names, clock(seam.lastAt));
+  const words = wordsOf(seam, leftName, rightName, names, clock(seam.lastAt), shown);
   const overPage = useOverPage(ref, open, `${pair}|${words.between}|${JSON.stringify(style)}`);
   const held = useSeamHold(open, overPage);
   const { rows, more } = dock ? dockLedgerRows(seamLog.value, dock, shown) : ledgerRows(seamLog.value, seam as DividerSeam, shown);
@@ -180,7 +198,7 @@ export function SeamMark({ seam, leftName = "", rightName = "", names = {}, styl
   const newest = rows[0];
   const recent = !!newest && Math.abs(Date.now() - newest.at) < HEARD_WITHIN_MS;
   const isNews = fresh && (was === undefined || seam.count > was) && recent && !!newest && !newest.undone;
-  const heard = isNews && newest ? `${words.rowOf(newest)} into ${words.nameOf(newest.target)}.` : "";
+  const heard = isNews && newest ? words.heardOf(newest) : "";
   const bead = isNews && newest ? beadDirection(newest.side) : null;
   useEffect(() => { if (heard) announce(heard, { key: "seams", coalesceMs: 800 }); }, [heard, seam.count]);
   // A change where something came from is news: the seam stays awake until it is taken or the crossing is undone.
@@ -286,7 +304,7 @@ export function SeamMark({ seam, leftName = "", rightName = "", names = {}, styl
               const canTake = !!r.changed && !!r.lift && !!key && !r.undone;
               const note = key ? undoNotes[key] : undefined;
               return (
-                <li key={`${r.at}:${i}`} class="lg-row">
+                <li key={`${r.at}:${i}`} class="lg-row" data-by={r.kind === "agent" ? "agent" : undefined}>
                   <span class="lg-what">{line}, {clock(r.at)}</span>
                   <button type="button" class="lg-go" aria-label={`Go to where it came from: ${from}${r.place ? ", the place it was taken from" : ""}`} onClick={() => go(r)}>
                     Go to where it came from

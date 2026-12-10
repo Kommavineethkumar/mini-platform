@@ -890,6 +890,10 @@ export type BridgeMessage =
   | { mini: 1; type: "point.part"; seq: number; part: { id: string; label: string; section: "settings" | "widgets" | "surfaces" | "updates" | "granted" | "data"; row?: string; rect: { x: number; y: number; w: number; h: number } } | null }
   // Keyboard reach: shell → app `point.list` asks for every named part on screen; app → shell `point.parts` lists them (at most 32). Optional.
   | { mini: 1; type: "point.list"; seq: number }
+  // The two-finger hold over an app (touch): app → shell `point.hold` says two fingers rested still here and names the part between
+  // them (or null); shell → app `point.held` says the shell opened a panel for it, so the frame keeps the lifting fingers' click. Optional.
+  | { mini: 1; type: "point.hold"; seq: number; part: { id: string; label: string; section: "settings" | "widgets" | "surfaces" | "updates" | "granted" | "data"; row?: string; rect: { x: number; y: number; w: number; h: number } } | null }
+  | { mini: 1; type: "point.held"; seq: number }
   // Phone as a remote hand (labs `remotehand`; `./remoteHand`, CONTRACT § 5 "The remote hand"): shell → app `hand.at` asks what a remote
   // click at (x, y) in the frame's viewport would reach, app → shell `hand.target` says (or `target: null`); the shell decides, then
   // `hand.press` (with the target's signature) presses there only if the same target is still there and may be pressed; `hand.done` says

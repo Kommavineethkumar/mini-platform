@@ -8,7 +8,7 @@ import { CURRENT_REVISION, KEY_PREFIX, type Note, type NoteView, type PlaceState
 import { ConflictBanner, type ConflictView } from "./ConflictBanner";
 import { conflictSentence, detect, resolve, type Base, type Choice, type Remote } from "./conflict";
 import { Markdown } from "./markdown";
-import { isSpot, resolveSpot, spotAt, spotKey, spotNote, type NoteSpot } from "./place";
+import { addMorePlace, forgetMorePlace, isSpot, placeStateOf, MAX_MORE_PLACES, morePlacesIn, morePlaceStates, placesKey, resolveSpot, restoreMorePlace, sameSpot, spotAt, spotKey, spotNote, type NoteSpot } from "./place";
 import { readSpotPosition, showSpot } from "./placeView";
 import { NoteRow } from "./NoteRow";
 import { BarDryRunView, useBarDryRun } from "./BarDryRun";
@@ -463,7 +463,7 @@ export function App() {
     // Pinned notes in Mini's sidebar: clicking one opens it here; "Unpin" from its menu unpins it.
     const offSbOpen = mini.sidebar?.on("activate", async ({ id }) => ({ opened: await openNote(id) })) ?? (() => {});
     const offSbAct = mini.sidebar?.on("action", async ({ id, action }) => {
-      if (action === "place" || action === "spot" || action === "forgetSpot") return placeActs.current(id, action);
+      if (action === "place" || action === "spot" || action === "forgetSpot" || action === "addPlace" || /^(place|movedPlace|forgetPlace|restorePlace):[a-z0-9]{1,40}$/i.test(action)) return placeActs.current(id, action);
       if (action !== "unpin") return { done: false };
       if (readOnlyRef.current) { denied(); return { done: false }; }
       try { upsert(await store.current.update(id, { pinned: false }, mini.context?.workspace)); } catch (e) { setError(explain(e)); return { done: false }; }
@@ -600,37 +600,97 @@ export function App() {
     try { await mini.kv.set(spotKey(id), spot, workspace.current); return spot; } catch { return null; }
   }
   /** Show the sidebar entry's new place state without waiting for the next save (the worker republishes on every change). */
-  async function republishPlace(id: string, state: PlaceState) {
+  async function republishPlace(id: string, state?: PlaceState, places?: unknown) {
     try {
       const n = notesRef.current?.find((x) => x.id === id);
       const cur = n && (await mini.sidebar.list()).find((e) => e.id === id);
       if (!n || !cur) return;
-      const fresh = sidebarEntries([{ ...n, text: selRef.current.kind === "note" && selRef.current.id === id ? draftRef.current : n.text }], () => state)[0];
+      const text = selRef.current.kind === "note" && selRef.current.id === id ? draftRef.current : n.text;
+      // The first spot's state when the caller did not say it (a change to another place in the note), and the more places
+      // (place.ts) unless the caller just wrote them.
+      let first: PlaceState = state ?? null;
+      if (state === undefined) { try { first = keepsSpots() ? placeStateOf(text, await mini.kv.get(spotKey(id), workspace.current)) : null; } catch { first = null; } }
+      const more = places !== undefined ? places : await readPlaces(id, workspace.current);
+      const fresh = sidebarEntries([{ ...n, text }], () => first, () => morePlaceStates(titleOf(text), text, more))[0];
       if (!fresh) return;
       const { subtitle: _old, ...rest } = cur;
       await mini.sidebar.upsert([{ ...rest, ...(fresh.subtitle ? { subtitle: fresh.subtitle } : {}), actions: fresh.actions }]);
     } catch { /* the sidebar is a view: the next save republishes it */ }
   }
+  /** The more places kept in note `id` (place.ts), as storage holds them; null when none could be read. */
+  const readPlaces = async (id: string, ws: string | undefined): Promise<unknown> => {
+    try { return keepsSpots() ? await mini.kv.get(placesKey(id), ws) : null; } catch { return null; }
+  };
   placeActs.current = async (id, action) => {
     const ws = workspace.current;
-    if (action === "place") {
+    const moreId = /^place:/.test(action) ? action.slice("place:".length) : null;
+    if (action === "place" || moreId) {
       if (!(selRef.current.kind === "note" && selRef.current.id === id) && !await openNote(id)) return { done: false };
       let spot: unknown = null;
       try { spot = keepsSpots() ? await mini.kv.get(spotKey(id), ws) : null; } catch { spot = null; }
+      // Another place in the note: its own spot, from the more places kept beside the first.
+      const places = moreId ? await readPlaces(id, ws) : undefined;
+      if (moreId) spot = morePlacesIn(places).find((p) => p.id === moreId)?.spot ?? null;
       // Let the opened note's text reach the text box and the preview first (a render, usually the next task).
       const drawn = () => shownSel.current.kind === "note" && shownSel.current.id === id;
       for (let i = 0; i < 40 && !drawn(); i++) await new Promise((r) => setTimeout(r, 25));
       if (ws !== workspace.current || selRef.current.kind !== "note" || selRef.current.id !== id || !drawn()) return { done: false };
-      if (!isSpot(spot)) return { done: true, found: "none" };
+      if (!isSpot(spot)) {
+        if (moreId) { const gone = "This place is no longer kept in this note."; mini.ui.toast(gone); announce(gone); }
+        return { done: true, found: "none" };
+      }
       const text = draftRef.current;
       const r = resolveSpot(text, spot);
       showSpot(text, r.pos, r.end, taRef.current, previewRef.current);
       const note = spotNote(r, spot);
       if (note) { mini.ui.toast(note); announce(note); }
-      if (r.found === "moved") void republishPlace(id, "moved");
+      if (r.found === "moved") void republishPlace(id, moreId ? undefined : "moved", places);
       return { done: true, found: r.found };
     }
     if (!keepsSpots()) throw new Error("Notes keeps places only for notes in your own workspace.");
+    if (action === "addPlace") {
+      if (selRef.current.kind !== "note" || selRef.current.id !== id) throw new Error("Open this note first, then keep another place in it.");
+      if (!notesRef.current?.find((x) => x.id === id)?.pinned) throw new Error("Pin this note first: a pin is a place.");
+      let first: unknown = null;
+      try { first = await mini.kv.get(spotKey(id), ws); } catch { first = null; }
+      if (!isSpot(first)) throw new Error("Remember a spot in this note first, then keep another place.");
+      const had = await readPlaces(id, ws);
+      const more = morePlacesIn(had);
+      if (more.length >= MAX_MORE_PLACES) throw new Error(`This note already keeps ${MAX_MORE_PLACES + 1} places. Forget one to keep another.`);
+      const text = draftRef.current;
+      const at = readSpotPosition(text, taRef.current, previewRef.current);
+      const spot = spotAt(text, at.pos, at.end);
+      if (sameSpot(spot, first) || more.some((p) => sameSpot(spot, p.spot))) {
+        const same = "This note already keeps a place here.";
+        mini.ui.toast(same); announce(same);
+        return { done: false };
+      }
+      const placeId = Math.random().toString(36).slice(2, 10) || "p";
+      const next = addMorePlace(had, placeId, spot);
+      if (morePlacesIn(next).length === more.length) throw new Error("Couldn't keep another place in this note. Try again.");
+      try { await mini.kv.set(placesKey(id), next, ws); } catch (e) { throw new Error(explain(e)); }
+      const name = morePlaceStates(titleOf(text), text, next).find((p) => p.id === placeId)?.name ?? titleOf(text);
+      const kept = `Mini will bring you back here too, as ${name}`;
+      mini.ui.toast(kept); announce(kept);
+      void republishPlace(id, undefined, next);
+      return { done: true, placeId };
+    }
+    const forget = /^(movedPlace|forgetPlace):/.exec(action);
+    if (forget) {
+      const placeId = action.slice(forget[0].length);
+      const next = forgetMorePlace(await readPlaces(id, ws), placeId, Date.now());
+      if (!next) throw new Error("This place is no longer kept in this note.");
+      try { await mini.kv.set(placesKey(id), next, ws); } catch (e) { throw new Error(explain(e)); }
+      void republishPlace(id, undefined, next);
+      return { done: true };
+    }
+    if (action.startsWith("restorePlace:")) {
+      const next = restoreMorePlace(await readPlaces(id, ws), action.slice("restorePlace:".length), Date.now());
+      if (!next) throw new Error("That place can't be brought back now.");
+      try { await mini.kv.set(placesKey(id), next, ws); } catch (e) { throw new Error(explain(e)); }
+      void republishPlace(id, undefined, next);
+      return { done: true };
+    }
     if (action === "spot") {
       if (selRef.current.kind !== "note" || selRef.current.id !== id) throw new Error("Open this note first, then remember a spot in it.");
       if (!notesRef.current?.find((x) => x.id === id)?.pinned) throw new Error("Pin this note first: a pin is a place.");
@@ -641,7 +701,7 @@ export function App() {
       void republishPlace(id, "kept");
       return { done: true };
     }
-    // forgetSpot
+    if (action !== "forgetSpot") return { done: false };
     try { await mini.kv.delete(spotKey(id), ws); } catch (e) { throw new Error(explain(e)); }
     void republishPlace(id, null);
     return { done: true };

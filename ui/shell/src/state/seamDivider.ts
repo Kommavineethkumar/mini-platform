@@ -7,7 +7,7 @@
 // on the wrong divider would say something that did not happen. Only dividers between neighbouring columns are drawn; a
 // pair whose panes are not neighbours (left and right of three) stays in Settings › Labs.
 import type { SeamPlace } from "@mini/types/seam";
-import { contentsLine, type Seam, type SeamContent, type SeamEnd, type SeamKind, type SeamPair } from "./seams";
+import { contentsLine, type Seam, type SeamApproval, type SeamContent, type SeamEnd, type SeamKind, type SeamPair } from "./seams";
 
 /** A pane on screen: its layout item and its app. */
 export interface ShownPane { id: string; appId: string }
@@ -78,8 +78,8 @@ export function ledgerLine(d: DividerSeam, leftName: string, rightName: string, 
   return `${seamEnds(d, leftName, rightName)}: ${contentsLine(d)}, last at ${time}`;
 }
 
-const KIND_WORD: Record<SeamKind, string> = { drop: "dropped", share: "sent", paste: "pasted", cable: "carried by a cable" };
-const KIND_ORDER: readonly SeamKind[] = ["drop", "share", "paste", "cable"];
+const KIND_WORD: Record<SeamKind, string> = { drop: "dropped", share: "sent", paste: "pasted", cable: "carried by a cable", agent: "by the Agent" };
+const KIND_ORDER: readonly SeamKind[] = ["drop", "share", "paste", "cable", "agent"];
 
 /** "1 dropped, 2 sent": how things crossed. */
 export function kindsLine(d: Pick<DividerSeam, "kinds">): string {
@@ -114,6 +114,9 @@ export interface LedgerRow {
   lift?: string;
   /** It changed where it came from since; with `landing` and `lift` the row offers "Take the change". */
   changed?: true;
+  /** An Agent crossing: the action it called in the other pane's app (an id), and how the person let it run. */
+  action?: string;
+  approval?: SeamApproval;
 }
 
 /**
@@ -140,6 +143,7 @@ function rowsWhere(log: readonly Seam[], shown: readonly ShownPane[], max: numbe
     if (s.landing && s.to.item === t) { row.landing = s.landing; if (s.undone) row.undone = true; }
     // Taking a change asks only the pane the crossing names as its source, and gives it only to the pane it went into.
     if (s.source && s.from.item === f) { row.lift = s.source; if (s.changed && !s.undone) row.changed = true; }
+    if (s.kind === "agent") { if (s.action) row.action = s.action; if (s.approval) row.approval = s.approval; }
     all.push(row);
   }
   all.sort((x, y) => y.at - x.at);
@@ -152,8 +156,8 @@ export function changedCount(log: readonly Seam[], d: Pick<DividerSeam, "left" |
   return ledgerRows(log, d, shown, Number.MAX_SAFE_INTEGER).rows.filter((r) => r.changed).length;
 }
 
-const ONE: Record<SeamContent, string> = { text: "Text", link: "Link", file: "File", image: "Picture" };
-const HOW: Record<SeamKind, string> = { paste: "pasted", drop: "dropped", share: "sent", cable: "carried by a cable" };
+const ONE: Record<SeamContent, string> = { text: "Text", link: "Link", file: "File", image: "Picture", change: "Change", read: "Read" };
+const HOW: Record<SeamKind, string> = { paste: "pasted", drop: "dropped", share: "sent", cable: "carried by a cable", agent: "made by the Agent" };
 
 /** "Link pasted from Browser": one row in words. The same app on both sides says which side. */
 export function rowLine(r: Pick<LedgerRow, "side" | "kind" | "content">, leftName: string, rightName: string): string {
@@ -166,6 +170,42 @@ export function rowLine(r: Pick<LedgerRow, "side" | "kind" | "content">, leftNam
 export function rowLineFrom(r: Pick<LedgerRow, "kind" | "content">, fromName: string): string {
   return `${ONE[r.content]} ${HOW[r.kind]} from ${fromName}`;
 }
+
+// ---------------------------------------------------------------- what the Agent moved (round thirty-one)
+//
+// The hub: "tells you exactly what the agent copied", for "anyone who wants to audit what the agent took". An Agent
+// crossing names the action the Agent called in the other pane's app, by that action's own title from its manifest, never
+// what the Agent put in or got back. A change runs from the Agent's pane into the other one; a read from the other one
+// into the Agent's.
+
+const APPROVAL_WORDS: Record<SeamApproval, string> = { once: "you said yes to it", rule: "a rule you set allowed it" };
+
+/** How long an action's title may be in a row; a longer one is cut at a word. */
+export const ACTION_TITLE_MAX = 60;
+
+/** An action's title fit for a row: one line, plain, at most ACTION_TITLE_MAX characters; "" when there is none. */
+export function actionTitleWords(title: unknown): string {
+  if (typeof title !== "string") return "";
+  const plain = [...title].map((c) => { const n = c.codePointAt(0) ?? 32; return n < 32 || n === 127 || n === 0x2028 || n === 0x2029 ? " " : c; }).join("");
+  const one = plain.replace(/\s+/g, " ").trim();
+  if (one.length <= ACTION_TITLE_MAX) return one;
+  const cut = one.slice(0, ACTION_TITLE_MAX);
+  const at = cut.lastIndexOf(" ");
+  return `${(at > 20 ? cut.slice(0, at) : cut).replace(/[\s.,;:]+$/, "")}...`;
+}
+
+/**
+ * "The Agent changed Notes: Update a note (you said yes to it)": an Agent crossing in words. `appName` is the other pane's
+ * (where the change went, or where the read came from); `title` the action's title, when its app declares one.
+ */
+export function agentRowLine(r: Pick<LedgerRow, "content" | "approval">, appName: string, title = ""): string {
+  const what = r.content === "read" ? `The Agent read from ${appName}` : `The Agent changed ${appName}`;
+  const how = r.approval ? ` (${APPROVAL_WORDS[r.approval]})` : "";
+  return `${what}${title ? `: ${title}` : ""}${how}`;
+}
+
+/** The pane on the far side of an Agent crossing from the Agent's own: where a change went, or where a read came from. */
+export const agentOtherSide = (r: Pick<LedgerRow, "content" | "source" | "target">): string => (r.content === "read" ? r.source : r.target);
 
 /** How long until a seam last crossed at `lastAt` goes quiet (0 when it already has). */
 export function quietIn(lastAt: number, now: number, quietMs = SEAM_QUIET_MS): number {

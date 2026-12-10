@@ -5,10 +5,18 @@
 // seam. The session store that fills it behind the lab switch is seamsSession.ts.
 import { parseSeamLanding, parseSeamPlace, type SeamPlace } from "@mini/types/seam";
 
-/** How a thing crossed: pasted, dropped, sent with an intent (share, open with, ask the Agent), or carried by a patch cable. */
-export type SeamKind = "paste" | "drop" | "share" | "cable";
-/** What kind of thing crossed. Only the kind is kept, never the thing. */
-export type SeamContent = "text" | "link" | "file" | "image";
+/**
+ * How a thing crossed: pasted, dropped, sent with an intent (share, open with, ask the Agent), carried by a patch cable, or
+ * moved by the Agent itself (round thirty-one: it called an action of the app in the other pane, seamsAgent.ts).
+ */
+export type SeamKind = "paste" | "drop" | "share" | "cable" | "agent";
+/**
+ * What kind of thing crossed. Only the kind is kept, never the thing. The Agent's own crossings are a `change` it made in the
+ * other pane's app (an action that writes on this device) or a `read` it took out of it (an action that only reads).
+ */
+export type SeamContent = "text" | "link" | "file" | "image" | "change" | "read";
+/** How the person let an Agent crossing run: a yes they gave to that one call, or a rule they set. */
+export type SeamApproval = "once" | "rule";
 
 /** One side of a seam: an app, and the pane (layout item id) when the shell knows which one. */
 export interface SeamEnd { app: string; item?: string }
@@ -32,6 +40,10 @@ export interface Seam {
    */
   source?: string;
   changed?: true;
+  /** An Agent crossing only: the id of the action it called in the other pane's app (an id, never its input or output). */
+  action?: string;
+  /** An Agent crossing only: how the person let it run, when they did (a yes to that call, or a rule they set). */
+  approval?: SeamApproval;
 }
 
 /** One pair of panes, either way round: `a` and `b` in a fixed order, and how often each way. */
@@ -52,8 +64,12 @@ export interface SeamPair {
 /** The most entries the session keeps; the oldest go first. */
 export const SEAM_CAP = 200;
 
-const KINDS: readonly string[] = ["paste", "drop", "share", "cable"];
-const CONTENTS: readonly string[] = ["text", "link", "file", "image"];
+const KINDS: readonly string[] = ["paste", "drop", "share", "cable", "agent"];
+const CONTENTS: readonly string[] = ["text", "link", "file", "image", "change", "read"];
+/** An action id as a manifest declares it ("notes.update.v1"): letters, digits, dots, dashes and underscores only. */
+const ACTION_ID = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,95}$/;
+/** Only the Agent's own crossings carry these two contents, and they carry nothing else. */
+const AGENT_CONTENTS: readonly string[] = ["change", "read"];
 const ID_MAX = 200;
 
 const idOk = (v: unknown): v is string => typeof v === "string" && v.length > 0 && v.length <= ID_MAX;
@@ -79,12 +95,20 @@ export function pairKey(x: SeamEnd, y: SeamEnd): string {
  * A log entry from its parts, or null when a part is missing or wrong, or when both ends are the same pane (nothing crossed).
  * Fields other than the five named (and a checked `place`) are not copied, so content passed by mistake never reaches the log.
  */
-export function makeSeam(raw: { from: unknown; to: unknown; kind: unknown; content: unknown; place?: unknown; landing?: unknown; source?: unknown }, at: number): Seam | null {
+export function makeSeam(raw: { from: unknown; to: unknown; kind: unknown; content: unknown; place?: unknown; landing?: unknown; source?: unknown; action?: unknown; approval?: unknown }, at: number): Seam | null {
   const from = seamEnd(raw.from), to = seamEnd(raw.to);
   if (!from || !to || endKey(from) === endKey(to)) return null;
   if (typeof raw.kind !== "string" || !KINDS.includes(raw.kind)) return null;
   if (typeof raw.content !== "string" || !CONTENTS.includes(raw.content)) return null;
+  // The Agent's crossings are a change or a read, and a change or a read is only ever the Agent's.
+  if ((raw.kind === "agent") !== AGENT_CONTENTS.includes(raw.content)) return null;
   if (!Number.isFinite(at)) return null;
+  if (raw.kind === "agent") {
+    const s: Seam = { from, to, kind: "agent", content: raw.content as SeamContent, at };
+    if (typeof raw.action === "string" && ACTION_ID.test(raw.action)) s.action = raw.action;
+    if (raw.approval === "once" || raw.approval === "rule") s.approval = raw.approval;
+    return s;
+  }
   const place = raw.place === undefined ? null : parseSeamPlace(raw.place);
   // A landing only names a place in a pane the shell knows, for a paste or a drop the app reported.
   const landing = to.item && (raw.kind === "paste" || raw.kind === "drop") ? parseSeamLanding(raw.landing) : null;
@@ -143,7 +167,10 @@ export function contentOfIntent(intent: string, data: Record<string, unknown>): 
   return "text";
 }
 
-const COUNT_WORD: Record<SeamContent, [string, string]> = { text: ["piece of text", "pieces of text"], link: ["link", "links"], file: ["file", "files"], image: ["picture", "pictures"] };
+const COUNT_WORD: Record<SeamContent, [string, string]> = {
+  text: ["piece of text", "pieces of text"], link: ["link", "links"], file: ["file", "files"], image: ["picture", "pictures"],
+  change: ["change by the Agent", "changes by the Agent"], read: ["read by the Agent", "reads by the Agent"],
+};
 
 /** "3 links, 1 file": what crossed a pair, most first. */
 export function contentsLine(p: Pick<SeamPair, "contents">): string {

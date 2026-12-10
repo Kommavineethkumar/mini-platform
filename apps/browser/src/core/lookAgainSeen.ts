@@ -88,3 +88,13 @@ export function rowsOnScreen(box: { top: number; bottom: number }, rows: readonl
     return rh <= 0 ? r.top >= box.top && r.top <= box.bottom : vis >= rh * 0.6 || vis >= h * 0.6;
   });
 }
+
+/**
+ * The number the top band's change chip wears: the changes not seen yet while some are, else all of them (the in-pane chip's
+ * sentence says the rest, "(2 not seen yet)").
+ */
+export function chipCount(c: { unseen?: number; seen?: boolean; added: number; removed: number; changed?: number }): number {
+  const total = c.added + c.removed + (c.changed ?? 0);
+  const u = c.unseen;
+  return !c.seen && u !== undefined && u > 0 && u < total ? u : total;
+}

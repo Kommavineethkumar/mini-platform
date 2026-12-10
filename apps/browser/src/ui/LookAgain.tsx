@@ -13,7 +13,9 @@
 // changed passages on the page itself and scrolls to the first. A small group of controls (Previous change, "2 of 4", Next change,
 // Clear marks) then sits in the panel, or beside the chip when the panel is closed; [ and ] step, Escape clears the marks (a second
 // Escape closes the panel). Each step is said to screen readers ("Change 2 of 4, added: …") and the current change is marked in the
-// panel's list too. Removed paragraphs are not on the page, so they are never marked.
+// panel's list too. Removed paragraphs are not on the page, so they are never marked. Marks kept from an earlier look
+// (src/lookAgainMarks.ts `startKeptMarks`) come back quietly: the controls say "3 marked", none is current, and Next or
+// Previous goes to the first or last change not seen yet.
 //
 // Look again in place of Reload (src/lookAgainReload.ts): ReloadControl is the toolbar's Reload button. On a page with a kept earlier
 // reading it reads "Look again" (a small dot on the reload icon says it is not a plain reload) and its press reloads and then shows
@@ -131,8 +133,8 @@ function endMarks(tabId: string, where: "panel" | "chip") {
  */
 function MarkSteps({ tabId, marks, where }: { tabId: string; marks: PageMarks; where: "panel" | "chip" }) {
   const n = marks.passages.length;
-  const cur = marks.passages[marks.index];
-  const said = marks.busy || !cur ? "" : stepLine(cur, marks.index, n);
+  const cur = marks.quiet ? undefined : marks.passages[marks.index];
+  const said = marks.busy ? "" : marks.quiet ? keptLine(n) : cur ? stepLine(cur, marks.index, n) : "";
   const missing = marks.total - n;
   return (
     <div class="la-steps" role="group" aria-label="Changes marked in the page"
@@ -141,14 +143,21 @@ function MarkSteps({ tabId, marks, where }: { tabId: string; marks: PageMarks; w
         else if (e.key === "[") { e.preventDefault(); void stepMarks(tabId, -1); }
         else if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); endMarks(tabId, where); }
       }}>
-      <IconButton icon="up" label="Previous change" title="Previous change ( [ )" onClick={() => void stepMarks(tabId, -1)} disabled={n < 2} />
-      <span class="num la-steps-n" aria-hidden="true">{marks.busy && !said ? "Marking…" : `${marks.index + 1} of ${n}`}</span>
-      <IconButton icon="down" label="Next change" title="Next change ( ] )" onClick={() => void stepMarks(tabId, 1)} disabled={n < 2} />
+      <IconButton icon="up" label="Previous change" title="Previous change ( [ )" onClick={() => void stepMarks(tabId, -1)} disabled={n < 2 && !marks.quiet} />
+      <span class="num la-steps-n" aria-hidden="true" title={marks.quiet ? keptLine(n) : undefined}>
+        {marks.busy && !said ? "Marking…" : marks.quiet ? `${n} marked` : `${marks.index + 1} of ${n}`}
+      </span>
+      <IconButton icon="down" label="Next change" title="Next change ( ] )" onClick={() => void stepMarks(tabId, 1)} disabled={n < 2 && !marks.quiet} />
       <IconButton icon="x" label="Clear marks" title="Clear marks (Esc)" onClick={() => endMarks(tabId, where)} />
       <span class="sr-only" aria-live="polite">{said}</span>
       {where === "panel" && missing > 0 && !marks.busy && <span class="la-steps-miss">{missing === 1 ? "1 change isn’t on the page any more." : `${missing} changes aren’t on the page any more.`}</span>}
     </div>
   );
+}
+
+/** What kept marks say (drawn again on a later look, none current yet). */
+export function keptLine(n: number): string {
+  return n === 1 ? "1 change is still marked in the page because you haven’t seen it yet." : `${n} changes are still marked in the page because you haven’t seen them all yet.`;
 }
 
 /** Where the marks controls would be, when nothing could be marked: why, with a way to put it away. */
@@ -246,7 +255,7 @@ export function LookAgainPanel({ tab, now = Date.now }: { tab: PageTab; now?: ()
   const t = now();
   const marks = marksFor(tab);
   const markable = hasMarkable(note.entries);
-  const current = marks && !marks.busy && !marks.problem ? marks.passages[marks.index]?.entry : undefined;
+  const current = marks && !marks.busy && !marks.problem && !marks.quiet ? marks.passages[marks.index]?.entry : undefined;
   const close = () => { closeChanges(); setTimeout(() => chipOf()?.focus(), 0); };
   const site = siteOf(tab.url);
   const never = async () => {
