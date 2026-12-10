@@ -27,11 +27,11 @@ import { quietActive, quietHeldRequests } from "../state/quietSignals";
 import { focusDimActive, focusHeldRequests, unionHeld } from "../state/focusDimSignals";
 import { glanceAudience } from "../state/glanceSafeStore";
 import { glanceNotice, glanceRequest } from "../state/glanceSafe";
-import { CLICK_GUARD_MS, KIND_TITLE, alwaysLimits, cardFor, cardKey, decideRefusal, inPlace, narrowForRefusal, placeIsSite, type DecideRefusal, type Offer } from "../state/trustModel";
+import { CLICK_GUARD_MS, KIND_TITLE, alwaysLimits, cardFor, cardKey, decideRefusal, inPlace, narrowForRefusal, ownAddressesOf, placeIsSite, stainSwapsOf, swapRefusalText, swapsOnMiniCard, type DecideRefusal, type Offer } from "../state/trustModel";
 import { redactSecrets } from "../pages/common/redact";
 import { activeBindings, keyFor, shortcutOs } from "../state/shortcuts";
 import { DEFAULT_KEYS, formatChord } from "../state/shortcutsModel";
-import { ApprovalCardBody, ApprovalCardButtons, ScopeSheet, useClickGuard } from "./ApprovalCard";
+import { ApprovalCardBody, ApprovalCardButtons, ScopeSheet, useClickGuard, type StainSwapControls } from "./ApprovalCard";
 
 // ---------------------------------------------------------------- occlusion snapshots (CONTRACT § 5)
 /** Pictures of the native pages, painted exactly where the pages are while an overlay holds occlusion.
@@ -432,6 +432,20 @@ function ActionReview({ r, close }: { r: ApprovalRequest; close: () => void }) {
     }
   };
   const pick = (o: Offer) => { if (o.id === "always") setSheet(o); else void decide(o.decision); };
+  // "Send to my address instead" (Labs Stain): a swap or its undo rewrites the waiting send; the card then shows it as it is
+  // now, and Allow once covers only that (the host binds it to the new input, `decideShown` passes the swaps it showed).
+  const [swapErr, setSwapErr] = useState("");
+  const rewrite = async (call: () => Promise<unknown>) => {
+    setBusy(true); setSwapErr("");
+    try { await call(); await refreshRequests(); }
+    catch (e) { setSwapErr(swapRefusalText(e, explain)); }
+    finally { setBusy(false); }
+  };
+  const swap: StainSwapControls = {
+    own: ownAddressesOf(contexts.value), swapped: stainSwapsOf(r), canSwap: swapsOnMiniCard(r), busy, error: swapErr || undefined,
+    onSwap: (from, to) => void rewrite(() => api.stainSwap(r.id, from, to)),
+    onUndo: () => void rewrite(() => api.stainUnswap(r.id)),
+  };
   const org = r.routedTo.startsWith("org:");
   const raw = r.detail && (typeof r.detail === "string" ? r.detail : JSON.stringify(redactSecrets(r.detail), null, 2));
   const hasPage = getPages().some((p) => p.id === "requests");
@@ -442,7 +456,7 @@ function ActionReview({ r, close }: { r: ApprovalRequest; close: () => void }) {
         <span style={{ flex: 1 }} />
         {!sheet && <ApprovalCardButtons card={card} busy={busy} armed={armed} onPick={pick} />}
       </>}>
-      <ApprovalCardBody card={card} refusal={refused.at(-1)?.text}
+      <ApprovalCardBody card={card} refusal={refused.at(-1)?.text} swap={swap}
         extra={sheet && place ? <ScopeSheet card={card} offer={sheet} action={r.action ?? r.capability ?? ""} place={place} isSite={placeIsSite(r)} busy={busy}
           onCancel={() => setSheet(undefined)} onConfirm={(ms, parent) => void decide("allow_always", alwaysLimits(sheet, ms, !base.guest, parent))} /> : null} />
       <div class="muted" style={{ fontSize: textPx(12.5), display: "flex", gap: "var(--sp-2)", flexWrap: "wrap", alignItems: "center" }}>

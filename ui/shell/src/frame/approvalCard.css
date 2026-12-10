@@ -50,6 +50,12 @@
 @media (forced-colors: active) { .ac-stain-mark { background: repeating-linear-gradient(-45deg, CanvasText 0 1px, transparent 1px 4px); } }
 /* The values the host matched (Labs Stain): one plain line each under the stain's note, never links. */
 .ac-stain-values { margin: 0; padding: 0 var(--sp-25); list-style: none; font-size: var(--fs-sm); color: var(--muted); overflow-wrap: anywhere; }
+/* "Send to my address instead" (Labs Stain): small quiet buttons beside a marked address, a short list of the person's own
+   addresses, and a swap made on the send in the body colour, so it reads as what the send now does. */
+.ac-stain-values > li { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-2); }
+.ac-stain-values > li.ac-swapped { color: var(--ink); }
+.ac-swap-choice, .ac-swap-list { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1); }
+.ac-swap-list { margin: 0; padding: 0; list-style: none; }
 
 .ac-preview { margin: 0; max-height: 180px; overflow: auto; padding: var(--sp-2) var(--sp-25); border-radius: var(--r-md); background: var(--fill); font-family: var(--mono); font-size: var(--fs-sm); white-space: pre-wrap; overflow-wrap: anywhere; }
 

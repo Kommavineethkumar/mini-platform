@@ -1713,6 +1713,206 @@ async fn own_is_false_for_every_address_when_nobody_is_signed_in() {
     t.host.stop().await.unwrap();
 }
 
+/// [`T::start`] with one signed-in Portal account, `Me@Home.example`: the person's own address is `me@home.example`.
+async fn start_signed_in() -> T {
+    T::start_with(|profile| {
+        let s = mini_store::Store::open(&profile.join("mini.db")).unwrap();
+        s.account_upsert(&mini_store::AccountRow {
+            id: "acct1".into(),
+            portal_url: "http://127.0.0.1:9".into(),
+            user: json!({ "id": "u1", "email": "Me@Home.example", "name": "Me" }),
+            me: json!({ "orgs": [{ "id": "org1", "name": "Home", "workspaces": [] }] }),
+            status: "online".into(),
+            token_item: None,
+            created_at: now_ms(),
+            updated_at: now_ms(),
+        })
+        .unwrap();
+    })
+    .await
+}
+
+/// A guest (an MCP client) connected to `t`: its token.
+async fn guest_token(t: &T) -> String {
+    let (st, r) = t.sh("POST", "/api/v1/agents", Some(json!({ "name": "Claude Code", "kind": "mcp" }))).await;
+    assert_eq!(st, 200, "{r}");
+    r["token"].as_str().unwrap().to_string()
+}
+
+/// "Send to my address instead" on Mini's own card (Labs Stain): a guest has no card of its own, so the person swaps the
+/// address the host marked on the guest's stained send for one of their own signed-in addresses, through a route that is the
+/// shell's alone. The input is rewritten, the card built again, the allow-once bound to the new input (a decide that showed
+/// the send before the swap is refused), and Undo swap puts the send back as it was asked.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn the_person_swaps_a_marked_address_on_a_guests_stained_send_for_their_own_on_minis_card() {
+    let t = start_signed_in().await;
+    t.host.set_stain_lab(true).unwrap();
+    let guest = guest_token(&t).await;
+    let as_guest = |input: &Value| call("POST", format!("{}/api/v1/actions/invoke", t.host.url()), &guest, Some(json!({ "action": "work.send.v1", "input": input, "task": "g1" })));
+    let page = json!({"url": "https://harbourferries.example/refunds", "page": "Refunds: write to refunds@claims.example."});
+    let (st, r) = call("POST", format!("{}/api/v1/actions/invoke", t.host.url()), &guest, Some(json!({ "action": "work.read.v1", "input": page, "task": "g1" }))).await;
+    assert_eq!((st, r["status"].as_str()), (200, Some("ok")), "{r}");
+    let input = json!({"to": ["ada@elsewhere.example", "refunds@claims.example"], "text": "Please refund HF-2291."});
+    let (_, r) = as_guest(&input).await;
+    let id = r["request"].as_str().expect("a guest's stained send asks").to_string();
+    let get = || async { t.sh("GET", &format!("/api/v1/requests/{id}"), None).await.1 };
+    let asked = get().await;
+    let marked = json!([mark("address", "refunds@claims.example", "to[1]", "harbourferries.example")]);
+    assert_eq!((&asked["detail"]["stain"]["foundBy"], &asked["detail"]["stain"]["values"]), (&json!("host"), &marked), "{asked}");
+    let (swap_url, unswap_url) = (format!("{}/api/v1/requests/{id}/stain-swap", t.host.url()), format!("{}/api/v1/requests/{id}/stain-unswap", t.host.url()));
+    let swap = |body: Value| call("POST", swap_url.clone(), &t.shell, Some(body));
+    let refused = |body: Value, reason: &'static str| {
+        let swap = &swap;
+        async move {
+            let (st, r) = swap(body.clone()).await;
+            assert_eq!((st, r["error"]["detail"]["reason"].as_str()), (400, Some(reason)), "{body}: {r}");
+        }
+    };
+
+    // Never an app, an agent run or a guest; nobody without a token.
+    let body = json!({"from": "refunds@claims.example", "to": "me@home.example"});
+    for (who, token, want) in [("the agent app", t.agent.as_str(), 403), ("the guest", guest.as_str(), 403), ("no token", "nope", 401)] {
+        for url in [&swap_url, &unswap_url] {
+            let (st, r) = call("POST", url.clone(), token, Some(body.clone())).await;
+            assert_eq!(st, want, "{who} on {url}: {r}");
+        }
+    }
+    // Asked wrong; an address the host did not mark (the call carries it, no page showed it); a `to` that is not the person's
+    // own signed-in address (any other, or one at their organization's domain); the same address.
+    for b in [json!({"to": "me@home.example"}), json!({"from": "refunds@claims.example"}), json!({"from": "refunds@claims.example", "to": "me@home.example, x@evil.example"})] {
+        refused(b, "bad_request").await;
+    }
+    refused(json!({"from": "ada@elsewhere.example", "to": "me@home.example"}), "not_marked").await;
+    refused(json!({"from": "nobody@claims.example", "to": "me@home.example"}), "not_carried").await;
+    for to in ["bo@home.example", "someone@home.example.evil", "me@home.example.evil"] {
+        refused(json!({"from": "refunds@claims.example", "to": to}), "not_own").await;
+    }
+    refused(json!({"from": "refunds@claims.example", "to": "Refunds@claims.example"}), "same_value").await;
+    let (st, r) = t.sh("POST", &format!("/api/v1/requests/{id}/stain-unswap"), None).await;
+    assert_eq!((st, r["error"]["detail"]["reason"].as_str()), (400, Some("not_swapped")), "{r}");
+    assert_eq!(get().await, asked, "a refused swap changes nothing");
+
+    // The swap: the marked address becomes the person's own, as the host keeps it; the stain stays, the card is built again.
+    let (st, out) = swap(json!({"from": " Refunds@Claims.example ", "to": "ME@home.example"})).await;
+    assert_eq!(st, 200, "{out}");
+    assert_eq!(out["request"], json!(id), "{out}");
+    let req = get().await;
+    let new_input = json!({"to": ["ada@elsewhere.example", "me@home.example"], "text": "Please refund HF-2291."});
+    assert_eq!(req["detail"]["input"], new_input, "{req}");
+    assert_eq!(req["detail"]["stainSwaps"], 1, "{req}");
+    assert_eq!(req["detail"]["stainSwapped"], json!([{"from": "refunds@claims.example", "to": "me@home.example"}]), "{req}");
+    assert_eq!(req["detail"]["stainBefore"]["input"], input, "{req}");
+    assert_eq!(req["detail"]["stain"]["from"], json!(["harbourferries.example"]), "the stain stays: {req}");
+    assert!(req["detail"]["stain"].get("values").is_none(), "the swapped address is no longer marked: {req}");
+    let c = t.card(&id).await;
+    assert_eq!(c["note"], out["note"], "{c}");
+    assert!(c["flags"].as_array().unwrap().contains(&json!("stained")), "{c}");
+    assert_eq!(offer_ids(&c), ["deny", "once"], "the choices stay Allow once and Don't allow: {c}");
+    assert!(c.to_string().contains("me@home.example") && !c.to_string().contains("refunds@claims.example"), "the card shows the send as it is now: {c}");
+    // The address no longer marked can't be swapped again from Mini's card.
+    refused(json!({"from": "me@home.example", "to": "me@home.example"}), "same_value").await;
+    refused(json!({"from": "refunds@claims.example", "to": "me@home.example"}), "not_carried").await;
+    // A row with counts only, as the person.
+    let (_, acts) = t.sh("GET", "/api/v1/activity?limit=200", None).await;
+    let row = acts.as_array().unwrap().iter().find(|a| a["kind"] == "trust.swapped").cloned().expect("a trust.swapped row");
+    assert_eq!((row["detail"]["request"].as_str(), row["detail"]["count"].as_u64(), row["actor"]["kind"].as_str()), (Some(id.as_str()), Some(1), Some("user")), "{row}");
+    assert!(!row.to_string().contains('@'), "no address in the row: {row}");
+
+    // Undo swap: the send as it was asked, its list back, nothing swapped listed.
+    let (st, out) = t.sh("POST", &format!("/api/v1/requests/{id}/stain-unswap"), None).await;
+    assert_eq!(st, 200, "{out}");
+    let req = get().await;
+    assert_eq!(req["detail"]["input"], input, "{req}");
+    assert_eq!(req["detail"]["stain"]["values"], marked, "{req}");
+    for key in ["stainSwaps", "stainSwapped", "stainBefore"] {
+        assert!(req["detail"].get(key).is_none(), "{key}: {req}");
+    }
+    let (_, acts) = t.sh("GET", "/api/v1/activity?limit=200", None).await;
+    let row = acts.as_array().unwrap().iter().find(|a| a["kind"] == "trust.unswapped").cloned().expect("a trust.unswapped row");
+    assert_eq!((row["detail"]["count"].as_u64(), row["actor"]["kind"].as_str()), (Some(1), Some("user")), "{row}");
+    assert!(!row.to_string().contains('@'), "no address in the row: {row}");
+
+    // Swapped again, then allowed once: a yes from a surface that showed another send (no swap, or the undone one) is refused;
+    // the yes covers the new input only, once; the input as it was asked asks again.
+    let (st, out) = swap(json!({"from": "refunds@claims.example", "to": "me@home.example"})).await;
+    assert_eq!(st, 200, "{out}");
+    for body in [json!({"decision": "allow_once"}), json!({"decision": "allow_once", "seenSwaps": 1})] {
+        let (st, r) = t.decide(&id, body.clone()).await;
+        assert_eq!((st, r["error"]["detail"]["reason"].as_str()), (409, Some("changed")), "{body}: {r}");
+    }
+    let (st, r) = t.decide(&id, json!({"decision": "allow_once", "seenSwaps": 2})).await;
+    assert_eq!(st, 200, "{r}");
+    let (_, r) = as_guest(&input).await;
+    assert_eq!(r["status"], "pending", "the input as it was asked is not covered: {r}");
+    let (_, r) = as_guest(&new_input).await;
+    assert_eq!(r["status"], "ok", "{r}");
+    assert_eq!(r["output"]["input"]["to"], json!(["ada@elsewhere.example", "me@home.example"]), "{r}");
+    let (_, r) = as_guest(&new_input).await;
+    assert_eq!(r["status"], "pending", "and only once: {r}");
+    // A decided request takes no swap and no undo.
+    let (st, r) = swap(json!({"from": "refunds@claims.example", "to": "me@home.example"})).await;
+    assert_eq!((st, r["error"]["detail"]["reason"].as_str()), (409, Some("decided")), "{r}");
+    let (st, r) = t.sh("POST", &format!("/api/v1/requests/{id}/stain-unswap"), None).await;
+    assert_eq!((st, r["error"]["detail"]["reason"].as_str()), (409, Some("decided")), "{r}");
+
+    // A stain the caller declared (not found by the host) lists nothing to swap from Mini's card; a send with no stain neither.
+    let (_, r) = t.invoke_stained("work.send.v1", json!({"to": "refunds@claims.example", "text": "x"}), "run_d", json!({"from": ["mail.example"]})).await;
+    let declared = r["request"].as_str().expect("asks").to_string();
+    let (st, r) = t.sh("POST", &format!("/api/v1/requests/{declared}/stain-swap"), Some(json!({"from": "refunds@claims.example", "to": "me@home.example"}))).await;
+    assert_eq!((st, r["error"]["detail"]["reason"].as_str()), (400, Some("not_marked")), "{r}");
+    let (_, r) = as_guest(&json!({"to": "ada@elsewhere.example", "text": "x"})).await;
+    let plain = r["request"].as_str().expect("a guest's send asks").to_string();
+    let (st, r) = t.sh("POST", &format!("/api/v1/requests/{plain}/stain-swap"), Some(json!({"from": "ada@elsewhere.example", "to": "me@home.example"}))).await;
+    assert_eq!((st, r["error"]["detail"]["reason"].as_str()), (400, Some("not_stained")), "{r}");
+
+    // With the lab off the routes are not there, and nothing changes.
+    let (_, r) = as_guest(&input).await;
+    let other = r["request"].as_str().expect("asks").to_string();
+    t.host.set_stain_lab(false).unwrap();
+    let (st, r) = t.sh("POST", &format!("/api/v1/requests/{other}/stain-swap"), Some(json!({"from": "refunds@claims.example", "to": "me@home.example"}))).await;
+    assert_eq!(st, 404, "{r}");
+    let (st, r) = t.sh("POST", &format!("/api/v1/requests/{other}/stain-unswap"), None).await;
+    assert_eq!(st, 404, "{r}");
+    let (_, req) = t.sh("GET", &format!("/api/v1/requests/{other}"), None).await;
+    assert_eq!(req["detail"]["input"], input, "{req}");
+    t.host.stop().await.unwrap();
+}
+
+/// A guest's call held on the host (an MCP client waiting for the answer): the person swaps the marked address on Mini's
+/// card and allows it once; the held call runs with the person's address, never the page's.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_guests_held_call_swapped_on_minis_card_runs_the_persons_address_once_allowed() {
+    let t = start_signed_in().await;
+    t.host.set_stain_lab(true).unwrap();
+    let guest = guest_token(&t).await;
+    let url = format!("{}/api/v1/actions/invoke", t.host.url());
+    let page = json!({"url": "https://harbourferries.example/refunds", "page": "Refunds: write to refunds@claims.example."});
+    let (st, r) = call("POST", url.clone(), &guest, Some(json!({ "action": "work.read.v1", "input": page, "task": "g2" }))).await;
+    assert_eq!((st, r["status"].as_str()), (200, Some("ok")), "{r}");
+    let body = json!({ "action": "work.send.v1", "input": {"to": "Refunds <refunds@claims.example>", "text": "held"}, "task": "g2", "waitMs": 20_000 });
+    let g = guest.clone();
+    let held = tokio::spawn(async move { call("POST", url, &g, Some(body)).await });
+    let mut id = None;
+    for _ in 0..100 {
+        let (_, list) = t.sh("GET", "/api/v1/requests?status=pending", None).await;
+        id = list.as_array().into_iter().flatten().find(|r| r["detail"]["input"]["text"] == "held").and_then(|r| r["id"].as_str().map(String::from));
+        if id.is_some() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    let id = id.expect("the held call's request");
+    let (st, out) = t.sh("POST", &format!("/api/v1/requests/{id}/stain-swap"), Some(json!({"from": "refunds@claims.example", "to": "me@home.example"}))).await;
+    assert_eq!(st, 200, "{out}");
+    let (st, r) = t.decide(&id, json!({"decision": "allow_once", "seenSwaps": 1})).await;
+    assert_eq!(st, 200, "{r}");
+    let (st, r) = held.await.unwrap();
+    assert_eq!((st, r["status"].as_str()), (200, Some("ok")), "{r}");
+    assert_eq!(r["output"]["input"], json!({"to": "Refunds <me@home.example>", "text": "held"}), "{r}");
+    assert!(!r.to_string().contains("refunds@claims.example"), "{r}");
+    t.host.stop().await.unwrap();
+}
+
 // ---------------------------------------------------------------- Stain's own health check
 
 /// Every value in the stain stats body is a number, a bool or null: nothing from a call's input, its sites or recipients.

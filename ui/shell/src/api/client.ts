@@ -672,6 +672,14 @@ export const api = {
   /** `seenSwaps`: how many Stain swaps the surface showed (`seenSwapsOf`); the host takes a yes on a swapped send only with it. */
   decide: (id: string, decision: Decision, limits?: unknown, note?: string, answer?: QuestionAnswer, via?: "menubar" | "island", seenSwaps?: number) =>
     req<ApprovalRequest>("POST", `/api/v1/requests/${id}/decide`, { decision, limits, note, ...(answer ? { answer } : {}), ...(via ? { via } : {}), ...(seenSwaps !== undefined ? { seenSwaps } : {}) }),
+  /**
+   * Labs Stain, "Send to my address instead" on Mini's own card: put the person's own signed-in address `to` in place of the
+   * address `from` the host marked on a waiting stained request (the shell's alone). The send is rewritten and still asks.
+   */
+  stainSwap: (id: string, from: string, to: string) =>
+    req<{ request: string; note?: string | null }>("POST", `/api/v1/requests/${encodeURIComponent(id)}/stain-swap`, { from, to }),
+  /** "Undo swap" on Mini's own card: every swap on the waiting request is undone in one step. */
+  stainUnswap: (id: string) => req<{ request: string; note?: string | null }>("POST", `/api/v1/requests/${encodeURIComponent(id)}/stain-unswap`, {}),
   mcpServers: () => req<McpServersResponse>("GET", "/api/v1/mcp/servers"),
   /** Agent IDs (Labs): the issuer, the documents to publish and the recent grants. */
   agentIds: () => req<AgentIdsStatus>("GET", "/api/v1/mcp/agent-ids"),
@@ -808,15 +816,15 @@ export const api = {
 /**
  * Phone as a remote hand (labs `remotehand`; @mini/types/remoteHand), the last of the shell's checks: while a click from the paired
  * phone's cursor is being dispatched in this window, no host call it sets off may answer yes to the agent or change what the agent
- * may do (a grant, a rule, a trust line, a leash, an install, an MCP server, a model provider), nor delete a rule, an MCP server or an
- * app. A request may still be answered no (`decide` with `deny`). The shell's own verdict refuses such controls before any press;
- * this holds even if one slips past it.
+ * may do (a grant, a rule, a trust line, a leash, an install, an MCP server, a model provider) or what a waiting send carries (a
+ * Stain swap or its undo), nor delete a rule, an MCP server or an app. A request may still be answered no (`decide` with `deny`).
+ * The shell's own verdict refuses such controls before any press; this holds even if one slips past it.
  */
 export class HandHeldError extends Error {
   constructor() { super("That needs your hand on the Mac."); this.name = "HandHeldError"; }
 }
 const HAND_HELD = [
-  "decide", "acceptLeash", "createRule", "updateRule", "deleteRule", "createTrustLine", "renewTrust", "keepTrust", "restoreTrust",
+  "decide", "stainSwap", "stainUnswap", "acceptLeash", "createRule", "updateRule", "deleteRule", "createTrustLine", "renewTrust", "keepTrust", "restoreTrust",
   "confirmInstall", "mcpPut", "mcpAction", "mcpDelete", "autoConnectProvider", "uninstall", "uninstallReviewed",
 ] as const satisfies readonly (keyof typeof api)[];
 for (const k of HAND_HELD) {
