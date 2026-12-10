@@ -1,16 +1,35 @@
 // Labs: Stain, what feeds the wash. The person's own address and their team workspace's members come from their own portal
 // (read defensively, nothing in a personal workspace), and the addresses they allowed a clean send to are kept on this
-// device per workspace, capped, and can be forgotten.
+// device per workspace (in the Agent's own host storage), capped, and can be forgotten.
 import { describe, expect, it } from "vitest";
 import {
-  MAX_STAIN_MEMBERS, MAX_STAIN_SENT, STAIN_SENT_KEY, cleanStainSent, forgetStainSent, loadStainPeople, membersFrom, ownFromMe, readStainSent, rememberStainSent,
-  stainAddress, stainPeopleKey, stainSentIn,
+  MAX_STAIN_MEMBERS, MAX_STAIN_SENT, STAIN_SENT_KEY, cleanStainSent, forgetStainSent, loadStainPeople, membersFrom, ownFromMe, rememberStainSent,
+  stainAddress, stainPeopleKey, stainSentIn, type StainSentEntry,
 } from "../src/ui/stainKnown";
+import { KeptStainList } from "../src/ui/stainStorage";
 
 function memStore() {
   const m = new Map<string, string>();
   return { m, getItem: (k: string) => m.get(k) ?? null, setItem: (k: string, v: string) => void m.set(k, v), removeItem: (k: string) => void m.delete(k) };
 }
+
+/** A stand-in for the Agent's host storage (`platform.store`), with a compare-and-swap. */
+function fakeKv() {
+  const m = new Map<string, unknown>();
+  return {
+    m,
+    get: async (k: string) => structuredClone(m.get(k)),
+    set: async (k: string, v: unknown) => { if (v === undefined) m.delete(k); else m.set(k, structuredClone(v)); },
+    delete: async (k: string) => void m.delete(k),
+    compareExchange: async (k: string, expected: unknown, next: unknown) => {
+      if (JSON.stringify(m.get(k) ?? null) !== JSON.stringify(expected ?? null)) return false;
+      if (next === undefined) m.delete(k);
+      else m.set(k, structuredClone(next));
+      return true;
+    },
+  };
+}
+const sentIn = (kv: ReturnType<typeof fakeKv> | undefined, local?: ReturnType<typeof memStore>) => new KeptStainList<StainSentEntry>({ key: STAIN_SENT_KEY, clean: cleanStainSent, kv, local });
 
 describe("people from the person's own portal (Labs: Stain)", () => {
   it("reads only in a team workspace", () => {
@@ -58,43 +77,76 @@ describe("people from the person's own portal (Labs: Stain)", () => {
 });
 
 describe("clean sends kept on this device (Labs: Stain)", () => {
-  it("keeps new addresses per workspace and does not write again for one already kept", () => {
-    const store = memStore();
-    let list = rememberStainSent([], ["Ana@Ours.example", "bad", "ana@ours.example"], "ws1", 10, store)!;
+  it("keeps new addresses per workspace and does not write again for one already kept", async () => {
+    const kv = fakeKv();
+    const sent = sentIn(kv);
+    let list = rememberStainSent([], ["Ana@Ours.example", "bad", "ana@ours.example"], "ws1", 10)!;
     expect(list).toEqual([{ address: "ana@ours.example", workspace: "ws1", at: 10 }]);
-    expect(readStainSent(store)).toEqual(list);
-    expect(rememberStainSent(list, ["ana@ours.example"], "ws1", 20, store)).toBeUndefined();
-    expect(rememberStainSent(list, [], "ws1", 20, store)).toBeUndefined();
-    expect(rememberStainSent(list, ["x@ours.example"], undefined, 20, store)).toBeUndefined();
-    list = rememberStainSent(list, ["ana@ours.example", "bo@ours.example"], "ws2", 30, store)!;
+    sent.update((l) => rememberStainSent(l, ["Ana@Ours.example"], "ws1", 10) ?? l);
+    await sent.settled();
+    // a reload reads it back
+    const again = sentIn(kv);
+    await again.load();
+    expect(again.list).toEqual(list);
+    expect(rememberStainSent(list, ["ana@ours.example"], "ws1", 20)).toBeUndefined();
+    expect(rememberStainSent(list, [], "ws1", 20)).toBeUndefined();
+    expect(rememberStainSent(list, ["x@ours.example"], undefined, 20)).toBeUndefined();
+    list = rememberStainSent(list, ["ana@ours.example", "bo@ours.example"], "ws2", 30)!;
     expect(stainSentIn(list, "ws1").map((e) => e.address)).toEqual(["ana@ours.example"]);
     expect(stainSentIn(list, "ws2").map((e) => e.address).sort()).toEqual(["ana@ours.example", "bo@ours.example"]);
     expect(stainSentIn(list, undefined)).toEqual([]);
   });
 
-  it("is capped, oldest first out, and drops anything malformed", () => {
-    const store = memStore();
-    let list = rememberStainSent([], Array.from({ length: MAX_STAIN_SENT + 7 }, (_, i) => `a${i}@ours.example`), "ws1", 1, store)!;
+  it("is capped, oldest first out, and drops anything malformed", async () => {
+    let list = rememberStainSent([], Array.from({ length: MAX_STAIN_SENT + 7 }, (_, i) => `a${i}@ours.example`), "ws1", 1)!;
     expect(list).toHaveLength(MAX_STAIN_SENT);
-    list = rememberStainSent(list, ["new@ours.example"], "ws1", 2, store)!;
+    list = rememberStainSent(list, ["new@ours.example"], "ws1", 2)!;
     expect(list).toHaveLength(MAX_STAIN_SENT);
     expect(list.at(-1)).toEqual({ address: "new@ours.example", workspace: "ws1", at: 2 });
-    store.setItem(STAIN_SENT_KEY, "{not json");
-    expect(readStainSent(store)).toEqual([]);
+    const local = memStore();
+    local.setItem(STAIN_SENT_KEY, "{not json");
+    const fromLocal = sentIn(undefined, local);
+    await fromLocal.load();
+    expect(fromLocal.list).toEqual([]);
+    // an edited list in host storage: past the cap, a bad address, no workspace
+    const kv = fakeKv();
+    kv.m.set(STAIN_SENT_KEY, [...Array.from({ length: MAX_STAIN_SENT + 3 }, (_, i) => ({ address: `b${i}@ours.example`, workspace: "ws1", at: i })), { address: "not an address", workspace: "ws1", at: 999 }, { address: "c@ours.example", at: 999 }]);
+    const edited = sentIn(kv);
+    await edited.load();
+    expect(edited.list).toHaveLength(MAX_STAIN_SENT);
+    expect(edited.list.every((e) => e.workspace === "ws1" && /^b\d+@ours\.example$/.test(e.address))).toBe(true);
     expect(cleanStainSent([{ address: "ok@ours.example", workspace: "w", at: 5 }, { address: "ok@ours.example", workspace: "w", at: 9 }, { address: "x", workspace: "w" }, { address: "y@ours.example" }, 7]))
       .toEqual([{ address: "ok@ours.example", workspace: "w", at: 9 }]);
   });
 
-  it("forgets one address, or all of a workspace's, and leaves other workspaces alone", () => {
-    const store = memStore();
-    let list = rememberStainSent([], ["a@ours.example", "b@ours.example"], "ws1", 1, store)!;
-    list = rememberStainSent(list, ["a@ours.example"], "ws2", 2, store)!;
-    list = forgetStainSent(list, "ws1", "A@ours.example", store);
-    expect(list.map((e) => `${e.workspace} ${e.address}`)).toEqual(["ws1 b@ours.example", "ws2 a@ours.example"]);
-    list = forgetStainSent(list, "ws1", undefined, store);
-    expect(list).toEqual([{ address: "a@ours.example", workspace: "ws2", at: 2 }]);
-    expect(readStainSent(store)).toEqual(list);
-    list = forgetStainSent(list, "ws2", undefined, store);
-    expect(store.m.has(STAIN_SENT_KEY)).toBe(false);
+  it("forgets one address, or all of a workspace's, and leaves other workspaces alone", async () => {
+    const kv = fakeKv();
+    const sent = sentIn(kv);
+    sent.update((l) => rememberStainSent(l, ["a@ours.example", "b@ours.example"], "ws1", 1) ?? l);
+    sent.update((l) => rememberStainSent(l, ["a@ours.example"], "ws2", 2) ?? l);
+    sent.update((l) => forgetStainSent(l, "ws1", "A@ours.example"));
+    expect(sent.list.map((e) => `${e.workspace} ${e.address}`)).toEqual(["ws1 b@ours.example", "ws2 a@ours.example"]);
+    sent.update((l) => forgetStainSent(l, "ws1"));
+    expect(sent.list).toEqual([{ address: "a@ours.example", workspace: "ws2", at: 2 }]);
+    await sent.settled();
+    expect(kv.m.get(STAIN_SENT_KEY)).toEqual(sent.list);
+    sent.update((l) => forgetStainSent(l, "ws2"));
+    await sent.settled();
+    expect(kv.m.has(STAIN_SENT_KEY)).toBe(false);
+  });
+
+  it("moves a list from localStorage once, and two views adding at once keep both addresses", async () => {
+    const kv = fakeKv();
+    const local = memStore();
+    local.setItem(STAIN_SENT_KEY, JSON.stringify([{ address: "Ana@Ours.example", workspace: "ws1", at: 5 }, { address: "nope", workspace: "ws1", at: 6 }]));
+    const a = sentIn(kv, local);
+    const b = sentIn(kv, local);
+    await Promise.all([a.load(), b.load()]);
+    expect(kv.m.get(STAIN_SENT_KEY)).toEqual([{ address: "ana@ours.example", workspace: "ws1", at: 5 }]);
+    expect(local.m.has(STAIN_SENT_KEY)).toBe(false);
+    a.update((l) => rememberStainSent(l, ["bo@ours.example"], "ws1", 10) ?? l);
+    b.update((l) => rememberStainSent(l, ["cy@ours.example"], "ws1", 11) ?? l);
+    await Promise.all([a.settled(), b.settled()]);
+    expect(cleanStainSent(kv.m.get(STAIN_SENT_KEY)).map((e) => e.address)).toEqual(["ana@ours.example", "bo@ours.example", "cy@ours.example"]);
   });
 });
