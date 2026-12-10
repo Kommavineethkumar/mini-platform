@@ -8,6 +8,22 @@ export interface PtySpawnOptions {
   args?: string[];
   /** A name the person gave this terminal (shown instead of the shell's title). */
   name?: string;
+  /** Load Mini's shell hooks (zsh, bash, fish) so prompts, commands and exit codes are marked. Edits none of the person's files. */
+  shellIntegration?: boolean;
+  /** Extra commands to treat as coding agents (see `PtyAgentPattern`). */
+  agentPatterns?: PtyAgentPattern[];
+}
+/** A regular expression matched against the full command line. `agent: null` is an agent of unknown kind (id `unknown`). */
+export interface PtyAgentPattern { pattern: string; agent: string | null }
+/** A CLI coding agent running in a session. `rich` false: recognised by its command name only, so `status` is a best guess. */
+export interface PtyAgent {
+  id: string; label: string;
+  status: "working" | "waiting" | "done" | "failed" | "cancelled";
+  reason: "permission" | "question" | "input" | null;
+  title: string | null; tool: string | null; detail: string | null; error: string | null;
+  rich: boolean;
+  /** Milliseconds: when `status` last changed, and when the agent was first seen. */
+  since: number; startedAt: number;
 }
 export interface PtySession {
   id: string; pid?: number; cwd?: string; shell?: string; title?: string; cols?: number; rows?: number;
@@ -19,6 +35,10 @@ export interface PtySession {
   /** Shell integration (OSC 133): the last command's exit code and whether one is running now. */
   lastExitCode?: number | null; commandRunning?: boolean;
   bells?: number; lastOutputAt?: number | null;
+  /** The running command's text, or only its program name where the text stays sealed. Absent on a host from before agents. */
+  command?: string | null; commandName?: string | null;
+  /** The coding agent running in this session, if any. Absent on a host from before agents. */
+  agent?: PtyAgent | null;
   [k: string]: unknown;
 }
 
@@ -50,7 +70,7 @@ export interface PtyApi {
   /** Name a session (`null` or "" clears it). */
   rename(id: string, name: string | null): Promise<PtySession>;
   /** Report the folder or title from the view's own shell-integration parsing. */
-  update(id: string, meta: { cwd?: string; title?: string }): Promise<PtySession>;
+  update(id: string, meta: { cwd?: string; title?: string; agentPatterns?: PtyAgentPattern[] }): Promise<PtySession>;
   /** Recent scrollback as plain text (ANSI stripped), for export or search. */
   snapshot(id: string, maxBytes?: number): Promise<PtySnapshot>;
   connect(id: string): PtyConnection;

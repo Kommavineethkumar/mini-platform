@@ -700,6 +700,8 @@ export interface HostEventMap {
   "schedule.paused": { id: string; reason: string; failures: number };
   "service.exited": { appId: string; id: string; code: number | null; signal: string | null; expected: boolean };
   "pty.exit": { id: string; exitCode: number | null };
+  /** A coding agent in a terminal session changed state (the host's `PtyAgent` object), or left (`null`). */
+  "pty.agent": { id: string; agent: Record<string, unknown> | null };
   "mcp.changed": { server: string };
   "models.changed": { provider: string; deleted?: boolean };
   "rules.changed": { rule: string };
