@@ -3207,3 +3207,37 @@ Same switch (`labs.baton`), still off by default; the Agent may do nothing new, 
   restored-session strip", is SHL-28's and is not a setting today, so it is not here. The mock calls the place Settings ›
   Window; it is a Window group inside General rather than a section of its own. The window's last position and screen
   (the mock's third step) are the desktop's, not checked here. Not looked at in a running Mini window.
+
+## Flow TAB-27: Resize, collapse and rail, the hover reveal (`sidebar.html#flow=TAB-27`; on by default, no Labs entry)
+
+- What was there on main (BUILD.md's "no hover/reveal/peek" was stale): with the sidebar hidden, an 8 px strip at the left
+  edge (`.sb-edge`) waited 150 ms and slid the sidebar sheet over the panes with no scrim and without moving focus; it left
+  with the pointer, Escape closed it, opening something from it closed it, the rail peeked the same way, reduced motion
+  turned the slide into a fade, Settings › Appearance › "Sidebar hover reveal" turned it off, and ⌘⌥\ ("Peek at sidebar")
+  stayed the keyboard way in. Not there: any stop while presenting, locked or under Glance-safe; a press on the edge (the
+  mock's "hover or press"); putting the peek away when a row was picked (activating a tab row focused its pane and left the
+  sheet over it); a right-hand edge for right-to-left layouts.
+- Built: the pointer peek (edge and rail) is off while Mini is locked, while Presenting is on and while Glance-safe shields
+  the window; the edge goes away and a peek already showing, or on its way, is put away. The keyboard shortcut still opens
+  the sheet then, as it is a deliberate act. A left press on the edge reveals at once and keeps focus where it was. Picking
+  a row in a pointer peek (activate, or a "Back to" place) puts it away; a sheet opened by a click or the keyboard keeps its
+  own behaviour. With `dir="rtl"` on the document the edge is on the right and the peek slides in from the right (still a
+  fade under reduced motion). The edge is `aria-hidden`: it is a pointer affordance, the shortcut is the accessible way.
+  The setting's line and Settings search ("edge reveal", "sidebar peek") say so.
+- On by default: it fully works in the shell, needs nothing from the Rust host, keeps only the existing
+  `mini.sidebarHoverReveal` preference, sends nothing off the device and gives the agent nothing.
+- Code: ui/shell/src/state/sidebarPeekModel.ts (pure: `edgeRevealBlock`, `peekEdge`, `PEEK_DELAY_MS`),
+  state/sidebarPeek.ts (`sidebarPeeking`, `edgeRevealBlocked`, `edgeRevealOn`, `putPeekAway`, `currentPeekEdge`),
+  frame/Frame.tsx (the edge and the peek timer, press and gating), frame/Sidebar.tsx (`data-edge` on a peek sheet),
+  frame/sidebar/commands.ts (a picked row puts the peek away), sidebar.css (`.sb-edge[data-edge="right"]`,
+  `.sidebar.sheet[data-edge="right"]`, `sb-in-end`), pages/settings/Appearance.tsx, search.ts, layoutEdit/partRegistry.ts.
+- Tests: state/sidebarPeekModel.test.ts (4: each block and its order, the edge by direction, the delay),
+  frame/sidebarPeek.ui.test.ts (20: the delayed overlay with no scrim and focus kept, a quick pass does nothing, leaving,
+  Escape with focus outside, press and right press, picking a row through `sidebarCommand`, the setting, lock, Presenting and
+  Glance-safe each removing the edge and closing a peek, a reveal on its way stopped, the shortcut while presenting, no rail
+  peek while presenting, coming back, right-to-left, the stylesheet). The existing frame/sidebarResize.ui.test.ts and
+  frame/rail.ui.test.ts still cover the edge, the rail peek and focus handling.
+- Left: the direction is read when the edge or sheet draws, so switching `dir` while the sidebar is hidden shows on the next
+  draw; Escape pressed inside an app frame does not reach the shell (frames are separate documents), so there the pointer or
+  the shortcut puts the peek away; frames (theme packs) that draw their own chrome have no edge, as before; BUILD.md is
+  generated and its TAB-27 row still says Partial until the gap report is updated. Not looked at in a running Mini window.
