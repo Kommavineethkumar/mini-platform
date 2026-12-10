@@ -109,13 +109,18 @@ it("does not approve or deny a device again while the denial is pending", async 
     await act(() => render(<><Devices /><ConfirmHost /></>, root));
     await vi.waitFor(() => expect(buttons("Approve")).toHaveLength(2));
     await click("Deny");
-    await click("Revoke device");
+    expect(buttons("Deny device")).toHaveLength(1);
+    expect(document.body.textContent).toContain("This device will stay blocked from signing in to Fixture Portal.");
+    await click("Cancel");
+    expect(posts()).toEqual([]);
+    await click("Deny");
+    await click("Deny device");
     expect(posts()).toEqual(["/orgs/org/devices/waiting/revoke"]);
     await act(() => { buttons("Approve").forEach(b => b.click()); buttons("Deny")[0].click(); });
     expect(posts()).toEqual(["/orgs/org/devices/waiting/revoke"]);
     expect(buttons("Approve").every(b => b.disabled)).toBe(true);
     expect(buttons("Deny")[0].disabled).toBe(true);
-    expect(buttons("Revoke device")).toHaveLength(0);
+    expect(buttons("Deny device")).toHaveLength(0);
     await act(async () => { release(); await held; });
     await vi.waitFor(() => expect(buttons("Approve again").length).toBe(1));
     await click("Approve again");
@@ -149,7 +154,7 @@ it("requires a fresh review rather than revoking a device that was approved befo
     await click("Deny");
     await click("Approve", 1);
     await vi.waitFor(() => expect(buttons("Revoke")).toHaveLength(2));
-    await click("Revoke device");
+    await click("Deny device");
     expect(posts()).toEqual(["/orgs/org/devices/second/approve"]);
     await vi.waitFor(() => expect(document.body.textContent).toContain("This device changed. Review its current status before trying again."));
 

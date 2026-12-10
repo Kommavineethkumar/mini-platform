@@ -48,8 +48,14 @@ function ScopedDevices({ s }: { s: ReturnType<typeof useSession> }) {
     run({ done: `${d.name} approved`, signal: scope.signal }, () => api.approveDevice(org, d.id), refresh));
   const revoke = async (d: Device) => {
     if (scope.signal.aborted || !manage || pendingDevices.current.has(d.id)) return;
-    if (!(await confirmDialog({ title: `Revoke ${d.name}?`, body: `${owner(d)} is signed out of ${s.org.name} on this device. Their other devices are not affected.`, confirmLabel: "Revoke device", signal: scope.signal }))) return;
-    await withDeviceAction(d, () => run({ done: `${d.name} revoked`, signal: scope.signal }, () => api.revokeDevice(org, d.id), refresh));
+    const deny = d.status === "pending";
+    if (!(await confirmDialog({
+      title: `${deny ? "Deny" : "Revoke"} ${d.name}?`,
+      body: deny ? `This device will stay blocked from signing in to ${s.org.name}.`
+        : `${owner(d)} will be signed out of ${s.org.name} on this device. Their other devices are not affected.`,
+      confirmLabel: deny ? "Deny device" : "Revoke device", signal: scope.signal,
+    }))) return;
+    await withDeviceAction(d, () => run({ done: `${d.name} ${deny ? "denied" : "revoked"}`, signal: scope.signal }, () => api.revokeDevice(org, d.id), refresh));
   };
 
   return (
