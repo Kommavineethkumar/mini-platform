@@ -10,6 +10,7 @@ import { clipboardHistory, clipboardKeep, paletteSession, receiveClipboardHistor
 import { CLIP_KEEP_KEY } from "../state/clipKeep";
 import { __resetClipKeepForTests } from "../state/clipKeepStore";
 import { Palette } from "./Palette";
+import { must } from "../testSupport";
 
 const h2 = vi.hoisted(() => ({ settings: {} as Record<string, unknown>, saved: [] as Record<string, unknown>[] }));
 vi.mock("../api/client", async (orig) => {
@@ -37,7 +38,7 @@ const flush = async () => { for (let i = 0; i < 4; i++) await act(async () => { 
 const rows = () => [...root.querySelectorAll<HTMLElement>('[role="option"] .tl .a')].map((e) => e.textContent);
 const button = (text: string) => [...root.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.trim() === text);
 const mount = async () => { act(() => render(h(Palette, { standalone: true }), root)); await flush(); };
-const toClipboard = async () => { act(() => button("Clipboard")!.click()); await flush(); };
+const toClipboard = async () => { act(() => must(button("Clipboard"), "the Clipboard scope").click()); await flush(); };
 
 beforeEach(() => {
   vi.stubGlobal("fetch", vi.fn(() => new Promise(() => {})));
@@ -83,7 +84,7 @@ describe("SRC-10 in the palette", () => {
     expect(root.textContent).toContain("Passwords, one-time codes and keys are never kept.");
     expect(button("Clear clipboard history")).toBeUndefined();
     const before = Date.now();
-    act(() => button("Turn on")!.click());
+    act(() => must(button("Turn on"), "Turn on").click());
     await flush();
     const saved = h2.saved[0]?.[CLIP_KEEP_KEY] as { keep: boolean; from: number };
     expect(saved.keep).toBe(true);

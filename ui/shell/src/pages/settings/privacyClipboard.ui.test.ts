@@ -19,10 +19,11 @@ vi.mock("../../api/client", async (orig) => {
 import { ClipboardSection } from "./PrivacyClipboard";
 import { applyClipboardKeep, clipboardHistory, clipboardKeep, receiveClipboardHistory } from "../../state/desktopBridge";
 import { CLIP_KEEP_KEY } from "../../state/clipKeep";
+import { must } from "../../testSupport";
 
 let root: HTMLElement;
 const flush = async () => { for (let i = 0; i < 4; i++) await act(async () => { await new Promise((r) => setTimeout(r, 0)); }); };
-const toggle = () => root.querySelector<HTMLButtonElement>('[aria-label="Keep clipboard history"]')!;
+const toggle = () => must(root.querySelector<HTMLButtonElement>('[aria-label="Keep clipboard history"]'), "the switch");
 const button = (text: string) => [...root.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent === text);
 const mount = () => act(() => render(h(ClipboardSection, {}), root));
 
@@ -67,13 +68,13 @@ it("turning it off clears the history and what is copied now, and saves the choi
   expect(m.posted).toContainEqual({ type: "clipboard.clear" });
   expect(m.saved).toEqual([{ [CLIP_KEEP_KEY]: { keep: false } }]);
   expect(root.textContent).toContain("Off. Nothing new is kept.");
-  expect(button("Clear history")!.disabled).toBe(true);
+  expect(must(button("Clear history"), "Clear history").disabled).toBe(true);
   // Turned back on: saved with the moment, and nothing is cleared.
   m.posted = [];
   act(() => toggle().click());
   await flush();
   expect(toggle().getAttribute("aria-checked")).toBe("true");
-  expect((m.saved[1]![CLIP_KEEP_KEY] as { keep: boolean; from: number }).from).toBeGreaterThan(0);
+  expect((must(m.saved[1], "the second save")[CLIP_KEEP_KEY] as { keep: boolean; from: number }).from).toBeGreaterThan(0);
   expect(m.posted).toEqual([]);
 });
 
@@ -82,7 +83,7 @@ it("Clear history clears on the press and says so", () => {
   receiveClipboardHistory([{ id: "a", text: "hello", copiedAt: 1 }, { id: "b", text: "world", copiedAt: 2 }]);
   mount();
   expect(root.textContent).toContain("2 copies kept.");
-  act(() => button("Clear history")!.click());
+  act(() => must(button("Clear history"), "Clear history").click());
   expect(clipboardHistory.value).toEqual([]);
   expect(m.posted).toContainEqual({ type: "clipboard.clear" });
   expect(root.textContent).toContain("Cleared. The history and what was copied are empty.");

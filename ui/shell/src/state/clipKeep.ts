@@ -85,9 +85,9 @@ export function secretReason(text: string): "key" | "token" | "password" | "code
   if (TOKEN_SHAPES.some((re) => re.test(text))) return "token";
   if (URL_PASSWORD.test(text)) return "password";
   const named = NAMED_SECRET.exec(text);
-  if (named && secretish(named[1]!)) return "password";
+  if (named && secretish(named[1] ?? "")) return "password";
   const bearer = BEARER.exec(text);
-  if (bearer && secretish(bearer[1]!)) return "token";
+  if (bearer && secretish(bearer[1] ?? "")) return "token";
   // A one-time code arrives in a short message ("Your verification code is 482 913"), not in a long document.
   if (text.length <= 240 && (CODE_CUE.test(text) || PIN_CUE.test(text)) && CODE_DIGITS.test(text)) return "code";
   return null;
