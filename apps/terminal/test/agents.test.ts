@@ -257,14 +257,19 @@ describe("alerts", () => {
 describe("the person's own agent commands", () => {
   it("says in plain words why a pattern cannot be used", () => {
     expect(patternError("  ")).toBe("Type a pattern first.");
-    expect(patternError("^my-agent\\b")).toBeNull();
-    expect(patternError("(unclosed")).toMatch(/not a valid regular expression/);
+    expect(patternError("my-agent")).toBeNull();
+    expect(patternError("npx * my-agent?[0-9]")).toBeNull();
+    expect(patternError("a[]]b[!]]c")).toBeNull();
+    expect(patternError("[unclosed")).toMatch(/opening \[ without a closing \]/);
+    expect(patternError("a[]")).toMatch(/opening \[ without a closing \]/);
+    expect(patternError("my-**")).toMatch(/single \*/);
+    expect(patternError("a\u0007b")).toMatch(/cannot be typed/);
     expect(patternError("x".repeat(201))).toMatch(/under 200 characters/);
   });
   it("reads the stored list, dropping what cannot be used", () => {
     expect(readPatterns(undefined)).toEqual([]);
     expect(readPatterns("x")).toEqual([]);
-    expect(readPatterns([{ pattern: " ^bot ", agent: "codex" }, { pattern: "^bot", agent: null }, { pattern: "(bad" }, { pattern: 4 }, null, { pattern: "^other", agent: "newbot" }, { pattern: "^u", agent: "unknown" }])).toEqual([
+    expect(readPatterns([{ pattern: " ^bot ", agent: "codex" }, { pattern: "^bot", agent: null }, { pattern: "[bad" }, { pattern: 4 }, null, { pattern: "^other", agent: "newbot" }, { pattern: "^u", agent: "unknown" }])).toEqual([
       { pattern: "^bot", agent: "codex" }, { pattern: "^other", agent: null }, { pattern: "^u", agent: null },
     ]);
     expect(readPatterns(Array.from({ length: 40 }, (_, i) => ({ pattern: `^a${i}`, agent: null })))).toHaveLength(PATTERNS_MAX);

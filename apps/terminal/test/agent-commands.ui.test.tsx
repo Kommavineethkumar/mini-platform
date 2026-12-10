@@ -18,7 +18,7 @@ const field = <T extends Element>(selector: string): T => {
   return el;
 };
 const type = async (text: string) => {
-  const input = field<HTMLInputElement>('input[placeholder="^my-agent( |$)"]');
+  const input = field<HTMLInputElement>('input[placeholder="my-agent"]');
   await act(() => { input.value = text; input.dispatchEvent(new Event("input", { bubbles: true })); });
 };
 const pick = async (value: string) => {
@@ -29,28 +29,28 @@ const pick = async (value: string) => {
 it("adds a pattern mapped to a known agent or to none, removes one, and saves the list", async () => {
   const onSave = vi.fn();
   const onClose = vi.fn();
-  await act(() => render(<AgentCommandsDialog patterns={[{ pattern: "^old$", agent: null }]} onSave={onSave} onClose={onClose} />, root));
-  await type("^bot ");
+  await act(() => render(<AgentCommandsDialog patterns={[{ pattern: "old", agent: null }]} onSave={onSave} onClose={onClose} />, root));
+  await type("bot ");
   await pick("codex");
   await act(() => button("Add").click());
-  await type("^helper$");
+  await type("helper");
   await act(() => button("Add").click());
-  expect([...document.querySelectorAll(".prow")].map((r) => r.textContent)).toEqual(["^old$Another agentRemove", "^botCodexRemove", "^helper$Another agentRemove"]);
+  expect([...document.querySelectorAll(".prow")].map((r) => r.textContent)).toEqual(["oldAnother agentRemove", "botCodexRemove", "helperAnother agentRemove"]);
   await act(() => button("Remove").click());
   await act(() => button("Save").click());
-  expect(onSave).toHaveBeenCalledWith([{ pattern: "^bot", agent: "codex" }, { pattern: "^helper$", agent: null }]);
+  expect(onSave).toHaveBeenCalledWith([{ pattern: "bot", agent: "codex" }, { pattern: "helper", agent: null }]);
   expect(onClose).toHaveBeenCalled();
 });
 
 it("says in plain words why a pattern cannot be used, and keeps it out of the list", async () => {
   const onSave = vi.fn();
-  await act(() => render(<AgentCommandsDialog patterns={[{ pattern: "^old$", agent: null }]} onSave={onSave} onClose={() => {}} />, root));
-  await type("(unclosed");
+  await act(() => render(<AgentCommandsDialog patterns={[{ pattern: "old", agent: null }]} onSave={onSave} onClose={() => {}} />, root));
+  await type("[unclosed");
   await act(() => button("Add").click());
-  expect(document.body.textContent).toContain("not a valid regular expression");
+  expect(document.body.textContent).toContain("without a closing ]");
   expect(document.querySelectorAll(".prow")).toHaveLength(1);
-  await type("^old$");
-  expect(document.body.textContent).not.toContain("not a valid regular expression");
+  await type("old");
+  expect(document.body.textContent).not.toContain("without a closing ]");
   await act(() => button("Add").click());
   expect(document.body.textContent).toContain("This pattern is already in the list.");
   await act(() => button("Cancel").click());

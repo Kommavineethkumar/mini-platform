@@ -245,12 +245,30 @@ export interface AgentPattern { pattern: string; agent: AgentId | null }
 export const PATTERNS_MAX = 20;
 export const PATTERN_MAX_LEN = 200;
 
-/** Why a pattern cannot be used, in plain words, or `null` when it can. */
+/** True when every `[` in a wildcard pattern opens a set that is closed (`[]x]` and `[!]x]` hold a literal `]`). */
+function setsAreClosed(p: string): boolean {
+  for (let i = 0; i < p.length; i++) {
+    if (p[i] !== "[") continue;
+    const close = p.indexOf("]", i + (p[i + 1] === "!" ? 3 : 2));
+    if (close < 0) return false;
+    i = close;
+  }
+  return true;
+}
+
+/**
+ * Why a pattern cannot be used, in plain words, or `null` when it can. The host matches a pattern against the whole
+ * command line: as a wildcard pattern when it has `*`, `?` or `[`, otherwise as the start of the line. This mirrors
+ * what the host accepts (and is a little stricter about `**`), so nothing saved here is silently ignored there.
+ */
 export function patternError(pattern: string): string | null {
   const p = pattern.trim();
   if (!p) return "Type a pattern first.";
   if (p.length > PATTERN_MAX_LEN) return `Keep the pattern under ${PATTERN_MAX_LEN} characters.`;
-  try { new RegExp(p); } catch { return "This pattern is not a valid regular expression. Check for an unclosed bracket or a stray backslash."; }
+  // biome-ignore lint/suspicious/noControlCharactersInRegex: control characters are exactly what is being rejected
+  if (/[\u0000-\u001f\u007f-\u009f]/.test(p)) return "This pattern has a character that cannot be typed in a command. Remove it and try again.";
+  if (p.includes("**")) return "Use a single * to stand for any text. Two in a row are not supported.";
+  if (!setsAreClosed(p)) return "This pattern has an opening [ without a closing ]. Close it, or remove the [.";
   return null;
 }
 

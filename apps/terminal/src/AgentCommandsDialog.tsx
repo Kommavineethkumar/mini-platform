@@ -26,7 +26,7 @@ export function AgentCommandsDialog(props: { patterns: AgentPattern[]; onSave: (
 
   return (
     <Dialog title="Also treat these commands as agents" width={560}
-      sub="Terminal already recognises Claude Code, Codex, Gemini CLI and other well-known coding agents. Add a pattern here for one it does not know. It is checked against the whole command you run."
+      sub="Terminal already recognises Claude Code, Codex, Gemini CLI and other well-known coding agents. Add one it does not know by typing how its command starts, such as my-agent. Use * for any text and ? for any one character; the pattern then has to match the whole command."
       onClose={props.onClose}
       footer={<><span style={{ flex: 1 }} /><Button onClick={props.onClose}>Cancel</Button><Button kind="primary" onClick={() => { props.onSave(list); props.onClose(); }}>Save</Button></>}
     >
@@ -42,7 +42,7 @@ export function AgentCommandsDialog(props: { patterns: AgentPattern[]; onSave: (
       </div>
       <form class="pform agadd" onSubmit={(e) => { e.preventDefault(); add(); }}>
         <label class="pfield"><span>Command pattern</span>
-          <input class="inp" spellcheck={false} value={pattern} placeholder="^my-agent( |$)" aria-invalid={error ? "true" : undefined}
+          <input class="inp" spellcheck={false} value={pattern} placeholder="my-agent" aria-invalid={error ? "true" : undefined}
             onInput={(e) => { setPattern(e.currentTarget.value); setError(null); }} />
         </label>
         <label class="pfield"><span>Treat as</span>

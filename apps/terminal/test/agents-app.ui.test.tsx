@@ -190,12 +190,12 @@ it("what the host sends is never trusted: a value that is not an agent is ignore
 });
 
 it("a new session is started with shell integration as set and the person's own agent commands", async () => {
-  fixture.kv = { "agent-commands/v1": [{ pattern: "^bot\\b", agent: "codex" }, { pattern: "(broken", agent: null }] };
+  fixture.kv = { "agent-commands/v1": [{ pattern: "bot *", agent: "codex" }, { pattern: "[broken", agent: null }] };
   fixture.spawn.mockImplementation(async () => ({ id: "new" }));
   await start([shell("one")]);
   await act(async () => { newTab().click(); });
   await vi.waitFor(() => expect(fixture.spawn).toHaveBeenCalled());
-  expect(spawned()).toMatchObject({ shellIntegration: true, agentPatterns: [{ pattern: "^bot\\b", agent: "codex" }] });
+  expect(spawned()).toMatchObject({ shellIntegration: true, agentPatterns: [{ pattern: "bot *", agent: "codex" }] });
 });
 
 it("with shell integration off a new session says so, and sends no agent commands when there are none", async () => {
@@ -212,12 +212,12 @@ it("agent commands saved from the menu are kept and sent to the sessions that ar
   await start([shell("one"), shell("gone", { status: "exited", exitCode: 0 })]);
   await act(async () => { labelled("New tab from a profile").click(); });
   await act(async () => { labelled("Agent commands…").click(); });
-  await vi.waitFor(() => expect(document.querySelector('input[placeholder="^my-agent( |$)"]')).not.toBeNull());
-  const input = must(document.querySelector<HTMLInputElement>('input[placeholder="^my-agent( |$)"]'), "the pattern field");
-  await act(async () => { input.value = "^bot$"; input.dispatchEvent(new Event("input", { bubbles: true })); });
+  await vi.waitFor(() => expect(document.querySelector('input[placeholder="my-agent"]')).not.toBeNull());
+  const input = must(document.querySelector<HTMLInputElement>('input[placeholder="my-agent"]'), "the pattern field");
+  await act(async () => { input.value = "bot"; input.dispatchEvent(new Event("input", { bubbles: true })); });
   await act(async () => { labelled("Add").click(); });
   await act(async () => { labelled("Save").click(); });
-  expect(fixture.update.mock.calls).toEqual([["one", { agentPatterns: [{ pattern: "^bot$", agent: null }] }]]);
+  expect(fixture.update.mock.calls).toEqual([["one", { agentPatterns: [{ pattern: "bot", agent: null }] }]]);
 });
 
 it("a prompt jump with nothing to jump to points at the setting when shell integration is off", () => {
