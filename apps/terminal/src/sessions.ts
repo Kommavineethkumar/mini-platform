@@ -126,6 +126,18 @@ export function explainIntent(selection: string, title: string) {
   };
 }
 
+/**
+ * What a session's agent means for its sidebar row. The shell reads `agent` as "an agent is busy here" for as long as it
+ * is set, so it is set only while that is true now: the agent works (and still prints), or it waits for the person and
+ * nothing was printed since (`agent` with `unread` and no `loading`, which the shell ranks as "needs you"). An agent that
+ * is idle, finished, failed, quiet or out of date publishes none of the three, and its row is an ordinary session again.
+ */
+export function agentRowState(a: AgentView): { agent: true; loading: boolean; unread: boolean } | null {
+  const working = a.state === "working" && !a.quiet;
+  const waiting = a.state === "needs-you" && !a.stale;
+  return working || waiting ? { agent: true, loading: working, unread: waiting } : null;
+}
+
 /** Running sessions as entries for Mini's sidebar (`shell.sidebar`, kind `session`). */
 export function sidebarEntries(list: SessionView[], activeId: string | null): SidebarEntry[] {
   return list.filter((v) => !v.ended).map((v) => ({
@@ -138,7 +150,7 @@ export function sidebarEntries(list: SessionView[], activeId: string | null): Si
     ...(v.agent ? { badge: v.agent.name ?? "Agent" } : {}),
     state: {
       active: v.id === activeId,
-      ...(v.agent ? { agent: true, loading: v.agent.state === "working" && !v.agent.quiet, unread: v.agent.state === "needs-you" && !v.agent.stale } : {}),
+      ...((v.agent && agentRowState(v.agent)) || {}),
     },
   }));
 }

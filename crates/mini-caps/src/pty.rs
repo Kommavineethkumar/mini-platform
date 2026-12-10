@@ -56,6 +56,9 @@ pub struct Meta {
     pub last_output_at: i64,
     /// What the program in the session last said about itself (OSC 7501). Emptied when the shell is back.
     pub program: Option<ProgramStatus>,
+    /// When the program last sent a report (ms since the epoch), a repeat of the same state included. `program.at` is
+    /// when the state began; this is what output is measured against to tell "printed more since it last said so".
+    pub program_seen_at: i64,
     /// The shell has sent at least one OSC 133 mark, so `command_running == false` means "at its prompt".
     saw_marks: bool,
 }
@@ -395,6 +398,9 @@ impl Meta {
         } else {
             match &ev.program {
                 Some(ProgramReport::Set(p)) => {
+                    // Not a change a list shows by itself, so a program that repeats its report does not make every
+                    // view read the list again; whoever reads it next gets this next to `lastOutputAt`.
+                    self.program_seen_at = now;
                     let at = match &self.program {
                         Some(old) if old.state == p.state && old.kind == p.kind => old.at,
                         _ => now,
@@ -510,7 +516,11 @@ impl Session {
             "commandRunning": m.command_running,
             "bells": m.bells,
             "lastOutputAt": if m.last_output_at > 0 { Some(m.last_output_at) } else { None },
-            "program": m.program.as_ref().map(ProgramStatus::json),
+            "program": m.program.as_ref().map(|p| {
+                let mut v = p.json();
+                v["seen"] = json!(m.program_seen_at.max(p.at));
+                v
+            }),
             "shell": self.shell,
             "pid": self.pid,
             "cols": cols,
@@ -1640,12 +1650,16 @@ mod meta_tests {
         let mut m = Meta::default();
         assert!(m.apply(&report(working()), 10));
         assert_eq!(m.program, Some(ProgramStatus { at: 10, ..working() }));
-        // The same report again: nothing a list shows changed, and `at` still says when it started.
+        assert_eq!(m.program_seen_at, 10);
+        // The same report again: nothing a list shows changed, and `at` still says when it started, but the
+        // program was heard from again, so output up to now is not "more output since it said so".
         assert!(!m.apply(&report(working()), 20));
         assert_eq!(m.program.as_ref().map(|p| p.at), Some(10));
-        // Output with no report leaves it alone.
+        assert_eq!(m.program_seen_at, 20);
+        // Output with no report leaves both alone.
         assert!(!m.apply(&OscEvents::default(), 25));
         assert_eq!(m.program.as_ref().map(|p| p.at), Some(10));
+        assert_eq!(m.program_seen_at, 20);
         // A new note or progress is a change, but not a new state.
         assert!(m.apply(&report(ProgramStatus { msg: Some("tests".into()), ..working() }), 30));
         assert!(m.apply(&report(ProgramStatus { msg: Some("tests".into()), progress: Some(5), ..working() }), 31));
@@ -2001,7 +2015,9 @@ mod meta_tests {
         assert_eq!((&p["state"], &p["app"], &p["progress"]), (&json!("working"), &json!("codex"), &json!(7)));
         assert!(p["kind"].is_null() && p["msg"].is_null());
         assert!((started - 5000..=now_ms()).contains(&p["at"].as_i64().unwrap()), "{p}");
-        assert_eq!(p.as_object().unwrap().len(), 6);
+        // `seen` is when it last said so; a first report is both.
+        assert_eq!(p["seen"], p["at"]);
+        assert_eq!(p.as_object().unwrap().len(), 7);
         assert!(mgr.set_program_replies("nope", true).is_err());
         let _ = mgr.kill(&id);
     }

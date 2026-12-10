@@ -11,6 +11,8 @@ type Session = Record<string, unknown> & { id: string };
 const fixture = vi.hoisted(() => ({
   hooks: new Map<string, LiveHooks>(),
   sessions: [] as Session[],
+  /** How many times the app read the session list. */
+  lists: 0,
   settings: { labsAgentStatus: true } as Record<string, unknown>,
   active: undefined as ((value: boolean) => void) | undefined,
   onSettings: undefined as (() => void) | undefined,
@@ -26,7 +28,7 @@ vi.mock("@mini/sdk", () => ({
     on: (name: string, fn: () => void) => { if (name === "settings") fixture.onSettings = fn; return () => {}; },
     handle: () => () => {},
     onActive: (notify: (value: boolean) => void) => { fixture.active = notify; notify(true); return () => {}; },
-    pty: { snapshot: vi.fn(), rename: vi.fn(), spawn: fixture.spawn, list: async () => fixture.sessions.map((s) => ({ ...s })), kill: vi.fn(async () => {}) },
+    pty: { snapshot: vi.fn(), rename: vi.fn(), spawn: fixture.spawn, list: async () => { fixture.lists++; return fixture.sessions.map((s) => ({ ...s })); }, kill: vi.fn(async () => {}) },
     kv: { get: async () => undefined, set: async () => {}, delete: async () => {} },
     actions: { list: async () => [] }, ui: { setTitle: () => {}, toast: vi.fn(), toastError: vi.fn() },
     activities: { trigger: fixture.trigger },
@@ -160,8 +162,12 @@ it("with the Lab off: no probe answers, no agent line, no attention, no alert", 
   expect(fixture.spawn.mock.calls[0]?.[0]).toEqual({ cols: 80, rows: 24 });
   await vi.waitFor(() => expect(srow()).not.toBeNull());
   await act(async () => { fixture.active?.(false); });
+  // Output full of reports (a program that sends them, or a scrollback replay) costs nothing: the list is not read again.
+  const lists = fixture.lists;
   await report(hooks, said("blocked", { kind: "permission" }));
+  await report(hooks, said("working"));
   await new Promise((r) => setTimeout(r, 400));
+  expect(fixture.lists).toBe(lists);
   expect(shown().textContent).not.toContain("Claude");
   expect(shown().classList.contains("attn")).toBe(false);
   expect(fixture.trigger).not.toHaveBeenCalled();
@@ -176,4 +182,15 @@ it("turning the Lab off takes the agent line away at once", async () => {
   await act(async () => { fixture.onSettings?.(); });
   await vi.waitFor(() => expect(shown().textContent).not.toContain("Claude"));
   expect(shown().classList.contains("attn")).toBe(false);
+});
+
+it("notices a working agent that went quiet while Terminal is in the background, and stops calling its row busy", async () => {
+  // It last printed just under the quiet limit ago, and then nothing more: killed, hung, or its SSH link dropped.
+  fixture.sessions = [one({ program: said("working"), lastOutputAt: Date.now() - 89_700 })];
+  await start();
+  await vi.waitFor(() => expect(fixture.sidebar.mock.lastCall?.[0]).toEqual([expect.objectContaining({ id: "one", state: { active: true, agent: true, loading: true, unread: false } })]));
+  // Not looked at: the 30 s poll is off and no output means no event, so only the quiet check can find out.
+  await act(async () => { fixture.active?.(false); });
+  await vi.waitFor(() => expect(fixture.sidebar.mock.lastCall?.[0]).toEqual([expect.objectContaining({ id: "one", badge: "Claude", state: { active: true } })]), { timeout: 4000 });
+  expect(fixture.trigger).not.toHaveBeenCalled();
 });

@@ -18,7 +18,7 @@ import { DEFAULT_PROFILE, exportName, exportText, readProfiles, readSnippets, sn
 import { PtyLink } from "./ptylink";
 import { BarDryRunView, useBarDryRun } from "./BarDryRun";
 import { textLines } from "./barPreview";
-import { type AgentView, agentAlert } from "./agentStatus";
+import { type AgentView, agentAlert, quietCheckIn } from "./agentStatus";
 import { type SessionView, dotState, endedAlert, explainIntent, linkData, orderSessions, sidebarEntries, subline } from "./sessions";
 import { fontStack, osOf, readSettings, zoomFont, type TermSettings } from "./settings";
 import { resolvePath, type FileLink } from "./shellint";
@@ -260,7 +260,8 @@ export function App() {
     onCwd: () => metaRefresh(),
     onTitle: () => metaRefresh(),
     onCommandDone: () => metaRefresh(),
-    onProgramStatus: () => metaRefresh(),
+    // Only Labs: Agent status shows what a program reports; without it a report is output like any other.
+    onProgramStatus: () => { if (settingsRef.current.labsAgentStatus) metaRefresh(); },
     onBell: (id) => { if (id !== activeRef.current || !lookingRef.current) setBells((b) => new Set(b).add(id)); },
     onFileLink: (l, cwd, id) => openFileLink(l, cwd || sessionsRef.current.find((s) => s.id === id)?.cwd || ""),
     onDropped: (d, id) => { void dropInto(d, id); },
@@ -274,6 +275,9 @@ export function App() {
   const closedIds = useRef(new Set<string>());
   /** The newest `refresh` asked, and the newest whose answer was applied. */
   const refreshAsked = useRef(0);
+  /** The one pending look for a working agent that has gone quiet (Labs: Agent status); see `quietCheckIn`. */
+  const quietTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const refreshLater = useRef<() => void>(() => {});
   const refreshApplied = useRef(0);
   /** A lost socket is reopened to the same id; the host's session list tells "gone" from "host unreachable". */
   const recover = (id: string) => ({ open: () => link(id, live.current.get(id)?.resumeAt), exists: async () => (await mini.pty.list()).some((p) => String(p.id) === id) });
@@ -363,6 +367,11 @@ export function App() {
       }
       setSessions((cur) => (cur && sameSessions(cur, ordered) ? cur : ordered));
       sessionsRef.current = ordered;
+      // A program that stops printing sends nothing, and the 30 s poll only runs while this view is looked at: without
+      // this a killed or hung agent would keep its sidebar row "working" for as long as Terminal stays in the background.
+      clearTimeout(quietTimer.current);
+      const quietIn = quietCheckIn(ordered.map((v) => v.agent), Date.now());
+      quietTimer.current = quietIn === null ? undefined : setTimeout(() => refreshLater.current(), quietIn);
       const ids = ordered.map((s) => s.id);
       for (const [id, s] of live.current) if (!ids.includes(id)) { s.dispose(); live.current.delete(id); }
       let next: Tab[];
@@ -387,6 +396,8 @@ export function App() {
       return ordered;
     } catch (e) { setError(explain(e)); setSessions((c) => c ?? []); return null; }
   }, [saveLayout, setEnded, setTabs]);
+  refreshLater.current = () => { void refresh(); };
+  useEffect(() => () => clearTimeout(quietTimer.current), []);
 
   /** `into`: an ended pane the new session takes the place of (same tab, same spot in its splits). */
   const newSession = useCallback(async (opts: { cwd?: string; profile?: string; split?: SplitDir; name?: string; into?: string } = {}): Promise<string | null> => {

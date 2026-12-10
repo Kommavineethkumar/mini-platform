@@ -23,6 +23,8 @@ export interface AgentView {
   since?: number;
   /** Whole minutes since the terminal last printed anything; set only for a quiet view. */
   quietMin?: number;
+  /** When a working view turns quiet unless the terminal prints again (ms since the epoch); set only while it works and is not quiet. */
+  quietAt?: number;
 }
 
 /** A working agent animates a spinner, so this long without output means the report is probably out of date. */
@@ -57,6 +59,17 @@ export function fromTitle(title: string | null | undefined): { state: "working" 
 const STATES: Record<string, AgentState> = { working: "working", blocked: "needs-you", done: "done", error: "error", idle: "idle" };
 const KINDS: readonly string[] = ["permission", "question", "auth"];
 
+/**
+ * How long to wait (ms) before looking at the sessions again because a working agent may have gone quiet, or null when
+ * none can. Nothing arrives when a program stops printing, so "quiet" has to be looked for; the wait is to just past the
+ * earliest moment one could be, and never shorter than a second.
+ */
+export function quietCheckIn(agents: readonly (AgentView | undefined)[], now: number): number | null {
+  let first: number | null = null;
+  for (const a of agents) if (a && typeof a.quietAt === "number" && (first === null || a.quietAt < first)) first = a.quietAt;
+  return first === null ? null : Math.max(1000, first - now + 1);
+}
+
 /** The shell is gone: the host said so, or it has an exit code and is not running. */
 export const sessionEnded = (s: PtySession): boolean => s.status === "exited" || s.status === "ended" || (s.exitCode !== undefined && s.exitCode !== null && s.status !== "running");
 
@@ -70,8 +83,11 @@ export function resolveAgent(s: PtySession, now: number): AgentView | null {
     if (state) {
       const out = typeof s.lastOutputAt === "number" ? s.lastOutputAt : null;
       const at = typeof r.at === "number" ? r.at : null;
+      // A program that says the same thing again has not gone quiet about it: what was printed is measured against the
+      // last time it said so (`seen`), not against when the state began (`at`, which also dates "waiting since").
+      const said = typeof r.seen === "number" && (at === null || r.seen >= at) ? r.seen : at;
       const quiet = state === "working" && out !== null && now - out > QUIET_MS;
-      const stale = (state === "needs-you" || state === "done" || state === "error") && out !== null && at !== null && out - at > STALE_GRACE_MS;
+      const stale = (state === "needs-you" || state === "done" || state === "error") && out !== null && said !== null && out - said > STALE_GRACE_MS;
       return {
         name: agentName(typeof r.app === "string" ? r.app : null),
         state,
@@ -83,6 +99,7 @@ export function resolveAgent(s: PtySession, now: number): AgentView | null {
         ...(typeof r.progress === "number" && r.progress >= 0 && r.progress <= 100 ? { progress: Math.round(r.progress) } : {}),
         ...(at !== null ? { since: at } : {}),
         ...(quiet && out !== null ? { quietMin: Math.floor((now - out) / 60_000) } : {}),
+        ...(state === "working" && !quiet && out !== null ? { quietAt: out + QUIET_MS } : {}),
       };
     }
   }

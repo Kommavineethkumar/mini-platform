@@ -1,7 +1,8 @@
 // What needs you, first (labs.attention), the pure model. No signals, no DOM, no storage: unit-tested.
 //
 // Every sidebar row is in one of four classes, most demanding first:
-//   needs    it waits on the person: a run that asks for approval, a tab whose permission card waits, or the row above one
+//   needs    it waits on the person: a run that asks for approval, a terminal agent that asks, a tab whose permission card
+//            waits, or the row above one
 //   unseen   it finished or was replied to and the person has not looked at it since (the shell's own latch, below)
 //   working  an agent is at work in it, or a run, chat, session or task is loading
 //   idle     everything else, in the order the list already had
@@ -49,7 +50,13 @@ const LOADING_KINDS: ReadonlySet<EntryKind> = new Set<EntryKind>(["run", "chat",
 const isHidden = (e: SbEntry) => !!(e.private || e.redacted);
 /** `isWaitingRun` of state/drift.ts, restated: importing drift.ts would pull the Rooms and Mise models into this leaf. */
 const isWaitingRun = (e: SbEntry) => e.kind === "run" && !!e.state?.agent && !e.state.loading;
-const waitsItself = (e: SbEntry) => isWaitingRun(e) || askingOf(e) !== null;
+/**
+ * A terminal session whose agent asks the person something (Labs: Agent status): Terminal publishes `agent` with `unread`
+ * and no `loading` for exactly that, the session's form of a waiting run. `agent` alone is not enough: it must also say
+ * the person has something to answer.
+ */
+const isWaitingSession = (e: SbEntry) => e.kind === "session" && !!e.state?.agent && !!e.state.unread && !e.state.loading;
+const waitsItself = (e: SbEntry) => isWaitingRun(e) || isWaitingSession(e) || askingOf(e) !== null;
 /** A stored time that can be trusted: one bad value must not pin a row to the top. */
 const stored = (map: Readonly<Record<string, number>>, k: string): number | undefined => {
   const at = Object.hasOwn(map, k) ? map[k] : undefined;

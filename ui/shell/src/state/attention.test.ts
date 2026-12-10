@@ -61,6 +61,32 @@ describe("classes", () => {
     expect(cls(e("dev.mini.notes", "n1", { kind: "item", state: { loading: true } }))).toBe("idle");
     expect(cls(chat("c2"))).toBe("idle");
   });
+  it("ranks a terminal session by what its agent does now, never by an agent merely being there (Labs: Agent status)", () => {
+    const TERM = "dev.mini.terminal";
+    const session = (id: string, state: SbEntry["state"]) => e(TERM, id, { kind: "session", badge: "Claude", state });
+    // Terminal's three shapes: at work, asking the person, and everything else (idle, finished, failed, quiet, out of date).
+    const working = session("s1", { active: false, agent: true, loading: true, unread: false });
+    const asking = session("s2", { active: false, agent: true, loading: false, unread: true });
+    const resting = session("s3", { active: false });
+    expect(cls(working)).toBe("working");
+    expect(isWorkingRow(working)).toBe(true);
+    expect(cls(asking)).toBe("needs");
+    expect(needsRow(asking, NONE)).toBe(true);
+    expect(isWorkingRow(asking)).toBe(false);
+    expect(cls(resting)).toBe("idle");
+    expect(isWorkingRow(resting)).toBe(false);
+    // A row that waits is not latched as unread on top of that, and a hidden one never waits.
+    expect(stepLedger(EMPTY_LEDGER, [asking], NONE, NONE, T0)).toBe(EMPTY_LEDGER);
+    expect(needsRow({ ...asking, private: true }, NONE)).toBe(false);
+    // The agent finishes: the row worked, now rests, and is marked unseen until the person looks.
+    const done = steps([working], [{ ...resting, id: "s1" }]);
+    expect(cls({ ...resting, id: "s1" }, done)).toBe("unseen");
+    expect(Object.keys(done.working)).toEqual([]);
+    // It asks, the person answers, it works again: needs, then working, with nothing left behind.
+    const answered = steps([working], [{ ...asking, id: "s1" }], [working]);
+    expect(Object.keys(answered.unseen)).toEqual([]);
+    expect(cls(working, answered)).toBe("working");
+  });
   it("ranks needs over unseen over working", () => {
     const row = run("r1", { agent: true, loading: true });
     const k = keyOf(row);

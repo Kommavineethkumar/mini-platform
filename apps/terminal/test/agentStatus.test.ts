@@ -2,7 +2,7 @@
 // the window title, becomes one view; the line, the dot, the sidebar entry and the alert are all read from that view.
 import type { PtySession } from "@mini/sdk";
 import { describe, expect, it } from "vitest";
-import { type AgentView, QUIET_MS, STALE_GRACE_MS, agentAlert, agentLine, agentName, fromTitle, resolveAgent } from "../src/agentStatus";
+import { type AgentView, QUIET_MS, STALE_GRACE_MS, agentAlert, agentLine, agentName, fromTitle, quietCheckIn, resolveAgent } from "../src/agentStatus";
 import { type SessionView, dotState, sidebarEntries, subline, toView } from "../src/sessions";
 
 const NOW = 1_000_000;
@@ -61,6 +61,22 @@ describe("resolveAgent", () => {
     expect(resolved(reported({ state: "working" }, { lastOutputAt: null })).quiet).toBe(false);
     for (const s of ["blocked", "done", "error", "idle"]) expect(at(s, NOW - QUIET_MS - 1).quiet).toBe(false);
   });
+  it("says when a working view would turn quiet, so someone looks then even with Terminal in the background", () => {
+    const at = (state: string, lastOutputAt?: number | null) => resolved(reported({ state }, lastOutputAt === undefined ? {} : { lastOutputAt }));
+    expect(at("working", NOW - 30_000).quietAt).toBe(NOW - 30_000 + QUIET_MS);
+    // Already quiet, never printed, or not working: nothing to wait for.
+    for (const v of [at("working", NOW - QUIET_MS - 1), at("working", null), at("working"), at("blocked", NOW - 5), at("done", NOW - 5), at("idle", NOW - 5)]) expect("quietAt" in v).toBe(false);
+    expect(quietCheckIn([], NOW)).toBeNull();
+    expect(quietCheckIn([undefined, at("blocked", NOW - 5), at("working", NOW - QUIET_MS - 1)], NOW)).toBeNull();
+    // The earliest one, just past the moment it turns quiet; then the view is quiet and nothing is waited for.
+    const wait = must(quietCheckIn([at("working", NOW - 10_000), undefined, at("working", NOW - 30_000)], NOW));
+    expect(wait).toBe(QUIET_MS - 30_000 + 1);
+    const later = resolveAgent(reported({ state: "working" }, { lastOutputAt: NOW - 30_000 }), NOW + wait);
+    expect(later?.quiet).toBe(true);
+    expect(quietCheckIn([later ?? undefined], NOW + wait)).toBeNull();
+    // Never a busy loop, whatever the clocks say.
+    expect(quietCheckIn([view({ quietAt: NOW - 5000 })], NOW)).toBe(1000);
+  });
 });
 
 describe("the title fallback", () => {
@@ -116,6 +132,17 @@ describe("staleness", () => {
     expect(resolved(reported({ state: "done", at: 50_000 })).stale).toBe(false);
     expect(resolved(session({ program: { state: "done" }, lastOutputAt: 60_000 })).stale).toBe(false);
   });
+  it("a program that keeps saying the same thing is not history: output is measured from when it last said so", () => {
+    // Blocked since 50 000, said so again at 56 000 with the rest of that chunk; the state began 6 s before the output.
+    const repeated = (seen: unknown, lastOutputAt: number) => resolved(reported({ state: "blocked", kind: "permission", app: "claude", at: 50_000, seen }, { lastOutputAt }));
+    expect(repeated(56_000, 56_000)).toMatchObject({ stale: false, since: 50_000 });
+    expect(repeated(56_000, 56_000 + STALE_GRACE_MS).stale).toBe(false);
+    // Then it really does print past it without reporting.
+    expect(repeated(56_000, 56_000 + STALE_GRACE_MS + 1).stale).toBe(true);
+    // An older host sends no `seen`, and a value that makes no sense is not believed: both fall back to `at`.
+    for (const seen of [undefined, null, "56000", 49_000]) expect(repeated(seen, 56_000).stale).toBe(true);
+    expect(sidebarEntries([row(repeated(56_000, 56_000))], null)[0]?.state).toEqual({ active: false, agent: true, loading: false, unread: true });
+  });
   it("a stale view asks for nothing and is worded as what was last said", () => {
     const fresh = blocked(50_000 + STALE_GRACE_MS);
     const stale = blocked(50_000 + STALE_GRACE_MS + 1);
@@ -124,7 +151,7 @@ describe("staleness", () => {
     expect(dotState(row(stale, { running: true }))).toBe("busy");
     expect(dotState(row(view({ state: "error", stale: true })))).toBe("idle");
     expect(sidebarEntries([row(fresh)], null)[0]?.state?.unread).toBe(true);
-    expect(sidebarEntries([row(stale)], null)[0]?.state?.unread).toBe(false);
+    expect(sidebarEntries([row(stale)], null)[0]?.state).toEqual({ active: false });
     expect(agentAlert(view(), fresh, "zsh · work", false)).not.toBeNull();
     expect(agentAlert(view(), stale, "zsh · work", false)).toBeNull();
     expect(agentAlert(view(), view({ state: "done", stale: true }), "zsh · work", false)).toBeNull();
