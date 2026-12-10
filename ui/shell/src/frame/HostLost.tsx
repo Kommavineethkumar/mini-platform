@@ -3,14 +3,21 @@
 //
 // For a host that did not answer, the card asks the host again by itself after 2, 4, 8 and 16 seconds and then every 30,
 // at once on Try again, never while the window is hidden (it asks once it is shown). Asking is one status read; once the
-// host answers, even with a refusal, the window starts again. A lost session or this window's own code reload only on the
-// person's press. Nothing here sends or changes anything.
+// host answers, even with a refusal, the window starts again: once by itself in a minute, so a window that comes straight
+// back to this card with the host answering stops there and offers Reload, and never reloads in a loop. An ask that gets
+// no reply in ten seconds counts as no answer. A lost session or this window's own code reload only on the person's
+// press. Nothing here sends or changes anything.
 import { useEffect, useRef, useState } from "preact/hooks";
 import { ErrorCard } from "@mini/kit";
 import { api } from "../api/client";
 import { reconnectDelay } from "../pages/common/fixPlanners";
 import { mini } from "../state/mini";
-import { bootWords, hostAnswered } from "./hostLostModel";
+import { PROBE_TIMEOUT_MS, bootWords, hostAnswered, mayRestart } from "./hostLostModel";
+
+type Store = Pick<Storage, "getItem" | "setItem">;
+function sessionStore(): Store | undefined {
+  try { return window.sessionStorage; } catch { return undefined; }
+}
 
 export interface HostLostProps {
   error: string;
@@ -20,18 +27,21 @@ export interface HostLostProps {
   probe?: () => Promise<unknown>;
   /** Start the window again. Defaults to reloading it. */
   restart?: () => void;
+  /** Where the card notes that it started the window again by itself. Defaults to this window's session storage. */
+  store?: Store;
 }
 
-export function HostLost({ error, code, probe = () => api.status(), restart = () => location.reload() }: HostLostProps) {
+export function HostLost({ error, code, probe = () => api.status(), restart = () => location.reload(), store }: HostLostProps) {
   const [since] = useState(() => Date.now());
   const [tries, setTries] = useState(0);
   const [busy, setBusy] = useState(false);
+  const [answered, setAnswered] = useState(false);
   const [nextAt, setNextAt] = useState<number | undefined>(undefined);
   const [now, setNow] = useState(() => Date.now());
-  const w = bootWords({ error, code, remote: mini()?.environment?.kind === "remote", tries, since });
+  const w = bootWords({ error, code, remote: mini()?.environment?.kind === "remote", tries, since, answered });
   const tryNow = useRef<() => void>();
-  const latest = useRef({ probe, restart });
-  latest.current = { probe, restart };
+  const latest = useRef({ probe, restart, store });
+  latest.current = { probe, restart, store };
 
   useEffect(() => {
     if (!w.retries) return undefined;
@@ -52,10 +62,17 @@ export function HostLost({ error, code, probe = () => api.status(), restart = ()
       setNextAt(undefined);
       let out: Promise<unknown>;
       try { out = Promise.resolve(latest.current.probe()); } catch (e) { out = Promise.reject(e); }
-      void out.then(() => ({ ok: true as const }), (e: unknown) => ({ ok: false as const, error: e })).then((r) => {
+      let late: ReturnType<typeof setTimeout> | undefined;
+      const slow = new Promise<never>((_, no) => { late = setTimeout(() => no(new Error("no answer")), PROBE_TIMEOUT_MS); });
+      void Promise.race([out, slow]).then(() => ({ ok: true as const }), (e: unknown) => ({ ok: false as const, error: e })).then((r) => {
+        clearTimeout(late);
         running = false;
         if (!live) return;
-        if (hostAnswered(r)) { latest.current.restart(); return; }
+        if (hostAnswered(r)) {
+          if (mayRestart(latest.current.store ?? sessionStore())) latest.current.restart();
+          else { setBusy(false); setAnswered(true); }
+          return;
+        }
         setBusy(false);
         setTries((n) => n + 1);
         schedule();

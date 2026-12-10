@@ -1,0 +1,52 @@
+// One island as a controller (labs.islandcc; command.html#island): the control centre. It takes the island's own place in the top
+// band, at the island's height, so it never covers a pane header. A toolbar of the shell's existing switches (Mic, Do Not
+// Disturb, Presenting, Pause all / Resume all); the entries themselves stay in the card a click opens. Arrow keys move along it; Escape, Close or a press elsewhere folds it back into the island and gives focus back to the island.
+import { useEffect, useRef } from "preact/hooks";
+import { Icon, IconButton } from "@mini/kit";
+import { ccBusy, ccControls, ccNote, ccOpen, closeControls, pressControl } from "../state/islandControlsStore";
+import "./islandControls.css";
+
+/** Where focus goes back to when the control centre folds: the island's own button (the Island app's pill is in its own frame and keeps its own focus). */
+const islandButton = () => document.querySelector<HTMLElement>(".island-wrap .island");
+
+export function IslandControls() {
+  const ref = useRef<HTMLDivElement>(null);
+  const open = ccOpen.value;
+  useEffect(() => {
+    if (!open) return;
+    const el = ref.current;
+    const first = el?.querySelector<HTMLButtonElement>("button:not(:disabled)");
+    first?.focus();
+    const outside = (e: PointerEvent) => { if (el && !el.contains(e.target as Node)) closeControls(); };
+    document.addEventListener("pointerdown", outside, true);
+    return () => {
+      document.removeEventListener("pointerdown", outside, true);
+      // Folding back from inside it: focus returns to the island, never to the page.
+      if (el && (el.contains(document.activeElement) || document.activeElement === document.body)) requestAnimationFrame(() => islandButton()?.focus());
+    };
+  }, [open]);
+  if (!open) return null;
+  const controls = ccControls.value;
+  const busy = ccBusy.value;
+  const onKey = (e: KeyboardEvent) => {
+    if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); closeControls(); return; }
+    if (e.key !== "ArrowRight" && e.key !== "ArrowLeft" && e.key !== "Home" && e.key !== "End") return;
+    const list = [...(ref.current?.querySelectorAll<HTMLButtonElement>("button:not(:disabled)") ?? [])];
+    const at = list.indexOf(document.activeElement as HTMLButtonElement);
+    const next = e.key === "Home" ? 0 : e.key === "End" ? list.length - 1 : (at + (e.key === "ArrowRight" ? 1 : -1) + list.length) % list.length;
+    list[next]?.focus();
+    e.preventDefault();
+  };
+  return (
+    <div ref={ref} class="isl-cc" role="toolbar" aria-label="Island controls" data-testid="island-controls" onKeyDown={onKey as never}>
+      {controls.map((c) => (
+        <button key={c.id} type="button" class="isl-cc-t" data-cc={c.id} aria-pressed={c.pressed} disabled={c.disabled || (c.id === "pause" && busy)}
+          title={c.sub} aria-label={`${c.label}. ${c.sub}`} onClick={() => { void pressControl(c.id); }}>
+          <Icon name={c.icon} size={13} /><span>{c.label}</span>
+        </button>
+      ))}
+      <IconButton icon="x" label="Close controls" onClick={closeControls} />
+      <span class="sr-only" role="status" aria-live="polite">{ccNote.value}</span>
+    </div>
+  );
+}

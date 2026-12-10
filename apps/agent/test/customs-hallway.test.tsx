@@ -34,7 +34,9 @@ describe("the hallway (pure)", () => {
     expect(roomFromShell({ id: "rm_atlas001", name: "Client Atlas" })).toEqual(ATLAS);
     // A Room with an id wins over a stray flag, and a Room that names the hallway's own id is no Room.
     expect(roomFromShell({ id: "rm_atlas001", name: "Client Atlas", hallway: true })).toEqual(ATLAS);
-    for (const bad of [null, undefined, {}, { id: "" }, { hallway: "yes" }, { id: HALLWAY }, { id: HALLWAY, hallway: true }]) expect(roomFromShell(bad)).toBeUndefined();
+    for (const none of [null, undefined, "rm_atlas001", 0]) expect(roomFromShell(none)).toBeUndefined();
+    // A payload it cannot read is the hallway (walled), never "no Room told" (which would read every Room's memory).
+    for (const bad of [{}, { id: "" }, { hallway: "yes" }, { id: HALLWAY }, { id: HALLWAY, hallway: true }, { id: "bad id!" }, { id: 5 }, { id: "r".repeat(200) }]) expect(roomFromShell(bad)).toEqual(HALLWAY_ROOM);
     expect(isHallway(HALLWAY)).toBe(true);
     expect(isHallway("rm_atlas001")).toBe(false);
   });

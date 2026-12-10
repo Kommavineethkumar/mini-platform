@@ -1,7 +1,7 @@
 // Publishes the Agent's chats and live runs to Mini's sidebar (`shell.sidebar`, CONTRACT § 3.4) and answers what the
 // person does there: `sidebar.activate` opens a chat (or a run's chat), `sidebar.action` manages chats or stops a run.
 import type { Mini, SidebarEntry } from "@mini/sdk";
-import { runMayName } from "../core/kinFound";
+import { runMayShare } from "../core/run-card";
 import { placeActions, placeStateOf, spotOf, type PlaceState } from "../core/place";
 import type { ConversationSummary, Run } from "../core/types";
 import { forgetSpot, goBack, keepSpot, pinChat, placesFor } from "./chatPlace";
@@ -69,14 +69,8 @@ function pageOf(url: string): { url: string; host: string } | undefined {
   } catch { return undefined; }
 }
 
-/**
- * A run whose findings may cross into the sidebar: not one walled in a Room (Customs tags the run with its Room; its
- * findings stay in that Room; the hallway is no Room), and not one that touched a private tab or ran Incognito (any step that says so).
- */
-export function runMayShare(run: FoundRun): boolean {
-  // A run in the hallway read only what belongs to no Room, so its findings may cross like a run with no Room.
-  return runMayName(run);
-}
+/** A run whose findings may cross into the sidebar (core/run-card.ts, shared with the run card on the phone). */
+export { runMayShare };
 
 /**
  * What one chat's newest run found, as sidebar rows (kind `item`) nested under the chat: the files it made or changed first,
