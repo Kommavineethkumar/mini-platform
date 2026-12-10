@@ -9,6 +9,7 @@
 //   surface.edit  {id, text}              my item of object `id` changed to `text`
 //   surface.seen  {id, rev}               my item now shows object `id` as of `rev`
 //   surface.unlink {id, why}              my item is no longer part of `id` ("copy": made a separate copy; "deleted")
+//   surface.restore {id, place}           my item deleted from `id` is back (the person's Undo): let it rejoin, if it still can
 //   surface.open  {id, app}               the person pressed "Also on …": open the object in `app`
 // Shell → app (commands, `mini.handle`):
 //   surface.state {on, objects}           every object with an item in this app, its text and where else it lives
@@ -62,9 +63,10 @@ export type SurfaceMessage =
   | { type: "surface.edit"; id: string; text: string }
   | { type: "surface.seen"; id: string; rev: number }
   | { type: "surface.unlink"; id: string; why: "copy" | "deleted" }
-  | { type: "surface.open"; id: string; app: string };
+  | { type: "surface.open"; id: string; app: string }
+  | { type: "surface.restore"; id: string; place: SurfacePlaceIn };
 export type SurfaceMessageType = SurfaceMessage["type"];
-export const SURFACE_MESSAGE_TYPES: readonly SurfaceMessageType[] = ["surface.hello", "surface.put", "surface.edit", "surface.seen", "surface.unlink", "surface.open"];
+export const SURFACE_MESSAGE_TYPES: readonly SurfaceMessageType[] = ["surface.hello", "surface.put", "surface.edit", "surface.seen", "surface.unlink", "surface.open", "surface.restore"];
 
 export const SURFACE_STATE = "surface.state";
 export const SURFACE_TAKE = "surface.take";
@@ -128,6 +130,10 @@ export function parseSurfaceMessage(raw: unknown): SurfaceMessage | null {
       return isSurfaceId(d.id) && (d.why === "copy" || d.why === "deleted") ? { type: "surface.unlink", id: d.id, why: d.why } : null;
     case "surface.open":
       return isSurfaceId(d.id) && isSurfaceApp(d.app) ? { type: "surface.open", id: d.id, app: d.app } : null;
+    case "surface.restore": {
+      const place = parseSurfacePlace(d.place);
+      return isSurfaceId(d.id) && place ? { type: "surface.restore", id: d.id, place } : null;
+    }
     default:
       return null;
   }
@@ -179,6 +185,29 @@ export function parseSurfaceTakeAnswer(raw: unknown): SurfaceTakeAnswer | null {
   if ("refused" in r) { const why = surfaceWhere(r.refused); return why ? { refused: why } : null; }
   const place = parseSurfacePlace(r.place);
   return place ? { place } : null;
+}
+
+/** What putting an item in each app is called, on a button or in a menu ("Put in Notes", "Put on a canvas", "Put on a board"). */
+export const SURFACE_PUT_WORDS: Readonly<Record<string, string>> = {
+  "dev.mini.notes": "Put in Notes",
+  "dev.mini.canvas": "Put on a canvas",
+  "dev.mini.teamboard": "Put on a board",
+};
+
+/** One place an item can be put: the app, the words, and where it already is there (or that it is on its way). */
+export interface SurfaceTarget { app: string; put: string; where?: string; pending?: true }
+
+/**
+ * The places `from`'s item can be put, in the shell's order (SURFACE_APPS): every other app that takes part, of `offer` when
+ * given. Each says where the item already is there, or that it is on its way; the rest can be put. Only apps that take part
+ * are ever offered, so nothing reaches past this device's notes, canvases and personal board.
+ */
+export function surfaceTargets(from: string, link?: Pick<SurfaceView, "elsewhere" | "pending">, offer: readonly string[] = SURFACE_APPS): SurfaceTarget[] {
+  return SURFACE_APPS.filter((a) => a !== from && offer.includes(a)).map((app) => {
+    const there = link?.elsewhere.find((e) => e.app === app);
+    const put = SURFACE_PUT_WORDS[app] ?? `Put in ${app}`;
+    return there ? { app, put, where: there.where } : link?.pending?.app === app ? { app, put, pending: true as const } : { app, put };
+  });
 }
 
 /** "Also on: Launch canvas" as one line for a view: the names of the other places, or "" when there are none. */

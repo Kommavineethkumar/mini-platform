@@ -235,4 +235,36 @@ describe("One surface on the Team board", () => {
     expect(answer).toEqual({ refused: "This is your team's board, and a linked card stays on this device. Only your personal board, in a local workspace, can hold one." });
     expect(document.body.textContent).not.toContain("Put this note on your board?");
   });
+
+  it("'Put in Notes' in an unlinked card's sheet asks the shell to put this same card in Notes", async () => {
+    await open();
+    await state({ on: false, objects: [] });
+    await openSheet();
+    expect(button(/^Put in Notes$/)).toBeUndefined();
+    await state({ on: true, objects: [] });
+    await act(async () => { need(button(/^Put in Notes$/), "Put in Notes").click(); });
+    expect(sent("surface.put")).toEqual([{ place: { scope: KEY, item: "tsk_plan", where: "Personal board", params: { taskId: "tsk_plan" } }, text: "Plan\nfirst line", to: "dev.mini.notes" }]);
+    await state({ on: true, objects: [{ id: "obj_new01", text: "Plan\nfirst line", rev: 1, here: [{ scope: KEY, item: "tsk_plan", rev: 1 }], elsewhere: [], pending: { app: "dev.mini.notes", appName: "Notes" } }] });
+    expect(document.querySelector(".tb-surface-also")?.textContent).toBe("On its way to Notes…");
+    expect(button(/^Put in Notes$/)).toBeUndefined();
+    expect(button(/^Make a separate copy$/)).toBeUndefined();
+  });
+
+  it("a card linked only to a canvas can be put in Notes too; one already in Notes is not offered it", async () => {
+    await open();
+    await state(linked("Plan\nfirst line"));
+    await openSheet();
+    expect(button(/^Put in Notes$/)).toBeUndefined();
+    await state({ on: true, objects: [{ ...need(linked("Plan\nfirst line").objects[0], "object"), elsewhere: [{ app: "dev.mini.canvas", appName: "Canvas", where: "Launch canvas" }] }] });
+    await act(async () => { need(button(/^Put in Notes$/), "Put in Notes").click(); });
+    expect(sent("surface.put")).toEqual([{ place: { scope: KEY, item: "tsk_plan", where: "Personal board", params: { taskId: "tsk_plan" } }, text: "Plan\nfirst line", to: "dev.mini.notes" }]);
+  });
+
+  it("a team board offers no 'Put in Notes'", async () => {
+    sdk.mini.portal.request.mockImplementation(async () => new Promise(() => {}));
+    await open("acct/ws_team");
+    await state({ on: true, objects: [] });
+    expect(button(/^Put in Notes$/)).toBeUndefined();
+    expect(sent("surface.put")).toEqual([]);
+  });
 });

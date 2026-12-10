@@ -16,13 +16,14 @@ function need<T>(v: T | null | undefined, what: string): T {
   return v;
 }
 describe("the messages an app sends (checked as the shell checks them)", () => {
-  it("takes the six messages and drops every other field", () => {
+  it("takes the seven messages and drops every other field", () => {
     expect(parseSurfaceMessage({ type: "surface.hello", extra: 1 })).toEqual({ type: "surface.hello" });
     expect(parseSurfaceMessage({ type: "surface.put", place, text: "Plan", to: CANVAS, secret: "x" })).toEqual({ type: "surface.put", place, text: "Plan", to: CANVAS });
     expect(parseSurfaceMessage({ type: "surface.edit", id: "obj_abcd12", text: "New" })).toEqual({ type: "surface.edit", id: "obj_abcd12", text: "New" });
     expect(parseSurfaceMessage({ type: "surface.seen", id: "obj_abcd12", rev: 3 })).toEqual({ type: "surface.seen", id: "obj_abcd12", rev: 3 });
     expect(parseSurfaceMessage({ type: "surface.unlink", id: "obj_abcd12", why: "copy" })).toEqual({ type: "surface.unlink", id: "obj_abcd12", why: "copy" });
     expect(parseSurfaceMessage({ type: "surface.open", id: "obj_abcd12", app: NOTES })).toEqual({ type: "surface.open", id: "obj_abcd12", app: NOTES });
+    expect(parseSurfaceMessage({ type: "surface.restore", id: "obj_abcd12", place, text: "x" })).toEqual({ type: "surface.restore", id: "obj_abcd12", place });
   });
 
   it("refuses an unknown app, a bad id, text that is too long and params that could carry words", () => {
@@ -35,6 +36,8 @@ describe("the messages an app sends (checked as the shell checks them)", () => {
     expect(parseSurfaceMessage({ type: "surface.seen", id: "obj_abcd12", rev: -1 })).toBeNull();
     expect(parseSurfaceMessage({ type: "surface.unlink", id: "obj_abcd12", why: "everywhere" })).toBeNull();
     expect(parseSurfaceMessage({ type: "surface.delete", id: "obj_abcd12" })).toBeNull();
+    expect(parseSurfaceMessage({ type: "surface.restore", id: "obj_abcd12" })).toBeNull();
+    expect(parseSurfaceMessage({ type: "surface.restore", id: "nope", place })).toBeNull();
     expect(parseSurfaceParams({ surfaceShape: "ab12:7" })).toEqual({ surfaceShape: "ab12:7" });
     expect(parseSurfaceParams({ url: "https://x.example/a" })).toBeNull();
   });
@@ -54,7 +57,9 @@ describe("the messages an app sends (checked as the shell checks them)", () => {
     expect(sf.put(place, "Plan", "dev.mini.agent")).toBe(false);
     expect(sf.edit("obj_abcd12", "Plan v2")).toBe(true);
     expect(sf.open("nope", NOTES)).toBe(false);
-    expect(sent).toEqual([["surface.hello", {}], ["surface.put", { place, text: "Plan", to: CANVAS }], ["surface.edit", { id: "obj_abcd12", text: "Plan v2" }]]);
+    expect(sf.restore("obj_abcd12", place)).toBe(true);
+    expect(sf.restore("obj_abcd12", { ...place, where: "" })).toBe(false);
+    expect(sent).toEqual([["surface.hello", {}], ["surface.put", { place, text: "Plan", to: CANVAS }], ["surface.edit", { id: "obj_abcd12", text: "Plan v2" }], ["surface.restore", { id: "obj_abcd12", place }]]);
   });
 
   it("answers surface.take with the app's place, or why not", async () => {
@@ -128,5 +133,15 @@ describe("following the object (surfaceSteps)", () => {
     const applied = afterSteps(s, [{ kind: "apply", id: "obj_abcd12", item: "n_1", text: "Old", rev: 2 }]);
     expect(applied.objects[0]?.here[0]?.rev).toBe(2);
     expect(afterSteps(s, [])).toBe(s);
+  });
+});
+
+describe("where an item can be put (surfaceTargets)", () => {
+  it("offers every other app that takes part, in the shell's order, and says where it already is or that it is on its way", async () => {
+    const { surfaceTargets } = await import("@mini/types/oneSurface");
+    expect(surfaceTargets(NOTES)).toEqual([{ app: CANVAS, put: "Put on a canvas" }, { app: "dev.mini.teamboard", put: "Put on a board" }]);
+    expect(surfaceTargets(CANVAS, { elsewhere: [{ app: NOTES, appName: "Notes", where: "Notes" }] }, [NOTES])).toEqual([{ app: NOTES, put: "Put in Notes", where: "Notes" }]);
+    expect(surfaceTargets("dev.mini.teamboard", { elsewhere: [], pending: { app: NOTES, appName: "Notes" } }, [NOTES])).toEqual([{ app: NOTES, put: "Put in Notes", pending: true }]);
+    expect(surfaceTargets(NOTES, undefined, ["dev.mini.browser"])).toEqual([]);
   });
 });

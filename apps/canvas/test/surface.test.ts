@@ -45,9 +45,9 @@ describe("One surface in Canvas", () => {
   });
 
   it("a delete here says the note stays", () => {
-    expect(deletedWords(["Notes"])).toBe("Removed from this board only. It is still in Notes, which no longer follows this sticky.");
+    expect(deletedWords(["Notes"])).toBe("Removed from this board only. It is still in Notes, which no longer follows this sticky. Undo puts it back, linked as before.");
     expect(deletedWords([])).toMatch(/the other place/);
-    expect(deletedWords(["Notes", "Personal board"])).toBe("Removed from this board only. It is still in Notes and Personal board, which no longer follow this sticky.");
+    expect(deletedWords(["Notes", "Personal board"])).toBe("Removed from this board only. It is still in Notes and Personal board, which no longer follow this sticky. Undo puts it back, linked as before.");
     expect(separateWords(["Notes"])).toBe("Separate now: Notes keeps its own copy and no longer follows this sticky.");
     expect(separateWords(["Notes", "Personal board"])).toBe("Separate now: Notes and Personal board keep their own copy and no longer follow this sticky.");
     expect(openLabel({ app: "dev.mini.notes", appName: "Notes", where: "Notes" })).toBe("Open in Notes");

@@ -186,4 +186,45 @@ describe("One surface in Notes", () => {
     expect(button(/Put on a board/)).toBeUndefined();
     expect(button(/Put on a canvas/)).toBeUndefined();
   });
+
+  it("'Also on…' offers the places the shell offers, a canvas and your board, and picking one puts this same note there", async () => {
+    await state({ on: false, objects: [] });
+    expect(button(/^Also on…$/)).toBeUndefined();
+    await state({ on: true, objects: [] });
+    await act(async () => { need(button(/^Also on…$/), "Also on…").click(); });
+    const items = () => [...document.querySelectorAll<HTMLButtonElement>('[role="menu"] [role="menuitem"]')];
+    expect(items().map((b) => b.querySelector(".t")?.firstChild?.textContent)).toEqual(["Put on a canvas", "Put on a board"]);
+    await act(async () => { need(items().find((b) => b.textContent?.startsWith("Put on a board")), "Put on a board").click(); });
+    await tick();
+    expect(document.querySelector('[role="menu"]')).toBeNull();
+    expect(sent("surface.put")).toEqual([{ place: { scope: "local:ws_1", item: "n_1", where: "Notes", params: { noteId: "n_1" } }, text: PLAN.text, to: "dev.mini.teamboard" }]);
+  });
+
+  it("'Also on…' on a note already on a canvas opens it there and offers only the board", async () => {
+    await state(linked(PLAN.text));
+    await act(async () => { need(button(/^Also on…$/), "Also on…").click(); });
+    const items = [...document.querySelectorAll<HTMLButtonElement>('[role="menu"] [role="menuitem"]')];
+    expect(items.map((b) => b.querySelector(".t")?.firstChild?.textContent)).toEqual(["Open on Launch canvas", "Put on a board"]);
+    await act(async () => { need(items[0], "Open on Launch canvas").click(); });
+    expect(sent("surface.open")).toEqual([{ id: "obj_abcd1", app: "dev.mini.canvas" }]);
+  });
+
+  it("takes a sticky or a card put in Notes from its side as a new note on this device, the same object, and sends nothing back", async () => {
+    const made = { id: "n_new", text: "Book the room\nThursday", title: "Book the room", pinned: false, createdAt: 5, updatedAt: 5 };
+    apiMocks.create.mockResolvedValue({ id: "n_new", note: made });
+    const out = await need(handlers.get("surface.take"), "surface.take handler")({ id: "obj_new01", text: made.text });
+    expect(apiMocks.create).toHaveBeenCalledWith(made.text, false, "local:ws_1");
+    expect(out).toEqual({ place: { scope: "local:ws_1", item: "n_new", where: "Notes", params: { noteId: "n_new" } } });
+    apiMocks.list.mockResolvedValue([PLAN, made]);
+    await state({ on: true, objects: [{ id: "obj_new01", text: made.text, rev: 1, here: [{ scope: "local:ws_1", item: "n_new", rev: 1 }], elsewhere: [{ app: "dev.mini.canvas", appName: "Canvas", where: "Launch canvas" }] }] });
+    expect(sent("surface.edit")).toEqual([]);
+    expect(apiMocks.update).not.toHaveBeenCalled();
+  });
+
+  it("a note whose only other place was deleted there (held for its Undo) shows nothing linked and offers both places again", async () => {
+    await state({ on: true, objects: [{ id: "obj_abcd1", text: PLAN.text, rev: 1, here: [{ scope: "local:ws_1", item: "n_1", rev: 1 }], elsewhere: [] }] });
+    expect(host.querySelector('[aria-label="Where else this note lives"]')).toBeNull();
+    expect(button(/Put on a canvas/)).toBeDefined();
+    expect(button(/Put on a board/)).toBeDefined();
+  });
 });

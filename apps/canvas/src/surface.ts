@@ -7,6 +7,9 @@ import { edgePos, type Doc, type Shape, type ShapeId, type Tree } from "./model"
 import { TEXT_SIZE } from "./render";
 
 export const NOTES_APP = "dev.mini.notes";
+export const CANVAS_APP = "dev.mini.canvas";
+/** What the canvas says when the person puts a sticky in Notes. */
+export const puttingWords = "Putting this sticky in Notes. It stays one sticky: edit it in either place.";
 /** The view param that opens the board on a sticky (`{ surfaceShape: "<client>:<n>" }`). */
 export const SURFACE_PARAM = "surfaceShape";
 export const STICKY_W = 220, STICKY_H = 140;
@@ -61,10 +64,10 @@ export function listOf(names: readonly string[]): string {
   return `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
 }
 
-/** What the canvas says after a linked sticky is deleted here: the note (and a linked card) stays, and stops following. */
+/** What the canvas says after a linked sticky is deleted here: the note (and a linked card) stays, and stops following until an Undo. */
 export function deletedWords(where: readonly string[]): string {
   const w = where.length ? listOf(where) : "the other place";
-  return `Removed from this board only. It is still in ${w}, which no longer ${where.length > 1 ? "follow" : "follows"} this sticky.`;
+  return `Removed from this board only. It is still in ${w}, which no longer ${where.length > 1 ? "follow" : "follows"} this sticky. Undo puts it back, linked as before.`;
 }
 
 /** What "Make a separate copy" says: the other places keep their words and stop following this sticky. */

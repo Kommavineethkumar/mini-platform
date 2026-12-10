@@ -12,6 +12,8 @@
 //     one "Put on …" at a time: a second one waits until the first is taken (or forgotten).
 //   - Leaving (a separate copy, or a delete in that app) takes out that app's place only. Nothing is ever deleted elsewhere.
 //     An object left with one place is not shared any more and is forgotten (its item stays as it is).
+//   - A place left by a delete is held for HOLD_MS, so the person's Undo in that app can bring the same item back into the
+//     object (`restored`). While it is held the object is kept even with one place, which shows nothing linked there.
 //   - Text is at most SURFACE_TEXT_MAX characters; a longer edit is refused, never cut.
 import { SURFACE_TEXT_MAX, isSurfaceApp, isSurfaceId, parseSurfaceParams, surfaceWhere, type SurfaceParams, type SurfacePlaceIn, type SurfaceView } from "@mini/types/oneSurface";
 
@@ -23,6 +25,8 @@ export interface SurfaceObject {
   places: SurfacePlace[];
   /** An app asked to take it ("Put on …"), and when. Forgotten after PENDING_MS. */
   pending?: { app: string; at: number };
+  /** Places left because their item was deleted there, and when: that app's Undo may bring the item back. Forgotten after HOLD_MS. */
+  gone?: (SurfacePlace & { at: number })[];
 }
 export interface SurfaceBook { v: 1; objects: SurfaceObject[] }
 
@@ -30,12 +34,22 @@ export interface SurfaceBook { v: 1; objects: SurfaceObject[] }
 export const MAX_OBJECTS = 500;
 /** How long a "Put on …" waits for the other app to take it. */
 export const PENDING_MS = 5 * 60_000;
+/** How long a place left by a delete waits for that app's Undo to bring the item back. */
+export const HOLD_MS = 30 * 60_000;
 
 export const emptyBook = (): SurfaceBook => ({ v: 1, objects: [] });
 
 const placeOf = (o: SurfaceObject, app: string): SurfacePlace | undefined => o.places.find((p) => p.app === app);
 const replace = (b: SurfaceBook, o: SurfaceObject): SurfaceBook => ({ ...b, objects: b.objects.map((x) => (x.id === o.id ? o : x)) });
 const withoutObj = (b: SurfaceBook, id: string): SurfaceBook => ({ ...b, objects: b.objects.filter((x) => x.id !== id) });
+/** `o` without `app`'s held place (it has a live one again, or its hold ran out). */
+const ungone = (o: SurfaceObject, app: string): SurfaceObject => {
+  const gone = o.gone?.filter((g) => g.app !== app);
+  const { gone: _, ...rest } = o;
+  return gone?.length ? { ...rest, gone } : rest;
+};
+/** Still shared: two places, or one with a put on its way or a deleted place its app's Undo may bring back. */
+const shared = (o: SurfaceObject): boolean => o.places.length >= 2 || (o.places.length === 1 && (!!o.pending || !!o.gone?.length));
 
 /** A new object id: `obj_` and letters and digits. */
 export function newSurfaceId(now: number, rnd: () => number = Math.random): string {
@@ -82,14 +96,15 @@ export function taken(b: SurfaceBook, id: string, app: string, place: SurfacePla
   const o = b.objects.find((x) => x.id === id);
   if (!o || o.pending?.app !== app || placeOf(o, app)) return b;
   const at = rev !== undefined && Number.isSafeInteger(rev) && rev >= 0 ? Math.min(rev, o.rev) : o.rev;
-  return replace(b, { ...o, pending: undefined, places: [...o.places, { app, ...place, rev: at }] });
+  return replace(b, { ...ungone(o, app), pending: undefined, places: [...o.places, { app, ...place, rev: at }] });
 }
 
 /** The pending "Put on …" of `id` did not happen: an object left with one place is forgotten. */
 export function notTaken(b: SurfaceBook, id: string): SurfaceBook {
   const o = b.objects.find((x) => x.id === id);
   if (!o?.pending) return b;
-  return o.places.length < 2 ? withoutObj(b, id) : replace(b, { ...o, pending: undefined });
+  const left = { ...o, pending: undefined };
+  return shared(left) ? replace(b, left) : withoutObj(b, id);
 }
 
 export type EditResult = { book: SurfaceBook; changed: boolean };
@@ -116,20 +131,51 @@ export function seen(b: SurfaceBook, app: string, id: string, rev: number): Surf
 
 export interface Left { book: SurfaceBook; left: SurfacePlace[]; forgotten: boolean }
 
-/** `app`'s item leaves `id`. What stays elsewhere is returned (it is never touched); one place left means nothing is shared now. */
-export function leave(b: SurfaceBook, app: string, id: string): Left {
+/**
+ * `app`'s item leaves `id`. What stays elsewhere is returned (it is never touched); one place left means nothing is shared now.
+ * With `deletedAt` the item was deleted in its app: its place is held until HOLD_MS after that, so the app's Undo can bring the
+ * same item back (`restored`).
+ */
+export function leave(b: SurfaceBook, app: string, id: string, deletedAt?: number): Left {
   const o = b.objects.find((x) => x.id === id);
-  if (!o || !placeOf(o, app)) return { book: b, left: [], forgotten: false };
+  const mine = o && placeOf(o, app);
+  if (!o || !mine) return { book: b, left: [], forgotten: false };
   const left = o.places.filter((p) => p.app !== app);
-  if (left.length < 2 && !o.pending) return { book: withoutObj(b, id), left, forgotten: true };
-  if (!left.length) return { book: withoutObj(b, id), left, forgotten: true };
-  return { book: replace(b, { ...o, places: left }), left, forgotten: false };
+  const kept = ungone({ ...o, places: left }, app);
+  const next: SurfaceObject = deletedAt !== undefined && Number.isFinite(deletedAt) ? { ...kept, gone: [...(kept.gone ?? []), { ...mine, at: deletedAt }] } : kept;
+  if (!left.length || !shared(next)) return { book: withoutObj(b, id), left, forgotten: true };
+  return { book: replace(b, next), left, forgotten: false };
 }
 
-/** Forget "Put on …" requests older than PENDING_MS (and an object they leave with one place). */
+export type RestoreResult = { ok: true; book: SurfaceBook } | { ok: false; reason: string };
+
+/**
+ * `app`'s item, deleted there and held since (`leave` with `deletedAt`), is back: the person's Undo. It rejoins `id` showing the
+ * revision it last showed, so an edit made elsewhere meanwhile reaches it next and the older text never undoes it. Refused when
+ * nothing is held for that very item (another item, another object, or the hold ran out), when the app has an item in the object
+ * again, or when the item is already in another object.
+ */
+export function restored(b: SurfaceBook, app: string, id: string, place: SurfacePlaceIn, now: number): RestoreResult {
+  const o = b.objects.find((x) => x.id === id);
+  const g = o?.gone?.find((x) => x.app === app && x.scope === place.scope && x.item === place.item);
+  if (!o || !g || now - g.at > HOLD_MS || now < g.at) return { ok: false, reason: "the link it had has run out" };
+  if (placeOf(o, app) || o.pending?.app === app) return { ok: false, reason: "it is there again already" };
+  if (objectOfItem(b, app, place.scope, place.item)) return { ok: false, reason: "it is linked to something else now" };
+  const back: SurfacePlace = { app, ...place, rev: Math.min(g.rev, o.rev) };
+  return { ok: true, book: replace(b, { ...ungone(o, app), places: [...o.places, back] }) };
+}
+
+/** Forget "Put on …" requests older than PENDING_MS and places held longer than HOLD_MS (and an object they leave with one place). */
 export function expire(b: SurfaceBook, now: number): SurfaceBook {
   let out = b;
-  for (const o of b.objects) if (o.pending && now - o.pending.at > PENDING_MS) out = notTaken(out, o.id);
+  for (const o of b.objects) {
+    if (o.pending && now - o.pending.at > PENDING_MS) out = notTaken(out, o.id);
+    const cur = out.objects.find((x) => x.id === o.id);
+    if (!cur?.gone?.some((g) => now - g.at > HOLD_MS)) continue;
+    let held = cur;
+    for (const g of cur.gone) if (now - g.at > HOLD_MS) held = ungone(held, g.app);
+    out = shared(held) ? replace(out, held) : withoutObj(out, o.id);
+  }
   return out;
 }
 
@@ -176,9 +222,17 @@ export function parseBook(raw: unknown): SurfaceBook {
       places.push({ app: p.app, scope: p.scope, item: p.item, where, params, rev: Math.min(p.rev as number, o.rev as number) });
     }
     const pending = o.pending && isSurfaceApp(o.pending.app) && Number.isFinite(o.pending.at) ? { app: o.pending.app, at: o.pending.at } : undefined;
-    if (places.length + (pending ? 1 : 0) < 2) continue;
+    const gone: (SurfacePlace & { at: number })[] = [];
+    for (const g of Array.isArray(o.gone) ? (o.gone as Partial<SurfacePlace & { at: number }>[]) : []) {
+      const where = surfaceWhere(g?.where), params = parseSurfaceParams(g?.params);
+      if (!g || !isSurfaceApp(g.app) || places.some((p) => p.app === g.app) || gone.some((x) => x.app === g.app)) continue;
+      if (typeof g.scope !== "string" || !g.scope || typeof g.item !== "string" || !g.item || !where || !params || !Number.isSafeInteger(g.rev) || !Number.isFinite(g.at)) continue;
+      gone.push({ app: g.app, scope: g.scope, item: g.item, where, params, rev: Math.min(g.rev as number, o.rev as number), at: g.at as number });
+    }
+    const obj: SurfaceObject = { id: o.id, text: o.text, rev: o.rev as number, places, ...(pending ? { pending } : {}), ...(gone.length ? { gone } : {}) };
+    if (!places.length || !shared(obj)) continue;
     seenIds.add(o.id);
-    objects.push({ id: o.id, text: o.text, rev: o.rev as number, places, ...(pending ? { pending } : {}) });
+    objects.push(obj);
   }
   return { v: 1, objects: objects.slice(-MAX_OBJECTS) };
 }

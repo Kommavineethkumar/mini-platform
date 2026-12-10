@@ -6,8 +6,9 @@
 //   - `surface.put` (the person pressed "Put on a canvas" or "Put on a board"): the object is on its way; a view of the other
 //     app that said hello is asked to `surface.take` it (a visible one first), and may ask the person first (the Team board asks
 //     which column). With none open, that app is opened beside, and asked once it says hello.
-//   - `surface.edit`, `surface.seen`, `surface.unlink` and `surface.open` change or open only the sender's own places: the
-//     shell takes the app from the frame that sent it, never from the message.
+//   - `surface.edit`, `surface.seen`, `surface.unlink`, `surface.restore` and `surface.open` change or open only the sender's
+//     own places: the shell takes the app from the frame that sent it, never from the message. A place left by a delete is held
+//     for a while (oneSurface.ts HOLD_MS) so the person's Undo in that app (`surface.restore`) brings the item back linked.
 // Nothing here sends anything off the device, and the Agent has no way in: these are shell messages and commands only, no action.
 // With the lab off every message is ignored and apps are told `{ on: false }`; turning it off forgets every link (the notes and
 // stickies stay as they are), so links made before can never overwrite an edit made while it was off.
@@ -21,7 +22,7 @@ import { labSurface, labsKnown } from "./labs";
 import { PREVIEW } from "./packPreview";
 import { appById, openView, toast } from "./store";
 import {
-  appsOf, edited, emptyBook, expire, leave, newSurfaceId, notTaken, parseBook, placeToOpen, putOn, seen, taken, viewsFor, type SurfaceBook,
+  appsOf, edited, emptyBook, expire, leave, newSurfaceId, notTaken, parseBook, placeToOpen, putOn, restored, seen, taken, viewsFor, type SurfaceBook,
 } from "./oneSurface";
 
 export const SURFACE_KEY = "mini.surface.v1";
@@ -181,10 +182,18 @@ export function onSurfaceMessage(itemId: string, app: string, msg: SurfaceMessag
     }
     case "surface.unlink": {
       const apps = appsOf(book, msg.id);
-      const r = leave(book, app, msg.id);
+      const r = leave(book, app, msg.id, msg.why === "deleted" ? now : undefined);
       if (r.book === book) return;
       commit(r.book);
       push(apps);
+      return;
+    }
+    case "surface.restore": {
+      const r = restored(book, app, msg.id, msg.place, now);
+      if (!r.ok) { deps.toast(`Back on ${msg.place.where}, but not linked again: ${r.reason}.`); return; }
+      commit(r.book);
+      push(appsOf(r.book, msg.id));
+      deps.announce(`Back on ${msg.place.where}, linked as before.`);
       return;
     }
     case "surface.open": {
@@ -200,7 +209,7 @@ let stops: (() => void) | null = null;
 /** Follow the lab and the messages. Idempotent. */
 export function wireSurface(): void {
   if (stops) return;
-  const types = ["surface.hello", "surface.put", "surface.edit", "surface.seen", "surface.unlink", "surface.open"] as const;
+  const types = ["surface.hello", "surface.put", "surface.edit", "surface.seen", "surface.unlink", "surface.open", "surface.restore"] as const;
   for (const t of types) handleCentrally(t, (ctx, msg) => onSurfaceMessage(ctx.itemId, ctx.appId, msg as SurfaceMessage));
   let was = false, swept = false;
   const onStorage = (e: StorageEvent) => {

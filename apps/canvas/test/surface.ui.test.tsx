@@ -154,7 +154,9 @@ describe("One surface in Canvas", () => {
     await act(async () => { need(button("Make a separate copy"), "Make a separate copy").click(); });
     await tick();
     expect(sent("surface.unlink")).toEqual([{ id: "obj_abcd1", why: "copy" }]);
-    expect(el.querySelector(".surface-strip")).toBeNull();
+    expect(el.querySelector('[aria-label="Where else this sticky lives"]')).toBeNull();
+    // it is an ordinary sticky now, so it can be put in Notes again (as a new note)
+    expect(button("Put in Notes")).not.toBeNull();
     expect(await stickies()).toEqual([{ id, text: "Plan\nfirst line" }]);
   });
 
@@ -164,6 +166,63 @@ describe("One surface in Canvas", () => {
     await tick(80);
     expect(await stickies()).toEqual([]);
     expect(sent("surface.unlink")).toEqual([{ id: "obj_abcd1", why: "deleted" }]);
-    expect(el.textContent).toContain("Removed from this board only. It is still in Notes, which no longer follows this sticky.");
+    expect(el.textContent).toContain("Removed from this board only. It is still in Notes, which no longer follows this sticky. Undo puts it back, linked as before.");
+  });
+
+  it("Undo of that delete brings the same sticky back and asks the shell to link it again, once", async () => {
+    const { id, key, state } = await takeNote();
+    await act(async () => { need(button("Delete"), "Delete").click(); });
+    await tick(80);
+    // the shell holds the deleted place: the canvas is told about no linked sticky now
+    await call("surface.state", { on: true, objects: [] });
+    expect(sent("surface.restore")).toEqual([]);
+    await act(async () => { need(button("Undo"), "Undo").click(); });
+    await tick(80);
+    expect(await stickies()).toEqual([{ id, text: "Plan\nfirst line" }]);
+    expect(sent("surface.restore")).toEqual([{ id: "obj_abcd1", place: { scope: key, item: id, where: "Launch canvas", params: { surfaceShape: id } } }]);
+    // the shell answers with the object again (the note changed meanwhile): the sticky follows, and is not restored twice
+    await call("surface.state", state("Plan\nchanged in Notes", 2, 1));
+    await tick(60);
+    expect(await stickies()).toEqual([{ id, text: "Plan\nchanged in Notes" }]);
+    expect(sent("surface.restore")).toHaveLength(1);
+    expect(sent("surface.edit")).toEqual([]);
+  });
+
+  it("Undo of deleting a sticky that was never linked asks nothing of the shell", async () => {
+    await mount();
+    await call("surface.state", { on: true, objects: [] });
+    const out = (await call("surface.take", { id: "obj_abcd1", text: "Plan" })) as { place: { item: string } };
+    // the shell never linked it (the put was forgotten): the state names no object
+    await call("surface.state", { on: true, objects: [] });
+    await act(async () => { need(button("Delete"), "Delete").click(); });
+    await tick(80);
+    await act(async () => { need(button("Undo"), "Undo").click(); });
+    await tick(80);
+    expect((await stickies()).map((x) => x.id)).toEqual([out.place.item]);
+    expect(sent("surface.restore")).toEqual([]);
+  });
+
+  it("'Put in Notes' on a selected sticky asks the shell to put this same sticky in Notes", async () => {
+    await mount();
+    await call("surface.state", { on: false, objects: [] });
+    const out = (await call("surface.take", { id: "obj_abcd1", text: "Plan" })) as { place: { item: string; scope: string } };
+    // the lab off: the sticky is selected and nothing is offered
+    expect(button("Put in Notes")).toBeNull();
+    await call("surface.state", { on: true, objects: [] });
+    await act(async () => { need(button("Put in Notes"), "Put in Notes").click(); });
+    expect(sent("surface.put")).toEqual([{ place: { scope: out.place.scope, item: out.place.item, where: "Launch canvas", params: { surfaceShape: out.place.item } }, text: "Plan", to: "dev.mini.notes" }]);
+    // on its way: the strip says so and offers it no second time
+    await call("surface.state", { on: true, objects: [{ id: "obj_abcd1", text: "Plan", rev: 1, here: [{ scope: out.place.scope, item: out.place.item, rev: 1 }], elsewhere: [], pending: { app: "dev.mini.notes", appName: "Notes" } }] });
+    expect(el.querySelector(".surface-strip")?.textContent).toContain("On its way to Notes…");
+    expect(button("Put in Notes")).toBeNull();
+  });
+
+  it("a sticky linked only to a card can be put in Notes too; one already in Notes is not offered it", async () => {
+    const { id, key } = await takeNote();
+    expect(button("Put in Notes")).toBeNull();
+    await call("surface.state", { on: true, objects: [{ id: "obj_abcd1", text: "Plan\nfirst line", rev: 1, here: [{ scope: key, item: id, rev: 1 }], elsewhere: [{ app: "dev.mini.teamboard", appName: "Team board", where: "Personal board" }] }] });
+    expect(el.querySelector(".surface-strip")?.textContent).toContain("Also on: Personal board");
+    await act(async () => { need(button("Put in Notes"), "Put in Notes").click(); });
+    expect(sent("surface.put")).toEqual([{ place: { scope: key, item: id, where: "Launch canvas", params: { surfaceShape: id } }, text: "Plan\nfirst line", to: "dev.mini.notes" }]);
   });
 });

@@ -7,12 +7,13 @@ import type { ComponentChildren } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
 import { Button, Dialog, Icon } from "@mini/kit";
-import { afterSteps, alsoOnLine, surfaceOf, surfaceSteps, type SurfaceState, type SurfaceStep, type SurfaceTakeAnswer, type SurfaceView } from "@mini/types/oneSurface";
+import { afterSteps, alsoOnLine, surfaceOf, surfaceSteps, surfaceTargets, type SurfaceState, type SurfaceStep, type SurfaceTakeAnswer, type SurfaceView } from "@mini/types/oneSurface";
 import { explain } from "./core";
 import type { BoardData, Task } from "./core";
 import type { BoardApi } from "./portal";
 import {
-  BOARD_WHERE, PICK_WAIT_MS, asCard, cardOfText, cardShows, cardText, deleteWords, deletedWords, openLabel, separateWords, surfaceRefusal,
+  BOARD_APP, BOARD_WHERE, NOTES_APP, PICK_WAIT_MS, TOO_LONG_CARD, asCard, cardOfText, cardShows, cardText, deleteWords, deletedWords, openLabel, puttingWords, separateWords,
+  surfaceRefusal, tooLong,
 } from "./surface";
 
 const surfaceApi = (): typeof mini.surface | undefined => { try { return (mini as { surface?: typeof mini.surface }).surface; } catch { return undefined; } };
@@ -37,7 +38,7 @@ export interface BoardSurface {
   linkOf: (taskId: string) => SurfaceView | undefined;
   /** "Also on: Notes, Launch canvas" for a card, or "". */
   alsoOn: (taskId: string) => string;
-  /** The strip for an open card: where else it lives, open buttons, and "Make a separate copy". */
+  /** The strip for an open card: where else it lives, open buttons, "Put in Notes" and "Make a separate copy". */
   strip: (taskId: string) => ComponentChildren;
   /** What the delete dialog adds for a linked card, or "". */
   deleteNote: (taskId: string) => string;
@@ -163,6 +164,24 @@ export function useBoardSurface(d: BoardSurfaceDeps): BoardSurface {
   const on = surf.on && d.personal;
   const linkOf = (taskId: string) => (on ? surfaceOf(surf, d.scope, taskId) : undefined);
   const forget = (id: string) => setSurf((cur) => ({ ...cur, objects: cur.objects.filter((o) => o.id !== id) }));
+  // "Put in Notes": this card becomes a note on this device too, the same object, not a copy (the shell asks Notes to take it,
+  // opening Notes beside when it is not open). Only from the personal board, which is kept on this device.
+  const putInNotes = (taskId: string) => {
+    const sf = surfaceApi(), c = live.current;
+    const t = c.data?.tasks.find((x) => x.id === taskId);
+    if (!sf || !t) return;
+    const no = refusal();
+    if (no) { c.say(no); mini.ui.toast(no); return; }
+    if (tooLong(t)) { c.say(TOO_LONG_CARD); mini.ui.toast(TOO_LONG_CARD); return; }
+    const link = linkOf(taskId);
+    if (sf.put({ scope: c.scope, item: t.id, where: BOARD_WHERE, params: { taskId: t.id } }, cardText(link?.text, t), NOTES_APP)) c.say(puttingWords);
+  };
+  const putButtons = (taskId: string, link: SurfaceView | undefined) =>
+    d.data?.can.write && !link?.pending && !refusal()
+      ? surfaceTargets(BOARD_APP, link, [NOTES_APP]).filter((t) => !t.where && !t.pending).map((t) => (
+          <Button key={t.app} size="sm" kind="ghost" icon="note" onClick={() => putInNotes(taskId)} title="The same card as a note in Notes on this device, not a copy: edit it in either place">{t.put}</Button>
+        ))
+      : null;
   const separate = (link: SurfaceView) => {
     if (!surfaceApi()?.unlink(link.id, "copy")) return;
     const words = separateWords(link.elsewhere.map((e) => e.where));
@@ -188,15 +207,25 @@ export function useBoardSurface(d: BoardSurfaceDeps): BoardSurface {
     linkOf,
     alsoOn: (taskId) => { const l = linkOf(taskId); return l ? alsoOnLine(l) : ""; },
     strip: (taskId) => {
+      if (!on) return null;
       const link = linkOf(taskId);
-      if (!link?.elsewhere.length) return null;
+      if (!link?.elsewhere.length && !link?.pending) {
+        const put = putButtons(taskId, undefined);
+        return put?.length ? (
+          <fieldset class="tb-surface" aria-label="Show this card elsewhere" data-mini-region="sheet/surface" data-mini-region-label="Show elsewhere">
+            <span class="grow" />
+            {put}
+          </fieldset>
+        ) : null;
+      }
       return (
         <fieldset class="tb-surface" aria-label="Where else this card lives" data-mini-region="sheet/surface" data-mini-region-label="Also on">
           <Icon name="link" size={11} />
-          <span class="tb-surface-also">{alsoOnLine(link)}</span>
+          <span class="tb-surface-also">{alsoOnLine(link) || (link.pending ? `On its way to ${link.pending.appName}…` : "")}</span>
           {link.elsewhere.map((e) => <Button key={e.app} size="sm" kind="ghost" onClick={() => surfaceApi()?.open(link.id, e.app)}>{openLabel(e)}</Button>)}
+          {putButtons(taskId, link)}
           <span class="grow" />
-          {d.data?.can.write && <Button size="sm" kind="ghost" onClick={() => separate(link)} title="This card and the other places keep their words and stop following each other">Make a separate copy</Button>}
+          {d.data?.can.write && link.elsewhere.length > 0 && <Button size="sm" kind="ghost" onClick={() => separate(link)} title="This card and the other places keep their words and stop following each other">Make a separate copy</Button>}
         </fieldset>
       );
     },
