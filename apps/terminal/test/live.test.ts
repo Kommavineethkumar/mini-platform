@@ -189,3 +189,16 @@ it.each(["new query", "closing Find"] as const)("does not search with stale Term
     expect(findNext).not.toHaveBeenCalled();
   }
 });
+
+
+it("clears old Terminal highlights without calling the search engine for an invalid regex", async () => {
+  const search = { clearDecorations: vi.fn(), findNext: vi.fn(() => true) };
+  const pane = Object.assign(Object.create(LiveSession.prototype), {
+    findGeneration: 0, search, scheme: undefined, dark: true,
+  }) as LiveSession;
+  expect(await pane.find("[", { caseSensitive: false, regex: true })).toBe(false);
+  expect(search.clearDecorations).toHaveBeenCalledTimes(1);
+  expect(search.findNext).not.toHaveBeenCalled();
+  expect(await pane.find("[", { caseSensitive: false, regex: false })).toBe(true);
+  expect(search.findNext).toHaveBeenCalledExactlyOnceWith("[", expect.objectContaining({ regex: false }));
+});

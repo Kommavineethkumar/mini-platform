@@ -21,6 +21,11 @@ import { CommandMarks, findFileLinks, jumpTarget, parseOsc133, parseOsc7, type F
 import { findColors, schemeIsDark, schemeTheme, type SchemeId } from "./theme";
 import type { CloseReason, PtyLink } from "./ptylink";
 
+export const invalidFindRegex = (regex: boolean, query: string) => {
+  if (!regex || !query) return false;
+  try { new RegExp(query); return false; } catch { return true; }
+};
+
 export interface LiveHooks {
   onSelection(text: string): void;
   onContextMenu(x: number, y: number): void;
@@ -837,7 +842,7 @@ export class LiveSession {
   preloadFind(): void { void this.ensureSearch(); }
   async find(term: string, opts: { caseSensitive: boolean; regex: boolean }, dir: 1 | -1 = 1, incremental = false): Promise<boolean> {
     const generation = ++this.findGeneration;
-    if (!term) { this.search?.clearDecorations(); return false; }
+    if (!term || invalidFindRegex(opts.regex, term)) { this.search?.clearDecorations(); return false; }
     const addon = this.search ?? await this.ensureSearch();
     if (!addon || this.disposed || generation !== this.findGeneration) return false;
     const so: ISearchOptions = { caseSensitive: opts.caseSensitive, regex: opts.regex, incremental, decorations: findColors(schemeIsDark(this.scheme, this.dark)) };
