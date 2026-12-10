@@ -1,4 +1,4 @@
-import { useRef, useState } from "preact/hooks";
+import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Button, DateField, Dialog, EmptyPanel, ErrorNote, Icon, Pill, Sheet } from "@mini/kit";
 import { explain } from "./core";
 import type { Milestone, Task } from "./core";
@@ -71,9 +71,16 @@ function MilestoneForm({ milestone, tasks, doneColumn, api, canWrite, onBack, on
   const [saving, setSaving] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState<{ token: symbol; review: string; title: string }>();
   const operation = useRef<symbol | "write">();
+  const active = useRef(true);
+  useLayoutEffect(() => () => { active.current = false; }, []);
+  const leave = (then: () => void) => {
+    if (!active.current || operation.current) return;
+    active.current = false;
+    then();
+  };
   const deleteReview = (m: Milestone) => JSON.stringify([m.id, m.title, m.description ?? "", m.dueDate ?? null, m.status]);
   const openDelete = () => {
-    if (!milestone || operation.current) return;
+    if (!active.current || !milestone || operation.current) return;
     operation.current = Symbol();
     setConfirmDelete({ token: operation.current, review: deleteReview(milestone), title: milestone.title });
   };
@@ -114,7 +121,7 @@ function MilestoneForm({ milestone, tasks, doneColumn, api, canWrite, onBack, on
 
   const save = async () => {
     const submitted = currentDraft.current;
-    if (!canWrite || !canSave(submitted) || operation.current) return;
+    if (!active.current || !canWrite || !canSave(submitted) || operation.current) return;
     const patch = changes(submitted);
     const conflicting = conflicts(patch);
     if (conflicting.length) {
@@ -131,7 +138,7 @@ function MilestoneForm({ milestone, tasks, doneColumn, api, canWrite, onBack, on
     } catch (e) { setError(explain(e)); } finally { end(); }
   };
   const remove = async () => {
-    if (!canWrite || !milestone || !confirmDelete || operation.current !== confirmDelete.token) return;
+    if (!active.current || !canWrite || !milestone || !confirmDelete || operation.current !== confirmDelete.token) return;
     if (deleteReview(milestone) !== confirmDelete.review) {
       cancelDelete();
       setError("Milestone changed. Review it again before deleting.");
@@ -145,13 +152,13 @@ function MilestoneForm({ milestone, tasks, doneColumn, api, canWrite, onBack, on
 
   return (
     <>
-      <Sheet label={milestone ? `Milestone: ${milestone.title}` : "New milestone"} title={milestone ? "Milestone" : "New milestone"} width={440} onClose={() => { if (!operation.current) onClose(); }}
+      <Sheet label={milestone ? `Milestone: ${milestone.title}` : "New milestone"} title={milestone ? "Milestone" : "New milestone"} width={440} onClose={() => leave(onClose)}
         sub={p ? <ProgressMark done={p.done} total={p.total} /> : undefined}
         footer={
           <>
             {milestone && canWrite && <Button kind="danger" icon="trash" onClick={openDelete} disabled={saving}>Delete</Button>}
             <span class="grow" />
-            <Button onClick={() => { if (!operation.current) onBack(); }} disabled={saving}>Back</Button>
+            <Button onClick={() => leave(onBack)} disabled={saving}>Back</Button>
             {canWrite && <Button kind="primary" onClick={() => void save()} disabled={!ready || !!confirmDelete}>{saving ? "Saving…" : milestone ? "Save" : "Add milestone"}</Button>}
           </>
         }>

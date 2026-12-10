@@ -166,3 +166,31 @@ it("requires a fresh delete review after a teammate changes the milestone", asyn
     root.remove();
   }
 });
+
+it("does not save a milestone from a retained control after Back", async () => {
+  const root = document.body.appendChild(document.createElement("div"));
+  const milestone: Milestone = { id: "one", title: "Milestone one", dueDate: null, status: "open" };
+  const save = vi.fn<BoardApi["updateMilestone"]>(async () => milestone);
+  const api = { ...boardApi({ request: vi.fn() }, { account: "acct", workspace: "work", project: "proj" }), updateMilestone: save };
+  const button = (label: string) => [...root.querySelectorAll<HTMLButtonElement>("button")].find(b => b.textContent?.trim() === label)!;
+  const edit = (value: string) => {
+    const input = root.querySelector<HTMLInputElement>("#ms-title")!;
+    input.value = value; input.dispatchEvent(new Event("input", { bubbles: true }));
+  };
+  try {
+    await act(() => render(<MilestoneManager milestones={[milestone]} tasks={[]} doneColumn={undefined} api={api}
+      canWrite focus="one" onClose={() => {}} onChanged={() => {}} onOpenTask={() => {}} />, root));
+    await act(() => edit("Earlier draft"));
+    const old = button("Save");
+    await act(() => { button("Back").click(); old.click(); });
+    expect(save).not.toHaveBeenCalled();
+
+    await act(() => root.querySelector<HTMLButtonElement>(".ms-row")!.click());
+    await act(() => edit("Fresh draft"));
+    await act(() => button("Save").click());
+    expect(save).toHaveBeenCalledExactlyOnceWith("one", { title: "Fresh draft" });
+  } finally {
+    await act(() => render(null, root));
+    root.remove();
+  }
+});
