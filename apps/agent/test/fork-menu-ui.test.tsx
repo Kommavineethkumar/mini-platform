@@ -11,19 +11,19 @@ import { Controller } from "../src/ui/controller";
 
 function stub() {
   const data = new Map<string, unknown>();
-  const listeners = new Map<string, Set<(v: any) => void>>();
+  const listeners = new Map<string, Set<(v: unknown) => void>>();
   const toasts: string[] = [];
   const sent: unknown[] = [];
   const mini = {
     context: { workspace: "test" }, settings: {},
-    on(ev: string, cb: (v: any) => void) {
-      if (!listeners.has(ev)) listeners.set(ev, new Set());
-      listeners.get(ev)!.add(cb);
-      return () => listeners.get(ev)!.delete(cb);
+    on(ev: string, cb: (v: unknown) => void) {
+      const set = listeners.get(ev) ?? new Set();
+      listeners.set(ev, set.add(cb));
+      return () => set.delete(cb);
     },
     kv: { get: async (k: string) => data.get(k), set: async (k: string, v: unknown) => void data.set(k, structuredClone(v)), delete: async (k: string) => void data.delete(k) },
     model: { models: async () => [{ id: "fake", provider: "test", default: true }] },
-    cap: async (cap: string, op: string, arg: any) => {
+    cap: async (cap: string, op: string, arg: { key: string; expected: { present: boolean; value?: unknown }; replacement: { present: boolean; value?: unknown } }) => {
       if (cap === "storage.kv" && op === "compareExchange") {
         const expected = arg.expected.present ? arg.expected.value : undefined;
         if (JSON.stringify(data.get(arg.key)) !== JSON.stringify(expected)) return { swapped: false };
@@ -51,7 +51,7 @@ afterEach(async () => {
   await act(() => render(null, root));
   root.remove();
   for (const el of document.querySelectorAll(".rowmenu, .ag-msg-scrim")) el.remove();
-  controllers.splice(0).forEach((c) => c.dispose());
+  for (const c of controllers.splice(0)) c.dispose();
   vi.restoreAllMocks();
 });
 
@@ -68,6 +68,11 @@ const click = async (el: Element | null | undefined) => { expect(el).toBeTruthy(
 const key = async (k: string) => { await act(async () => { document.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true })); await Promise.resolve(); }); };
 const btn = (text: string, within: ParentNode = document) => [...within.querySelectorAll("button")].find((b) => b.textContent?.trim() === text);
 const byLabel = <T extends Element = HTMLElement>(label: string, within: ParentNode = document) => within.querySelector<T>(`[aria-label="${label}"]`);
+/** The element, or a failed test that says what was missing. */
+function must<T>(v: T | null | undefined, what = "element"): T {
+  if (v === null || v === undefined) throw new Error(`missing ${what}`);
+  return v;
+}
 const menuItems = () => [...document.querySelectorAll('[role="menu"] [role="menuitem"] .l')].map((x) => x.textContent?.trim());
 
 const user = (id: string, text: string): ConvItem => ({ kind: "user", id, text, at: 1 });
@@ -102,16 +107,16 @@ describe("The ⋯ menu on a message and an answer", () => {
     const msgMenus = root.querySelectorAll('[aria-label="More actions for this message"]');
     const ansMenus = root.querySelectorAll('[aria-label="More actions for this answer"]');
     expect([msgMenus.length, ansMenus.length]).toEqual([2, 2]);
-    expect(msgMenus[0]!.getAttribute("aria-haspopup")).toBe("menu");
+    expect(msgMenus[0]?.getAttribute("aria-haspopup")).toBe("menu");
     await click(msgMenus[0]);
-    expect(msgMenus[0]!.getAttribute("aria-expanded")).toBe("true");
+    expect(msgMenus[0]?.getAttribute("aria-expanded")).toBe("true");
     expect(menuItems()).toEqual(["Copy", "Fork from here"]);
-    expect(document.querySelector('[role="menu"]')!.textContent).not.toMatch(/delete/i);
+    expect(document.querySelector('[role="menu"]')?.textContent).not.toMatch(/delete/i);
     await key("Escape");
     expect(document.querySelector('[role="menu"]')).toBeNull();
     await click(ansMenus[1]);
     expect(menuItems()).toEqual(["Copy", "Fork from here"]);
-    expect(document.querySelector('[role="menu"] .s')!.textContent).toBe("New chat with the history up to this answer");
+    expect(document.querySelector('[role="menu"] .s')?.textContent).toBe("New chat with the history up to this answer");
   });
 
   it("Copy puts the message, or the answer's reply, on the clipboard and says so", async () => {
@@ -138,7 +143,7 @@ describe("The ⋯ menu on a message and an answer", () => {
     await seed(c, chat({ lastStatus: "running" }));
     await show(c);
     await click(root.querySelectorAll('[aria-label="More actions for this message"]')[0]);
-    const fork = [...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find((b) => b.textContent?.includes("Fork from here"))!;
+    const fork = must([...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find((b) => b.textContent?.includes("Fork from here")));
     expect(fork.disabled).toBe(true);
     expect(fork.textContent).toContain("Wait for the run to finish first.");
   });
@@ -152,7 +157,7 @@ describe("The Fork confirm card", () => {
     const forkChat = vi.spyOn(c, "forkChat");
     await click(root.querySelectorAll('[aria-label="More actions for this message"]')[0]);
     await click(btn("Fork from hereNew chat with the history up to this message"));
-    const card = byLabel("Fork from here", document.querySelector('[role="dialog"]')!.parentElement!)!;
+    const card = must(byLabel("Fork from here", must(document.querySelector('[role="dialog"]')?.parentElement)));
     expect(card.textContent).toContain("A new chat takes the history up to this message and its reply: 1 message, 1 answer.");
     expect(card.textContent).toContain("It keeps the project “Finance” and 1 pinned item.");
     expect(card.textContent).toContain("This chat stays as it is. Nothing is sent and the agent does not run.");
@@ -168,14 +173,14 @@ describe("The Fork confirm card", () => {
     await show(c);
     await click(root.querySelectorAll('[aria-label="More actions for this answer"]')[0]);
     await click(btn("Fork from hereNew chat with the history up to this answer"));
-    expect(document.querySelector('[role="dialog"]')!.textContent).toContain("up to this answer: 1 message, 1 answer.");
+    expect(document.querySelector('[role="dialog"]')?.textContent).toContain("up to this answer: 1 message, 1 answer.");
     await click(btn("Fork"));
     await settle(40);
-    const fork = c.state.conv!;
+    const fork = must(c.state.conv);
     expect(fork.id).not.toBe("conv_1");
     expect(fork.forkOf).toMatchObject({ conversationId: "conv_1", itemId: "i1" });
     expect(fork.items.map((i) => i.id)).toEqual(["m1", "i1"]);
-    expect((await c.store.getConversation("conv_1"))!.items.length).toBe(4);
+    expect((await c.store.getConversation("conv_1"))?.items.length).toBe(4);
     expect(sent).toEqual([]);
     expect(document.querySelector('[role="dialog"]')).toBeNull();
   });
@@ -188,7 +193,7 @@ describe("Compare branches", () => {
     await seed(c, chat());
     // The fork took the first turn and went another way.
     const r = await c.forkChat("m1");
-    const f = (await c.store.getConversation(r!))!;
+    const f = must(await c.store.getConversation(must(r)));
     await c.store.saveRun(run("r9", "5 vendors drift over two quarters.", { conversationId: f.id }));
     f.items.push(user("m9", "Include last quarter"), runItem("i9", "r9"));
     await c.store.saveConversation(f, { raw: true });
@@ -199,21 +204,21 @@ describe("Compare branches", () => {
   }
 
   it("from a fork: both threads side by side from where they split, read-only, and Back returns to the chat", async () => {
-    const { c, sent } = await forked();
-    const bar = root.querySelector(".ag-branch-bar")!;
+    const { sent } = await forked();
+    const bar = must(root.querySelector(".ag-branch-bar"));
     await click(btn("Compare branches", bar));
     await settle(30);
-    const view = byLabel("Compare branches", root)!;
+    const view = must(byLabel("Compare branches", root));
     expect(view).not.toBeNull();
     expect(root.querySelector("#ag-input")).toBeNull(); // no composer: nothing can be sent from here
-    expect(view.querySelector(".ag-compare-split")!.textContent).toBe("Both share the first 2 items, up to an answer. Each side shows what came after.");
+    expect(view.querySelector(".ag-compare-split")?.textContent).toBe("Both share the first 2 items, up to an answer. Each side shows what came after.");
     const cols = [...view.querySelectorAll<HTMLElement>(".ag-cmp-col")];
-    expect(cols.map((x) => x.querySelector("header b")!.textContent)).toEqual(["Q3 invoices vs budget (fork)", "Q3 invoices vs budget"]);
-    expect(cols[0]!.textContent).toContain("Include last quarter");
-    expect(cols[0]!.textContent).toContain("5 vendors drift over two quarters.");
-    expect(cols[1]!.textContent).toContain("Write a note");
-    expect(cols[1]!.textContent).toContain("Wrote a note.");
-    expect(cols[1]!.textContent).toContain("The chat this was forked from");
+    expect(cols.map((x) => x.querySelector("header b")?.textContent)).toEqual(["Q3 invoices vs budget (fork)", "Q3 invoices vs budget"]);
+    expect(cols[0]?.textContent).toContain("Include last quarter");
+    expect(cols[0]?.textContent).toContain("5 vendors drift over two quarters.");
+    expect(cols[1]?.textContent).toContain("Write a note");
+    expect(cols[1]?.textContent).toContain("Wrote a note.");
+    expect(cols[1]?.textContent).toContain("The chat this was forked from");
     expect(view.querySelectorAll("button").length).toBe(1); // only the way back
     await click(btn("Back to chat", view));
     expect(byLabel("Compare branches", root)).toBeNull();
@@ -223,7 +228,7 @@ describe("Compare branches", () => {
 
   it("Escape also goes back", async () => {
     const { c } = await forked();
-    await click(btn("Compare branches", root.querySelector(".ag-branch-bar")!));
+    await click(btn("Compare branches", must(root.querySelector(".ag-branch-bar"))));
     await settle(20);
     await key("Escape");
     expect(byLabel("Compare branches", root)).toBeNull();
@@ -237,7 +242,7 @@ describe("Compare branches", () => {
     expect(paletteCommands(c, c.state).some((x) => x.id === "chat.compare")).toBe(false);
     await act(async () => { await c.forkChat("i1"); });
     await settle(20);
-    const cmd = paletteCommands(c, c.state).find((x) => x.id === "chat.compare")!;
+    const cmd = must(paletteCommands(c, c.state).find((x) => x.id === "chat.compare"));
     expect(cmd.label).toBe("Compare branches");
     await act(async () => { cmd.run(); });
     await settle(30);
@@ -257,24 +262,24 @@ describe("Compare branches", () => {
     await act(async () => { await c.switchChatBranch("main"); });
     await act(async () => { await c.branchChatFromItem("i2", { label: "Try B" }); });
     await settle(30);
-    const before = JSON.stringify((await c.store.getConversation("conv_1"))!.branches!.map((b) => [b.id, b.items.length]));
-    await click(btn("Compare branches", root.querySelector(".ag-branch-bar")!));
+    const before = JSON.stringify((await c.store.getConversation("conv_1"))?.branches?.map((b) => [b.id, b.items.length]));
+    await click(btn("Compare branches", must(root.querySelector(".ag-branch-bar"))));
     await settle(30);
-    const view = byLabel("Compare branches", root)!;
-    const select = view.querySelector<HTMLSelectElement>('select[aria-label="Compare with"]')!;
+    const view = must(byLabel("Compare branches", root));
+    const select = must(view.querySelector<HTMLSelectElement>('select[aria-label="Compare with"]'));
     expect([...select.options].map((o) => o.textContent)).toEqual(["Main", "Try A"]);
     const heads = () => [...view.querySelectorAll(".ag-cmp-col header b")].map((x) => x.textContent);
     expect(heads()).toEqual(["Try B", "Main"]);
     // Try B continued from the end of Main and nothing was added yet: all four are shared.
-    expect(view.querySelector(".ag-compare-split")!.textContent).toBe("Both share the first 4 items, up to an answer. Each side shows what came after.");
+    expect(view.querySelector(".ag-compare-split")?.textContent).toBe("Both share the first 4 items, up to an answer. Each side shows what came after.");
     expect([...view.querySelectorAll(".ag-cmp-col")].map((x) => x.querySelector("p.muted:last-child")?.textContent)).toEqual(["Nothing after the split yet.", "Nothing after the split yet."]);
-    await act(async () => { select.value = select.options[1]!.value; select.dispatchEvent(new Event("change", { bubbles: true })); });
+    await act(async () => { select.value = must(select.options[1]).value; select.dispatchEvent(new Event("change", { bubbles: true })); });
     await settle(30);
     expect(heads()).toEqual(["Try B", "Try A"]);
     // Try A was started from the first answer: they part after it.
-    expect(view.querySelector(".ag-compare-split")!.textContent).toBe("Both share the first 2 items, up to an answer. Each side shows what came after.");
-    expect(view.querySelectorAll(".ag-cmp-col")[0]!.textContent).toContain("Write a note");
-    expect(c.state.conv!.activeBranchId).not.toBe("main");
-    expect(JSON.stringify((await c.store.getConversation("conv_1"))!.branches!.map((b) => [b.id, b.items.length]))).toBe(before);
+    expect(view.querySelector(".ag-compare-split")?.textContent).toBe("Both share the first 2 items, up to an answer. Each side shows what came after.");
+    expect(view.querySelectorAll(".ag-cmp-col")[0]?.textContent).toContain("Write a note");
+    expect(c.state.conv?.activeBranchId).not.toBe("main");
+    expect(JSON.stringify((await c.store.getConversation("conv_1"))?.branches?.map((b) => [b.id, b.items.length]))).toBe(before);
   });
 });

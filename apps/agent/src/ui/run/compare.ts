@@ -20,9 +20,8 @@ export interface CompareChoice {
 export function compareChoices(conv: Pick<Conversation, "id" | "branches" | "activeBranchId" | "forkOf">, convs: readonly Pick<ConversationSummary, "id" | "title" | "forkOf">[]): CompareChoice[] {
   const out: CompareChoice[] = [];
   const src = conv.forkOf;
-  if (src && convs.some((x) => x.id === src.conversationId)) {
-    out.push({ key: `chat:${src.conversationId}`, label: convs.find((x) => x.id === src.conversationId)!.title || src.title, detail: "The chat this was forked from" });
-  }
+  const source = src ? convs.find((x) => x.id === src.conversationId) : undefined;
+  if (src && source) out.push({ key: `chat:${src.conversationId}`, label: source.title || src.title, detail: "The chat this was forked from" });
   const branches = conv.branches ?? [];
   if (branches.length > 1) {
     const activeId = conv.activeBranchId ?? MAIN_BRANCH_ID;
@@ -49,8 +48,9 @@ export interface CompareSplit {
 /** Split two threads where their items stop being the same. */
 export function splitThreads(left: readonly ConvItem[], right: readonly ConvItem[]): CompareSplit {
   let shared = 0;
-  while (shared < left.length && shared < right.length && left[shared]!.id === right[shared]!.id) shared++;
-  return { shared, ...(shared > 0 ? { forkItem: left[shared - 1]! } : {}), left: left.slice(shared), right: right.slice(shared) };
+  while (shared < left.length && shared < right.length && left[shared]?.id === right[shared]?.id) shared++;
+  const forkItem = shared > 0 ? left[shared - 1] : undefined;
+  return { shared, ...(forkItem ? { forkItem } : {}), left: left.slice(shared), right: right.slice(shared) };
 }
 
 export interface CompareSide {

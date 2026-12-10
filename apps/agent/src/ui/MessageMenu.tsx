@@ -43,13 +43,13 @@ function ForkCard({ c, itemId, onClose }: { c: Controller; itemId: string; onClo
     onClose();
   };
   return (
-    <div class="ag-fork-card" role="group" aria-label="Fork from here">
+    <div class="ag-fork-card">
       <b>Fork from here</b>
-      {"error" in lines ? <p role="alert">{lines.error}</p> : (
+      {"error" in lines ? <p class="ag-fork-line" role="alert">{lines.error}</p> : (
         <>
-          <p>{lines.lead}</p>
-          {lines.keeps.map((l) => <p key={l} class="muted">{l}</p>)}
-          <p class="muted">{lines.stays}</p>
+          <p class="ag-fork-line">{lines.lead}</p>
+          {lines.keeps.map((l) => <p key={l} class="ag-fork-line muted">{l}</p>)}
+          <p class="ag-fork-line muted">{lines.stays}</p>
         </>
       )}
       <div class="ag-fork-card-acts">
@@ -92,8 +92,14 @@ export function MessageMenu({ c, itemId, text, what, forkBlocked }: MessageMenuP
     if (!open) return;
     (ref.current?.querySelector("button:not([disabled])") as HTMLElement | null)?.focus();
     const key = (e: KeyboardEvent) => { if (e.key === "Escape") { e.preventDefault(); close(); } };
+    // A press anywhere outside the menu (its own button toggles it) closes it, the way a click on the page would.
+    const away = (e: PointerEvent) => {
+      const t = e.target as Node | null;
+      if (t && !ref.current?.contains(t) && !open.anchor.contains(t)) close();
+    };
     document.addEventListener("keydown", key);
-    return () => document.removeEventListener("keydown", key);
+    document.addEventListener("pointerdown", away, true);
+    return () => { document.removeEventListener("keydown", key); document.removeEventListener("pointerdown", away, true); };
   }, [open?.kind, !!open]);
   const copy = async () => {
     const ok = await copyText(text);
@@ -105,22 +111,19 @@ export function MessageMenu({ c, itemId, text, what, forkBlocked }: MessageMenuP
     <>
       <IconButton icon="more" size={13} label={label} haspopup="menu" expanded={!!open} onClick={(e) => { const a = e.currentTarget as HTMLElement; setOpen(open ? null : { anchor: a, kind: "menu" }); }} />
       {open && createPortal(
-        <>
-          <div class="ag-msg-scrim" onClick={close} />
-          <div ref={ref} class={`rowmenu ag-msg-menu${open.kind === "fork" ? " wide" : ""}`} {...(open.kind === "menu" ? { role: "menu", "aria-label": label } : { role: "dialog", "aria-label": "Fork from here" })}>
-            {open.kind === "menu" ? (
-              <>
-                {text && <button type="button" role="menuitem" class="mrow" onClick={() => void copy()}><span class="l"><Icon name="copy" size={13} />Copy</span></button>}
-                <button type="button" role="menuitem" class="mrow" disabled={!!forkBlocked} title={forkBlocked} onClick={() => setOpen({ anchor: open.anchor, kind: "fork" })}>
-                  <span class="l"><Icon name="split" size={13} />Fork from here</span>
-                  <span class="s">{forkBlocked ?? `New chat with the history up to this ${what}`}</span>
-                </button>
-              </>
-            ) : (
-              <ForkCard c={c} itemId={itemId} onClose={close} />
-            )}
-          </div>
-        </>, document.body,
+        <div ref={ref} class={`rowmenu ag-msg-menu${open.kind === "fork" ? " wide" : ""}`} {...(open.kind === "menu" ? { role: "menu", "aria-label": label } : { role: "dialog", "aria-label": "Fork from here" })}>
+          {open.kind === "menu" ? (
+            <>
+              {text && <button type="button" role="menuitem" class="mrow" onClick={() => void copy()}><span class="l"><Icon name="copy" size={13} />Copy</span></button>}
+              <button type="button" role="menuitem" class="mrow" disabled={!!forkBlocked} title={forkBlocked} onClick={() => setOpen({ anchor: open.anchor, kind: "fork" })}>
+                <span class="l"><Icon name="split" size={13} />Fork from here</span>
+                <span class="s">{forkBlocked ?? `New chat with the history up to this ${what}`}</span>
+              </button>
+            </>
+          ) : (
+            <ForkCard c={c} itemId={itemId} onClose={close} />
+          )}
+        </div>, document.body,
       )}
     </>
   );

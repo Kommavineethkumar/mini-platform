@@ -12,17 +12,17 @@ const RUN_STATUS: Record<string, string> = { error: "The run failed.", stopped: 
 
 /** One item of a side, as text only: your message, the agent's answer, or a note. */
 function CompareItem({ it, runs }: { it: ConvItem; runs: Record<string, Run> }) {
-  if (it.kind === "user") return <li class="ag-cmp-item you"><span class="who">You</span><p>{it.text}</p></li>;
-  if (it.kind === "note") return <li class="ag-cmp-item note"><p class="muted">{it.text}</p></li>;
+  if (it.kind === "user") return <li class="ag-cmp-item you"><span class="who">You</span><p class="ag-cmp-text ag-cmp-said">{it.text}</p></li>;
+  if (it.kind === "note") return <li class="ag-cmp-item note"><p class="ag-cmp-text muted">{it.text}</p></li>;
   const run = runs[it.runId];
   const reply = run ? replyText(run) : "";
   const status = run ? RUN_STATUS[run.status] : "This answer is no longer kept.";
   return (
     <li class="ag-cmp-item bot">
       <span class="who"><Icon name="agent" size={11} />Agent</span>
-      {reply && <p>{clip(reply, 1200)}</p>}
-      {status && <p class="muted">{status}</p>}
-      {!reply && !status && <p class="muted">No text in this answer.</p>}
+      {reply && <p class="ag-cmp-text">{clip(reply, 1200)}</p>}
+      {status && <p class="ag-cmp-text muted">{status}</p>}
+      {!reply && !status && <p class="ag-cmp-text muted">No text in this answer.</p>}
     </li>
   );
 }
@@ -61,7 +61,7 @@ export function BranchCompare({ c, conv, choices, initial, onBack }: { c: Contro
   }, [onBack]);
   const choice = choices.find((x) => x.key === key);
   return (
-    <div class="ag-compare" role="region" aria-label="Compare branches" data-mini-region="branch-compare" data-mini-region-label="Compare branches">
+    <section class="ag-compare" aria-label="Compare branches" data-mini-region="branch-compare" data-mini-region-label="Compare branches">
       <div class="ag-compare-head">
         <Button size="sm" kind="ghost" icon="left" onClick={onBack}>Back to chat</Button>
         <b>Compare branches</b>
@@ -81,6 +81,6 @@ export function BranchCompare({ c, conv, choices, initial, onBack }: { c: Contro
             <p class="muted ag-compare-note">Read-only: nothing here runs the agent or sends anything.</p>
           </>
         )}
-    </div>
+    </section>
   );
 }

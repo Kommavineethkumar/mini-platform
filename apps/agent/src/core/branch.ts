@@ -299,7 +299,8 @@ export type ForkPreview =
 /** The same cut `forkConversation` makes at `itemId`, counted. Refused for an unknown item and inside summarised turns. */
 export function forkPreview(conv: Conversation, itemId: string): ForkPreview {
   const idx = conv.items.findIndex((it) => it.id === itemId);
-  if (idx < 0) return { ok: false, reason: "item_not_found" };
+  const item = conv.items[idx];
+  if (!item) return { ok: false, reason: "item_not_found" };
   const end = cutEnd(conv, idx, true);
   const cut = cutThread(conv, end);
   if (!cut.ok) return cut;
@@ -309,7 +310,7 @@ export function forkPreview(conv: Conversation, itemId: string): ForkPreview {
     messages: count("user"),
     answers: count("run"),
     notes: count("note"),
-    at: conv.items[idx]!.kind === "user" ? "message" : "answer",
+    at: item.kind === "user" ? "message" : "answer",
     ...(conv.project ? { project: conv.project } : {}),
     pinned: conv.pinnedContext?.length ?? 0,
     ...(conv.interactionMode && conv.interactionMode !== "act" ? { mode: conv.interactionMode } : {}),

@@ -21,7 +21,7 @@ const chat = (o: Partial<Conversation> = {}): Conversation => ({
 });
 const run = (id: string, text: string, o: Partial<Run> = {}): Run => ({
   id, conversationId: "conv_1", title: "t", prompt: "p", status: "done", startedAt: 1, endedAt: 2, mode: "ask", research: false, maxSteps: 25,
-  steps: [], segments: [{ type: "text", text }], grantsUsed: [], sources: [], origin: "ui", ...o,
+  steps: [], segments: [{ type: "text", text }], tokens: { inputTokens: 1, outputTokens: 1 }, grantsUsed: [], sources: [], origin: "ui", ...o,
 });
 
 describe("forkPreview: what the fork keeps", () => {
