@@ -34,6 +34,7 @@ export { guardDuplicate, makeDuplicate, VIEW_DUPLICATE, VIEW_DUPLICATE_DISCARD, 
 export { scrollView, VIEW_SCROLL, type ScrollAnswer, type ScrollRequest } from "./viewScroll";
 export * from "./island";
 export { makeSurface, type MiniSurface, type SurfacePlaceIn, type SurfaceState, type SurfaceTakeAnswer, type SurfaceView } from "./oneSurface";
+export { makeActionDid, type MiniActionDid } from "./actionDid";
 export { onLifecycle, lifecycleState, withLifecycle, type LifecycleState, type LifecycleInfo } from "./lifecycle";
 export { intentOf, INTENT_TIMEOUT_MS, type MiniIntents, type IntentRequest, type IntentDelivery } from "./intents";
 export { makeStatus, type MiniStatus } from "./status";

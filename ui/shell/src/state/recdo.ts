@@ -145,6 +145,48 @@ export function captureAction(a: ActionSeen, input: Record<string, unknown>, at:
   };
 }
 
+// ------------------------------------------------------------------ steps that send, delete or approve
+
+/**
+ * Words of an action or a page that send, post, delete or approve, or do something as final. Deliberately wide, like the remote
+ * hand's: a move left unoffered costs a press, a wrong one cannot be taken back. Each word is matched whole, in the forms it
+ * takes in a title or an id ("delete", "deletes", "deleted", "deleting", "deletion"; "remove", "removal"; "resend", "unshare").
+ * Shared with Tab for the desk (state/deskTab.ts), which never suggests such a step.
+ */
+const NEVER_WORDS = [
+  "send", "mail", "email", "message", "dm", "reply", "forward", "share", "post", "publish", "tweet", "toot", "comment",
+  "delete", "remove", "erase", "trash", "discard", "destroy", "wipe", "purge", "clear", "empty", "drop", "revoke", "archive", "kill",
+  "terminate", "overwrite", "cancel", "unlink", "rm",
+  "approve", "allow", "grant", "accept", "agree", "confirm", "authorize", "authorise", "consent", "sign", "submit",
+  "pay", "buy", "purchase", "checkout", "order", "subscribe", "transfer", "donate", "invite", "merge", "deploy", "push", "release",
+  "install", "logout", "signout", "reset",
+];
+/** The forms one word takes: plural or third person, past, "-ing", and the noun ("-al", "-ion", "-ation", "-ment") where it has one. */
+function formsOf(w: string): string {
+  if (w.endsWith("e")) return `${w.slice(0, -1)}(?:e|es|ed|ing|eing|al|ion|ation)`;
+  if (w.endsWith("y") && !/[aeiou]y$/.test(w)) return `${w.slice(0, -1)}(?:y|ies|ied|ying)`;
+  return `${w}(?:${w.slice(-1)})?(?:s|es|ed|ing|ment|ments)?`;
+}
+export const NEVER = new RegExp(`\\b(?:(?:re|un)?(?:${NEVER_WORDS.map(formsOf).join("|")})|sent|paid|bought|signature)\\b`, "i");
+
+/** Split an id like `mail.sendDraft.v1` or a path like `/items/delete-all` into words. */
+export const wordsOf = (s: string): string => s.replace(/([a-z0-9])([A-Z])/g, "$1 $2").replace(/[._\-/?=&+:]+/g, " ");
+
+/** Does this id or title read like it sends, posts, deletes, pays, submits or approves? */
+export const readsAsFinal = (s: string | undefined): boolean => !!s && NEVER.test(wordsOf(s));
+
+/**
+ * Must a step the person did inside an app's own screen (`mini.actions.did`) ask again before it at every run of the recipe?
+ * The shell never sees whether that screen asked first, so it treats such a step as the command bar's confirm would: yes for an
+ * action that sends out (`external`), deletes (`destructive`) or does not say what it changes, for one whose top-bar entry
+ * declares a `confirm`, and for one whose id or title reads like it sends, posts, deletes, pays, submits or approves. Such a
+ * step is never recorded as one that skips the question.
+ */
+export function appStepAsks(def: { id: string; title?: string; sideEffect?: string }, declaresConfirm: boolean): boolean {
+  if (def.sideEffect !== "none" && def.sideEffect !== "local") return true;
+  return declaresConfirm || readsAsFinal(def.id) || readsAsFinal(def.title);
+}
+
 const TOKEN_PARAM = /token|key|code|secret|sig|signature|session|sid|auth|pass|otp|nonce|state|ticket|credential/i;
 
 /**

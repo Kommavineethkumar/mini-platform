@@ -18,6 +18,7 @@ import { parsePointPartMessage, parsePointPartsMessage, parseShellKeyPoint, type
 import { parseHandDoneMessage, parseHandTargetMessage, type HandDoneMessage, type HandTargetMessage } from "@mini/types/remoteHand";
 import { parseInkStroke, type InkStrokeMessage } from "@mini/types/ink";
 import { parseTailAt, type TailAtMessage } from "@mini/types/tail";
+import { ACTION_DID, parseActionDid, type ActionDid } from "@mini/types/actionDid";
 
 export interface FrameCommandReply {
   output?: unknown;
@@ -67,6 +68,11 @@ export type AppMessage =
   | { type: "seam.lifted"; via: SeamLiftedVia; ended: boolean; place?: SeamPlace; source?: string }
   /** Living seams: the passage a lift named with `source` changed in the app since; nothing about how (`@mini/types/seam`). */
   | { type: "seam.changed"; source: string }
+  /**
+   * Recipes by doing (labs): the person just ran one of this app's own declared actions from its own screen, the action's id and
+   * its input only (`@mini/types/actionDid`, CONTRACT § 5). Kept only while a recipe is being recorded (state/recdoStore.ts).
+   */
+  | ({ type: "action.did" } & ActionDid)
   /** One surface (labs): an item in this app is the same object as an item in another app (`@mini/types/oneSurface`, CONTRACT § 5). */
   | SurfaceMessage
   /** Change it by pointing: the app's named part under the point the shell asked about (`@mini/types/pointParts`, CONTRACT § 5). */
@@ -292,6 +298,10 @@ export function parseAppMessage(ev: RawEvent, expectedSource: unknown, hostOrigi
     case "seam.changed": { // Living seams: what a lift named with a source token changed where it came from; the token only
       const c = parseSeamChanged(d);
       return c ? { type: "seam.changed", ...c } : null;
+    }
+    case ACTION_DID: { // Recipes by doing (labs): an action the person ran in the app's own screen; checked here, kept only while recording
+      const m = parseActionDid(d);
+      return m ? { type: "action.did", ...m } : null;
     }
     case "surface.hello": case "surface.put": case "surface.edit": case "surface.seen": case "surface.unlink": case "surface.open":
       return parseSurfaceMessage(d); // One surface (labs): checked here, acted on only with the lab on (state/oneSurfaceStore.ts)

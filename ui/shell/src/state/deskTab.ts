@@ -14,7 +14,9 @@
 // Never suggested: a step whose action sends, posts, deletes or approves anything, or anything like it (an action marked
 // `external` or `destructive`, or whose name or title says send, post, delete, approve, pay and the like), and a page whose
 // address reads like one of those. A move with such a step in it is not offered at all.
-import { addEvent, recordableUrl, type RecEvent, type Recording } from "./recdo";
+import { NEVER, addEvent, recordableUrl, wordsOf, type RecEvent, type Recording } from "./recdo";
+
+export { wordsOf };
 
 /** The most steps the session's log keeps; older ones fall off. */
 export const MAX_LOG = 12;
@@ -43,30 +45,6 @@ export function logStep(log: DeskLog, ev: RecEvent): DeskLog {
 }
 
 // ------------------------------------------------------------------ what is never suggested
-
-/**
- * Words of an action or a page that send, post, delete or approve, or do something as final. Deliberately wide, like the remote
- * hand's: a move left unoffered costs a press, a wrong one cannot be taken back. Each word is matched whole, in the forms it
- * takes in a title or an id ("delete", "deletes", "deleted", "deleting", "deletion"; "remove", "removal"; "resend", "unshare").
- */
-const NEVER_WORDS = [
-  "send", "mail", "email", "message", "dm", "reply", "forward", "share", "post", "publish", "tweet", "toot", "comment",
-  "delete", "remove", "erase", "trash", "discard", "destroy", "wipe", "purge", "clear", "empty", "drop", "revoke", "archive", "kill",
-  "terminate", "overwrite", "cancel", "unlink", "rm",
-  "approve", "allow", "grant", "accept", "agree", "confirm", "authorize", "authorise", "consent", "sign", "submit",
-  "pay", "buy", "purchase", "checkout", "order", "subscribe", "transfer", "donate", "invite", "merge", "deploy", "push", "release",
-  "install", "logout", "signout", "reset",
-];
-/** The forms one word takes: plural or third person, past, "-ing", and the noun ("-al", "-ion", "-ation", "-ment") where it has one. */
-function formsOf(w: string): string {
-  if (w.endsWith("e")) return `${w.slice(0, -1)}(?:e|es|ed|ing|eing|al|ion|ation)`;
-  if (w.endsWith("y") && !/[aeiou]y$/.test(w)) return `${w.slice(0, -1)}(?:y|ies|ied|ying)`;
-  return `${w}(?:${w.slice(-1)})?(?:s|es|ed|ing|ment|ments)?`;
-}
-const NEVER = new RegExp(`\\b(?:(?:re|un)?(?:${NEVER_WORDS.map(formsOf).join("|")})|sent|paid|bought|signature)\\b`, "i");
-
-/** Split an id like `mail.sendDraft.v1` or a path like `/items/delete-all` into words. */
-export const wordsOf = (s: string): string => s.replace(/([a-z0-9])([A-Z])/g, "$1 $2").replace(/[._\-/?=&+:]+/g, " ");
 
 /** Why a step may never be suggested, or null when it may. */
 export function refusal(step: DeskStep): string | null {

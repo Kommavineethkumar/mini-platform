@@ -3,8 +3,8 @@
 import { describe, expect, it } from "vitest";
 import { render, renderDeep, resolveInputs, validateRecipe } from "../../../../apps/recipes/src/core";
 import {
-  MAX_EVENTS, NAVIGATE_ACTION, PRIVATE_LEFT, addEvent, captureAction, draftFrom, draftInputs, inputName, isSensitiveField, looksLikeCardNumber,
-  newRecording, noteLeft, recordableUrl, removeStep, saveProblem, toRecipe, toggleParam, type Draft, type RecEvent, type Recording,
+  MAX_EVENTS, NAVIGATE_ACTION, PRIVATE_LEFT, addEvent, appStepAsks, captureAction, draftFrom, draftInputs, inputName, isSensitiveField, looksLikeCardNumber,
+  newRecording, noteLeft, readsAsFinal, recordableUrl, removeStep, saveProblem, toRecipe, toggleParam, type Draft, type RecEvent, type Recording,
 } from "./recdo";
 
 const T0 = Date.UTC(2026, 11, 9, 9, 0);
@@ -207,5 +207,27 @@ describe("saving", () => {
     expect(d.steps[1]).not.toHaveProperty("ask");
     const r = validateRecipe(toRecipe(d, "Tidy", T0));
     expect(r.steps.map((x) => [x.action, x.ask])).toEqual([["notes.tidy.v1", true], ["notes.create.v1", undefined]]);
+  });
+});
+
+describe("a step done inside an app's own screen (appStepAsks)", () => {
+  it("asks again for one that sends out, deletes, does not say, or has a declared confirm", () => {
+    expect(appStepAsks({ id: "checkin.post.v1", title: "Post a check-in", sideEffect: "external" }, false)).toBe(true);
+    expect(appStepAsks({ id: "notes.tidy.v1", title: "Tidy", sideEffect: "destructive" }, false)).toBe(true);
+    expect(appStepAsks({ id: "notes.tidy.v1", title: "Tidy" }, false)).toBe(true);
+    expect(appStepAsks({ id: "notes.tidy.v1", title: "Tidy", sideEffect: "local" }, true)).toBe(true);
+  });
+
+  it("asks again for one whose id or title reads like it sends, posts, deletes, pays, submits or approves", () => {
+    for (const [id, title] of [["notes.share.v1", "Share"], ["mail.sendDraft.v1", "Send"], ["shop.order.v1", "Order"], ["forms.go.v1", "Submit the form"], ["team.approve.v1", "Approve"], ["bills.pay.v1", "Pay"], ["board.publish.v1", "Publish"]]) {
+      expect(appStepAsks({ id: id as string, title, sideEffect: "local" }, false), id).toBe(true);
+    }
+  });
+
+  it("does not for a plain local action", () => {
+    expect(appStepAsks({ id: "notes.create.v1", title: "Create a note", sideEffect: "local" }, false)).toBe(false);
+    expect(appStepAsks({ id: "focus.session.start.v1", title: "Session Start", sideEffect: "local" }, false)).toBe(false);
+    expect(readsAsFinal("Create a note")).toBe(false);
+    expect(readsAsFinal(undefined)).toBe(false);
   });
 });
