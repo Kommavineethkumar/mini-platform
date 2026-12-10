@@ -46,6 +46,22 @@ describe("usePrint", () => {
     expect(out.state).toEqual({ phase: "idle" });
   });
 
+  it("cancels the previous PDF's print before the new document paints", async () => {
+    await run(() => out.start([9]));
+    const old = calls[0];
+    await act(async () => {
+      render(<Probe {...base} doc={DOC2} generation={2} />, host);
+      expect(old.o.cancelled()).toBe(true);
+      expect(engine.clearPrint).toHaveBeenCalledTimes(1);
+      old.resolve("printed");
+    });
+    expect(onDone).not.toHaveBeenCalled();
+    await run(() => out.start([2]));
+    expect(calls[1].doc).toBe(DOC2);
+    await run(() => calls[1].resolve("printed"));
+    expect(onDone).toHaveBeenCalledTimes(1);
+  });
+
   it("moves done/total as the engine reports progress", async () => {
     await run(() => out.start([1, 2, 3]));
     expect(out.state).toEqual({ phase: "preparing", done: 0, total: 3 });
