@@ -142,7 +142,7 @@ pub fn run(name: &str, mut p: lexopt::Parser) -> Result<()> {
     let mut client = Client::from_profile(profile)?;
     client.as_agent = as_agent;
     let outcome = execute(&client, name, &args, tab.as_deref(), limit)?;
-    display(&agentcmd::finish(outcome), json_output);
+    display(&agentcmd::finish(outcome, json_output), json_output);
     Ok(())
 }
 

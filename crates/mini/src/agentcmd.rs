@@ -48,14 +48,24 @@ pub(crate) fn invoke(client: &Client, action: &str, input: Value, wait: bool) ->
 
 /// One-shot commands only: a held call prints its request to stderr and ends the process with status 2, the same
 /// as `mini call`. The REPL must not call this; it prints `pending_line` and keeps its session.
-pub(crate) fn finish(outcome: Outcome) -> Value {
+/// With `--json` stdout is always one JSON value, so a held call prints `pending_json` there too: a script that
+/// reads the output learns the request id without parsing stderr.
+pub(crate) fn finish(outcome: Outcome, json_output: bool) -> Value {
     match outcome {
         Outcome::Done(value) => value,
         Outcome::Pending(request) => {
+            if json_output {
+                print_json(&pending_json(&request));
+            }
             eprintln!("{}", pending_line(&request));
             std::process::exit(2);
         }
     }
+}
+
+/// What a held call prints on stdout with `--json`: the host's own words for it (`status`, `request`).
+pub(crate) fn pending_json(request: &str) -> Value {
+    json!({ "status": "pending", "request": request })
 }
 
 pub(crate) fn pending_line(request: &str) -> String {
@@ -249,7 +259,7 @@ pub fn ask(mut p: lexopt::Parser) -> Result<()> {
     };
     let input = ask_input(&opts)?;
     let client = connect(profile, as_agent)?;
-    let output = finish(invoke(&client, "agent.ask.v1", input, wait)?);
+    let output = finish(invoke(&client, "agent.ask.v1", input, wait)?, json_output);
     if json_output {
         print_json(&output);
         return Ok(());
@@ -385,7 +395,10 @@ pub fn runs(mut p: lexopt::Parser) -> Result<()> {
             None => json!({}),
         };
         let client = connect(profile, as_agent)?;
-        let output = finish(invoke(&client, "agent.runs.list.v1", input, true)?);
+        let output = finish(
+            invoke(&client, "agent.runs.list.v1", input, true)?,
+            json_output,
+        );
         if json_output {
             print_json(&output);
         } else {
@@ -418,7 +431,7 @@ pub fn runs(mut p: lexopt::Parser) -> Result<()> {
         _ => ("agent.run.pause.v1", json!({ "task": id, "resume": true })),
     };
     let client = connect(profile, as_agent)?;
-    let output = finish(invoke(&client, action, input, true)?);
+    let output = finish(invoke(&client, action, input, true)?, json_output);
     if sub != "get" {
         show_note(&output, json_output);
         return Ok(());
@@ -573,12 +586,15 @@ pub fn usage(mut p: lexopt::Parser) -> Result<()> {
         }
     }
     let client = connect(profile, as_agent)?;
-    let output = finish(invoke(
-        &client,
-        "agent.runs.list.v1",
-        json!({ "limit": limit }),
-        true,
-    )?);
+    let output = finish(
+        invoke(
+            &client,
+            "agent.runs.list.v1",
+            json!({ "limit": limit }),
+            true,
+        )?,
+        json_output,
+    );
     let since = days.map(|n| now_ms() - n * DAY_MS);
     let summary = usage_summary(run_rows(&output), limit, since);
     if json_output {

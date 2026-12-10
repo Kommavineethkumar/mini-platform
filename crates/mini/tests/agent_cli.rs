@@ -239,6 +239,31 @@ fn ask_pending_exits_2() {
 }
 
 #[test]
+fn a_held_call_with_json_prints_the_request_as_json() {
+    // With --json stdout is one JSON value whatever happened: a script reads the request id from it.
+    let (profile, _calls, server) = mock(
+        1,
+        &[(INVOKE, json!({"status":"pending","request":"req_1"}))],
+    );
+    let output = mini(profile.path(), &["ask", "hi", "--no-wait", "--json"]);
+    assert_eq!(output.status.code(), Some(2));
+    let printed: Value = serde_json::from_str(&stdout(&output)).unwrap();
+    assert_eq!(printed, json!({"status":"pending","request":"req_1"}));
+    assert!(stderr(&output).contains("waiting for approval: request req_1"));
+    server.join().unwrap();
+
+    let (profile, _calls, server) = mock(
+        1,
+        &[(INVOKE, json!({"status":"pending","request":"req_7"}))],
+    );
+    let output = mini(profile.path(), &["tabs", "--json", "--as-agent", "Demo"]);
+    assert_eq!(output.status.code(), Some(2), "{}", stderr(&output));
+    let printed: Value = serde_json::from_str(&stdout(&output)).unwrap();
+    assert_eq!(printed, json!({"status":"pending","request":"req_7"}));
+    server.join().unwrap();
+}
+
+#[test]
 fn ask_reads_prompt_from_stdin() {
     let (profile, calls, server) = mock(1, &[]);
     let output = mini_with_stdin(profile.path(), &["ask", "-"], "first line\nsecond line\n");
