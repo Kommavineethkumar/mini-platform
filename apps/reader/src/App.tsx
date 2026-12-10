@@ -92,7 +92,10 @@ export function App() {
   // or replaced document ends the presentation without a second state to keep in step.
   const [presentGen, setPresentGen] = useState<number | null>(null);
   const [settledFind, setQuery] = useState("");
-  const [popover, setPopover] = useState<"" | "appearance" | "more" | "zoom" | "view">("");
+  const [popover, renderPopover] = useState<"" | "appearance" | "more" | "zoom" | "view">("");
+  const menuVisit = useRef(0);
+  const reviewedMenuVisit = menuVisit.current;
+  const setPopover = (next: typeof popover) => { menuVisit.current++; renderPopover(next); };
   // The bar's percent as PageScroller last measured it (box.scale / CSS_PER_PT), tagged with the document generation it was
   // measured in. Display only: the zoom itself lives in prefs.
   const [measuredZoom, setMeasuredZoom] = useState<{ gen: number; zoom: number } | null>(null);
@@ -595,7 +598,7 @@ export function App() {
   };
   const citationRequest = useRef(0);
   const copyCitation = async () => {
-    if (!model || s.generation !== session.state.generation || s.page !== session.state.page) return;
+    if (menuVisit.current !== reviewedMenuVisit || !model || s.generation !== session.state.generation || s.page !== session.state.page) return;
     const c = citation(s.title, model, s.page, selectionText().trim() || undefined);
     const request = ++citationRequest.current;
     const current = () => request === citationRequest.current && s.generation === session.state.generation && s.page === session.state.page;

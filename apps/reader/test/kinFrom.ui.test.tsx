@@ -176,3 +176,27 @@ it("a link followed in a pinned PDF names its row in open.url; an unpinned one n
   await follow("https://other.example/");
   expect(fx.sent.at(-1)).toEqual({ intent: "open.url", data: { url: "https://other.example/" } });
 });
+
+it("cannot copy a citation from a dismissed More menu and copies once after reopening", async () => {
+  await open(`${WORKSPACE}/papers/paper.pdf`);
+  const oldClipboard = Object.getOwnPropertyDescriptor(navigator, "clipboard");
+  const writeText = vi.fn(async (_text: string) => {});
+  Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText } });
+  try {
+    await more();
+    const old = must(item("Copy citation"));
+    await act(() => {
+      window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+      old.click();
+    });
+    expect(writeText).not.toHaveBeenCalled();
+    await more();
+    const current = must(item("Copy citation"));
+    await act(() => { old.click(); current.click(); current.click(); });
+    expect(writeText).toHaveBeenCalledTimes(1);
+    expect(writeText.mock.calls[0]?.[0]).toContain("paper");
+  } finally {
+    if (oldClipboard) Object.defineProperty(navigator, "clipboard", oldClipboard);
+    else Reflect.deleteProperty(navigator, "clipboard");
+  }
+});
