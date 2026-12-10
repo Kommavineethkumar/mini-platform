@@ -613,7 +613,10 @@ async function offlineReconnect() {
     const ids = (inc.ops ?? []).map((o) => o.id);
     if (JSON.stringify(ids) !== JSON.stringify(["k2", "k1", "k3"])) problems.push(`portal ops after the outage: ${JSON.stringify(m.portalOpsAfterOutage)}`);
     if ((inc.ops ?? []).some((o) => o.value?.v === "first")) problems.push("the superseded offline value reached the portal");
-    if ((await sb.queue()).length !== 0) problems.push("B's queue is not empty after the flush");
+    // The SDK deletes each sent row from kv after the portal answers the POST (flushQueue's cleanCompleted), one kv call per row,
+    // so A can read the writes from the portal before B's last row is gone: wait for the queue to empty instead of reading it once.
+    const left = await until("B's queue to empty after the flush", async () => { const x = await sb.queue(); m.queueAfterFlush = x.map((o) => `${o.id}=${o.value?.v}`); return x.length === 0; }, 5000, 50).catch(() => null);
+    if (!left) problems.push(`B's queue is not empty 5 s after the flush reached the portal: ${JSON.stringify(m.queueAfterFlush)}`);
     // what A's open room shows (live feed or resync): the final value, never the superseded one
     const shown = await until("A's SDK room to show k1=final", () => (sa.room.get("k1")?.value?.v === "final" ? aSaw.at(-1) ?? { at: now() } : null), Math.min(CONVERGE_MS, 30000), 50).catch(() => null);
     m.aSdkRoomShowedFinalMs = shown ? r1(shown.at - tUp) : null;
@@ -3116,7 +3119,14 @@ async function browserWalkthrough() {
     t0 = Date.now();
     await va.f().getByRole("button", { name: /^Invite / }).first().click();
     await until("Bob's Browser opening the guide", () => bob("/guide", t0).length > 0, 30000, 200);
-    const hl = await until("the highlight selected in Bob's page", () => site.seen.find((s) => s.path === "/sel" && !s.signedIn && s.t >= t0), 20000, 200);
+    const hl = await until("the highlight selected in Bob's page", () => site.seen.find((s) => s.path === "/sel" && !s.signedIn && s.t >= t0), 20000, 200)
+      .catch(async (e) => {
+        // What Bob's side did instead: which pages his Browser asked the site for, and what his bar says (a refused or failed step is named there).
+        const shotError = await vb.page.screenshot({ path: join(out, "browser-walkthrough-B-no-highlight.png"), timeout: 10000 }).then(() => "", (x) => String(x.message).split("\n")[0]);
+        const asked = site.seen.filter((s) => !s.signedIn && s.t >= t0).map((s) => `${s.path}${s.search} +${s.t - t0}ms`);
+        const dialog = vb.f() ? (await vb.f().locator('[aria-label="Live walkthrough"]').first().textContent({ timeout: 2000 }).catch((x) => `(unreadable: ${String(x.message).split("\n")[0]})`) ?? "").replace(/\s+/g, " ").slice(0, 900) : "(no Browser frame)";
+        throw new Error(`${e.message} (Bob's requests since the invite: ${asked.join(", ") || "none"}; Bob's bar: ${await barText(vb)}; his walkthrough panel: ${dialog}${shotError ? `; screenshot failed: ${shotError}` : ""})`);
+      });
     const hlText = new URLSearchParams(hl.search).get("t");
     await until("Bob's bar showing the step", async () => /Following/.test(await barText(vb)), 10000, 250);
     claim("followWithHighlight", { bobRequests: bob("/guide", t0).map((s) => s.path + s.search), highlightSelectedInBobsPage: hlText, bobBar: await barText(vb) });
