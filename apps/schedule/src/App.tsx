@@ -432,7 +432,13 @@ export function App() {
       const entry = source?.get(o.eventId);
       return !!entry?.value.live && !entry.pending && entry.seq === reviewed.seq;
     };
-    if (!current()) {
+    const latest = reviewed && expandEvents(
+      [{ id: o.eventId, value: reviewed.value, private: o.private, readOnly: o.readOnly }],
+      { start: o.value.start, end: o.value.end },
+    ).find(item => item.id === o.id);
+    if (!current() || !latest || latest.repeating !== o.repeating ||
+        latest.value.title !== o.value.title || latest.value.kind !== o.value.kind ||
+        latest.value.start !== o.value.start || latest.value.end !== o.value.end) {
       setNotice("This event changed. Review it before joining.");
       return;
     }

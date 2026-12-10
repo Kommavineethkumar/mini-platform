@@ -27,7 +27,7 @@ vi.mock("@mini/kit", async load => ({
 }));
 import { App } from "../src/App";
 import { CREATIVE_APP } from "../src/live";
-import { PRIVATE_ROOM } from "../src/model";
+import { dayKey, PRIVATE_ROOM } from "../src/model";
 
 it.each(["stay", "switch"] as const)("joins the intended Schedule occurrence when the workspace will %s", async move => {
   fx.workspace = "team:first"; fx.request.mockReset(); fx.openView.mockReset(); fx.room.mockReset();
@@ -142,6 +142,47 @@ it("does not open a Schedule session that a teammate stopped during the lookup",
     expect(fx.openView).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ params: expect.objectContaining({ session: "meeting", title: "Updated meeting" }) }));
   } finally {
     finish(found);
+    await act(() => render(null, root));
+    root.remove();
+  }
+});
+
+it.each(["rescheduled", "skipped"] as const)("refuses a stale Join button for a %s occurrence", async change => {
+  fx.workspace = "team:first"; fx.request.mockReset(); fx.openView.mockReset(); fx.room.mockReset();
+  const now = Date.now();
+  fx.request.mockResolvedValue([{ id: CREATIVE_APP }]);
+  let event: CollabEntry<ScheduleEvent> = {
+    id: "meeting", seq: 1, by: "author", at: now,
+    value: { title: "Team meeting", kind: "meeting", start: now - 30000, end: now + 600000, host: { id: "author", name: "Author" }, attendees: [], live: true, ...(change === "skipped" ? { repeat: "daily" as const } : {}) },
+  };
+  fx.room.mockImplementation(async (name: string) => ({
+    scope: { key: fx.workspace, kind: name === PRIVATE_ROOM ? "personal" : "workspace", label: { workspace: fx.workspace } },
+    status: "connected", close() {},
+    get entries() { return name === PRIVATE_ROOM ? [] : [event]; },
+    get(id: string) { return this.entries.find((item: CollabEntry<ScheduleEvent>) => item.id === id); },
+  }));
+  const root = document.body.appendChild(document.createElement("div"));
+  const button = () => [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === "Join in Mini")!;
+  try {
+    await act(() => render(<App />, root));
+    await vi.waitFor(() => expect(button()).toBeTruthy());
+    const old = button();
+    event = { ...event, seq: 2, value: { ...event.value, ...(change === "skipped"
+      ? { skipped: [dayKey(event.value.start)] }
+      : { title: "Updated meeting", start: now - 15000, end: now + 700000 }) } };
+    await act(() => old.click());
+    expect(fx.request).not.toHaveBeenCalled();
+    expect(fx.openView).not.toHaveBeenCalled();
+    await vi.waitFor(() => expect(root.textContent).toContain("This event changed. Review it before joining."));
+    if (change === "rescheduled") {
+      await act(() => render(<App />, root));
+      await vi.waitFor(() => expect(root.textContent).toContain("Updated meeting"));
+      await act(async () => { button().click(); });
+      expect(fx.openView).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+        params: expect.objectContaining({ session: "meeting", title: "Updated meeting", starts: now - 15000, ends: now + 700000 }),
+      }));
+    }
+  } finally {
     await act(() => render(null, root));
     root.remove();
   }
