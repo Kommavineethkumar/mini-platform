@@ -355,7 +355,7 @@ describe("sendDesignDraft", () => {
     expect(deps.send).toHaveBeenCalledTimes(1);
     const payload = deps.send.mock.calls[0]?.[0];
     expect(Object.keys(payload)).toEqual(["prompt", "attachments"]);
-    expect(payload.prompt).toBe(`On this page, about button "Sign up": Make it green.`);
+    expect(payload.prompt).toBe("On this page, about part 1 (button): Make it green.");
     expect(payload.attachments).toEqual([
       { kind: "text", title: "Page parts · example.com", url: "https://example.com/a", text: expect.stringContaining("My note: Make it green.") },
       { kind: "image", title: `Part 1 · button "Sign up"`, mediaType: "image/png", data: PNG.data },

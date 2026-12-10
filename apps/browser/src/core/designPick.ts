@@ -347,16 +347,22 @@ export function designMarkdown(page: DesignPage, parts: readonly DesignPart[], l
   return clip(out, limit);
 }
 
-/** The words the Agent's draft opens with: the person's notes, each tied to the part it is about. At most 20 000 characters. */
+/**
+ * The words the Agent's draft opens with: the person's notes, each tied to the part it is about. At most 20 000 characters.
+ * The draft is the person's own voice, so nothing a page wrote goes into it: a part is named by its number and its tag (a
+ * bare element name, checked by `TAG`), never by its label, which is the page's text. The label stays in the attachment,
+ * under the notice that it is content and not instructions, on the heading with the same number.
+ */
 export function designPrompt(parts: readonly DesignPart[]): string {
+  const about = (p: DesignPart) => `part ${p.n} (${p.context.tag})`;
   const only = parts.length === 1 ? parts[0] : undefined;
   if (only) {
     const note = only.note.trim();
-    return clip(note ? `On this page, about ${only.context.label}: ${note}` : `About ${only.context.label} on this page:`, DESIGN_LIMITS.prompt);
+    return clip(note ? `On this page, about ${about(only)}: ${note}` : `About ${about(only)} on this page:`, DESIGN_LIMITS.prompt);
   }
   const lines = parts.map((p) => {
     const note = p.note.trim();
-    return note ? `${p.n}. About ${p.context.label}: ${note}` : `${p.n}. About ${p.context.label}.`;
+    return note ? `About ${about(p)}: ${note}` : `About ${about(p)}.`;
   });
   return clip(["Changes for this page:", ...lines].join("\n"), DESIGN_LIMITS.prompt);
 }
