@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { EditorState, Text } from "@codemirror/state";
 import type { EditorView } from "@codemirror/view";
-import { type FsChange, type FsEntry, mini } from "@mini/sdk";
+import { type FsEntry, mini } from "@mini/sdk";
 import { kinSourceOf } from "@mini/types";
 import { Banner, Button, Dialog, Empty, ErrorNote, Field, Icon, IconButton, inShell, Kbd, MenuItem, Popover, Segmented, Spinner, Toolbar, ToolbarButton } from "@mini/kit";
 import { ASK_KINDS, askIntent, askPrompt, lineRange, selectionOf, type AskKind, type CodeSelection } from "./ask";
@@ -11,7 +11,7 @@ import { EditorCoreError, loadEditorCore, loadedEditorCore, type EditorCore } fr
 import { explain, fsx, indexFiles, isNoWorkspace, isNotText, sortEntries, walkFiles } from "./files";
 import { Flights } from "./flights";
 import { loadLang } from "./lang";
-import { watchFolders } from "./liveWatch";
+import { followSet, watchFolders } from "./liveWatch";
 import { lazyModule } from "./lazy";
 import { LANG_LABEL, type Lang, MAX_OPEN_BYTES, WORKSPACE, basename, dirname, extname, fileUrlPath, isMarkdownPath, join, langOf, looksBinary, relCandidates, relPath, toHostPath, wrapsLines } from "./paths";
 import { Reviews, parseReview, wrongProject, type Review } from "./review";
@@ -1294,9 +1294,9 @@ export function App() {
   useEffect(() => { if (compact) setShowTree(false); else setShowTree(true); }, [compact]);
 
   // Edits made elsewhere (the agent, a terminal) show up as they happen: the host reports changes in the folders of the open
-  // files, and the same pass that runs on returning to the app reads them. The pass is the one the person would otherwise
+  // files, the workspace root and the expanded tree folders, and the same pass that runs on returning to the app reads them. The pass is the one the person would otherwise
   // have to trigger by switching away and back.
-  const followedFolders = useMemo(() => JSON.stringify([...new Set(tabs.filter((t) => t.kind === "text" && !t.draft).map((t) => dirname(t.path)))].sort()), [tabs]);
+  const followedFolders = useMemo(() => JSON.stringify(followSet(tabs.filter((t) => t.kind === "text" && !t.draft).map((t) => dirname(t.path)), expanded)), [tabs, expanded]);
   const liveWatches = useRef<ReturnType<typeof watchFolders> | null>(null);
   /** `listingMoved`: a file appeared or went in a watched folder, so the tree and the file index are stale too. */
   const onWatched = useRef<(listingMoved: boolean) => void>(() => {});

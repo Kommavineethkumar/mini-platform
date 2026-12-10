@@ -1,6 +1,6 @@
 import { expect, it, vi } from "vitest";
 import type { FsChange } from "@mini/sdk";
-import { MAX_WATCHED_FOLDERS, watchFolders } from "../src/liveWatch";
+import { followSet, MAX_WATCHED_FOLDERS, RETRY_MS, watchFolders } from "../src/liveWatch";
 
 const need = <T,>(value: T | null | undefined): T => { if (value == null) throw new Error("expected a value"); return value; };
 const settle = () => new Promise((r) => setTimeout(r, 0));
@@ -62,4 +62,50 @@ it("never holds more than the limit", async () => {
   const w = watchFolders(h.start, () => {});
   w.follow(Array.from({ length: MAX_WATCHED_FOLDERS + 5 }, (_, i) => `d${i}`)); await settle();
   expect(h.live.size).toBe(MAX_WATCHED_FOLDERS);
+});
+
+it("tries a watch that could not start once more after a short wait, and then gives up", async () => {
+  vi.useFakeTimers();
+  try {
+    const h = fakeHost();
+    h.start.mockRejectedValueOnce(new Error("too_many_watches"));
+    const w = watchFolders(h.start, () => {});
+    w.follow(["src"]);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(h.start).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(RETRY_MS);
+    expect(h.start).toHaveBeenCalledTimes(2);
+    expect([...h.live.keys()]).toEqual(["src"]);
+    w.close();
+
+    const g = fakeHost();
+    g.start.mockRejectedValue(new Error("gone"));
+    const v = watchFolders(g.start, () => {});
+    v.follow(["x"]);
+    await vi.advanceTimersByTimeAsync(RETRY_MS * 5);
+    expect(g.start).toHaveBeenCalledTimes(2);
+    v.close();
+  } finally { vi.useRealTimers(); }
+});
+
+it("does not retry after close", async () => {
+  vi.useFakeTimers();
+  try {
+    const h = fakeHost();
+    h.start.mockRejectedValueOnce(new Error("early"));
+    const w = watchFolders(h.start, () => {});
+    w.follow(["src"]);
+    await vi.advanceTimersByTimeAsync(0);
+    w.close();
+    await vi.advanceTimersByTimeAsync(RETRY_MS * 2);
+    expect(h.start).toHaveBeenCalledTimes(1);
+  } finally { vi.useRealTimers(); }
+});
+
+it("follows the root and the expanded tree folders as well as the folders of open files, open files first", () => {
+  expect(followSet([], [])).toEqual([""]);
+  expect(followSet(["src", "src"], ["docs", "src/ui"])).toEqual(["src", "", "docs", "src/ui"]);
+  const crowded = followSet(["a"], Array.from({ length: 30 }, (_, i) => `d${i}`));
+  expect(crowded.slice(0, MAX_WATCHED_FOLDERS)).toContain("a");
+  expect(crowded[0]).toBe("a");
 });

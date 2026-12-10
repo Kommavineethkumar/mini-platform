@@ -53,8 +53,32 @@ it("looks once for a burst of changes", async () => {
   expect(mocks.stat).toHaveBeenCalledTimes(1);
 });
 
-it("ends the watch when the last file of a folder closes", async () => {
+const closeTab = async () => {
+  await vi.waitFor(() => expect(root.querySelector('[role="tab"][title$="a.txt"]')).toBeTruthy());
+  await act(async () => { root.querySelector<HTMLElement>('[role="tab"][title$="a.txt"] [aria-label^="Close"], [role="tab"][title$="a.txt"] .tab-x')?.click(); });
+};
+
+it("keeps watching the workspace root after its last open file closes, so new files still show in the tree", async () => {
   await vi.waitFor(() => expect(watchers.size).toBe(1));
-  await act(async () => { root.querySelector<HTMLElement>('[role="tab"][title="a.txt"] [aria-label^="Close"], [role="tab"][title="a.txt"] .tab-x')?.click(); });
-  await vi.waitFor(() => expect(need(watchers.get(WORKSPACE)).off).toHaveBeenCalled());
+  await closeTab();
+  await flush(50);
+  expect(need(watchers.get(WORKSPACE)).off).not.toHaveBeenCalled();
+});
+
+it("ends the watch on a folder once its last file is closed and it is collapsed", async () => {
+  await act(async () => { render(null, root); });
+  watchers.clear();
+  mocks.list.mockImplementation(async (p: string) => (p.endsWith("src") ? [{ name: "a.txt", kind: "file" }] : [{ name: "src", kind: "dir" }]));
+  await act(async () => { render(<App />, root); });
+  await vi.waitFor(() => expect(root.querySelector('.trow[title="src"]')).toBeTruthy());
+  await act(async () => { need(root.querySelector<HTMLElement>('.trow[title="src"]')).click(); });
+  await vi.waitFor(() => expect(root.querySelector('.trow[title="src/a.txt"]')).toBeTruthy());
+  await act(async () => { need(root.querySelector<HTMLElement>('.trow[title="src/a.txt"]')).click(); });
+  await vi.waitFor(() => expect(watchers.has(`${WORKSPACE}/src`)).toBe(true));
+  await closeTab();
+  await vi.waitFor(() => expect(root.querySelector('[role="tab"][title$="a.txt"]')).toBeNull());
+  expect(need(watchers.get(`${WORKSPACE}/src`)).off).not.toHaveBeenCalled(); // still expanded in the tree, so still followed
+  await act(async () => { need(root.querySelector<HTMLElement>('.trow[title="src"]')).click(); });
+  await vi.waitFor(() => expect(need(watchers.get(`${WORKSPACE}/src`)).off).toHaveBeenCalled());
+  expect(need(watchers.get(WORKSPACE)).off).not.toHaveBeenCalled();
 });
