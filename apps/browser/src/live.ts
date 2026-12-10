@@ -83,13 +83,18 @@ export const removeDownload = (id: string) => {
 };
 export const openingDownloads = signal<string[]>([]);
 
+/** A download action must still match the completed file shown when its control was rendered. */
+export function reviewedDownload(d: Download): Download | undefined {
+  return downloads.value.find(row => row.id === d.id && row.state === "completed" && row.path === d.path && !!row.path);
+}
+
 /**
  * Open a finished PDF in Reader through the `open.file` intent (the one open path the Browser has). Nothing else is ever
  * opened or run. Kin: it names the tab the download came from (`kinFrom`, the tab's sidebar id), never a private tab's.
  */
 export async function openDownloadInReader(d: Download): Promise<void> {
-  const current = downloads.value.find(row => row.id === d.id);
-  if (!current || current.path !== d.path || !canOpenInReader(current) || openingDownloads.value.includes(d.id)) return;
+  const current = reviewedDownload(d);
+  if (!current || !canOpenInReader(current) || openingDownloads.value.includes(d.id)) return;
   openingDownloads.value = [...openingDownloads.value, d.id];
   try {
     const result = await mini.intents.send({ intent: "open.file", data: downloadOpenData(current) });

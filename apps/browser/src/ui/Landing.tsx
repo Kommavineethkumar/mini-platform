@@ -8,7 +8,7 @@ import { Button, Icon, IconButton } from "@mini/kit";
 import { canOpenInReader, type Download } from "../core/downloads";
 import { SETTLE_MS, cardLine, dragPayload, kindOf } from "../core/landing";
 import { closeStrip, downloadsLandOn, landed, openShelf, settle, shelf, shelfOpen, takeOffShelf } from "../landing";
-import { openDownloadInReader, openingDownloads } from "../live";
+import { openDownloadInReader, openingDownloads, reviewedDownload } from "../live";
 import { copyText } from "../tabActions";
 import { mini } from "../mini";
 
@@ -70,7 +70,11 @@ function LandCard({ d, fresh }: { d: Download; fresh?: boolean }) {
       </div>
       <div class="dll-acts">
         {readable && <Button size="sm" kind="ghost" label={opening ? `Opening ${d.name} in Reader` : `Open ${d.name} in Reader`} disabled={opening} onClick={() => void openDownloadInReader(d)}>{opening ? "Opening…" : "Open"}</Button>}
-        {d.path && <IconButton icon="copy" size={13} label={`Copy the location of ${d.name}`} onClick={async () => { if (await copyText(d.path!)) mini.ui.toast("Location copied"); else mini.ui.toastError("Couldn't copy the location"); }} />}
+        {d.path && <IconButton icon="copy" size={13} label={`Copy the location of ${d.name}`} onClick={async () => {
+          const path = reviewedDownload(d)?.path;
+          if (!path) return;
+          if (await copyText(path)) mini.ui.toast("Location copied"); else mini.ui.toastError("Couldn't copy the location");
+        }} />}
         {fresh
           ? <IconButton icon="down" size={13} label={`Put ${d.name} on the shelf`} onClick={() => settle(d.id)} />
           : <IconButton icon="x" size={13} label={`Take ${d.name} off the shelf`} onClick={() => takeOffShelf(d.id)} />}
