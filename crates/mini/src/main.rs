@@ -3,6 +3,11 @@
 //! ```text
 //! mini serve [--port N] [--profile DIR] [--dev]
 //! mini call <action> [json-input] [--as-agent NAME] [--no-wait] [--profile DIR]
+//! mini ask <prompt...|-> [--chat ID] [--mode ask|read|full] [--plan|--review] [--model M] [--max-steps N] [--dry-run] [--json] [--no-wait] [--as-agent NAME] [--profile DIR]
+//! mini runs [--limit N] | get <id> | stop|pause|resume <id> | steer <id> <text...>  [--json] [--as-agent NAME] [--profile DIR]
+//! mini usage [--limit N] [--days N] [--json] [--as-agent NAME] [--profile DIR]
+//! mini chats [--limit N] [--json] [--as-agent NAME] [--profile DIR]
+//! mini requests [--json] | requests wait <id> [--timeout SECS] [--json] [--as-agent NAME]  [--profile DIR]
 //! mini backup --out FILE.minibackup [--no-vault] [secret flags] | mini restore FILE.minibackup [secret flags]
 //! mini app install <file.minipkg> [--scope user|workspace|project] [--yes] [--profile DIR]
 //! mini app new <name> [--kind app|plugin|service|pack|extension] [--for HOST] [--surfaces widget,status] [--id ID] [--title T] [--publisher ID:NAME] [--dir DIR]
@@ -19,6 +24,7 @@
 //! mini --version
 //! ```
 
+mod agentcmd;
 mod appdev;
 mod datacmd;
 mod doctor;
@@ -39,7 +45,23 @@ const USAGE: &str = "Usage:
   mini relay pair [--scope full|read-only] [--json] [--profile DIR]
   mini relay revoke <id> [--json] [--profile DIR]    manage remote access through the local host
   mini open <url> | tabs | snapshot | click <ref> | text  browser shortcuts
-  mini ask <prompt...> | chats | runs | activity | requests | skills  agent and host shortcuts
+  mini ask <prompt...|-> [--chat ID] [--mode ask|read|full] [--plan|--review] [--model M]
+                         [--max-steps N] [--dry-run] [--json] [--no-wait]
+                                                     ask Mini's agent; `-` reads the prompt from stdin
+  mini runs [--limit N] [--json]                      list the agent's runs
+  mini runs get <id> [--json]
+  mini runs stop|pause|resume <id> [--json]
+  mini runs steer <id> <text...> [--json]
+  mini usage [--limit N] [--days N] [--json]          token totals over the most recent runs
+  mini chats [--limit N] [--json]
+  mini activity [--limit N] [--json]
+  mini requests [--json]                              requests waiting for your decision
+  mini requests wait <id> [--timeout SECS] [--json]   wait for the decision on one request
+  mini skills [--json]
+                                                     these take --profile DIR. Add --as-agent NAME to act as an
+                                                     external agent, so your agent mode, rules and approvals apply
+                                                     (not on activity, skills or the requests list). Exit status:
+                                                     0 done, 1 error, 2 waiting for your approval in Mini
   mini repl [--profile DIR]                           interactive or scripted commands
   mini serve [--port N] [--profile DIR] [--dev]       run the host headless on 127.0.0.1
   mini call <action> [json-input] [--as-agent NAME] [--no-wait]
@@ -155,7 +177,11 @@ fn run() -> Result<()> {
             "doctor" => doctor::run(p),
             "relay" => relay::run(p),
             "repl" => shortcuts::repl(p),
-            name @ ("open" | "tabs" | "snapshot" | "click" | "text" | "ask" | "chats" | "runs" | "activity" | "requests" | "skills") => shortcuts::run(name, p),
+            "ask" => agentcmd::ask(p),
+            "runs" => agentcmd::runs(p),
+            "usage" => agentcmd::usage(p),
+            "requests" => agentcmd::requests(p),
+            name @ ("open" | "tabs" | "snapshot" | "click" | "text" | "chats" | "activity" | "skills") => shortcuts::run(name, p),
             "serve" => serve(p),
             "call" => call(p),
             "export" => export(p),
