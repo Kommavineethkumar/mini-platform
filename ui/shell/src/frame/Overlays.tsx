@@ -524,6 +524,7 @@ export function ConfirmDialog() {
     <Dialog title={c.title} width={420} onClose={cancel}
       footer={<><Button kind="ghost" onClick={cancel}>Cancel</Button><Button kind={c.danger ? "danger" : "primary"} disabled={busy} onClick={async () => { setBusy(true); try { await c.run(); } finally { close(); } }}>{c.confirm}</Button></>}>
       <div style={{ fontSize: "var(--fs-body)" }}>{c.body}</div>
+      {c.list && c.list.length > 0 && <ul class="confirm-list" style={{ margin: "var(--sp-2) 0 0", paddingLeft: "var(--sp-5)", fontSize: "var(--fs-body)" }}>{c.list.map((l, i) => <li key={i}>{l}</li>)}</ul>}
     </Dialog>
   );
 }

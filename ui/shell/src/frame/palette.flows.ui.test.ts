@@ -258,11 +258,20 @@ describe("SRC-06: confirm if risky", () => {
     expect(invokes.map((r) => r.action)).toEqual(["notes.archive.v1"]);
   });
 
-  it("with the lab off, a risky action runs on Return as before", async () => {
+  it("with the lab off, a risky action still waits for its confirm step: confirming is the core flow, not the lab's", async () => {
     labBar.value = false;
     await mount();
     await type("send the digest");
     await arrowTo("Send the digest");
+    await press("Enter");
+    await flush();
+    expect(invokes).toEqual([]);
+    expect(root.querySelector('.pal-confirm[role="group"]')?.textContent).toContain("Send the digest sends data out of Mini through Mail. Run it?");
+    expect(document.activeElement?.textContent).toBe("Run Send the digest");
+    await press("Escape");
+    expect(root.querySelector(".pal-confirm")).toBeNull();
+    expect(paletteOpen.value).toBe(true);
+    await press("Enter");
     await press("Enter");
     await flush();
     expect(invokes.map((r) => r.action)).toEqual(["mail.send.v1"]);

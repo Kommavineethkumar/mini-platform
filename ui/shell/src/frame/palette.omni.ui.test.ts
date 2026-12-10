@@ -220,6 +220,13 @@ describe("quick actions on the typed text", () => {
     act(() => render(null, root));
     await open("buy milk");
     await act(async () => { option("Add a board task").click(); });
+    // The board's action sends data out (SRC-06): the verb asks once first, naming it, and only that press runs it.
+    expect(invoke).not.toHaveBeenCalledWith({ action: "teamboard.task.create.v1", input: { title: "buy milk" } });
+    const step = root.querySelector<HTMLElement>(".pal-confirm")!;
+    expect(step.textContent).toContain("Create a task sends data out of Mini");
+    const run = [...step.querySelectorAll("button")].find((b) => b.textContent === "Run Create a task")!;
+    expect(document.activeElement).toBe(run);
+    await act(async () => { run.click(); });
     expect(invoke).toHaveBeenCalledWith({ action: "teamboard.task.create.v1", input: { title: "buy milk" } });
   });
   it("are not shown before anything is typed", async () => {

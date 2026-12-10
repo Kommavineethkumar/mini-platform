@@ -43,7 +43,7 @@ import { ghostLineBox, rowAppPreview, type AppPreview } from "./palette/appPrevi
 import { askPanePreview, endPanePreview, panePreviewAsk, panePreviewShown } from "./palette/panePreview";
 import { PINNED_GROUP_KEY, isPinnable, palettePins, pinnedLead, reloadPalettePins, togglePalettePin, usedLine } from "./palette/pins";
 import { whyHere } from "./palette/barWhy";
-import { SELECTION_GROUP_KEY, SEL_FIND_ID, SEL_OPEN_ID, becomeItems, cleanSelection, digitPick, isRisky, noMatchOrder, nothingMatches, riskSentence, selectionItems, shortSelection, webItem, type BarSelection } from "./palette/barRows";
+import { SELECTION_GROUP_KEY, SEL_FIND_ID, SEL_OPEN_ID, becomeItems, cleanSelection, commandAskSentence, commandAsks, digitPick, isRisky, noMatchOrder, nothingMatches, riskSentence, selectionItems, shortSelection, webItem, type BarSelection } from "./palette/barRows";
 import { lassoSelection } from "../state/lasso";
 import { attachStage, shellStageMode } from "../state/stageMode";
 import { isPinned, launcherApps, togglePin } from "../state/launcher";
@@ -74,6 +74,7 @@ import { shellAppActions } from "../state/nativeAppMenu";
 import { isDesktop } from "../state/popWindows";
 import "./palette.css";
 import "./palette/bar.css";
+import { quitFromBar } from "./palette/quit";
 import "./palette/call.css";
 import "./palette/preview.css";
 import "./palette/reel.css";
@@ -453,6 +454,10 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
   // The lab going off while the bar is open takes the attachment (and its rows) away with it.
   const seedSel = barOn ? seedState : null;
   const [confirm, setConfirm] = useState<{ itemId: string; action: ActionInfo; input: Record<string, unknown> } | null>(null);
+  // A row that is not an action's form but still asks once before it runs (SRC-06): a command of Mini's own or a system
+  // command the shell marks as throwing something away, a quick verb or a hit's own Run whose action sends data out or
+  // deletes. `go` is exactly what the first press would have done; only the confirm step's own press calls it.
+  const [ask, setAsk] = useState<{ itemId: string; sentence: string; label: string; danger: boolean; go: () => void } | null>(null);
   const confirmBox = useRef<HTMLElement | null>(null);
   /** One stable ref callback for both confirm steps: a div in the run row, a fieldset under the bar's undo. */
   const keepConfirmBox = useRef((el: HTMLElement | null) => { confirmBox.current = el; }).current;
@@ -744,10 +749,10 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
   const pastedForm = useMemo(() => (pastedCur ? pastedValues(fields, pastedCur.input) : null), [pastedCur, fields]);
   useEffect(() => { setValues(pastedForm ? pastedForm.values : initialValues(fields)); setErrors({}); }, [cur?.id, fetched !== null, pastedForm]);
   // A confirm step belongs to its row: moving to another row or typing puts it away.
-  useEffect(() => { setConfirm((c) => (c && c.itemId === cur?.id ? c : null)); }, [cur?.id]);
-  useEffect(() => { setConfirm(null); setSaid(""); }, [q]);
+  useEffect(() => { setConfirm((c) => (c && c.itemId === cur?.id ? c : null)); setAsk((c) => (c && c.itemId === cur?.id ? c : null)); }, [cur?.id]);
+  useEffect(() => { setConfirm(null); setAsk(null); setSaid(""); }, [q]);
   // The confirm step takes focus on its Run button, so a second Return (or Space) is the press that runs it.
-  useEffect(() => { if (confirm) confirmBox.current?.querySelector<HTMLElement>("button")?.focus(); }, [confirm]);
+  useEffect(() => { if (confirm || ask) confirmBox.current?.querySelector<HTMLElement>("button")?.focus(); }, [confirm, ask]);
   // Opened from the toast's Undo (lab on): the undo leads and its confirm step is up, so the next press is the one that
   // runs it. It comes after the effects above, which put a confirm step away on opening. The ask holds while this bar is
   // open, and goes when it closes.
@@ -768,7 +773,9 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
     if (i >= 0 && i !== sel) setSel(i);
   });
   escape.current = () => {
-    if (confirm && (barOn || isPastedRow(confirm.itemId))) { setConfirm(null); input.current?.focus(); return; }
+    // Escape backs out of a confirm step (in every bar: the step is never skipped, only put away), then clears, then closes.
+    if (confirm) { setConfirm(null); input.current?.focus(); return; }
+    if (ask) { setAsk(null); input.current?.focus(); return; }
     if (barOn && q) { setQ(""); input.current?.focus(); return; }
     close();
   };
@@ -882,16 +889,23 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
       if (!a) { toast("No app provides that action.", { icon: "warn" }); return; }
     }
     const payload = inputFn(a);
-    close();
-    if (standalone) { dispatchPalettePayload({ kind: "action", actionId: a.id, title: a.title, input: payload }); return; }
-    void runAction(a, payload);
+    const go = (asked: boolean) => {
+      close();
+      if (standalone) { dispatchPalettePayload({ kind: "action", actionId: a.id, title: a.title, input: payload, ...(asked ? { asked: true } : {}) }); return; }
+      void runAction(a, payload, asked ? { asked: true } : {});
+    };
+    // An action that sends data out or deletes asks once first, as it does from its own row (SRC-06).
+    if (isRisky(a) && cur) { const act = a; setAsk({ itemId: cur.id, sentence: riskSentence(act), label: `Run ${act.title}`, danger: act.sideEffect === "destructive", go: () => go(true) }); return; }
+    go(false);
   };
   const has = (actionId: string) => actions.some((a) => a.id === actionId);
 
   const runSystem = (systemId: SystemCommandId) => {
     close();
     if (systemId === "clipboardClear") { clearClipboardHistory(); return; }
-    if (systemId === "quitMini") { sendMenubarAction("quit"); return; }
+    // Quit (SRC-13): with an Agent run, a download or another tracked job running, the shell's confirm names them first, with
+    // Quit anyway and Cancel. The floating palette cannot see what runs in the window, so it quits as before.
+    if (systemId === "quitMini") { if (standalone) sendMenubarAction("quit"); else quitFromBar(() => sendMenubarAction("quit")); return; }
     if (standalone) {
       dispatchPalettePayload({ kind: "command", command: systemId });
       return;
@@ -902,8 +916,8 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
   /** Validate `values` against `fs` and run `a`; a missing required field keeps the palette open and marks it. */
   const runWith = (a: ActionInfo, fs: Field[], vals: FormValues, opts: { fromList?: boolean; pastedId?: string }) => {
     // A pasted line always waits for the confirm step's own press, even for an action that never asks; an action that
-    // sends data out or deletes (lab on) waits for it too (paneRun.ts `planRun`).
-    const plan = planRun(a, fs, vals, { pasted: !!opts.pastedId, confirmRisky: barOn });
+    // sends data out or deletes waits for it too, in every bar (paneRun.ts `planRun`, SRC-06).
+    const plan = planRun(a, fs, vals, { pasted: !!opts.pastedId, confirmRisky: true });
     if (plan.kind === "errors") { setErrors(plan.errors); if (opts.fromList) firstField.current?.focus(); return; }
     const payload = plan.input;
     if (plan.kind === "confirm") { setConfirm({ itemId: opts.pastedId ?? `action:${a.id}`, action: a, input: payload }); return; }
@@ -970,8 +984,13 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
     run(it, { fromList: true });
   };
 
-  const run = (item: PaletteItem | undefined, opts: { fromList?: boolean } = {}) => {
+  const run = (item: PaletteItem | undefined, opts: { fromList?: boolean; asked?: boolean } = {}) => {
     if (!item) return;
+    // A command the shell marks as throwing something away asks once first (SRC-06); the confirm step's own press runs it.
+    if (!opts.asked && commandAsks(item)) {
+      setAsk({ itemId: item.id, sentence: commandAskSentence(item), label: item.title, danger: true, go: () => run(item, { ...opts, asked: true }) });
+      return;
+    }
     // Reel's Themes stop: Return keeps the theme being tried on.
     if (item.id.startsWith("theme:") && (item.data as { reelTheme?: ThemeRow } | undefined)?.reelTheme) { keepTheme((item.data as { reelTheme: ThemeRow }).reelTheme); return; }
     // A recent answer (lab on): Return copies it. Nothing runs.
@@ -1120,9 +1139,14 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
       }
       case "verb": {
         const d = item.data as { action: ActionInfo; input: Record<string, unknown> };
+        // A quick verb's action that sends data out or deletes asks once first, as its own row would (SRC-06).
+        if (!opts.asked && isRisky(d.action)) {
+          setAsk({ itemId: item.id, sentence: riskSentence(d.action), label: `Run ${d.action.title}`, danger: d.action.sideEffect === "destructive", go: () => run(item, { ...opts, asked: true }) });
+          return;
+        }
         close();
-        if (standalone) dispatchPalettePayload({ kind: "action", actionId: d.action.id, title: d.action.title, input: d.input });
-        else void runAction(d.action, d.input);
+        if (standalone) dispatchPalettePayload({ kind: "action", actionId: d.action.id, title: d.action.title, input: d.input, ...(opts.asked ? { asked: true } : {}) });
+        else void runAction(d.action, d.input, opts.asked ? { asked: true } : {});
         return;
       }
     }
@@ -1206,8 +1230,11 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
             ? "open"
             : "run";
 
+  // A confirm step is up for this row: where the detail is hidden (a narrow window, the floating palette), it comes up anyway
+  // (palette/bar.css), since its press is the only way the row runs.
+  const asking = !!cur && (confirm?.itemId === cur.id || ask?.itemId === cur.id);
   const detail = cur && (
-    <div class="pal-detail">
+    <div class={`pal-detail${asking ? " asking" : ""}`}>
       <div style={{ display: "flex", gap: "var(--sp-25)", alignItems: "center" }}>
         <ItemMark it={cur} size={34} radius={10} />
         <div style={{ minWidth: 0 }}>
@@ -1240,7 +1267,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
               ) : (
               <div style={{ display: "flex", gap: "var(--sp-2)", alignItems: "center" }}>
                 <Button type="submit" kind="primary" size="sm">Run</Button>
-                <span class="muted" style={{ fontSize: "var(--fs-sm)" }}>{runsAsLine(a, { pasted: !!pastedCur, confirmRisky: barOn })}</span>
+                <span class="muted" style={{ fontSize: "var(--fs-sm)" }}>{runsAsLine(a, { pasted: !!pastedCur, confirmRisky: true })}</span>
               </div>
               )}
             </form>
@@ -1292,8 +1319,17 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
       {cur.kind === "system" && (
         <>
           <div class="muted" style={{ fontSize: textPx(12.5) }}>{cur.sub}</div>
-          <div><Button kind="primary" size="sm" onClick={() => run(cur)}>Run command</Button></div>
+          {ask?.itemId !== cur.id && <div><Button kind="primary" size="sm" onClick={() => run(cur)}>Run command</Button></div>}
         </>
+      )}
+      {ask?.itemId === cur.id && (
+        <div ref={keepConfirmBox} class="pal-confirm" role="group" aria-label={`Confirm ${ask.label}`} aria-describedby="pal-ask-why">
+          <div id="pal-ask-why" class="pal-confirm-why"><Icon name={ask.danger ? "danger" : "warn"} size={14} />{ask.sentence} Run it?</div>
+          <div style={{ display: "flex", gap: "var(--sp-2)" }}>
+            <Button kind={ask.danger ? "danger" : "primary"} size="sm" onClick={() => { const go = ask.go; setAsk(null); go(); }}>{ask.label}</Button>
+            <Button size="sm" onClick={() => { setAsk(null); input.current?.focus(); }}>Back</Button>
+          </div>
+        </div>
       )}
       {cur.id === PASTED_MISS_ID && <div class="muted" style={{ fontSize: textPx(12.5) }}>{pasted?.error ? "Nothing runs. Copy a single mini call line and paste it again." : "Nothing runs. Check the action's name, or add the app that offers it."}</div>}
       {cur.kind === "agent" && <div class="muted" style={{ fontSize: textPx(12.5) }}>{cur.id === "sel:ask" ? "Opens the agent beside your current view and hands it the selected text." : "Opens the agent beside your current view and hands it this text."}</div>}
