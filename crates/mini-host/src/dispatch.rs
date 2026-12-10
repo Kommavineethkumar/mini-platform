@@ -814,14 +814,32 @@ pub fn decide_full(state: &HostState, id: &str, decision: Decision, limits: Opti
 /// record shows where it was decided. Absent means the main window. None of them can make a task or lasting yes (spec 5.11,
 /// safety rule 7), and the Dashboard, which shows only a title, cannot allow at medium or high risk: see [`check_surface`].
 /// `channel` is a chat app the person paired (a reply in Telegram, say): a remote, never a key, so it has the Dashboard's rule.
-pub const DECIDE_SURFACES: &[&str] = &["menubar", "island", "phone", "lock", "dashboard", "channel"];
+/// `cli` is the command line run by the person (`mini approve`, `mini deny`): see [`CLI_SURFACE`].
+pub const DECIDE_SURFACES: &[&str] = &["menubar", "island", "phone", "lock", "dashboard", "channel", CLI_SURFACE];
+
+/// The command line as a deciding surface. It is never named in a request body: the host sets it for a decision that arrives on
+/// the CLI token with no agent named (`Caller::need_decider`). The CLI token is in `runtime.json`, which any program run by the
+/// person can read, so a yes from here is held to what that token could already do by calling the action as the person: let an
+/// action another actor asked for run once. It cannot allow what the command line is itself asked about (a backup, an export,
+/// private content handed outside Mini: `release.rs`), nor a credential, a capability, an install, an update, an agent's
+/// connection or a question. Those stay in Mini's window, which is the proof that the person was there. It can always say no.
+pub const CLI_SURFACE: &str = "cli";
 
 /// What a decision from `via` (one of [`DECIDE_SURFACES`]) may be: Allow once, Don't allow or an answer, never a yes for a task
 /// or a lasting one, because these surfaces cannot show the four cells whole or are not the Mac's main window (safety rule 7).
 /// The Dashboard shows only the title and the risk, and a chat channel only a line of text, so they may allow only at low risk.
+/// The command line allows less still ([`CLI_SURFACE`]).
 fn check_surface(r: &ApprovalRequest, decision: Decision, via: &str) -> MiniResult<()> {
     if matches!(decision, Decision::AllowTask | Decision::AllowTaskSite | Decision::AllowTaskWhere | Decision::AllowAlways) {
         return Err(trust_refusal("From here this can be allowed once or not at all. A longer yes is made in Mini's main window.", "once_only_here"));
+    }
+    if via == CLI_SURFACE && decision != Decision::Deny {
+        let own = matches!(r.actor, Actor::User | Actor::System);
+        let sealed = r.detail.get("sealed").and_then(Value::as_bool).unwrap_or(false);
+        if r.kind != RequestKind::Action || own || sealed {
+            return Err(MiniError::forbidden("Decide this in Mini. From the command line you can allow once an action another program asked for, or say no.")
+                .with_detail(json!({ "reason": "needs_main_window" })));
+        }
     }
     let risk = crate::card::of(r).map_or(r.risk, |c| c.risk.max(r.risk));
     if matches!(via, "dashboard" | "channel") && decision == Decision::AllowOnce && risk > Risk::Low {

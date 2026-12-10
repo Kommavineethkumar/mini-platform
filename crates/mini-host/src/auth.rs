@@ -4,8 +4,9 @@ use crate::error::{forbidden, unauthenticated, ApiError};
 use crate::state::{hash_token, S};
 use axum::extract::{ConnectInfo, FromRequestParts};
 use axum::http::request::Parts;
-use mini_contract::Actor;
+use mini_contract::{Actor, MiniError};
 use mini_store::TokenKind;
+use serde_json::json;
 use std::net::SocketAddr;
 
 #[derive(Debug, Clone)]
@@ -63,6 +64,33 @@ impl Caller {
             Err(forbidden("Apps cannot do this."))
         }
     }
+    /// Deciding a request is the person's act: the shell, or the command line run by the person (`mini approve`,
+    /// `mini deny`). Returns the surface the decision is recorded and limited as (`dispatch::DECIDE_SURFACES`): the shell
+    /// names its own in the body (`via`), and the command line is always `cli`, whatever the body says. A command-line
+    /// call that names an agent (`x-mini-as-agent`) is refused: an agent never decides a request, its own included.
+    pub fn need_decider<'a>(&self, via: Option<&'a str>) -> Result<Option<&'a str>, ApiError> {
+        use crate::dispatch::CLI_SURFACE;
+        match (self.kind, &self.actor) {
+            // `cli` is decided from the token, never claimed: a shell that sent it would misstate where the person decided.
+            (TokenKind::Shell, _) if via == Some(CLI_SURFACE) => {
+                Err(ApiError(MiniError::invalid("`via` cannot be cli here.").with_detail(json!({ "reason": "unknown_surface" }))))
+            }
+            (TokenKind::Shell, _) => Ok(via),
+            (TokenKind::Cli, Actor::User) => Ok(Some(CLI_SURFACE)),
+            (TokenKind::Cli, _) => Err(ApiError(
+                MiniError::forbidden("An agent cannot approve or deny a request. The person decides: in Mini, or with `mini approve` or `mini deny` run without --as-agent.")
+                    .with_detail(json!({ "reason": "agent_cannot_decide" })),
+            )),
+            _ => Err(forbidden("Only the person can decide a request.")),
+        }
+    }
+}
+
+/// The agent an `x-mini-as-agent` header names: visible ASCII, trimmed, the first 60 characters. `None` when it names
+/// nobody (empty, not ASCII, or a control character inside).
+fn agent_header_name(value: &axum::http::HeaderValue) -> Option<String> {
+    let name = value.to_str().ok()?.trim();
+    (!name.is_empty() && !name.chars().any(char::is_control)).then(|| name.chars().take(60).collect())
 }
 
 fn token_from_parts(parts: &Parts) -> Option<String> {
@@ -424,13 +452,13 @@ impl FromRequestParts<S> for Caller {
             }
         }
         crate::surfaces::guard_route(&caller, parts)?;
-        // `mini call --as-agent`: the CLI token may act as an external agent named in the header.
+        // `mini call --as-agent`: the CLI token may act as an external agent named in the header. A header that names
+        // nobody is refused, not ignored: ignoring it would run a call that asked to be an agent's as the person, unasked.
         if caller.kind == TokenKind::Cli {
-            if let Some(name) = parts.headers.get("x-mini-as-agent").and_then(|v| v.to_str().ok()) {
-                let name = name.trim();
-                if !name.is_empty() {
-                    caller.actor = Actor::External { agent_id: CLI_AGENT_ID.into(), name: name.chars().take(60).collect() };
-                }
+            if let Some(value) = parts.headers.get("x-mini-as-agent") {
+                let name = agent_header_name(value)
+                    .ok_or_else(|| ApiError(MiniError::invalid("x-mini-as-agent must name the agent: 1 to 60 visible ASCII characters.").with_detail(json!({ "reason": "agent_name" }))))?;
+                caller.actor = Actor::External { agent_id: CLI_AGENT_ID.into(), name };
             }
         }
         Ok(caller)
@@ -607,6 +635,68 @@ impl FromRequestParts<S> for SameOrigin {
 
 #[cfg(test)]
 mod tests {
+    use super::{agent_header_name, Actor, Caller, TokenKind, CLI_AGENT_ID};
+
+    fn caller(kind: TokenKind, actor: Actor) -> Caller {
+        Caller {
+            actor,
+            kind,
+            app_id: None,
+            token_hash: String::new(),
+            surface: None,
+            read_only: false,
+            relay_session: None,
+            instance: None,
+            view_authority: None,
+        }
+    }
+
+    #[test]
+    fn only_the_person_decides_a_request() {
+        let reason = |c: &Caller, via| {
+            c.need_decider(via).map_err(|e| e.0.detail.as_ref().and_then(|d| d["reason"].as_str()).map(str::to_string))
+        };
+        let agent = Actor::External { agent_id: CLI_AGENT_ID.into(), name: "Demo".into() };
+
+        // The shell names its surface, or none (the main window); it cannot claim the command line's.
+        let shell = caller(TokenKind::Shell, Actor::User);
+        assert_eq!(reason(&shell, None), Ok(None));
+        assert_eq!(reason(&shell, Some("menubar")), Ok(Some("menubar")));
+        assert_eq!(reason(&shell, Some("cli")), Err(Some("unknown_surface".into())));
+
+        // The command line is `cli` whatever the body says, and only while it names no agent.
+        let person = caller(TokenKind::Cli, Actor::User);
+        assert_eq!(reason(&person, None), Ok(Some("cli")));
+        assert_eq!(reason(&person, Some("menubar")), Ok(Some("cli")));
+        let as_agent = caller(TokenKind::Cli, agent.clone());
+        for via in [None, Some("cli"), Some("menubar")] {
+            assert_eq!(reason(&as_agent, via), Err(Some("agent_cannot_decide".into())), "{via:?}");
+        }
+        let refusal = as_agent.need_decider(None).unwrap_err().0;
+        assert_eq!(refusal.code, mini_contract::ErrorCode::Forbidden);
+        assert!(refusal.message.contains("An agent cannot approve or deny a request"), "{}", refusal.message);
+
+        // Nobody else: an MCP agent, an app, an agent run.
+        for (kind, actor) in [
+            (TokenKind::External, agent),
+            (TokenKind::App, Actor::App { app_id: "dev.test.work".into() }),
+            (TokenKind::AgentRun, Actor::Agent { run_id: "r1".into(), app_id: "dev.test.work".into() }),
+        ] {
+            assert_eq!(reason(&caller(kind, actor), None), Err(None), "{kind:?}");
+        }
+    }
+
+    #[test]
+    fn the_agent_header_names_someone_or_nobody() {
+        let name = |v: &str| agent_header_name(&axum::http::HeaderValue::from_bytes(v.as_bytes()).unwrap());
+        assert_eq!(name("Demo"), Some("Demo".into()));
+        assert_eq!(name("  Claude Code  "), Some("Claude Code".into()));
+        assert_eq!(name(&"a".repeat(80)), Some("a".repeat(60)));
+        for nobody in ["", "   ", "\t", "Dem\u{e9}", "a\tb"] {
+            assert_eq!(name(nobody), None, "{nobody:?}");
+        }
+    }
+
     #[test]
     fn same_origin_rules() {
         use axum::http::HeaderMap;

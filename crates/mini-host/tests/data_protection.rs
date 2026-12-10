@@ -516,9 +516,9 @@ async fn cli_and_mcp_reach_sealed_content_only_after_an_approval() {
     assert_eq!(req["via"], "cli");
     assert_eq!(req["detail"]["sealed"], true);
     assert_eq!(req["kind"], "action");
-    // the CLI token cannot decide its own request
-    let (s, _) = call("POST", format!("{}/api/v1/requests/{rid}/decide", t.host().url()), &cli, Some(json!({ "decision": "allow_once" })), None).await;
-    assert_eq!(s, 403);
+    // the CLI token cannot allow its own request (`mini approve`): what the command line is asked about is decided in Mini
+    let (s, r) = call("POST", format!("{}/api/v1/requests/{rid}/decide", t.host().url()), &cli, Some(json!({ "decision": "allow_once" })), None).await;
+    assert_eq!((s, r["error"]["detail"]["reason"].as_str()), (403, Some("needs_main_window")), "{r}");
     let (s, _) = t.post(&format!("/api/v1/requests/{rid}/decide"), json!({ "decision": "allow_once" })).await;
     assert_eq!(s, 200);
     let (s, r) = call("POST", url.clone(), &cli, Some(json!({ "action": "chats.read.v1", "input": {}, "waitMs": 0 })), None).await;

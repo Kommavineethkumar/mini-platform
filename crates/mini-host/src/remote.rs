@@ -334,7 +334,7 @@ pub async fn execute_remote_command(
     cmd: Value,
     via_paired: bool,
 ) -> Result<Value, ApiError> {
-    execute_remote_command_for(state, cmd, via_paired, None).await
+    execute_remote_command_for(state, cmd, via_paired, None, false).await
 }
 
 fn require_action_context(state: &S, active: &Context, cmd: &Value) -> Result<(), ApiError> {
@@ -361,6 +361,7 @@ pub async fn execute_remote_command_for(
     cmd: Value,
     via_paired: bool,
     caller_relay_session: Option<&str>,
+    from_cli: bool,
 ) -> Result<Value, ApiError> {
     let op = cmd
         .get("op")
@@ -485,7 +486,12 @@ pub async fn execute_remote_command_for(
             let note = cmd.get("note").and_then(Value::as_str).map(String::from);
             let answer = cmd.get("answer").cloned();
             // A paired phone decides as the phone (or its lock screen): Allow once or Don't allow only (spec 5.11, S7).
-            let via = via_paired.then(|| if cmd.get("via").and_then(Value::as_str) == Some("lock") { "lock" } else { "phone" });
+            // The command line decides as the command line, as on `/api/v1/requests/{id}/decide`: this route is no way round it.
+            let via = if via_paired {
+                Some(if cmd.get("via").and_then(Value::as_str) == Some("lock") { "lock" } else { "phone" })
+            } else {
+                from_cli.then_some(dispatch::CLI_SURFACE)
+            };
             let decided =
                 dispatch::decide_from(state, request_id, decision, None, note, answer, "user", via)?;
             state.remote.notify_changed();
@@ -1497,7 +1503,8 @@ async fn http_post_act(
     JsonBody(cmd): JsonBody<Value>,
 ) -> ApiResult<Json<Value>> {
     require_remote_caller(&s, &c)?;
-    let out = execute_remote_command_for(&s, cmd, false, c.relay_session.as_deref()).await?;
+    let from_cli = c.kind == mini_store::TokenKind::Cli;
+    let out = execute_remote_command_for(&s, cmd, false, c.relay_session.as_deref(), from_cli).await?;
     Ok(Json(out))
 }
 
