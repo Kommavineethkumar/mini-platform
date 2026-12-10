@@ -674,6 +674,29 @@ it("distinguishes a failed output search from no matches and ignores an older qu
   expect(sheet()?.querySelector(".out-match")).toBeNull();
 });
 
+it("shows retention rather than search failure when Agent output is gone", async () => {
+  const { OutputViewer } = await import("../src/ui/run/OutputViewer");
+  const read = vi.fn().mockResolvedValueOnce("old held needle").mockResolvedValueOnce(undefined)
+    .mockResolvedValue("new exact needle");
+  const store = { get: <T,>() => read() as Promise<T>, set: vi.fn(async () => {}) };
+  const show = (outputRef: string) => act(() => render(<OutputViewer store={store} outputRef={outputRef} title="Retention search" onClose={() => {}} />, root));
+  const sheet = () => byLabel("Full output of Retention search")!;
+  const input = () => byLabel<HTMLInputElement>("Search the full output", sheet())!;
+  await show("out:fixture:expired");
+  await vi.waitFor(() => expect(sheet().querySelector(".out-text")?.textContent).toBe("old held needle"));
+  await type(input(), "needle");
+  await vi.waitFor(() => expect(input().disabled).toBe(true));
+  expect(sheet().textContent).toContain("This output is no longer kept.");
+  expect(sheet().textContent).not.toContain("Search failed");
+  expect(sheet().querySelector(".out-match")).toBeNull();
+  expect(read).toHaveBeenCalledTimes(2);
+
+  await show("out:fixture:current");
+  await type(input(), "needle");
+  await vi.waitFor(() => expect(sheet().querySelector(".out-match")?.textContent).toContain("new exact needle"));
+  expect(read).toHaveBeenCalledTimes(4);
+});
+
 it("retries the same failed output search without retyping or running anything", async () => {
   const { OutputViewer } = await import("../src/ui/run/OutputViewer");
   const output = "first line\nneedle in the saved result";
