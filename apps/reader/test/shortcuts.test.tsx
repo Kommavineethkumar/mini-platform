@@ -130,8 +130,13 @@ describe("Keyboard shortcuts sheet", () => {
 });
 
 describe("Find a shortcut (APP-READER-12)", () => {
-  const field = () => sheet().querySelector<HTMLInputElement>('input[aria-label="Find a shortcut"]')!;
-  const status = () => sheet().querySelector<HTMLElement>('[role="status"]')!;
+  const one = <T extends Element>(sel: string): T => {
+    const el = sheet().querySelector<T>(sel);
+    if (!el) throw new Error(`no ${sel} in the sheet`);
+    return el;
+  };
+  const field = () => one<HTMLInputElement>('input[aria-label="Find a shortcut"]');
+  const status = () => one<HTMLElement>('[role="status"]');
   const type = async (text: string) => {
     await act(async () => {
       field().value = text;
@@ -144,7 +149,7 @@ describe("Find a shortcut (APP-READER-12)", () => {
     await mount("mac");
     expect(field()).toBeTruthy();
     expect(field().placeholder).toBe("Find a shortcut");
-    const first = sheet().querySelector("section")!;
+    const first = one("section");
     expect(field().compareDocumentPosition(first) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
     expect(document.activeElement).toBe(field());

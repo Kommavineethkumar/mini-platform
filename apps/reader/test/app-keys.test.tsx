@@ -554,7 +554,13 @@ it("steps through every quick Reader Find action in reflow", async () => {
 describe("the Keyboard shortcuts sheet in the App (APP-READER-12)", () => {
   const SHEET = '[role="dialog"][aria-label="Keyboard shortcuts"]';
   const sheet = () => document.querySelector<HTMLElement>(SHEET);
-  const field = () => sheet()!.querySelector<HTMLInputElement>('input[aria-label="Find a shortcut"]')!;
+  /** The element `sel` names, or a failure that says which was missing. */
+  const one = <T extends Element>(sel: string, root: ParentNode = document): T => {
+    const el = root.querySelector<T>(sel);
+    if (!el) throw new Error(`no ${sel}`);
+    return el;
+  };
+  const field = () => one<HTMLInputElement>(`${SHEET} input[aria-label="Find a shortcut"]`);
   /** The sheet is loaded on first open: wait for it, and for its focus scope to place focus. */
   const opened = async () => {
     for (let i = 0; i < 50 && !sheet(); i++) await act(async () => { await new Promise((r) => setTimeout(r, 10)); });
@@ -564,7 +570,7 @@ describe("the Keyboard shortcuts sheet in the App (APP-READER-12)", () => {
   const press = async (target: EventTarget, k: string, over: KeyboardEventInit = {}) => {
     await act(async () => { target.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true, ...over })); });
   };
-  const more = () => host.querySelector<HTMLButtonElement>('button[aria-label="More"]')!;
+  const more = () => one<HTMLButtonElement>('button[aria-label="More"]', host);
 
   it("? opens it with focus in Find a shortcut; Escape closes it and gives focus back", async () => {
     more().focus();
@@ -585,7 +591,7 @@ describe("the Keyboard shortcuts sheet in the App (APP-READER-12)", () => {
     expect(view()).toBe("page");
     expect(host.querySelector(".side")).toBeNull();
     await act(async () => { field().value = "pres"; field().dispatchEvent(new Event("input", { bubbles: true })); });
-    expect([...sheet()!.querySelectorAll("dl > div > dt")].map((d) => d.textContent)).toEqual(["Present Page view"]);
+    expect([...one(SHEET).querySelectorAll("dl > div > dt")].map((d) => d.textContent)).toEqual(["Present Page view"]);
   });
 
   it("? typed into another field does not open it", async () => {
@@ -602,7 +608,7 @@ describe("the Keyboard shortcuts sheet in the App (APP-READER-12)", () => {
     await act(async () => { more().click(); });
     const item = [...document.querySelectorAll<HTMLButtonElement>('[role="menu"][aria-label="More"] [role="menuitem"]')].find((b) => b.textContent === "Keyboard shortcuts");
     expect(item?.getAttribute("aria-keyshortcuts")).toBe("?");
-    await act(async () => { item!.click(); });
+    await act(async () => { item?.click(); });
     expect(await opened()).toBeTruthy();
     await act(async () => { field().value = "zoom"; field().dispatchEvent(new Event("input", { bubbles: true })); });
     await press(field(), "Escape");
