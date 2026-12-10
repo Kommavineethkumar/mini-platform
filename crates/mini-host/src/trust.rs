@@ -798,6 +798,17 @@ pub fn swap_on_request(state: &HostState, app_id: &str, args: &Value) -> MiniRes
     let (app, def) = crate::dispatch::find_action(state, &ctx, r.action.as_deref().unwrap_or_default())?;
     let old_input = r.detail["input"].clone();
     let input = swap_tokens(&old_input, &from, &to);
+    // The first swap keeps what it rewrites (the input, the stain, where, whereKind and bind), so Undo
+    // ([`unswap_on_request`]) goes back to the call as it was asked in one step; a later swap never overwrites it.
+    if r.detail.get(STAIN_BEFORE).is_none_or(Value::is_null) {
+        let mut before = serde_json::Map::new();
+        for key in ["input", "stain", "where", "whereKind", "bind"] {
+            if let Some(v) = r.detail.get(key) {
+                before.insert(key.into(), v.clone());
+            }
+        }
+        r.detail[STAIN_BEFORE] = Value::Object(before);
+    }
     // The card is built again the way the call first built it (dispatch::invoke_inner): where it reaches, what a task yes
     // would bind to, and the site a single recipient's text would be sent to.
     let target = crate::dispatch::where_for_action(&def, &input);
@@ -827,14 +838,12 @@ pub fn swap_on_request(state: &HostState, app_id: &str, args: &Value) -> MiniRes
     }
     r.detail["input"] = input.clone();
     r.detail["stain"] = serde_json::to_value(&stain).map_err(|e| MiniError::internal(e.to_string()))?;
-    let swaps = r.detail["stainSwaps"].as_u64().unwrap_or(0) + 1;
+    // The count goes on from an undone one (`stainUndone`), so a surface that showed a swap the person undid never matches
+    // a later swap's count (`dispatch::decide_from_seen`).
+    let undone = r.detail.get(STAIN_UNDONE).and_then(Value::as_u64).unwrap_or(0);
+    let swaps = r.detail["stainSwaps"].as_u64().unwrap_or(0).max(undone) + 1;
     r.detail["stainSwaps"] = json!(swaps);
-    let agent_id = crate::card::of(&r).and_then(|c| c.agent_id);
-    let own = crate::card::own_of(state, &ctx);
-    if let Some(m) = r.detail.as_object_mut() {
-        m.remove("card");
-    }
-    crate::card::attach(&mut r, &crate::card::CardInputs { app: Some(&app), def: Some(&def), stain: Some(&stain), own: Some(&own), agent_id });
+    rebuild_card(state, &mut r, &ctx, &app, &def, &stain);
     let note = crate::card::of(&r).and_then(|c| c.note);
     if !state.store.request_update_bound(&r, &crate::dispatch::input_hash(&input))? {
         return Err(MiniError::new(ErrorCode::Conflict, "That request just changed. Try again."));
@@ -845,6 +854,86 @@ pub fn swap_on_request(state: &HostState, app_id: &str, args: &Value) -> MiniRes
         "trust.swapped",
         r.action.as_deref(),
         format!("Swapped a page's address for one you trust: {}", r.summary),
+        "ok",
+        json!({ "request": r.id, "count": swaps }),
+        r.task.as_deref(),
+        Some(&ctx),
+    );
+    state.emit(Event::new("request.updated", json!({ "request": r })));
+    Ok(json!({ "request": r.id, "note": note }))
+}
+
+/// Where the first [`swap_on_request`] of a request keeps what it rewrote (`input`, `stain`, and `where`, `whereKind` and
+/// `bind` where the request had them), for [`unswap_on_request`].
+const STAIN_BEFORE: &str = "stainBefore";
+
+/// The swap count a request had when the person undid its swaps ([`unswap_on_request`]): the next swap counts on from it.
+const STAIN_UNDONE: &str = "stainUndone";
+
+/// The card of a request whose input a swap or an undo rewrote, built again the way the call first built it
+/// (dispatch::invoke_inner), keeping the Agent ID the card named.
+fn rebuild_card(state: &HostState, r: &mut ApprovalRequest, ctx: &Context, app: &mini_contract::InstalledApp, def: &mini_contract::ActionDef, stain: &mini_contract::Stain) {
+    let agent_id = crate::card::of(r).and_then(|c| c.agent_id);
+    let own = crate::card::own_of(state, ctx);
+    if let Some(m) = r.detail.as_object_mut() {
+        m.remove("card");
+    }
+    crate::card::attach(r, &crate::card::CardInputs { app: Some(app), def: Some(def), stain: Some(stain), own: Some(&own), agent_id });
+}
+
+/// `actions.invoke/unswap` `{ request }` (TRUST-HOST.md, Stain): Undo on the Agent's card for the swaps the person made on a
+/// waiting request ([`swap_on_request`]). The request goes back, in one step however many swaps there were, to the call as
+/// it was asked: its input, stain, where, whereKind and bind as the first swap kept them (`detail.stainBefore`), its card
+/// built again from that input, and the input hash an `allow_once` binds is the original input's again, so an approval only
+/// ever covers the call the card now shows. The same gates as swap (the lab on, else the op is not there; only the agent
+/// that made the request; while it waits); a request with no swap to undo is refused with `not_swapped`. A swap after an
+/// undo works as the first one did. Answers `{ request, note }`.
+pub fn unswap_on_request(state: &HostState, app_id: &str, args: &Value) -> MiniResult<Value> {
+    let id = args["request"].as_str().filter(|s| !s.is_empty()).ok_or_else(|| MiniError::invalid("request is required").with_detail(json!({ "reason": "bad_request" })))?;
+    // Undo is part of the Stain lab, as swap is.
+    if !crate::stain_origins::lab_on(state) {
+        return Err(MiniError::not_found("actions.invoke has no operation unswap."));
+    }
+    let _one = REQUEST_REWRITE.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    let mut r = state.store.request_get(id)?.ok_or_else(|| MiniError::not_found("No such request."))?;
+    if !matches!(&r.actor, Actor::Agent { app_id: a, .. } if a == app_id) {
+        return Err(MiniError::forbidden("Only the agent that made a request can change it."));
+    }
+    if r.status != RequestStatus::Pending {
+        return Err(MiniError::new(ErrorCode::Conflict, "This request is already decided.").with_detail(json!({ "reason": "decided" })));
+    }
+    let before = r.detail.get(STAIN_BEFORE).and_then(Value::as_object).cloned();
+    let Some(before) = before.filter(|b| swapped(&r) && b.get("input").is_some() && b.get("stain").is_some_and(|s| !s.is_null())) else {
+        return Err(MiniError::invalid("Nothing was swapped on this request.").with_detail(json!({ "reason": "not_swapped" })));
+    };
+    let stain = mini_contract::Stain::parse_stored(&before["stain"]).map_err(|m| MiniError::invalid(m).with_detail(json!({ "reason": "bad_stain" })))?;
+    let ctx: Context = serde_json::from_value(r.detail["context"].clone()).unwrap_or_default();
+    let (app, def) = crate::dispatch::find_action(state, &ctx, r.action.as_deref().unwrap_or_default())?;
+    let swaps = r.detail["stainSwaps"].as_u64().unwrap_or(0);
+    let input = before["input"].clone();
+    let Some(m) = r.detail.as_object_mut() else {
+        return Err(MiniError::internal("A request's detail is not an object."));
+    };
+    for key in ["input", "stain", "where", "whereKind", "bind"] {
+        match before.get(key) {
+            Some(v) => m.insert(key.into(), v.clone()),
+            None => m.remove(key),
+        };
+    }
+    m.remove("stainSwaps");
+    m.remove(STAIN_BEFORE);
+    m.insert(STAIN_UNDONE.into(), json!(swaps));
+    rebuild_card(state, &mut r, &ctx, &app, &def, &stain);
+    let note = crate::card::of(&r).and_then(|c| c.note);
+    if !state.store.request_update_bound(&r, &crate::dispatch::input_hash(&input))? {
+        return Err(MiniError::new(ErrorCode::Conflict, "That request just changed. Try again."));
+    }
+    state.log(
+        &Actor::User,
+        r.app_id.as_deref(),
+        "trust.unswapped",
+        r.action.as_deref(),
+        format!("Undid a swap of a page's address: {}", r.summary),
         "ok",
         json!({ "request": r.id, "count": swaps }),
         r.task.as_deref(),

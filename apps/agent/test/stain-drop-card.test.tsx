@@ -251,6 +251,60 @@ describe("Wash by drop on the request card (Labs: Stain)", () => {
     expect(swapCalls(calls)).toHaveLength(1);
   });
 
+  it("Undo swap on a dropped address puts the marked address back, with its drop and Swap offers again", async () => {
+    const step = stained();
+    const c = await setup({ labsStain: true }, run([...CLEAN.map(sent), step]));
+    const calls: unknown[][] = [];
+    record(c, calls);
+    await show(c, step);
+    // before a swap the shelf says a swap can be undone, never that it can't
+    expect(root.querySelector(".stain-shelf")?.textContent).toContain("You can undo a swap on its row while the send waits.");
+    expect(root.textContent).not.toContain("can't be undone");
+    await act(() => chip("me@home.example").click());
+    await act(() => must(targets()[0]).click());
+    await settle();
+    await show(c, step);
+    expect(swapCalls(calls)).toHaveLength(1);
+    // each swapped copy offers Undo swap; one press asks the host once to put the request back
+    const undos = () => buttons().filter((b) => b.textContent?.trim() === "Undo swap");
+    expect(undos()).toHaveLength(2);
+    expect(undos()[0]?.getAttribute("aria-label")).toBe(`Undo swap: put ${PAGE} back on this send`);
+    await act(() => must(undos()[0]).click());
+    await settle();
+    await show(c, step);
+    expect(calls.filter((a) => a[0] === "actions.invoke" && a[1] === "unswap")).toEqual([["actions.invoke", "unswap", { request: "req_1" }]]);
+    expect(c.stainSwapsOf("req_1")).toEqual([]);
+    expect(root.textContent).not.toContain("Swapped for");
+    expect(undos()).toEqual([]);
+    // the marked address takes a drop and a Swap again; the host still asks, the card still only reviews
+    expect(targets().map((b) => b.textContent)).toEqual([PAGE, PAGE]);
+    expect(chips().length).toBeGreaterThan(0);
+    expect(c.stainCanDrop("r1", "s1", PAGE)).toBe(true);
+    expect(buttons().some((b) => /^Allow/.test(b.textContent ?? ""))).toBe(false);
+    // and a new drop swaps again
+    expect(await c.dropStain("r1", "s1", PAGE, "ops@harbourferries.example")).toBe(true);
+    expect(swapCalls(calls)).toHaveLength(2);
+  });
+
+  it("a refused undo changes nothing on the card and says so", async () => {
+    const step = stained();
+    const c = await setup({ labsStain: true }, run([...CLEAN.map(sent), step]));
+    const calls: unknown[][] = [];
+    (c as unknown as { mini: { cap: (...a: unknown[]) => Promise<unknown> } }).mini.cap = async (...a: unknown[]) => {
+      calls.push(a);
+      if (a[1] === "unswap") throw new Error("That request just changed. Try again.");
+      return a[1] === "swap" ? { request: "req_1", note: "Has text from harbourferries.example" } : {};
+    };
+    expect(await c.dropStain("r1", "s1", PAGE, "me@home.example")).toBe(true);
+    await show(c, step);
+    await act(() => must(buttons().find((b) => b.textContent?.trim() === "Undo swap")).click());
+    await settle();
+    await show(c, step);
+    expect(c.stainSwapsOf("req_1")).toEqual([{ from: PAGE, to: "me@home.example" }]);
+    expect(root.textContent).toContain("Swapped for me@home.example on this send. Mini still asks you to allow it.");
+    expect(root.textContent).toContain("The swap was not undone. Nothing changed.");
+  });
+
   it("no shelf for a washable address, a step that is not waiting, or with the lab off", async () => {
     // the address is in the person's own message: Wash, not a drop
     const step = stained();
