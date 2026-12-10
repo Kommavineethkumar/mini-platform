@@ -148,6 +148,8 @@ export function HandoffPreview({ mini, params }: { mini: Pick<Mini, "context" | 
   const operating = useRef(false);
   const viewIsCurrent = useRef<() => boolean>(() => false);
   const [attempt, setAttempt] = useState(0);
+  const handoffKey = JSON.stringify(readRef(params));
+  const previousHandoffKey = useRef(handoffKey);
   useEffect(() => {
     let live = true;
     const originalScope = scopeKey(mini);
@@ -160,12 +162,16 @@ export function HandoffPreview({ mini, params }: { mini: Pick<Mini, "context" | 
       setCloseReview(null); setUncertainClose(null);
       setState({ error: "The active project changed. Reopen the handoff from Portal." });
     });
-    setModels(null); setChoice(""); setInstruction(""); setModelError("");
+    if (previousHandoffKey.current !== handoffKey) {
+      previousHandoffKey.current = handoffKey;
+      setInstruction("");
+    }
+    setModels(null); setChoice(""); setModelError("");
     setState({}); setMutationError(null); setCloseReview(null); setUncertainClose(null);
     void loadHandoffPreview(mini, params).then((data) => { if (current()) setState({ data }); },
       (e) => { if (current()) setState({ error: e instanceof Error ? e.message : "Could not open the accepted handoff." }); });
     return () => { live = false; off(); };
-  }, [mini, params, attempt]);
+  }, [mini, params, handoffKey, attempt]);
 
   async function change(action: "prepare" | "cancel") {
     const data = state.data, current = viewIsCurrent.current;
