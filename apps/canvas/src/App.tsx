@@ -976,10 +976,10 @@ export function App() {
     viewport: () => vpRef.current, nextId, commit: (ops) => commit(ops), setSelection,
     font: () => (palette.current ?? (stageRef.current ? readPalette(stageRef.current) : null))?.font ?? null, say: sayDone,
   });
-  // Describe a diagram (diagram.tsx, Labs): ask Mini's agent for a diagram, preview it, insert or refine in place.
+  // Describe a diagram (diagram.tsx, Labs): ask the person's model for a diagram, preview it, insert or refine in place.
   const diagram = useDiagram({
     on: diagramLab, ready: !!room && rs.status !== "loading", readOnly, selection, layout: () => store.current, nextId,
-    commit: (ops) => commit(ops), setSelection, say: sayDone, call: (action, input) => mini.call(action, input), place: mermaid.place,
+    commit: (ops) => commit(ops), setSelection, say: sayDone, complete: (req, opts) => mini.model.complete(req, opts), place: mermaid.place,
     font: () => (palette.current ?? (stageRef.current ? readPalette(stageRef.current) : null))?.font ?? null,
   });
   const canComment = !!feedback.room && !fs.readOnly;
@@ -1223,7 +1223,7 @@ export function App() {
     <div class="canvas-app mini-root" data-tool={tool} data-readonly={readOnly ? "" : undefined} data-annotating={annotating.current.picking ? "" : undefined} data-presenting={nav.presenting ? "" : undefined}>
       <header class="bar" data-mini-region="toolbar" data-mini-region-label="Toolbar">
         {!readOnly && <Segmented label="Tool" items={TOOLS.map((t) => ({ value: t.value, label: t.label }))} value={tool} onChange={(t) => setTool(t)} />}
-        {diagram.shown && <IconButton icon="wand" label="Describe a diagram" title="Describe a diagram for Mini's agent to draw" onClick={diagram.open} />}
+        {diagram.shown && <IconButton icon="wand" label="Describe a diagram" title="Describe a diagram for your model to draw" onClick={diagram.open} />}
         {canAnnotate && <IconButton icon="agent" label="Comment for the Agent" title="Comment for the Agent (C on a selected shape)" pressed={commenting}
           onClick={() => { setCommenting(!commenting); setComposeFor(null); }} />}
         <span class="group">

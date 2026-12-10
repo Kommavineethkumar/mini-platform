@@ -1,4 +1,4 @@
-// Describe a diagram, get it as Mermaid (Labs: `labsDiagram`). Everything here is pure: the prompts sent to Mini's agent,
+// Describe a diagram, get it as Mermaid (Labs: `labsDiagram`). Everything here is pure: the prompts sent to the model,
 // reading the Mermaid out of whatever it answers, and the ask itself as a small state machine with one repair attempt.
 //
 // The answer is untrusted. It is only ever handed to the Mermaid parsers (graph/mermaid.ts), which never throw and cap
@@ -170,8 +170,40 @@ export function extractMermaid(reply: string): string {
   return out.join("\n").trim().slice(0, MAX_SOURCE);
 }
 
-/** What the agent sent back: its text, and how the run ended when that is not "completed". */
+/** The most tokens one answer may take: room for `ASK_NODES` labelled nodes and their edges several times over. */
+export const MAX_REPLY_TOKENS = 4000;
+
+/** The stop reason of an answer that ran into `MAX_REPLY_TOKENS` (the host's name for it, whatever the provider's). */
+export const CUT_OFF = "max_tokens";
+
+/** What the model sent back: its text, and why it stopped (`end_turn` when it finished; absent when the host gave none). */
 export interface Reply { text: string; status?: string }
+
+/** One piece of a streamed completion (`model/complete`, docs/HOST_API.md), as far as an ask reads it. */
+export interface ReplyChunk { type: string; text?: string; stopReason?: string; message?: string; error?: { message?: string } }
+
+/**
+ * Collects a streamed answer. `heard` gets the text so far after each piece, for showing progress. An `error` piece
+ * throws with the host's words; a stream that ends without `done` is returned as it stands, with no stop reason.
+ */
+export async function readReply(chunks: AsyncIterable<ReplyChunk>, heard?: (text: string) => void): Promise<Reply> {
+  let text = "";
+  for await (const c of chunks) {
+    if (c.type === "text" && typeof c.text === "string" && c.text) {
+      // Bounded as it grows: an answer past the parsers' limit is cut there anyway.
+      if (text.length < MAX_SOURCE) text += c.text;
+      heard?.(text);
+    } else if (c.type === "error") {
+      throw new Error(c.error?.message ?? c.message ?? "The model call failed");
+    } else if (c.type === "done") {
+      return typeof c.stopReason === "string" ? { text, status: c.stopReason } : { text };
+    }
+  }
+  return { text };
+}
+
+/** How many lines of an answer have come so far (the unfinished last one included). */
+export const linesSoFar = (text: string): number => (text.trim() ? text.trim().split("\n").length : 0);
 
 /** Says why a diagram that was read is still not the one asked for, or null when it will do. */
 export type Accept = (read: Diagram) => string | null;
@@ -183,22 +215,26 @@ export type Ask =
   /** `raw` is the reply as it came, for the person to read; empty when there was none. */
   | { step: "failed"; error: string; line: number; raw: string };
 
-export const NO_ANSWER = "Mini's agent gave no answer";
+export const NO_ANSWER = "The model gave no answer";
+export const TOO_LONG = "The answer was cut off before it finished. Ask for a smaller diagram.";
 export const NO_DIAGRAM = "The reply holds no Mermaid diagram.";
 
 export const startAsk = (prompt: string): Ask => ({ step: "asking", attempt: 1, prompt, first: prompt });
 
 /**
  * The next state when an answer arrives. A reply that reads as the diagram asked for ends the ask. One that does not is
- * sent back once with the parser's error; a second failure, or no answer at all, ends it with the problem and the raw text.
+ * sent back once with the parser's error; a second failure, an answer cut off at the token limit, or no answer at all,
+ * ends it with the problem and the raw text.
  */
 export function onReply(state: Ask, reply: Reply, accept: Accept = () => null): Ask {
   if (state.step !== "asking") return state;
   const raw = reply.text.slice(0, MAX_SOURCE);
   if (!raw.trim()) {
-    const why = reply.status && reply.status !== "completed" ? ` (the run ended as ${reply.status.replace(/_/g, " ")})` : "";
+    const why = reply.status && reply.status !== "end_turn" ? ` (it stopped with ${reply.status.replace(/_/g, " ")})` : "";
     return { step: "failed", error: `${NO_ANSWER}${why}. Try again.`, line: 0, raw: "" };
   }
+  // Cut off mid-answer: what came is not the whole diagram even when it reads, and asking again would cut it again.
+  if (reply.status === CUT_OFF) return { step: "failed", error: TOO_LONG, line: 0, raw };
   const text = extractMermaid(reply.text);
   const read: MermaidRead = text ? readMermaid(text) : { ok: false, error: NO_DIAGRAM, line: 0 };
   const refused = read.ok ? accept(read) : null;
@@ -211,11 +247,12 @@ export function onReply(state: Ask, reply: Reply, accept: Accept = () => null): 
 export const explain = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 
 /** The ask could not be sent, or the run failed. */
-export const onError = (e: unknown): Ask => ({ step: "failed", error: `Mini's agent could not be asked: ${explain(e)}`, line: 0, raw: "" });
+export const onError = (e: unknown): Ask => ({ step: "failed", error: `The model could not be asked: ${explain(e)}`, line: 0, raw: "" });
 
 /**
  * Runs an ask to its end: at most two questions to `send`. `watch` hears each state as it is entered, and `live` going
- * false (the person cancelled) stops it before the next question; a cancelled ask resolves to null and its answer is dropped.
+ * false (the person cancelled) stops it before the next question; a cancelled ask resolves to null, whether `send` then
+ * answers or rejects (as it does when its request was aborted).
  */
 export async function runAsk(send: (prompt: string) => Promise<Reply>, prompt: string, opts: { accept?: Accept; live?: () => boolean; watch?: (state: Ask) => void } = {}): Promise<Ask | null> {
   const live = opts.live ?? (() => true);

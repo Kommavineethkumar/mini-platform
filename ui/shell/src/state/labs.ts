@@ -356,7 +356,7 @@ export const LABS: readonly Lab[] = [
   {
     id: "diagram",
     name: "Describe a diagram",
-    sentence: "Describe a flowchart or mind map and Mini's agent drafts it; you preview it, then insert it as ordinary shapes. Select a diagram to refine it in place, or one shape to suggest ideas under it.",
+    sentence: "Describe a flowchart or mind map and the model you chose in Settings › Models drafts it; you preview it, then insert it as ordinary shapes. Select a diagram to refine it in place, or one shape to suggest ideas under it.",
     where: "Canvas, the toolbar or the command menu",
     switch: { kind: "app", app: CANVAS_APP, key: "labsDiagram" },
   },

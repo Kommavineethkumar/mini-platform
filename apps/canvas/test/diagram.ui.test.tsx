@@ -1,14 +1,15 @@
 // @vitest-environment happy-dom
-// Describe a diagram (diagram.tsx, DiagramPanel.tsx, Labs): the person describes a diagram, Mini's agent answers in
-// Mermaid, and nothing reaches the board until Insert or Apply. The agent is a fake `mini.call`: each test says what
-// it answers, so these cover the Canvas's side of the ask and not the platform's.
+// Describe a diagram (diagram.tsx, DiagramPanel.tsx, Labs): the person describes a diagram, the model answers in
+// Mermaid, and nothing reaches the board until Insert or Apply. The model is a fake `mini.model.complete`: each test
+// says what it streams, in the chunks the host sends (docs/HOST_API.md, `model/complete`), so these cover the Canvas's
+// side of the ask and not the platform's.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { capabilitiesFor, collabScopeKey, personalCollabScope, type CollabScope } from "@mini/types";
 
 const mocks = vi.hoisted(() => ({ collab: undefined as unknown, params: {} as Record<string, unknown>, setTitle: (() => {}) as (...a: unknown[]) => void, toast: (() => {}) as (...a: unknown[]) => void,
-  settings: {} as Record<string, unknown>, call: (async () => ({})) as (...a: unknown[]) => Promise<unknown> }));
+  settings: {} as Record<string, unknown>, complete: (() => undefined) as (...a: unknown[]) => unknown, call: (() => undefined) as (...a: unknown[]) => unknown }));
 const handlers = vi.hoisted(() => new Map<string, (input: unknown) => unknown>());
 vi.mock("@mini/sdk", async (actual) => {
   const real = await actual<typeof import("@mini/sdk")>();
@@ -16,7 +17,7 @@ vi.mock("@mini/sdk", async (actual) => {
   return {
     ...real,
     mini: {
-      get collab() { return mocks.collab; }, get context() { return { workspace: "local:ws_1" }; }, get settings() { return mocks.settings; }, call: (...a: unknown[]) => mocks.call(...a),
+      get collab() { return mocks.collab; }, get context() { return { workspace: "local:ws_1" }; }, get settings() { return mocks.settings; }, call: (...a: unknown[]) => mocks.call(...a), model: { complete: (...a: unknown[]) => mocks.complete(...a) },
       view: { get params() { return mocks.params; } }, on: () => () => {}, handle, duplicate: real.makeDuplicate(handle),
       ui: { setTitle: (...a: unknown[]) => mocks.setTitle(...a), toast: (...a: unknown[]) => mocks.toast(...a) },
       activeInterval: () => () => {},
@@ -80,7 +81,10 @@ const typeInto = async (input: HTMLInputElement | HTMLTextAreaElement, text: str
 const button = (label: string, within: ParentNode = document) => need([...within.querySelectorAll<HTMLButtonElement>("button")].find((b) => (b.textContent ?? "").trim() === label), `button "${label}"`);
 const click = async (b: HTMLElement) => { await act(async () => { b.click(); }); await tick(40); };
 
+/** The fake `mini.model.complete`. */
 let call: ReturnType<typeof vi.fn>;
+/** `mini.call`, which this feature must never reach. */
+let action: ReturnType<typeof vi.fn>;
 /** The rooms the app opened, by name. */
 const opened = new Map<string, Promise<CanvasRoom>>();
 
@@ -95,19 +99,42 @@ beforeEach(async () => {
   opened.clear();
   mocks.settings = { labsDiagram: true };
   call = vi.fn();
-  mocks.call = (...a: unknown[]) => call(...a) as Promise<unknown>;
+  mocks.complete = (...a: unknown[]) => call(...a);
+  action = vi.fn();
+  mocks.call = (...a: unknown[]) => action(...a);
 });
 afterEach(() => { render(null, el); handlers.clear(); });
 
 
 const FLOW = "flowchart TD\n  a[Start] --> b{Ready?}\n  b -->|yes| c[Ship]";
-const answer = (text: string, status = "completed") => ({ text, status });
+type Req = { messages: { role: string; content: string }[]; maxTokens: number };
+type Opts = { signal: AbortSignal };
+/** A finished stream: the text in two pieces, then why the model stopped. */
+const answer = (text: string, stopReason = "end_turn") => (async function* () {
+  const cut = Math.ceil(text.length / 2);
+  yield { type: "text", text: text.slice(0, cut) };
+  if (cut < text.length) yield { type: "text", text: text.slice(cut) };
+  yield { type: "done", stopReason };
+})();
+/** A stream the host ended with an error chunk. */
+const failing = (message: string) => (async function* () { yield { type: "error", error: { code: "upstream_error", message } }; })();
 const fenced = (text: string) => `Here is the diagram you asked for:\n\n\`\`\`mermaid\n${text}\n\`\`\`\n\nLet me know if you want changes.`;
-/** A call the test answers when it chooses. */
-function held() {
-  let settle: (v: unknown) => void = () => {};
-  const promise = new Promise<unknown>((r) => { settle = r; });
-  return { promise, settle };
+/**
+ * A stream that sends `first` and then waits: for the test to send the rest, or for the request to be aborted, which
+ * ends it the way the SDK's fetch does (an AbortError).
+ */
+function held(first = "") {
+  let settle: (text: string) => void = () => {};
+  const rest = new Promise<string>((r) => { settle = r; });
+  let signal: AbortSignal | undefined;
+  const stream = (_req: Req, opts: Opts) => (async function* () {
+    signal = opts.signal;
+    if (first) yield { type: "text", text: first };
+    const gone = new Promise<never>((_, no) => opts.signal.addEventListener("abort", () => no(new DOMException("Aborted", "AbortError")), { once: true }));
+    yield { type: "text", text: await Promise.race([rest, gone]) };
+    yield { type: "done", stopReason: "end_turn" };
+  })();
+  return { stream, settle, signal: () => signal };
 }
 const panel = () => document.querySelector<HTMLElement>(".canvas-diagram");
 const field = (label: string) => need(document.querySelector<HTMLTextAreaElement>(`textarea[aria-label="${label}"]`), `the "${label}" field`);
@@ -130,10 +157,10 @@ const describe_ = async (text: string) => {
 };
 /** The diagram a refine prompt shows the agent. */
 const shown = (prompt: string) => need(/The diagram now:\n([\s\S]*?)\n\nThe instruction/.exec(prompt)?.[1], "the diagram in the prompt");
-const prompts = () => call.mock.calls.map((c) => String((c[1] as { prompt: string }).prompt));
+const prompts = () => call.mock.calls.map((c) => String((c[0] as Req).messages[0]?.content));
 /** A diagram made and inserted, left selected. */
 const seeded = async () => {
-  call.mockResolvedValueOnce(answer(FLOW));
+  call.mockReturnValueOnce(answer(FLOW));
   await mount();
   await describe_("How we ship");
   await click(button("Insert", need(panel(), "the panel")));
@@ -151,13 +178,16 @@ describe("the Labs switch", () => {
 });
 
 describe("describing a diagram", () => {
-  it("asks Mini's agent in read mode, previews the answer, and writes nothing until Insert", async () => {
-    call.mockResolvedValueOnce(answer(fenced(FLOW)));
+  it("asks the model once, with a bounded answer and no agent run, previews the answer, and writes nothing until Insert", async () => {
+    call.mockReturnValueOnce(answer(fenced(FLOW)));
     await mount();
     await describe_("How we ship a release");
     expect(call).toHaveBeenCalledTimes(1);
-    expect(call.mock.calls[0]?.[0]).toBe("agent.ask.v1");
-    expect(call.mock.calls[0]?.[1]).toMatchObject({ mode: "read", interactionMode: "plan", maxSteps: 1 });
+    const [req, opts] = need(call.mock.calls[0], "the request") as [Req, Opts];
+    expect(req).toMatchObject({ messages: [{ role: "user" }], maxTokens: 4000 });
+    expect(req.messages).toHaveLength(1);
+    expect(opts.signal.aborted).toBe(false);
+    expect(action).not.toHaveBeenCalled();
     expect(prompts()[0]).toContain(JSON.stringify("How we ship a release"));
     expect(status()).toContain("Flowchart: adds 3 shapes");
     expect(await shapes()).toHaveLength(0);
@@ -174,7 +204,7 @@ describe("describing a diagram", () => {
   });
 
   it("opens from the command menu, and Back returns to the description without inserting", async () => {
-    call.mockResolvedValueOnce(answer("mindmap\n  Launch\n    Plan\n    Build"));
+    call.mockReturnValueOnce(answer("mindmap\n  Launch\n    Plan\n    Build"));
     await mount();
     expect(await command("Describe a diagram")).toBe(true);
     await typeInto(field("Describe the diagram"), "Launch topics");
@@ -186,16 +216,20 @@ describe("describing a diagram", () => {
     expect(await shapes()).toHaveLength(0);
   });
 
-  it("drops the answer of an ask that was cancelled", async () => {
-    const wait = held();
-    call.mockReturnValueOnce(wait.promise);
+  it("shows how much has been written while the answer streams, and Cancel aborts the request", async () => {
+    const wait = held("flowchart TD\n  a[Start] --> b");
+    call.mockImplementationOnce(wait.stream);
     await mount();
     await describe_("Something slow");
-    expect(status()).toContain("Asking Mini's agent");
+    expect(status()).toContain("Asking the model");
+    expect(need(panel(), "the panel").textContent).toContain("2 lines written so far");
+    expect(wait.signal()?.aborted).toBe(false);
     await click(button("Cancel", need(panel(), "the panel")));
+    expect(wait.signal()?.aborted).toBe(true);
     expect(status()).toBe("");
+    expect(need(panel(), "the panel").textContent).not.toContain("written so far");
     expect(field("Describe the diagram").value).toBe("Something slow");
-    await act(async () => { wait.settle(answer(FLOW)); });
+    await act(async () => { wait.settle("{Ready?}"); });
     await tick(40);
     expect(status()).toBe("");
     expect(() => button("Insert", need(panel(), "the panel"))).toThrow();
@@ -203,7 +237,7 @@ describe("describing a diagram", () => {
   });
 
   it("asks once more with the parser's words when the answer cannot be read, and says so", async () => {
-    call.mockResolvedValueOnce(answer("I would draw three boxes in a row.")).mockResolvedValueOnce(answer(FLOW));
+    call.mockReturnValueOnce(answer("I would draw three boxes in a row.")).mockReturnValueOnce(answer(FLOW));
     await mount();
     await describe_("How we ship");
     expect(call).toHaveBeenCalledTimes(2);
@@ -215,7 +249,7 @@ describe("describing a diagram", () => {
   });
 
   it("stops after the second failure, shows what came back, and Try again starts over", async () => {
-    call.mockResolvedValueOnce(answer("no diagram here")).mockResolvedValueOnce(answer("Sorry, still no diagram."));
+    call.mockReturnValueOnce(answer("no diagram here")).mockReturnValueOnce(answer("Sorry, still no diagram."));
     await mount();
     await describe_("How we ship");
     expect(call).toHaveBeenCalledTimes(2);
@@ -224,15 +258,45 @@ describe("describing a diagram", () => {
     expect(() => button("Insert", need(panel(), "the panel"))).toThrow();
     expect(await shapes()).toHaveLength(0);
 
-    call.mockResolvedValueOnce(answer(FLOW));
+    call.mockReturnValueOnce(answer(FLOW));
     await click(button("Try again", need(panel(), "the panel")));
     expect(call).toHaveBeenCalledTimes(3);
     expect(prompts()[2]).toBe(prompts()[0]);
     expect(status()).toContain("Flowchart: adds 3 shapes");
   });
 
+  it("says an answer was cut off instead of previewing half a diagram, and does not ask again", async () => {
+    call.mockReturnValueOnce(answer(FLOW, "max_tokens"));
+    await mount();
+    await describe_("Everything we do");
+    expect(call).toHaveBeenCalledTimes(1);
+    expect(alertText()).toContain("cut off");
+    expect(() => button("Insert", need(panel(), "the panel"))).toThrow();
+    expect(await shapes()).toHaveLength(0);
+  });
+
+  it("aborts the request when the dialog is closed while waiting", async () => {
+    const wait = held();
+    call.mockImplementationOnce(wait.stream);
+    await mount();
+    await describe_("Something slow");
+    expect(wait.signal()?.aborted).toBe(false);
+    await key("Escape");
+    expect(wait.signal()?.aborted).toBe(true);
+    expect(panel()).toBeNull();
+    expect(mocks.toast).not.toHaveBeenCalled();
+  });
+
+  it("shows a host refusal thrown before any chunk as a problem", async () => {
+    call.mockImplementationOnce(() => ({ [Symbol.asyncIterator]: () => ({ next: () => Promise.reject(new Error("model is not declared")) }) }));
+    await mount();
+    await describe_("How we ship");
+    expect(alertText()).toContain("model is not declared");
+    expect(await shapes()).toHaveLength(0);
+  });
+
   it("turns a refused or failed call into a problem it can retry", async () => {
-    call.mockRejectedValueOnce(new Error("denied"));
+    call.mockReturnValueOnce(failing("denied"));
     await mount();
     await describe_("How we ship");
     expect(alertText()).toContain("denied");
@@ -249,9 +313,9 @@ describe("refining a diagram on the board", () => {
     expect(field("What to change")).toBeTruthy();
     await typeInto(field("What to change"), "Call the last step Release and add a retro after it");
     let sent = "";
-    call.mockImplementationOnce(async (_action: string, input: { prompt: string }) => {
-      sent = input.prompt;
-      const text = shown(input.prompt);
+    call.mockImplementationOnce((req: Req) => {
+      sent = req.messages[0]?.content ?? "";
+      const text = shown(sent);
       const ship = need(/(\w+)\[\s*"?Ship/.exec(text), "the Ship node")[1];
       return answer(`${text.replace("Ship", "Release")}\n  ${ship} --> retro[Retro]`);
     });
@@ -278,8 +342,7 @@ describe("refining a diagram on the board", () => {
     await seeded();
     await command("Refine diagram");
     await typeInto(field("What to change"), "Rename Start to Begin");
-    call.mockImplementationOnce(async (_action: string, input: { prompt: string }) =>
-      answer(shown(input.prompt).replace("Start", "Begin")));
+    call.mockImplementationOnce((req: Req) => answer(shown(req.messages[0]?.content ?? "").replace("Start", "Begin")));
     await click(button("Refine", need(panel(), "the panel")));
     expect(status()).toContain("Applying:");
     // One of its shapes changes under the open panel, as a teammate's edit arriving would change it. (A personal
@@ -304,7 +367,7 @@ describe("refining a diagram on the board", () => {
     r.close();
     await mount();
     await key("a", { ctrlKey: true });
-    call.mockResolvedValueOnce(answer("mindmap\n  Launch\n    Pricing\n    Press\n    Docs"));
+    call.mockReturnValueOnce(answer("mindmap\n  Launch\n    Pricing\n    Press\n    Docs"));
     expect(await command("Suggest children")).toBe(true);
     await tick(40);
     expect(prompts()[0]).toContain(JSON.stringify("Launch"));
