@@ -834,11 +834,8 @@ export function seenSwapsOf(r: { detail?: unknown }): number | undefined {
   return typeof n === "number" && Number.isInteger(n) && n > 0 ? n : undefined;
 }
 
-/**
- * `decide` for a request a surface shows: it passes the Stain swaps that surface showed, and otherwise calls `decide` with
- * exactly the arguments given. `via` is the caller's own `api`, so a surface's test double sees the call.
- */
-export function decideShown(via: Pick<Api, "decide">, r: { id: string; detail?: unknown }, ...args: [Decision] | [Decision, unknown]): Promise<ApprovalRequest> {
+/** `api.decide` for a request a surface shows: it passes the Stain swaps that surface showed, and nothing more when there are none. */
+export function decideShown(r: { id: string; detail?: unknown }, decision: Decision, limits?: unknown): Promise<ApprovalRequest> {
   const n = seenSwapsOf(r);
-  return n === undefined ? (args.length === 1 ? via.decide(r.id, args[0]) : via.decide(r.id, args[0], args[1])) : via.decide(r.id, args[0], args[1], undefined, undefined, undefined, n);
+  return n === undefined ? api.decide(r.id, decision, limits) : api.decide(r.id, decision, limits, undefined, undefined, undefined, n);
 }
