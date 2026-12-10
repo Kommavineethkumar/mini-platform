@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
-import { DEFAULT_LOOK, LOOK_ACCENTS, LOOK_BACKDROPS, LOOK_DENSITIES, LOOK_MESSAGES, LOOK_SIDES, LOOK_WIDTHS, readLook } from "../src/core/look";
+import { DEFAULT_LOOK, LOOK_ACCENTS, LOOK_BACKDROPS, LOOK_COLUMNS, LOOK_DENSITIES, LOOK_MESSAGES, LOOK_SIDES, LOOK_WIDTHS, clampColumn, readLook } from "../src/core/look";
 
 const manifest = JSON.parse(readFileSync(new URL("../manifest.json", import.meta.url), "utf8")) as { settings: { key: string; options?: string[]; default?: unknown }[] };
 const css = readFileSync(new URL("../src/ui/look.css", import.meta.url), "utf8");
@@ -13,8 +13,8 @@ describe("the Agent's look", () => {
   });
 
   it("takes each choice from its setting", () => {
-    expect(readLook({ lookBackdrop: "forest", lookAccent: "violet", lookWidth: "wide", lookDensity: "compact", lookMessages: "flat", lookSide: "right" }))
-      .toEqual({ backdrop: "forest", accent: "violet", width: "wide", density: "compact", messages: "flat", side: "right" });
+    expect(readLook({ lookBackdrop: "forest", lookAccent: "violet", lookWidth: "wide", lookDensity: "compact", lookMessages: "flat", lookSide: "right", lookListWidth: 300, lookInspectorWidth: 400 }))
+      .toEqual({ backdrop: "forest", accent: "violet", width: "wide", density: "compact", messages: "flat", side: "right", listWidth: 300, inspectorWidth: 400 });
   });
 
   it("offers in Settings exactly the choices the app understands, with the same defaults", () => {
@@ -27,6 +27,15 @@ describe("the Agent's look", () => {
       expect(setting(key)?.options, key).toEqual([...all]);
       expect(setting(key)?.default, key).toBe(d);
     }
+  });
+
+  it("holds a column width to its range, and offers the same default in Settings", () => {
+    expect(clampColumn("list", 10)).toBe(LOOK_COLUMNS.list.min);
+    expect(clampColumn("list", 9999)).toBe(LOOK_COLUMNS.list.max);
+    expect(clampColumn("inspector", 333.4)).toBe(333);
+    expect(clampColumn("inspector", "wide")).toBe(LOOK_COLUMNS.inspector.default);
+    expect(clampColumn("list", Number.NaN)).toBe(LOOK_COLUMNS.list.default);
+    for (const col of ["list", "inspector"] as const) expect(setting(LOOK_COLUMNS[col].key)?.default, col).toBe(LOOK_COLUMNS[col].default);
   });
 
   it("styles every choice that is not the default", () => {

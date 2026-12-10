@@ -1,12 +1,15 @@
 // The look on the page: each choice becomes a `data-ag-*` attribute on the root, which look.css reads. Followed live
 // from the app's settings, so a change in Settings shows without a reload.
 import { useEffect, useState } from "preact/hooks";
-import { DEFAULT_LOOK, readLook, type Look } from "../core/look";
+import { DEFAULT_LOOK, LOOK_COLUMNS, type Look, type LookColumn, clampColumn, readLook } from "../core/look";
 
 const EVENT = "ag-look";
 let current: Look = DEFAULT_LOOK;
+let last: Record<string, unknown> = {};
+const COLUMN_VAR: Record<LookColumn, string> = { list: "--ag-list-w", inspector: "--ag-insp-w" };
 
 export function applyLook(settings: Record<string, unknown> | undefined | null): Look {
+  last = settings ?? {};
   current = readLook(settings);
   const d = document.documentElement.dataset;
   d.agBackdrop = current.backdrop;
@@ -15,8 +18,34 @@ export function applyLook(settings: Record<string, unknown> | undefined | null):
   d.agDensity = current.density;
   d.agMessages = current.messages;
   d.agSide = current.side;
+  previewColumn("list", current.listWidth);
+  previewColumn("inspector", current.inspectorWidth);
   document.dispatchEvent(new Event(EVENT));
   return current;
+}
+
+/** Draw a column at a width without saving it (while it is being dragged). Returns the width in force. */
+export function previewColumn(col: LookColumn, width: number): number {
+  const w = clampColumn(col, width);
+  document.documentElement.style.setProperty(COLUMN_VAR[col], `${w}px`);
+  return w;
+}
+
+export interface LookMini { settings?: Record<string, unknown>; updateSettings?: (patch: Record<string, unknown>) => Promise<unknown> }
+
+/** Change part of the look: shown at once, then saved as the app's settings (where the host offers that). */
+export function saveLook(mini: LookMini, patch: Record<string, unknown>): void {
+  applyLook({ ...last, ...patch });
+  if (typeof mini.updateSettings === "function") void mini.updateSettings(patch).catch(() => undefined);
+}
+
+/** Every look setting at its default, as one patch. */
+export function defaultLookPatch(): Record<string, unknown> {
+  return {
+    lookBackdrop: DEFAULT_LOOK.backdrop, lookAccent: DEFAULT_LOOK.accent, lookWidth: DEFAULT_LOOK.width, lookDensity: DEFAULT_LOOK.density,
+    lookMessages: DEFAULT_LOOK.messages, lookSide: DEFAULT_LOOK.side,
+    [LOOK_COLUMNS.list.key]: LOOK_COLUMNS.list.default, [LOOK_COLUMNS.inspector.key]: LOOK_COLUMNS.inspector.default,
+  };
 }
 
 interface SettingsSource { settings?: Record<string, unknown>; on?: (ev: string, fn: (v: unknown) => void) => unknown }

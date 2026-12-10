@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.agent",
   "name": "Agent",
-  "version": "1.11.0",
+  "version": "1.12.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -3214,6 +3214,20 @@
         "right"
       ],
       "default": "left"
+    },
+    {
+      "key": "lookListWidth",
+      "type": "number",
+      "title": "Look: Chat list width",
+      "description": "Width of the chat list in pixels, 180 to 420. Also set by dragging its edge.",
+      "default": 232
+    },
+    {
+      "key": "lookInspectorWidth",
+      "type": "number",
+      "title": "Look: Inspector width",
+      "description": "Width of the inspector in pixels, 260 to 560. Also set by dragging its edge.",
+      "default": 320
     },
     { "key": "commands", "type": "string", "title": "Command files", "description": "Profile command files as a JSON list of {filename, content}.", "default": "" },
     { "key": "agents", "type": "string", "title": "Agent files", "description": "Profile agent files as a JSON list of {filename, content}. Each content is Markdown with frontmatter.", "default": "" },
