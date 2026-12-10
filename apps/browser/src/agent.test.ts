@@ -347,3 +347,20 @@ describe("Kin: an agent tab names the chat whose run opened it", () => {
     expect(S.tabs.value.tabs.find((t) => t.id === id)?.run).toEqual({ id: "run2", foundBy: { appId: "dev.mini.agent", id: "c2" } });
   });
 });
+
+describe("browser.check_url.v1", () => {
+  it("refuses an address that is not on this computer, in plain words", async () => {
+    await expect(call("browser.check_url.v1", { url: "https://example.com" })).rejects.toMatchObject({ code: "invalid_input" });
+    expect(wv.create).not.toHaveBeenCalled();
+  });
+
+  it("opens a local page and names what this engine could not give", async () => {
+    const unsupported = () => Promise.reject(Object.assign(new Error("unsupported"), { code: "unsupported" }));
+    Object.assign(wv, { consoleLog: vi.fn(unsupported), network: vi.fn(unsupported) });
+    const r = await call("browser.check_url.v1", { url: "http://localhost:3000", timeoutSec: 1 });
+    expect(r).toMatchObject({ ok: true, url: "http://localhost:3000/" });
+    expect(r.missing).toEqual(["console", "network", "screenshot"]);
+    expect(r.screenshot).toBeNull();
+    expect(r.untrusted).toBeTruthy();
+  });
+});

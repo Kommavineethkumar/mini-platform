@@ -1,4 +1,4 @@
-// The agent action code itself: browser.navigate / read / click / type / screenshot here, the ref-based ones in automation.ts,
+// The agent action code itself: browser.navigate / read / click / type / screenshot / check_url here, the ref-based ones in automation.ts,
 // each wrapped in withPrompts. agent.ts registers the names at boot and loads this module on the first agent call, so a
 // person who never uses the Agent does not download it.
 import { clickScript, readScript, typeScript } from "./core/scripts";
@@ -11,7 +11,7 @@ import { surfaceOf } from "./engines/offscreen";
 import { wv } from "./webview";
 import { evalIn, navigate, settled, webviewIdOf, ensurePage, waitLoaded } from "./pages";
 import { activeTab, dispatch, tabs, uid } from "./state";
-import { AUTOMATION_ACTIONS, clickByRef } from "./automation";
+import { AUTOMATION_ACTIONS, clickByRef, consoleAction, networkAction } from "./automation";
 import { agentTabs, assertNotBlocked, assertNotStopped, ensureLive, mustBeDriving, noteTab, pickTab } from "./agentGuard";
 import { PROMPT_ACTIONS, withPrompts } from "./agentPrompts";
 import { takeNotes } from "./agentNotes";
@@ -162,6 +162,55 @@ async function screenshotAction(input: { tabId?: string; runId?: string }) {
   throw new MiniApiError("unsupported_role", "Screenshots aren't available yet: the desktop app doesn't expose page capture. Use browser.read.v1 to get the page text.");
 }
 
+/** An address on this computer: where an app being built is served, and the only place `browser.check_url.v1` goes. */
+function isLocalAddress(url: string): boolean {
+  try {
+    const h = new URL(url).hostname;
+    return /^https?:$/.test(new URL(url).protocol) && (h === "localhost" || h.endsWith(".localhost") || h === "[::1]" || /^127(\.\d{1,3}){3}$/.test(h));
+  } catch { return false; }
+}
+
+/** Run `part`; an engine that cannot offer it (no console, no network log, no capture) gives `null` and is named in `missing`. */
+async function orMissing<T>(name: string, missing: string[], part: () => Promise<T>): Promise<T | null> {
+  try { return await part(); } catch (e) {
+    if ((e as { code?: string }).code !== "unsupported_role") throw e;
+    missing.push(name);
+    return null;
+  }
+}
+
+type Logged = { entries: { text?: string; url?: string }[]; next: number; notes?: string[] };
+
+async function checkUrlAction(input: { url?: string; newTab?: boolean; tabId?: string; runId?: string; runName?: string; incognito?: boolean; timeoutSec?: number }) {
+  const url = typeof input?.url === "string" ? normalizeWebUrl(input.url) : null;
+  if (!url || !isLocalAddress(url)) throw new MiniApiError("invalid_input", "url must be a web address on this computer, such as http://localhost:3000. Use browser.navigate.v1 for other sites.");
+  const nav = await navigateAction({ ...input, url });
+  const on = { tabId: nav.tabId, ...(input.runId ? { runId: input.runId } : {}) };
+  let settled = true;
+  try {
+    await AUTOMATION_ACTIONS["browser.wait_for.v1"]!({ ...on, networkIdle: true, timeoutSec: input.timeoutSec ?? 10 });
+  } catch (e) {
+    if ((e as { code?: string }).code !== "timeout") throw e;
+    settled = false;
+  }
+  const missing: string[] = [];
+  const log = await orMissing("console", missing, () => consoleAction({ ...on, levels: ["error"], limit: 50 }) as Promise<Logged>);
+  const failed = await orMissing("network", missing, () => networkAction({ ...on, failedOnly: true, limit: 50 }) as Promise<Logged>);
+  const shot = await orMissing("screenshot", missing, () => screenshotAction(on));
+  const errors = log?.entries ?? [];
+  const failedRequests = failed?.entries ?? [];
+  const injection = scanAll([...errors.map((e) => e.text), ...failedRequests.map((e) => e.url)]);
+  const notes = [...new Set([...(log?.notes ?? []), ...(failed?.notes ?? [])])];
+  const t = tabs.value.tabs.find((x) => x.id === nav.tabId);
+  return {
+    ok: true, tabId: nav.tabId, url: t?.url ?? nav.url, title: t?.title ?? nav.title, settled,
+    consoleErrors: log ? errors : null, failedRequests: failed ? failedRequests : null, screenshot: shot,
+    ...(missing.length ? { missing } : {}),
+    injection, untrusted: untrustedEnvelope(hostOf(nav.url) || "the page", ["title", "consoleErrors", "failedRequests"], injection),
+    ...(notes.length ? { notes } : {}),
+  };
+}
+
 // Method syntax keeps the parameter bivariant, so each action can declare its own input shape.
 type ActionHandler = { handle(input: unknown): Promise<unknown> }["handle"];
 
@@ -172,6 +221,7 @@ const ACTIONS: Record<string, ActionHandler> = {
   "browser.click.v1": clickAction,
   "browser.type.v1": typeAction,
   "browser.screenshot.v1": screenshotAction,
+  "browser.check_url.v1": checkUrlAction,
   ...AUTOMATION_ACTIONS,
 };
 
