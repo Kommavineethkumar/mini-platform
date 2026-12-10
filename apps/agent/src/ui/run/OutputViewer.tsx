@@ -104,6 +104,7 @@ function StepOutput({ store, outputRef, title, totalChars, onClose }: OutputView
     return request;
   };
   const loadMore = async () => {
+    if (!alive.current) return;
     setBusy(true);
     setPageReadFailed(false);
     try { await more(); }

@@ -744,6 +744,29 @@ it("keeps the latest search when an earlier output jump finishes late", async ()
   }
 });
 
+it("does not start a retained Load more action after closing full output", async () => {
+  const { OutputViewer } = await import("../src/ui/run/OutputViewer");
+  const output = "first output ".padEnd(20_000, "a") + "next page";
+  const read = vi.fn(async () => output);
+  const store = { get: <T,>() => read() as Promise<T>, set: vi.fn(async () => {}) };
+  const show = (outputRef: string) => act(() => render(<OutputViewer store={store} outputRef={outputRef} title="Manual output" onClose={() => {}} />, root));
+  const sheet = () => byLabel("Full output of Manual output")!;
+  const more = () => [...sheet().querySelectorAll("button")].find(b => b.textContent?.includes("Load more"))!;
+  await show("out:fixture:closed");
+  await vi.waitFor(() => expect(more()).toBeTruthy());
+  const retained = more();
+  await act(() => { btn("Close", sheet())!.click(); retained.click(); });
+  await settle(10);
+  expect(read).toHaveBeenCalledTimes(1);
+
+  await show("out:fixture:reopened");
+  await vi.waitFor(() => expect(more()).toBeTruthy());
+  await click(more());
+  await vi.waitFor(() => expect(sheet().querySelector(".out-text")?.textContent).toBe(output));
+  expect(read).toHaveBeenCalledTimes(3);
+  expect(store.set).not.toHaveBeenCalled();
+});
+
 it("stops reading pages for a search jump when full output closes", async () => {
   const { OutputViewer } = await import("../src/ui/run/OutputViewer");
   const output = `${"x\n".repeat(10_000)}target on the next page\n`;
