@@ -26,6 +26,7 @@ const optionalPath = (flag) => {
   return resolve(process.argv[at + 1]);
 };
 const packetRehearsal = optionalPath("--packet-rehearsal-test");
+const boundaryReport = optionalPath("--boundary-report");
 const releasePackage = optionalPath("--browser-package");
 const supplied = optionalPath("--browser-candidate");
 const portalBinary = optionalPath("--portal-binary") ?? binary;
@@ -33,6 +34,7 @@ const versionAt = process.argv.indexOf("--candidate-version");
 const candidateVersion = versionAt > 0 ? process.argv[versionAt + 1] : undefined;
 assert(!supplied || (packetRehearsal && /^\d+\.\d+\.\d+$/.test(candidateVersion)), "Use --candidate-version and the signed rehearsal with a supplied Browser.");
 assert(!!packetRehearsal === !!releasePackage, "Packet rehearsal needs both a compiled host test and the exact Browser package.");
+assert(!boundaryReport || packetRehearsal, "A boundary report needs the signed packet rehearsal.");
 const gracefulReopen = process.argv.includes("--graceful-reopen");
 assert(!gracefulReopen || packetRehearsal, "Graceful reopen is part of the two-client packet rehearsal.");
 
@@ -219,10 +221,11 @@ try {
     // It has no Portal credentials. The other teammate's connection stays open throughout.
     const hostVersion = (await local("GET", "/status")).version;
     const cases = [
-      "signed_browser_fixture_activates_and_rolls_back_without_losing_tab_data",
-      "signed_browser_fixture_rolls_back_only_for_current_install_startup_failure",
+      ["explicit", "signed_browser_fixture_activates_and_rolls_back_without_losing_tab_data"],
+      ["startup", "signed_browser_fixture_rolls_back_only_for_current_install_startup_failure"],
     ];
-    for (const test of cases) {
+    const rollbacks = [];
+    for (const [kind, test] of cases) {
       const name = `apps::release_activation_fixture::${test}`;
       const result = spawnSync(packetRehearsal, ["--exact", "--ignored", name], {
         cwd: scratch, env: { ...env(profile), TMPDIR: scratch, MINI_TEST_BROWSER_PACKAGE: releasePackage,
@@ -232,6 +235,7 @@ try {
       assert.equal(result.status, 0, `the signed Browser rehearsal must succeed: ${test}`);
       assert(result.stdout.includes(`test ${name} ... ok`) && result.stdout.includes("1 passed; 0 failed"),
         `the named Browser rehearsal must actually run: ${test}`);
+      rollbacks.push(kind);
     }
     assert.deepEqual(await Promise.all(published.map(open)), savedHashes);
 
@@ -244,11 +248,16 @@ try {
     const stillInstalled = await local("GET", `/apps/${app}`);
     assert.deepEqual([stillInstalled.version, stillInstalled.sha256, stillInstalled.source], [before.version, before.sha256, before.source]);
     const build = await local("GET", "/status");
+    assert.equal(build.version, hostVersion);
     assert.equal((await operatorHost.local("GET", "/status")).version, build.version);
     console.log(`PASS: two independently connected Mini profiles shared and reopened both exact packet revisions after explicit and simulated startup rollback, including after the teammate's Mini host ${gracefulReopen ? "quit cleanly" : "was force-stopped"} and reopened.`);
-    console.log(JSON.stringify({ hostVersion: build.version, hostApi: build.api, shellBuild: build.shellBuild,
+    const evidence = JSON.stringify({ hostVersion: build.version, hostApi: build.api, shellBuild: build.shellBuild,
       fixtureHostSha256: hash(readFileSync(binary)), rehearsalBinarySha256: hash(readFileSync(packetRehearsal)),
-      browserVersion: before.version, browserSha256: before.sha256, offeredVersion, offeredSha256: hash(candidateBytes) }));
+      portalSha256: hash(readFileSync(portalBinary)), refusal: refusal.error.detail.reason, rollbacks,
+      reopen: gracefulReopen ? "graceful" : "abrupt", browserVersion: before.version,
+      browserSha256: before.sha256, offeredVersion, offeredSha256: hash(candidateBytes) });
+    if (boundaryReport) writeFileSync(boundaryReport, evidence, { flag: "wx" });
+    console.log(evidence);
   }
 } finally {
   for (const process of procs.reverse()) await stopHost(process);

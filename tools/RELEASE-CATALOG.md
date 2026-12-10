@@ -13,7 +13,7 @@ node tools/pack-apps.mjs --out "$candidate"
 python3 tools/release-catalog.py --published "$published/catalog.json" --candidate "$candidate/catalog.json"
 ```
 
-The gate checks every candidate package's byte count, SHA-256 and embedded manifest, reports added or removed apps and differences in actions, capabilities, host constraints and data versions, and rejects reused versions with different bytes. It expects stable three-part app versions. Review removals explicitly. Retain each release's catalog and archives. The comparison only covers identities present in the supplied previous catalog, so consult the archived catalogs before reintroducing a retired app.
+The gate checks each package's byte count, SHA-256, embedded manifest and declared UI and worker files. It applies the host's limits of 10,000 archive entries and 1 MiB for the manifest. It reports added or removed apps and differences in actions, capabilities, host constraints and data versions, and rejects reused versions with different bytes. It expects stable three-part app versions. Review removals explicitly. Retain each release's catalog and archives. The comparison only covers identities present in the supplied previous catalog, so consult the archived catalogs before reintroducing a retired app.
 
 Run `python3 tools/release-catalog.test.py` for the local regression suite. It uses temporary ZIP files and the Python standard library.
 
@@ -35,6 +35,6 @@ python3 tools/release-catalog.py --published "$published/catalog.json" --candida
   --binary /fixtures/mini --host-test /fixtures/mini_host-test --portal-binary /fixtures/portal-mini
 ```
 
-Repeat for each supported current and previous host and Portal combination. Match the host test executable to each host and use its bundled baseline. Save the final JSON for each pair. A missing test, host mismatch, incompatible candidate, changed binary, wrong digest, lost draft or missing publication receipt fails the run.
+Repeat for each supported current and previous host and Portal combination. Match the host test executable to each host and use its bundled baseline. Save the final JSON for each pair. Its `boundary` record identifies the ordinary host's mirror refusal, both rollback checks and graceful reopen. Its `rollback` record covers the connected author's recovery. The checker compares both records against the selected packages and checks that both report the same host version. A missing record or test, host mismatch, incompatible candidate, changed binary, wrong digest, lost draft or missing publication receipt fails the run.
 
 The ordinary host must continue to reject the untrusted Portal mirror. Only the test executable performs signed activation, explicit rollback and simulated startup rollback. The connected author fixture checks a private draft and an earlier publication receipt across rollback and restart. It uses the installed app's data and the workspace's packet code. This rehearsal does not demonstrate a production update channel, render the new Browser UI, or prove that an ordinary host will restart into an independently activated candidate.

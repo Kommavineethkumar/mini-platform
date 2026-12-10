@@ -58,7 +58,9 @@ def package(path, row):
     require(path.stat().st_size == row["size"] and sha(path) == row["sha256"], f"{path} size or SHA-256 mismatch")
     files = {}
     with zipfile.ZipFile(path) as archive:
+        require(len(archive.infolist()) <= 10_000, f"{path} has too many files")
         require(sum(f.file_size for f in archive.infolist()) <= 200 * 1024**2, f"{path} exceeds the host's unpacked limit")
+        require(archive.getinfo("manifest.json").file_size <= 1024**2, f"{path} manifest.json is too large")
         for file in archive.infolist():
             if file.is_dir():
                 continue
@@ -68,6 +70,12 @@ def package(path, row):
                 files[name] = digest_stream(stream)
         manifest = json.loads(archive.read("manifest.json"))
         require(canonical(manifest) == canonical(row["manifest"]), f"{path} embedded manifest differs from its catalog")
+        entry = manifest.get("entry", {})
+        require(isinstance(entry, dict), f"{path} has an invalid manifest entry")
+        for kind in ("ui", "worker"):
+            name = entry.get(kind)
+            if name is not None:
+                require(name in files, f"{path} entry.{kind} {name} is missing from the package")
     digest = hashlib.sha256(b"mini.package-files/v1\0")
     for name, content in sorted(files.items()):
         if name != "signature.json":
@@ -148,16 +156,29 @@ def rehearse(args, baseline, archive, old, new, content):
     host, fixture, portal = map(str, binaries)
     hashes = [sha(p) for p in binaries]
     common = ["--binary", host, "--portal-binary", portal, "--browser-package", str(baseline), "--browser-candidate", str(archive)]
-    subprocess.run(["node", str(E2E / "browser-release-boundary.e2e.mjs"), *common, "--provider-discovery-disabled",
-                    "--packet-rehearsal-test", fixture, "--candidate-version", new["version"], "--graceful-reopen"], check=True)
     with tempfile.TemporaryDirectory(prefix="mini-release-evidence-") as report:
+        boundary_path = Path(report) / "boundary.json"
+        subprocess.run(["node", str(E2E / "browser-release-boundary.e2e.mjs"), *common, "--provider-discovery-disabled",
+                        "--packet-rehearsal-test", fixture, "--candidate-version", new["version"], "--graceful-reopen",
+                        "--boundary-report", str(boundary_path)], check=True)
+        require(boundary_path.is_file(), "Missing Browser boundary report")
+        boundary = json.loads(boundary_path.read_bytes())
+        require([boundary["fixtureHostSha256"], boundary["rehearsalBinarySha256"], boundary["portalSha256"]] == hashes,
+                "Browser boundary used different binaries")
+        require((boundary["browserVersion"], boundary["browserSha256"]) == (old["version"], old["sha256"])
+                and (boundary["offeredVersion"], boundary["offeredSha256"]) == (new["version"], new["sha256"]),
+                "Browser boundary used different packages")
+        require(boundary["refusal"] == "no_update" and boundary["reopen"] == "graceful"
+                and boundary["rollbacks"] == ["explicit", "startup"], "Incomplete Browser boundary rehearsal")
         subprocess.run(["node", str(E2E / "packet.e2e.mjs"), *common, "--browser-release-test", fixture,
                         "--versioned-packets", "--receipt-through-rollback", "--out", report], check=True)
         result = evidence(json.loads((Path(report) / "checks.json").read_bytes()), old, new, content)
+        require(isinstance(boundary["hostVersion"], str) and boundary["hostVersion"].strip()
+                and boundary["hostVersion"] == result.get("hostVersion"), "Browser rehearsals used different host versions")
     require(hashes == [sha(p) for p in binaries], "A binary changed during the rehearsal")
     require(sha(baseline) == old["sha256"] and sha(archive) == new["sha256"], "A package changed during the rehearsal")
     print(json.dumps({"mode": "test-only activation", "hostSHA256": hashes[0], "hostTestSHA256": hashes[1],
-                      "portalSHA256": hashes[2], "rollback": result}, sort_keys=True))
+                      "portalSHA256": hashes[2], "boundary": boundary, "rollback": result}, sort_keys=True))
 
 
 def main():
