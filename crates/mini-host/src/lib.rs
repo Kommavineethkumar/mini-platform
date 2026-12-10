@@ -264,6 +264,7 @@ impl HostBuilder {
         let environments = (self.role == "desktop").then(|| environments::Manager::new(&self.profile_dir, keystore.clone()));
         let protection = Arc::new(protect::DataProtection::start(&store, &self.profile_dir, Box::new(relay::credentials::SharedStore(keystore.clone()))));
         protection.try_passphrase_file(&store);
+        let channels = Arc::new(channels::Channels::new(&self.profile_dir, &store, keystore.clone())?);
         let relay = Arc::new(relay::Relay::new(&self.profile_dir, &store, keystore)?);
         #[cfg(feature = "caps")]
         {
@@ -333,6 +334,7 @@ impl HostBuilder {
             profile: self.profile_dir.clone(),
             local_portal: local_portal::LocalPortal::new(&self.profile_dir),
             relay,
+            channels,
             model_discovery_targets: self.model_discovery_targets,
             detect_agents: self.detect_agents,
             port: AtomicU16::new(0),
@@ -557,6 +559,8 @@ impl Host {
         state.relay.set_router(app.clone());
 
         relay::spawn(state.clone(), stop_rx.clone());
+        // Channels (channels/): one poll loop per chat platform, idle until its channel is turned on.
+        channels::spawn(state.clone(), stop_rx.clone());
         // Housekeeping (housekeeping.rs): requests expire on time; portals refresh and expired tokens go every ~10 minutes.
         housekeeping::spawn(state.clone(), stop_rx.clone());
         // Data protection: seal legacy plaintext (once the recovery key is saved) and run the daily retention job. The first

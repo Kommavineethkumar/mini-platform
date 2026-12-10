@@ -1,0 +1,1251 @@
+//! The bridge: a channel's poll loop, the rules an inbound chat message passes before it may reach the
+//! agent, and the per-chat workers that run the agent and send its answer back.
+//!
+//! The security boundary is [`route`]: a connected account runs the agent as the owner (`Actor::User`), so
+//! the allowlist there, checked again in [`answer`] just before the run, is the only barrier. Text from
+//! anyone else never reaches a [`Runner`].
+//!
+//! Approvals in chat: only a request the bridge's own `agent.ask.v1` call was handed back
+//! (`InvokeResponse::Pending`) is offered, because only that one is tied to the chat's message by the host
+//! itself. See [`HostRunner`] for why requests raised inside a run are not.
+use super::adapter::{Batch, ChannelAdapter, ChannelError, Inbound};
+use super::pairing::Redeem;
+use super::state::MAX_ACCOUNTS;
+use super::text::{self, MAX_INBOUND_CHARS};
+use super::{lock, rejected, Core, Inner, RunState, Slot};
+use crate::dispatch;
+use crate::state::S;
+use mini_contract::{now_ms, Actor, Decision, ErrorCode, Event, InvokeRequest, InvokeResponse, MiniError, RequestKind, Risk};
+use serde_json::{json, Value};
+use std::{collections::VecDeque, future::Future, pin::Pin, sync::Arc, time::Duration};
+use tokio::sync::watch;
+
+/// At most this many messages of one chat are outstanding (the one being answered included).
+pub const MAX_QUEUE: usize = 5;
+
+const PRIVATE: &str = "This bot is private. Its owner can connect you from Mini's Settings.";
+const CODE_ACCEPTED: &str = "Almost there. Open Mini and press Connect to finish.";
+const LOCKED_OUT: &str = "Too many wrong codes. Try again in an hour.";
+const QUEUE_FULL: &str = "Still working on your earlier messages. Send this again in a moment.";
+const TOO_LONG: &str = "That message is too long for me to take in one go.";
+const OFFER: &str = "Reply YES to allow once or NO to deny.";
+const OPEN_MINI: &str = "Mini needs your approval. Open Mini to approve.";
+const HELP: &str = "Send a message and Mini's agent answers it. /new starts a fresh conversation. /stop drops the messages that are waiting.";
+const NEW_CONVERSATION: &str = "Starting a fresh conversation.";
+const NOT_ALLOWED: &str = "Okay. Not allowed.";
+const NOTHING_RUNNING: &str = "Nothing is running.";
+const STOP_WAITING: &str = "Dropped the messages that were waiting.";
+const STOP_RUNNING: &str = "I can't stop the answer I'm working on from here. Open Mini to stop it.";
+
+const HOUR_MS: i64 = 60 * 60 * 1000;
+/// Senders remembered for the once-an-hour refusal. Beyond this, new senders get no reply at all.
+const MAX_REFUSED: usize = 1024;
+/// Longer than any pairing code as typed; longer text is not tried as one.
+const MAX_CODE_TEXT: usize = 64;
+const MAX_REASON_CHARS: usize = 200;
+const TYPING_EVERY: Duration = Duration::from_secs(4);
+const BACKOFF_FIRST: Duration = Duration::from_secs(2);
+const BACKOFF_MAX: Duration = Duration::from_secs(60);
+/// Longest wait before the one retry of a rate-limited send.
+const MAX_SEND_WAIT: Duration = Duration::from_secs(30);
+
+const ASK_ACTION: &str = "agent.ask.v1";
+/// How a chat's calls and decisions are marked in the dispatcher (`release.rs`, `DECIDE_SURFACES`).
+const VIA: &str = "channel";
+/// `ApprovalRequest::routed_to` of a request the person decides themselves.
+const DECIDER: &str = "user";
+
+pub type RunFut<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
+
+/// What became of one chat message given to the agent.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum AskResult {
+    /// The run ended; `text` is what the chat is told.
+    Answer { text: String, conversation_id: Option<String> },
+    /// The call itself waits for the person. `offer`: a YES or NO in the chat may decide it.
+    Pending { request: String, summary: String, offer: bool },
+    Failed { reason: String },
+}
+
+/// The agent, as the bridge sees it. Tests use a fake; the host's is [`HostRunner`].
+pub trait Runner: Send + Sync {
+    /// Run the agent on `prompt` in `conversation_id` (a new conversation when `None`) for channel `channel`.
+    fn ask<'a>(&'a self, prompt: String, conversation_id: Option<String>, channel: &'a str) -> RunFut<'a, AskResult>;
+    /// Decide a request an `ask` returned as `Pending { offer: true }`: allow once, or deny.
+    fn decide(&self, request: &str, allow: bool) -> Result<(), String>;
+}
+
+/// The real runner: `agent.ask.v1` through the dispatcher as the owner, the way Remote's `invoke_action`
+/// does it (remote.rs).
+///
+/// Requests raised *inside* a run (the agent's own tool calls) are not offered in chat. They carry the
+/// run id (`ApprovalRequest::task`, `Actor::Agent::run_id`), but that id is made in the agent's worker and
+/// comes back only in the finished call's output, and `triggerSource` is caller-supplied input, so the
+/// host cannot tie such a request to a chat's run with certainty while it is pending. The person decides
+/// those in Mini; the run waits for them as any headless run does.
+pub(crate) struct HostRunner {
+    state: S,
+}
+
+impl HostRunner {
+    pub(crate) fn new(state: S) -> Self {
+        Self { state }
+    }
+
+    /// Tell an open Agent view to follow the chat, as Remote does for its prompts.
+    fn follow(&self, phase: &str, conversation: Option<&str>, run: Option<&str>) {
+        let mut data = json!({ "phase": phase, "action": ASK_ACTION, "source": VIA, "at": now_ms() });
+        if let Some(conversation) = conversation.filter(|id| !id.is_empty()) {
+            data["conversationId"] = json!(conversation);
+        }
+        if let Some(run) = run.filter(|id| !id.is_empty()) {
+            data["runId"] = json!(run);
+        }
+        let event = json!({ "name": crate::remote::AGENT_REMOTE_PROMPT_EVENT, "data": data });
+        self.state.emit(Event::new("app.event", event).for_app(crate::remote::AGENT_APP_ID));
+    }
+
+    /// The request the call was handed back, and whether a chat reply may decide it: low risk, the
+    /// person's own to decide, and not a question (a chat line is not an answer form).
+    fn pending(&self, request: String) -> AskResult {
+        match dispatch::get_request(&self.state, &request) {
+            Ok(r) => {
+                let risk = crate::card::of(&r).map_or(r.risk, |card| card.risk.max(r.risk));
+                let offer = risk == Risk::Low && r.routed_to == DECIDER && r.kind != RequestKind::Question;
+                AskResult::Pending { request, summary: short(&r.summary), offer }
+            }
+            Err(_) => AskResult::Pending { request, summary: String::new(), offer: false },
+        }
+    }
+}
+
+impl Runner for HostRunner {
+    fn ask<'a>(&'a self, prompt: String, conversation_id: Option<String>, channel: &'a str) -> RunFut<'a, AskResult> {
+        Box::pin(async move {
+            let context = match self.state.current_context() {
+                Ok(context) => context,
+                Err(e) => return failed(&e),
+            };
+            let mut input = json!({ "prompt": prompt, "triggerSource": format!("channel:{channel}") });
+            if let Some(conversation) = &conversation_id {
+                input["conversationId"] = json!(conversation);
+            }
+            // `wait_ms: 0`: a call that needs the person's yes comes straight back as `Pending`, so the chat
+            // can be told; the run itself is awaited however long it takes (the dispatcher's 600 s cap).
+            let request =
+                InvokeRequest { action: ASK_ACTION.into(), input, context: Some(context), task: None, wait_ms: 0, stain: None, claim: None };
+            self.follow("start", conversation_id.as_deref(), None);
+            let response = dispatch::invoke_via(&self.state, Actor::User, request, None, Some(VIA)).await;
+            let (conversation, run) = match &response {
+                Ok(InvokeResponse::Ok { output, .. }) => (output["conversationId"].as_str(), output["runId"].as_str()),
+                _ => (conversation_id.as_deref(), None),
+            };
+            self.follow("done", conversation, run);
+            crate::remote::broadcast_remote_update(&self.state, "agent");
+            match response {
+                Ok(InvokeResponse::Ok { output, .. }) => read_output(&output),
+                Ok(InvokeResponse::Pending { request, .. }) => self.pending(request),
+                Ok(InvokeResponse::Denied { error, .. }) => failed(&error),
+                Err(e) => failed(&e),
+            }
+        })
+    }
+
+    fn decide(&self, request: &str, allow: bool) -> Result<(), String> {
+        let decision = if allow { Decision::AllowOnce } else { Decision::Deny };
+        dispatch::decide_from(&self.state, request, decision, None, None, None, DECIDER, Some(VIA))
+            .map(drop)
+            .map_err(|e| short(&e.message))
+    }
+}
+
+fn failed(error: &MiniError) -> AskResult {
+    let reason = match error.code {
+        ErrorCode::Timeout => "it ran longer than Mini lets a run take (10 minutes) and was stopped.".to_owned(),
+        _ => short(&error.message),
+    };
+    AskResult::Failed { reason }
+}
+
+/// The first line of `text`, at most `MAX_REASON_CHARS` characters.
+fn short(text: &str) -> String {
+    let line = text.lines().next().unwrap_or("").trim();
+    if line.chars().count() <= MAX_REASON_CHARS {
+        return line.to_owned();
+    }
+    line.chars().take(MAX_REASON_CHARS).chain(['…']).collect()
+}
+
+/// What the chat is told for an `agent.ask.v1` output (`AskOutput` in apps/agent/src/worker.ts).
+fn read_output(output: &Value) -> AskResult {
+    let field = |name: &str| output.get(name).and_then(Value::as_str).map(str::trim).filter(|value| !value.is_empty());
+    let held = output.get("resultsHeld").and_then(Value::as_bool).unwrap_or(false);
+    let said = match field("status").unwrap_or("done") {
+        // Neither happens to the owner's own message; said plainly if it ever does.
+        "queued" => Some("That is waiting for you to start it in Mini."),
+        "duplicate" => Some("That was already started, so nothing new ran."),
+        _ if held => Some("Done. The result is waiting for you in Mini."),
+        _ => field("text"),
+    };
+    // `note`: why a run ended early (it waited for an approval longer than a headless run can).
+    let text = match (said, field("note")) {
+        (Some(said), Some(note)) => format!("{said}\n\n{note}"),
+        (Some(said), None) => said.to_owned(),
+        (None, Some(note)) => note.to_owned(),
+        (None, None) => match field("status") {
+            Some("done") | None => "Done.",
+            Some("stopped") => "The run was stopped before it answered.",
+            Some(_) => "The run is not finished. Open Mini to see it.",
+        }
+        .to_owned(),
+    };
+    AskResult::Answer { text, conversation_id: field("conversationId").map(str::to_owned) }
+}
+
+/// The kinds of refusal a sender who is not connected can be sent, each at most once an hour.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub(crate) enum Refusal {
+    Private,
+    LockedOut,
+}
+
+/// One chat's outstanding work.
+#[derive(Default)]
+pub(crate) struct Chat {
+    queue: VecDeque<Job>,
+    /// A worker task owns this chat until its queue is empty.
+    working: bool,
+    /// The worker is answering a message now.
+    current: bool,
+    /// The message whose call waits for a YES or NO in this chat.
+    awaiting: Option<Awaiting>,
+}
+
+impl Chat {
+    fn outstanding(&self) -> usize {
+        self.queue.len() + usize::from(self.current)
+    }
+}
+
+struct Job {
+    message: Inbound,
+    /// Set for a message asked again after a YES: the conversation it was first asked with, so the
+    /// allow-once (bound to the call's input) covers it.
+    conversation: Option<Option<String>>,
+}
+
+struct Awaiting {
+    request: String,
+    message: Inbound,
+    conversation: Option<String>,
+}
+
+/// Drop a chat's queued work. A worker in flight keeps the entry and finds nothing more to do.
+pub(crate) fn drop_chat(inner: &mut Inner, chat_id: &str) {
+    if let Some(chat) = inner.chats.get_mut(chat_id) {
+        chat.queue.clear();
+        chat.awaiting = None;
+        if !chat.working {
+            inner.chats.remove(chat_id);
+        }
+    }
+}
+
+pub(crate) fn drop_chats(inner: &mut Inner) {
+    inner.chats.retain(|_, chat| {
+        chat.queue.clear();
+        chat.awaiting = None;
+        chat.working
+    });
+}
+
+/// Send `text` to a chat in as many messages as the platform needs. A rate-limited send is retried once.
+pub(crate) async fn deliver(adapter: &dyn ChannelAdapter, token: &str, chat_id: &str, text: &str) -> Result<(), ChannelError> {
+    for chunk in text::chunks(text, adapter.max_text()) {
+        match adapter.send(token, chat_id, &chunk).await {
+            Err(ChannelError::RateLimited { retry_after }) => {
+                tokio::time::sleep(retry_after.min(MAX_SEND_WAIT)).await;
+                adapter.send(token, chat_id, &chunk).await?;
+            }
+            other => other?,
+        }
+    }
+    Ok(())
+}
+
+/// What one channel's tasks share: the engine's core, the channel, the agent, and the host's stop signal.
+#[derive(Clone)]
+pub(crate) struct Link {
+    core: Arc<Core>,
+    slot: Arc<Slot>,
+    runner: Arc<dyn Runner>,
+    stop: watch::Receiver<bool>,
+}
+
+impl Link {
+    pub(crate) fn new(core: Arc<Core>, slot: Arc<Slot>, runner: Arc<dyn Runner>, stop: watch::Receiver<bool>) -> Self {
+        Self { core, slot, runner, stop }
+    }
+
+    async fn reply(&self, chat_id: &str, text: &str) {
+        let channel = self.slot.adapter.id();
+        match self.core.token(&self.slot).await {
+            Ok(Some(token)) => {
+                if let Err(e) = deliver(self.slot.adapter.as_ref(), &token, chat_id, text).await {
+                    tracing::warn!(channel, "could not send a reply: {e}");
+                }
+            }
+            Ok(None) => {}
+            Err(e) => tracing::warn!(channel, "could not send a reply: {}", e.message),
+        }
+    }
+
+    async fn typing(&self, chat_id: &str) {
+        if let Ok(Some(token)) = self.core.token(&self.slot).await {
+            // Only a courtesy: a failure changes nothing.
+            let _ = self.slot.adapter.typing(&token, chat_id).await;
+        }
+    }
+}
+
+/// What [`route`] decided for one message. Everything but `Queued` and `Decide` ends there.
+enum Step {
+    Ignore,
+    Reply(&'static str),
+    /// The sender redeemed the pairing code and is now pending.
+    Paired,
+    /// The channel's state changed: save it, then reply.
+    Saved(&'static str),
+    /// Queued for the chat's worker; `start` when the chat has none.
+    Queued { start: bool },
+    /// A YES or NO to the request this chat was offered.
+    Decide { awaiting: Awaiting, allow: bool },
+}
+
+/// The rules of the inbound flow, in one place and without I/O. Only a connected sender's private
+/// message ever leaves here as `Queued` or `Decide`.
+fn route(inner: &mut Inner, message: Inbound, now: i64) -> Step {
+    if !message.private {
+        return Step::Ignore;
+    }
+    if inner.state.connected(&message.sender.id).is_none() {
+        return stranger(inner, &message, now);
+    }
+    if message.text.chars().count() > MAX_INBOUND_CHARS {
+        return Step::Reply(TOO_LONG);
+    }
+    let text = message.text.trim();
+    // Telegram sends a command as `/new`, `/new@the_bot`, or `/start <payload>`.
+    let command = text.split_whitespace().next().and_then(|word| word.split('@').next()).unwrap_or("");
+    match command {
+        "/start" | "/help" => return Step::Reply(HELP),
+        "/new" => {
+            inner.state.conversations.remove(&message.chat_id);
+            if let Some(chat) = inner.chats.get_mut(&message.chat_id) {
+                chat.awaiting = None;
+            }
+            return Step::Saved(NEW_CONVERSATION);
+        }
+        "/stop" => {
+            let (waiting, running) = inner.chats.get(&message.chat_id).map_or((false, false), |chat| (!chat.queue.is_empty(), chat.current));
+            drop_chat(inner, &message.chat_id);
+            return Step::Reply(match (running, waiting) {
+                (true, _) => STOP_RUNNING,
+                (false, true) => STOP_WAITING,
+                (false, false) => NOTHING_RUNNING,
+            });
+        }
+        _ => {}
+    }
+    let chat = inner.chats.entry(message.chat_id.clone()).or_default();
+    let reply = if text.eq_ignore_ascii_case("yes") {
+        Some(true)
+    } else if text.eq_ignore_ascii_case("no") {
+        Some(false)
+    } else {
+        None
+    };
+    // YES and NO mean something only to a chat that was offered a decision; otherwise they are messages.
+    if let Some(allow) = reply {
+        if let Some(awaiting) = chat.awaiting.take() {
+            return Step::Decide { awaiting, allow };
+        }
+    }
+    if chat.outstanding() >= MAX_QUEUE {
+        return Step::Reply(QUEUE_FULL);
+    }
+    chat.queue.push_back(Job { message, conversation: None });
+    Step::Queued { start: !std::mem::replace(&mut chat.working, true) }
+}
+
+/// A sender who is not connected: a live pairing code makes them pending; anything else is refused, at
+/// most once an hour, and goes no further.
+fn stranger(inner: &mut Inner, message: &Inbound, now: i64) -> Step {
+    let sender = &message.sender.id;
+    // A code is tried only when it could be honoured, so a full channel never spends one.
+    let room = inner.state.accounts.len() < MAX_ACCOUNTS || inner.state.accounts.iter().any(|account| &account.id == sender);
+    let redeemed = if room && message.text.len() <= MAX_CODE_TEXT { inner.pairing.redeem(sender, &message.text, now) } else { Redeem::Wrong };
+    let kind = match redeemed {
+        Redeem::Ok if inner.state.add_pending(&message.sender, &message.chat_id, now).is_ok() => return Step::Paired,
+        Redeem::LockedOut => Refusal::LockedOut,
+        Redeem::Ok | Redeem::Wrong => Refusal::Private,
+    };
+    inner.refused.retain(|_, at| now.saturating_sub(*at) < HOUR_MS);
+    let key = (sender.clone(), kind);
+    if inner.refused.contains_key(&key) || inner.refused.len() >= MAX_REFUSED {
+        return Step::Ignore;
+    }
+    inner.refused.insert(key, now);
+    Step::Reply(match kind {
+        Refusal::Private => PRIVATE,
+        Refusal::LockedOut => LOCKED_OUT,
+    })
+}
+
+/// Take one polled batch: drop repeats, act on the rest, then move the cursor.
+///
+/// The ids are saved as seen *before* anything is done with the messages, and the cursor after. So a
+/// crash in between re-delivers the batch and the de-dup window drops it: a message is never run twice.
+pub(crate) async fn accept(link: &Link, batch: Batch) {
+    let fresh: Vec<Inbound> = {
+        let mut inner = lock(&link.slot.inner);
+        batch.messages.into_iter().filter(|message| inner.state.first_sight(&message.message_id)).collect()
+    };
+    if !fresh.is_empty() {
+        link.core.persist(&link.slot).await;
+    }
+    for message in fresh {
+        inbound(link, message).await;
+    }
+    let moved = {
+        let mut inner = lock(&link.slot.inner);
+        match batch.cursor {
+            Some(cursor) if inner.state.cursor.as_deref() != Some(cursor.as_str()) => {
+                inner.state.cursor = Some(cursor);
+                true
+            }
+            _ => false,
+        }
+    };
+    if moved {
+        link.core.persist(&link.slot).await;
+    }
+}
+
+async fn inbound(link: &Link, message: Inbound) {
+    let chat_id = message.chat_id.clone();
+    let step = route(&mut lock(&link.slot.inner), message, now_ms());
+    match step {
+        Step::Ignore => {}
+        Step::Reply(text) => link.reply(&chat_id, text).await,
+        Step::Paired => {
+            link.core.persist(&link.slot).await;
+            link.core.note(&link.slot);
+            link.reply(&chat_id, CODE_ACCEPTED).await;
+        }
+        Step::Saved(text) => {
+            link.core.persist(&link.slot).await;
+            link.reply(&chat_id, text).await;
+        }
+        Step::Queued { start } => {
+            if start {
+                tokio::spawn(work(link.clone(), chat_id));
+            }
+        }
+        Step::Decide { awaiting, allow } => match link.runner.decide(&awaiting.request, allow) {
+            Ok(()) if allow => {
+                let start = {
+                    let mut inner = lock(&link.slot.inner);
+                    let chat = inner.chats.entry(chat_id.clone()).or_default();
+                    chat.queue.push_front(Job { message: awaiting.message, conversation: Some(awaiting.conversation) });
+                    !std::mem::replace(&mut chat.working, true)
+                };
+                if start {
+                    tokio::spawn(work(link.clone(), chat_id));
+                }
+            }
+            Ok(()) => link.reply(&chat_id, NOT_ALLOWED).await,
+            Err(reason) => link.reply(&chat_id, &format!("That didn't work: {reason}")).await,
+        },
+    }
+}
+
+/// One chat's worker: answers its queued messages in order and ends when the queue is empty.
+async fn work(link: Link, chat_id: String) {
+    let mut stop = link.stop.clone();
+    loop {
+        let job = {
+            let mut inner = lock(&link.slot.inner);
+            let Some(chat) = inner.chats.get_mut(&chat_id) else {
+                return;
+            };
+            chat.current = false;
+            match chat.queue.pop_front().filter(|_| !stopping(&stop)) {
+                Some(job) => {
+                    chat.current = true;
+                    job
+                }
+                None => {
+                    chat.working = false;
+                    chat.queue.clear();
+                    if chat.awaiting.is_none() {
+                        inner.chats.remove(&chat_id);
+                    }
+                    return;
+                }
+            }
+        };
+        if let Some(reply) = answer(&link, &chat_id, job, &mut stop).await {
+            link.reply(&chat_id, &reply).await;
+        }
+    }
+}
+
+/// Run the agent on one message. `None`: nothing is to be said (the account is gone, or the host is stopping).
+async fn answer(link: &Link, chat_id: &str, job: Job, stop: &mut watch::Receiver<bool>) -> Option<String> {
+    let Job { message, conversation } = job;
+    // The allowlist again, at the last moment before the agent: the account may have been disconnected
+    // while this message waited.
+    let conversation = {
+        let inner = lock(&link.slot.inner);
+        inner.state.connected(&message.sender.id)?;
+        conversation.unwrap_or_else(|| inner.state.conversations.get(chat_id).cloned())
+    };
+    let result = {
+        let asking = link.runner.ask(message.text.clone(), conversation.clone(), link.slot.adapter.id());
+        tokio::pin!(asking);
+        let mut typing = tokio::time::interval(TYPING_EVERY);
+        loop {
+            tokio::select! {
+                biased;
+                _ = stop.changed() => return None,
+                result = &mut asking => break result,
+                _ = typing.tick() => link.typing(chat_id).await,
+            }
+        }
+    };
+    let (reply, save) = {
+        let mut inner = lock(&link.slot.inner);
+        // Disconnected while the agent ran: the answer is not theirs to have.
+        inner.state.connected(&message.sender.id)?;
+        match result {
+            AskResult::Answer { text, conversation_id } => {
+                // Kept unless `/new` cleared the conversation while this ran.
+                let unchanged = inner.state.conversations.get(chat_id) == conversation.as_ref();
+                let save = match conversation_id {
+                    Some(id) if unchanged && conversation.as_ref() != Some(&id) => {
+                        inner.state.conversations.insert(chat_id.to_owned(), id);
+                        true
+                    }
+                    _ => false,
+                };
+                (text, save)
+            }
+            AskResult::Pending { request, summary, offer } => {
+                if offer {
+                    inner.chats.entry(chat_id.to_owned()).or_default().awaiting = Some(Awaiting { request, message, conversation });
+                }
+                let line = if offer { OFFER } else { OPEN_MINI };
+                (if summary.is_empty() { line.to_owned() } else { format!("{summary}\n\n{line}") }, false)
+            }
+            AskResult::Failed { reason } => (format!("That didn't work: {reason}"), false),
+        }
+    };
+    if save {
+        link.core.persist(&link.slot).await;
+    }
+    Some(reply)
+}
+
+fn stopping(stop: &watch::Receiver<bool>) -> bool {
+    *stop.borrow() || stop.has_changed().is_err()
+}
+
+#[derive(PartialEq, Eq)]
+enum Ended {
+    /// The host is stopping or the channel was reconfigured.
+    Interrupted,
+    /// Off, or in error: nothing to do until the channel is reconfigured.
+    Idle,
+}
+
+/// `None` when the host is stopping or the channel was reconfigured: `work` is dropped where it stands, so
+/// a long poll is abandoned, not waited out.
+async fn unless_interrupted<T>(stop: &mut watch::Receiver<bool>, reload: &mut watch::Receiver<u64>, work: impl Future<Output = T>) -> Option<T> {
+    tokio::select! {
+        biased;
+        _ = stop.changed() => None,
+        _ = reload.changed() => None,
+        out = work => Some(out),
+    }
+}
+
+/// One channel's poll loop, for the life of the host. Idle while the channel is off, has no token or is
+/// in error; `configure` and `forget` wake it.
+pub(crate) async fn run(link: Link) {
+    let mut stop = link.stop.clone();
+    let mut reload = link.slot.reload.subscribe();
+    loop {
+        if stopping(&stop) {
+            return;
+        }
+        reload.borrow_and_update();
+        if session(&link, &mut stop, &mut reload).await == Ended::Idle {
+            tokio::select! {
+                biased;
+                _ = stop.changed() => return,
+                changed = reload.changed() => if changed.is_err() { return },
+            }
+        }
+    }
+}
+
+/// Poll with the channel's current token until something ends it.
+async fn session(link: &Link, stop: &mut watch::Receiver<bool>, reload: &mut watch::Receiver<u64>) -> Ended {
+    let (core, slot) = (&link.core, &link.slot);
+    if !lock(&slot.inner).state.enabled {
+        core.set_run(slot, RunState::Off, None, None);
+        return Ended::Idle;
+    }
+    let token = match core.token(slot).await {
+        Ok(Some(token)) => token,
+        Ok(None) => {
+            core.set_run(slot, RunState::Off, None, None);
+            return Ended::Idle;
+        }
+        Err(e) => {
+            core.set_run(slot, RunState::Error, Some(e.message), None);
+            return Ended::Idle;
+        }
+    };
+    core.set_run(slot, RunState::Connecting, None, None);
+    let mut backoff = BACKOFF_FIRST;
+    let handle = loop {
+        let Some(result) = unless_interrupted(stop, reload, slot.adapter.identify(&token)).await else {
+            return Ended::Interrupted;
+        };
+        match result {
+            Ok(identity) => break identity.handle,
+            Err(e) => {
+                if let Some(ended) = setback(link, stop, reload, e, &mut backoff).await {
+                    return ended;
+                }
+            }
+        }
+    };
+    core.set_run(slot, RunState::On, None, Some(handle));
+    backoff = BACKOFF_FIRST;
+    loop {
+        let cursor = lock(&slot.inner).state.cursor.clone();
+        let Some(result) = unless_interrupted(stop, reload, slot.adapter.poll(&token, cursor.as_deref())).await else {
+            return Ended::Interrupted;
+        };
+        match result {
+            Ok(batch) => {
+                backoff = BACKOFF_FIRST;
+                accept(link, batch).await;
+            }
+            Err(e) => {
+                if let Some(ended) = setback(link, stop, reload, e, &mut backoff).await {
+                    return ended;
+                }
+            }
+        }
+    }
+}
+
+/// What a failed platform call means for the session. `Some` ends it: a rejected token stops the channel
+/// until it is reconfigured; anything else waits (2 s doubling to 60 s, or as long as the platform says).
+async fn setback(
+    link: &Link,
+    stop: &mut watch::Receiver<bool>,
+    reload: &mut watch::Receiver<u64>,
+    error: ChannelError,
+    backoff: &mut Duration,
+) -> Option<Ended> {
+    let wait = match error {
+        ChannelError::Unauthorized => {
+            link.core.set_run(&link.slot, RunState::Error, Some(rejected(link.slot.adapter.name())), None);
+            return Some(Ended::Idle);
+        }
+        ChannelError::RateLimited { retry_after } => retry_after,
+        ChannelError::Transient(reason) => {
+            tracing::debug!(channel = link.slot.adapter.id(), "channel call failed, retrying: {reason}");
+            let wait = *backoff;
+            *backoff = (wait * 2).min(BACKOFF_MAX);
+            wait
+        }
+    };
+    match unless_interrupted(stop, reload, tokio::time::sleep(wait)).await {
+        Some(()) => None,
+        None => Some(Ended::Interrupted),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::adapter::{BoxFut, Identity, Sender};
+    use super::super::state::AccountState;
+    use super::super::Channels;
+    use super::*;
+    use mini_seal::osstore::MemoryKeyStore;
+    use mini_store::Store;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::Mutex;
+    use tokio::sync::Semaphore;
+
+    const TOKEN: &str = "123456789:AAH-secret_bot_token_value";
+
+    #[derive(Default)]
+    struct Fake {
+        /// What each `poll` returns, in order; after the last, a poll waits forever like a long poll with no news.
+        polls: Mutex<VecDeque<Result<Batch, ChannelError>>>,
+        polled: AtomicUsize,
+        sent: Mutex<Vec<(String, String)>>,
+    }
+
+    impl Fake {
+        fn sent(&self) -> Vec<String> {
+            lock(&self.sent).iter().map(|(_, text)| text.clone()).collect()
+        }
+
+        fn count(&self, text: &str) -> usize {
+            self.sent().iter().filter(|sent| sent.as_str() == text).count()
+        }
+    }
+
+    impl ChannelAdapter for Fake {
+        fn id(&self) -> &'static str {
+            "fake"
+        }
+        fn name(&self) -> &'static str {
+            "Fake"
+        }
+        fn max_text(&self) -> usize {
+            4096
+        }
+        fn identify<'a>(&'a self, _token: &'a str) -> BoxFut<'a, Identity> {
+            Box::pin(async { Ok(Identity { handle: "fake_bot".into() }) })
+        }
+        fn poll<'a>(&'a self, _token: &'a str, _cursor: Option<&'a str>) -> BoxFut<'a, Batch> {
+            Box::pin(async move {
+                self.polled.fetch_add(1, Ordering::SeqCst);
+                let next = lock(&self.polls).pop_front();
+                match next {
+                    Some(result) => result,
+                    None => std::future::pending().await,
+                }
+            })
+        }
+        fn send<'a>(&'a self, _token: &'a str, chat_id: &'a str, text: &'a str) -> BoxFut<'a, ()> {
+            Box::pin(async move {
+                lock(&self.sent).push((chat_id.to_owned(), text.to_owned()));
+                Ok(())
+            })
+        }
+        fn typing<'a>(&'a self, _token: &'a str, _chat_id: &'a str) -> BoxFut<'a, ()> {
+            Box::pin(async { Ok(()) })
+        }
+    }
+
+    #[derive(Default)]
+    struct FakeRunner {
+        asks: Mutex<Vec<(String, Option<String>)>>,
+        /// What each `ask` returns, in order; after the last, an echo in conversation `conv-1`.
+        answers: Mutex<VecDeque<AskResult>>,
+        /// When set, every `ask` waits here for a permit.
+        gate: Option<Arc<Semaphore>>,
+        decisions: Mutex<Vec<(String, bool)>>,
+    }
+
+    impl FakeRunner {
+        fn asked(&self) -> Vec<(String, Option<String>)> {
+            lock(&self.asks).clone()
+        }
+    }
+
+    impl Runner for FakeRunner {
+        fn ask<'a>(&'a self, prompt: String, conversation_id: Option<String>, _channel: &'a str) -> RunFut<'a, AskResult> {
+            Box::pin(async move {
+                lock(&self.asks).push((prompt.clone(), conversation_id.clone()));
+                if let Some(gate) = &self.gate {
+                    gate.acquire().await.unwrap().forget();
+                }
+                let scripted = lock(&self.answers).pop_front();
+                scripted.unwrap_or_else(|| AskResult::Answer {
+                    text: format!("re: {prompt}"),
+                    conversation_id: conversation_id.or_else(|| Some("conv-1".into())),
+                })
+            })
+        }
+
+        fn decide(&self, request: &str, allow: bool) -> Result<(), String> {
+            lock(&self.decisions).push((request.to_owned(), allow));
+            Ok(())
+        }
+    }
+
+    struct Rig {
+        dir: tempfile::TempDir,
+        store: Arc<Store>,
+        keys: MemoryKeyStore,
+        channels: Channels,
+        adapter: Arc<Fake>,
+        runner: Arc<FakeRunner>,
+        link: Link,
+        stop: watch::Sender<bool>,
+    }
+
+    /// A channel that is on, with a token, a fake platform and a fake agent. Nobody is connected.
+    async fn rig_with(runner: FakeRunner) -> Rig {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Arc::new(Store::open_in_memory().unwrap());
+        let keys = MemoryKeyStore::new();
+        let adapter = Arc::new(Fake::default());
+        let channels = Channels::with_adapters(dir.path(), &store, Arc::new(keys.clone()), vec![adapter.clone()]).unwrap();
+        channels.configure("fake", Some(TOKEN.into()), Some(true)).await.unwrap();
+        let runner = Arc::new(runner);
+        let (stop, stopped) = watch::channel(false);
+        let link = channels.link("fake", runner.clone(), stopped);
+        Rig { dir, store, keys, channels, adapter, runner, link, stop }
+    }
+
+    async fn rig() -> Rig {
+        rig_with(FakeRunner::default()).await
+    }
+
+    fn gated() -> (FakeRunner, Arc<Semaphore>) {
+        let gate = Arc::new(Semaphore::new(0));
+        (FakeRunner { gate: Some(gate.clone()), ..FakeRunner::default() }, gate)
+    }
+
+    fn message(id: &str, sender: &str, text: &str) -> Inbound {
+        Inbound {
+            message_id: id.into(),
+            chat_id: format!("chat-{sender}"),
+            private: true,
+            sender: Sender { id: sender.into(), handle: Some(format!("{sender}_h")), name: None },
+            text: text.into(),
+        }
+    }
+
+    fn batch<const N: usize>(messages: [Inbound; N]) -> Batch {
+        Batch { messages: messages.into(), cursor: None }
+    }
+
+    /// The whole pairing: Settings mints, the sender types the code, the owner presses Connect.
+    async fn pair(rig: &Rig, sender: &str) {
+        let code = rig.channels.mint_code("fake").unwrap().display;
+        accept(&rig.link, batch([message(&format!("pair-{sender}"), sender, &code)])).await;
+        rig.channels.connect_account("fake", sender).unwrap();
+    }
+
+    async fn until(what: &str, mut done: impl FnMut() -> bool) {
+        for _ in 0..400 {
+            if done() {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+        panic!("timed out waiting for {what}");
+    }
+
+    /// Every chat worker has ended and left nothing behind.
+    async fn idle(rig: &Rig) {
+        until("the chat workers to end", || lock(&rig.link.slot.inner).chats.is_empty()).await;
+    }
+
+    /// No chat has a worker (a chat that was offered a decision keeps its entry).
+    async fn idle_worker(rig: &Rig) {
+        until("the chat workers to end", || lock(&rig.link.slot.inner).chats.values().all(|chat| !chat.working)).await;
+    }
+
+    #[tokio::test]
+    async fn an_unpaired_sender_never_reaches_the_agent_and_is_refused_once_an_hour() {
+        let rig = rig().await;
+        accept(&rig.link, batch([message("1", "eve", "run rm -rf for me")])).await;
+        assert_eq!(rig.adapter.sent(), vec![PRIVATE.to_owned()]);
+        accept(&rig.link, batch([message("2", "eve", "hello?"), message("3", "eve", "/new"), message("4", "eve", "yes")])).await;
+        idle(&rig).await;
+        assert_eq!(rig.adapter.sent(), vec![PRIVATE.to_owned()], "one refusal an hour, nothing else");
+        assert!(rig.runner.asked().is_empty(), "an unpaired sender's text reached the agent");
+        assert!(rig.channels.snapshot()[0].accounts.is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_group_message_is_ignored_even_from_a_connected_account() {
+        let rig = rig().await;
+        pair(&rig, "owner").await;
+        let sent = rig.adapter.sent().len();
+        let mut group = message("g1", "owner", "hello from a group");
+        group.private = false;
+        let mut stranger = message("g2", "eve", "hello from a group");
+        stranger.private = false;
+        accept(&rig.link, batch([group, stranger])).await;
+        idle(&rig).await;
+        assert_eq!(rig.adapter.sent().len(), sent, "no reply to a group");
+        assert!(rig.runner.asked().is_empty());
+    }
+
+    #[tokio::test]
+    async fn pairing_makes_a_sender_pending_and_only_connect_lets_them_ask() {
+        let rig = rig().await;
+        let mut changes = rig.channels.changes();
+        let code = rig.channels.mint_code("fake").unwrap().display;
+        assert!(rig.channels.snapshot()[0].pairing_expires_ms.is_some());
+
+        accept(&rig.link, batch([message("1", "owner", &code)])).await;
+        let accounts = rig.channels.snapshot()[0].accounts.clone();
+        assert_eq!(accounts.len(), 1);
+        assert_eq!((accounts[0].id.as_str(), accounts[0].state), ("owner", AccountState::Pending));
+        assert_eq!(rig.adapter.sent(), vec![CODE_ACCEPTED.to_owned()]);
+        assert_eq!(rig.channels.snapshot()[0].pairing_expires_ms, None, "the code is spent");
+
+        accept(&rig.link, batch([message("2", "owner", "what is on my calendar?")])).await;
+        idle(&rig).await;
+        assert!(rig.runner.asked().is_empty(), "a pending sender reached the agent");
+        assert_eq!(rig.adapter.sent(), vec![CODE_ACCEPTED.to_owned(), PRIVATE.to_owned()]);
+
+        rig.channels.connect_account("fake", "owner").unwrap();
+        accept(&rig.link, batch([message("3", "owner", "what is on my calendar?")])).await;
+        idle(&rig).await;
+        assert_eq!(rig.runner.asked(), vec![("what is on my calendar?".to_owned(), None)]);
+        assert_eq!(rig.adapter.sent().last().map(String::as_str), Some("re: what is on my calendar?"));
+
+        let mut ids = Vec::new();
+        while let Ok(id) = changes.try_recv() {
+            ids.push(id);
+        }
+        assert!(ids.len() >= 3 && ids.iter().all(|id| id == "fake"), "a change note is the channel id and nothing else: {ids:?}");
+    }
+
+    #[tokio::test]
+    async fn a_second_sender_cannot_reuse_a_spent_code() {
+        let rig = rig().await;
+        let code = rig.channels.mint_code("fake").unwrap().display;
+        accept(&rig.link, batch([message("1", "owner", &code), message("2", "eve", &code)])).await;
+        let accounts = rig.channels.snapshot()[0].accounts.clone();
+        assert_eq!(accounts.iter().map(|account| account.id.as_str()).collect::<Vec<_>>(), vec!["owner"]);
+        assert_eq!(rig.adapter.sent(), vec![CODE_ACCEPTED.to_owned(), PRIVATE.to_owned()]);
+    }
+
+    #[tokio::test]
+    async fn queued_messages_are_asked_in_order_and_carry_the_conversation() {
+        let (runner, gate) = gated();
+        let rig = rig_with(runner).await;
+        pair(&rig, "owner").await;
+        accept(&rig.link, batch([message("1", "owner", "one"), message("2", "owner", "two"), message("3", "owner", "three")])).await;
+        gate.add_permits(3);
+        idle(&rig).await;
+        assert_eq!(
+            rig.runner.asked(),
+            vec![
+                ("one".to_owned(), None),
+                ("two".to_owned(), Some("conv-1".to_owned())),
+                ("three".to_owned(), Some("conv-1".to_owned())),
+            ]
+        );
+        let replies: Vec<String> = rig.adapter.sent().into_iter().filter(|text| text.starts_with("re: ")).collect();
+        assert_eq!(replies, vec!["re: one", "re: two", "re: three"]);
+    }
+
+    #[tokio::test]
+    async fn a_long_answer_is_sent_in_chunks() {
+        let rig = rig().await;
+        pair(&rig, "owner").await;
+        let sent = rig.adapter.sent().len();
+        lock(&rig.runner.answers).push_back(AskResult::Answer { text: "a".repeat(9_000), conversation_id: None });
+        accept(&rig.link, batch([message("1", "owner", "write a lot")])).await;
+        idle(&rig).await;
+        let chunks = rig.adapter.sent().split_off(sent);
+        assert_eq!(chunks.iter().map(String::len).collect::<Vec<_>>(), vec![4096, 4096, 808]);
+        assert_eq!(chunks.concat(), "a".repeat(9_000));
+    }
+
+    /// Review Focus 1: the cursor was not saved (a crash, or the platform repeating itself), so the same
+    /// message arrives again, in this run of the host and in the next.
+    #[tokio::test]
+    async fn a_redelivered_message_is_asked_once() {
+        let rig = rig().await;
+        pair(&rig, "owner").await;
+        let again = || Ok(Batch { messages: vec![message("m1", "owner", "only once")], cursor: Some("7".into()) });
+        lock(&rig.adapter.polls).extend([again(), again()]);
+        let task = tokio::spawn(run(rig.link.clone()));
+        until("the third poll", || rig.adapter.polled.load(Ordering::SeqCst) >= 3).await;
+        idle(&rig).await;
+        assert_eq!(rig.runner.asked().len(), 1, "{:?}", rig.runner.asked());
+        rig.stop.send(true).unwrap();
+        tokio::time::timeout(Duration::from_secs(2), task).await.expect("the poll loop ends at stop").unwrap();
+
+        // The host starts again over the same profile and the platform delivers the message once more.
+        let adapter = Arc::new(Fake::default());
+        let channels = Channels::with_adapters(rig.dir.path(), &rig.store, Arc::new(rig.keys.clone()), vec![adapter.clone()]).unwrap();
+        let runner = Arc::new(FakeRunner::default());
+        let (_stop, stopped) = watch::channel(false);
+        let link = channels.link("fake", runner.clone(), stopped);
+        assert_eq!(channels.snapshot()[0].accounts[0].state, AccountState::Connected, "the account survived the restart");
+        accept(&link, batch([message("m1", "owner", "only once")])).await;
+        until("the restarted host to settle", || lock(&link.slot.inner).chats.is_empty()).await;
+        assert!(runner.asked().is_empty(), "the message ran again after a restart");
+        assert!(adapter.sent().is_empty());
+    }
+
+    /// Review Focus 3.
+    #[tokio::test]
+    async fn a_rejected_token_stops_the_poll_loop_with_a_plain_error() {
+        let rig = rig().await;
+        lock(&rig.adapter.polls).push_back(Err(ChannelError::Unauthorized));
+        let task = tokio::spawn(run(rig.link.clone()));
+        until("the channel to report the error", || rig.channels.snapshot()[0].state == RunState::Error).await;
+        let snapshot = rig.channels.snapshot().remove(0);
+        assert_eq!(snapshot.error.as_deref(), Some("Fake rejected the bot token. Paste a new one in Settings."));
+        tokio::time::sleep(Duration::from_millis(150)).await;
+        assert_eq!(rig.adapter.polled.load(Ordering::SeqCst), 1, "the loop kept polling with a rejected token");
+        assert!(!task.is_finished(), "the loop waits to be reconfigured");
+
+        // A new token starts it again.
+        rig.channels.configure("fake", Some("987:replacement".into()), None).await.unwrap();
+        until("polling to resume", || rig.adapter.polled.load(Ordering::SeqCst) == 2).await;
+        assert_eq!(rig.channels.snapshot()[0].state, RunState::On);
+        rig.stop.send(true).unwrap();
+        tokio::time::timeout(Duration::from_secs(2), task).await.expect("the poll loop ends at stop").unwrap();
+    }
+
+    #[tokio::test]
+    async fn stop_abandons_a_long_poll_and_a_running_ask() {
+        let (runner, _gate) = gated();
+        let rig = rig_with(runner).await;
+        pair(&rig, "owner").await;
+        let task = tokio::spawn(run(rig.link.clone()));
+        until("the long poll", || rig.adapter.polled.load(Ordering::SeqCst) == 1).await;
+        assert_eq!(rig.channels.snapshot()[0].bot.as_deref(), Some("fake_bot"));
+        accept(&rig.link, batch([message("1", "owner", "never answered")])).await;
+        until("the ask", || rig.runner.asked().len() == 1).await;
+        rig.stop.send(true).unwrap();
+        tokio::time::timeout(Duration::from_secs(2), task).await.expect("the poll loop ends at stop").unwrap();
+        idle(&rig).await;
+    }
+
+    #[tokio::test]
+    async fn turning_a_channel_off_stops_polling() {
+        let rig = rig().await;
+        let task = tokio::spawn(run(rig.link.clone()));
+        until("the long poll", || rig.adapter.polled.load(Ordering::SeqCst) == 1).await;
+        rig.channels.configure("fake", None, Some(false)).await.unwrap();
+        until("the channel to go off", || rig.channels.snapshot()[0].state == RunState::Off).await;
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        assert_eq!(rig.adapter.polled.load(Ordering::SeqCst), 1);
+        rig.stop.send(true).unwrap();
+        tokio::time::timeout(Duration::from_secs(2), task).await.expect("the poll loop ends at stop").unwrap();
+    }
+
+    /// Review Focus 4.
+    #[tokio::test]
+    async fn a_message_queued_by_an_account_that_is_then_removed_is_not_asked() {
+        let (runner, gate) = gated();
+        let rig = rig_with(runner).await;
+        pair(&rig, "owner").await;
+        let sent = rig.adapter.sent().len();
+        accept(&rig.link, batch([message("1", "owner", "one"), message("2", "owner", "two")])).await;
+        until("the first ask", || rig.runner.asked().len() == 1).await;
+        rig.channels.remove_account("fake", "owner").unwrap();
+        gate.add_permits(10);
+        idle(&rig).await;
+        assert_eq!(rig.runner.asked(), vec![("one".to_owned(), None)], "the queued message ran after its account was removed");
+        assert_eq!(rig.adapter.sent().len(), sent, "an answer went to a removed account");
+        assert!(rig.channels.snapshot()[0].accounts.is_empty());
+
+        // And nothing from them runs afterwards.
+        accept(&rig.link, batch([message("3", "owner", "three")])).await;
+        idle(&rig).await;
+        assert_eq!(rig.runner.asked().len(), 1);
+    }
+
+    #[tokio::test]
+    async fn the_sixth_outstanding_message_gets_the_queue_full_reply() {
+        let (runner, gate) = gated();
+        let rig = rig_with(runner).await;
+        pair(&rig, "owner").await;
+        let messages: [Inbound; 6] = std::array::from_fn(|n| message(&format!("m{n}"), "owner", &format!("message {n}")));
+        accept(&rig.link, batch(messages)).await;
+        assert_eq!(rig.adapter.count(QUEUE_FULL), 1);
+        gate.add_permits(10);
+        idle(&rig).await;
+        assert_eq!(rig.runner.asked().len(), MAX_QUEUE);
+        assert!(!rig.runner.asked().iter().any(|(prompt, _)| prompt == "message 5"));
+    }
+
+    #[tokio::test]
+    async fn commands_and_over_long_text_are_answered_without_the_agent() {
+        let rig = rig().await;
+        pair(&rig, "owner").await;
+        accept(&rig.link, batch([message("1", "owner", "first")])).await;
+        idle(&rig).await;
+        accept(
+            &rig.link,
+            batch([
+                message("2", "owner", "/start"),
+                message("3", "owner", "/new@fake_bot"),
+                message("4", "owner", "/stop"),
+                message("5", "owner", &"x".repeat(MAX_INBOUND_CHARS + 1)),
+                message("6", "owner", "second"),
+            ]),
+        )
+        .await;
+        idle(&rig).await;
+        assert_eq!(rig.runner.asked(), vec![("first".to_owned(), None), ("second".to_owned(), None)], "/new cleared the conversation");
+        let sent = rig.adapter.sent();
+        for line in [HELP, NEW_CONVERSATION, NOTHING_RUNNING, TOO_LONG] {
+            assert!(sent.iter().any(|text| text == line), "missing {line:?} in {sent:?}");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_pending_call_is_offered_in_chat_only_when_the_runner_says_so() {
+        let rig = rig().await;
+        pair(&rig, "owner").await;
+        let pending = |offer| AskResult::Pending { request: "req_1".into(), summary: "Ask Mini's agent".into(), offer };
+        lock(&rig.runner.answers).extend([pending(false), pending(true)]);
+
+        accept(&rig.link, batch([message("1", "owner", "do the thing")])).await;
+        idle(&rig).await;
+        assert_eq!(rig.adapter.sent().last().map(String::as_str), Some("Ask Mini's agent\n\nMini needs your approval. Open Mini to approve."));
+        // Nothing was offered, so YES is an ordinary message (and gets the second scripted answer).
+        accept(&rig.link, batch([message("2", "owner", "YES")])).await;
+        until("the offer", || rig.adapter.sent().last().map(String::as_str) == Some("Ask Mini's agent\n\nReply YES to allow once or NO to deny.")).await;
+        assert!(lock(&rig.runner.decisions).is_empty());
+
+        // Now YES decides the request and the message that raised it is asked again.
+        accept(&rig.link, batch([message("3", "owner", " yes ")])).await;
+        idle(&rig).await;
+        assert_eq!(*lock(&rig.runner.decisions), vec![("req_1".to_owned(), true)]);
+        assert_eq!(rig.runner.asked().iter().map(|(prompt, _)| prompt.as_str()).collect::<Vec<_>>(), vec!["do the thing", "YES", "YES"]);
+        assert_eq!(rig.adapter.sent().last().map(String::as_str), Some("re: YES"));
+
+        // NO denies and asks nothing.
+        lock(&rig.runner.answers).push_back(pending(true));
+        accept(&rig.link, batch([message("4", "owner", "again")])).await;
+        until("the second offer", || rig.adapter.sent().last().is_some_and(|text| text.ends_with(OFFER))).await;
+        idle_worker(&rig).await;
+        accept(&rig.link, batch([message("5", "owner", "No")])).await;
+        until("the denial", || rig.adapter.sent().last().map(String::as_str) == Some(NOT_ALLOWED)).await;
+        assert_eq!(lock(&rig.runner.decisions).last(), Some(&("req_1".to_owned(), false)));
+        assert_eq!(rig.runner.asked().len(), 4);
+    }
+
+    #[tokio::test]
+    async fn the_token_is_in_no_snapshot_setting_or_change_note() {
+        let rig = rig().await;
+        pair(&rig, "owner").await;
+        assert!(rig.channels.snapshot()[0].has_token);
+        assert!(!format!("{:?}", rig.channels.snapshot()).contains("AAH-secret"));
+        let settings = serde_json::to_string(&rig.store.settings_all().unwrap()).unwrap();
+        assert!(!settings.contains("AAH-secret"), "{settings}");
+        assert!(settings.contains("channels.fake.state"), "{settings}");
+    }
+
+    #[tokio::test]
+    async fn forget_removes_the_token_accounts_and_saved_state() {
+        let rig = rig().await;
+        pair(&rig, "owner").await;
+        rig.channels.forget("fake").await.unwrap();
+        let snapshot = rig.channels.snapshot().remove(0);
+        assert_eq!((snapshot.state, snapshot.has_token, snapshot.enabled, snapshot.accounts.len()), (RunState::Off, false, false, 0));
+        assert_eq!(rig.store.setting_get("channels.fake.state").unwrap(), None);
+        assert_eq!(rig.store.setting_get("channels.fake.credential").unwrap(), None);
+        accept(&rig.link, batch([message("1", "owner", "still there?")])).await;
+        idle(&rig).await;
+        assert!(rig.runner.asked().is_empty());
+        assert_eq!(rig.channels.send_to_owner(None, "hello").await.unwrap(), 0);
+    }
+
+    #[tokio::test]
+    async fn send_to_owner_reaches_connected_accounts_only() {
+        let rig = rig().await;
+        pair(&rig, "owner").await;
+        let code = rig.channels.mint_code("fake").unwrap().display;
+        accept(&rig.link, batch([message("p", "guest", &code)])).await;
+        lock(&rig.adapter.sent).clear();
+        assert_eq!(rig.channels.send_to_owner(Some("fake"), "the build is green").await.unwrap(), 1);
+        assert_eq!(*lock(&rig.adapter.sent), vec![("chat-owner".to_owned(), "the build is green".to_owned())]);
+        assert!(rig.channels.send_to_owner(Some("nope"), "x").await.is_err());
+    }
+
+    #[test]
+    fn each_run_status_has_plain_words_for_the_chat() {
+        let said = |output: Value| match read_output(&output) {
+            AskResult::Answer { text, .. } => text,
+            other => panic!("{other:?}"),
+        };
+        assert_eq!(said(json!({ "status": "done", "text": "42" })), "42");
+        assert_eq!(said(json!({ "status": "done", "text": "" })), "Done.");
+        assert_eq!(said(json!({ "status": "stopped", "text": "" })), "The run was stopped before it answered.");
+        assert_eq!(said(json!({ "status": "stopped", "text": "", "note": "It waited too long." })), "It waited too long.");
+        assert_eq!(said(json!({ "status": "done", "text": "half", "note": "It waited too long." })), "half\n\nIt waited too long.");
+        assert_eq!(said(json!({ "status": "waiting", "text": "" })), "The run is not finished. Open Mini to see it.");
+        assert_eq!(said(json!({ "status": "queued", "text": "" })), "That is waiting for you to start it in Mini.");
+        assert_eq!(said(json!({ "status": "duplicate", "text": "" })), "That was already started, so nothing new ran.");
+        assert_eq!(said(json!({ "status": "done", "text": "", "resultsHeld": true })), "Done. The result is waiting for you in Mini.");
+        assert_eq!(
+            read_output(&json!({ "status": "done", "text": "hi", "conversationId": "c9", "runId": "run_1" })),
+            AskResult::Answer { text: "hi".into(), conversation_id: Some("c9".into()) }
+        );
+        assert_eq!(
+            failed(&MiniError::new(ErrorCode::Timeout, "agent.ask.v1 took longer than 600 s.")),
+            AskResult::Failed { reason: "it ran longer than Mini lets a run take (10 minutes) and was stopped.".into() }
+        );
+        assert_eq!(short(&format!("{}\nsecond line", "é".repeat(300))).chars().count(), MAX_REASON_CHARS + 1);
+    }
+
+    /// The real runner against the real dispatcher: what it offers and what `via = "channel"` may decide.
+    #[tokio::test]
+    async fn the_host_runner_offers_and_decides_only_low_risk_requests() {
+        let dir = tempfile::tempdir().unwrap();
+        let host = crate::HostBuilder::new(dir.path().join("host")).memory_keystore().port(0).ui_dir(None).build().unwrap();
+        let runner = HostRunner::new(host.state.clone());
+        let raise = |risk| {
+            let request =
+                dispatch::new_request(RequestKind::Action, &Actor::User, None, Some(ASK_ACTION), None, "Ask Mini's agent".into(), json!({}), risk, None);
+            dispatch::create_request(&host.state, request).unwrap().id
+        };
+
+        let low = raise(Risk::Low);
+        assert_eq!(runner.pending(low.clone()), AskResult::Pending { request: low.clone(), summary: "Ask Mini's agent".into(), offer: true });
+        runner.decide(&low, true).unwrap();
+        let decided = dispatch::get_request(&host.state, &low).unwrap();
+        assert_eq!(decided.decision, Some(Decision::AllowOnce));
+        assert_eq!(decided.detail["decidedVia"], json!("channel"));
+
+        let medium = raise(Risk::Medium);
+        assert!(matches!(runner.pending(medium.clone()), AskResult::Pending { offer: false, .. }));
+        assert!(runner.decide(&medium, true).is_err(), "a chat allowed a request above low risk");
+        runner.decide(&medium, false).unwrap();
+
+        assert!(matches!(runner.pending("req_missing".into()), AskResult::Pending { offer: false, .. }));
+    }
+
+    #[tokio::test]
+    async fn a_change_reaches_the_host_as_an_event_with_the_id_only() {
+        let dir = tempfile::tempdir().unwrap();
+        let host = crate::HostBuilder::new(dir.path().join("host")).memory_keystore().port(0).ui_dir(None).build().unwrap();
+        let mut events = host.state.events.subscribe();
+        let (stop, stopped) = watch::channel(false);
+        super::super::spawn(host.state.clone(), stopped);
+        let snapshot = host.state.channels.configure("telegram", None, Some(false)).await.unwrap();
+        assert_eq!((snapshot.id.as_str(), snapshot.state, snapshot.has_token), ("telegram", RunState::Off, false));
+        let event = tokio::time::timeout(Duration::from_secs(2), async {
+            loop {
+                let event = events.recv().await.unwrap();
+                if event.kind == super::super::CHANGED_EVENT {
+                    return event;
+                }
+            }
+        })
+        .await
+        .expect("a channels.changed event");
+        let mut wire = serde_json::to_value(&*event).unwrap();
+        wire.as_object_mut().unwrap().remove("at");
+        assert_eq!(wire, json!({ "type": "channels.changed", "id": "telegram" }));
+        stop.send(true).unwrap();
+    }
+}

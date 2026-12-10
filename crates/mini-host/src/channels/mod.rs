@@ -1,9 +1,452 @@
 //! Channels: talk to Mini's agent from a messaging app (Telegram first).
 //! Design: docs/superpowers/specs/2026-12-10-channels-design.md
+//!
+//! [`Channels`] is the engine object in `HostState`: the adapters, each channel's saved state and pairing,
+//! and what Settings and apps may do with them. [`spawn`] starts one poll loop per adapter (bridge.rs),
+//! which turns inbound chat messages into agent runs.
 
 pub mod adapter;
+pub mod bridge;
 pub mod pairing;
 pub mod secret;
 pub mod state;
 pub mod telegram;
 pub mod text;
+
+use crate::state::S;
+use adapter::{ChannelAdapter, ChannelError};
+use mini_contract::{now_ms, ErrorCode, Event, MiniError, MiniResult};
+use mini_seal::osstore::OsKeyStore;
+use mini_store::Store;
+use pairing::{Minted, Pairing};
+use secret::{valid_token, Secrets};
+use serde::Serialize;
+use serde_json::json;
+use state::{Account, AccountState, ChannelState, MAX_ACCOUNTS};
+use std::{
+    collections::HashMap,
+    path::Path,
+    sync::{Arc, Mutex, MutexGuard},
+};
+use tokio::sync::{broadcast, watch};
+use zeroize::Zeroizing;
+
+/// Emitted after every change to a channel, with `{ id }` and nothing else.
+pub const CHANGED_EVENT: &str = "channels.changed";
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum RunState {
+    /// Turned off, or no bot token.
+    Off,
+    /// Turned on; the bot has not answered yet.
+    Connecting,
+    On,
+    /// Stopped until it is reconfigured; `Snapshot::error` says why.
+    Error,
+}
+
+/// What Settings shows for one channel. Never holds the bot token.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Snapshot {
+    pub id: String,
+    pub name: String,
+    pub state: RunState,
+    pub error: Option<String>,
+    pub has_token: bool,
+    pub enabled: bool,
+    /// The bot's handle, once the platform has named it.
+    pub bot: Option<String>,
+    pub accounts: Vec<Account>,
+    /// Expiry of the live pairing code, if there is one.
+    pub pairing_expires_ms: Option<i64>,
+}
+
+pub(crate) type Token = Arc<Zeroizing<String>>;
+
+pub struct Channels {
+    core: Arc<Core>,
+    slots: Vec<Arc<Slot>>,
+    /// One `configure` or `forget` at a time.
+    operation: tokio::sync::Mutex<()>,
+}
+
+/// What the engine and the bridge's tasks share.
+pub(crate) struct Core {
+    store: Arc<Store>,
+    secrets: Arc<Secrets>,
+    /// Ids of changed channels; [`spawn`] turns each into a `channels.changed` event.
+    changed: broadcast::Sender<String>,
+}
+
+/// One channel: its adapter and everything the host knows about it.
+pub(crate) struct Slot {
+    pub(crate) adapter: Arc<dyn ChannelAdapter>,
+    pub(crate) inner: Mutex<Inner>,
+    /// Bumped by `configure` and `forget`: the poll loop drops what it is doing and starts over.
+    pub(crate) reload: watch::Sender<u64>,
+    /// Held across "serialise the state, write it", so saves land in the order they were taken.
+    saving: Mutex<()>,
+}
+
+pub(crate) struct Inner {
+    pub(crate) state: ChannelState,
+    pub(crate) pairing: Pairing,
+    pub(crate) run: RunState,
+    pub(crate) error: Option<String>,
+    pub(crate) bot: Option<String>,
+    pub(crate) has_token: bool,
+    /// The token once read from the keystore. In memory only.
+    token: Option<Token>,
+    /// Chats with queued or running work, by chat id.
+    pub(crate) chats: HashMap<String, bridge::Chat>,
+    /// When each sender was last sent each kind of refusal.
+    pub(crate) refused: HashMap<(String, bridge::Refusal), i64>,
+}
+
+pub(crate) fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+fn state_key(id: &str) -> String {
+    format!("channels.{id}.state")
+}
+
+/// What Settings shows when the platform refuses the token.
+pub(crate) fn rejected(name: &str) -> String {
+    format!("{name} rejected the bot token. Paste a new one in Settings.")
+}
+
+impl Core {
+    /// Write the channel's state. Blocking.
+    fn save(&self, slot: &Slot) -> MiniResult<()> {
+        let _order = lock(&slot.saving);
+        let value = serde_json::to_value(&lock(&slot.inner).state).map_err(|e| MiniError::internal(e.to_string()))?;
+        self.store.setting_set(&state_key(slot.adapter.id()), &value)
+    }
+
+    /// Save the channel's state off the async threads. A failure is logged: the state in memory stays
+    /// the truth for this run of the host.
+    pub(crate) async fn persist(self: &Arc<Self>, slot: &Arc<Slot>) {
+        let (core, slot) = (self.clone(), slot.clone());
+        let id = slot.adapter.id();
+        match tokio::task::spawn_blocking(move || core.save(&slot)).await {
+            Ok(Ok(())) => {}
+            Ok(Err(e)) => tracing::warn!(channel = id, "could not save channel state: {}", e.message),
+            Err(_) => tracing::warn!(channel = id, "could not save channel state"),
+        }
+    }
+
+    /// Tell listeners the channel changed. Carries the id only.
+    pub(crate) fn note(&self, slot: &Slot) {
+        let _ = self.changed.send(slot.adapter.id().to_owned());
+    }
+
+    /// The bot token, read from the keystore the first time and kept in memory after.
+    pub(crate) async fn token(self: &Arc<Self>, slot: &Arc<Slot>) -> MiniResult<Option<Token>> {
+        {
+            let inner = lock(&slot.inner);
+            if inner.token.is_some() || !inner.has_token {
+                return Ok(inner.token.clone());
+            }
+        }
+        let core = self.clone();
+        let id = slot.adapter.id();
+        let loaded = tokio::task::spawn_blocking(move || core.secrets.load(&core.store, id))
+            .await
+            .map_err(|_| MiniError::internal("Cannot read the bot token."))?
+            .map_err(|e| MiniError::internal(e.to_string()))?;
+        let mut inner = lock(&slot.inner);
+        // `forget` or `configure` may have run meanwhile: theirs is the newer word.
+        if inner.token.is_none() && inner.has_token {
+            inner.token = loaded.map(Arc::new);
+        }
+        Ok(inner.token.clone())
+    }
+
+    /// Record the poll loop's state, and say so when it changed.
+    pub(crate) fn set_run(&self, slot: &Slot, run: RunState, error: Option<String>, bot: Option<String>) {
+        let changed = {
+            let mut inner = lock(&slot.inner);
+            let bot = bot.or_else(|| inner.bot.clone());
+            let changed = inner.run != run || inner.error != error || inner.bot != bot;
+            (inner.run, inner.error, inner.bot) = (run, error, bot);
+            changed
+        };
+        if changed {
+            self.note(slot);
+        }
+    }
+}
+
+impl Channels {
+    /// The engine with the platforms Mini ships: Telegram.
+    pub fn new(profile: &Path, store: &Arc<Store>, keystore: Arc<dyn OsKeyStore>) -> anyhow::Result<Self> {
+        Self::with_adapters(profile, store, keystore, vec![Arc::new(telegram::Telegram::new())])
+    }
+
+    /// The engine over the given adapters (tests pass a fake). Reads each channel's saved state.
+    pub fn with_adapters(
+        profile: &Path,
+        store: &Arc<Store>,
+        keystore: Arc<dyn OsKeyStore>,
+        adapters: Vec<Arc<dyn ChannelAdapter>>,
+    ) -> anyhow::Result<Self> {
+        let secrets = Arc::new(Secrets::new(profile, keystore)?);
+        let mut slots = Vec::with_capacity(adapters.len());
+        for adapter in adapters {
+            let id = adapter.id();
+            let saved = store.setting_get(&state_key(id)).map_err(|e| anyhow::anyhow!(e.message))?;
+            let state: ChannelState = saved.and_then(|value| serde_json::from_value(value).ok()).unwrap_or_default();
+            // The reference `Secrets` keeps in settings (never the token): present means a token is saved.
+            let has_token = store
+                .setting_get(&format!("channels.{id}.credential"))
+                .map_err(|e| anyhow::anyhow!(e.message))?
+                .is_some_and(|value| value.is_string());
+            slots.push(Arc::new(Slot {
+                adapter,
+                inner: Mutex::new(Inner {
+                    run: if state.enabled && has_token { RunState::Connecting } else { RunState::Off },
+                    state,
+                    pairing: Pairing::default(),
+                    error: None,
+                    bot: None,
+                    has_token,
+                    token: None,
+                    chats: HashMap::new(),
+                    refused: HashMap::new(),
+                }),
+                reload: watch::channel(0).0,
+                saving: Mutex::new(()),
+            }));
+        }
+        let core = Arc::new(Core { store: store.clone(), secrets, changed: broadcast::channel(64).0 });
+        Ok(Self { core, slots, operation: tokio::sync::Mutex::new(()) })
+    }
+
+    fn slot(&self, id: &str) -> MiniResult<&Arc<Slot>> {
+        self.slots.iter().find(|slot| slot.adapter.id() == id).ok_or_else(|| MiniError::not_found("There is no such channel."))
+    }
+
+    fn snapshot_of(slot: &Slot) -> Snapshot {
+        let inner = lock(&slot.inner);
+        Snapshot {
+            id: slot.adapter.id().to_owned(),
+            name: slot.adapter.name().to_owned(),
+            state: inner.run,
+            error: inner.error.clone(),
+            has_token: inner.has_token,
+            enabled: inner.state.enabled,
+            bot: inner.bot.clone(),
+            accounts: inner.state.accounts.clone(),
+            pairing_expires_ms: inner.pairing.live_expiry(now_ms()),
+        }
+    }
+
+    pub fn snapshot(&self) -> Vec<Snapshot> {
+        self.slots.iter().map(|slot| Self::snapshot_of(slot)).collect()
+    }
+
+    /// Save a new bot token and/or turn the channel on or off, then restart its poll loop.
+    ///
+    /// A new token for a channel that will be on is checked with the platform first, so a wrong one is
+    /// refused here and never saved. A token saved while the channel is off is checked when it is turned on
+    /// (the poll loop reports it as `RunState::Error`).
+    pub async fn configure(&self, id: &str, token: Option<String>, enabled: Option<bool>) -> MiniResult<Snapshot> {
+        let slot = self.slot(id)?;
+        let token = token.map(Zeroizing::new);
+        let _operation = self.operation.lock().await;
+        let (was_enabled, had_token) = {
+            let inner = lock(&slot.inner);
+            (inner.state.enabled, inner.has_token)
+        };
+        let on = enabled.unwrap_or(was_enabled);
+        if on && token.is_none() && !had_token {
+            return Err(MiniError::invalid("Paste a bot token first."));
+        }
+        let mut bot = None;
+        if let Some(token) = &token {
+            if !valid_token(token) {
+                return Err(MiniError::invalid("That does not look like a bot token."));
+            }
+            if on {
+                let name = slot.adapter.name();
+                bot = Some(slot.adapter.identify(token).await.map(|identity| identity.handle).map_err(|e| match e {
+                    ChannelError::Unauthorized => MiniError::invalid(rejected(name)),
+                    _ => MiniError::new(ErrorCode::UpstreamError, format!("Could not reach {name} to check the bot token. Try again.")),
+                })?);
+            }
+            let (core, secret, channel) = (self.core.clone(), token.clone(), slot.adapter.id());
+            tokio::task::spawn_blocking(move || core.secrets.save(&core.store, channel, Some(secret.as_str())))
+                .await
+                .map_err(|_| MiniError::internal("Cannot save the bot token."))?
+                .map_err(|e| MiniError::internal(e.to_string()))?;
+        }
+        {
+            let mut inner = lock(&slot.inner);
+            if let Some(token) = token {
+                inner.token = Some(Arc::new(token));
+                inner.has_token = true;
+                inner.bot = bot;
+                // Another bot's cursor means nothing to this one; the de-dup window stays.
+                inner.state.cursor = None;
+            }
+            inner.state.enabled = on;
+            inner.error = None;
+            inner.run = if on { RunState::Connecting } else { RunState::Off };
+        }
+        self.core.persist(slot).await;
+        slot.reload.send_modify(|generation| *generation += 1);
+        self.core.note(slot);
+        Ok(Self::snapshot_of(slot))
+    }
+
+    /// Remove the channel's token, accounts and conversations, and stop its poll loop.
+    pub async fn forget(&self, id: &str) -> MiniResult<()> {
+        let slot = self.slot(id)?;
+        let _operation = self.operation.lock().await;
+        let (core, channel) = (self.core.clone(), slot.adapter.id());
+        tokio::task::spawn_blocking(move || core.secrets.save(&core.store, channel, None))
+            .await
+            .map_err(|_| MiniError::internal("Cannot remove the bot token."))?
+            .map_err(|e| MiniError::internal(e.to_string()))?;
+        {
+            let mut inner = lock(&slot.inner);
+            inner.state = ChannelState::default();
+            inner.pairing = Pairing::default();
+            (inner.run, inner.error, inner.bot) = (RunState::Off, None, None);
+            (inner.has_token, inner.token) = (false, None);
+            inner.refused.clear();
+            bridge::drop_chats(&mut inner);
+        }
+        let (core, saved) = (self.core.clone(), slot.clone());
+        tokio::task::spawn_blocking(move || {
+            let _order = lock(&saved.saving);
+            core.store.setting_delete(&state_key(saved.adapter.id()))
+        })
+        .await
+        .map_err(|_| MiniError::internal("Cannot remove the channel's saved state."))??;
+        slot.reload.send_modify(|generation| *generation += 1);
+        self.core.note(slot);
+        Ok(())
+    }
+
+    /// Mint the channel's one live pairing code, replacing any earlier one. Its text exists only in the result.
+    pub fn mint_code(&self, id: &str) -> MiniResult<Minted> {
+        let slot = self.slot(id)?;
+        let minted = {
+            let mut inner = lock(&slot.inner);
+            if !(inner.state.enabled && inner.has_token) {
+                return Err(MiniError::invalid(format!("Turn on {} before pairing an account.", slot.adapter.name())));
+            }
+            if inner.state.accounts.len() >= MAX_ACCOUNTS {
+                return Err(MiniError::new(
+                    ErrorCode::Conflict,
+                    format!("A channel has at most {MAX_ACCOUNTS} accounts. Disconnect one first."),
+                ));
+            }
+            inner.pairing.mint(now_ms())
+        };
+        self.core.note(slot);
+        Ok(minted)
+    }
+
+    /// The owner pressed Connect: a pending account becomes connected.
+    pub fn connect_account(&self, id: &str, account_id: &str) -> MiniResult<()> {
+        let slot = self.slot(id)?;
+        if !lock(&slot.inner).state.connect(account_id) {
+            return Err(MiniError::not_found("There is no such account."));
+        }
+        self.core.save(slot)?;
+        self.core.note(slot);
+        Ok(())
+    }
+
+    /// Disconnect or decline an account. Its conversation and anything it has queued go with it.
+    pub fn remove_account(&self, id: &str, account_id: &str) -> MiniResult<()> {
+        let slot = self.slot(id)?;
+        {
+            let mut inner = lock(&slot.inner);
+            let chat = inner.state.accounts.iter().find(|account| account.id == account_id).map(|account| account.chat_id.clone());
+            let Some(chat) = chat else {
+                return Err(MiniError::not_found("There is no such account."));
+            };
+            inner.state.remove(account_id);
+            bridge::drop_chat(&mut inner, &chat);
+        }
+        self.core.save(slot)?;
+        self.core.note(slot);
+        Ok(())
+    }
+
+    /// Send `text` to every connected account of channel `id`, or of every channel that is on. Returns
+    /// how many accounts it reached; an error only when it reached none and a send failed.
+    pub async fn send_to_owner(&self, id: Option<&str>, text: &str) -> MiniResult<usize> {
+        let slots = match id {
+            Some(id) => vec![self.slot(id)?.clone()],
+            None => self.slots.clone(),
+        };
+        let (mut sent, mut failure) = (0, None);
+        for slot in &slots {
+            let chats: Vec<String> = {
+                let inner = lock(&slot.inner);
+                let connected = inner.state.accounts.iter().filter(|account| account.state == AccountState::Connected);
+                if inner.state.enabled { connected.map(|account| account.chat_id.clone()).collect() } else { Vec::new() }
+            };
+            if chats.is_empty() {
+                continue;
+            }
+            let Some(token) = self.core.token(slot).await? else {
+                continue;
+            };
+            for chat in &chats {
+                match bridge::deliver(slot.adapter.as_ref(), &token, chat, text).await {
+                    Ok(()) => sent += 1,
+                    Err(e) => failure = Some(e),
+                }
+            }
+        }
+        match failure {
+            Some(e) if sent == 0 => Err(MiniError::new(ErrorCode::UpstreamError, format!("Could not send the message: {e}"))),
+            _ => Ok(sent),
+        }
+    }
+}
+
+/// Start the channels: one poll loop per adapter, each idle until its channel is on and has a token, and
+/// the task that turns change notes into `channels.changed` events. All end when `stop` fires.
+pub(crate) fn spawn(state: S, stop: watch::Receiver<bool>) {
+    let channels = state.channels.clone();
+    // Subscribed before any loop starts, so no change goes unheard.
+    let mut changed = channels.core.changed.subscribe();
+    let runner: Arc<dyn bridge::Runner> = Arc::new(bridge::HostRunner::new(state.clone()));
+    for slot in &channels.slots {
+        tokio::spawn(bridge::run(bridge::Link::new(channels.core.clone(), slot.clone(), runner.clone(), stop.clone())));
+    }
+    let mut stop = stop;
+    tokio::spawn(async move {
+        loop {
+            tokio::select! {
+                biased;
+                _ = stop.changed() => break,
+                note = changed.recv() => match note {
+                    Ok(id) => state.emit(Event::new(CHANGED_EVENT, json!({ "id": id }))),
+                    // Missed notes say the same thing as the next one: look again.
+                    Err(broadcast::error::RecvError::Lagged(_)) => {}
+                    Err(broadcast::error::RecvError::Closed) => break,
+                },
+            }
+        }
+    });
+}
+
+#[cfg(test)]
+impl Channels {
+    pub(crate) fn link(&self, id: &str, runner: Arc<dyn bridge::Runner>, stop: watch::Receiver<bool>) -> bridge::Link {
+        bridge::Link::new(self.core.clone(), self.slot(id).unwrap().clone(), runner, stop)
+    }
+
+    pub(crate) fn changes(&self) -> broadcast::Receiver<String> {
+        self.core.changed.subscribe()
+    }
+}
