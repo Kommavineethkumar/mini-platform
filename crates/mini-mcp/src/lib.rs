@@ -417,22 +417,30 @@ fn search_text(a: &ActionInfo) -> String {
     format!("{} {} {} {} {}", a.def.id, a.def.title, a.def.description, a.app_name, a.app_id).to_lowercase()
 }
 
-/// Rank the actions that contain every word of `query`: more hits in the id and title first, then by id.
+/// Words that carry no meaning in a search such as "create a new note please".
+const FILLER_WORDS: [&str; 12] = ["a", "an", "the", "to", "of", "for", "and", "me", "my", "please", "i", "want"];
+
+/// Rank the actions by how many words of `query` they contain (filler words are ignored), so a
+/// sentence still finds its action. Actions that contain every word come first, then more hits in the
+/// id and title, then the id. An action with no matching word is left out.
 fn search_actions<'a>(actions: &'a [ActionInfo], query: &str, limit: usize) -> Vec<&'a ActionInfo> {
-    let words: Vec<String> = query.split_whitespace().map(str::to_lowercase).collect();
-    let mut hits: Vec<(usize, &ActionInfo)> = actions
+    let all: Vec<String> = query.split_whitespace().map(str::to_lowercase).collect();
+    let meaningful: Vec<&String> = all.iter().filter(|w| !FILLER_WORDS.contains(&w.as_str())).collect();
+    let words: Vec<&String> = if meaningful.is_empty() { all.iter().collect() } else { meaningful };
+    let mut hits: Vec<(usize, usize, &ActionInfo)> = actions
         .iter()
         .filter_map(|a| {
             let text = search_text(a);
-            if !words.iter().all(|w| text.contains(w.as_str())) {
+            let anywhere = words.iter().filter(|w| text.contains(w.as_str())).count();
+            if anywhere == 0 {
                 return None;
             }
             let head = format!("{} {}", a.def.id, a.def.title).to_lowercase();
-            Some((words.iter().filter(|w| head.contains(w.as_str())).count(), a))
+            Some((anywhere, words.iter().filter(|w| head.contains(w.as_str())).count(), a))
         })
         .collect();
-    hits.sort_by(|(x, a), (y, b)| y.cmp(x).then_with(|| a.def.id.cmp(&b.def.id)));
-    hits.into_iter().take(limit).map(|(_, a)| a).collect()
+    hits.sort_by(|(x, hx, a), (y, hy, b)| y.cmp(x).then_with(|| hy.cmp(hx)).then_with(|| a.def.id.cmp(&b.def.id)));
+    hits.into_iter().take(limit).map(|(_, _, a)| a).collect()
 }
 
 impl McpServer {
@@ -600,7 +608,11 @@ impl McpServer {
             "protocolVersion": version,
             "capabilities": { "tools": { "listChanged": true }, "resources": {} },
             "serverInfo": { "name": "mini", "title": "Mini", "version": env!("CARGO_PKG_VERSION") },
-            "instructions": "Tools are the actions of the apps installed in Mini. Mini applies the person's rules: some calls ask them first in Mini (Requests). If a result says they have not decided yet, call mini_wait_request with the request id. Use mini_list_apps and mini_list_actions to discover what is available.",
+            "instructions": if self.compact {
+                "The apps installed in Mini have actions. Find one with mini_list_actions {query}, then run it with mini_call {action, arguments}. Mini applies the person's rules: some calls ask them first in Mini (Requests). If a result says they have not decided yet, call mini_wait_request with the request id. Use mini_list_apps to see the installed apps."
+            } else {
+                "Tools are the actions of the apps installed in Mini. Mini applies the person's rules: some calls ask them first in Mini (Requests). If a result says they have not decided yet, call mini_wait_request with the request id. Use mini_list_apps and mini_list_actions to discover what is available."
+            },
         })
     }
 
@@ -735,7 +747,7 @@ impl McpServer {
             "mini_recent_activity" => return Ok(self.recent_activity(actor, &args).await),
             "mini_wait_request" => return self.wait_request(actor, &args).await,
             "mini_call" if self.compact => {
-                let Some(tool) = args.get("action").and_then(Value::as_str).map(str::trim).filter(|a| !a.is_empty()).map(tool_name) else {
+                let Some(action_id) = args.get("action").and_then(Value::as_str).map(str::trim).filter(|a| !a.is_empty()).map(String::from) else {
                     return Err(RpcError::new(INVALID_PARAMS, "mini_call needs an action id, e.g. notes.create.v1"));
                 };
                 let inner = match args.get_mut("arguments").map(Value::take) {
@@ -743,26 +755,28 @@ impl McpServer {
                     Some(v @ Value::Object(_)) => v,
                     Some(_) => return Err(RpcError::new(INVALID_PARAMS, "arguments must be an object")),
                 };
-                return self.call_action(actor, session, &tool, inner, &params, true).await;
+                let tool = tool_name(&action_id);
+                return self.call_action(actor, session, &tool, inner, &params, Some(&action_id)).await;
             }
             _ => {}
         }
-        self.call_action(actor, session, &name, args, &params, false).await
+        self.call_action(actor, session, &name, args, &params, None).await
     }
 
-    /// Run the action behind tool `name` with `args`. `by_action` words an unknown name as an action id,
+    /// Run the action behind tool `name` with `args`. `by_action` is the action id the caller passed; an unknown one is worded as that id,
     /// with a pointer to the search.
-    async fn call_action(&self, actor: &Actor, session: Option<&str>, name: &str, mut args: Value, params: &Value, by_action: bool) -> Result<Value, RpcError> {
+    async fn call_action(&self, actor: &Actor, session: Option<&str>, name: &str, mut args: Value, params: &Value, by_action: Option<&str>) -> Result<Value, RpcError> {
         let target = match self.lookup(actor, name) {
             Some(t) => t,
             None => self.lookup_after_refetch(actor, name).await?.ok_or_else(|| {
-                let message = if by_action {
-                    format!("Unknown action: {name}. Use mini_list_actions with a query to find the action id.")
+                let shown = by_action.unwrap_or(name);
+                let message = if by_action.is_some() {
+                    format!("Unknown action: {shown}. Use mini_list_actions with a query to find the action id.")
                 } else {
                     format!("Unknown tool: {name}")
                 };
                 let mut e = RpcError::new(INVALID_PARAMS, message);
-                e.data = Some(json!({ "name": name }));
+                e.data = Some(json!({ "name": shown }));
                 e
             })?,
         };

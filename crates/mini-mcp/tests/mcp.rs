@@ -580,6 +580,18 @@ fn tool_names(list: &Value) -> Vec<String> {
 }
 
 #[tokio::test]
+async fn compact_instructions_describe_search_and_call() {
+    let (_, s) = compact_server();
+    let r = rpc(&s, "initialize", json!({})).await;
+    let text = r["result"]["instructions"].as_str().unwrap();
+    assert!(text.contains("mini_call") && text.contains("mini_list_actions"));
+    assert!(!text.contains("Tools are the actions"));
+    let full = McpServer::new(Arc::new(FakeGateway::default()));
+    let r = rpc(&full, "initialize", json!({})).await;
+    assert!(r["result"]["instructions"].as_str().unwrap().contains("Tools are the actions"));
+}
+
+#[tokio::test]
 async fn compact_lists_core_tools_and_mini_call_only() {
     let (_, s) = compact_server();
     let names = tool_names(&rpc(&s, "tools/list", json!({})).await);
@@ -599,9 +611,14 @@ async fn compact_search_returns_ranked_matches_with_schemas() {
     assert_eq!(found[0]["inputSchema"]["required"], json!(["text"]));
     assert_eq!(found[0]["wrapped"], false);
     assert_eq!(r["structuredContent"]["of"], 4);
-    // Every word must match; the limit caps the answer; a string input schema is reported as wrapped.
-    let none = call(&s, "mini_list_actions", json!({"query": "create purge"})).await;
-    assert_eq!(none["structuredContent"]["actions"].as_array().unwrap().len(), 0);
+    // A sentence with filler words still finds the action, and a word that matches nothing does not hide it.
+    let sentence = call(&s, "mini_list_actions", json!({"query": "please create a note"})).await;
+    assert_eq!(sentence["structuredContent"]["actions"][0]["action"], "notes.create.v1");
+    let stray = call(&s, "mini_list_actions", json!({"query": "create zebra"})).await;
+    assert_eq!(stray["structuredContent"]["actions"][0]["action"], "notes.create.v1");
+    let nothing = call(&s, "mini_list_actions", json!({"query": "zebra"})).await;
+    assert_eq!(nothing["structuredContent"]["actions"].as_array().unwrap().len(), 0);
+    // The limit caps the answer; a string input schema is reported as wrapped.
     let capped = call(&s, "mini_list_actions", json!({"query": "notes", "limit": 2})).await;
     assert_eq!(capped["structuredContent"]["actions"].as_array().unwrap().len(), 2);
     let echo = call(&s, "mini_list_actions", json!({"query": "ECHO"})).await;
@@ -643,6 +660,9 @@ async fn compact_mini_call_rejects_bad_input_and_unknown_actions() {
     let r = rpc(&s, "tools/call", json!({"name": "mini_call", "arguments": {"action": "nope.v1"}})).await;
     assert_eq!(r["error"]["code"], INVALID_PARAMS);
     assert!(r["error"]["message"].as_str().unwrap().contains("mini_list_actions"));
+    // The error names the id the caller passed, not the mangled tool name.
+    assert!(r["error"]["message"].as_str().unwrap().contains("nope.v1"));
+    assert_eq!(r["error"]["data"]["name"], "nope.v1");
     // The core tools are not actions.
     let r = rpc(&s, "tools/call", json!({"name": "mini_call", "arguments": {"action": "mini_list_apps"}})).await;
     assert_eq!(r["error"]["code"], INVALID_PARAMS);
