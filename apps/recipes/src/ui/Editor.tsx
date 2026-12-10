@@ -152,7 +152,7 @@ export function Editor({ recipe, actions, routines = [], onClose, onSaved, onDel
               <Field label="Name" value={i.name} onInput={(v) => setInput(n, { name: v })} mono />
               <Field label="Label" value={i.label} onInput={(v) => setInput(n, { label: v })} />
               <Select<InputType> label="Type" value={i.type} onChange={(v) => setInput(n, { type: v })} options={[{ value: "text", label: "Text" }, { value: "url", label: "Web address" }, { value: "choice", label: "Choice" }, { value: "path", label: "File path" }]} />
-              <IconButton icon="trash" label={`Remove input ${i.name}`} onClick={() => setInputs((c) => c.filter((_, j) => j !== n))} />
+              <IconButton icon="trash" label={`Remove input ${i.name}`} onClick={() => setInputs((c) => c.filter(row => row !== i))} />
             </div>
             {i.type === "choice" && <Field label="Options (comma separated)" value={i.optionsText ?? ""} onInput={(v) => setInput(n, { optionsText: v })} />}
             <Checkbox checked={!!i.required} onChange={(v) => setInput(n, { required: v })} label="Required" />
@@ -181,7 +181,7 @@ export function Editor({ recipe, actions, routines = [], onClose, onSaved, onDel
           <div key={n} style={{ display: "flex", flexDirection: "column", gap: "var(--sp-15)" }} role="group" aria-label={`Step ${n + 1}: trigger a Bot`}>
             <div class="rc-step-row">
               <BotPicker label={`Step ${n + 1}: Bot to trigger`} value={s.bot.botId} savedTitle={s.bot.botTitle} onChange={(id, title) => setBot(n, { botId: id, botTitle: title })} />
-              <div style={{ paddingTop: "var(--sp-5)" }}><IconButton icon="trash" label={`Remove step ${n + 1}`} onClick={() => setSteps((c) => c.filter((_, j) => j !== n))} /></div>
+              <div style={{ paddingTop: "var(--sp-5)" }}><IconButton icon="trash" label={`Remove step ${n + 1}`} onClick={() => setSteps((c) => c.filter(row => row !== s))} /></div>
             </div>
             <Field label="Event" value={s.bot.event} onInput={(v) => setBot(n, { event: v })} placeholder={STEP_EVENT} mono />
             <Field label="Label" value={s.label} onInput={(v) => setStep(n, { label: v })} placeholder="Optional" />
@@ -192,7 +192,7 @@ export function Editor({ recipe, actions, routines = [], onClose, onSaved, onDel
           <div key={n} style={{ display: "flex", flexDirection: "column", gap: "var(--sp-15)" }}>
             <div class="rc-step-row">
               <Select label={`Step ${n + 1}`} value={s.action} onChange={(v) => setStep(n, { action: v })} options={[...new Set([...stepActions, s.action])].filter(Boolean).map((a) => ({ value: a, label: a }))} />
-              <div style={{ paddingTop: "var(--sp-5)" }}><IconButton icon="trash" label={`Remove step ${n + 1}`} onClick={() => setSteps((c) => c.filter((_, j) => j !== n))} /></div>
+              <div style={{ paddingTop: "var(--sp-5)" }}><IconButton icon="trash" label={`Remove step ${n + 1}`} onClick={() => setSteps((c) => c.filter(row => row !== s))} /></div>
             </div>
             <Field label="Label" value={s.label} onInput={(v) => setStep(n, { label: v })} placeholder="Optional" />
             <TextArea label="Input (JSON, templates allowed)" value={s.input} onInput={(v) => setStep(n, { input: v })} rows={3} mono />
