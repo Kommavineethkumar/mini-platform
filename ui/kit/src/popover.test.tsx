@@ -363,6 +363,22 @@ describe("Tab in a pop-up", () => {
   });
 });
 
+describe("a pop-up drawn as a small dialog (a picker)", () => {
+  it("is a labelled dialog whose first field takes focus, and leaves the arrow keys and letters to its fields", async () => {
+    act(() => { render(<Popover x={10} y={10} onClose={() => {}} label="Snooze until" role="dialog" modal><input id="d" type="date" /><input id="t" type="time" /><button type="button">Snooze</button></Popover>, root); });
+    await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
+    const panel = present(document.querySelector<HTMLElement>('[role="dialog"]'));
+    expect(panel.getAttribute("aria-label")).toBe("Snooze until");
+    expect(panel.classList.contains("mini-menu")).toBe(true);
+    expect(document.querySelector('[role="menu"]')).toBeNull();
+    expect(document.activeElement?.id).toBe("d");
+    // A menu would take ArrowDown to move between rows; a dialog's field keeps it (it steps the date).
+    expect(key("ArrowDown", present(document.getElementById("d"))).defaultPrevented).toBe(false);
+    expect(key("j", present(document.getElementById("d"))).defaultPrevented).toBe(false);
+    expect(document.activeElement?.id).toBe("d");
+  });
+});
+
 describe("a tall menu says that more follows", () => {
   const css = () => readFileSync(join(dirname(fileURLToPath(import.meta.url)), "tokens.css"), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
   const rule = (selector: string) => { const c = css(); const i = c.indexOf(`${selector} {`); expect(i, selector).toBeGreaterThan(-1); return c.slice(c.indexOf("{", i) + 1, c.indexOf("}", i)); };

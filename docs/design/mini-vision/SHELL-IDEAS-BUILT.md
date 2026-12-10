@@ -3025,3 +3025,41 @@ Same switch (`labs.baton`), still off by default; the Agent may do nothing new, 
   apps/sysmon/test/addOns.test.tsx (the hand-off read strictly, rows marked, the note and closing it, Numbers with the pond on).
 - Left: AK21 itself; an Add-ons order and pause reasons in the settings section (app-kinds.md § 5.1) wait for plugin pausing
   (§ 4.2); a pop-out window counts its own frames, and the Library in the main window does not see them.
+
+## Flow TAB-08: Snooze a tab, pick your own time (`sidebar.html#flow=TAB-08`; on by default, no Labs entry)
+
+- What was there on main (BUILD.md's "Partial" was right): a row's snooze menu (its moon button, or the row menu's
+  Snooze…) with Tonight, Tomorrow Morning, This Weekend and Next Week (`snoozeChoices`), each sending
+  `sidebar.snooze {id, until}` to the Browser, which keeps any time from a second to 366 days ahead (`validSnoozeUntil`),
+  wakes the tab and toasts "… snoozed until …". No way to pick a time of one's own.
+- Built: a fifth choice, "Pick a time…", after a separator. It opens a small panel in the menu's place: the kit's DateField
+  and TimeField (the browser's own inputs, so their keyboard, picker and the person's 12- or 24-hour clock come with them),
+  starting at tomorrow 9:00; the chosen moment said back in the person's clock and zone ("Friday, December 11, 9:00 AM
+  GMT+5:30, in 17 hours", from `Intl`) and "Your time zone: …"; Snooze, Cancel and Back (to the four choices). Snooze with a
+  time that has passed (or this very minute) shows "That time has already passed. Pick a later one." as an alert under the
+  fields, marks them invalid and keeps the panel open; an empty field says "Choose a date and a time." and a time more than a
+  year away "Pick a time within a year." (the Browser would drop it). Editing a field takes the line away; nothing flashes
+  while a time is typed digit by digit. A good time closes the panel and goes through the very `sidebar.snooze {until}`
+  command the four choices use (optimistic snooze, Browser toast, wake). Escape or a press outside closes it without
+  snoozing. The snoozed row now says a picked time's clock in Later and in the Inbox: "Tonight 18:30", "Tomorrow 14:15",
+  "Nov 7 16:00" (the bare "Tonight", "Tomorrow" and "Nov 7" stay for the menu's own 8 PM / 10 PM and 9:00 mornings).
+- The panel is a kit `Popover` with the new `role="dialog"` (ui/kit): labelled "Snooze <title> until", the first field takes
+  focus, arrow keys and letters stay with the fields (a menu would take them), Tab stays inside (`modal`). The peeked
+  sidebar treats focus in it as focus in a menu, so it does not slide away while a time is picked.
+- On by default: it fully works in the shell and the Browser's existing snooze path, needs nothing from the Rust host, sends
+  nothing off the device and gives the agent nothing.
+- Code: ui/shell/src/state/snoozePick.ts (pure: field values, `defaultPick`, `parsePick`, `checkPick`, `pickWords`,
+  `pickAhead`, `zoneName`), frame/sidebar/SnoozePicker.tsx + snoozePick.css, frame/sidebar/rows.tsx (`SnoozeMenu` `onPick`,
+  `MenuAt.pick`), frame/Sidebar.tsx (menu → picker, peek focus), state/sidebarModel.ts (`snoozeLabel`), ui/kit/src/components.tsx
+  (`Popover` `role="dialog"`).
+- Tests: ui/shell/src/state/snoozePick.test.ts (values, default across a year's end, February 30, past, this minute, a
+  year, empty, words and zone, how far ahead), state/sidebarModel.test.ts (a picked time's clock; the 9:00 morning case now
+  built in local time so it holds in any zone), frame/sidebar/snoozePick.ui.test.ts (from a Day row's moon through the menu
+  to the picker and the snooze command, the passed line and recovering from it, empty and too far, Cancel and Back, the
+  fifth item only with a picker, the row's "Snoozed until Tomorrow 14:15"), ui/kit/src/popover.test.tsx (a dialog popover:
+  label, first field focused, arrows and letters left to the field).
+- Left: the mock's Agent-suggested time from the calendar ("after your 5:30 call") and the Undo on the snooze toast are not
+  part of this flow (the toast is the Browser's). The Browser's own snooze menu (apps/browser `SNOOZE_PRESETS`) still has
+  three presets and no picker. Not looked at in a running Mini window: whether WebKit's native date pop-up blurs the window
+  (which would close the panel) is untested; typing in the fields works either way. BUILD.md's TAB-08 row still says
+  "Partial".
