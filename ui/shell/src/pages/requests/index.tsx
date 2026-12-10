@@ -138,7 +138,7 @@ function Detail({ r, names, now, orgOf, onDecided }: { r: ApprovalRequest; names
   const decide = async (d: ReturnType<typeof decisionsFor>[number]) => {
     let no: DecideRefusal | undefined;
     const res = await act.run(async () => {
-      try { return await decideShown(r, d.decision, d.decision === "deny" ? undefined : buildLimits(limits)); }
+      try { return await decideShown(api, r, d.decision, d.decision === "deny" ? undefined : buildLimits(limits)); }
       catch (e) { no = decideRefusal(e); if (!no) throw e; return undefined; }
     });
     if (no) { const said = no; setRefused((x) => [...x, said]); return; }
