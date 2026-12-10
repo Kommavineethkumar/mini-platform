@@ -1967,6 +1967,44 @@ describe("Comments on frames", () => {
     expect(local.store.get(removedKey)).toEqual(originalDraft);
   });
 
+  it("keeps a Canvas comment private if Comments closes while the send is only reserved", async () => {
+    const asha = await teammate();
+    await twoFrames(asha);
+    const notes = await notesOf();
+    const local = fakeKv();
+    let release!: () => void;
+    const held = new Promise<void>(resolve => { release = resolve; });
+    let claimed = false;
+    const exchange = local.compareExchange;
+    local.compareExchange = async (...args) => {
+      if ((args[2] as { sending?: string } | undefined)?.sending) { claimed = true; await held; }
+      return exchange(...args);
+    };
+    mocks.kv = local;
+    await mount(teamScope("member"));
+    await pickFrame(1);
+    await click(commentButton());
+    await waitFor(() => expect(field("Comment on Frame 1")?.readOnly).toBe(false));
+    await fillFrame(1, "Keep this private until I reopen");
+    await waitFor(() => expect(host.textContent).toContain("Draft saved on this device only."));
+    const key = must([...local.store.keys()].find(key => key.startsWith("canvas-feedback-draft:")), "frame draft key");
+    const submit = () => must(field("Comment on Frame 1"), "comment").closest("form")?.querySelector('button[type="submit"]') ?? null;
+    await click(submit());
+    try {
+      await waitFor(() => expect(claimed).toBe(true));
+      await click(button("Close comments"));
+    } finally { release(); }
+    await tick(60);
+    expect(notes.entries()).toEqual([]);
+    expect(local.store.get(key)).toEqual({ text: "Keep this private until I reopen" });
+
+    await click(commentButton());
+    await waitFor(() => expect(field("Comment on Frame 1")?.value).toBe("Keep this private until I reopen"));
+    await click(submit());
+    await waitFor(() => expect(notes.entries()).toHaveLength(1));
+    expect(notes.entries()[0]?.value).toMatchObject({ kind: "thread", frame: "asha1:1", text: "Keep this private until I reopen" });
+  });
+
   it("keeps the private draft instead of posting if its frame is removed while the send is reserved", async () => {
     const asha = await teammate();
     await twoFrames(asha);
