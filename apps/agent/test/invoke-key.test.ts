@@ -91,6 +91,29 @@ describe("the key on a run's calls", () => {
     expect(p.extras[0]?.idempotencyKey).toBeTruthy();
     expect(p.extras[1]).toEqual(p.extras[0]);
   });
+
+  it("stays a new key for a repeated tool-use id after the history was summarized mid-run", async () => {
+    // Summarizing drops the messages before the run's own, so a later turn's message can sit where an earlier turn's
+    // did. A provider that repeats its ids must still get a key per call: the second send is another call.
+    const p = new FakePlatform({
+      actions: [action("mail.send.v1", "external")],
+      script: [
+        [text("Sure."), done("end_turn", 20, 5)], // an earlier chat: two messages ahead of the run
+        [tool("call_0", "mail__send__v1", { to: "a@b.example" }), done("tool_use", 30, 5)],
+        [text("- earlier: a greeting"), done("end_turn", 50, 10)], // the summary
+        [tool("call_0", "mail__send__v1", { to: "c@d.example" }), done("tool_use", 30, 5)],
+        [text("sent twice"), done("end_turn", 30, 5)],
+      ],
+    });
+    p.invokeImpl = async (_a, _input, n) => ({ status: "ok", invocation: `inv_${n}`, output: n === 1 ? { log: "x".repeat(30000) } : {} });
+    const first = await runTurn(p, { text: "Hello", options: opts({ contextWindow: 8000 }) });
+    const out = await runTurn(p, { text: "Send it to both", conversationId: first.conversation.id, options: opts({ contextWindow: 8000 }) });
+    expect(out.run.steps.filter((s) => s.action === "compact")).toHaveLength(1);
+    const keys = p.extras.map((extra) => extra?.idempotencyKey);
+    expect(keys).toHaveLength(2);
+    for (const key of keys) expect(key).toMatch(new RegExp(`^${out.run.id}:\\d+:call_0$`));
+    expect(keys[0]).not.toBe(keys[1]);
+  });
 });
 
 describe("the key on the wire", () => {

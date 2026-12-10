@@ -3181,10 +3181,12 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, stageInitialRun?
       // The history and every intent are durable before a tool can be dispatched.
       await saveConv();
       // Each call that can change something gets its retry key here, before it can be dispatched. The turn is told apart
-      // by where its message sits in the history, which a resumed run reads back unchanged.
+      // by how many steps the run has taken, which only grows: every model turn adds one, and a resumed run cuts back no
+      // further than the checkpoint of the turn whose keys it reads back. The history length would not do, because a
+      // summary mid-run shortens the history and a later turn could land on an earlier turn's length.
       for (const u of uses) {
         const tool = resolveTool(tools, u.name);
-        const key = tool && tool.sideEffect !== "none" ? invokeKey(runId, conv.history.length, u.id) : undefined;
+        const key = tool && tool.sideEffect !== "none" ? invokeKey(runId, run.steps.length, u.id) : undefined;
         if (key) invokeKeys.set(u.id, key);
       }
       if (execution) await execution.boundary({ text: turn.text, stopReason: turn.stopReason }, uses.map((u) => ({
