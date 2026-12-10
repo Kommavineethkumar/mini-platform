@@ -1377,6 +1377,33 @@ describe("a facilitated workshop", () => {
     expect(board.tasks.map(task => task.title)).toEqual(["Revised follow-up", "An onboarding checklist"]);
   });
 
+  it("does not publish a Canvas decision while the input method is composing a follow-up", async () => {
+    const net = relay();
+    const board = fakeBoard();
+    const { a, b } = await startWorkshop(net, board);
+    await b.addIdea("An onboarding checklist");
+    await a.click("Open review and vote");
+    await vi.waitFor(() => expect(a.ideas()).toEqual(["An onboarding checklist"]));
+    await a.click("Close voting");
+    const selector = 'input[aria-label="Follow-up 1 title"]';
+    await a.type(selector, "Incomplete follow-up");
+    await a.choose('select[aria-label="Follow-up 1 owner"]', ben.id);
+    const field = must(a.host.querySelector<HTMLInputElement>(selector), "follow-up title");
+    const form = must(field.form, "publication form");
+    const submit = () => form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+    await act(() => { field.dispatchEvent(new Event("compositionstart", { bubbles: true })); submit(); });
+    await tick(40);
+    expect(board.tasks).toEqual([]);
+    expect(sessionIn(net)?.publication).toBeUndefined();
+    expect(field.value).toBe("Incomplete follow-up");
+
+    await a.type(selector, "Completed follow-up");
+    await act(() => { field.dispatchEvent(new Event("compositionend", { bubbles: true })); });
+    await a.click("Publish decision and tasks");
+    await vi.waitFor(() => expect(b.text()).toContain("Published to Teamboard"));
+    expect(board.tasks.map(task => task.title)).toEqual(["Completed follow-up", "An onboarding checklist"]);
+  });
+
   it("does not retry a workshop publication after cancelling the review", async () => {
     const net = relay();
     const board = fakeBoard();
