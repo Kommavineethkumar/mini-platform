@@ -31,6 +31,8 @@ export interface GalleryWidget {
   placements: WidgetPlacement[];
   /** Static sample data; never fetched. */
   preview?: WidgetData | null;
+  /** The name the preview card wears when it differs from the widget's own title (an app's lab renames what the widget shows). */
+  previewTitle?: string;
   availability: Availability;
   /** The Library entry, for a widget of an app that is not installed. */
   catalog?: CatalogEntry;
@@ -95,6 +97,35 @@ function fromCatalog(e: CatalogEntry, w: CatalogWidget): GalleryWidget {
     key: `${e.packageId}/${w.id}`, appId: e.packageId, appName: e.name, icon: e.icon, widget: w.id, title: w.title, description: w.description ?? "",
     sizes: sizesOf(w.sizes), defaultSize: w.defaultSize ?? "m", placements: placementsOf(w), preview: w.preview ?? null, availability: "catalog", catalog: e, needsInput: false,
   };
+}
+
+// ---------------------------------------------------------------- a lab that changes what a widget shows
+
+/** Schedule's "Up next" widget: while Schedule's River lab is on, its worker answers the next two islands instead. */
+export const RIVER_WIDGET_KEY = "dev.mini.schedule/next";
+export const ISLANDS_TITLE = "Next two islands";
+const SCHEDULE_OPEN = { app: "dev.mini.schedule", view: "main" };
+/**
+ * The gallery's sample of the next two islands, in the words Schedule's worker uses (apps/schedule/src/widgets.ts,
+ * `islandsWidget`): the rows carry the titles and the words name no event. Static, like every preview; never fetched.
+ */
+export const ISLANDS_PREVIEW: WidgetData = {
+  kind: "timeline", title: ISLANDS_TITLE,
+  glance: { text: "Next in 45 min", icon: "cal" },
+  items: [
+    { id: "design-review", title: "Design review", subtitle: "45 minutes free before the next island", time: 1700000000000, icon: "eye", private: false, open: SCHEDULE_OPEN },
+    { id: "1-1", title: "Private appointment", subtitle: "30 minutes free between them", time: 1700004600000, icon: "users", private: true, open: SCHEDULE_OPEN },
+  ],
+  footer: { text: "Open Schedule", open: SCHEDULE_OPEN },
+};
+
+/**
+ * The gallery as the person's labs make it: with Schedule's River lab on, the Up next card previews the next two islands, as
+ * the widget itself then shows. A Library app that is not installed has no settings, so its card is left as declared.
+ */
+export function withLabPreviews(all: GalleryWidget[], on: { river: boolean }): GalleryWidget[] {
+  if (!on.river) return all;
+  return all.map((w) => (w.key === RIVER_WIDGET_KEY && w.availability !== "catalog" ? { ...w, preview: ISLANDS_PREVIEW, previewTitle: ISLANDS_TITLE } : w));
 }
 
 /** Only the widgets of one app (the app's Library page). */

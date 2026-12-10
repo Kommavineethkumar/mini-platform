@@ -781,10 +781,10 @@ this build puts the value in words and in one safe write.
   Mini is locked or shared. With the lab off the widget is Up next, unchanged.
 - Safety: nothing new is written except the layout choice on this device; no new source is read; the widget reads the
   same local keys as before.
-- Not built: Due dates as flags on the river (the sketch's second marker row; tasks stay in the side list); calling
+- Not built here (flags and the gallery preview came in the next follow-up): calling
   events check-ins by anything but their length (a 15-minute standup is an island); a check-in from the Check-in app's
-  own recurring checks (that would be a new source for Schedule); the compact form at another width than 560px; the
-  widget's gallery preview still shows Up next. packages/catalog.json is not repacked here.
+  own recurring checks (that would be a new source for Schedule); the compact form at another width than 560px.
+  packages/catalog.json is not repacked here.
 - Code: apps/schedule/src/river.ts (`isBuoy`, `buoysOf`, `buoyLabel`, `parseLayout`, `layoutFor`, `LAYOUT_KEY`,
   `nextIslands`, `islandsWords`), RiverView.tsx (buoys, the across geometry, `NextIslands`), App.tsx (the remembered
   direction, today's occurrences), widgets.ts (`islandsWidget`), worker.ts, manifest.json (setting and widget wording),
@@ -793,6 +793,43 @@ this build puts the value in words and in one safe write.
   (buoys, layout, islands, motion across), river.ui.test.tsx (buoy name and dialog, across with Plan here and Undo, the
   remembered direction, the narrow pane, keyboard direction, drop across), widgets.test.ts (the islands widget and the
   worker's switch).
+
+### Follow-up: due dates as flags and the widget's gallery preview (same lab, still off by default)
+
+- Due dates as flags (the sketch's second marker row): the Team board tasks Schedule already reads for "Tasks due" (the
+  same `teamboard.tasks.list.v1` answer; nothing new is read) that are due on the day the river shows (today, on today's
+  river) stand on the bank as flags: on the left bank down the pane, on the top bank across, at the time they are due.
+  A due date that also says a time (`2024-02-05T15:00`, with a space, seconds or a zone) keeps it (`dueMinuteOf` in
+  overlays.ts; a zone is turned into local time and kept only while it stays on the same local day; midnight reads as a
+  date alone, since many tools write a bare date that way); a date alone stands at the end of the river. Like a buoy, a
+  flag is a point: it never breaks open water or narrows the river and is not an island; a flag with a time widens the
+  window to its hour, one at the end of the day never does. Finished tasks (the board's last column) are not flags.
+- A flag is a button named "Due: Ship the docs at 3 PM" or "Due: Write the release notes by the end of the day". It is
+  read-only on the river: pressing it (click, Enter or Space) only picks that task for Plan here, the same pick as the
+  side list's (both show it pressed; pressing again lets it go). On a day that has passed it stays reachable and named
+  but marked unavailable (`aria-disabled`) and picks nothing. The side list now says "Due at 3 PM" for a task with a time.
+  Nothing about a flag moves, so there is nothing for reduced motion to stop (a test holds every `.river-flag` rule to
+  no animation or transition).
+- The widget's gallery preview: while the lab is on, the Widget Gallery (and an app's Library page) previews Schedule's
+  Up next card as "Next two islands", with the worker's own words ("45 minutes free before the next island", "30 minutes
+  free between them") and the private row still marked private. The card keeps the widget's own name; only its preview
+  follows the lab. The shell reads Schedule's `labsRiver` the way Settings › Labs does (`readLab`), only when Schedule is
+  installed; a Library card for a Schedule that is not installed shows Up next as declared. The preview is static: no
+  action is run to draw it.
+- Safety: unchanged. No new source, no new write: a flag picks, it never changes a task or an event; the gallery reads
+  one app setting on this device.
+- Not built: dragging a flag itself into open water (drag the task from the list, or pick the flag and choose Plan here);
+  flags for overdue tasks or for tasks due later in the week (they stay in the side list); flags in the narrow pane's
+  compact form (they are in the whole day behind "Show the whole day"); the gallery does not follow the lab live while it
+  is open (it reads it again each time it loads). Not seen in a running Mini.
+- Code: apps/schedule/src/overlays.ts (`dueMinuteOf`, `dueMinute`), river.ts (`RiverTask.at`, `flagsOf`, `flagLabel`,
+  `flagReach`), RiverView.tsx (flags, the due time in the list), the `.river-flag` rules in styles.css, manifest.json
+  (setting wording); ui/shell/src/state/widgetsModel.ts (`withLabPreviews`, `ISLANDS_PREVIEW`, `previewTitle`),
+  pages/widgets/Gallery.tsx (reads the lab, draws `previewTitle`); the Labs sentence in state/labs.ts and search words in
+  pages/settings/search.ts. Tests: apps/schedule/test/overlays.test.ts (due times), river.test.ts (flags, their names,
+  the window, no motion), river.ui.test.tsx (flags down and across, their names, focus, picking for Plan here and
+  planning, the passed day); ui/shell/src/state/widgetsModel.test.ts and pages/tests/widgets.ui.test.ts (the preview
+  with the lab on and off).
 
 ## Memory as a notebook (`agent.html`; CRITIQUE row: ChatGPT/Claude memory manager. Injection hold is a good detail, not a new idea.)
 
@@ -907,10 +944,33 @@ ui/shell/src/state/labs.ts. Off by default.
   New `store.restore(inst, index, custom)` puts a removed tile back for Undo.
 - No network, no model: everything is counts and times on this device; the words carry app names, room names, days, times and
   counts, never an item of an app's data.
-- Not built: the hub's "toggle what you did this week" mock (the evidence list is read-only); org policy for this lab beyond
-  `dashboard.proactive`; folding the row into The next thing (CRITIQUE suggests it; the next thing stays one suggestion on the
-  start page and this stays on the Dashboard); "looked at" is measured by presses, not by time on screen, so a widget you only
-  glance at can be offered for removal (Not now twice stops that for the tile). Not yet looked at in a running Mini.
+- Toggle what you did this week (follow-up, same switch): under Why? every line a suggestion rests on is a real switch
+  (kit `Toggle`, `role="switch"`, named by the line's words, in a list headed "What you did this week"). Switch one off and
+  the card is worked out again in place: each rule behind the hint (opens, room, schedule, gravity, counted) stands while one
+  of its lines is on, its strength is cut to the share still on, and its because line says how many still count ("You opened
+  Schedule on 2 days that still count"); the strongest rule left gives the card's because line, and proposals are re-ranked.
+  With every line off the suggestion is set aside; the row keeps "1 suggestion is set aside because of lines you switched
+  off" with "Count everything again", and a card with a line off has its own "Count everything again". A status line in the
+  row (`role="status"`) says what changed ("Not counting “Opened Monday at 8:58”. Up next now rests on 2 lines. Now: ...");
+  when a card goes, focus moves to that line. The rewritten because line fades in once, not under reduced motion; the switches'
+  knobs do not slide then either. A widget's removal offer lists the days the Dashboard was on screen as switches and counts
+  only the days left on; below five it is withdrawn. Switched-off lines are kept per line in the Dashboard's tally
+  (`dashwrite.v1` `off`, line id to when, per workspace, on this device, 60 days, 300 at most); Forget clears them with the
+  tally, since each names a moment. Nothing new is read: the shell now sends each hint's rules as `parts` (because line, a
+  because line for "some still count", score, lines) with line ids that name the moment, not the words
+  (`opens:<app>:<time>`, `room:<room>:<time>` shared by every app in that room, `event:...`, `gravity:...`, `counted:<app>`,
+  and `day:<date>` for the Dashboard's own days), so a line switched off stays off as "yesterday" becomes "Tuesday". Code:
+  sdk/types/suggestions.ts `DashWritePart`, `DashWriteLine`; ui/shell state/dashWrite.ts `partsOf`; apps/dashboard
+  core/dashWrite.ts `rework`, `setLines`, `countAgain`, `setAside`, `dayLineId`; dashWriter.ts `setLine`, `countAgain`,
+  `status`; ui/WrittenForYou.tsx `Lines`; styles.css `.dw-lines`, `.dw-line`, `.dw-aside`, `.dw-status`. Tests: the same
+  test files, "the lines behind a hint" and "toggle what you did this week".
+- Not built: org policy for this lab beyond `dashboard.proactive`; folding the row into The next thing (CRITIQUE suggests
+  it; the next thing stays one suggestion on the start page and this stays on the Dashboard); "looked at" is measured by
+  presses, not by time on screen, so a widget you only glance at can be offered for removal (Not now twice stops that for the
+  tile). The switches sit under Why? on each card, not as one "This week you" chip row above the grid as in the mock: only
+  lines behind a card shown are listed (a line behind a hint that proposes nothing is not), and only the lines that fit in a
+  hint's six are switches (the opens rule's total, "N opens on M days", stays a plain fact in the shell's evidence and is not
+  shown as a switch). Switched-off lines are per workspace, like the rest of the tally. Not yet looked at in a running Mini.
 - Code: ui/shell/src/state/dashWrite.ts, dashWriteStore.ts (wired in frame/Frame.tsx, posted from frame/AppFrame.tsx), usage.ts
   `openTaps`, bridgeMsg.ts `dashwrite.clear`, sdk/types/suggestions.ts `DashWriteHint`, sdk/types/index.ts bridge messages; Labs
   entry, signal and search words. apps/dashboard/src/core/dashWrite.ts, dashWriter.ts, ui/WrittenForYou.tsx, bridge.ts
@@ -949,16 +1009,33 @@ ui/shell/src/state/labs.ts. Off by default.
 - Reduced motion: the plane changes at once (no transition). Increase contrast (Mini's or the system's): no texture, and the
   quiet inks become the label ink. Forced colours: system colours, no texture. Materials are opaque, so Reduce transparency
   changes nothing.
-- Not built: the material in pop-out runtime windows' bar and in Settings › Appearance (only Quick Style has the tray); a
-  material per Look or per Auto rule; before-first-paint apply (the lab switch is read from core settings, so a kept material
+- Runtime and pop-out windows (follow-up): their bar wears the chosen material too, with its light and dark faces as in the
+  main window, over the same plane, gutter and pane heads (`.shell .pop-bar` joins the ink rules in frame/materials.css, Increase
+  contrast included). Such a window does not follow every lab: it reads `labs.materials` alone from the core settings, again on
+  each `settings.changed` for labs (state/labs.ts `followCoreLab`), and the choice from this device's storage, following the
+  main window through the `storage` event (state/materialsStore.ts `wireMaterialsInWindow`, called by `RuntimeWindow` and
+  `PopWindow`). Liquid Glass still wins where it draws the window (`data-material="liquid"` reaches every window). With the lab
+  off the window carries no material, exactly as before.
+- Settings › Appearance › Material (follow-up): the same tray, next to Look (after Glass on this machine) in the Look group,
+  only while the lab is on. One shared component (frame/MaterialTray.tsx `MaterialTray`, which Quick Style's `MaterialSection`
+  now wraps) and one live state: one radio group with one tab stop, arrows, Home and End, drag onto the window (over the tray
+  itself nothing previews), Theme from a photo, and the same ten-second Undo, in whichever tray is open and on the toast. Glass's
+  note shows while Glass draws the window ("… once Look is Classic again"). Each place has its own element ids, so both trays
+  can be on screen at once; the Settings tray carries its own button and note styles (materialTray.css `.mt-set`), tokens only,
+  because the Look panel's stylesheet loads only with that panel. Settings search: "Material", "Chrome material", "Slate",
+  "Linen" find the row.
+- Not built: a material per Look or per Auto rule; before-first-paint apply (the lab switch is read from core settings, so a kept material
   appears a moment after start); a drag over an app's frame or a native page does not preview (those surfaces do not pass drag
   events to the shell), the drop must land on shell chrome; dropping a photo file depends on the desktop letting file drops reach
   the webview (Choose a photo… always works). Not yet looked at in a running Mini, so the textures' paint cost is unmeasured.
 - Code: ui/shell/src/state/materials.ts (pure: pairs, checks, OKLCH, photo reading, derivation and nudging, storage, apply),
-  state/materialsStore.ts (choice, preview, Undo, wire), frame/MaterialTray.tsx + materialTray.css (tray and photo panel),
-  frame/readPhoto.ts (canvas read), frame/materials.css (the chrome rules); tokens in ui/kit/src/tokens.css; wired in
-  frame/QuickStyle.tsx, frame/Frame.tsx (`wireMaterials`) and main.tsx (CSS). Tests: state/materials.test.ts,
-  state/materialsStore.ui.test.ts, frame/materialTray.ui.test.ts, frame/quickStyle.ui.test.ts, state/labs.ui.test.ts.
+  state/materialsStore.ts (choice, preview, Undo, wire, `wireMaterialsInWindow`), frame/MaterialTray.tsx + materialTray.css
+  (the shared tray and photo panel), frame/readPhoto.ts (canvas read), frame/materials.css (the chrome rules, the windows' bar
+  included); tokens in ui/kit/src/tokens.css; wired in frame/QuickStyle.tsx, pages/settings/Appearance.tsx (`MaterialSetting`),
+  frame/Frame.tsx (`wireMaterials`), frame/PopWindow.tsx (`wireMaterialsInWindow`), state/labs.ts (`followCoreLab`) and
+  main.tsx (CSS). Tests: state/materials.test.ts, state/materialsStore.ui.test.ts, frame/materialTray.ui.test.ts,
+  frame/quickStyle.ui.test.ts, frame/runtimeWindow.materials.ui.test.ts, pages/settings/materialSetting.ui.test.ts,
+  pages/settings/search.test.ts, state/labs.ui.test.ts.
 
 ## Focus dims the world (`apps.html#focus-dim`)
 - Switch: Settings › Labs › Focus dims the world (`labs.focusdim`), off by default. The receiving half only (CRITIQUE.md: it owns
@@ -1761,9 +1838,35 @@ Companion's own command bar, so it lives in Remote's phone view (apps/remote, `M
 - The shell at phone widths, since built as its own core lab (`phoneshell`, see "The shell at phone widths" below): the run
   path was lifted out of `Palette.tsx` into `frame/paneRun.ts`, and the shell now has its own fan of the focused pane's
   commands, which runs through it. This Remote fan is unchanged and still follows the desktop from the phone.
-  Not built here: live-run controls (Pause/Stop) on the fan (they stay on the strip), ranking by what the person actually used,
-  and a native host (Companion app) placement above the home indicator and Android three-button navigation. Not looked at on a
-  real phone or in a running Mini.
+  Not built here: a native host (Companion app) placement above the home indicator and Android three-button navigation. Not
+  looked at on a real phone or in a running Mini. (Ranking by use and the run's Pause/Stop on the fan came in the follow-up
+  below.)
+- Follow-up, ranking by use (src/pocket.ts `rankCommands`, `recordPocketUse`, `normalizePocketUse`; src/ui/pocketUse.ts): pins
+  always lead, in the person's order; after them the fan's stops (and the search sheet's rows) go by how often this person
+  pressed each command for that app from the fan, its search sheet or the bar's own buttons, most first, ties and uncounted
+  ones in the order above, so with no counts nothing moves. Counted only while `labsPocket` is on, on this device only
+  (`localStorage` `mini.remote.pocket.use`): per app, the bar's own key (`tb:<id>`, `act:<id>`) and a number, nothing else (no
+  inputs, no times; anything else in storage is dropped when read). Capped: 24 apps, 48 commands per app, a count of 500 (at the
+  top every count for that app halves, so the order holds and old habits fade); past a cap the least used goes. "Forget what I
+  use" at the foot of the search sheet clears every count, says so to a screen reader, and the fan is back in its usual order.
+  Use never promotes into the first place a command that asks first (destructive, external, or the app's own confirm) or whose
+  action the app didn't describe: if use alone would put one there, the most used of the others (or the one that was first
+  anyway) takes it; a pin the person put first stays first. Every command keeps its own ask wherever it lands, through the bar's
+  `launch` as before.
+- Follow-up, the run's Pause and Stop on the fan (`runStops`, `runStopKey`, `arcRadius`): while a run is live for the followed
+  app (the same `liveStatus(...).run` the strip reads), the fan's first stops are "Pause run" and "Stop run", calling the strip's
+  own `pauseRun`/`stopRun` with its feedback keys (`run:<id>:pause`, `run:<id>:stop`), so the spinner and check are shared. The
+  strip's Stop is one press with no confirm step, so the fan's is too (the hub mock's "asks once before stopping" was not
+  added, to keep exactly the strip's rule). They only narrow: once the run is paused the fan offers Stop alone, since the strip's
+  Pause turns into Resume and the fan never resumes or approves; the strip keeps its own controls. With run stops the fan has
+  five stops (two commands beside Pause and Stop, three beside Stop alone, then search), and the arc widens to 254 px so each
+  stop still rises a pill's height above the last and the short run pills stay on a 390 px screen. They are stops like the
+  others: roving focus, arrow keys, a description ("Pauses the agent's run. Runs at once; Resume stays on the bar"), reduced
+  motion drops their animation. Run stops are not counted towards the order. If the run ends while the fan is open its stops
+  go and the keyboard stays on a stop.
+  Tests: apps/remote/test/pocket.test.ts (ranking, the destructive rule, counts and caps, run stops, the wider arc) and
+  test/pocket.ui.test.tsx (order from fan, sheet and bar presses, nothing counted with the switch off, the forget control, a
+  destructive action held back and still asking, Pause and Stop by press and keyboard, no Resume when paused, the run ending).
 - Code: apps/remote/src/pocket.ts (commands, fan, arc points, arrow keys, search match, prefs), src/ui/Pocket.tsx (`Pocket`,
   `PocketSheet`, `usePocketPrefs`, `useBackCloses`), src/ui/Mobile.tsx (placement in the strip), the `.pocket*` rules in
   src/styles.css, src/ui/state.ts (`labsPocket`), manifest.json; ui/shell/src/state/labs.ts, pages/settings/search.ts.

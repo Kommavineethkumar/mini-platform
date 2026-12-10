@@ -1,9 +1,11 @@
 // Dashboard that writes itself, the Dashboard's live side (labs.dashwrite; the rules are core/dashWrite.ts). Holds the shell's
 // hints, the per-workspace tally and the person's answers, and does what the person presses: Add, Remove, Not now, Undo, and
 // "Forget what it noticed". Nothing here changes the layout on its own: every change is one of those presses.
+// Toggle what you did this week: a line switched off under Why? stops counting, the proposal is worked out again in place, and a
+// status line says what changed; "Count everything again" switches the lines back on.
 import { effect, signal } from "@preact/signals";
 import type { DashWriteHint } from "@mini/types";
-import { DW_KEY, UNDO_MS, emptyLedger, forget, notNow, noteDay, notePress, parseHints, parseLedger, propose, syncTiles, type DwLedger, type Proposal } from "./core/dashWrite";
+import { DW_KEY, UNDO_MS, countAgain, emptyLedger, forget, notNow, noteDay, notePress, parseHints, parseLedger, propose, setAside, setLines, syncTiles, type DwLedger, type Proposal, type ProposeInput } from "./core/dashWrite";
 import type { Kv, Store } from "./store";
 
 export interface WriterOptions {
@@ -25,6 +27,8 @@ export class DashWriter {
   readonly recent = signal<Recent | null>(null);
   /** The proposal whose Why? is open. */
   readonly why = signal<string | null>(null);
+  /** What the last switch changed, said in the row ("Up next now rests on ..."). */
+  readonly status = signal<string | null>(null);
 
   private now: () => number;
   private workspace: () => string;
@@ -34,6 +38,8 @@ export class DashWriter {
   private loading: Promise<void> | null = null;
   private saveTimer: ReturnType<typeof setTimeout> | null = null;
   private stop: () => void;
+  /** The Suggested shelf the row last drew with, so a switch works the proposals out exactly as the row will. */
+  private shelf: ReadonlySet<string> | undefined;
 
   constructor(private store: Store, private kv: Kv, o: WriterOptions = {}) {
     this.now = o.now ?? Date.now;
@@ -53,7 +59,7 @@ export class DashWriter {
     const on = v.on === true;
     this.hints.value = on ? parseHints(v.hints) : [];
     this.on.value = on;
-    if (!on) { this.why.value = null; return; }
+    if (!on) { this.why.value = null; this.status.value = null; return; }
     void this.ensure().then(() => { if (!this.store.hidden) this.visible(); });
   }
 
@@ -90,8 +96,50 @@ export class DashWriter {
   /** What to show now. `shelf` is the Suggested shelf's `app/widget` keys, so nothing is offered twice. */
   proposals(shelf?: ReadonlySet<string>): Proposal[] {
     if (!this.on.value) return [];
+    this.shelf = shelf;
+    return propose(this.input(this.ledger.value, shelf));
+  }
+
+  /** How many proposals the switched-off lines set aside right now. */
+  setAside(shelf?: ReadonlySet<string>): number {
+    return this.on.value ? setAside(this.input(this.ledger.value, shelf)) : 0;
+  }
+
+  private input(ledger: DwLedger, shelf: ReadonlySet<string> | undefined): ProposeInput {
     const s = this.store;
-    return propose({ hints: this.hints.value, doc: s.doc.value, decls: s.decls.value, ledger: this.ledger.value, now: s.minute.value, shelf, titleOf: (i) => s.titleOf(i), fixed: s.fixed.value });
+    return { hints: this.hints.value, doc: s.doc.value, decls: s.decls.value, ledger, now: s.minute.value, shelf, titleOf: (i) => s.titleOf(i), fixed: s.fixed.value };
+  }
+
+  /** Switch one line a proposal rests on off or on; the proposal is worked out again and the status line says what changed. */
+  setLine(p: Proposal, id: string, on: boolean): void {
+    if (!this.on.peek() || this.loadedWs !== this.workspace()) return;
+    const line = p.lines.find((l) => l.id === id);
+    if (!line || line.on === on) return;
+    this.commit(setLines(this.ledger.peek(), [id], on, this.now()));
+    const head = on ? `Counting “${line.text}” again.` : `Not counting “${line.text}”.`;
+    this.status.value = `${head} ${this.after(p)}`;
+  }
+
+  /** "Count everything again": the lines of `p` (or of every proposal, with none) count again. */
+  countAgain(p?: Proposal): void {
+    if (!this.on.peek() || this.loadedWs !== this.workspace()) return;
+    this.commit(countAgain(this.ledger.peek(), p?.lines.map((l) => l.id)));
+    this.status.value = p ? `Counting everything behind it again. ${this.after(p)}` : "Counting everything again. Suggestions set aside by what you switched off are back.";
+  }
+
+  /** What became of `p` with the lines as they are now. */
+  private after(p: Proposal): string {
+    const next = propose(this.input(this.ledger.peek(), this.shelf)).find((x) => x.id === p.id);
+    const name = p.kind === "add" ? p.decl.title : p.title;
+    if (!next) {
+      if (this.why.peek() === p.id) this.why.value = null;
+      return p.kind === "add"
+        ? `Nothing behind ${name} counts any more, so it is set aside. Count everything again brings it back.`
+        : `${name} is no longer offered for removal: too few days you had the Dashboard open still count.`;
+    }
+    const n = next.lines.filter((l) => l.on).length;
+    const rests = `${name} now rests on ${n} ${n === 1 ? "line" : "lines"}`;
+    return next.because === p.because ? `${rests}; the reason stands: ${next.because}.` : `${rests}. Now: ${next.because}.`;
   }
 
   /** Add: the one way a proposed widget gets on the Dashboard. Undo takes it off again and counts as Not now. */
@@ -155,6 +203,7 @@ export class DashWriter {
     this.commit(forget(this.ledger.peek()));
     this.clearShell();
     this.why.value = null;
+    this.status.value = null;
     this.store.say("Forgot what the Dashboard noticed on this device. Your Not now answers stay.");
   }
 

@@ -3,7 +3,7 @@
 // stays open and says why, so the person can try again or cancel.
 import { Button, Dialog } from "@mini/kit";
 import type { ComponentChildren } from "preact";
-import { useState } from "preact/hooks";
+import { useRef, useState } from "preact/hooks";
 import { errText } from "./actions";
 
 export function Confirm({ title, body, confirmLabel, kind = "danger", busy = false, error, onConfirm, onCancel }: {
@@ -24,8 +24,16 @@ export function Confirm({ title, body, confirmLabel, kind = "danger", busy = fal
 }) {
   const [pending, setPending] = useState(false);
   const [failed, setFailed] = useState<string | undefined>();
+  const action = useRef<"ready" | "pending" | "closed">("ready");
   const working = busy || pending;
+  const cancel = () => {
+    if (busy || action.current !== "ready") return;
+    action.current = "closed";
+    onCancel();
+  };
   const go = async () => {
+    if (busy || action.current !== "ready") return;
+    action.current = "pending";
     setPending(true);
     setFailed(undefined);
     try {
@@ -33,6 +41,7 @@ export function Confirm({ title, body, confirmLabel, kind = "danger", busy = fal
     } catch (e) {
       setFailed(errText(e));
     } finally {
+      action.current = "ready";
       setPending(false);
     }
   };
@@ -42,10 +51,10 @@ export function Confirm({ title, body, confirmLabel, kind = "danger", busy = fal
       alert
       title={title}
       width={420}
-      onClose={working ? undefined : onCancel}
+      onClose={working ? undefined : cancel}
       footer={(
         <>
-          <Button size="sm" onClick={onCancel} disabled={working}>Cancel</Button>
+          <Button size="sm" onClick={cancel} disabled={working}>Cancel</Button>
           <Button size="sm" kind={kind} onClick={() => void go()} disabled={working}>{working ? "Working…" : confirmLabel}</Button>
         </>
       )}

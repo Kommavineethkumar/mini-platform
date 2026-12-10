@@ -1,7 +1,7 @@
 // Dashboard that writes itself, the shell's model (state/dashWrite.ts): which apps get a hint, the because line and the evidence.
 import { describe, expect, it } from "vitest";
 import {
-  COUNTED_OPENS, KEEP_DAYS, MAX_OPENS, countedPart, dashHints, emptyDashWrite, gravityPart, noteOpen, opensPart, parseDashWrite, partOf, pruneDashWrite, roomPart, schedulePart, when,
+  COUNTED_OPENS, KEEP_DAYS, MAX_OPENS, countedPart, dashHints, partsOf, emptyDashWrite, gravityPart, noteOpen, opensPart, parseDashWrite, partOf, pruneDashWrite, roomPart, schedulePart, when,
   type DwApp, type OpenRec,
 } from "./dashWrite";
 
@@ -109,6 +109,54 @@ describe("dashHints", () => {
     const many = Array.from({ length: 12 }, (_, i) => app(`a${i}`, `App ${i}`));
     const hints = dashHints({ ...base, apps: apps(...many), opens: many.flatMap((a) => opensOf(a.id, [at(1, 9), at(2, 9), at(3, 9)])) });
     expect(hints).toHaveLength(8);
+  });
+});
+
+describe("the lines behind a hint (toggle what you did this week)", () => {
+  const base = { now: NOW, time, scheduleApp: SCHED.id };
+  it("gives each moment a line whose id names the moment, not the words", () => {
+    const p = must(opensPart(SCHED, opensOf(SCHED.id, [at(1, 9, 4), at(2, 8, 30), at(3, 9, 15)]), NOW, time), "opens part");
+    expect(p.lines).toEqual([
+      { id: `opens:${SCHED.id}:${at(1, 9, 4)}`, text: "Opened yesterday at 9:04" },
+      { id: `opens:${SCHED.id}:${at(2, 8, 30)}`, text: "Opened Monday at 8:30" },
+      { id: `opens:${SCHED.id}:${at(3, 9, 15)}`, text: "Opened Sunday at 9:15" },
+    ]);
+    // A day later the words change ("yesterday" becomes "Tuesday"), the ids do not.
+    const later = must(opensPart(SCHED, opensOf(SCHED.id, [at(1, 9, 4), at(2, 8, 30), at(3, 9, 15)]), NOW + DAY, time), "opens part a day later");
+    expect(later.lines.map((l) => l.id)).toEqual(p.lines.map((l) => l.id));
+    expect(later.lines[0]?.text).toBe("Opened Tuesday at 9:04");
+    expect(p.partial.many.replace("{n}", "2")).toBe("You opened Schedule on 2 days that still count");
+    expect(p.partial.one).toBe("You opened Schedule on 1 day that still counts");
+  });
+  it("names a room entry by the room and the moment, so it is one line for every app in that room", () => {
+    const rooms = [{ id: "r1", name: "Writing", apps: [NOTES.id, BROWSER.id], visits: [at(1, 9), at(2, 9), at(3, 9)] }];
+    const a = must(roomPart(NOTES, rooms, NOW, time), "Notes room part"), b = must(roomPart(BROWSER, rooms, NOW, time), "Browser room part");
+    expect(a.lines.map((l) => l.id)).toEqual(b.lines.map((l) => l.id));
+    expect(a.partial.many).toBe("Notes is in Writing, a room you entered on {n} days that still count");
+  });
+  it("lines for events, the counters and Gravity carry times or counts only", () => {
+    expect(must(schedulePart(SCHED, [at(-1, 14), at(-3, 16)], NOW, time), "schedule").lines.map((l) => l.text)).toEqual(["An event tomorrow at 14:00", "An event Saturday at 16:00"]);
+    expect(must(countedPart(NOTES, 12), "counted").lines).toEqual([{ id: `counted:${NOTES.id}`, text: "12 opens counted on this computer in the last 7 days" }]);
+    const g = must(gravityPart(BROWSER, [{ appId: BROWSER.id, weight: 5, lastVisit: at(0, 9) }, { appId: BROWSER.id, weight: 4, lastVisit: at(1, 9) }], NOW, time), "gravity");
+    expect(g.lines.map((l) => l.id)).toEqual([`gravity:${BROWSER.id}:${at(0, 9)}`, `gravity:${BROWSER.id}:${at(1, 9)}`]);
+  });
+  it("sends every rule with at least one line, strongest first, six lines at most, ids unique", () => {
+    const [h] = dashHints({
+      ...base, apps: apps(SCHED),
+      opens: opensOf(SCHED.id, [at(1, 9), at(2, 9), at(3, 9), at(4, 9), at(5, 9)]),
+      events: [at(0, 14), at(0, 16), at(0, 17), at(-1, 9)],
+      rooms: [{ id: "r1", name: "Planning", apps: [SCHED.id], visits: [at(1, 9), at(2, 9), at(3, 9)] }],
+    });
+    const parts = must(must(h, "hint").parts, "parts");
+    expect(parts.map((p) => p.signal)).toEqual(["opens", "schedule", "room"]);
+    expect(parts.map((p) => p.lines.length)).toEqual([4, 1, 1]);
+    const ids = parts.flatMap((p) => p.lines.map((l) => l.id));
+    expect(new Set(ids).size).toBe(ids.length);
+    expect(parts[0]?.because).toBe(h?.because);
+  });
+  it("keeps two lines with the same moment apart", () => {
+    const part = { signal: "schedule" as const, because: "B", evidence: [], score: 1, partial: { one: "o", many: "m" }, lines: [{ id: "event:x:1", text: "An event" }, { id: "event:x:1", text: "An event" }] };
+    expect(partsOf([part])[0]?.lines.map((l) => l.id)).toEqual(["event:x:1", "event:x:1#2"]);
   });
 });
 

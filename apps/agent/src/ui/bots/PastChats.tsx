@@ -50,12 +50,17 @@ function PastChatReader({ c, s, conv, past, onClose }: { c: Controller; s: UiSta
   const [failed, setFailed] = useState("");
   const [branch, setBranch] = useState("");
   const pickId = useFieldId("bot-past-branch");
+  const loading = useRef(false);
   const load = useCallback(async () => {
+    if (loading.current) return;
+    loading.current = true;
     setFailed("");
     try {
       setRead(await c.readBotPastChat(conv.id, past.id) ?? "missing");
     } catch (e) {
       setFailed(errText(e));
+    } finally {
+      loading.current = false;
     }
   }, [c, conv.id, past.id]);
   useEffect(() => { void load(); }, [load]);
@@ -135,7 +140,7 @@ export function PastChats({ c, s, conv }: { c: Controller; s: UiState; conv: Con
             })}
           </ol>
         )}
-      {reading && <PastChatReader c={c} s={s} conv={conv} past={reading} onClose={() => setReading(undefined)} />}
+      {reading && <PastChatReader key={JSON.stringify([conv.id, reading.id])} c={c} s={s} conv={conv} past={reading} onClose={() => setReading(undefined)} />}
       {asking && (
         <Confirm title="Delete this past chat?" confirmLabel="Delete chat"
           body={`“${pastChatTitle(asking)}” is deleted with its runs and the file copies kept for it. This cannot be undone. ${conv.title.trim() || "The bot"} and its current chat stay as they are.`}

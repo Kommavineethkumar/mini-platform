@@ -310,3 +310,64 @@ describe("Past chats on the bot's profile", () => {
     expect(past()?.querySelector(".bot-past-title")?.textContent).toBe(QUESTION);
   });
 });
+
+it("retries a failed archived Bot chat read once even with two rapid clicks", async () => {
+  const { c, id } = await setup();
+  await chatted(c, id);
+  const archived = await c.startBotFresh(id);
+  const data = await c.readBotPastChat(id, archived.id);
+  expect(data?.runs.r1?.id).toBe("r1");
+  let finish = () => {};
+  const pending = new Promise<typeof data>(resolve => { finish = () => resolve(data); });
+  const read = vi.spyOn(c, "readBotPastChat").mockRejectedValueOnce(new Error("storage offline")).mockReturnValue(pending);
+
+  await profile(c, id);
+  await click(labelled(`Read ${QUESTION}`));
+  const reader = () => document.querySelector<HTMLElement>(`[role="dialog"][aria-label="Past chat: ${QUESTION}"]`);
+  await vi.waitFor(() => expect(reader()?.querySelector('[role="alert"]')?.textContent).toContain("storage offline"));
+  const retry = button("Retry", reader() ?? undefined);
+  if (!retry) throw new Error("No Retry button");
+  await act(() => { retry.click(); retry.click(); });
+  expect(reader()?.textContent).toContain("Loading…");
+  await act(async () => { finish(); await pending; });
+
+  expect(read.mock.calls).toEqual([[id, archived.id], [id, archived.id]]);
+  expect(reader()?.querySelector(".msg-agent")?.textContent).toBe(ANSWER);
+  expect(reader()?.querySelector('[role="alert"]')).toBeNull();
+});
+
+it("keeps the current Bot chat on Cancel, then files exactly one copy on a fresh double-click", async () => {
+  const { c, id } = await setup();
+  await chatted(c, id);
+  const start = vi.spyOn(c, "startBotFresh");
+  await header(c);
+  await openMenu();
+  await click(item("Start fresh"));
+  const dialog = () => document.querySelector<HTMLElement>('[role="alertdialog"]');
+  const canceledConfirm = button("Start fresh", dialog() ?? undefined);
+  const cancel = button("Cancel", dialog() ?? undefined);
+  if (!canceledConfirm || !cancel) throw new Error("Missing initial review buttons");
+  await act(() => {
+    cancel.click();
+    canceledConfirm.click();
+  });
+  expect(start).not.toHaveBeenCalled();
+  expect(c.state.conv?.items).toHaveLength(2);
+  expect(await c.store.listBotPastChats(id)).toEqual([]);
+
+  await openMenu();
+  await click(item("Start fresh"));
+  const confirmed = button("Start fresh", dialog() ?? undefined);
+  if (!confirmed) throw new Error("Missing fresh review button");
+  await act(() => { confirmed.click(); confirmed.click(); });
+  await vi.waitFor(() => expect(dialog()).toBeNull());
+  expect(start.mock.calls).toEqual([[id]]);
+  expect(c.state.conv?.items).toEqual([]);
+  const archived = await c.store.listBotPastChats(id);
+  expect(archived.map(chat => chat.title)).toEqual([QUESTION]);
+  const archivedId = archived[0]?.id;
+  if (!archivedId) throw new Error("Missing archived chat");
+  const record = await c.readBotPastChat(id, archivedId);
+  expect(record?.chat.items.map(it => it.kind)).toEqual(["user", "run"]);
+  expect(Object.keys(record?.runs ?? {})).toEqual(["r1"]);
+});

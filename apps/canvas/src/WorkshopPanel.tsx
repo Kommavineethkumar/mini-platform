@@ -647,6 +647,7 @@ function Decide(p: { room: WorkshopRoom; session: Session; me: Person; people: r
 
   const sending = useRef(false);
   const draftRevision = useRef(0);
+  const composingDraft = useRef(false);
   const freezing = useRef(false);
   const [freezingDraft, setFreezingDraft] = useState(false);
   const editDraft = (edit: () => void) => {
@@ -701,7 +702,7 @@ function Decide(p: { room: WorkshopRoom; session: Session; me: Person; people: r
     }
   };
   const publish = async (retry = false) => {
-    if (sending.current) return;
+    if (sending.current || (!retry && composingDraft.current)) return;
     if (retry ? !pending || !retryReview || retryToken.current !== retryReview || retryReady === undefined : !!pending) return;
     if (retry) clearRetryReview();
     if (!base || !p.request) { p.onProblem("Publishing needs this board's Team board, on an organisation workspace."); return; }
@@ -770,7 +771,9 @@ function Decide(p: { room: WorkshopRoom; session: Session; me: Person; people: r
   return (
     <section class="wk-section" aria-labelledby="wk-decide">
       <h3 id="wk-decide">Decision</h3>
-      <form class="wk-form" onSubmit={(e) => { e.preventDefault(); void publish(); }}>
+      <form class="wk-form" onSubmit={(e) => { e.preventDefault(); void publish(); }}
+        onCompositionStart={() => { composingDraft.current = true; draftRevision.current++; }}
+        onCompositionEnd={() => { composingDraft.current = false; }}>
         <fieldset class="wk-field" disabled={freezingDraft}>
           <legend>Chosen idea</legend>
           {results.map((r) => (
