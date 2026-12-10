@@ -22,7 +22,7 @@ pub mod discord;
 
 pub mod imessage;
 
-// slack
+pub mod slack;
 
 pub mod telegram;
 
@@ -106,7 +106,7 @@ fn shipped(host: &Arc<host::Host>) -> Vec<Arc<dyn ChannelAdapter>> {
 
         Arc::new(imessage::IMessage::new()),
 
-        // slack
+        Arc::new(slack::Slack::new()),
 
         Arc::new(telegram::Telegram::new()),
 
