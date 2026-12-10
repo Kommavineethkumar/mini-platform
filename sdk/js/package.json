@@ -56,6 +56,10 @@
       "types": "./src/island.ts",
       "default": "./src/island.ts"
     },
+    "./tail": {
+      "types": "./src/tail.ts",
+      "default": "./src/tail.ts"
+    },
     "./shortcut": {
       "types": "./src/shortcut.ts",
       "default": "./src/shortcut.ts"

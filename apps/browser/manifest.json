@@ -2142,6 +2142,13 @@
       "title": "Labs: Engine as a lens",
       "description": "A colour ring around the address says which engine draws this tab. Turn the lens to reopen the tab in another engine this computer can run, with one sentence on what changes, and tick to remember it for the site. Off by default; also in Settings › Labs.",
       "default": false
+    },
+    {
+      "key": "labsExtHole",
+      "type": "boolean",
+      "title": "Labs: The extension-shaped hole",
+      "description": "On a Chrome Web Store or Firefox Add-ons listing, a dashed piece in the toolbar says what the extension does and which part of Mini does the same job. Mini reads only the listing you opened and never installs or runs extension code. Off by default; also in Settings › Labs.",
+      "default": false
     }
   ],
   "roles": [
