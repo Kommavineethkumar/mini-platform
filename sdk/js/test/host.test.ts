@@ -182,6 +182,23 @@ describe("capStream", () => {
     }
   });
 
+  it("rejects with the signal's own reason when it was aborted with one, not with a network error", async () => {
+    // `fetch` rejects with `signal.reason`: an `AbortError` only when `abort()` was called without a reason.
+    const { mini, shell } = await readyMini(undefined, {
+      fetch: (_url, init) => (init?.signal?.aborted ? Promise.reject(init.signal.reason) : new Promise<Response>(() => {})),
+    });
+    try {
+      for (const reason of [new Error("left the board"), new DOMException("too slow", "TimeoutError")]) {
+        const abort = new AbortController();
+        abort.abort(reason);
+        const stream = mini.model.complete({ messages: [] }, { signal: abort.signal })[Symbol.asyncIterator]();
+        await expect(stream.next()).rejects.toBe(reason);
+      }
+    } finally {
+      shell.close();
+    }
+  });
+
   it("yields parsed SSE chunks, merges event names, stops at [DONE]", async () => {
     const { mini, calls } = await readyMini(() => sse('data: {"type":"text","text":"Hel"}\n\n', 'data: {"type":"text","te', 'xt":"lo"}\n\nevent: done\ndata: {"usage":1}\n\ndata: [DONE]\n\ndata: {"type":"text","text":"never"}\n\n'));
     const got: any[] = [];

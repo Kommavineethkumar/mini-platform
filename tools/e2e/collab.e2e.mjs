@@ -281,7 +281,11 @@ async function sdkRoom(h, room, { bareWorkspaceId = false, count, trace, options
     const [legacy, rows] = await Promise.all([
       kv.get(`${prefix}/q`, act.workspace), sdk.readKvPrefix(kv, `${prefix}/q2/`, act.workspace),
     ]);
-    return [...(Array.isArray(legacy) ? legacy : []), ...rows.map(([, record]) => record?.op).filter(Boolean)];
+    // Replay order is the record's `id`, not its kv key (collabOutbox's compareOrder): a write that supersedes a queued one
+    // is swapped into the old row's key under a new, later id, so the keys alone list it at the superseded position.
+    const records = rows.map(([, record]) => record).filter((record) => typeof record?.id === "string" && record.op);
+    records.sort((a, b) => (a.id < b.id ? -1 : a.id === b.id ? 0 : 1));
+    return [...(Array.isArray(legacy) ? legacy : []), ...records.map((record) => record.op)];
   };
   return { room: r, scope, statuses, queue, close: () => { r.close(); events.close(); } };
 }
@@ -577,10 +581,10 @@ async function offlineReconnect() {
       must(r.pending === true, `offline write ${id}=${v} was not queued`);
     }
     must(sb.room.get("k1")?.value?.v === "final", "B's own view does not show its latest pending value");
-    // the in-memory queue is saved to kv without waiting (saveQueue is fire-and-forget): give the last save a moment
+    // update() resolves once its row is in kv, so this is normally true on the first read; the wait covers a slow kv read only
     const want = ["k2=only", "k1=final", "k3=third"];
     const q = await until("the persisted queue to settle", async () => { const x = (await sb.queue()).map((o) => `${o.id}=${o.value?.v}`); m.queueWhileDown = x; return JSON.stringify(x) === JSON.stringify(want) ? x : null; }, 3000, 50).catch(() => null);
-    if (!q) problems.push(`the queue persisted in kv is ${JSON.stringify(m.queueWhileDown)} 3 s after the writes, not ${JSON.stringify(want)} (the in-memory queue is right; the kv copy is a stale snapshot, likely from unawaited concurrent kv.set calls landing out of order; a reload while offline would read this copy — not exercised here)`);
+    if (!q) problems.push(`the queue persisted in kv is ${JSON.stringify(m.queueWhileDown)} 3 s after the writes, not ${JSON.stringify(want)} (rows in replay order, which is what a reload while offline would send — the reload itself is not exercised here)`);
     await sleep(2000);
     await startPortal();
     const tUp = now();
@@ -3253,10 +3257,17 @@ async function boardReviewWorkflow({ workerOnly = false, settingsOnly = false } 
       await b.f.getByRole("listitem", { name: /^Review,/ }).locator(`[data-task="${card}"]`).waitFor({ timeout: 10000 });
       await openCard(b);
       await b.f.getByLabel("Status", { exact: true }).selectOption("done");
-      const response = b.page.waitForResponse((r) => r.request().method() === "PATCH" && r.url().endsWith(`/tasks/${card}`), { timeout: 10000 });
-      await b.f.getByRole("button", { name: "Save", exact: true }).click();
-      const saved = await response;
-      must(saved.ok(), `Bob's completion request returned ${saved.status()}: ${redact(await saved.text()).slice(0, 300)}`);
+      // Finishing reviewed work is two steps in Teamboard: the sheet's primary button becomes "Review completion"
+      // (never "Save") and opens "Review task before closing", whose "Mark as done" moves the task through the
+      // host's Portal proxy. Nothing is awaited on the page's network: a wait started before the click and left
+      // unawaited used to reject on its own and end the whole process instead of failing this one scenario.
+      await b.f.getByRole("button", { name: "Review completion", exact: true }).click({ timeout: 10000 });
+      const closing = b.f.getByRole("dialog", { name: "Review task before closing" });
+      const done = closing.getByRole("button", { name: "Mark as done", exact: true });
+      await done.waitFor({ timeout: 10000 }).catch(async () => {
+        throw new Error(`Bob's completion review did not become ready: ${redact((await closing.textContent().catch(() => null)) ?? "the dialog did not open").slice(0, 300)}`);
+      });
+      await done.click({ timeout: 10000 });
       await until("Bob's completion in Portal", async () => (await pu("GET", `/tasks/${card}`)).task.column === "done");
     } finally {
       await browser.close();
