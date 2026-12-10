@@ -242,3 +242,38 @@ it.each(["matching", "opposite", "missing"] as const)("reports a %s partner-acce
     root.remove();
   }
 });
+
+it.each(["exact", "different", "still live"] as const)("reports a revocation only when the receipt is %s", async mode => {
+  shareFixture.account = "account";
+  const row = { id: "psh_fixture", snapshotId: "snapshot", recipient: "user:usr_fixture@partner.test", title: "Fixture", state: "live" };
+  shareFixture.confirm.mockReset().mockResolvedValue(true);
+  shareFixture.list.mockReset().mockResolvedValue(normList({ pilot: { enabled: true }, shares: [row] }));
+  shareFixture.revoke.mockReset().mockResolvedValue({ share: { ...row, id: mode === "different" ? "psh_other" : row.id, state: mode === "still live" ? "live" : "revoked" } });
+  shareFixture.toast.mockClear();
+  const kit = await import("./kitx");
+  const run = vi.spyOn(kit, "run").mockImplementationOnce(async (what, task, after) => {
+    const result = await task();
+    shareFixture.toast(typeof what.done === "function" ? what.done(result) : what.done, "ok");
+    await after?.();
+    return true;
+  });
+  const root = document.body.appendChild(document.createElement("div"));
+  const revoke = () => [...root.querySelectorAll("button")].find(button => button.textContent === "Revoke");
+  try {
+    await act(() => render(h(PartnerShares, {}), root));
+    await vi.waitFor(() => expect(revoke()).toBeTruthy());
+    await act(() => revoke()?.click());
+    await vi.waitFor(() => expect(shareFixture.list).toHaveBeenCalledTimes(2));
+    expect(shareFixture.revoke).toHaveBeenCalledExactlyOnceWith("org", row.id);
+    if (mode === "exact") expect(shareFixture.toast).toHaveBeenCalledWith("Revoked. The next open is refused.", "ok");
+    else {
+      expect(shareFixture.toast).toHaveBeenCalledWith("Portal did not confirm that share was revoked. Checking the sharing record without trying again.", "error");
+      expect(shareFixture.toast.mock.calls.some(call => call[1] === "ok")).toBe(false);
+    }
+  } finally {
+    run.mockRestore();
+    shareFixture.revoke.mockReset().mockResolvedValue({});
+    await act(() => render(null, root));
+    root.remove();
+  }
+});

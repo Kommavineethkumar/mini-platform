@@ -150,6 +150,19 @@ function ScopedPartnerShares({ account, orgId }: { account: string; orgId: strin
       row.title === item.title && row.recipient === item.recipient && row.state === item.state && item.state !== "revoked");
   if (res.data === null) return <Note icon="info">This portal version does not run partner review yet. Ask your operator to update it.</Note>;
 
+  async function applyReviewedChange<T>(request: () => Promise<T>, matches: (reply: T) => boolean, done: string, unconfirmed: string) {
+    try {
+      const reply = await request();
+      if (!current()) return;
+      if (matches(reply)) toast(done, "ok");
+      else toast(unconfirmed, "error");
+    } catch (error) {
+      if (current()) toast(toPortalError(error).message, "error");
+    } finally {
+      if (current()) await res.reload();
+    }
+  }
+
   const pilot = async (enabled: boolean) => {
     const matches = () => latest.current?.pilot.canEdit === true && latest.current.pilot.enabled !== enabled;
     if (reviewing.current || !current() || !matches()) return;
@@ -164,20 +177,11 @@ function ScopedPartnerShares({ account, orgId }: { account: string; orgId: strin
           danger: !enabled, signal: controller.signal,
         });
         if (!ok || controller.signal.aborted || !current() || !matches()) return;
-        try {
-          const result = await api.setPartnerPilot(orgId, enabled);
-          if (!current()) return;
+        await applyReviewedChange(() => api.setPartnerPilot(orgId, enabled), result => {
           const saved = result && typeof result === "object" && "pilot" in result ? result.pilot : undefined;
-          if (saved && typeof saved === "object" && "enabled" in saved && saved.enabled === enabled) {
-            toast(enabled ? "Partner review is on" : "Partner review is off; every share stops opening", "ok");
-          } else {
-            toast("Portal did not confirm the partner access change. Checking the current setting without trying again.", "error");
-          }
-        } catch (error) {
-          if (current()) toast(toPortalError(error).message, "error");
-        } finally {
-          if (current()) await res.reload();
-        }
+          return !!saved && typeof saved === "object" && "enabled" in saved && saved.enabled === enabled;
+        }, enabled ? "Partner review is on" : "Partner review is off; every share stops opening",
+        "Portal did not confirm the partner access change. Checking the current setting without trying again.");
       });
     } finally {
       if (reviewing.current === controller) reviewing.current = undefined;
@@ -191,7 +195,11 @@ function ScopedPartnerShares({ account, orgId }: { account: string; orgId: strin
       await wrap(async () => {
         const ok = await confirmDialog({ title: `Stop ${row.recipient} opening “${row.title}”?`, body: recall, confirmLabel: "Revoke", danger: true, signal: controller.signal });
         if (!ok || !current() || controller.signal.aborted || !stillListed(row, recall)) return;
-        await run({ done: "Revoked. The next open is refused." }, () => api.revokePartnerShare(orgId, row.id), () => { if (current()) return res.reload(); });
+        await applyReviewedChange(() => api.revokePartnerShare(orgId, row.id), result => {
+          const saved = result?.share;
+          return saved?.id === row.id && saved.snapshotId === row.snapshotId && saved.recipient === row.recipient && saved.state === "revoked";
+        }, "Revoked. The next open is refused.",
+        "Portal did not confirm that share was revoked. Checking the sharing record without trying again.");
       });
     } finally {
       if (reviewing.current === controller) reviewing.current = undefined;
