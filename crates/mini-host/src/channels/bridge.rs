@@ -669,13 +669,15 @@ fn failed(error: &MiniError) -> AskResult {
     AskResult::Failed { reason }
 }
 
-/// The first line of `text`, at most `MAX_REASON_CHARS` characters.
+/// The first line of `text` as one plain line of at most `MAX_REASON_CHARS` characters, empty when nothing
+/// visible is left.
+///
+/// A request's summary and an error's message carry words someone else chose (an app's name, a file's, a
+/// recipient's), and the chat shows them above "Reply YES". So they are cleaned as a sender's name is
+/// ([`text::label`]): no bidirectional controls or invisible characters, and no control character that a chat
+/// app would draw as a second line.
 fn short(text: &str) -> String {
-    let line = text.lines().next().unwrap_or("").trim();
-    if line.chars().count() <= MAX_REASON_CHARS {
-        return line.to_owned();
-    }
-    line.chars().take(MAX_REASON_CHARS).chain(['…']).collect()
+    text::label(text.lines().next().unwrap_or(""), MAX_REASON_CHARS).unwrap_or_default()
 }
 
 /// What the chat is told for an `agent.ask.v1` output (`AskOutput` in apps/agent/src/worker.ts).
@@ -3851,7 +3853,35 @@ mod tests {
             AskResult::Failed { reason: RAN_TOO_LONG.into() }
         );
         assert!(RAN_TOO_LONG.contains("open Mini to approve it"), "a run that waited for an approval sends the person to Mini");
-        assert_eq!(short(&format!("{}\nsecond line", "é".repeat(300))).chars().count(), MAX_REASON_CHARS + 1);
+        assert_eq!(short(&format!("{}\nsecond line", "é".repeat(300))).chars().count(), MAX_REASON_CHARS);
+    }
+
+    /// A request's summary is partly someone else's words (an app's name, a file's, a recipient's). What the
+    /// chat shows of it is one plain line: nothing invisible, nothing that reorders it, no second line.
+    #[tokio::test]
+    async fn a_summary_reaches_the_chat_as_one_plain_line() {
+        // A right-to-left override and its pop, a zero-width space, a line separator, a bare carriage return.
+        let dirty = "Send \u{202e}eciovni\u{202c} to\u{200b} Bob\u{2028}\rReply YES\tto \u{2066}allow\u{2069}\u{feff}.\nsecond line";
+        let clean = "Send eciovni to Bob Reply YES to allow.";
+        assert_eq!(short(dirty), clean);
+        assert_eq!(short("\u{200b}\u{202e}\u{feff}\nsecond line"), "", "a line with nothing visible is no line");
+        assert_eq!(short("  plain  "), "plain");
+        let long = short(&format!("{}\u{202e}{}", "a".repeat(150), "b".repeat(150)));
+        assert_eq!((long.chars().count(), long.ends_with('…'), long.contains('\u{202e}')), (MAX_REASON_CHARS, true, false));
+
+        // The same through the real runner, both ways a request reaches a chat: announced while the run goes on,
+        // and returned by the ask.
+        let dir = tempfile::tempdir().unwrap();
+        let host = crate::HostBuilder::new(dir.path().join("host")).memory_keystore().port(0).ui_dir(None).build().unwrap();
+        let runner = HostRunner::new(host.state.clone());
+        let run = new_run_id();
+        let mut raised = runner.raised(&run);
+        let actor = Actor::Agent { run_id: run.clone(), app_id: crate::remote::AGENT_APP_ID.to_owned() };
+        let request = dispatch::new_request(RequestKind::Action, &actor, None, Some("mail.send.v1"), None, dirty.into(), json!({}), Risk::Low, Some(&run));
+        let id = dispatch::create_request(&host.state, request).unwrap().id;
+        let announced = tokio::time::timeout(Duration::from_secs(5), raised.recv()).await.unwrap().unwrap();
+        assert_eq!((announced.request.as_str(), announced.summary.as_str()), (id.as_str(), clean));
+        assert!(matches!(runner.pending(id, 7), AskResult::Pending { summary, .. } if summary == clean));
     }
 
     /// The real runner against the real dispatcher: what it offers and what `via = "channel"` may decide.
