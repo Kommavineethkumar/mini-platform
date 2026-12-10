@@ -54,6 +54,37 @@ describe("RunGuard.scope fills in kinFrom", () => {
   });
 });
 
+describe("RunGuard.scope fills in kinFrom on a note the run creates (Kin `made`)", () => {
+  const g = () => new RunGuard("full", undefined);
+  const create: ActionInfo = { ...action("notes.create.v1", "local", "notes"), input: { type: "object", properties: { text: { type: "string" }, pinned: { type: "boolean" }, kinFrom: { type: "string" } } } };
+  const oldCreate: ActionInfo = { ...create, input: { type: "object", properties: { text: { type: "string" } } } };
+  const update: ActionInfo = { ...action("notes.update.v1", "local", "notes"), input: { type: "object", properties: { id: { type: "string" }, kinFrom: { type: "string" } } } };
+
+  it("puts the chat on notes.create.v1 over anything the model wrote, and nothing else changes", () => {
+    expect(g().scope(create, { text: "Plan" }, "run1", "Task", "c1")).toEqual({ text: "Plan", kinFrom: "c1" });
+    expect(g().scope(create, { text: "Plan", kinFrom: "someone-else" }, "run1", "Task", "c1")).toEqual({ text: "Plan", kinFrom: "c1" });
+  });
+
+  it("takes out what the model wrote when the run may name no chat", () => {
+    expect(g().scope(create, { text: "Plan", kinFrom: "c9" }, "run1", "Task")).toEqual({ text: "Plan" });
+  });
+
+  it("leaves a Notes that does not take it, and other Notes actions, as they were", () => {
+    expect(g().scope(oldCreate, { text: "Plan" }, "run1", "Task", "c1")).toEqual({ text: "Plan" });
+    expect(g().scope(update, { id: "n_1", kinFrom: "x" }, "run1", "Task", "c1")).toEqual({ id: "n_1", kinFrom: "x" });
+  });
+
+  it("a run's note names the chat the run belongs to, never what the model wrote", async () => {
+    const p = new FakePlatform({
+      actions: [create],
+      script: [[tool("t1", "notes__create__v1", { text: "Plan", kinFrom: "made-up" }), done("tool_use")], [text("ok"), done()]],
+      invoke: () => ({ status: "ok", output: { id: "n_1", note: { id: "n_1", text: "Plan" } } }),
+    });
+    const r = await runTurn(p, { text: "go", options: opts() });
+    expect(p.invocations[0].input).toMatchObject({ text: "Plan", kinFrom: r.conversation.id });
+  });
+});
+
 describe("a run's navigate carries its chat", () => {
   it("names the chat the run belongs to", async () => {
     const p = new FakePlatform({
