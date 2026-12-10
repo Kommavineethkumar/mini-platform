@@ -161,3 +161,26 @@ it("says when a Files search stopped before checking all possible matches", asyn
   expect(host.textContent).not.toContain("in the files checked");
   expect(host.textContent).not.toContain("Search was incomplete");
 });
+
+it("searches Files only after the input method commits the text", async () => {
+  const field = input();
+  const compose = (name: "compositionstart" | "compositionend") =>
+    act(() => { field.dispatchEvent(new CompositionEvent(name, { bubbles: true })); });
+  await compose("compositionstart");
+  await type("sh");
+  await wait(400);
+  expect(searched()).toEqual([]);
+  await type("資料");
+  await act(() => {
+    field.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", isComposing: true, bubbles: true }));
+    field.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", isComposing: true, bubbles: true }));
+  });
+  expect(field.value).toBe("資料");
+  await wait(400);
+  expect(searched()).toEqual([]);
+  await compose("compositionend");
+  await wait(300);
+  expect(searched()).toEqual(["資料"]);
+  await act(async () => { pending[0]?.ok(hit("資料.md")); await vi.advanceTimersByTimeAsync(0); });
+  expect(names()).toEqual(["資料.md"]);
+});
