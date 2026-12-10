@@ -207,3 +207,25 @@ it.each(["quick filter", "Escape"])("retires old Files search rows when clearing
   await act(() => host.querySelector<HTMLButtonElement>('[role="option"]')!.click());
   expect(apiMocks.read).toHaveBeenCalledExactlyOnceWith("current.md");
 });
+
+it("requires a fresh Files result when the query changes away and back before repaint", async () => {
+  await type("same");
+  await wait(300);
+  await act(async () => { pending[0]?.ok(hit("previous.md")); });
+  const old = host.querySelector<HTMLButtonElement>('[role="option"]')!;
+  apiMocks.read.mockClear();
+  await act(() => {
+    for (const value of ["elsewhere", "same"]) {
+      input().value = value;
+      input().dispatchEvent(new Event("input", { bubbles: true }));
+    }
+    old.click();
+  });
+  expect(apiMocks.read).not.toHaveBeenCalled();
+  expect(names()).toEqual([]);
+  await wait(300);
+  expect(searched()).toEqual(["same", "same"]);
+  await act(async () => { pending[1]?.ok(hit("current.md")); });
+  await act(() => host.querySelector<HTMLButtonElement>('[role="option"]')!.click());
+  expect(apiMocks.read).toHaveBeenCalledExactlyOnceWith("current.md");
+});
