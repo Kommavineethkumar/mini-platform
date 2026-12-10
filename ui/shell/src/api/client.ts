@@ -425,6 +425,18 @@ export type EnvironmentView = {
 
 export interface HostStatus { version: string; role: string; profile: string; uptimeMs: number; relaySession?: string | null; portals: { id: string; url: string; status: string }[] }
 
+/** An account on a chat platform that reached a channel's bot. `since` is RFC 3339. */
+export interface ChannelAccount { id: string; handle?: string; name?: string; state: "pending" | "connected"; since: string }
+/** A chat platform the agent can be reached from ("telegram"). The bot token is never part of it; `hasToken` says one is stored. */
+export interface Channel {
+  id: string; name: string; state: "off" | "connecting" | "on" | "error"; error?: string; hasToken: boolean; enabled: boolean;
+  bot?: { handle: string }; accounts: ChannelAccount[];
+  /** A pairing code is live until `expiresAt` (RFC 3339). The code itself comes once, from `pairChannel`. */
+  pairing?: { expiresAt: string };
+}
+/** A one-time pairing code, returned only when it is made. `expiresAt` is RFC 3339. */
+export interface ChannelPairing { code: string; expiresAt: string }
+
 /**
  * `GET /api/v1/bootstrap`: what the shell reads for its first paint, in one round trip. Each part has the shape of its own
  * endpoint, for the active context (`requests` are the pending ones). Every part is optional here: the caller checks what
@@ -526,6 +538,14 @@ export const api = {
   forgetRelayDevice: (id: string) => req<{ forgotten: true }>("DELETE", `/api/v1/relay/devices/${encodeURIComponent(id)}`),
   relayLink: () => req<RelayLink>("GET", "/api/v1/relay/link"),
   setRelayLink: (body: { enabled: boolean; rotate?: boolean }) => req<RelayLink>("PUT", "/api/v1/relay/link", body),
+
+  // Channels: trusted shell controls; the bot token goes in and never comes back.
+  channels: () => req<{ channels: Channel[] }>("GET", "/api/v1/channels"),
+  setChannel: (id: string, body: { token?: string; enabled?: boolean }) => req<Channel>("PUT", `/api/v1/channels/${encodeURIComponent(id)}`, body),
+  removeChannel: (id: string) => req<unknown>("DELETE", `/api/v1/channels/${encodeURIComponent(id)}`),
+  pairChannel: (id: string) => req<ChannelPairing>("POST", `/api/v1/channels/${encodeURIComponent(id)}/pair`, {}),
+  connectChannelAccount: (id: string, accountId: string) => req<unknown>("POST", `/api/v1/channels/${encodeURIComponent(id)}/accounts/${encodeURIComponent(accountId)}/connect`, {}),
+  disconnectChannelAccount: (id: string, accountId: string) => req<unknown>("DELETE", `/api/v1/channels/${encodeURIComponent(id)}/accounts/${encodeURIComponent(accountId)}`),
 
   // apps and catalog
   apps: () => req<InstalledApp[]>("GET", "/api/v1/apps?context=current"),
