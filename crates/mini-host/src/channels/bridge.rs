@@ -9,6 +9,10 @@
 //! the platform declares, then fetched in [`answer`] under the same caps and handed to the agent with the
 //! caption as the prompt. The bytes are held in memory for that one call and nowhere else.
 //!
+//! Files out: the files a run wrote follow its answer into the chat ([`Link::send_files`]), each read through
+//! [`Runner::file`], which confines the path to the Workspace folder, and sent only to the account whose
+//! message started the run. A file that cannot be read or sent is named in one line and waits in Mini.
+//!
 //! Every ask carries a run id made here ([`new_run_id`]) and kept for the chat while the ask is in flight. It
 //! is how `/stop` cancels that run and no other, and how a long run's progress is read for the status message
 //! of a platform that can edit one ([`ChannelAdapter::edits`]).
@@ -20,7 +24,7 @@
 //! Approvals in chat: only a request the bridge's own `agent.ask.v1` call was handed back
 //! (`InvokeResponse::Pending`) is offered, because only that one is tied to the chat's message by the host
 //! itself. See [`HostRunner`] for why requests raised inside a run are not.
-use super::adapter::{Attachment, AttachmentKind, Batch, BoxFut, ChannelAdapter, ChannelError, Inbound, MAX_RETRY_AFTER};
+use super::adapter::{is_media_type, Attachment, AttachmentKind, Batch, BoxFut, ChannelAdapter, ChannelError, FileOut, Inbound, MAX_RETRY_AFTER};
 use super::pairing::Redeem;
 use super::state::MAX_ACCOUNTS;
 use super::text::{self, MAX_INBOUND_CHARS};
@@ -30,7 +34,7 @@ use crate::state::S;
 use base64::Engine as _;
 use mini_contract::{now_ms, Actor, ApprovalRequest, Decision, ErrorCode, Event, InvokeRequest, InvokeResponse, MiniError, RequestKind, RequestStatus, Risk};
 use serde_json::{json, Value};
-use std::{collections::VecDeque, future::Future, pin::Pin, sync::Arc, time::Duration};
+use std::{collections::VecDeque, future::Future, io::Read as _, path::Path, pin::Pin, sync::Arc, time::Duration};
 use tokio::sync::{broadcast, mpsc, watch};
 
 /// At most this many messages of one chat are outstanding (the one being answered included).
@@ -88,6 +92,20 @@ const BACKOFF_MAX: Duration = Duration::from_secs(60);
 const AVAILABLE_AGAIN_EVERY: Duration = if cfg!(test) { Duration::from_millis(50) } else { Duration::from_secs(30) };
 /// Longest wait before the one retry of a rate-limited send.
 const MAX_SEND_WAIT: Duration = Duration::from_secs(30);
+
+/// How many of the files a run wrote follow its answer into the chat. The rest are counted in one line.
+const MAX_FILES_OUT: usize = 5;
+/// The largest file sent to a chat: under what every platform here takes for any kind of file (the lowest
+/// is WhatsApp's 5 MB for an image).
+const MAX_FILE_OUT_BYTES: u64 = 4 * 1024 * 1024;
+/// The longest one file may take to send.
+const FILE_SEND_LIMIT: Duration = Duration::from_secs(60);
+/// How many files of one answer are looked at, at most; the agent lists ten.
+const MAX_FILES_LISTED: usize = 16;
+/// The longest path a listed file may have (`outPath` of `ASK_FILE_LIMITS`).
+const MAX_FILE_OUT_PATH: usize = 1024;
+/// The longest file name a chat is shown or a platform is given.
+const MAX_FILE_NAME_CHARS: usize = 80;
 
 /// The event a new approval request is announced with (`dispatch::create_request`).
 const REQUEST_CREATED: &str = "request.created";
@@ -225,12 +243,91 @@ fn progress_line(progress: Option<Progress>) -> String {
 /// What became of one chat message given to the agent.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum AskResult {
-    /// The run ended; `text` is what the chat is told.
-    Answer { text: String, conversation_id: Option<String> },
+    /// The run ended; `text` is what the chat is told. `files`: what the run wrote, to send after it;
+    /// `files_omitted`: how many more it wrote and did not list.
+    Answer { text: String, conversation_id: Option<String>, files: Vec<FileRef>, files_omitted: u64 },
     /// The call itself waits for the person. `offer`: a YES or NO in the chat may decide it, until the
     /// request expires at `expires_at_ms` (zero or less when the runner cannot say).
     Pending { request: String, summary: String, offer: bool, expires_at_ms: i64 },
     Failed { reason: String },
+}
+
+/// A file a run wrote, as the agent lists it. Every field is the run's own word: the path is confined before
+/// anything is read ([`Runner::file`]), the name and type are made plain before they are used ([`file_name`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FileRef {
+    pub name: String,
+    /// Relative to the Workspace folder unless absolute.
+    pub path: String,
+    pub mime: String,
+}
+
+/// The files of an `agent.ask.v1` output (`files` and `filesOmitted`, D63).
+fn read_files(output: &Value) -> (Vec<FileRef>, u64) {
+    let listed: Vec<FileRef> = output
+        .get("files")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(|file| {
+            let field = |name: &str| file.get(name).and_then(Value::as_str).filter(|value| !value.trim().is_empty());
+            let path = field("path").filter(|path| path.len() <= MAX_FILE_OUT_PATH)?;
+            let name = field("name").unwrap_or_else(|| path.rsplit(['/', '\\']).next().unwrap_or(""));
+            Some(FileRef { name: name.to_owned(), path: path.to_owned(), mime: file_mime(field("mimeType").unwrap_or("")) })
+        })
+        .collect();
+    let omitted = output.get("filesOmitted").and_then(Value::as_u64).unwrap_or(0);
+    let over = listed.len().saturating_sub(MAX_FILES_LISTED) as u64;
+    (listed.into_iter().take(MAX_FILES_LISTED).collect(), omitted.saturating_add(over))
+}
+
+/// The name a chat is shown and a platform is given for a file: the last part of what the run called it,
+/// as one plain line.
+fn file_name(file: &FileRef) -> String {
+    let named = if file.name.trim().is_empty() { &file.path } else { &file.name };
+    let last = named.rsplit(['/', '\\']).next().unwrap_or("");
+    text::label(last, MAX_FILE_NAME_CHARS).unwrap_or_else(|| "file".to_owned())
+}
+
+/// A media type as a platform is given it: lower case, without parameters, and `application/octet-stream`
+/// for anything that is not a bare `type/subtype`.
+fn file_mime(mime: &str) -> String {
+    let mime = mime.split(';').next().unwrap_or("").trim().to_ascii_lowercase();
+    if is_media_type(&mime) {
+        mime
+    } else {
+        "application/octet-stream".to_owned()
+    }
+}
+
+/// The one line said after an answer about the files that did not follow it: those named, which could not be
+/// read or sent, and `more` that were not tried. `None` when every file was sent.
+fn files_waiting(names: &[String], more: u64) -> Option<String> {
+    let files = if more == 1 { "file" } else { "files" };
+    match (names.is_empty(), more) {
+        (true, 0) => None,
+        (true, 1) => Some("1 more file is waiting for you in Mini.".to_owned()),
+        (true, _) => Some(format!("{more} more files are waiting for you in Mini.")),
+        (false, 0) => Some(format!("Waiting for you in Mini: {}.", names.join(", "))),
+        (false, _) => Some(format!("Waiting for you in Mini: {} and {more} more {files}.", names.join(", "))),
+    }
+}
+
+/// The bytes of the file at `path` in the Workspace folder `folder`, when it is a file inside that folder
+/// of at most `max_bytes` (and not empty). `path` is a run's word: it goes through the confinement every
+/// folder-confined action uses (`mini_caps::file_within`, which is `Roots::resolve`), so an absolute path
+/// outside the folder, a symlink that leads out of it and any `..` are refused before anything is opened.
+/// Blocking: call it from `spawn_blocking`.
+fn read_workspace_file(folder: &Path, path: &str, max_bytes: u64) -> Option<Vec<u8>> {
+    let file = mini_caps::file_within(folder, path).ok()?;
+    let size = std::fs::metadata(&file).ok()?.len();
+    if size == 0 || size > max_bytes {
+        return None;
+    }
+    // The file may have grown since: no more than the cap is read, and one byte past it is a refusal.
+    let mut bytes = Vec::new();
+    std::fs::File::open(&file).ok()?.take(max_bytes.saturating_add(1)).read_to_end(&mut bytes).ok()?;
+    (!bytes.is_empty() && bytes.len() as u64 <= max_bytes).then_some(bytes)
 }
 
 /// A request the run of an `ask` raised while the ask was in flight (one of the agent's own tool calls).
@@ -250,6 +347,9 @@ pub trait Runner: Send + Sync {
     fn ask<'a>(&'a self, ask: Ask, channel: &'a str) -> RunFut<'a, AskResult>;
     /// Decide a request an `ask` returned as `Pending { offer: true }`: allow once, or deny.
     fn decide(&self, request: &str, allow: bool) -> Result<(), String>;
+    /// The bytes of a file a run wrote ([`FileRef::path`]), when it is a file inside the Workspace folder of
+    /// at most `max_bytes`. `None` for anything else: nothing outside that folder is ever read.
+    fn file<'a>(&'a self, path: &'a str, max_bytes: u64) -> RunFut<'a, Option<Vec<u8>>>;
     /// The requests run `run_id` raises from now on, and no other run's. Called before the `ask` that
     /// starts the run, so none is missed; dropping the receiver ends it.
     fn raised(&self, run_id: &str) -> mpsc::Receiver<Raised>;
@@ -371,6 +471,15 @@ impl Runner for HostRunner {
         dispatch::decide_from(&self.state, request, decision, None, None, None, DECIDER, Some(VIA))
             .map(drop)
             .map_err(|e| short(&e.message))
+    }
+
+    fn file<'a>(&'a self, path: &'a str, max_bytes: u64) -> RunFut<'a, Option<Vec<u8>>> {
+        Box::pin(async move {
+            let context = self.state.current_context().ok()?;
+            let folder = crate::env::host_env(&self.state).workspace_folder(&context)?;
+            let path = path.to_owned();
+            tokio::task::spawn_blocking(move || read_workspace_file(&folder, &path, max_bytes)).await.ok().flatten()
+        })
     }
 
     fn raised(&self, run_id: &str) -> mpsc::Receiver<Raised> {
@@ -585,7 +694,9 @@ fn read_output(output: &Value) -> AskResult {
         }
         .to_owned(),
     };
-    AskResult::Answer { text, conversation_id: field("conversationId").map(str::to_owned) }
+    // A result that is held back for the person to see in Mini takes its files with it.
+    let (files, files_omitted) = if held { (Vec::new(), 0) } else { read_files(output) };
+    AskResult::Answer { text, conversation_id: field("conversationId").map(str::to_owned), files, files_omitted }
 }
 
 /// The kinds of refusal a sender who is not connected can be sent, each at most once an hour.
@@ -736,6 +847,64 @@ impl Link {
                 tracing::debug!(channel = adapter.id(), "fetching a message's files took too long");
                 Err(not_fetched(adapter.name()))
             }
+        }
+    }
+
+    /// Send the files a run wrote after its answer: the first [`MAX_FILES_OUT`], each of at most
+    /// [`MAX_FILE_OUT_BYTES`], read through the runner, which confines the path to the Workspace folder. Then
+    /// one line for those that did not follow: named if they could not be read or sent, counted if they were
+    /// not tried. On a platform that takes no files nothing is read, and they are all named.
+    ///
+    /// Only for the account whose message started the run, while it is connected and the channel on: the
+    /// allowlist is looked at again before every file.
+    async fn send_files(&self, chat_id: &str, answered: &Answered) {
+        let adapter = self.slot.adapter.as_ref();
+        let connected = || {
+            let inner = lock(&self.slot.inner);
+            inner.state.enabled && inner.state.connected(&answered.sender).is_some() && !stopping(&self.stop)
+        };
+        let mut waiting = Vec::new();
+        let mut more = answered.files_omitted;
+        for (at, file) in answered.files.iter().enumerate() {
+            if at >= MAX_FILES_OUT {
+                more = more.saturating_add(1);
+                continue;
+            }
+            let name = file_name(file);
+            if !adapter.sends_files() {
+                waiting.push(name);
+                continue;
+            }
+            if !connected() {
+                return;
+            }
+            let Some(bytes) = self.runner.file(&file.path, MAX_FILE_OUT_BYTES).await else {
+                tracing::debug!(channel = adapter.id(), "a file a run wrote was not sent: not a file in the Workspace folder, or too large");
+                waiting.push(name);
+                continue;
+            };
+            // Reading took time, and the bytes are the owner's: the allowlist once more.
+            if !connected() {
+                return;
+            }
+            let Ok(Some(token)) = self.core.token(&self.slot).await else {
+                return;
+            };
+            let out = FileOut { name: &name, mime: &file_mime(&file.mime), bytes: &bytes, caption: None };
+            match tokio::time::timeout(FILE_SEND_LIMIT, adapter.send_file(&token, chat_id, out)).await {
+                Ok(Ok(())) => {}
+                Ok(Err(e)) => {
+                    tracing::debug!(channel = adapter.id(), "could not send a file: {e}");
+                    waiting.push(name);
+                }
+                Err(_) => {
+                    tracing::debug!(channel = adapter.id(), "sending a file took too long");
+                    waiting.push(name);
+                }
+            }
+        }
+        if let Some(line) = files_waiting(&waiting, more).filter(|_| connected()) {
+            self.reply(chat_id, &line).await;
         }
     }
 
@@ -1154,15 +1323,26 @@ async fn work(link: Link, chat_id: String) {
                 }
             }
         };
-        if let Some(reply) = answer(&link, &chat_id, job, &mut stop).await {
-            link.reply(&chat_id, &reply).await;
+        if let Some(answered) = answer(&link, &chat_id, job, &mut stop).await {
+            link.reply(&chat_id, &answered.text).await;
+            link.send_files(&chat_id, &answered).await;
         }
     }
 }
 
+/// What a chat is told for one message: the text, and then the files the run wrote.
+struct Answered {
+    text: String,
+    files: Vec<FileRef>,
+    files_omitted: u64,
+    /// The id of the account whose message it answers.
+    sender: String,
+}
+
 /// Run the agent on one message. `None`: nothing is to be said (the account is gone, or the host is stopping).
-async fn answer(link: &Link, chat_id: &str, job: Job, stop: &mut watch::Receiver<bool>) -> Option<String> {
+async fn answer(link: &Link, chat_id: &str, job: Job, stop: &mut watch::Receiver<bool>) -> Option<Answered> {
     let Job { message, conversation } = job;
+    let sender = message.sender.id.clone();
     // The allowlist again, at the last moment before the agent: the account may have been disconnected
     // while this message waited.
     let conversation = {
@@ -1186,7 +1366,7 @@ async fn answer(link: &Link, chat_id: &str, job: Job, stop: &mut watch::Receiver
         };
         match fetched {
             Ok(files) => files,
-            Err(reply) => return still_connected(link, &message).then_some(reply),
+            Err(text) => return still_connected(link, &message).then_some(Answered { text, files: Vec::new(), files_omitted: 0, sender }),
         }
     };
     // The allowlist once more when files were fetched, which took time: the bytes go to the agent for an
@@ -1235,7 +1415,7 @@ async fn answer(link: &Link, chat_id: &str, job: Job, stop: &mut watch::Receiver
         link.settle(chat_id, status).await;
         result
     };
-    let (reply, save) = {
+    let (text, files, files_omitted, save) = {
         let mut inner = lock(&link.slot.inner);
         // The run is over, and `/stop` may have ended it: the chat was told so then.
         let cancelled = inner.chats.get_mut(chat_id).is_some_and(|chat| {
@@ -1253,7 +1433,7 @@ async fn answer(link: &Link, chat_id: &str, job: Job, stop: &mut watch::Receiver
             return None;
         }
         match result {
-            AskResult::Answer { text, conversation_id } => {
+            AskResult::Answer { text, conversation_id, files, files_omitted } => {
                 // Kept unless `/new` cleared the conversation while this ran.
                 let unchanged = inner.state.conversations.get(chat_id) == conversation.as_ref();
                 let save = match conversation_id {
@@ -1263,7 +1443,7 @@ async fn answer(link: &Link, chat_id: &str, job: Job, stop: &mut watch::Receiver
                     }
                     _ => false,
                 };
-                (text, save)
+                (text, files, files_omitted, save)
             }
             AskResult::Pending { request, summary, offer, expires_at_ms } => {
                 if offer {
@@ -1273,15 +1453,15 @@ async fn answer(link: &Link, chat_id: &str, job: Job, stop: &mut watch::Receiver
                     inner.chats.entry(chat_id.to_owned()).or_default().awaiting = Some(Awaiting { request, sender, expires_at_ms, again: Some((message, conversation)) });
                 }
                 let line = if offer { OFFER } else { OPEN_MINI };
-                (if summary.is_empty() { line.to_owned() } else { format!("{summary}\n\n{line}") }, false)
+                (if summary.is_empty() { line.to_owned() } else { format!("{summary}\n\n{line}") }, Vec::new(), 0, false)
             }
-            AskResult::Failed { reason } => (format!("That didn't work: {reason}"), false),
+            AskResult::Failed { reason } => (format!("That didn't work: {reason}"), Vec::new(), 0, false),
         }
     };
     if save {
         link.core.persist(&link.slot).await;
     }
-    Some(reply)
+    Some(Answered { text, files, files_omitted, sender })
 }
 
 /// Whether the account that sent `message` is connected and its channel on, now.
@@ -1515,6 +1695,12 @@ mod tests {
         keeps_elsewhere: std::sync::atomic::AtomicBool,
         /// When set, `forget` fails: what it keeps elsewhere cannot be reached.
         out_of_reach: std::sync::atomic::AtomicBool,
+        /// When set, the platform can be sent a file.
+        sends_files: std::sync::atomic::AtomicBool,
+        /// Every file sent: the chat, name, type and bytes, and how many texts had been sent before it.
+        files_sent: Mutex<Vec<SentFile>>,
+        /// A file of this name is refused by the platform.
+        refuses_file: Mutex<Option<String>>,
         /// When set, the platform can edit a message it sent.
         edits: std::sync::atomic::AtomicBool,
         /// Every edit: the id of the message and its new text.
@@ -1610,6 +1796,19 @@ mod tests {
         fn edits(&self) -> bool {
             self.edits.load(Ordering::SeqCst)
         }
+        fn sends_files(&self) -> bool {
+            self.sends_files.load(Ordering::SeqCst)
+        }
+        fn send_file<'a>(&'a self, _token: &'a str, chat_id: &'a str, file: FileOut<'a>) -> BoxFut<'a, ()> {
+            Box::pin(async move {
+                if lock(&self.refuses_file).as_deref() == Some(file.name) {
+                    return Err(ChannelError::Transient("no such files here".into()));
+                }
+                let texts = lock(&self.sent).len();
+                lock(&self.files_sent).push((chat_id.to_owned(), file.name.to_owned(), file.mime.to_owned(), file.bytes.to_vec(), texts));
+                Ok(())
+            })
+        }
         /// The id is the message's place among those sent: `m1` for the first.
         fn send_returning_id<'a>(&'a self, _token: &'a str, chat_id: &'a str, text: &'a str) -> BoxFut<'a, Option<String>> {
             Box::pin(async move {
@@ -1684,6 +1883,9 @@ mod tests {
         cannot_cancel: bool,
         /// Wakes an `ask` waiting at the gate when its run is cancelled.
         stopped: tokio::sync::Notify,
+        /// The Workspace folder, as `file` sees it: what is at a path, and every path it was asked for.
+        disk: Mutex<std::collections::HashMap<String, Vec<u8>>>,
+        read: Mutex<Vec<String>>,
         /// Where a request raised by a run in flight goes, by the run's id.
         raises: Mutex<std::collections::HashMap<String, mpsc::Sender<Raised>>>,
         /// What `progress` says of a run in flight, and the run ids it was asked about.
@@ -1709,12 +1911,14 @@ mod tests {
                         permit = gate.acquire() => permit.unwrap().forget(),
                         // As the agent ends a run that was cancelled.
                         () = self.stopped.notified() => {
-                            return AskResult::Answer { text: STOPPED_RUN.into(), conversation_id: None };
+                            return AskResult::Answer { text: STOPPED_RUN.into(), conversation_id: None, files: Vec::new(), files_omitted: 0 };
                         }
                     }
                 }
                 let scripted = lock(&self.answers).pop_front();
                 scripted.unwrap_or_else(|| AskResult::Answer {
+                    files: Vec::new(),
+                    files_omitted: 0,
                     text: format!("re: {prompt}"),
                     conversation_id: conversation_id.or_else(|| Some("conv-1".into())),
                 })
@@ -1724,6 +1928,13 @@ mod tests {
         fn decide(&self, request: &str, allow: bool) -> Result<(), String> {
             lock(&self.decisions).push((request.to_owned(), allow));
             Ok(())
+        }
+
+        fn file<'a>(&'a self, path: &'a str, max_bytes: u64) -> RunFut<'a, Option<Vec<u8>>> {
+            Box::pin(async move {
+                lock(&self.read).push(path.to_owned());
+                lock(&self.disk).get(path).filter(|bytes| bytes.len() as u64 <= max_bytes).cloned()
+            })
         }
 
         fn raised(&self, run_id: &str) -> mpsc::Receiver<Raised> {
@@ -1750,6 +1961,9 @@ mod tests {
             })
         }
     }
+
+    /// A file the fake platform was sent: chat, name, type, bytes, and the texts sent before it.
+    type SentFile = (String, String, String, Vec<u8>, usize);
 
     /// What the agent's answer says of a run that was stopped ([`read_output`]).
     const STOPPED_RUN: &str = "The run was stopped before it answered.";
@@ -2310,7 +2524,7 @@ mod tests {
         let rig = rig().await;
         pair(&rig, "owner").await;
         let sent = rig.adapter.sent().len();
-        lock(&rig.runner.answers).push_back(AskResult::Answer { text: "a".repeat(9_000), conversation_id: None });
+        lock(&rig.runner.answers).push_back(AskResult::Answer { text: "a".repeat(9_000), conversation_id: None, files: Vec::new(), files_omitted: 0 });
         accept(&rig.link, batch([message("1", "owner", "write a lot")])).await;
         idle(&rig).await;
         let chunks = rig.adapter.sent().split_off(sent);
@@ -2543,6 +2757,178 @@ mod tests {
         assert!(runs.iter().all(|id| run_id_ok(id)), "{runs:?}");
         assert_ne!(runs[0], runs[1]);
         assert!((0..200).all(|_| run_id_ok(&new_run_id())));
+    }
+
+    fn wrote(name: &str, path: &str, mime: &str) -> FileRef {
+        FileRef { name: name.into(), path: path.into(), mime: mime.into() }
+    }
+
+    /// A connected owner on a platform that takes files when `sends`; the next answer is "done" with `files`.
+    async fn answering_with(sends: bool, files: Vec<FileRef>, files_omitted: u64) -> Rig {
+        let rig = rig().await;
+        rig.adapter.sends_files.store(sends, Ordering::SeqCst);
+        pair(&rig, "owner").await;
+        lock(&rig.runner.answers).push_back(AskResult::Answer { text: "done".into(), conversation_id: None, files, files_omitted });
+        rig
+    }
+
+    /// The files a run wrote follow its answer into the chat that asked, read through the runner (which
+    /// confines the path) under the cap for one file.
+    #[tokio::test]
+    async fn the_files_a_run_wrote_are_sent_after_its_answer() {
+        let rig = answering_with(true, vec![wrote("notes.md", "out/notes.md", "text/markdown"), wrote("chart.png", "chart.png", "image/png")], 0).await;
+        lock(&rig.runner.disk).extend([("out/notes.md".to_owned(), b"# notes".to_vec()), ("chart.png".to_owned(), b"\x89PNG".to_vec())]);
+        accept(&rig.link, batch([message("1", "owner", "write it up")])).await;
+        idle(&rig).await;
+        let answered = rig.adapter.sent().len();
+        assert_eq!(rig.adapter.sent().last().map(String::as_str), Some("done"), "nothing is said after files that were sent");
+        assert_eq!(
+            *lock(&rig.adapter.files_sent),
+            [
+                ("chat-owner".to_owned(), "notes.md".to_owned(), "text/markdown".to_owned(), b"# notes".to_vec(), answered),
+                ("chat-owner".to_owned(), "chart.png".to_owned(), "image/png".to_owned(), b"\x89PNG".to_vec(), answered),
+            ]
+        );
+        assert_eq!(*lock(&rig.runner.read), ["out/notes.md", "chart.png"]);
+    }
+
+    /// A platform that takes no files: nothing is read, and one line names what waits in Mini.
+    #[tokio::test]
+    async fn a_platform_that_takes_no_files_is_told_what_waits_in_mini() {
+        let rig = answering_with(false, vec![wrote("notes.md", "out/notes.md", "text/markdown"), wrote("chart.png", "chart.png", "image/png")], 0).await;
+        lock(&rig.runner.disk).insert("out/notes.md".to_owned(), b"# notes".to_vec());
+        accept(&rig.link, batch([message("1", "owner", "write it up")])).await;
+        idle(&rig).await;
+        let sent = rig.adapter.sent();
+        assert_eq!(sent[sent.len() - 2..], ["done".to_owned(), "Waiting for you in Mini: notes.md, chart.png.".to_owned()]);
+        assert_eq!(*lock(&rig.runner.read), Vec::<String>::new(), "a file was read that could not be sent");
+        assert!(lock(&rig.adapter.files_sent).is_empty());
+    }
+
+    /// A file that is not there, is outside the Workspace or is too large (the runner hands over nothing), or
+    /// that the platform refuses, is named; the others are sent.
+    #[tokio::test]
+    async fn a_file_that_cannot_be_read_or_sent_is_named_and_the_rest_are_sent() {
+        let files = vec![
+            wrote("passwd", "/etc/passwd", "text/plain"),
+            wrote("big.bin", "big.bin", "application/octet-stream"),
+            wrote("ok.txt", "ok.txt", "text/plain"),
+            wrote("odd.txt", "odd.txt", "text/plain"),
+        ];
+        let rig = answering_with(true, files, 0).await;
+        lock(&rig.runner.disk).extend([
+            ("big.bin".to_owned(), vec![0; MAX_FILE_OUT_BYTES as usize + 1]),
+            ("ok.txt".to_owned(), b"ok".to_vec()),
+            ("odd.txt".to_owned(), b"odd".to_vec()),
+        ]);
+        *lock(&rig.adapter.refuses_file) = Some("odd.txt".into());
+        accept(&rig.link, batch([message("1", "owner", "write it up")])).await;
+        idle(&rig).await;
+        assert_eq!(rig.adapter.sent().last().map(String::as_str), Some("Waiting for you in Mini: passwd, big.bin, odd.txt."));
+        let names: Vec<String> = lock(&rig.adapter.files_sent).iter().map(|sent| sent.1.clone()).collect();
+        assert_eq!(names, ["ok.txt"]);
+    }
+
+    /// At most `MAX_FILES_OUT` files follow an answer; the rest, and those the agent left out, are counted.
+    #[tokio::test]
+    async fn files_past_the_count_are_counted_not_sent() {
+        let files: Vec<FileRef> = (0..MAX_FILES_OUT + 2).map(|n| wrote(&format!("f{n}.txt"), &format!("f{n}.txt"), "text/plain")).collect();
+        let rig = answering_with(true, files, 3).await;
+        for n in 0..MAX_FILES_OUT + 2 {
+            lock(&rig.runner.disk).insert(format!("f{n}.txt"), b"x".to_vec());
+        }
+        accept(&rig.link, batch([message("1", "owner", "write it up")])).await;
+        idle(&rig).await;
+        assert_eq!(lock(&rig.adapter.files_sent).len(), MAX_FILES_OUT);
+        assert_eq!(lock(&rig.runner.read).len(), MAX_FILES_OUT);
+        assert_eq!(rig.adapter.sent().last().map(String::as_str), Some("5 more files are waiting for you in Mini."));
+    }
+
+    /// The files are the account's whose message started the run: gone with the account.
+    #[tokio::test]
+    async fn no_file_is_read_or_sent_for_an_account_removed_while_the_run_was_in_flight() {
+        let (runner, gate) = gated();
+        let rig = rig_with(runner).await;
+        rig.adapter.sends_files.store(true, Ordering::SeqCst);
+        pair(&rig, "owner").await;
+        lock(&rig.runner.answers).push_back(AskResult::Answer { text: "done".into(), conversation_id: None, files: vec![wrote("ok.txt", "ok.txt", "text/plain")], files_omitted: 0 });
+        lock(&rig.runner.disk).insert("ok.txt".to_owned(), b"ok".to_vec());
+        accept(&rig.link, batch([message("1", "owner", "write it up")])).await;
+        until("the ask", || rig.runner.asked().len() == 1).await;
+        rig.channels.remove_account("fake", "owner").unwrap();
+        gate.add_permits(10);
+        idle(&rig).await;
+        assert_eq!(*lock(&rig.runner.read), Vec::<String>::new());
+        assert!(lock(&rig.adapter.files_sent).is_empty());
+    }
+
+    /// The confinement itself: nothing outside the Workspace folder is ever read, however it is named.
+    #[test]
+    fn a_path_outside_the_workspace_is_never_read() {
+        let dir = tempfile::tempdir().unwrap();
+        let workspace = dir.path().join("workspace");
+        std::fs::create_dir_all(workspace.join("out")).unwrap();
+        std::fs::write(workspace.join("out/notes.md"), b"# notes").unwrap();
+        std::fs::write(workspace.join("empty.txt"), b"").unwrap();
+        std::fs::write(dir.path().join("secret.txt"), b"secret").unwrap();
+        let read = |path: &str| read_workspace_file(&workspace, path, 64);
+
+        assert_eq!(read("out/notes.md").as_deref(), Some(b"# notes".as_slice()));
+        let inside = workspace.join("out/notes.md");
+        assert_eq!(read(inside.to_str().unwrap()).as_deref(), Some(b"# notes".as_slice()), "an absolute path inside is read");
+
+        let outside = dir.path().join("secret.txt");
+        for path in ["../secret.txt", "out/../../secret.txt", "out/../out/notes.md", outside.to_str().unwrap(), "/etc/hosts", "", "out", "missing.txt", "empty.txt", "out/notes.md\0"] {
+            assert_eq!(read(path), None, "{path:?}");
+        }
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink(&outside, workspace.join("link.txt")).unwrap();
+            std::os::unix::fs::symlink(dir.path(), workspace.join("up")).unwrap();
+            std::os::unix::fs::symlink(workspace.join("out/notes.md"), workspace.join("near.md")).unwrap();
+            assert_eq!(read("link.txt"), None, "a link to a file outside was followed");
+            assert_eq!(read("up/secret.txt"), None, "a link to a folder outside was followed");
+            assert_eq!(read("near.md").as_deref(), Some(b"# notes".as_slice()), "a link that stays inside is read");
+        }
+        // Larger than the cap, and a Workspace that has no folder.
+        assert_eq!(read_workspace_file(&workspace, "out/notes.md", 6), None);
+        assert_eq!(read_workspace_file(&dir.path().join("nowhere"), "out/notes.md", 64), None);
+    }
+
+    #[test]
+    fn the_files_of_an_answer_are_read_out_of_the_output_and_named_plainly() {
+        let output = json!({
+            "status": "done",
+            "text": "done",
+            "files": [
+                { "name": "notes.md", "path": "out/notes.md", "mimeType": "text/markdown", "size": 7, "created": true },
+                { "name": "x", "mimeType": "text/plain" },
+                { "path": "deep/dir/chart.png" },
+                "junk",
+            ],
+            "filesOmitted": 2,
+        });
+        let AskResult::Answer { files, files_omitted, .. } = read_output(&output) else { panic!("not an answer") };
+        assert_eq!(files, [wrote("notes.md", "out/notes.md", "text/markdown"), wrote("chart.png", "deep/dir/chart.png", "application/octet-stream")]);
+        assert_eq!(files_omitted, 2);
+        // A result that is held back takes its files with it.
+        let held = json!({ "status": "done", "resultsHeld": true, "files": [{ "name": "a", "path": "a" }] });
+        assert!(matches!(read_output(&held), AskResult::Answer { files, .. } if files.is_empty()));
+
+        // What the chat and the platform are given as a name and a type is plain, whatever the run wrote.
+        assert_eq!(file_name(&wrote("a\u{202e}b\r\n.txt", "x", "")), "ab .txt");
+        assert_eq!(file_name(&wrote("", "deep/dir/", "")), "file");
+        assert_eq!(file_name(&wrote("../../etc/passwd", "x", "")), "passwd");
+        assert_eq!(file_mime("Text/Markdown; charset=utf-8"), "text/markdown");
+        for odd in ["", "text", "text/pl ain", "text/plain\r\nX: 1", "/plain"] {
+            assert_eq!(file_mime(odd), "application/octet-stream", "{odd:?}");
+        }
+
+        assert_eq!(files_waiting(&[], 0), None);
+        assert_eq!(files_waiting(&["a.txt".to_owned()], 0).as_deref(), Some("Waiting for you in Mini: a.txt."));
+        assert_eq!(files_waiting(&["a.txt".to_owned(), "b.png".to_owned()], 1).as_deref(), Some("Waiting for you in Mini: a.txt, b.png and 1 more file."));
+        assert_eq!(files_waiting(&[], 1).as_deref(), Some("1 more file is waiting for you in Mini."));
+        assert_eq!(files_waiting(&[], 4).as_deref(), Some("4 more files are waiting for you in Mini."));
     }
 
     /// A connected owner whose message "one" is with the agent, which will not answer until the gate opens.
@@ -3372,7 +3758,7 @@ mod tests {
         assert_eq!(said(json!({ "status": "done", "text": "", "resultsHeld": true })), "Done. The result is waiting for you in Mini.");
         assert_eq!(
             read_output(&json!({ "status": "done", "text": "hi", "conversationId": "c9", "runId": "run_1" })),
-            AskResult::Answer { text: "hi".into(), conversation_id: Some("c9".into()) }
+            AskResult::Answer { text: "hi".into(), conversation_id: Some("c9".into()), files: Vec::new(), files_omitted: 0 }
         );
         assert_eq!(
             failed(&MiniError::new(ErrorCode::Timeout, "agent.ask.v1 took longer than 600 s.")),
