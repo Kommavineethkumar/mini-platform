@@ -134,10 +134,7 @@ impl Runner for HostRunner {
                 Ok(context) => context,
                 Err(e) => return failed(&e),
             };
-            let mut input = json!({ "prompt": prompt, "triggerSource": format!("channel:{channel}") });
-            if let Some(conversation) = &conversation_id {
-                input["conversationId"] = json!(conversation);
-            }
+            let input = ask_input(&prompt, conversation_id.as_deref(), channel);
             // `wait_ms: 0`: a call that needs the person's yes comes straight back as `Pending`, so the chat
             // can be told; the run itself is awaited however long it takes (the dispatcher's 600 s cap).
             let request =
@@ -167,9 +164,29 @@ impl Runner for HostRunner {
     }
 }
 
+/// What the chat is told when a run hit the dispatcher's 10 minute limit. In `ask` mode that is how a run ends
+/// that waited for an approval nobody gave: the agent's own requests are decided in Mini, not in the chat.
+const RAN_TOO_LONG: &str = "it ran for 10 minutes, the longest Mini lets a run take, and was stopped. \
+    If it was waiting for your approval, open Mini to approve it, then send your message again.";
+
+/// The `agent.ask.v1` input for one chat message.
+///
+/// `mode: "ask"`: a run started from a chat asks before anything with a side effect, local ones included,
+/// whatever agent mode the owner has set for the runs they start at the computer. The agent reads `mode` as
+/// "stricter only" (apps/agent/src/worker.ts, `effectiveMode`), so it tightens `full` to `ask` and leaves
+/// `read` as it is. It goes in the input, which is what sets the run's mode; the `mode` argument of
+/// `dispatch::invoke_via` caps how this one call is judged and does nothing for a call made as the owner.
+fn ask_input(prompt: &str, conversation_id: Option<&str>, channel: &str) -> Value {
+    let mut input = json!({ "prompt": prompt, "triggerSource": format!("channel:{channel}"), "mode": "ask" });
+    if let Some(conversation) = conversation_id {
+        input["conversationId"] = json!(conversation);
+    }
+    input
+}
+
 fn failed(error: &MiniError) -> AskResult {
     let reason = match error.code {
-        ErrorCode::Timeout => "it ran longer than Mini lets a run take (10 minutes) and was stopped.".to_owned(),
+        ErrorCode::Timeout => RAN_TOO_LONG.to_owned(),
         _ => short(&error.message),
     };
     AskResult::Failed { reason }
@@ -1359,6 +1376,14 @@ mod tests {
         assert!(rig.channels.send_to_owner(Some("nope"), "", "x").await.is_err());
     }
 
+    /// Whatever agent mode the owner has set, a run a chat message started asks before anything with a side effect.
+    #[test]
+    fn a_chat_started_run_is_asked_for_in_ask_mode() {
+        let input = ask_input("pay the invoice", Some("c9"), "fake");
+        assert_eq!(input, json!({ "prompt": "pay the invoice", "conversationId": "c9", "triggerSource": "channel:fake", "mode": "ask" }));
+        assert_eq!(ask_input("hello", None, "fake"), json!({ "prompt": "hello", "triggerSource": "channel:fake", "mode": "ask" }));
+    }
+
     #[test]
     fn each_run_status_has_plain_words_for_the_chat() {
         let said = |output: Value| match read_output(&output) {
@@ -1380,8 +1405,9 @@ mod tests {
         );
         assert_eq!(
             failed(&MiniError::new(ErrorCode::Timeout, "agent.ask.v1 took longer than 600 s.")),
-            AskResult::Failed { reason: "it ran longer than Mini lets a run take (10 minutes) and was stopped.".into() }
+            AskResult::Failed { reason: RAN_TOO_LONG.into() }
         );
+        assert!(RAN_TOO_LONG.contains("open Mini to approve it"), "a run that waited for an approval sends the person to Mini");
         assert_eq!(short(&format!("{}\nsecond line", "é".repeat(300))).chars().count(), MAX_REASON_CHARS + 1);
     }
 
