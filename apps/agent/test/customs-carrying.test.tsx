@@ -4,13 +4,16 @@
 // no room, brought in by the person) in counts only, and the run page's "It carries" panel shows that with what stayed
 // at the border. It never shows content, changes nothing a run reads, and a run with no Room records nothing.
 import { render } from "preact";
-import { describe, expect, it } from "vitest";
+import { act } from "preact/test-utils";
+import { describe, expect, it, vi } from "vitest";
 import { carriedSet, carriedWords, carryingLines, cleanCarrying, keptOut, MAX_CARRIED_ROOMS, type Carrying } from "../src/core/customs-carried";
 import { bringKeptAcross, tagMessage, tagReply, tagResults } from "../src/core/customs-results";
 import { runTurn } from "../src/core/loop";
 import { HALLWAY, HALLWAY_ROOM, MemoryEngine, type Who } from "../src/core/memory";
-import type { ContentBlock, ModelMessage, Step } from "../src/core/types";
+import type { ContentBlock, ModelMessage, Run, Step } from "../src/core/types";
+import { Controller } from "../src/ui/controller";
 import { CustomsCarrying } from "../src/ui/CustomsCarrying";
+import { RunView } from "../src/ui/RunView";
 import { FakePlatform, done, opts, text } from "./fake";
 
 const BIRCH = { id: "rm_birch001", name: "Client Birch" };
@@ -198,4 +201,44 @@ describe("the It carries panel", () => {
     render(<CustomsCarrying run={{ carrying: { room: "bad id!" } as unknown as Carrying, steps }} />, el);
     expect(el.textContent).toBe("");
   });
+});
+
+describe("the run page's panel follows the lab", () => {
+  it("is gone from a run's page once the shell stops telling the window a Room (the lab turned off), back when it does", async () => {
+    const kv = new Map<string, unknown>();
+    let onRoom: ((r: unknown) => void) | undefined;
+    const mini = {
+      context: { workspace: "w" }, settings: {}, room: { id: ATLAS.id, name: ATLAS.name },
+      on: (t: string, cb: (r: unknown) => void) => { if (t === "room") onRoom = cb; return () => {}; },
+      kv: { get: async (k: string) => kv.get(k), set: async (k: string, v: unknown) => void kv.set(k, structuredClone(v)), delete: async (k: string) => void kv.delete(k) },
+      model: { models: async () => [] }, capStream: async function* () {},
+      cap: async (cap: string, op: string, a: { key: string; expected: { present: boolean; value?: unknown }; replacement: { present: boolean; value?: unknown } }) => {
+        if (cap !== "storage.kv" || op !== "compareExchange") return {};
+        if (JSON.stringify(kv.get(a.key)) !== JSON.stringify(a.expected.present ? a.expected.value : undefined)) return { swapped: false };
+        if (a.replacement.present) kv.set(a.key, structuredClone(a.replacement.value)); else kv.delete(a.key);
+        return { swapped: true };
+      },
+      actions: { list: async () => [] }, activity: { list: async () => [] }, ui: { setTitle() {}, island() {}, openView() {} }, invoke: async () => ({ status: "ok", output: {} }),
+    };
+    const c = new Controller(mini as never, { settings: {}, token: "t", hostUrl: "h", app: { id: "dev.mini.agent", version: "1" }, view: { id: "main", instance: "i", slot: "pane" }, context: { workspace: "w" }, theme: "light" } as never);
+    const carrying: Carrying = { room: ATLAS.id, roomName: ATLAS.name, here: { notes: 1, results: 0, replies: 0, messages: 1 }, shared: { notes: 0, results: 0, replies: 0, messages: 0 }, brought: [] };
+    const run = { id: "run_1", conversationId: "c1", title: "t", prompt: "p", status: "done", startedAt: 1, endedAt: 2, mode: "act", research: false, maxSteps: 10, steps: [], segments: [], sources: [], tokens: { inputTokens: 0, outputTokens: 0 }, grantsUsed: [], origin: "ui", context: { workspace: "w", room: ATLAS.id }, carrying } as unknown as Run;
+    await c.store.saveRun(run);
+    c.set({ runs: { run_1: run } });
+    const el = document.createElement("div");
+    document.body.append(el);
+    const panel = () => el.querySelector("section[aria-label='It carries']");
+    try {
+      await act(async () => { render(<RunView c={c} runId="run_1" />, el); });
+      await vi.waitFor(() => expect(panel()).not.toBeNull());
+      await act(async () => { onRoom?.(null); });
+      await vi.waitFor(() => expect(panel()).toBeNull());
+      await act(async () => { onRoom?.({ id: ATLAS.id, name: ATLAS.name }); });
+      await vi.waitFor(() => expect(panel()).not.toBeNull());
+    } finally {
+      render(null, el);
+      el.remove();
+      c.dispose();
+    }
+  }, 20_000);
 });

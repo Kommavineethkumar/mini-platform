@@ -718,6 +718,7 @@ export function createSnapshotStore(opts: { kv: SnapshotKv; enabled: () => boole
       const key = LOOK_KV.page(snapshotKey(u, profile));
       const s = readSnapshot(await kv.get<unknown>(key));
       if (!s || s.url !== u || (s.profile ?? "") !== (profile ?? "") || !s.pending || s.latest.at !== at) return false;
+      if (!enabled()) return false; // the switch went off while the page was read: write nothing
       const { pending: _p, seen: _s, ...rest } = s;
       await kv.set(key, rest);
       return true;
@@ -731,6 +732,7 @@ export function createSnapshotStore(opts: { kv: SnapshotKv; enabled: () => boole
       if (!s || s.url !== u || (s.profile ?? "") !== (profile ?? "") || !s.pending || !s.prev || s.latest.at !== at) return null;
       const entries = meaningfulChanges(s.prev.text, s.latest.text).entries;
       const seen = addSeen(entries, s.seen ?? [], ids);
+      if (!enabled()) return null; // the switch went off while the page was read: write nothing
       if (allSeen(entries, seen)) {
         const { pending: _p, seen: _s, ...rest } = s;
         await kv.set(key, rest);

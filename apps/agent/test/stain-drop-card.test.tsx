@@ -277,4 +277,40 @@ describe("Wash by drop on the request card (Labs: Stain)", () => {
     expect(await off.dropStain("r1", "s1", PAGE, "me@home.example")).toBe(false);
     expect(swapCalls(calls)).toEqual([]);
   });
+
+  it("no drop when the host holds no stain for the request (no origin is a site), so it is never asked to swap", async () => {
+    // Text from a tool (not a site): the call asked the ordinary way and the host would answer "not_stained" to a swap.
+    const tool = "mcp__harbourdesk__read_notice";
+    const flag = must(stained().stain, "stain");
+    const step = stained({ stain: { ...flag, from: [tool], items: must(flag.items, "items").map((i) => ({ ...i, origin: tool })) } });
+    const c = await setup({ labsStain: true }, run([...CLEAN.map(sent), step]));
+    const calls: unknown[][] = [];
+    record(c, calls);
+    await show(c, step);
+    expect(chips()).toEqual([]);
+    expect(targets()).toEqual([]);
+    expect(c.stainShelf("r1", "s1")).toEqual([]);
+    expect(await c.dropStain("r1", "s1", PAGE, "me@home.example")).toBe(false);
+    expect(swapCalls(calls)).toEqual([]);
+  });
+
+  it("turning the lab off while an address is held puts it down; on again, nothing is held", async () => {
+    const step = stained();
+    const settings: Record<string, unknown> = { labsStain: true };
+    const c = await setup(settings, run([...CLEAN.map(sent), step]));
+    await show(c, step);
+    await act(() => chip("ops@harbourferries.example").click());
+    expect(targets().every((b) => b.classList.contains("armed"))).toBe(true);
+
+    settings.labsStain = false;
+    await show(c, step);
+    expect(chips()).toEqual([]);
+    expect(targets()).toEqual([]);
+
+    settings.labsStain = true;
+    await show(c, step);
+    expect(chip("ops@harbourferries.example").getAttribute("aria-pressed")).toBe("false");
+    expect(targets().some((b) => b.classList.contains("armed"))).toBe(false);
+    expect(root.querySelector(".stain-shelf-say")?.textContent ?? "").not.toContain("Holding");
+  });
 });

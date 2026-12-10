@@ -146,6 +146,8 @@ try {
     for (let i = 0; i < 50; i++) {
       // Each Room keeps its own Agent pane; the one on screen is the one meant.
       for (const f of page.frames()) if (f !== page.mainFrame() && await f.locator("#ag-input").count().catch(() => 0) && await (await f.frameElement()).isVisible().catch(() => false)) return f;
+      // A Room whose pane last showed a run page (opened from the chat) shows that page again on return: open the Agent's chat.
+      if (i === 10) await openApp("Agent").catch(() => undefined);
       await pause(200);
     }
     throw new Error("no Agent frame with a composer");
@@ -200,6 +202,35 @@ try {
     assert.match(text, /Kept in Alpha room\. The agent did not see it\./);
     assert.match(text, /Bring it into this room/);
     assert.match(text, /Ask in Alpha room instead/);
+  });
+
+  // Round twenty-nine: the run page's "It carries" panel counts what the run in a Room read and what stayed at the border.
+  const carriesFrame = async () => {
+    for (let i = 0; i < 50; i++) {
+      for (const f of page.frames()) if (f !== page.mainFrame() && await f.locator('section[aria-label="It carries"]').count().catch(() => 0)) return f;
+      await pause(200);
+    }
+    return null;
+  };
+  await check("Customs on: the Beta run's page says it read only Beta room and what stayed in Alpha room, as counts", async () => {
+    await (await agentFrame()).getByRole("button", { name: "Open run inspector" }).first().click();
+    const f = await carriesFrame();
+    assert.ok(f, "the run page shows It carries");
+    const text = ((await f.locator('section[aria-label="It carries"]').textContent()) ?? "").replace(/\s+/g, " ");
+    assert.match(text, /This run read only what is kept in Beta room and what belongs to no room\./);
+    assert.match(text, /Stayed in Alpha room: .+\. The agent did not see/);
+    assert.doesNotMatch(text, /Pier 7 quokka/, "counts only, never the note itself");
+    await snap(page, "customs-it-carries");
+  });
+
+  await check("Customs: switched off while the run page is open, It carries leaves it; on again, it comes back", async () => {
+    await setLab("customs", false);
+    await waitFor("It carries to leave the run page", async () => {
+      for (const f of page.frames()) if (f !== page.mainFrame() && await f.locator('section[aria-label="It carries"]').count().catch(() => 0)) return false;
+      return true;
+    });
+    await setLab("customs", true);
+    assert.ok(await carriesFrame(), "It carries is back with the lab on");
   });
 
   await check("Customs on: the same question in Alpha room reads the note", async () => {

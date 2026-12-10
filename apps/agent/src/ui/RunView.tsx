@@ -392,7 +392,7 @@ export function RunView({ c, runId }: { c: Controller; runId?: string }) {
             <div class="chips">{apps.map((a) => <Chip icon="box">{a}</Chip>)}</div>
           </>
         )}
-        <CustomsCarrying run={run} />
+        {c.state.customsLab && <CustomsCarrying run={run} />}
         {(run.skills?.length ?? 0) > 0 && <RunSkills key={run.id} c={c} run={run} />}
         <div class="cap">Receipt</div>
         <div class="muted" style={{ fontSize: 12.5, lineHeight: 1.5 }}>
