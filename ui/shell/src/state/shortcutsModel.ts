@@ -254,6 +254,13 @@ export interface Binding {
   builtin: boolean;
 }
 
+/** The chord a command is reached by, for a hint beside its name: the keyboard slot first, the Hyper slot when that is all it has. */
+export function chordHints(list: readonly Binding[]): ReadonlyMap<string, string> {
+  const out = new Map<string, string>();
+  for (const b of list) if (b.slot === "key" || !out.has(b.cmd)) out.set(b.cmd, b.chord);
+  return out;
+}
+
 /** Every chord in use: the defaults left as they are, the Hyper layer when on, and the person's own. */
 export function bindings(overrides: Overrides, o: BindOpts): Binding[] {
   const cmds = new Set([...Object.keys(DEFAULT_KEYS), ...(o.hyper ? Object.keys(HYPER_DEFAULTS) : []), ...Object.keys(overrides)]);
