@@ -30,7 +30,7 @@ export function setDriftSort(s: DriftSort) {
   driftSortPref.value = s;
   try { local?.setItem(DRIFT_KEY, JSON.stringify(s)); } catch { /* private mode or full: kept for this session */ }
 }
-if (typeof window !== "undefined") window.addEventListener("storage", (e) => { if (e.key === DRIFT_KEY) driftSortPref.value = readSort(); });
+if (typeof window !== "undefined") window.addEventListener("storage", (e) => { if (e.key === DRIFT_KEY || e.key === null) driftSortPref.value = readSort(); });
 
 /** The choice can be shown and used: the lab is on, and nobody else is looking (not presenting, not locked). */
 export const driftShown = computed(() => labDrift.value && !lockedNow.value && !audienceContext.value.presenting);
