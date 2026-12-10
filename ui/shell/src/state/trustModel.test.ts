@@ -314,6 +314,11 @@ describe("stain (TRUST-HOST.md Part 2)", () => {
     // No list: no lines, and `more` alone means nothing.
     expect(stainOf(req({ detail: { stain: { from: ["a.example"], more: 2 } } }))).toEqual({ from: ["a.example"] });
     expect(stainValueLines({ from: ["a.example"] })).toEqual([]);
+    // A card number comes as its last four only, and is listed as the host wrote it.
+    const card = { kind: "card", value: "•••• 4242", at: "card", from: ["shop.example"] };
+    const cst = stainOf(req({ detail: { stain: { from: ["shop.example"], foundBy: "host", values: [card] } } }));
+    expect(cst).toEqual({ from: ["shop.example"], values: [card] });
+    expect(stainValueLines(cst)).toEqual(["Marked: •••• 4242 in card, from shop.example"]);
     // One entry of another shape drops the list, never the stain.
     for (const bad of [
       { ...v, kind: "email" }, { ...v, value: "x".repeat(121) }, { ...v, at: "" }, { ...v, from: [] }, { ...v, from: ["Not A Host"] }, "refunds@claims.example",

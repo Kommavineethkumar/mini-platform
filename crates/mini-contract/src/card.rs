@@ -321,10 +321,13 @@ pub enum StainValueKind {
     Iban,
     /// A phone number.
     Phone,
+    /// A payment card number, shown by its last four digits only (`•••• 4242`): the host keeps a hash of its digits, never
+    /// the digits.
+    Card,
 }
 
-/// One value the host matched: its kind, the token as the host keeps it, the input path where it is (`to`, `body`,
-/// `recipients[1]`), and the site or sites (at most [`MAX_STAIN_FROM`]) whose page gave it to the run.
+/// One value the host matched: its kind, the token as the host keeps it (a card number as its last four digits,
+/// `•••• 4242`), the input path where it is (`to`, `body`, `recipients[1]`), and the site or sites (at most [`MAX_STAIN_FROM`]) whose page gave it to the run.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct StainValue {
     pub kind: StainValueKind,
