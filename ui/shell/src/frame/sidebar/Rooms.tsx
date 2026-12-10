@@ -10,7 +10,7 @@ import { Icon, MenuItem, MenuSep, Popover, ago } from "@mini/kit";
 import { CORE, type Mode } from "../../state/layout";
 import { pageTitle } from "../../state/pages";
 import { labKin, labLanes } from "../../state/labs";
-import { showsLanes, toggleLanes } from "../../state/lanesStore";
+import { lanesPeek, showsLanes, toggleLanes, togglePeek } from "../../state/lanesStore";
 import { hallway, kinGraph, kinLabel, kinMarkLabel, kinRelLabel, paneKeyOf, panesShowing, roomFromArrangement, roomRows, LIST_ROWS, type KinGraph, type KinRelative, type PaneKey, type Room } from "../../state/rooms";
 import {
   acceptSuggestion, armRooms, currentRoom, deleteRoomWithUndo, dismissRoomSuggestion, enterRoom, hideKin, kinShown, leaveRoom, moveEntryToHallway, moveEntryToRoom, placeRoom, renameRoomTo,
@@ -29,7 +29,7 @@ import { Miniature, roomColor } from "./Miniature";
 import { canOpenBeside, openKinBeside } from "./kinBeside";
 import { makeKinStack, stackLabel, stackPlanFor } from "./kinStack";
 import { EntryIcon, EntryRow, type MenuAt } from "./rows";
-import { Lanes } from "./Lanes";
+import { Lanes, LanesPeek } from "./Lanes";
 import { ForkBranch, forkLine } from "../ForkBranch";
 import { paperDropFor, paperHot } from "../paperDrop";
 
@@ -199,6 +199,11 @@ export function RoomsList({ onMenu }: { onMenu: (m: MenuAt) => void }) {
     else if (ev.key === "End") { ev.preventDefault(); go(shown.length - 1); }
     else if (ev.key === "Enter") { ev.preventDefault(); enterRoom(r.id); }
     else if (ev.key === "F2") { ev.preventDefault(); setEditing(r.id); }
+    else if ((ev.key === "l" || ev.key === "L") && labLanes.peek() && !ev.ctrlKey && !ev.metaKey && !ev.altKey) {
+      // Lanes (labs.lanes): this room's lanes, read only, under the list.
+      ev.preventDefault();
+      togglePeek(r.id);
+    }
     else if (ev.key === "Delete" || ev.key === "Backspace") {
       ev.preventDefault();
       // Focus the row that takes its place (or the one above it), never the row being removed: `shown` still holds it.
@@ -269,6 +274,8 @@ export function RoomsList({ onMenu }: { onMenu: (m: MenuAt) => void }) {
           )}
         </div>
       )}
+      {/* Lanes (labs.lanes): a room you are not in, as lanes, read only. */}
+      <LanesPeek onDone={focusRow} />
       {list.length > 0 && !empty && (
         <button type="button" class="rm-add" onClick={saveAndName} aria-label="Save the panes on screen as a new room"><Icon name="plus" size={12} />Save as room</button>
       )}
@@ -312,7 +319,7 @@ function RoomRow({ r, meta, why, flip, tab, editing, onDone, onKey, onRename }: 
   const pass = paperDropFor(r.id);
   const passHot = !!pass && paperHot.value === r.id;
   return (
-    <div class="rm-row" role="option" aria-selected="false" aria-label={`${r.name}, ${meta}${why ? ` Moved up: ${why}.` : ""}`} tabIndex={tab} data-room-row={r.id} data-flip-key={flip ? r.id : undefined} data-over={over || passHot ? "" : undefined} data-why={why ? "" : undefined}
+    <div class="rm-row" role="option" aria-selected="false" aria-label={`${r.name}, ${meta}${why ? ` Moved up: ${why}.` : ""}`} aria-keyshortcuts={labLanes.value ? "L" : undefined} tabIndex={tab} data-room-row={r.id} data-flip-key={flip ? r.id : undefined} data-over={over || passHot ? "" : undefined} data-why={why ? "" : undefined}
       data-drop={pass} data-pp-drop={pass ? (passHot ? "hot" : "") : undefined}
       style={{ "--rm-color": roomColor(r) }}
       onClick={() => { if (!editing && !menu) enterRoom(r.id); }}
@@ -334,6 +341,7 @@ function RoomRow({ r, meta, why, flip, tab, editing, onDone, onKey, onRename }: 
         <Popover x={menu.x} y={menu.y} width={220} onClose={() => setMenu(null)} label={`${r.name} menu`}>
           <MenuItem icon="columns" onClick={run(() => enterRoom(r.id))}>Enter</MenuItem>
           <MenuItem icon="edit" onClick={run(onRename)}>Rename</MenuItem>
+          {labLanes.value && <MenuItem icon="kanban" onClick={run(() => { togglePeek(r.id); })}>{lanesPeek.value === r.id ? "Hide its lanes" : "Show its lanes"}</MenuItem>}
           {r.pinned && <MenuItem icon="pin" onClick={run(() => unplaceRoom(r.id))}>Back to recent order</MenuItem>}
           <MenuSep />
           <MenuItem icon="trash" danger onClick={run(() => deleteRoomWithUndo(r.id))}>Delete room</MenuItem>

@@ -687,8 +687,8 @@ export const LABS: readonly Lab[] = [
   {
     id: "lanes",
     name: "Lanes",
-    sentence: "The room you are in can be shown as lanes: its tabs, notes and runs sorted into a few named lanes, like Reading, Doing and Waiting, that you drag them between. Open a lane to put its items side by side. Lanes only change how the room is arranged, are kept with the room on this device, and every change has an Undo.",
-    where: "Sidebar, Rooms layout: Lanes beside the room's name",
+    sentence: "The room you are in can be shown as lanes: its tabs, notes and runs sorted into a few named lanes, like Reading, Doing and Waiting, that you drag them between, or drop a hallway tab straight onto one. Open a lane to put its items side by side. Another room's lanes can be looked at, read only, and the collapsed sidebar shows the lanes too. Lanes only change how the room is arranged, are kept with the room on this device, and every change has an Undo.",
+    where: "Sidebar, Rooms layout: Lanes beside the room's name; Show its lanes in another room's menu",
     switch: { kind: "core", key: "labs.lanes" },
   },
   // Start hub: The desk at this hour (start.html#desk; CRITIQUE: "the desk scene is a skin of The next thing"). The first empty

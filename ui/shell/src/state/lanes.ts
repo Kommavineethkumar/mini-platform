@@ -45,25 +45,30 @@ const cleanLaneName = (s: string) => s.replace(/\s+/g, " ").trim().slice(0, MAX_
 
 export interface LaneGroup { lane: Lane; rows: RoomRow[] }
 
+/** Sort `items` into lanes by key: each lane's placed items in its order, every item placed nowhere at the end of the first. */
+export function sortKeysIntoLanes<T>(lanes: RoomLanes, items: readonly T[], key: (t: T) => string): { lane: Lane; items: T[] }[] {
+  const byKey = new Map(items.map((t) => [key(t), t] as const));
+  const placed = new Set<string>();
+  const groups = lanes.lanes.map((lane) => {
+    const mine: T[] = [];
+    for (const k of lane.keys) {
+      const t = byKey.get(k);
+      if (t !== undefined && !placed.has(k)) { placed.add(k); mine.push(t); }
+    }
+    return { lane, items: mine };
+  });
+  const loose = items.filter((t) => !placed.has(key(t)));
+  if (groups[0]) groups[0] = { ...groups[0], items: [...groups[0].items, ...loose] };
+  return groups;
+}
+
 /**
  * A room's live rows sorted into its lanes: each lane's placed items in their order, and every item placed nowhere (new
  * tabs, or a lane that was removed) at the end of the first lane, in the room's own order. Placed keys whose item is not
  * open are skipped (they keep their place for when it is back).
  */
 export function sortIntoLanes(lanes: RoomLanes, rows: readonly RoomRow[]): LaneGroup[] {
-  const byKey = new Map(rows.map((r) => [keyOf(r.entry), r] as const));
-  const placed = new Set<string>();
-  const groups = lanes.lanes.map((lane) => {
-    const mine: RoomRow[] = [];
-    for (const k of lane.keys) {
-      const r = byKey.get(k);
-      if (r && !placed.has(k)) { placed.add(k); mine.push(r); }
-    }
-    return { lane, rows: mine };
-  });
-  const loose = rows.filter((r) => !placed.has(keyOf(r.entry)));
-  if (groups[0]) groups[0] = { ...groups[0], rows: [...groups[0].rows, ...loose] };
-  return groups;
+  return sortKeysIntoLanes(lanes, rows, (r) => keyOf(r.entry)).map((g) => ({ lane: g.lane, rows: g.items }));
 }
 
 /** The lane an item is shown in: where it was placed, else the first lane. */
