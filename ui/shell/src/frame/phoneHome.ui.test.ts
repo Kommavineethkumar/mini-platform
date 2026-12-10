@@ -317,7 +317,7 @@ describe("the approval card as a sheet over the pane", () => {
   const openReview = (r: ApprovalRequest) => { act(() => { pendingRequests.value = [r]; reviewRequestId.value = r.id; }); draw(); };
   const offers = () => [...document.querySelectorAll<HTMLButtonElement>(".trust-offer")].map((b) => b.textContent?.trim());
   const terms = () => [...document.querySelectorAll(".approval-card dt")].map((d) => d.textContent);
-  const escape = () => key(document.activeElement ?? document.body, "Escape");
+  const pressEscape = () => key(document.activeElement ?? document.body, "Escape");
 
   it("is the same card with the same buttons, placed as a sheet only in the mode", () => {
     sizeWindow(390);
@@ -362,7 +362,7 @@ describe("the approval card as a sheet over the pane", () => {
     openReview(req({ risk: "high", action: "terminal.run.v1", summary: "Run a script", detail: { input: { command: "ls", cwd: "~/p" } } }));
     await frame();
     expect(q(".mini-dialog.ac-phone-sheet").contains(document.activeElement)).toBe(true);
-    escape();
+    pressEscape();
     draw();
     await frame();
     expect(document.querySelector(".mini-dialog")).toBeNull();
@@ -383,7 +383,7 @@ describe("the approval card as a sheet over the pane", () => {
     openReview(req());
     await frame();
     review.remove();
-    escape();
+    pressEscape();
     draw();
     await frame();
     await frame();
