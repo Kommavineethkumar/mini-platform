@@ -96,6 +96,23 @@ async function check(name, fn) {
   }
 }
 const must = (cond, message, detail) => { if (!cond) { const e = new Error(message); e.detail = detail; throw e; } };
+/**
+ * Resize a page whose apps run in frames. `setViewportSize` on headless Chrome sets the window to the viewport's size, but the
+ * window keeps its own bars (and a 500 px minimum width), so the page is laid out taller than the area that takes input: a click
+ * in the bottom strip lands on the shell's <iframe> element and never reaches the app inside it, and Playwright retries until
+ * it times out. Make the window larger than the viewport; the layout stays exactly the size asked for.
+ */
+const WINDOW_BARS = 200;
+async function resizeViewport(page, size) {
+  await page.setViewportSize(size);
+  const cdp = await page.context().newCDPSession(page);
+  try {
+    const { windowId } = await cdp.send("Browser.getWindowForTarget");
+    await cdp.send("Browser.setWindowBounds", { windowId, bounds: { width: Math.max(size.width, 500), height: size.height + WINDOW_BARS } });
+  } finally { await cdp.detach().catch(() => {}); }
+  const laidOut = await page.evaluate(() => [innerWidth, innerHeight]);
+  must(laidOut[0] === size.width && laidOut[1] === size.height, `the page is laid out at ${laidOut.join("x")}, not ${size.width}x${size.height}`);
+}
 const until = async (what, fn, ms = 20000, step = 100) => { const end = Date.now() + ms; for (;;) { const v = await fn(); if (v) return v; if (Date.now() > end) throw new Error(`timed out after ${ms} ms waiting for ${what}`); await sleep(step); } };
 const pct = (xs, p) => { const s = [...xs].sort((a, b) => a - b); return s.length ? s[Math.min(s.length - 1, Math.ceil((p / 100) * s.length) - 1)] : null; };
 const r1 = (x) => (x == null ? null : Math.round(x * 10) / 10);
@@ -245,7 +262,7 @@ async function sdkRoom(h, room, { bareWorkspaceId = false, count, trace, options
     const res = await client.raw(method, path, body);
     if (count && path.startsWith("/api/v1/collab/")) {
       if (method === "POST" && path.includes("/ops?")) { count.posts++; count.ops += body?.ops?.length ?? 0; }
-      if (method === "GET" && /[?&]since=/.test(path)) count.refetches++;
+      if (method === "GET" && /[?&]since=/.test(path)) { count.refetches++; count.since?.push(Number(path.match(/[?&]since=(\d+)/)?.[1])); }
       if (res.status === 429) count.http429++;
       if (res.status >= 500) count.http5xx++;
     }
@@ -1313,7 +1330,7 @@ async function bigMove(variant) {
   const room = roomName(`bigmove-${variant}`);
   const N = 300, EVERY = 250, FOR = 3000, STEP = 7;
   const m = { variant, shapes: N, commitEveryMs: EVERY, dragMs: FOR };
-  const tally = () => ({ posts: 0, ops: 0, http429: 0, http5xx: 0, refetches: 0 });
+  const tally = () => ({ posts: 0, ops: 0, http429: 0, http5xx: 0, refetches: 0, since: [] });
   const ca = tally(), cb = tally();
   const sa = await sdkRoom(A, room, { count: ca, options: { validate: sdk.validShape } });
   const sb = await sdkRoom(B, room, { count: cb, options: { validate: sdk.validShape } });
@@ -1331,6 +1348,10 @@ async function bigMove(variant) {
     await until(`B to hold the ${created.size} shapes`, () => [...created.keys()].every((id) => sb.room.get(id)), 20000, 50);
     const seqsOnB = new Map(ids.map((id) => [id, sb.room.get(id).seq]));
     Object.assign(m, { createRequests: ca.posts, createRefetchesOnB: cb.refetches });
+    // The drag is everything numbered after the last create. The clock cannot draw that line: B's SDK and the
+    // recorder listen on separate sockets, so B can hold every shape while the recorder's frame for the last
+    // create, or the SDK's last `?since=` for the creates, is still on its way and would be counted as the drag's.
+    const createHead = Math.max(...[...created.keys()].map((id) => sb.room.get(id).seq));
     for (const c of [ca, cb]) Object.assign(c, tally());
     // The drag: every 250 ms the app commits the move so far, without waiting for the last commit.
     const layout = new sdk.Layout(sdk.readRoom(sa.room).doc), dragged = inFrame ? [frameId] : ids;
@@ -1357,7 +1378,10 @@ async function bigMove(variant) {
     const docB = (await getRoom(B, room)).entries ?? {};
     const wrongInDoc = dragged.filter((id) => docB[id]?.value?.x !== layout.doc.get(id).x || docB[id]?.value?.y !== layout.doc.get(id).y).length;
     // How each commit reached B: inline in its event, or an event without ops that sends B back for them (`?since=`).
-    const frames = B.rec.since(t0).filter((f) => f.ev.type === "portal.collab.ops" && f.ev.target?.id === `${APP}/${room}`);
+    const frames = B.rec.since(t0).filter((f) => f.ev.type === "portal.collab.ops" && f.ev.target?.id === `${APP}/${room}`)
+      .filter((f) => !Array.isArray(f.ev.data?.ops) || roomOps(f.ev, room).some((o) => o.seq > createHead));
+    // A refetch from at or past the last create asks for a drag commit; one from before it is still fetching creates.
+    const createTail = cb.since.filter((s) => s < createHead).length, refetches = cb.refetches - createTail;
     const inline = frames.filter((f) => Array.isArray(f.ev.data?.ops)).length;
     // Each frame's (id@seq) set: a frame whose set repeats an earlier one is the same commit delivered again, not a new write.
     const frameKeys = frames.map((f) => roomOps(f.ev, room).map((o) => `${o.id}@${o.seq}`).sort().join(","));
@@ -1365,7 +1389,7 @@ async function bigMove(variant) {
     const frameLog = frames.map((f, i) => ({ at: r1(f.at - t0), n: roomOps(f.ev, room).length, seqs: [...new Set(roomOps(f.ev, room).map((o) => o.seq))], repeat: frameKeys.indexOf(frameKeys[i]) < i }));
     Object.assign(m, {
       commits: k + 1, entriesPerCommit: [...new Set(perCommit)], dragWallMs: r1(tUp - t0), settledOnAMs: settledOnA, convergedOnBMs: converged,
-      a: { ...ca, requestsPerSec: r1(ca.posts / ((tUp - t0) / 1000)) }, b: { inline, withoutOps: frames.length - inline, refetches: cb.refetches, http429: cb.http429, http5xx: cb.http5xx },
+      a: { ...ca, requestsPerSec: r1(ca.posts / ((tUp - t0) / 1000)) }, b: { inline, withoutOps: frames.length - inline, refetches, createTailRefetches: createTail, http429: cb.http429, http5xx: cb.http5xx },
       refused: refused.length, conflicts: conflicts.length, pendingOnA: sa.room.entries().filter((e) => e.pending).length, wrongInDocB: wrongInDoc, wrongInRoomB: wrongOn(sb.room).length,
       shapesRewrittenOnB: ids.filter((id) => sb.room.get(id)?.seq !== seqsOnB.get(id)).length,
       repeatedFrames, bSocketReconnects: B.rec.opens ?? null, ...(inline !== k + 1 ? { frameLog } : {}),
@@ -1376,7 +1400,7 @@ async function bigMove(variant) {
     if (inFrame) {
       must(perCommit.every((n) => n === 1) && ca.ops === m.commits && ca.posts === m.commits, `moving the frame wrote ${ca.ops} entries in ${ca.posts} requests over ${m.commits} commits, not one each`, m);
       must(m.shapesRewrittenOnB === 0, `${m.shapesRewrittenOnB} of the frame's shapes were written though only the frame moved`, m);
-      must(cb.refetches === 0 && inline === m.commits, `B got ${inline} of ${m.commits} commits inline and refetched ${cb.refetches} times`, m);
+      must(refetches === 0 && inline === m.commits, `B got ${inline} of ${m.commits} commits inline and refetched ${refetches} times`, m);
     }
     return m;
   } finally { sa.close(); sb.close(); }
@@ -1657,11 +1681,11 @@ async function portalMessagesUi() {
     must(m.remoteRefused, "the new-mail dialog did not refuse a remote address on a portal without federation", m);
     await dlg.getByRole("button", { name: "Cancel", exact: true }).click();
     await page.emulateMedia({ colorScheme: "dark" });
-    await page.setViewportSize({ width: 560, height: 820 });
+    await resizeViewport(page, { width: 560, height: 820 });
     await sleep(800);
     await shot(page, "portal-messages-560-dark.png");
     await page.emulateMedia({ colorScheme: "light" });
-    await page.setViewportSize({ width: 320, height: 700 });
+    await resizeViewport(page, { width: 320, height: 700 });
     await sleep(800);
     await shot(page, "portal-messages-320.png");
     await f.getByRole("button", { name: "All conversations" }).click();
@@ -2048,7 +2072,8 @@ async function botTaskColleague() {
   const call = w.model.calls.find((c) => c.user.includes(title));
   must(call?.user.includes("not from your owner") && call.user.includes(`from="user:`), "the colleague's words did not reach the model quoted as someone else's", call);
   must(!(await w.task(made.id)).comments.some((c) => c.from === w.bots.solo.address), "the report went to Cole before Hana said yes", m);
-  // Hana reads the held report (the Work page shows it) and posts exactly what she read
+  // Hana reads the held report (the Work page shows it) and posts exactly what she read, naming it by the run and hash
+  // "held" returned: the worker refuses a post that does not say which report was reviewed
   const held = (await w.H.call("POST", "/api/v1/actions/invoke", { action: "agent.bot.work.v1", input: { op: "held", taskId: made.id, host: "harness" }, waitMs: 30000 })).json;
   const shown = held.output?.held?.text;
   must(typeof shown === "string" && shown.length > 0, `the held report could not be read: ${JSON.stringify(held).slice(0, 300)}`, m);
@@ -2057,7 +2082,7 @@ async function botTaskColleague() {
   const coleSees = JSON.stringify(await pcall("GET", `/tasks/${enc(made.id)}`, w.cole.token));
   m.heldOnPortal = onPortal === shown;
   must(onPortal === shown && !coleSees.includes(shown), "the held report is not on the portal for the owner alone", m);
-  const post = (await w.H.call("POST", "/api/v1/actions/invoke", { action: "agent.bot.work.v1", input: { op: "post", taskId: made.id, host: "harness", text: shown }, waitMs: 30000 })).json;
+  const post = (await w.H.call("POST", "/api/v1/actions/invoke", { action: "agent.bot.work.v1", input: { op: "post", taskId: made.id, host: "harness", text: shown, reviewed: held.output.held.reviewed }, waitMs: 30000 })).json;
   m.post = post.output?.outcome;
   const after = await w.task(made.id);
   m.final = after.task.work.state;
@@ -2904,9 +2929,11 @@ async function companyEndToEnd() {
     const run1 = model.calls.find((c) => c.user.includes(`Outline for ${title}`));
     must(run1 && run1.user.includes("Your answer is posted on the task only once your owner approves it"), "the run did not read the part as someone else's words held for Rae", run1);
     must(!held.comments.some((c) => c.from === bot), "the report went on the task before Rae said yes", m);
-    const shown = (await R.call("POST", "/api/v1/actions/invoke", { action: "agent.bot.work.v1", input: { op: "held", taskId: part.id, host: "harness" }, waitMs: 30000 })).json.output?.held?.text;
+    // Posting names the report that was read (its run and hash, as "held" returns them): the worker refuses a post without it
+    const heldNow = (await R.call("POST", "/api/v1/actions/invoke", { action: "agent.bot.work.v1", input: { op: "held", taskId: part.id, host: "harness" }, waitMs: 30000 })).json.output?.held;
+    const shown = heldNow?.text;
     must(typeof shown === "string" && shown.length > 0, "Rae could not read the held report", m);
-    const post = (await R.call("POST", "/api/v1/actions/invoke", { action: "agent.bot.work.v1", input: { op: "post", taskId: part.id, host: "harness", text: shown }, waitMs: 30000 })).json;
+    const post = (await R.call("POST", "/api/v1/actions/invoke", { action: "agent.bot.work.v1", input: { op: "post", taskId: part.id, host: "harness", text: shown, reviewed: heldNow.reviewed }, waitMs: 30000 })).json;
     must(post.status === "ok" && post.output?.outcome === "done", `the report Rae let go did not land: ${JSON.stringify(post).slice(0, 300)}`, m);
     const after = await task(part.id);
     const reports = after.comments.filter((c) => c.from === bot);
@@ -3177,7 +3204,7 @@ async function browserWalkthrough() {
 }
 
 /** Two real host profiles, the packaged Team board, and one Portal review rule. */
-async function boardReviewWorkflow({ workerOnly = false, settingsOnly = false } = {}) {
+async function boardReviewRun({ workerOnly = false, settingsOnly = false } = {}) {
   const CHROME = process.env.CHROME ?? (process.platform === "darwin" ? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" : "/usr/bin/google-chrome");
   if (!workerOnly && !existsSync(CHROME)) throw new Inconclusive("Chrome is required for the Team board review UI");
   const { chromium } = await import("playwright-core");
@@ -3237,7 +3264,9 @@ async function boardReviewWorkflow({ workerOnly = false, settingsOnly = false } 
       if (settingsOnly) {
         const b = await openBoard(B);
         await b.f.getByRole("button", { name: "Board settings" }).click({ timeout: 5000 });
-        await b.f.getByText("Require review before Done", { exact: true }).click({ timeout: 5000 });
+        // The kit checkbox widens its hit area with a layer over the label (controls.css `.mini-check::before`), so a click aimed at the
+        // label's text is never the hit target. Tick the checkbox itself, the way the label hands a person's click to it.
+        await b.f.getByRole("checkbox", { name: "Require review before Done", exact: true }).check({ timeout: 5000 });
         await b.f.getByLabel("Review column", { exact: true }).selectOption("review");
         await b.f.getByLabel("Done column", { exact: true }).selectOption("done");
         await b.f.getByLabel("Reviewer", { exact: true }).selectOption(bId);
@@ -3280,6 +3309,18 @@ async function boardReviewWorkflow({ workerOnly = false, settingsOnly = false } 
   must(audit.length === 1 && audit[0].actorUserId === bId, "the completion must be audited once as the reviewer");
   return { entry: workerOnly ? "worker" : "ui", exactMilestoneCount: true, reviewerAudit: true };
 
+}
+
+// The board scenarios work inside a project, so they make it each host's active context. Every later scenario opens
+// its app in the workspace (enterWorkspace), where a Canvas or a channel is a different room from the project's one:
+// left on the project, canvas-ui-live and canvas-feedback wrote to the workspace's canvas while the shell showed the
+// project's empty one. Put both hosts back whether the scenario passed or not.
+async function boardReviewWorkflow(opts) {
+  try {
+    return await boardReviewRun(opts);
+  } finally {
+    for (const h of [A, B]) await h.call("PUT", "/api/v1/contexts/active", { account: h.acct, org: h.org, workspace: h.wsId }).catch(() => {});
+  }
 }
 
 const SCENARIOS = [

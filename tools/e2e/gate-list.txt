@@ -116,9 +116,21 @@ terminal.e2e.mjs
 #                       summary): since 943aeba2c the task sheet's button is "Review completion" and opens a dialog whose
 #                       "Mark as done" sends the move, and the script still clicked "Save" and waited for a PATCH. Script
 #                       fixed: 3 of 3 alone (2 branch binary, 1 main binary), passed in both full canvas runs.
-#                       Still failing every run, on main with main's script and on the branch alike (2 full canvas runs
-#                       and 1 run of just these six on each binary), not investigated: board-review-settings,
-#                       canvas-ui-live, canvas-feedback, portal-messages-ui, bot-task-colleague, company-end-to-end.
+#                       Six more failed every full run on main and the branch alike; all six were the script, none the
+#                       product, and none came from the branch. board-review-settings: the kit checkbox (8f25fa04a) lays
+#                       a hit layer over its label, so a click aimed at the label text never landed; the script now
+#                       checks the checkbox by role. canvas-ui-live, canvas-feedback: the board scenarios before them
+#                       left both hosts' active context on a project, so the shell showed the project's canvas while the
+#                       script wrote to the workspace's; they pass alone with --only, which is why they were once
+#                       recorded as passing. The board scenarios now put both hosts back on the workspace.
+#                       portal-messages-ui: setViewportSize on a headed Chrome left the page laid out taller than the
+#                       window, so a click in the bottom strip never reached the dialog; the script now sizes the window
+#                       itself. bot-task-colleague, company-end-to-end: since 47f7e833f a "post" must name the report
+#                       that was read ("reviewed"); the script now passes what "held" returned.
+#                       canvas-big-move (intermittent, about 1 run in 14 alone): the script counted B's refetches of
+#                       the last creates, still arriving when the drag began, as refetches of the drag. It now counts
+#                       only those at or past the last create: 20 of 20 alone.
+#                       After these: the six 3 of 3 together, then 2 of 2 full canvas runs with no FAIL lines.
 #                       canvas-big-move failed 1 of the 2 full runs (intermittent, as before).
 #                       Still out: every run has INCONCLUSIVE lines for scenarios the chosen --app skips (Notes UI, Canvas UI,
 #                       Browser UI, Messages). browser-walkthrough runs only with --app dev.mini.browser AND
