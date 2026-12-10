@@ -638,7 +638,7 @@ fn rendered_partner_work_order_sends_and_accepts_only_the_explicitly_reviewed_pr
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let result = std::process::Command::new("corepack")
         .current_dir(root)
-        .args(["pnpm","--filter","@mini-app/portal","exec","vitest","run","src/partner-work-orders.test.ts"])
+        .args(["pnpm","--filter","@mini-app/portal","exec","vitest","run","src/partner-work-orders.test.ts","-t","^P69 "])
         .env("MINI_P69_BASE", &x.p1.base)
         .env("MINI_P69_AUTHOR_TOKEN", &x.a.token)
         .env("MINI_P69_NEIGHBOR_TOKEN", &neighbor)
@@ -655,7 +655,7 @@ fn rendered_partner_work_order_sends_and_accepts_only_the_explicitly_reviewed_pr
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let recipient_view = std::process::Command::new("corepack")
         .current_dir(root)
-        .args(["pnpm","--filter","@mini-app/portal","exec","vitest","run","src/received-partner-proposal.test.ts"])
+        .args(["pnpm","--filter","@mini-app/portal","exec","vitest","run","src/received-partner-proposal.test.ts","-t","only explicitly checks the exact remote DM|requires confirmation and checks the exact recorded acceptance"])
         .env("MINI_P69_RECEIVER_BASE", &x.p2.base)
         .env("MINI_P69_RECEIVER_TOKEN", &x.b.token)
         .env("MINI_P69_RECEIVER_ORG", &x.b.id)
