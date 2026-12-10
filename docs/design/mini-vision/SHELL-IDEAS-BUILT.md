@@ -2274,12 +2274,41 @@ Same switch (`labs.baton`), still off by default; the Agent may do nothing new, 
   way) holds Sidebar, Previous pane, the room's panes by name (the one in front reads "Notes · 1 of 2", named "Notes, pane 1 of
   2"), Next pane and Rooms. The arrows, ← → on a pane's name, a two-finger swipe or one along the bottom edge (Rooms on a
   tablet's `installSwipes`, so never on a field, a dialog, a grip or the sheet, never with a mouse) step to the neighbour and
-  focus it; the film stops at either end and says so. Escape on a pane's name opens Rooms (the mock's "Esc goes back to
-  Rooms").
-- Rooms and the sidebar as sheets: Rooms opens Rooms on a tablet's own sheet of room cards (`RoomsSheetMount` and
-  `openRoomsSheet` now serve either mode; its line says "Open one to go through its panes one at a time"); the sidebar is
-  always tucked away in the mode (`sidebarMode` is hidden, also for a pack whose narrow rule keeps the rail) and the Sidebar
-  button opens it as the existing sheet.
+  focus it; the film stops at either end and says so. Escape on a pane's name goes back to the home screen (the mock's
+  "Esc goes back to Rooms").
+- The home screen (`frame/PhoneHome.tsx`, `phoneHome` and its functions in state/phoneShellStore.ts, the words in
+  state/phoneShell.ts): the mode opens on it (the mock's "On a phone Mini opens to the Rooms miniature"), each time the
+  window comes into the mode. A card for each room, one to a row: the room's miniature (Rooms' own `Miniature`), its name,
+  "You are here" on the room you are in, its panes by name in the order the strip steps through them ("Browser · Notes ·
+  Terminal"), and, while Cairn (`labs.cairn`) is on, its stones: those drafted or kept from a pane of the same app and
+  view as one of the room's, narrowed by address when both the stone and the room's pane have one (`stonesInRoom`). Two
+  are drawn (a draft dashed and marked Draft, as in the stones list), the rest counted; the card's name says how many and
+  how many are drafts. Pressing a card enters the room with Rooms' own `enterRoom` (one undo step, nothing closed) and
+  shows its first pane, not the one it was left on, with the focus on its name in the strip (`enterFromHome`). The strip's
+  Rooms button and Escape on a pane's name come back (`goPhoneHome`), with the focus on the room you are in. "Back to
+  {room}" (or "Back to the panes") leaves it for the pane on screen; with no rooms it can save the panes as one, and with
+  nothing open it offers the sidebar. Up, Down, Home and End move between cards; Tab stays inside it (a modal dialog named
+  Rooms). While it is up the commands button is not drawn and pane swipes do nothing; native pages step aside as for any
+  overlay. It only reads rooms and stones: it keeps, sends or changes neither.
+- Entering a room keeps all its panes: in the mode a split holds three columns (`maxPanes` in store.ts, as Rooms on a
+  tablet already does), shown one at a time. Before this, entering a three-pane room at a phone width folded it to one
+  column, so its other panes were not there to step through.
+- The sidebar is always tucked away in the mode (`sidebarMode` is hidden, also for a pack whose narrow rule keeps the
+  rail) and the strip's Sidebar button opens it as the existing sheet. Rooms on a tablet's sheet is no longer opened in the
+  mode; the home screen takes its place.
+- The approval card as a sheet over the pane (frame/Overlays.tsx `ActionReview`, frame/phoneShell.css): in the mode the
+  review dialog gets `ac-phone-sheet` (the kit's `Dialog` takes an extra class now) and rises from the bottom edge over
+  the pane, its four cells two by two. It is the same dialog with the same card, the same buttons from the same matrix,
+  the same 500 ms hold on a grant, the same initial focus and the same decision sent the same way; only where it sits
+  changes. Reduced motion fades it in. When it goes (a decision, Escape, Close) the dialog gives the focus back to what
+  had it; when that is gone (a toast's Review button that left with its toast), `phoneFocusBack` puts it on the pane's
+  name in the strip, or on the home screen's card when that is up. A question (kind `question`) is not an approval card
+  and stays the kit's dialog.
+- Panes that need a computer: no app's manifest says so. `roles` is only `desktop` or `server` (crates/mini-contract
+  schema); the bundled apps list both, desktop alone (Browser) or nothing (Files, Focus, Reader), and capabilities such as `host.pty` and `host.fs` carry no
+  per-device availability. So, as asked, no flag was invented and nothing is left out of stepping: Terminal and Files stay
+  steps like any other pane (tested). The mock's "Terminal and Files stay on a computer" needs a manifest field (or a
+  host answer for a phone host) first.
 - The commands fan (`PaneFanMount`, `PaneFan`): a round button at the bottom right, clear of the safe area and the keyboard
   (`--bottom-inset`), named for the pane's app ("Commands for Notes"). Closed, it takes no focus and listens for no keys, so
   an app's frame keeps the keyboard. Open, focus lands on the first stop; the fan is a named group of up to three of the pane's
@@ -2297,9 +2326,10 @@ Same switch (`labs.baton`), still off by default; the Agent may do nothing new, 
   colour, size, radius and shadow is a kit token, so light and dark both follow the theme.
 - Defaults taken: 520 px for the breakpoint (a large phone in portrait is 430; a small tablet in split view is about 500); the
   fan's arc is Pocket Mini's (radius 190 px, 168° to 105°, four stops); a right thumb until the person changes it.
-- Not built, or not checked: the mock's home screen that opens to the Rooms miniature (here the shell opens to the room you
-  are in, and Rooms is a button away); the four-cell approval card as a native sheet over the pane and Cairn stones on room
-  cards; leaving out panes that need a computer (Terminal, Files) on a phone host; the iPhone left-edge back swipe and Android
+- Not built, or not checked: leaving out panes that need a computer (Terminal, Files), for want of a manifest flag (above);
+  a native sheet for the approval card (this one is the shell's own dialog placed as a sheet; Face ID or a fingerprint on
+  Allow needs a phone host); leaving a room drafting a stone on its card (stones are drafted as Cairn already drafts them,
+  when you leave a pane); the iPhone left-edge back swipe and Android
   system back to Rooms (needs a mobile host); pane swipes that start over an app's frame (the frame keeps its own touches, as
   on a tablet); while the fan is closed its button sits under native pages (they are drawn above the shell), and while it is
   open it holds the overlay so they show as pictures. Not yet looked at in a running Mini or on a real phone.
@@ -2340,3 +2370,10 @@ Same switch (`labs.baton`), still off by default; the Agent may do nothing new, 
 - Not done: a key moved in Settings › Shortcuts to another chord is not forwarded from apps (only the default chords are known
   to a frame); an app built against an older SDK does not forward these keys until it is rebuilt; the macOS window's native menu
   has no entries for them. Not yet looked at in a running Mini.
+
+  (pure), state/phoneShellStore.ts, frame/PhoneShell.tsx, frame/PhoneHome.tsx, frame/phoneShell.css; changes in
+  state/store.ts (`phoneMode`, `sidebarMode`, `maxPanes`), state/tabletRoomsStore.ts and frame/TabletRooms.tsx (the sheet in
+  either mode), frame/Panes.tsx, frame/Overlays.tsx (`ActionReview`), frame/FrameOverlays.tsx, frame/Frame.tsx, and the
+  kit's `Dialog` (an optional extra class); Labs entry in state/labs.ts, state/labSignals.ts, pages/settings/search.ts.
+  Tests: frame/paneRun.test.ts, state/phoneShell.test.ts, frame/phoneShell.ui.test.ts, frame/phoneHome.ui.test.ts,
+  state/labs.ui.test.ts, and every frame/palette*.test.ts and frame/approvalCard.ui.test.ts unchanged.

@@ -159,3 +159,38 @@ export function stopHint(stop: FanStop, appName: string): string {
 
 /** The button's name: whose commands it fans out. */
 export const fanButtonLabel = (appName: string | null): string => (appName ? `Commands for ${appName}` : "Commands and the bar");
+
+// ---------------------------------------------------------------- the home screen (the Rooms miniature)
+
+/** What a room card needs of one of its panes: which app and view, its name, and the addresses the room remembers there. */
+export interface HomePane { appId: string; viewId: string; name: string; urls: readonly string[] }
+/** What a card needs of a Cairn stone (state/cairn.ts `Stone`). */
+export interface StoneLike { appId: string; viewId: string; state: string; where: { url?: string } }
+
+/** Stones drawn on a card at most; the rest are counted. */
+export const MAX_CARD_STONES = 2;
+
+/**
+ * The stones that belong on a room's card: drafted from a pane of the same app and view as one of the room's, and, when the
+ * stone has an address and the room remembers addresses for that pane, one of those addresses. In the order given.
+ */
+export function stonesInRoom<S extends StoneLike>(panes: readonly HomePane[], stones: readonly S[]): S[] {
+  return stones.filter((s) => panes.some((p) => p.appId === s.appId && p.viewId === s.viewId && (!s.where.url || !p.urls.length || p.urls.includes(s.where.url))));
+}
+
+/** The panes a card names, in the order the room is stepped through: "Notes · Browser · Terminal". */
+export const homePaneLine = (names: readonly string[]): string => (names.length ? names.join(" · ") : "Empty");
+
+/** A room card's accessible name: the room, its panes in order, its stones, and whether you are in it. */
+export function homeCardLabel(o: { name: string; panes: readonly string[]; current: boolean; stones: number; drafts: number }): string {
+  const what = o.panes.length ? `${o.panes.length === 1 ? "1 pane" : `${o.panes.length} panes`}, ${o.panes.join(", ")}` : "empty";
+  const kept = o.stones ? `, ${o.stones} ${o.stones === 1 ? "stone" : "stones"}${o.drafts ? ` (${o.drafts} ${o.drafts === 1 ? "draft" : "drafts"})` : ""}` : "";
+  return `${o.name}: ${what}${kept}${o.current ? ", you are here" : ""}`;
+}
+
+/** The home screen's line under its title. */
+export function homeLine(o: { rooms: number; panes: number }): string {
+  if (o.rooms) return "Open a room to go through its panes one at a time, starting with the first.";
+  if (o.panes) return "No rooms yet. Save the panes you have open as a room to come back to it in one tap.";
+  return "No rooms yet. Open an app from the sidebar, then save it as a room.";
+}

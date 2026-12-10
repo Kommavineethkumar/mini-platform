@@ -1,9 +1,9 @@
 // The shell at phone widths (labs.phoneshell), the pure part: when the mode is on, the room's panes in order, stepping
-// through them, the strip's words, and the fan's stops, arc and keys.
+// through them, the strip's words, the fan's stops, arc and keys, and the home screen's cards (panes, stones, words).
 import { describe, expect, it } from "vitest";
 import {
-  FAN_RADIUS, FAN_STOPS, PHONE_BREAKPOINT, arcPoints, arcStep, edgeWords, fanButtonLabel, fanStops, normalizeHand, optionsPoint, phoneModeFor,
-  phoneSteps, positionLine, positionWords, shownStep, stepFrom, stopHint, stripKey, type FanCommand,
+  FAN_RADIUS, FAN_STOPS, MAX_CARD_STONES, PHONE_BREAKPOINT, arcPoints, arcStep, edgeWords, fanButtonLabel, fanStops, homeCardLabel, homeLine, homePaneLine, normalizeHand, optionsPoint, phoneModeFor,
+  phoneSteps, positionLine, positionWords, shownStep, stepFrom, stonesInRoom, stopHint, stripKey, type FanCommand, type HomePane,
 } from "./phoneShell";
 
 const s = (id: string) => ({ id });
@@ -98,5 +98,51 @@ describe("the fan", () => {
     expect(normalizeHand("left")).toBe("left");
     expect(normalizeHand("LEFT")).toBe("right");
     expect(normalizeHand(null)).toBe("right");
+  });
+});
+
+describe("the home screen's cards", () => {
+  const pane = (appId: string, name: string, urls: string[] = [], viewId = "main"): HomePane => ({ appId, viewId, name, urls });
+  const stone = (id: string, appId: string, url?: string, state = "draft", viewId = "main") => ({ id, appId, viewId, state, where: url ? { url } : {} });
+
+  it("a stone belongs to a room with a pane of the same app and view", () => {
+    const panes = [pane("notes", "Notes"), pane("browser", "Browser")];
+    const list = [stone("a", "notes"), stone("b", "term"), stone("c", "browser"), stone("d", "notes", undefined, "kept", "other")];
+    expect(stonesInRoom(panes, list).map((x) => x.id)).toEqual(["a", "c"]);
+    expect(stonesInRoom([], list)).toEqual([]);
+  });
+
+  it("an address narrows it to the room that remembers that address in that pane", () => {
+    const fares = "https://example.com/fares";
+    const here = [pane("browser", "Browser", [fares, "https://example.com/hotels"])];
+    const elsewhere = [pane("browser", "Browser", ["https://news.example/today"])];
+    const forgets = [pane("browser", "Browser")];
+    const s1 = stone("s", "browser", fares);
+    expect(stonesInRoom(here, [s1])).toHaveLength(1);
+    expect(stonesInRoom(elsewhere, [s1])).toHaveLength(0);
+    // A pane with no remembered address cannot tell, so the app and view decide.
+    expect(stonesInRoom(forgets, [s1])).toHaveLength(1);
+    // A stone with no address goes with any pane of its app and view.
+    expect(stonesInRoom(elsewhere, [stone("t", "browser")])).toHaveLength(1);
+  });
+
+  it("names the panes in order, or says the room is empty", () => {
+    expect(homePaneLine(["Notes", "Browser", "Terminal"])).toBe("Notes · Browser · Terminal");
+    expect(homePaneLine([])).toBe("Empty");
+  });
+
+  it("says the room, its panes, its stones and whether you are in it", () => {
+    expect(homeCardLabel({ name: "Trip", panes: ["Browser", "Notes"], current: false, stones: 0, drafts: 0 })).toBe("Trip: 2 panes, Browser, Notes");
+    expect(homeCardLabel({ name: "Trip", panes: ["Browser"], current: true, stones: 1, drafts: 1 })).toBe("Trip: 1 pane, Browser, 1 stone (1 draft), you are here");
+    expect(homeCardLabel({ name: "Trip", panes: ["Browser"], current: false, stones: 3, drafts: 0 })).toBe("Trip: 1 pane, Browser, 3 stones");
+    expect(homeCardLabel({ name: "Empty", panes: [], current: false, stones: 0, drafts: 0 })).toBe("Empty: empty");
+  });
+
+  it("draws at most two stones on a card", () => expect(MAX_CARD_STONES).toBe(2));
+
+  it("its line says what to do from where you are", () => {
+    expect(homeLine({ rooms: 2, panes: 1 })).toMatch(/one at a time, starting with the first/);
+    expect(homeLine({ rooms: 0, panes: 2 })).toMatch(/^No rooms yet\. Save the panes/);
+    expect(homeLine({ rooms: 0, panes: 0 })).toMatch(/Open an app from the sidebar/);
   });
 });
