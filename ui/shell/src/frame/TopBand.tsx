@@ -1,4 +1,5 @@
 import { BandRim } from "./Rim";
+import { anchorOf, slowUse } from "../state/firstHints";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { Icon, IconButton, MenuItem, MenuSep, Popover, formatShortcut } from "@mini/kit";
 import { setMode, sidebarMode, sidebarSheet, sidebarCollapsed, sidebarHidden, layout, focused, activeLabel, toggleAgentPanel, agentApp, connection, maxPanes, soloPane, islandEntries, islandOpen, peerWindows, winW } from "../state/store";
@@ -266,7 +267,7 @@ export function TopBand() {
     <header ref={headerRef} class="topband" data-mini-region="shell.topband" data-mini-region-label="Top bar" onMouseDown={windowDrag} aria-label="Window" data-voice={voiceUp ? "up" : undefined} aria-hidden={covered || voiceUp ? "true" : undefined} {...({ inert: covered || voiceUp } as object)}>
       {/* No box under Classic (display: contents); Liquid Glass makes it the band's leading capsule (liquid.css). */}
       <div class="tb-lead" data-glass="" data-glass-id="band-lead" data-glass-depth="1">
-        <IconButton icon="sidebar" label={sidebarMode.value === "full" ? "Hide sidebar" : "Show sidebar"} onClick={toggleSidebar} />
+        <IconButton icon="sidebar" label={sidebarMode.value === "full" ? "Hide sidebar" : "Show sidebar"} onClick={(e) => { toggleSidebar(); slowUse("sidebar", anchorOf(e.currentTarget as Element)); }} />
         {/* Rooms on a tablet (labs.tabletrooms): the Rooms sheet's way in, only in the tablet mode. */}
         <TabletRoomsButton />
         {bv ? (
@@ -312,7 +313,7 @@ export function TopBand() {
       {!focusMode && !hideLayouts && <div class="tb-layouts" role="group" aria-label="Layout" data-mini-region="shell.topband.layouts" data-mini-region-label="Layout buttons">
         {([1, 2, 3] as const).map((m) => (
           <button key={m} type="button" class="ib" aria-label={`${m} pane${m > 1 ? "s" : ""}`} aria-pressed={layout.value.mode === m} title={`${m} pane${m > 1 ? "s" : ""} (${formatShortcut(`Mod+${m}`)})`}
-            disabled={m > maxPanes.value} onClick={() => setMode(m)} data-on={mode === m ? "1" : undefined}>
+            disabled={m > maxPanes.value} onClick={(e) => { const was = layout.value.mode; setMode(m); if (m > 1 && m !== was) slowUse("split", anchorOf(e.currentTarget)); }} data-on={mode === m ? "1" : undefined}>
             <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <rect x="2" y="3" width="12" height="10" rx="1.6" />{m >= 2 && <path d="M8 3v10" />}{m === 3 && <path d="M5 3v10M11 3v10" />}
             </svg>

@@ -2,6 +2,7 @@
 // never what it does: an app button (open, drag to a pane, context menu), closing a row, the palette, the account menu, the
 // focused app's "new" action and its "More actions" menu, the split toggle, and the strip of empty band that drags the window. None of this may import
 // Frame.tsx, Panes.tsx or `commands` (see registry.ts).
+import { anchorOf, slowUse } from "../../state/firstHints";
 import type { ComponentChildren, JSX } from "preact";
 import { useEffect, useState } from "preact/hooks";
 import { topbarSettingKey, topbarStripModel } from "@mini/types/topbar";
@@ -23,9 +24,10 @@ export function closeEntry(e: SbEntry): Promise<unknown> {
   return sidebarCommand(e, "close");
 }
 
-/** Opens the palette ("Search everything"). */
-export function openPalette(): void {
+/** Opens the palette ("Search everything"). From a frame's button it is the slow way: the first time, a hint shows the key. */
+export function openPalette(e?: { currentTarget: EventTarget | null }): void {
   paletteOpen.value = true;
+  if (e) slowUse("palette", anchorOf(e.currentTarget as Element | null));
 }
 
 /** The focused app's "new" action and how to press it, or null when the app offers none (see model.ts `newAction`). */
@@ -55,12 +57,13 @@ export function useNewActionOf(): (appId: string | null) => { label: string; pre
 }
 
 /** The split toggle: one pane to two and back, as the top band's layout buttons do; null when only one pane fits. */
-export function useSplit(): { on: boolean; label: string; press: () => void } | null {
+export function useSplit(): { on: boolean; label: string; press: (e?: { currentTarget: EventTarget | null }) => void } | null {
   // The mode on screen, as the top band reads it: the layout's, capped by how many panes fit.
   const mode = Math.min(layout.value.mode, maxPanes.value);
   const next = splitMode(mode, maxPanes.value);
   if (next === null) return null;
-  return { on: mode > 1, label: mode > 1 ? "One pane" : "Split into two panes", press: () => setMode(next) };
+  // Splitting with the frame's button is the slow way: the first time, a hint shows the key (state/firstHints.ts).
+  return { on: mode > 1, label: mode > 1 ? "One pane" : "Split into two panes", press: (e) => { setMode(next); if (next > 1) slowUse("split", anchorOf(e?.currentTarget as Element | null)); } };
 }
 
 /** The account control: opens the shared account menu (personal or an organisation, settings, sign out) beside it. */
