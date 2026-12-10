@@ -83,6 +83,8 @@ function Meta({ e }: { e: SbEntry }) {
 
 export interface MenuAt {
   e: SbEntry; x: number; y: number; snooze?: boolean;
+  /** With `snooze`: the "Pick a time…" panel (SnoozePicker.tsx) in place of the four choices. */
+  pick?: boolean;
   /** Rooms with the Kin lab on, for a row that has kin: the menu offers "Show kin" (or "Hide kin" when it is shown). */
   kin?: { run: () => void; shown?: boolean };
 }
@@ -148,8 +150,8 @@ export function useOpen(id: string, defaultOpen = true) {
   return defaultOpen ? !folded.value.has(id) : folded.value.has(`open:${id}`);
 }
 
-/** The snooze menu (direction 06). */
-export function SnoozeMenu({ e, x, y, onClose }: { e: SbEntry; x: number; y: number; onClose: () => void }) {
+/** The snooze menu (direction 06), and "Pick a time…" (flow TAB-08), which opens the picker in its place. */
+export function SnoozeMenu({ e, x, y, onClose, onPick }: { e: SbEntry; x: number; y: number; onClose: () => void; onPick?: () => void }) {
   const choices = snoozeChoices(now.value);
   return (
     <Popover x={x} y={y} width={232} onClose={onClose} label="Snooze until">
@@ -157,6 +159,7 @@ export function SnoozeMenu({ e, x, y, onClose }: { e: SbEntry; x: number; y: num
       {choices.map((c) => (
         <MenuItem key={c.id} icon={c.icon} shortcut={c.hint} onClick={() => { onClose(); void sidebarCommand(e, "snooze", { until: c.until }); }}>{c.label}</MenuItem>
       ))}
+      {onPick && <><MenuSep /><MenuItem icon="cal" onClick={() => { onClose(); onPick(); }}>Pick a time…</MenuItem></>}
     </Popover>
   );
 }
