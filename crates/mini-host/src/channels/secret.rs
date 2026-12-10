@@ -60,6 +60,18 @@ impl Secrets {
     /// pointing at it.
     pub fn save(&self, store: &Store, channel: &str, token: Option<&str>) -> anyhow::Result<()> {
         anyhow::ensure!(token.is_none_or(valid_secret), "That does not look like a bot token.");
+        self.put(store, channel, token)
+    }
+
+    /// [`save`](Self::save) for a record the host made itself (an adapter's note of what it holds elsewhere,
+    /// which can hold an address): kept the same way, and held to [`RECORD_MAX`] instead of the rule for a
+    /// credential the owner types, which stays what it is.
+    pub fn keep(&self, store: &Store, name: &str, record: Option<&str>) -> anyhow::Result<()> {
+        anyhow::ensure!(record.is_none_or(valid_record), "That record cannot be kept.");
+        self.put(store, name, record)
+    }
+
+    fn put(&self, store: &Store, channel: &str, token: Option<&str>) -> anyhow::Result<()> {
         anyhow::ensure!(
             token.is_none() || self.backend.level() >= ProtectionLevel::Standard,
             "Bot tokens require a secure platform credential store."
@@ -103,6 +115,14 @@ fn setting(channel: &str) -> String {
 /// 1..=256 bytes, no control characters, no whitespace.
 pub fn valid_token(token: &str) -> bool {
     (1..=256).contains(&token.len()) && !token.chars().any(|c| c.is_control() || c.is_whitespace())
+}
+
+/// The longest record [`Secrets::keep`] takes.
+const RECORD_MAX: usize = 4096;
+
+/// A record of the host's own making: one line of text, up to [`RECORD_MAX`] bytes.
+fn valid_record(record: &str) -> bool {
+    (1..=RECORD_MAX).contains(&record.len()) && !record.chars().any(|c| c.is_control() || c.is_whitespace())
 }
 
 /// The fields of a packed several-field credential, or `None` when `secret` is not one.
@@ -207,6 +227,25 @@ mod tests {
         assert!(secrets.load(&store, "telegram").unwrap().is_none());
         assert_eq!(reference(&store), None);
         assert!(keys.read(&account).is_err(), "the keystore entry is retired");
+    }
+
+    #[test]
+    fn a_record_the_host_made_may_be_longer_than_a_credential_the_owner_types() {
+        let (_dir, store, keys, secrets) = fixture();
+        let url = format!("https://portal.example/portal/v1/hooks/{}", "k".repeat(2_000));
+        let record = serde_json::json!({ "account": "acct_1", "id": "whi_1", "url": url, "verifyToken": "whv_token" }).to_string();
+        secrets.keep(&store, "whatsapp.inbox", Some(&record)).unwrap();
+        assert_eq!(secrets.load(&store, "whatsapp.inbox").unwrap().as_deref().map(String::as_str), Some(record.as_str()));
+        // What the owner types is held to the rule it always was.
+        assert!(secrets.save(&store, "telegram", Some(&record)).is_err());
+        assert!(secrets.save(&store, "telegram", Some(&"x".repeat(257))).is_err());
+        // A record is finite, and one line of text.
+        for bad in ["x".repeat(RECORD_MAX + 1), "line\nbreak".to_owned(), "has space".to_owned(), String::new()] {
+            assert!(secrets.keep(&store, "whatsapp.inbox", Some(&bad)).is_err(), "{} bytes", bad.len());
+        }
+        assert_eq!(secrets.load(&store, "whatsapp.inbox").unwrap().as_deref().map(String::as_str), Some(record.as_str()));
+        secrets.keep(&store, "whatsapp.inbox", None).unwrap();
+        assert!(keys.is_empty());
     }
 
     #[test]

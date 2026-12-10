@@ -76,6 +76,6 @@ impl Host {
 
     /// Keep `secret` under `name` in the OS keystore, or remove what is there. Blocking.
     pub(crate) fn keep(&self, name: &str, secret: Option<&str>) -> anyhow::Result<()> {
-        self.secrets.save(&self.store, name, secret)
+        self.secrets.keep(&self.store, name, secret)
     }
 }

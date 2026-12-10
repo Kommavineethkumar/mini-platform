@@ -388,8 +388,9 @@ async fn make(home: Arc<dyn Home>, held: Arc<Mutex<Held>>, account: String) -> R
     let discard = || async {
         let _ = home.portal(&account, "DELETE", &format!("/me/webhook-inboxes/{id}"), None).await;
     };
-    let Some(url) = made["url"].as_str() else {
-        // The portal has no public address, so nothing can reach this inbox: it is not left behind.
+    let Some(url) = made["url"].as_str().filter(|url| callable(url)) else {
+        // The portal has no public address, or not one WhatsApp can be given, so nothing can reach this
+        // inbox: it is not left behind, and is not made again until some time has passed.
         discard().await;
         super::lock(&held).no_address = Some(Instant::now());
         return Err(transient(NO_ADDRESS));
@@ -410,6 +411,28 @@ async fn make(home: Arc<dyn Home>, held: Arc<Mutex<Held>>, account: String) -> R
     }
     *super::lock(&held) = Held { inbox: Some(inbox.clone()), acked: 0, no_address: None };
     Ok(inbox)
+}
+
+/// The longest inbox address kept: the portal's own address and a 43-character key fit many times over.
+const URL_MAX: usize = 2048;
+
+/// Whether `url` is an address to keep and show: the owner pastes it into Meta's settings, and Meta calls
+/// only `https`. `http` is taken for this computer alone (a portal run locally, as the tests do).
+fn callable(url: &str) -> bool {
+    if url.len() > URL_MAX || url.chars().any(|c| c.is_control() || c.is_whitespace()) {
+        return false;
+    }
+    let Ok(parsed) = reqwest::Url::parse(url) else {
+        return false;
+    };
+    let Some(host) = parsed.host_str() else {
+        return false;
+    };
+    match parsed.scheme() {
+        "https" => true,
+        "http" => host == "localhost" || host.trim_matches(['[', ']']).parse::<std::net::IpAddr>().is_ok_and(|ip| ip.is_loopback()),
+        _ => false,
+    }
 }
 
 fn plain(id: &str) -> bool {
@@ -790,11 +813,16 @@ mod tests {
 
     /// A portal with one registered account, with a public address or without.
     async fn portal(public: bool) -> Portal {
+        portal_at(public.then(|| PUBLIC.to_owned())).await
+    }
+
+    /// A portal with one registered account, that says its public address is `public_url`.
+    async fn portal_at(public_url: Option<String>) -> Portal {
         let dir = tempfile::tempdir().unwrap();
         let running = mini_portal::serve(mini_portal::PortalConfig {
             data_dir: dir.path().to_path_buf(),
             listen: "127.0.0.1:0".parse().unwrap(),
-            public_url: public.then(|| PUBLIC.to_owned()),
+            public_url,
             seed_demo: false,
             closed: Some(false),
             seed_packages: Vec::new(),
@@ -1260,6 +1288,46 @@ mod tests {
         // Forgetting the channel clears what was learned, so it can be tried again.
         rig.whatsapp.forget().await.unwrap();
         assert_eq!(rig.whatsapp.unavailable(), None);
+    }
+
+    #[test]
+    fn an_address_is_one_whatsapp_can_call_and_the_owner_can_paste() {
+        let key = "k".repeat(43);
+        for good in [
+            format!("https://portal.example/portal/v1/hooks/{key}"),
+            format!("https://{}.example/portal/v1/hooks/{key}", ["a".repeat(60), "b".repeat(60), "c".repeat(60), "d".repeat(60), "e".repeat(60)].join(".")),
+            format!("https://portal.example/{}", "p".repeat(URL_MAX - 23)),
+            format!("http://127.0.0.1:4000/portal/v1/hooks/{key}"),
+            format!("http://localhost:4000/portal/v1/hooks/{key}"),
+            format!("http://[::1]:4000/portal/v1/hooks/{key}"),
+        ] {
+            assert!(good.len() <= URL_MAX && callable(&good), "{good}");
+        }
+        for bad in [
+            format!("http://portal.example/portal/v1/hooks/{key}"),
+            format!("http://127.0.0.1.example/portal/v1/hooks/{key}"),
+            format!("ftp://portal.example/{key}"),
+            format!("javascript:alert({key})"),
+            format!("https://portal.example/{}", "p".repeat(URL_MAX - 22)),
+            "https://portal.example/a b".to_owned(),
+            "https://portal.example/a\nb".to_owned(),
+            "portal.example/hooks".to_owned(),
+            String::new(),
+        ] {
+            assert!(!callable(&bad), "{} bytes: {}", bad.len(), &bad[..bad.len().min(60)]);
+        }
+    }
+
+    #[tokio::test]
+    async fn an_address_that_is_not_https_is_refused_once_and_leaves_no_inbox() {
+        let rig = rig_on(portal_at(Some("http://portal.example".to_owned())).await).await;
+        let error = rig.whatsapp.identify(&creds()).await.unwrap_err();
+        assert_eq!(error, ChannelError::Transient("The portal has no public address for WhatsApp to call".into()));
+        assert_eq!(rig.whatsapp.webhook(), None);
+        assert!(rig.home.record.lock().unwrap().is_none());
+        assert!(rig.portal.inboxes().await.is_empty());
+        // Said as unavailable, so it is not made and deleted again at every try.
+        assert_eq!(rig.whatsapp.unavailable().as_deref(), Some("The portal has no public address for WhatsApp to call"));
     }
 
     #[tokio::test]
