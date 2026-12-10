@@ -1,4 +1,5 @@
 /// <reference types="vite/client" />
+import { FilesTree } from "./FilesTree";
 import { GraphHandoffOffer } from "./GraphHandoffOffer";
 import { costLabel } from "../core/pricing";
 import { runTrace } from "./trace-export";
@@ -551,7 +552,7 @@ export function Inspector({ c, s, sheet }: { c: Controller; s: UiState; sheet?: 
   const conv = s.conv;
   const runId = (s.session.conversationId === conv?.id ? s.session.runId : undefined) ?? conv?.lastRunId;
   const run = runId ? s.runs[runId] : undefined;
-  const tabs: { value: InspectorTab; label: string }[] = [{ value: "run", label: "Run" }, { value: "plan", label: "Plan" }, { value: "files", label: "Changes" }, { value: "timeline", label: "Timeline" }, { value: "context", label: "Context" }, ...(conv?.bot ? [{ value: "bot" as const, label: "Bot" }] : [])];
+  const tabs: { value: InspectorTab; label: string }[] = [{ value: "run", label: "Run" }, { value: "plan", label: "Plan" }, { value: "files", label: "Changes" }, { value: "tree", label: "Files" }, { value: "timeline", label: "Timeline" }, { value: "context", label: "Context" }, ...(conv?.bot ? [{ value: "bot" as const, label: "Bot" }] : [])];
   const tab = tabs.some((t) => t.value === s.inspectorTab) ? s.inspectorTab : "run";
   return (
     <>
@@ -570,7 +571,7 @@ export function Inspector({ c, s, sheet }: { c: Controller; s: UiState; sheet?: 
               {c.mini.git && <div class="ag-changes-sep" aria-hidden="true" />}
               <FilesTab c={c} s={s} run={run} conv={conv} />
             </>
-          ) : tab === "timeline" ? <TimelinePane c={c} s={s} /> : tab === "context" ? <ContextTab c={c} s={s} conv={conv} /> : conv ? <BotTab c={c} s={s} conv={conv} /> : null}
+          ) : tab === "tree" ? <FilesTree c={c} /> : tab === "timeline" ? <TimelinePane c={c} s={s} /> : tab === "context" ? <ContextTab c={c} s={s} conv={conv} /> : conv ? <BotTab c={c} s={s} conv={conv} /> : null}
         </div>
       </aside>
     </>
