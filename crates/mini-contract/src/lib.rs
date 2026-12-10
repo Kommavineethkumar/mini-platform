@@ -1090,6 +1090,9 @@ pub struct InvokeRequest {
     /// in its because line as the agent's words (`Claude Code says: "…"`), never in a cell and never in Mini's voice.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub claim: Option<String>,
+    /// Retry identity: the same caller repeating the same key never runs a side-effecting action twice.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub idempotency_key: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

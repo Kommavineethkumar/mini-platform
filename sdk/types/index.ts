@@ -361,6 +361,12 @@ export interface InvokeRequest {
   action: string; input?: unknown; context?: Context; task?: string; waitMs?: number;
   /** The input carries text from these sites that would reach `to` (TRUST-HOST.md Part 2): the call always asks, once only. */
   stain?: TrustStain;
+  /**
+   * Retry identity, 1 to 200 printable characters. The same caller repeating the same key never runs a side-effecting action
+   * twice: the repeat is `denied` with `error.code: "conflict"` and `error.detail.reason` (`already_ran`, `in_progress`,
+   * `outcome_unknown` or `idempotency_key_reused`). A host older than this field ignores it and runs the call.
+   */
+  idempotencyKey?: string;
 }
 /** `from`: 1 to 8 lower-case hosts the stained text came from; `to`: the site it would reach. Also on a request as `detail.stain`. */
 /**
