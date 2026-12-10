@@ -248,7 +248,7 @@ export function DraftRuleTray({ floor, result, onResult, evaluate = portalTeamDr
       {rules.length < MAX_TRAY_RULES && <div><Button size="sm" icon="plus" onClick={add}>Add a draft rule</Button></div>}
       <p class="floor-traynote muted">Drag a rule onto a team, or pick a rule and a team here:</p>
       <div class="floor-traypick">
-        {rules.length > 1 && <Select label="Rule" value={ruleId} options={rules.map((r) => ({ value: r.id, label: trayRuleShort(r) }))} onChange={setRuleId} />}
+        {rules.length > 1 && <div data-tray-rule><Select label="Rule" value={ruleId} options={rules.map((r) => ({ value: r.id, label: trayRuleShort(r) }))} onChange={setRuleId} /></div>}
         <div data-tray-team>
           <Select label="Team" value={teamId} options={teams.length ? teams.map((t) => ({ value: t.id, label: t.name })) : [{ value: "", label: "No team to try it on" }]} onChange={setTeamId} disabled={!teams.length} />
         </div>

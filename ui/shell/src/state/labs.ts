@@ -723,11 +723,12 @@ export const LABS: readonly Lab[] = [
   },
   // Portal hub: The org at a glance (portal.html#floor; CRITIQUE row 3/2/2). Lives in the Portal app (apps/portal/src/floor.ts,
   // sections/Floor.tsx), so the switch is the Portal's own setting. A read-only view over data Portal already loads, each part
-  // only where the viewer's role may already see it; pressing anything opens its existing Portal section.
+  // only where the viewer's role may already see it; pressing anything opens its existing Portal section. The draft-rule tray
+  // (floorDryRun.ts, sections/FloorTray.tsx) dry-runs only; nothing in it saves, publishes or applies a rule.
   {
     id: "floor",
     name: "The org at a glance",
-    sentence: "Portal shows your organisation as a floor plan: teams as rooms, members in them, agents as small figures, shared compute and the AI Gateway along the wall. Who has a request waiting, which agent run is going and which team is over its AI budget are drawn on it, and pressing anything opens it in Portal. It only shows what your role already sees there, with a list that says the same in words; nothing is changed or sent.",
+    sentence: "Portal shows your organisation as a floor plan: teams as rooms, members in them, agents as small figures, shared compute and the AI Gateway along the wall. Who has a request waiting, which agent run is going and which team is over its AI budget are drawn on it, and pressing anything opens it in Portal. It only shows what your role already sees there, with a list that says the same in words. Admins who may edit policies also get a tray of draft agent rules to drop on a team (by dragging, or by picking the team from a list) for a dry run; Portal cannot replay a rule against one team's past yet, so the dry run says what is missing, and it never saves, publishes or applies the rule. Nothing is changed or sent.",
     where: "Portal › Overview for admins and approvers; Portal › Home for everyone else",
     switch: { kind: "app", app: PORTAL_APP, key: "labsFloor" },
   },

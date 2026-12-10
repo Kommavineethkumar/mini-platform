@@ -1166,14 +1166,37 @@ admin and one team (tools/e2e/labs-app-misc.e2e.mjs): off shows Numbers only; on
   A part that fails to load is left off; only the teams are required. Nothing new is collected or sent.
 - Motion: running agents use BotAvatar's own ring, which stops under reduced motion; a waiting count pops once, only when
   motion is welcome, and not under Mini's reduced motion setting. Forced colours draw rooms and fixtures with system borders.
-- Not built: the hub's draft-rule tray and dropping a rule on a team to dry-run it against the past (that needs Dry-run the past's
-  team-scoped evaluator and is an action, so it stays out of this read-only build); keeping the same selection across the plan and
-  a table (Overview has no table of teams to share a selection with); counts-only dots for dry-run results. Not yet looked at in
-  a running Mini (happy-dom tests only), so a very large org (many rooms, 24+ people per room, "+N more, in the list") needs a look.
+- Follow-up, the draft-rule tray (same switch): an admin who may already dry-run policy drafts (`policies.edit`, the check
+  Policies › Preview impact uses; approvers, who may open Overview, do not get it) has a "Draft rules" tray beside the plan (under
+  it in a narrow pane), in Floor plan and List. A tray rule is the Policies rule editor's draft shape (`RiskRule`: action, applies
+  to, decision, goes to, SLA), checked with the editor's own `validate`, read with Policy you can read's `ruleSentence`; up to 5,
+  kept only on screen. Drop one on a team by dragging its chip onto a room (or a team in the List) with pointer events (mouse, pen,
+  touch; a 6px move starts a drag, Escape or letting go outside a team puts it down and says "Nothing ran"), or from the keyboard:
+  pressing the chip picks the rule and moves focus to the Team list, then Dry-run on <team> (a Rule list appears with two or more).
+  Every result, and the status line, says the rule was not saved, published or applied and nobody was told.
+- What the dry run does today, honestly: nothing can evaluate a tray rule against a team's past yet, so the evaluator the tray
+  ships with (`portalTeamDryRun`) makes no call and answers "could not be dry-run against <team>'s past yet" with what is missing.
+  The Portal's only dry-run evaluator, the Agent policy impact preview (`policyImpact.ts`, `crates/mini-portal/src/policy_preview.rs`),
+  (1) evaluates the organisation's saved draft, never a rule handed to it, so using it would mean saving the tray rule as the draft;
+  (2) runs fixture teams and synthetic work orders, not the past (Dry-run the past, BUILD row 19, is not built); (3) its `?team=`
+  filter narrows to those fixture teams, not real workspaces. So scoping its results to a team on the client would not be honest.
+- Counts-only dots and the list beside them are built for the answer a team-scoped replay will give (`TeamDryRun` "counted":
+  allowed / asked / refused, a window, lines by kind of action, an `estimated` flag for a rule that loosens), and drawn only from an
+  answer an evaluator returned for the team it was asked about (`acceptDryRun`). A room gets one row of dots per outcome, its length
+  the outcome's share (at least one when not zero), each outcome its own shape as well as colour, with the count beside it; a count
+  under 3 reads "fewer than 3". The panel beside the plan has the sentence, the counts, the lines and a Clear. Tested with a
+  test evaluator; in the app they appear only once Portal has such an evaluator.
+- Still needed (Rust host, not touched here): a side-effect-free endpoint that takes a rule (or draft) in the body, a team and a
+  window, replays that team's audit rows with the evaluator Publish uses, and answers the counts above. Then `portalTeamDryRun`
+  calls it through `api` and "Open the full replay" (the mock's link to Dry-run the past) can follow.
+- Not built: keeping the same selection across the plan and a table (Overview has no table of teams to share a selection with);
+  "Dry-run here" buttons on each room while a rule is held (the Team list is the keyboard way). Not yet looked at in a running
+  Mini (happy-dom tests only), so a very large org (many rooms, 24+ people per room, "+N more, in the list") needs a look.
 - Code: apps/portal/src/floor.ts (model), sections/Floor.tsx (data hook, plan, list, Home section), sections/floor.css,
-  sections/Overview.tsx and sections/Home.tsx; manifest setting in apps/portal/manifest.json; Labs entry in
-  ui/shell/src/state/labs.ts (`PORTAL_APP`), search words in pages/settings/search.ts. Tests: apps/portal/src/floor.test.ts,
-  floor-ui.test.tsx, ui/shell/src/state/labs.ui.test.ts.
+  sections/Overview.tsx and sections/Home.tsx; the tray in apps/portal/src/floorDryRun.ts (model) and sections/FloorTray.tsx;
+  manifest setting in apps/portal/manifest.json; Labs entry in ui/shell/src/state/labs.ts (`PORTAL_APP`), search words in
+  pages/settings/search.ts. Tests: apps/portal/src/floor.test.ts, floor-ui.test.tsx, floorDryRun.test.ts,
+  floor-tray-ui.test.tsx, ui/shell/src/state/labs.ui.test.ts.
 
 ## Recipes by doing (`agent.html#recipes-by-doing`; CRITIQUE row 2/4/2)
 - Switch: Settings › Labs › Recipes by doing (`labs.recdo`), off by default. Core, not the Recipes app's own Labs setting, because

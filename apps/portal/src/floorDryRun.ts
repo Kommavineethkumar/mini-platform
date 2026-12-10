@@ -101,10 +101,10 @@ export function acceptDryRun(r: TeamDryRun | null | undefined, team: DryRunTeam)
 export const shownCount = (n: number): string => (n > 0 && n < 3 ? "fewer than 3" : String(n));
 
 export type Outcome = keyof DryRunCounts;
-export const OUTCOMES: { key: Outcome; label: string; verb: string }[] = [
-  { key: "allowed", label: "Allowed", verb: "allowed" },
-  { key: "asked", label: "Asked", verb: "held to ask someone" },
-  { key: "refused", label: "Refused", verb: "refused" },
+export const OUTCOMES: { key: Outcome; label: string; phrase: (n: string) => string }[] = [
+  { key: "allowed", label: "Allowed", phrase: (n) => `allowed ${n}` },
+  { key: "asked", label: "Asked", phrase: (n) => `held ${n} to ask someone` },
+  { key: "refused", label: "Refused", phrase: (n) => `refused ${n}` },
 ];
 
 export const totalOf = (c: DryRunCounts): number => c.allowed + c.asked + c.refused;
@@ -124,7 +124,7 @@ export function dotsOf(c: DryRunCounts, max = 12): { key: Outcome; label: string
 
 /** The counts in one sentence: "would have allowed 12, held fewer than 3 to ask someone and refused 4". */
 export function countsPhrase(c: DryRunCounts): string {
-  const parts = OUTCOMES.map((o) => `${o.verb} ${shownCount(c[o.key])}`);
+  const parts = OUTCOMES.map((o) => o.phrase(shownCount(c[o.key])));
   return `${parts.slice(0, -1).join(", ")} and ${parts[parts.length - 1]}`;
 }
 
