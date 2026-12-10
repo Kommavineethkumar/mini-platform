@@ -56,3 +56,36 @@ it("says in plain words why a pattern cannot be used, and keeps it out of the li
   await act(() => button("Cancel").click());
   expect(onSave).not.toHaveBeenCalled();
 });
+
+it("includes a just-added command and saves at most once", async () => {
+  const onSave = vi.fn();
+  const onClose = vi.fn();
+  await act(() => render(<AgentCommandsDialog patterns={[]} onSave={onSave} onClose={onClose} />, root));
+  await type("old draft");
+  const input = field<HTMLInputElement>('input[placeholder="my-agent"]');
+  const kind = field<HTMLSelectElement>("select");
+  const save = button("Save");
+  await act(() => {
+    input.value = "new-agent";
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    kind.value = "codex";
+    kind.dispatchEvent(new Event("change", { bubbles: true }));
+    button("Add").click();
+    save.click();
+    save.click();
+  });
+  expect(onSave).toHaveBeenCalledExactlyOnceWith([{ pattern: "new-agent", agent: "codex" }]);
+  expect(onClose).toHaveBeenCalledTimes(1);
+});
+
+it("ignores an old Save after canceling agent command edits", async () => {
+  const onSave = vi.fn();
+  const onClose = vi.fn();
+  await act(() => render(<AgentCommandsDialog patterns={[]} onSave={onSave} onClose={onClose} />, root));
+  await type("new-agent");
+  await act(() => button("Add").click());
+  const save = button("Save");
+  await act(() => { button("Cancel").click(); save.click(); });
+  expect(onSave).not.toHaveBeenCalled();
+  expect(onClose).toHaveBeenCalledTimes(1);
+});
