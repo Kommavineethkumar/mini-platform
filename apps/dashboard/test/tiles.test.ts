@@ -60,13 +60,42 @@ describe("pinned action tiles", () => {
     await s.pressTile("t1");
     expect(h.calls).toEqual([]);
     expect(s.confirming.value).toMatchObject({ id: "t1", body: "Deletes every note in the bin." });
-    await s.runTile("t1");
+    await s.runTile(s.confirming.value);
     expect(h.calls).toHaveLength(1);
     expect(s.confirming.value).toBeNull();
     await s.pressTile("t1");
     expect(s.confirming.value).not.toBeNull();
     expect(h.calls).toHaveLength(1);
     s.dispose();
+  });
+
+  it("does not run a replacement tile or carry a confirmation into another workspace", async () => {
+    let workspace = "fixture-a";
+    const original = tile("fixture.first.v1", { sample: "first" });
+    const replacement = tile("fixture.second.v1", { sample: "second" });
+    const h = host({}, [], [act("fixture.first.v1", "destructive"), act("fixture.second.v1", "destructive")]);
+    const s = new Store({ host: h, kv: memoryKv({ [DOC_KEY]: doc([original]) }), clock: clock(), workspace: () => workspace });
+    try {
+      await s.load();
+      await s.pressTile("t1");
+      expect(s.confirming.value).not.toBeNull();
+      s.doc.value = doc([replacement]);
+      await s.runTile(s.confirming.value);
+      expect(h.calls).toEqual([]);
+
+      await s.pressTile("t1");
+      expect(s.confirming.value).not.toBeNull();
+      workspace = "fixture-b";
+      await s.runTile(s.confirming.value);
+      expect(h.calls).toEqual([]);
+
+      workspace = "fixture-a";
+      await s.pressTile("t1");
+      await s.runTile(s.confirming.value);
+      expect(h.calls).toEqual(['person:fixture.second.v1:{"sample":"second"}']);
+    } finally {
+      s.dispose();
+    }
   });
 
   it("report a refusal in words instead of failing silently", async () => {

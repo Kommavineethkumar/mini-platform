@@ -626,3 +626,20 @@ input[type="range"].rng { flex: 1; accent-color: var(--ink); }
   .rw-src { top: auto; bottom: 0; max-height: 30vh; margin-top: 0; background: inherit; border-radius: var(--r-md) var(--r-md) 0 0; }
 }
 @media (prefers-reduced-motion: reduce) { .rw-s { transition: none; } }
+
+/* The extension-shaped hole (Labs, browse.html#extensions): a dashed piece in the bar on a store listing, filled once "Use this" is pressed. */
+.xh-piece { flex: none; display: inline-flex; align-items: center; gap: var(--sp-1); min-height: var(--hit-sm); padding: 0 var(--sp-2); border: var(--bw-md) dashed var(--hair3); border-radius: var(--r-sm); background: transparent; color: var(--muted); font: inherit; font-size: var(--fs-sm); cursor: pointer; }
+.xh-piece:hover, .xh-piece[aria-expanded="true"] { border-color: var(--accent); color: var(--ink); }
+.xh-piece.filled { border-style: solid; border-color: var(--ok); background: var(--ok-wash); color: var(--ink); }
+.xh-piece:focus-visible { outline: var(--bw-strong) solid var(--accent); outline-offset: 1px; }
+.xh-panel { display: flex; flex-direction: column; gap: var(--sp-2); padding-bottom: var(--sp-2); }
+.xh-p { margin: 0 var(--sp-2); font-size: var(--fs-sm); line-height: var(--lh); color: var(--ink); }
+.xh-reading { display: flex; align-items: center; gap: var(--sp-15); color: var(--muted); }
+.xh-foot { color: var(--muted); font-size: var(--fs-meta); }
+.xh-alt { display: grid; gap: var(--sp-1); margin: 0 var(--sp-2); padding: var(--sp-2); border: var(--bw) solid var(--hair2); border-radius: var(--r-md); font-size: var(--fs-sm); line-height: var(--lh); }
+.xh-alt.none { border-style: dashed; }
+.xh-alt-t { font-weight: var(--fw-semibold); color: var(--ink); }
+.xh-alt-s { color: var(--muted); }
+.xh-off { color: var(--ink); }
+.xh-row { display: flex; flex-wrap: wrap; gap: var(--sp-15); align-items: center; padding-top: var(--sp-05); }
+@media (forced-colors: active) { .xh-piece { border-color: CanvasText; } .xh-piece.filled { border-color: Highlight; } }

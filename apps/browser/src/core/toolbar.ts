@@ -12,6 +12,8 @@ export const LOOK_AGAIN_ITEM = "lookAgain";
 export const LOOK_AGAIN_CHANGES_ITEM = "lookAgainChanges";
 /** The `toolbar.item` id the band sends for a press on the lens ring: the Engine options item, which opens the lens while it is on. */
 export const LENS_ITEM = "engine";
+/** The `toolbar.item` id of the extension-shaped hole (Labs): the band's piece on a store listing; a press opens its panel. */
+export const EXT_HOLE_ITEM = "exthole";
 
 export interface ToolbarInput {
   url: string;
@@ -53,6 +55,9 @@ export interface ToolbarInput {
   /** Engine as a lens (Labs) is on and this is a web page (src/lens.ts `lensView`): which engine draws it and the ring's sentence.
    *  The band rings the address pill while it carries the bar; a press sends the Engine options item, which opens the lens. */
   lens?: { kind: "builtin" | "webkit" | "chromium"; name: string; label: string; site: boolean };
+  /** The extension-shaped hole (Labs) is on and this tab shows a store listing (src/extHole.ts `holeLink`): the piece's sentence, and
+   *  the name of what fills it once "Use this" was pressed. The band shows it as a page item; a press opens the Browser's panel. */
+  extHole?: { label: string; filled?: string };
   /** The tab's identity (core/identity.ts `labelOf`): shown in the band before the person navigates. Absent = not drawn. */
   identity?: { label: string; detail: string; kind: string };
 }
@@ -78,6 +83,7 @@ export function toolbarItems(i: ToolbarInput): ToolbarItem[] {
     { id: "zoom", name: "Zoom", title: `Zoom ${pct} percent. Reset zoom`, icon: "search", default: "band", text: `${pct}%`, live: i.web && i.zoom !== 1 },
     downloads,
     { id: "engine", name: "Engine options", title: "Engine options", icon: "cpu", default: "menu", text: i.engineName.slice(0, 16) },
+    ...(i.extHole ? [{ id: EXT_HOLE_ITEM, name: "Extension hole", title: i.extHole.label.slice(0, 120), icon: "puzzle", default: "band", text: (i.extHole.filled ?? "Extension").slice(0, 16) } as ToolbarItem] : []),
   ];
   return list.map((x) => (x.live === false ? x : lean(x)));
 }
