@@ -46,7 +46,7 @@
       "spacing": 2
     },
     "apps/agent/src/ui/Tasks.tsx": {
-      "fontSize": 2
+      "fontSize": 1
     },
     "apps/agent/src/ui/agent.css": {
       "color": 35,

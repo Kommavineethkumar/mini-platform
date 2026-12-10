@@ -11,19 +11,26 @@ import { sevenDayUse, type DayUsage } from "../src/ui/uiState";
 
 type KvCapArg = { key: string; expected: { present: boolean; value?: unknown }; replacement: { present: boolean; value?: unknown } };
 
+function need<T>(v: T | null | undefined, what: string): T {
+  if (v == null) throw new Error(`missing ${what}`);
+  return v;
+}
+const rowWith = (text: string) => need([...root.querySelectorAll<HTMLElement>(".trow")].find((r) => r.textContent?.includes(text)), `row with ${text}`);
+
 /** A stub Mini whose model answers only when `release()` is called, one turn per call. */
 function stub(settings: Record<string, unknown> = {}) {
   const data = new Map<string, unknown>();
-  const listeners = new Map<string, Set<(v: any) => void>>();
-  const views: any[] = [];
+  const listeners = new Map<string, Set<(v: unknown) => void>>();
+  const views: unknown[] = [];
   const gates: (() => void)[] = [];
   let streams = 0;
   const mini = {
     context: { workspace: "test" }, settings,
-    on(ev: string, cb: (v: any) => void) {
-      if (!listeners.has(ev)) listeners.set(ev, new Set());
-      listeners.get(ev)!.add(cb);
-      return () => listeners.get(ev)!.delete(cb);
+    on(ev: string, cb: (v: unknown) => void) {
+      const set = listeners.get(ev) ?? new Set();
+      listeners.set(ev, set);
+      set.add(cb);
+      return () => set.delete(cb);
     },
     kv: { get: async (k: string) => data.get(k), set: async (k: string, v: unknown) => void data.set(k, structuredClone(v)), delete: async (k: string) => void data.delete(k) },
     model: { models: async () => [{ id: "fake", provider: "test", default: true }] },
@@ -59,7 +66,7 @@ beforeEach(() => { root = document.createElement("div"); document.body.append(ro
 afterEach(async () => {
   await act(() => render(null, root));
   root.remove();
-  controllers.splice(0).forEach((c) => c.dispose());
+  for (const c of controllers.splice(0)) c.dispose();
   vi.restoreAllMocks();
 });
 
@@ -112,7 +119,7 @@ describe("AGT-11 · 7-day use", () => {
     await c.store.saveRun(run("r2"));
     await act(() => render(<Tasks c={c} onOpenChat={() => {}} />, root));
     await until(() => expect(c.state.tasks.loaded).toBe(true));
-    const head = root.querySelector(".tasks-head")!;
+    const head = need(root.querySelector(".tasks-head"), "header");
     expect(head.textContent).toContain(`Running 0 · queued 0 · 7-day use ${sevenDayUse(c.state.tasks.days)}%`);
     // Two runs today and nothing on the other six days: today's bar is the only full one.
     expect(head.textContent).toContain("7-day use 14%");
@@ -137,9 +144,9 @@ describe("AGT-11 · Remove a queued run", () => {
   it("takes a run that has not started out of the queue, never touching the running one, and Undo puts it back in line", async () => {
     const f = await oneRunningOneQueued();
     const { c } = f;
-    const queuedRow = [...root.querySelectorAll<HTMLElement>(".trow")].find((r) => r.textContent?.includes("Archive old chats"))!;
+    const queuedRow = rowWith("Archive old chats");
     expect(queuedRow.textContent).toContain("Queued");
-    const remove = btn("Remove", queuedRow)!;
+    const remove = need(btn("Remove", queuedRow), "Remove");
     expect(remove.getAttribute("aria-label")).toBe("Remove Archive old chats from the queue");
     await click(remove);
     await until(() => expect(c.state.queueRemoved?.length).toBe(1));
@@ -151,7 +158,7 @@ describe("AGT-11 · Remove a queued run", () => {
     expect(held.running).toBe(false);
     expect(held.queue.map((q) => q.text)).toEqual(["Archive old chats"]);
     await settle(5);
-    const removedRow = [...root.querySelectorAll<HTMLElement>(".trow")].find((r) => r.textContent?.includes("Removed from the queue"))!;
+    const removedRow = rowWith("Removed from the queue");
     expect(removedRow.textContent).toContain("Archive old chats");
     expect(btn("Remove", root)).toBeUndefined();
 
@@ -199,7 +206,7 @@ describe("AGT-11 · Remove a queued run", () => {
     await act(async () => { await c.removeWaiting(q); });
     expect(c.canUndoRemoveWaiting(q.id)).toBe(true);
     // The person drops the held message from the chat's queue: there is nothing left to put back.
-    const id = c.session.snapshot.queue[0]!.id;
+    const id = need(c.session.snapshot.queue[0], "held message").id;
     await act(async () => { await c.removeQueued(id); });
     expect(c.canUndoRemoveWaiting(q.id)).toBe(false);
     expect(c.undoRemoveWaiting(q.id)).toBe(false);
@@ -212,7 +219,7 @@ describe("AGT-11 · Remove a queued run", () => {
   it("never removes a run that has started, nor one queued in another Agent pane", async () => {
     const f = await oneRunningOneQueued();
     const { c } = f;
-    const mine = c.state.tasks.queued.find((x) => x.title === "Archive old chats")!;
+    const mine = need(c.state.tasks.queued.find((x) => x.title === "Archive old chats"), "queued entry");
     const other = { id: "vzzz:conv_9", title: "Weekly report", at: Date.now(), owner: "vzzz", conversationId: "conv_9" };
     expect(c.canRemoveWaiting(other)).toBe(false);
     expect(await c.removeWaiting(other)).toBe(false);
@@ -232,10 +239,10 @@ describe("AGT-11 · Remove a queued run", () => {
     c.set({ tasks: { ...c.state.tasks, loaded: true, queued: [other] } });
     vi.spyOn(c, "watchTasks").mockReturnValue(() => {});
     await act(() => render(<Tasks c={c} onOpenChat={() => {}} />, root));
-    const row = [...root.querySelectorAll<HTMLElement>(".trow")].find((r) => r.textContent?.includes("Weekly report"))!;
+    const row = rowWith("Weekly report");
     expect(row.textContent).toContain("in another Agent pane");
     expect(btn("Remove", row)).toBeUndefined();
-    expect(root.querySelector(".tasks-head")!.textContent).toContain("queued 1");
+    expect(need(root.querySelector(".tasks-head"), "header").textContent).toContain("queued 1");
   });
 });
 
@@ -245,7 +252,7 @@ describe("AGT-11 · open a task's run in a pane", () => {
     await c.store.saveRun(run("r_done", { title: "Tidy Downloads" }));
     await act(() => render(<Tasks c={c} onOpenChat={() => {}} />, root));
     await until(() => expect(root.textContent).toContain("Tidy Downloads"));
-    const row = [...root.querySelectorAll<HTMLElement>(".trow")].find((r) => r.textContent?.includes("Tidy Downloads"))!;
+    const row = rowWith("Tidy Downloads");
     await click(btn("Trace", row));
     expect(views.at(-1)).toEqual({ view: "run", params: { runId: "r_done" }, slot: "pane", undoName: "Tidy Downloads" });
   });

@@ -5971,7 +5971,7 @@ export class Controller {
   /** Undo of "Remove": the held message goes back in line for a free slot (at the end of the line). False once it cannot. */
   undoRemoveWaiting(id: string): boolean {
     const ok = this.canUndoRemoveWaiting(id);
-    if (ok) this.removedQueue.get(id)!.sess.resume();
+    if (ok) this.removedQueue.get(id)?.sess.resume();
     this.forgetRemovedWaiting(id);
     return ok;
   }

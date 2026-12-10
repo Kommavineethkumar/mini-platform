@@ -234,9 +234,9 @@ it("routes AppFrame openView messages through to split panes, targeted params, a
     const three = layout.value;
     await send({ slot: "pane", newInstance: true, params: { tabId: "named" }, undoName: "Tidy Downloads" });
     expect(layout.value.items.some((i) => (i.params as { tabId?: string } | undefined)?.tabId === "named")).toBe(true);
-    const said = toasts.value[toasts.value.length - 1]!;
+    const said = toasts.value[toasts.value.length - 1];
     expect(said).toMatchObject({ text: "Opened “Tidy Downloads” in a pane", action: "Undo", from: "Browser" });
-    act(() => said.onAction!());
+    act(() => said?.onAction?.());
     expect(layout.value).toEqual(three);
     const as = vi.spyOn(api, "openViewAs").mockResolvedValue({} as never);
     await send({ app: "dev.mini.editor", params: { path: "a.ts", kinFrom: "t7" } });
