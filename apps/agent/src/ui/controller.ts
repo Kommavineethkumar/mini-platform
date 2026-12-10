@@ -3556,6 +3556,9 @@ export class Controller {
     const item = this.stainItem(runId, stepId, key);
     const step = this.state.runs[runId]?.steps.find((s) => s.id === stepId);
     if (!item || !step?.request || step.status !== "waiting") return undefined;
+    // The host swaps only on a request it holds a stain for. A stain whose origins are not sites (a tool's text, say) asks the
+    // ordinary way (stainForHost is undefined), so the host would answer "not_stained": the card offers no drop then.
+    if (!step.stain || !stainForHost(step.stain)) return undefined;
     const from = stainAddress(item.value);
     if (!from || this.stainSwapsOf(step.request).some((s) => s.from === from)) return undefined;
     return { request: step.request, from };
