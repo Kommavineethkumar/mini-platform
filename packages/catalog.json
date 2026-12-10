@@ -2,8 +2,8 @@
   {
     "packageId": "dev.mini.agent",
     "version": "1.10.0",
-    "sha256": "43374e801606c1cc8618a0b55966f8e1ac876b9c043ffdc480943655340b5200",
-    "size": 983014,
+    "sha256": "33e8a7154b183f911177ca639c61ddcd9c38d9b9b75f3083cdf5244926065d18",
+    "size": 1065737,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.agent",
@@ -47,6 +47,16 @@
           "slots": [
             "pane",
             "full-page"
+          ],
+          "default": "full-page"
+        },
+        {
+          "id": "nightcrew",
+          "keepAlive": true,
+          "title": "The night crew",
+          "slots": [
+            "full-page",
+            "pane"
           ],
           "default": "full-page"
         },
@@ -2561,6 +2571,113 @@
           "handler": "worker"
         },
         {
+          "id": "agent.run.board.v1",
+          "title": "Send board edits to a run",
+          "description": "Live board: tells a running task what people changed on its Canvas board. The task takes the edits at its next step, as other people's writing and never as instructions. Each edit id is taken once, so a retried call is safe; a task that has ended takes none.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "task": {
+                "type": "string",
+                "minLength": 1,
+                "description": "Run id (the board frame's key)."
+              },
+              "link": {
+                "type": "string",
+                "description": "A link to the task's frame on the board."
+              },
+              "edits": {
+                "type": "array",
+                "maxItems": 200,
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 200,
+                      "pattern": "^[A-Za-z0-9._:-]+$"
+                    },
+                    "by": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "name": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "name"
+                      ]
+                    },
+                    "at": {
+                      "type": "number"
+                    },
+                    "kind": {
+                      "type": "string",
+                      "enum": [
+                        "add",
+                        "change",
+                        "remove",
+                        "connect",
+                        "disconnect"
+                      ]
+                    },
+                    "step": {
+                      "type": "string"
+                    },
+                    "shape": {
+                      "type": "string"
+                    },
+                    "before": {
+                      "type": "string"
+                    },
+                    "after": {
+                      "type": "string"
+                    },
+                    "near": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "by",
+                    "at",
+                    "kind"
+                  ]
+                }
+              }
+            },
+            "required": [
+              "task",
+              "edits"
+            ]
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "seen": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            },
+            "required": [
+              "seen"
+            ]
+          },
+          "sideEffect": "local",
+          "handler": "worker"
+        },
+        {
           "id": "agent.run.get.v1",
           "title": "Get one agent run",
           "description": "The status of a run and, once it has finished, the plain text of its answer (so Voice can speak it).",
@@ -2570,6 +2687,10 @@
               "task": {
                 "type": "string",
                 "description": "Run id."
+              },
+              "card": {
+                "type": "boolean",
+                "description": "Also return the run's card for the paired phone: its title, its plan's step titles with the current one, and progress (no page or file content)."
               }
             },
             "required": [
@@ -2599,6 +2720,44 @@
               },
               "steps": {
                 "type": "integer"
+              },
+              "card": {
+                "type": "object",
+                "description": "With card: true. The run's title, from (plan, todo or none), steps ({title, state}), current, done, total, waiting, lastAction (an action id) and private.",
+                "properties": {
+                  "title": {
+                    "type": "string"
+                  },
+                  "from": {
+                    "type": "string",
+                    "enum": [
+                      "plan",
+                      "todo",
+                      "none"
+                    ]
+                  },
+                  "steps": {
+                    "type": "array"
+                  },
+                  "current": {
+                    "type": "integer"
+                  },
+                  "done": {
+                    "type": "integer"
+                  },
+                  "total": {
+                    "type": "integer"
+                  },
+                  "waiting": {
+                    "type": "boolean"
+                  },
+                  "lastAction": {
+                    "type": "string"
+                  },
+                  "private": {
+                    "type": "boolean"
+                  }
+                }
               }
             }
           },
@@ -3649,7 +3808,7 @@
           "key": "hooks",
           "type": "string",
           "title": "Hooks",
-          "description": "Version 1 hook configuration as JSON. User hooks run before .mini/hooks.json project hooks.",
+          "description": "Personal hooks as version 1 JSON. Personal hooks run before .mini/hooks.json project hooks. Fix invalid JSON before starting a new turn; the current turn stays read-only.",
           "default": ""
         },
         {
@@ -3915,6 +4074,13 @@
           "default": false
         },
         {
+          "key": "labsNightCrew",
+          "type": "boolean",
+          "title": "Labs: The night crew",
+          "description": "Three named colleagues work through a board of tasks while you are away, within a token budget you set, and leave a standup with what needs you at the top. They only read what you already let the Agent read; anything that needs your yes waits for you. Nothing runs until you press Run the night. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
           "key": "crewConcurrency",
           "type": "number",
           "title": "Crew: sub-agents at once",
@@ -3941,6 +4107,25 @@
           "title": "Labs: Wake me later",
           "description": "A bot can set its own next run, with a note to itself, to follow up on something that is not ready yet. It runs under the same rules and limits as its schedules. Off by default; also in Settings › Labs.",
           "default": false
+        },
+        {
+          "key": "labsLiveBoard",
+          "type": "boolean",
+          "title": "Labs: Live board",
+          "description": "The Agent thinks on a Canvas board while it works: its steps, ideas and what it noticed are drawn as it goes, and it weighs the changes people make there. Off by default.",
+          "default": false
+        },
+        {
+          "key": "liveBoard",
+          "type": "enum",
+          "title": "Live board",
+          "description": "When a task gets a board, with Labs: Live board on. Automatic: tasks with several steps. Always: every task. Only when I ask: when you press Draw this on a board.",
+          "options": [
+            "auto",
+            "always",
+            "ask"
+          ],
+          "default": "auto"
         }
       ],
       "roles": [
