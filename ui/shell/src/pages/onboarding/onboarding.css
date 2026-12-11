@@ -21,7 +21,7 @@
 
 /* Tactile press physics: a small, quick press; release eases back. */
 .onb-press { transition: transform var(--t-release, 150ms) var(--onb-swap-ease), box-shadow var(--dur-fast) var(--ease), background-color var(--dur-fast) var(--ease); }
-.onb-press:active:not(:disabled):not([aria-disabled="true"]) { transform: scale(0.985); transition-duration: var(--onb-press-dur); }
+.onb-press:active:not(:disabled):not([aria-disabled="true"]) { transform: scale(var(--press-scale)); transition-duration: var(--onb-press-dur); }
 .onb-wrap .onb-foot .btn, .onb-act { min-height: var(--onb-hit); }
 .onb-act { border-radius: var(--onb-r-inner); padding-inline: var(--sp-35); display: inline-flex; align-items: center; gap: var(--sp-15); }
 .onb-act.sm { min-height: 32px; padding-inline: var(--sp-3); }
@@ -79,7 +79,7 @@
 /* Where a step shows up in the locked sidebar. */
 
 /* ---------------------------------------------------------------- starter apps */
-.onb-app.onb-press:active:not([aria-disabled="true"]) { transform: scale(0.985); }
+.onb-app.onb-press:active:not([aria-disabled="true"]) { transform: scale(var(--press-scale)); }
 .onb-app { min-height: var(--onb-hit); }
 
 /* ---------------------------------------------------------------- models found on this computer */
