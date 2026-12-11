@@ -1456,12 +1456,15 @@ function alertDeps(ctx: WorkerCtx, kv: KvStore): AlertDeps {
   };
 }
 
-/** A look at run health never delays or breaks what it watches: it is time-limited (and gives way to the run's own deadline) and never throws. */
+/** A look at run health never delays or breaks what it watches: it is time-limited (and gives way to the run's own deadline, keeping its last `lookMarginMs`) and never throws. */
 async function boundedLook(ctx: WorkerCtx, ms: number, look: () => Promise<unknown>): Promise<void> {
-  const room = ctx.deadlineAt === undefined ? ms : Math.min(ms, ctx.deadlineAt - Date.now());
+  const room = ctx.deadlineAt === undefined ? ms : Math.min(ms, ctx.deadlineAt - Date.now() - THRESHOLDS.lookMarginMs);
   if (room <= 0) return;
   try { await boundedHook(look, undefined, room); } catch { /* a look that fails or runs out of time changes nothing; the next sweep looks again */ }
 }
+
+/** Runs this worker process could not stamp, and when to try each again (in memory; a new process starts clean). Same shape as the view's. */
+const stampFailed = new Map<string, number>();
 
 /** The Agent's own host schedule firing: stamp what nobody stamped, one bounded pass. With the switch off it writes nothing and removes its own entry. */
 async function healthSweep(ctx: WorkerCtx): Promise<Awaited<ReturnType<typeof fireBotTrigger>> & { stamped?: number; more?: true }> {
@@ -1475,7 +1478,7 @@ async function healthSweep(ctx: WorkerCtx): Promise<Awaited<ReturnType<typeof fi
   }
   const p = createWorkerPlatform(ctx);
   const store = new AgentStore(p.store);
-  const out = await backfillStamps(store, p.store, { batch: THRESHOLDS.sweepBatch });
+  const out = await backfillStamps(store, p.store, { batch: THRESHOLDS.sweepBatch, failed: stampFailed });
   await boundedLook(ctx, THRESHOLDS.alertSweepBudgetMs, async () => {
     const looked: Observed[] = (await allBots(store)).map((bot) => ({ bot }));
     return observeBots(alertDeps(ctx, p.store), looked);

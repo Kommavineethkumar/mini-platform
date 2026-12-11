@@ -70,6 +70,8 @@ export const THRESHOLDS = {
   sweepEveryMinutes: 30,
   // Stage 3: how long a run whose stamp could not be written is left alone by the caller that remembers it.
   stampRetryMs: 3_600_000,
+  // Stage 4: the worker leaves this much of its deadline to the host (the loop uses deadlineAt - 5_000); no look starts inside it.
+  lookMarginMs: 5_000,
   // Stage 3: a sweep pass makes at most batch x this many stamp attempts, so many failing runs cost a bounded amount of work even where nothing remembers them.
   sweepTriesPerBatch: 3,
   // Stage 3, failure alerts (spec section 5): one per kind per bot per 6 h, one per bot per hour, at most 4 an hour per device (the spec says 3-5).
