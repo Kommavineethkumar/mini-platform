@@ -99,6 +99,11 @@ describe("onboarding, managed step", () => {
     expect(button("Create team and workspace")).toBeTruthy();
   });
 
+  it("shows the connected account once, not once for the page and again for the team form", async () => {
+    await openManaged();
+    expect(document.body.textContent?.match(/Connected/g)).toHaveLength(1);
+  });
+
   it("does not guess a team name from a public mail address", async () => {
     srv.email = "ada@gmail.com";
     await openManaged();

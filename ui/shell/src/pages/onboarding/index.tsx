@@ -950,7 +950,8 @@ function ManagedSummary(c: Ctx & { acct?: AccountNode }) {
       {!acct ? <Empty icon="org" title="No organisation connected" sub="Go back and connect a portal first." />
         : (
           <>
-            <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-25)", minWidth: 0 }}><Pill kind="ok" dot>Connected</Pill><span class="ell" style={{ fontSize: "var(--fs-body)" }}>{acct.user.email} · {acct.portalUrl.replace(/^https?:\/\//, "")}</span></div>
+            {/* The team form carries its own connected line. */}
+            {!gap && <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-25)", minWidth: 0 }}><Pill kind="ok" dot>Connected</Pill><span class="ell" style={{ fontSize: "var(--fs-body)" }}>{acct.user.email} · {acct.portalUrl.replace(/^https?:\/\//, "")}</span></div>}
             {gap && <TeamWorkspace gap={gap} />}
             {openedDestination && <p>Workspace in use: <strong>{openedDestination.label}</strong></p>}
             {!activeWorkspace && !!org?.workspaces.length && <p>Available workspaces: {org.workspaces.map((w) => w.name).join(", ")}</p>}
