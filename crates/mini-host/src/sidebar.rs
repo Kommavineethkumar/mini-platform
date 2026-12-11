@@ -287,6 +287,8 @@ pub const KIN_RELS: &[&str] = &["opened", "found", "made", "cites", "forked"];
 /// At most this many links on one entry; more are cut, newest (first) kept.
 pub const MAX_KIN_LINKS: usize = 3;
 const MAX_KIN_ID: usize = 200;
+/// A `cites` link's `page`, in bytes, at most (`MAX_KIN_PAGE` in sdk/types/sidebar.ts).
+pub const MAX_KIN_PAGE: usize = 2048;
 
 /// The id rule of a kin link: 1 to 200 bytes once trimmed, no control characters (`kinId` in sdk/types/sidebar.ts).
 fn kin_id(v: &Value) -> Option<String> {
@@ -295,10 +297,31 @@ fn kin_id(v: &Value) -> Option<String> {
     (!s.is_empty() && s.len() <= MAX_KIN_ID && !control).then(|| s.to_string())
 }
 
+/// `prefix` cut from the start of `s`, ignoring ASCII case, or None when `s` does not start with it.
+fn strip_prefix_ci<'a>(s: &'a str, prefix: &str) -> Option<&'a str> {
+    s.get(..prefix.len()).filter(|h| h.eq_ignore_ascii_case(prefix)).map(|_| &s[prefix.len()..])
+}
+
+/// The page a `cites` link may carry (`kinCitedPage` in sdk/types/sidebar.ts): the web page the citing entry was saved from, as
+/// origin and path. A text with no white space or control characters; any query or fragment is cut off (from the first `?`
+/// or `#`); then it must start `http://` or `https://` (any case), name a host with no user info (no `@` before the path),
+/// and be at most 2048 bytes. Anything else is no page: the link is kept without it, never refused.
+fn kin_cited_page(v: &Value) -> Option<String> {
+    let s = v.as_str()?;
+    if s.chars().any(|c| c.is_whitespace() || c.is_control()) {
+        return None;
+    }
+    let s = &s[..s.find(['?', '#']).unwrap_or(s.len())];
+    let rest = strip_prefix_ci(s, "https://").or_else(|| strip_prefix_ci(s, "http://"))?;
+    let host = &rest[..rest.find('/').unwrap_or(rest.len())];
+    (!host.is_empty() && !host.contains('@') && s.len() <= MAX_KIN_PAGE).then(|| s.to_string())
+}
+
 /// The `from` of one published entry, as the host keeps it (`checkEntryKin` in sdk/types/sidebar.ts, cases in
 /// sdk/js/contract/sidebar-kin.cases.json). Absent or null: none. A wrong shape is refused; an unknown `rel`, a link to the
-/// entry itself and a repeated link are dropped; more than 3 are cut to the first 3. An entry marked `private: true` keeps no
-/// `from` at all. A list that ends up empty is left out (`Ok(None)`).
+/// entry itself and a repeated link are dropped; more than 3 are cut to the first 3. A `cites` link keeps a valid `page`
+/// (`kin_cited_page`; the first of repeated links wins), any other relation none. An entry marked `private: true` keeps no `from`
+/// at all. A list that ends up empty is left out (`Ok(None)`).
 pub fn check_entry_kin(entry: &Value) -> Result<Option<Vec<Value>>, String> {
     let o = entry.as_object().ok_or("entry must be an object")?;
     let list = match o.get("from") {
@@ -325,10 +348,16 @@ pub fn check_entry_kin(entry: &Value) -> Result<Option<Vec<Value>>, String> {
             continue;
         }
         seen.push(key);
-        out.push(match app_id {
-            Some(a) => json!({ "rel": rel, "id": id, "appId": a }),
-            None => json!({ "rel": rel, "id": id }),
-        });
+        let mut link = Map::new();
+        link.insert("rel".into(), json!(rel));
+        link.insert("id".into(), json!(id));
+        if let Some(a) = app_id {
+            link.insert("appId".into(), json!(a));
+        }
+        if let Some(page) = k.get("page").filter(|_| rel == "cites").and_then(kin_cited_page) {
+            link.insert("page".into(), json!(page));
+        }
+        out.push(Value::Object(link));
     }
     if o.get("private") == Some(&Value::Bool(true)) {
         return Ok(None);
@@ -601,5 +630,58 @@ mod kin_tests {
             let private = json!({ "id": "n_1", "kind": "item", "title": "Plan", "private": true, "from": [{ "rel": rel, "id": "c1" }] });
             assert_eq!(check_entry_kin(&private).unwrap(), None, "{rel}");
         }
+    }
+
+    /// A `cites` link may carry the page it cited (origin and path); no other relation keeps one, a query or fragment is cut,
+    /// and a page that is not an http(s) address is dropped while the link and the publish stay.
+    #[test]
+    fn kin_keeps_a_cited_page_on_cites_only() {
+        const B: &str = "dev.mini.browser";
+        let one = |link: Value| check_entry_kin(&json!({ "id": "n_1", "kind": "item", "title": "Notes", "from": [link] })).unwrap();
+        assert_eq!(one(json!({ "rel": "cites", "id": "t7", "appId": B, "page": "https://example.com/a/b" })), Some(vec![json!({ "rel": "cites", "id": "t7", "appId": B, "page": "https://example.com/a/b" })]));
+        for rel in ["opened", "found", "made", "forked"] {
+            assert_eq!(one(json!({ "rel": rel, "id": "t7", "appId": B, "page": "https://example.com/a" })), Some(vec![json!({ "rel": rel, "id": "t7", "appId": B })]), "{rel}");
+        }
+        assert_eq!(one(json!({ "rel": "cites", "id": "t7", "appId": B, "page": "https://example.com/a?q=secret#top" }))
+            .unwrap()[0]["page"], json!("https://example.com/a"));
+        assert_eq!(one(json!({ "rel": "cites", "id": "t7", "appId": B, "page": "http://example.com#x" })).unwrap()[0]["page"], json!("http://example.com"));
+        assert_eq!(one(json!({ "rel": "cites", "id": "t7", "appId": B, "page": "HTTPS://Example.com/A" })).unwrap()[0]["page"], json!("HTTPS://Example.com/A"));
+        let at_cap = format!("https://example.com/{}", "a".repeat(MAX_KIN_PAGE - 20));
+        assert_eq!(at_cap.len(), MAX_KIN_PAGE);
+        assert_eq!(one(json!({ "rel": "cites", "id": "t7", "page": at_cap.clone() })).unwrap()[0]["page"], json!(at_cap));
+        // The cap counts what is kept: a long query is cut before it is measured.
+        assert_eq!(one(json!({ "rel": "cites", "id": "t7", "page": format!("https://example.com/a?{}", "q".repeat(5000)) })).unwrap()[0]["page"], json!("https://example.com/a"));
+        let bad = [
+            json!(format!("{at_cap}b")),
+            json!("javascript:alert(1)"),
+            json!("file:///etc/passwd"),
+            json!("about:blank"),
+            json!("mini://notes"),
+            json!("https://"),
+            json!("https:///a"),
+            json!("https://?q=1"),
+            json!("https://user:pw@example.com/a"),
+            json!("https://example.com/a b"),
+            json!(" https://example.com/a"),
+            json!("https://example.com/a\n"),
+            json!("https://example.com/\u{7}"),
+            json!("example.com/a"),
+            json!(""),
+            json!(7),
+            json!(true),
+            json!({ "url": "https://example.com" }),
+            json!(["https://example.com"]),
+            Value::Null,
+        ];
+        for page in bad {
+            let e = json!({ "id": "n_1", "kind": "item", "title": "Notes", "from": [{ "rel": "cites", "id": "t7", "appId": B, "page": page.clone() }] });
+            assert_eq!(check_entry_kin(&e).unwrap(), Some(vec![json!({ "rel": "cites", "id": "t7", "appId": B })]), "{page}");
+            assert_eq!(normalize(&e).unwrap()["from"], json!([{ "rel": "cites", "id": "t7", "appId": B }]), "{page}");
+        }
+        // The first of repeated links wins, page and all; a private row keeps none.
+        let rep = json!({ "id": "n_1", "kind": "item", "title": "Notes", "from": [{ "rel": "cites", "id": "t7", "appId": B }, { "rel": "cites", "id": "t7", "appId": B, "page": "https://example.com/a" }] });
+        assert_eq!(check_entry_kin(&rep).unwrap(), Some(vec![json!({ "rel": "cites", "id": "t7", "appId": B })]));
+        let private = json!({ "id": "n_1", "kind": "item", "title": "Notes", "private": true, "from": [{ "rel": "cites", "id": "t7", "appId": B, "page": "https://example.com/a" }] });
+        assert_eq!(check_entry_kin(&private).unwrap(), None);
     }
 }
