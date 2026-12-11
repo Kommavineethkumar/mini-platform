@@ -221,3 +221,14 @@ body { overflow: hidden; background: var(--ground); }
 
 /* Pre-mended (labs, STA-17): a failed save's three-part card above the status bar (saveFailure.ts). */
 .notes .notes-save-fail { padding: var(--sp-2) var(--sp-3) 0; flex-shrink: 0; max-height: 50%; overflow: auto; }
+
+/* Gravity, Pins as places (labs; placeLight.ts): going back to a note's place lights the paragraph for a moment, then fades it.
+   In Preview the block itself; in the text box a box over its lines that the pointer passes through. It only shows. */
+.notes .preview [data-place-lit] { background: var(--warn-wash); box-shadow: inset 0 0 0 1px var(--warn); border-radius: var(--r-xs); }
+.notes .preview [data-place-lit="out"] { background: transparent; box-shadow: none; }
+.notes-place-lit { position: fixed; pointer-events: none; box-sizing: border-box; border-radius: var(--r-xs); background: var(--warn-wash); box-shadow: inset 0 0 0 1px var(--warn); }
+.notes-place-lit[data-place-lit="out"] { opacity: 0; }
+@media (prefers-reduced-motion: no-preference) {
+  :root:not([data-motion="reduced"]) .notes .preview [data-place-lit] { transition: background var(--dur-slow) var(--ease), box-shadow var(--dur-slow) var(--ease); }
+  :root:not([data-motion="reduced"]) .notes-place-lit { transition: opacity var(--dur-slow) var(--ease); }
+}

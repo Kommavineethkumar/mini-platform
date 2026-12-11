@@ -143,11 +143,11 @@ it("allows the next task to choose a model while the old catalog request is pend
   await click("Choose a text model");
   expect(f.catalog).toHaveBeenCalledTimes(2);
 
-  await act(async () => { pending[0]!({ models: [{ id: "old", provider: "local", kind: "openai_compatible" }], textOnlyOnce: true }); });
+  await act(async () => { pending[0]?.({ models: [{ id: "old", provider: "local", kind: "openai_compatible" }], textOnlyOnce: true }); });
   expect(root.querySelector("select")).toBeNull();
   expect(button("Choose a text model")?.disabled).toBe(true);
 
-  await act(async () => { pending[1]!({ models: [{ id: "current", provider: "local", kind: "openai_compatible" }], textOnlyOnce: true }); });
+  await act(async () => { pending[1]?.({ models: [{ id: "current", provider: "local", kind: "openai_compatible" }], textOnlyOnce: true }); });
   expect(root.querySelector("select")?.textContent).toContain("current");
   expect(root.querySelector("select")?.textContent).not.toContain("old");
   expect(f.complete).not.toHaveBeenCalled();

@@ -4,8 +4,9 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Button, Checkbox, Dialog, Field, Icon, MenuItem, Pill } from "@mini/kit";
 import { ASK_GUARD_MS, embeddedAsker, originLabel, originParts, permissionKey, permissionPhrase, permissionsPhrase, siteOfAddress, type AuthPrompt, type DialogPrompt, type FilePrompt, type PermissionPrompt, type TaskTab } from "../core/prompts";
-import { agentNoesOf, askWhereOn, dropAgentNoes, dropOnceAnswer, forgetTaskAnswer, noteOnceAnswer, noteTaskAnswer, onceAnswersOf, taskAnswersOf } from "../askWhere";
+import { agentNoesOf, askWhereOn, dropAgentNoes, dropOnceAnswer, forgetTaskAnswer, noteOnceAnswer, noteTaskAnswer, onceAnswersOf, popupFromOf, taskAnswersOf } from "../askWhere";
 import { agentNoNote } from "../core/agentNo";
+import { popupFromLine } from "../core/askPopup";
 import { ASK_ANCHOR_FRESH_MS, ASK_HELD_LINE, anchorLine, holdsPage, ringKeyOf, askFromOf, askedFromLine, anchorTip, cardAt, engineAnswered, locateScript, measureScript, permissionsOfKey, readAnchor, readMeasured, readRenewed, type AskAnchor, type AskFrom } from "../core/askAnchor";
 import { keepPageMark, keptPageMark, noteNo, noteYes } from "../askPageMarks";
 import { earlyAnchorOf, pageOriginOf } from "../askEarly";
@@ -315,7 +316,9 @@ export function TaskPermissions({ tab, name }: { tab: { id: string; url: string;
   const rows = taskAnswersOf(tab.id);
   const once = onceAnswersOf(tab.id);
   const noes = agentNoesOf(tab.id);
-  if (rows.length === 0 && once.length === 0 && noes.length === 0) return null;
+  // Round fifty-two (core/askPopup.ts): where this tab came from, when a page opened it as a pop-up. Shown only.
+  const popup = tab.private ? undefined : popupFromOf(tab.id);
+  if (rows.length === 0 && once.length === 0 && noes.length === 0 && !popup) return null;
   const canBlock = !tab.private && !tab.agent;
   const pageOrigin = (() => { try { return new URL(tab.url).origin; } catch { return ""; } })();
   // A lasting answer is kept for every permission the task's answer covers (camera and microphone), so each is listed under
@@ -376,6 +379,12 @@ export function TaskPermissions({ tab, name }: { tab: { id: string; url: string;
             </div>
           ))}
           <div class="ask-sub muted">{agentNoNote(noes.map((r) => r.by))}</div>
+        </div>
+      )}
+      {popup && (
+        <div data-popup-from="">
+          <div class="sec-title" style={{ padding: rows.length + once.length + noes.length > 0 ? "var(--sp-2) 0 var(--sp-1)" : "0 0 var(--sp-1)" }}>Opened as a pop-up</div>
+          <div class="ask-sub muted" title={popupFromLine(popup)}>{popupFromLine(popup)}</div>
         </div>
       )}
     </div>

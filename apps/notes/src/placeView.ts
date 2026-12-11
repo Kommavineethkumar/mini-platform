@@ -34,25 +34,25 @@ const previewHeadings = (preview: HTMLElement): HTMLElement[] => [...preview.que
  * Where the person is in the open note: the caret or selection in the text box when it has one (or has focus), else the line
  * at the top of the text box's view, else, in Preview, the heading at the top of the preview; the top of the note otherwise.
  */
-export function readSpotPosition(text: string, ta: HTMLTextAreaElement | null, preview: HTMLElement | null): { pos: number; end: number } {
+export function readSpotPosition(text: string, ta: HTMLTextAreaElement | null, preview: HTMLElement | null): { pos: number; end: number; view?: true } {
   if (ta?.isConnected) {
     const s = ta.selectionStart ?? 0;
     const e = ta.selectionEnd ?? s;
     if (s > 0 || e > 0 || ta.scrollTop <= 0 || document.activeElement === ta) return { pos: s, end: e };
     const at = lineStart(text, Math.floor(ta.scrollTop / lineHeight(ta)));
-    return { pos: at, end: at };
+    return { pos: at, end: at, view: true };
   }
   if (preview?.isConnected && preview.scrollTop > 0) {
     const top = preview.getBoundingClientRect().top + 8;
     let line = -1;
     for (const h of previewHeadings(preview)) if (h.getBoundingClientRect().top <= top) line = Number(h.dataset.line);
-    if (line >= 0) { const at = lineStart(text, line); return { pos: at, end: at }; }
+    if (line >= 0) { const at = lineStart(text, line); return { pos: at, end: at, view: true }; }
   }
   return { pos: 0, end: 0 };
 }
 
-/** How far from the text box's top the character at `pos` sits, measured on a hidden copy styled like it. */
-function caretTop(ta: HTMLTextAreaElement, pos: number): number {
+/** How far from the text box's top (its padding edge) the character at `pos` sits, measured on a hidden copy styled like it. */
+export function caretTop(ta: HTMLTextAreaElement, pos: number): number {
   const cs = getComputedStyle(ta);
   const m = document.createElement("div");
   for (const p of ["boxSizing", "width", "paddingTop", "paddingRight", "paddingBottom", "paddingLeft", "borderTopWidth", "borderRightWidth", "borderBottomWidth", "borderLeftWidth", "fontFamily", "fontSize", "fontWeight", "fontStyle", "letterSpacing", "lineHeight", "tabSize", "wordSpacing", "textIndent"] as const) {

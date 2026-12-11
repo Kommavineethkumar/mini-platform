@@ -1,7 +1,7 @@
 // Look again (Labs): kept page text goes once History has no visit to the page any more (core/lookAgainHistoryTie.ts), and the
 // store's two ways to forget by row and by profile.
 import { describe, expect, it } from "vitest";
-import { HISTORY_TIE_GRACE_MS, tieVerdict, visitBook } from "./lookAgainHistoryTie";
+import { HISTORY_TIE_GRACE_MS, tieVerdict, visitBook, visitFor } from "./lookAgainHistoryTie";
 import { LOOK_KV, createSnapshotStore, snapshotKey, type SnapshotKv } from "./lookAgain";
 import type { HistoryEntry } from "./types";
 
@@ -60,6 +60,64 @@ describe("tieVerdict", () => {
   });
 });
 
+describe("a partial clear (the visit a reading came from is gone, an older one is left)", () => {
+  const now = 10_000_000;
+  const hour = 3_600_000;
+  const url = "https://news.example/story";
+
+  it("knows each page's newest visit, by profile, leaving out the agent's", () => {
+    const book = must(visitBook([
+      visit(url, { visitedAt: 100 }),
+      visit(`${url}#c`, { visitedAt: 300 }),
+      visit(url, { visitedAt: 200 }),
+      visit(url, { visitedAt: 900, by: "agent", run: "r1" }),
+      visit(url, { visitedAt: 400, profile: "project-acme" }),
+    ]));
+    expect(book.newest.get(key(url))).toBe(300);
+    expect(book.newest.get(key(url, "project-acme"))).toBe(400);
+  });
+
+  it("finds the visit a reading came from: the person's newest to that page in that profile, not after the reading", () => {
+    const list = [
+      visit(`${url}?utm_source=mail`, { visitedAt: 100 }),
+      visit(url, { visitedAt: 500 }),
+      visit(url, { visitedAt: 700, by: "agent", run: "r1" }),
+      visit(url, { visitedAt: 600, profile: "project-acme" }),
+      visit("https://other.example/", { visitedAt: 650 }),
+      visit(url, { visitedAt: 900 }),
+    ];
+    expect(visitFor(list, url, undefined, 800)).toBe(500);
+    expect(visitFor(list, url, undefined, 1000)).toBe(900);
+    expect(visitFor(list, url, "project-acme", 1000)).toBe(600);
+    expect(visitFor(list, url, undefined, 50)).toBeUndefined();
+    expect(visitFor(undefined, url, undefined, 1000)).toBeUndefined();
+    expect(visitFor([{ nope: true }], url, undefined, 1000)).toBeUndefined();
+  });
+
+  it("forgets a page whose reading came from a deleted visit, though an older visit is left", () => {
+    // Visited yesterday and again half an hour ago; "Last hour" deleted the recent visit only.
+    const book = must(visitBook([visit(url, { visitedAt: now - 24 * hour })]));
+    expect(tieVerdict({ k: key(url), seen: now - hour / 2, v: now - hour / 2 }, book, now)).toBe("forget");
+  });
+
+  it("keeps a page whose reading came from a visit still there, or from a later one it merged into", () => {
+    const book = must(visitBook([visit(url, { visitedAt: now - 24 * hour }), visit(url, { visitedAt: now - 2 * hour })]));
+    expect(tieVerdict({ k: key(url), seen: now - 2 * hour, v: now - 2 * hour }, book, now)).toBe("keep");
+    expect(tieVerdict({ k: key(url), seen: now - 3 * hour, v: now - 3 * hour }, book, now)).toBe("keep");
+  });
+
+  it("keeps a page with no visit on record, as before: a reload History never recorded does not count against it", () => {
+    const book = must(visitBook([visit(url, { visitedAt: now - 24 * hour })]));
+    expect(tieVerdict({ k: key(url), seen: now - hour / 2 }, book, now)).toBe("keep");
+  });
+
+  it("asks nothing new of a page with no visits left: the rules before decide", () => {
+    const full = must(visitBook([visit("https://a.example/", { visitedAt: 5_000_000 })], 1));
+    expect(tieVerdict({ k: key(url), seen: 4_000_000, v: 4_000_000 }, full, now)).toBe("keep");
+    expect(tieVerdict({ k: key(url), seen: now - 5_000, v: now - 6_000 }, must(visitBook([])), now)).toBe("wait");
+  });
+});
+
 function memKv() {
   const m = new Map<string, unknown>();
   const kv: SnapshotKv & { m: Map<string, unknown> } = {
@@ -86,6 +144,26 @@ describe("the store", () => {
     expect(kv.m.has(LOOK_KV.page(key("https://a.example/")))).toBe(false);
     expect(await store.count()).toBe(1);
     expect(await store.forgetRows(() => false)).toEqual([]);
+  });
+
+  it("files the visit each reading came from with the page's row, and keeps it through a reading with none", async () => {
+    const kv = memKv();
+    let t = 1000;
+    const store = createSnapshotStore({ kv, enabled: () => true, now: () => t });
+    const row = async () => ((await kv.get<{ rows: { k: string; v?: number }[] }>(LOOK_KV.index))?.rows ?? []).find((r) => r.k === key("https://a.example/"));
+    await store.record({ url: "https://a.example/", text });
+    expect(await row()).not.toHaveProperty("v");
+    t = 2000;
+    await store.record({ url: "https://a.example/", text, visit: 1990 });
+    expect((await row())?.v).toBe(1990);
+    t = 3000;
+    await store.record({ url: "https://a.example/", text });
+    expect((await row())?.v).toBe(1990);
+    t = 4000;
+    await store.record({ url: "https://a.example/", text, visit: 3990 });
+    expect((await row())?.v).toBe(3990);
+    await store.forgetRows(() => false);
+    expect((await row())?.v).toBe(3990);
   });
 
   it("forgetProfile deletes every page kept in that profile and no other", async () => {

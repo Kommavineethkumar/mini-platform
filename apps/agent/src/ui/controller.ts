@@ -96,7 +96,7 @@ import { checkAppTakeBacks, runAppTakeBacks, undoAppTakeBacks, type AppTakeBackC
 import { runInverse, stepInverseScope, wayBack, type InverseOutcome, type StepInverse, type StepInverseScope } from "../core/replay-inverse";
 import type { UndoHint } from "../core/undo-hint";
 import type { ReapplyResult } from "../core/replay";
-import { liveStepUndo, runStepUndo, stepUndoRecord, stepUndoneLine, type StepUndoKind } from "../core/replay-step-undo";
+import { dropStepUndo, forgetStepUndos, liveStepUndo, pushStepUndo, runStepUndo, stepUndoLadder, stepUndoRecord, stepUndoneLine, type StepUndoKind } from "../core/replay-step-undo";
 import { addMark, removeMark, type AddMarkResult } from "../core/checkpoints";
 import { checkRewindApps, forgetRewind, parseReplayLaunch, previewReplay, replayLocked, replayOn, replayStepIn, rewindToMessage, undoRewind, type ReplayHost, type ReplayPreview, type RewindChoice, type RewindOutcome, type UndoOutcome } from "./replayModel";
 import type { ChangeScope } from "./changes";
@@ -5433,8 +5433,8 @@ export class Controller {
   async replayUndoToStepApps(conv: Conversation, done: readonly AppTakeBackDone[]): Promise<AppUndoRun> {
     const twice = done.find((d) => this.replayStepUndone.has(`app:${d.id}`));
     if (twice) return { undone: [], left: [], stopped: { id: twice.id, title: twice.title, turn: twice.turn, why: "refused", reason: "That was already undone from the note under the chat." } };
-    const r = this.state.conv?.replayStepUndo;
-    if (r?.kind === "to-step" && r.apps?.some((a) => done.some((d) => d.id === a.id))) await this.replayDropStepUndo("to-step", r.stepId);
+    const r = stepUndoLadder(this.state.conv).find((x) => x.kind === "to-step" && x.apps?.some((a) => done.some((d) => d.id === a.id)));
+    if (r) await this.replayDropStepUndo("to-step", r.stepId);
     const res = await undoAppTakeBacks(this.platform, conv, done, () => this.replayStopReason(conv.id));
     await this.replayTell(conv, { how: "again", steps: res.undone });
     return res;
@@ -5513,27 +5513,24 @@ export class Controller {
     return this.replayStepUndone.has(`${kind}:${stepId}`) ? "That was already undone from the note under the chat." : undefined;
   }
 
-  /** Keep the Undo of a step take-back that just ran on the chat, replacing the last one; one that put nothing back keeps the last. */
+  /** Keep the Undo of a step take-back that just ran on top of the chat's ladder (earlier ones stay below it); one that put nothing back adds nothing. */
   private async replayKeepStepUndo(conv: Conversation, rec: ReturnType<typeof stepUndoRecord>): Promise<void> {
     if (!rec || this.state.conv?.id !== conv.id) return;
     this.replayStepUndone.delete(`${rec.kind}:${rec.stepId}`);
     for (const a of rec.apps ?? []) this.replayStepUndone.delete(`app:${a.id}`);
     try {
-      await this.editConv((c) => { c.replayStepUndo = rec; });
+      await this.editConv((c) => { pushStepUndo(c, rec); });
     } catch {
       // The chat could not be saved (a run started): the panel's own Undo still works while it is open.
     }
   }
 
-  /** Forget the chat's step Undo when it names this take-back (its panel's Undo is running it). */
+  /** Take this take-back off the chat's ladder, wherever it is (its panel's Undo is running it); the next newest comes up. */
   private async replayDropStepUndo(kind: StepUndoKind, stepId: string): Promise<void> {
-    const r = this.state.conv?.replayStepUndo;
-    if (!r || r.kind !== kind || r.stepId !== stepId) return;
+    const r = stepUndoLadder(this.state.conv).find((x) => x.kind === kind && x.stepId === stepId);
+    if (!r) return;
     try {
-      await this.editConv((c) => {
-        if (c.replayStepUndo?.id !== r.id) return false;
-        delete c.replayStepUndo;
-      });
+      await this.editConv((c) => (dropStepUndo(c, r.id) ? undefined : false));
     } catch {
       // A run started meanwhile; the record stays, and the panel's Undo goes on.
     }
@@ -5545,10 +5542,16 @@ export class Controller {
     return liveStepUndo(this.state.conv);
   }
 
+  /** How many earlier take-backs wait below the one the note offers: each comes up in turn once the newer one is undone. */
+  replayStepUndoEarlier(): number {
+    if (!this.replayStepUndoReady()) return 0;
+    return Math.max(0, stepUndoLadder(this.state.conv).length - 1);
+  }
+
   /**
-   * The note's Undo for the last step take-back, on the person's press: the record is taken off the chat first, so a
-   * second press can't run it again, then each app's way back and each file goes back through the same checked paths
-   * as the panel's Undo. Answers what it did, in one line.
+   * The note's Undo for the newest step take-back, on the person's press: the record is taken off the chat's ladder
+   * first, so a second press can't run it again and the one before it comes up, then each app's way back and each file
+   * goes back through the same checked paths as the panel's Undo. Answers what it did, in one line.
    */
   async replayUndoStepFromNote(): Promise<string> {
     const conv = this.state.conv;
@@ -5557,11 +5560,13 @@ export class Controller {
     const r = liveStepUndo(conv);
     if (!r) return "There is nothing to undo any more.";
     try {
-      const saved = await this.editConv((c) => {
+      let took = false;
+      await this.editConv((c) => {
         if (c.replayStepUndo?.id !== r.id) return false;
-        delete c.replayStepUndo;
+        took = dropStepUndo(c, r.id);
+        return took ? undefined : false;
       });
-      if (saved.replayStepUndo) return "There is nothing to undo any more.";
+      if (!took) return "There is nothing to undo any more.";
     } catch (e) {
       return errMessage(e);
     }
@@ -5578,13 +5583,10 @@ export class Controller {
     }
   }
 
-  /** Forget the chat's step Undo (the person dismissed its note). Nothing is written. */
+  /** Forget the chat's step Undos, the earlier ones too (the person dismissed the note). Nothing is written. */
   async replayForgetStepUndo(): Promise<void> {
-    if (!this.state.conv?.replayStepUndo || replayLocked(this.state)) return;
-    await this.editConv((c) => {
-      if (!c.replayStepUndo) return false;
-      delete c.replayStepUndo;
-    }).catch(() => undefined);
+    if (!(this.state.conv?.replayStepUndo || this.state.conv?.replayStepUndoEarlier) || replayLocked(this.state)) return;
+    await this.editConv((c) => (forgetStepUndos(c) ? undefined : false)).catch(() => undefined);
   }
 
   /**

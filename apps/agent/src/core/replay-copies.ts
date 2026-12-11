@@ -113,7 +113,7 @@ function turnOf(conv: Conversation): Map<string, number> {
 /** Why a run's copies must stay: Undo rewind still needs them, or nothing is left to let go. */
 function heldWhy(conv: Conversation, cp: RunCheckpoint): string | undefined {
   if (conv.replayUndo?.runIds.includes(cp.runId)) return "Undo rewind still needs these copies.";
-  if (stepUndoHolds(conv, cp.id)) return "Undo of the last take-back still needs these copies.";
+  if (stepUndoHolds(conv, cp.id)) return "Undo of a take-back under the chat still needs these copies.";
   if (!cp.files.some(hasCopy)) return "Nothing is kept from this run.";
   return undefined;
 }

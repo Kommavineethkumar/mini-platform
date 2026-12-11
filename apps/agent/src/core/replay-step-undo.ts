@@ -77,9 +77,65 @@ export function liveStepUndo(conv: Conversation | undefined): ReplayStepUndoReco
   return r;
 }
 
+// ---------------------------------------------------------------- The ladder: more than the last take-back
+//
+// One kept Undo meant a second take-back silently replaced the first, whose files then stayed changed with no way back
+// but the panels. The hub's Replay is an undo ladder: each take-back since the last message keeps its Undo, and the note
+// under the chat offers the newest one; once it ran (or its panel's Undo did), the one before it comes up. Newest first,
+// because a later take-back may have written over what an earlier one left. Each Undo still writes a file only while it
+// is exactly as its take-back left it, so the order is a courtesy and the check is the guard.
+
+/** How many take-backs keep their Undo on a chat at once; the oldest beyond this is forgotten (its files stay as they are). */
+export const STEP_UNDO_KEEP = 5;
+
+const sameMoment = (r: ReplayStepUndoRecord, top: ReplayStepUndoRecord) => r.itemCount === top.itemCount && r.branchId === top.branchId;
+
+/** The chat's step Undos that still hold, newest first: the one under the chat, then the earlier ones below it. Pure. */
+export function stepUndoLadder(conv: Conversation | undefined): ReplayStepUndoRecord[] {
+  const top = liveStepUndo(conv);
+  if (!conv || !top) return [];
+  const earlier = (conv.replayStepUndoEarlier ?? []).filter((r) => r.id !== top.id && sameMoment(r, top));
+  return [top, ...earlier.reverse()];
+}
+
+/** Store a ladder (newest first) on the chat: the newest as `replayStepUndo`, the rest oldest first, capped. Mutates `c`. */
+function setLadder(c: Conversation, ladder: readonly ReplayStepUndoRecord[]): void {
+  const [top, ...rest] = ladder.slice(0, STEP_UNDO_KEEP);
+  if (top) c.replayStepUndo = top;
+  else delete c.replayStepUndo;
+  if (rest.length) c.replayStepUndoEarlier = [...rest].reverse();
+  else delete c.replayStepUndoEarlier;
+}
+
+/** Keep a new take-back's Undo on top of the ladder; the ones still holding move down, the oldest past the cap falls off. Mutates `c`. */
+export function pushStepUndo(c: Conversation, rec: ReplayStepUndoRecord): void {
+  setLadder(c, [rec, ...stepUndoLadder(c).filter((r) => r.id !== rec.id && sameMoment(r, rec))]);
+}
+
+/** Take one take-back's Undo off the ladder, wherever it is; when it was on top, the next newest comes up. Mutates `c`; false when it was not there. */
+export function dropStepUndo(c: Conversation, id: string): boolean {
+  const ladder = stepUndoLadder(c);
+  if (!ladder.some((r) => r.id === id)) {
+    if (c.replayStepUndo?.id !== id) return false;
+    // A top that no longer holds (a message sent since): nothing below it holds either.
+    setLadder(c, []);
+    return true;
+  }
+  setLadder(c, ladder.filter((r) => r.id !== id));
+  return true;
+}
+
+/** Forget every step Undo on the chat (the person dismissed the note). Mutates `c`; false when there was none. */
+export function forgetStepUndos(c: Conversation): boolean {
+  if (!c.replayStepUndo && !c.replayStepUndoEarlier) return false;
+  delete c.replayStepUndo;
+  delete c.replayStepUndoEarlier;
+  return true;
+}
+
 /** The checkpoints a live step Undo still needs its copies from: letting go of them would leave Undo nothing to write. */
 export function stepUndoHolds(conv: Conversation, checkpointId: string): boolean {
-  return !!liveStepUndo(conv)?.files?.some((f) => f.checkpointId === checkpointId);
+  return stepUndoLadder(conv).some((r) => r.files?.some((f) => f.checkpointId === checkpointId));
 }
 
 /** What the toast's Undo did. */
@@ -122,12 +178,13 @@ export function stepUndoHeadline(r: ReplayStepUndoRecord): string {
   return `Took back “${r.title}”`;
 }
 
-/** The toast's second line: what Undo would put back, and how long it stays. */
-export function stepUndoSub(r: ReplayStepUndoRecord): string {
+/** The toast's second line: what Undo would put back, how many earlier take-backs wait below it, and how long it stays. */
+export function stepUndoSub(r: ReplayStepUndoRecord, earlier = 0): string {
   const parts: string[] = [];
   if (r.changed?.length) parts.push(`Put back ${plural(r.changed.length, "file")}.`);
   const apps = r.apps?.filter((d) => d.again).length ?? 0;
   if (apps) parts.push(`Took back ${plural(apps, "step")} through ${apps === 1 ? "its app" : "their apps"}.`);
+  if (earlier > 0) parts.push(`${plural(earlier, "earlier take-back")} can be undone after this one, newest first.`);
   parts.push("Undo stays here until you send a message, also after a reload.");
   return parts.join(" ");
 }
