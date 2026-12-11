@@ -3,7 +3,7 @@
 import { NO_CLIP, cornersOf, sameClips, type Clip } from "./clip";
 import { arrowhead, type ConnectorPath } from "./connector";
 import { kindName } from "./kinds";
-import { FILLS, isConnector, isOpaque, type BoxKind, type BoxShape, type Connector, type Fill, type Rect, type ShapeId } from "./model";
+import { isConnector, isOpaque, type BoxKind, type BoxShape, type Connector, type Fill, type Rect, type ShapeId } from "./model";
 import type { Guide } from "./snap";
 import { HEX_INSET, boxed, handlePoints, intersects, ownBox, placedBounds, type Layout, type Placed } from "./spatial";
 import { FRAME_LABEL, LINE, TEXT_SIZE, wrapLines } from "./textLayout";
@@ -20,19 +20,6 @@ export const FILL_TOKENS: Record<Fill, [string, string]> = {
   neutral: ["--raised", "--faint"], accent: ["--sel", "--accent"], ok: ["--ok-wash", "--ok"], progress: ["--progress-wash", "--progress"],
   danger: ["--danger-wash", "--danger"], private: ["--private-wash", "--private"], none: ["", ""],
 };
-
-/** The theme's colours as the canvas needs them. Read again whenever the theme changes. */
-export function readPalette(el: Element): Palette {
-  const css = getComputedStyle(el);
-  const v = (name: string) => (name ? css.getPropertyValue(name).trim() : "") || "transparent";
-  const fills = {} as Palette["fills"];
-  for (const f of FILLS) fills[f] = { fill: v(FILL_TOKENS[f][0]), stroke: v(FILL_TOKENS[f][1]) };
-  return {
-    ground: v("--ground"), ink: v("--ink"), muted: v("--muted"), accent: v("--accent"), sel: v("--sel"),
-    font: css.getPropertyValue("--font").trim() || "system-ui, sans-serif",
-    fills, peers: Array.from({ length: 8 }, (_, i) => v(`--peer-${i}`)),
-  };
-}
 
 export interface PeerMarks { hue: number; name: string; selection: readonly ShapeId[] }
 

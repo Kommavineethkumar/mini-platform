@@ -23,7 +23,8 @@ import {
 import { TOOL_ENTRIES, kindName } from "./kinds";
 import { connectorPath } from "./connector";
 import { connectorBetween, duplicateOps, quickAddOps, reattachOps, type Dir } from "./connectorOps";
-import { TEXT_SIZE, draw, readPalette, type Palette } from "./render";
+import { readPalette } from "./palette";
+import { TEXT_SIZE, draw, type Palette } from "./render";
 import { Layout, boxAtPoint, endAt, handleAt, hitTest, ownBox, placedBounds, within, type Placed } from "./spatial";
 import { handleCursor, rectFrom, step, type Effect, type Handle, type Input, type Mode, type Pt, type Tip, type Tool, type Viewport } from "./tools";
 import { applyLinear, invert, turnOf } from "./transform";
