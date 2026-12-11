@@ -10,20 +10,20 @@ Every one of the 640 flows in `FLOWS.md` gets one ship status, copied from the r
 |---|---:|---:|---:|---:|---:|---:|
 | Shell (`shell.html`) | 23 | 0 | 11 | 0 | 0 | 34 |
 | Sidebar (`sidebar.html`) | 15 | 0 | 14 | 4 | 0 | 33 |
-| Start (`start.html`) | 28 | 0 | 13 | 5 | 0 | 46 |
+| Start (`start.html`) | 30 | 0 | 11 | 5 | 0 | 46 |
 | Agent (`agent.html`) | 30 | 10 | 36 | 3 | 0 | 79 |
 | Command (`command.html`) | 19 | 0 | 28 | 0 | 0 | 47 |
 | Browse (`browse.html`) | 65 | 0 | 32 | 10 | 0 | 107 |
 | Apps (`apps.html`) | 77 | 4 | 10 | 0 | 0 | 91 |
-| Portal (`portal.html`) | 37 | 1 | 56 | 4 | 1 | 99 |
-| Settings (`settings.html`) | 35 | 0 | 54 | 15 | 0 | 104 |
-| **All flows** | **329** | **15** | **254** | **41** | **1** | **640** |
+| Portal (`portal.html`) | 39 | 1 | 56 | 2 | 1 | 99 |
+| Settings (`settings.html`) | 36 | 0 | 53 | 15 | 0 | 104 |
+| **All flows** | **334** | **15** | **251** | **39** | **1** | **640** |
 | New in the vision only (31) | 0 | 0 | 6 | 24 | 1 | 31 |
 
 Read it honestly:
 
-- **51% of flows are Shipped** (329), but most of those flows describe behaviour that already existed when `FLOWS.md` was written: the inventory was built from the repo. The vision's new ideas mostly have **no flow id** (Rooms, Kin, Stain, Visible hands, the four-cell card…), so the flow count flatters Mini. The concept table below is where the real gap sits.
-- Of the 329 Shipped flows, 230 were read in code, 22 read shallowly (component header and key handlers), and 77 located by grep only (the Apps report, which calls its own Shipped "an upper bound").
+- **52% of flows are Shipped** (334), but most of those flows describe behaviour that already existed when `FLOWS.md` was written: the inventory was built from the repo. The vision's new ideas mostly have **no flow id** (Rooms, Kin, Stain, Visible hands, the four-cell card…), so the flow count flatters Mini. The concept table below is where the real gap sits.
+- Of the 334 Shipped flows, 235 were read in code, 22 read shallowly (component header and key handlers), and 77 located by grep only (the Apps report, which calls its own Shipped "an upper bound").
 - **Shipped (unverified)** (15) means a report said shipped on name or file evidence only, or flagged the row itself as low confidence.
 - **Not assessed** (1): rows a report did not check, or marked undetermined.
 - Nothing was run. Every report read code; none drove the app.
@@ -198,7 +198,7 @@ Normalising the labels:
 | [TAB-32](sidebar.html#flow=TAB-32) Tab handed between Browser views | Shipped | Read. One fenced owner record per tab, changed only by KV compare-exchange (handoffClaim.ts:1-15); the view that does not hold the page shows a card "This tab is open in another Browser view" with "Show it here" → takePageCommitted (Main.tsx:623). Label… | read | shell-sidebar.md |
 | [TAB-33](sidebar.html#flow=TAB-33) Earlier today and history in the sidebar | Partial | Read. Older rows fold into one "Earlier today" / "Earlier" row that expands (folded/toggleFold, sidebarModel.ts:239-242; EarlierRow Arc.tsx:35). Missing: (1) closed tabs from history in that fold: the Browser publishes only live tabs to the sidebar… | read | shell-sidebar.md |
 
-### Start (`start.html`): Shipped 28 · Partial 13 · Missing 5
+### Start (`start.html`): Shipped 30 · Partial 11 · Missing 5
 
 | Flow | Status | Missing or different | Evidence | Report |
 |---|---|---|---|---|
@@ -233,7 +233,7 @@ Normalising the labels:
 | [ACC-07](start.html#flow=ACC-07) Switch workspace or project | Shipped | — | read | start-command.md |
 | [ACC-08](start.html#flow=ACC-08) Create, rename and remove a local workspace | Partial | Delete offers no choice between keeping and deleting the workspace data | read | start-command.md |
 | [ACC-09](start.html#flow=ACC-09) Workspace map | Shipped | — | read | start-command.md |
-| [ACC-10](start.html#flow=ACC-10) Next and previous workspace | Partial | No toast naming the workspace after a switch; shortcut binding not verified | read | start-command.md |
+| [ACC-10](start.html#flow=ACC-10) Next and previous workspace | Shipped | Palette, switcher menu, sidebar swipe and Ctrl+Shift+[ / ] all step and end in a toast "Atlas · Next workspace. Press Ctrl+Shift+[ to go back." that names the key back as the person bound it (left out when unbound) and replaces itself on quick steps. The keys… | read | start-command.md |
 | [ACC-11](start.html#flow=ACC-11) Publish a workspace as a team kit | Partial | No explicit version field (the server assigns it on republish) | read | start-command.md |
 | [ACC-12](start.html#flow=ACC-12) New workspace from a team kit | Shipped | — | read | start-command.md |
 | [ACC-13](start.html#flow=ACC-13) Review a kit update | Shipped | — | read | start-command.md |
@@ -245,7 +245,7 @@ Normalising the labels:
 | [ACC-19](start.html#flow=ACC-19) Sign out or disconnect a portal | Shipped | — | read | start-command.md |
 | [ACC-20](start.html#flow=ACC-20) Just you on this Mac | Shipped | — | read | start-command.md |
 | [ACC-21](start.html#flow=ACC-21) New device waits for admin approval | Shipped | — | read | start-command.md |
-| [ACC-22](start.html#flow=ACC-22) Choose the start page | Partial | No "New tab" option; the locked copy differs ("Your organization decides…") | read | start-command.md |
+| [ACC-22](start.html#flow=ACC-22) Choose the start page | Shipped | Start page offers Where I left off, Library, Dashboard, New tab (with the Browser) and each app; saving says "Saved. Mini opens there next time."; the organisation-set case reads "Set by your organisation", "Fieldwork Studio · Dashboard" and "Your admin chose… | read | start-command.md |
 | [ACC-23](start.html#flow=ACC-23) New tab / start page | Shipped | — | read | start-command.md |
 | [ACC-24](start.html#flow=ACC-24) Guest or limited member context | Partial | Names-only directory and the app limits were not found | shallow | start-command.md |
 
@@ -593,7 +593,7 @@ Normalising the labels:
 | [APP-SYSMON-04](apps.html#flow=APP-SYSMON-04) Compact status in sidebar | Shipped | — | grep | apps.md |
 | [APP-SYSMON-05](apps.html#flow=APP-SYSMON-05) Per-app and per-widget cost | Shipped | — | grep | apps.md |
 
-### Portal (`portal.html`): Shipped 37 · Shipped (unverified) 1 · Partial 56 · Missing 4 · Not assessed 1
+### Portal (`portal.html`): Shipped 39 · Shipped (unverified) 1 · Partial 56 · Missing 2 · Not assessed 1
 
 | Flow | Status | Missing or different | Evidence | Report |
 |---|---|---|---|---|
@@ -603,7 +603,7 @@ Normalising the labels:
 | [LIB-03](portal.html#flow=LIB-03) Install an app | Partial | Scope picker and permission review shipped. No separate Confirm sheet ("Install X 0.9.2 for ..."), no Installing/progress step, no installed screen (toast only). Org option shows hint text from installScopes. | read | portal-flows-checked.md |
 | [LIB-04](portal.html#flow=LIB-04) Permission and capability consent | Partial | Plain-sentence capability list and Accept/Cancel review shipped (InstallFlow). Runtime request dialog shows Deny / Allow once / Allow for this task / Always allow; the vision never offers Always for off-computer actions (git push) and explains why; shipped… | read | portal-flows-checked.md |
 | [LIB-05](portal.html#flow=LIB-05) Install from a file | Partial | Entry is a button, not a ⋯ menu (Install from file / Publish / Catalog sources). Dialog takes a path field; no "Choose file…" with size. No "publisher not verified" warning or "Install anyway"; no installed panel. | read | portal-flows-checked.md |
-| [LIB-06](portal.html#flow=LIB-06) Install started elsewhere (CLI) | Partial | Behaviour shipped: mini app install posts the install, the review opens in Mini, confirm answers the CLI. The dialog is the Library ReviewDialog titled "Review install" (InstallFlow.tsx:181); the vision titles it "Install request from the mini command line"… | read | portal-flows-checked.md |
+| [LIB-06](portal.html#flow=LIB-06) Install started elsewhere (CLI) | Shipped | mini app install posts the install, the review opens in Mini, confirm answers the CLI. The review now reads "Install request from outside this window" (or "Update request…") with the app, version, where from and for whom as its subline; a replace or added… | read | portal-flows-checked.md |
 | [LIB-07](portal.html#flow=LIB-07) Updates tab | Partial | Updates · n tab, empty/error/"Couldn't check updates" states shipped. The tab reuses the Apps card grid with a per-card Update button: no list rows with "0.9.2 → 1.0.0", no "+ Vault"/"No new access" pills (added permissions appear only inside the review… | read | portal-flows-checked.md |
 | [LIB-08](portal.html#flow=LIB-08) One-click update | Partial | Update icon on sidebar entry, launcher tile and Library card with "Update available - click to update" tip, click updates, review when new permissions: shipped (this corrects the LIB-17 note above: the launcher tile has it). Busy is a state on the 16px icon… | read | portal-flows-checked.md |
 | [LIB-09](portal.html#flow=LIB-09) Update that adds permissions | Partial | Reuses ReviewDialog: title "Review update", buttons Not now / Update without new permission / Update and allow instead of Keep current / Accept and update. No "Needs review" pill, no 24-hour probation or "still on 0.9.2" outcome notes in this dialog. | read | portal-flows-checked.md |
@@ -612,15 +612,15 @@ Normalising the labels:
 | [LIB-12](portal.html#flow=LIB-12) Uninstall an app | Shipped | Confirmation copy of what is removed vs kept: logic.ts:295 uninstallSub exists; not compared to vision wording. | read | portal.md |
 | [LIB-13](portal.html#flow=LIB-13) Enable or disable an app | Partial | Toggle shipped (api.enable). No "Off · stopped, widgets paused" subline or Paused widget placeholder found. | read | portal-flows-checked.md |
 | [LIB-14](portal.html#flow=LIB-14) Add-ons (plugins) | Partial | Add-ons kind chip and "Add-on: <name>" lines in App detail shipped. No "Adds to Editor" foot on cards, no host-slot diagram (panel / toolbar item / renderer), no host app "Add-ons" settings list with per-add-on toggle; grep for plugin/add-on in apps/*/src… | read | portal-flows-checked.md |
-| [LIB-15](portal.html#flow=LIB-15) Add-on performance warning | Missing | No grep hit for add-on frame count warning, Add-ons settings note, Library note or System Monitor link. | read | portal-flows-checked.md |
+| [LIB-15](portal.html#flow=LIB-15) Add-on performance warning | Partial | Built behind the Labs switch Add-on performance warning (off): at three or more add-on frames in one app, its settings and Library page say how many run there, link System Monitor and offer Turn off per add-on, counted from the shell's own frame registry. Off… | read | portal-flows-checked.md |
 | [LIB-16](portal.html#flow=LIB-16) Theme pack from the Library | Partial | Theme pack select in Appearance shipped (Classic/Dusk). No dedicated Themes chip/shelf in Library found, no Dusk preview panel. apps/theme-dusk exists. | read | portal-flows-checked.md |
-| [LIB-17](portal.html#flow=LIB-17) App launcher | Partial | Opens from "All apps" / ⌘⇧A, not ⌘Space. No ⌘1–⌘9 tile shortcuts or ⌘N hints on tiles found. No hover update icon in Launcher.tsx/launcherModel.ts (wireUpdates only at :77). Arrange mode shipped. | read | portal-flows-checked.md |
+| [LIB-17](portal.html#flow=LIB-17) App launcher | Shipped | Opens from "All apps", the palette and ⌘⇧A; arrange mode and the hover update icon (Tile.tsx, see LIB-08) shipped. Now shipped too: the first nine apps in the order drawn (Pinned, Recent, All apps; or the search results) carry ⌘1 to ⌘9 (Ctrl+1 to Ctrl+9 off… | read | portal-flows-checked.md |
 | [LIB-18](portal.html#flow=LIB-18) Arrange the launcher | Shipped (unverified) | Drag arrange/other steps not read. | shallow | portal.md |
 | [LIB-19](portal.html#flow=LIB-19) Intent chooser ("Send to…") | Shipped | Listbox with icon, handler and app, ↑/↓/↵, ⌘1–9 Kbd per row, Esc, "Always use this for …", toast with Change: all shipped. Differences: row title is the handler title with app name below (vision: app name, then handler); "Always" is a Checkbox (vision… | read | portal-flows-checked.md |
 | [LIB-20](portal.html#flow=LIB-20) Widget Gallery | Partial | Targets (sidebar, dashboard, top bar, menu bar, team layout) shipped. Preview hard-coded to glass preset (:44); no Glass/Flat style picker found. | read | portal-flows-checked.md |
 | [LIB-21](portal.html#flow=LIB-21) Suggested widgets shelf | Partial | Add / Not now shipped with reason. Don't-suggest is two buttons ("Don't suggest from my usage" / "Don't suggest this"), not one. Mounted only in widgets/index.tsx; no Dashboard shelf found. | read | portal-flows-checked.md |
 | [LIB-22](portal.html#flow=LIB-22) Widget cost and paused widget | Shipped | State, Refresh, Processor, Data, Resume. Column is "Processor" not "CPU". Tile-level paused state line not checked. | read | portal-flows-checked.md |
-| [LIB-23](portal.html#flow=LIB-23) App blocked by an admin or yanked | Missing | No "Blocked by <person>" card pill, no blocked date/reason line, no "Rolled back to 0.9.2" installed row, no Portal Catalog "Block version" dialog (grep of apps/portal/src empty). | read | portal-flows-checked.md |
+| [LIB-23](portal.html#flow=LIB-23) App blocked by an admin or yanked | Partial | The Portal's Server page blocks and unblocks a version with a reason kept in the audit log (operator only). The Library's Blocked/Yanked pill, who and when, and the line in place of Get are built behind the Labs switch Blocked or yanked, in words (off).… | read | portal-flows-checked.md |
 | [LIB-24](portal.html#flow=LIB-24) Catalog sources | Partial | dedupeCatalog merges by packageId, newest wins. Source is not shown on the card (only "From" in AppDetail.tsx:64); "both sources kept" not retained. No Catalog sources view. | read | portal-flows-checked.md |
 | [LIB-25](portal.html#flow=LIB-25) Download an app from the CDN (new) | Not assessed | Flow is the only one marked new. Download-and-verify install for non-seed apps not traced. | name | portal.md |
 | [LIB-26](portal.html#flow=LIB-26) App icon kinds and surfaces | Shipped | Right-click menu lists surfaces with ticks and flips them; Settings has a "Where it appears" section with toggles and placement select. Differences: menu items are inline ticks under "Where it appears" (vision: a "Surfaces…" item opening a panel with one-line… | read | portal-flows-checked.md |
@@ -697,14 +697,14 @@ Normalising the labels:
 | [PTL-49](portal.html#flow=PTL-49) Edit the org template | Shipped | Per-app Required / Suggested, an "A new member gets" preview that follows the choice, and a save toast that says what new members get and are offered. The portal keeps no template version number, so there is no "Saved as v5". | read | portal-flows-checked.md |
 | [PTL-50](portal.html#flow=PTL-50) Org knowledge repository setup | Shipped | Repository address, branch, sign-in Segmented (token/ssh key), status Note, entry/folder counts, access-file faults, sync/refresh, disconnect with confirm. | read | portal-flows-checked.md |
 
-### Settings (`settings.html`): Shipped 35 · Partial 54 · Missing 15
+### Settings (`settings.html`): Shipped 36 · Partial 53 · Missing 15
 
 | Flow | Status | Missing or different | Evidence | Report |
 |---|---|---|---|---|
 | [NTF-08](settings.html#flow=NTF-08) Do Not Disturb and per-app mute | Partial | DND is a plain toggle (TopbarAlerts.tsx:16-19); no "on until 6:00 pm" banner; no "Approvals always show" tag on Agent row; duration is set elsewhere (top-bar Controls menu per help text). | read | settings-looks.md |
-| [VOI-08](settings.html#flow=VOI-08) Record a new talk shortcut | Partial | Record/Esc/modifier-required/warn all ship. Missing: "How each platform says it" three-platform preview, "Try it: hold the keys and speak" step, explicit Save + confirmation toast (chord saves immediately on keypress, Recorder.tsx:23). | read | settings-looks.md |
+| [VOI-08](settings.html#flow=VOI-08) Record a new talk shortcut | Shipped | Record/Esc/modifier-required/warn ship. A recorded chord is no longer saved on the key press: it shows "How each platform says it" (macOS, Windows, Linux), Save keeps it and says "Saved. Hold ⇧⌘Space and speak to try it." (a toast in Settings, a status line… | read | settings-looks.md |
 | [VOI-17](settings.html#flow=VOI-17) Keep Mini running in the background | Shipped | Tray menu text differs (vision: Open Mini ⌘O, Pause schedules, Quit Mini ⌘Q + "quit stops Relay…" note; shipped: Open Mini, N background items, Pause 1 hour, Settings…, Quit Mini; no accelerators). Close-window "services keep running" toast not found. | read | settings-looks.md |
-| [VOI-18](settings.html#flow=VOI-18) Start Mini at login | Partial | Toggle and OS Login-Items approval wording ship. Missing: the "Mini started in the background" login summary card (what happened / what is safe / one thing to do) — grep found no such string. | read | settings-looks.md |
+| [VOI-18](settings.html#flow=VOI-18) Start Mini at login | Partial | Toggle, "Starts when you sign in, without a window" and the OS Login-Items approval wording ship. Missing: the "Mini started in the background" login summary card. The host does not tell the shell that this start came from the login item, and the card is… | read | settings-looks.md |
 | [SET-01](settings.html#flow=SET-01) Open Settings and search | Shipped | Combobox/listbox with arrow keys, ranked hits, keyword→row map, scroll-into-view highlight. Vision nav lists 14 groups incl. "Shortcuts" and "Devices"; shipped has 8 groups (see §8). | read | settings-looks.md |
 | [SET-02](settings.html#flow=SET-02) General: start page, layout mode, my layout | Shipped | Vision has a Save step; shipped applies at once (vision text also says "nothing waits for Save"). | read | settings-looks.md |
 | [SET-03](settings.html#flow=SET-03) Quicklinks | Shipped | Vision says a row saves only when URL has {query} and starts with https; shipped accepts https:// or mailto: (Quicklinks.tsx:15). Lives inside General, not a separate group. | read | settings-looks.md |
