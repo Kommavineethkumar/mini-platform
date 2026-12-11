@@ -52,7 +52,8 @@ export function parseAskRunId(v: unknown): string {
  * Characters that draw nothing or reorder what is drawn: bidirectional controls, zero-width and other format characters,
  * fillers that render as blank. The same set the host takes out of a sender's name (`invisible` in channels/text.rs).
  */
-const INVISIBLE = /[\u00ad\u034f\u061c\u115f\u1160\u3164\uffa0\u17b4\u17b5\u180b-\u180f\u200b-\u200f\u2028-\u202e\u2060-\u206f\u2800\ufe00-\ufe0f\ufeff\ufff9-\ufffb\u{1d173}-\u{1d17a}\u{e0000}-\u{e0fff}]/gu;
+const INVISIBLE =
+  /[\u00ad\u061c\u115f\u1160\u3164\uffa0\u2028-\u202e\u2060-\u206f\u2800\ufeff\ufff9-\ufffb\u{1d173}-\u{1d17a}\u{e0000}-\u{e00ff}\u{e01f0}-\u{e0fff}]|[\u200b-\u200f]|\u034f|\u17b4|\u17b5|[\u180b-\u180f]|[\ufe00-\ufe0f]|[\u{e0100}-\u{e01ef}]/gu;
 
 /**
  * A file name as a label: no control characters, nothing invisible, no folders, at most `ASK_FILE_LIMITS.name` characters.
