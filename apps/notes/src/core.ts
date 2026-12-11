@@ -14,9 +14,10 @@ export interface Note {
    */
   editedBy?: "agent";
   /**
-   * Kin: the entry this note was saved from, when another app captured it into Notes and named its own sidebar entry
-   * (the Browser's "Save page to Notes" names the tab). The app is the sender the host vouched for, never a value the data
-   * claims. Ids only: published as a `cites` link to that entry, so the tab shows "Cited in" this note.
+   * Kin: the Browser tab this note was saved from, when the Browser captured it into Notes and named the tab's sidebar id
+   * ("Save page to Notes", "Save selection to Notes"; worker.ts `captureSource` takes it from no other app). The app is the
+   * sender the host vouched for, never a value the data claims. Ids only: published as a `cites` link to that tab, so the
+   * tab shows "Cited in" this note. Kept through edits, pins and Trash; it stays after the tab closes (drawn as closed).
    */
   source?: NoteSource;
   /**

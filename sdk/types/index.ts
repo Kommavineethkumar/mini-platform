@@ -260,7 +260,7 @@ export interface IntentDataMap {
   "share.file": { path: string; mime?: string } | { name: string; mime: string; base64: string };
   "open.url": { url: string; /** Kin: the sender's own sidebar entry the link was followed from (`KIN_SOURCE_FIELD`); the Browser's tab reads "Opened from" it. */ kinFrom?: string };
   "open.file": { path: string; mime?: string; page?: Record<string, unknown>; /** Kin: the sender's own sidebar entry it came from (`KIN_SOURCE_FIELD`). */ kinFrom?: string };
-  "create.note": { text: string; title?: string; /** Kin: the sender's own sidebar entry the text was captured from (`KIN_SOURCE_FIELD`); Notes cites it. */ kinFrom?: string };
+  "create.note": { text: string; title?: string; /** Kin: the sender's own sidebar entry the text was captured from (`KIN_SOURCE_FIELD`), by id only; Notes cites it when the host-stamped sender is the Browser (a tab). */ kinFrom?: string };
   "create.task": { title: string; notes?: string; due?: string | number };
   "ask.agent": { prompt: string; attachments?: { kind: string; title: string; text?: string; url?: string }[] };
 }
