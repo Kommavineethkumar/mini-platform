@@ -115,7 +115,7 @@ describe("a later chat that memory brings the value back into (Labs: Stain)", ()
     const step = second.run.steps.find((s) => s.action === "mail.send.v1");
     expect(step?.stain).toMatchObject({ flag: "stained", from: [SITE], fields: ["to"] });
     expect(step?.stain?.items?.[0]).toMatchObject({ value: ADDR, origin: SITE, via: MEMORY_VIA });
-    expect(p.extras[p.invocations.findIndex((i) => i.action === "mail.send.v1")]).toEqual({ stain: { from: [SITE], to: "harbourferries-claims.example" } });
+    expect(p.extras[p.invocations.findIndex((i) => i.action === "mail.send.v1")]?.stain).toEqual({ from: [SITE], to: "harbourferries-claims.example" });
   });
 
   it("kept only in the episode's last words: still stained, by way of Memory", async () => {

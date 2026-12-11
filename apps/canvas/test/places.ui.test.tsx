@@ -26,7 +26,7 @@ vi.mock("@mini/sdk", async (actual) => ({
 import { createCollabRoom, type CollabHost, type CollabRoomOptions, type MiniCollab } from "@mini/sdk";
 import { App } from "../src/App";
 import { placesKey, type BoardSpot } from "../src/place";
-import { validShape, type Shape } from "../src/model";
+import { validShape, type BoxShape as Shape } from "../src/model";
 
 const must = <T,>(v: T | undefined | null, what = "value"): T => {
   if (v == null) throw new Error(`missing ${what}`);

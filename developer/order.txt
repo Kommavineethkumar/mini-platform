@@ -24,3 +24,7 @@ security.md
 # More
 examples.md
 faq.md
+# Mini Relay
+mini-relay.md
+mini-relay-efficiency.md
+mini-relay-verification.md

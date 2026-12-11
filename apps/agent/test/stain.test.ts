@@ -186,10 +186,11 @@ describe("Stain in a run", () => {
 
   it("with the switch on, the stained send carries its stain to the host, and only that call does", async () => {
     const p = await sent(true);
+    // Beside the stain a send carries only its retry key (core/invoke-key.ts); a read carries nothing.
     const byAction = (a: string) => p.extras[p.invocations.findIndex((i) => i.action === a)];
-    expect(byAction("mail.send.v1")).toEqual({ stain: { from: ["harbourferries.example"], to: "harbourferries-claims.example" } });
+    expect(byAction("mail.send.v1")?.stain).toEqual({ from: ["harbourferries.example"], to: "harbourferries-claims.example" });
     expect(byAction("browser.read.v1")).toBeUndefined();
-    expect(byAction("notes.create.v1")).toBeUndefined();
+    expect(byAction("notes.create.v1")?.stain).toBeUndefined();
     // The run's mode is unchanged: the stain is what makes the host ask.
     expect(p.modes[p.invocations.findIndex((i) => i.action === "mail.send.v1")]).toBe("full");
   });
@@ -212,7 +213,7 @@ describe("Stain in a run", () => {
     };
     await runTurn(p, { text: "Change my ferry booking", options: opts({ mode: "full", labsStain: true }) });
     const k = p.invocations.findIndex((i) => i.action === "mail.send.v1");
-    expect(p.extras[k]).toEqual({ stain: { from: ["harbourferries.example"], to: "harbourferries-claims.example", washed: { count: 1, of: 1 } } });
+    expect(p.extras[k]?.stain).toEqual({ from: ["harbourferries.example"], to: "harbourferries-claims.example", washed: { count: 1, of: 1 } });
     expect(asked).toHaveLength(1);
     // The run's mode is unchanged: the host still asks, Allow once or not.
     expect(p.modes[k]).toBe("full");
@@ -220,7 +221,7 @@ describe("Stain in a run", () => {
 
   it("with the switch off (the default), no invoke carries a stain", async () => {
     for (const p of [await sent(), await sent(false)]) {
-      expect(p.extras.every((x) => x === undefined)).toBe(true);
+      expect(p.extras.every((x) => x?.stain === undefined)).toBe(true);
       expect(p.modes.every((m) => m === "full")).toBe(true);
     }
   });
@@ -274,7 +275,7 @@ describe("the stain the host is told (TRUST-HOST.md Part 2)", () => {
     const r = await runTurn(p, { text: "Send it", options: opts({ mode: "full", labsStain: true }) });
     expect(r.run.steps.find((s) => s.action === "mail.send.v1")!.stain).toBeDefined();
     const k = p.invocations.findIndex((i) => i.action === "mail.send.v1");
-    expect(p.extras[k]).toBeUndefined();
+    expect(p.extras[k]?.stain).toBeUndefined();
     expect(p.modes[k]).toBe("ask");
   });
 });

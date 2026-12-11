@@ -260,13 +260,13 @@ Aside: [tasks](https://docs.aside.com/help/tasks), [permissions](https://docs.as
 
 | ID | Feature | Src | Status (evidence) | Cross-platform approach | Size | Deps | Blocked |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| P1 | Palette in window | M+A | done: `ui/shell/src/frame/Palette.tsx` (actions, apps, views, settings, ask agent), launcher `frame/Launcher.tsx` (uncommitted, wired to `state/launcher.ts`) | app | – | – | – |
+| P1 | Palette in window | M+A | done: `ui/shell/src/frame/Palette.tsx` (actions, apps, views, settings, ask agent; a pasted `mini://open?app=…&view=…` link opens that view in the active workspace, `state/openLink.ts`, `frame/palette/linkRow.ts`), launcher `frame/Launcher.tsx` (uncommitted, wired to `state/launcher.ts`) | app | – | – | – |
 | P1h | Global hotkey and floating palette over any app | M | partial: global shortcut layer done (`crates/mini-desktop/src/shortcuts.rs`, `global-hotkey`, X11 test, Wayland portal) and used for Voice; palette is not bound to it (`palette.hotkey` unread) and there is no floating palette | mac/win global shortcut API (`global-hotkey` crate), lin X11 grab, Wayland via portal `GlobalShortcuts` where present | M | – | – |
 | P2 | Launch apps, window management, system actions | M | missing: launcher lists Mini apps only (`state/appList.ts`), no OS apps or window actions | list/launch installed apps per OS; window actions mac/win only | M | P1h | – |
 | P3 | Calculator and unit conversion | M | missing: no calculator | app | S | – | – |
 | P4 | Clipboard history (opt-in, skips concealed items, paste into front app) | M | missing: no clipboard capability | `clipboard` cap (arboard); mac pasteboard type hints, win `ExcludeClipboardContentFromMonitorProcessing` | M | P1h | – |
 | P5 | Quicklinks with `{query}` | M | missing: `palette.quicklinks` unread | app | S | – | – |
-| P6 | Search bookmarks, extensions, open tabs, chats, history | A | partial: actions, apps, views, settings only (`Palette.tsx` `buildItems`) | calls `browser.*.search`, `agent.conversations.list` | S | EX6 | – |
+| P6 | Search bookmarks, extensions, open tabs, chats, history | A | partial: actions, apps, views, settings only (`Palette.tsx` `buildItems`), plus the pasted-link row (`frame/palette/linkRow.ts`) | calls `browser.*.search`, `agent.conversations.list` | S | EX6 | – |
 
 ### 1.5 Terminal, IDE, modes
 
@@ -275,7 +275,7 @@ Aside: [tasks](https://docs.aside.com/help/tasks), [permissions](https://docs.as
 | T1 | Terminal view, sessions survive view close | M | done: `apps/terminal`, `crates/mini-caps/src/pty.rs`; uncommitted renderer, keys, paste and settings work in the tree | PTY: unix; win ConPTY | – | – | – |
 | T2 | Command history via shell integration (bash, zsh, fish), search, rerun | M | missing: no OSC 133 hooks (grep: none) | OSC 133 hooks written by `host.pty`; win PowerShell prompt hook | M | – | – |
 | T3 | Find in output; screen-reader scrollback | M | partial: find bar over xterm search addon (`apps/terminal/src/FindBar.tsx`, `live.ts`, uncommitted but wired and tested); no screen-reader scrollback region | xterm addon; ARIA live region | S | – | – |
-| T4 | Restore sessions after restart; file drop pastes paths | M | partial: scrollback replays on reattach while the host runs (`ptylink.ts`, `pty_stream.rs`); no restore after restart, no file-drop paths | persist cwd and scrollback tail; drop via shell event | M | – | – |
+| T4 | Restore sessions after restart; file drop pastes paths | M | partial: a reconnect while the host runs appends only the missed output and keeps the screen (`?after=` stream positions, `pty_stream.rs` `Scrollback`, `ptylink.ts`), a slow client is caught up instead of losing output (`ws.rs`), and an ended pane opens its new session in the folder and under the name it had (`layout.ts` `keepPlaces`); sessions and scrollback do not survive a host restart, no file-drop paths | sessions that outlive the host (a keeper process) and scrollback on disk; drop via shell event | M | – | – |
 | T5 | Agent interactive terminal commands | M+A | partial: `terminal.start/sessions/output.v1`; no input action | host.pty | M | H5c | – |
 | X2 | Editor: quick open, go to line, find (done); find in files, diff review, saved-version restore | M | partial: `apps/editor` (open, read, write, quick open `QuickOpen.tsx`); no find in files, diff review or saved versions | git via `host.process` | M | H5 | – |
 | X2L | LSP: diagnostics, completion, hover, definition, references, rename preview, consent per server | M | missing: no LSP | spawn server via `host.service` | L | X2 | – |
@@ -365,7 +365,7 @@ Aside: [developers](https://docs.aside.com/help/developers).
 | ID | Feature | Src | Status (evidence) | Cross-platform approach | Size | Deps | Blocked |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | C1 | `mini open/snapshot/click/tabs/text` shortcuts; generic `mini call` | M+A | partial: `mini call` (`crates/mini/src/main.rs`); no `open/snapshot/click/tabs/text` wrappers | thin wrappers over actions | S | H4a | – |
-| C2 | `mini ask [--json --chat --project --research --think --mode -m]`, `chats`, `activity`, `runs`, `approve`, `pause/resume/takeover/stop`, `rewind`, `fork`, `usage`, `traces`, `replay`, `tests` | M+A | missing: only `serve call export backup restore app portal mcp --licenses` in `main.rs` | wrappers; streaming | M | PAR11 | – |
+| C2 | `mini ask [--json --chat --project --research --think --mode -m]`, `chats`, `activity`, `runs`, `approve`, `pause/resume/takeover/stop`, `rewind`, `fork`, `usage`, `traces`, `replay`, `tests` | M+A | partial: `ask` (`--chat`, `--mode`, `--plan/--review`, `--model`, `--json`), `runs` (list, `get`, `stop/pause/resume`, `steer`), `usage`, `chats`, `activity` and `requests wait <id>` exist (`crates/mini/src/agentcmd.rs`, `shortcuts.rs`); `requests approve\|deny` is dropped by design (the decide route takes the shell token only) | `--project/--research/--think`, `takeover`, `rewind`, `fork`, `traces`, `replay`, `tests`; streaming | M | PAR11 | – |
 | C3 | Modes: `mini browser/harness/ide/terminal/terminal-ui/shell` | M | missing: depends on X8 | sets `layout.mode` (X8) | S | X8 | – |
 | C4 | `mini doctor [--json]`, shell completions | M | missing: no `doctor` | reads `runtime.json`, providers (offline) | S | PAR11 | – |
 | C5 | `mini tasks`, `plugins`, `skills list/show/install`, `import`, `bookmarks`, `sync` | M+A | partial: `mini app install/new/pack/dev` (`main.rs`, `appdev.rs`), `backup`, `restore`; no `skills`, `plugins`, `import`, `sync` | wrappers | S | H10, B13 | – |

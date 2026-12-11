@@ -375,6 +375,8 @@ async fn http_router_flow() {
 #[derive(Default)]
 struct HoldGateway {
     invokes: Mutex<HashMap<String, usize>>,
+    /// The retry key each invoke carried, in order.
+    keys: Mutex<Vec<Option<String>>>,
 }
 
 impl HoldGateway {
@@ -390,6 +392,7 @@ impl ActionGateway for HoldGateway {
     fn invoke(&self, _actor: Actor, request: InvokeRequest) -> BoxFuture<'static, MiniResult<InvokeResponse>> {
         let req = request.input["req"].as_str().unwrap_or_default().to_string();
         let expires_at = request.input["exp"].as_i64().unwrap_or_default();
+        self.keys.lock().unwrap().push(request.idempotency_key.clone());
         let n = {
             let mut m = self.invokes.lock().unwrap();
             let n = m.entry(req.clone()).or_default();
@@ -541,6 +544,28 @@ async fn call_without_expiry_is_kept_until_decided() {
     assert_forgotten(&r, &gw, "req_dead");
     let r = wait(&s, "req_legacy").await;
     assert_rerun(&r, &gw, "req_legacy");
+}
+
+/// `_meta.idempotencyKey` goes to the host as the call's retry key, and the call kept for `mini_wait_request` reruns
+/// with the same key. A key the host would refuse is left out, so the call runs as it would without one.
+#[tokio::test]
+async fn idempotency_key_reaches_the_host_and_survives_the_wait() {
+    let (gw, _w, s) = hold_server();
+    let held = |key: Value| json!({"name": "notes__hold__v1", "arguments": {"req": "req_key", "exp": FAR}, "_meta": {"idempotencyKey": key}});
+    let r = rpc(&s, "tools/call", held(json!("  retry-1  "))).await["result"].clone();
+    assert_eq!(r["structuredContent"]["status"], "pending", "{r}");
+    let r = wait(&s, "req_key").await;
+    assert_rerun(&r, &gw, "req_key");
+    assert_eq!(*gw.keys.lock().unwrap(), vec![Some("retry-1".to_string()), Some("retry-1".to_string())]);
+
+    for bad in [json!(""), json!("   "), json!("k".repeat(mini_mcp::MAX_KEY_BYTES + 1)), json!("\u{e9}".repeat(101)), json!("a\u{7}b"), json!(7)] {
+        rpc(&s, "tools/call", held(bad)).await;
+        assert_eq!(gw.keys.lock().unwrap().last().unwrap(), &None);
+    }
+    rpc(&s, "tools/call", held(json!("k".repeat(mini_mcp::MAX_KEY_BYTES)))).await;
+    assert_eq!(gw.keys.lock().unwrap().last().unwrap().as_deref().map(str::len), Some(mini_mcp::MAX_KEY_BYTES));
+    hold(&s, "req_plain", FAR).await;
+    assert_eq!(gw.keys.lock().unwrap().last().unwrap(), &None);
 }
 
 /// Answers `Allowed` only once two waits are in flight, so both waiters pass the lookup before either reruns.

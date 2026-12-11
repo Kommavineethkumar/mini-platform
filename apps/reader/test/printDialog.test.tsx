@@ -5,11 +5,6 @@ import { act } from "preact/test-utils";
 import { PrintDialog, type PrintDialogProps } from "../src/view/PrintDialog";
 import { PRINT_WARN_PAGES } from "../src/view/print";
 
-const must = <T,>(value: T | null | undefined): T => {
-  if (value == null) throw new Error("Expected the element to be on the page.");
-  return value;
-};
-
 const onPrint = vi.fn(), onCancel = vi.fn(), onClose = vi.fn(), onSaveCopy = vi.fn(), onRetry = vi.fn();
 const host = document.createElement("div");
 document.body.append(host);
@@ -24,6 +19,10 @@ const radios = () => [...dialog().querySelectorAll<HTMLInputElement>('input[type
 const field = () => dialog().querySelector<HTMLInputElement>('input[aria-label="Page range"]')!;
 const buttons = () => [...dialog().querySelectorAll<HTMLButtonElement>(".df button")];
 const button = (name: string) => buttons().find((b) => b.textContent?.trim() === name);
+const must = <T,>(v: T | undefined | null, what = "value"): T => {
+  if (v == null) throw new Error(`missing ${what}`);
+  return v;
+};
 const printBtn = () => button("Print")!;
 const type = (text: string) => act(async () => {
   const el = field();
@@ -320,9 +319,9 @@ describe("PrintDialog: not available and failed", () => {
 
   it("cannot save a copy from the old print fallback after Close", async () => {
     await show({ state: { phase: "unavailable" } });
-    const staleSave = must(button("Save a copy"));
+    const staleSave = must(button("Save a copy"), "the Save a copy button");
     await act(() => {
-      must(button("Close")).click();
+      must(button("Close"), "the Close button").click();
       staleSave.click();
     });
     expect(onClose).toHaveBeenCalledTimes(1);
@@ -330,7 +329,7 @@ describe("PrintDialog: not available and failed", () => {
     await act(() => render(null, host));
     await show({ state: { phase: "unavailable" } });
     await act(() => {
-      const save = must(button("Save a copy"));
+      const save = must(button("Save a copy"), "the Save a copy button");
       save.click();
       save.click();
     });

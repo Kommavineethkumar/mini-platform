@@ -683,3 +683,143 @@ async fn the_end_of_the_stream_is_marked_and_the_exit_status_is_available() {
     mgr.kill(&live).unwrap();
     wait_exited(&mgr, &live);
 }
+
+fn spawn_sh(mgr: &PtyManager, env: &Arc<FakeEnv>, script: &str) -> String {
+    mgr.spawn(opts(&["-c", script]), env.clone()).unwrap()["id"].as_str().unwrap().to_string()
+}
+
+#[tokio::test]
+async fn a_client_that_names_its_position_gets_only_what_followed() {
+    let _g = PTY_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let env = FakeEnv::temp();
+    let mgr = PtyManager::new();
+    // Echo is off so the newline that releases `read` adds nothing to the output.
+    let id = spawn_sh(&mgr, &env, "stty -echo; printf one; read x; printf two; sleep 30");
+    let out = read_until(&mgr, &id, "one", Duration::from_secs(10)).await;
+    assert!(out.contains("one"), "{out:?}");
+
+    let (_tx, _rx, first, _flow) = mgr.attach_from(&id, None).unwrap();
+    assert!(!first.delta, "a client that names no position gets a snapshot");
+    assert_eq!((first.start, first.bytes.as_slice()), (0, b"one".as_slice()));
+    let reached = first.start + first.bytes.len() as u64;
+
+    mgr.write(&id, b"\n".to_vec()).unwrap();
+    let out = read_until(&mgr, &id, "two", Duration::from_secs(10)).await;
+    assert!(out.contains("two"), "{out:?}");
+
+    let (_tx, _rx, rest, _flow) = mgr.attach_from(&id, Some(reached)).unwrap();
+    assert!(rest.delta);
+    assert_eq!(rest.start, reached);
+    assert_eq!(rest.bytes, b"two");
+    // Fully caught up: nothing to replay, and still a delta.
+    let (_tx, _rx, none, _flow) = mgr.attach_from(&id, Some(reached + 3)).unwrap();
+    assert_eq!((none.delta, none.start, none.bytes.len()), (true, reached + 3, 0));
+    assert!(mgr.attach_from("pty_nope", Some(0)).is_none());
+    mgr.kill(&id).unwrap();
+    wait_exited(&mgr, &id);
+}
+
+#[tokio::test]
+async fn a_position_older_than_the_scrollback_falls_back_to_a_snapshot() {
+    let _g = PTY_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let env = FakeEnv::temp();
+    let mgr = PtyManager::new();
+    let id = spawn_sh(&mgr, &env, "head -c 1400000 /dev/zero | tr '\\0' 'a'; echo END");
+    let out = read_until(&mgr, &id, "END", Duration::from_secs(20)).await;
+    assert!(out.contains("END"));
+    wait_exited(&mgr, &id);
+
+    let (_tx, _rx, replay, _flow) = mgr.attach_from(&id, Some(0)).unwrap();
+    assert!(!replay.delta, "position 0 was trimmed away long ago");
+    assert_eq!(replay.bytes.len(), SCROLLBACK_BYTES);
+    let total = replay.start + replay.bytes.len() as u64;
+    assert!(total > 1_400_000, "the stream is {total} bytes long");
+    // The oldest position still held is a delta of the whole scrollback; one byte earlier is not.
+    let (_tx, _rx, held, _flow) = mgr.attach_from(&id, Some(replay.start)).unwrap();
+    assert!(held.delta);
+    assert_eq!(held.bytes, replay.bytes);
+    let (_tx, _rx, trimmed, _flow) = mgr.attach_from(&id, Some(replay.start - 1)).unwrap();
+    assert!(!trimmed.delta);
+    // A position ahead of the stream is a confused client: snapshot.
+    let (_tx, _rx, ahead, _flow) = mgr.attach_from(&id, Some(total + 1)).unwrap();
+    assert_eq!((ahead.delta, ahead.start), (false, replay.start));
+}
+
+/// Append what arrives on `rx` to `all` until the end-of-stream marker, or until `all` holds `stop_at` bytes.
+async fn collect(rx: &mut tokio::sync::broadcast::Receiver<Vec<u8>>, all: &mut Vec<u8>, stop_at: usize) -> bool {
+    while all.len() < stop_at {
+        match tokio::time::timeout(Duration::from_secs(20), rx.recv()).await {
+            Ok(Ok(c)) if c.is_empty() => return true,
+            Ok(Ok(c)) => all.extend_from_slice(&c),
+            Ok(Err(tokio::sync::broadcast::error::RecvError::Lagged(n))) => panic!("lagged by {n}"),
+            _ => panic!("stream stalled after {} bytes", all.len()),
+        }
+    }
+    false
+}
+
+#[tokio::test]
+async fn a_resumed_client_continues_without_gap_or_repeat() {
+    let _g = PTY_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let env = FakeEnv::temp();
+    let mgr = PtyManager::new();
+    // About 180 KiB of numbered lines in bursts with pauses: less than the scrollback holds, so every position
+    // stays resumable, and slow enough that the client below drops off and returns while output is still coming.
+    let id = spawn_sh(
+        &mgr,
+        &env,
+        "i=0; while [ $i -lt 4000 ]; do printf 'line %07d xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\\n' $i; i=$((i+1)); \
+         [ $((i % 200)) -eq 0 ] && sleep 0.02; done; echo RESUME-END",
+    );
+
+    let (_tx, mut rx, first, _flow) = mgr.attach_from(&id, None).unwrap();
+    let mut seen = first.bytes;
+    assert_eq!(first.start, 0, "attached before anything was trimmed");
+    assert!(!collect(&mut rx, &mut seen, 40_000).await, "the flood ended before the client dropped off");
+    drop(rx);
+    let reached = seen.len() as u64;
+    // Away for a while: output keeps coming.
+    tokio::time::sleep(Duration::from_millis(60)).await;
+
+    let (_tx, mut rx, rest, _flow) = mgr.attach_from(&id, Some(reached)).unwrap();
+    assert!(rest.delta, "the scrollback still holds everything after {reached}");
+    assert_eq!(rest.start, reached);
+    assert!(!rest.bytes.is_empty(), "nothing was produced while the client was away");
+    seen.extend_from_slice(&rest.bytes);
+    assert!(collect(&mut rx, &mut seen, usize::MAX).await);
+    wait_exited(&mgr, &id);
+
+    // A second, full capture of the finished stream, compared position by position.
+    let (_tx, _rx, full, _flow) = mgr.attach_from(&id, None).unwrap();
+    assert_eq!(full.start, 0);
+    assert!(String::from_utf8_lossy(&full.bytes).contains("RESUME-END"));
+    assert_eq!(seen.len(), full.bytes.len(), "bytes were lost or repeated across the reattach");
+    assert!(seen == full.bytes, "the resumed stream differs from the session's output");
+}
+
+#[tokio::test]
+async fn the_replay_counts_against_flow_control() {
+    let _g = PTY_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let env = FakeEnv::temp();
+    let mgr = PtyManager::new();
+    let id = spawn_sh(&mgr, &env, "printf 'ten bytes!'; sleep 30");
+    let out = read_until(&mgr, &id, "ten bytes!", Duration::from_secs(10)).await;
+    assert!(out.contains("ten bytes!"), "{out:?}");
+
+    let (_tx, _rx, snapshot, flow) = mgr.attach_from(&id, None).unwrap();
+    assert_eq!(snapshot.bytes.len(), 10);
+    assert_eq!(mgr.flow_max_unacked(&id), Some(0), "a client that has not asked for flow control gates nothing");
+    flow.enable();
+    assert_eq!(mgr.flow_max_unacked(&id), Some(10), "the snapshot counts as sent");
+    flow.ack(10);
+    assert_eq!(mgr.flow_max_unacked(&id), Some(0));
+    drop(flow);
+
+    // A delta counts for what it carries, not for the whole scrollback.
+    let (_tx, _rx, delta, flow) = mgr.attach_from(&id, Some(6)).unwrap();
+    assert_eq!(delta.bytes, b"tes!");
+    flow.enable();
+    assert_eq!(mgr.flow_max_unacked(&id), Some(4));
+    mgr.kill(&id).unwrap();
+    wait_exited(&mgr, &id);
+}

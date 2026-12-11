@@ -10,6 +10,11 @@ import type { ScheduledRun } from "../src/core/schedule-queue";
 import type { Controller, UiState } from "../src/ui/controller";
 import type { Conversation } from "../src/core/types";
 import { BotWorkSettings, WorkRulesEditor, WorkView } from "../src/ui/WorkView";
+/** `v`, or a failed test when it is missing. */
+const must = <T,>(v: T | undefined | null, what = "value"): T => {
+  if (v == null) throw new Error(`missing ${what}`);
+  return v;
+};
 
 const BOT = "bot:usr_me/b1" as BotAddress;
 
@@ -97,6 +102,32 @@ describe("Bot Studio work settings", () => {
     } finally { await act(() => finish()); }
     expect(root.textContent).not.toContain("Registered:");
   });
+});
+
+it("offers a read-only retry when the first team queue load fails", async () => {
+  const root = document.createElement("div");
+  document.body.appendChild(root);
+  const convs = [{ id: "b1", title: "Triage", bot: true }];
+  let state = { convs, sessions: {}, runs: {}, work: { team: true, loading: false, bots: [], error: "Team queue is unavailable." } } as unknown as UiState;
+  const workAct = vi.fn();
+  const row = { id: "b1", title: "Triage", registered: true, tasks: [task()] };
+  const loadWork = vi.fn(async () => {});
+  const c = { loadWork, workAct, scheduledRuns: async () => [], state } as unknown as Controller;
+  const show = () => render(<WorkView c={c} s={state} />, root);
+  await act(show);
+  expect(root.querySelector('[role="alert"]')?.textContent).toBe("Team queue is unavailable.");
+  expect(root.textContent).not.toContain("No bots yet");
+
+  loadWork.mockImplementationOnce(async () => {
+    state = { ...state, work: { team: true, loading: false, bots: [row] } };
+    show();
+  });
+  loadWork.mockClear();
+  await act(() => must(button(root, "Check now"), "Check now").click());
+  expect(loadWork).toHaveBeenCalledTimes(1);
+  expect(workAct).not.toHaveBeenCalled();
+  expect(root.querySelector('[role="alert"]')).toBeNull();
+  expect(root.textContent).toContain(must(row.tasks[0], "the first task").title);
 });
 
 describe("the Work page's scheduled runs", () => {

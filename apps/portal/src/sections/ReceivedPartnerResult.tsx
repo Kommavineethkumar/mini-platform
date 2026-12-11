@@ -385,8 +385,8 @@ export function ReceivedPartnerResultPanel({ account, org, recipientId, conversa
     }
     return d;
   }
-  async function readOriginalFeedback(expected: api.PartnerResultVersion) {
-    if (busy || opening || deciding || actionLock.current || seenRevision.current !== expected.resultDigest) return;
+  async function readOriginalFeedback(expected: api.PartnerResultVersion, reviewed: number) {
+    if (reviewed !== version.current || busy || opening || deciding || actionLock.current || seenRevision.current !== expected.resultDigest) return;
     const current = ++version.current;
     setBusy(true); setProblem("");
     try {
@@ -541,7 +541,7 @@ export function ReceivedPartnerResultPanel({ account, org, recipientId, conversa
     {confirmedRevision && <p role="status">Version 2 approval recorded · {fmtTime(confirmedRevision.at)}. No work started.</p>}
     {revised && <Section title={`Revised result · Version 2 · Agreement revision ${revised.agreement.revision}`}
       sub={revised.reviewState === "approved" ? "Approval recorded for this revision." : "This revision has not been approved."}>
-      <Button size="sm" disabled={busy || opening || deciding} onClick={() => void readOriginalFeedback(revised)}>Read original feedback</Button>
+      <Button size="sm" disabled={busy || opening || deciding} onClick={() => void readOriginalFeedback(revised, reviewed)}>Read original feedback</Button>
       {revised.artifact ? <>
         <KV rows={[[ "Title", revised.artifact.title ], [ "Kind", revised.artifact.kind ], [ "Expires", fmtTime(revised.artifact.expiresAt) ]]} />
         <Button size="sm" disabled={busy || opening || deciding} onClick={() => void openRevision(revised, reviewed)}>

@@ -1,28 +1,41 @@
 // What the pointer is doing, as one state machine instead of a handful of flags. `step` is pure: the app turns pointer
 // events into inputs (with hit tests already done) and carries out the effects (writes, selection, presence, panning).
-import type { Rect, ShapeId, ShapeKind } from "./model";
+import type { BoxKind, Rect, ShapeId, ShapeKind } from "./model";
 
+/** `connector` drags a line between shapes; every other kind drags out a box. */
 export type Tool = "select" | ShapeKind;
 export interface Pt { x: number; y: number }
 /** World coordinates of the view's top-left corner, and the scale: screen = (world - x, y) * zoom. */
 export interface Viewport { x: number; y: number; zoom: number }
 export type Handle = "nw" | "n" | "ne" | "e" | "se" | "s" | "sw" | "w";
 export const HANDLES: readonly Handle[] = ["nw", "n", "ne", "e", "se", "s", "sw", "w"];
+/** A box on the canvas turned by `rot` radians about its own centre, every frame above it counted. Absent or 0: upright. */
+export type Turned = Rect & { rot?: number };
+
+/** Where one end of a connector is while it is drawn or dragged: on a shape, or loose at a canvas point. */
+export type Tip = { shape: ShapeId } | { at: Pt };
 
 export type Mode =
   | { kind: "idle" }
-  | { kind: "drawing"; shape: ShapeKind; from: Pt; to: Pt }
+  | { kind: "drawing"; shape: BoxKind; from: Pt; to: Pt }
+  /**
+   * Dragging one end of a connector: a new one (`id` null; `fixed` is the end the press began on) or an existing one's
+   * `end`. `tip` is where the dragged end is now.
+   */
+  | { kind: "connecting"; id: ShapeId | null; end: "from" | "to"; fixed: Tip | null; start: Pt; tip: Tip }
   /** A marquee: what was selected before it (shift adds to it), and the corner it started from. */
   | { kind: "selecting"; from: Pt; to: Pt; base: ShapeId[] }
   /** `written` is the part of the offset already sent as a durable write; the rest travels as live presence. */
   | { kind: "dragging"; ids: ShapeId[]; from: Pt; dx: number; dy: number; moved: boolean; written: Pt; writtenAt: number }
-  | { kind: "resizing"; id: ShapeId; handle: Handle; from: Pt; start: Rect; rect: Rect; written: Rect; writtenAt: number }
+  /** `start`, `rect` and `written` are the shape's box as drawn on the canvas, each turned by `rot` about its own centre (`Turned`). */
+  | { kind: "resizing"; id: ShapeId; handle: Handle; from: Pt; start: Rect; rot: number; rect: Rect; written: Rect; writtenAt: number }
   | { kind: "panning"; from: Pt; start: Viewport }
   | { kind: "editingText"; id: ShapeId };
 
 export type Input =
-  | { type: "down"; at: Pt; screen: Pt; hit: ShapeId | null; handle: Handle | null; shift: boolean; pan: boolean }
-  | { type: "move"; at: Pt; screen: Pt }
+  /** `over` is the box shape under the pointer that a connector's end can attach to; `end` is the end of the one selected connector that was pressed. */
+  | { type: "down"; at: Pt; screen: Pt; hit: ShapeId | null; handle: Handle | null; shift: boolean; pan: boolean; over?: ShapeId | null; end?: "from" | "to" | null }
+  | { type: "move"; at: Pt; screen: Pt; over?: ShapeId | null }
   | { type: "up" }
   | { type: "cancel" }
   | { type: "edit"; id: ShapeId }
@@ -31,7 +44,9 @@ export type Input =
 export type Live = { drag: { ids: ShapeId[]; dx: number; dy: number } };
 export type Effect =
   | { type: "select"; ids: ShapeId[] }
-  | { type: "create"; kind: ShapeKind; rect: Rect }
+  | { type: "create"; kind: BoxKind; rect: Rect }
+  /** Make a connector from `fixed` to `tip` (`id` null), or put the `end` of connector `id` at `tip`. */
+  | { type: "connect"; id: ShapeId | null; end: "from" | "to"; fixed: Tip | null; tip: Tip }
   /** Move the shapes this much further than what was written before. `final` closes the gesture (drop into frames, one undo step). */
   | { type: "move"; ids: ShapeId[]; dx: number; dy: number; final: boolean }
   | { type: "resize"; id: ShapeId; rect: Rect; final: boolean }
@@ -44,15 +59,24 @@ export interface Ctx {
   viewport: Viewport;
   now: number;
   readOnly: boolean;
-  rectOf(id: ShapeId): Rect | undefined;
+  /** The shape's box as drawn on the canvas (spatial.ts `Layout.turned`): what a resize starts from. */
+  rectOf(id: ShapeId): Turned | undefined;
   within(r: Rect): ShapeId[];
+  /** Snapping (snap.ts): each takes the pointer's offset since the gesture began and returns the one to use. */
+  snap?: {
+    move(ids: readonly ShapeId[], dx: number, dy: number): { dx: number; dy: number };
+    resize(id: ShapeId, handle: Handle, dx: number, dy: number): { dx: number; dy: number };
+  };
 }
 
 /** Durable writes during a long drag or resize: at most this often (design: "Live drags flood the numbered feed"). */
 export const WRITE_EVERY_MS = 250;
 /** Screen pixels a press may wander and still be a click. */
 const CLICK_SLOP = 3;
-export const DEFAULT_SIZE: Record<ShapeKind, { w: number; h: number }> = { rect: { w: 120, h: 90 }, ellipse: { w: 100, h: 100 }, text: { w: 200, h: 40 }, frame: { w: 400, h: 300 } };
+export const DEFAULT_SIZE: Record<BoxKind, { w: number; h: number }> = {
+  rect: { w: 120, h: 90 }, ellipse: { w: 100, h: 100 }, text: { w: 200, h: 40 }, frame: { w: 400, h: 300 },
+  diamond: { w: 120, h: 100 }, pill: { w: 140, h: 56 }, hexagon: { w: 140, h: 100 }, cylinder: { w: 100, h: 120 }, sticky: { w: 160, h: 160 },
+};
 
 const idle: Mode = { kind: "idle" };
 const none = (mode: Mode) => ({ mode, effects: [] as Effect[] });
@@ -71,14 +95,58 @@ export function resizeRect(r: Rect, h: Handle, dx: number, dy: number): Rect {
   return rectFrom({ x: x0, y: y0 }, { x: x1, y: y1 });
 }
 
+/** One side of a box `size` long, dragged out to `from`..`from + len` by a handle: whole units, at least one, with the side the handle does not hold kept where it was. */
+function wholeSide(from: number, len: number, size: number, near: boolean, far: boolean): { from: number; len: number } {
+  if (!near && !far) return { from, len };
+  const whole = Math.max(1, Math.round(len)), fixed = near ? size : 0;
+  // The fixed side is the far end of what was dragged out, unless the handle crossed it (the box flipped).
+  const before = near ? from + len <= size + 1e-9 : from < -1e-9;
+  return { from: before ? fixed - whole : fixed, len: whole };
+}
+
+/**
+ * Drag one handle of a box turned by `rot` about its centre. The pointer's offset (dx, dy) is read along the box's own
+ * sides, so the handle's side or corner follows the pointer and the opposite one stays where it is on the canvas. The
+ * size comes out in whole units, never under one: rounded here rather than when written, so the fixed side does not
+ * drift. An upright box is `resizeRect`, unchanged.
+ */
+export function resizeTurned(r: Rect, rot: number, h: Handle, dx: number, dy: number): Rect {
+  if (!rot) return resizeRect(r, h, dx, dy);
+  const c = Math.cos(rot), n = Math.sin(rot);
+  // The box dragged out, measured from the shape's own top-left corner along its own sides.
+  const own = resizeRect({ x: 0, y: 0, w: r.w, h: r.h }, h, c * dx + n * dy, c * dy - n * dx);
+  const across = wholeSide(own.x, own.w, r.w, h.includes("w"), h.includes("e")), down = wholeSide(own.y, own.h, r.h, h.includes("n"), h.includes("s"));
+  // The turn is about the centre, so the new box sits around where its centre lands.
+  const ox = across.from + across.len / 2 - r.w / 2, oy = down.from + down.len / 2 - r.h / 2;
+  return { x: r.x + r.w / 2 + c * ox - n * oy - across.len / 2, y: r.y + r.h / 2 + n * ox + c * oy - down.len / 2, w: across.len, h: down.len };
+}
+
+/** The way each handle pulls on an upright box: eighths of a turn clockwise from east, as the canvas turns (y runs down). */
+const HANDLE_EIGHTH: Record<Handle, number> = { e: 0, se: 1, s: 2, sw: 3, w: 4, nw: 5, n: 6, ne: 7 };
+const RESIZE_CURSORS = ["ew-resize", "nwse-resize", "ns-resize", "nesw-resize"] as const;
+/**
+ * The cursor for a handle of a shape turned by `rot`. The standard cursors point four ways (each also means its
+ * opposite), so the one nearest the way the handle pulls is used: right for turns of an eighth, at most a sixteenth off between.
+ */
+export function handleCursor(h: Handle, rot = 0): (typeof RESIZE_CURSORS)[number] {
+  const eighth = HANDLE_EIGHTH[h] + Math.round(rot / (Math.PI / 4));
+  return RESIZE_CURSORS[((eighth % 4) + 4) % 4] ?? "ew-resize";
+}
+
 const same = (a: Rect, b: Rect) => a.x === b.x && a.y === b.y && a.w === b.w && a.h === b.h;
+const tipAt = (at: Pt, over: ShapeId | null | undefined): Tip => (over ? { shape: over } : { at });
 
 function down(e: Extract<Input, { type: "down" }>, c: Ctx): { mode: Mode; effects: Effect[] } {
   if (e.pan) return none({ kind: "panning", from: e.screen, start: c.viewport });
-  if (c.tool !== "select" && !c.readOnly) return none({ kind: "drawing", shape: c.tool, from: e.at, to: e.at });
+  if (c.tool === "connector" && !c.readOnly) return none({ kind: "connecting", id: null, end: "to", fixed: tipAt(e.at, e.over), start: e.at, tip: { at: e.at } });
+  if (c.tool !== "select" && c.tool !== "connector" && !c.readOnly) return none({ kind: "drawing", shape: c.tool, from: e.at, to: e.at });
+  if (e.end && c.selection.length === 1 && !c.readOnly) return none({ kind: "connecting", id: c.selection[0]!, end: e.end, fixed: null, start: e.at, tip: { at: e.at } });
   if (e.handle && c.selection.length === 1 && !c.readOnly) {
-    const id = c.selection[0]!, start = c.rectOf(id);
-    if (start) return none({ kind: "resizing", id, handle: e.handle, from: e.at, start, rect: start, written: start, writtenAt: c.now });
+    const id = c.selection[0]!, box = c.rectOf(id);
+    if (box) {
+      const start: Rect = { x: box.x, y: box.y, w: box.w, h: box.h };
+      return none({ kind: "resizing", id, handle: e.handle, from: e.at, start, rot: box.rot ?? 0, rect: start, written: start, writtenAt: c.now });
+    }
   }
   if (!e.hit) return { mode: { kind: "selecting", from: e.at, to: e.at, base: e.shift ? [...c.selection] : [] }, effects: e.shift ? [] : [{ type: "select", ids: [] }] };
   const had = c.selection.includes(e.hit);
@@ -115,6 +183,18 @@ export function step(mode: Mode, e: Input, c: Ctx): { mode: Mode; effects: Effec
       return { mode: idle, effects: [{ type: "create", kind: mode.shape, rect }] };
     }
 
+    case "connecting": {
+      if (e.type === "move") return none({ ...mode, tip: tipAt(e.at, e.over) });
+      if (e.type === "cancel") return none(idle);
+      if (e.type !== "up") return none(mode);
+      // Released on the shape it started from: a shape is not joined to itself, nor to a point inside itself.
+      if (mode.fixed && "shape" in mode.fixed && "shape" in mode.tip && mode.fixed.shape === mode.tip.shape) return none(idle);
+      const slop = CLICK_SLOP / c.viewport.zoom, at = "at" in mode.tip ? mode.tip.at : null;
+      // A press that did not go anywhere is not a connector (and leaves a pressed end where it was).
+      if (at && Math.abs(at.x - mode.start.x) < slop && Math.abs(at.y - mode.start.y) < slop) return none(idle);
+      return { mode: idle, effects: [{ type: "connect", id: mode.id, end: mode.end, fixed: mode.fixed, tip: mode.tip }] };
+    }
+
     case "selecting": {
       if (e.type === "move") {
         const next = { ...mode, to: e.at };
@@ -127,10 +207,11 @@ export function step(mode: Mode, e: Input, c: Ctx): { mode: Mode; effects: Effec
 
     case "dragging": {
       if (e.type === "move") {
-        const dx = e.at.x - mode.from.x, dy = e.at.y - mode.from.y;
+        const rawX = e.at.x - mode.from.x, rawY = e.at.y - mode.from.y;
         const slop = CLICK_SLOP / c.viewport.zoom;
-        const moved = mode.moved || Math.abs(dx) > slop || Math.abs(dy) > slop;
+        const moved = mode.moved || Math.abs(rawX) > slop || Math.abs(rawY) > slop;
         if (!moved) return none(mode);
+        const { dx, dy } = c.snap?.move(mode.ids, rawX, rawY) ?? { dx: rawX, dy: rawY };
         const effects: Effect[] = [];
         let { written, writtenAt } = mode;
         if (c.now - writtenAt >= WRITE_EVERY_MS && (dx !== written.x || dy !== written.y)) {
@@ -154,7 +235,9 @@ export function step(mode: Mode, e: Input, c: Ctx): { mode: Mode; effects: Effec
 
     case "resizing": {
       if (e.type === "move") {
-        const rect = resizeRect(mode.start, mode.handle, e.at.x - mode.from.x, e.at.y - mode.from.y);
+        const rawX = e.at.x - mode.from.x, rawY = e.at.y - mode.from.y;
+        const by = c.snap?.resize(mode.id, mode.handle, rawX, rawY) ?? { dx: rawX, dy: rawY };
+        const rect = resizeTurned(mode.start, mode.rot, mode.handle, by.dx, by.dy);
         if (c.now - mode.writtenAt >= WRITE_EVERY_MS && !same(rect, mode.written)) {
           return { mode: { ...mode, rect, written: rect, writtenAt: c.now }, effects: [{ type: "resize", id: mode.id, rect, final: false }] };
         }

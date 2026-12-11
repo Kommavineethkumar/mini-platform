@@ -215,7 +215,7 @@ Host events an app commonly wants: `apps.changed`, `app.settings`, `context.chan
 | --- | --- |
 | `mini.model.models(): Promise<any[]>` | The configured models: `[{provider, id, default}]`. |
 | `mini.model.catalog(): Promise<{ models: ModelEntry[]; providers: ModelProviderEntry[]; textOnlyOnce: boolean; }>` | The models plus the providers they come from, for a picker that groups by provider. `providers` also lists the ones that cannot be used right now (`available: false`) with a `reason`; an older host sends none. |
-| `mini.model.complete(req: ModelRequest): AsyncIterable<ModelChunk>` | Streaming completion. Iterate the chunks; stop iterating to cancel. Provider keys never reach the app. |
+| `mini.model.complete(req: ModelRequest, opts?: { signal?: AbortSignal; }): AsyncIterable<ModelChunk>` | Streaming completion. Iterate the chunks; stop iterating to cancel, or abort `signal` to cancel while a chunk is still awaited (the iteration then rejects with the abort). Either way the request is dropped and the host stops the provider call. Provider keys never reach the app. |
 | `mini.model.completeText(req: ModelRequest): Promise<string>` | Convenience: collect the text of a completion. |
 <!-- sdk:end -->
 
@@ -647,7 +647,7 @@ Three more codes are raised by the SDK itself: `not_in_mini` (no shell around th
 <!-- sdk:end -->
 
 <!-- sdk:begin type:CapabilityId -->
-`"storage.kv"` · `"storage.docs"` · `"storage.person"` · `"host.fs"` · `"host.git"` · `"host.pty"` · `"host.process"` · `"net.fetch"` · `"host.webview"` · `"vault"` · `"model"` · `"condense"` · `"actions.invoke"` · `"notify"` · `"portal.api"` · `"shell.views"` · `"activity.read"` · `"browser.data"` · `"schedule"` · `"speech"` · `"device.microphone"` · `"shell.sidebar"` · `"host.service"` · `"host.metrics"` · `"system.read"` · `"collab.messages"` · `"channels.read"` · `"channels.send"`
+`"storage.kv"` · `"storage.docs"` · `"storage.person"` · `"host.fs"` · `"host.git"` · `"host.pty"` · `"host.process"` · `"net.fetch"` · `"host.webview"` · `"vault"` · `"model"` · `"condense"` · `"actions.invoke"` · `"notify"` · `"portal.api"` · `"shell.views"` · `"activity.read"` · `"browser.data"` · `"schedule"` · `"speech"` · `"device.microphone"` · `"shell.sidebar"` · `"host.service"` · `"host.metrics"` · `"system.read"` · `"collab.messages"` · `"channels.read"` · `"channels.send"` · `"host.desktop"`
 <!-- sdk:end -->
 
 ## The Vite preset

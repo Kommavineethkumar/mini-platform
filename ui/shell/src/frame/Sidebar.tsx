@@ -24,6 +24,7 @@ import { ViewBody, PaneHeader, dropHoverSignal } from "./Panes";
 import { LAB_LAYOUTS, LAYOUTS, type SidebarLayout } from "../state/sidebarModel";
 import { detachedSidebarScope, setDetachedSidebarScope, setSidebarLayout, sidebarAppScope, sidebarLayout, wireSidebar } from "../state/sidebar";
 import { wireGravity } from "../state/gravity";
+import { wireAttention } from "../state/attentionStore";
 import { growTiles } from "../state/growStore";
 import { closeThisWindow } from "../state/popWindows";
 import { stepWorkspace } from "../state/workspaceStep";
@@ -37,13 +38,14 @@ import { labJournal, labTape } from "../state/labs";
 import { TapeList, TimeRibbon } from "./sidebar/Tape";
 import { InboxList } from "./sidebar/Inbox";
 import { SitesList } from "./sidebar/Sites";
-import { entries, now } from "../state/sidebar";
+import { entries, now, rowShow } from "../state/sidebar";
 import { currentPeekEdge } from "../state/sidebarPeek";
 import { keyOf, present, type SbEntry } from "../state/sidebarModel";
 import { currentLanes } from "../state/lanesStore";
 import { RailLanes } from "./sidebar/Lanes";
 import { EntryIcon } from "./sidebar/rows";
 import { sidebarCommand } from "./sidebar/commands";
+import { useAttentionHold } from "./sidebar/attentionHold";
 import { EntryMenu, SnoozeMenu, type MenuAt } from "./sidebar/rows";
 import { SnoozePicker } from "./sidebar/SnoozePicker";
 import { SidebarWidgets } from "./sidebar/Widgets";
@@ -177,7 +179,7 @@ function WidthGrip(props: Omit<GripProps, "width">) {
   return <Grip width={sidebarWidth.value} {...props} />;
 }
 export function Sidebar({ sheet, peek, onPeekEnter, onPeekCancel, onPeekLeave, onPeekBlur, detachedAppIds, locked }: { /** Set by a detached window: the apps open in it (frame/PopWindow.tsx). */ detachedAppIds?: readonly string[]; sheet?: boolean; peek?: boolean; onPeekEnter?: () => void; onPeekCancel?: () => void; onPeekLeave?: (event: MouseEvent, menuFocused?: boolean) => void; onPeekBlur?: (event: FocusEvent) => void; /** First-run setup (frame/Frame.tsx `Gate`): shown in full and inert, so it reacts to setup but takes no input. */ locked?: boolean }) {
-  useEffect(() => { wireSidebar(); wireGravity(); wireLauncher(); wireUpdates(); wireWidgets(); wireStageMode(); }, []);
+  useEffect(() => { wireSidebar(); wireGravity(); wireAttention(); wireLauncher(); wireUpdates(); wireWidgets(); wireStageMode(); }, []);
   const detached = detachedAppIds !== undefined;
   const mode = sheet || detached || locked ? "full" : stagedSidebarMode.value;
   const rail = mode === "rail";
@@ -206,6 +208,8 @@ export function Sidebar({ sheet, peek, onPeekEnter, onPeekCancel, onPeekLeave, o
   // The list is cut by the widgets below it: the row at a cut edge fades, so the list reads as longer than it shows.
   const listRef = useRef<HTMLElement>(null);
   useScrollEdges(listRef, entries.value.length);
+  // What needs you, first (lab): the order holds while the pointer, the focus or a drag is on the list, whichever layout draws it.
+  useAttentionHold(listRef);
   useEffect(() => {
     if (!peek || (!menu && !entryMenu)) return;
     const onMenuBlur = (event: FocusEvent) => {
@@ -295,9 +299,10 @@ export function Sidebar({ sheet, peek, onPeekEnter, onPeekCancel, onPeekLeave, o
   // The rail lists the tabs as icons; with the room you are in shown as lanes (labs.lanes), in its lanes first (RailLanes).
   const railTabs = rail ? present(entries.value, now.value).filter((e) => e.kind === "tab") : [];
   const railLanes = rail && !!currentLanes.value;
+  const show = rowShow.value;
   const railBtn = (e: SbEntry) => (
     <button key={keyOf(e)} type="button" class={`app-btn${e.selected ? " sel" : ""}`} title={e.title} aria-label={e.title} aria-current={e.selected ? "true" : undefined} onClick={() => openOnStage(() => void sidebarCommand(e, "activate"))} onContextMenu={(event) => { event.preventDefault(); onMenu({ e, x: event.clientX, y: event.clientY }); }} onKeyDown={(event) => { if (event.key === "ContextMenu" || (event.shiftKey && event.key === "F10")) { event.preventDefault(); const r = event.currentTarget.getBoundingClientRect(); onMenu({ e, x: r.left, y: r.bottom }); } }}>
-      <EntryIcon e={e} />{e.state?.unread && <span class="dot" role="img" aria-label="Unread" />}{e.state?.audible && <span class="sb-meta" aria-label="Playing audio"><Icon name="speaker" size={10} /></span>}
+      <EntryIcon e={e} agentMark={show.agent && !!e.state?.agent} />{show.unread && e.state?.unread && <span class="dot" role="img" aria-label="Unread" />}{show.audio && e.state?.audible && <span class="sb-meta" aria-label="Playing audio"><Icon name="speaker" size={10} /></span>}
     </button>
   );
   return (

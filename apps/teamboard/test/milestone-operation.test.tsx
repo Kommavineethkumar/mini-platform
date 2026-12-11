@@ -6,9 +6,9 @@ import { MilestoneManager } from "../src/Milestones";
 import { boardApi, type BoardApi } from "../src/portal";
 import type { Milestone } from "../src/core";
 
-const must = <T,>(value: T | null | undefined): T => {
-  if (value == null) throw new Error("Expected the element to be on the page.");
-  return value;
+const must = <T,>(v: T | undefined | null, what = "value"): T => {
+  if (v == null) throw new Error(`missing ${what}`);
+  return v;
 };
 
 vi.mock("@mini/sdk", async original => ({ ...(await original<object>()), mini: { context: { workspace: "fixture" }, ui: {}, call: async () => ({}) } }));
@@ -98,11 +98,11 @@ it("does not resend unchanged milestone fields over a teammate's newer edits", a
     onClose={() => {}} onChanged={() => {}} onOpenTask={() => {}} />, root));
   try {
     await show();
-    const title = must(root.querySelector<HTMLInputElement>("#ms-title"));
+    const title = must(root.querySelector<HTMLInputElement>("#ms-title"), "the title field");
     await act(() => { title.value = "My title"; title.dispatchEvent(new Event("input", { bubbles: true })); });
     saved = { ...saved, description: "Teammate’s notes", dueDate: "2040-04-12", status: "closed" };
     await show();
-    const submit = must([...root.querySelectorAll("button")].find(b => b.textContent?.trim() === "Save"));
+    const submit = must([...root.querySelectorAll("button")].find(b => b.textContent?.trim() === "Save"), "the Save button");
     await act(async () => { submit.click(); });
     expect(save).toHaveBeenCalledExactlyOnceWith("one", { title: "My title" });
     expect(saved).toMatchObject({ title: "My title", description: "Teammate’s notes", dueDate: "2040-04-12", status: "closed" });
@@ -122,11 +122,11 @@ it("keeps the milestone draft when a teammate already changed the same field", a
   const edit = (field: HTMLInputElement | HTMLTextAreaElement, value: string) => {
     field.value = value; field.dispatchEvent(new Event("input", { bubbles: true }));
   };
-  const submit = () => must([...root.querySelectorAll("button")].find(b => b.textContent?.trim() === "Save")).click();
+  const submit = () => must([...root.querySelectorAll("button")].find(b => b.textContent?.trim() === "Save"), "the Save button").click();
   try {
     await show();
-    const title = must(root.querySelector<HTMLInputElement>("#ms-title"));
-    const notes = must(root.querySelector<HTMLTextAreaElement>("#ms-desc"));
+    const title = must(root.querySelector<HTMLInputElement>("#ms-title"), "the title field");
+    const notes = must(root.querySelector<HTMLTextAreaElement>("#ms-desc"), "the notes field");
     await act(() => { edit(title, "My draft"); edit(notes, "My new notes"); });
     latest = { ...latest, title: "Teammate’s title" };
     await show();
@@ -151,18 +151,18 @@ it("requires a fresh delete review after a teammate changes the milestone", asyn
   const api = { ...boardApi({ request: vi.fn() }, { account: "acct", workspace: "work", project: "proj" }), deleteMilestone: remove };
   const show = () => act(() => render(<MilestoneManager milestones={[latest]} tasks={[]} doneColumn={undefined} api={api} canWrite focus="one"
     onClose={() => {}} onChanged={() => {}} onOpenTask={() => {}} />, root));
-  const dialog = () => must(root.querySelector('[aria-label="Delete this milestone?"]'));
-  const removeButton = (where: ParentNode) => must([...where.querySelectorAll("button")].find(b => b.textContent?.trim() === "Delete"));
+  const dialog = () => must(root.querySelector('[aria-label="Delete this milestone?"]'), "the delete dialog");
+  const removeButton = (where: ParentNode) => must([...where.querySelectorAll("button")].find(b => b.textContent?.trim() === "Delete"), "the Delete button");
   try {
     await show();
-    await act(() => removeButton(must(root.querySelector(".mini-sheet"))).click());
+    await act(() => removeButton(must(root.querySelector(".mini-sheet"), "the sheet")).click());
     expect(dialog().textContent).toContain("Original milestone");
     latest = { ...latest, title: "Teammate’s milestone" };
     await show();
     await act(() => removeButton(dialog()).click());
     expect(remove).not.toHaveBeenCalled();
     expect(root.textContent).toContain("Milestone changed. Review it again before deleting.");
-    await act(() => removeButton(must(root.querySelector(".mini-sheet"))).click());
+    await act(() => removeButton(must(root.querySelector(".mini-sheet"), "the sheet")).click());
     expect(dialog().textContent).toContain("Teammate’s milestone");
     await act(async () => { removeButton(dialog()).click(); });
     expect(remove).toHaveBeenCalledExactlyOnceWith("one");

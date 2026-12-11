@@ -66,7 +66,11 @@ args = ["mcp", "--name", "Codex"]
 
 ### When an action needs your approval
 
-A call waits up to 2 minutes for your decision. The request carries `via: "mcp"`, and its task is the MCP session. The agent may say what the call is for in the tool call's `params._meta.reason`: Mini keeps it as one line of at most 300 characters and quotes it on the card as the agent's words (`Claude Code says: "…"`). It decides nothing, and no cell of the card comes from it. The agent then gets one of three results:
+A call waits up to 2 minutes for your decision. The request carries `via: "mcp"`, and its task is the MCP session. The agent may say what the call is for in the tool call's `params._meta.reason`: Mini keeps it as one line of at most 300 characters and quotes it on the card as the agent's words (`Claude Code says: "…"`). It decides nothing, and no cell of the card comes from it.
+
+An agent that may send the same call twice (its connection dropped before the answer arrived) can give the call a retry key in `params._meta.idempotencyKey` (up to 200 bytes, no control characters; anything else is ignored). Mini remembers the key for 7 days and never runs an action that changes something twice for it: the repeat gets an error result saying that the call already ran, is still running, or was started with an outcome Mini does not know, and nothing runs. The same key with another tool or other arguments is refused too. Reads ignore the key. `mini call --key KEY` does the same from the command line.
+
+The agent then gets one of three results:
 
 * **You allowed it:** the action's result, as text (pretty JSON) plus `structuredContent`.
 * **You have not decided yet:** a normal (non-error) result saying so, with the request id. The agent calls `mini_wait_request` with that id to keep waiting. Once you allow it, the action runs exactly once and the agent gets its result.

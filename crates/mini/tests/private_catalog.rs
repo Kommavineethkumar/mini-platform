@@ -483,16 +483,15 @@ mod cold_reopen {
 
         let (host, reopened) = Host::open(&profile).await;
         assert_ne!(online.pid, reopened.pid);
-        // The uninstall review is local to a Host session (it is keyed on the session's shell token), so a reopened
-        // Host issues new ones; everything else about the installed app must come back the same.
-        let (status, mut again) = request(&reopened, "GET", &app_path, None).await;
-        assert_eq!(status, 200, "{again}");
-        let (mut before, review_before) = (installed.clone(), installed["uninstallReview"].clone());
-        assert!(review_before.is_object(), "the app has an uninstall review before the restart: {installed}");
-        assert!(again["uninstallReview"].is_object() && again["uninstallReview"] != review_before, "a reopened Host issues a fresh uninstall review: {again}");
-        before.as_object_mut().unwrap().remove("uninstallReview");
-        again.as_object_mut().unwrap().remove("uninstallReview");
-        assert_eq!(again, before);
+        // The uninstall review is local to one Host session (apps.rs, uninstall_review), so a new
+        // process issues a new one. Everything else about the installed app is unchanged.
+        let (status, after_reopen) = request(&reopened, "GET", &app_path, None).await;
+        assert_eq!(status, 200, "{after_reopen}");
+        assert!(installed["uninstallReview"]["keep"].is_string(), "{installed}");
+        assert!(after_reopen["uninstallReview"]["keep"].is_string(), "{after_reopen}");
+        assert_ne!(after_reopen["uninstallReview"], installed["uninstallReview"], "a review from the stopped Host must not carry over");
+        let without_review = |app: &Value| { let mut app = app.clone(); app.as_object_mut().unwrap().remove("uninstallReview"); app };
+        assert_eq!(without_review(&after_reopen), without_review(&installed));
         assert_eq!(load_ui(&format!("http://127.0.0.1:{}", reopened.port), "1.0.0").await, "<p>notes 1.0.0</p>");
         let kv = draft(&reopened, "getGuarded", json!({"key": "draft", "expectedWorkspace": workspace})).await;
         assert_eq!(kv["value"], marker, "{kv}");
@@ -506,16 +505,7 @@ mod cold_reopen {
         let (status, unavailable) = request(&reopened, "POST", &update_path, Some(json!({"version": "1.1.0"}))).await;
         assert_eq!(status, 502, "{unavailable}");
         assert_eq!(unavailable["error"]["detail"]["reason"], "portal_catalog_unavailable");
-        // The uninstall review is local to a Host session (it is keyed on the session's shell token), so a reopened
-        // Host issues new ones; everything else about the installed app must come back the same.
-        let (status, mut again) = request(&reopened, "GET", &app_path, None).await;
-        assert_eq!(status, 200, "{again}");
-        let (mut before, review_before) = (installed.clone(), installed["uninstallReview"].clone());
-        assert!(review_before.is_object(), "the app has an uninstall review before the restart: {installed}");
-        assert!(again["uninstallReview"].is_object() && again["uninstallReview"] != review_before, "a reopened Host issues a fresh uninstall review: {again}");
-        before.as_object_mut().unwrap().remove("uninstallReview");
-        again.as_object_mut().unwrap().remove("uninstallReview");
-        assert_eq!(again, before);
+        assert_eq!(request(&reopened, "GET", &app_path, None).await, (200, after_reopen.clone()), "a refused update leaves the app, and its review, as they were");
 
         let portal = serve_portal(config(addr)).await.unwrap();
         let (status, online_catalog) = request(&reopened, "GET", catalog_path, None).await;

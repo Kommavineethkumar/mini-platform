@@ -1109,6 +1109,8 @@ impl Native {
         if let Some(mtm) = objc2_foundation::MainThreadMarker::new() {
             use wry::WebViewExtMacOS as _;
             crate::auto_mac_ui::install_open_panel(mtm, &view.webview());
+            // The shell's web view is the first one made, and every later one is the same class.
+            crate::macos::give_pages_the_edit_chords(&view.webview());
         }
         Ok((view, ()))
     }
@@ -2137,6 +2139,28 @@ impl Native {
         });
         if let Err(e) = r {
             tracing::debug!("shell script failed: {e}");
+        }
+    }
+
+    /// Send native input to a window's shell view (tests and tools only). `Err` says why nothing was sent.
+    pub fn input_shell_in(&self, id: &str, events: &[crate::automation::RawEvent]) -> Result<(), String> {
+        let Some(w) = self.win(id) else { return Err(format!("There is no window {id}.")) };
+        #[cfg(target_os = "macos")]
+        {
+            crate::auto_mac::input(&w.main, events).map_err(|e| e.message)
+        }
+        #[cfg(not(target_os = "macos"))]
+        {
+            let _ = (w, events);
+            Err("Native input to the shell view is only available on macOS.".into())
+        }
+    }
+
+    /// Take a picture of a window's shell view as drawn and hand it to `done` (tests and tools only).
+    pub fn capture_shell_in(&self, id: &str, done: SnapDone) {
+        match self.win(id) {
+            Some(w) => snapshot(&w.main, done),
+            None => done(Err(format!("There is no window {id}."))),
         }
     }
 

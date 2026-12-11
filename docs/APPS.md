@@ -26,7 +26,7 @@ mini.ui.setTitle("Notes", "3 notes");
 const notes = (await mini.kv.get("notes")) ?? [];
 await mini.kv.set("notes", notes);
 const r = await mini.invoke("notes.create.v1", { text: "hi" });   // typed action through the dispatcher
-for await (const chunk of mini.model.complete({ messages })) { … } // streaming, keys never visible
+for await (const chunk of mini.model.complete({ messages })) { … } // streaming, keys never visible; pass { signal } as a second argument to cancel
 const term = await mini.pty.spawn({ cols: 80, rows: 24 }); const conn = mini.pty.connect(term.id);
 mini.handle("notes.open.v1", async (input) => ({ ok: true }));    // handler "ui" actions
 mini.on("theme", (t) => …); mini.on("context", (c) => …);

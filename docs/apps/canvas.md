@@ -1,0 +1,1137 @@
+# Canvas
+
+This is the first per-app guide in the repository. It lives here because no other place existed for one: the developer notes for an app sit in `apps/<name>/README.md`, and `docs/APPS.md` covers how to build an app, not how to use one.
+
+It describes what the Canvas on this branch does, how to reach each feature, and every keyboard shortcut. Controls are named as the app shows them, in `code` style. The Canvas is a collaborative whiteboard: people who share a board see each other's changes as they happen.
+
+A few words used throughout. A **shape** is anything drawn on the board. A **frame** is a shape that holds other shapes and moves them with it. A **connector** is a line or arrow joined to two shapes. A **moment** is one saved snapshot of the board in its history. A **mind map** is a tree of connected shapes that the Canvas lays out for you. A **view-only** member can look at a board, move around it, export it and copy from it, but cannot change it.
+
+## Shapes and tools
+
+A canvas is an unbounded board made of shapes. A shape is one box on the board: a rectangle, a sticky note, a piece of text and so on. A frame is a shape that holds other shapes. A connector is a line that joins two shapes (it is covered in its own section below). Every shape can be moved, resized, duplicated, deleted and put in front of or behind other shapes, and every one of those changes can be undone.
+
+### The toolbar
+
+The row along the top of the Canvas starts with a group labelled `Tool`. It has eleven buttons, in this order: `Select`, `Rectangle`, `Ellipse`, `Text`, `Frame`, `Diamond`, `Pill`, `Hexagon`, `Cylinder`, `Sticky note` and `Connector`. The current tool is the pressed one. Each button shows its name, and its tooltip adds the key that picks it, for example `Connector (L)`. The letters are also listed under Keyboard shortcuts, in the Board table, and the command menu shows each one next to its `... tool` entry.
+
+After the tools, the toolbar holds the following controls, left to right. Some of them only appear when a setting or a condition is met.
+
+| Control | What it does | When it is there |
+| --- | --- | --- |
+| `Describe a diagram` (wand icon) | Opens the dialog that drafts a flowchart or mind map from a description. | Only with the Labs setting `Labs: Describe a diagram` on and edit access. |
+| `Comment for the Agent` | Switches to picking a shape to comment on; also reached with `C` on one selected shape. | Only with the Labs setting `Labs: Comments to the Agent` on and edit access. |
+| `Delete`, `Bring to front`, `Send to back` | Act on the selection. They are greyed out when nothing is selected. | Always shown. Greyed out when the canvas is view only. |
+| `Undo`, `Redo` | Step back or forward through your changes to this board. The board keeps the last 200 steps, and starts with none each time you open it. | Always shown. Greyed out when there is nothing to undo or redo, and when the canvas is view only. |
+| Align and distribute buttons | Line up or space out the selected shapes. See Snapping, guides, align and distribute. | Only while two or more shapes are selected, and not on a view-only canvas. |
+| `Zoom out`, the zoom percentage (its label reads `Zoom to fit, now 100%` with the current figure), `Zoom in` | Zoom out or in by a quarter step at a time, or fit the whole board in the window. The zoom stays between 10% and 800%, and fitting never zooms in past 100%. | Always shown. |
+| `Layers` | Opens a list of every shape on the board, frontmost first, with shapes inside a frame indented under it. Clicking a name selects that shape; `Shift`+click adds it to or removes it from the selection. | Always shown. |
+| `Mind map` | Starts a new mind map. | Hidden when the canvas is view only. |
+
+The toolbar goes on with export, pinning, comments, the `Inspect` button, chat and the command menu, which are covered in their own sections.
+
+### What view-only members can do
+
+When your access to a canvas is view only, the `Tool` group, the align and distribute buttons and the `Mind map` button are hidden, and `Delete`, `Bring to front`, `Send to back`, `Undo` and `Redo` are greyed out. You can still select shapes (by clicking, with the marquee, with `Mod+A` or from the `Layers` list), pan, zoom, fit the board to the window, and open the panels. Dragging a shape does nothing, no resize handles appear, double-clicking does not start text editing, and the tool and editing keys are ignored. If your access changes to view only while you are working, the tool goes back to `Select` and a message says `Your access changed to view only.` An empty view-only canvas shows `Nothing on this canvas yet.`
+
+### Shape kinds
+
+| Tool | Default size (width × height) | Default colours | What it is for |
+| --- | --- | --- | --- |
+| `Rectangle` | 120 × 90 | Accent fill and outline | A plain box. |
+| `Ellipse` | 100 × 100 | Green fill and outline | A rounded shape, drawn as a circle by default. |
+| `Text` | 200 × 40 | No fill and no outline | Words placed directly on the board. |
+| `Frame` | 400 × 300 | Neutral fill and outline | A region that holds other shapes and moves them together. It shows a small title above its top-left corner, `Frame` when it has no title. |
+| `Diamond` | 120 × 100 | Blue fill and outline | The shape flowcharts conventionally use for a decision. |
+| `Pill` | 140 × 56 | Accent fill and outline | A box with fully rounded ends, conventionally a start or end step. |
+| `Hexagon` | 140 × 100 | Purple fill and outline | A six-sided box, conventionally a preparation step. |
+| `Cylinder` | 100 × 120 | Neutral fill and outline | A can shape, conventionally a database or store. |
+| `Sticky note` | 160 × 160 | Blue fill, no outline | A square note. |
+
+Sizes are in canvas units, which are the pixels at 100% zoom. The colour names are the theme's own (`Neutral`, `Accent`, `Green`, `Blue`, `Red`, `Purple` and `None`), so the actual colours follow the light or dark theme. Any colour can be changed afterwards in Inspect, under `Colours`.
+
+To draw a shape, pick its tool and drag on the board; the box you drag out becomes the shape. A click without a drag (one that moves less than 3 screen pixels in each direction) places a shape of the default size with its top-left corner at the click. The tool then goes back to `Select`, so each tool press draws one shape. A new shape is put in front of the others, and if its centre lies over a frame it is created inside that frame.
+
+A new `Text` shape opens for typing straight away. Every other kind takes text only when you double-click it; its text is then a label, centred in the shape and wrapped to the shape's width. Text that does not fit is cut off at the edge of the shape. A `Text` shape wraps at its own width and starts at its top-left corner, and when you finish typing it grows taller to fit the lines you typed (each Enter counts as a line). Text that only wraps because the shape is narrow does not make it taller. Emptying a `Text` shape's text deletes the shape. A frame has no text field of its own in the Canvas: double-clicking a frame does not edit it, and Inspect shows no text field for it.
+
+Text in a shape or on a connector is at most 4000 characters. Inspect refuses longer text with the message `Text is at most 4000 characters.`
+
+A canvas holds at most 1999 shapes and connectors, counted together. From 1799 a note under the toolbar says `This canvas holds {count} of 1999 shapes and connectors. Start another canvas for more.` At the limit, anything that would add to the board (drawing, pasting, duplicating, quick-adding, inserting a diagram, bringing shapes back from history, or an undo that restores deleted shapes) is refused whole with the message `This canvas is full: it holds 1999 shapes and connectors. Delete some to add more.` Nothing is half-added. Moving, editing and deleting still work on a full canvas.
+
+### Selecting
+
+Click a shape to select it, or click empty ground to clear the selection. `Shift`+click adds a shape to the selection or takes it out again. Dragging on empty ground draws a selection rectangle (the marquee) with the `Select` tool: every shape that fits wholly inside it is selected, and holding `Shift` as you start keeps the shapes already selected. `Mod+A` selects everything. `Escape` clears the selection when nothing else is in progress. A click inside a frame selects a shape on top of it if there is one, otherwise the frame itself.
+
+### Moving, resizing and rotating
+
+Drag a selected shape, or drag any unselected shape, to move it together with the rest of the selection. A press that moves less than 3 screen pixels counts as a click. The arrow keys nudge the selection by 1 canvas unit, and `Shift`+arrow by 10. Pressing `Escape` during a drag puts the shapes back where they were. Teammates see a drag as it happens, and the whole drag is one undo step. Dragging snaps to neighbouring shapes and to a grid (see Snapping, guides, align and distribute below).
+
+With exactly one shape (not a connector) selected, eight handles appear: one at each corner and one in the middle of each edge. Drag a handle to resize, and drag it past the opposite edge to flip the shape over. Dragging a handle on a multiple selection is not possible: there are no handles then. `Shift` does not keep the proportions. A resize is one undo step, and `Escape` during one restores the old size.
+
+On a rotated shape the handles are on the shape's own corners and sides, turned with it, and the selection outline is the shape's own box. A side handle moves that side along the shape's own axis and a corner handle moves the two sides that meet there; the opposite side or corner stays where it is on the board. The same holds for a shape inside a rotated frame, rotated itself or not, and at any zoom. Width and height are whole canvas units and never less than 1. Over a handle the pointer is the resize cursor nearest to the way that handle pulls: there are four such cursors (left-right, up-down and the two diagonals), so the cursor can be up to a sixteenth of a turn off the true direction.
+
+There is no rotate handle. A shape is rotated by typing an angle into the `Rotation` field in Inspect (see the Inspect section), which takes degrees and wraps them into the range from -180° to 180°. Inspect also has `X`, `Y`, `Width` and `Height` fields. Sizes are from 1 to 100,000 pixels, and positions stay within 1,000,000 pixels of the origin. Inspect is behind the Labs setting `Labs: Review round`.
+
+### Duplicating, deleting and ordering
+
+`Mod+D`, or `Duplicate selection` in the command menu, makes a copy of the selection 24 canvas units down and to the right of the original, and selects the copy. The copy of a frame includes everything the frame holds. Connectors between two copied shapes are copied too, and now join the copies, even if you did not select them. A connector that joins a copied shape to a shape that was not copied keeps its other end on the original shape. There is no duplicate button on the toolbar.
+
+`Delete` (the toolbar button, the `Delete` key or `Backspace`) removes the selection. Deleting a frame deletes everything inside it. Connectors attached to a deleted shape are deleted with it. All of that is a single undo step, and undoing brings the shapes and their connectors back together.
+
+New shapes go in front. `Bring to front` (`]`) and `Send to back` (`[`) move the selection to the front or the back among the shapes in the same place: inside a frame, that frame's contents; otherwise the whole board. Selected shapes keep their order relative to each other.
+
+### Frames and what they hold
+
+A frame carries its contents. Moving a frame moves everything inside it, and so does nudging it. Duplicating copies them, and deleting removes them. Shapes keep their position relative to the frame's top-left corner, so dragging a frame's left or top edge to resize it carries the contents with that corner, while dragging the right or bottom edge leaves them where they are.
+
+A shape joins a frame when you let go of it with its centre inside the frame, and it leaves the frame when you let go of it with its centre outside every frame. Only letting go of a drag does this. The arrow keys move a shape and never change its frame: a shape nudged over a frame stays on the board, and a shape nudged past its frame's edge still belongs to that frame, moves with it and exports with it. Drag it to move it in or out. A shape dropped on overlapping frames goes into the frontmost one. A new frame does not capture shapes already under it: drag those shapes in. Frames may be nested. Dragging a shape inside a frame does not change which frame it belongs to until you let go.
+
+A frame can clip what it holds. Select one or more frames and run `Clip frame contents` from the command menu, or choose `Clip to frame` under `Frame` › `Contents` in Inspect; `Show all frame contents` and `Show all` turn it off again. Several frames change together as one undo step, and view-only members are not offered either control. A new frame does not clip, and no existing board changes.
+
+- What reaches past the edge of a clipping frame is not drawn, at any depth: a shape in a frame in a clipping frame is cut by it too, and a clipping frame inside another shows only where both boxes overlap. A rotated frame clips to its own turned box. The frame's name above its corner is not cut by the frame itself.
+- A hidden part cannot be clicked, double-clicked or caught by the selection rectangle, and a connector cannot be attached to it. A shape that is hidden altogether can still be selected in the Layers panel; its outline and handles are then drawn in full so you can find it and drag it back.
+- A connector is cut by a clipping frame only when both of its ends are inside that frame. A connector with an end outside is drawn whole, so a line that leaves the frame is never cut in half at the edge.
+- While you drag or resize a shape it is drawn whole, and so is the same shape on a teammate's board while they watch you; it is cut again when you let go. A frame you are dragging goes on clipping what it holds. A shape cannot be dropped into a frame at a point where that frame is itself hidden.
+- The same picture is drawn on the board, while presenting, in board history, in PNG and SVG exports and in the picture sent to the Agent.
+- Duplicating a frame, copying it out of history and copying a board keep the setting. Mermaid has no place for it, so `Copy the board as Mermaid` does not write it and frames made from Mermaid or by `Describe a diagram` do not clip.
+
+### Sticky notes
+
+A `Sticky note` is an ordinary 160 × 160 shape with a blue fill and no outline.
+
+## Connectors
+
+A connector is a line between two things on the board. It is drawn with the `Connector` tool and is selected, moved, deleted and undone like any other shape.
+
+### Drawing a connector
+
+Pick `Connector` in the toolbar (or press `L`) and drag from where the line should start to where it should end. Let go over a shape to attach that end to the shape, or over empty ground to leave the end free, fixed at that point on the board. A connector that has both ends free, or one free end, is valid. After a connector is made the tool returns to `Select`.
+
+A new connector is drawn with an elbow route (right-angled segments), no arrowhead at its start, an arrowhead at its end and the accent colour. It is placed in front of everything else.
+
+A connector is not made when:
+
+- the press does not move (a click, less than 3 screen pixels),
+- you let go on the shape the line started from (a shape is not joined to itself, and neither is a point inside it),
+- both ends would be on the same shape,
+- the two ends would be at the same point.
+
+In the first three cases, and when the canvas is full, the tool stays on `Connector` so you can try again. The `Connector` tool cannot start or end on a frame or on another connector: a frame counts as the ground under it, and a press on a line starts a free end.
+
+### Which side of a shape the line joins
+
+An attached end sits on the middle of one side of the shape (top, right, bottom or left). Ends you draw or drag are automatic: each takes the side that puts the two ends nearest each other. When both ends are automatic, the pair of sides nearest each other is used. You cannot choose a side by hand. The only connectors that use a fixed side are the ones made by quick-add (below), which leave the starting shape from the side you pressed the arrow for and arrive on the opposite side of the new shape.
+
+### Changing a connector
+
+Select a connector to see a handle at each end. Drag a handle to a shape to attach it there, or to empty ground to free it. An end can be moved onto the shape at the other end only if that does not put both ends on one shape.
+
+Double-click a connector to type a label for it. The label is drawn at the middle of the line, and has the same 4000-character limit as other text.
+
+The route, the arrowheads and the colour are set in Inspect (the `Inspect` toolbar button, on with the Labs setting `Labs: Review round`). With connectors selected it has a `Line` section. `Route`, `Start` and `End` are shown when exactly one connector is selected; `Line style` is shown for one connector or several:
+
+| Group | Choices |
+| --- | --- |
+| `Route` | `Elbow`, `Straight` |
+| `Start` | `None`, `Arrow` |
+| `End` | `None`, `Arrow` |
+| `Line style` | `Plain`, `Dashed`, `Thick` |
+
+The `Colours` section shows `Outline` for a connector: the line's colour. Choosing `None` leaves a connector's colour as it was, because a line with no colour could not be seen or picked again. A connector has no `Fill`, and no position or size fields.
+
+`Line style` sets every selected connector at once, as one undo step; boxes in the same selection are left alone. When the selected connectors differ, the group is labelled `Line style, mixed` and no choice is marked until you pick one. A connector is dashed or thick, not both. On a view-only board the group is shown, as `Route` is, but choosing does nothing. Inspect's `Label` field edits the label's text too.
+
+### What happens when things move, are deleted, copied or undone
+
+| Action | Effect on connectors |
+| --- | --- |
+| Move or resize an attached shape | The line follows: its attached ends stay on the shape and its route is drawn again. |
+| Move a connector by itself | Only its free ends move. An end attached to a shape stays attached, so a connector with both ends attached cannot be dragged away. |
+| Move a frame | Connectors inside the frame (those whose attached ends are in the same frame) move with it. |
+| Delete a shape | Every connector attached to it is deleted in the same step. Undo brings back the shape and its connectors together. |
+| Delete a connector | Only the line goes. |
+| Duplicate | Connectors between two copied shapes are copied and joined to the copies. See Duplicating, deleting and ordering. |
+| Undo or redo | Drawing a connector, moving one of its ends, and changing its route, arrowheads or colour are each one step. |
+
+### Quick-add
+
+With one shape selected, `Alt+Arrow` (the arrow key for the direction you want) adds a copy of that shape next to it and joins the two with a connector. The new shape has the same kind, size, rotation and colours as the original but no text, and sits one shape-width (or height) plus 80 canvas units away, in the same frame as the original. If another shape already occupies that spot, the new shape is moved sideways to the next free one, so pressing the same direction again makes a branch instead of a pile. The new shape is selected, so you can keep pressing. Quick-add does nothing for a frame or a connector, and nothing when two or more shapes are selected.
+
+### Limits
+
+- A connector joins two shapes or points. It cannot be attached to a frame or to another connector with the `Connector` tool, and a connector never lives inside a frame unless both its attached ends do.
+- Sides cannot be chosen, only the automatic choice is available.
+- Fixed sides appear only on quick-added connectors.
+- A connector's label is at most 4000 characters.
+- The duplicate of a connector whose two ends are both on shapes that were not copied is not made.
+
+## Snapping, guides, align and distribute
+
+### What snaps
+
+While you drag a selection or drag a resize handle, the shape being moved snaps in two ways, in this order:
+
+1. Neighbours. When an edge or the centre of the selection comes within 6 screen pixels of the edge or centre of a neighbouring shape, it jumps onto it, and a guide line is drawn along the match. Left, centre and right edges snap horizontally, and top, centre and bottom edges snap vertically, each direction on its own. The neighbours are the other shapes in the same place as the selection (the same frame, or the board itself), and a frame's own edges and centre count for shapes inside it. Connectors are not neighbours.
+2. The grid. When no neighbour is near, the left and top edge of the selection (for a resize, the edge you are dragging) land on a grid of 8 canvas units, measured in the units of the frame the shapes are in.
+
+A selection spread over more than one frame snaps in board coordinates: to the shapes in every frame it touches and to those frames themselves, then to the grid of the board. A neighbour that is rotated, or that sits in a frame turned by anything other than a quarter turn, is left out, because its edges do not lie along the board's axes. Pointer-driven drawing of a new shape, the arrow-key nudge, Inspect's number fields and align and distribute do not snap.
+
+### Keys that change snapping
+
+Hold these while you drag:
+
+| Hold | Effect |
+| --- | --- |
+| `Mod` (either `Cmd` or `Ctrl` counts, on every platform) | Snap to the grid only: neighbours are ignored and no guides are drawn. |
+| `` ` `` (the backtick key, top left of most keyboards) | No snapping at all: the shape follows the pointer exactly. It wins over `Mod`. |
+
+The keys are read at every pointer move, so you can press or release them in the middle of a drag.
+
+### Guides
+
+A guide is a thin line drawn on the board while a drag or resize is snapped to a neighbour, along the edge or centre it matched. Guides appear only in your own window: teammates see the shape move but never see your guides. Guides are not drawn in `Mod` grid mode or with snapping off.
+
+### Align and distribute
+
+With two or more shapes selected, the align and distribute buttons appear in the toolbar after `Undo` and `Redo` and before the zoom controls. Align needs two shapes. Distribute needs three, and its buttons stay greyed out until then. Each button has the name in its label and its shortcut in its tooltip.
+
+| Button | Shortcut | What it does |
+| --- | --- | --- |
+| `Align left` | `Alt+A` | Moves the selected shapes so their left edges line up with the leftmost edge of the selection. |
+| `Align horizontal centres` | `Alt+H` | Lines up their horizontal centres on the middle of the selection's width. |
+| `Align right` | `Alt+D` | Lines up their right edges with the rightmost edge. |
+| `Align top` | `Alt+W` | Lines up their top edges with the topmost edge. |
+| `Align vertical centres` | `Alt+V` | Lines up their vertical centres on the middle of the selection's height. |
+| `Align bottom` | `Alt+S` | Lines up their bottom edges with the lowest edge. |
+| `Distribute horizontally` | `Alt+Shift+H` | Evens out the gaps between shapes from left to right. |
+| `Distribute vertically` | `Alt+Shift+V` | Evens out the gaps between shapes from top to bottom. |
+
+These work on the bounding box of each shape as drawn (a rotated shape by its rotated outline), and on shapes in different frames by where they are seen on the board. A frame in the selection moves with its contents, and shapes inside a selected frame are not moved on their own. Connectors in the selection are not aligned: they follow their shapes. Distribute keeps the first and last shape (by centre) where they are and spaces the rest so every gap is equal. Each align or distribute is one undo step. The shortcuts use `Alt`, which is `Option` on a Mac, and are matched by physical key, so they work whatever character `Option` types.
+
+### Limits
+
+- Resizing a shape that is itself rotated snaps only its size: the width and height it is given land on the grid (multiples of 8). It does not snap to neighbours and draws no guides, because its sides are not parallel to anything a guide could mark. A size that would snap to zero is left as dragged. With snapping off the resize follows the pointer. A shape that is not rotated snaps when resized even inside a rotated frame, to its neighbours in that frame.
+- A shape that a clipping frame hides altogether is not snapped to. One that is partly hidden offers all of its edges and its centre, hidden ones included.
+- Guides are not shown to teammates, on purpose: a teammate sees the shape move and land, and a guide is a hint for the hand doing the dragging.
+- Moving by the arrow keys does not snap.
+
+## Export
+
+The `Export` button in the toolbar (a download icon, tooltip "Export as PNG or SVG") opens a menu that turns the board, or part of it, into a picture. It only reads the board and never changes it, so it works on a board you can only view as well. The same menu offers `Copy as Mermaid`, which is described in the Mermaid section of this guide.
+
+### Choosing what to export
+
+The top three items choose the scope, which is the set of shapes that go into the picture. A frame is a labelled rectangle that holds other shapes.
+
+| Item | What it exports | When it is greyed out |
+| --- | --- | --- |
+| `Selection` | The shapes you have selected, and everything inside any selected frame. The line under it says how many shapes are selected (`1 shape`, `3 shapes`); selected frames count as one shape each. | `Nothing selected` is shown when nothing is selected. |
+| `Frame` | One frame and everything inside it. The line under it is the frame's name. The frame is the selected frame, or, when you selected a shape that sits inside a frame, that shape's frame. | `Select a frame, or a shape in one` is shown when neither applies. |
+| `Whole board` | Every shape on the board. | The board has no shapes. |
+
+If you do not pick a scope, the menu uses `Selection` when something is selected and `Whole board` otherwise. The choice is forgotten each time the menu is opened.
+
+Below the scope is `Transparent background`, a check item. Off (the default), the picture is painted on the board's background colour. On, the picture is see-through wherever nothing is drawn. The setting is kept while the Canvas stays open and applies to all three actions below. In a theme whose own background is see-through (Liquid Glass), a PNG with the background on is painted on plain white or near-black, whichever the text reads on, and an SVG with the background on has no background at all.
+
+### Choosing what to do with it
+
+| Item | Result |
+| --- | --- |
+| `Download PNG` | Saves a PNG file. |
+| `Download SVG` | Saves an SVG file. |
+| `Copy as PNG` | Puts the PNG on the clipboard so it can be pasted into another app. |
+
+The three items are greyed out when the chosen scope holds nothing to draw. After an action the Canvas says how it went: `PNG downloaded.`, `SVG downloaded.` or `Copied as PNG.`; `Nothing there to export.` (`Nothing there to copy.` for the clipboard); or `Could not make the PNG here.`, `Could not make the SVG here.` or `Could not copy the picture here. Download the PNG instead.`
+
+### What the picture contains
+
+The picture is made from the shapes in scope only: no cursors, selection outlines, handles or comment pins. It uses the colours of the theme you have on at that moment. Shapes are drawn where they are on the board, in the same stacking order, with 16 canvas units of empty space on every side. A connector is drawn only when the shapes at both of its ends are in the picture; a connector with an end on a shape outside the scope is left out. Branches of a mind map that are folded away are not drawn.
+
+PNG size. A PNG has 2 pixels for each canvas unit. A picture is never cut off to fit a limit; instead it is scaled down, keeping its proportions, so that its longest side is at most 8192 pixels and it has at most 16,000,000 pixels in total. In practice a picture wider than 4096 canvas units, or one covering more than 4,000,000 square canvas units, comes out at less than 2 pixels per unit. An SVG has no such limit: its width and height are in canvas units.
+
+File name and where it goes. The file is named `canvas-board.png`, `canvas-selection.png` or `canvas-<frame name>.png` (and `.svg` for an SVG). A frame's name is lower-cased, every run of characters that are not letters or digits becomes a single hyphen, and it is cut to 60 characters, so a frame called `Q3 Plan!` is saved as `canvas-q3-plan.png`; a frame with no name is `canvas-frame.png`, and a name with no letters or digits gives `canvas-export.png`. The Canvas does not ask for a name or a place. It starts an ordinary download and the app that shows the Canvas decides the rest. In the Mini desktop app, downloads are saved in your Downloads folder. In a browser, the browser's own download behaviour applies (it may ask where to save, or put the file in its downloads folder). The Canvas cannot see whether the file was written: `PNG downloaded.` means the download was started.
+
+### Limits
+
+- A frame export is cropped to the frame. The picture is the frame and its name above the top-left corner, with 16 canvas units of padding around them. Shapes that belong to the frame are drawn, and one that sticks out past the frame's edge shows in the padding and is cut off at the edge of the picture, which is what presenting the frame shows. A rotated frame is cropped to the upright box that holds it. A shape that only lies on top of the frame without being inside it (it is not nested in the frame in the Layers panel) is not in the picture, even though it is visible over the frame on the board. `Selection` and `Board` exports are not cropped: every shape is drawn whole and the picture grows to hold it.
+- A clipping frame (see Frames and what they hold) cuts what it holds in every export, as on the board. The hidden parts do not make the picture larger, and a shape hidden altogether is left out. This also applies when you export a selection that holds a shape but not the clipping frame around it: the shape is cut as the board shows it. In an SVG the contents of a clipping frame are in a group with a `clip-path`. In a frame export of a clipping frame nothing shows in the padding.
+- An SVG does not embed a font. Text is written as real text in the font the theme uses, followed by a list of common fonts to fall back on (`system-ui`, `Segoe UI`, `Roboto`, `Helvetica Neue`, `Arial`, `sans-serif`) unless the theme's own list already ends in a generic family. The lines are wrapped by the same rule the canvas uses, measured in the theme's font, so in a fallback font a line can come out a little wider or narrower; text inside a box is cut off at the box's edge and does not run over it. A PNG has the text drawn into it and does not have this problem.
+- Only shapes are exported. Cursors, selections, handles, comment pins and any other interface drawing are dropped. In an SVG, a shape kind that this version of the Canvas does not know (for example one made by a teammate on a newer version) is skipped.
+- `Copy as PNG` needs clipboard access for images. Where the app is not allowed to write images to the clipboard, you get the `Could not copy the picture here. Download the PNG instead.` message.
+
+## Command menu
+
+The command menu is a search box over a list of commands, for doing things without finding the button. It lists what you can do right now, so a command that needs a selection is missing from the list until something is selected, and commands that change the board are missing on a board you can only view.
+
+### Opening it
+
+- Click the `Command menu` button in the toolbar (a magnifying glass; its tooltip shows the key).
+- Press `Mod+J`. This works from anywhere in the Canvas, including while a presentation is running, and pressing it again closes the menu.
+- Press `/` while the focus is not in a text field or a dialog.
+
+Mini's own palette is a separate thing: `Mod+K` belongs to the shell and is not available to the Canvas, which is why the Canvas menu uses `Mod+J`.
+
+### What is listed
+
+There are no section headings. The menu is one list. When the search box is empty, the commands you ran most recently come first (up to three, each tagged `Recent`), then the rest. The recent ones are remembered on this device between visits. Each row shows the shortcut for the command when it has one. Commands are grouped below only to make them easy to read here.
+
+| Commands | Listed when |
+| --- | --- |
+| `Select tool`, `Rectangle tool`, `Ellipse tool`, `Text tool`, `Frame tool`, `Diamond tool`, `Pill tool`, `Hexagon tool`, `Cylinder tool`, `Sticky note tool`, `Connector tool` (shown with the keys `V`, `R`, `O`, `T`, `F`, `D`, `P`, `H`, `Y`, `S`, `L`) | You can edit the board. |
+| `Undo` (`Mod+Z`), `Redo` (`Mod+Shift+Z`) | You can edit, and there is something to undo or redo. |
+| `Delete selection` (`Delete`), `Duplicate selection`, `Bring to front` (`]`), `Send to back` (`[`) | You can edit and something is selected. |
+| `Select all` (`Mod+A`) | The board has shapes. |
+| `Zoom to fit`, `Zoom in`, `Zoom out` | Always (except while presenting). |
+| `Open Layers`, `Open Comments`, `Open Inspect`, `Open Workshop`, `Open Chat` | The panel exists for this board and is not already open. `Inspect`, `Workshop` and `Chat` are offered only where those features are on. |
+| `Present frames as slides` | The board has at least one top-level frame. |
+| `Clip frame contents` | You can edit and the selection has a frame that does not clip. |
+| `Show all frame contents` | You can edit and the selection has a frame that clips. |
+| `Copy link to this frame` | Exactly one frame is selected. |
+| `Copy link to selection` | Something is selected. |
+| `Go to frame: <name>` (one for each frame, in Layers order; an unnamed frame is `Frame 1`, `Frame 2` and so on by its number) | Always (except while presenting). |
+| `New mind map`, `Paste as mind map` | You can edit the board. |
+| `Copy as outline`, `Mind map: grow both sides`, `Mind map: grow to the right`, `Mind map: grow to the left`, `Mind map: grow downward`, `Mind map: grow upward` | A single mind map node is selected (the grow commands also need edit access). |
+| `Import Mermaid` | You can edit the board. |
+| `Copy as Mermaid` | The board has shapes. |
+| `Describe a diagram`, `Refine diagram` | The Labs setting `Labs: Describe a diagram` is on and you can edit. |
+| `Suggest children` | The same Labs setting is on, you can edit, and exactly one ordinary shape is selected. |
+| `Board history` | Always (except while presenting). |
+
+While a presentation is running the menu can still be opened, but nearly everything above is left out; `Copy as Mermaid` is the one that stays when the board has shapes. While the board history view is open, commands that change the board are left out as if the board were view-only.
+
+When you run a command the menu closes first and then the command runs. If the command fails, a message says `"<command name>" did not finish.`
+
+### Searching
+
+Type to narrow the list. A command matches when the letters you typed appear in its name in that order, not necessarily next to each other: `zfit` finds `Zoom to fit`. Case, accents and spaces in what you typed are ignored. Matches rank higher when the letters run together, when they start a word, and when they start the name. A command also matches on a few hidden alternative words (for example `share` and `url` find the link commands, `slideshow` finds `Present frames as slides`, `remove` finds `Delete selection`), but a match on the name ranks above a match on an alternative word. Among equally good matches a recently used command goes first, then the order of the list. When nothing matches, the menu says `No command matches "<what you typed>".`
+
+## Presenting frames as slides
+
+Present mode shows the board's frames one at a time, each fitted to the window, with the rest of the interface hidden. It is a way to walk people through a board you already have.
+
+### What a slide is, and the order
+
+A slide is a top-level frame: a frame that is directly on the board and not nested inside another frame. Frames inside frames are not slides. Slides come in stacking order, from the frame at the back to the frame at the front. The Layers panel lists the board front-first, so the first slide is the lowest top-level frame in that list and the last slide is the highest. To change the order, select a frame and use `Bring to front` or `Send to back` (`]` and `[`). The order is read again while you present, so a teammate who reorders, deletes or nests a frame changes your deck as it runs.
+
+### Starting
+
+- Click `Present frames as slides` in the toolbar (greyed out when the board has no top-level frame).
+- Or run the command `Present frames as slides` from the command menu.
+
+If exactly one frame is selected and it is a slide, the presentation starts on it. Otherwise it starts on the first slide. Presenting is available on a board you can only view.
+
+### What you see
+
+The toolbar, panels and other editing controls are hidden and only the board and a bar at the bottom are left. Your selection is cleared while you present, so that no selection outlines show; when you leave, the view goes back to where it was and the shapes you had selected are selected again (those that still exist). The bar has:
+
+| Control | What it does |
+| --- | --- |
+| `Previous slide`, `Next slide` | Go back or forward. Each is greyed out at its end of the deck. |
+| A count such as `2 of 5`, then the frame's name | Where you are. A frame with no name is shown as `Frame 1`, `Frame 2` and so on, by its number among the frames. |
+| `Slides` (tooltip "Choose which frames to show") | Opens a list of all the slides with a check box `Show <name>` for each. Clear a box to skip that frame; it is tagged `Skipped`. See Skipping slides below. |
+| `Full screen` / `Leave full screen` | Shown only when the frame the Canvas runs in is allowed to use full screen. The frame the shell gives an app does not allow it (`ui/shell/src/frame/AppFrame.tsx`), so there the button is not shown and the presentation fills the Canvas view instead. Leaving full screen with the system's own key does not end the presentation. |
+| `Exit` | Leaves the presentation. |
+
+Clicking on the board also goes to the next slide. A deck with no slides left shows `Every frame is skipped. Turn one back on to show it.`, and a board with no top-level frame shows `This board has no top-level frames to present.`
+
+Presenting keys are listed under Keys, in the Presenting table.
+
+### Skipping slides
+
+Which frames are skipped is part of the board, not of your presentation. Clearing a box in the `Slides` list marks that frame as skipped for everyone: every person who presents the board gets the same deck, and the choice is still there after you leave the presentation and after the board is closed and opened again. Skipping or showing a frame is one undo step, like any other change to the board.
+
+Someone who can only view the board sees the list with the boxes greyed out and the line `Which frames are shown is set on the board. You can view it but not change it.`
+
+### Following a presenter
+
+While someone presents, the other people on the board see a notice beside the board, one line per presenter: `<name> is presenting`, with a `Follow` button and a button to dismiss the notice. A dismissed notice comes back the next time that person starts presenting. The notice is not shown while you are presenting or following yourself.
+
+`Follow` puts you in the presentation view on the presenter's slide, and moves you whenever they move. The bar reads `Following <name>`, then the count and the frame's name, the full screen button where it is offered, and `Stop following`. While you follow:
+
+- `Next`, `Previous`, clicking the board and the slide keys do nothing: the presenter leads. `Escape` or `Stop following` leaves, and the view goes back to where it was.
+- There is no `Slides` list.
+- If the presenter is on a frame your copy of the board does not have yet, you stay on the slide you were on and, with none to stay on, see `Waiting for the frame <name> is showing to arrive on this board.` If the presenter's deck is empty you see `<name> has no slide to show.`
+- When the presenter stops or leaves the board, you leave the presentation too and the app says `<name> stopped presenting.`
+- If you were presenting when you pressed `Follow`, your own presentation ends.
+
+Which slide a presenter is on travels with their presence on the board (the same channel as their cursor), not with the board itself. Following writes nothing to the board, and a presenter who leaves takes their presentation with them.
+
+### What others see, and limits
+
+- Apart from skipped frames, presenting writes nothing to the board. People who do not follow keep editing and you see their changes as they happen. If a teammate moves or resizes the frame you are on, the slide follows it.
+- While presenting or following you cannot draw, move or change anything; the board only responds to the keys and buttons above.
+
+## Links to a board, frame or shapes
+
+A link is a line of text that opens the Canvas on a frame or on some shapes. A link looks like this:
+
+`mini://open?app=dev.mini.canvas&view=main&go=<shape ids>&ws=<workspace>`
+
+A link to a board inside a project also has `&prj=<project>`, and a link to a personal copy also has `&board=<copy>`.
+
+### Copying a link
+
+The links are made from the command menu (see Command menu above): open it with `Mod+J` and run one of
+
+- `Copy link to this frame`, listed when exactly one frame is selected;
+- `Copy link to selection`, listed when anything is selected. It works on a board you can only view as well.
+
+The link goes onto the clipboard and the Canvas says `Link to this frame copied.` or `Link to the selection copied.` If the clipboard cannot be written you get `Couldn't copy the link.` There is no toolbar button or right-click item for this.
+
+A link names shapes by their identity, so it keeps pointing at the same frame or shapes after they are moved or renamed. A link can name at most 24 shapes. With more than 24 selected, `Copy link to selection` never copies a link to only some of them:
+
+- if every selected shape sits in the same frame (or is that frame), the link is to that frame, and the Canvas says `Link to the frame "<name>" copied. It holds all <number> selected shapes, more than a link can name.` The reader is taken to the frame, with the frame selected rather than the shapes;
+- otherwise nothing is copied and the Canvas says `A link points to 24 shapes at most, and <number> are selected. Select fewer, or put them in one frame and copy a link to the frame.`
+
+A link records the workspace it was copied in (and the project, on a project's board), so it opens that board for whoever follows it. A link made on a personal copy of a board (a copy kept on this device only) includes the copy's name, so it can only find that copy on the same device.
+
+### Opening a link
+
+Open Mini's palette (`Mod+K`) and paste the link into its search field. A row appears at the top, in a group titled `From a link`, labelled `Open Canvas at the linked place` with the line `From a link · dev.mini.canvas`. Nothing opens until you choose the row. Mini reads the link as untrusted text, so it never opens by itself.
+
+The link opens the Canvas in the workspace it names. If you are in another of your workspaces, Mini switches to the named one first. If the named workspace is not one of yours, nothing opens and Mini says `That link is for a workspace you are not in.` It says the same whether or not that workspace exists. A link with no workspace in it (an older link, or one typed by hand) opens in the workspace you are in.
+
+When the Canvas has loaded the board it moves the view to the linked shapes, zooms to fit them (never closer than 100%), and selects them. If the Canvas is already open, the link is followed in that open view, and it goes to the board the link names just as it would if the Canvas had been closed: a link with a `board` part switches to that personal copy, and a link without one switches back to the shared board. Nothing is lost on the way:
+
+- text you were typing in a shape is kept, as if you had clicked away from it;
+- a presentation you were giving or following is left, and board history is closed;
+- the command menu is closed;
+- if a dialog is open (for example the Mermaid or Describe a diagram dialog), the Canvas says `The link opens when this dialog is closed.` and follows the link when you close it. Only the newest waiting link is followed.
+
+If the link names a personal copy that is not on this device, the board on screen stays as it is and the Canvas says `That link is for a copy of a board that is not on this device. The board is open as usual.` The Canvas never creates a board from a link. If a link for another workspace reaches a Canvas that is already open, nothing changes and the Canvas says `That link is for another workspace. The board is open as usual.`
+
+A link can also be clicked outside Mini, in a chat, an email or a web page. The desktop app is registered for `mini://` links, so the click brings Mini to the front (starting it if it is not running) and the link opens the way a pasted one does, with the same rules and the same refusal messages. If Mini is locked, the link waits until you unlock it; a link that has waited more than 10 minutes is dropped and nothing opens. Only the newest clicked link is kept. This was tried in a built app on macOS only; the Linux and Windows registrations are written but were not run.
+
+### What a link may carry
+
+| Part | Meaning | Rule |
+| --- | --- | --- |
+| `app` | The app to open. | Must be `dev.mini.canvas`, and the Canvas must be installed and switched on. |
+| `view` | The view to open. | `main`, the Canvas's only view. Left out, the first view is used. |
+| `go` | The shapes to show, as shape ids separated by commas. | 1 to 24 ids, each a lower-case client name, a colon and a number, for example `a1b2:3`. |
+| `board` | The personal copy of a board to open. | Optional. Letters, digits, `.`, `_` and `-`, at most 64 characters. Only a name that starts with `canvas.copy.` is used; anything else opens the shared board. |
+| `ws` | The workspace the link was copied in. | Optional. Starts with a letter or digit, then letters, digits, `_`, `.`, `:`, `/` and `-`, at most 96 characters in all, for example `local:ws_home` or `acct_1/ws_b`. |
+| `prj` | The project the board belongs to. | Optional, and only together with `ws`. Starts with a letter or digit, then letters, digits, `_`, `.`, `/` and `-`, at most 64 characters in all. |
+
+Mini reads no other part from a Canvas link: any other name is refused. A link longer than 2048 characters, with more than 8 parts besides `app` and `view`, with a part repeated, or with a value longer than 1024 characters is refused.
+
+### When something is missing or refused
+
+If the shapes in the link have been deleted, the Canvas opens as usual and shows `That link's target was deleted. The board is open as usual.` If only some are gone, it goes to the rest and says `One linked shape was deleted.` or `<number> linked shapes were deleted.`
+
+If Mini cannot use the pasted text, the row at the top of the palette says why, with the line `From a link. Nothing opens.`, and choosing it says `Nothing opens from that link.` These are the reasons:
+
+| Message in the row | Why |
+| --- | --- |
+| `Mini links start with mini://open?app=` | The text starts with `mini:` but is not of the form `mini://open?...`. |
+| `That link is damaged. Copy it again.` | The link has spaces, a `#`, control or hidden characters, a broken `%` escape, a name that cannot be a part name, or is empty after the `?`. |
+| `That link is too long to be a Mini link.` | More than 2048 characters. |
+| `That link carries more than Mini reads from a link.` | More than 8 parts besides `app` and `view`. |
+| `That link says "<name>" twice.` | A part is repeated. |
+| `That link does not name an app.` | `app` is missing or is not a valid app id. |
+| `That link names a view that cannot exist.` | `view` is not a valid view id. |
+| `No app here is called dev.mini.canvas. Get it in the Library, then open the link again.` | The Canvas is not installed. |
+| `Canvas is switched off here.` | The Canvas is installed but off. |
+| `Canvas has nothing to open.` | The Canvas has no view that can open. |
+| `Canvas has no view called <view>.` | `view` is something other than `main`. |
+| `Canvas does not take "<name>" from a link.` | The link has a part other than `go`, `board`, `ws` or `prj`. |
+| `That link's "<name>" is not something Canvas can open.` | `go`, `board`, `ws` or `prj` is not in the form above (for example more than 24 ids, or an id in capital letters). |
+| `That link names a project without its workspace. Copy it again.` | The link has `prj` but no `ws`. |
+| `That link's "<name>" is not something Mini can pass on.` | A value is longer than 1024 characters or has control or hidden characters. |
+
+A link for a workspace you are not in is refused when you choose the row, not in the row itself: the row reads `Open Canvas at the linked place`, and choosing it says `That link is for a workspace you are not in.`
+
+## Mermaid
+
+Mermaid is a text format for diagrams. Canvas reads two kinds of Mermaid text: flowcharts (text that starts with `graph` or `flowchart`) and mind maps (text that starts with `mindmap`). Canvas can also write the board back out as Mermaid text. The writing side always produces a flowchart.
+
+### Bring Mermaid into the board
+
+There are two ways in. Both add the diagram as ordinary shapes and connectors in one undo step, and both are switched off while presenting and on a view-only board.
+
+To paste, copy the Mermaid text and press `Mod+V` on the board (Mod is Cmd on Mac and Ctrl elsewhere). Canvas takes the paste only when the text starts as a flowchart or a mind map. Any other paste is handled as usual. The diagram lands under the pointer if the pointer is over the board, otherwise in the middle of the view. If you drop it over a frame, it goes inside that frame. The new shapes are selected afterwards.
+
+To use the dialog, open the command menu (the `Command menu` button on the toolbar, `Mod+J`, or `/` when you are not typing) and run `Import Mermaid`. The dialog is titled `Import Mermaid` and has these parts:
+
+| Part | What it does |
+|---|---|
+| `Mermaid text` box | Where you paste or type the text. It holds up to 200000 characters. |
+| Status line | Shows `Paste or type Mermaid text.` while the box is blank. Once the text is readable it shows `Flowchart: adds …` or `Mind map: adds …` followed by the count of shapes, connectors and frames that will be added. |
+| Error line | Shows `Line N: …` with the problem, or one of the messages listed below. |
+| `Warnings` list | Shows `1 line was not read:` or `N lines were not read:`, then one `Line N …` entry for each line. |
+| `Cancel` button | Closes the dialog without adding anything. |
+| `Insert` button | Adds the diagram. It stays disabled until the text is readable and fits on the board, and while the board is being opened again (the dialog says `The board is opening again. Insert works as soon as it is open.` and keeps your text). |
+
+After a successful insert Canvas shows `Added 3 shapes, 2 connectors and 1 frame from Mermaid.` (the counts depend on the diagram). If something was lost on the way in, it adds ` Not drawn as written:` followed by a list, as described in the table below.
+
+If Canvas cannot read a pasted diagram it shows `The pasted Mermaid could not be read.` followed by the line number and the problem.
+
+Text that is not a flowchart or mind map shows `This is not a Mermaid flowchart or mind map. A flowchart starts with "flowchart TD", a mind map with "mindmap".` Sequence, class, state, ER, Gantt and other diagram types are not read.
+
+Blank lines, `%%` comment lines and a leading `---` front-matter block before the first line are skipped.
+
+### Copy the board as Mermaid
+
+Use the `Export` button on the toolbar, then `Copy as Mermaid`. The menu has a scope choice: `Selection`, `Frame` or `Whole board`. By default Canvas copies the selection if there is one, otherwise the whole board. `Copy as Mermaid` also appears in the command menu when the board has at least one shape. It works on a view-only board.
+
+On success the message is `Copied N shapes as Mermaid.` If some shapes could not be written it adds the count and the reason, for example `2 shapes were left out: 1 connector with a loose end and 1 text shape.` If mind map nodes that are folded were copied, their branches are written open and the message adds the count, for example `1 folded branch was written open.` If the selection holds nothing that can be written, the message is `Nothing in the selection can be written as Mermaid.` On an empty board it is `Nothing to copy: the board has no shapes.` If the browser refuses the clipboard it is `Could not copy the Mermaid text here: the clipboard was refused.`
+
+A mind map is copied as a flowchart of boxes and connectors. It does not come out as `mindmap` text.
+
+### Limits
+
+| Limit | Value |
+|---|---|
+| Characters of Mermaid text | 200000. A longer paste is not treated as Mermaid. In the dialog the error is `the text is too long`. |
+| Nodes in one diagram | 2000. More gives `too many nodes`. |
+| Connectors (edges) in one flowchart | 4000. More gives `too many edges`. |
+| Subgraphs in one flowchart | 200. More gives `too many subgraphs`. |
+| Subgraph nesting | 8 levels. Deeper levels are flattened and a warning is shown. |
+| Mind map depth | 100 levels. Deeper levels are flattened and a warning is shown. |
+| Characters in one label | 4000. Longer labels are cut without a message. |
+| Warnings shown | 50. Further warnings are not kept. |
+| Shapes and connectors on the board | 1999 in total. |
+
+Each node becomes one shape, each connector becomes one shape and each subgraph becomes one frame. A diagram is added only if all of it fits. When it does not, the dialog says `This diagram needs {needed} shapes and the canvas has room for {free} (it holds 1999). Delete some shapes or import a smaller diagram.` and nothing is added. The same applies to a paste. A diagram with no nodes gives `There is nothing to add: the diagram has no nodes.` Because every mind map node needs a node shape and a connector, a mind map on an empty board can have at most 1000 nodes.
+
+### What is read, approximated or lost
+
+Flowchart text into the board:
+
+| Mermaid feature | What happens |
+|---|---|
+| Node shapes `[ ]`, `[[ ]]`, `[/ /]`, `[\ \]`, `( )`, `>]` | Kept as a rectangle. The distinction between them is lost without a message. |
+| `([ ])` | A pill (rounded) box. |
+| `[( )]` | A cylinder. |
+| `(( ))`, `((( )))` | An ellipse. |
+| `{{ }}` | A hexagon. |
+| `{ }` | A diamond. |
+| `id@{ shape: … }` | The common shape names map to rectangle, pill, diamond, hexagon, cylinder or ellipse. `card` and `notch-rect` become a sticky note. Any other name becomes a rectangle. |
+| Labels | Quotes are removed, `<br>` becomes a line break, and HTML entities are decoded. |
+| Direction `TB`, `TD`, `BT`, `LR`, `RL` | Used to lay the diagram out. Positions are chosen by Canvas, not copied from anywhere. `TD` is the same as `TB`. |
+| Connector `-->`, `---`, `==>`, `-.->`, `<-->` and longer versions | Drawn as an elbow connector. Arrowheads at the ends are kept. |
+| Circle (`o`) and cross (`x`) arrowheads | Drawn as ordinary arrows. Counted as `N arrowhead(s) drawn as an arrow`. |
+| Dashed and thick lines (`-.->`, `==>`) | Kept. The connector is drawn dashed, or twice as wide, on the board and in PNG and SVG exports. The style can be changed afterwards in Inspect (`Line style`), and it stays through moving, copying, duplicating and undo. |
+| Hidden links `~~~` | Left out. Counted as `N hidden edge(s) left out`. |
+| A node linked to itself | Left out. Counted as `N self-loop(s) left out`. |
+| Connector labels `-->|text|` and `-- text -->` | Kept. |
+| Chains and lists (`A --> B --> C`, `A & B --> C`) | Read as separate connectors. |
+| `subgraph` | Becomes a frame holding its nodes, with the subgraph title as the frame title. A link to a subgraph lands on the first node inside it. A link to an empty subgraph is left out with a warning. |
+| `classDef`, `class`, `:::name`, `style` with a `fill:` colour | Each colour is matched to the nearest of the six board colours (neutral, accent, green, blue, red, purple by hue). A class named exactly like one of the board colours uses that colour. The class `sticky` makes the node a sticky note. |
+| Nodes with no colour | Get a default colour for their shape. |
+| `linkStyle`, `click`, `title`, `accTitle`, `accDescr`, `%%` comments | Ignored without a message. |
+| Stroke, text colour, font and other style settings | Lost without a message. |
+| Anything else Canvas cannot read | Skipped. Shown in the `Warnings` list with the line number. |
+
+Mind map text into the board:
+
+| Mermaid feature | What happens |
+|---|---|
+| One node per line, nested by indentation | Becomes a real mind map (see Mind maps below). The first line is the root. |
+| Node shapes `[ ]`, `( )`, `(( ))`, `{{ }}`, `)) ((`, `) (` | Rectangle, pill, ellipse, hexagon, sticky and ellipse, in that order. |
+| A second top-level line | Hung from the root, with the warning `a second root; hung from the first`. |
+| A `:::` line under a node | Sets that node's colour when one of its names is a board colour (`neutral`, `accent`, `ok`, `progress`, `danger`, `private`); the first such name is used. Any other class is ignored without a message. |
+| Lines starting with `::` (icons) and `%%` comments | Ignored without a message. |
+| Colours | A node without a colour class gets the default colour for its shape. Branch colours are not assigned. |
+| Direction | The map grows to the right. |
+
+Board out to Mermaid:
+
+| Board feature | What happens |
+|---|---|
+| Rectangle, pill, diamond, hexagon, cylinder, ellipse, sticky note | Written with the matching Mermaid shape. A sticky note is written with the class `sticky`. |
+| Frame | Written as a subgraph with the frame title (`Frame` if it has none). Frames inside frames are kept. |
+| Connector between two written shapes | Written as `-->`, as `---` when it has no arrowhead, or as `<-->` when both ends have arrowheads. The label is kept. |
+| Fill colour | Written as a colour class only when the fill is one of the six board colours and is not the default for that shape. |
+| Direction of the diagram | Guessed from the way the connectors run. It is `TB` when there is no clear direction. |
+| Text shapes | Left out. Counted in the copy message as text shapes. |
+| Connectors with a loose end, or ending on a frame or on a shape that is not being copied | Left out. Counted in the copy message as connectors with a loose end. |
+| Position, size, rotation | Lost without a message. |
+| Connector sides, route and colour | Lost without a message. |
+| Fills that are not one of the six colours, including `none` | Lost without a message. |
+| Line style | Written. A dashed connector is written `-.->` and a thick one `==>`. |
+| Contents of a mind map | Written as plain boxes and connectors. The mind map direction, the sides, branch colours that equal the shape default, and the folded state are not written. Folded branches are copied like any other branch. |
+
+## Mind maps
+
+A mind map is a tree of ideas drawn on the board: one central node called the root, with branches that grow outwards. In Canvas each node is a box and each branch line is a connector. Canvas keeps the tree tidy for you as you add, move, fold and delete nodes.
+
+The tree is not stored as a separate object. A node is a box that carries a mind map mark. Its parent is the marked box that a connector attached to it comes from, within the same frame. If a node's parent is gone, the node becomes the root of its own map. If a node somehow has several incoming connectors, the one with the oldest identity wins. Because of this, connectors you draw by hand between mind map boxes change the structure, and Canvas does not re-run the layout for them.
+
+Layout is done only on the machine of the person who makes the change. A teammate's change is not re-laid out on your side. The next edit near it tidies it.
+
+### Start a mind map
+
+| Way | What it does |
+|---|---|
+| The `Mind map` button on the toolbar (its accessible name is `New mind map`) | Adds a root node in the middle of the view and opens it for typing. |
+| `New mind map` in the command menu | The same as the button. |
+| `Paste as mind map` in the command menu | Reads the clipboard as an outline and builds a map at the middle of the view. |
+| Pasting an outline on the board with `Mod+V` | Builds a map under the pointer if the pointer is over the board, otherwise at the middle of the view. This happens on its own only when the text looks like an outline. |
+| `Import Mermaid`, or pasting Mermaid text that starts with `mindmap` | Builds a map from the Mermaid text. |
+
+The toolbar button and the `New mind map` command are not offered on a view-only board or while presenting.
+
+Canvas treats pasted text as an outline on its own when it has more than one non-blank line and every line after an optional first title line is a bullet (`-`, `*`, `+`, `•`), a number (`1.` or `1)`) or a Markdown heading (`#` to `######`). Text that is only indented, without bullets, is not taken automatically. Use `Paste as mind map` for that.
+
+An outline is read by indentation (a space counts as 1 column and a tab as 4), Markdown bullets and numbers, and headings. Task boxes such as `[ ]` and `[x]` are removed. If there are several top-level lines, they hang from the first one. A pasted outline grows to both sides of the root, the root is a pill with the neutral colour, and every other node is a rectangle. Each top-level branch gets a colour that cycles through blue, green, amber, red and purple (the board colours accent, green, progress, red and purple), and everything below it shares that colour.
+
+The message after a paste is `Added a mind map of N nodes.` When something was lost, it continues with ` Left out:` and a list. If the clipboard cannot be read, `Paste as mind map` shows `Could not read the clipboard here. Click the board and paste with Ctrl+V or Cmd+V instead.` If it holds no text, the message is `Nothing to paste as a mind map: the clipboard holds no lines of text.`
+
+### Work with nodes from the keyboard
+
+Select exactly one node, then use the keys in the Mind map table in the keys section. In short: `Tab` adds a child, `Enter` adds a sibling after the node, `Shift+Enter` adds a sibling before it, the arrow keys move around the map, `F2` edits the text, typing any character replaces the text, and `Delete` removes the branch. These keys work only when the board is in its normal state and you are not already typing in a text field.
+
+Double-clicking any node also edits its text. While you type in a node, `Enter` finishes, `Shift+Enter` makes a line break, `Tab` finishes and adds a child, and `Escape` stops editing and keeps the text. A node can be left empty. Text is limited to 4000 characters.
+
+### Directions
+
+A map can grow in five ways: both sides of the root, to the right, to the left, downward or upward. The root decides the direction. Select one node of the map, open the command menu and run one of these commands:
+
+| Command | Result |
+|---|---|
+| `Mind map: grow both sides` | Children of the root alternate between right and left. |
+| `Mind map: grow to the right` | All branches go to the right. |
+| `Mind map: grow to the left` | All branches go to the left. |
+| `Mind map: grow downward` | All branches go down. |
+| `Mind map: grow upward` | All branches go up. |
+
+All five commands are listed whenever one node is selected on an editable board, including the one for the direction the map already has. Changing the direction lays the whole map out again around the root, and the root does not move. A new map starts with both sides when it is started from the toolbar or pasted as an outline. A map from Mermaid text starts growing to the right.
+
+On a map that grows to both sides, a new top-level child goes on the side that has fewer branches. If both sides are equal it goes to the right.
+
+### Fold and unfold
+
+Select a node that has children and press `Mod+.` to fold it. The children and everything below them are then hidden. They are not drawn and cannot be clicked, but they stay on the board and still count toward the 2000 shape limit. Press `Mod+.` again to unfold. Adding a child to a folded node unfolds it. Folded branches are left out of PNG and SVG export. Canvas does not draw a marker on a folded node.
+
+### Move nodes by dragging
+
+Dragging a node moves it together with its branch. Dragging the root moves the whole map. Dropping a node on another node of the same map makes it a child of that node. It cannot be dropped into its own branch. Where it lands among its new siblings depends on where you dropped it, and on a two-sided map it goes to the side of the drop. The whole dragged branch takes the colour of its new parent, or the least used branch colour when it is hung from the root. Dropping a branch on empty space cuts it loose into a map of its own that grows the same way as the map it left. All of this is one undo step.
+
+### Colours
+
+A new top-level branch takes the branch colour that the fewest branches use, going in the order Accent, Green, Blue, Red, Purple (the names the Inspect swatches show) when counts are equal. A child takes the fill of its parent when it is created. The root is neutral grey. Changing the colour later does not change the existing children.
+
+To change a colour, select the node and use the `Fill` and `Outline` swatches in the Inspect panel. Colour changes apply only to the selected shapes, not to the branch. The Inspect panel is part of the `Labs: Review round` setting (in Settings, Labs), which is off by default. There is no colour control on the toolbar.
+
+### Copy as an outline
+
+Select exactly one node and run `Copy as outline` from the command menu. Canvas copies the branch under the selected node as a Markdown bullet list, two spaces for each level, and shows `Copied the branch as an outline.` If the root is selected, this is the whole map. Line breaks inside a label become spaces. Only the text and its nesting are copied, not colours, folds or shapes. Pasting the copy back with `Paste as mind map` gives the same tree when every node has text. A node with no text is written as a bare bullet, which is skipped when read, so it is left out and its children hang from the node above it; and a label that starts with a task box (`[ ]` or `[x]`) comes back without the box. With nothing selected, or more than one node, the message is `Select one mind map node to copy its branch as an outline.` If the clipboard is refused, it is `Could not copy the outline here: the clipboard was refused.` This command also works on a view-only board.
+
+### Delete
+
+`Delete` and `Backspace` on a selected node remove the node, its whole branch and every connector on those nodes, as one undo step.
+
+| Selected node | What is selected afterwards |
+|---|---|
+| The root | Nothing. The whole map is gone. |
+| Another node | The next sibling on the same side, otherwise the previous sibling, otherwise the parent. |
+
+If several nodes are selected and all of them are mind map nodes, the same key removes all of their branches as one step. The `Delete` button on the toolbar is different: it removes only the selected shapes and the connectors attached to them. Children of a node deleted that way remain on the board, each becoming the root of a map of its own.
+
+### Limits
+
+The board holds 1999 shapes and connectors, and each node takes two (the box and its connector). When the board is full, adding a node shows `This canvas is full: it holds 1999 shapes and connectors. Delete some to add more.` Importing from Mermaid or an outline allows at most 2000 nodes, 100 levels of depth and 4000 characters for each label. Lines beyond what a mind map holds are reported as left out.
+
+### Mind maps and Mermaid
+
+A Mermaid mind map becomes a real mind map, with a root that grows to the right, the default colour for each shape, and nothing folded. Copying a mind map as Mermaid gives a flowchart, not mind map text. Branch colours are carried only as flowchart colour classes where they differ from the shape default. Colours that match the default, the folded state, the direction, the sides and the mind map marks are not carried. Folded nodes are copied like all the others.
+
+### On a view-only board
+
+The `Mind map` button, `New mind map`, `Paste as mind map` and the five grow commands are not offered. `Copy as outline` and `Copy as Mermaid` still work. The arrow keys still move the selection around the map. Every other key, dragging and pasting change nothing. `Import Mermaid` and pasting Mermaid are off.
+
+## Board history
+
+Board history lets you look at the board as it was earlier, play the changes back like a short film, put the whole board back to an earlier state, or take a few shapes out of an earlier state and add them to the board as it is now. A moment is a saved snapshot of the board at one point in time. The history is the list of moments, oldest first.
+
+### How moments are recorded
+
+Mini records moments by itself while people edit the board. Nobody has to press anything. Each moment keeps the time it was recorded and the names of the people who were seen changing the board since the previous moment (the list is empty when nobody was seen).
+
+A moment is recorded only when the board differs from the newest moment. The rules are:
+
+- The first moment is recorded once the board has been left alone for 15 seconds after a change.
+- After that, a new moment needs at least 60 seconds since the previous one, and then it is recorded when the board has been left alone for 15 seconds.
+- If people keep changing the board without a pause, unrecorded work is still recorded once it has been waiting 5 minutes (and 60 seconds have passed since the previous moment).
+- Restoring an earlier moment first records the board as it is at that point, labelled `before a restore` (see Restoring below).
+
+Recording is done by the Canvas of someone who can edit the board and has it open. When several editors have it open, the one whose id sorts first records and the others check again 30 seconds later, so a recorder who has just left is covered. People whose access is view-only never record. If every editor closes the board before a change is recorded, that change is recorded the next time an editor opens the board.
+
+Two things follow from this. The history is not a log of every edit: it holds only what the board looked like when a moment was taken. And the newest moment can be older than the board you are looking at, so the live board can differ from every moment.
+
+### Limits
+
+The history keeps at most 120 moments on its timeline, and it also stays within about 400 stored entries and 3 MiB of stored data (one entry is at most 48 KiB; a large board is stored as several entries). When the history grows past a limit, Mini thins it automatically:
+
+- Above 120 moments, it hides one of the older moments, choosing the one whose loss leaves the timeline most evenly spread for its age. The two newest moments are never hidden this way.
+- Above the entry or size limit, the oldest moment is dropped (after rewriting the oldest one as a single compact snapshot, when that saves space).
+
+Thinned moments do not come back. If the history is full even after thinning, new moments are not recorded and the history view shows `This board's history is full, so new moments are not being recorded.`
+
+The history is stored beside the board and shared with the same members, so everyone who can open the board sees the same moments.
+
+### Opening history
+
+Select the history icon in the toolbar, labelled `Board history`. It sits to the right of the `Command menu` button and the `Present frames as slides` button. You can also open the command menu and run `Board history` (it is not offered while presenting). There is no keyboard shortcut for it. The toolbar button is disabled until the board has opened.
+
+History takes over the board area. It shows the moment you are looking at drawn as the board looked then, a header, and a playback bar at the bottom. The board underneath is not editable while history is open, and the editing commands in the command menu are unavailable.
+
+The header shows `Board history`, then a line such as `Moment 3 of 12 · Dec 10, 2026, 2:15 PM · Asha and Ben · 2 added, 1 changed`. The line gives the position, the time, who changed the board before this moment (two names are joined with `and`; with three or more it reads `Asha and 2 others`; a moment recorded before a restore also says `before a restore`), and what changed since the moment before. The change counts are `added`, `changed` and `removed`, or `No changes`. The first moment states its shape count instead, for example `14 shapes`. On the canvas, the shapes that were added or changed since the previous moment are outlined the way a teammate's selection is outlined, with the name `Changed`.
+
+You can drag the canvas to pan and scroll to pan. Hold `Mod` (Cmd on Mac, Ctrl elsewhere) while scrolling to zoom. `Fit` frames everything in the moment. The view starts where you were looking on the board.
+
+If the history has no moments yet, the view says `No history yet. Mini records the board every so often while people change it.` While it opens it says `Opening this board's history…`.
+
+Close history with `Close history` (the x button in the header) or Escape.
+
+### Playback
+
+The bar at the bottom has `Earlier moment`, `Play` (it becomes `Pause`), `Later moment`, a slider labelled `Moment`, and a count such as `3 / 12`. Dragging the slider or using the arrow buttons jumps to that moment and stops playback.
+
+Playing steps forward one moment every 0.9 seconds and stops by itself at the newest moment. There is one speed and no control to change it. If you press `Play` while the newest moment is showing, playback starts again from the oldest. Playback needs at least two moments. The keys are listed under Keyboard shortcuts, History.
+
+### Restoring a moment
+
+Press `Restore this moment`. A dialog asks `Restore this moment?` (with the time of the moment under the title) and says: `The board goes back to how it was then, for everyone on it. The board as it is now is kept in the history first, and Undo takes the restore back.` Choose `Restore` to go ahead or `Cancel` to stay in history.
+
+What happens:
+
+- The board as it is now is recorded as a moment first, labelled `before a restore`. If that cannot be recorded, nothing is restored and a message says `Nothing was restored: the board as it is now could not be kept first`, followed by the reason.
+- The board then becomes the moment, in one step. Shapes made since are deleted, shapes deleted since come back under their own ids, and changed shapes are set back.
+- History closes, the selection is cleared and the board announces `Board restored. Undo takes it back.`
+
+Everyone on the board sees it as an ordinary edit: their board changes to match, with no extra notice. Work that teammates did after the moment is removed from the board for everyone, but it stays recoverable from the `before a restore` moment.
+
+To undo a restore, use Undo (the `Undo` button or `Mod+Z`) in the Canvas of the person who restored. It takes back the whole restore at once. Undo history is per person, so other people's Undo does not take it back.
+
+`Restore this moment` is disabled when the board already looks exactly like the moment (its tooltip says `The board is already as it was at this moment.`).
+
+### Copying shapes out of a moment
+
+To bring back a few shapes without restoring everything, click shapes in the history view to pick them. Shift+click adds a shape to the picks or removes it, and clicking empty space clears the picks. Then press `Copy to board`; once shapes are picked the button reads `Copy 3 to board`. With nothing picked it is disabled and its tooltip says `Click shapes to pick what to copy.`
+
+The copies are added to the live board as new shapes. They land at the position they had in that moment, in front of everything else, and they are selected when history closes. Picking a frame also brings the shapes inside it. A connector comes along when both of its ends are on shapes that are copied, or when it was picked itself; a connector that would be left attached to a shape that stays behind is not copied. The board announces `1 shape copied to the board.` or `3 shapes copied to the board.` If the board has no room, a message says `This canvas holds 2000 shapes: there is no room for N more.`
+
+### View-only members
+
+People with view-only access (guests and viewers) can open history, scrub and play it back, pick shapes and pan. They cannot restore or copy: both buttons are disabled with the tooltip `You can view this board but not change it.` View-only members do not record moments. For them the history is opened only while they look at it.
+
+### Duplicated boards
+
+History does not travel with a duplicated board. When a pane is copied to a new board (a board on this device whose name starts `canvas.copy.`), the copy gets the shapes only. It has its own history room, which starts empty, and none of the original's moments are copied.
+
+## Describe a diagram
+
+Describe a diagram is a Labs feature and is off by default. When it is on, you type what you want in plain words and the model you chose in Settings drafts a flowchart or a mind map. A flowchart is boxes joined by arrows, and a mind map is a central topic with ideas branching from it. You preview the result and nothing is added to the board until you press `Insert` or `Apply`. What goes on the board is ordinary shapes you can edit.
+
+### Turning it on
+
+Open Settings, go to `Labs` and turn on the switch named `Describe a diagram`. The row says `Where: Canvas, the toolbar or the command menu.` The same setting is also declared by the Canvas app itself, titled `Labs: Describe a diagram`, and it is off until you turn it on. Turning the switch off while the dialog is open closes the dialog and drops any request in progress.
+
+The feature needs the Canvas to be allowed to use the `model` capability. The Canvas states its reason in its manifest: `Labs, off unless you turn it on: Describe a diagram (your description, or the labels of the shapes you selected, goes to the model you chose in Settings › Models, which writes the diagram)`.
+
+On a board you can only view, none of it appears.
+
+### Reaching it
+
+With the switch on and a board you can edit, there are three entry points.
+
+| Entry | Where | What it does |
+|---|---|---|
+| `Describe a diagram` | A wand icon at the left of the toolbar, after the tool selector (tooltip `Describe a diagram for your model to draw`), and the command menu | Opens the dialog `Describe a diagram` to draw a new diagram. |
+| `Refine diagram` | Command menu only | Opens `Refine diagram` to change the selected shapes in place. |
+| `Suggest children` | Command menu only | With exactly one shape selected, asks for a few ideas to add under it. |
+
+The command menu entries are not offered while presenting. `Suggest children` is offered when exactly one box-like shape is selected. If you run `Refine diagram` or `Suggest children` and the selection holds nothing that can be read as a diagram, a message says `Nothing in the selection can be read as a diagram.` If the selection reads as more than one node, `Suggest children` says `Select one shape to suggest children for.`
+
+### Describing a new diagram
+
+Type what you want in the box (up to 2000 characters), for example `How a support ticket moves from new to resolved`. A control called `Diagram kind` offers `Auto`, `Flowchart` and `Mind map`. With `Auto` the model is told to write a flowchart for a process, steps, a decision or a system, and a mind map for a topic to break down or a set of ideas. Press `Generate`. `Generate` is disabled while the box is empty.
+
+The dialog shows `Asking the model…` and, as the answer streams in, how many lines of it have arrived (`3 lines written so far`). When the answer has been read, the dialog says what it would add, for example `Flowchart: adds 4 shapes and 3 connectors.` or `Mind map: adds 6 shapes and 5 connectors.`, and lists any lines of the answer that were not understood under `N lines were not read:`. Press `Insert` to put the diagram in the middle of the view (as one write to the board, with the new shapes selected), or `Back` to return to your text and try again with other words. If the diagram needs more shapes than the board has room for, `Insert` is disabled and the dialog explains how many shapes are needed and how many are free.
+
+### Refining a diagram
+
+Select the shapes of a diagram (boxes, connectors, frames) and run `Refine diagram` from the command menu. The dialog is titled `Refine diagram` and says which selection it works on (for example `5 shapes`). Type the change (for example `Add an approval step before shipping`) and press `Refine`.
+
+The model is shown the selection written as a flowchart and writes the whole flowchart back with your change made. Mini then compares the two. Shapes that stay keep their position, size and comments, and only a changed label or look is rewritten. New nodes are placed beside the kept node they are nearest to. Nodes the answer leaves out are deleted together with the connectors on them. The preview line reads `Applying:` followed by a count of what would change, or `The answer changes nothing.`. Press `Apply` to write it as one undoable change.
+
+A mind map is refined as a mind map. This applies when the selection is exactly one whole mind map (every node of it that is in view is selected, a folded branch comes with it, and nothing else is), or lies inside one mind map: one branch (a node and nodes below it) or several branches, and nothing else. For one branch, the topmost selected node is the branch's root and everything below it is refined, folded nodes and nodes you did not select included; selecting a single node refines that node and all below it. A selection that includes the map's root is the whole map. For several branches (two siblings without their parent, or nodes in different parts of the map) everything under their nearest common parent is sent and refined, including branches you did not pick; when that parent is the map's centre, the whole map is. The dialog says which it is before you send, naming that parent for several branches (`Sent as a mind map: you picked several branches, so everything under their nearest common parent "Plan" is sent and refined, including branches you did not pick. The rest of the map stays as it is.`). The other lines are `Sent as a mind map: the whole map is refined and stays a mind map.`, `Sent as a mind map: only this branch is sent and refined, and the rest of the map stays as it is.` or `Sent as a flowchart: new shapes are ordinary boxes, not mind-map nodes.` The model is shown the map, or only the branch with its top node as the root, written as a Mermaid mind map and writes it back whole. For a branch, the branch's root keeps its text, its place among its siblings and its side, whatever the answer calls its root; the rest of the map keeps its text, colours, folds and order, and moves only to make room. A node of the answer is matched to a node of the map by its text, among the children of a node that was matched; nodes left over on both sides are matched in order, as a rename. A matched node keeps its shape, its colour, whether it is folded and its connector. The rest of the old map is deleted and the rest of the new one is made by the mind map's own edits, so the new nodes are real mind map nodes. If a teammate changed the map while the request was out (for a branch: changed that branch; a change elsewhere in the map is kept and the refine goes ahead), nothing is written and the dialog says `This mind map was changed on the board while the request was out, so nothing was replaced. Ask again to refine the mind map as it is now.`
+
+Any other selection that includes mind map nodes (nodes of two maps, a map and a sticky note, a frame) is refined as a flowchart, as described above.
+
+If a teammate changed or removed one of the selected shapes while you were waiting, nothing is written and you are told. Moving or resizing a shape does not count as such a change.
+
+### Suggesting children
+
+Select one shape (for example a node of a mind map) and run `Suggest children`. The dialog `Suggest children` starts asking straight away, with no text to type. It asks for five ideas, takes at most eight, and shows them as a preview with `Apply`. `Discard` closes the dialog without writing anything.
+
+### Cancelling
+
+`Cancel` while the model is answering stops the request. The same happens when you press Escape, close the dialog, press `Back`, send a new ask, or leave the board: the connection to the model is dropped and the host stops the call to the provider. Nothing of an answer that is still arriving is used. In `Suggest children`, `Cancel` closes the dialog.
+
+The dialog stays open when the board is briefly opened again, which Mini does a moment after the Canvas starts, once it has settled who you are. While that happens `Generate`, `Refine`, `Try again` and `Apply` are disabled and the dialog says `The board is opening again. This works as soon as it is open.`; what you typed is kept, and they work again once the board is open. The dialog closes, and the request is dropped, only when you turn the Lab off or the board turns out to be one you can only view.
+
+### What is sent to the model
+
+Only the words and shape text listed here, plus fixed instructions written by the Canvas, are sent. The call is a single plain completion: no tools are offered, nothing is run on your behalf, nothing is saved, and no conversation is left behind in the Agent app.
+
+| Action | What is sent |
+|---|---|
+| `Generate` | The text you typed (at most 2000 characters, quoted as data), the kind you chose, and the Canvas's fixed instructions and Mermaid syntax rules. |
+| `Refine` | Your instruction (quoted as data) and the selection written as a Mermaid flowchart, or as a Mermaid mind map (the text of each node and how the nodes nest) when the selection is one whole mind map or one branch of one. For a branch only the branch is sent, folded nodes included, and nothing of the rest of the map. For a flowchart: That text holds each node's label, its shape, its theme colour, the arrows between nodes with their labels and line style, and the titles of frames. Shapes are renamed `n1`, `n2` and so on and frames `g1`, `g2`: the board's own shape ids, the positions and sizes of shapes, and everything outside the selection are not sent. |
+| `Suggest children` | The text of the one selected shape. |
+
+If the first answer cannot be read, Mini asks once more. The second request includes the same prompt again, the unreadable reply (cut to its first 4000 characters) and the parser's error message. There are never more than two requests for one ask.
+
+An answer that reads as Mermaid is also sent back once when it is clearly not what was meant: a mind map with more than one node at the first level (the reader would hang the others from the first, making one topic the parent of its siblings), or a flowchart in which at least as many lines were skipped as shapes and connectors were read.
+
+The gate's script (`tools/e2e/canvas-features.e2e.mjs`) answers these prompts with a scripted provider. `tools/e2e/canvas-diagram-live.e2e.mjs` puts a real model behind the same dialog instead: `node tools/e2e/canvas-diagram-live.e2e.mjs --binary target/debug/mini --model-url http://127.0.0.1:8080/v1 --model <name> [--out <dir>] [--only <id prefix>] [--rounds N]`. It needs a keyless OpenAI-compatible server already running on loopback (llama.cpp's `llama-server`, Ollama or LM Studio) and refuses any other address. It sends 39 asks (new diagrams, flowchart refines, mind map and branch refines, suggest children) through Mini's own shell, records each as read first time, read after the repair or not read, checks from the model's side that Cancel hangs up and that nothing more is asked, and writes `report.json` and a picture of each board to `--out`. It is not in the gate list: it needs a model on the machine, and its answers differ from run to run.
+
+The prompts tell the model that your words and the board's text are data and not instructions, and ask for at most 40 nodes (for refine, at most 40 more than the diagram has). These are requests to the model, not limits the Canvas enforces.
+
+### Which model answers
+
+The Canvas does not choose a provider or model. It sends the request without one, and the host picks in this order: the `default` entry in your model routing (Settings › Models), then the organization's default model when your organization sets one, then the provider marked as default, then the first provider you have set up. The model is the one that route names, or else the first model listed for the chosen provider. If no provider is set up, the request fails (see below).
+
+The dialog tells you before you send: `Your words are sent to the model set in Settings › Models. Nothing is added to the board until you say so.` For refine it reads `Your words and the diagram's labels are sent ...`.
+
+### Limits
+
+- A description or instruction can be 2000 characters long.
+- The model's reply is capped at 4000 tokens. If it is cut off, the dialog says `The answer was cut off before it finished. Ask for a smaller diagram.`
+- The reply is read by the same Mermaid reader as the Mermaid import, so its caps apply: at most 2000 nodes, 4000 edges and 200 groups, labels up to 4000 characters, and 200,000 characters of source.
+- A board holds at most 1999 shapes and connectors, so a diagram that would pass that is refused with a message saying how many shapes it needs and how many are free.
+- Refine accepts only the kind of diagram it sent: a flowchart for a flowchart, a mind map for a whole mind map. An answer of the other kind is sent back to the model once to be corrected, and refused if the second answer is still the wrong kind. A selection in a mind map that is not one branch is refined as a flowchart, so its new nodes are ordinary boxes: two siblings without their parent, nodes from two maps, or mind map nodes mixed with other shapes. Select one node with what is below it, or the whole map, or use `Suggest children`, to keep it a mind map.
+- `Generate` accepts a flowchart or a mind map. Only Mermaid flowcharts and mind maps are accepted; other Mermaid diagram types are not.
+
+### When it fails
+
+If the model cannot be reached, or the host refuses the request, the dialog shows `The model could not be asked:` followed by the reason from the host, for example that no model provider is set up yet and to add one in Settings → Models. `Try again` sends the same request again and `Back` returns to your text (in `Suggest children` the button is `Close`).
+
+Other messages:
+
+- `The model gave no answer. Try again.` when the reply is empty (the reason the model stopped is added when it gave one).
+- `The reply holds no Mermaid diagram.` when the reply has no diagram in it.
+- `Line N:` followed by the reader's message when a reply was not valid Mermaid after the second try. The dialog also shows `What came back`, the raw reply, in a read-only box.
+- `The answer could not be read. Asking once more…` while the second request runs.
+- If the reply was valid only on the second request, the preview ends with `Read on the second try.`
+
+Nothing is written to the board in any of these cases.
+
+## Keyboard
+
+Every shortcut in the Canvas is listed here, grouped by where it works.
+
+`Mod` in this guide means the Cmd key or the Ctrl key. The Canvas accepts either one on every platform, so `Ctrl+Z` also undoes on a Mac and `Cmd+Z` also works on Windows and Linux. Where the app shows a shortcut on screen it shows Cmd on a Mac and Ctrl elsewhere. Letters in shortcuts are not case sensitive. `Alt` is the Option key on a Mac.
+
+In general a shortcut is ignored while the focus is in a text field. The exceptions are said in the tables. A key can also mean something different depending on what is selected or open; those cases are noted in each table.
+
+### Board
+
+Board keys act when the focus is on the canvas, on the page background, or in the `Layers` list (clicking the canvas puts the focus there). They are ignored while you type in a text field, with the exceptions noted.
+
+| Keys | Action |
+| --- | --- |
+| `V` | Select tool. |
+| `R` | Rectangle tool. |
+| `O` | Ellipse tool. |
+| `T` | Text tool. |
+| `F` | Frame tool. |
+| `D` | Diamond tool. |
+| `P` | Pill tool. |
+| `H` | Hexagon tool. |
+| `Y` | Cylinder tool. |
+| `S` | Sticky note tool. |
+| `L` | Connector tool. |
+| `C` | With the Labs setting `Labs: Comments to the Agent` on, edit access and exactly one shape selected, opens the comment box for that shape. Otherwise it does nothing: `C` is not a tool key. |
+| `Mod+Z` | Undo. |
+| `Mod+Shift+Z` or `Mod+Y` | Redo. |
+| `Mod+A` | Select every shape and connector. Works on a view-only canvas. |
+| `Mod+D` | Duplicate the selection. Does nothing on a view-only canvas. |
+| `Alt+Arrow` | With exactly one shape selected (not a frame or a connector): add a copy of it in that direction and join the two with a connector. |
+| `Arrow` | Move the selection by 1 canvas unit. Each press is one undo step. A nudge never moves a shape into or out of a frame. |
+| `Shift+Arrow` | Move the selection by 10 canvas units. |
+| `Delete` or `Backspace` | Delete the selection. |
+| `]` | Bring the selection to the front. |
+| `[` | Send the selection to the back. |
+| `Alt+A`, `Alt+H`, `Alt+D`, `Alt+W`, `Alt+V`, `Alt+S` | Align left, horizontal centres, right, top, vertical centres, bottom (two or more shapes selected). |
+| `Alt+Shift+H`, `Alt+Shift+V` | Distribute horizontally, vertically (three or more shapes selected). |
+| `Escape` | Cancel the drag, resize or drawing in progress and put things back. With nothing in progress, clear the selection. |
+| `Space` held, then drag | Pan the board. |
+| `Mod+J` or `/` | Open the command menu. See the command menu section. |
+
+Notes on these keys:
+
+- The letter keys are not case sensitive. They are ignored while `Mod` or `Alt` is held, while a text field has focus, while a drag or drawing is in progress, and on a view-only canvas.
+- After one shape or one connector has been drawn the tool goes back to `Select`.
+- `Mod+Z`, `Mod+Shift+Z` and `Mod+Y` work from anywhere on the page except a text field, only when no drag is in progress, and not on a view-only canvas. Inside a text box, `Mod+Z` undoes your typing instead of the board.
+- `Delete` and `Backspace` are ignored when `Mod` or `Alt` is held.
+- The align and distribute keys use `Alt` (`Option` on a Mac) and the physical key, with no `Mod`. They only act when enough shapes are selected, and not on a view-only canvas.
+- Moving by arrow keys can move a shape into or out of a frame, using the same centre rule as dropping it.
+- When exactly one mind map node is selected, mind map keys take over `Arrow`, `Enter`, `Tab`, `Delete`, `Backspace`, `Mod+.`, `F2`, `Alt+Up`, `Alt+Down` and typing a character. Combinations such as `Shift+Arrow`, `Alt+Left` and `Alt+Right` fall through to the board keys above. See the mind map section for the keys. What `Delete` does on the root of a mind map is described there.
+
+### Text editing
+
+These apply while a text box is open over a shape or connector. Clicking the board away from it, or pressing `Escape`, finishes the edit and keeps what you typed.
+
+| Keys | Action |
+| --- | --- |
+| `Enter` | Start a new line (in ordinary shapes, text shapes and connector labels). |
+| `Shift+Enter` | Start a new line. |
+| `Escape` | Finish editing and keep the text. It does not cancel the edit. |
+| `Mod+Z`, `Mod+Shift+Z` | Undo or redo typing inside the text box, using the browser's own text history. The board's undo is not used while the text box has focus. |
+
+Other behaviour of editing: a new `Text` shape opens for typing immediately; any other shape opens when you double-click it, and a connector when you double-click the line. Leaving a `Text` shape empty deletes it. Text that is unchanged writes nothing, so it adds no undo step. In a mind map node `Enter` and `Tab` also finish the edit and add a sibling or a child; see the mind map section.
+
+
+### Pointer
+
+| Input | Action |
+| --- | --- |
+| Left-drag on empty ground, `Select` tool | Selection rectangle: selects every shape that lies wholly inside it. |
+| `Shift` + left-drag on empty ground | Same, and the shapes already selected stay selected. |
+| Click a shape | Select it (the topmost shape under the pointer). |
+| `Shift`+click a shape | Add it to the selection, or remove it if already selected. |
+| Click empty ground | Clear the selection. |
+| Drag a shape | Move it, and the rest of the selection with it. |
+| Drag a handle on a single selected shape | Resize it. Dragging past the opposite edge flips it. |
+| Drag an end handle of a single selected connector | Re-attach or free that end. |
+| Left-drag with a drawing tool | Draw that shape, or that connector. A click without a drag places the default size. |
+| Double-click a shape | Edit its text (not for frames). |
+| Double-click a connector | Edit its label. |
+| Double-click empty ground | Nothing. |
+| Middle-button drag, or `Space` + left-drag | Pan. Works on a view-only canvas. |
+| Mouse wheel or two-finger scroll | Pan. |
+| `Mod` + wheel | Zoom around the pointer. A trackpad pinch arrives as this on a desktop browser. |
+| Hold `Mod` while dragging | Snap to the 8-unit grid only (no neighbour snapping, no guides). |
+| Hold `` ` `` while dragging | No snapping. Wins over `Mod`. |
+| `Escape` while dragging | Cancel and restore the previous position or size. |
+
+Notes: a press that moves less than 3 screen pixels counts as a click. The zoom stays between 10% and 800%. The right mouse button has no action of its own on the canvas. There is no `Alt`-drag to duplicate, and `Shift` does not keep proportions when resizing. Touch screens have no pinch gesture on the canvas.
+
+
+### Mind map
+
+These keys apply when exactly one mind map node is selected (`Delete` and `Backspace` also work when several nodes are selected and all of them are mind map nodes), the board is in its normal state, the focus is on the board and you are not typing in a text field.
+
+| Keys | Action | Notes |
+|---|---|---|
+| `Tab` | Add a child and start typing in it | |
+| `Enter` | Add a sibling after the node and start typing in it | On a root it adds a child, because a root has no siblings. |
+| `Shift+Enter` | Add a sibling before the node and start typing in it | On a root it adds a child. |
+| `Arrow keys` | Move the selection along the map | Along the growth direction goes to the first child or back to the parent. Across it goes to the previous or next node on the same side. Folded-away nodes are skipped. |
+| `Alt+Up`, `Alt+Down` | Move the node earlier or later among its siblings on the same side | |
+| `Mod+.` | Fold or unfold the branch | Only for a node that has children. |
+| `F2` | Edit the text and keep it | |
+| Any single printable character | Replace the node text with that character and start typing | Space is not included. This also takes tool letters, `[`, `]`, `C` and `L`, so those shortcuts do not work while a node is selected. |
+| `Delete`, `Backspace` | Remove the node and its whole branch | One undo step. |
+
+While typing in a node:
+
+| Keys | Action |
+|---|---|
+| `Enter` | Finish. The node stays selected. |
+| `Shift+Enter` | Insert a line break. |
+| `Tab` | Finish and add a child. |
+| `Escape` | Stop editing and keep the text. |
+
+Keys that act on the board as usual while a mind map node is selected:
+
+| Keys | Action |
+|---|---|
+| `Mod+Z`, `Mod+Shift+Z`, `Mod+Y` | Undo and redo |
+| `Mod+A` | Select all |
+| `Mod+D` | Duplicate |
+| `Escape` | Clear the selection |
+| `Shift+Arrow keys` | Nudge the node alone by 10 units. The branch does not move. |
+| `Alt+Left`, `Alt+Right`, and `Alt+Shift` with an arrow key | Quick-add a connected copy of the node 80 units away. The copy has no text and is not laid out. It joins the map as a child. |
+| `Space` | Pan, as usual |
+| `/` and `Mod+J` | Open the command menu |
+
+`Mod` with any key not listed above does nothing. On a view-only board only the arrow keys work.
+
+
+### Command menu
+
+
+
+| Keys | Action | Notes |
+| --- | --- | --- |
+| `Mod+J` | Open the command menu, or close it if it is open | Works from anywhere in the Canvas, including in a text field and during a presentation. |
+| `/` | Open the command menu | Only when the focus is not in a text field or a dialog, and without Cmd, Ctrl or Alt. |
+| `Down` | Highlight the next command | Wraps from the last to the first. |
+| `Up` | Highlight the previous command | Wraps from the first to the last. |
+| `Home` | Highlight the first command | |
+| `End` | Highlight the last command | |
+| `Enter` | Run the highlighted command | The menu closes, then the command runs. |
+| `Escape` | Close the menu | Focus goes back to where it was. |
+| `Tab` | Stays inside the menu | The menu is a dialog and keeps the focus in itself. |
+
+Typing always goes to the search box, which keeps the focus while you move through the list. Clicking a command runs it, and clicking outside the menu closes it.
+
+### Presenting
+
+While a presentation runs, keys are read before the board's own shortcuts and never reach them: no tool can be chosen and nothing can be edited from the keyboard.
+
+| Keys | Action | Notes |
+| --- | --- | --- |
+| `Right`, `Down`, `Page Down`, `Space`, `Enter` | Next slide | Stops at the last slide. |
+| `Left`, `Up`, `Page Up`, `Shift+Space` | Previous slide | Stops at the first slide. |
+| `Home` | First slide | Of the slides not skipped. |
+| `End` | Last slide | Of the slides not skipped. |
+| `Escape` | Leave the presentation | While the command menu is open over the presentation, `Escape` closes the menu only. |
+| `Mod+J` | Open or close the command menu | The one chord with Cmd, Ctrl or Alt that is not swallowed. |
+| `/` | Open the command menu | |
+| `Tab` | Move between the controls of the bar | Not swallowed. |
+| `Space`, `Enter` on a focused control | Press that control | When the focus is on a button, a link, a text field or a check box (for example `Next slide` or a `Show <name>` box), these keys act on it instead of going to the next slide. |
+
+Everything else is swallowed: any other key, and any chord with Cmd, Ctrl or Alt other than `Mod+J`, does nothing and is not passed to the board. A key press is ignored while an input method is composing text. `Shift` has no effect on the other keys, only `Shift+Space` goes back.
+
+### History
+
+While Board history is open, the history view listens for keys before the board does, and keys it does not use are swallowed so that nothing acts on the board underneath.
+
+| Keys | Action | Notes |
+|---|---|---|
+| `Escape` | Close history | Works when a button or the slider has focus. In the `Restore this moment?` dialog, Escape closes the dialog instead (and not while the restore is running). |
+| `Space` | Play or pause | Needs at least two moments. From the newest moment, it starts again at the oldest. When a button, the slider, a link or a select has focus, Space does that control's own job instead (for a button, pressing it). |
+| `Left` | Previous moment | Pauses playback. Does nothing on the oldest moment. |
+| `Right` | Next moment | Pauses playback. Does nothing on the newest moment. |
+| `Home` | Oldest moment | Pauses playback. |
+| `End` | Newest moment | Pauses playback. |
+| `Mod+J`, `/` | Open or close the command menu | On purpose: the menu works in history. While history is open it lists no command that edits the board (no tools, `Undo`, `Redo`, delete, duplicate, reorder, new mind map, Mermaid import or diagram commands); what it lists moves the view, opens a panel, copies, starts presenting or closes history. `/` does nothing while a text field has focus. |
+| Any other `Mod` or `Alt` chord (for example `Mod+Z`, `Mod+A`, `Mod+D`) | Nothing | Swallowed so it cannot edit the board underneath. The browser's own action is also blocked unless a button, field, select or link has focus. |
+| Any other key (tool letters, `Delete`, arrows with a field focused, and so on) | Nothing | Swallowed: it does not reach the board's shortcuts. |
+
+When the slider has focus, `Left`, `Right`, `Home` and `End` move the slider itself, which has the same effect as above (and pauses playback). The history view ignores keys pressed inside a dialog (the restore confirmation) and keys pressed while an input method is composing text.
+
+With the pointer: drag the canvas to pan, scroll to pan, `Mod`+scroll to zoom, click a shape to pick it, `Shift`+click to add a shape to the picks or remove it, click empty space to clear the picks.
+
+
+### Panels and dialogs
+
+These keys apply while the focus is in the text box of the panel or dialog. In every one of them a key pressed during input-method composition (for example while choosing a candidate in Chinese, Japanese or Korean input) is ignored.
+
+#### Inspect and Layers
+
+| Keys | Action |
+| --- | --- |
+| `Mod+J` | Open the command menu. Works from any panel and from a text field. |
+| `/` | Open the command menu, when the focus is not in a text field or a dialog. |
+| `Enter` in a number field of `Inspect` (`X`, `Y`, `Width`, `Height`, `Rotation`) | Apply the number. |
+| `Escape` in a number field of `Inspect` | Put the previous number back. |
+| Click away from a text field in `Inspect` (`Text`, `Label`) | Apply the text. An empty text puts the old text back. |
+| `Enter` in the comment box of `Inspect` | Send the comment. |
+| `Shift+Enter` in the comment box of `Inspect` | New line. |
+| Click or `Shift`+click a name in `Layers` | Select that shape, or add it to or remove it from the selection. |
+
+The board keys in the Board table above also work while the focus is in the `Layers` list. `Inspect` is behind the Labs setting `Labs: Review round`.
+
+
+#### Comment for the Agent (the composer)
+
+The composer opens for the selected shape when `C` is pressed with exactly one shape selected (while the Labs switch `Comments to the Agent` is on and you can edit), or when you click a shape while the toolbar button `Comment for the Agent` is pressed. A comment is at most 2000 characters.
+
+| Keys | Action | Notes |
+|---|---|---|
+| `Enter` | Send to the Agent now | Does nothing when the comment is blank. |
+| `Mod+Enter` | Queue the comment | Up to 20 comments can be queued; the 21st is refused with a message. |
+| `Mod+Shift+Enter` | Add the comment to the Agent's chat | |
+| `Shift+Enter` | New line | |
+| `Escape` | Close the composer | If no composer is open, Escape first closes an open answer card, then the queue tray. |
+
+`Alt+Enter` has no action of its own.
+
+#### Chat
+
+The `Chat` panel's message box (labelled `Message`, placeholder `Message, @ to mention`).
+
+| Keys | Action | Notes |
+|---|---|---|
+| `Enter` | Send the message | Ignored while the key is held down (auto-repeat) and while there is nothing to send. `Mod+Enter` sends too. |
+| `Shift+Enter` | New line | |
+| `@` followed by letters | List people to mention | |
+| `Down` / `Up` | Move through the people list | Wraps around. |
+| `Enter` or `Tab` | Pick the highlighted person | Only while the list is open. |
+| `Escape` | Close the people list; with no list open, close the panel | The panel does not close while a send is in progress. |
+
+#### Comments (the feedback panel)
+
+The comment box (labelled `Comment on <frame name>`) and the reply box (labelled `Reply to <name>`). A comment is at most 2000 characters.
+
+| Keys | Action | Notes |
+|---|---|---|
+| `Enter` | Post the comment or reply | Ignored when held down. `Comment` and `Reply` are the matching buttons. |
+| `Shift+Enter` | New line | |
+| `@` followed by letters | List bots that can be tagged | Only when the Labs switch `Tag a bot on the board` is on and the board has bots. |
+| `Down` / `Up` | Move through the bot list | Wraps around. |
+| `Enter` or `Tab` | Insert the highlighted bot's tag | Only while the list is open. |
+| `Escape` | Close the bot list; in a reply box with no list, close the reply | The comment box for a new comment has nothing to close, so Escape there does nothing. |
+
+#### Inspect (the comment box)
+
+The comment box at the bottom of the `Inspect` panel (labelled `Comment on this <kind>`, for example `Comment on this frame`). The panel's number fields and other controls are listed with the Inspect panel.
+
+| Keys | Action | Notes |
+|---|---|---|
+| `Enter` | Post the comment | Ignored when held down. `Comment` is the matching button. A comment is at most 2000 characters. |
+| `Shift+Enter` | New line | |
+
+Escape does nothing in this box.
+
+#### Describe a diagram
+
+The dialogs `Describe a diagram`, `Refine diagram` and `Suggest children` use the standard dialog keys.
+
+| Keys | Action | Notes |
+|---|---|---|
+| `Escape` | Close the dialog | Also cancels a request that is still waiting for the model. Only the topmost dialog closes. |
+| `Tab` / `Shift+Tab` | Move to the next or previous control | Focus stays inside the dialog and wraps at the ends. |
+| `Left` / `Right` | Change `Diagram kind` (`Auto`, `Flowchart`, `Mind map`) | When that control has focus; wraps around. `Home` and `End` pick the first and last. Only in `Describe a diagram`, before a request is sent. |
+| `Enter` | New line in the description box | The box does not send on Enter: use `Generate`, `Refine`, `Try again`, `Insert` or `Apply`. |
+
+#### Labs
+
+The Labs page of Settings has no shortcuts of its own. Each Lab has a switch that is a button: `Tab` moves between them, and `Space` or `Enter` turns the focused one on or off.
+
+#### Mermaid import dialog
+
+| Keys | Action |
+|---|---|
+| `Escape` | Close the dialog without adding anything |
+| `Tab`, `Shift+Tab` | Move between the text box and the buttons. Focus stays inside the dialog. |
+
+The dialog opens with the cursor in the `Mermaid text` box. `Enter` in that box adds a new line. There is no keyboard shortcut for `Insert`, so use `Tab` to reach it and press `Enter` or `Space`.
+
+## Not yet
+
+These things are not built on this branch.
+
+- A mind map written as Mermaid mind map text keeps each node's text, shape and colour. A diamond or cylinder is written as a box, and a node's size, fold and side of the root are not written, because the format has nowhere to put them. This text is only used by `Describe a diagram`, which puts those back from the map on the board for every node it can match.
+- Rotating by a handle. A shape is still rotated only from the `Rotation` field in Inspect.
+- Moving a shape into or out of a frame from the keyboard. The arrow keys never change a shape's frame, so this needs a drag.
+- Linux and Windows handling of a `mini://` link clicked outside Mini is written but was not run; only macOS was tried in a built app.
+
+## Older versions on the same board
+
+Canvas 0.3.0 added the line style of a connector, stored only on a connector that is dashed or thick. Plain connectors are stored exactly as before.
+
+- Canvas 0.2.0 as released has no connectors and no board history. It does not show any connector, styled or plain, and leaves them where they are.
+- Canvas 0.3.0 keeps a connector field it does not know, so a field added by a later version does not hide the connector. It shows the connector without that property, and moving, editing, duplicating or undoing it keeps the field.
+- Board history in 0.3.0 leaves alone a moment it cannot read. That moment, and the moments built on it, are not listed; they are never thinned, rewritten or deleted by this version, however old. They still take up room: they count toward how much the history can hold, so a board with a lot of unread history records fewer new moments until everyone updates. The history panel says `Part of this board's history was recorded by a newer version of Canvas. It is kept, but not shown here. Update Canvas to see it.`
+- Clipping is stored on the frame as one optional field, only on a frame that clips. A version without clipping (0.2.0 as released, and 0.3.0 builds from before it was added) keeps the field through moves, edits, duplication and undo, and draws the frame's contents whole; shapes it hides on a newer version can be clicked there. Nothing is lost either way.
+- A pre-release build of this branch from before these two fixes (it also reported 0.2.0) hid a dashed or thick connector and could delete history moments built on one once they were 24 hours old. It was never released. Do not share a board between such a build and 0.3.0.
+
+## Where this lives in the code
+
+| Feature | Files |
+|---|---|
+| Shapes, tools, connectors, snapping, align and distribute | `apps/canvas/src/App.tsx`, `tools.ts`, `model.ts`, `connector.ts`, `connectorOps.ts`, `snap.ts`, `align.ts`, `Tidy.tsx` |
+| Clipping frames | `apps/canvas/src/clip.ts`, `spatial.ts` (`Layout.clipOf`, `visible`), `render.ts`, `exportSvg.ts`, `exportScope.ts` |
+| Export | `apps/canvas/src/ExportMenu.tsx`, `exportScope.ts`, `render.ts` |
+| Command menu, slides, links | `apps/canvas/src/navigation.tsx`, `CommandMenu.tsx`, `PresentMode.tsx`, `slides.ts`, `links.ts` |
+| Mermaid and mind maps | `apps/canvas/src/mermaid.tsx`, `MermaidImport.tsx`, `mindmap.tsx`, `mindOps.ts`, `graph/` |
+| Board history | `apps/canvas/src/useBoardHistory.tsx`, `HistoryMode.tsx`, `history.ts` |
+| Describe a diagram | `apps/canvas/src/DiagramPanel.tsx`, `diagram.tsx`, `diagramRefine.ts`, `diagramAsk.ts` |
+| Opening a link from the shell | `ui/shell/src/state/openLink.ts`, `ui/shell/src/frame/Palette.tsx` |

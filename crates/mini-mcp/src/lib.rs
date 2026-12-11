@@ -106,6 +106,18 @@ fn claim_of(params: &Value) -> Option<String> {
     (!cut.is_empty()).then_some(cut)
 }
 
+/// The longest retry key (`_meta.idempotencyKey`) a `tools/call` may give, in bytes: the host's own limit, so a key
+/// kept here is never one the host would refuse the call for.
+pub const MAX_KEY_BYTES: usize = 200;
+
+/// The retry key of a `tools/call`: `params._meta.idempotencyKey`, trimmed. With it, calling the same tool again after
+/// a lost response does not run a side-effecting action twice. A key that is empty, too long or carries a control
+/// character is ignored, so the call runs as it would without one.
+fn key_of(params: &Value) -> Option<String> {
+    let key = params.get("_meta")?.get("idempotencyKey")?.as_str()?.trim();
+    (!key.is_empty() && key.len() <= MAX_KEY_BYTES && !key.chars().any(char::is_control)).then(|| key.to_string())
+}
+
 fn now_ms() -> i64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| i64::try_from(d.as_millis()).unwrap_or(i64::MAX))
 }
@@ -789,6 +801,7 @@ impl McpServer {
             wait_ms: self.wait_ms,
             stain: None,
             claim: claim_of(params),
+            idempotency_key: key_of(params),
         };
         Ok(self.invoke(actor, request).await)
     }
@@ -1026,7 +1039,7 @@ mod tests {
         let now = 2_000_000_000_000;
         let call = |expires_at: i64| PendingCall {
             actor: Actor::External { agent_id: "ag_1".into(), name: "A".into() },
-            request: InvokeRequest { action: "a.b.v1".into(), input: json!({"blob": "x".repeat(1024)}), context: None, task: None, wait_ms: 0, stain: None, claim: None },
+            request: InvokeRequest { action: "a.b.v1".into(), input: json!({"blob": "x".repeat(1024)}), context: None, task: None, wait_ms: 0, stain: None, claim: None, idempotency_key: None },
             expires_at,
         };
         let mut m = HashMap::new();

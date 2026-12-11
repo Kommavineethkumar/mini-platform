@@ -10,6 +10,7 @@ import { DiffView } from "../src/ui/DiffView";
 import { WorktreeDialog } from "../src/ui/WorktreeDialog";
 import { computeUnifiedDiff } from "../src/core/diff";
 import { paletteCommands } from "../src/ui/CommandPalette";
+import { reviewNoteQueues } from "../src/ui/reviewNotes";
 
 const WT = "/w/repo/.mini/worktrees/mini-fix-login";
 
@@ -85,6 +86,7 @@ afterEach(async () => {
   await act(() => render(null, root));
   root.remove();
   controllers.splice(0).forEach((c) => c.dispose());
+  reviewNoteQueues.reset();
 });
 
 async function setup() {
@@ -444,8 +446,32 @@ it("marks refreshed comments stale and sends one context block to their chat wit
   expect(c.state.conv?.pinnedContext?.[0]?.content).toContain('"stale": true');
   expect(c.state.session.running).toBe(false);
   expect(root.textContent).not.toContain("1 pending comments");
+  // The note stays, marked as given to the agent, with nothing left to send.
+  const sendAll = () => [...root.querySelectorAll("button")].find((e) => /^Send \d+ comments to agent$/.test(e.textContent ?? ""));
+  const notes = () => root.querySelector('[aria-label="Review notes"]');
+  expect(notes()?.textContent).toContain("1 sent");
+  expect(notes()?.textContent).toContain("Check this");
+  expect(sendAll()).toBeUndefined();
+  // Editing it queues it again, and sending pins the new text as well.
+  await click(byLabel("Edit comment on src/a.ts line 2"));
+  await act(() => { const t = byLabel("Edit comment") as HTMLTextAreaElement; t.value = "Check this again"; t.dispatchEvent(new Event("input", {bubbles: true})); });
+  await click([...(notes()?.querySelectorAll("button") ?? [])].find((e) => e.textContent === "Save"));
+  expect(notes()?.textContent).toContain("1 pending comments");
+  expect(notes()?.textContent).not.toContain("Sent");
+  await click(sendAll()); await settle();
+  expect(c.state.conv?.id).toBe(chat);
+  expect(c.state.conv?.pinnedContext).toHaveLength(2);
+  expect(c.state.conv?.pinnedContext?.[1]?.content).toContain("Check this again");
+  expect(c.state.session.running).toBe(false);
+  // The queue outlasts the pane.
+  await act(() => { c.toggleInspector(false); }); await settle();
+  expect(notes()).toBeNull();
+  await act(() => { c.toggleInspector(true, "files"); }); await settle();
+  expect(notes()?.textContent).toContain("Check this again");
+  expect(notes()?.textContent).toContain("1 sent");
   await act(async () => { await c.newWorktreeThread({title: "Other chat"}); }); await settle();
   expect(c.state.conv?.pinnedContext ?? []).toHaveLength(0);
+  expect(notes()).toBeNull();
 });
 
 it("renders binary and renamed rows and expands their patches", async () => {

@@ -2308,6 +2308,13 @@
       "title": "Labs: The extension-shaped hole",
       "description": "On a Chrome Web Store or Firefox Add-ons listing, a dashed piece in the toolbar says what the extension does and which part of Mini does the same job. Mini reads only the listing you opened and never installs or runs extension code. Off by default; also in Settings › Labs.",
       "default": false
+    },
+    {
+      "key": "labsDesignPick",
+      "type": "boolean",
+      "title": "Labs: Point it out to the Agent",
+      "description": "Pick a part of a page and write what you want changed. The Agent gets your note with that part's HTML, styles, nearby text and a picture of it, as a draft you can read before sending. You can add up to five parts. Private tabs are never read, and what you typed into the page is left out. Off by default; also in Settings › Labs.",
+      "default": false
     }
   ],
   "roles": [

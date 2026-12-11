@@ -117,6 +117,7 @@ const WRITERS: Record<string, Writer> = {
   "devices.blockAfterDays": (n: number) => ({ text: `A device that stays out of date is blocked after ${days(n)}.` }),
   "devices.requireEncryption": (on: boolean) => on ? { text: "Disk encryption is required for organisation workspaces.", locks: true } : { text: "Disk encryption is not required." },
   "devices.allowDeveloperMode": allow("You may turn on developer mode.", "Developer mode is locked off, and every inspector is refused."),
+  "devices.allowDesktopControl": allow("Apps you allow may read and press controls in other programs, asking each time.", "Apps may not read or press controls in other programs."),
   "devices.approval": (v: string) => v === "auto" ? { text: "A new device signs in at once." } : v === "manual" ? { text: "An admin approves each new device before it signs in.", locks: true } : { text: "A new device signs in at once if it runs the minimum version; otherwise an admin approves it." },
 
   "dashboard.startPage": (v: string) => v === "dashboard" ? { text: "Mini opens on the Dashboard for everyone.", forYou: "Your start page is fixed by your organisation and shows a lock in Settings › General.", locks: true } : v === "newtab" ? { text: "Mini opens on a new tab, not the Dashboard.", forYou: "Your start page is fixed by your organisation and shows a lock in Settings › General.", locks: true } : { text: "You choose where Mini opens." },

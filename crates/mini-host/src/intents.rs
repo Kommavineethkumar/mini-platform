@@ -319,7 +319,7 @@ pub async fn deliver(state: &S, ctx: &Context, d: Delivery<'_>) -> MiniResult<Va
 
     let action = def.action.clone().unwrap_or_default();
     let input = map_input(&def, d.data);
-    let req = InvokeRequest { action: action.clone(), input, context: Some(ctx.clone()), task: None, wait_ms: APPROVAL_WAIT_MS, stain: None, claim: None };
+    let req = InvokeRequest { action: action.clone(), input, context: Some(ctx.clone()), task: None, wait_ms: APPROVAL_WAIT_MS, stain: None, claim: None, idempotency_key: None };
     let res = dispatch::invoke_for_intent(state, actor.clone(), req).await;
     let (body, result) = match res {
         Ok(InvokeResponse::Ok { output, .. }) => (json!({ "ok": true, "status": "ok", "handler": d.handler, "appId": app.id, "output": output }), "ok"),

@@ -16,6 +16,8 @@ A thing moves only when the movement tells the person something they would other
 Everything else stays still. In particular:
 
 - Nothing moves on a screen nobody touched. Loops are only for work in progress (a spinner, a recording dot).
+  When a loop may appear is set by how long the work has run: the ladder in `developer/ui-guidelines.md` ("Loading"),
+  in code in `ui/kit/src/pending.tsx`.
 - Nothing makes the person wait. A surface that closes is gone at once: focus, keys and presses move on in the same
   frame, and only a picture of it fades (see "Exits").
 - Text the person is reading does not move. Search results do not slide while they type; a page's content does not

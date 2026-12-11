@@ -35,6 +35,7 @@ import { SaveBar } from "./bots/SaveBar";
 import { ScopePicker } from "./bots/ScopePicker";
 import { PERSONAS, TRIAGE_HINT, botModelOptions } from "./bots/options";
 import { TestBench, type BenchSeed } from "./bots/TestBench";
+import { TriggerPrecheck } from "./bots/TriggerPrecheck";
 import { useBot } from "./bots/useBot";
 import { useDraft, useUnsavedMark } from "./bots/useDraft";
 import { type ListEdit, editList, listChanged, listToWrite, shownList } from "./bots/listDraft";
@@ -458,7 +459,7 @@ type EditTriggers = (change: (list: BotTrigger[]) => BotTrigger[]) => void;
 type EditHandoffs = (change: (list: BotHandoffRule[]) => BotHandoffRule[]) => void;
 
 /** One trigger: what it is, when it fires, and the switches to turn it off or take it away. */
-function TriggerRow({ t, conv, busy, edit }: { t: BotTrigger; conv: Conversation; busy: boolean; edit: EditTriggers }) {
+function TriggerRow({ c, t, conv, busy, edit }: { c: Controller; t: BotTrigger; conv: Conversation; busy: boolean; edit: EditTriggers }) {
   return (
     <div class="bsx-trigger">
       <div class={`bs-trigger-card${t.enabled ? "" : " off"}`}>
@@ -477,12 +478,13 @@ function TriggerRow({ t, conv, busy, edit }: { t: BotTrigger; conv: Conversation
         <IconButton icon="trash" label={`Delete trigger: ${t.label}`} disabled={busy} onClick={() => edit((list) => list.filter((x) => x.id !== t.id))} />
       </div>
       {t.kind === "schedule" && <NextRuns hint={t.scheduleHint} timeZone={t.timeZone} />}
+      {t.kind === "schedule" && <TriggerPrecheck c={c} botId={conv.id} triggerId={t.id} label={t.label} saved={(conv.botTriggers ?? []).some((x) => x.id === t.id)} />}
       <TriggerSnippet botId={conv.id} trigger={t} />
     </div>
   );
 }
 
-function TriggersCard({ conv, list, busy, edit }: { conv: Conversation; list: BotTrigger[]; busy: boolean; edit: EditTriggers }) {
+function TriggersCard({ c, conv, list, busy, edit }: { c: Controller; conv: Conversation; list: BotTrigger[]; busy: boolean; edit: EditTriggers }) {
   const others = list.filter((t) => t.kind !== "schedule");
   const [kind, setKind] = useState<NewTriggerKind>("event");
   const [label, setLabel] = useState("");
@@ -513,7 +515,7 @@ function TriggersCard({ conv, list, busy, edit }: { conv: Conversation; list: Bo
     <section class="bs-card" aria-label="Triggers">
       <div class="bs-card-title">Event, webhook, check-in &amp; @mention triggers</div>
       {others.length ? others.map((t) => (
-        <TriggerRow key={t.id} t={t} conv={conv} busy={busy} edit={edit} />
+        <TriggerRow key={t.id} c={c} t={t} conv={conv} busy={busy} edit={edit} />
       )) : <EmptyPanel size="compact" icon={null} title="No triggers yet." body={<>Add one so {conv.title} reacts to events, webhooks, a regular check-in or an @mention.</>} />}
       <fieldset class="bs-group bs-add">
         <legend class="lbl">Add a trigger</legend>
@@ -535,13 +537,13 @@ function TriggersCard({ conv, list, busy, edit }: { conv: Conversation; list: Bo
 }
 
 /** The schedules a bot keeps (the builder above adds them): when each next runs, and the switch and the way to take it away. */
-function SchedulesCard({ conv, list, busy, edit }: { conv: Conversation; list: BotTrigger[]; busy: boolean; edit: EditTriggers }) {
+function SchedulesCard({ c, conv, list, busy, edit }: { c: Controller; conv: Conversation; list: BotTrigger[]; busy: boolean; edit: EditTriggers }) {
   const schedules = list.filter((t) => t.kind === "schedule");
   return (
     <section class="bs-card" aria-label="Schedules">
       <div class="bs-card-title">Schedules</div>
       {schedules.length
-        ? schedules.map((t) => <TriggerRow key={t.id} t={t} conv={conv} busy={busy} edit={edit} />)
+        ? schedules.map((t) => <TriggerRow key={t.id} c={c} t={t} conv={conv} busy={busy} edit={edit} />)
         : <EmptyPanel size="compact" icon={null} title="No schedules yet." body={<>Add one above so {conv.title} checks in on its own.</>} />}
     </section>
   );
@@ -677,7 +679,7 @@ function TriggersTab({ c, s, conv, onChanged, onDirty }: { c: Controller; s: UiS
     <div class="bot-studio">
       <div class="bs-grid">
         <ScheduleBuilder c={c} conv={conv} onChanged={onChanged} />
-        <SchedulesCard conv={conv} list={triggers} busy={busy} edit={editTriggers} />
+        <SchedulesCard c={c} conv={conv} list={triggers} busy={busy} edit={editTriggers} />
         <WakeupsCard c={c} conv={conv} />
         {open ? <Responsibilities c={c} s={s} conv={conv} /> : (
           <section class="bs-card" aria-label="Responsibilities">
@@ -691,7 +693,7 @@ function TriggersTab({ c, s, conv, onChanged, onDirty }: { c: Controller; s: UiS
         <WorkRulesEditor c={c} conv={conv} />
         <Advanced inUse={triggers.some((t) => t.kind !== "schedule") || !!handoffs.length} wide>
           <div class="bs-grid">
-            <TriggersCard conv={conv} list={triggers} busy={busy} edit={editTriggers} />
+            <TriggersCard c={c} conv={conv} list={triggers} busy={busy} edit={editTriggers} />
             <HandoffsCard s={s} conv={conv} list={handoffs} busy={busy} edit={editHandoffs} />
           </div>
         </Advanced>

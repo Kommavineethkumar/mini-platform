@@ -7,6 +7,7 @@ import { ensureDeadLetter, fenceDeletedBotDeadLetters, noteTriggerFired, recordT
 import { botMemoryKey, botStateKey } from "./bot-state";
 import { deleteRefs, snapshotRefs } from "./snapshots";
 import { PRUNED_IMAGE } from "./vision";
+import { readWorktreeTrust, type WorktreeTrust } from "./worktree-config";
 import type { BotPastChat, BotPastChatSummary, BotRunAdmission, BotTriggerOutput, BranchInfo, Conversation, ConversationSummary, ConvItem, DeadLetterEntry, FileRecord, KvStore, ModelMessage, Recipe, Run, RunCheckpoint, RunStatus, RunSummary, StartFreshRefusal, StartFreshResult } from "./types";
 
 const MEM_CHAT_KEY = MEM_KEY.chat;
@@ -236,12 +237,17 @@ export const K = {
   botMem: botMemoryKey,
   /** The wake-ups a bot set itself (`core/bot-wakes.ts`, Labs: Wake me later): deleted with the bot, whatever the lab says now. */
   botWakes: (convId: string) => `bot-wakes:${convId}`, // the same key as `botWakesKey` (core/bot-wakes.ts, which imports this module's graph)
+  /** A schedule's "check first" command, set in Bot Studio (`core/bot-precheck.ts`), and each check's last result. */
+  botPrecheck: (convId: string) => `bot-precheck:${convId}`, // the same key as `botPrecheckKey` (core/bot-precheck.ts, which imports this module)
+  botPrecheckLast: (convId: string) => `bot-precheck-last:${convId}`, // the same key as `botPrecheckLastKey`
   /** A bot's run ledger. */
   botRuns: (convId: string) => `bot-runs:${convId}`,
   lock: (id: string) => `conv-lock:${id}`,
   runIndex: "runs",
   run: (id: string) => `run:${id}`,
   recipes: "recipes",
+  /** Setup scripts of `.mini/worktree.json` the person approved, by main checkout (`WorktreeTrust`, core/worktree-config.ts). */
+  worktreeTrust: "worktree-trust",
   /** Set by anyone to ask the view that owns the run to stop it (the UI polls it). */
   stop: (runId: string) => `stop:${runId}`,
   /** Pause or resume a run from another view (the Tasks view): `{cmd: "pause" | "resume", at}`; the owner polls it. */
@@ -464,7 +470,7 @@ export const unsupportedAtomic = (e: unknown) => {
 
 /** Keys of one chat's stored data, for deleting it (DC3). */
 export const convKeys = (convId: string) => [
-  K.conv(convId), K.draft(convId), K.contextDraft(convId), K.failedSend(convId), K.outbox(convId), K.botState(convId), K.botMem(convId), K.botWakes(convId), K.botRuns(convId), MEM_CHAT_KEY(convId), K.botIdem(convId), K.botRate(convId), K.botReconcile(convId),
+  K.conv(convId), K.draft(convId), K.contextDraft(convId), K.failedSend(convId), K.outbox(convId), K.botState(convId), K.botMem(convId), K.botWakes(convId), K.botPrecheck(convId), K.botPrecheckLast(convId), K.botRuns(convId), MEM_CHAT_KEY(convId), K.botIdem(convId), K.botRate(convId), K.botReconcile(convId),
   K.botMail(convId), K.botMailRate(convId), K.playbookRun(convId), K.botPicture(convId), K.botHistory(convId), K.botPast(convId),
 ];
 
@@ -2600,6 +2606,19 @@ export class AgentStore {
         // Best effort: a record left behind costs space, never correctness.
       }
     }
+  }
+
+  /** The setup scripts the person approved for worktree threads, by main checkout. */
+  async worktreeTrust(): Promise<WorktreeTrust> {
+    return readWorktreeTrust(await this.kv.get<unknown>(K.worktreeTrust));
+  }
+  /** Change the approved setup scripts. `change` gets the stored list; returning it unchanged writes nothing. */
+  async saveWorktreeTrust(change: (trust: WorktreeTrust) => WorktreeTrust): Promise<void> {
+    await this.serial(K.worktreeTrust, async () => {
+      const trust = await this.worktreeTrust();
+      const next = change(trust);
+      if (next !== trust) await this.kv.set(K.worktreeTrust, next);
+    });
   }
 
   async listRecipes(): Promise<Recipe[]> {

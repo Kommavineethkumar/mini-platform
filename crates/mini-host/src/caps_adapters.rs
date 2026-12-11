@@ -1,6 +1,6 @@
 //! Adapters from the host's JSON-shaped seams to `mini_caps` (feature `caps`, on by default).
 
-use crate::backends::{PtyApi, PtyAttachment, PtyFlow, PtyInput, VaultApi};
+use crate::backends::{PtyApi, PtyAttachment, PtyAttachmentFrom, PtyFlow, PtyInput, PtyResume, VaultApi};
 use mini_caps::vault::{NewVaultItem, Vault, VaultItem, VaultItemPatch};
 use mini_contract::{MiniError, MiniResult};
 use serde_json::Value;
@@ -115,6 +115,12 @@ impl PtyApi for CapsPty {
     fn attach_flow(&self, id: &str) -> Option<(PtyAttachment, Option<Box<dyn PtyFlow>>)> {
         let ((input, output, scrollback), flow) = mini_caps::pty::PtyManager::global().attach_flow(id)?;
         Some(((forward_input(input), output, scrollback), Some(Box::new(CapsFlow(flow)))))
+    }
+
+    fn attach_from(&self, id: &str, after: Option<u64>) -> Option<PtyAttachmentFrom> {
+        let (input, output, replay, flow) = mini_caps::pty::PtyManager::global().attach_from(id, after)?;
+        let resume = PtyResume { start: replay.start, delta: replay.delta };
+        Some(((forward_input(input), output, replay.bytes), Some(Box::new(CapsFlow(flow))), Some(resume)))
     }
 
     fn exit_status(&self, id: &str) -> Option<Option<i32>> {

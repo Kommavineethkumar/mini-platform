@@ -1,0 +1,91 @@
+// The one place the Canvas's own commands are put in the registry (commands.ts). A new feature adds a line to
+// `boardCommands`, or calls `commands.register(...)` from its own file: both end up in the same menu.
+import { clipChoice } from "./clip";
+import { needsEditable, needsEditableSelection, needsSelection, type Command, type CommandContext, type Registry } from "./commands";
+import type { ShapeId } from "./model";
+import type { Tool } from "./tools";
+
+/** A panel the toolbar can open. */
+export interface PanelEntry { id: string; label: string; available: boolean; open: boolean; show: () => void }
+
+/** What the commands do, read at the moment one runs: App.tsx hands its current functions. */
+export interface BoardActions {
+  tools: readonly { value: Tool; label: string; key: string }[];
+  setTool(tool: Tool): void;
+  travel(dir: "undo" | "redo"): void;
+  canUndo: boolean;
+  canRedo: boolean;
+  removeSelection(): void;
+  duplicateSelection(): void;
+  reorderSelection(side: "front" | "back"): void;
+  selectAll(): void;
+  zoomBy(factor: number): void;
+  fit(): void;
+  panels: readonly PanelEntry[];
+  /** Start presenting, from this frame when it is a slide. */
+  present(from: ShapeId | null): void;
+  /** Whether the board has a frame to present. */
+  hasSlides: boolean;
+  copyLink(ids: readonly ShapeId[], what: "frame" | "selection"): void;
+  /** Pan and zoom to these shapes and select them. */
+  goTo(ids: readonly ShapeId[]): void;
+  /** Make the frames among these clip what they hold to their own box, or stop: one undo step. */
+  clipFrames(ids: readonly ShapeId[], on: boolean): void;
+}
+
+const oneFrame = (ctx: CommandContext): ShapeId | null => {
+  const [id] = ctx.selection;
+  return id && ctx.selection.length === 1 && ctx.doc.get(id)?.kind === "frame" ? id : null;
+};
+const idle = (ctx: CommandContext): boolean => !ctx.presenting;
+/** Whether the selection has a frame that could be made to clip (`on`) or to stop, on a board that can be changed. */
+const canClip = (ctx: CommandContext, on: boolean): boolean => {
+  if (!idle(ctx) || !needsEditableSelection(ctx)) return false;
+  const now = clipChoice(ctx.doc, ctx.selection);
+  return now === "mixed" || now === (on ? "off" : "on");
+};
+
+/** The Canvas's standing commands. `act()` is read when a command runs or is asked whether it applies. */
+export function boardCommands(act: () => BoardActions): Command[] {
+  const a = act();
+  return [
+    ...a.tools.map((t): Command => ({
+      id: `tool.${t.value}`, label: `${t.label} tool`, shortcut: t.key.toUpperCase(), keywords: ["draw", "add"],
+      enabled: (ctx) => idle(ctx) && needsEditable(ctx), run: () => act().setTool(t.value),
+    })),
+    { id: "edit.undo", label: "Undo", shortcut: "Mod+Z", enabled: (ctx) => idle(ctx) && needsEditable(ctx) && act().canUndo, run: () => act().travel("undo") },
+    { id: "edit.redo", label: "Redo", shortcut: "Mod+Shift+Z", enabled: (ctx) => idle(ctx) && needsEditable(ctx) && act().canRedo, run: () => act().travel("redo") },
+    { id: "edit.delete", label: "Delete selection", shortcut: "Delete", keywords: ["remove"], enabled: (ctx) => idle(ctx) && needsEditableSelection(ctx), run: () => act().removeSelection() },
+    { id: "edit.duplicate", label: "Duplicate selection", keywords: ["copy", "clone"], enabled: (ctx) => idle(ctx) && needsEditableSelection(ctx), run: () => act().duplicateSelection() },
+    { id: "order.front", label: "Bring to front", shortcut: "]", keywords: ["reorder", "arrange"], enabled: (ctx) => idle(ctx) && needsEditableSelection(ctx), run: () => act().reorderSelection("front") },
+    { id: "order.back", label: "Send to back", shortcut: "[", keywords: ["reorder", "arrange"], enabled: (ctx) => idle(ctx) && needsEditableSelection(ctx), run: () => act().reorderSelection("back") },
+    { id: "edit.selectAll", label: "Select all", shortcut: "Mod+A", enabled: (ctx) => idle(ctx) && ctx.doc.size > 0, run: () => act().selectAll() },
+    { id: "view.fit", label: "Zoom to fit", keywords: ["whole board", "everything"], enabled: idle, run: () => act().fit() },
+    { id: "view.zoomIn", label: "Zoom in", keywords: ["bigger", "closer"], enabled: idle, run: () => act().zoomBy(1.25) },
+    { id: "view.zoomOut", label: "Zoom out", keywords: ["smaller", "further"], enabled: idle, run: () => act().zoomBy(1 / 1.25) },
+    ...a.panels.map((p): Command => ({
+      id: `panel.${p.id}`, label: `Open ${p.label}`, keywords: ["panel", "show"],
+      enabled: (ctx) => { const now = act().panels.find((x) => x.id === p.id); return idle(ctx) && !!now && now.available && !now.open; },
+      run: () => act().panels.find((x) => x.id === p.id)?.show(),
+    })),
+    { id: "present.start", label: "Present frames as slides", keywords: ["slideshow", "presentation", "play", "deck"], enabled: (ctx) => idle(ctx) && act().hasSlides, run: (ctx) => act().present(oneFrame(ctx)) },
+    { id: "frame.clip", label: "Clip frame contents", keywords: ["crop", "mask", "hide", "overflow", "cut"], enabled: (ctx) => canClip(ctx, true), run: (ctx) => act().clipFrames(ctx.selection, true) },
+    { id: "frame.unclip", label: "Show all frame contents", keywords: ["clip", "crop", "mask", "overflow", "uncut"], enabled: (ctx) => canClip(ctx, false), run: (ctx) => act().clipFrames(ctx.selection, false) },
+    { id: "link.frame", label: "Copy link to this frame", keywords: ["share", "url"], enabled: (ctx) => oneFrame(ctx) !== null, run: (ctx) => { const id = oneFrame(ctx); if (id) act().copyLink([id], "frame"); } },
+    { id: "link.selection", label: "Copy link to selection", keywords: ["share", "url"], enabled: needsSelection, run: (ctx) => act().copyLink(ctx.selection, "selection") },
+  ];
+}
+
+/** "Go to frame: <name>" for each frame on the board, in layers order. */
+export function frameCommands(frames: readonly { id: ShapeId; name: string }[], act: () => BoardActions): Command[] {
+  return frames.map(({ id, name }): Command => ({
+    id: `frame.go:${id}`, label: `Go to frame: ${name}`, keywords: ["jump", "navigate"],
+    enabled: (ctx) => idle(ctx) && ctx.doc.has(id), run: () => act().goTo([id]),
+  }));
+}
+
+/** Puts these in the registry. Returns what takes them out again. */
+export function registerAll(registry: Registry<CommandContext>, list: readonly Command[]): () => void {
+  const undo = list.map((c) => registry.register(c));
+  return () => { for (const u of undo) u(); };
+}
