@@ -709,6 +709,7 @@ input[type="range"].rng { flex: 1; accent-color: var(--ink); }
 .xh-alt-t { font-weight: var(--fw-semibold); color: var(--ink); }
 .xh-alt-s { color: var(--muted); }
 .xh-off { color: var(--ink); }
+.xh-list { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--sp-2); }
 .xh-row { display: flex; flex-wrap: wrap; gap: var(--sp-15); align-items: center; padding-top: var(--sp-05); }
 @media (forced-colors: active) { .xh-piece { border-color: CanvasText; } .xh-piece.filled { border-color: Highlight; } }
 /* ---- the bar knows the pane: a dry run under the page while the command bar is on one of the Browser's actions (BarDryRun.tsx).
