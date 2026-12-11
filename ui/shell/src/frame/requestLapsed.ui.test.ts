@@ -249,8 +249,8 @@ describe("Tell the agent", () => {
     expect(steer).toHaveBeenCalledTimes(1);
   });
 
-  it("a run that has ended is not told, and the toast offers Show in Requests", async () => {
-    setLapsedDepsForTest({ steer: async () => ({ status: "ok", output: { steered: false, status: "done" }, invocation: "i" }) });
+  it("a run that has ended is not told, and with no chat to find the toast offers Show in Requests", async () => {
+    setLapsedDepsForTest({ steer: async () => ({ status: "ok", output: { steered: false, status: "done" }, invocation: "i" }), runGet: async () => { throw new Error("offline"); } });
     labTide.value = true;
     apps.value = [agentApp()];
     pendingRequests.value = [agentReq()];
