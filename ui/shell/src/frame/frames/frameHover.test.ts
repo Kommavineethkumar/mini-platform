@@ -3,10 +3,12 @@
 // background at .3s and up), entrance, spring and layout motion keep their time.
 //
 // Scope: the sweep reads numeric ms/s literals only. A fade written with a kit token (var(--dur-fast), var(--dur-base)) is
-// deliberately out of scope: those are the kit's own quick tier, 70 and 100 ms, well under the 140 to 220 ms that read as
-// lag, and the review correction limits the fix to the literal fades ("the kit already has the tokens ... the problem is
-// the frame stylesheets' own 140-220ms literals"). The "token tiers" test below pins that premise instead, so a token
-// fade cannot grow slow without failing here.
+// out of scope. That is a judgement call, not something the review correction exempts: it says "Hover in the kit is
+// already mostly token-driven and quick. The problem is limited to the frame stylesheets." and also names --t-swap (0ms)
+// as the way to make hover instant. The 70 and 100 ms token fades inside frames and apps are kept as the kit's quick tier,
+// well under the 140 to 220 ms that read as lag. The "quick duration tokens" test below pins that premise, so a token
+// fade cannot grow slow without failing here. It reads the declarations in ui/kit/src/tokens.css only, and a redefinition
+// in a theme pack or a frame stylesheet is not covered.
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -88,7 +90,11 @@ describe("frame colour transitions", () => {
 
   it("the quick duration tokens stay under the lag threshold, so token-driven fades stay out of the sweep", () => {
     const tokens = readFileSync(join(REPO, "ui/kit/src/tokens.css"), "utf8");
-    const ms = (name: string) => Number(new RegExp(`--${name}:\\s*(\\d+)ms`).exec(tokens)?.[1]);
+    const ms = (name: string) => {
+      const m = new RegExp(`--${name}:\\s*(\\d*\\.?\\d+)(m?s)\\b`).exec(tokens);
+      if (!m) throw new Error(`--${name} is not declared as a ms or s literal in ui/kit/src/tokens.css`);
+      return Number(m[1]) * (m[2] === "s" ? 1000 : 1);
+    };
     expect(ms("dur-fast")).toBeLessThanOrEqual(100);
     expect(ms("dur-base")).toBeLessThanOrEqual(100);
     expect(/--t-swap:\s*0ms/.test(tokens)).toBe(true);
