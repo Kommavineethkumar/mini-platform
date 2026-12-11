@@ -70,6 +70,9 @@ export const activeSite = computed(() => { const t = activeTab.value; return t &
 
 /** "Revert this site": the shell owns the store, so the Browser asks it (proposed `layoutEdit.siteRevert`). */
 export function revertSite(site: string) { postShell({ type: "layoutEdit.siteRevert", site }); }
+/** "Change This Site's Layout…" (flow BRW-23): the shell starts the same edit mode as ⇧⌘E, in Pane scope on this pane, and the session
+ *  reaches the active page as for any other start. */
+export function editSite() { postShell({ type: "layoutEdit.siteEdit" }); }
 
 // ---------------------------------------------------------------- edit sessions
 

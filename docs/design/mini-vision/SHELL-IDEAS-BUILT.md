@@ -4251,3 +4251,41 @@ Same switch (`labs.baton`), still off by default; the Agent may do nothing new, 
   sends them over the bridge). Invite your team ticks on being in a team workspace; who was invited is not readable.
   Finished items show ticked rather than collapsing, and Settings › General has no "bring the checklist back". Not looked
   at in a running Mini window. BUILD.md's two rows still say Partial.
+
+## Flows BRW-21, BRW-23 and BRW-24: selection shortcuts on right-click, Page layout from Page actions, and the link chooser (`browse.html#flow=BRW-21`, `#flow=BRW-23`, `#flow=BRW-24`; on by default, no Labs entry)
+
+- What was there on main: right-click on selected text offered only "Ask Agent about Selection" (Summarize, Translate and
+  Explain lived only in the Lasso card). The site layout editor started only from the shell (⇧⌘E, palette "Edit layout",
+  then picking the Browser pane in the scope bar); Page actions showed "Page layout: N edits" and Revert only once a site
+  had edits. A link sent from another app (`open.url` intent) went through the shared intent chooser, which showed even when
+  only one app could open it and remembered "Always use this" for every link alike, with no place in Settings to change it.
+  Only the Browser declares web links (`http`, `https`); the Editor declares `file` links only, so a two-app chooser for a
+  web link appears only once another installed app declares web links (the tests use such an app).
+- Built, BRW-21: the selection's right-click menu (and Page actions when it has selected text) lists Summarize, Translate
+  and Explain Selection under Ask. Each sends `lasso.run {action, text, url, title, rect}` to the shell, which opens the
+  Lasso card on that text at once and runs the card's own shortcut through `runLasso`: the person's edited prompt if they
+  kept one, the answer in the card (or in the Agent when they chose that, or when the card is turned off), the same errors.
+  The shell takes the message only from the first-party Browser's frame while it is on screen; private and agent tabs offer
+  none (the Lasso never reads them).
+- Built, BRW-23: Page actions always shows "Change This Site's Layout…" on a page that can be edited (an ordinary web tab),
+  with "(N edits)" and "Revert This Site's Layout" once there are edits. It sends `layoutEdit.siteEdit`; the shell starts
+  the same edit mode as ⇧⌘E already in Pane scope on that Browser pane (scope bar skipped), from the Browser's frame only
+  and only while not editing. Save per site and Reset are unchanged.
+- Built, BRW-24: links keep the existing route (`mini.intents.send open.url` → shell `sendIntent` → host delivery). A link
+  only one app can open opens there at once; with more, the chooser names them with "Open", and "Always use this" is
+  remembered per kind of link (`intents.defaults["open.url:web" | ":mail" | ":file"]`; an older plain `open.url` choice
+  still counts). Settings › General › "Links from other apps" names the app per kind and has "Ask every time" for each.
+- On by default: all three work fully in the web UI, need nothing from the Rust host, send nothing new off the device and
+  give the agent nothing new (the same Lasso prompts and Agent hand-off; the same intent delivery).
+- Code: apps/browser/src/selectionLasso.ts, ui/PageActions.tsx, ui/PageContextMenu.tsx, siteLayoutLive.ts (`editSite`);
+  sdk/types/index.ts (`lasso.run`, `LASSO_RUN_ACTIONS`), sdk/types/layoutEdit.ts (`layoutEdit.siteEdit`);
+  ui/shell/src/state/bridgeMsg.ts, state/lasso.ts (`lassoActionFor`, `runLassoOn`), frame/AppFrame.tsx,
+  frame/layoutEdit/frameLink.ts, state/intents.ts (`linkKind`, `defaultKey`, `rememberedChoice`, `opensDirectly`,
+  `linkChoices`), frame/IntentChooser.tsx, pages/settings/LinkApps.tsx, General.tsx, search.ts; docs/CONTRACT.md.
+- Tests: apps/browser/src/ui/PageActions.flows.test.tsx, siteLayoutLive.test.ts; ui/shell/src/state/lasso.menu.test.ts,
+  state/intents.test.ts, frame/intentChooser.links.ui.test.ts, frame/layoutEdit/frameLink.ui.test.ts,
+  frame/bridgeTypes.test.ts, pages/settings/linkApps.ui.test.ts, pages/settings/search.test.ts.
+- Left: no installed Mini app besides the Browser declares web links, so the web-link chooser is only seen in tests. The
+  chooser's "Always use this" for links lives in Settings; a choice cannot be set there directly (only cleared, then made
+  in the chooser). The mock's "Opened in Personal" identity note (BRW-24's third frame) is not part of this. Not looked at
+  in a running Mini window. BUILD.md's three rows still say Partial.
