@@ -409,3 +409,38 @@ async fn a_dropped_connection_ends_the_view_and_the_phone_must_ask_again() {
     let again = r.attach("t1", false).await.unwrap();
     assert_ne!(again, id);
 }
+
+#[tokio::test]
+async fn the_phones_own_ask_is_not_listed_in_its_requests() {
+    let r = rig(None, &[]).await;
+    let id = r.attach("t1", false).await.unwrap();
+    // The computer still lists it as pending; only the phone's snapshot leaves it out, since the phone cannot answer it.
+    assert_eq!(r.state().store.request_get(&id).unwrap().unwrap().status, mini_contract::RequestStatus::Pending);
+    let snap = crate::remote::build_snapshot(&r.state()).unwrap();
+    let listed = snap["requests"].as_array().unwrap();
+    assert!(listed.iter().all(|q| q["id"] != id.as_str()), "the phone must not list its own terminal ask: {listed:?}");
+}
+
+#[tokio::test]
+async fn the_phone_closing_a_waiting_view_withdraws_the_ask_on_the_computer() {
+    let r = rig(None, &[]).await;
+    let id = r.attach("t1", false).await.unwrap();
+    let out = http_cancel(State(r.state()), Path((r.sid.clone(), id.clone())), r.headers.clone()).await.unwrap_or_else(|e| panic!("{}", e.0.message));
+    assert_eq!(out.0["ok"], true);
+    assert_eq!(r.state().store.request_get(&id).unwrap().unwrap().status, mini_contract::RequestStatus::Expired);
+    assert!(r.state().remote.terminals.map().is_empty());
+    assert_eq!(refusal(r.stream(&id).await).0, ErrorCode::NotFound);
+    // A second cancel is a plain not-found, and nobody else's view can be cancelled.
+    let again = http_cancel(State(r.state()), Path((r.sid.clone(), id)), r.headers.clone()).await;
+    assert_eq!(refusal(again).0, ErrorCode::NotFound);
+}
+
+#[tokio::test]
+async fn cancelling_leaves_an_answered_view_alone() {
+    let r = rig(None, &[]).await;
+    let id = r.attach("t1", false).await.unwrap();
+    r.allow(&id, None);
+    let _ = http_cancel(State(r.state()), Path((r.sid.clone(), id.clone())), r.headers.clone()).await.unwrap_or_else(|e| panic!("{}", e.0.message));
+    assert_eq!(r.state().store.request_get(&id).unwrap().unwrap().status, mini_contract::RequestStatus::Allowed);
+    assert!(r.state().remote.terminals.owned(&id, &r.state().remote.pairing.lock().unwrap().as_ref().unwrap().direct_devices[0].info.id).is_ok());
+}

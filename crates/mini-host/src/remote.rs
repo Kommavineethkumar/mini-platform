@@ -1627,6 +1627,7 @@ fn direct_router(state: S) -> Router {
             get(http_direct_events),
         )
         .route("/api/v1/remote/client/{session}/terminal/attach", post(pty::http_attach))
+        .route("/api/v1/remote/client/{session}/terminal/{attach}", delete(pty::http_cancel))
         .route("/api/v1/remote/client/{session}/terminal/{attach}/stream", get(pty::http_stream))
         .route("/api/v1/remote/client/{session}/terminal/{attach}/input", post(pty::http_input))
         .route("/remote/{session}", get(http_direct_ui_index))

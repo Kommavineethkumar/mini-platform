@@ -2,7 +2,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { render } from "preact";
 import { act } from "preact/test-utils";
-import { PhoneTerminal, type TermLike } from "../src/ui/PhoneTerminal";
+import { PhoneTerminal, termOptions, termTheme, type TermLike } from "../src/ui/PhoneTerminal";
 import { TERM_KEYS } from "../src/termkeys";
 import { emptySnapshot } from "../src/model";
 import { TerminalError, type TerminalLink } from "../src/terminalview";
@@ -52,6 +52,7 @@ function liveLink(write: boolean, over: Partial<TerminalLink> = {}): { link: Ter
     }))),
     input: vi.fn(async () => undefined),
     resize: vi.fn(async () => undefined),
+    cancel: vi.fn(async () => undefined),
     ...over,
   };
   return { link, end: () => close() };
@@ -145,5 +146,20 @@ describe("the terminal view on the phone", () => {
     await act(() => { button(m.root, "Close").click(); });
     await wait();
     expect(status(m.root)).toBe("The view is closed.");
+  });
+});
+
+describe("the terminal's options", () => {
+  const reduce = (on: boolean) => (q: string) => ({ matches: on && q.includes("prefers-reduced-motion") });
+  it("stops the cursor blinking when the person asked for reduced motion", () => {
+    expect(termOptions({ matchMedia: reduce(true) }).cursorBlink).toBe(false);
+    expect(termOptions({ matchMedia: reduce(false) }).cursorBlink).toBe(true);
+    expect(termOptions({}).cursorBlink).toBe(true);
+  });
+  it("takes its colours from the kit tokens in force", () => {
+    const vars: Record<string, string> = { "--field": " #101010 ", "--ink": "#eee", "--accent": "#08f" };
+    const style = { getPropertyValue: (n: string) => vars[n] ?? "" };
+    expect(termTheme(style)).toEqual({ background: "#101010", foreground: "#eee", cursor: "#08f" });
+    expect(termOptions({ style }).theme).toEqual(termTheme(style));
   });
 });

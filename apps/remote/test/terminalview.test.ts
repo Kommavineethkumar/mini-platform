@@ -56,6 +56,16 @@ describe("the link to the host", () => {
     expect(seen.map((s) => s.url)).toEqual(Array(2).fill("/api/v1/remote/client/rs_1/terminal/req%201/input"));
     expect(seen.map((s) => JSON.parse(String(s.init?.body)))).toEqual([{ data: "ls\r" }, { cols: 80, rows: 24 }]);
   });
+  it("cancels the ask with a DELETE on the attach route", async () => {
+    seen.length = 0;
+    await mk(() => json(200, { ok: true })).cancel("req 1");
+    expect(seen[0].url).toBe("/api/v1/remote/client/rs_1/terminal/req%201");
+    expect(seen[0].init?.method).toBe("DELETE");
+    expect(new Headers(seen[0].init?.headers).get("authorization")).toBe("Bearer tok");
+    // An ask the computer no longer has is already gone, not a failure.
+    await expect(mk(() => json(404, { error: { message: "No such terminal view." } })).cancel("a")).resolves.toBeUndefined();
+    await expect(mk(() => json(401, { error: { message: "no" } })).cancel("a")).rejects.toBeInstanceOf(TerminalError);
+  });
   it("names why the stream did not open", async () => {
     const kinds = async (res: Response) => mk(() => res).open("a").then(() => "open", (e: TerminalError) => e.kind);
     expect(await kinds(json(409, { error: { code: "conflict", message: "Waiting", detail: { reason: "pending" } } }))).toBe("pending");
@@ -77,7 +87,7 @@ describe("a terminal view", () => {
     const states: ViewState[] = [];
     const out: Array<[string, boolean]> = [];
     const view = createTerminalView(
-      { ask: async () => ({ attachId: "a1", write: false }), open: async () => { throw new Error("unset"); }, input: async () => undefined, resize: async () => undefined, ...link },
+      { ask: async () => ({ attachId: "a1", write: false }), open: async () => { throw new Error("unset"); }, input: async () => undefined, resize: async () => undefined, cancel: async () => undefined, ...link },
       { state: (s) => states.push(s), output: (b, r) => out.push([text(b), r]) },
       { pollMs: 1, sleep: async () => undefined, ...opts },
     );
@@ -85,6 +95,32 @@ describe("a terminal view", () => {
   };
   const phases = (s: ViewState[]) => s.map((x) => x.phase);
 
+  it("closing while the computer has not answered cancels the ask", async () => {
+    const cancelled: string[] = [];
+    const { view, states } = run({
+      open: (_id, signal) => new Promise((_, rej) => signal?.addEventListener("abort", () => rej(new TerminalError("pending", "Waiting", 409)))),
+      cancel: async (id) => { cancelled.push(id); },
+    });
+    const done = view.run("t1", false);
+    await Promise.resolve();
+    await new Promise((r) => setTimeout(r, 0));
+    view.close();
+    await done;
+    expect(cancelled).toEqual(["a1"]);
+    expect(phases(states).at(-1)).toBe("ended");
+  });
+  it("does not cancel an ask the computer already answered", async () => {
+    const cancelled: string[] = [];
+    const { view } = run({
+      open: async () => stream([frame("hello", '{"write":false,"start":0,"maxSeconds":900}'), frame("end", '{"reason":"closed"}')]),
+      cancel: async (id) => { cancelled.push(id); },
+    });
+    await view.run("t1", false);
+    view.close();
+    const denied = run({ open: async () => { throw new TerminalError("denied", "no", 403); }, cancel: async (id) => { cancelled.push(id); } });
+    await denied.view.run("t1", false);
+    expect(cancelled).toEqual([]);
+  });
   it("waits while the computer has not answered, then follows the shell", async () => {
     let tries = 0;
     const { view, states, out } = run({

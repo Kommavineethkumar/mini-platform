@@ -32,7 +32,7 @@ use tokio::sync::{broadcast, mpsc};
 /// The app a "selected apps" pairing has to include for its phone to see a terminal.
 const TERMINAL_APP_ID: &str = "dev.mini.terminal";
 /// The capability name on the request the computer shows.
-const ATTACH_CAPABILITY: &str = "remote.terminal";
+pub(super) const ATTACH_CAPABILITY: &str = "remote.terminal";
 /// How long after the computer allowed a view the phone may open it.
 const OPEN_WINDOW_MS: i64 = 60_000;
 /// How long a view that was never allowed or opened is kept before it is dropped.
@@ -192,6 +192,24 @@ pub(super) async fn http_attach(
         Attach { device_id, terminal_id, write: body.write, created_at: now, phase: Phase::Asked, input_bytes: 0 },
     );
     Ok(Json(json!({ "attachId": request.id, "write": body.write })))
+}
+
+/// `DELETE …/terminal/{attach}`: the phone stops waiting. An ask nobody has answered is withdrawn, so the computer does
+/// not keep showing an Allow prompt for a view the phone has closed. An open or already answered view is left alone.
+pub(super) async fn http_cancel(State(s): State<S>, Path((session_id, attach_id)): Path<(String, String)>, headers: HeaderMap) -> ApiResult<Json<Value>> {
+    let (device_id, _) = verify_direct_client(&s, &session_id, &headers, None)?;
+    s.remote.terminals.owned(&attach_id, &device_id)?;
+    // Only a request nobody has answered goes; once the computer has answered, the view is the phone's to open or drop.
+    let pending = dispatch::get_request(&s, &attach_id).is_ok_and(|r| r.status == mini_contract::RequestStatus::Pending);
+    if pending {
+        let mut map = s.remote.terminals.map();
+        if map.get(&attach_id).is_some_and(|a| matches!(a.phase, Phase::Asked)) {
+            map.remove(&attach_id);
+            drop(map);
+            dispatch::withdraw_request(&s, &attach_id);
+        }
+    }
+    Ok(Json(json!({ "ok": true })))
 }
 
 fn sse(event: &str, data: &str) -> Bytes {

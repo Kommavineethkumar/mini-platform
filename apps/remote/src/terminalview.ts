@@ -16,6 +16,8 @@ export interface TerminalLink {
   open(attachId: string, signal?: AbortSignal): Promise<Response>;
   input(attachId: string, data: string): Promise<void>;
   resize(attachId: string, cols: number, rows: number): Promise<void>;
+  /** Stop waiting: the computer drops an ask nobody has answered yet. Best effort; an answered view is left alone. */
+  cancel(attachId: string): Promise<void>;
 }
 
 export type TerminalFailure = "pending" | "denied" | "expired" | "gone" | "unpaired" | "busy" | "error";
@@ -68,6 +70,10 @@ export function createTerminalLink(opts: { base: string; token: () => string | n
     },
     async input(attachId, data) { await post(`/terminal/${seg(attachId)}/input`, { data }); },
     async resize(attachId, cols, rows) { await post(`/terminal/${seg(attachId)}/input`, { cols, rows }); },
+    async cancel(attachId) {
+      const r = await opts.fetch(`${base}/terminal/${seg(attachId)}`, { method: "DELETE", headers: headers(false) });
+      if (!r.ok && r.status !== 404) throw await failureOf(r);
+    },
   };
 }
 
@@ -160,14 +166,17 @@ export function createTerminalView(link: TerminalLink, h: ViewHandlers, opts: Vi
       const mine = new AbortController();
       ctl = mine;
       live = null;
+      let waiting: string | null = null;
       h.state({ phase: "asking" });
       try {
         const ask = await link.ask(terminalId, write);
         h.state({ phase: "waiting", attachId: ask.attachId });
+        waiting = ask.attachId;
         const until = Date.now() + waitMs;
         let res: Response | null = null;
         while (!mine.signal.aborted) {
-          try { res = await link.open(ask.attachId, mine.signal); break; } catch (e) {
+          try { res = await link.open(ask.attachId, mine.signal); waiting = null; break; } catch (e) {
+            if (e instanceof TerminalError && e.kind !== "pending") waiting = null;
             if (!(e instanceof TerminalError) || e.kind !== "pending") throw e;
             if (Date.now() >= until) throw new TerminalError("expired", "The computer did not answer in time. Ask again.");
             await sleep(pollMs, mine.signal);
@@ -178,7 +187,12 @@ export function createTerminalView(link: TerminalLink, h: ViewHandlers, opts: Vi
       } catch (e) {
         if (mine.signal.aborted) { h.state({ phase: "ended", reason: "closed" }); return; }
         fail(e);
-      } finally { if (ctl === mine) { ctl = null; live = null; } }
+      } finally {
+        // Closed while still waiting: tell the computer, so its Allow prompt goes away instead of lingering.
+        if (waiting && mine.signal.aborted) void link.cancel(waiting).catch(() => undefined);
+        waiting = null;
+        if (ctl === mine) { ctl = null; live = null; }
+      }
     },
     async send(data) {
       if (!live?.write || !data) return false;

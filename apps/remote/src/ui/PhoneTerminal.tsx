@@ -20,9 +20,25 @@ export type TermLoader = () => Promise<TermLike>;
 
 const TERM_TEXT_PX = 13;
 
+/** The screen's colours come from the kit tokens in force (light or dark, any theme), read when the view opens. */
+export function termTheme(style: Pick<CSSStyleDeclaration, "getPropertyValue">): Record<string, string> {
+  const token = (name: string) => style.getPropertyValue(name).trim();
+  const pairs: Array<[string, string]> = [["background", "--field"], ["foreground", "--ink"], ["cursor", "--accent"], ["selectionBackground", "--accent-fill"]];
+  const theme: Record<string, string> = {};
+  for (const [key, name] of pairs) if (token(name)) theme[key] = token(name);
+  return theme;
+}
+
+/** The options for the real terminal: no blinking cursor when the person asked for less motion, and the kit's colours. */
+export function termOptions(env: { matchMedia?: (q: string) => { matches: boolean }; style?: Pick<CSSStyleDeclaration, "getPropertyValue"> }) {
+  const reduce = env.matchMedia?.("(prefers-reduced-motion: reduce)").matches === true;
+  return { convertEol: false, cursorBlink: !reduce, fontSize: TERM_TEXT_PX, scrollback: 2000, allowProposedApi: false, theme: env.style ? termTheme(env.style) : {} };
+}
+
 const loadXterm: TermLoader = async () => {
   const [{ Terminal }] = await Promise.all([import("@xterm/xterm"), import("@xterm/xterm/css/xterm.css")]);
-  return new Terminal({ convertEol: false, cursorBlink: true, fontSize: TERM_TEXT_PX, scrollback: 2000, allowProposedApi: false }) as unknown as TermLike;
+  const style = typeof document === "undefined" ? undefined : getComputedStyle(document.documentElement);
+  return new Terminal(termOptions({ matchMedia: globalThis.matchMedia?.bind(globalThis), style })) as unknown as TermLike;
 };
 
 export function PhoneTerminal({ ctl, loadTerm = loadXterm }: { ctl: RemoteCtl; loadTerm?: TermLoader }) {
