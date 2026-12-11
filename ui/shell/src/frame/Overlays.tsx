@@ -269,6 +269,8 @@ export const SHORTCUTS: [string, [string, Keys][]][] = [
   ["Palette", [["Move through results", ["↑", "↓"]], ["Run", sc("Enter")], ["Edit fields", sc("Tab")], ["Ask the agent instead", sc("Mod+Enter")]]],
   ["Arrange", [["Move a view", "Drag its header"], ["Cancel a move", sc("Esc")], ["Resize panes", "Drag a grip, or press ← → on it"], ["Reset sizes", "Double-click a grip"], ...ARRANGE_CHORDS.map((c): [string, Keys] => [c.does, sc(c.chord)])]],
 ];
+/** Said under the Ctrl+Alt rows: they are a fixed accessibility spec, so Settings › Shortcuts does not list them (docs/design/collaborative-sdk-and-accessibility.md § 6.2). */
+export const ARRANGE_FIXED_NOTE = "The Ctrl+Alt keys are fixed. They cannot be changed in Settings.";
 /** Palette rows that only exist with a lab on: "Copy as call" (labs.copycall) adds its show-calls chord. */
 export const COPY_CALL_ROWS: [string, Keys][] = [["Show or hide call lines (Copy as call)", sc(SHOW_CALLS_KEY)]];
 /** Pinned results (SRC-15) live in the window's bar, so they are listed while "The bar knows the pane" (labs.bar) is on. */
@@ -305,6 +307,8 @@ export function ShortcutsSheet() {
         {groups.flatMap(([g, rows]) => [
           <h4 key={g}>{g}</h4>,
           ...rows.flatMap(([n, k]) => [<span key={`${g}${n}`}>{n}</span>, <span key={`${g}${n}k`} class="k">{Array.isArray(k) ? k.map((p) => <Kbd>{p}</Kbd>) : typeof k === "object" ? keyNow(k.sc) : <span class="muted" style={{ fontSize: "var(--fs-sm)" }}>{k}</span>}</span>]),
+          ...(g === "Arrange" && rows.some(([, k]) => typeof k === "object" && !Array.isArray(k) && k.sc.startsWith("Ctrl+Alt+"))
+            ? [<p key="arrange-fixed" class="muted" style={{ gridColumn: "1 / -1", margin: 0, fontSize: "var(--fs-sm)" }}>{ARRANGE_FIXED_NOTE}</p>] : []),
         ])}
       </div>
     </Dialog>

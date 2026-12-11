@@ -1,8 +1,10 @@
 // @vitest-environment happy-dom
 // The ⌘/ sheet lists the Ctrl+Alt pane-arrangement keys, and they come from the same list that reserves them.
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
+import { h, render } from "preact";
+import { act } from "preact/test-utils";
 import { ARRANGE_CHORDS, canonical, reservedChords, type Os } from "../state/shortcutsModel";
-import { SHORTCUTS, findShortcuts } from "./Overlays";
+import { ARRANGE_FIXED_NOTE, SHORTCUTS, ShortcutsSheet, findShortcuts } from "./Overlays";
 
 const arrangeRows = () => SHORTCUTS.find(([g]) => g === "Arrange")?.[1] ?? [];
 
@@ -27,5 +29,26 @@ describe("the Arrange group on the ⌘/ sheet", () => {
 
   it("names Ctrl and Alt on every platform", () => {
     expect(ARRANGE_CHORDS.every((c) => c.chord.startsWith("Ctrl+Alt+"))).toBe(true);
+  });
+});
+
+describe("the fixed-keys label", () => {
+  const root = document.createElement("div");
+  afterEach(() => { act(() => { render(null, root); }); root.remove(); });
+  const show = () => { document.body.append(root); act(() => { render(h(ShortcutsSheet, {}), root); }); };
+
+  it("says the Ctrl+Alt keys cannot be changed, once, under the Arrange group", () => {
+    show();
+    const notes = [...document.querySelectorAll("p")].filter((p) => p.textContent === ARRANGE_FIXED_NOTE);
+    expect(notes).toHaveLength(1);
+    expect(notes[0]?.previousElementSibling?.textContent).toContain("Alt");
+  });
+
+  it("is not shown when a search leaves no Ctrl+Alt row", () => {
+    expect(findShortcuts("sidebar").every(([g]) => g !== "Arrange")).toBe(true);
+    show();
+    const input = document.querySelector("input") as HTMLInputElement;
+    act(() => { input.value = "sidebar"; input.dispatchEvent(new Event("input", { bubbles: true })); });
+    expect([...document.querySelectorAll("p")].some((p) => p.textContent === ARRANGE_FIXED_NOTE)).toBe(false);
   });
 });
