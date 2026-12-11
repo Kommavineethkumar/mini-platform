@@ -210,6 +210,14 @@ describe("plain and ghost buttons answer a press with a colour at every motion l
     expect(at).toBeGreaterThan(idx(/^\.btn:hover:not\(:disabled\)$/));
   });
 
+  it("a plain button that carries its own fill when on (the raised hand) presses from that fill, and outranks the plain press", () => {
+    const at = idx(/^\.btn\.live-hand\[aria-pressed="true"\]:active:not\(:disabled\):where\(:not\(\[aria-disabled="true"\]\)\)$/);
+    expect(at, "a .btn.live-hand[aria-pressed] :active rule").toBeGreaterThan(-1);
+    expect(tok[at]?.body).toMatch(/^background-color:\s*color-mix\(in srgb, var\(--warn-wash\), var\(--ink\) 8%\);?$/);
+    // five class-level parts against the plain press rule's four, and later in the file
+    expect(at).toBeGreaterThan(idx(PLAIN));
+  });
+
   it("--pill, the plain fill, is a colour in every scheme and material (so the mix is defined), never a gradient", () => {
     const defs = [...(sources["tokens.css"] ?? "").matchAll(/--pill\s*:\s*([^;]+);/g)].map((m) => (m[1] ?? "").trim());
     expect(defs.length).toBeGreaterThanOrEqual(4);

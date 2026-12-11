@@ -173,7 +173,6 @@ function PendingAppButton({ a, big }: { a: SetupApp; big?: boolean }) {
 // ---------------------------------------------------------------- the sidebar
 type Menu = { kind: "ctx" | "acct" | "layout"; x: number; y: number } | null;
 
-/** The resize grip at the width it shows. A component of its own: a drag sets one width per frame, and that renders this, not the sidebar. */
 /** The "All apps" button of the rail and of the apps row: the kit tooltip with its shortcut as keycaps (the OS `title` carries the same words in "native" mode). */
 function AllAppsButton({ label, onClick, children }: { label: string; onClick: () => void; children: ComponentChildren }) {
   const { anchor, tip } = useTooltip({ label: "All apps", shortcut: "Mod+Shift+A" });
@@ -196,6 +195,7 @@ function SidebarMenuButton({ open, onClick }: { open: boolean; onClick: (e: Mous
   );
 }
 
+/** The resize grip at the width it shows. A component of its own: a drag sets one width per frame, and that renders this, not the sidebar. */
 function WidthGrip(props: Omit<GripProps, "width">) {
   return <Grip width={sidebarWidth.value} {...props} />;
 }

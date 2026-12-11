@@ -1077,7 +1077,14 @@ C beyond the seven buttons (the list above), by the eight-file rule. The `UNDIM`
 - Apps whose own `class="tbl"` rows take a click (`apps/moldable/src/ui/BasicViews.tsx:87`) show no row press until they add `data-clickable`.
 - Pack: Poster's `.po-field button { background: none }` is outranked by the new plain press for a `.btn` inside a Poster field (none today).
 - Decision for the owner: pass `shortcut` to the nine `IconButton`s that already use the kit tooltip ("Hide sidebar" `⌘\`, search `⌘K`, "Settings" `⌘,`): it also changes their native `title`.
-- The other icon-only buttons in the top band and the sidebar (list under C).
+- The other icon-only buttons in the top band and the sidebar (list under C). Two corrections to that list: the top band's "Controls" button (`TopBand.tsx:160`, `ib tb-controls`, a `title` and no shortcut) belongs on it, and the `tb-st` status items are not all text: one with no `text` is icon-only (`TopBand.tsx:76`).
+- A `.btn` with `aria-disabled="true"` still takes the hover shadow (`tokens.css:404` `.btn:hover:not(:disabled)`), the press scale (`:408`) and, on a primary or danger button, the press brightness (`:523`, `:524`); only the plain and ghost press colours exclude it. `parts/toolbar.css:26` `.mini-tb-btn.ib:hover` is the same case (already in the Task 11 list).
+
+### After the re-review of the wave
+
+- The raised "Raise hand" button (`btn sm live-hand`, `aria-pressed="true"`, `Live.tsx`) lost its `--warn-wash` fill to the plain press while held (the plain press rule outranks `.live-hand[aria-pressed="true"]`). Now `.btn.live-hand[aria-pressed="true"]:active:not(:disabled):where(:not([aria-disabled="true"]))` mixes 8% ink into `--warn-wash` (`tokens.css`, after the raised rule). Guard: `rowStates.test.ts`, "a plain button that carries its own fill when on". Not looked at in the host: the live session surface needs a running session.
+- `Sidebar.tsx`: the resize grip's doc comment is back above `WidthGrip` (the wave had left it above `AllAppsButton`).
+- `SPEC.md`, "One disabled opacity": for `.btn`, "disabled" is `:disabled`.
 
 ### For the owner to check in the desktop app (additions)
 

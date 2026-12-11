@@ -1007,6 +1007,8 @@ button, [role="button"], [role="tab"], [role="switch"], [role="menuitem"], .btn,
 .live-timer[data-done="true"] { background: var(--warn-wash); color: var(--warn-ink); }
 .live-hands { display: inline-flex; align-items: center; gap: 4px; color: var(--warn-ink); font-size: var(--fs-meta); font-weight: 600; font-variant-numeric: tabular-nums; }
 .live-hand[aria-pressed="true"] { background: var(--warn-wash); color: var(--warn-ink); border-color: currentColor; }
+/* A raised hand is a plain .btn with its own fill: held down, it steps from that fill, not from the plain button's --pill. */
+.btn.live-hand[aria-pressed="true"]:active:not(:disabled):where(:not([aria-disabled="true"])) { background-color: color-mix(in srgb, var(--warn-wash), var(--ink) 8%); }
 .live-react { display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box; min-width: var(--hit-sm); min-height: var(--hit-sm); padding: 0 4px; border: 1px solid transparent; border-radius: var(--r-sm); background: transparent; color: inherit; font: inherit; font-size: var(--fs-lead); line-height: 1; cursor: default; }
 .live-react:hover { background: var(--hover); }
 .live-react:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
