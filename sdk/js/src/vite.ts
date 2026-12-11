@@ -21,6 +21,7 @@ import { build, mergeConfig, type Plugin, transformWithEsbuild, type UserConfig 
 // Explicit .ts, and no import of the SDK's other files but themeLook.ts (which imports nothing, for the boot script's names): Node loads this file itself when it reads a vite.config.ts, and does not guess extensions.
 // (The version-range grammar of extends[].range is left to `mini app check` and the host.)
 import { kindProblems } from "@mini/types/kinds.ts";
+import { satisfies, validRange } from "./link.ts";
 import { widgetProblems } from "@mini/types/widgets.ts";
 import { needsComputerProblem } from "@mini/types/needsComputer.ts";
 import { LOOK_PROPS } from "./themeLook.ts";
@@ -197,7 +198,7 @@ export function checkManifest(m: any): string[] {
     if (it?.map !== undefined && it?.view) p.push(`intents[${i}].map only applies to an action`);
   }
   // Kinds (AK1) and packs (AK13): the same install errors the host reports, from the same fixture-tested rules.
-  p.push(...kindProblems(m));
+  p.push(...kindProblems(m, { validRange, satisfies }));
   // Needs a computer (CONTRACT § 2): optional, a boolean when present.
   const nc = needsComputerProblem(m);
   if (nc) p.push(nc);
