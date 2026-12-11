@@ -527,6 +527,7 @@ button.chip:not(.mini-chip):not(:disabled):active, a.chip:not(.mini-chip):active
 .mini-switch[aria-checked="true"] { background-color: var(--ok); }
 .mini-switch:not(:disabled):hover { background-color: color-mix(in srgb, var(--fill2), var(--ink) 8%); }
 .mini-switch:not(:disabled):active { background-color: color-mix(in srgb, var(--fill2), var(--ink) 14%); }
+/* Order matters: on-press has the same specificity as on-hover, so it must stay after it. */
 .mini-switch[aria-checked="true"]:not(:disabled):hover { background-color: color-mix(in srgb, var(--ok), #000 10%); }
 .mini-switch[aria-checked="true"]:not(:disabled):active { background-color: color-mix(in srgb, var(--ok), #000 20%); }
 .mini-switch:disabled { opacity: var(--op-disabled); }

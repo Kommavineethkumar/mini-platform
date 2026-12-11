@@ -87,6 +87,13 @@ describe("switch rules in tokens.css", () => {
     expect(body(".mini-switch")).toMatch(/border-radius:\s*var\(--r-pill\)/);
   });
   it("on and off still differ under forced colours", () => {
-    expect(forcedColorsBlock()).toMatch(/\.mini-switch\[aria-checked="true"\]/);
+    const forced = forcedColorsBlock();
+    const set = (sel: string) => {
+      const m = [...forced.matchAll(/([^{}]+)\{([^{}]*)\}/g)].find((r) => (r[1] ?? "").trim() === sel);
+      return present(m)[2] ?? "";
+    };
+    expect(set('.mini-switch[aria-checked="true"]')).toMatch(/background:\s*Highlight\b/);
+    expect(set(".mini-switch .thumb")).toMatch(/background:\s*ButtonText\b/);
+    expect(set('.mini-switch[aria-checked="true"] .thumb')).toMatch(/background:\s*HighlightText\b/);
   });
 });
