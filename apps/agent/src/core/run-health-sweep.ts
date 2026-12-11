@@ -3,6 +3,8 @@ import { THRESHOLDS } from "./run-health";
 
 /** The Agent's own host schedule entry that repairs missed stamps when no Agent window is open (the shape of `stream.sweep`, core/stream/wake.ts). */
 export const HEALTH_SWEEP_EVENT = "health.sweep";
+/** A no-op ping: the worker's declared failure alerts fire a disabled schedule entry whose action is this event, so the host runs its own do-not-disturb gate. */
+export const HEALTH_ALERT_EVENT = "health.alert";
 export const HEALTH_SWEEP_SCHEDULE_ID = "health.sweep";
 
 /** The host entry (the `schedule` capability's `set` arguments). */

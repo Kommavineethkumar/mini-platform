@@ -58,3 +58,11 @@ describe("the failureAlerts setting", () => {
     expect(health?.description).not.toContain("while it was off");
   });
 });
+
+describe("the reportIssueChats setting", () => {
+  it("is off unless the stored value is exactly true", () => {
+    expect(readSettings({}).reportIssueChats).toBe(false);
+    expect(readSettings({ reportIssueChats: true }).reportIssueChats).toBe(true);
+    for (const bad of ["yes", 1, "true", null, undefined, {}]) expect(readSettings({ reportIssueChats: bad }).reportIssueChats).toBe(false);
+  });
+});

@@ -33,6 +33,8 @@ export interface AgentSettings {
   runHealth: boolean;
   /** Tell the person, in the island, when a bot fails while they are away. On only for a literal `true`, and only while `runHealth` is on. */
   failureAlerts: boolean;
+  /** Let the agent's own model report a problem it met (the `report_issue` tool). On only for a literal `true`. */
+  reportIssueChats: boolean;
   /** Runs that go at once (1 to 8); the rest wait. */
   maxRuns: number;
   /**
@@ -100,6 +102,7 @@ export function readSettings(raw: Record<string, unknown> | undefined | null): A
     autoCompact: s.autoCompact !== false,
     runHealth: s.runHealth !== false,
     failureAlerts: s.failureAlerts === true,
+    reportIssueChats: s.reportIssueChats === true,
     maxRuns: clampRuns(s.maxConcurrentRuns),
     followUp: s.followUp === "steer" ? "steer" : "queue",
     // Unset (or unreadable) asks each time; a saved Queue or Steer stays what it was.

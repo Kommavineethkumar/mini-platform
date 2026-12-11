@@ -4,6 +4,7 @@
 import { THRESHOLDS } from "./run-health";
 import { hasOpenCircuitIssue } from "./run-health-issues";
 import { isNewerValue } from "./run-health-records";
+import { HEALTH_ALERT_EVENT } from "./run-health-sweep";
 import { readHealthChecked, recordCircuitClosed, recordCircuitOpened } from "./run-health-store";
 import { updateKvAtomic } from "./store";
 import type { Conversation, DeadLetterEntry, KvStore, Run } from "./types";
@@ -210,3 +211,26 @@ export async function observeBots(deps: AlertDeps, items: readonly Observed[]): 
   } catch { return "none"; }
 }
 export const observeBot = (deps: AlertDeps, bot: Observed["bot"], run?: Observed["run"]): Promise<AlertOutcome> => observeBots(deps, [{ bot, ...(run ? { run } : {}) }]);
+
+export type AlertKey = AlertKind | "several";
+export interface AlertActivity { id: string; entry: string; title: string; subtitle: string; compact: string; body: string }
+
+/** One declared top-bar activity per key. The manifest declares the same texts; no bot name, no count: a schedule event carries only { id, status, at }. */
+export const ALERT_ACTIVITIES: Readonly<Record<AlertKey, AlertActivity>> = {
+  circuit_opened: { id: "bot-circuit-opened", entry: "rh.alert.circuit_opened", title: "A bot stopped after repeated failures", subtitle: "Open Agent to see which one", compact: "A bot stopped", body: "A bot stopped itself after failing several times in a row. Its page says why." },
+  dead_letter: { id: "bot-dead-letter", entry: "rh.alert.dead_letter", title: "A bot has a failed run waiting", subtitle: "Open Agent to see which one", compact: "A run is waiting", body: "A failed run is waiting for a person to retry it or drop it." },
+  run_failed: { id: "bot-run-failed", entry: "rh.alert.run_failed", title: "A bot run failed", subtitle: "Open Agent to see which one", compact: "A run failed", body: "A bot ran on its own and did not finish. Its history says why." },
+  several: { id: "bots-several", entry: "rh.alert.several", title: "Several things need a look", subtitle: "Open Agent to see them", compact: "Needs a look", body: "More than one bot needs a look. Open Agent to see them." },
+};
+
+/** The one key for what is being said: the candidate's own kind when it is the only thing, else "several". */
+export function alertKeyOf(candidates: readonly AlertCandidate[], extra = 0): AlertKey {
+  const only = candidates.length === 1 && extra === 0 ? candidates[0] : undefined;
+  return only?.kind ?? "several";
+}
+
+/** The host `schedule` `set` arguments of a key's inert entry: disabled, so it never fires on its own; `run` fires it once and the worker then removes it. */
+export function alertScheduleEntry(key: AlertKey): { id: string; action: "agent.bot.trigger.v1"; input: { event: typeof HEALTH_ALERT_EVENT }; label: string; enabled: false; every: 10080 } {
+  const a = ALERT_ACTIVITIES[key];
+  return { id: a.entry, action: "agent.bot.trigger.v1", input: { event: HEALTH_ALERT_EVENT }, label: a.compact, enabled: false, every: 10080 };
+}
