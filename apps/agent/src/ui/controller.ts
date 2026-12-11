@@ -6024,7 +6024,7 @@ export class Controller {
     }
     const merged = await g.merge({ repo: wt.repo, branch: wt.branch }).catch((e: unknown) => {
       // Git refuses, naming no file, when the main checkout has edits the merge would overwrite: say what to do about it.
-      if (DIRTY_MAIN_REFUSAL.test(errMessage(e))) throw new Error(`The main checkout has uncommitted changes that this merge would overwrite. Commit or stash them in ${wt.repo}, then apply again. Nothing was merged; the worktree is as it was.`);
+      if (DIRTY_MAIN_REFUSAL.test(errMessage(e))) throw new Error(`The main checkout has uncommitted changes that this merge would overwrite. Commit or stash them in ${wt.repo}, then apply again. Nothing was merged.${pending ? " The worktree's changes are already committed on its branch." : ""}`);
       throw e;
     });
     const removed = opts.cleanup ? await this.removeWorktree(convId, { deleteBranch: true }) : false;

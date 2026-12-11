@@ -328,6 +328,12 @@ fn run_git_input(dir: &Path, args: &[String], input: Option<Vec<u8>>) -> MiniRes
     run_git_timeout(dir, args, input, TIMEOUT)
 }
 
+/// Git's messages are matched by callers (for example the dirty-checkout refusal on a merge), so they
+/// must be in English whatever language the user's session runs in. LC_ALL beats LANG and LC_MESSAGES.
+fn pin_locale(cmd: &mut Command) {
+    cmd.env("LC_ALL", "C");
+}
+
 fn run_git_timeout(dir: &Path, args: &[String], input: Option<Vec<u8>>, timeout: Duration) -> MiniResult<GitOut> {
     #[cfg(test)]
     GIT_SPAWNS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
@@ -343,6 +349,7 @@ fn run_git_timeout(dir: &Path, args: &[String], input: Option<Vec<u8>>, timeout:
         if let Some(v) = std::env::var_os(k) { cmd.env(k, v); }
     }
     cmd.env("GIT_LITERAL_PATHSPECS", "1").env("GIT_TERMINAL_PROMPT", "0").env("GIT_PAGER", "cat").env("GIT_OPTIONAL_LOCKS", "0").env("GIT_ASKPASS", "").env("SSH_ASKPASS", "");
+    pin_locale(&mut cmd);
     // Its own process group, so a timeout also stops hooks, ssh and credential helpers git started.
     #[cfg(unix)]
     std::os::unix::process::CommandExt::process_group(&mut cmd, 0);
@@ -1070,6 +1077,15 @@ mod tests {
     use super::*;
     use crate::testutil::*;
     use std::sync::Arc;
+
+    #[test]
+    fn git_runs_with_the_c_locale_even_when_the_session_has_another() {
+        let mut cmd = Command::new("git");
+        cmd.env("LC_ALL", "de_DE.UTF-8");
+        pin_locale(&mut cmd);
+        let v = cmd.get_envs().find(|(k, _)| *k == "LC_ALL").and_then(|(_, v)| v);
+        assert_eq!(v, Some(std::ffi::OsStr::new("C")));
+    }
 
     fn sh(dir: &Path, args: &[&str]) {
         let st = Command::new("git").arg("-C").arg(dir).args(["-c", "user.name=T", "-c", "user.email=t@example.com", "-c", "init.defaultBranch=main", "-c", "commit.gpgsign=false"]).args(args).env("GIT_CONFIG_NOSYSTEM", "1").output().unwrap();

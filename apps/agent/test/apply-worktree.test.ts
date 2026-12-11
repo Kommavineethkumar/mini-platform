@@ -105,6 +105,15 @@ describe("applyWorktree", () => {
     expect(host.removed).toEqual([]);
   });
 
+  it("says the pending worktree changes are already committed when the merge is refused", async () => {
+    const refused = () => Promise.reject(Object.assign(new Error("Could not merge mini/fix-login into main: Your local changes to the following files would be overwritten by merge:"), { code: "conflict" }));
+    const { c, host, id } = await thread({ files: [{ path: "a.txt", untracked: false, conflicted: false }], merge: refused });
+    const err = await c.applyWorktree(id).then(() => null, (e: Error) => e);
+    expect(err?.message).toMatch(/Nothing was merged\. The worktree's changes are already committed/);
+    expect(err?.message).not.toMatch(/as it was/);
+    expect(host.order.some((o) => o.startsWith("commit"))).toBe(true);
+  });
+
   it("refuses a chat with no worktree", async () => {
     const { c } = await thread();
     await expect(c.applyWorktree("nope")).rejects.toThrow("no worktree");
