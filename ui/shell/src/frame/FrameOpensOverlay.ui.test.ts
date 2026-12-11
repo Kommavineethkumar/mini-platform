@@ -27,7 +27,7 @@ it("says so when nothing has opened, then lists the newest opens first, capped",
 });
 
 it("shows a failed open as failed and a missing time as a dash", () => {
-  frameOpens.value = [open("mail", { ok: false, loadMs: null, askToShownMs: null })];
+  frameOpens.value = [open("mail", { ok: false, loadMs: null, askToShownMs: null, askToReadyMs: null })];
   act(() => { render(h(FrameOpensOverlay, { on: true }), root); });
   const cells = [...root.querySelectorAll("tbody td")].map((n) => n.textContent);
   expect(cells).toEqual(["–", "–", "30", "failed"]);
@@ -39,4 +39,11 @@ it("Hide is a button that removes the overlay", () => {
   expect(btn?.tagName).toBe("BUTTON");
   act(() => { btn?.click(); });
   expect(root.querySelector(".fo-overlay")).toBeNull();
+});
+
+it("the Ready column counts from the ask, and falls back to the frame's own clock when no ask was noted", () => {
+  frameOpens.value = [open("notes", { readyMs: 900, askToReadyMs: 40 }), open("mail", { readyMs: 70, askToReadyMs: null })];
+  act(() => { render(h(FrameOpensOverlay, { on: true }), root); });
+  const ready = [...root.querySelectorAll("tbody tr")].map((r) => r.querySelectorAll("td")[2]?.textContent);
+  expect(ready).toEqual(["70", "40"]);
 });

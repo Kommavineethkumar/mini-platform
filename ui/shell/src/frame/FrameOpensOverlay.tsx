@@ -16,7 +16,7 @@ function row(o: FrameOpen, n: number) {
       <th scope="row">{o.app}{o.prewarmed ? " (warm)" : ""}</th>
       <td>{ms(o.askToShownMs)}</td>
       <td>{ms(o.loadMs)}</td>
-      <td>{ms(o.readyMs)}</td>
+      <td>{ms(o.askToReadyMs ?? o.readyMs)}</td>
       <td>{o.ok ? "ready" : "failed"}</td>
     </tr>
   );
@@ -36,7 +36,7 @@ export function FrameOpensOverlay({ on = perfOverlayOn() }: { on?: boolean }) {
       ) : (
         <table class="fo-table">
           <thead>
-            <tr><th scope="col">App</th><th scope="col">Ask to shown</th><th scope="col">Load</th><th scope="col">Ready</th><th scope="col">Result</th></tr>
+            <tr><th scope="col">App</th><th scope="col">Ask to shown</th><th scope="col">Load (from create)</th><th scope="col">Ready (from ask)</th><th scope="col">Result</th></tr>
           </thead>
           <tbody>{rows.map(row)}</tbody>
         </table>

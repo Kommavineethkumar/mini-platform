@@ -30,17 +30,18 @@ export interface FrameOpen {
 
 /** An ask older than this belongs to something else: a focus on a frame that was already on screen never creates a show. */
 export const ASK_STALE_MS = 3000;
+/** Item id to the time of the ask. */
 const asks = new Map<string, number>();
 
-/** The person asked for `app` (open or focus). The next frame of that app to be created or shown is the answer. */
-export function noteFrameAsk(app: string): void {
-  asks.set(app, now());
+/** The person asked for the frame of item `instance` (open or focus). Only that frame answers it, so a prewarm or a second instance of the same app never takes it. */
+export function noteFrameAsk(instance: string): void {
+  asks.set(instance, now());
 }
 
-function takeAsk(app: string): number | null {
-  const at = asks.get(app);
+function takeAsk(instance: string): number | null {
+  const at = asks.get(instance);
   if (at === undefined) return null;
-  asks.delete(app);
+  asks.delete(instance);
   return now() - at <= ASK_STALE_MS ? at : null;
 }
 
@@ -61,7 +62,7 @@ const round = (ms: number) => Math.round(ms * 10) / 10;
 
 export function startFrameTimer(app: string, instance: string, hidden: boolean): FrameTimer {
   const begin = now();
-  let askedAt = takeAsk(app);
+  let askedAt = takeAsk(instance);
   let shownAt: number | null = hidden ? null : begin;
   let loadAt: number | null = null;
   let done = false;
@@ -70,7 +71,7 @@ export function startFrameTimer(app: string, instance: string, hidden: boolean):
     shown() {
       if (shownAt !== null) return;
       shownAt = now();
-      askedAt ??= takeAsk(app);
+      askedAt ??= takeAsk(instance);
       // A frame kept warm can be ready before anyone sees it. The first show after that is the open the person feels: the
       // frame was already ready, so it took no time. Fill that in on the record that is already kept.
       if (done && recorded && recorded.shownToReadyMs === null) {

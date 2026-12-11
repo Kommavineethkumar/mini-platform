@@ -57,7 +57,7 @@ describe("frame open timing", () => {
     afterEach(() => vi.restoreAllMocks());
 
     it("counts from the click, not from when the frame element was created", () => {
-      noteFrameAsk("notes");
+      noteFrameAsk("a1");
       t += 40; // the shell took 40 ms to get the frame into the page
       const timer = startFrameTimer("notes", "a1", false);
       t += 60;
@@ -69,24 +69,36 @@ describe("frame open timing", () => {
       const timer = startFrameTimer("notes", "a2", true);
       timer.finish(true);
       t += 500;
-      noteFrameAsk("notes");
+      noteFrameAsk("a2");
       t += 25;
       timer.shown();
       expect(frameOpens.value[0]).toMatchObject({ shownToReadyMs: 0, askToShownMs: 25, askToReadyMs: 25 });
     });
 
-    it("an ask is used once, only for its own app, and goes stale", () => {
-      noteFrameAsk("notes");
-      startFrameTimer("mail", "b1", false).finish(true);
+    it("an ask is used once, only by its own frame, and goes stale", () => {
+      noteFrameAsk("b0");
+      startFrameTimer("notes", "b1", false).finish(true);
       expect(frameOpens.value[0]?.askToShownMs).toBeNull();
+      t += ASK_STALE_MS + 1;
+      noteFrameAsk("b2");
       t += ASK_STALE_MS + 1;
       startFrameTimer("notes", "b2", false).finish(true);
       expect(frameOpens.value[1]?.askToReadyMs).toBeNull();
-      noteFrameAsk("notes");
+      noteFrameAsk("b3");
       startFrameTimer("notes", "b3", false).finish(true);
-      startFrameTimer("notes", "b4", false).finish(true);
+      startFrameTimer("notes", "b3", false).finish(true);
       expect(frameOpens.value[2]?.askToReadyMs).not.toBeNull();
       expect(frameOpens.value[3]?.askToReadyMs).toBeNull();
+    });
+
+    it("a focus on a frame already on screen does not hand its ask to another instance of the app", () => {
+      noteFrameAsk("shown-one"); // focus on an instance that stays as it is: nothing is created for it
+      t += 100;
+      const prewarm = startFrameTimer("notes", "other-one", true);
+      prewarm.finish(true);
+      t += 100;
+      prewarm.shown();
+      expect(frameOpens.value[0]).toMatchObject({ askToShownMs: null, askToReadyMs: null });
     });
   });
 });

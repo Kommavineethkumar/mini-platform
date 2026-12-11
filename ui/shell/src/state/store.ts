@@ -746,7 +746,7 @@ function commit(next: ShellLayout, closed: ViewItem[] = [], focus?: string | nul
 export function focusView(id: string) {
   const it = focusedId.value !== id ? findItem(layout.value, id) : null;
   if (!it) return;
-  if (it.appId !== CORE) noteFrameAsk(it.appId);
+  if (it.appId !== CORE) noteFrameAsk(it.id);
   focusedId.value = id;
 }
 
@@ -805,7 +805,6 @@ export function openView(req: OpenRequest): string | null {
     const view = app.manifest.views.find((v) => v.id === viewId) ?? app.manifest.views[0];
     if (!view) { toast(`${app.manifest.name} has nothing to show.`, { icon: "warn" }); return null; }
     viewId = view.id;
-    noteFrameAsk(req.appId);
     // `window` (a pop-out) is always allowed when the view exists (CONTRACT § 2 slots).
     const effectiveSlots = withPane(view.slots ?? ["pane"]);
     if (slot !== "window" && (!slot || !effectiveSlots.includes(slot))) {
@@ -892,6 +891,7 @@ export function openView(req: OpenRequest): string | null {
   if (!r.id) return null;
   // Opening a view that is already open re-focuses it; its running iframe read `init.view.params` once, so hand it the new ones.
   const reopened = req.appId !== CORE && req.params !== undefined && !req.newInstance && (r.id === reuse || layout.value.items.some((i) => i.id === r.id));
+  if (req.appId !== CORE) noteFrameAsk(r.id);
   commit(r.layout, r.closed, r.id);
   if (req.appId !== CORE) recordOpen(req.appId); // AK10: a count on this device, nothing else
   sidebarSheet.value = false;
