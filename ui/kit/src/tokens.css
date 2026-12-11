@@ -475,13 +475,15 @@ select.inp { cursor: default; }
    drag, the fill of the one under the pointer, and its edge. They are mixed from --sys-accent (not a fixed blue), so they
    follow the user's accent. The fill stays at the 14% tint accent text is verified on (shell state/accentText.ts), so ink
    and accent text keep AA on it. Hover and selection stay on the neutral --hover and --sel: those are not accent-tinted.
-   The edge is held at 85% so a 1.5px ring stays near the 3:1 non-text contrast (WCAG 1.4.11) on a light ground. These resolve
-   --sys-accent on :root, so they follow the user's system accent, not an accent set on a descendant element. */
+   The edge is held at 90%: dropTokens.test.ts measures it at 3:1 or more (WCAG 1.4.11) over the ground, raised and side
+   surfaces for the system accents and every accent the shell offers, light and dark (85% fell to 2.95:1 for dark violet).
+   These resolve --sys-accent on :root, which is where the system and the shell set it, so an accent never differs on a
+   descendant element. */
 /* biome-ignore lint/style/noDescendingSpecificity: these tokens are set nowhere else, so the order against the earlier, more specific theme rules cannot change which one wins */
 :root, .dark {
   --a-drop-rest: color-mix(in srgb, var(--sys-accent) 6%, transparent);
   --a-drop: color-mix(in srgb, var(--sys-accent) 14%, transparent);
-  --a-drop-edge: color-mix(in srgb, var(--sys-accent) 85%, transparent);
+  --a-drop-edge: color-mix(in srgb, var(--sys-accent) 90%, transparent);
 }
 /* Accent as text, and text on the accent (D-07, D-15; WCAG 1.4.3). The accent is chosen as a fill and a mark (3:1), so it
    is not text-safe on its own: dark accents measure 3.99-4.34:1 on the dark grounds, and white on the system blue is 4.03:1.

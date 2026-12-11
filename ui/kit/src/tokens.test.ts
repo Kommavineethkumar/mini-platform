@@ -426,6 +426,21 @@ describe("light surfaces and hairlines", () => {
     expect(sidebar).not.toMatch(/--sb-sep: var\(--hair,/);
   });
 
+  it("keeps the faint --hair-0 line visible over every opaque surface, and the contrast override at the full --hair", () => {
+    // Half of --hair, as an alpha over the surface it divides. Vibrancy and glass are composited by the OS at run time and
+    // cannot be measured here; the line is a black or white overlay, so it shifts whatever sits behind it by the same fraction.
+    for (const theme of ["light", "dark"] as const) {
+      const hair = parseColor(token(theme, "--hair"));
+      expect(hair, `${theme} --hair`).not.toBeNull();
+      if (!hair) continue;
+      for (const surface of ["--ground", "--side", "--raised", "--raised2", "--field", "--sheet"]) {
+        const bg = solid(theme, surface);
+        expect(contrastRatio(blendOver(hair.rgb, hair.alpha / 2, bg), bg), `${theme} --hair-0 on ${surface}`).toBeGreaterThanOrEqual(1.04);
+      }
+    }
+    expect(code).toMatch(/data-contrast="more"\][^{]*\{[^}]*--hair-0: var\(--hair\)/);
+  });
+
   it("states .card once: the dark theme needs no copy of it", () => {
     expect(code).not.toMatch(/^\.dark \.card \{/m);
     expect(stripHooks(code)).toMatch(/^\.card\{background:var\(--raised\);[^}]*box-shadow:var\(--card-shadow\)/m);
