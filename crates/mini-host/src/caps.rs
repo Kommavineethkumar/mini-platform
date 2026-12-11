@@ -643,6 +643,36 @@ async fn actions_invoke(state: &S, app: &InstalledApp, call: CapCall) -> MiniRes
             dispatch::end_task(state, &call.actor, task)?;
             Ok(CapOutput::Json(json!({})))
         }
+        // Stain (TRUST-HOST.md Part 2): which of the app's chats its own run belongs to, so the run starts with what the
+        // host kept for that chat's earlier runs (stain_origins.rs `link_chat`). Only the app's own, live run; the app is the
+        // one the host verified from the token and the workspace is the call's own, so no caller can name another app's chat.
+        "stainChat" => {
+            let task = call.args.get("task").and_then(|v| v.as_str()).ok_or_else(|| MiniError::invalid("task is required"))?;
+            let chat = match call.args.get("chat") {
+                None | Some(Value::Null) => None,
+                Some(Value::String(c)) => Some(c.clone()),
+                Some(_) => return Err(MiniError::invalid("chat must be a string or null.").with_detail(json!({ "reason": "bad_chat" }))),
+            };
+            let actor = dispatch::effective_actor(state, call.actor.clone(), Some(task), Some(app))?;
+            let mine = matches!(&actor, Actor::Agent { run_id, app_id } if run_id == task && app_id == &app.id);
+            if !mine {
+                return Err(MiniError::forbidden("Only the app's own agent run can name its chat."));
+            }
+            dispatch::claim_task(state, &actor, task);
+            if state.task_owners.lock().unwrap().get(task).map(String::as_str) != Some(format!("app:{}", app.id).as_str()) {
+                return Err(MiniError::forbidden("That task belongs to another app or agent."));
+            }
+            // A run that ended can still leave its chat (a later run then takes in nothing from it), never join one.
+            if chat.is_some() && state.ended_tasks.lock().unwrap().contains(task) {
+                return Err(MiniError::new(ErrorCode::Conflict, "That run has ended.").with_detail(json!({ "reason": "task_ended" })));
+            }
+            let state = state.clone();
+            let space = call.context.workspace.clone();
+            let out = tokio::task::spawn_blocking(move || crate::stain_origins::link_chat(&state, &actor, &space, chat.as_deref()))
+                .await
+                .map_err(|e| MiniError::internal(e.to_string()))??;
+            Ok(CapOutput::Json(out))
+        }
         // Earned leash (TRUST-HOST.md Part 4): the app's Replay rewound steps of one of its runs. Only that app's own calls
         // are read, and the host takes which line approved each step from its own activity rows.
         "rewound" => {

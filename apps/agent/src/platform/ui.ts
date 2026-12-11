@@ -218,5 +218,8 @@ export function createUiPlatform(o: UiPlatformOptions): AgentPlatform {
     async endTask(task) {
       await mini.cap("actions.invoke", "endTask", { task });
     },
+    async stainChat(task, chat) {
+      await mini.cap("actions.invoke", "stainChat", { task, chat });
+    },
   };
 }
