@@ -103,3 +103,60 @@ Each change needs a failing test first (a clean-looking fixture that must not fi
 | Date | Runs considered | Rule flagged | Clean-looking runs hit | Decision |
 |---|---|---|---|---|
 | pending | pending | pending | pending | pending |
+
+## Stage 2
+
+Noticed marker, Issues view, one shared health vocabulary for chats and bots, the `runHealth` switch, and the automatic backfill sweep.
+
+### Base and head
+
+- Base: `522af5a8016905e224d98d79275ecb7b2bce17df` (stage 2 preflight).
+- Head when the gate was run: `3c597c5ac8bd636d3dd68c680ce2fa7cf5f3f3c4`. 22 commits in `522af5a80..HEAD` (one is the stage plan, one removes an unused import from `RunView`, one locks that in the lint baseline). `git status --short` was empty before the run.
+
+### Results (all run from the clean tree at the head above)
+
+| Command | Exit | Result |
+|---|---|---|
+| `pnpm --filter @mini-app/agent typecheck` | 0 | no errors |
+| `pnpm --filter @mini-app/agent test` | 0 | Test Files 352 passed, 7 skipped (359); Tests 5084 passed, 63 skipped (5147); 0 failed |
+| `pnpm lint:style` | 0 | 216 files with literals; color 757, fontSize 655, radius 190, spacing 791, shadow 228, zIndex 191, duration 190; ok (identical to the stage 2 preflight: no new style debt) |
+| `CARGO_TARGET_DIR=/private/tmp/run-health-target pnpm lint` | 0 | biome 15616 diagnostics in 82 rules; clippy 77 in 33 lints; lint-ratchet ok |
+| `node tools/check-case.mjs` | 0 | no case collisions |
+| `node tools/check-look-adoption.mjs --structure` | 0 | 39 stylesheets ok |
+
+- Agent tests before: 343 files, 4917 passed, 63 skipped. After: 352 files, 5084 passed, 63 skipped. This stage added 9 test files and 167 passing tests; no test was skipped or removed.
+- Biome before: 15617 diagnostics. After: 15616. The baseline in `tools/lint-baseline.json` moved `lint/correctness/noUnusedImports` 47 to 46 (the `RunView` import removal); nothing else in the baseline changed.
+- File-count rule: the loop over `git rev-list 522af5a80..HEAD` printed no commit above 5 files (largest: 5). `git log --name-only 522af5a80..HEAD | grep -c '^\.superpowers/'` printed `0`.
+
+### Constants added to `THRESHOLDS` (`apps/agent/src/core/run-health.ts`)
+
+None of these is a rule threshold. They are the stage's own timings and sizes, kept in one place so they stay tunable.
+
+| Constant | Value | Used by |
+|---|---|---|
+| `snoozeDays` | 7 | `run-health-issues.ts` (Snooze deadline), `ui/runHealth.ts` (the Snooze help text) |
+| `sweepRuns` | 200 | `run-health-store.ts` (how many newest runs one backfill looks at) |
+| `sweepBatch` | 20 | `worker.ts` host sweep and `ui/controllerHealth.ts` view sweep (most runs stamped per pass) |
+| `sweepEveryMinutes` | 30 | `run-health-sweep.ts` (the `health.sweep` host schedule) |
+| `sweepDelayMs` | 3 000 | `ui/controllerHealth.ts` (first view sweep after the view loads) |
+| `sweepMoreMs` | 30 000 | `ui/controllerHealth.ts` (next pass when a backlog remains) |
+| `sweepEveryMs` | 600 000 | `ui/controllerHealth.ts` (steady view sweep) |
+| `noticeRetryMs` | [1 000, 4 000] | `ui/Noticed.tsx` (retry reads of a just-finished run) |
+| `noticeFreshMs` | 30 000 | `ui/Noticed.tsx` (how recent a run must be to retry) |
+| `bookCacheMs` | 5 000 | `ui/controllerHealth.ts` (Issue book read cache) |
+| `noticeCache` | 200 | `ui/controllerHealth.ts` (stamp cache size) |
+
+**No rule threshold changed (the tuning gate).** `git diff 522af5a80..HEAD -- apps/agent/src/core/run-health.ts` shows only added lines for these constants plus `SIGNAL_IDS` and `isTrackedToolId` (the tool-id check, a refactor of the existing guard); no existing rule value was edited. The owner said to proceed without running the stage 1 printout, so the rules keep their starting values.
+
+### Setting and sweep seams
+
+- Setting: `runHealth`, default on (`settings.ts`: `runHealth: s.runHealth !== false`). Off stops stamping, hides the Noticed marker and Issues tab, and stops both sweeps; stored data stays until the person clears it.
+- Two sweep seams: the view's own timer (`ui/controllerHealth.ts`, while the Agent view is open) and the `health.sweep` host schedule (`run-health-sweep.ts`, registered from `worker.ts`, every `sweepEveryMinutes`), which repairs unattended runs when no view is open.
+- Reading of gate 1: it concerns a run the person stopped, not a run stopped at a limit (spec section 3: "Never signals: stopped by the person"). A run stopped at a limit (`stopped_by_limit`) can still be `bad`.
+
+### Not run
+
+- The stage 1 printout on real data (the owner said to proceed without it).
+- Any real-browser or real-host check: the marker, Issues tab and host schedule were checked only by the happy-dom UI tests and the agent suite, not in a running app or against a real host.
+- `tools/gate.sh` (including its cargo test) was not run. The Rust side was not touched; only `pnpm lint` (Biome plus the Clippy ratchet) ran.
+- Other packages' test suites: no other package was touched by this task, so none were run.
