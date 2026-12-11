@@ -78,7 +78,7 @@ export function parsePalette(text) {
   try { value = JSON.parse(text ?? ""); } catch { return null; }
   if (!value || typeof value !== "object") return null;
   if (!PALETTE_VARS.every((name) => typeof value[name] === "string" && /^#[0-9a-f]{6}$/.test(value[name]))) return null;
-  const surfaces = [value["--ink"], value["--raised"]];
+  const surfaces = ["--ink", "--ink-deep", "--surface", "--cell", "--raised"].map((name) => value[name]);
   const readable = ["--silver", "--bright", "--dot"].every((name) => surfaces.every((bg) => contrast(value[name], bg) >= MIN_CONTRAST));
   if (!readable) return null;
   return Object.fromEntries(PALETTE_VARS.map((name) => [name, value[name]]));
