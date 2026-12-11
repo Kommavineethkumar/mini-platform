@@ -852,8 +852,8 @@ export function App() {
         const list = await refresh(prefetched);
         if (dead || !list) return;
         initialized = true;
-        // The restored tabs, now that the list is known (arrange waited for it). Sessions do not survive a host restart
-        // (docs/PARITY.md § 3.4): each pane whose session is gone says "Session ended" in place, so no separate notice is needed.
+        // The restored tabs, now that the list is known (arrange waited for it). Sessions survive a host restart only
+        // when Keep terminals is on (docs/ARCHITECTURE.md): each pane whose session is gone says "Session ended" in place, so no separate notice is needed.
         arrange();
         if (requestedSession && list.some((session) => session.id === requestedSession)) {
           select(requestedSession);
