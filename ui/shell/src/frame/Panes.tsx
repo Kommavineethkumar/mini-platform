@@ -339,14 +339,14 @@ function EmptySlot({ index, style, joinLeft = false, joinRight = false, mise }: 
       <Icon name="lay1" size={20} />
       <div>Open something here</div>
       {back.length > 0 && (
-        <div class="slot-recents" role="group" aria-label="Recently closed">
+        <fieldset class="slot-recents" aria-label="Recently closed">
           <span class="slot-recents-label">Pick up where you left off</span>
           {back.map((r) => (
             <Button key={`${r.appId}/${r.viewId}`} size="sm" kind="ghost" onClick={() => open(r.appId, r.viewId, r.params)}>
               {r.appId === CORE ? <Icon name={pageIcon(r.viewId)} size={13} /> : <AppIcon src={api.iconUrl(r.appId)} size={13} fallback="box" />}{r.name}
             </Button>
           ))}
-        </div>
+        </fieldset>
       )}
       <div class="apps">
         {apps.map((a) => (

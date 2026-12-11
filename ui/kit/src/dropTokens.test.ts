@@ -48,7 +48,7 @@ describe("drop tokens", () => {
       const swatches = [accent, ...offered.filter((m) => (m[1] ? "dark" : "light") === theme).map((m) => parseColor(m[2] ?? "")?.rgb)];
       for (const surface of ["--ground", "--raised", "--side"]) {
         const bg = parseColor(declared(firstBlock(selector), surface));
-        if (!bg || bg.alpha !== 1) throw new Error(`${theme} ${surface} is not an opaque colour in tokens.css`);
+        if (bg?.alpha !== 1) throw new Error(`${theme} ${surface} is not an opaque colour in tokens.css`);
         for (const swatch of swatches) {
           if (!swatch) throw new Error("an accent in the shell is not a hex colour");
           const ring = blendOver(swatch, edge, bg.rgb);

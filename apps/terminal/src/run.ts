@@ -7,7 +7,12 @@ export const RUN_WAIT_MAX = 55;
 export const RUN_TAIL_LINES = 200;
 export const RUN_TAIL_CHARS = 8_000;
 
-const CONTROL = /[\u0000-\u0008\u000a-\u001f\u007f]/;
+/** True for any control character except tab (U+0009). */
+const hasControl = (text: string): boolean =>
+  [...text].some((ch) => {
+    const code = ch.codePointAt(0) ?? 0;
+    return (code < 0x20 && code !== 0x09) || code === 0x7f;
+  });
 
 export type RunResult = { ok: true; value: { sessionId: string; command: string; waitSeconds: number } } | { ok: false; error: string };
 
@@ -20,7 +25,7 @@ export function parseRun(raw: unknown): RunResult {
   if (typeof o.command !== "string" || !o.command.trim()) return { ok: false, error: "command must be a non-empty string." };
   // One command only, typed as text: a newline would start a second command before the first has been seen to finish, and
   // other control bytes (Ctrl-C, Ctrl-D, escape sequences) would act on whatever else the session is doing. Tab stays.
-  if (CONTROL.test(o.command)) return { ok: false, error: "command must be a single line of plain text, without newlines or control characters." };
+  if (hasControl(o.command)) return { ok: false, error: "command must be a single line of plain text, without newlines or control characters." };
   if (o.command.length > MAX_INPUT_CHARS) return { ok: false, error: `command is too long (at most ${MAX_INPUT_CHARS} characters).` };
   let waitSeconds = RUN_WAIT;
   if (o.waitSeconds !== undefined) {

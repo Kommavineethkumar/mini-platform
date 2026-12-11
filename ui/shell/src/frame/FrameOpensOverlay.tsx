@@ -26,7 +26,7 @@ export function FrameOpensOverlay({ on = perfOverlayOn() }: { on?: boolean }) {
   if (!on || dismissed.value) return null;
   const rows = frameOpens.value.slice(-OVERLAY_ROWS).reverse();
   return (
-    <section class="fo-overlay" role="region" aria-label="App open times">
+    <section class="fo-overlay" aria-label="App open times">
       <header class="fo-head">
         <strong>App opens (ms)</strong>
         <button type="button" class="sl-btn" onClick={() => { dismissed.value = true; }}>Hide</button>

@@ -37,7 +37,7 @@ function load({ reduced, observer = true }) {
     }),
   };
   vm.runInNewContext(site("public/site.js"), { window, document: { ...stub, querySelector: () => stub }, matchMedia: window.matchMedia, location: { hash: "" }, IntersectionObserver: window.IntersectionObserver });
-  return { clip, watching, window, see: (isIntersecting) => report([{ target: clip, isIntersecting }]), setReduced(v) { query.matches = v; listeners.forEach((fn) => fn()); } };
+  return { clip, watching, window, see: (isIntersecting) => report([{ target: clip, isIntersecting }]), setReduced(v) { query.matches = v; for (const fn of listeners) fn(); } };
 }
 
 test("with motion allowed a clip plays when seen, pauses when not, and shows no controls", () => {

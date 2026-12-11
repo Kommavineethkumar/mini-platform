@@ -1,9 +1,13 @@
 // Headless action: list shell sessions straight from the host's PTY registry (no window needed).
+import type { PtySession } from "@mini/sdk";
 import { defineWorker } from "@mini/sdk/worker";
 import { parseInput, utf8Bytes } from "./input";
 import { parseRun, runTail } from "./run";
 import { agentSummary } from "./agents";
 import { sessionsWidget, toView } from "./sessions";
+
+/** What terminal.run reads from a session beyond the shared PtySession fields; the host sets these when shell integration is on. */
+type RunLook = PtySession & { commandRunning?: boolean; shellIntegration?: boolean; commandsEnded?: number; lastExitCode?: number };
 
 export type TerminalActions = {
   "terminal.sessions.v1": { input: Record<string, never>; output: { sessions: { id: string; title: string; cwd: string; pid?: number; status: "running" | "ended"; exitCode: number | null; agent?: ReturnType<typeof agentSummary> }[] } };
@@ -48,14 +52,14 @@ export default defineWorker<TerminalActions>({
     if (!p.ok) throw new Error(p.error);
     const { sessionId, command, waitSeconds } = p.value;
     const look = async () => {
-      const r = await ctx.cap<any>("host.pty", "list", {});
-      const list: any[] = Array.isArray(r) ? r : r?.sessions ?? [];
+      const r = await ctx.cap<RunLook[] | { sessions?: RunLook[] } | null>("host.pty", "list", {});
+      const list: RunLook[] = Array.isArray(r) ? r : r?.sessions ?? [];
       const s = list.find((x) => x?.id === sessionId);
       if (!s) throw new Error(`Session ${sessionId} does not exist`);
       if (toView(s).ended) throw new Error(`Session ${sessionId} has ended`);
       return s;
     };
-    const ended = (s: any) => (typeof s?.commandsEnded === "number" ? s.commandsEnded : 0);
+    const ended = (s: RunLook) => (typeof s?.commandsEnded === "number" ? s.commandsEnded : 0);
     // The look and the write are two host calls, so a command the person starts between them gets this text typed into it.
     // That window is a few milliseconds; the host has no atomic "write if idle".
     const before = await look();
@@ -76,7 +80,7 @@ export default defineWorker<TerminalActions>({
       else if (sawRunning) { finished = true; break; }
     }
     if (!integrated) await new Promise((r) => setTimeout(r, 1_000));
-    const snap = await ctx.cap<any>("host.pty", "snapshot", { id: sessionId, maxBytes: 32_768 });
+    const snap = await ctx.cap<{ text?: unknown } | null>("host.pty", "snapshot", { id: sessionId, maxBytes: 32_768 });
     const tail = runTail(String(snap?.text ?? ""));
     // The exit code is the one the shell reported for a command that ended after the write, never the previous command's.
     const exitCode = finished && ended(last) > ended(before) && typeof last.lastExitCode === "number" ? last.lastExitCode : null;

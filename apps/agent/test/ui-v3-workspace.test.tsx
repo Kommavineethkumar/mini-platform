@@ -473,15 +473,16 @@ describe("5 · Versions of a turn, rewind, per-file revert, project instructions
 
   it("the receipt's Undo puts back untouched files for real and never writes a file edited since the turn", async () => {
     const { c, mini } = await setup();
-    const calls: [string, any][] = [];
+    type Input = { path: string } & Record<string, unknown>;
+    const calls: [string, Input][] = [];
     const current: Record<string, string> = { "src/a.ts": "after", "src/b.ts": "edited by hand" };
-    const invoke = async (action: string, input: any) => {
+    const invoke = async (action: string, input: Input) => {
       calls.push([action, input]);
       return action === "editor.read.v1" ? { status: "ok", output: { content: current[input.path] } } : { status: "ok", output: {} };
     };
     mini.actions.list = (async () => [{ id: "editor.read.v1", appId: "dev.mini.editor" }, { id: "editor.write.v1", appId: "dev.mini.editor" }]) as never;
     const storageCap = mini.cap;
-    mini.cap = (async (cap: string, op: string, arg: any) => {
+    mini.cap = (async (cap: string, op: string, arg: { action: string; input: Input }) => {
       if (cap === "storage.kv" && op === "compareExchange") return storageCap(cap, op, arg);
       if (cap === "actions.invoke" && op === "invoke") return invoke(arg.action, arg.input);
       return { actions: [{ id: "editor.read.v1", appId: "dev.mini.editor" }, { id: "editor.write.v1", appId: "dev.mini.editor" }] };

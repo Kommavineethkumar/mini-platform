@@ -130,7 +130,7 @@ async function record({ name, bin }) {
     page.on("pageerror", (e) => errors.push(e.message));
 
     const appFrame = (id) => page.frames().find((f) => f.url().includes(`/apps/${id}/`));
-    const frameText = (id) => appFrame(id)?.evaluate(() => document.body.innerText).catch(() => "") ?? "";
+    const frameText = (id) => appFrame(id)?.evaluate(() => document.body.textContent).catch(() => "") ?? "";
     const until = async (what, probe) => {
       for (let i = 0; i < 80; i++) {
         if (await probe()) return;

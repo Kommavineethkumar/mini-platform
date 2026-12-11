@@ -36,10 +36,10 @@ describe("runTail", () => {
 /** A host whose session list is read from `states`, one entry per look (the last one repeats). */
 function fake(states: object[]) {
   let n = 0;
-  const calls: { method: string; args: any }[] = [];
+  const calls: { method: string; args: unknown }[] = [];
   const ctx = {
     log: () => {},
-    cap: async (_c: string, method: string, args: any) => {
+    cap: async (_c: string, method: string, args: unknown) => {
       calls.push({ method, args });
       if (method === "list") return [{ id: "pty_1", status: "running", ...states[Math.min(n++, states.length - 1)] }];
       if (method === "snapshot") return { text: "out\nmore\n" };
@@ -48,7 +48,7 @@ function fake(states: object[]) {
   } as unknown as WorkerCtx;
   return { ctx, calls };
 }
-const run = (input: unknown, ctx: WorkerCtx) => (worker["terminal.run.v1"] as (i: unknown, c: WorkerCtx) => Promise<any>)(input, ctx);
+const run = (input: unknown, ctx: WorkerCtx) => (worker["terminal.run.v1"] as (i: unknown, c: WorkerCtx) => Promise<unknown>)(input, ctx);
 
 const on = { shellIntegration: true };
 
