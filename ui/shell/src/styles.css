@@ -104,7 +104,7 @@ button { -webkit-tap-highlight-color: transparent; }
 .tb-center:hover .island.rest, .tb-center:focus-within .island.rest, .island.rest:hover, .island.rest:focus-visible { background: var(--raised); box-shadow: var(--pill-shadow); color: var(--ink); }
 .tb-center:hover .island.rest .rest-label, .tb-center:focus-within .island.rest .rest-label, .island.rest:hover .rest-label, .island.rest:focus-visible .rest-label { max-width: 96px; opacity: 1; margin-left: var(--sp-15); }
 :root[data-motion="reduced"] .island.rest .rest-label { transition: opacity var(--dur-base) linear; }
-.island-card { position: absolute; left: 50%; top: calc((48px - var(--isl-h, 30px)) / 2); transform: translateX(-50%); transform-origin: top center; width: min(470px, calc(100vw - 24px)); box-sizing: border-box; border-radius: var(--r-2xl); background: var(--mat-regular); -webkit-backdrop-filter: var(--mat-regular-filter); backdrop-filter: var(--mat-regular-filter); box-shadow: var(--mat-rim), var(--pop-shadow); padding: var(--sp-3) var(--sp-3) var(--sp-3) var(--sp-35); z-index: 31; animation: isl-in var(--dur-layout) var(--ease-pop); display: flex; flex-direction: column; gap: var(--sp-2); -webkit-app-region: no-drag; }
+.island-card { position: absolute; left: 50%; top: calc((var(--band-h) - var(--isl-h, 30px)) / 2); transform: translateX(-50%); transform-origin: top center; width: min(470px, calc(100vw - 24px)); box-sizing: border-box; border-radius: var(--r-2xl); background: var(--mat-regular); -webkit-backdrop-filter: var(--mat-regular-filter); backdrop-filter: var(--mat-regular-filter); box-shadow: var(--mat-rim), var(--pop-shadow); padding: var(--sp-3) var(--sp-3) var(--sp-3) var(--sp-35); z-index: 31; animation: isl-in var(--dur-layout) var(--ease-pop); display: flex; flex-direction: column; gap: var(--sp-2); -webkit-app-region: no-drag; }
 @keyframes isl-in { from { opacity: 0; transform: translateX(-50%) scale(.94) } to { opacity: 1; transform: translateX(-50%) scale(1) } }
 /* Narrower than the card plus the window buttons' room on both sides (470 + 2 x 80), the card spans under the buttons: hang it below them. */
 @media (max-width: 640px) { .shell.traffic .island-card { top: calc(var(--traffic-h) + var(--sp-1)); } }
@@ -464,7 +464,7 @@ button { -webkit-tap-highlight-color: transparent; }
    palette (and the launcher, launcher.css) fit the visible height above the keyboard instead of clipping. */
 body { overscroll-behavior: none; }
 .topband { top: var(--safe-top); right: var(--safe-right); left: calc(var(--sbw) + var(--safe-left)); }
-.main { top: calc(48px + var(--safe-top)); left: calc(var(--sbw) + var(--safe-left)); right: var(--safe-right); bottom: var(--safe-bottom); }
+.main { top: calc(var(--band-h) + var(--safe-top)); left: calc(var(--sbw) + var(--safe-left)); right: var(--safe-right); bottom: var(--safe-bottom); }
 .shell.nosb .main { left: var(--safe-left); }
 /* In a phone-width window the centred island (142px with its Voice half) leaves 4px short of the right group and sits over the view's "More actions" button;
    Edit layout (also in the palette) steps aside until it is on, which is the one state that must keep its way out. */
