@@ -24,11 +24,12 @@ import { App, preloadWindow } from "./App";
 import { previewPackId } from "./state/packPreview";
 import { focusView, init, isAuxiliaryWindow, isRuntimeWindow, openView, receivePopParams, viewsCameBack } from "./state/store";
 import { receiveScreenShared } from "./state/glanceSafeStore";
-import { parsePopBack, receiveWindowResult, receiveWindows } from "./state/popWindows";
+import { isDesktop, parsePopBack, receiveWindowResult, receiveWindows } from "./state/popWindows";
 import { receiveMagnet } from "./state/magnet";
 import { receiveRuntimeAbsorb, receiveRuntimeSendAll, receiveRuntimeSent } from "./state/runtimeBus";
 import { desktopLogPost, installConsoleLog } from "./state/consoleLog";
 import { installViewport } from "./frame/viewport";
+import { installTooltips } from "./state/tooltipSetup";
 import { startAutoLookWhenReady } from "./state/autoLookBoot";
 import { whenIdle } from "./state/idle";
 import { loadCommands, runCommandSoon, withCommands } from "./frame/commandsLoader";
@@ -125,6 +126,8 @@ function bootShell() {
 
   // The on-screen keyboard's inset and the visible height (--kb, --vvh) for the kit's overlays, before the first paint.
   installViewport();
+  // The kit's tooltip instead of the OS title for icon-only controls; over a native page in the desktop window, the OS title (state/tooltipSetup.ts).
+  installTooltips(isDesktop());
 
   // The Look's Auto rules (docs/design/quick-style/DESIGN.md): main window only, once the core settings are read.
   startAutoLookWhenReady();
