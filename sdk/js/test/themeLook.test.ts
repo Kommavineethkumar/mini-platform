@@ -93,6 +93,12 @@ describe("compositeOver", () => {
   });
   it("is byte-quantised, not the unquantised blend", () => expect(compositeOver("#2f6bd0@8", "#ffffff")).not.toBe("#eef3fb"));
   it("takes an 8-digit fg as its own alpha", () => expect(compositeOver("#2f6bd014", "#ffffff")).toBe("#eff3fb"));
+  it("refuses a percent outside 1 to 99", () => {
+    for (const p of ["500", "100", "0", "00", "150"]) expect(() => compositeOver(`#2f6bd0@${p}`, "#ffffff")).toThrow();
+  });
+  it("refuses a background that is not exactly an opaque #rrggbb", () => {
+    for (const bg of ["#ffffffzz", "#ffffff80", "#fff", "ffffff", "#ffffff "]) expect(() => compositeOver("#2f6bd0@8", bg)).toThrow();
+  });
 });
 
 describe("compileLook: errors (spec 1.3 to 1.5)", () => {

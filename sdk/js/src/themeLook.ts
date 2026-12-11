@@ -103,7 +103,9 @@ const alphaByte = (n: number) => Math.round((n / 100) * 255);
 export function compositeOver(fg: string, bg: string): string {
   const at = /^(#[0-9a-f]{6})@(\d{1,3})$/.exec(fg);
   const base = at ? at[1] : fg;
-  if (!HEX.test(base) || !/^#[0-9a-f]{6}/.test(bg)) throw new Error(`compositeOver needs #rrggbb or #rrggbbaa, got ${fg} over ${bg}`);
+  // The ground is opaque: exactly #rrggbb (an 8-digit or trailing-junk bg is refused, not silently half-read). N is 1..99, as parseRef.
+  if (!HEX.test(base) || !/^#[0-9a-f]{6}$/.test(bg)) throw new Error(`compositeOver needs #rrggbb or #rrggbbaa over an opaque #rrggbb, got ${fg} over ${bg}`);
+  if (at && (Number(at[2]) < 1 || Number(at[2]) > 99)) throw new Error(`compositeOver needs a percent from 1 to 99, got ${fg}`);
   const byte = at ? alphaByte(Number(at[2])) : base.length === 9 ? Number.parseInt(base.slice(7, 9), 16) : 255;
   const a = byte / 255;
   let out = "#";
