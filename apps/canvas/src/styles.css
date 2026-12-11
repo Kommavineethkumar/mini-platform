@@ -51,7 +51,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .canvas-app .chat-input textarea { display: block; width: 100%; height: auto; padding: var(--sp-15) var(--sp-25); box-sizing: border-box; resize: none; min-height: calc(2 * var(--row)); font: inherit; font-size: var(--field-fs); }
 .canvas-app .chat-input textarea:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
 .canvas-app .chat-people { position: absolute; left: 0; right: 0; bottom: calc(100% + 4px); z-index: 5; margin: 0; padding: var(--sp-1); list-style: none; background: var(--mat-thin, var(--pop)); -webkit-backdrop-filter: var(--mat-thin-filter); backdrop-filter: var(--mat-thin-filter); box-shadow: var(--mat-rim), var(--pop-shadow); border-radius: var(--r-md); }
-.canvas-app .chat-people li { min-height: max(26px, var(--menu-row)); display: flex; align-items: center; padding: 0 var(--sp-2); border-radius: var(--r-sm); font-size: var(--fs-body); cursor: default; }
+.canvas-app .chat-people li { min-height: max(26px, var(--menu-row)); display: flex; align-items: center; padding: 0 var(--sp-2); border-radius: var(--c-row-r, var(--r-sm)); font-size: var(--fs-body); cursor: default; }
 .canvas-app .chat-people li[aria-selected="true"] { background: var(--c-row-sel-c, var(--sel)); }
 /* Comments: one marker per frame with threads, on its top-right corner; placed by the paint loop (App.tsx). */
 .canvas-app .fb-pins { position: absolute; inset: 0; overflow: hidden; pointer-events: none; z-index: 2; }

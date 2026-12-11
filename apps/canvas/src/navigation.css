@@ -4,7 +4,7 @@
 .canvas-app .canvas-cmd-input { box-sizing: border-box; width: 100%; padding: var(--sp-15) var(--sp-2); border: 1px solid var(--hair); border-radius: var(--r-md); background: var(--ground); color: var(--ink); font: inherit; }
 .canvas-app .canvas-cmd-input:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
 .canvas-app .canvas-cmd-list { margin: var(--sp-15) 0 0; max-height: min(50vh, 360px); overflow-y: auto; }
-.canvas-app .canvas-cmd-row { display: flex; align-items: center; gap: var(--sp-2); min-height: 28px; padding: var(--sp-1) var(--sp-2); border-radius: var(--r-sm); cursor: default; }
+.canvas-app .canvas-cmd-row { display: flex; align-items: center; gap: var(--sp-2); min-height: 28px; padding: var(--sp-1) var(--sp-2); border-radius: var(--c-row-r, var(--r-sm)); cursor: default; }
 .canvas-app .canvas-cmd-row[aria-selected="true"] { background: var(--c-row-sel-c, var(--sel)); }
 .canvas-app .canvas-cmd-row[data-first-other] { margin-top: var(--sp-1); border-top: 1px solid var(--hair); border-top-left-radius: 0; border-top-right-radius: 0; }
 .canvas-app .canvas-cmd-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -24,7 +24,7 @@
 .canvas-app .canvas-present-count { min-width: 5ch; text-align: center; color: var(--muted); font-size: var(--fs-meta); }
 .canvas-app .canvas-present-title { min-width: 0; max-width: 28ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 0 var(--sp-1); }
 .canvas-app .canvas-present-deck { position: relative; box-sizing: border-box; width: min(280px, calc(100% - 24px)); max-height: 40%; overflow-y: auto; margin: 0 0 var(--sp-1); padding: var(--sp-1); list-style: none; border: 1px solid var(--hair); border-radius: var(--r-md); background: var(--pop); box-shadow: var(--pop-shadow); }
-.canvas-app .canvas-present-deck li { display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-05) var(--sp-1); border-radius: var(--r-sm); }
+.canvas-app .canvas-present-deck li { display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-05) var(--sp-1); border-radius: var(--c-row-r, var(--r-sm)); }
 .canvas-app .canvas-present-deck li[data-current] { background: var(--c-row-sel-c, var(--sel)); }
 .canvas-app .canvas-present-deck label { flex: 1; min-width: 0; display: flex; align-items: center; gap: var(--sp-15); }
 .canvas-app .canvas-present-deck label span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
