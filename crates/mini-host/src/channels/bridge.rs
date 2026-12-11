@@ -57,8 +57,10 @@ const NOT_ALLOWED: &str = "Okay. Not allowed.";
 const NOTHING_RUNNING: &str = "Nothing is running.";
 const STOP_WAITING: &str = "Dropped the messages that were waiting.";
 const ALLOWED: &str = "Okay. Allowed once.";
-const STOPPED: &str = "Stopped.";
-const STOPPED_DROPPED: &str = "Stopped. Dropped the messages that were waiting.";
+// Said when the agent took the cancel. A cancel is a flag the run reads at its next step, so the chat is told
+// the run is stopping, not that it has stopped: what it was doing at that moment may still finish.
+const STOPPING: &str = "Stopping. The step it is on may still finish.";
+const STOPPING_DROPPED: &str = "Stopping. The step it is on may still finish. Dropped the messages that were waiting.";
 // Said when the agent could not carry out the cancel.
 const STOP_RUNNING: &str = "I can't stop the answer I'm working on from here. Open Mini to stop it.";
 const STOP_RUNNING_DROPPED: &str = "I can't stop the answer I'm working on from here. Open Mini to stop it. Dropped the messages that were waiting.";
@@ -1295,8 +1297,8 @@ async fn inbound(link: &Link, generation: u64, message: Inbound) {
                 }
             }
             let said = match (stopped, waiting) {
-                (true, true) => STOPPED_DROPPED,
-                (true, false) => STOPPED,
+                (true, true) => STOPPING_DROPPED,
+                (true, false) => STOPPING,
                 (false, true) => STOP_RUNNING_DROPPED,
                 (false, false) => STOP_RUNNING,
             };
@@ -2702,11 +2704,11 @@ mod tests {
         accept(&rig.link, batch([message("3", "owner", "/stop")])).await;
         idle(&rig).await;
         assert_eq!(*lock(&rig.runner.cancelled), *lock(&rig.runner.runs), "the run that was cancelled is the one that was asked");
-        assert_eq!(rig.adapter.sent().last().map(String::as_str), Some(STOPPED_DROPPED));
+        assert_eq!(rig.adapter.sent().last().map(String::as_str), Some(STOPPING_DROPPED));
         assert_eq!(rig.adapter.count(STOPPED_RUN), 0, "the stop was said twice");
         assert_eq!(rig.runner.asked(), vec![("one".to_owned(), None)], "a dropped message ran");
 
-        // With nothing waiting, it says only that it stopped. The chat goes on.
+        // With nothing waiting, it says only that it is stopping. The chat goes on.
         let (runner, gate) = gated();
         let rig = rig_with(runner).await;
         pair(&rig, "owner").await;
@@ -2714,7 +2716,11 @@ mod tests {
         until("the ask", || rig.runner.asked().len() == 1).await;
         accept(&rig.link, batch([message("2", "owner", "/stop")])).await;
         idle(&rig).await;
-        assert_eq!(rig.adapter.sent().last().map(String::as_str), Some(STOPPED));
+        assert_eq!(rig.adapter.sent().last().map(String::as_str), Some(STOPPING));
+        // A cancel is a flag the run reads at its next step: the chat is told it is stopping, never that it has stopped.
+        for said in [STOPPING, STOPPING_DROPPED] {
+            assert!(said.starts_with("Stopping.") && !said.contains("Stopped"), "{said}");
+        }
         gate.add_permits(10);
         accept(&rig.link, batch([message("3", "owner", "two")])).await;
         idle(&rig).await;
