@@ -45,3 +45,12 @@ const isBoxKind = (kind: string): kind is BoxKind => Object.hasOwn(KINDS, kind);
 export const kindName = (kind: string): string => (isKnownKind(kind) ? KIND_NAME[kind] : kind);
 /** A new shape's colours; a kind this build does not know is coloured as a rectangle. */
 export const defaultFillOf = (kind: string): { fill: Fill; stroke: Fill } => DEFAULT_FILL[isBoxKind(kind) ? kind : "rect"];
+
+/** One button of the toolbar: what it selects, what it is called, and its one-key shortcut. */
+export interface ToolEntry { value: "select" | BoxKind | "connector"; label: string; key: string }
+/** The toolbar, in order: select, each kind of box, then the connector. */
+export const TOOL_ENTRIES: ToolEntry[] = [
+  { value: "select", label: "Select", key: "v" },
+  ...BOX_KINDS.map((value) => ({ value, ...KINDS[value].tool })),
+  { value: "connector", label: KIND_NAME.connector, key: "l" },
+];

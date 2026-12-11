@@ -20,6 +20,7 @@ import {
   DEFAULT_FILL, KIND_NAME, center, edgePos, emptyHistory, frameAt, isBox, isConnector, moveOps, newClientId, record, removeOps, reorder, shifted, stepHistory, toLocal,
   topLevel, transact, validShape, type BoxKind, type DocOp, type Rect, type Shape, type ShapeId, type Tree,
 } from "./model";
+import { TOOL_ENTRIES } from "./kinds";
 import { connectorPath } from "./connector";
 import { connectorBetween, duplicateOps, quickAddOps, reattachOps, type Dir } from "./connectorOps";
 import { TEXT_SIZE, draw, readPalette, type Palette } from "./render";
@@ -86,12 +87,7 @@ function workshopPeople(me: { id: string; name: string }, peers: readonly { id: 
   return [...out.values()];
 }
 
-const TOOLS: { value: Tool; label: string; key: string }[] = [
-  { value: "select", label: "Select", key: "v" }, { value: "rect", label: "Rectangle", key: "r" }, { value: "ellipse", label: "Ellipse", key: "o" },
-  { value: "text", label: "Text", key: "t" }, { value: "frame", label: "Frame", key: "f" },
-  { value: "diamond", label: "Diamond", key: "d" }, { value: "pill", label: "Pill", key: "p" }, { value: "hexagon", label: "Hexagon", key: "h" },
-  { value: "cylinder", label: "Cylinder", key: "y" }, { value: "sticky", label: "Sticky note", key: "s" }, { value: "connector", label: "Connector", key: "l" },
-];
+const TOOLS = TOOL_ENTRIES;
 /** Quick-add: Alt/Option with an arrow key adds a connected copy of the selected shape on that side. */
 const QUICK_DIR: Record<string, Dir> = { ArrowUp: "up", ArrowRight: "right", ArrowDown: "down", ArrowLeft: "left" };
 const STATUS_LOADING = { kind: "neutral" as const, text: "Loading" };

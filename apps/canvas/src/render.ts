@@ -79,34 +79,39 @@ function layout(g: CanvasRenderingContext2D, text: string, width: number): strin
 /** How tall the caps of a cylinder are, as a share of its height (and never taller than half its width). */
 export const capOf = (r: Rect) => Math.min(r.h * 0.15, r.w / 2);
 
-/** The outline of a box shape. `spatial.ts` `contains` hit-tests the same outlines. */
+/** Adds one kind's outline to the current path. */
+export type Outline = (g: CanvasRenderingContext2D, r: Rect) => void;
+const box: Outline = (g, r) => g.rect(r.x, r.y, r.w, r.h);
+/** The outline of each kind of box. `spatial.ts` `contains` hit-tests the same outlines. */
+export const OUTLINES: Record<BoxKind, Outline> = {
+  rect: box, text: box, frame: box, sticky: box,
+  ellipse: (g, r) => g.ellipse(r.x + r.w / 2, r.y + r.h / 2, r.w / 2, r.h / 2, 0, 0, Math.PI * 2),
+  diamond: (g, r) => {
+    const cx = r.x + r.w / 2, cy = r.y + r.h / 2, x1 = r.x + r.w, y1 = r.y + r.h;
+    g.moveTo(cx, r.y); g.lineTo(x1, cy); g.lineTo(cx, y1); g.lineTo(r.x, cy); g.closePath();
+  },
+  hexagon: (g, r) => {
+    const cy = r.y + r.h / 2, x1 = r.x + r.w, y1 = r.y + r.h, inset = (r.w / 2) * HEX_INSET;
+    g.moveTo(r.x + inset, r.y); g.lineTo(x1 - inset, r.y); g.lineTo(x1, cy); g.lineTo(x1 - inset, y1); g.lineTo(r.x + inset, y1); g.lineTo(r.x, cy); g.closePath();
+  },
+  pill: (g, r) => {
+    const x1 = r.x + r.w, y1 = r.y + r.h, rad = Math.min(r.w, r.h) / 2;
+    g.moveTo(r.x + rad, r.y); g.lineTo(x1 - rad, r.y); g.arc(x1 - rad, r.y + rad, rad, -Math.PI / 2, 0);
+    g.lineTo(x1, y1 - rad); g.arc(x1 - rad, y1 - rad, rad, 0, Math.PI / 2);
+    g.lineTo(r.x + rad, y1); g.arc(r.x + rad, y1 - rad, rad, Math.PI / 2, Math.PI);
+    g.lineTo(r.x, r.y + rad); g.arc(r.x + rad, r.y + rad, rad, Math.PI, Math.PI * 1.5); g.closePath();
+  },
+  cylinder: (g, r) => {
+    const cx = r.x + r.w / 2, x1 = r.x + r.w, y1 = r.y + r.h, cap = capOf(r);
+    g.moveTo(r.x, r.y + cap); g.ellipse(cx, r.y + cap, r.w / 2, cap, 0, Math.PI, 0);
+    g.lineTo(x1, y1 - cap); g.ellipse(cx, y1 - cap, r.w / 2, cap, 0, 0, Math.PI); g.closePath();
+  },
+};
+
+/** Starts a path with the kind's outline; a kind this build does not know is outlined as a rectangle. */
 function path(g: CanvasRenderingContext2D, kind: BoxKind, r: Rect) {
-  const cx = r.x + r.w / 2, cy = r.y + r.h / 2, x1 = r.x + r.w, y1 = r.y + r.h;
   g.beginPath();
-  switch (kind) {
-    case "ellipse": g.ellipse(cx, cy, r.w / 2, r.h / 2, 0, 0, Math.PI * 2); break;
-    case "diamond": g.moveTo(cx, r.y); g.lineTo(x1, cy); g.lineTo(cx, y1); g.lineTo(r.x, cy); g.closePath(); break;
-    case "hexagon": {
-      const inset = (r.w / 2) * HEX_INSET;
-      g.moveTo(r.x + inset, r.y); g.lineTo(x1 - inset, r.y); g.lineTo(x1, cy); g.lineTo(x1 - inset, y1); g.lineTo(r.x + inset, y1); g.lineTo(r.x, cy); g.closePath();
-      break;
-    }
-    case "pill": {
-      const rad = Math.min(r.w, r.h) / 2;
-      g.moveTo(r.x + rad, r.y); g.lineTo(x1 - rad, r.y); g.arc(x1 - rad, r.y + rad, rad, -Math.PI / 2, 0);
-      g.lineTo(x1, y1 - rad); g.arc(x1 - rad, y1 - rad, rad, 0, Math.PI / 2);
-      g.lineTo(r.x + rad, y1); g.arc(r.x + rad, y1 - rad, rad, Math.PI / 2, Math.PI);
-      g.lineTo(r.x, r.y + rad); g.arc(r.x + rad, r.y + rad, rad, Math.PI, Math.PI * 1.5); g.closePath();
-      break;
-    }
-    case "cylinder": {
-      const cap = capOf(r);
-      g.moveTo(r.x, r.y + cap); g.ellipse(cx, r.y + cap, r.w / 2, cap, 0, Math.PI, 0);
-      g.lineTo(x1, y1 - cap); g.ellipse(cx, y1 - cap, r.w / 2, cap, 0, 0, Math.PI); g.closePath();
-      break;
-    }
-    default: g.rect(r.x, r.y, r.w, r.h);
-  }
+  (Object.hasOwn(OUTLINES, kind) ? OUTLINES[kind] : OUTLINES.rect)(g, r);
 }
 
 /** Text in the middle of a shape, wrapped to its width less a margin, cut off at its box. */
