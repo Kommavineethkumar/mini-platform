@@ -9,13 +9,14 @@
 // "Sites" opens them to cut one at a time. When cuts break a site, "Pause cuts" lets its pages load from those sites
 // again while the list stays for "Resume cuts" (BRW-20, "turned off for this site only"); Reload is the person's own press.
 // A cut site can be cut on every site ("Cut everywhere", BRW-20 content blocking), on a press, and lifted the same way;
-// a site's pause holds those too, and a site its own company runs is never cut on that company's pages.
+// a site's pause holds those too, and a site its own company runs is never cut on that company's pages. A site cut on
+// every site can be let through on this one ("Let through here", BRW-20 per-site toggle), on a press, and cut here again.
 import { useEffect, useState } from "preact/hooks";
 import { Button } from "@mini/kit";
 import { dataLines, lastsWords, siteDetail, storedLines, storedSites, xrayOf, xraySummary, type SiteRow, type Xray } from "../core/xray";
 import { wv, type StoredResult } from "../webview";
 import { ownerDetail, ownerNote, ownerOf, ownersLine, ownersOf, type OwnerRow } from "../core/xrayOwners";
-import { cuts, cutsForPage, cutUnsupported, everywhere, paused, privateCuts, privateEverywhere, privatePaused, reloadPage, setCut, setCuts, setEverywhere, setPaused } from "../xrayCuts";
+import { cuts, cutsForPage, cutUnsupported, everywhere, letThrough, paused, privateCuts, privateEverywhere, privateLetThrough, privatePaused, reloadPage, setCut, setCuts, setEverywhere, setLetThrough, setPaused } from "../xrayCuts";
 
 /** Rows shown before "Show all". */
 export const XRAY_FIRST = 5;
@@ -49,8 +50,8 @@ export function XraySection({ wvId }: { wvId: string }) {
     wv.overlay(wvId, { xray: next }).then(() => { setDrawFailed(false); setOnPage(next); }, () => { setDrawFailed(true); setOnPage(false); });
   };
   // Read so the panel follows cuts made here or in another view.
-  void cuts.value; void privateCuts.value; void paused.value; void privatePaused.value; void everywhere.value; void privateEverywhere.value;
-  const { page, isPrivate, sites: here, paused: isPaused, pausedOutside, everywhere: cutAll, everywhereOutside, spared } = cutsForPage(wvId);
+  void cuts.value; void privateCuts.value; void paused.value; void privatePaused.value; void everywhere.value; void privateEverywhere.value; void letThrough.value; void privateLetThrough.value;
+  const { page, isPrivate, sites: here, paused: isPaused, pausedOutside, everywhere: cutAll, everywhereOutside, spared, letThrough: allowed, letThroughOutside } = cutsForPage(wvId);
   const cut = [...here, ...cutAll];
   const owners = x ? ownersOf(x, page) : [];
   const shown = all ? owners : owners.slice(0, XRAY_FIRST);
@@ -73,7 +74,7 @@ export function XraySection({ wvId }: { wvId: string }) {
       {owners.length > XRAY_FIRST && <Button size="sm" kind="ghost" onClick={() => setAll(!all)}>{all ? "Show fewer" : `Show all ${owners.length}`}</Button>}
       {x && x.sites.length > 0 && <Button size="sm" kind="ghost" pressed={onPage} onClick={toggleOnPage}>Show on the page</Button>}
       {drawFailed && <div class="muted" style={{ fontSize: "var(--fs-meta)" }}>This page can't show outlines right now.</div>}
-      {(cut.length > 0 || spared.length > 0) && <CutPart page={page} isPrivate={isPrivate} cut={here} everywhere={cutAll} everywhereOutside={everywhereOutside} spared={spared} paused={isPaused} pausedOutside={pausedOutside} onUncut={(site) => setCut(wvId, site, false)} onEverywhere={(site, on) => setEverywhere(wvId, site, on)} onPause={(on) => setPaused(wvId, on)} onReload={() => { void reloadPage(wvId).catch(() => {}); }} />}
+      {(cut.length > 0 || spared.length > 0 || allowed.length > 0) && <CutPart page={page} isPrivate={isPrivate} cut={here} everywhere={cutAll} everywhereOutside={everywhereOutside} spared={spared} letThrough={allowed} letThroughOutside={letThroughOutside} paused={isPaused} pausedOutside={pausedOutside} onUncut={(site) => setCut(wvId, site, false)} onEverywhere={(site, on) => setEverywhere(wvId, site, on)} onLetThrough={(site, on) => setLetThrough(wvId, site, on)} onPause={(on) => setPaused(wvId, on)} onReload={() => { void reloadPage(wvId).catch(() => {}); }} />}
       {cannotCut && <div class="muted" style={{ fontSize: "var(--fs-meta)" }}>This computer's engine can't cut sites yet.</div>}
       <StoredPart stored={stored} />
       {x && !x.complete && <div class="muted" style={{ fontSize: "var(--fs-meta)", paddingTop: "var(--sp-1)" }}>This computer's engine may miss some requests.</div>}
@@ -149,14 +150,20 @@ export function sparedNote(page: string, spared: readonly string[]): string {
   return `${list} ${spared.length === 1 ? "isn't" : "aren't"} cut here: ${company} runs ${spared.length === 1 ? "it" : "them"} and ${page}.`;
 }
 
+/** Words under the sites let through on this site: "Pages of news.test load from these sites, which stay cut on every other site." */
+export function letThroughNote(page: string): string {
+  return `Pages of ${page} load from these sites, which stay cut on every other site. Reload to see this page with them.`;
+}
+
 const listStyle = { listStyle: "none", margin: 0, padding: 0, display: "flex", flexDirection: "column", gap: "var(--sp-05)" };
 const cutRowStyle = { display: "flex", justifyContent: "space-between", alignItems: "center", gap: "var(--sp-2)", fontSize: "var(--fs-sm)" };
 const CutName = ({ site }: { site: string }) => <span style={nameStyle}>{site}{ownerNote(site) && <span class="muted"> · {ownerNote(site)}</span>}</span>;
 
 /** The sites cut on pages of this site, each with Uncut and Cut everywhere, then those cut on every site, each with
- *  Uncut. A cut site sends nothing, so it may not be in the list above. Pause cuts lets pages of this site load from
- *  all of them again, keeping the lists; Resume cuts puts them back. */
-function CutPart({ page, cut, everywhere, everywhereOutside, spared, isPrivate, paused, pausedOutside, onUncut, onEverywhere, onPause, onReload }: { page: string; isPrivate: boolean; cut: string[]; everywhere: string[]; everywhereOutside: string[]; spared: string[]; paused: boolean; pausedOutside: boolean; onUncut: (site: string) => void; onEverywhere: (site: string, on: boolean) => void; onPause: (on: boolean) => void; onReload: () => void }) {
+ *  Uncut and Let through here, then those let through here, each with Cut here again. A cut site sends nothing, so it
+ *  may not be in the list above. Pause cuts lets pages of this site load from all of them again, keeping the lists;
+ *  Resume cuts puts them back. */
+function CutPart({ page, cut, everywhere, everywhereOutside, spared, letThrough, letThroughOutside, isPrivate, paused, pausedOutside, onUncut, onEverywhere, onLetThrough, onPause, onReload }: { page: string; isPrivate: boolean; cut: string[]; everywhere: string[]; everywhereOutside: string[]; spared: string[]; letThrough: string[]; letThroughOutside: string[]; paused: boolean; pausedOutside: boolean; onUncut: (site: string) => void; onEverywhere: (site: string, on: boolean) => void; onLetThrough: (site: string, on: boolean) => void; onPause: (on: boolean) => void; onReload: () => void }) {
   const any = cut.length + everywhere.length > 0;
   return (
     <div class={`xray-cut${paused ? " paused" : ""}`} style={{ paddingTop: "var(--sp-15)" }}>
@@ -181,19 +188,38 @@ function CutPart({ page, cut, everywhere, everywhereOutside, spared, isPrivate, 
             {everywhere.map((site) => (
               <li key={site} style={cutRowStyle}>
                 <CutName site={site} />
-                {everywhereOutside.includes(site)
-                  ? <span class="muted" style={{ fontSize: "var(--fs-meta)" }}>Uncut from a regular tab</span>
-                  : <Button size="sm" kind="ghost" title={`Let every site load from ${site} again`} onClick={() => onEverywhere(site, false)}>Uncut</Button>}
+                <span style={{ display: "flex", alignItems: "center", gap: "var(--sp-1)" }}>
+                  <Button size="sm" kind="ghost" title={isPrivate ? `Let pages of ${page} load from ${site} in private tabs, until the Browser closes. It stays cut on every other site.` : `Let pages of ${page} load from ${site}. It stays cut on every other site.`} onClick={() => onLetThrough(site, true)}>Let through here</Button>
+                  {everywhereOutside.includes(site)
+                    ? <span class="muted" style={{ fontSize: "var(--fs-meta)" }}>Uncut from a regular tab</span>
+                    : <Button size="sm" kind="ghost" title={`Let every site load from ${site} again`} onClick={() => onEverywhere(site, false)}>Uncut</Button>}
+                </span>
               </li>
             ))}
           </ul>
         </>
       )}
+      {letThrough.length > 0 && (
+        <>
+          <div class="muted" style={{ fontSize: "var(--fs-meta)", padding: "var(--sp-1) 0 var(--sp-05)" }}>{`Let through on ${page}`}</div>
+          <ul aria-label={`Let through on ${page}`} class="xray-let" style={listStyle}>
+            {letThrough.map((site) => (
+              <li key={site} style={cutRowStyle}>
+                <CutName site={site} />
+                {letThroughOutside.includes(site)
+                  ? <span class="muted" style={{ fontSize: "var(--fs-meta)" }}>Cut again from a regular tab</span>
+                  : <Button size="sm" kind="ghost" title={`Pages of ${page} load nothing more from ${site}, as on every other site`} onClick={() => onLetThrough(site, false)}>Cut here again</Button>}
+              </li>
+            ))}
+          </ul>
+          <div class="muted" style={{ fontSize: "var(--fs-meta)", paddingTop: "var(--sp-05)" }}>{letThroughNote(page)}</div>
+        </>
+      )}
       {spared.length > 0 && <div class="muted" style={{ fontSize: "var(--fs-meta)", paddingTop: "var(--sp-05)" }}>{sparedNote(page, spared)}</div>}
       {any && <div class="muted" style={{ fontSize: "var(--fs-meta)", paddingTop: "var(--sp-05)" }}>{cutNote(page, paused, pausedOutside)}</div>}
-      {any && <div style={{ display: "flex", gap: "var(--sp-1)", paddingTop: "var(--sp-05)" }}>
-        {!paused && <Button size="sm" kind="ghost" title={`If ${page} doesn't work with these cuts, let its pages load from these sites again. The list stays.`} onClick={() => onPause(true)}>Pause cuts</Button>}
-        {paused && !pausedOutside && <Button size="sm" kind="ghost" title={`Pages of ${page} load nothing more from these sites again`} onClick={() => onPause(false)}>Resume cuts</Button>}
+      {(any || letThrough.length > 0) && <div style={{ display: "flex", gap: "var(--sp-1)", paddingTop: "var(--sp-05)" }}>
+        {any && !paused && <Button size="sm" kind="ghost" title={`If ${page} doesn't work with these cuts, let its pages load from these sites again. The list stays.`} onClick={() => onPause(true)}>Pause cuts</Button>}
+        {any && paused && !pausedOutside && <Button size="sm" kind="ghost" title={`Pages of ${page} load nothing more from these sites again`} onClick={() => onPause(false)}>Resume cuts</Button>}
         <Button size="sm" kind="ghost" title="Reload this page" onClick={onReload}>Reload</Button>
       </div>}
     </div>

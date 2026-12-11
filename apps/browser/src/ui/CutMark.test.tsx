@@ -8,7 +8,7 @@ import { DEFAULT_SETTINGS, type Settings, type Tab } from "../core/types";
 
 const settings = signal<Settings>({ ...DEFAULT_SETTINGS });
 vi.mock("../state", () => ({ settings }));
-const { cuts, privateCuts, paused, privatePaused, everywhere, privateEverywhere } = await import("../xrayCutsState");
+const { cuts, privateCuts, paused, privatePaused, everywhere, privateEverywhere, letThrough, privateLetThrough } = await import("../xrayCutsState");
 const { CutMark, cutMarkLabel } = await import("./CutMark");
 
 const tab = (url: string, isPrivate = false): Tab => ({ id: "t1", url, title: "", pinned: false, private: isPrivate, agent: false, lastActive: 0 }) as Tab;
@@ -22,6 +22,8 @@ beforeEach(() => {
   privatePaused.value = [];
   everywhere.value = [];
   privateEverywhere.value = [];
+  letThrough.value = {};
+  privateLetThrough.value = {};
 });
 afterEach(() => { render(null, root); root.remove(); });
 
@@ -82,5 +84,19 @@ describe("X-ray cut mark in the address field", () => {
     settings.value = { ...DEFAULT_SETTINGS, labsXray: false };
     await act(() => render(h(CutMark, { tab: tab("https://shop.test/"), onOpen: () => {} }), root));
     expect(mark()).toBeNull();
+  });
+
+  it("leaves out a site cut on every site where it is let through, a private one only in a private tab", async () => {
+    cuts.value = {};
+    privateCuts.value = {};
+    everywhere.value = ["doubleclick.net", "facebook.net"];
+    letThrough.value = { "news.test": ["doubleclick.net"] };
+    privateLetThrough.value = { "news.test": ["facebook.net"] };
+    await act(() => render(h(CutMark, { tab: tab("https://news.test/"), onOpen: () => {} }), root));
+    expect(mark()?.getAttribute("aria-label")).toBe("1 site cut on news.test, on every site. Site information");
+    await act(() => render(h(CutMark, { tab: tab("https://shop.test/"), onOpen: () => {} }), root));
+    expect(mark()?.textContent, "it stays cut on every other site").toBe("2");
+    await act(() => render(h(CutMark, { tab: tab("https://news.test/", true), onOpen: () => {} }), root));
+    expect(mark(), "a private tab adds its own, and nothing is left cut").toBeNull();
   });
 });

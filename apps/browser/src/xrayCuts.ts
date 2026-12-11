@@ -10,16 +10,18 @@
 // site are then told to block it too, except the site itself and sites the same company runs (core/cuts.ts
 // `everywhereFor`). A site's pause holds these too. Saved like the cuts; one made in a private tab holds in private tabs
 // only, until the Browser closes, and a saved one is lifted from a regular tab.
+// Let through here (BRW-20, "per-site toggle"): a site cut on every site can be let through on one site, on a press, and
+// cut there again the same way. Kept like the cuts; lifting the every-site cut drops its exceptions.
 import { effect } from "@preact/signals";
-import { cutsFor, everywhereFor, MAX_HOSTS, pageSiteOf, readCuts, readEverywhere, readPaused, withCut, withEverywhere, withPaused, type Cuts } from "./core/cuts";
+import { cutsFor, everywhereFor, letThroughFor, MAX_HOSTS, pageSiteOf, readCuts, readEverywhere, readPaused, withCut, withEverywhere, withoutSite, withPaused, type Cuts } from "./core/cuts";
 import { KV } from "./core/types";
 import { mini } from "./mini";
 import { control, pages } from "./pages";
 import { settings, tabs } from "./state";
 import { wv, type WebviewEvent } from "./webview";
-import { cuts, cutUnsupported, everywhere, paused, privateCuts, privateEverywhere, privatePaused } from "./xrayCutsState";
+import { cuts, cutUnsupported, everywhere, letThrough, paused, privateCuts, privateEverywhere, privateLetThrough, privatePaused } from "./xrayCutsState";
 
-export { cuts, cutUnsupported, everywhere, paused, privateCuts, privateEverywhere, privatePaused };
+export { cuts, cutUnsupported, everywhere, letThrough, paused, privateCuts, privateEverywhere, privateLetThrough, privatePaused };
 
 let started = false;
 /** What each page was last told, as a joined list ("" for nothing), so an unchanged list costs no call. */
@@ -46,6 +48,10 @@ export interface PageCuts {
   everywhereOutside: string[];
   /** Sites cut on every site that this page's own company runs, so they are not cut here. */
   spared: string[];
+  /** Sites cut on every site that the person let through on this page's site, so they are not cut here. */
+  letThrough: string[];
+  /** Of those, the ones let through from a regular tab while this is a private one: cut here again from there. */
+  letThroughOutside: string[];
 }
 
 /** The sites cut for a page, or [] while the Labs switch is off. */
@@ -53,13 +59,19 @@ export function cutsForPage(wvId: string): PageCuts {
   const tab = tabOfPage(wvId);
   const page = pageSiteOf(eventUrl.get(wvId) ?? tab?.url);
   const isPrivate = tab?.private === true;
-  if (settings.peek().labsXray !== true || !page) return { page, sites: [], isPrivate, paused: false, pausedOutside: false, everywhere: [], everywhereOutside: [], spared: [] };
+  if (settings.peek().labsXray !== true || !page) return { page, sites: [], isPrivate, paused: false, pausedOutside: false, everywhere: [], everywhereOutside: [], spared: [], letThrough: [], letThroughOutside: [] };
+  const savedLet = cutsFor(letThrough.peek(), page);
   const all = everywhereFor([...new Set([...everywhere.peek(), ...(isPrivate ? privateEverywhere.peek() : [])])], page);
-  const sites = [...new Set([...cutsFor(cuts.peek(), page), ...(isPrivate ? cutsFor(privateCuts.peek(), page) : [])])].filter((s) => !all.applied.includes(s));
+  const split = letThroughFor(all.applied, [...savedLet, ...(isPrivate ? cutsFor(privateLetThrough.peek(), page) : [])]);
+  const own = [...new Set([...cutsFor(cuts.peek(), page), ...(isPrivate ? cutsFor(privateCuts.peek(), page) : [])])];
+  // A site this page's own site cut stays cut here, let through or not: the person cut it here.
+  const sites = own.filter((s) => !split.applied.includes(s));
+  const let_ = split.letThrough.filter((s) => !own.includes(s));
   const saved = paused.peek().includes(page);
   const here = isPrivate && privatePaused.peek().includes(page);
-  const everywhereOutside = isPrivate ? all.applied.filter((s) => everywhere.peek().includes(s)) : [];
-  return { page, sites, isPrivate, paused: saved || here, pausedOutside: isPrivate && saved && !here, everywhere: all.applied, everywhereOutside, spared: all.spared };
+  const everywhereOutside = isPrivate ? split.applied.filter((s) => everywhere.peek().includes(s)) : [];
+  const letThroughOutside = isPrivate ? let_.filter((s) => savedLet.includes(s)) : [];
+  return { page, sites, isPrivate, paused: saved || here, pausedOutside: isPrivate && saved && !here, everywhere: split.applied, everywhereOutside, spared: all.spared, letThrough: let_, letThroughOutside };
 }
 
 function tell(wvId: string) {
@@ -134,6 +146,35 @@ export function setEverywhere(wvId: string, site: string, on: boolean): void {
     cuts.value = withCut(cuts.peek(), page, site, false);
     void mini.kv.set(KV.xrayCuts, cuts.peek()).catch(() => {});
   }
+  if (!on) dropLetThrough(site);
+}
+
+/** A site's every-site cut was lifted: its saved exceptions go, and its private ones once no private cut holds it either. */
+function dropLetThrough(site: string) {
+  if (!everywhere.peek().includes(site)) {
+    const next = withoutSite(letThrough.peek(), site);
+    if (next !== letThrough.peek()) {
+      letThrough.value = next;
+      void mini.kv.set(KV.xrayLetThrough, next).catch(() => {});
+    }
+  }
+  if (!everywhere.peek().includes(site) && !privateEverywhere.peek().includes(site)) privateLetThrough.value = withoutSite(privateLetThrough.peek(), site);
+}
+
+/** Let `site`, cut on every site, through on pages of the site `wvId` shows (or cut it there again), on the person's press,
+ *  and tell every open page of that site. It stays cut on every other site. Only a site cut on every site that holds on
+ *  this page can be let through. In a private tab it changes only that list, never what is saved. */
+export function setLetThrough(wvId: string, site: string, on: boolean): void {
+  const now = cutsForPage(wvId);
+  const { page, isPrivate } = now;
+  if (!page) return;
+  if (on && !now.everywhere.includes(site)) return;
+  if (isPrivate) {
+    privateLetThrough.value = withCut(privateLetThrough.peek(), page, site, on);
+    return;
+  }
+  letThrough.value = withCut(letThrough.peek(), page, site, on);
+  void mini.kv.set(KV.xrayLetThrough, letThrough.peek()).catch(() => {});
 }
 
 /** Reload the tab that shows `wvId`, on the person's press, so the page shows what the cuts now let through. */
@@ -150,6 +191,7 @@ export function startXrayCuts(): void {
   void mini.kv.get<unknown>(KV.xrayCuts).then((raw) => { cuts.value = readCuts(raw); }, () => {});
   void mini.kv.get<unknown>(KV.xrayPaused).then((raw) => { paused.value = readPaused(raw); }, () => {});
   void mini.kv.get<unknown>(KV.xrayEverywhere).then((raw) => { everywhere.value = readEverywhere(raw); }, () => {});
+  void mini.kv.get<unknown>(KV.xrayLetThrough).then((raw) => { letThrough.value = readCuts(raw); }, () => {});
   effect(() => {
     void cuts.value;
     void privateCuts.value;
@@ -157,6 +199,8 @@ export function startXrayCuts(): void {
     void privatePaused.value;
     void everywhere.value;
     void privateEverywhere.value;
+    void letThrough.value;
+    void privateLetThrough.value;
     void settings.value.labsXray;
     for (const id of pageIds()) tell(id);
   });
@@ -173,5 +217,7 @@ export function resetXrayCutsForTests(): void {
   privatePaused.value = [];
   everywhere.value = [];
   privateEverywhere.value = [];
+  letThrough.value = {};
+  privateLetThrough.value = {};
   cutUnsupported.value = new Set();
 }
