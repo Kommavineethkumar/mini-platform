@@ -286,3 +286,77 @@ Computed `background-color` (lab, rest / hover / press): plain chip light `rgba(
 Host look (`host-*`, script `$P1/t5-host-shots.mjs`, new host): the top band's "Hide sidebar" icon button (rest `transparent`, hover `rgba(0,0,0,.055)`, press mix; dark `rgba(255,255,255,.075)`) and the Quick style panel's "Swap panes" chip (opened with shell command `quickStyle.toggle`; light rest `rgba(0,0,0,.055)` -> hover `.131` -> press `.187`; dark `.075` -> `.149` -> `.204`): `host-ib-{rest,hover}-*`, `host-chip-{rest,hover}-*`. Matte pack (`mini.themePack` = `"matte"` in the page's localStorage, as Task 4 did; a fresh context each time, so the default pack was never changed): `host-matte-chip-{rest,hover}-*` confirmed (hover `.131` light, `.149` dark). `host-matte-ib-*`: not captured, the Matte (sheet) frame shows no kit icon button on its main surface or in Settings (it draws `mt-key` buttons). Confirmed.
 
 Left: a disabled `.ib` still takes the kit's `.ib:hover` fill (pre-existing; Task 10 owns disabled/hover); `Chip` has no gallery cell for a removable toggle or a disabled chip (the shots add them in the page).
+
+## Task 6: segments, tabs and rows respond
+
+What changed (commits `4678a4d59` kit CSS, `9d77c3751` test, `9f172453e` lint fix): `ui/kit/src/rowStates.test.ts` (30 tests) pins the transitions and presses. `tokens.css`: `.row:active` and `.tbl tbody tr:active td` take `--press`; `.tbl tbody tr td` eases `background-color`; the segment (`.mini-seg > button`) and the tab (`.mini-tabs > button`) add `background-color` to their existing `color` transition (the shared `[role="tab"]` rule's colour transitions were being overridden by those two rules) and take `--press` on `:active:not([aria-selected="true"])`; a selected segment declares `transition: color` only so its pressed colour is dropped at once and no fade is left over the arriving thumb; tabs get `border-radius: var(--r-xs)` so the press fill is not a hard rectangle (invisible at rest; the focus ring already used it); the range thumb darkens on press (`color-mix(accent, #000 16%)`, in `@media (forced-colors: none)`, not on an invalid or disabled slider) and the two reduced forms for the range thumb now keep `background-color` next to `box-shadow`. `widgets.css`: `button.wv-row` eases and presses (`--press`), `.wv-act` eases and presses a step past its fill (`color-mix(--fill2, --ink 14%)`, because rest is `--fill2` and hover `--sel` is as strong as `--press`), `.wv-state button` eases. `controls.css`: the select chevron eases (see below), `.mini-num-steps button`, the five date/time picker icons and the range thumb ease. `flow.css`: `.conn-pill`, `.code-cell` (background and the ring) and `.stepper .step-mark` ease. `zoom.css`: `.zoom-link` underline eases in (`text-decoration: underline transparent` at rest, `currentColor` on hover; in forced colours it stays hover-only). Segment thumb and tabs bar transitions are untouched (pinned by the test). `.mi` has no transition (pinned).
+
+Decisions where the brief did not match the code:
+- The select chevron is two `linear-gradient` backgrounds swapped on hover, which cannot be interpolated and are not a `color`. They now read a registered colour property (`@property --select-chev`, `<color>`, in controls.css) that eases from `--muted` to `--ink`; `select.inp` keeps its `box-shadow` transition in the same list. Checked in Chromium: `getAnimations()` on hover lists `--select-chev 70ms`.
+- `.code-cell` has no `border-color`: its ring is an inset `box-shadow` and its tint a `background`, so the test row asks for `background-color` and `box-shadow`.
+- Press colours on a table row use the rule `.tbl tbody tr:active td` (the `td` carries the fill). `.row` keeps `background: var(--hover)` on hover and `background-color: var(--press)` on press.
+
+Description to selector mapping (brief row -> selector, file:line today). Lines are after this task.
+
+| Brief description | Selector | File:line |
+| --- | --- | --- |
+| tokens.css `.tbl tbody tr td` | `.tbl tbody tr td` | tokens.css:388 |
+| select chevron rule at lines 22-24 | `select.inp` / `select.inp:hover:not(:disabled)` (a gradient swap, not `color`; it is in controls.css, not tokens.css) | controls.css:14, 25 |
+| widgets.css `button.wv-row` | `button.wv-row` | widgets.css:93 |
+| rules at lines 110 and 187 | `.wv-act:hover:not(:disabled)` (line 110 then) and `.wv-state button:hover` (187 then) | widgets.css:111-112 and 190-191 |
+| NumberField step buttons (82-83) | `.mini-num-steps button` | controls.css:83 |
+| picker icon (125) | `.inp[type="date" / "datetime-local" / "month" / "week" / "time"]::-webkit-calendar-picker-indicator` (it was `background`, not `color`) | controls.css:115 |
+| ConnectionPill (13-21) | `.conn-pill` (state changes `background`) | flow.css:6 |
+| CodeInput cell (32-33) | `.code-cell` (`box-shadow` ring and `background`, not `border-color`) | flow.css:27 |
+| Stepper step (57-63) | `.stepper .step-mark` | flow.css:59 |
+| zoom.css link (15) | `.zoom-link` (`text-decoration-color`) | zoom.css:14 |
+| PRESSES `.mini-seg > button` | same, `:active:not([aria-selected="true"])` | tokens.css:648 |
+| PRESSES `.mini-tabs [role="tab"]` | `.mini-tabs > button` (real selector; the tab is a `button[role=tab]`) | tokens.css:667 |
+
+Added to the test table beyond the brief: `.mini-seg > button`, `.mini-tabs > button` and the range thumb (EASES), `.wv-state button`, and the five picker types as separate rows. Every described rule still existed and none already had the transition.
+
+Red then green: before the CSS, `rowStates.test.ts`: 29 failed, 1 passed (the `.mi` assertion, already true; log `$P1/t6-red.log`). After: 30 of 30. Kit 63 files, 1080 tests pass (was 62 files, 1050); `flip.test.tsx` and `states.test.ts` unchanged and passing. No pinned test changed. Commit 1 (the five CSS files) and commit 2 (the test) are each green; the test was written first and run red, then committed after the CSS.
+
+Outside pins: grep of `apps/*/test`, `sdk/js/test`, `tools/*.test.mjs` for `mini-seg`, `mini-tabs`, `wv-row`, `wv-act`, `wv-state`, `conn-pill`, `code-cell`, `step-mark`, `zoom-link`, `mini-num-steps`, `calendar-picker`, `.tbl`, `mini-range`, `slider-thumb`: only class selectors and one regex on an app's own rule (`apps/agent/test/r2-g1b-layout.test.tsx:134` matches `.ag-seg-fit .mini-seg > button {... padding`, an app rule). Nothing pinned kit text I changed; nothing under `apps/` changed.
+
+Override table (shell and frame CSS that touches these controls; states rest / hover / press):
+
+| Rule | Where | After this task | Verdict |
+| --- | --- | --- | --- |
+| `.set-layout > nav .row:hover:not([aria-current])` / `:active` `background: var(--hover/--press) !important` | styles.css:421, 425 | Wins over the kit `.row:hover` and the new `.row:active` in every state (important). Settings nav keeps its own hover and press. | equal |
+| `.set-layout > nav .row[aria-current]` | styles.css:424 | unchanged, important | equal |
+| `:root[data-frame="sheet"] nav > div > .row[aria-current="page"] { background: var(--raised) !important }` | sheet.css:191 | wins all states over the new press | equal |
+| `.wv-act { min-height }` | widgetView.css:4 | layout only | equal |
+| `.mt-mode .mini-seg`, `.qs-c .mini-seg`, `.pt-ctl .mini-seg`, `.wg-side-i .mini-seg`, `.set-row .mini-seg` (width, flex, padding, overflow) | materialTray.css, quickStyle.css, point.css, widgetView.css, settingsUi.css | layout only; the press shows | equal |
+| `.lib-bar .mini-tabs .bar { background }`, `.lib-bar .mini-tabs > button[aria-selected="true"] { font-weight }` | library.css:31-32 | bar colour and weight; the new press excludes the selected tab, so unchanged | equal |
+| `.pane-switch button[aria-selected]`, `.th-tab` | styles.css:140, themes.css:88 | own classes, not `.mini-seg` / `.mini-tabs` | not affected |
+
+No frame, theme or shell rule hides or breaks a new press; 0 override fixes needed. (`apps/*` CSS was not edited; app rules such as `.ag-seg-fit` are layout.)
+
+Gate: `pnpm typecheck` exit 0. Kit 63 files 1080 pass. Shell 8892 pass, 12 skipped, 1 failed (baseline `handshake.ui.test.ts`; `importOrder` passed). `pnpm lint`: the four baseline counts only (a first run showed `noDescendingSpecificity` 245 -> 246 from `.tbl tbody tr td` landing after `.tbl tr.sel td`; fixed in `9f172453e` by moving the rule up). `pnpm lint:style` fails only on `apps/agent/src/ui/look.css` (the only file named; no kit or shell file named, the range press rules are in tokens.css, which is exempt, because controls.css counted the `#000`). Outside tests: dashWrite 28, terminal theme 12, agent bot-studio 37, sdk/js 41, node tools exit 0, reader printDialog 35. `test:browser`: not run, cannot run on this machine.
+
+Host: stopped, `scripts/build.sh --debug` (`$P1/build-t6.log`, exit 0), started with the "From Task 3 onward" command (PID 1652, HTTP 200).
+
+Visual gate vs Task 5 (`$P1/cmp-t6.txt`, `$P1/cmp-phone-t6.txt`): phone `no regressions`: dark S2 16 -> 16, S3 8 -> 8, 51 -> 51; light S2 14 -> 14, S3 8 -> 8, 51 -> 51. Desktop, second run: light S2 9 -> 9, S3 169 -> 169, 129 -> 129 (clean); dark S2 8 -> 8, S3 168 -> 172, 128 -> 128, `COUNT UP: S3 168 -> 172`, `1 regression(s)`. Explanation (evidence, not a guess): the four extra S3 are all in `palette-none`: two `console-http` (`# POST http://host/api/v#/actions/invoke`) and two `console-error` (`Failed to load resource ... 404`), the known 404 on `/api/v1/actions/invoke`. That signature is in 10 other dark states in the Task 3, 4 and 5 runs (23 records each time) and in t6 (27); the t6 `palette-none` record lists six background requests in its window (`actions/invoke`, `listGuarded`, `getGuarded`, ...) against two in Task 5, and re-running only that state twice on the same host (`--surface '^palette-none$'`, `$P1/gate-pal-1`, `gate-pal-2`) gave 0 console entries and 1 S3 both times, equal to the baseline. Nothing in that state is a rendered control. First desktop run (kept as `$P1/gate-out-t6-first`, `$P1/cmp-t6-first.txt`) printed, verbatim: `COUNT UP: S3 168 -> 172` (dark), `COUNT UP: S3 169 -> 207` (light), `NEW SIGNATURE: scroll-cut-no-affordance | div.set-responsive>div.set-layout>div>div "AppearanceHow Mini looksLookLook"`, `NEW SIGNATURE: stack-label-edges | div.mini-portal>div.mini-menu[role=menu]>div.mini-menu-rows.mini-scroll-fade>div.lp "Split & pane arrangementsFull#/#"`, `4 regression(s)`. Cause: my host-look shots (`--route settings/appearance`) left the profile's layout at two panes (Dashboard and Settings), so every `home` state had the Settings pane (6 more states reached: `home~expand-about-*`, `home~expand-search-settings`, and a Settings scroll cut and 24 px target in every home popup). Fixed by pressing the shell's "1 pane" button on the profile (`$P1/t6-onepane.mjs`) and re-running the slice: light clean, dark as above. Baselines for Task 7 on: `$P1/gate-out-t6`, `$P1/gate-out-phone-t6`.
+
+Another host side effect, caught and undone: `shots.mjs --press` releases the mouse over the control after the shot, which clicked "Dark" in Settings and saved the theme. I reset it to System (`$P1/t6-reset-theme.mjs`; fresh context shows the light scheme) and took the final host shots with a copy of the script that moves the pointer away before releasing (copy deleted, not committed).
+
+Screenshots (`docs/superpowers/specs/shots/main-theme-p1/task-6/`, 22 PNG, light and dark): lab, 3x, real mouse (`$P1/t6-lab-shots.mjs`): `segmented-{hover,pressed}`, `tabs-{hover,pressed}`, `table-row-{hover,pressed}`, `wv-row-{hover,pressed}`; host: `host-segmented-pressed` (Settings > Appearance, Theme control, "Dark" held), `host-tabs-pressed` (Library, "Installed" held), `host-list-row-pressed` (Settings nav row held). Seen: an unselected segment pressed shows a grey tile (light) or a lighter tile (dark) under its label; the selected segment's thumb looks the same (confirmed by identical pixels of the selected button with and without another segment held: `selectedSameDuringPress: true`, light and dark, segment and tab). A held tab shows a soft rounded tile behind the label; the bar under the selected tab is unchanged. Hover on a segment or tab is the label colour only (as before); the press is the only fill. Table row: hover is a faint tile, press a step darker; the pressed row looks as strong as the selected row (`--press` 0.065 vs `--sel` 0.06), so a pressed row and the selected row read alike while the button is down. Widget row and kit `.row`: faint hover, darker press. The `.wv-row`, `.row`, `.wv-act` and `.wv-state` in the lab shots are markup added to the page: the gallery has no widget host, and its SubNav `.row` has an inline `background: transparent` that defeats any `.row` hover or press (pre-existing, not changed).
+
+Computed `background-color` (lab, rest / hover / press; `$P1/t6-lab-table.txt`):
+
+| Control | Light | Dark |
+| --- | --- | --- |
+| Unselected segment | `rgba(0,0,0,0)` / `rgba(0,0,0,0)` / `rgba(0,0,0,.067)` | `rgba(0,0,0,0)` / `rgba(0,0,0,0)` / `rgba(255,255,255,.075)` |
+| Unselected tab | `rgba(0,0,0,0)` / `rgba(0,0,0,0)` / `rgba(0,0,0,.067)` | `rgba(0,0,0,0)` / `rgba(0,0,0,0)` / `rgba(255,255,255,.075)` |
+| Table row `td` | `rgba(0,0,0,0)` / `rgba(0,0,0,.035)` / `rgba(0,0,0,.067)` | `rgba(0,0,0,0)` / `rgba(255,255,255,.043)` / `rgba(255,255,255,.075)` |
+| `button.wv-row` | `0` / `.035` / `.067` | `0` / `.043` / `.075` |
+| `.wv-act` | `rgba(0,0,0,.055)` / `.06` / `color(srgb .050 .053 .065 / .187)` | `.075` / `.086` / `color(srgb .973 .973 .978 / .204)` |
+
+Slide check (motion lab, real mouse click, rAF samples; `$P1/t6-slide.txt`). Thumb left edge (px) at 0 / 60 / 120 / 240 ms after the click: motion=full, segmented (Day to Month): 305.3 / 378.7 / 402.9 / 403.3 (transform 2, 75.5, 99.7, 100 px); tabs bar (Overview to Settings): 473.4 / 608.4 / 617.3 / 617.4. The indicator still slides. motion=reduced: segmented 403.3 at every sample (first sample 47 ms after the click is already final), tabs 617.4: it jumps, no travel. Pressed colour on the target before release: `rgba(0,0,0,.067)` in both.
+
+Host look (http://127.0.0.1:7431, PID 1652): confirmed. The kit segmented control in Settings > Appearance, the Library tabs and the Settings nav rows show the held state in light and dark in the real shell. No table in the host profile has rows (Models, Agents, MCP, Widgets, Engine, Workspaces, Apps, Privacy, Channels, Handoff, Mods all render `.tbl` with 0 rows here), so a table row is seen in the lab only; the sidebar's Day / Stacks / Tabs control is a shell `th-lens` radiogroup, not the kit `Segmented`, so it is not part of this task.
+
+Brief Step 3 list: clickable `Card` has no hover or press rule today (`.card` has a transition for `box-shadow` and `transform` and nothing sets them; a selected one is an inline ring), so it got nothing and is left. The range thumb has a hover (grows 1.12, unchanged) and got a colour press. `.wv-foot` (`button.wv-foot:hover` colour only) and the `.mini-num-steps` press were not in the brief and were left.
+
+Left: tab press fill hugs the label (the tab's own padding is `8px 1px`); the segment and tab hover has no fill by design; kit `SubNav` rows cannot show `.row` hover or press because of their inline background.
