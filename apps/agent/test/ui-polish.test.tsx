@@ -25,7 +25,8 @@ function stub(o: { invoke?: Invoke } = {}) {
   const views: any[] = [];
   const invoked: { action: string; input: any }[] = [];
   const mini = {
-    context: { workspace: "test" }, settings: {},
+    // Run health off: its backfill sweep is a timer of its own, and the "zero idle work" tests here count the view's timers.
+    context: { workspace: "test" }, settings: { runHealth: false },
     on(ev: string, cb: (v: any) => void) {
       if (!listeners.has(ev)) listeners.set(ev, new Set());
       listeners.get(ev)!.add(cb);
