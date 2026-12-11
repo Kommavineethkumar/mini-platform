@@ -21,11 +21,12 @@
 //
 // This only narrows what a run reads or does; nothing here widens it. A run with no Room (the lab off) is never walled and
 // records nothing. Sessions the person uses themselves, and sessions a run used in the hallway, stay shared. The name check
-// reads the command's own words, so a command that reaches a file without naming it (`grep -r`, `find`, a script) is not
-// caught; it narrows the easy way through, it does not seal the shell.
+// reads the command's own words; round forty-nine (`customs-reach.ts`) adds commands that reach a file without naming it
+// (`grep -r`, `find -exec`, xargs, an archive) and output lines that name one. A script that opens files itself is not caught.
 import { cleanRoom, isHallway, type RoomTag } from "./memory/rooms";
 import type { CustomsStop } from "./memory/customs";
 import { UNKNOWN_FILES_ROOM, cleanFilePath, fileItemId, type FileRoom, type FileRooms, type FilesHere } from "./customs-files";
+import { reachedWalledFile } from "./customs-reach";
 import { updateKv } from "./store";
 import type { KvStore } from "./types";
 
@@ -183,11 +184,12 @@ export function namedWalledFile(files: FileRooms, data: string, here: FilesHere)
 
 /**
  * Before a Terminal call is sent: the stop when it would read or type into a session used in another Room than `here`, type
- * a command that names a workspace file written in another Room, or clear a screen while such a session is open (`noSession`:
+ * a command that names a workspace file written in another Room (or reads one without naming it: `reached`), or clear a
+ * screen while such a session is open (`noSession`:
  * the call has no session to check, so it is not sent). `rooms` undefined (the record could not be read) stops every call
  * that names a session or would clear, with no Room named; `files` undefined stops a typed command, the same way.
  */
-export function terminalCallStop(rooms: SessionRooms | undefined, files: FileRooms | undefined, actionId: string, input: unknown, here: FilesHere | undefined): { stop: CustomsStop } | { noSession: true } | undefined {
+export function terminalCallStop(rooms: SessionRooms | undefined, files: FileRooms | undefined, actionId: string, input: unknown, here: FilesHere | undefined): { stop: CustomsStop; reached?: true } | { noSession: true } | undefined {
   if (!here) return undefined;
   const inp = plain(input) ? input : {};
   if (/^terminal\.clear\.v\d+$/.test(actionId)) {
@@ -204,6 +206,9 @@ export function terminalCallStop(rooms: SessionRooms | undefined, files: FileRoo
     if (!files) return { stop: { room: UNKNOWN_FILES_ROOM, itemId: "file", kind: "files", count: 1 } };
     const f = namedWalledFile(files, inp.data, here);
     if (f) return { stop: { room: f.room, ...(f.roomName ? { roomName: f.roomName } : {}), itemId: fileItemId(f.path), kind: "files", count: 1 } };
+    // Round forty-nine: a command that reads such a file without naming it (a recursive search, an archive, xargs).
+    const g = reachedWalledFile(files, inp.data, here);
+    if (g) return { stop: { room: g.room, ...(g.roomName ? { roomName: g.roomName } : {}), itemId: fileItemId(g.path), kind: "files", count: 1 }, reached: true };
   }
   return undefined;
 }
