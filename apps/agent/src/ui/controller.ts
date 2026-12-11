@@ -86,6 +86,7 @@ import { actionMessage, type SurfaceActed, type SurfaceShown } from "../core/sur
 import { createSurfaceWaits } from "./surfaceModel";
 import { readOnDisk, worldAt, type DiskRead, type WorldAt, type WorldCache, type WorldCut } from "../core/replay-world";
 import { ghostRewind, ghostShownText, type GhostSent } from "../core/replay-ghost";
+import { keptCopies, letGoCopies, letGoScope, undoLetGo, type KeptCopies, type LetGoResult, type LetGoScope, type LetGoUndo } from "../core/replay-copies";
 import { checkTakeBack, stepTakeBackScope, takeBackStep, undoTakeBack, type StepTakeBack } from "../core/replay-step";
 import { checkRewindToStep, rewindToStep, rewindToStepScope, undoRewindToStep, type RewindToStep } from "../core/replay-to-step";
 import { checkAppTakeBacks, runAppTakeBacks, undoAppTakeBacks, type AppTakeBackCheck, type AppTakeBackDone, type AppTakeBackRun, type AppUndoRun } from "../core/replay-to-step-apps";
@@ -5027,6 +5028,38 @@ export class Controller {
     if (!this.replayEnabled() || this.state.conv?.id !== conv.id) return { ok: false, error: "Nothing was shown: Replay was turned off or the chat changed." };
     const sent = await sendReviewToEditor(this, g.review);
     return sent.ok ? { ok: true, text: ghostShownText(g, sent.status === "duplicate") } : { ok: false, error: sent.error };
+  }
+
+  /** Replay's "What this chat keeps": each run's kept copies and their size, read from the store only. */
+  replayKept(conv: Conversation): Promise<KeptCopies> {
+    const store = this.platform.store;
+    return keptCopies({ get: store.get.bind(store) }, conv);
+  }
+
+  /** What letting go of one run's copies would cost, checked first. Reads only. */
+  async replayLetGoCheck(conv: Conversation, checkpointId: string): Promise<{ ok: true; scope: LetGoScope } | { ok: false; reason: string }> {
+    if (!this.replayEnabled()) return { ok: false, reason: "Replay is off." };
+    const store = this.platform.store;
+    return letGoScope({ get: store.get.bind(store) }, conv, checkpointId);
+  }
+
+  /**
+   * Let go of one run's kept copies, on the person's press: their texts leave the store, what they were about stays, and
+   * nothing on disk changes. Refused while a run is going and while Undo rewind needs them; `undo` puts them back.
+   */
+  async replayLetGo(conv: Conversation, checkpointId: string): Promise<LetGoResult> {
+    if (!this.replayEnabled()) return { ok: false, reason: "Replay is off." };
+    if (this.state.conv?.id !== conv.id) return { ok: false, reason: "Open this chat first." };
+    if (replayLocked(this.state)) return { ok: false, reason: "Wait for the run to finish first." };
+    return letGoCopies({ store: this.platform.store, edit: (fn) => this.editConv(fn) }, this.state.conv, checkpointId, Date.now());
+  }
+
+  /** Undo a let-go: the run's copies are kept again, as they were, while its checkpoint is still there. */
+  async replayUndoLetGo(conv: Conversation, undo: LetGoUndo): Promise<{ ok: true } | { ok: false; reason: string }> {
+    if (!this.replayEnabled()) return { ok: false, reason: "Replay is off." };
+    if (this.state.conv?.id !== conv.id) return { ok: false, reason: "Open this chat first." };
+    if (replayLocked(this.state)) return { ok: false, reason: "Wait for the run to finish first." };
+    return undoLetGo({ store: this.platform.store, edit: (fn) => this.editConv(fn) }, undo);
   }
 
   /**
