@@ -5754,4 +5754,56 @@ the Rust host, sends nothing new off the device and gives the Agent nothing new.
 - Tests: partner-replies.ui.test.tsx; partnerShare.test.ts still passes.
 - Left: "Mara can read the snapshot until 31 Dec": shares have no expiry on the server. Admins who did not make a share are not in
   its conversation, so they see no Replies button.
+
+## Flows PTL-40, PTL-43, PTL-46 and NTF-11, with PTL-23 and PTL-37 re-checked: webhook delivery log, who agreed on a joint run, narrow drill-down, inbox kinds (`portal.html#flow=PTL-40`, `#flow=PTL-43`, `#flow=PTL-46`, `#flow=NTF-11`, `#flow=PTL-23`, `#flow=PTL-37`; on by default, no new Labs entry)
+
+Branch build/flow-portalops (round 41). Everything below is in the Portal app, reads only routes the portal already serves,
+needs nothing from the Rust host, sends nothing new off the device and gives the agent nothing new, so all of it is on by
+default.
+
+### PTL-40: SIEM webhook delivery log (on by default)
+- What: each audit webhook on Organisation has a "Delivery log" button. It lists the newest deliveries from the portal's own
+  record (`GET /orgs/{o}/webhooks/{id}/deliveries`, an existing route the UI had not used): when, the event ("Test event" or the
+  audit action) and the result: Delivered, Delivered after N tries, Failed with the receiver's error, Retrying, Waiting to send.
+  "Send test event" opens the log and reads it again, and its toast now says the event was queued when the portal only queued it,
+  instead of claiming it arrived. A portal without the route says it keeps no delivery log.
+- Code: apps/portal/src/governance.ts (`normDelivery`, `deliveryResult`, `deliveryEvent`, `testWebhookWords`), portal.ts
+  (`webhookDeliveries`, `queued` on `testWebhook`), sections/Governance.tsx (`DeliveryLog`).
+- Tests: apps/portal/src/webhook-delivery-log.test.tsx.
+- Left: the portal stores the error text, not the HTTP status, so a row reads "Failed · 503 Service Unavailable" (as the receiver
+  said it), not a bare "503".
+
+### PTL-43: who agreed on a joint run (on by default)
+- What: each joint run card shows "Who agreed": the requesting team (Proposed, by whom and when) and the paying team (Waiting to
+  approve, Approved, Declined, or cancelled before or after approving, by whom and when), from the run's own events. A producing
+  team, which the portal does not show events, sees where each side stands without names.
+- Code: apps/portal/src/jointRun.ts (`agreementRows`), sections/JointRuns.tsx (`Agreement`).
+- Tests: apps/portal/src/jointRun.test.ts ("both approve"), joint-agreement.test.tsx.
+- Left: the per-team consent row (Allow once / Allow for this task / Don't allow). The portal keeps no consent record per team
+  lead, so it needs a server change and was not built.
+
+### PTL-46: drill-down section list on a narrow pane (on by default)
+- What: under 640 px the open section fills the pane under a bar with a "Sections" Back button and the section's name. Back shows
+  the section list, grouped as the side nav (organisation, Admin, Operator), a › on each row, badges kept and the open section
+  marked; a row opens its section. The open section stays mounted behind the list, so going back to it keeps its place. The
+  native section picker is gone. The roadmap's agenda form was already there.
+- Code: apps/portal/src/NarrowNav.tsx (`NarrowSectionList`, `NarrowSectionBar`), app.tsx (`Shell`), portal.css (`.portal-drill*`).
+- Tests: apps/portal/src/narrow-drilldown.test.tsx.
+- Left: nothing for the flow.
+
+### NTF-11: inbox kinds, filters and the new-mention toast (on by default)
+- What: every row of the Mentions inbox has a Mention, Hand-off, Review or Bot work pill. When more than one kind is present,
+  chips (All, Mentions, Hand-offs, Reviews, Bot work) filter the list and count unread rows. A mention that arrives while the inbox
+  is open gives one toast, "Marcus Lee mentioned you in #atlas-release", with Open, which opens its message or task as the row's
+  own button does; the mentions already waiting when the inbox opens are not announced.
+- Code: apps/portal/src/inboxFilter.ts, sections/CollaborationInbox.tsx.
+- Tests: apps/portal/src/inbox-filter.test.tsx (with collaboration-inbox-scope.test.ts unchanged).
+- Left: Accept or Decline on a hand-off (an assigned task has no accept or decline record on the portal; needs a server change),
+  and moving the inbox from Home into Messages › Inbox beside Channels and DMs.
+
+### PTL-23 and PTL-37: re-checked, already shipped
+- PTL-23: the "You lost access · Removed" row, the notice with who removed you and when, Request access again (then Withdraw) and
+  Dismiss were all in main (sections/AccessNotices.tsx, sections/Projects.tsx; accessnotice.test.tsx). Row updated in portal.md.
+- PTL-37: the queue's chips cover listings, agent requests, devices, joint runs and project access, and Send back or Deny needs a
+  reason (sections/ApprovalsQueue.tsx, approvalsQueue.ts; approvals-queue.test.ts). Row updated in portal.md.
 - Not looked at in a running Mini window.
