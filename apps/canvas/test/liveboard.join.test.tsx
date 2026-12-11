@@ -3,8 +3,7 @@
 // Canvas app (App.tsx with its live board engine and rooms). Neither is faked. Only the platform's action invoke is stood
 // in for, by a bridge that checks every payload against the receiving app's manifest schema before passing it on, the way
 // the host does, so a call one side would send and the other's manifest would refuse fails the test.
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { render } from "preact";
+import { describe, expect, it, vi } from "vitest";
 import { act } from "preact/test-utils";
 
 const mocks = vi.hoisted(() => ({

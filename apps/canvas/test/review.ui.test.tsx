@@ -114,7 +114,7 @@ describe("Inspect", () => {
     const two = mount({ selection: [R, LOOSE], frame: null });
     expect(two.el.querySelector('[aria-label="Fill, mixed"]')).not.toBeNull();
     const red = two.el.querySelector<HTMLButtonElement>('[aria-label="Fill"] [data-fill="danger"], [aria-label="Fill, mixed"] [data-fill="danger"]');
-    await act(async () => { red!.click(); });
+    await act(async () => { red?.click(); });
     expect(two.writes.at(-1)).toEqual([{ op: "update", id: R, patch: { fill: "danger" } }, { op: "update", id: LOOSE, patch: { fill: "danger" } }]);
   });
 
@@ -232,7 +232,7 @@ describe("comments pinned in Inspect", () => {
     expect(el.textContent).toContain("1 open thread");
     expect(el.textContent).toContain("Try a warmer greeting here");
     const reply = [...el.querySelectorAll("button")].find((b) => b.textContent === "Reply in Comments");
-    await act(async () => { reply!.click(); });
+    await act(async () => { reply?.click(); });
     expect(props.onOpenComments).toHaveBeenCalledWith(F);
     render(null, el);
     const loose = mount({ selection: [LOOSE], frame: null });
