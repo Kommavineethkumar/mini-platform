@@ -19,9 +19,9 @@ describe("chip and switch states", () => {
     expect(tokens).toMatch(/button\.chip:not\(\.mini-chip\):not\(:disabled\):hover[^{]*\{ background-image: linear-gradient\(var\(--sel\), var\(--sel\)\); \}/);
     expect(tokens).toMatch(/button\.chip:not\(\.mini-chip\):not\(:disabled\):active/);
   });
-  it("a switch has a hover and a press (over its inline fill, so !important), and an on switch dims instead of washing", () => {
-    expect(tokens).toMatch(/\.mini-switch:not\(:disabled\):hover \{ background-image: linear-gradient\(var\(--sel\), var\(--sel\)\) !important; \}/);
-    expect(tokens).toMatch(/\.mini-switch:not\(:disabled\):active \{ background-image: linear-gradient\(var\(--press\)/);
-    expect(tokens).toMatch(/\.mini-switch\[aria-checked="true"\]:not\(:disabled\):hover \{[^}]*filter: brightness\(\.9\)/);
+  it("a switch has a hover and a press as eased background colours, and an on switch darkens instead of washing", () => {
+    expect(tokens).toMatch(/\.mini-switch:not\(:disabled\):hover \{ background-color: color-mix\(in srgb, var\(--fill2\), var\(--ink\) 8%\); \}/);
+    expect(tokens).toMatch(/\.mini-switch:not\(:disabled\):active \{ background-color: color-mix\(in srgb, var\(--fill2\), var\(--ink\) 14%\)/);
+    expect(tokens).toMatch(/\.mini-switch\[aria-checked="true"\]:not\(:disabled\):hover \{[^}]*color-mix\(in srgb, var\(--ok\), #000 10%\)/);
   });
 });

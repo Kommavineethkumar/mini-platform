@@ -83,9 +83,8 @@ export const Kbd = ({ children }: { children?: ComponentChildren }) => <span cla
 
 export function Toggle({ on, onChange, label, disabled }: { on: boolean; onChange?: (v: boolean) => void; label: string; disabled?: boolean }) {
   return (
-    <button type="button" role="switch" class="mini-switch" aria-checked={on} aria-label={label} disabled={disabled} onClick={() => onChange?.(!on)}
-      style={{ position: "relative", width: 30, height: 18, flex: "none", border: 0, borderRadius: 9, background: on ? "var(--ok)" : "var(--fill2)", padding: 0, boxShadow: "inset 0 0 0 1px var(--hair)", opacity: disabled ? 0.45 : 1, transition: "background-color var(--dur-base) var(--ease)", boxSizing: "content-box", outlineOffset: 2 }}>
-      <span style={{ position: "absolute", left: 2, top: 2, width: 14, height: 14, borderRadius: "var(--r-round)", background: "#fff", boxShadow: "0 0 0 .5px rgba(0,0,0,.12), 0 1px 2px rgba(0,0,0,.25)", transform: on ? "translateX(12px)" : "none", transition: "transform var(--dur-base) var(--ease)" }} />
+    <button type="button" role="switch" class="mini-switch" aria-checked={on} aria-label={label} disabled={disabled} onClick={() => onChange?.(!on)}>
+      <span class="thumb" />
     </button>
   );
 }
