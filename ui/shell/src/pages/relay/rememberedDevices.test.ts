@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { api } from "../../api/client";
+import { confirmDlg } from "../../state/store";
 import { RelayDevices } from "./Devices";
 import { RelayPairing } from "./Pairing";
 import type { RelayDevice } from "./model";
@@ -17,9 +18,10 @@ beforeEach(() => {
   devices = [];
   root = document.createElement("div"); document.body.appendChild(root);
   vi.spyOn(api, "relayDevices").mockImplementation(async () => ({ devices: structuredClone(devices) }));
+  vi.spyOn(api, "relaySessions").mockImplementation(async () => ({ sessions: [] }));
   vi.spyOn(api, "forgetRelayDevice").mockImplementation(async (id) => { devices = devices.filter((d) => d.id !== id); return { forgotten: true }; });
 });
-afterEach(() => { render(null, root); root.remove(); vi.restoreAllMocks(); });
+afterEach(() => { render(null, root); root.remove(); confirmDlg.value = null; vi.restoreAllMocks(); });
 
 describe("Remembered devices", () => {
   it("shows nothing until a device has been remembered", async () => {
@@ -33,8 +35,50 @@ describe("Remembered devices", () => {
     expect(root.textContent).toContain("My iPhone"); expect(root.textContent).toContain("Read-only"); expect(root.textContent).toContain("Full access");
     expect(root.textContent).toContain("without a new pairing code");
     await act(() => button("Forget My iPhone").click()); await settle();
+    // Forget asks first, naming the device (SYN-04): nothing is forgotten until it is confirmed.
+    expect(confirmDlg.value?.title).toBe("Forget My iPhone?");
+    expect(confirmDlg.value?.body).toContain("new pairing code");
+    expect(confirmDlg.value?.danger).toBe(true);
+    expect(api.forgetRelayDevice).not.toHaveBeenCalled();
+    await act(async () => { await confirmDlg.value!.run(); }); await settle();
     expect(api.forgetRelayDevice).toHaveBeenCalledWith("mdi_1");
     expect(root.textContent).not.toContain("My iPhone"); expect(root.textContent).toContain("iPad");
+  });
+
+  it("cancelling the confirmation keeps the device", async () => {
+    devices = [device()];
+    await act(() => render(h(RelayDevices, { sessions: 0 }), root)); await settle();
+    await act(() => button("Forget My iPhone").click()); await settle();
+    await act(() => { confirmDlg.value = null; }); await settle();
+    expect(api.forgetRelayDevice).not.toHaveBeenCalled();
+    expect(root.textContent).toContain("My iPhone");
+  });
+
+  it("shows a failed forget in place and keeps the device listed", async () => {
+    devices = [device()];
+    vi.mocked(api.forgetRelayDevice).mockRejectedValueOnce(new Error("Relay is busy"));
+    await act(() => render(h(RelayDevices, { sessions: 0 }), root)); await settle();
+    await act(() => button("Forget My iPhone").click()); await settle();
+    await act(async () => { await confirmDlg.value!.run(); }); await settle();
+    expect(root.textContent).toContain("Relay is busy");
+    expect(root.textContent).toContain("My iPhone");
+  });
+
+  it("shows whether each remembered device is connected, from the sessions it opened", async () => {
+    devices = [device(), device({ id: "mdi_2", label: "Studio iPad", scope: "full" })];
+    vi.mocked(api.relaySessions).mockResolvedValue({ sessions: [{ id: "mrs_1", label: "My iPhone", createdAt: 1, lastSeenAt: 2, expiresAt: 3, scope: "read-only", remembered: true }] });
+    await act(() => render(h(RelayDevices, { sessions: 1 }), root)); await settle();
+    const rows = [...root.querySelectorAll<HTMLElement>(".set-row")];
+    expect(rows.find((r) => r.textContent?.includes("My iPhone"))?.textContent).toContain("Connected");
+    expect(rows.find((r) => r.textContent?.includes("Studio iPad"))?.textContent).toContain("Not connected");
+  });
+
+  it("shows no connection state when the session list cannot be read", async () => {
+    devices = [device()];
+    vi.mocked(api.relaySessions).mockRejectedValue(new Error("offline"));
+    await act(() => render(h(RelayDevices, { sessions: 0 }), root)); await settle();
+    expect(root.textContent).toContain("My iPhone");
+    expect(root.textContent).not.toContain("Connected");
   });
 });
 
