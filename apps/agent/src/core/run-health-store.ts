@@ -20,6 +20,7 @@ export type StampOutcome = "stamped" | "skipped_deleted" | "failed";
 /** A run whose owner may still be alive (the same 30 s window `getRun` uses for a heartbeat). */
 const LIVE_MS = 30_000;
 const BACKFILL_LIMIT = 200;
+const DAY_MS = 86_400_000;
 
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null;
 
@@ -55,11 +56,13 @@ export async function stampRun(
     // The ring is read, the rules run on it and the row is written in one compare-and-swap, so the row carries its own hits.
     let stamp: RunStamp | undefined;
     let scope: RingRow[] = [];
+    // Rows older than the age limit go, as Issues do (`ageBook`); the count cap still holds.
+    const oldest = now() - THRESHOLDS.ageDays * DAY_MS;
     await updateKvAtomic<Ring>(kv, RING_KEY, (cur) => {
-      const rows = ringOf(cur).rows.filter((r) => r.runId !== run.id);
+      const rows = ringOf(cur).rows.filter((r) => r.runId !== run.id && r.startedAt >= oldest);
       const earlier = rows.filter((r) => r.subject === facts.subject && r.startedAt < facts.startedAt);
       const built: RunStamp = { ...facts, signals: evaluateRules(facts, earlier), ...(opts.backfilled ? { backfilled: true as const } : {}) };
-      const next = [...rows, ringRowOf(built)].sort((a, b) => a.startedAt - b.startedAt).slice(-THRESHOLDS.ringMax);
+      const next = [...rows, ringRowOf(built)].filter((r) => r.startedAt >= oldest).sort((a, b) => a.startedAt - b.startedAt).slice(-THRESHOLDS.ringMax);
       stamp = built;
       // Only rows up to this run's own start: an old run is never judged against runs that came after it.
       scope = next.filter((r) => r.subject === facts.subject && r.startedAt <= facts.startedAt);
@@ -115,8 +118,10 @@ export async function backfillStamps(
         const run = await store.getRun(id);
         // Already stamped under the run's current status: neither stamped nor skipped.
         if (stamp !== undefined && (!run || (isObject(stamp) && stamp.status === run.status))) continue;
+        // A run older than the ring's age limit would leave a stamp whose row is dropped at once.
+        const tooOld = run !== undefined && run.startedAt < now() - THRESHOLDS.ageDays * DAY_MS;
         const live = run !== undefined && run.status === "running" && now() - (run.resume?.heartbeatAt ?? run.startedAt) < LIVE_MS;
-        if (!run || run.status === "waiting" || run.ephemeral || run.dryRun || run.parentRunId !== undefined || live) { out.skipped += 1; continue; }
+        if (!run || run.status === "waiting" || run.ephemeral || run.dryRun || run.parentRunId !== undefined || live || tooOld) { out.skipped += 1; continue; }
         if ((await stampRun(store, kv, run, { backfilled: true, now })) === "stamped") out.stamped += 1;
         else out.skipped += 1;
       } catch {

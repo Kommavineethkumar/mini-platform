@@ -123,7 +123,7 @@ describe("run health: stamping at settle", () => {
   it("settling twice does not duplicate", async () => {
     const p = platform();
     const r = await runTurn(p, { text: "x", options: opts() });
-    await stampRun(new AgentStore(p.store), p.store, r.run);
+    await stampRun(new AgentStore(p.store), p.store, r.run, { now: () => p.now() });
     expect((await readRing(p.store)).rows).toHaveLength(1);
   });
 });

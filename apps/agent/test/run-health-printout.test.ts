@@ -1,6 +1,6 @@
 // Run-health printout: counts which rules fired on the newest runs, from real runs stamped through the real store.
 import { readFileSync } from "node:fs";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import worker from "../src/worker";
 import { PRINTOUT_GATE, buildPrintout } from "../src/core/run-health-printout";
 import { runStampKey } from "../src/core/run-health-store";
@@ -204,7 +204,12 @@ describe("agent.health.printout.v1", () => {
     expect(typeof (worker as Record<string, unknown>)["agent.health.printout.v1"]).toBe("function");
   });
 
+  afterEach(() => { vi.useRealTimers(); });
+
   it("clamps limit the way agent.runs.list.v1 does", async () => {
+    // The worker stamps on the wall clock: pin it beside the fixtures' times so the ring's age limit keeps their rows.
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(NOW());
     const ctx = kvCtx();
     const store = new AgentStore(createWorkerPlatform(ctx as never).store);
     await store.saveConversation(bot());

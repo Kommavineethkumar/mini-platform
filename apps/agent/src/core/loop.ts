@@ -498,7 +498,9 @@ export async function runTurn(p: AgentPlatform, input: TurnInput): Promise<TurnR
     if (!input.options.ephemeral && !input.options.dryRun && !result.run.ephemeral && !result.run.dryRun) {
       const budget = p.deadlineAt === undefined ? STAMP_BUDGET_MS : Math.min(STAMP_BUDGET_MS, p.deadlineAt - Date.now());
       try {
-        if (budget > 0) await boundedHook(() => stampRun(new AgentStore(p.store), p.store, result.run), undefined, budget);
+        // The platform's clock, the one the run's times were taken on, so the ring's age limit agrees with them.
+        const clock = () => (p.now ? p.now() : Date.now());
+        if (budget > 0) await boundedHook(() => stampRun(new AgentStore(p.store), p.store, result.run, { now: clock }), undefined, budget);
       } catch {
         // run health never changes how the run ended
       }

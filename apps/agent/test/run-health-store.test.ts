@@ -1,6 +1,6 @@
 // Run-health storage: the stamp, the recent ring and the Issue book, written once per run, safely, and never for a chat
 // that was deleted while the run was being stamped.
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ISSUES_KEY, RING_KEY, backfillStamps, readIssues, readRing, runStampKey, stampRun } from "../src/core/run-health-store";
 import type { RunStamp } from "../src/core/run-health";
 import type { Issue } from "../src/core/run-health-issues";
@@ -9,6 +9,14 @@ import { AgentStore, MemoryKv } from "../src/core/store";
 import type { Conversation, Run } from "../src/core/types";
 
 const SECRET = "PRIVATE-PROMPT-TEXT";
+
+// The fixtures' times are small numbers; the clock is pinned beside them so the ring's age limit (`ageDays`) keeps them.
+// Tests of the age limit pass their own `now`.
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(10_000);
+});
+afterEach(() => { vi.useRealTimers(); });
 
 const run = (id: string, conversationId: string, o: Partial<Run> = {}): Run =>
   ({ id, conversationId, startedAt: 1000, endedAt: 2000, status: "done", steps: [], origin: "worker", ...o }) as unknown as Run;
@@ -606,3 +614,35 @@ describe("deleting a chat removes its run-health records", () => {
   });
 });
 
+describe("ring rows age out", () => {
+  const NOW = 100 * DAY;
+  it("drops rows older than the age limit when a run is stamped", async () => {
+    const { kv, store } = await setup();
+    await kv.set(RING_KEY, { v: 1, rows: [row(1, { startedAt: NOW - 31 * DAY }), row(2, { startedAt: NOW - 29 * DAY })] });
+    const r = run("r1", "b1", { startedAt: NOW - 1000, endedAt: NOW - 500 });
+    await store.saveRun(r);
+    expect(await stampRun(store, kv, r, { now: () => NOW })).toBe("stamped");
+    expect((await readRing(kv)).rows.map((x) => x.runId)).toEqual(["old2", "r1"]);
+  });
+
+  it("still caps the ring by count", async () => {
+    const { kv, store } = await setup();
+    await kv.set(RING_KEY, { v: 1, rows: Array.from({ length: 1000 }, (_, i) => row(i, { startedAt: NOW - 10 * DAY + i })) });
+    const r = run("r1", "b1", { startedAt: NOW - 1000, endedAt: NOW - 500 });
+    await store.saveRun(r);
+    expect(await stampRun(store, kv, r, { now: () => NOW })).toBe("stamped");
+    const rows = (await readRing(kv)).rows;
+    expect(rows).toHaveLength(1000);
+    expect(rows[0]?.runId).toBe("old1");
+    expect(rows.at(-1)?.runId).toBe("r1");
+  });
+
+  it("backfill skips runs older than the age limit", async () => {
+    const { kv, store } = await setup();
+    await store.saveRun(run("old", "b1", { startedAt: NOW - 31 * DAY, endedAt: NOW - 31 * DAY + 100 }));
+    await store.saveRun(run("new", "b1", { startedAt: NOW - 29 * DAY, endedAt: NOW - 29 * DAY + 100 }));
+    expect(await backfillStamps(store, kv, { now: () => NOW })).toEqual({ stamped: 1, skipped: 1 });
+    expect(stampKeys(kv)).toEqual(["runstamp:new"]);
+    expect((await readRing(kv)).rows.map((x) => x.runId)).toEqual(["new"]);
+  });
+});
