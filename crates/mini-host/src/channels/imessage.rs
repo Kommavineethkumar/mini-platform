@@ -84,14 +84,24 @@ const NEW_FILES: &str = "SELECT j.message_id, a.guid, a.transfer_name, a.mime_ty
 /// What Messages names the stored preview of a link, whether or not it marked it hidden.
 const LINK_PREVIEW: &str = ".pluginPayloadAttachment";
 
-/// Where one file is and how large Messages says it is, by the `guid` of its `attachment` row.
-const ONE_FILE: &str = "SELECT filename, total_bytes FROM attachment WHERE guid = ?1";
+/// Where one file is and how large Messages says it is, by the `guid` of its `attachment` row, and only
+/// as a file of the message and the conversation it was reported in: the same file asked for under any
+/// other message or conversation is not found.
+const ONE_FILE: &str = "SELECT a.filename, a.total_bytes FROM attachment a \
+     JOIN message_attachment_join j ON j.attachment_id = a.ROWID \
+     JOIN message m ON m.ROWID = j.message_id \
+     JOIN chat_message_join cj ON cj.message_id = m.ROWID \
+     JOIN chat c ON c.ROWID = cj.chat_id \
+     WHERE a.guid = ?1 AND m.guid = ?2 AND c.guid = ?3 LIMIT 1";
 /// What `attachment.filename` starts with when Messages writes it against the home folder, as it does.
 const KEPT_UNDER: &str = "~/Library/Messages/";
 /// The folder, beside the database, that Messages keeps received files in. Nothing outside it is opened.
 const ATTACHMENTS: &str = "Attachments";
-/// The longest id looked up. Messages' are a short prefix and a UUID.
+/// The longest of Messages' ids looked up. Its own are a short prefix and a UUID.
 const MAX_GUID_CHARS: usize = 256;
+/// What is between the three ids in the id of a file: see [`file_id`].
+const ID_BREAK: char = '|';
+const NOT_AN_ID: &str = "not a Messages file id";
 
 const NO_SUCH_FILE: &str = "Messages has no such file";
 const NOT_ON_THIS_MAC: &str = "the file is not on this Mac; Messages may not have downloaded it yet";
@@ -241,13 +251,34 @@ fn too_large(max_bytes: u64) -> ChannelError {
     ChannelError::Transient(format!("the Messages file is larger than {max_bytes} bytes"))
 }
 
-/// The bytes of the file Messages calls `guid`, refusing one longer than `max_bytes`: by what the
-/// database says of it, by what the disk says of it, and again as it is read.
+/// The id a file is reported and asked for by: Messages' ids for the file, for the message it came with
+/// and for the conversation that message is in, in that order. The bridge hands it back as it was given.
+///
+/// The first two are read back up to the next break, so a file whose own id or whose message's has one
+/// in it is given no id, and cannot be asked for. A conversation's id is the rest and may hold anything.
+fn file_id(file: &str, message: &str, chat: &str) -> String {
+    if file.contains(ID_BREAK) || message.contains(ID_BREAK) {
+        return String::new();
+    }
+    format!("{file}{ID_BREAK}{message}{ID_BREAK}{chat}")
+}
+
+/// The three ids in an id [`file_id`] made, or `None` for anything else: a part missing, empty or longer
+/// than Messages' ids are.
+fn file_id_parts(id: &str) -> Option<[&str; 3]> {
+    let mut parts = id.splitn(3, ID_BREAK);
+    let parts = [parts.next()?, parts.next()?, parts.next()?];
+    parts.iter().all(|part| !part.is_empty() && part.len() <= MAX_GUID_CHARS).then_some(parts)
+}
+
+/// The bytes of the file Messages calls `guid`, as a file of the message `message` in the conversation
+/// `chat`, refusing one longer than `max_bytes`: by what the database says of it, by what the disk says
+/// of it, and again as it is read.
 ///
 /// `database` is Messages' own, and the folder it is in is Messages': a path written against the home
 /// folder is read against that folder, and a file is opened only if, with every link followed, it is
 /// inside the `Attachments` folder there. No error says where the file is.
-fn file_bytes(database: &Path, guid: &str, max_bytes: u64) -> Result<Vec<u8>, ChannelError> {
+fn file_bytes(database: &Path, [guid, message, chat]: [&str; 3], max_bytes: u64) -> Result<Vec<u8>, ChannelError> {
     let transient = |message: &str| ChannelError::Transient(message.to_owned());
     let (filename, declared) = {
         let connection = open(database)?;
@@ -257,7 +288,7 @@ fn file_bytes(database: &Path, guid: &str, max_bytes: u64) -> Result<Vec<u8>, Ch
             Err(error) if error.sqlite_error_code() == Some(rusqlite::ffi::ErrorCode::Unknown) => return Err(transient(NO_SUCH_FILE)),
             Err(error) => return Err(failed(error)),
         };
-        let found = statement.query_row([guid], |row| Ok((row.get::<_, Option<String>>(0)?, row.get::<_, Option<i64>>(1)?)));
+        let found = statement.query_row([guid, message, chat], |row| Ok((row.get::<_, Option<String>>(0)?, row.get::<_, Option<i64>>(1)?)));
         match found {
             Ok(found) => found,
             Err(rusqlite::Error::QueryReturnedNoRows) => return Err(transient(NO_SUCH_FILE)),
@@ -358,6 +389,9 @@ fn rows_after(connection: &Connection, cursor: i64) -> Result<(Vec<Row>, i64), C
         let mut files = files_between(connection, cursor, next)?;
         for row in &mut rows {
             row.attachments = files.remove(&row.rowid).unwrap_or_default();
+            for file in &mut row.attachments {
+                file.id = file_id(&file.id, &row.guid, &row.chat);
+            }
         }
     }
     Ok((rows, next))
@@ -366,8 +400,9 @@ fn rows_after(connection: &Connection, cursor: i64) -> Result<(Vec<Row>, i64), C
 /// The files of the messages after row `after`, up to and including row `last`, by message row.
 ///
 /// What is kept of a file is the name it was sent with, its type, its size and Messages' id for it (the
-/// `guid` of its `attachment` row). The id is how the file can be found later (`attachment.filename`, a
-/// path under `~/Library/Messages/Attachments`); the path itself is not read here and is kept nowhere.
+/// `guid` of its `attachment` row), which the caller makes the id it is asked for by ([`file_id`]). That
+/// is how the file can be found later (`attachment.filename`, a path under
+/// `~/Library/Messages/Attachments`); the path itself is not read here and is kept nowhere.
 ///
 /// A database whose attachment tables are not the ones this reads (the statement cannot be prepared) is
 /// read for its text alone: its files are not seen, as they were not before files were read at all.
@@ -544,19 +579,21 @@ impl ChannelAdapter for IMessage {
         })
     }
 
-    /// The file as Messages keeps it on this Mac, found by the id `poll` gave it. Nothing is asked of
-    /// Apple: a file Messages has not downloaded is not fetched for it.
+    /// The file as Messages keeps it on this Mac, found by the id `poll` gave it, which says the message
+    /// and the conversation it came in: no other id finds it. Nothing is asked of Apple: a file Messages
+    /// has not downloaded is not fetched for it.
     fn fetch<'a>(&'a self, _token: &'a str, attachment: &'a Attachment, max_bytes: u64) -> BoxFut<'a, Vec<u8>> {
         Box::pin(async move {
             if attachment.size.is_some_and(|size| size > max_bytes) {
                 return Err(too_large(max_bytes));
             }
-            let guid = attachment.id.clone();
-            if guid.is_empty() || guid.len() > MAX_GUID_CHARS {
-                return Err(ChannelError::Transient("not a Messages file id".into()));
+            let id = attachment.id.clone();
+            if file_id_parts(&id).is_none() {
+                return Err(ChannelError::Transient(NOT_AN_ID.into()));
             }
             let database = self.database.clone();
-            tokio::task::spawn_blocking(move || file_bytes(&database, &guid, max_bytes))
+            let read = move || file_bytes(&database, file_id_parts(&id).ok_or_else(|| ChannelError::Transient(NOT_AN_ID.into()))?, max_bytes);
+            tokio::task::spawn_blocking(read)
                 .await
                 .map_err(|_| ChannelError::Transient("reading Messages stopped".into()))?
         })
@@ -589,6 +626,8 @@ mod tests {
     ";
     const DIRECT: i64 = 1;
     const GROUP: i64 = 2;
+    const DIRECT_CHAT: &str = "iMessage;-;+15550100";
+    const GROUP_CHAT: &str = "iMessage;+;chat99";
     /// 2024-01-01T00:00:00Z, as Messages stores it and as the bridge wants it.
     const DATE_NS: i64 = 725_760_000_000_000_000;
     const DATE_MS: i64 = 1_704_067_200_000;
@@ -648,13 +687,33 @@ mod tests {
             std::fs::write(folder.join(name), bytes).unwrap();
         }
 
-        /// An `attachment` row for `guid` that says the file is at `filename`.
+        /// An `attachment` row for `guid` that says the file is at `filename`, on the newest message (one is
+        /// made when there is none).
         fn kept_at(&self, guid: &str, filename: Option<&str>, bytes: i64) {
+            if self.database.query_row("SELECT COUNT(*) FROM message", [], |row| row.get::<_, i64>(0)).unwrap() == 0 {
+                self.row("holder", DIRECT, "text = '\u{fffc}'");
+            }
+            let message: i64 = self.database.query_row("SELECT MAX(ROWID) FROM message", [], |row| row.get(0)).unwrap();
             self.database.execute("INSERT INTO attachment (guid, filename, total_bytes) VALUES (?1, ?2, ?3)", (guid, filename, bytes)).unwrap();
+            self.database.execute("INSERT INTO message_attachment_join VALUES (?1, ?2)", (message, self.database.last_insert_rowid())).unwrap();
+        }
+
+        /// The id `poll` gives the file `guid`: with the message and the conversation it is in, or, for a file
+        /// that is in none, with ones that exist.
+        fn id_of(&self, guid: &str) -> String {
+            let found = self.database.query_row(
+                "SELECT m.guid, c.guid FROM attachment a JOIN message_attachment_join j ON j.attachment_id = a.ROWID \
+                 JOIN message m ON m.ROWID = j.message_id JOIN chat_message_join cj ON cj.message_id = m.ROWID \
+                 JOIN chat c ON c.ROWID = cj.chat_id WHERE a.guid = ?1",
+                [guid],
+                |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)),
+            );
+            let (message, chat) = found.unwrap_or_else(|_| ("holder".into(), DIRECT_CHAT.into()));
+            format!("{guid}|{message}|{chat}")
         }
 
         async fn fetch(&self, guid: &str, max_bytes: u64) -> Result<Vec<u8>, ChannelError> {
-            let file = Attachment { id: guid.into(), ..Default::default() };
+            let file = Attachment { id: self.id_of(guid), ..Default::default() };
             self.adapter.fetch("", &file, max_bytes).await
         }
 
@@ -819,17 +878,17 @@ mod tests {
         assert_eq!(
             seen,
             [
-                ("captioned", "what is this?", true, vec![file(AttachmentKind::Image, "IMG_0001.HEIC", Some("image/heic"), Some(2048), "at_0_AAAA")]),
+                ("captioned", "what is this?", true, vec![file(AttachmentKind::Image, "IMG_0001.HEIC", Some("image/heic"), Some(2048), "at_0_AAAA|captioned|iMessage;-;+15550100")]),
                 (
                     "bare",
                     "",
                     true,
                     vec![
-                        file(AttachmentKind::Audio, "memo.m4a", Some("audio/x-m4a"), Some(512), "at_0_BBBB"),
-                        file(AttachmentKind::File, "notes", None, None, "at_1_BBBB"),
+                        file(AttachmentKind::Audio, "memo.m4a", Some("audio/x-m4a"), Some(512), "at_0_BBBB|bare|iMessage;-;+15550100"),
+                        file(AttachmentKind::File, "notes", None, None, "at_1_BBBB|bare|iMessage;-;+15550100"),
                     ]
                 ),
-                ("grouped", "", false, vec![file(AttachmentKind::Video, "clip.mov", Some("video/quicktime"), Some(9000), "at_0_CCCC")]),
+                ("grouped", "", false, vec![file(AttachmentKind::Video, "clip.mov", Some("video/quicktime"), Some(9000), "at_0_CCCC|grouped|iMessage;+;chat99")]),
             ]
         );
         // Where Messages keeps the file on this Mac is kept nowhere: only its id is.
@@ -907,7 +966,7 @@ mod tests {
         rig.database.execute_batch("DROP TABLE message_attachment_join; DROP TABLE attachment;").unwrap();
         assert_eq!(rig.fetch("at_0_CCCC", 4096).await, refused(NO_SUCH_FILE));
         let nowhere = IMessage::at(rig.messages().join("missing/chat.db"), PathBuf::from("/usr/bin/osascript"));
-        let file = Attachment { id: "at_0_CCCC".into(), ..Default::default() };
+        let file = Attachment { id: format!("at_0_CCCC|photo|{DIRECT_CHAT}"), ..Default::default() };
         assert_eq!(nowhere.fetch("", &file, 1024).await, Err(ChannelError::Unauthorized));
     }
 
@@ -958,6 +1017,68 @@ mod tests {
         // `..` that comes back inside is inside.
         rig.kept_at("at_0_BACK", Some("~/Library/Messages/Attachments/ab/../ab/11/at_0_AAAA/in.txt"), 6);
         assert_eq!(rig.fetch("at_0_BACK", 1024).await.unwrap(), b"inside");
+    }
+
+    /// A file is asked for by the id `poll` gave it, which says the message and the conversation it came in.
+    /// Messages' own id for the file is not enough, and neither is that id under another message or chat.
+    #[tokio::test]
+    async fn a_file_is_fetched_only_as_part_of_the_message_and_chat_it_came_in() {
+        let rig = rig();
+        rig.row("photo", DIRECT, "text = '\u{fffc}'");
+        rig.attach("at_0_AAAA", "IMG_0001.HEIC", Some("image/heic"), 5, false);
+        rig.store("at_0_AAAA", "IMG_0001.HEIC", b"hello");
+        rig.text("later", "and another thing");
+        rig.row("elsewhere", GROUP, "text = 'in a group', handle_id = 2");
+        let batch = rig.poll(Some("0")).await;
+        let reported = batch.messages[0].attachments[0].clone();
+        assert_eq!(reported.id, format!("at_0_AAAA|photo|{DIRECT_CHAT}"));
+        assert_eq!(rig.adapter.fetch("", &reported, 1024).await.unwrap(), b"hello");
+        let adapter = &rig.adapter;
+        let asked_as = |id: String| {
+            let file = Attachment { id, ..reported.clone() };
+            async move { adapter.fetch("", &file, 1024).await }
+        };
+        // The same file under another conversation, another message of the same conversation, and a message
+        // of another conversation: none of them is where it came in.
+        for id in [
+            reported.id.replace(DIRECT_CHAT, GROUP_CHAT),
+            reported.id.replace("|photo|", "|later|"),
+            reported.id.replace("|photo|", "|elsewhere|").replace(DIRECT_CHAT, GROUP_CHAT),
+            format!("at_0_AAAA|photo|{DIRECT_CHAT}x"),
+            "at_0_AAAA|photo|%".to_owned(),
+        ] {
+            assert_ne!(id, reported.id);
+            assert_eq!(asked_as(id.clone()).await, refused(NO_SUCH_FILE), "{id}");
+        }
+        // Not an id `poll` gives: Messages' id alone, a part missing or empty, and a part too long.
+        let long = "a".repeat(MAX_GUID_CHARS + 1);
+        for id in [
+            "at_0_AAAA".to_owned(),
+            "at_0_AAAA|photo".to_owned(),
+            "at_0_AAAA|photo|".to_owned(),
+            format!("|photo|{DIRECT_CHAT}"),
+            format!("at_0_AAAA||{DIRECT_CHAT}"),
+            format!("{long}|photo|{DIRECT_CHAT}"),
+            format!("at_0_AAAA|{long}|{DIRECT_CHAT}"),
+            format!("at_0_AAAA|photo|{long}"),
+        ] {
+            assert_eq!(asked_as(id.clone()).await, refused("not a Messages file id"), "{id}");
+        }
+    }
+
+    /// An id is three of Messages' ids with `|` between. One of the first two with a `|` of its own would be
+    /// read back as other ids, so its file is given no id and cannot be asked for.
+    #[tokio::test]
+    async fn a_file_whose_ids_could_be_read_as_other_ids_is_given_none() {
+        let rig = rig();
+        rig.row("pho|to", DIRECT, "text = '\u{fffc}'");
+        rig.attach("at_0_AAAA", "a.png", Some("image/png"), 1, false);
+        rig.row("photo", DIRECT, "text = '\u{fffc}'");
+        rig.attach("at_0|BBBB", "b.png", Some("image/png"), 1, false);
+        let batch = rig.poll(Some("0")).await;
+        let ids: Vec<_> = batch.messages.iter().map(|message| message.attachments[0].id.as_str()).collect();
+        assert_eq!(ids, ["", ""]);
+        assert_eq!(rig.adapter.fetch("", &batch.messages[0].attachments[0], 1024).await, refused("not a Messages file id"));
     }
 
     /// What is opened is the path that was checked and nothing a link at its end points to: a file swapped
