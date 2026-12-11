@@ -500,8 +500,8 @@ export function SubNav<T extends string>({ title, items, value, onChange, header
             <div class="sec" style={{ padding: "var(--sp-3) var(--sp-3) var(--sp-1)" }}>{it.group}</div>
           ) : (
             <button type="button" class="row" onClick={() => onChange(it.value)} aria-current={it.value === value ? "page" : undefined}
-              style={{ margin: "0 var(--sp-15)", width: "calc(100% - 12px)", border: 0, textAlign: "left", fontSize: "var(--fs-sm)", background: it.value === value ? "var(--info-wash)" : "transparent", color: it.value === value ? "var(--accent)" : undefined, fontWeight: it.value === value ? "var(--fw-semibold)" : "var(--fw-regular)" }}>
-              <span style={{ color: it.value === value ? "var(--accent)" : "var(--muted)", display: "flex" }}><Icon name={it.icon} size={14} /></span>
+              style={{ margin: "0 var(--sp-15)", width: "calc(100% - 12px)", border: 0, textAlign: "left", fontSize: "var(--fs-sm)", background: it.value === value ? "var(--c-row-sel-c, var(--info-wash))" : "transparent", color: it.value === value ? "var(--c-row-sel-ink-c, var(--accent))" : undefined, fontWeight: it.value === value ? "var(--fw-semibold)" : "var(--fw-regular)" }}>
+              <span style={{ color: it.value === value ? "var(--c-row-sel-ink-c, var(--accent))" : "var(--muted)", display: "flex" }}><Icon name={it.icon} size={14} /></span>
               <span class="t">{it.label}</span>
               {it.right !== undefined && <span class="num" style={{ fontSize: "var(--fs-micro)", fontWeight: "var(--fw-semibold)", lineHeight: "var(--lh-flat)", padding: "0 var(--sp-15)", borderRadius: "var(--r-pill)", background: "var(--accent-fill)", color: "var(--on-accent)" }}>{it.right}</span>}
             </button>

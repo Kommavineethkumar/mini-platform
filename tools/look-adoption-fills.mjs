@@ -16,6 +16,17 @@ export const FILL_FALLBACKS = Object.freeze({
   "btn-c": "var(--pill)",
   "card-c": "var(--raised)",
   "group-c": "var(--fill)",
+  "tab-sel-c": "var(--sel)",
+});
+
+/**
+ * Other kit fill tokens a slot may also fall back to, because the tab slot is read by tabs that draw their selected pill in several of the
+ * kit's fills (`--sel` in the shell, `--fill2` in a sidebar's tab strip). Rule 4 still proves the fallback is the fill the rule has today.
+ */
+export const FILL_ALSO = Object.freeze({
+  "tab-sel-c": ["var(--fill2)", "var(--fill)"],
+  "row-hov-c": ["var(--sel)", "var(--fill2)"],
+  "row-sel-c": ["var(--hover)"],
 });
 
 const PROPERTY_FAMILIES = {
@@ -67,16 +78,70 @@ export function localRadiusTokens(decls) {
     if (replaced === "1px") return true;
     return /^calc\((?:[\d.\s+\-*/()]|px|rem|em)+\)$/.test(replaced);
   };
+  // A token counts only when EVERY declaration of the name is usable: `--r-in: var(--r-sm)` in one rule and `--r-in: var(--set-elsewhere)`
+  // in another leaves a size nobody can state.
+  const byName = new Map();
+  for (const d of custom) byName.set(d.prop, [...(byName.get(d.prop) ?? []), d.value]);
   for (let changed = true; changed; ) {
     changed = false;
-    for (const d of custom) {
-      if (!tokens.has(d.prop) && usable(d.value)) {
-        tokens.add(d.prop);
+    for (const [name, values] of byName) {
+      if (!tokens.has(name) && values.every(usable)) {
+        tokens.add(name);
         changed = true;
       }
     }
   }
   return tokens;
+}
+
+/**
+ * Whether a fill fallback written as a stylesheet-local alias, `var(--tb-pill)` where the stylesheet says `--tb-pill: var(--pill)`, is the
+ * kit token `want` (`var(--pill)`) after all. The alias is followed through plain `var(--x)` values, and EVERY declaration of every name on
+ * the way must end in `want`: an alias that is redeclared to anything else (in another rule, another stylesheet of the app, a theme block)
+ * does not resolve, because the checker cannot say which declaration wins where. The name is never trusted, only the declarations.
+ * `decls` is the `{ prop, value }` list of the stylesheet and of the other stylesheets of the same app.
+ */
+export function aliasResolvesTo(text, want, decls) {
+  const byName = new Map();
+  for (const d of decls) {
+    if (d.prop.startsWith("--") && !d.prop.startsWith("--c-")) byName.set(d.prop, [...(byName.get(d.prop) ?? []), d.value.trim().replace(/\s+/g, " ")]);
+  }
+  const target = want.trim();
+  const ref = (v) => /^var\(\s*(--[a-z0-9-]+)\s*\)$/i.exec(v.trim())?.[1] ?? null;
+  const resolves = (value, seen) => {
+    if (value === target) return true;
+    const name = ref(value);
+    if (!name || seen.has(name) || !byName.has(name)) return false;
+    const next = new Set(seen).add(name);
+    return byName.get(name).every((v) => resolves(v, next));
+  };
+  const name = ref(text);
+  return !!name && resolves(text.trim(), new Set());
+}
+
+/**
+ * Every declaration (`--name: value`, in source order, names sorted) of the alias `text` and of each name it passes through, over `decls`.
+ * Rule 4 compares this list over the merge-base stylesheets with the one over the current ones: an alias is a fallback only if it
+ * meant the same thing before, so re-pointing `--tb-pill` cannot change a no-look colour behind an unchanged `var(--tb-pill)`.
+ */
+export function aliasDeclarations(text, decls) {
+  const byName = new Map();
+  for (const d of decls) {
+    if (d.prop.startsWith("--") && !d.prop.startsWith("--c-")) byName.set(d.prop, [...(byName.get(d.prop) ?? []), d.value.trim().replace(/\s+/g, " ")]);
+  }
+  const ref = (v) => /^var\(\s*(--[a-z0-9-]+)\s*\)$/i.exec(v.trim())?.[1] ?? null;
+  const out = new Set();
+  const walk = (name) => {
+    if (out.has(name)) return;
+    out.add(name);
+    for (const v of byName.get(name) ?? []) {
+      const next = ref(v);
+      if (next) walk(next);
+    }
+  };
+  const first = ref(text);
+  if (first) walk(first);
+  return [...out].sort().map((n) => `${n}: ${(byName.get(n) ?? ["(undeclared)"]).join(" | ")}`);
 }
 
 /**
@@ -91,9 +156,43 @@ export function isRadiusFallback(text, locals = EMPTY) {
 }
 const EMPTY = new Set();
 
+/**
+ * A radius list: two to four corners, each a literal length or a kit radius token (`8px 8px 10px 10px`, `0 14px`, `var(--r-md) var(--r-md)
+ * var(--r-lg) var(--r-lg)`), or the slash form of two such lists (`A B C D / E F G H`, one to four corners either side). Nothing else is in
+ * it: no other var(), no percentage, no hook. A hooked radius may fall back to one when the fallback is the declaration's own value text
+ * for text (rule 4 proves that), so a card with unequal corners can read the card radius. A hook inside the list is a mixed form and stays
+ * refused.
+ */
+const radiusCorner = (part) => isLiteralLength(part) || KIT_RADIUS_VAR.test(part);
+export function isRadiusList(text) {
+  const halves = text.trim().split(/\s+\/\s+/);
+  if (halves.length > 2) return false;
+  const lists = halves.map((half) => half.split(/\s+/));
+  if (!lists.every((parts) => parts.length <= 4 && parts.every(radiusCorner))) return false;
+  return halves.length === 2 || lists[0].length >= 2;
+}
+
+/** A radius list whose every corner is `0`: nothing for a look to round. */
+export function isFlatRadiusList(text) {
+  return isRadiusList(text) && text.trim().split(/\s+/).every((part) => part === "/" || Number.parseFloat(part) === 0);
+}
+
 /** The one pill fallback a chip may have: a chip that is a pill today reads its radius from the look and falls back to the pill. */
 export function isChipPillFallback(text) {
   return /^var\(\s*--r-pill\s*\)$/.test(text.trim());
+}
+
+/**
+ * The fallback of a radius hook on a control that is a pill (or a circle) today. The size of the look's value is the look's business: the
+ * fallback only has to be the old token, which rule 4 proves. `--r-pill` is allowed for the slots whose controls are pills in the apps
+ * (chip, badge, button, segmented control and its thumb); `--r-round` (a circle) only for a badge, the numbered or dotted status marker.
+ * A card, tile, row, group or field that falls back to a pill is still refused: those are not pill shapes, so it is more likely a wrong
+ * slot (rule 6 says so when such a control reads one of their fills).
+ */
+const PILL_SLOTS = Object.freeze({ "chip-r": ["--r-pill"], "badge-r": ["--r-pill", "--r-round"], "btn-r": ["--r-pill"], "seg-r": ["--r-pill"], "thumb-r": ["--r-pill"] });
+export function isPillFallback(name, text) {
+  const m = /^var\(\s*(--r-pill|--r-round)\s*\)$/.exec(text.trim());
+  return !!m && (PILL_SLOTS[name] ?? []).includes(m[1]);
 }
 
 /** The size in px of a radius fallback that is `0`, a px length or a kit radius token; null for anything else (rem, em, a list). */
@@ -109,6 +208,13 @@ export function radiusPx(text) {
 /** The limit of the clamp form `min(var(--c-field-r, X), 16px)`, in px. */
 export const CLAMP_LIMIT_PX = 16;
 
+/**
+ * The slots that may be written in the clamp form `min(var(--c-NAME, X), LIMIT)`, and the one limit each has, in px. The field clamp keeps a
+ * textarea from becoming a stadium. The card clamp (10px) is for a card that scrolls (`overflow: auto` with a `max-height` and little
+ * padding): at the card radius of a look (16px under a look with large cards) its first and last scrolled lines would run into the rounded corners.
+ */
+export const CLAMP_LIMITS = Object.freeze({ "field-r": CLAMP_LIMIT_PX, "card-r": 10 });
+
 /** The spec 7.2 exclusions for a shadow fallback: forced-colour or focus-ring paint stays a literal. */
 export function shadowExcluded(text) {
   return /currentcolor|\bcanvas(text)?\b|focus-ring|--focus/i.test(text);
@@ -120,25 +226,35 @@ export function isRingLayer(layer) {
 }
 
 /**
+ * An accent rail or ring: one inset layer with no blur, `inset 2px 0 0 var(--agent-line)` or `inset 0 0 0 1px var(--agent-line)`. A
+ * hook on the shadow of a card may keep such a layer after it, because a rail is not an elevation: the look replaces the elevation
+ * and must not take the rail with it. The colour must be a var() that is not a look variable (`--c-*`) and not a focus ring.
+ */
+export function isRailLayer(layer) {
+  const len = "-?(?:\\d+\\.?\\d*|\\.\\d+)(?:px)?";
+  return new RegExp(`^inset\\s+${len}\\s+${len}\\s+0(?:px)?\\s+(?:${len}\\s+)?var\\(\\s*--(?!c-)[a-z0-9-]+\\s*\\)$`, "i").test(layer.trim()) && !shadowExcluded(layer);
+}
+
+/**
  * Rule 6 (the pair table): variables of the slot table (spec section 2) that belong together on one control. A rule that reads the
  * `reads` variable leaves the control half-themed unless the control also reads each variable of `needs`: a look that gives rows a
  * radius, or cards an elevation, would otherwise restyle the fill of a control and leave its shape or edge behind. `control` is the
  * name used in the message. `chip-sh` is not here: rule 5 asks it of every rule, because a chip with no shadow at all is the fault.
  *
- * `strict` pairs fail the check. The others are only counted by `--report` (the "half" column): the app conversions have not reached
- * them yet (45 card radii and 16 card shadows are still literals), and un-hooked declarations are not a failure yet. When the
- * conversions are done, set `strict: true` on each pair and the check holds them.
+ * Every pair is `strict`: a stylesheet that reads one of these fills without the radius and shadow that go with it fails the check, and
+ * `--report` shows 0 in its "half" column (it counts only pairs that are not strict). A pair set to `strict: false` is only counted there,
+ * which is the way to bring in a new pair while its conversions are under way.
  */
 export const PAIRS = Object.freeze([
   { control: "row", reads: ["row-hov-c", "row-sel-c"], needs: ["row-r"], strict: true },
-  { control: "card", reads: ["card-c"], needs: ["card-r", "card-sh"], strict: false },
-  { control: "tile", reads: ["tile-c"], needs: ["tile-r", "tile-sh"], strict: false },
-  { control: "group", reads: ["group-c"], needs: ["group-r", "group-sh"], strict: false },
-  { control: "button", reads: ["btn-c"], needs: ["btn-r", "btn-sh"], strict: false },
-  { control: "segmented control", reads: ["seg-c"], needs: ["seg-r"], strict: false },
-  { control: "segmented thumb", reads: ["thumb-c"], needs: ["thumb-r", "thumb-sh"], strict: false },
-  { control: "badge", reads: ["badge-c"], needs: ["badge-r"], strict: false },
-  { control: "chip", reads: ["chip-c"], needs: ["chip-r"], strict: false },
+  { control: "card", reads: ["card-c"], needs: ["card-r", "card-sh"], strict: true },
+  { control: "tile", reads: ["tile-c"], needs: ["tile-r", "tile-sh"], strict: true },
+  { control: "group", reads: ["group-c"], needs: ["group-r", "group-sh"], strict: true },
+  { control: "button", reads: ["btn-c"], needs: ["btn-r", "btn-sh"], strict: true },
+  { control: "segmented control", reads: ["seg-c"], needs: ["seg-r"], strict: true },
+  { control: "segmented thumb", reads: ["thumb-c"], needs: ["thumb-r", "thumb-sh"], strict: true },
+  { control: "badge", reads: ["badge-c"], needs: ["badge-r"], strict: true },
+  { control: "chip", reads: ["chip-c"], needs: ["chip-r"], strict: true },
 ]);
 
 /**
