@@ -154,9 +154,9 @@ it("places one frame and one receipt when the same reviewed draft is submitted t
   host = el;
   document.body.append(el);
   await act(() => { render(<Harness />, el); });
-  await act(async () => { button(el, "Draft next version")!.click(); });
+  await act(async () => { button(el, "Draft next version")?.click(); });
   await vi.waitFor(() => expect(button(el, "Place beside Sign up")).toBeTruthy());
-  const place = button(el, "Place beside Sign up")!;
+  const place = button(el, "Place beside Sign up") as HTMLButtonElement;
   await act(() => { place.click(); place.click(); });
   expect(write).toHaveBeenCalledTimes(1);
   await act(async () => { finish(); });
