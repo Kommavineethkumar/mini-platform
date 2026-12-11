@@ -40,6 +40,11 @@
 // What the Agent moved (round thirty-one, state/seamsAgent.ts): an action the Agent called in the app of the pane across
 // the seam is a crossing too. Its row says it in the app's own words for that action ("The Agent changed Notes: Update a
 // note (you said yes to it)", "The Agent read from Notes: Search notes"), never what it put in or got back.
+//
+// What the Agent carried (round forty-three): in one run it read from the app of one pane and then changed the app of
+// another, wherever the Agent itself sits. The seam between those two panes lists it ("The Agent read from Browser, then
+// changed Notes: Read the page, then Update a note"), with its bead, glow and live region, and Go to where it came from
+// focuses the pane it read from. No Undo: the change is the app's, and only the app can take it back.
 import type { RefObject } from "preact";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Icon } from "@mini/kit";
@@ -47,7 +52,7 @@ import { announce } from "../state/announce";
 import { labSeams } from "../state/labs";
 import { desktopHeld, lifted, liftsAtRest, occlude, occluded, snapshots, unliftableHeld } from "../state/occlusion";
 import {
-  actionTitleWords, agentOtherSide, agentRowLine, changedCount, dockChangedCount, dockLedgerLine, dockLedgerRows, kindsLine, ledgerLine, ledgerRows, namesLine, quietIn, rowLine, rowLineFrom, sessionLine,
+  actionTitleWords, agentOtherSide, agentRowLine, carryRowLine, changedCount, dockChangedCount, dockLedgerLine, dockLedgerRows, kindsLine, ledgerLine, ledgerRows, namesLine, quietIn, rowLine, rowLineFrom, sessionLine,
   type DividerSeam, type DockSeam, type LedgerRow, type ShownPane,
 } from "../state/seamDivider";
 import { clearSeams, seamLog, seamTotal } from "../state/seamsSession";
@@ -115,7 +120,7 @@ export function goToSource(row: Pick<LedgerRow, "source" | "place">): void {
 }
 
 /** One crossing's kind in words, for Undo's label. */
-const CONTENT_WORD: Record<LedgerRow["content"], string> = { text: "text", link: "link", file: "file", image: "picture", change: "change", read: "read" };
+const CONTENT_WORD: Record<LedgerRow["content"], string> = { text: "text", link: "link", file: "file", image: "picture", change: "change", read: "read", carry: "change" };
 
 /** The title the app of pane `pane` gives action `action` in its manifest, fit for a row; "" when it declares none. */
 export function actionTitleIn(shown: readonly ShownPane[], pane: string, action: string | undefined): string {
@@ -157,7 +162,11 @@ function wordsOf(seam: DividerSeam | DockSeam, leftName: string, rightName: stri
   const nameOf = dock ? (pane: string) => names[pane] ?? "a pane" : (pane: string) => (pane === (seam as DividerSeam).left ? leftName : rightName);
   const plainRow = dock ? (r: LedgerRow) => rowLineFrom(r, nameOf(r.source)) : (r: LedgerRow) => rowLine(r, leftName, rightName);
   // The Agent's own crossings say what it did in the other pane's app, by that app's title for the action.
-  const agentRow = (r: LedgerRow) => { const other = agentOtherSide(r); return agentRowLine(r, nameOf(other), actionTitleIn(shown, other, r.action)); };
+  const agentRow = (r: LedgerRow) => {
+    if (r.content === "carry") return carryRowLine(r, nameOf(r.source), nameOf(r.target), actionTitleIn(shown, r.source, r.readAction), actionTitleIn(shown, r.target, r.action));
+    const other = agentOtherSide(r);
+    return agentRowLine(r, nameOf(other), actionTitleIn(shown, other, r.action));
+  };
   const rowOf = (r: LedgerRow) => (r.kind === "agent" ? agentRow(r) : plainRow(r));
   const heardOf = (r: LedgerRow) => (r.kind === "agent" ? `${agentRow(r)}.` : `${plainRow(r)} into ${nameOf(r.target)}.`);
   if (dock) {
