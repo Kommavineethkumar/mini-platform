@@ -14,7 +14,7 @@ const settle = async () => { for (let i = 0; i < 3; i++) await act(async () => {
 const show = async (since = 50) => { await act(async () => { render(h(XrayLayers, { wvId: "wv_1", top: "https://news.test", since }), root); }); await settle(); };
 let seq = 0;
 const e = (url: string, bytes?: number, ts = 100, type = "script") => ({ seq: ++seq, url, type, ts, ...(bytes != null ? { bytes } : {}) });
-const layers = () => [...root.querySelectorAll(".xray-layer")].map((li) => li.querySelector("div")!.textContent);
+const layers = () => [...root.querySelectorAll(".xray-layer")].map((li) => li.querySelector("div")?.textContent);
 
 beforeEach(() => { root = document.createElement("div"); document.body.appendChild(root); network.mockReset(); });
 afterEach(() => { render(null, root); root.remove(); });
@@ -41,7 +41,7 @@ describe("X-ray, scripts by layer", () => {
   it("opens a layer's sites on a press, each with its own figures", async () => {
     network.mockResolvedValue({ next: 3, complete: true, entries: [e("https://securepubads.g.doubleclick.net/t.js", 300 * 1024), e("https://c.amazon-adsystem.com/a.js")] });
     await show();
-    const btn = [...root.querySelectorAll("button")].find((b) => b.textContent === "2 sites")!;
+    const btn = [...root.querySelectorAll("button")].find((b) => b.textContent === "2 sites") as HTMLButtonElement;
     expect(btn.getAttribute("aria-expanded")).toBe("false");
     await act(async () => { btn.click(); });
     const sites = [...root.querySelectorAll('ul[aria-label="Sites in Ads"] li')].map((li) => li.textContent);

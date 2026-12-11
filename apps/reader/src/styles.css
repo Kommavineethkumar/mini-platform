@@ -439,7 +439,7 @@ body { overflow: hidden; background: var(--ground); -webkit-font-smoothing: anti
 .bar-dry-what { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .bar-dry-sub { font-size: var(--fs-meta); color: var(--muted); overflow-wrap: anywhere; }
 .bar-dry-hits { display: flex; flex-direction: column; gap: var(--sp-05); margin: 0; padding: 0; list-style: none; font-size: var(--fs-meta); }
-.bar-dry-hits > li { display: flex; gap: var(--sp-2); min-width: 0; }
+.bar-dry-hit { display: flex; gap: var(--sp-2); min-width: 0; }
 .bar-dry-page { flex: none; color: var(--ink2); font-weight: var(--fw-semibold); font-variant-numeric: tabular-nums; }
 .bar-dry-snip { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); }
 @media (forced-colors: active) {

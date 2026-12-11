@@ -262,7 +262,7 @@ function prefsRun(ask: DryAsk, ctx: ReaderDryContext): Out {
   const changes = prefChanges(ctx.prefs, to);
   if (!changes.length) return refuse("prefs", "Nothing would change", ["These are already your reading preferences."], "These are already your reading preferences");
   const clamped = Object.entries(ask.input).some(([k, v]) => typeof v === "number" && k in to && (to as unknown as Record<string, unknown>)[k] !== v && !(k === "zoom" && Math.abs(to.zoom - v) < 0.005));
-  const lines = [changes.join(". ") + "."];
+  const lines = [`${changes.join(". ")}.`];
   if (clamped) lines.push("A number out of range is kept to the nearest one the Reader allows.");
   // The open view reads preferences once, when it starts, and saves its whole set on its next change (`change` in App.tsx).
   lines.push("Saved for every PDF, but this pane keeps its look until the Reader opens again, and a change made here first puts the old ones back.");

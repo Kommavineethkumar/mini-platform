@@ -37,7 +37,7 @@ export function BarDryRunView({ run }: { run: ReaderDryRun }) {
       {run.detail.map((line) => <div key={line} class="bar-dry-sub">{line}</div>)}
       {run.hits.length > 0 && (
         <ol class="bar-dry-hits">
-          {run.hits.map((h) => <li key={`${h.page}:${h.snippet}`}><span class="bar-dry-page">Page {h.label && h.label !== String(h.page) ? h.label : h.page}</span><span class="bar-dry-snip">{h.snippet}</span></li>)}
+          {run.hits.map((h) => <li class="bar-dry-hit" key={`${h.page}:${h.snippet}`}><span class="bar-dry-page">Page {h.label && h.label !== String(h.page) ? h.label : h.page}</span><span class="bar-dry-snip">{h.snippet}</span></li>)}
         </ol>
       )}
     </div>
