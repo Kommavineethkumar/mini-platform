@@ -1,5 +1,6 @@
 // The Agent's saved settings (manifest `settings`), read the same way in the view and in the worker.
 import { clampRuns } from "./control";
+import { THRESHOLDS } from "./run-health";
 import { crewConcurrency, crewOn } from "./crew";
 import { nightCrewOn } from "./nightcrew";
 import { worktreeSeedOn } from "./worktree-config";
@@ -35,6 +36,12 @@ export interface AgentSettings {
   failureAlerts: boolean;
   /** Let the agent's own model report a problem it met (the `report_issue` tool). On only for a literal `true`. */
   reportIssueChats: boolean;
+  /** Let Mini read finished runs with a cheaper model (spec section 12). On only for a literal `true`. Stage 5 makes no model call whatever it says. */
+  backgroundAi: boolean;
+  /** The one model for that, `provider::model`, as the person chose it; "" when none is chosen. Never picked for them. */
+  backgroundModel: string;
+  /** The most USD a day it may spend, by the device's calendar day; 0 turns it off. */
+  backgroundDailyBudgetUsd: number;
   /** Runs that go at once (1 to 8); the rest wait. */
   maxRuns: number;
   /**
@@ -83,6 +90,12 @@ export interface AgentSettings {
 
 const num = (v: unknown) => (typeof v === "number" ? v : typeof v === "string" && v.trim() !== "" ? Number(v) : NaN);
 
+function backgroundBudget(v: unknown): number {
+  const n = num(v);
+  if (!Number.isFinite(n)) return THRESHOLDS.bgDailyBudgetUsd; // empty or unreadable: the default
+  return Math.max(n, 0); // 0 or less: off
+}
+
 export function readSettings(raw: Record<string, unknown> | undefined | null): AgentSettings {
   const s = raw ?? {};
   const steps = num(s.maxSteps);
@@ -103,6 +116,9 @@ export function readSettings(raw: Record<string, unknown> | undefined | null): A
     runHealth: s.runHealth !== false,
     failureAlerts: s.failureAlerts === true,
     reportIssueChats: s.reportIssueChats === true,
+    backgroundAi: s.backgroundAi === true,
+    backgroundModel: typeof s.backgroundModel === "string" ? s.backgroundModel.trim() : "",
+    backgroundDailyBudgetUsd: backgroundBudget(s.backgroundDailyBudgetUsd),
     maxRuns: clampRuns(s.maxConcurrentRuns),
     followUp: s.followUp === "steer" ? "steer" : "queue",
     // Unset (or unreadable) asks each time; a saved Queue or Steer stays what it was.

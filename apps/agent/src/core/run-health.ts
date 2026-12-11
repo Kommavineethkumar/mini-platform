@@ -82,6 +82,12 @@ export const THRESHOLDS = {
   alertBudgetMs: 2_000, alertSweepBudgetMs: 10_000,
   // Stage 4, report_issue (spec section 7): at most this many per run, and the longest note kept.
   reportsPerRun: 3, reportNoteChars: 280,
+  // Stage 5, the background model (spec section 8): the daily cap, the price ceiling (input + output USD per 1M tokens), the context floor,
+  // the per-call token limits (judge ~1,500-3,000 in and 300-400 out; diagnose ~6,000 in and 700-1,200 out: the larger bound is used), and the
+  // digest's budgets and the token estimate in UTF-8 bytes a token (this plan's choice, kept under bgJudgeInTokens).
+  bgDailyBudgetUsd: 0.25, bgOverCapMultiple: 2, bgCeilingPerM: 6, bgMinContext: 16_000,
+  bgJudgeInTokens: 3_000, bgJudgeOutTokens: 400, bgDiagnoseInTokens: 6_000, bgDiagnoseOutTokens: 1_200,
+  bgDigestRequestChars: 1_200, bgDigestAnswerChars: 2_400, bgDigestSteps: 40, bgPreviewRuns: 10, bgBytesPerToken: 3,
 } as const;
 
 /** A stamp never holds free text: a reason is kept only when it is a short code (one provider stop reason is not fixed by us). */
