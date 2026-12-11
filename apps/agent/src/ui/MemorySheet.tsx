@@ -1,6 +1,8 @@
 // Memory (PAR5, MEM4): what the agent knows, as items with a type, a scope and a source, each of which can be edited, pinned,
 // moved or forgotten. Suggested items (a proposal, or anything learned after a page tried to instruct the agent) wait here for
-// a yes. Finished tasks are listed with how long they stay. Everything can be exported.
+// a yes. One learned while a page was trying to instruct the agent (the run's injection guard flagged it, `source.flagged`)
+// is held in red with its source, and its Save asks once more before it keeps it (flow AGT-27). Finished tasks are
+// listed with how long they stay. Everything can be exported.
 // Files shows the same notes laid out as the folder the agent reads; History shows what changed and when, with a tidy
 // pass taken back as a whole, and the tidy setting itself (Apply, Propose or Off, flow AGT-28), which writes the same
 // `memoryDream` setting as the Agent's settings page.
@@ -15,6 +17,7 @@ import { plural, type Controller, type UiState } from "./controller";
 import { StainKept } from "./StainKeptList";
 import { StainSent } from "./StainSent";
 import { Notebook } from "./Notebook";
+import { Confirm } from "./bots/Confirm";
 
 type Tab = "notebook" | "items" | "suggested" | "tasks" | "faded" | "files" | "history";
 
@@ -36,7 +39,15 @@ function download(name: string, text: string, mime: string) {
   }
 }
 
+/** A suggestion learned while a page was trying to give the agent instructions: it waits held, and Save asks again. */
+const heldSuggestion = (it: MemoryItem) => it.status === "proposed" && it.source.flagged === true;
+
+/** Where a held suggestion came from, in words: the pages the run had read, or a page when none was kept. */
+const heldSource = (it: MemoryItem) => `Source: ${it.source.web?.length ? it.source.web.slice(0, 3).join(", ") : "a web page the agent read"}, not you.`;
+
 function Row({ c, s, it }: { c: Controller; s: UiState; it: MemoryItem }) {
+  const [confirmSave, setConfirmSave] = useState(false);
+  const held = heldSuggestion(it);
   const [edit, setEdit] = useState<string | undefined>();
   const [saving, setSaving] = useState(false);
   const [editError, setEditError] = useState<string>();
@@ -73,7 +84,7 @@ function Row({ c, s, it }: { c: Controller; s: UiState; it: MemoryItem }) {
     ...(m.ctx.chatId && it.scope !== "chat" ? [{ value: "chat" as const, label: "This chat" }] : []),
   ];
   return (
-    <li class={`mem-item ${it.status}`}>
+    <li class={`mem-item ${it.status}${held ? " held" : ""}`}>
       <div style={{ flex: 1, minWidth: 0 }}>
         {edit === undefined ? (
           <div class="mem-text">{it.text}</div>
@@ -83,6 +94,7 @@ function Row({ c, s, it }: { c: Controller; s: UiState; it: MemoryItem }) {
         )}
         {it.type === "episode" && it.detail && <div class="mem-sub">{it.detail.slice(0, 160)}</div>}
         <div class="mem-chips">
+          {held && <Pill kind="danger" icon="warn">Held: a page tried to instruct</Pill>}
           <Pill>{it.digest ? (it.digest.period === "week" ? "Weekly digest" : "Daily digest") : typeWords(it.type)}</Pill>
           <Pill icon={it.scope === "person" ? "user" : it.scope === "project" ? "folder" : "note"}>{scopeWords(it.scope)}</Pill>
           {it.room && <Pill kind="neutral" icon="grid">{roomWords(it)}</Pill>}
@@ -95,13 +107,25 @@ function Row({ c, s, it }: { c: Controller; s: UiState; it: MemoryItem }) {
           {it.status === "superseded" && <Pill kind="neutral">Replaced</Pill>}
           {it.conflictWith?.length ? <Pill kind="warn" icon="warn">May disagree with another note</Pill> : null}
         </div>
+        {held && <div class="mem-sub mem-held-source">{heldSource(it)}</div>}
         <div class="mem-sub">{sourceLine(it, chat)}{it.type === "episode" ? ` · ${daysLeft(it)}` : ""}</div>
         {it.why && <div class="mem-sub">{it.why}</div>}
         {it.about && <div class="mem-sub">About {it.about.name}</div>}
         {it.aliases?.length ? <div class="mem-sub">Also found by: {it.aliases.join(", ")}</div> : null}
       </div>
       <div class="mem-acts">
-        {it.status === "proposed" ? (
+        {held ? (
+          <>
+            <Button size="sm" onClick={() => setConfirmSave(true)}>Save</Button>
+            <Button size="sm" kind="primary" onClick={() => void c.declineMemory(it.id)}>No thanks</Button>
+            {confirmSave && (
+              <Confirm title="Save this anyway?" confirmLabel="Save anyway"
+                body={<>A page the agent read while learning “{it.text}” tried to give it instructions. Once saved, the agent uses this in later tasks. {heldSource(it)}</>}
+                onConfirm={async () => { await c.acceptMemory(it.id); setConfirmSave(false); }}
+                onCancel={() => setConfirmSave(false)} />
+            )}
+          </>
+        ) : it.status === "proposed" ? (
           <>
             <Button size="sm" kind="primary" onClick={() => void c.acceptMemory(it.id)}>Save</Button>
             <Button size="sm" onClick={() => void c.declineMemory(it.id)}>No thanks</Button>
