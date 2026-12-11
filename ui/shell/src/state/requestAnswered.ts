@@ -17,6 +17,7 @@ import type { ApprovalRequest, MiniEvent } from "@mini/types";
 import { askerName } from "./requestLapsed";
 import { getPages } from "./pages";
 import { appById, eventTaps, layout, navigate, pendingRequests, toast } from "./store";
+import { tellFromOneWindow, watchTideWindows } from "./tideOneWindow";
 
 /** Where a request was answered, when it was not on this Mac. */
 export type AnsweredWhere = "phone" | "lock" | "org";
@@ -85,14 +86,16 @@ export function tellAnswered(r: ApprovalRequest, where: AnsweredWhere): boolean 
   return true;
 }
 
-/** Watch host events for requests answered elsewhere while Tide is on. Returns the way to stop. */
+/** Watch host events for requests answered elsewhere while Tide is on. With several Mini windows, one window tells
+ *  (state/tideOneWindow.ts). Returns the way to stop. */
 export function watchAnsweredRequests(): () => void {
+  const windows = watchTideWindows();
   const tap = (ev: MiniEvent) => {
     const hit = answeredOf(ev, pendingRequests.peek());
-    if (hit) tellAnswered(hit.r, hit.where);
+    if (hit) tellFromOneWindow(hit.r.id, () => { tellAnswered(hit.r, hit.where); });
   };
   eventTaps.add(tap);
-  return () => { eventTaps.delete(tap); };
+  return () => { eventTaps.delete(tap); windows(); };
 }
 
 /** Forget which requests were told (tests). */
