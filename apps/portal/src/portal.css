@@ -24,11 +24,11 @@
   min-height: var(--hit-lg);
   padding: 0 var(--sp-35);
   border: var(--bw) solid var(--hair2);
-  border-radius: var(--pt-btn-radius);
+  border-radius: var(--c-btn-r, var(--pt-btn-radius));
   font-weight: var(--pt-btn-weight);
 }
 .portal-page .btn.primary:not(.sm):not(.lg), .portal-page .btn.danger:not(.sm):not(.lg) { border-color: transparent; }
-.portal-page .chip { border-radius: var(--r-pill); font-size: var(--fs-sm); padding: 0 var(--pt-chip-pad-x); }
+.portal-page .chip { border-radius: var(--c-chip-r, var(--r-pill)); font-size: var(--fs-sm); padding: 0 var(--pt-chip-pad-x); }
 .portal-page .tbl th { font-family: var(--mono); font-size: var(--fs-micro); height: auto; padding: var(--sp-2) var(--sp-25); }
 .portal-page .tbl td { height: auto; padding: var(--sp-2) var(--sp-25); }
 
