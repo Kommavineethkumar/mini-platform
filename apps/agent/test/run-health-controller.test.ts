@@ -484,4 +484,30 @@ describe("the real controller is wired", () => {
     await c.dispose();
     expect(stop).toHaveBeenCalledTimes(1);
   });
+
+  it("re-arms the view sweep and syncs the host entry when the switch is flipped, and not on load", async () => {
+    const s = stub();
+    const calls: unknown[] = [];
+    Object.assign(s.mini, { settings: { runHealth: false }, invoke: async (_id: string, input: unknown) => { calls.push(input); return { status: "ok", output: { schedules: [] } }; } });
+    const c = new Controller(s.mini as never, init);
+    controllers.push(c);
+    const health = (c as unknown as { health: HealthActions }).health;
+    const start = vi.spyOn(health, "start");
+    await c.load();
+    const loadStarts = start.mock.calls.length;
+    expect(calls.filter((x) => (x as { op?: string }).op === "schedules")).toHaveLength(0);
+
+    Object.assign(s.mini, { settings: { runHealth: true } });
+    s.emit("settings", { runHealth: true });
+    expect(start).toHaveBeenCalledTimes(loadStarts + 1);
+    expect(calls.filter((x) => (x as { op?: string }).op === "schedules")).toHaveLength(1);
+
+    s.emit("settings", { runHealth: true });
+    expect(calls.filter((x) => (x as { op?: string }).op === "schedules")).toHaveLength(1);
+
+    Object.assign(s.mini, { settings: { runHealth: false } });
+    s.emit("settings", { runHealth: false });
+    expect(start).toHaveBeenCalledTimes(loadStarts + 1);
+    expect(calls.filter((x) => (x as { op?: string }).op === "schedules")).toHaveLength(2);
+  });
 });

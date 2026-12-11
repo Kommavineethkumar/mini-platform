@@ -467,8 +467,17 @@ export class Controller {
     mini.on("models.changed", () => { void this.loadModels(); });
     let wakeLater = readSettings(mini.settings).labsWakeLater;
     let stainWas = stainOn(mini.settings);
+    let healthWas = readSettings(mini.settings).runHealth;
     if (stainWas) void this.loadStain();
     mini.on("settings", (v) => {
+      // Run health switched on or off by the person: the view's sweep re-arms (a pass that found it off went quiet) and the
+      // host's own `health.sweep` entry is set or removed now, not at the next bot change. Only a deliberate flip syncs it,
+      // so a chat-only person is never asked for the `schedule` grant by loading the app.
+      if (readSettings(v).runHealth !== healthWas) {
+        healthWas = readSettings(v).runHealth;
+        if (healthWas) this.health.start();
+        void registerBotSchedules(this.mini);
+      }
       // Stain (labs) turned on: read the kept lists again.
       if (stainOn(v) !== stainWas) {
         stainWas = stainOn(v);
