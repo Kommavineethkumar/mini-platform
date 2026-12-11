@@ -23,6 +23,8 @@ export interface MyRequest {
   askedAt: number;
   state: RequestState;
   decider: string;
+  /** The people named as decider, one name each, for "Message …" (PTL-18). Empty when no decider is shown. */
+  deciders: string[];
   note: string;
   /** What Withdraw needs; absent when the row cannot be withdrawn. */
   withdraw?: { kind: "workspace"; workspaceId: string; id: string } | { kind: "listing"; id: string };
@@ -51,6 +53,7 @@ export function fromAccess(mine: MyAccessRequest[], approversOf: (workspaceId: s
     return {
       key: `workspace:${r.id}`, kind: "workspace", title: `Access to ${r.workspaceName}`, askedAt: r.createdAt, state,
       decider: state === "pending" ? eitherOf(approversOf(r.workspaceId)) : "",
+      deciders: state === "pending" ? approversOf(r.workspaceId).slice() : [],
       note: "No reason needed",
       withdraw: state === "pending" ? { kind: "workspace", workspaceId: r.workspaceId, id: r.id } : undefined,
     };
@@ -72,6 +75,7 @@ export function fromListings(rows: Listing[], nameOf: (l: Listing) => string): M
     return {
       key: `listing:${l.id}`, kind: "listing", title: `${nameOf(l)} listing`, askedAt: l.requestedAt, state,
       decider: decided ? (l.decidedByName ?? "") : "",
+      deciders: decided && l.decidedByName ? [l.decidedByName] : [],
       note: state === "blocked" ? "" : (l.note ?? ""),
       withdraw: state === "pending" ? { kind: "listing", id: l.id } : undefined,
     };
@@ -82,8 +86,17 @@ export function fromDevices(rows: MyDevice[]): MyRequest[] {
   return rows.map((d) => ({
     key: `device:${d.id}`, kind: "device", title: d.name || "A device", askedAt: d.createdAt,
     state: d.status === "approved" ? "approved" : d.status === "revoked" ? "revoked" : "pending",
-    decider: "", note: "",
+    decider: "", deciders: [], note: "",
   }));
+}
+
+/**
+ * Who the requester can write to about a request that still waits (PTL-18): the named deciders of a pending request, at
+ * most three. The portal sends no reminder itself, so this only opens a message the person writes and sends.
+ */
+export function followUpNames(r: Pick<MyRequest, "state" | "deciders">): string[] {
+  if (r.state !== "pending") return [];
+  return [...new Set(r.deciders.map((n) => n.trim()).filter(Boolean))].slice(0, 3);
 }
 
 /** Newest first. */

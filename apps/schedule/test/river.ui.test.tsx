@@ -475,7 +475,7 @@ describe("due dates as flags", () => {
       finish = () => outcome === "success" ? resolve() : reject(new Error("Undo fixture refused"));
     });
     mineRemove.mockReturnValueOnce(held);
-    const nav = (label: string) => need(root.querySelector<HTMLButtonElement>('button[aria-label="' + label + '"]'), label);
+    const nav = (label: string) => need(root.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`), label);
     await act(() => flag("Ship the docs").click());
     await act(async () => need(buttonStarting("Plan here"), "Plan here").click());
     await vi.waitFor(() => expect(button("Undo")).toBeTruthy());

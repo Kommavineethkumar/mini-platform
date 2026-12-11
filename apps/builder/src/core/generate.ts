@@ -2,6 +2,7 @@
 import { partsOf } from "./blueprints";
 import { review, toManifestCapability } from "./capabilities";
 import { introOf } from "./intro";
+import { applyWidgetDesign } from "./widgetDesign";
 import type { Draft } from "./types";
 
 /** Size budgets. The skill limit is the host's (files over 64 KB are skipped); the rest keep a starter small and its review readable. */
@@ -68,6 +69,7 @@ export function draftToManifest(d: Draft): Record<string, unknown> {
       m.widgets=[{id:"visual",title:d.name,action:"studio.widget.v1",sizes:["s","m"],defaultSize:"m",refreshSec:60}];
     }
   }
+  applyWidgetDesign(m, d);
   const hasView = Array.isArray(m.views) && (m.views as unknown[]).length > 0;
   const out: Record<string, unknown> = {
     schema: "mini.app/v1",

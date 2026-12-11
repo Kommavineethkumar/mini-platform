@@ -1,0 +1,83 @@
+// @vitest-environment happy-dom
+// Partner review (PTL-22): the partner's comments, which arrive as messages in the share's direct message, shown on the
+// sharing record to the person who shared it, and the plain fact that a share has no end date.
+import { h, render } from "preact";
+import { act } from "preact/test-utils";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { normList, partnerReplies } from "./partnerShare";
+
+const fx = vi.hoisted(() => ({ list: vi.fn(), history: vi.fn(), go: vi.fn(), target: null as unknown, closed: 0 }));
+vi.mock("./session", () => ({ useSession: () => ({ account: "acct", me: { user: { id: "owner" } }, org: { id: "acct/org" }, go: fx.go }) }));
+vi.mock("./portal", async (orig) => ({ ...(await orig<typeof import("./portal")>()), getAccount: () => "acct", partnerShares: fx.list }));
+vi.mock("./host", async (orig) => {
+  const messages = {
+    at(t: unknown) { fx.target = t; return messages; },
+    open(id: string) { return { id, history: () => fx.history(id), close: () => { fx.closed++; } }; },
+  };
+  return { ...(await orig<typeof import("./host")>()), mini: { messages, on: () => () => {}, activeInterval: () => () => {}, onActive: () => () => {} } };
+});
+import { PartnerShares } from "./sections/PartnerReview";
+
+const MARA = "user:mara@riverbend.example";
+const share = (over: Record<string, unknown> = {}) => ({
+  id: "psh_1", snapshotId: "snap", title: "Atlas retro", recipient: MARA, conversationId: "dm_1", createdBy: { id: "owner", name: "Owner" },
+  createdAt: 1_000, state: "live", revokedAt: null, revokedBy: null, openCount: 1, lastOpenedAt: 2_000, delivery: { state: "delivered" }, ...over,
+});
+
+describe("partnerReplies", () => {
+  it("keeps only the partner's own messages since the share, oldest first", () => {
+    const list = partnerReplies([
+      { id: "m3", from: MARA, at: 3_000, body: "One question on page 2." },
+      { id: "m1", from: "user:owner", at: 1_500, body: "Here it is" },
+      { id: "m0", from: MARA, at: 500, body: "Before the share" },
+      { id: "m2", from: MARA, at: 2_000, body: "Looks good." },
+      { id: "n1", from: "system:federation", at: 2_500, body: "x", notice: { code: "not_delivered" } },
+      { pending: true, clientId: "k", from: MARA, at: 4_000, body: "queued" },
+      null,
+    ], MARA, 1_000);
+    expect(list.map((m) => m.id)).toEqual(["m2", "m3"]);
+    expect(partnerReplies([{ id: "a", from: MARA, at: 2, body: "x" }, { id: "b", from: MARA, at: 3, body: "y" }], MARA, 0, 1).map((m) => m.id)).toEqual(["b"]);
+  });
+});
+
+const root = document.createElement("div");
+afterEach(() => { act(() => render(null, root)); root.remove(); fx.list.mockReset(); fx.history.mockReset(); fx.go.mockReset(); });
+const settle = async () => { for (let i = 0; i < 4; i++) await act(async () => { await new Promise((r) => setTimeout(r, 0)); }); };
+const button = (label: string) => {
+  const b = [...root.querySelectorAll("button")].find((x) => x.textContent?.trim() === label);
+  if (!b) throw new Error(`Missing ${label}`);
+  return b;
+};
+
+describe("the sharing record", () => {
+  it("shows the partner's comments to the person who shared it, and opens the conversation", async () => {
+    fx.list.mockResolvedValue(normList({ pilot: { enabled: true, canEdit: true }, shares: [share()], cannotRecall: "Copies cannot be recalled." }));
+    fx.history.mockResolvedValue([{ id: "m1", from: "user:owner", at: 1_100, body: "Snapshot sent" }, { id: "m2", from: MARA, at: 5_000, body: "Looks good. One question on page 2." }]);
+    document.body.append(root);
+    await act(async () => { render(h(PartnerShares, null), root); });
+    await settle();
+    expect(root.textContent).toContain("it opens until it is revoked");
+    expect(fx.history).not.toHaveBeenCalled();
+    await act(async () => { button("Replies").click(); });
+    await settle();
+    expect(fx.history).toHaveBeenCalledWith("dm_1");
+    expect(fx.target).toEqual({ account: "acct", org: "org" });
+    expect(root.textContent).toContain("Looks good. One question on page 2.");
+    expect(root.textContent).not.toContain("Snapshot sent");
+    expect(fx.closed).toBeGreaterThan(0);
+    await act(async () => { button("Open the conversation").click(); });
+    expect(fx.go).toHaveBeenCalledWith("messages", { conversation: "dm_1" });
+  });
+
+  it("says when the partner has not replied, and offers no replies for someone else's share", async () => {
+    fx.list.mockResolvedValue(normList({ pilot: { enabled: true, canEdit: true }, shares: [share(), share({ id: "psh_2", title: "Other", conversationId: "dm_2", createdBy: { id: "someone", name: "Someone" } })], cannotRecall: "x" }));
+    fx.history.mockResolvedValue([]);
+    document.body.append(root);
+    await act(async () => { render(h(PartnerShares, null), root); });
+    await settle();
+    expect([...root.querySelectorAll("button")].filter((b) => b.textContent?.trim() === "Replies")).toHaveLength(1);
+    await act(async () => { button("Replies").click(); });
+    await settle();
+    expect(root.textContent).toContain(`No replies from ${MARA} yet.`);
+  });
+});

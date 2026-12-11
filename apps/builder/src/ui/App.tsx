@@ -8,6 +8,7 @@ import { applyFix, validateDraft } from "../core/validate";
 import type { Fix, FileKey, Draft } from "../core/types";
 import { History, type Store } from "../core/persist";
 import { VisualStudio } from "./VisualStudio";
+import { WidgetDesigner } from "./WidgetDesign";
 import { useEdgeCue } from "./edgeCue";
 import type { InstalledAction } from "../core/visual";
 import { CopyButton } from "./CopyButton";
@@ -465,7 +466,7 @@ export function App({ initial, host }: { initial: Draft; host: Host }) {
           )}
 
           {showWidget && (offered.includes("widget")
-            ? <div class="panel">{previewMod ? <previewMod.PreviewPane draft={draft} theme={theme} onTheme={setTheme} active only="widget" /> : <p class="muted pad" role="status">Loading preview…</p>}</div>
+            ? <div class="panel"><WidgetDesigner draft={draft} set={update} />{previewMod ? <previewMod.PreviewPane draft={draft} theme={theme} onTheme={setTheme} active only="widget" /> : <p class="muted pad" role="status">Loading preview…</p>}</div>
             : <EmptyPanel title="This app has no widget yet" body={b.offers.includes("widget") ? "A widget is the small tile the Dashboard draws from your app's data." : `${b.title} does not offer a widget. Pick a blueprint that does in Compose.`} action={b.offers.includes("widget") ? { label: "Add a widget", onClick: () => update(toggleSurface(draft, "widget", true)) } : undefined} />)}
 
           {showBot && (offered.includes("simulator")
