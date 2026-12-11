@@ -60,10 +60,41 @@ export const REMOTE_SOURCES: readonly WorkSourceId[] = ["federated"];
 
 /** One app's own rule, in place of the `app` row for what that app wrote (an app id its host named, never an agent's name for itself). */
 export interface AppRule extends WorkRule { app: string }
+/**
+ * AGT-50 · Limits on board tasks only (not mail, schedules or triggers), which only ever hold work back:
+ * - `tag`: only a task whose title or notes carry `#tag` starts on its own; any other waits for the owner's Start;
+ * - `maxAtOnce`: at most this many of the bot's board tasks run at once; one more that would start on its own goes back to
+ *   the queue for a while ({@link MAX_AT_ONCE_DEFER_MS}). The owner's own Start is never held by either.
+ */
+export interface BoardLimits { tag?: string; maxAtOnce?: number }
 /** What the owner set for a bot (`Conversation.botWorkRules`). A row left out is its default. */
-export interface WorkRules { rows?: Partial<Record<WorkSourceId, WorkRule>>; apps?: AppRule[] }
+export interface WorkRules extends BoardLimits { rows?: Partial<Record<WorkSourceId, WorkRule>>; apps?: AppRule[] }
 /** Every row, with the defaults filled in. */
-export interface ResolvedRules { rows: Record<WorkSourceId, WorkRule>; apps: AppRule[] }
+export interface ResolvedRules extends BoardLimits { rows: Record<WorkSourceId, WorkRule>; apps: AppRule[] }
+
+/** The most board tasks a limit may allow at once, and how long one held back by it waits in the queue before it is tried again. */
+export const MAX_AT_ONCE_LIMIT = 20;
+export const MAX_AT_ONCE_DEFER_MS = 60_000;
+export const MAX_TAG = 40;
+/** A tag as the owner may write it (`#invoice`, `invoice`), lower case without its `#`, or `null` when it is not one word. */
+export function normTag(v: unknown): string | null {
+  if (typeof v !== "string") return null;
+  const t = v.trim().replace(/^#/, "").toLowerCase();
+  return t.length > 0 && t.length <= MAX_TAG && /^[\p{L}\p{N}_-]+$/u.test(t) ? t : null;
+}
+/** A limit on board tasks at once (a whole number from 1 to {@link MAX_AT_ONCE_LIMIT}), or `null`. */
+export const atOnceOf = (v: unknown): number | null => (typeof v === "number" && Number.isInteger(v) && v >= 1 && v <= MAX_AT_ONCE_LIMIT ? v : null);
+/** Whether a task's title or notes carry `#tag` as a whole tag (`#invoice` matches "#invoice," and "#Invoice", not "#invoices"). */
+export function taskHasTag(t: { title?: string | null; notes?: string | null }, tag: string): boolean {
+  const want = normTag(tag);
+  if (!want) return true;
+  const words = `${t.title ?? ""}\n${t.notes ?? ""}`.match(/#[\p{L}\p{N}_-]+/gu) ?? [];
+  return words.some((w) => w.slice(1).toLowerCase() === want);
+}
+const limitsOf = (r: BoardLimits | undefined): BoardLimits => {
+  const tag = normTag(r?.tag), max = atOnceOf(r?.maxAtOnce);
+  return { ...(tag ? { tag } : {}), ...(max ? { maxAtOnce: max } : {}) };
+};
 
 const START: WorkRule = { start: "start", results: "post" };
 const ASK: WorkRule = { start: "ask", results: "hold" };
@@ -89,7 +120,7 @@ export function resolveRules(bot: { botWorkRules?: WorkRules; botAcceptsFrom?: A
   const set = bot?.botWorkRules?.rows ?? {};
   const rows = Object.fromEntries(WORK_SOURCES.map((k) => [k, ruleOk(set[k]) ? { start: set[k]!.start, results: set[k]!.results } : legacy[k] ?? DEFAULT_RULES[k]])) as Record<WorkSourceId, WorkRule>;
   const apps = (bot?.botWorkRules?.apps ?? []).filter((a) => ruleOk(a) && !!appIdOf(a.app)).map((a) => ({ app: a.app, start: a.start, results: a.results }));
-  return { rows, apps };
+  return { rows, apps, ...limitsOf(bot?.botWorkRules) };
 }
 
 /**
@@ -100,6 +131,19 @@ export function rulesKeptAcrossAudience(bot: { botWorkRules?: WorkRules; botAcce
   if (bot.botWorkRules) return bot.botWorkRules;
   const { rows, apps } = resolveRules(bot);
   return { rows, apps };
+}
+
+/**
+ * AGT-50 · Why a board task this bot would start on its own is held back by the owner's limits, or `null`: `tag` (it lacks the
+ * bot's tag: it waits for the owner's Start) or `busy` (as many of its tasks as the limit allows are running: back to the
+ * queue). `running`: how many of the bot's other tasks are running now (only asked for when there is a limit). The owner's Start
+ * (`started`) is never held.
+ */
+export async function boardHold(t: { title?: string | null; notes?: string | null }, rules: BoardLimits, started: boolean | undefined, running: () => Promise<number>): Promise<"tag" | "busy" | null> {
+  if (started) return null;
+  if (rules.tag && !taskHasTag(t, rules.tag)) return "tag";
+  if (rules.maxAtOnce && (await running()) >= rules.maxAtOnce) return "busy";
+  return null;
 }
 
 const ruleOk = (r: unknown): r is WorkRule => !!r && typeof r === "object" && START_RULES.includes((r as WorkRule).start) && RESULTS_RULES.includes((r as WorkRule).results);
@@ -130,6 +174,9 @@ export function checkRules(next: unknown, before: ResolvedRules, o: { confirm?: 
     }
   }
   const apps: AppRule[] = [];
+  const n2 = next as BoardLimits;
+  if (n2.tag !== undefined && n2.tag !== "" && !normTag(n2.tag)) return bad(`tag is one word of letters, digits, _ or - (at most ${MAX_TAG}), such as #invoice`);
+  if (n2.maxAtOnce !== undefined && !atOnceOf(n2.maxAtOnce)) return bad(`maxAtOnce is a whole number from 1 to ${MAX_AT_ONCE_LIMIT}`);
   if (n.apps !== undefined) {
     if (!Array.isArray(n.apps) || n.apps.length > MAX_APP_RULES) return bad(`apps is a list of at most ${MAX_APP_RULES} app rules`);
     for (const a of n.apps) {
@@ -143,7 +190,7 @@ export function checkRules(next: unknown, before: ResolvedRules, o: { confirm?: 
   if (risk.length && !o.confirm) {
     return { ok: false, code: "confirm_required", risk, error: "Mail from other organisations and portals would start this bot on its own and its answers would go back without you seeing them. Confirm to allow it." };
   }
-  return { ok: true, rules: { rows, apps } };
+  return { ok: true, rules: { rows, apps, ...limitsOf(n2) } };
 }
 
 // ---------------------------------------------------------------- the gate
