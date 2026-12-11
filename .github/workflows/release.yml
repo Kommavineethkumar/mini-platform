@@ -135,7 +135,7 @@ jobs:
           SELF_NAME: ${{ vars.MACOS_SELFSIGNED_IDENTITY || 'Mini Release Signing' }}
         run: |
           set -euo pipefail
-          mode=$(bash scripts/macos-signing-preflight.sh)
+          mode=$(bash scripts/macos-signing-preflight.sh) || { echo "$mode"; exit 1; }
           if [ "$mode" = adhoc ]; then
             echo "::notice::No macOS signing secrets: the macOS build is ad hoc signed and not notarized. Tell recipients to expect Gatekeeper on a browser download."
             exit 0
@@ -262,6 +262,24 @@ jobs:
           if (-not (Get-Command makensis -ErrorAction SilentlyContinue) -and -not (Test-Path "${env:ProgramFiles(x86)}\NSIS\makensis.exe")) {
             choco install nsis --no-progress -y
           }
+
+      # No signing is required, but a half-set group fails here, before the build (scripts/windows-signing-preflight.sh).
+      - name: Check the signing settings
+        shell: bash
+        env:
+          AZ_SIGN_ENDPOINT: ${{ vars.AZ_SIGN_ENDPOINT }}
+          AZ_SIGN_ACCOUNT: ${{ vars.AZ_SIGN_ACCOUNT }}
+          AZ_SIGN_PROFILE: ${{ vars.AZ_SIGN_PROFILE }}
+          AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+          AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
+          AZURE_CLIENT_SECRET: ${{ secrets.AZURE_CLIENT_SECRET }}
+          PFX_BASE64: ${{ secrets.WINDOWS_PFX_BASE64 }}
+          PFX_PASSWORD: ${{ secrets.WINDOWS_PFX_PASSWORD }}
+        run: |
+          mode=$(bash scripts/windows-signing-preflight.sh) || { echo "$mode"; exit 1; }
+          if [ "$mode" = unsigned ]; then
+            echo "::notice::No Windows signing settings: the Windows files are unsigned. Tell recipients to expect SmartScreen."
+          fi
 
       # Either a code-signing certificate (WINDOWS_PFX_BASE64 + WINDOWS_PFX_PASSWORD) or Azure Artifact Signing
       # (repository variables AZ_SIGN_ENDPOINT, AZ_SIGN_ACCOUNT, AZ_SIGN_PROFILE and the AZURE_* secrets). See docs/RELEASING.md.
