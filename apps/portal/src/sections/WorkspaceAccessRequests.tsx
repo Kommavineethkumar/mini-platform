@@ -38,9 +38,13 @@ function AccessQueue({ account, org, onDecided }: { account: string; org: string
 function AccessRow({ r, account, onDecided }: { r: AccessRequest; account: string; onDecided: () => void }) {
   const [busy, wrap] = useBusy();
   const review = useRef<AbortController | null>(null);
-  useLayoutEffect(() => () => review.current?.abort(), []);
+  const available = useRef(false);
+  useLayoutEffect(() => {
+    available.current = true;
+    return () => { available.current = false; review.current?.abort(); };
+  }, []);
   const decide = async (decision: "approve" | "deny") => {
-    if (review.current) return;
+    if (!available.current || review.current) return;
     const scope = new AbortController();
     review.current = scope;
     const approve = decision === "approve";
@@ -52,7 +56,10 @@ function AccessRow({ r, account, onDecided }: { r: AccessRequest; account: strin
     if (!ok || scope.signal.aborted) { review.current = null; return; }
     try {
       await wrap(() => run({ done: approve ? `${r.requester} added to ${r.workspaceName}` : `Request from ${r.requester} denied` },
-        () => decideWorkspaceAccess(account, bare(r.workspaceId), r.id, decision), () => { if (!scope.signal.aborted) onDecided(); }));
+        () => decideWorkspaceAccess(account, bare(r.workspaceId), r.id, decision), () => {
+          available.current = false;
+          if (!scope.signal.aborted) onDecided();
+        }));
     } finally {
       review.current = null;
     }

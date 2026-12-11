@@ -130,6 +130,7 @@ export function App() {
   const currentDraft = useRef("");
   const setDraft = useCallback((text: string) => { currentDraft.current = text; paintDraft(text); }, []);
   const [openedRevision, setOpenedRevision] = useState<string>();
+  const openedWorkspace = useRef<string>();
   const draftRevision = useRef(0);
   const writingFile = useRef(false);
   const [savingFile, setSavingFile] = useState(false);
@@ -241,15 +242,17 @@ export function App() {
   }, [guard]);
   const openFile = useCallback(async (file: string, force = false) => {
     if (!force && dirtyRef.current) { guard(() => void openFile(file, true)); return; }
+    const workspace = mini.context?.workspace;
     const request = ++previewRequest.current;
     closeDiskReview();
     setSelection(file); setPreview(null); setOpenedRevision(undefined); setSaveError(""); setShowPreview(true); setEdit(false); setError(""); setRecent((paths) => [file, ...paths.filter((p) => p !== file)].slice(0, 50));
     try {
       const value = await api.read(file);
-      if (request !== previewRequest.current) return;
+      if (request !== previewRequest.current || workspace !== mini.context?.workspace) return;
+      openedWorkspace.current = workspace;
       setPreview(value.preview); setOpenedRevision(value.revision); setDraft(rawText(value.preview) ?? "");
     } catch (e) {
-      if (request !== previewRequest.current) return;
+      if (request !== previewRequest.current || workspace !== mini.context?.workspace) return;
       setPreview(null);
       const reason = noFolderReason(e);
       if (reason) { setSelection(null); void showNoFolder(reason); } else setError(explain(e));
@@ -514,6 +517,11 @@ export function App() {
   };
   const saveEdit = async () => {
     if (!selection || !edit || writingFile.current || currentPendingNav.current || renderedEditEpoch !== editActionEpoch.current) return;
+    const workspace = openedWorkspace.current;
+    if (workspace !== mini.context?.workspace) {
+      setSaveError("The workspace changed. Your draft is still here; reopen the file in its original workspace before saving.");
+      return;
+    }
     if (!openedRevision || !/^[0-9a-f]{16}$/.test(openedRevision)) {
       if (premendedOn()) setSaveFail({ path: selection, text: UNVERIFIED_SAVE, card: filesSaveFailureCard({ name: basename(selection), error: new Error(UNVERIFIED_SAVE), checkpoint: false }) });
       setSaveError(UNVERIFIED_SAVE);
@@ -528,7 +536,7 @@ export function App() {
     setSaveFail(null);
     try {
       const saved = await api.write(selection, text, openedRevision);
-      if (view !== previewRequest.current) return;
+      if (view !== previewRequest.current || workspace !== mini.context?.workspace) return;
       setOpenedRevision(saved.revision);
       setPreview((old) => old ? { ...previewOf(selection, text, saved.bytes), hint: old.hint } : old);
       const unchanged = revision === draftRevision.current;
@@ -684,7 +692,9 @@ export function App() {
     return <main class={`files no-folder${narrow ? " narrow" : ""}${shell ? " in-shell" : ""}`} ref={rootRef}>
       <EmptyPanel fill level={2} announce focusAction icon="folder" title={noFolder.title} body={noFolder.body}
         attrs={{ role: "region", "data-no-folder": noFolder.kind, "data-mini-region": "no-folder", "data-mini-region-label": "No folder" }}
-        action={noFolder.canChoose && workspace ? { label: "Choose folder", icon: "folder", onClick: () => mini.ui.openView(chooseFolderTarget(workspace)) } : undefined} />
+        action={noFolder.canChoose && workspace ? { label: "Choose folder", icon: "folder", onClick: () => {
+          if (mounted.current && mini.context?.workspace === workspace && noFolderRef.current === noFolder) mini.ui.openView(chooseFolderTarget(workspace));
+        } } : undefined} />
     </main>;
   }
   const rootSwitch = <div class="root-switch"><Icon name="folder" size={14} /><Select popup ariaLabel="Workspace folder" value={bookmarks.includes(path) ? path : ""} onChange={(next) => { void loadFolder(next); }} options={[{ value: "", label: "Active workspace" }, ...bookmarks.map((b) => ({ value: b, label: b || "Workspace root" }))]} /></div>;
