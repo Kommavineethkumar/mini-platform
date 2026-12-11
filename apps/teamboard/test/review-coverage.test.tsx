@@ -142,6 +142,32 @@ it("pins the chosen teammate and checks an uncertain send without offering anoth
   ]);
 });
 
+it("blocks an old Decline control after an acceptance reply is lost", async () => {
+  const request = vi.fn(async (method: string, path: string) => {
+    if (method === "GET" && path.endsWith("/review-coverage")) return { reviewCoverage:2, offer };
+    if (method === "GET" && path.endsWith("/offer")) return { offer };
+    if (method === "POST") throw new Error("Confirmation lost");
+    return saved;
+  });
+  await mount({ request:request as PortalClient["request"] });
+  await click("Open review offer");
+  await vi.waitFor(() => expect(find("Accept review")).toBeDefined());
+  const accept = find("Accept review"), decline = find("Decline review");
+  if (!accept || !decline) throw new Error("Missing coverage decision controls");
+  await act(async () => {
+    accept.click();
+    for (let n = 0; n < 12; n++) await Promise.resolve();
+    decline.click();
+  });
+  expect(request.mock.calls.filter(([method]) => method === "POST").map(([, path]) => path)).toEqual([
+    "/tasks/task/review-coverage/offer/accept",
+  ]);
+  expect(root.textContent).toContain("Could not confirm the decision");
+  await click("Check review offer");
+  expect(request.mock.calls.filter(([method]) => method === "POST")).toHaveLength(1);
+  await vi.waitFor(() => expect(find("Open review offer")).toBeDefined());
+});
+
 it("P104 checks the declined original offer instead of attaching to a later one", async () => {
   let sent: { requestId: string } | undefined;
   let hideReviewProof = true;

@@ -42,13 +42,16 @@
 //        declares (`var(--tb-pill)` where `--tb-pill: var(--pill)`): every declaration of the alias in the app must end in that token
 //        (aliasResolvesTo), and rule 4 also requires the alias to have the same declarations as at the merge-base (aliasDeclarations),
 //        so re-pointing an alias cannot change a no-look colour. The -c names that are ink (`chip-glyph-c`, `row-sel-ink-c`) are not
-//        read by an app.
+//        read by an app. `--c-pop-c` (a floating panel's fill: menu, popover, dropdown, picker panel, hover card) falls back to `var(--pop)`, or to
+//        another of FILL_ALSO["pop-c"] (`--raised`, `--sheet`, `--menu-bg`, `--mat-thin`, `--mat-regular`): rule 4 proves it is the fill the panel has.
 //   -wt  font-weight.
 //
 //   CLAMP FORM. A box that can grow (a textarea, or a rule that sets `min-height` and no `height`) must not take a pill radius, so its field
 //   radius is written `min(var(--c-field-r, 7px), 16px)`: exactly `--c-field-r`, exactly the limit `16px`, a fallback that is one literal
 //   px length or kit radius token no larger than 16px (so the `min` is the fallback and the default look does not move). On such a rule
 //   the plain form `var(--c-field-r, 7px)` fails. Anywhere else the clamp form is allowed but not required.
+//   The other two clamps are `min(var(--c-card-r, X), 10px)` on a scrolling card and `min(var(--c-pop-r, X), 12px)` on a popover that is small on its
+//   smaller side (a one-row menu): at the popover radius of a look the corners would pass half that side or run into the rows inside.
 //
 // THE RULES. Each failure names the stylesheet, the rule and the declaration.
 //   1. Slots: every `--c-*` is a slot the SDK can emit, read by a property its suffix allows. A stylesheet never declares `--c-*` (only the
@@ -473,7 +476,7 @@ function checkHook({ hook, node, decl, whole, clamp, slots, locals, customDecls,
     const px = radiusPx(hook.fallback);
     const limit = CLAMP_LIMITS[name];
     if (limit === undefined || clamp.limit !== limit || px === null || px > limit) {
-      out.push(`--c-${name} in a clamp: the clamp form is exactly min(var(--c-field-r, <px length or kit radius token up to ${CLAMP_LIMIT_PX}px>), ${CLAMP_LIMIT_PX}px), or min(var(--c-card-r, <up to ${CLAMP_LIMITS["card-r"]}px>), ${CLAMP_LIMITS["card-r"]}px) on a scrolling card`);
+      out.push(`--c-${name} in a clamp: the clamp form is exactly min(var(--c-field-r, <px length or kit radius token up to ${CLAMP_LIMIT_PX}px>), ${CLAMP_LIMIT_PX}px), or min(var(--c-card-r, <up to ${CLAMP_LIMITS["card-r"]}px>), ${CLAMP_LIMITS["card-r"]}px) on a scrolling card, or min(var(--c-pop-r, <up to ${CLAMP_LIMITS["pop-r"]}px>), ${CLAMP_LIMITS["pop-r"]}px) on a popover under about 32px on its smaller side`);
     }
   } else if (name === "field-r" && growable(node)) {
     out.push(`--c-field-r on a box that can grow (a textarea, or a rule with min-height and no height) must be clamped: min(var(--c-field-r, ${hook.fallback}), ${CLAMP_LIMIT_PX}px)`);

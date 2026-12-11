@@ -523,7 +523,7 @@
 .net-info:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 
 .net-pop {
-  position: absolute; z-index: 5; width: 280px; padding: var(--sp-3); border-radius: var(--r-lg); background: var(--pop); box-shadow: var(--pop-shadow);
+  position: absolute; z-index: 5; width: 280px; padding: var(--sp-3); border-radius: var(--c-pop-r, var(--r-lg)); background: var(--c-pop-c, var(--pop)); box-shadow: var(--c-pop-sh, var(--pop-shadow));
   color: var(--ink); display: flex; flex-direction: column; gap: var(--sp-2); cursor: default; user-select: text; -webkit-user-select: text;
 }
 .net-pop-head { display: flex; align-items: center; gap: var(--sp-2); }
@@ -560,7 +560,7 @@
 
 .net-zoom {
   position: absolute; left: 50%; bottom: 14px; z-index: 2; transform: translateX(-50%); display: flex; align-items: center; gap: var(--sp-05);
-  padding: 3px; border-radius: var(--r-lg); background: var(--raised); box-shadow: var(--pop-shadow); cursor: default;
+  padding: 3px; border-radius: min(var(--c-pop-r, var(--r-lg)), 12px); background: var(--c-pop-c, var(--raised)); box-shadow: var(--c-pop-sh, var(--pop-shadow)); cursor: default; /* style-ok: a small toolbar keeps a rounded rectangle, not a pill */
 }
 .net-zbtn, .net-zpct {
   display: inline-flex; align-items: center; justify-content: center; gap: 3px; height: 28px; min-width: 28px; padding: 0 var(--sp-15); border: 0;

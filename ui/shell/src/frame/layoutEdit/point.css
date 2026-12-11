@@ -28,7 +28,7 @@
 /* The part's panel (PartPanel): a kit menu's glass (tokens.css .mini-menu), with live controls and links to Settings. */
 .pt-panel { position: fixed; z-index: 70; /* style-ok: the kit's menu layer, over the pointing layer (64) */ -webkit-app-region: no-drag; box-sizing: border-box;
   max-width: calc(100vw - 16px); max-height: calc(var(--vvh) - 16px); overflow-y: auto; display: flex; flex-direction: column; gap: var(--sp-1); padding: var(--sp-15);
-  border-radius: var(--r-md); background: var(--menu-bg); -webkit-backdrop-filter: var(--mat-thin-filter); backdrop-filter: var(--mat-thin-filter); box-shadow: var(--mat-rim), var(--menu-shadow);
+  border-radius: var(--c-pop-r, var(--r-md)); background: var(--c-pop-c, var(--menu-bg)); -webkit-backdrop-filter: var(--mat-thin-filter); backdrop-filter: var(--mat-thin-filter); box-shadow: var(--mat-rim), var(--menu-shadow);
   font: var(--fs-body)/1.4 var(--sans, system-ui); color: var(--ink); transform-origin: top left; animation: mini-menu-in var(--dur-fast) var(--ease); }
 /* Not yet shown: the native pages are still being swapped for pictures. Focusable, so keys work at once. */
 .pt-panel[data-ready="0"] { opacity: 0; pointer-events: none; animation: none; }

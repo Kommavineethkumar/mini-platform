@@ -1,4 +1,5 @@
-// Run from the repository root: node ui/shell/src/frame/browserBand.browser.mjs (CHROME_PATH overrides the local Chrome; BAND_SHOTS=dir saves
+// Run from ui/shell: node ../../apps/editor/test/run-browser.mjs src/frame/browserBand.browser.mjs (or alone from the repository root:
+// node ui/shell/src/frame/browserBand.browser.mjs; CHROME_PATH overrides the local Chrome; BAND_SHOTS=dir saves
 // a strip of the band per case). The real shell frame and CSS in Chrome, measured (docs/design/browser-chrome-in-topbar.md § 2, Phase 0):
 // at every width and sidebar mode the Browser's navigation, pill and page items sit beside the island without touching it, the window keeps
 // room to be dragged by, the pane-count buttons that cannot work are gone below 1100 px, Forward leaves below 1000 px, and below 720 px the
@@ -12,9 +13,11 @@ const chrome = process.env.CHROME_PATH ?? "/Applications/Google Chrome.app/Conte
 const shots = process.env.BAND_SHOTS;
 if (shots) mkdirSync(shots, { recursive: true });
 
-const server = await createServer({ root: new URL("../../", import.meta.url).pathname, logLevel: "error", server: { port: 0, host: "127.0.0.1" } });
-await server.listen();
-const base = `http://127.0.0.1:${server.httpServer.address().port}/lab/band/index.html`;
+// Through apps/editor/test/run-browser.mjs (TEST_BASE_URL) the runner's server is used: a second Vite server on the same root re-optimises
+// dependencies under the first and aborts a navigation. Run on its own, the script starts a server of its own.
+const server = process.env.TEST_BASE_URL ? null : await createServer({ root: new URL("../../", import.meta.url).pathname, logLevel: "error", server: { port: 0, host: "127.0.0.1" } });
+await server?.listen();
+const base = `${process.env.TEST_BASE_URL ?? `http://127.0.0.1:${server.httpServer.address().port}`}/lab/band/index.html`;
 const browser = await chromium.launch({ executablePath: chrome, headless: true, args: ["--disable-gpu"] });
 
 const state = {
@@ -43,6 +46,8 @@ try {
       store.layout.value = { mode: 1, items: [{ id: "b1", appId: "dev.mini.browser", viewId: "main", slot: "pane" }] };
       toolbar.toolbarStates.value = { b1: parseToolbarState(state) };
     }, { state, sb });
+    // The lab mounts the shell frame a moment after `__lab` exists: wait for the frame itself, not for a fixed time.
+    await page.waitForSelector(".shell .tb-center > *");
     await page.waitForTimeout(200);
     // macOS draws traffic lights over the band when the full sidebar is not covering them: 80 px of the band are theirs.
     if (traffic) { await page.evaluate(() => document.querySelector(".shell").classList.add("traffic")); await page.waitForTimeout(200); }
@@ -70,7 +75,7 @@ try {
   }
 } finally {
   await browser.close();
-  await server.close();
+  await server?.close();
 }
 assert.deepEqual(failures, [], `\n${failures.join("\n")}`);
 console.log("browserBand.browser.mjs: ok");

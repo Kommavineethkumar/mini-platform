@@ -3,7 +3,8 @@
 // The theme's look is applied the way the shell does it (`applyThemePack`) on a gallery of kit components, and what Chrome
 // computes is asserted: the shapes and fills the theme file asks for, the same cells under `data-contrast="more"` equal the
 // default look's, forced colours switch the additive rules off while the radius hooks stay, and the check and radio boxes
-// keep their size in every state. The gallery page is written to a temporary directory under `ui/shell/` and removed after.
+// keep their size in every state, and the floating surfaces (a menu, a collaborator popover, a metric popover, a dialog and a side sheet)
+// take the popover fill, radius and elevation and the dialog radius, while a toast, which is not a popover, does not. The gallery page is written to a temporary directory under `ui/shell/` and removed after.
 // The theme is named by id only: everything it draws comes from its theme file.
 //
 // Run through the shared harness: `pnpm --filter @mini/shell test:browser` (needs Chrome, CHROME_PATH).
@@ -36,8 +37,8 @@ const MODES = ["light", "dark"];
 
 /** What the theme file asks for, in computed form (colours as Chrome writes them). */
 const WANT = {
-  light: { thumb: "rgb(255, 255, 255)", rowSel: "rgb(238, 238, 238)", rowSelTile: "rgb(255, 255, 255)", rowHover: "rgb(242, 242, 242)", ring: "rgba(0, 0, 0, 0.06) 0px 0px 0px 1px" },
-  dark: { thumb: "rgb(46, 46, 46)", rowSel: "rgb(40, 40, 40)", rowSelTile: "rgb(46, 46, 46)", rowHover: "rgb(34, 34, 34)", ring: "rgba(255, 255, 255, 0.1) 0px 0px 0px 1px" },
+  light: { pop: "rgb(255, 255, 255)", popRing: "rgba(0, 0, 0, 0.06) 0px 0px 0px 1px", thumb: "rgb(255, 255, 255)", rowSel: "rgb(238, 238, 238)", rowSelTile: "rgb(255, 255, 255)", rowHover: "rgb(242, 242, 242)", ring: "rgba(0, 0, 0, 0.06) 0px 0px 0px 1px" },
+  dark: { pop: "rgb(20, 20, 20)", popRing: "rgba(255, 255, 255, 0.1) 0px 0px 0px 1px", thumb: "rgb(46, 46, 46)", rowSel: "rgb(40, 40, 40)", rowSelTile: "rgb(46, 46, 46)", rowHover: "rgb(34, 34, 34)", ring: "rgba(255, 255, 255, 0.1) 0px 0px 0px 1px" },
 };
 const SIZE = { fine: "16x16", coarse: "20x20" };
 
@@ -94,6 +95,12 @@ window.__e2e = {
       '<style>.consumer { border-radius: 40px; }</style>',
       '<div data-fx="inert-tone"><div data-tone="accent" style="width:28px;height:28px">x</div></div>',
       '<div data-fx="inert-group"><div style="background:var(--fill);border-radius:var(--r-xl);box-shadow:none;padding:6px">Plain</div></div>',
+      '<div data-fx="menu"><div class="mini-menu" data-ready="1" style="position:static;animation:none"><div class="mini-menu-rows"><button type="button" class="mi">Item</button></div></div></div>',
+      '<div data-fx="collab"><div class="collab-pop" style="position:static;animation:none">Who</div></div>',
+      '<div data-fx="metric"><div class="mk-metric-pop" style="position:static;animation:none">Breakdown</div></div>',
+      '<div data-fx="dialog"><div class="mini-dialog" style="position:static;transform:none;animation:none;width:240px">Dialog</div></div>',
+      '<div data-fx="sheet"><aside class="mini-sheet" style="position:static;animation:none;width:240px">Sheet</aside></div>',
+      '<div data-fx="toast"><div class="mini-toast" style="animation:none">Toast</div></div>',
       '<div data-fx="single"><input class="inp" aria-label="Single line"></div>',
       '<div data-fx="area"><textarea class="inp consumer" aria-label="Notes" rows="3"></textarea></div>',
     ].join("");
@@ -132,6 +139,13 @@ window.__e2e = {
     o.tile = { bg: st("tile", ".mini-tile").backgroundColor, radius: st("tile", ".mini-tile").borderRadius };
     o.tileAccent = { bg: st("tile-accent", ".mini-tile").backgroundColor, shadow: st("tile-accent", ".mini-tile").boxShadow };
     o.group = { bg: st("group", ".mini-group").backgroundColor, radius: st("group", ".mini-group").borderRadius };
+    const pop = (fx, sel, withFill = true) => { const c = st(fx, sel); return { radius: c.borderTopLeftRadius, shadow: c.boxShadow, ...(withFill ? { bg: c.backgroundColor } : {}) }; };
+    o.menu = pop("menu", ".mini-menu");
+    o.collab = pop("collab", ".collab-pop");
+    o.metric = pop("metric", ".mk-metric-pop");
+    o.dialog = pop("dialog", ".mini-dialog", false);
+    o.sheet = pop("sheet", ".mini-sheet", false);
+    o.toast = pop("toast", ".mini-toast");
     o.inertTone = { bg: st("inert-tone", "div").backgroundColor, shadow: st("inert-tone", "div").boxShadow, radius: st("inert-tone", "div").borderRadius };
     o.inertGroup = { bg: st("inert-group", "div").backgroundColor, radius: st("inert-group", "div").borderRadius, shadow: st("inert-group", "div").boxShadow };
     return o;
@@ -199,6 +213,20 @@ try {
     check(`${mode}: chip has a box-shadow`, t.chip !== "none" && t.chip !== d.chip, `${t.chip} (default ${d.chip})`);
     check(`${mode}: the kit tile accent is themed`, t.tileAccent.bg !== d.tileAccent.bg && t.tileAccent.shadow !== "none", `${JSON.stringify(t.tileAccent)} (default ${JSON.stringify(d.tileAccent)})`);
     same(`${mode}: the kit group is themed`, [t.group.radius, t.group.bg !== d.group.bg], ["26px", true]);
+    // Floating surfaces: the popover fill, radius and elevation, the dialog radius, and the dialog's shadow is the popover's.
+    for (const k of ["menu", "collab", "metric"]) {
+      same(`${mode}: the ${k} popover is drawn on the theme's popover fill`, t[k].bg, w.pop);
+      same(`${mode}: the ${k} popover radius`, t[k].radius, "16px");
+      check(`${mode}: the ${k} popover shadow holds the ring and the drop shadow`, t[k].shadow.includes(w.popRing) && t[k].shadow.includes("0px 12px 32px 0px"), t[k].shadow);
+      check(`${mode}: the ${k} popover differs from the default look's in radius and shadow`, t[k].radius !== d[k].radius && t[k].shadow !== d[k].shadow, `${JSON.stringify(t[k])} (default ${JSON.stringify(d[k])})`);
+    }
+    for (const k of ["dialog", "sheet"]) {
+      same(`${mode}: the ${k} radius`, t[k].radius, "26px");
+      same(`${mode}: the ${k} shadow is the popover's`, t[k].shadow, t.metric.shadow);
+    }
+    check(`${mode}: the menu keeps the material rim before the popover shadow`, t.menu.shadow.endsWith(t.metric.shadow) && t.menu.shadow.length > t.metric.shadow.length, t.menu.shadow);
+    same(`${mode}: a toast is not a popover and is unthemed`, t.toast, get("normal", mode, "nolook").toast);
+    same(`${mode}: a toast keeps the default look's radius and shadow`, [t.toast.radius, t.toast.shadow], [d.toast.radius, d.toast.shadow]);
     // Inert fixtures: a plain element is not drawn by the look (section 10 item 16).
     same(`${mode}: a plain data-tone="accent" element is unthemed`, t.inertTone, d.inertTone);
     // The group fixture fills with `--fill`, a colour token the pack tints in its own ink (themePack.ts `overlays`). So the look
@@ -212,7 +240,7 @@ try {
 
   // Under contrast-more the look is off. Every cell equals the same theme's with no look at all (its own colours stay: they are
   // tokens, not the look), and the cells the look draws as shape (radii, borders, sizes) equal the default look's.
-  const SHAPE = (r) => [r.segTrack, r.segThumb, r.tab, ["check-off", "check-on", "radio-off", "radio-on"].map((k) => r[k]), r.field.radius, r.single, r.area, r.tile.radius, r.group.radius, r.inertTone.radius];
+  const SHAPE = (r) => [r.segTrack, r.segThumb, r.tab, ["check-off", "check-on", "radio-off", "radio-on"].map((k) => r[k]), r.field.radius, r.single, r.area, r.tile.radius, r.group.radius, r.menu.radius, r.collab.radius, r.metric.radius, r.dialog.radius, r.sheet.radius, r.inertTone.radius];
   for (const scen of ["contrast-more", "contrast-more, coarse"]) {
     for (const mode of MODES) {
       const t = get(scen, mode, "theme");
@@ -235,6 +263,7 @@ try {
       same(`${scen}, ${mode}: the tab is drawn as without the look`, t.tab, n.tab);
       same(`${scen}, ${mode}: the hooked field radius still applies`, t.field.radius, "34px");
       same(`${scen}, ${mode}: the hooked segmented radius still applies`, [t.segTrack, t.segThumb], ["999px", "999px"]);
+      same(`${scen}, ${mode}: the hooked popover and dialog radii still apply`, [t.menu.radius, t.metric.radius, t.dialog.radius, t.sheet.radius], ["16px", "16px", "26px", "26px"]);
     }
   }
 
@@ -260,6 +289,10 @@ try {
     const r = await page.evaluate(([dark, attrs]) => window.__e2e.run("bare", dark, attrs), [mode === "dark", scen.attrs]);
     same(`${mode}: a look with no mark writes an empty data-look`, r.lookAttr, "");
     same(`${mode}: the textarea is clamped to 16px, a single-line field is 34px`, [r.area, r.single], ["16px", "34px"]);
+    const d = get("normal", mode, "default");
+    // The fills are the theme's own tokens (--pop is tinted by the pack), so the radius and the shadow are compared.
+    const shape = (x) => [x.menu, x.collab, x.metric, x.dialog, x.sheet].map((c) => [c.radius, c.shadow]);
+    same(`${mode}: a look that sets no popover and no dialog slot leaves their radius and shadow as the default look draws them`, shape(r), shape(d));
   }
 } catch (e) {
   failures++;

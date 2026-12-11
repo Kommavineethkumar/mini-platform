@@ -161,7 +161,7 @@
     "apps/canvas/src/styles.css": {
       "radius": 1,
       "spacing": 2,
-      "zIndex": 4
+      "zIndex": 3
     },
     "apps/capital/src/styles.css": {
       "fontSize": 11,
@@ -180,7 +180,7 @@
       "radius": 9,
       "spacing": 21,
       "shadow": 15,
-      "zIndex": 11,
+      "zIndex": 10,
       "duration": 3
     },
     "apps/editor/src/cm.ts": {
@@ -264,7 +264,7 @@
       "color": 2,
       "fontSize": 8,
       "radius": 4,
-      "spacing": 19,
+      "spacing": 18,
       "shadow": 10,
       "zIndex": 5,
       "duration": 5

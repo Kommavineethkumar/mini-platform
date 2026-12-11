@@ -272,7 +272,8 @@ function checkLook(look: PackLookSource, p: PackPalette, mode: PackMode, errors:
   }
   // C3: the field keeps an edge: an unblurred ring of 1px or more that, drawn on each surface, stands apart from it by a
   // hairline's weight (PACK_EDGE_MIN). It may be see-through, like the hairline on a card. The 3:1 ring is the kit's own,
-  // and it returns under Increase contrast, where every look variable is reset (`lookCss`).
+  // and it returns under Increase contrast, where every look variable is reset (`lookCss`). A popover keeps one too: it floats
+  // over whatever is behind it, so a fill and a soft shadow alone would let a menu dissolve into the page.
   const usesAccent = (l: { color: string }) => /^\$(?:on-)?accent(?:@\d+)?$/.test(l.color);
   /** A layer's colour as it is written out: the token's value, with the layer's own `@` transparency when it has one. */
   const drawn = (l: { color: string }): string | null => {
@@ -281,10 +282,10 @@ function checkLook(look: PackLookSource, p: PackPalette, mode: PackMode, errors:
     const value = tokens[m[1]] as string;
     return m[2] === undefined ? value : alphaHex(value, Number(m[2]) / 100);
   };
-  for (const state of ["rest", "hover"]) {
-    const ev = slotAt(look, "field", state, "elevation");
+  for (const [component, state] of [["field", "rest"], ["field", "hover"], ["popover", "rest"]] as const) {
+    const ev = slotAt(look, component, state, "elevation");
     if (ev === undefined) continue;
-    const at = `components.field.${state}.elevation`;
+    const at = `components.${component}.${state}.elevation`;
     const layers = typeof ev === "string" && ev.startsWith("$") && look.scales?.shadows && hasOwn(look.scales.shadows, ev.slice(1)) ? look.scales.shadows[ev.slice(1)] ?? [] : [];
     const rings = layers.filter((l) => l.inset !== true && (l.blur ?? 0) === 0 && (l.spread ?? 0) >= 1);
     const ring = rings.find((l) => !usesAccent(l) && drawn(l) !== null);

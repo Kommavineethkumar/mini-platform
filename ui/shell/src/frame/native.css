@@ -69,7 +69,7 @@ html.mini-vibrant .shell .slot-empty { background: var(--fill); }
 
 /* ---------------------------------------------------------------- Spotlight-like palette
    The regular material (kit tokens: opaque by themselves when transparency is reduced), accent selection, a light scrim. */
-.palette { background: var(--mat-regular); -webkit-backdrop-filter: var(--mat-regular-filter); backdrop-filter: var(--mat-regular-filter); box-shadow: var(--mat-rim), var(--pop-shadow); border-radius: var(--r-2xl); }
+.palette { background: var(--mat-regular); -webkit-backdrop-filter: var(--mat-regular-filter); backdrop-filter: var(--mat-regular-filter); box-shadow: var(--mat-rim), var(--pop-shadow); border-radius: var(--c-dlg-r, var(--r-2xl)); }
 /* A look that inks its selected rows (mark `row-sel-ink`) draws the selected result the way a kit list row is drawn: the look's
    pick fill and the row's own ink (styles.css hooks the fill to --c-row-sel-c), so the accent block below is left out. `:where` keeps
    the selectors at the specificity they had; with no look, or a look without the mark, nothing changes. */

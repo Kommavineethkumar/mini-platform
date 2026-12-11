@@ -24,7 +24,16 @@ export function ReviewCoverage({ task, meId, workflow, reviewColumn, people, con
   const [offer, setOffer] = useState<CoverageOffer | null>(null);
   const [preview, setPreview] = useState<Preview | null>(null);
   const [busy, setBusy] = useState(false);
-  const [checkNeeded, setCheckNeeded] = useState(false);
+  const [checkNeeded, paintCheckNeeded] = useState(false);
+  const needsCheck = useRef(false);
+  const setCheckNeeded = (value: boolean) => { needsCheck.current = value; paintCheckNeeded(value); };
+  const decisionGeneration = useRef(0);
+  const renderedDecision = decisionGeneration.current;
+  const claimDecision = () => {
+    if (needsCheck.current || decisionGeneration.current !== renderedDecision) return false;
+    decisionGeneration.current++;
+    return true;
+  };
   const [note, setNote] = useState("");
   const pending = useRef(false);
   const open = useRef(false);
@@ -181,7 +190,7 @@ export function ReviewCoverage({ task, meId, workflow, reviewColumn, people, con
     }
   });
   const withdraw = () => void run(async () => {
-    if (!matches(offer) || !writable || !(offer.offeredBy === meId || manage) || offer.offeredTo === meId) return;
+    if (!matches(offer) || !writable || !(offer.offeredBy === meId || manage) || offer.offeredTo === meId || !claimDecision()) return;
     setNote("");
     try {
       const row = await controls.withdraw(taskId, offer.id);
@@ -196,8 +205,8 @@ export function ReviewCoverage({ task, meId, workflow, reviewColumn, people, con
     }
   });
   const decide = (action: "accept" | "decline") => void run(async () => {
-    if (!addressed(offer) || offer.status !== "offered" || !writable || checkNeeded) return;
-    if (action === "accept" && !preview) return;
+    if (!addressed(offer) || offer.status !== "offered" || !writable) return;
+    if ((action === "accept" && !preview) || !claimDecision()) return;
     setNote("");
     setPreview(null);
     try {
@@ -218,6 +227,7 @@ export function ReviewCoverage({ task, meId, workflow, reviewColumn, people, con
     try {
       const current = await readExact();
       if (!open.current || !current) return;
+      decisionGeneration.current++;
       setOffer(current);
       setCheckNeeded(false);
       setNote(current.status === "offered" && addressed(current) ? "No decision recorded. Reopen the offer before accepting." : "");
