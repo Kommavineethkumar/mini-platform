@@ -148,8 +148,8 @@
 /* The kit's switch paints "on" with the success green; in Matte "on" is lit like the current app's key (white thumb on lit stays 4.5:1).
    Plain class rules, no !important: each is more specific than the kit's on, hover and press rules, and press follows hover so it wins. Colours only, so the kit's ease still runs. */
 :root[data-frame="sheet"] .mini-switch[aria-checked="true"] { background-color: var(--x-lit); }
-:root[data-frame="sheet"] .mini-switch[aria-checked="true"]:not(:disabled):hover { background-color: color-mix(in srgb, var(--x-lit), #000 10%); }
-:root[data-frame="sheet"] .mini-switch[aria-checked="true"]:not(:disabled):active { background-color: color-mix(in srgb, var(--x-lit), #000 20%); }
+:root[data-frame="sheet"] .mini-switch[aria-checked="true"]:not(:disabled):hover { background-color: color-mix(in srgb, var(--x-lit), #000 10%); } /* style-ok: the same black mix the kit's on switch uses for hover and press (tokens.css) */
+:root[data-frame="sheet"] .mini-switch[aria-checked="true"]:not(:disabled):active { background-color: color-mix(in srgb, var(--x-lit), #000 20%); } /* style-ok: the same black mix the kit's on switch uses for hover and press (tokens.css) */
 :root[data-frame="sheet"] .mt-me b { font-weight: var(--fw-medium); }
 /* The mock's key states on the account well: ink on hover, the key's scale(.93) on press. */
 :root[data-frame="sheet"] .mt-me { transition: color .16s, transform .12s; }
