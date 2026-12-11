@@ -19,7 +19,7 @@ import {
   KIND_LABEL, PAGE, addressLabel, byRecent, canWrite, conversationTitle, encodeMentions, filterConversations, lastLine, latestSeq,
   mentionPeople, mentionQuery, mergeOlder, oldestSeq, olderPage, readSeqOf, resolveRecipient, rowKey, segments, suggest,
   unreadOf, upsert, whoText, type KindFilter, type Names, type Person,
-} from "../messages";
+} from "@mini/sdk/conversations";
 
 /** The messages client aimed at the org this Portal shows (it may not be the shell's context org). */
 export function messagesFor(s: Pick<Session, "account" | "org">): MiniMessages {

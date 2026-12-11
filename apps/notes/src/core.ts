@@ -171,7 +171,7 @@ export function extractActionItems(markdown: string): string[] {
 export function buildAgentActionPrompt(noteTitle: string, items: string[], context?: { org?: string; workspace?: string; project?: string }): string {
   const location = [context?.org && `Organisation: ${context.org}`, context?.workspace && `Workspace: ${context.workspace}`, context?.project && `Project: ${context.project}`].filter(Boolean);
   return [
-    `Please review or create Team board tasks for these unchecked action items from the note "${noteTitle}" in the current workspace and project.`,
+    `Please review or create Board tasks for these unchecked action items from the note "${noteTitle}" in the current workspace and project.`,
     ...(location.length ? ["", ...location] : []),
     "",
     ...items.map((item) => `- ${item}`),

@@ -243,7 +243,7 @@ export function columnsInUse(e: unknown): ColumnsInUse | null {
 export class NoBoardError extends Error {
   code = "invalid_input";
   constructor() {
-    super("Team board works in an organisation workspace. Switch to one in the sidebar first.");
+    super("Board works in an organisation workspace. Switch to one in the sidebar first.");
   }
 }
 

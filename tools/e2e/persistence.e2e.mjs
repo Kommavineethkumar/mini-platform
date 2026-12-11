@@ -404,7 +404,7 @@ const CASES = {
     },
   },
   "dev.mini.teamboard": {
-    row: "AP-83", persisted: "a task on the personal board (storage.kv through the Team board worker)", kind: "storage.kv", w: 1180, h: 760,
+    row: "AP-83", persisted: "a task on the personal board (storage.kv through the Board worker)", kind: "storage.kv", w: 1180, h: 760,
     async create({ frame, host }) {
       const title = token("Persisted task");
       await frame.getByRole("button", { name: "New task" }).first().click();

@@ -26,7 +26,7 @@ export function openBoard(s: Session, where: { workspaceId: string; projectId?: 
     const context = boardContext(s.account, s.org.id, where.workspaceId, where.projectId);
     mini.ui.openView({ app: TEAMBOARD_APP, view: "main", context, params: { account: s.account, org: bare(s.org.id), workspace: bare(where.workspaceId), project: where.projectId ? bare(where.projectId) : undefined, task: where.task } });
   } catch {
-    toast("Team board could not be opened. Check that it is installed for this workspace.", "error");
+    toast("Board could not be opened. Check that it is installed for this workspace.", "error");
   }
 }
 

@@ -129,7 +129,7 @@ export function Home() {
                 <div class="card" style={{ padding: "var(--sp-25) var(--sp-35)" }}><Stat size={22} n={<span class="num" style={{ color: work.overdue ? "var(--danger-ink)" : undefined }}>{work.overdue}</span>} label="Overdue" /></div>
                 <div class="card" style={{ padding: "var(--sp-25) var(--sp-35)" }}><Stat size={22} n={<span class="num">{work.dueSoon}</span>} label="Due this week" /></div>
               </div>
-              {work.next.length === 0 ? <div class="muted" style={{ fontSize: 12.5 }}>Nothing assigned to you. Tasks people give you on a Team board show up here.</div> : (
+              {work.next.length === 0 ? <div class="muted" style={{ fontSize: 12.5 }}>Nothing assigned to you. Tasks people give you on the Board show up here.</div> : (
                 <ul class="portal-list" aria-label="Your next tasks">
                   {work.next.map((t) => (
                     <li key={t.id} class="portal-row">

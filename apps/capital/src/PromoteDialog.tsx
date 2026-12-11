@@ -35,7 +35,7 @@ export function PromoteDialog({title, onClose, onShare}: {title: string; onClose
     }
   };
   return <dialog ref={dialog} aria-labelledby="share-heading" onCancel={e => { e.preventDefault(); cancel(); }}>
-    <h2 id="share-heading">Share to Team board</h2>
+    <h2 id="share-heading">Share to Board</h2>
     <p>Private scores, energy, focus and notes stay on this device. Only the title and notes below are shared.</p>
     <form onSubmit={e => { e.preventDefault(); void share(e.currentTarget); }}>
       <label>Title to share<input name="title" required defaultValue={title} readOnly={busy}/></label>

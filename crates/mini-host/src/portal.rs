@@ -588,6 +588,104 @@ pub(crate) fn hostname() -> String {
         .unwrap_or_else(|| "Mini".into())
 }
 
+// ---------------------------------------------------------------- personal account
+
+/// Where the vault item holding the personal account's password is recorded: `{ "item": <vault item id> }` under `password`.
+const PERSONAL_NS: &str = "core:portal-personal";
+const PERSONAL_EMAIL: &str = "owner@personal.mini";
+const PERSONAL_NAME: &str = "Me";
+const PERSONAL_ORG: &str = "Personal";
+
+/// Make the host's own account on its personal portal at `url` usable: sign up as the first operator with `setup_code` when
+/// the portal is new, sign in again when the token stopped working, and create its one organization. It asks the portal for
+/// `/me` every time, so the caller decides how often. The account has the fixed id that
+/// [`mini_store::Store::account_list`] leaves out: the person never sees or manages it.
+pub async fn ensure_personal(state: &S, url: &str, setup_code: Option<&str>) -> MiniResult<()> {
+    let id = mini_store::PERSONAL_ACCOUNT_ID;
+    match state.store.account_get(id)? {
+        Some(mut acct) if acct.token_item.is_some() => {
+            // The portal takes another loopback port when its own is busy.
+            if acct.portal_url != url {
+                acct.portal_url = url.to_string();
+                acct.updated_at = now_ms();
+                state.store.account_upsert(&acct)?;
+            }
+        }
+        other => personal_sign_in(state, url, setup_code, other).await?,
+    }
+    let me = match refresh_me(state, id).await {
+        Ok(me) => me,
+        // The session ran out (30 days unused), or the portal's data was removed and it is new again.
+        Err(e) if e.code == ErrorCode::Unauthenticated => {
+            personal_sign_in(state, url, setup_code, state.store.account_get(id)?).await?;
+            refresh_me(state, id).await?
+        }
+        Err(e) => return Err(e),
+    };
+    if me["orgs"].as_array().is_none_or(Vec::is_empty) {
+        let acct = account(state, id)?;
+        call(state, &acct, "POST", "orgs", json_body(&json!({ "name": PERSONAL_ORG }))).await?.into_result()?;
+        refresh_me(state, id).await?;
+    }
+    record_signin_epochs(state, &account(state, id)?).await;
+    // Start (or wake) the org event sync: it stands down while there are no accounts, and this one may be the first.
+    spawn_event_sync(state);
+    Ok(())
+}
+
+/// Get a token for the personal account and save the account row. The password is made once and kept in the vault, saved
+/// before the sign-up that uses it, so a host that stops in between can still sign in.
+async fn personal_sign_in(state: &S, url: &str, setup_code: Option<&str>, existing: Option<AccountRow>) -> MiniResult<()> {
+    let vault = state.vault()?.clone();
+    let saved = state.store.kv_get(PERSONAL_NS, "password")?.and_then(|v| v["item"].as_str().map(String::from));
+    let password = match saved.and_then(|item| vault.secret(&item, "password").ok()) {
+        Some(password) => password,
+        None => {
+            let password = random_token("pw");
+            let item = json!({ "name": "Mini personal portal", "kind": "login", "site": url, "username": PERSONAL_EMAIL, "password": password });
+            let v = vault.clone();
+            let item = tokio::task::spawn_blocking(move || v.create(item)).await.map_err(|e| MiniError::internal(e.to_string()))??;
+            let item_id = item["id"].as_str().ok_or_else(|| MiniError::internal("Vault did not return an item id."))?;
+            state.store.kv_set(PERSONAL_NS, "password", &json!({ "item": item_id }))?;
+            password
+        }
+    };
+    let sign_up = match setup_code {
+        Some(code) => {
+            let body = json!({ "email": PERSONAL_EMAIL, "name": PERSONAL_NAME, "password": password, "setupCode": code });
+            let r = request("POST", api(url, "auth/register"), None, json_body(&body)).await?;
+            // 409: the code stays in the portal's start-up output after it was used, and the operator exists.
+            if r.status == 409 { None } else { Some(r.into_result()?) }
+        }
+        None => None,
+    };
+    let auth = match sign_up {
+        Some(auth) => auth,
+        None => request("POST", api(url, "auth/login"), None, json_body(&json!({ "email": PERSONAL_EMAIL, "password": password })))
+            .await?
+            .into_result()?,
+    };
+    let portal_token = auth["token"].as_str().ok_or_else(|| MiniError::new(ErrorCode::UpstreamError, "Portal did not return a token."))?;
+    if let Some(old) = existing.as_ref().and_then(|a| a.token_item.clone()) {
+        let _ = vault.delete(&old);
+    }
+    let item = portal_token_item("Mini personal portal", url, portal_token);
+    let item = tokio::task::spawn_blocking(move || vault.create(item)).await.map_err(|e| MiniError::internal(e.to_string()))??;
+    let item_id = item["id"].as_str().ok_or_else(|| MiniError::internal("Vault did not return an item id."))?.to_string();
+    let now = now_ms();
+    let _signing_in = SigningIn::enter(mini_store::PERSONAL_ACCOUNT_ID);
+    state.store.account_upsert(&AccountRow {
+        id: mini_store::PERSONAL_ACCOUNT_ID.into(),
+        portal_url: url.to_string(),
+        user: auth["user"].clone(),
+        me: existing.as_ref().map(|a| a.me.clone()).unwrap_or_else(|| json!({ "orgs": [] })),
+        status: "online".into(),
+        token_item: Some(item_id),
+        created_at: existing.as_ref().map(|a| a.created_at).unwrap_or(now),
+        updated_at: now,
+    })
+}
+
 pub async fn refresh_me(state: &S, id: &str) -> MiniResult<Value> {
     refresh_me_for(state, id, None).await
 }
@@ -758,6 +856,9 @@ pub fn raw_workspace(ctx: &Context) -> Option<String> {
 }
 
 pub async fn disconnect(state: &S, id: &str) -> MiniResult<()> {
+    if id == mini_store::PERSONAL_ACCOUNT_ID {
+        return Err(MiniError::new(ErrorCode::Forbidden, "The personal account belongs to this Mini and cannot be removed."));
+    }
     let acct = account(state, id)?;
     // Remove org-scoped installs from this account first: if one cannot be removed, the account stays signed in.
     let removed: Vec<_> = state
@@ -1665,14 +1766,22 @@ fn emit_message(state: &S, event: &OrgEvent, account: &str, org: &str, me: Optio
 
 /// Where a messages call goes: the connected account and org named by `account`/`org`, or the only one there is. Not being
 /// connected is reported like an unreachable portal (`upstream_error`), so a client keeps its queue instead of dropping it.
+///
+/// On a host that runs a personal portal, a call that names neither goes by the context the person is in: a personal
+/// workspace has the host's own account and nothing else, a team one has the connected accounts and never the host's own.
 pub fn messages_target(
     state: &S,
     account: Option<&str>,
     org: Option<&str>,
 ) -> MiniResult<(AccountRow, String)> {
+    let unnamed = account.is_none() && org.is_none();
+    let in_personal = unnamed && state.personal_portal.is_some() && state.current_context()?.account.is_none();
     let mut hits = Vec::new();
-    for a in state.store.account_list()? {
+    for a in state.store.account_list_with_personal()? {
         if account.is_some_and(|x| x != a.id) {
+            continue;
+        }
+        if unnamed && (a.id == mini_store::PERSONAL_ACCOUNT_ID) != in_personal {
             continue;
         }
         let orgs: Vec<String> = a.me["orgs"]
@@ -2050,10 +2159,22 @@ fn sync_mark(state: &S) -> (u64, u64) {
 }
 
 /// The accounts, from the host's revision-checked cache: the store is read only after an account changed.
+/// On a host that runs a personal portal the host's own account is in the list too, so its events sync like any other's.
 fn sync_accounts(state: &S) -> Arc<Vec<AccountRow>> {
     #[cfg(test)]
     probe::read(state.store.account_revision());
-    state.cached_accounts().unwrap_or_default()
+    let accounts = state.cached_accounts().unwrap_or_default();
+    if state.personal_portal.is_none() {
+        return accounts;
+    }
+    match state.store.account_get(mini_store::PERSONAL_ACCOUNT_ID) {
+        Ok(Some(own)) => {
+            let mut all = (*accounts).clone();
+            all.push(own);
+            Arc::new(all)
+        }
+        _ => accounts,
+    }
 }
 
 /// How long an idle event-sync task waits before it checks the accounts anyway (a cheap counter comparison). Every account
@@ -2766,7 +2887,7 @@ fn schedule_next(key: &Key, result: &MiniResult<PollOutcome>, now: i64) {
 /// until a refresh brings them back. Returns what each poll did.
 pub async fn sync_due(state: &S, now: i64) -> Vec<(String, String, MiniResult<PollOutcome>)> {
     let mut done = Vec::new();
-    let Ok(accounts) = state.store.account_list() else {
+    let Ok(accounts) = state.store.account_list_with_personal() else {
         return done;
     };
     for acct in accounts {
@@ -3667,6 +3788,29 @@ mod tests {
             find(Some("acc_1"), Some("org_3")),
             Err(ErrorCode::UpstreamError)
         );
+    }
+
+    #[test]
+    fn an_unnamed_messages_call_goes_by_the_context_on_a_host_with_a_personal_portal() {
+        let dir = tempfile::tempdir().unwrap();
+        let host = crate::HostBuilder::new(dir.path().join("profile")).memory_keystore().port(0).ui_dir(None).personal_portal(true).build().unwrap();
+        let s = &host.state;
+        let personal = mini_store::PERSONAL_ACCOUNT_ID;
+        let account = |id: &str, org: &str| AccountRow {
+            id: id.into(), portal_url: "http://127.0.0.1:1".into(), user: json!({"id": "u1"}), me: json!({"orgs": [{"id": org}]}),
+            status: "online".into(), token_item: None, created_at: 0, updated_at: 0,
+        };
+        let find = |a: Option<&str>, o: Option<&str>| messages_target(s, a, o).map(|(acct, org)| (acct.id, org)).map_err(|e| e.code);
+        s.store.account_upsert(&account("acc_1", "org_1")).unwrap();
+        assert_eq!(find(None, None), Err(ErrorCode::UpstreamError), "a personal workspace does not fall back to a team organization");
+        s.store.account_upsert(&account(personal, "org_p")).unwrap();
+        assert_eq!(find(None, None), Ok((personal.into(), "org_p".into())));
+        assert_eq!(find(None, Some("org_1")), Ok(("acc_1".into(), "org_1".into())), "a named organization is reached from anywhere");
+
+        s.store.active_set(&Context { account: Some("acc_1".into()), org: Some("org_1".into()), workspace: "acc_1/ws_1".into(), project: None }).unwrap();
+        assert_eq!(find(None, None), Ok(("acc_1".into(), "org_1".into())), "a team context never reaches the personal account unnamed");
+        assert_eq!(find(Some(personal), None), Ok((personal.into(), "org_p".into())));
+        assert_eq!(find(None, Some("org_p")), Ok((personal.into(), "org_p".into())));
     }
 
     #[test]

@@ -72,14 +72,19 @@ export class ControllerMail {
       try { this.offs.push(this.h.mini.on(type, f as never)); } catch { /* outside Mini: no host events */ }
     };
     on("portal.message.created", (e) => this.watcher.onEvent(e?.data));
-    on("portal.resync", () => void this.watcher.sync());
-    // Another workspace has other bots, and a team scope gives them addresses a personal one does not.
-    const moved = () => { void this.watcher.sync(); if (this.h.state.mail) void this.load(); };
+    on("portal.resync", () => void this.sync());
+    // Another workspace has other bots, and their addresses are on another portal (a team's, or Mini's own in a personal one).
+    const moved = () => { this.h.port.recheck(); void this.sync(); if (this.h.state.mail) void this.load(); };
     on("context", moved);
     // A grant the person allowed (or took back) in Settings › Apps.
-    on("apps.changed", () => { this.h.port.recheck(); moved(); });
+    on("apps.changed", moved);
     try { this.offs.push(this.h.mini.collab.onScope(moved)); } catch { /* no collab scope here */ }
-    void this.watcher.sync();
+    void this.sync();
+  }
+
+  /** The watcher reads addresses as it goes, so they are found out first. */
+  private sync(): Promise<void> {
+    return this.h.port.ready().then(() => this.watcher.sync());
   }
 
   stop() {
@@ -101,6 +106,7 @@ export class ControllerMail {
   private async loadOnce() {
     const { h } = this;
     h.set({ mail: { bots: h.state.mail?.bots ?? [], loading: true } });
+    await h.port.ready();
     const bots = h.state.convs.filter((c) => c.bot);
     const rows = await Promise.all(bots.map(async (b): Promise<MailBotView> => {
       const records = [...(await listBotMail(h.platform.store, b.id))].reverse();
@@ -138,6 +144,6 @@ export class ControllerMail {
   /** Look for new mail now (the Mail view's refresh). */
   check(): Promise<void> {
     this.h.port.recheck();
-    return this.watcher.sync().then(() => this.load());
+    return this.sync().then(() => this.load());
   }
 }

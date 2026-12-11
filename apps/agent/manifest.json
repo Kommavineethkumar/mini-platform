@@ -843,7 +843,7 @@
           "op": { "type": "string", "enum": ["run", "start", "held", "post", "decline", "mail", "personal", "rules", "schedules", "queued", "queue_start", "queue_dismiss", "personal_stop"] },
           "id": { "type": "string", "minLength": 1, "maxLength": 300, "description": "queue_start, queue_dismiss: the waiting run's id (queued lists them)." },
           "tzOffsetMinutes": { "type": "integer", "minimum": -840, "maximum": 840, "description": "schedules: the device's offset from UTC, kept for registering schedules with no window open." },
-          "driver": { "type": "string", "minLength": 1, "maxLength": 64, "description": "personal, personal_stop: the claim (Team board's driver) the run belongs to." },
+          "driver": { "type": "string", "minLength": 1, "maxLength": 64, "description": "personal, personal_stop: the claim (Board's driver) the run belongs to." },
           "taskId": { "type": "string", "minLength": 1, "maxLength": 200 },
           "text": { "type": "string", "minLength": 1, "maxLength": 4000, "description": "post: the report as you read it (and perhaps edited it), posted exactly." },
           "reviewed": { "type": "object", "description": "post: the reviewed identity returned by held.", "properties": { "run": { "type": "string", "minLength": 1 }, "hash": { "type": "string", "pattern": "^[a-f0-9]{64}$" } }, "required": ["run", "hash"] },
