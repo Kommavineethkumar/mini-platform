@@ -12,7 +12,7 @@ import { ISLAND_LABEL } from "../state/island";
 import { activityNow, activityState, routeAct } from "../state/islandActivities";
 import { nameOf, presented } from "../state/islandPresented";
 import { audienceContext } from "../state/audience";
-import { glanceRequest } from "../state/glanceSafe";
+import { glanceRequest, shields } from "../state/glanceSafe";
 import { stainLabOn } from "../state/stainLab";
 import { requestStainHint } from "../state/trustModel";
 import { StainHint } from "../pages/common/StainHint";
@@ -22,6 +22,8 @@ import { appById, dismissedRequests, islandEntries, islandOpen, launchable, live
 import { labTide, labTideSnooze } from "../state/labSignals";
 import { expiryText, snoozeLabel, snoozeRequest } from "../state/requestSnooze";
 import { getPages } from "../state/pages";
+import { forgetSettled, settledLines, settledShown, type SettledLine } from "../state/tideSettled";
+import "./tideSettled.css";
 import { micActive, micBridge } from "./micRuntime";
 import { startVoice, voiceAvailable } from "./voice/start";
 import { dock, pillW, takeover } from "./voice/hostState";
@@ -100,6 +102,20 @@ function Row({ a, now }: { a: PresentedActivity; now: number }) {
   );
 }
 
+/** Tide: what became of a request this window was showing, when it was settled away from it (answered on the phone or by
+ *  an admin, or lapsed). It only shows; the button only opens Requests, and the close only forgets the line. While anyone
+ *  else may be looking the line says only where it was settled. */
+function SettledRow({ l, short, page }: { l: SettledLine; short: boolean; page: boolean }) {
+  return (
+    <div class="isl-settled" data-how={l.how}>
+      <span class="isl-settled-icon" data-icon={l.icon} aria-hidden="true"><Icon name={l.icon} size={13} /></span>
+      <span class="isl-settled-text">{short ? l.short : l.text}</span>
+      {page && <Button size="sm" onClick={() => { islandOpen.value = false; navigate(`requests/${l.id}`); }}>Show in Requests</Button>}
+      <IconButton icon="x" label="Forget this line" onClick={() => { forgetSettled(l.id); }} />
+    </div>
+  );
+}
+
 function Card() {
   const ref = useRef<HTMLDivElement>(null);
   useFocusScope(ref, { onEscape: () => { islandOpen.value = false; }, trap: true });
@@ -113,6 +129,10 @@ function Card() {
   const pending = livePending.value.filter((r) => asks || !dismissedRequests.value.has(r.id)).slice(0, 4);
   const more = livePending.value.length - pending.length;
   const now = activityNow.value;
+  // Tide: requests settled away from this window keep a line here for a while (state/tideSettled.ts). Read from the wall
+  // clock, as the snooze words are; a request that is waiting again (the same id) is shown as waiting, not settled.
+  const settled = labTide.value ? settledShown(settledLines.value, Date.now()).filter((l) => !livePending.value.some((r) => r.id === l.id)) : [];
+  const settledPage = settled.length > 0 && getPages().some((p) => p.id === "requests");
   /** Snooze never runs past the request's expiry ("Snooze 6 min"), and is not offered when it expires too soon. */
   // Read from the wall clock: the activity clock only moves with activity.
   const snoozeWords = (r: { expiresAt?: number | null }) => snoozeLabel(Date.now(), r.expiresAt);
@@ -152,6 +172,7 @@ function Card() {
             <Button size="sm" kind="primary" onClick={() => { islandOpen.value = false; reviewRequestId.value = r.id; }}>Review</Button>
           </div>
         ); })}
+        {settled.map((l) => <SettledRow key={l.id} l={l} short={shields(glanceAudience.value)} page={settledPage} />)}
         {more > 0 && <button type="button" class="btn ghost sm" onClick={openRequests} style={{ alignSelf: "flex-start", color: "var(--muted)" }}>{more} more waiting. Open requests</button>}
         {labIslandControls.value && (
           // One island as a controller (labs.islandcc): the visible way in, beside the hint that a press and hold opens it too.
