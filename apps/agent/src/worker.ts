@@ -85,6 +85,9 @@ import { AgentStore, DEFAULT_SEARCH_LIMIT, K, MAX_SEARCH_LIMIT, searchWords, upd
 import { asModels, parseModelKey, windowFor } from "./platform/common";
 import { isolatedChildPlatform } from "./core/child-worktree";
 import { buildPrintout } from "./core/run-health-printout";
+import { THRESHOLDS } from "./core/run-health";
+import { backfillStamps } from "./core/run-health-store";
+import { HEALTH_SWEEP_EVENT, syncHealthSweep } from "./core/run-health-sweep";
 import { createWorkerPlatform } from "./platform/worker";
 import { avatarOfLook, botsWidget, needsYouWidget, runsWidget, type AvatarLookup } from "./core/widgets";
 import { botAddress, botPictureSrc, type Address, type BotAddress, type WidgetAvatar } from "@mini/types";
@@ -1417,6 +1420,19 @@ async function streamWake(input: BotTriggerInput, ctx: WorkerCtx): Promise<Await
   return { ...out, fired: fired > 0, conversationId: "" };
 }
 
+/** The Agent's own host schedule firing: stamp what nobody stamped, one bounded pass. With the switch off it writes nothing and removes its own entry. */
+async function healthSweep(ctx: WorkerCtx): Promise<Awaited<ReturnType<typeof fireBotTrigger>> & { stamped?: number; more?: true }> {
+  const actor = ctx.actor as { kind?: string; appId?: string } | undefined;
+  if (!(actor?.kind === "app" && actor.appId === AGENT_APP_ID)) throw Object.assign(new Error("Only the Agent runs its own health sweep."), { code: "forbidden" });
+  if (!readSettings(ctx.settings).runHealth) {
+    await syncHealthSweep((op, args) => ctx.cap("schedule", op, args), false).catch(() => undefined);
+    return { fired: false, conversationId: "", reason: "run_health_off" };
+  }
+  const p = createWorkerPlatform(ctx);
+  const out = await backfillStamps(new AgentStore(p.store), p.store, { batch: THRESHOLDS.sweepBatch });
+  return { fired: false, conversationId: "", stamped: out.stamped, ...(out.more ? { more: true as const } : {}) };
+}
+
 /** The bots on this device, read in full. */
 async function allBots(store: AgentStore): Promise<Conversation[]> {
   const list = (await store.listConversations()).filter((s) => s.bot);
@@ -1443,7 +1459,12 @@ async function syncSchedules(ctx: WorkerCtx, store: AgentStore, tzOffsetMinutes?
     ctx.log("stream sweep not registered with the host", errMessage(e));
     return "failed" as const;
   });
-  return { schedules: r.entries, set: r.set.length, removed: r.removed.length, kept: r.kept, streamSweep: stream, ...(r.failed.length ? { failed: r.failed } : {}) };
+  // Run health's sweep: one entry of the Agent's own, while the switch is on (core/run-health-sweep.ts)
+  const health = await syncHealthSweep(cap, readSettings(ctx.settings).runHealth).catch((e) => {
+    ctx.log("run health sweep not registered with the host", errMessage(e));
+    return "failed" as const;
+  });
+  return { schedules: r.entries, set: r.set.length, removed: r.removed.length, kept: r.kept, streamSweep: stream, healthSweep: health, ...(r.failed.length ? { failed: r.failed } : {}) };
 }
 
 /** The same after a bot's triggers changed in the worker: a host without the scheduler (or a refused grant) only says so. */
@@ -2039,6 +2060,8 @@ export default {
     // the Agent itself waking its Stream companions (its own schedule, or the Stream view right after a post)
     // (it names no bot: a firing aimed at one bot with that event name is an ordinary event firing)
     if (typeof input?.event === "string" && input.event.trim() === STREAM_SWEEP_EVENT && !input.conversationId && !input.botId) return streamWake(input, ctx);
+    // the Agent's own schedule repairing run health stamps (names no bot either)
+    if (input?.event?.trim() === HEALTH_SWEEP_EVENT && !input.conversationId && !input.botId) return healthSweep(ctx);
     return fireBotTrigger(input, ctx);
   },
 
@@ -2581,10 +2604,10 @@ export default {
     return { runs: (await store.listRuns()).slice(0, clampInt(input?.limit, 1, 200, 50)) };
   },
 
-  // sideEffect "none" although backfill writes stamps: those are the app's own derived, text-free, idempotent records; nothing the person made changes.
+  // sideEffect "none" although backfill writes stamps: those are the app's own derived, text-free, idempotent records; nothing the person made changes; and nothing at all when run health is off.
   async "agent.health.printout.v1"(input: { limit?: number }, ctx: WorkerCtx) {
     const p = createWorkerPlatform(ctx);
-    return buildPrintout(new AgentStore(p.store), p.store, { limit: clampInt(input?.limit, 1, 200, 200) });
+    return buildPrintout(new AgentStore(p.store), p.store, { limit: clampInt(input?.limit, 1, 200, 200), off: !readSettings(ctx.settings).runHealth });
   },
 
   async "agent.widget.runs.v1"(input: { limit?: number }, ctx: WorkerCtx) {

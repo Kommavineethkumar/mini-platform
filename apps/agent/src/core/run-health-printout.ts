@@ -41,11 +41,12 @@ function seenOf(stamp: unknown): Seen | undefined {
   return { runId: stamp.runId, subject: typeof stamp.subject === "string" ? stamp.subject : "", done: stamp.status === "done", hits };
 }
 
-export async function buildPrintout(store: AgentStore, kv: KvStore, opts: { limit?: number; now?: () => number } = {}): Promise<Printout> {
+export async function buildPrintout(store: AgentStore, kv: KvStore, opts: { limit?: number; now?: () => number; off?: boolean } = {}): Promise<Printout> {
   const now = opts.now ?? Date.now;
   const n = typeof opts.limit === "number" && Number.isFinite(opts.limit) ? Math.floor(opts.limit) : LIMIT_MAX;
   const limit = Math.max(1, Math.min(LIMIT_MAX, n));
   const out: Printout = { generatedAt: now(), considered: 0, cleanLooking: 0, rules: [], openIssues: [], flagged: [] };
+  if (opts.off) return out; // the switch is off: nothing is stamped, read or written
 
   const seen: Seen[] = [];
   try {
