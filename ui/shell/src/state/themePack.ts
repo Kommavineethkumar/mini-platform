@@ -21,6 +21,7 @@ import { readWelcome, type PackWelcome } from "./rehearse";
 import { LOOK_LIMITS, LOOK_SLOTS, compileLook, type Look, type LookSource, type LookTokens } from "@mini/sdk/theme-look";
 import dial from "../themes/dial/theme.json";
 import matte from "../themes/matte/theme.json";
+import mist from "../themes/mist/theme.json";
 import night from "../themes/night/theme.json";
 import pearl from "../themes/pearl/theme.json";
 import pencil from "../themes/pencil/theme.json";
@@ -617,6 +618,7 @@ const BUILTIN_FILES: readonly (readonly [raw: unknown, file: string])[] = [
   [poster, "themes/poster/theme.json"],
   [matte, "themes/matte/theme.json"],
   [tint, "themes/tint/theme.json"],
+  [mist, "themes/mist/theme.json"],
 ];
 /**
  * The packs that ship with Mini, in the order the picker lists them. A file that fails its checks stops the build's tests.
