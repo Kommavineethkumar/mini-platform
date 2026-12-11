@@ -25,9 +25,11 @@ it("keeps historical Markdown stable while a reply streams", () => {
     expect(historicalParses).toBe(30 * 2);
     const messages = () => Array.from(root.querySelectorAll(".msg-agent"));
     expect(messages()).toHaveLength(31);
-    expect(messages().map((message) => message.textContent)).toEqual([
-      ...history.map((_, i) => `Historical ${i}: importantfirstsecond`), text,
-    ]);
+    expect(messages().slice(0, 30).map((message) => message.textContent)).toEqual(history.map((_, i) => `Historical ${i}: importantfirstsecond`));
+    // The live reply flows in behind the tokens (ui/flow.ts): what shows is the start of what has arrived.
+    const flowing = messages().at(-1)?.textContent ?? "";
+    expect(flowing.length).toBeLessThan(text.length);
+    expect(text.startsWith(flowing)).toBe(true);
     expect(root.querySelector('.caret[aria-hidden="true"]')).not.toBeNull();
     show(text, "done");
     expect(root.querySelector(".caret")).toBeNull();

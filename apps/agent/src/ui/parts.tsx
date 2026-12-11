@@ -32,6 +32,7 @@ import { Markdown } from "./markdown";
 import { PlanCard, ReviewCard } from "./PlanReviewCards";
 import { exploreCounts, familySummary, groupSegments, groupSteps, stepFamily, stepsSpan, truncationLabel, type StepGroup } from "./run/model";
 import { LiveDur, RunClock, isLiveRun } from "./run/RunClock";
+import { useFlowedText } from "./flow";
 import { runSummaryLine } from "./run/summary";
 import { ledgerParams, markWords, useTrustMarks, type TrustMark } from "./trustMark";
 
@@ -725,6 +726,11 @@ export function LiveRunBody({ runId, c, ...rest }: { runId: string; c: Controlle
   return run ? <RunBody run={run} c={c} {...rest} /> : null;
 }
 
+/** The reply a run is writing right now: its text flows in frame by frame (`useFlowedText`) with the caret at the end. */
+function FlowingReply({ text, writing }: { text: string; writing: boolean }) {
+  return <Markdown text={useFlowedText(text, writing)} caret={writing} />;
+}
+
 export function RunBody({ run, c, compact, by, onApprovePlan, onRevisePlan, onApplyFix, menu, shareAnswer }: { run: Run; c: Controller; compact?: boolean; by?: RunActor } & RunHooks) {
   const groups = groupSegments(run);
   const live = isLiveRun(run);
@@ -744,7 +750,7 @@ export function RunBody({ run, c, compact, by, onApprovePlan, onRevisePlan, onAp
           <Reasoning key={i} text={g.text} ms={g.ms} live={live && run.status === "running" && i === groups.length - 1} />
         ) : g.kind === "text" ? (
           <div class="msg-agent" key={i}>{live
-            ? <Markdown text={g.text} caret={run.status === "running" && i === groups.length - 1} />
+            ? <FlowingReply text={g.text} writing={run.status === "running" && i === groups.length - 1} />
             // A finished reply shortens with the chat's pinch (labs, `labsZoom`); a running one never does.
             : <ZoomedReply text={g.text} />}</div>
         ) : (
