@@ -7,7 +7,7 @@
 // which the page shows now, is looked for, and nothing is drawn for it.
 import { diffParagraphs, paragraphsOf, type DiffEntry } from "./lookAgain";
 import type { MarkPassage } from "./lookAgainMarks";
-import { passageGist } from "./lookAgainMarks";
+import { markablePassages, passageGist } from "./lookAgainMarks";
 
 /** Most removed paragraphs given a stop of their own; the rest stay in the panel's list. */
 export const MAX_GAPS = 40;
@@ -57,6 +57,14 @@ export function gapStops(prev: string, latest: string, entries: readonly DiffEnt
     out.push(near ? { entry, near } : { entry });
   }
   return out;
+}
+
+/**
+ * Whether stepping through a page's changes has anything to stop at: a passage to mark, or a removed paragraph that replaced
+ * nothing. A page whose only changes are removals has no marks but still has stops, so it gets Show in page too.
+ */
+export function hasStops(entries: readonly DiffEntry[], gaps?: readonly GapStop[]): boolean {
+  return markablePassages(entries, 1).length > 0 || !!gaps?.length;
 }
 
 /** One stop while stepping: a mark in the page (`mark`, an index among the marked passages) or a removed paragraph (`gap`). */

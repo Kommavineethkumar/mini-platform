@@ -40,6 +40,7 @@ import { playbookRunOptions } from "../core/playbook-run";
 import type { PreparedPlaybookRun } from "../core/playbooks";
 import { MAX_PREFILL, hasLaunch, mergeAttachments, parseLaunch, stricterMode, type Launch } from "../core/launch";
 import { CABLE_SOURCE, cableText } from "../core/cable";
+import { SEAM_SOURCE_DRAFT } from "../core/seam-box";
 import { splitFiles } from "../core/files";
 import type { ChatForget } from "../core/memory/engine";
 import { lazyMemoryEngine, type LazyMemoryEngine } from "../core/memory/lazy";
@@ -1084,12 +1085,34 @@ export class Controller {
   cableUndo(input: unknown): Promise<{ ok: boolean; reason?: string }> {
     const text = cableText(input);
     if (!text) return Promise.resolve({ ok: false, reason: "Nothing to take back." });
+    return this.lookInBox({ text });
+  }
+
+  /** Ask the composer on screen to take `look.text` back out (or swap it); resolves once it has looked (2 s at most). */
+  private lookInBox(look: { text: string; put?: string; tidy?: boolean }, gone = "That text is no longer in the Agent's message box."): Promise<{ ok: boolean; reason?: string }> {
     const n = (this.state.takeBack?.n ?? 0) + 1;
     return new Promise((resolve) => {
       const timer = setTimeout(() => { this.takeBackWaits.delete(n); resolve({ ok: false, reason: "The Agent's message box is not on screen." }); }, 2000);
-      this.takeBackWaits.set(n, (ok) => { clearTimeout(timer); resolve(ok ? { ok: true } : { ok: false, reason: "That text is no longer in the Agent's message box." }); });
-      this.set({ takeBack: { text, n } });
+      this.takeBackWaits.set(n, (ok) => { clearTimeout(timer); resolve(ok ? { ok: true } : { ok: false, reason: gone }); });
+      this.set({ takeBack: { ...look, n } });
     });
+  }
+
+  // ---- Living seams (labs; core/seam-box.ts, src/seams.ts): the shell's `seam.quote`, `seam.undo` and `seam.update`,
+  // only ever a draft in the message box of the chat on screen, after the person's press in the shell
+
+  /** A quote the person sent here from the pane beside this one waits in the message box after what is there. Never sent. */
+  seamQuoteIn(text: string): void {
+    this.applyLaunch(parseLaunch({ prefill: text, source: SEAM_SOURCE_DRAFT }));
+  }
+
+  /**
+   * Swap `piece`, if it is in the message box on screen exactly once, for `put` (empty: take it back out; `tidy` also takes
+   * the blank line the box put before it). Resolves once the composer has looked.
+   */
+  seamSwapInBox(piece: string, put: string, tidy = false): Promise<{ ok: boolean; reason?: string }> {
+    if (!piece) return Promise.resolve({ ok: false, reason: "Nothing to take back." });
+    return this.lookInBox({ text: piece, put, tidy }, "It was changed since, so the Agent left it as it is.");
   }
 
   /** The composer calls this once it has looked for the text to take back. */

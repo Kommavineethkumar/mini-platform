@@ -72,6 +72,12 @@ describe("which panes are across a seam", () => {
     const above = [{ item: "x", app: N, side: "above" as const, column: 0 }, { item: "y", app: N, side: "above" as const, column: 1 }];
     expect(quoteLabel(must(above[1]), "Notes", above)).toBe("Quote into Notes above, column 2");
   });
+  it("offers the Agent's pane too, whose message box takes a quote as a draft", () => {
+    const A = "dev.mini.agent";
+    const l: SeamLayout = { slots: [p("b", B), p("a", A)], dock: p("n", N), above: [p("b", B), p("a", A)] };
+    expect(quoteTargets("b", l)).toEqual([{ item: "a", app: A, side: "right" }, { item: "n", app: N, side: "dock" }]);
+    expect(quoteLabel({ item: "a", app: A, side: "right" }, "Agent")).toBe("Quote into Agent on the right");
+  });
   it("forgets what is on screen when the lab goes off", () => {
     publishSeamLayout(twoCols);
     expect(seamLayout.value?.slots.map((s) => s?.id)).toEqual(["b", "n"]);

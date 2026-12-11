@@ -1,5 +1,6 @@
 import { attachmentDisplayName } from "../core/launch";
 import { takeBack } from "../core/cable";
+import { swapOnce } from "../core/seam-box";
 // The composer: the message box with its pickers (context and images, mode, model and effort, Research, Ensemble), the
 // context meter, the queue, the token-budget question and the model's checklist above it. A new chat shows it as the
 // hero card: smoked glass over the backdrop, its tools above it and the skills to run below it.
@@ -625,7 +626,8 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
   useEffect(() => {
     if (!back) return;
     const el = ta.current;
-    const next = takeBack(el?.value ?? text, back.text);
+    // Living seams (labs): Undo or Take the change from the seam's ledger swaps only text that stands here exactly once.
+    const next = back.put !== undefined ? swapOnce(el?.value ?? text, back.text, back.put, !!back.tidy) : takeBack(el?.value ?? text, back.text);
     if (next !== null) {
       edits.current++;
       setText(next);

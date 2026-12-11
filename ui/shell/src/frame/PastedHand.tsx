@@ -42,7 +42,7 @@ export function hidePastedHand(): void {
 }
 
 /** A control that can be pointed at: in the page, drawn, and not hidden, inert or disabled. */
-function usable(el: Element | null | undefined): el is HTMLElement {
+export function usable(el: Element | null | undefined): el is HTMLElement {
   if (!el?.isConnected || (el as HTMLButtonElement).disabled || el.closest("[hidden], [inert], [aria-hidden='true']")) return false;
   // Not drawn (display: none, a closed <details>, visibility: hidden): there is nothing to ring.
   const drawn = (el as HTMLElement & { checkVisibility?: (o?: object) => boolean }).checkVisibility;
@@ -73,11 +73,22 @@ export function findControl(run: PastedRun): { match: ControlMatch; el: HTMLElem
 // line hands the keyboard back to the app's page, so that is the usual case). So while a ring is up every frame is asked
 // to say `shell.dismiss` for an Escape or a press on its page (@mini/types/shellKeys `DismissBy`; the kind only, and the
 // frame keeps the event), and asked to stop the moment the ring goes. With no ring up no frame listens for either.
-let ringUp = false;
-/** Whether a ring is on a control now: a frame that loads meanwhile is asked too (AppFrame). */
-export const pastedHandUp = (): boolean => ringUp;
-/** A frame said Escape was pressed in it, or its page was pressed: the ring and its note go. Nothing without a ring. */
-export function pastedHandFromFrame(): void { if (ringUp) hidePastedHand(); }
+// The hand on its way to a control (PastedPerform.tsx) is asked the same way, so Escape in a frame stops it before its press.
+const dismissers = new Set<() => void>();
+/** Whether a ring (or the hand on its way) is on a control now: a frame that loads meanwhile is asked too (AppFrame). */
+export const pastedHandUp = (): boolean => dismissers.size > 0;
+/** A frame said Escape was pressed in it, or its page was pressed: the ring and its note go, and the hand stops. Nothing without either. */
+export function pastedHandFromFrame(): void { for (const d of [...dismissers]) d(); }
+/** While held, every frame is asked to say Escape or a press on its page; `fn` runs when one does. Returns the release. */
+export function holdFrameDismiss(fn: () => void): () => void {
+  const first = dismissers.size === 0;
+  dismissers.add(fn);
+  if (first) broadcast({ type: "shell.chords", glide: labGlide.peek(), dismiss: true });
+  return () => {
+    if (!dismissers.delete(fn) || dismissers.size) return;
+    broadcast({ type: "shell.chords", glide: labGlide.peek(), dismiss: false });
+  };
+}
 
 /** Mounted once per window, beside the other overlays. */
 export function PastedHandMount() {
@@ -103,11 +114,9 @@ function PastedHand({ run }: { run: PastedRun & { n: number } }) {
     const onDown = (e: Event) => { if (!(e.target as Element | null)?.closest?.(".pasted-hand-chip")) done(); };
     window.addEventListener("keydown", onKey, true);
     window.addEventListener("pointerdown", onDown, true);
-    ringUp = true;
-    broadcast({ type: "shell.chords", glide: labGlide.peek(), dismiss: true });
+    const release = holdFrameDismiss(done);
     return () => {
-      ringUp = false;
-      broadcast({ type: "shell.chords", glide: labGlide.peek(), dismiss: false });
+      release();
       clearTimeout(timer);
       clearInterval(watch);
       window.removeEventListener("keydown", onKey, true);

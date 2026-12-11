@@ -3,7 +3,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { meaningfulChanges } from "./lookAgain";
 import { rewritePairs } from "./lookAgainBefore";
-import { gapStepLine, gapStops, stopIndex, stopsOf, unseenStopIndex, whereLine } from "./lookAgainGaps";
+import { gapStepLine, gapStops, hasStops, stopIndex, stopsOf, unseenStopIndex, whereLine } from "./lookAgainGaps";
 import { markablePassages, marksScript } from "./lookAgainMarks";
 import { runScript } from "./testScript";
 
@@ -108,6 +108,38 @@ describe("marksScript with a place, in a page", () => {
     const spy = vi.spyOn(HTMLElement.prototype, "scrollIntoView").mockImplementation(() => {});
     const r = runScript<{ ok: boolean; placed: boolean }>(marksScript([NEW], 0, true, { text: KEEP2, end: false }));
     expect(r).toMatchObject({ ok: true, placed: false });
+    expect(spy).not.toHaveBeenCalled();
+  });
+});
+
+describe("a page whose only changes are removals", () => {
+  afterEach(() => { document.body.innerHTML = ""; vi.restoreAllMocks(); });
+
+  it("has stops though it has nothing to mark", () => {
+    const { entries, gaps } = of([KEEP1, GONE, KEEP2], [KEEP1, KEEP2]);
+    expect(markablePassages(entries)).toEqual([]);
+    expect(hasStops(entries, gaps)).toBe(true);
+    expect(hasStops(entries, [])).toBe(false);
+    expect(hasStops([], undefined)).toBe(false);
+    const added = of([KEEP1], [KEEP1, NEW]);
+    expect(hasStops(added.entries, added.gaps)).toBe(true);
+  });
+
+  it("scrolls to where the removed text stood with no passages, drawing nothing", () => {
+    document.body.innerHTML = `<p id="a">${KEEP1}</p><p id="c">${KEEP2}</p>`;
+    const scrolled: string[] = [];
+    vi.spyOn(HTMLElement.prototype, "scrollIntoView").mockImplementation(function (this: HTMLElement) { scrolled.push(this.id); });
+    const r = runScript<{ ok: boolean; count: number; found: boolean[]; how: string; placed: boolean }>(marksScript([], 0, true, { text: KEEP1, end: true }));
+    expect(r).toMatchObject({ ok: true, count: 0, found: [], how: "none", placed: true });
+    expect(scrolled).toEqual(["a"]);
+    expect(document.querySelector("[data-mini-look-again]")).toBeNull();
+    expect(document.body.innerHTML).not.toContain(GONE);
+  });
+
+  it("answers as before with no passages and no place", () => {
+    document.body.innerHTML = `<p>${KEEP1}</p>`;
+    const spy = vi.spyOn(HTMLElement.prototype, "scrollIntoView").mockImplementation(() => {});
+    expect(runScript(marksScript([], 0, false, null))).toMatchObject({ ok: true, count: 0, how: "none" });
     expect(spy).not.toHaveBeenCalled();
   });
 });

@@ -10,7 +10,7 @@
 import { signal } from "@preact/signals";
 import { mayKeep, normalisePageUrl, pendingChanges, snapshotKey } from "./core/lookAgain";
 import { BAR_LOOKUPS, barCount, barKey, rowMayCarry, type BarChange } from "./core/lookAgainBar";
-import { markablePassages } from "./core/lookAgainMarks";
+import { hasStops } from "./core/lookAgainGaps";
 import type { Tab } from "./core/types";
 import { lookAgainOn, neverHosts, noteFor, openChanges, snapshots } from "./lookAgain";
 import { showMarks } from "./lookAgainMarks";
@@ -127,7 +127,7 @@ export function showTabChanges(tabId: string): boolean {
   const n = t ? noteFor(t) : undefined;
   if (!t || !n || n.seen) return false;
   openChanges(tabId);
-  if (markablePassages(n.entries, 1).length) void showMarks(tabId);
+  if (hasStops(n.entries, n.gaps)) void showMarks(tabId);
   return true;
 }
 

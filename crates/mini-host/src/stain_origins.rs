@@ -270,7 +270,7 @@ impl Run {
 const KINDS: usize = 6;
 
 /// The six kinds of token, each with its own bounds and its own overflow.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Kind {
     /// An email address or a link.
     Address = 0,
@@ -288,6 +288,9 @@ pub enum Kind {
 }
 
 impl Kind {
+    /// Every kind, in order.
+    pub const ALL: [Kind; KINDS] = [Kind::Address, Kind::Amount, Kind::Iban, Kind::Phone, Kind::Card, Kind::Routing];
+
     /// The kind of a kept token: an amount has a space in it, an IBAN is upper-case letters and digits only (see
     /// [`is_iban`]), a phone number is digits only with at most a leading `+` (see [`is_phone`]), a card number is `card:`
     /// and a hash (see [`is_card`]), a routing number is `routing:` and a hash (see [`is_routing`]), anything else is an
@@ -515,6 +518,9 @@ pub struct Index {
     dirty: HashSet<String>,
     /// Runs dropped (forgotten after a day, or the one seen longest ago) whose rows are still to be deleted.
     gone: HashSet<String>,
+    /// The key an entry's id is made with ([`Index::kept`]): random, made on first use, never kept in the database. An id
+    /// then says nothing about the token it stands for (a card number's hash among them) to anyone who reads the list.
+    id_key: Option<[u8; 16]>,
 }
 
 impl Index {
@@ -724,6 +730,90 @@ impl Index {
             }
         }
         (out, tokens)
+    }
+
+    fn id_key(&mut self) -> [u8; 16] {
+        *self.id_key.get_or_insert_with(|| {
+            use rand::RngCore;
+            let mut b = [0u8; 16];
+            rand::rng().fill_bytes(&mut b);
+            b
+        })
+    }
+
+    /// What the index keeps, as the person sees it in Settings › Labs › Stain: one entry for each token and site, whatever
+    /// runs read it (seen at the latest time any of them did), and one for each kind and site whose content held more than
+    /// is kept (an overflow, `display: None`). An entry's `overflowed` says whether its site's content held more of its
+    /// kind than is kept. Sorted by site, then the latest seen first. A card or routing number is shown masked only (its
+    /// hash is never listed), and every id is made with a key of this index's own, see [`Index::id_key`].
+    pub fn kept(&mut self, now: i64) -> Vec<Kept> {
+        self.prune(now);
+        let key = self.id_key();
+        let mut tokens: HashMap<(&str, &str), i64> = HashMap::new();
+        let mut spills: HashMap<(Kind, &str), i64> = HashMap::new();
+        for run in self.runs.values() {
+            for o in &run.origins {
+                let at = tokens.entry((o.token.as_str(), o.source.as_str())).or_insert(o.at);
+                *at = (*at).max(o.at);
+            }
+            for k in Kind::ALL {
+                for (site, seen) in run.overflows()[k as usize] {
+                    let at = spills.entry((k, site.as_str())).or_insert(*seen);
+                    *at = (*at).max(*seen);
+                }
+            }
+        }
+        let mut out: Vec<Kept> = tokens
+            .iter()
+            .map(|(&(token, site), &at)| Kept {
+                id: entry_id(&key, token_part(token, site)),
+                kind: value_kind(token),
+                display: Some(kept_shown(token)),
+                site: site.to_string(),
+                seen_at: at,
+                overflowed: spills.contains_key(&(Kind::of(token), site)),
+            })
+            .collect();
+        out.extend(spills.iter().map(|(&(k, site), &at)| Kept {
+            id: entry_id(&key, spill_part(k, site)),
+            kind: kind_value(k),
+            display: None,
+            site: site.to_string(),
+            seen_at: at,
+            overflowed: true,
+        }));
+        out.sort_by(|a, b| a.site.cmp(&b.site).then(b.seen_at.cmp(&a.seen_at)).then(a.display.is_none().cmp(&b.display.is_none())).then_with(|| a.display.cmp(&b.display)));
+        out
+    }
+
+    /// Forget the entry [`Index::kept`] listed as `id`, in every run that kept it: a token from a site, or a site's overflow
+    /// of one kind. A run left with nothing goes. Whether anything was forgotten; the rows to write or delete are marked
+    /// (see [`persist`]).
+    pub fn forget_entry(&mut self, id: &str, now: i64) -> bool {
+        self.prune(now);
+        let key = self.id_key();
+        let mut any = false;
+        for (run_key, run) in self.runs.iter_mut() {
+            let before = run.size();
+            run.origins.retain(|o| entry_id(&key, token_part(&o.token, &o.source)) != id);
+            for k in Kind::ALL {
+                run.overflow_of(k).retain(|(site, _)| entry_id(&key, spill_part(k, site)) != id);
+            }
+            if run.size() < before {
+                any = true;
+                self.dirty.insert(run_key.clone());
+            }
+        }
+        let (dirty, gone) = (&mut self.dirty, &mut self.gone);
+        self.runs.retain(|k, r| {
+            if r.size() > 0 {
+                return true;
+            }
+            dirty.remove(k);
+            gone.insert(k.clone());
+            false
+        });
+        any
     }
 
     /// Everything kept, as (run key, origin): for tests that check the index holds tokens only.
@@ -2683,6 +2773,122 @@ pub fn settings_changed(state: &HostState, app_id: &str) {
     }
 }
 
+// ---------------------------------------------------------------- what the person sees and forgets
+
+/// The most entries [`list`] gives; the rest are counted.
+pub const MAX_LISTED: usize = 2000;
+
+/// One entry the index keeps, as `GET /api/v1/trust/stain-origins` lists it for the person (Settings › Labs › Stain): an
+/// opaque id to forget it by, its kind, how it is shown (`None` for a site's overflow, which names no token), the site
+/// whose content gave it, when a run last saw it there, and whether that site's content held more of its kind than is kept.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Kept {
+    pub id: String,
+    pub kind: mini_contract::StainValueKind,
+    pub display: Option<String>,
+    pub site: String,
+    pub seen_at: i64,
+    pub overflowed: bool,
+}
+
+/// What an entry's id is made from: a token and its site.
+fn token_part<'a>(token: &'a str, site: &'a str) -> [&'a str; 3] {
+    ["token", token, site]
+}
+
+/// What an overflow entry's id is made from: its kind and its site.
+fn spill_part(k: Kind, site: &str) -> [&str; 3] {
+    const NAMES: [&str; KINDS] = ["address", "amount", "iban", "phone", "card", "routing"];
+    ["spill", NAMES[k as usize], site]
+}
+
+/// An entry's id: the first 128 bits of the SHA-256 of the index's own key and the entry's parts, in hex.
+fn entry_id(key: &[u8; 16], parts: [&str; 3]) -> String {
+    use sha2::{Digest, Sha256};
+    let mut h = Sha256::new().chain_update(b"mini.stain-origins.entry.v1\0").chain_update(key);
+    for p in parts {
+        h = h.chain_update((p.len() as u64).to_be_bytes()).chain_update(p.as_bytes());
+    }
+    hex::encode(&h.finalize()[..16])
+}
+
+/// How a kept token is listed: as a stain's listed value shows it ([`cut`]), and a card or routing number masked with no
+/// digit at all, since the index keeps only their hash.
+fn kept_shown(token: &str) -> String {
+    if is_card(token) {
+        "••••".to_string()
+    } else if is_routing(token) {
+        "••••••".to_string()
+    } else {
+        cut(token)
+    }
+}
+
+/// The kind an overflow entry is listed as (an overflow of addresses covers links too, and is listed as `address`).
+fn kind_value(k: Kind) -> mini_contract::StainValueKind {
+    use mini_contract::StainValueKind as K;
+    match k {
+        Kind::Address => K::Address,
+        Kind::Amount => K::Amount,
+        Kind::Iban => K::Iban,
+        Kind::Phone => K::Phone,
+        Kind::Card => K::Card,
+        Kind::Routing => K::Routing,
+    }
+}
+
+fn lab_off() -> mini_contract::MiniError {
+    mini_contract::MiniError::not_found("No such route.")
+}
+
+/// What the index keeps, read back from the database first: at most [`MAX_LISTED`] entries (see [`Index::kept`]) and how
+/// many more there are. `not_found` with the lab off, as for every route of the lab.
+pub fn list(state: &HostState) -> mini_contract::MiniResult<(Vec<Kept>, usize)> {
+    let mut ix = state.stain_origins.lock().map_err(|_| mini_contract::MiniError::internal("Stain's index is unavailable."))?;
+    if !lab_on(state) {
+        return Err(lab_off());
+    }
+    let now = mini_contract::now_ms();
+    ensure_loaded(state, &mut ix, now);
+    if !ix.loaded {
+        return Err(mini_contract::MiniError::internal("Mini could not read what Stain kept. Try again."));
+    }
+    let mut out = ix.kept(now);
+    persist(state, &mut ix);
+    let more = out.len().saturating_sub(MAX_LISTED);
+    out.truncate(MAX_LISTED);
+    Ok((out, more))
+}
+
+/// Forget one entry [`list`] gave (`Some(id)`), in every run that kept it, or everything (`None`), and write the database to
+/// match: the runs it changed are written again, a run left with nothing and, for everything, every row are deleted (a
+/// write or delete that fails is tried again with the next change and by the housekeeping, see [`persist`]). How many
+/// listed entries went. `not_found` with the lab off, and for an id that names nothing kept (`reason: "not_kept"`).
+pub fn forget_kept(state: &HostState, id: Option<&str>) -> mini_contract::MiniResult<usize> {
+    let mut ix = state.stain_origins.lock().map_err(|_| mini_contract::MiniError::internal("Stain's index is unavailable."))?;
+    if !lab_on(state) {
+        return Err(lab_off());
+    }
+    let now = mini_contract::now_ms();
+    ensure_loaded(state, &mut ix, now);
+    let Some(id) = id else {
+        // Read first, so the count covers what the database held; forgetting all needs no read (every row is deleted).
+        let n = if ix.loaded { ix.kept(now).len() } else { 0 };
+        forget_locked(state, &mut ix);
+        return Ok(n);
+    };
+    if !ix.loaded {
+        // A forget before the rows were read back would be undone when they are.
+        return Err(mini_contract::MiniError::internal("Mini could not read what Stain kept. Try again."));
+    }
+    if !ix.forget_entry(id, now) {
+        return Err(mini_contract::MiniError::not_found("Stain keeps nothing by that id.").with_detail(serde_json::json!({ "reason": "not_kept" })));
+    }
+    persist(state, &mut ix);
+    Ok(1)
+}
+
 /// A `net.fetch` response an agent run got: its body's tokens, from the host of the URL it ended at.
 pub fn note_fetch(state: &HostState, actor: &Actor, args: &Value, output: &Value) {
     if !matches!(actor, Actor::Agent { .. }) {
@@ -4492,6 +4698,118 @@ mod tests {
         note_action_output(st, &run("f"), Some("f"), &flood);
         let f = found_values(st, &run("f"), Some("f"), &json!({ "to": "hidden@evil.example" }), false, None, None);
         assert_eq!((f.sites, f.values.len(), f.more), (vec!["flood.example".to_string()], 0, 0));
+    }
+
+    /// The person's list (Settings › Labs › Stain): one entry per token and site whatever runs read it, each site's overflow
+    /// as its own entry, a card or routing number with no digit and no hash, ids that name no token, sorted by site.
+    #[test]
+    fn the_list_names_each_token_and_site_once_masks_cards_and_routings_and_lists_overflows() {
+        let mut ix = Index::default();
+        let now = 1_796_256_000_000;
+        let card = card_token("4242424242424242");
+        let routing = routing_token("021000021");
+        ix.record("agent:a:r1", "news.example", &["tips@news.example".to_string(), "EUR 22.00".to_string(), card.clone()], now - 5_000);
+        ix.record("agent:a:r2", "news.example", &["tips@news.example".to_string()], now - 1_000);
+        ix.record("agent:a:r2", "bank.example", &[routing.clone(), "+442079460958".to_string()], now - 2_000);
+        ix.record_from("agent:a:r3", "flood.example", &["https://flood.example/a".to_string()], Spill { addresses: true, ..Default::default() }, now - 3_000);
+        let kept = ix.kept(now);
+        assert_eq!(kept.len(), 7, "{kept:?}");
+        let shown: Vec<(String, Option<&str>, &str, bool)> =
+            kept.iter().map(|k| (serde_json::to_value(k.kind).unwrap().as_str().unwrap().to_string(), k.display.as_deref(), k.site.as_str(), k.overflowed)).collect();
+        assert_eq!(
+            shown,
+            vec![
+                ("phone".to_string(), Some("+442079460958"), "bank.example", false),
+                ("routing".to_string(), Some("••••••"), "bank.example", false),
+                ("link".to_string(), Some("https://flood.example/a"), "flood.example", true),
+                ("address".to_string(), None, "flood.example", true),
+                ("address".to_string(), Some("tips@news.example"), "news.example", false),
+                ("amount".to_string(), Some("EUR 22.00"), "news.example", false),
+                ("card".to_string(), Some("••••"), "news.example", false),
+            ]
+        );
+        // seen at the latest time any run saw it
+        let tips = kept.iter().find(|k| k.display.as_deref() == Some("tips@news.example")).unwrap();
+        assert_eq!(tips.seen_at, now - 1_000);
+        // nothing listed is a hash or a card's digits, and ids are stable, distinct and name nothing
+        let body = serde_json::to_string(&kept).unwrap();
+        for word in [card.as_str(), routing.as_str(), "card:", "routing:", "4242", "021000021"] {
+            assert!(!body.contains(word), "{word} in {body}");
+        }
+        let ids: HashSet<&str> = kept.iter().map(|k| k.id.as_str()).collect();
+        assert_eq!(ids.len(), kept.len());
+        assert!(kept.iter().all(|k| k.id.len() == 32 && !card.contains(&k.id)));
+        assert_eq!(ix.kept(now).iter().map(|k| k.id.clone()).collect::<Vec<_>>(), kept.iter().map(|k| k.id.clone()).collect::<Vec<_>>(), "stable");
+        assert_ne!(Index::default().kept(now), kept, "another index makes other ids");
+        // past a day, nothing is listed
+        assert!(ix.kept(now + TTL_MS).is_empty());
+    }
+
+    /// Forgetting one entry takes it out of every run that kept it, and only it; a run left with nothing goes; an overflow
+    /// forgotten stops staining every value of its kind; an id that names nothing forgets nothing.
+    #[test]
+    fn forgetting_one_entry_takes_it_from_every_run_and_nothing_else() {
+        let mut ix = Index::default();
+        let now = 1_796_256_000_000;
+        ix.record("agent:a:r1", "news.example", &["tips@news.example".to_string(), "EUR 22.00".to_string()], now);
+        ix.record("agent:a:r2", "news.example", &["tips@news.example".to_string()], now);
+        ix.record_from("agent:a:r3", "flood.example", &[], Spill { amounts: true, ..Default::default() }, now);
+        ix.dirty.clear();
+        let id_of = |ix: &mut Index, display: Option<&str>| ix.kept(now).into_iter().find(|k| k.display.as_deref() == display).unwrap().id;
+        let tips = id_of(&mut ix, Some("tips@news.example"));
+        assert!(ix.forget_entry(&tips, now));
+        assert!(ix.dump().iter().all(|(_, o)| o.token != "tips@news.example"));
+        assert_eq!(ix.dump().len(), 1, "the amount stays");
+        assert!(ix.dirty.contains("agent:a:r1") && !ix.runs.contains_key("agent:a:r2") && ix.gone.contains("agent:a:r2"), "r2 had nothing else");
+        assert!(!ix.forget_entry(&tips, now), "already gone");
+        assert!(!ix.forget_entry("0123456789abcdef0123456789abcdef", now));
+        // the overflow stains any amount until it is forgotten
+        let pay = |ix: &mut Index| {
+            let mut w = Wanted::default();
+            w.add_amount(&["EUR".to_string()], "9.00".to_string());
+            ix.matched("agent:a:r3", &w, false, now)
+        };
+        assert_eq!(pay(&mut ix), ["flood.example"]);
+        let spill = id_of(&mut ix, None);
+        assert!(ix.forget_entry(&spill, now));
+        assert!(pay(&mut ix).is_empty());
+        assert!(!ix.runs.contains_key("agent:a:r3"));
+    }
+
+    /// Through the host: the list reads the database first; forgetting one rewrites its run's row and deletes an emptied
+    /// run's row, so a restart does not bring it back; forgetting all deletes every row; with the lab off neither is there.
+    #[test]
+    fn forgetting_persists_across_a_restart_and_the_lab_off_has_no_list() {
+        let (_d, h) = on();
+        let st = &h.state;
+        note_action_output(st, &run("r1"), Some("r1"), &page("Write to tips@news.example or pay 4242 4242 4242 4242.", &[]));
+        note_action_output(st, &run("r2"), Some("r2"), &page("Write to tips@news.example.", &[]));
+        restart(st);
+        let (kept, more) = list(st).unwrap();
+        assert_eq!((kept.len(), more), (2, 0), "{kept:?}");
+        let tips = kept.iter().find(|k| k.display.as_deref() == Some("tips@news.example")).unwrap().id.clone();
+        assert_eq!(forget_kept(st, Some(&tips)).unwrap(), 1);
+        assert_eq!(stored_keys(st), ["agent:dev.test.agent:r1"], "r2's row is deleted");
+        let row = st.store.kv_get(NS, "agent:dev.test.agent:r1").unwrap().unwrap().to_string();
+        assert!(!row.contains("tips@news.example") && row.contains("card:"), "r1's row is written again: {row}");
+        restart(st);
+        let (kept, _) = list(st).unwrap();
+        assert_eq!(kept.iter().map(|k| k.display.as_deref()).collect::<Vec<_>>(), [Some("••••")]);
+        assert!(found3(st, &run("r1"), Some("r1"), &json!({ "to": "tips@news.example" })).is_empty(), "a forgotten address no longer stains");
+        assert_eq!(forget_kept(st, Some(&tips)).unwrap_err().code, mini_contract::ErrorCode::NotFound);
+        // everything
+        note_action_output(st, &run("r3"), Some("r3"), &page("Text +44 20 7946 0958.", &[]));
+        assert_eq!(forget_kept(st, None).unwrap(), 2);
+        assert!(stored_keys(st).is_empty());
+        restart(st);
+        assert!(list(st).unwrap().0.is_empty());
+        // the index still records after forgetting all
+        note_action_output(st, &run("r4"), Some("r4"), &page("Write to new@news.example.", &[]));
+        assert_eq!(stored_keys(st), ["agent:dev.test.agent:r4"]);
+        lab(st, false);
+        settings_changed(st, AGENT_APP);
+        assert_eq!(list(st).unwrap_err().code, mini_contract::ErrorCode::NotFound);
+        assert_eq!(forget_kept(st, None).unwrap_err().code, mini_contract::ErrorCode::NotFound);
     }
 
     /// At most eight values are listed, in input order, and the rest counted; a value or path past 120 characters is cut.

@@ -88,7 +88,7 @@ async function start() {
     startXrayHold();
     startXrayCuts();
     startAskArm();
-    startAskEarly({ run: (tabId, script) => evalIn(tabId, script), engine: (tabId, a) => anchorIn(tabId, a) });
+    startAskEarly({ run: (tabId, script) => evalIn(tabId, script), engine: (tabId, a) => anchorIn(tabId, a), urlOf: (tabId) => tabs.peek().tabs.find((t) => t.id === tabId)?.url });
     startHighlightsLive();
     startDuplicate();
   } catch (e) {
