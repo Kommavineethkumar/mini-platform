@@ -147,8 +147,14 @@ export function GoalChangeProposal({ ctx, portfolio, owner, onClose }: { ctx: Ct
     await complete(v, receipt);
   });
 
+  const close = () => {
+    if (lock.current || !live.current) return;
+    live.current = false;
+    onClose();
+  };
+
   return <Dialog title="Propose a goal change" sub="Review selected work orders for this workspace before recording a proposal." width={720}
-    onClose={() => { if (!busy) onClose(); }} footer={<Button disabled={busy} onClick={onClose}>Close</Button>}>
+    onClose={close} footer={<Button disabled={busy} onClick={close}>Close</Button>}>
     <p>Saving a proposal does not change the goal, pause work, or carry approvals forward.</p>
     <ErrorNote error={error} />
     {busy && <p role="status">Checking Portal…</p>}

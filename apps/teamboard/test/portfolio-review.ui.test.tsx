@@ -7,10 +7,10 @@ import { GoalChangeProposal } from "../src/GoalChangeProposal";
 import { GoalProposalSharing } from "../src/GoalProposalSharing";
 import type { PortfolioData } from "../src/portfolio-model";
 
-const fx = vi.hoisted(() => ({ request: vi.fn() }));
+const fx = vi.hoisted(() => ({ request: vi.fn(), saveCheck: vi.fn(async () => true) }));
 vi.mock("@mini/sdk", async load => ({
   ...await load<object>(),
-  mini: { view: { params: {} }, kv: { get: async () => undefined }, portal: { request: fx.request }, ui: { setTitle() {} } },
+  mini: { view: { params: {} }, kv: { get: async () => undefined, compareExchange: fx.saveCheck }, portal: { request: fx.request }, ui: { setTitle() {} } },
 }));
 it.each(["duplicate click", "switch portfolio"] as const)("records only the current portfolio review after a %s", async action => {
   fx.request.mockReset();
@@ -110,9 +110,10 @@ it("previews the latest goal and selected work orders before repaint", async () 
   });
   const root = document.body.appendChild(document.createElement("div"));
   const findButton = () => [...document.querySelectorAll<HTMLButtonElement>("button")].find(b => b.textContent?.trim() === "Preview goal impact");
+  const onClose = vi.fn();
   try {
     await act(() => render(<GoalChangeProposal ctx={{ account: "fixture", workspace: "fixture/requester" }}
-      portfolio="first" owner="lead" onClose={() => {}} />, root));
+      portfolio="first" owner="lead" onClose={onClose} />, root));
     await vi.waitFor(() => expect(document.querySelectorAll('ul[aria-label="Work orders available to review"] input')).toHaveLength(2));
     const text = document.querySelector("textarea");
     const [first, second] = document.querySelectorAll<HTMLInputElement>('ul[aria-label="Work orders available to review"] input');
@@ -127,6 +128,16 @@ it("previews the latest goal and selected work orders before repaint", async () 
       proposedGoal: "Latest goal", requestingWorkspaceId: "requester", workOrderIds: ["two"],
     }]]);
     await vi.waitFor(() => expect(document.querySelector("h4")?.textContent).toBe("Latest goal"));
+    const find = (label: string) => [...document.querySelectorAll<HTMLButtonElement>("button")]
+      .find(b => b.textContent?.trim() === label);
+    const close = find("Close");
+    const oldRecord = find("Record reviewed proposal");
+    if (!close || !oldRecord) throw new Error("Missing open goal review controls");
+    fx.saveCheck.mockClear();
+    await act(async () => { close.click(); oldRecord.click(); });
+    expect(onClose).toHaveBeenCalledOnce();
+    expect(fx.saveCheck).not.toHaveBeenCalled();
+    expect(fx.request.mock.calls.filter(call => call[1] === "POST")).toEqual(writes);
   } finally {
     await act(() => render(null, root));
     root.remove();
