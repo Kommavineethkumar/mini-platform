@@ -35,7 +35,10 @@ import { simulateDryRunTool } from "./permissions";
 import { OUTPUT_REF, readOutputForModel, readStepOutput, inheritedSpillNote, repeatedSpillNote, spillHeader, spillOutput } from "./output-spill";
 import { isProjectInstructionPath, loadProjectInstructions, projectTokens } from "./project-context";
 import { instructionsCustomsNote, walledInstructions } from "./customs-instructions";
+import { UNKNOWN_TERMINAL_ROOM, isTerminalAction, noSessionCustomsNote, readTerminalRooms, recordSessionUse, terminalCallStop, terminalCustomsNote, typedFileCustomsNote, wallTerminalOutput } from "./customs-terminal";
+import { reachedFileCustomsNote, wallOutputLines } from "./customs-reach";
 import { PANES_BROWSER, UNKNOWN_PANES_ROOM, noTabCustomsNote, panesCallStop, panesCustomsNote, panesWords, paneApp, readPaneRooms, scopedTabCheck, wallPanesOutput } from "./customs-panes";
+import { paneAppsCallStop, reachedPaneFileNote, wallPaneAppsOutput } from "./customs-pane-apps";
 import { blockedMessage, contextItems, deniedItems, gateContext, NO_MEMORY, readBotSkills, reviewedMemory, selectMemory, sendableAttachments, sendablePinned, sendableProject, sendableSkills, type ContextReview, type ContextScope, type MemorySelection } from "./context-review";
 import { botSkillsBlock, extractSources, interactionPrompt, personaPrompt, pinnedContextBlock, projectInstructionsBlock, resultForModel, serializeForModel, stepTitle, storable, summarize, systemPrompt } from "./prompt";
 import { NoProgressDetector, classifyError, retryAfterMs, shouldRetryError, sleep, stableKey } from "./resilience";
@@ -2749,6 +2752,50 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, stageInitialRun?
         return { type: "tool_result", toolUseId: tu.id, content: `Customs: ${panesCustomsNote(pstop, { refused: true })}` };
       }
     }
+    // Round forty-seven: the same for the Terminal: a call that reads or types into a shell a run used in another Room, a
+    // typed command that names a workspace file a run wrote in another Room, or a clear while such a shell is open, is not
+    // sent at all.
+    if (filesHere && !simulated && !reattach && isTerminalAction(action)) {
+      const tcheck = terminalCallStop(await readTerminalRooms(p.store), await readFilesRooms(p.store), action.id, input, filesHere);
+      if (tcheck) {
+        const t = now();
+        const step: Step = { id: newId("step"), kind: "tool", action: action.id, toolUseId: tu.id, title: "Kept at the border", input: {}, cause: stepCause, status: "ok", summary: "Kept at the border", risk, startedAt: t, endedAt: t };
+        const tstop = "stop" in tcheck ? tcheck.stop : undefined;
+        if (tstop && tstop.room !== UNKNOWN_TERMINAL_ROOM && tstop.room !== UNKNOWN_FILES_ROOM && !customsShown.has(stopKey(tstop))) {
+          customsShown.add(stopKey(tstop));
+          step.customs = tstop;
+        }
+        run.steps.push(step);
+        run.segments.push({ type: "step", stepId: step.id });
+        textSeg = undefined;
+        thinkSeg = undefined;
+        await saveRun();
+        const said = !tstop ? noSessionCustomsNote() : tstop.kind === "files" ? ("reached" in tcheck ? reachedFileCustomsNote(tstop) : typedFileCustomsNote(tstop)) : terminalCustomsNote(tstop, { refused: true });
+        return { type: "tool_result", toolUseId: tu.id, content: `Customs: ${said}` };
+      }
+    }
+    // Round fifty-one: the same for a Terminal session or a pinned Editor file the person put in another Room (walls on
+    // Terminal and Editor panes, customs-pane-apps.ts): a Files, Editor or Terminal call that names or reaches one, or a clear
+    // while such a session is open, is not sent at all.
+    if (filesHere && !simulated && !reattach && (isFilesAction(action) || isTerminalAction(action))) {
+      const acheck = paneAppsCallStop(await readPaneRooms(p.store), action, input, filesHere);
+      if (acheck) {
+        const t = now();
+        const step: Step = { id: newId("step"), kind: "tool", action: action.id, toolUseId: tu.id, title: "Kept at the border", input: {}, cause: stepCause, status: "ok", summary: "Kept at the border", risk, startedAt: t, endedAt: t };
+        const astop = "stop" in acheck ? acheck.stop : undefined;
+        if (astop && astop.room !== UNKNOWN_PANES_ROOM && !customsShown.has(stopKey(astop))) {
+          customsShown.add(stopKey(astop));
+          step.customs = astop;
+        }
+        run.steps.push(step);
+        run.segments.push({ type: "step", stepId: step.id });
+        textSeg = undefined;
+        thinkSeg = undefined;
+        await saveRun();
+        const said = !astop ? noSessionCustomsNote() : "reached" in acheck ? reachedPaneFileNote(astop) : panesCustomsNote(astop, { refused: true });
+        return { type: "tool_result", toolUseId: tu.id, content: `Customs: ${said}` };
+      }
+    }
     // The site a task began on is the one it may act on freely; a sensitive step elsewhere asks first, once per site (H6b).
     guard.noteTarget(action.id, input);
     if (guard.firstSite && !run.firstSite) run.firstSite = guard.firstSite;
@@ -2974,6 +3021,31 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, stageInitialRun?
           notesKept = [...notesKept, ...wall.stops];
         }
       }
+      // Round forty-seven: Terminal sessions a run used in another Room are taken out of what the Terminal returns (counted
+      // per Room, never a title, a folder or an id), and a session this run starts or types into in a Room is kept there.
+      if (filesHere && !simulated && isTerminalAction(action)) {
+        const wall = wallTerminalOutput(await readTerminalRooms(p.store), action.id, res.output, filesHere.room);
+        if (wall.stops.length) {
+          res = { ...res, output: wall.output };
+          notesKept = [...notesKept, ...wall.stops];
+        }
+        // Round forty-nine: lines of output that name a workspace file written in another Room are left out.
+        const lines = wallOutputLines(await readFilesRooms(p.store), action.id, res.output, filesHere);
+        if (lines.stops.length) {
+          res = { ...res, output: lines.output };
+          notesKept = [...notesKept, ...lines.stops];
+        }
+        await recordSessionUse(p.store, action.id, input, res.output, filesHere.room, now());
+      }
+      // Round fifty-one: Terminal sessions and pinned Editor files the person put in another Room are taken out of what Files,
+      // the Editor and the Terminal return, and Terminal output lines that name such a file are left out.
+      if (filesHere && !simulated && (isFilesAction(action) || isTerminalAction(action))) {
+        const wall = wallPaneAppsOutput(await readPaneRooms(p.store), action, res.output, filesHere);
+        if (wall.stops.length) {
+          res = { ...res, output: wall.output };
+          notesKept = [...notesKept, ...wall.stops];
+        }
+      }
       step.status = "ok";
       lastChange = !simulated && action.sideEffect !== "none" ? callKey : undefined;
       step.summary = summarize(res.output);
@@ -3046,12 +3118,13 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, stageInitialRun?
       for (const ns of notesKept) {
         const file = ns.kind === "files";
         const pane = ns.kind === "panes";
-        content += `\nCustoms: ${pane ? panesCustomsNote(ns) : file ? filesCustomsNote(ns) : notesCustomsNote(ns)}`;
-        if (ns.room === (pane ? UNKNOWN_PANES_ROOM : file ? UNKNOWN_FILES_ROOM : UNKNOWN_ROOM) || customsShown.has(stopKey(ns))) continue;
+        const term = ns.kind === "terminal";
+        content += `\nCustoms: ${term ? terminalCustomsNote(ns) : pane ? panesCustomsNote(ns) : file ? filesCustomsNote(ns) : notesCustomsNote(ns)}`;
+        if (ns.room === (term ? UNKNOWN_TERMINAL_ROOM : pane ? UNKNOWN_PANES_ROOM : file ? UNKNOWN_FILES_ROOM : UNKNOWN_ROOM) || customsShown.has(stopKey(ns))) continue;
         if (!step.customs) {
           customsShown.add(stopKey(ns));
           step.customs = ns;
-        } else customsBorder(ns, pane ? `${panesWords(ns)} you put in ${ns.roomName ?? "another room"}` : file ? `${ns.count === 1 ? "a workspace file" : `${ns.count} workspace files`} from ${ns.roomName ?? "another room"}` : `${ns.count === 1 ? "a note" : `${ns.count} notes`} in Notes from ${ns.roomName ?? "another room"}`);
+        } else customsBorder(ns, term ? `${ns.count === 1 ? "a terminal session" : `${ns.count} terminal sessions`} from ${ns.roomName ?? "another room"}` : pane ? `${panesWords(ns)} you put in ${ns.roomName ?? "another room"}` : file ? `${ns.count === 1 ? "a workspace file" : `${ns.count} workspace files`} from ${ns.roomName ?? "another room"}` : `${ns.count === 1 ? "a note" : `${ns.count} notes`} in Notes from ${ns.roomName ?? "another room"}`);
       }
       // Labs (Stain): a value copied from a page into Mini earlier, read back from Mini now, is marked again; and a write into
       // Mini that carries marked values is remembered, so they come back marked in a later run.

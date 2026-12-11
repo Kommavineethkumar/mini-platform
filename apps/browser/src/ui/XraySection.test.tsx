@@ -7,8 +7,9 @@ import { act } from "preact/test-utils";
 const origins = vi.fn();
 const overlay = vi.fn();
 const stored = vi.fn();
-vi.mock("../webview", () => ({ wv: { origins, overlay, stored } }));
-const cutState = vi.hoisted(() => ({ page: "", sites: [] as string[], paused: false, pausedOutside: false, isPrivate: false, everywhere: [] as string[], everywhereOutside: [] as string[], spared: [] as string[], letThrough: [] as string[], letThroughOutside: [] as string[], lets: [] as [string, string, boolean][], every: [] as [string, string, boolean][], everySites: [] as [string, string[], boolean][], calls: [] as [string, string, boolean][], pauses: [] as [string, boolean][], reloads: [] as string[] }));
+const network = vi.fn();
+vi.mock("../webview", () => ({ wv: { origins, overlay, stored, network } }));
+const cutState = vi.hoisted(() => ({ page: "", sites: [] as string[], paused: false, pausedOutside: false, isPrivate: false, everywhere: [] as string[], everywhereOutside: [] as string[], spared: [] as string[], letThrough: [] as string[], letThroughOutside: [] as string[], lets: [] as [string, string, boolean][], every: [] as [string, string, boolean][], everySites: [] as [string, string[], boolean][], calls: [] as [string, string, boolean][], noted: [] as [string, unknown][], pauses: [] as [string, boolean][], reloads: [] as string[] }));
 vi.mock("../xrayCuts", async () => {
   const { signal } = await import("@preact/signals");
   return {
@@ -29,6 +30,8 @@ vi.mock("../xrayCuts", async () => {
     reloadPage: async (id: string) => { cutState.reloads.push(id); },
     setCut: (id: string, site: string, cut: boolean) => { cutState.calls.push([id, site, cut]); },
     setCuts: (id: string, sites: string[], cut: boolean) => { for (const site of sites) cutState.calls.push([id, site, cut]); },
+    blockedHostsFor: (now: { paused: boolean; sites: string[]; everywhere: string[] }) => (now.paused ? [] : [...new Set([...now.sites, ...now.everywhere])].sort()),
+    noteStopped: (id: string, r: unknown) => { cutState.noted.push([id, r]); },
   };
 });
 const { XraySection, XRAY_FIRST, cutNote, letThroughNote, sparedNote } = await import("./XraySection");
@@ -39,10 +42,23 @@ const show = async () => { await act(async () => { render(h(XraySection, { wvId:
 const rows = () => [...root.querySelectorAll(".xray-list li")].map((li) => li.textContent);
 const o = (origin: string, count: number, kinds = ["script"]) => ({ origin, count, failed: 0, kinds });
 
-beforeEach(() => { root = document.createElement("div"); document.body.appendChild(root); origins.mockReset(); overlay.mockReset().mockResolvedValue({}); stored.mockReset().mockResolvedValue({ top: null, cookies: null, local: null, session: null }); });
+beforeEach(() => { root = document.createElement("div"); document.body.appendChild(root); origins.mockReset(); overlay.mockReset().mockResolvedValue({}); stored.mockReset().mockResolvedValue({ top: null, cookies: null, local: null, session: null }); network.mockReset().mockRejectedValue({ code: "unsupported" }); });
 afterEach(() => { render(null, root); root.remove(); });
 
 describe("X-ray in site information", () => {
+  it("shows the page's scripts by layer, counted from the same moment as its other sites", async () => {
+    origins.mockResolvedValue({ top: "https://news.test", other: 0, since: 50, complete: true, origins: [o("https://securepubads.g.doubleclick.net", 2)] });
+    network.mockResolvedValue({ next: 3, complete: true, entries: [
+      { seq: 1, url: "https://ads.old/x.js", type: "script", ts: 10, bytes: 10 },
+      { seq: 2, url: "https://news.test/app.js", type: "script", ts: 60, bytes: 2048 },
+      { seq: 3, url: "https://securepubads.g.doubleclick.net/t.js", type: "script", ts: 70, bytes: 6144 },
+    ] });
+    await show();
+    expect(network).toHaveBeenCalledWith("wv_1", { limit: 500 });
+    expect([...root.querySelectorAll(".xray-layer")].map((li) => li.textContent)).toEqual(["This site · 1 script · 2 kB", "Ads · 1 script · 6 kBdoubleclick.net"]);
+    expect(root.textContent).not.toContain("ads.old");
+  });
+
   it("asks the host for this page's counts and lists other sites, most requests first, without the page's own", async () => {
     origins.mockResolvedValue({ top: "https://news.test", other: 0, since: 1, complete: true, origins: [o("https://cdn.news.test", 9, ["image"]), o("https://px.ads.test", 3, ["image"]), o("https://ads.test", 2)] });
     await show();
@@ -356,5 +372,46 @@ describe("X-ray in site information", () => {
     await act(async () => { privateEverywhere.value = ["hotjar.com"]; });
     expect(root.querySelector(".xray-trackers")?.textContent).toContain("Cut 1 site on every site in private tabs.");
     cutState.page = ""; cutState.everywhere = []; cutState.everySites = []; cutState.isPrivate = false;
+  });
+  it("says how many requests to the cut sites didn't go through on this page, per cut site, and nothing while paused", async () => {
+    cutState.page = "news.test"; cutState.sites = ["px.test"]; cutState.everywhere = ["doubleclick.net"]; cutState.paused = false; cutState.noted = []; cutState.calls = [];
+    const r = { top: "https://news.test", other: 0, since: 1, complete: true, origins: [{ origin: "https://ad.doubleclick.net", count: 6, failed: 6, kinds: ["script"] }, { origin: "https://px.test", count: 2, failed: 2, kinds: ["image"] }, { origin: "https://cdn.example", count: 5, failed: 1, kinds: ["image"] }] };
+    origins.mockResolvedValue(r);
+    await show();
+    const part = () => root.querySelector(".xray-cut") as HTMLElement;
+    expect(part().querySelector(".xray-stopped")?.textContent).toBe("8 requests to cut sites didn't go through on this page, 6 of them to sites Mini knows as trackers.");
+    expect([...part().querySelectorAll(".xray-stopped-n")].map((n) => [n.textContent, n.getAttribute("title")])).toEqual([["2", "2 requests to px.test didn't go through on this page"], ["6", "6 requests to doubleclick.net didn't go through on this page"]]);
+    expect(cutState.noted, "the same counts go to the address field's mark").toEqual([["wv_1", r]]);
+    expect(cutState.calls, "nothing is cut or lifted by reading").toEqual([]);
+
+    cutState.paused = true;
+    render(null, root);
+    await show();
+    expect(part().querySelector(".xray-stopped"), "paused: the page is told to block nothing").toBeNull();
+    expect(part().querySelector(".xray-stopped-n")).toBeNull();
+    cutState.page = ""; cutState.sites = []; cutState.everywhere = []; cutState.paused = false;
+  });
+
+  it("gives each other sites' layer a Cut on this site, through the same cut path, but not while cuts are paused", async () => {
+    cutState.page = "news.test"; cutState.sites = ["px.test"]; cutState.everywhere = []; cutState.letThrough = []; cutState.paused = false; cutState.calls = []; cutState.reloads = [];
+    origins.mockResolvedValue({ top: "https://news.test", other: 0, since: 50, complete: true, origins: [o("https://securepubads.g.doubleclick.net", 1)] });
+    network.mockResolvedValue({ next: 3, complete: true, entries: [
+      { seq: 1, url: "https://news.test/app.js", type: "script", ts: 60, bytes: 2048 },
+      { seq: 2, url: "https://securepubads.g.doubleclick.net/t.js", type: "script", ts: 70, bytes: 6144 },
+      { seq: 3, url: "https://px.test/p.js", type: "script", ts: 80, bytes: 100 },
+    ] });
+    await show();
+    expect(cutState.calls).toEqual([]);
+    const ads = root.querySelector(".xray-layer-ads") as HTMLElement;
+    const cut = [...ads.querySelectorAll("button")].find((b) => b.textContent === "Cut") as HTMLButtonElement;
+    expect(root.querySelector(".xray-layer-unknown .xray-layer-cut")?.textContent).toBe("Cut on news.test");
+    await act(async () => { cut.click(); });
+    expect(cutState.calls).toEqual([["wv_1", "doubleclick.net", true]]);
+    cutState.paused = true;
+    render(null, root);
+    await show();
+    expect(root.querySelector(".xray-layer-ads")).not.toBeNull();
+    expect([...root.querySelectorAll(".xray-layer button")].map((b) => b.textContent)).not.toContain("Cut");
+    cutState.page = ""; cutState.sites = []; cutState.paused = false; cutState.calls = [];
   });
 });

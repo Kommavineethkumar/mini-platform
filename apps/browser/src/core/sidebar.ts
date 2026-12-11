@@ -416,6 +416,14 @@ export const KIN_UNSTACK_ACTION = "kin:unstack:";
  * person's press, with the same id (tabActions.ts `reopenKinTab`; handled before `planCommand`, since the tab is not open).
  */
 export const KIN_REOPEN_ACTION = "kin:reopen";
+/**
+ * `sidebar.action {id, action: "kin:kept", ids: [closed tab ids]}`: which of these closed tabs "Reopen" could still bring back,
+ * answered `{ok: true, kept: [ids]}` (core/closed.ts `keptClosedIds`, tabActions.ts `keptKinTabs`). The shell asks when a thread
+ * is pulled and again when the Browser publishes, so Reopen shows only on a tab the Browser still keeps. Ids in, ids out; it
+ * reads the recently closed tabs and changes nothing (no tab opens, nothing is taken out, nothing is published). Handled before
+ * `planCommand`, as `kin:reopen` is. An older Browser answers `not_found`, and the shell then offers Reopen as before.
+ */
+export const KIN_KEPT_ACTION = "kin:kept";
 /** `sidebar.action {id, action: "kin:reclose:<openedAt>"}`: Undo of the above, only while it is the tab that press opened. */
 export const KIN_RECLOSE_ACTION = "kin:reclose:";
 /** The tab the press was on and at most this many more (spec 3.8: up to 3 back and 12 on). */

@@ -173,3 +173,37 @@ export function clearTitle(range: ClearRange): string {
   if (range === "all") return "Delete all browsing history?";
   return `Delete browsing history from the ${CLEAR_RANGES.find((r) => r.value === range)!.label.toLowerCase()}?`;
 }
+
+/**
+ * Whose visits to delete. The host's clear op (`POST /api/v1/data/clear-browsing`, crates/mini-host/src/retention.rs) takes
+ * `since` or `agentOnly`; with `agentOnly` it deletes every visit the agent made, whatever the range, so the range is not
+ * offered then. Cookies and site data have no clear op, so they are not offered at all (CLEAR_NOT_COVERED says so).
+ */
+export type ClearWho = "everyone" | "agent";
+export const CLEAR_WHO: { value: ClearWho; label: string }[] = [
+  { value: "everyone", label: "Mine and the agent's" },
+  { value: "agent", label: "Only the agent's" },
+];
+/** What the Kinds row says: browsing history is the one kind this deletes. */
+export const CLEAR_KINDS = "Browsing history: the pages you and the agent visited.";
+export const CLEAR_NOT_COVERED = "Cookies and site data are kept by the browser engine for each site; Mini cannot delete them from here yet. Passwords and bookmarks are never part of this.";
+
+/** The body for the clear op. */
+export function clearBody(range: ClearRange, who: ClearWho, now: number): { since?: number; agentOnly?: boolean } {
+  if (who === "agent") return { agentOnly: true };
+  const since = clearSince(range, now);
+  return since === undefined ? {} : { since };
+}
+/** The confirm question for a range and whose visits. */
+export function clearQuestion(range: ClearRange, who: ClearWho): string {
+  return who === "agent" ? "Delete all of the agent's browsing history?" : clearTitle(range);
+}
+/** The confirm dialog's line under the question. */
+export function clearWarning(who: ClearWho): string {
+  return who === "agent" ? "Every visit the agent made is deleted; your own visits stay. This cannot be undone." : "Visits by you and by the agent are deleted. This cannot be undone.";
+}
+/** The result line, from the op's own count. */
+export function clearedLine(n: number): string {
+  if (!Number.isFinite(n) || n <= 0) return "Nothing to delete: no visits matched.";
+  return `Cleared ${n.toLocaleString("en-US")} ${n === 1 ? "visit" : "visits"}.`;
+}

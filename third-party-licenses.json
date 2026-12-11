@@ -9178,6 +9178,7 @@
         "apps/terminal",
         "apps/vault",
         "apps/voice",
+        "ui/genui",
         "ui/kit",
         "ui/shell"
       ],
@@ -9230,6 +9231,7 @@
         "apps/terminal",
         "apps/vault",
         "apps/voice",
+        "ui/genui",
         "ui/kit",
         "ui/shell"
       ],
@@ -9512,6 +9514,7 @@
         "apps/terminal",
         "apps/vault",
         "apps/voice",
+        "ui/genui",
         "ui/kit",
         "ui/shell"
       ],
@@ -9621,7 +9624,7 @@
         "ui/kit",
         "tools/relay-web"
       ],
-      "via": "Variable Latin text font in ui/kit/src/fonts/GoogleSans-Variable-Latin.woff2 and tools/relay-web/public/vendor/fonts/GoogleSans-Variable-Latin.woff2",
+      "via": "Variable Latin text font in ui/kit/src/fonts/GoogleSans-Variable-Latin.woff2, tools/relay-web/public/vendor/fonts/GoogleSans-Variable-Latin.woff2 and tools/site-web/public/vendor/fonts/GoogleSans-Variable-Latin.woff2",
       "source": "font",
       "repository": "https://github.com/googlefonts/googlesans",
       "copyright": [
@@ -9648,7 +9651,7 @@
         "ui/kit",
         "tools/relay-web"
       ],
-      "via": "Variable Latin monospace font in ui/kit/src/fonts/GoogleSansCode-Variable-Latin.woff2 and tools/relay-web/public/vendor/fonts/GoogleSansCode-Variable-Latin.woff2",
+      "via": "Variable Latin monospace font in ui/kit/src/fonts/GoogleSansCode-Variable-Latin.woff2, tools/relay-web/public/vendor/fonts/GoogleSansCode-Variable-Latin.woff2 and tools/site-web/public/vendor/fonts/GoogleSansCode-Variable-Latin.woff2",
       "source": "font",
       "repository": "https://github.com/googlefonts/googlesans-code",
       "copyright": [
@@ -9984,6 +9987,14 @@
     },
     {
       "file": "tools/relay-web/public/vendor/fonts/GoogleSansCode-Variable-Latin.woff2",
+      "kind": "font (OFL-1.1)"
+    },
+    {
+      "file": "tools/site-web/public/vendor/fonts/GoogleSans-Variable-Latin.woff2",
+      "kind": "font (OFL-1.1)"
+    },
+    {
+      "file": "tools/site-web/public/vendor/fonts/GoogleSansCode-Variable-Latin.woff2",
       "kind": "font (OFL-1.1)"
     },
     {

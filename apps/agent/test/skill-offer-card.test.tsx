@@ -97,6 +97,17 @@ describe("skill offer card", () => {
     expect(c.cancelSkillOffer).toHaveBeenCalledTimes(1);
   });
 
+  it("cancels the preview on Escape in the name field, but not while it is saving", async () => {
+    const c = controller();
+    const pressEscape = () => act(async () => { field().dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); });
+    await show(c, { ...base, phase: "saving", draft });
+    await pressEscape();
+    expect(c.cancelSkillOffer).not.toHaveBeenCalled();
+    await show(c, { ...base, phase: "preview", draft });
+    await pressEscape();
+    expect(c.cancelSkillOffer).toHaveBeenCalledTimes(1);
+  });
+
   it("keeps the preview and the edited name open with the reason after a refusal", async () => {
     const c = controller();
     await show(c, { ...base, phase: "preview", draft });

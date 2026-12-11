@@ -91,3 +91,44 @@ it("P67 recipient reviews an exact goal and recovers a lost team decision withou
   expect(request.mock.calls.at(-1)?.[1]).toBe("GET");
   expect(button("Record team response")).toBeUndefined();
 });
+
+it.each(["cancel", "submit"] as const)("uses only the active receiving-team decision on %s", async action => {
+  const workspace = "support", shareId = "fixture-share", decisionBinding = "b".repeat(64);
+  const path = "/workspaces/support/goal-reviews";
+  let decision: { choice: string; reason: string; changesApplied: false } | null = null;
+  request.mockImplementation(async (_account, method, route, body) => {
+    if (route === path) return { workspaceId: workspace, next: null, reviews: [
+      { shareId, proposalRevision: 2, portfolioName: "Pilot", requesterName: "Engineering", currentProposal: true, decision: null },
+    ] };
+    if (route === `${path}/${shareId}` && method === "GET") return {
+      shareId, currentProposal: true, decision, decisionBinding,
+      proposal: { portfolio: { name: "Pilot" }, requester: { name: "Engineering" }, recipient: { id: workspace },
+        proposalRevision: 2, proposedGoal: "Limit the pilot", changesApplied: false, impact: [] },
+    };
+    if (route === `${path}/${shareId}/decision` && method === "POST") {
+      decision = { choice: body.choice, reason: body.reason, changesApplied: false };
+      return { decision };
+    }
+    throw new Error("Unexpected goal-review request");
+  });
+  await show(workspace);
+  await click("Review Pilot · revision 2 · Engineering");
+  await click("Review request for changes");
+  const input = need(root.querySelector<HTMLTextAreaElement>("textarea"), "decision reason");
+  const type = (value: string) => { input.value = value; input.dispatchEvent(new Event("input", { bubbles: true })); };
+  await act(() => type("Earlier reason"));
+  const record = need(button("Record team response"), "decision button");
+  const cancel = need(button("Cancel decision"), "cancel button");
+  await act(() => {
+    type("Latest review reason");
+    if (action === "cancel") cancel.click();
+    record.click(); record.click();
+  });
+  const writes = request.mock.calls.filter(call => call[1] === "POST");
+  if (action === "cancel") expect(writes).toEqual([]);
+  else {
+    expect(writes).toEqual([["recipient-fixture", "POST", `${path}/${shareId}/decision`,
+      { decisionBinding, choice: "changes_requested", reason: "Latest review reason" }]]);
+    await vi.waitFor(() => expect(root.textContent).toContain("Changes requested: Latest review reason"));
+  }
+});

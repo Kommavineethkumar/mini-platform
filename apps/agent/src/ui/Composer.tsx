@@ -300,7 +300,12 @@ function SkillPreview({ c, o, draft, onCancel }: { c: Controller; o: SkillOfferU
     <>
       <label class="lbl" for={nameId}>Name</label>
       <input id={nameId} class="inp" value={name} disabled={saving} aria-invalid={o.error ? true : undefined} aria-describedby={o.error ? `${nameId}-error` : undefined}
-        onInput={(e) => setName(e.currentTarget.value)} onKeyDown={(e) => { if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); save(); } }} />
+        onInput={(e) => setName(e.currentTarget.value)} onKeyDown={(e) => {
+          if (e.isComposing) return;
+          if (e.key === "Enter") { e.preventDefault(); save(); }
+          // Escape is Cancel, as in the composer's other fields; not while a save is going (Cancel is disabled then).
+          else if (e.key === "Escape" && !saving) { e.preventDefault(); e.stopPropagation(); onCancel(); }
+        }} />
       <div class="sub">{draft.description}</div>
       <button type="button" class="plan-risks-toggle" aria-expanded={open} aria-controls={stepsId} onClick={() => setOpen(!open)} style={{ marginTop: "var(--sp-1)" }}>{open ? "Hide steps" : "Show steps"}</button>
       {open && <div id={stepsId} class="req-preview" style={{ marginTop: "var(--sp-1)" }}>{draft.body}</div>}

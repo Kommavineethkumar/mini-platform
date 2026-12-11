@@ -14,7 +14,7 @@ import { openAction } from "../agent";
 import type { MiniApiError } from "@mini/sdk";
 import { isVisible, iframeRect, mini, onSidebar, onSlot, sidebarGuess, standalone } from "../mini";
 import { READER_JUMP_MS, readerJump } from "../highlights";
-import { acceptEngine, anchorIn, cover, control, declineEngine, engineInfoOfTab, evalIn, fetchArticle, findIn, frameRef, iframeSrc, inspectTab, owners, mode, onFrameLoad, pages, pageStill, navigate, retryPage, scheduleBounds, setContainer, startPageEffects, takePage, useBuiltIn, visible } from "../pages";
+import { acceptEngine, alwaysEngine, anchorIn, cover, control, declineEngine, engineInfoOfTab, evalIn, fetchArticle, findIn, frameRef, iframeSrc, inspectTab, owners, mode, onFrameLoad, pages, pageStill, navigate, retryPage, scheduleBounds, setContainer, startPageEffects, takePage, useBuiltIn, visible } from "../pages";
 import { badgeFor, shortName, siteOf, usable } from "../engines/model";
 import { automationOf, engineById, engines as engineList, engineBusy } from "../engines/registry";
 import { reportsUnsupported } from "../core/automation";
@@ -63,7 +63,9 @@ const LazyDownloadsPopover = lazyModule(() => import("./Downloads").then((m) => 
 import { AskedFromNote, AuthDialog, FileBar, PageDialog, PermissionBar, TaskPermissions } from "./Prompts";
 import { askWhereOn } from "../askWhere";
 import { AccessBar, ControlBar, PersonalTabBar } from "./ControlBar";
-import { BlockedNote, FailedNote, PageNote, StartingNote } from "./PageNotes";
+import { BlockedNote, EngineAskNote, FailedNote, PageNote, StartingNote } from "./PageNotes";
+import { FrameRefusedNote } from "./FrameRefusedNote";
+import { refusedFor } from "../frameRefused";
 import { crashedAgain } from "../core/pageFailure";
 import { blockedTabs, blockFor } from "../orgPolicy";
 import { Popup, SiteTile, anchorBelow, titleOf } from "./common";
@@ -834,11 +836,11 @@ export function Main() {
               with the tab's zoom, and Pinch to shorten works in it as in the plain Reader. */}
           {rd?.state === "ready" && !internal && !rewriteFront && !settings.value.labsTypeset && <LazyReaderView key={tab?.id} article={rd.article} prefs={prefs}
             gather={settings.value.labsGathered && tab && !tab.private ? { url: rd.article.url, title: rd.article.title || tab.title || "", ...openerOf(tab) } : undefined}
-            onOpenPage={(u, id) => void openGathered(u, id)}
+            onOpenPage={(u, id) => void openGathered(u, id)} tab={kinTabOf(tab)}
             zoom={settings.value.labsZoom ? { condenser: mini.condense, private: !!tab?.private } : undefined} />}
           {rd?.state === "ready" && !internal && !rewriteFront && settings.value.labsTypeset && <LazyTypesetView key={tab?.id} article={rd.article} prefs={prefs}
             page={tab && !tab.private ? { url: rd.article.url, title: rd.article.title || tab.title || "", ...openerOf(tab) } : undefined}
-            gathered={settings.value.labsGathered} onOpenPage={(u, id) => void openGathered(u, id)} pageZoom={zoomed}
+            gathered={settings.value.labsGathered} onOpenPage={(u, id) => void openGathered(u, id)} pageZoom={zoomed} tab={kinTabOf(tab)}
             zoom={settings.value.labsZoom ? { condenser: mini.condense, private: !!tab?.private } : undefined} />}
           {/* The web, rewritten for you (Labs): the rewrite in front of Reader, or the way into it. The original stays as it is. */}
           {rd?.state === "ready" && !internal && tab && rewriteFront && <LazyRewriteView tabId={tab.id} article={rd.article} prefs={prefs} condenser={mini.condense} isPrivate={!!tab.private} />}
@@ -861,16 +863,16 @@ export function Main() {
           {blockedInfo && web && !covered && tab && (
             <BlockedNote blocked={blockedInfo} agent={!!tab.agent} onOpen={(u) => void navigate(tab.id, u)} />
           )}
+          {/* This site does not allow embedding (Labs, SET-39): a framed page the site refused, in place of the blank frame. */}
+          {mode.value === "iframe" && web && !covered && tab && !blockedInfo && (() => { const url = refusedFor(tab.id, iframeSrc.value[tab.id]); return url ? <FrameRefusedNote url={url} /> : null; })()}
           {info?.starting && !info.failed && !info.wvId && web && !covered && <StartingNote engineName={info.starting} />}
           {info?.failed && !blockedInfo && web && !covered && tab && (
             <FailedNote failed={info.failed} engineName={info.failedEngine ? shortName(engineById(info.failedEngine)) : undefined} url={tab.url} crashedAgain={crashedAgain(tab.id)}
               offerBuiltIn={!!info.failedEngine && info.failedEngine !== "system"} onRetry={() => void retryPage(tab.id)} onBuiltIn={() => void useBuiltIn(tab.id)} />
           )}
           {info?.askEngine && web && !covered && tab && (
-            <PageNote icon="cpu" title={`${info.askEngine.host} is set to open in ${shortName(engineById(info.askEngine.engine))}`}
-              action={{ label: `Open in ${shortName(engineById(info.askEngine.engine))}`, run: () => void acceptEngine(tab.id) }} secondary={{ label: "Open here", run: () => void declineEngine(tab.id) }}>
-              You asked for this site to always open there. Cookies come along; some sites may ask you to sign in again.
-            </PageNote>
+            <EngineAskNote host={info.askEngine.host} engineName={shortName(engineById(info.askEngine.engine))} privateTab={!!tab.private}
+              onOnce={() => void acceptEngine(tab.id)} onAlways={() => void alwaysEngine(tab.id)} onStay={() => void declineEngine(tab.id)} />
           )}
           {info?.elsewhere && web && !covered && tab && <PageNote icon="split" title="This tab is open in another Browser view" action={{ label: "Show it here", run: () => void takePage(tab.id) }}>A page can only be shown once. Move it here to use it in this view.</PageNote>}
           {!tab && <StartPage privateTab={false} onOpen={go} />}
@@ -1052,6 +1054,10 @@ export function Main() {
  * highlight store; nothing when it is not known, is not a web page, or either tab is private (the same rule as the sidebar's
  * `opened` link). Kept with the page's highlights on this device only.
  */
+/** The tab in front as the Highlights rail reads it for Kin's lines (ids and marks only). */
+const kinTabOf = (t: Tab | null | undefined): { id: string; private?: boolean; agent?: boolean } | undefined =>
+  t ? { id: t.id, private: !!t.private, agent: !!t.agent } : undefined;
+
 function openerOf(t: Tab): { from?: { url: string; title: string } } {
   if (t.private || !t.parentId || t.parentId === t.id) return {};
   const o = tabs.value.tabs.find((x) => x.id === t.parentId);

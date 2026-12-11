@@ -178,6 +178,14 @@ export const sidebarSheet = signal(false);
 export const sidebarCollapsed = signal<boolean>(ls.get("mini.sidebarCollapsed", false));
 export const sidebarHidden = signal<boolean>(ls.get("mini.sidebarHidden", false));
 export const sidebarHoverReveal = signal<boolean>(ls.get("mini.sidebarHoverReveal", true));
+/**
+ * Settings › Appearance › Top bar (SET-09): which of the band's own entries show, kept on this device like the sidebar's
+ * choices. The Search entry is new to the band, so it starts off (the sidebar already has the search pill); the Relay chip
+ * and the Voice button start as they always were, on. Hidden, each stays reachable: ⌘K, Controls › Mini Relay, the talk shortcut.
+ */
+export const topbarSearchEntry = signal<boolean>(ls.get("mini.topbar.search", false));
+export const topbarRelayChip = signal<boolean>(ls.get("mini.topbar.relay", true));
+export const topbarVoiceButton = signal<boolean>(ls.get("mini.topbar.voice", true));
 /** The "Restored N panes" strip under the top bar (Settings / palette: "Resume strip"). On by default. */
 export const resumeStripEnabled = signal<boolean>(ls.get("mini.resumeStrip", true));
 /** What came back at launch, when a previous session was restored; null otherwise. The strip reads it. */
@@ -1675,7 +1683,7 @@ async function loadActiveContext(my: number, onlyIfChanged: boolean, reopen: boo
       if (panes.length) {
         ls.set("mini.firstRunSeen", true);
         const names = panes.map((i) => (i.appId === CORE ? pageTitle(i.viewId) : appById.peek().get(i.appId)?.manifest.name ?? i.appId));
-        const info: ResumeInfo = { paneNames: names, pendingRequests: reqs.length };
+        const info: ResumeInfo = { paneNames: names, pendingRequests: reqs.length, appIds: [...new Set(panes.map((i) => i.appId).filter((id) => id !== CORE))] };
         resumeInfo.value = info;
         const sum = resumeSummary(info);
         if (sum) noteRestore(sum.announcement);
@@ -2139,6 +2147,9 @@ effect(() => { ls.set("mini.sidebarCollapsed", sidebarCollapsed.value); });
 effect(() => { ls.set("mini.sidebarHidden", sidebarHidden.value); });
 effect(() => { ls.set("mini.sidebarHoverReveal", sidebarHoverReveal.value); });
 effect(() => { ls.set("mini.resumeStrip", resumeStripEnabled.value); });
+effect(() => { ls.set("mini.topbar.search", topbarSearchEntry.value); });
+effect(() => { ls.set("mini.topbar.relay", topbarRelayChip.value); });
+effect(() => { ls.set("mini.topbar.voice", topbarVoiceButton.value); });
 let persistedSidebarWidth = sidebarWidth.value;
 ls.set("mini.sidebarWidth", persistedSidebarWidth);
 effect(() => {

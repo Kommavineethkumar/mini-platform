@@ -6,7 +6,7 @@
 // by a remote shell paired through the relay, so closed tabs' titles and addresses go out only once the person turned it on.
 import { computed, effect } from "@preact/signals";
 import { MiniApiError } from "@mini/sdk";
-import { buildEntries, closedEntries, CommandError, MAX_ENTRIES, REOPEN_ACTION, diffEntries, KIN_REOPEN_ACTION, planCommand, type Effect, type SentEntry, type SidebarEntry } from "./core/sidebar";
+import { buildEntries, closedEntries, CommandError, MAX_ENTRIES, REOPEN_ACTION, diffEntries, KIN_KEPT_ACTION, KIN_REOPEN_ACTION, planCommand, type Effect, type SentEntry, type SidebarEntry } from "./core/sidebar";
 import { KV } from "./core/types";
 import { OWNER_TTL, type Owners } from "./core/ownership";
 import { snoozeLabel } from "./core/snooze";
@@ -20,7 +20,7 @@ import { siteIcons } from "./icons";
 import { mini, standalone, viewInstance } from "./mini";
 import { sidebarCap } from "./shell";
 import { activeTab, dispatch, noteSnoozed, refreshTabs, tabs, uid } from "./state";
-import { closedList, closeTab, copyAndToast, duplicateTab, loadClosed, reopenClosed, reopenKinTab, reopenOrNavigate, sleepNow, splitTab, windowTab } from "./tabActions";
+import { closedList, closeTab, copyAndToast, duplicateTab, keptKinTabs, loadClosed, reopenClosed, reopenKinTab, reopenOrNavigate, sleepNow, splitTab, windowTab } from "./tabActions";
 import { CLOSED_CAP, isClosedId } from "./core/closed";
 import { closedTabsOn } from "./closedTabsLab";
 import { thumbs } from "./thumbs";
@@ -245,11 +245,13 @@ async function perform(e: Effect): Promise<void> {
 }
 
 /** One sidebar command from the shell. Returns what the shell gets back in `commandResult`. */
-export async function handleSidebarCommand(name: string, args: unknown): Promise<{ ok: true; groupId?: string; ids?: string[]; undo?: string }> {
+export async function handleSidebarCommand(name: string, args: unknown): Promise<{ ok: true; groupId?: string; ids?: string[]; undo?: string; kept?: string[] }> {
   // Another Browser view may have changed the tab list since this one looked.
   await refreshTabs().catch(() => {});
-  // Kin's "Reopen" names a tab that is closed, so it is not planned against the open tabs.
   const a = args && typeof args === "object" ? (args as Record<string, unknown>) : {};
+  // Kin's question before a press: which of these closed tabs Reopen could still bring back. Reads only; publishes nothing.
+  if (name === "sidebar.action" && a.action === KIN_KEPT_ACTION) return { ok: true, kept: await keptKinTabs(a.ids) };
+  // Kin's "Reopen" names a tab that is closed, so it is not planned against the open tabs.
   if (name === "sidebar.action" && a.action === KIN_REOPEN_ACTION) {
     const back = typeof a.id === "string" ? await reopenKinTab(a.id) : null;
     if (!back) throw new MiniApiError("not_found", "That tab is no longer in recently closed tabs, so it can't be reopened.");

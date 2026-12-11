@@ -88,6 +88,25 @@ describe("brief screen", () => {
     expect(portal.log).toHaveLength(before + 1);
   });
 
+  it.each(["Escape", "Enter"])("ignores held %s in a shared brief editor", async (shortcut) => {
+    const { ada, ben, portal } = await team();
+    const a = await mount(ada), b = await mount(ben);
+    await act(() => button(a.host, "Edit Goal").click());
+    const body = must(a.host.querySelector<HTMLTextAreaElement>(".brief-editor textarea"));
+    const before = portal.log.length;
+    await type(body, "A draft for review.");
+    await key(body, shortcut, { repeat: true, metaKey: shortcut === "Enter" });
+    await settle();
+    expect(portal.log).toHaveLength(before);
+    expect(orderedSections(b.room())[0]?.body).toBe("Ship the beta.");
+    expect(a.host.querySelector(".brief-editor textarea")).toBe(body);
+    expect(body.value).toBe("A draft for review.");
+    await key(body, "Enter", { metaKey: true });
+    await settle();
+    expect(portal.log).toHaveLength(before + 1);
+    expect(orderedSections(b.room())[0]?.body).toBe("A draft for review.");
+  });
+
   it("leaves a section's nested buttons and composing keys to their own handlers", async () => {
     const { ada } = await team();
     const { host } = await mount(ada);

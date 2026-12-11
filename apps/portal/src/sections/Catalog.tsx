@@ -9,7 +9,7 @@ import { bare, fmtDate, plural } from "../util";
 import { scopeLabel, usePackageNames } from "./common";
 import { StagedRollouts } from "./StagedRollouts";
 import { CapabilitiesCard, ScanCard } from "./ListingFacts";
-import { templatePreview } from "../templatepreview";
+import { templatePreview, templateSummary } from "../templatepreview";
 import { templateCreationJournal } from "../templateCreationJournal";
 import { importSummary, originLine, type BundleStatus } from "../catalogbundle";
 import type { Listing, Template, TemplateItem } from "../types";
@@ -187,7 +187,7 @@ function ScopedReviewSheet({ listing, onClose, onDecided, account }: ReviewSheet
       <CapabilitiesCard listing={listing} />
 
       {pending && canRequire && <Select label="Make it" disabled={busy} value={availability} options={[{ value: "available", label: "Suggested (members choose)" }, { value: "required", label: "Required (installed for everyone it covers)" }]} onChange={(v) => setAvailability(v as any)} />}
-      {!pending && <div class="muted" style={{ fontSize: 12.5 }}>Members get it as: {listing.availability === "required" ? "required" : "available"}.</div>}
+      {!pending && <div class="muted" style={{ fontSize: 12.5 }}>Members get it as: {listing.availability === "required" ? "required (installed for everyone it covers)" : "suggested (members choose)"}.</div>}
       {pending && <TextArea label="Note to the requester (optional)" disabled={busy} rows={2} value={note} onInput={setNote} placeholder="Why you decided this" />}
       {!pending && <div class="muted" style={{ fontSize: 12.5 }}>{listing.status === "approved" ? "Approved" : listing.status === "rejected" ? "Rejected" : listing.status === "blocked" ? "Blocked" : "Withdrawn"}{listing.decidedBy ? ` by ${listing.decidedByName ?? s.nameOf(listing.decidedBy)}` : ""}{listing.decidedAt ? ` · ${fmtDate(listing.decidedAt)}` : ""}{listing.note ? ` — “${listing.note}”` : ""}</div>}
     </Sheet>
@@ -518,7 +518,7 @@ function ScopedTemplateEditor({ target, targetName, existing: incoming, catalog,
           if (creationBlocks || needsReview) return;
           if (!existing) return create();
           if (revision === undefined) return;
-          return mutate(`Template saved for ${targetName.replace(/ \(everyone\)$/, "")}`,
+          return mutate(`Template saved for ${targetName.replace(/ \(everyone\)$/, "")}. ${templateSummary(items, nameOf)}`,
             exact(() => api.putReviewedTemplate(account, existing.id, revision, body)),
             undefined, () => setCleanItems(items), onWriteError);
         }}>Save template</Button>

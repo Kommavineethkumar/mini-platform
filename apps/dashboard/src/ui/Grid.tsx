@@ -15,6 +15,7 @@ import { GridCtl } from "./gridctl";
 import { AudienceView, audience, redact } from "./Redacted";
 import { DASH_SLOTS, kitActions, type Actions } from "./render";
 import { DashCallScope } from "./copyCall";
+import { NEEDS_YOU_REGION } from "../pointParts";
 
 const loadEditWidget = () => import("./EditWidget");
 
@@ -75,6 +76,7 @@ const Card = pure(function Card({ inst, ctl, index, total }: { inst: Instance; c
   return (
     <section
       class={`w${bare ? " bare" : ""}`} role="listitem" ref={(el) => ctl.register(inst.id, el)} data-id={inst.id} data-kind={inst.ref.t === "builtin" ? inst.ref.id : inst.ref.t}
+      {...(inst.ref.t === "builtin" && inst.ref.id === "needs-you" ? NEEDS_YOU_REGION : {})}
       aria-roledescription={editing ? "movable widget" : undefined} aria-label={label} tabIndex={editing ? 0 : undefined}
       onPointerDown={(e) => {
         if (!editing) { store.writer?.press(inst.id); return; } // Dashboard that writes itself: a press means the widget is in use

@@ -41,3 +41,21 @@
 .island-card .isl-act[data-stale] { opacity: .6; }
 .island-card .isl-body { flex-basis: 100%; font-size: var(--fs-sm); padding: 0 0 var(--sp-05) 22px; }
 .island-card .isl-kv { flex-basis: 100%; display: flex; justify-content: space-between; gap: var(--sp-3); font-size: var(--fs-sm); padding: 0 0 0 22px; }
+
+/* The voice rim (VOI-01, frame/voice/VoiceRim.tsx): a thin listening light inside the window's edge while Voice listens. Under the
+   island and its scrim, over the panes; never takes the pointer. It fades in, breathes at the listening pace, and is still under
+   Reduce Motion. The colour is the kit's listening colour, the same one the Ambient rim (Labs) uses for a pane that listens. */
+.voice-rim {
+  --vrim: var(--ok);
+  position: fixed; inset: 0; pointer-events: none;
+  z-index: 25; /* style-ok: just under the island host (26) and its scrim (30), over the panes */
+  border-radius: inherit;
+  /* style-ok: the rim's own ring and soft inner glow, as the Ambient rim's (frame/rim.css) */
+  box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--vrim) 70%, transparent), inset 0 0 24px -10px var(--vrim);
+  animation: voice-rim-in var(--dur-slow) var(--ease-in-out), voice-rim-breathe var(--dur-loop) ease-in-out var(--dur-slow) infinite;
+}
+@keyframes voice-rim-in { from { opacity: 0; } }
+@keyframes voice-rim-breathe { 50% { opacity: .55; } }
+:root[data-motion="reduced"] .voice-rim { animation: none; }
+@media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .voice-rim { animation: none; } }
+@media (forced-colors: active) { .voice-rim { box-shadow: none; border: 2px solid Highlight; forced-color-adjust: none; animation: none; } }

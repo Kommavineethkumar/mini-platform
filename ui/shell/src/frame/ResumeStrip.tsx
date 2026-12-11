@@ -1,4 +1,4 @@
-// The "Restored 3 panes: Browser, Editor, Agent" strip under the top bar, and the one-time hand-off after a restore
+// The "Restored 3 panes: Browser, Editor, Agent · 12 tabs" strip under the top bar, and the one-time hand-off after a restore
 // (announce once, focus the active pane: finding F-9). The strip never takes focus and never hides on a timer (WCAG 2.2.1):
 // it goes when the person dismisses it (button, or Escape while it has focus) or first acts in a pane.
 import { computed, signal } from "@preact/signals";
@@ -6,9 +6,11 @@ import { useEffect } from "preact/hooks";
 import { IconButton } from "@mini/kit";
 import { announce } from "../state/announce";
 import { restoreEvent } from "../state/restoreFocus";
-import { countsAsInteraction, resumeSummary, resumeVisible } from "../state/resumeModel";
+import { countsAsInteraction, restoredTabCount, resumeSummary, resumeVisible } from "../state/resumeModel";
+import { entries as sidebarRows } from "../state/sidebar";
 import { resumeInfo, resumeStripEnabled } from "../state/store";
 import { focusFrontView, focusOrigin } from "./focusReturn";
+import { openWhatsNew, whatsNew } from "../state/whatsNew";
 
 export const resumeDismissed = signal(false);
 export const resumeShown = computed(() => resumeVisible({ enabled: resumeStripEnabled.value, dismissed: resumeDismissed.value, info: resumeInfo.value }));
@@ -75,12 +77,15 @@ export function ResumeStrip() {
     };
   }, [shown]);
 
-  const sum = resumeSummary(resumeInfo.value);
+  // UPD-06: the tabs the restored apps list in the sidebar, once their rows have come in.
+  const sum = resumeSummary(resumeInfo.value, restoredTabCount(sidebarRows.value, resumeInfo.value?.appIds));
   if (!shown || !sum) return null;
   return (
     <div class="resume-strip" role="group" aria-label="Session restored"
       onKeyDown={(e) => { if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); dismissResume(); focusFrontView(500); } }}>
       <span class="resume-text" data-cut-tip="">{sum.text}</span>
+      {/* UPD-06: after Mini came back on a new version, what changed is one press away. */}
+      {whatsNew.value && <button type="button" class="resume-off resume-new" onClick={openWhatsNew}>What’s new in {whatsNew.value.to}</button>}
       <button type="button" class="resume-off" aria-label="Turn off the restored session strip" onClick={() => { resumeStripEnabled.value = false; }}>Don’t show this</button>
       <IconButton icon="x" label="Dismiss restored session summary" onClick={() => { dismissResume(); focusFrontView(500); }} />
     </div>

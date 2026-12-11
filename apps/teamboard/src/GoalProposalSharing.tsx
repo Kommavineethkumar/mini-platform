@@ -49,12 +49,17 @@ export function GoalProposalSharing({ account, portfolio, workspace, revision, g
     finally { lock.current = false; if (live.current) setBusy(false); }
   };
   const refresh = async () => {
-    const r = await request<State>("GET", path);
-    if (r?.portfolioId !== portfolio || r.requestingWorkspaceId !== workspace || r.proposalRevision !== revision || !Array.isArray(r.teams)) {
-      throw new Error("Portal did not return the exact proposal’s sharing status.");
+    try {
+      const r = await request<State>("GET", path);
+      if (r?.portfolioId !== portfolio || r.requestingWorkspaceId !== workspace || r.proposalRevision !== revision || !Array.isArray(r.teams)) {
+        throw new Error("Portal did not return the exact proposal’s sharing status.");
+      }
+      if (live.current) setState(r);
+      return r;
+    } catch (err) {
+      if (live.current) setState(undefined);
+      throw err;
     }
-    if (live.current) setState(r);
-    return r;
   };
   useEffect(() => {
     live.current = true;
@@ -81,7 +86,7 @@ export function GoalProposalSharing({ account, portfolio, workspace, revision, g
     let sentError: unknown;
     try { await request("POST", `${path}/${encodeURIComponent(id)}`, { reviewBinding: r.reviewBinding }); }
     catch (err) { sentError = err; }
-    const fresh = await refresh().catch(err => { if (live.current) setState(undefined); throw err; });
+    const fresh = await refresh();
     if (fresh.teams.find(team => team.recipient.id === id)?.share?.reviewBinding !== r.reviewBinding) {
       throw sentError ?? new Error("Portal did not confirm the exact share.");
     }

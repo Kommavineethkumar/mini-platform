@@ -204,7 +204,7 @@ export interface AppUpdateStatus {
   canDownload: boolean;
   error: string | null;
 }
-export interface UpdatesPayload { updates: UpdateOfferWire[]; probation?: { appId: string; version: string }[]; checkedAt?: number }
+export interface UpdatesPayload { updates: UpdateOfferWire[]; probation?: { appId: string; version: string; scope?: { kind: string; id?: string | null }; at?: number }[]; checkedAt?: number }
 export interface VaultItemMeta { id: string; kind: "login" | "api_key" | "note" | "portal_token"; title: string; site?: string; username?: string; provider?: string; createdAt: number; updatedAt: number }
 export interface SessionInfo { appId: string; id: string; title: string; status: "running"; startedAt: number; kind?: string; cwd?: string }
 export interface ExternalAgent { id: string; name: string; kind: string; status: string; createdAt: number; lastSeenAt?: number }
@@ -229,6 +229,8 @@ export interface AcpRegistration {
   history: AcpUsageSample[];
   /** The last check failed: the agent is unreachable until one succeeds. */
   checkError?: { reason: string; at: number } | null;
+  /** The detected agent this registration came from (`claude`, `codex`, …), if it came from one. */
+  detectedId?: string | null;
 }
 export interface ModelProvider { id: string; kind: "anthropic" | "openai" | "ollama" | "openai_compatible"; baseUrl?: string; apiKeyItem?: string; models: string[]; default?: string; speech?: { transcribe?: string; speak?: string; voice?: string } }
 
@@ -436,7 +438,11 @@ export type EnvironmentView = {
   link: LinkState;
 };
 
-export interface HostStatus { version: string; role: string; profile: string; uptimeMs: number; relaySession?: string | null; portals: { id: string; url: string; status: string }[] }
+export interface HostStatus {
+  version: string; role: string; profile: string; uptimeMs: number; relaySession?: string | null; portals: { id: string; url: string; status: string }[];
+  /** The host API version ("v1"), the embedded shell's SHA-256 and whether the host runs in development mode (Settings › About). */
+  api?: string; shellBuild?: string; dev?: boolean;
+}
 
 /** An account on a chat platform that reached a channel's bot. `since` is RFC 3339. */
 export interface ChannelAccount { id: string; handle?: string; name?: string; state: "pending" | "connected"; since: string }
@@ -565,6 +571,8 @@ export const api = {
   relayDevices: () => req<{ devices: RelayDevice[] }>("GET", "/api/v1/relay/devices"),
   forgetRelayDevice: (id: string) => req<{ forgotten: true }>("DELETE", `/api/v1/relay/devices/${encodeURIComponent(id)}`),
   relayLink: () => req<RelayLink>("GET", "/api/v1/relay/link"),
+  /** Follow host apps for this Relay session (the host fills in the caller's own session): the Remote app's existing command. */
+  setRelayFollow: (enabled: boolean) => req<{ ok: boolean; followHostApps: boolean; relaySession: string }>("POST", "/api/v1/remote/act", { op: "set_relay_follow", enabled }),
   setRelayLink: (body: { enabled: boolean; rotate?: boolean }) => req<RelayLink>("PUT", "/api/v1/relay/link", body),
 
   // Channels: trusted shell controls; the bot token goes in and never comes back.

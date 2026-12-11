@@ -422,9 +422,11 @@ function CustomsStopRow({ step, c }: { step: Step; c?: Controller }) {
   const files = stop.kind === "files";
   // Round forty-two: a tab or note the person put in another Room is theirs, in that Room; it is not brought across either.
   const panes = stop.kind === "panes";
-  const notes = stop.kind === "notes" || files || panes;
+  // Round forty-seven: a terminal session a run used in another Room stays there too.
+  const terminal = stop.kind === "terminal";
+  const notes = stop.kind === "notes" || files || panes || terminal;
   return (
-    <div class="step-customs" role="group" aria-label={results ? "Customs: tool results kept in another room" : panes ? `Customs: ${stop.itemId === "tab" ? "tabs" : "notes"} you put in another room` : files ? "Customs: workspace files kept in another room" : notes ? "Customs: notes in Notes kept in another room" : "Customs: kept in another room"}
+    <div class="step-customs" role="group" aria-label={results ? "Customs: tool results kept in another room" : terminal ? "Customs: terminal sessions kept in another room" : panes ? `Customs: ${stop.itemId === "tab" ? "tabs" : stop.itemId === "file" ? "workspace files" : stop.itemId === "session" ? "terminal sessions" : "notes"} you put in another room` : files ? "Customs: workspace files kept in another room" : notes ? "Customs: notes in Notes kept in another room" : "Customs: kept in another room"}
       style={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: "var(--sp-15)", margin: "var(--sp-05) 0 var(--sp-15) 26px" /* style-ok: lines up with the step row's indent above */, fontSize: "var(--fs-meta)" }}>
       <Pill kind="warn" icon="lock">Customs</Pill>
       <span class="muted">{customsChipText(stop)}</span>

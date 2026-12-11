@@ -5,7 +5,7 @@ import type { DocumentOrder, WorkerCtx } from "@mini/sdk/worker";
 import { APP_ID, KEY_PREFIX, byAgent, stampWriter, type NoteSource, type NotesActions, type Note, REV_PREFIX, type Revision, type SearchHit, captureText, clampLimit, isTrashed, liveNotes, noteOrder, trashOrder, trashedNotes, pinnedWidget, recentWidget, recentEntries, RECENT_WINDOW, newId, recordRevision, requireId, requireRevisionId, requireText, revisionView, searchNotes, searchRanker, sidebarEntries, sortNotes, titleOf, view, words, CHANGED_SINCE, undoCreate, undoRestore, undoText, undoTrash } from "./core";
 import { morePlaceStates, placesKey, placeStateOf, spotKey } from "./place";
 import { heldKey } from "./baton";
-import { KIN_SOURCE_FIELD, kinSourceOf } from "@mini/types";
+import { KIN_SOURCE_FIELD, kinCitedPage, kinSourceOf } from "@mini/types";
 
 /** Keys per `getMany`. A note holds up to 200k characters, so a batch stays a few MB at worst. */
 const MANY_BATCH = 16;
@@ -342,13 +342,17 @@ export const CAPTURE_SOURCE_APP = "dev.mini.browser";
  * (`actor.kind === "app"` with `actor.appId` the Browser's, which the host sets to the sender, as it does for an `open.url`
  * the Browser trusts in apps/browser/src/core/kinOpened.ts) and the data named an entry id. The sender is never taken from the
  * data. An agent (`makerOf`), a person, another app or Notes itself names none, and an id the host's rule refuses
- * (`kinSourceOf`) is dropped, so a capture never fails over it.
+ * (`kinSourceOf`) is dropped, so a capture never fails over it. With the id, `kinPage` (the page the tab showed, origin and
+ * path) is kept as `page` under the same conditions, checked as the host checks a `cites` link's page (`kinCitedPage`: an
+ * http(s) address, any query or fragment cut, at most 2048 bytes); a bad one is dropped and the source kept without it.
  */
-export function captureSource(kinFrom: unknown, actor: unknown): NoteSource | undefined {
+export function captureSource(kinFrom: unknown, actor: unknown, kinPage?: unknown): NoteSource | undefined {
   const a = actor as { kind?: unknown; appId?: unknown } | null | undefined;
   if (a?.kind !== "app" || typeof a.appId !== "string" || a.appId.trim() !== CAPTURE_SOURCE_APP) return undefined;
   const link = kinSourceOf({ intent: "create.note", data: { [KIN_SOURCE_FIELD]: kinFrom }, from: a.appId });
-  return link?.appId === CAPTURE_SOURCE_APP ? { appId: link.appId, id: link.id } : undefined;
+  if (link?.appId !== CAPTURE_SOURCE_APP) return undefined;
+  const page = kinCitedPage(kinPage);
+  return page ? { appId: link.appId, id: link.id, page } : { appId: link.appId, id: link.id };
 }
 
 /**
@@ -423,7 +427,7 @@ export default defineWorker<NotesActions>({
     const text = requireText(captureText(requireText(input?.text), { url: input.url, title: input.sourceTitle, app: input.app }));
     const now = Date.now();
     // Kin: a capture from another app keeps the entry it was saved from (ids only), when that app named one.
-    const source = captureSource(input?.kinFrom, ctx.actor);
+    const source = captureSource(input?.kinFrom, ctx.actor, input?.kinPage);
     // Kin: a note an agent run created keeps the chat that made it (ids only), when the run's guard named one.
     const madeBy = makerOf(input?.kinFrom, ctx.actor);
     // Kin: a copy Notes made for Passing paper keeps the note it was copied from (Notes' own id, only from Notes itself).

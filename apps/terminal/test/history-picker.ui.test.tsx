@@ -20,7 +20,7 @@ it("does not insert old, composing or repeated history choices", async () => {
   await act(() => {
     input.value = "fixture";
     input.dispatchEvent(new Event("input", { bubbles: true }));
-    key("Enter"); old.click();
+    old.click();
   });
   expect(pick).not.toHaveBeenCalled();
   await act(() => {
@@ -33,4 +33,24 @@ it("does not insert old, composing or repeated history choices", async () => {
   const previous = root.querySelector<HTMLElement>('[role="option"]') as HTMLElement;
   await act(() => { key("ArrowDown"); key("Enter"); key("Enter"); previous.click(); });
   expect(pick).toHaveBeenCalledExactlyOnceWith("echo fixture second");
+});
+
+
+it("inserts the current history match once before repaint", async () => {
+  document.body.append(root);
+  const pick = vi.fn();
+  const search = (q: string) => ["fixture old", "work first", "work second"].filter(line => line.includes(q));
+  await act(() => render(<HistoryPicker search={search} ended={false} onPick={pick} onClose={() => {}} />, root));
+  const input = root.querySelector<HTMLInputElement>('input[aria-label="Search command history"]');
+  const old = root.querySelector<HTMLElement>('[role="option"]');
+  if (!input || !old) throw new Error("Missing history picker");
+  const key = (name: string) => input.dispatchEvent(new KeyboardEvent("keydown", { key: name, bubbles: true, cancelable: true }));
+  await act(() => {
+    input.value = "work";
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    old.dispatchEvent(new MouseEvent("mousemove", { bubbles: true }));
+    old.click();
+    key("ArrowDown"); key("Enter"); key("Enter");
+  });
+  expect(pick).toHaveBeenCalledExactlyOnceWith("work second");
 });

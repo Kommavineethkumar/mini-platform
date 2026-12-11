@@ -11,6 +11,8 @@ import { CapabilityMap } from "../common/CapabilityMap";
 import { listingLines, listingSentences, type ListingUpdate } from "../common/touchMap";
 import { labLibBlocked, labTouch } from "../../state/labs";
 import { apps as appsSignal } from "../../state";
+import { appById } from "../../state/store";
+import { openApp as openShellApp } from "../../state/launcher";
 import { useLoad } from "../common/hooks";
 import { AppIcon, Cap, Chips } from "../common/ui";
 import { Screenshots } from "./Screenshots";
@@ -19,6 +21,8 @@ import { blockLine } from "./blockLine";
 import { BlockWords } from "./BlockWords";
 import { askedCapabilities, entryByline, homepageOf, entryStatus, insideApp, kindLabel, sourceFrom, sourceText, worksWith, type RichEntry } from "./logic";
 import { AddOnWarningNote } from "./AddOnLoad";
+import { AddOnDiagram } from "./AddOnParts";
+import { ThemePreview, entryPack } from "./ThemeShelf";
 
 interface VersionRow { version: string; createdAt?: number; sha256?: string; blockedAt?: number }
 
@@ -54,6 +58,7 @@ export function AppDetail(props: {
   const block = labLibBlocked.value && installedCopy?.source !== "dev" ? blockLine(e, installedCopy) : undefined;
   const blockWords = block && !(blockedHere && e.blocked) ? block : undefined;
   const rel = worksWith(e, props.all ?? []);
+  const themePack = entryPack(e);
   const manifest = (e as { manifest?: Parameters<typeof insideApp>[0] }).manifest;
   const inside = manifest ? insideApp(manifest) : [];
   // The host's catalogue gives what a listing asks for inside its manifest (an entry of its own `capabilities` is a
@@ -72,10 +77,14 @@ export function AppDetail(props: {
   // With the map on, the line above it says what an update adds, so "What is new" does not say it again.
   const asksMore = (e.permissionsAdded?.length ?? 0) > 0 && diff.length === 0;
   const updateNotes = e.updateAvailable && Boolean(e.whatsNew || asksMore);
+  // LIB-02: once installed, the primary button opens it (when it is on and has a screen); an update keeps Update first.
+  const shellApp = e.installed ? appById.value.get(e.packageId) : undefined;
+  const openable = Boolean(shellApp?.enabled && shellApp.manifest.views?.length) && !e.updateAvailable;
   return (
     <Sheet title={e.name} sub={entryByline(e, props.tree)} width={440} onClose={props.onClose}
       footer={<>
         {e.installed && <Button onClick={props.onSettings}>Settings</Button>}
+        {openable && shellApp && <Button kind="primary" onClick={() => { openShellApp(shellApp); props.onClose(); }}>Open</Button>}
         {e.updateAvailable && <Button kind="primary" onClick={props.onUpdate}>Update to {e.version}</Button>}
         {!e.installed && !blockedHere && !block && <Button kind="primary" onClick={props.onGet}>Install</Button>}
       </>}>
@@ -108,6 +117,10 @@ export function AppDetail(props: {
         ["Where", e.availability === "required" ? "Required here" : e.scopeKind === "public" ? "Everyone" : e.scopeKind],
         ...(homepage ? [["Website", <a data-testid="listing-homepage" href={homepage} target="_blank" rel="noopener noreferrer">{new URL(homepage).host}</a>] satisfies [string, ComponentChildren]] : []),
       ]} />
+      {/* LIB-16: a theme pack's preview, light and dark, in the pack's own colours. */}
+      {themePack && <div data-testid="theme-detail"><Cap>Preview</Cap><div class="tp-pair">{(["light", "dark"] as const).map((m) => <ThemePreview pack={themePack} mode={m} />)}</div></div>}
+      {/* LIB-14: an add-on's host app, drawn with the parts the add-on fills. */}
+      <AddOnDiagram entry={e} all={props.all ?? []} />
       {(rel.needs.length > 0 || rel.addOns.length > 0) && (
         <div data-testid="works-with">
           <Cap>Works with</Cap>

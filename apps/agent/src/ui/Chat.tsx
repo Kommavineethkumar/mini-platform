@@ -1,4 +1,5 @@
 // A1 · Agent chat (full page / pane): conversation list, thread, composer.
+import { AgentBarDryRun } from "./BarDryRun";
 import { Button, Chip, EmptyPanel, FailureCard, Icon, IconButton, Pill, Skeleton, ZoomControl, ZoomRegion, ago, useScrollEdges } from "@mini/kit";
 import { createPortal, memo } from "preact/compat";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
@@ -841,6 +842,8 @@ export function Chat({ c }: { c: Controller }) {
         </>}
         {s.memory.open && <LazyMemorySheet c={c} s={s} />}
         {(replay !== undefined || checkpoints) && page === "chat" && <ReplayUndoToast c={c} s={s} lab={replay !== undefined} />}
+        {/* The bar knows the pane: a dry run of the command the bar has selected, drawn from what the view holds. */}
+        <AgentBarDryRun c={c} />
       </main>
       {v2 && page === "chat" && s.inspectorOpen && roomy && <ColumnResizer mini={c.mini} col="inspector" />}
       {v2 && page === "chat" && s.inspectorOpen && <LazyInspector c={c} s={s} sheet={!roomy} />}

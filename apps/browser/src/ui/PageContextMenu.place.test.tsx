@@ -22,7 +22,7 @@ const { PageContextMenu } = await import("./PageContextMenu");
 
 let root: HTMLDivElement;
 const BULK = { id: "a", url: "https://docs.example/bulk", title: "Bulk API", pinned: false, private: false, agent: false, group: null, lastActive: 1 };
-const menu = (selectionText = "") => ({ tabId: "a", source: {} as never, x: 0, y: 0, pageX: 0, pageY: 0, hit: { selectionText } as never });
+const menu = (selectionText = "") => ({ tabId: "a", source: {} as never, x: 0, y: 0, pageX: 140, pageY: 320, hit: { selectionText } as never });
 const labels = () => [...root.querySelectorAll("button")].map((b) => b.textContent?.trim() ?? "");
 const show = (m = menu()) => act(async () => render(h(PageContextMenu, { menu: m, onClose: vi.fn() }), root));
 
@@ -34,12 +34,12 @@ beforeEach(() => {
 });
 afterEach(() => { render(null, root); root.remove(); gravityOn.value = false; });
 
-it("offers Pin this place with the selected words, and a press runs that step for that tab", async () => {
+it("offers Pin this place with the selected words, and a press runs that step for that tab, where the person pointed", async () => {
   await show(menu("Every line must end with a newline"));
   const pin = [...root.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.trim() === "Pin this place, with the selected words") as HTMLButtonElement;
   expect(pin).toBeTruthy();
   await act(async () => { pin.click(); });
-  await vi.waitFor(() => expect(press).toHaveBeenCalledExactlyOnceWith("a", "pin"));
+  await vi.waitFor(() => expect(press).toHaveBeenCalledExactlyOnceWith("a", "pin", { x: 140, y: 320 }));
 });
 
 it("on a pinned place with a spot: Pin this place too and Move your spot here", async () => {

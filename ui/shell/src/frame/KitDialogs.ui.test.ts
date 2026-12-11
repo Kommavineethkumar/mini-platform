@@ -160,6 +160,23 @@ describe("publish dialog", () => {
     expect(toasts.value.some((t) => /Published/.test(t.text))).toBe(true);
   });
 
+  it("shows the version Portal will assign, read-only, and sends no version of its own (ACC-11)", async () => {
+    await publishV1();
+    await mount(h(KitPublishDialog, {}));
+    const version = () => document.body.querySelector<HTMLElement>("[data-kit-version]");
+    expect(version()).toBeNull();
+    await fill(/Kit name/, "review");
+    expect(version()?.textContent).toContain("Version 2");
+    expect(version()?.textContent).toMatch(/takes no version from Mini/);
+    expect(version()?.querySelector("input")).toBeNull();
+    await fill(/Kit name/, "starter");
+    expect(version()?.textContent).toContain("Version 1");
+    await click("Publish kit");
+    const sent = host.posts[host.posts.length - 1] as Record<string, unknown>;
+    expect(Object.keys(sent).sort()).toEqual(["body", "description", "name"]);
+    expect(toasts.value.some((t) => /version 1/.test(t.text))).toBe(true);
+  });
+
   it("marks an app teammates may leave out as optional in the published kit", async () => {
     await mount(h(KitPublishDialog, {}));
     await fill(/Kit name/, "starter");

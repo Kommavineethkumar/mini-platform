@@ -73,6 +73,33 @@ export function errorChip(o: Pick<UpdateOffer, "to">, failure?: string, fromHost
   return why ? `Update to ${o.to} failed. ${why}` : `Update to ${o.to} failed.`;
 }
 
+// ---------------------------------------------------------------- LIB-08: what a card or row says while and after it updates
+
+/** How long a card keeps its "Updated" mark after a successful update. */
+export const UPDATED_FOR_MS = 10 * 60_000;
+
+/** A successful update this session, by app id: the versions it moved between and when. */
+export interface RecentUpdate { from?: string; to: string; at: number }
+
+/**
+ * The line under an app's name on a Library card or Updates row (portal.html, flow LIB-08): "Updating Terminal Buddy to
+ * 1.0.0…" while it runs, "Update failed · Retry" with "You are still on 0.9.2." after a failed try, and "Updated" for a
+ * while after it worked. Undefined when there is nothing to say.
+ */
+export type UpdateStatusView =
+  | { state: "busy"; text: string }
+  | { state: "failed"; pill: string; still?: string; why?: string }
+  | { state: "updated"; badge: string; text: string };
+export function updateStatus(o: {
+  name: string; offer?: Pick<UpdateOffer, "from" | "to" | "error">; busy: boolean; failure?: string; recent?: RecentUpdate; now: number;
+}): UpdateStatusView | undefined {
+  if (o.busy && o.offer) return { state: "busy", text: `Updating ${o.name} to ${o.offer.to}…` };
+  const why = (o.failure || o.offer?.error || "").trim();
+  if (o.offer && why) return { state: "failed", pill: "Update failed · Retry", why, ...(o.offer.from ? { still: `You are still on ${o.offer.from}.` } : {}) };
+  if (o.recent && o.now - o.recent.at < UPDATED_FOR_MS) return { state: "updated", badge: "Updated", text: o.recent.from ? `${o.recent.from} → ${o.recent.to}` : o.recent.to };
+  return undefined;
+}
+
 /** The sentence under the policy control. */
 export function policyText(p: Pick<UpdatePolicy, "value" | "source" | "locked">): string {
   const by = p.source === "org" ? "Your organisation sets this. " : "";

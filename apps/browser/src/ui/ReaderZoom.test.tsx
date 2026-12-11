@@ -79,6 +79,21 @@ describe("Reader: Pinch to shorten", () => {
     expect(root.querySelectorAll("[data-b]").length).toBe(2);
   });
 
+  it("opens a new article in full without automatically shortening its text", async () => {
+    await show({ private: false });
+    await press("Short");
+    expect(calls).toHaveLength(1);
+    const second = { ...article, url: "https://example.com/field", title: "A new page",
+      blocks: [{ t: "p" as const, text: `This new article should stay full until I choose to shorten it. ${long}`.trim() }, { t: "p" as const, text: long }] };
+    await act(async () => render(h(ReaderView, { article: second, prefs: DEFAULT_READER, zoom: { condenser, private: false } }), root));
+    await settle();
+    expect(calls).toHaveLength(1);
+    expect(root.querySelector("[data-b]")?.textContent).toBe(second.blocks[0]?.text);
+    await press("Short");
+    expect(calls).toHaveLength(2);
+    expect(calls[1]?.text).toBe(second.blocks.map(block => block.text).join("\n\n"));
+  });
+
   it("steps by pinch: short, then one line, then back out", async () => {
     await show({ private: false });
     await pinch("in");
@@ -97,6 +112,21 @@ describe("Reader: Pinch to shorten", () => {
     expect(root.textContent).toContain("This is a private tab. Shorten it with your model anyway?");
     await press("Shorten");
     expect(calls).toHaveLength(1);
+  });
+
+  it("asks again before shortening changed private text at the same address", async () => {
+    await show({ private: true });
+    await press("Short");
+    await press("Shorten");
+    expect(calls).toHaveLength(1);
+    const changed = { ...article, blocks: [{ t: "p" as const, text: `A new private revision. ${long}` }, { t: "p" as const, text: long }] };
+    await act(async () => render(h(ReaderView, { article: changed, prefs: DEFAULT_READER, zoom: { condenser, private: true } }), root));
+    await settle();
+    expect(calls).toHaveLength(1);
+    expect(root.textContent).toContain("This is a private tab. Shorten it with your model anyway?");
+    await press("Shorten");
+    expect(calls).toHaveLength(2);
+    expect(calls[1]?.text).toBe(changed.blocks.map(block => block.text).join("\n\n"));
   });
 
   it("is a boolean app setting, off by default", async () => {

@@ -1,16 +1,17 @@
 // Voice: talk to Mini. These are the Voice app's own settings (apps/voice), shown here so every setting lives in one place; the app
 // hears a change at once (the host pushes saved settings to it), and Voice's own view shows the same values.
-import { useEffect, useState } from "preact/hooks";
-import { Button, ErrorNote, Kbd, Select, Toggle } from "@mini/kit";
+import { useEffect, useRef, useState } from "preact/hooks";
+import { Button, ErrorNote, Kbd, ProgressLine, Select, Toggle } from "@mini/kit";
 import { DEFAULT_SHORTCUT, detectPlatform, judge, recordKey, serialize, shortcutLabel } from "@mini/sdk/shortcut";
 import { api } from "../../api/client";
 import { launchable } from "../../state/store";
-import { listInputs } from "../../frame/micCapture";
+import { listInputs, openLevelMeter } from "../../frame/micCapture";
 import { useAction, useLoad } from "../common/hooks";
 import { Loading } from "../common/ui";
 import type { PageProps } from "../common/shell";
 import { Setting, SettingGroup, SectionHead } from "./SettingsUi";
 import { engineOptions, mergeVoiceSettings, readVoicePrefs, VOICE_APP_ID, VOICE_RATES, type VoicePrefs } from "./voiceModel";
+import { HEARD_NEEDS_LOCAL, MIC_TEST_KEPT, MIC_TEST_MS, MIC_TEST_TICK_MS, levelPercent, localRecognizer, micError, micTestLanguage, smoothLevel, type LocalRecognizer } from "./micTestModel";
 
 const SAMPLE = "This is how Mini will sound.";
 
@@ -42,6 +43,64 @@ function ShortcutField({ value, onChange }: { value: string; onChange: (v: strin
       {value !== DEFAULT_SHORTCUT && !rec && <Button size="sm" kind="ghost" onClick={() => { setNote(""); onChange(DEFAULT_SHORTCUT); }}>Reset</Button>}
       {note && <span class="muted" role="status" style={{ flexBasis: "100%", textAlign: "right", fontSize: "var(--fs-sm)" }}>{note}</span>}
     </div>
+  );
+}
+
+export interface MicTestDeps {
+  /** Opens a level meter on the device ("" is the system default); `level()` is the RMS, 0..1. Records nothing. */
+  openLevel: (deviceId: string) => Promise<{ level(): number; stop(): void }>;
+  /** A recognizer that runs on this device, or null (then no heard text is shown). */
+  recognizer: (lang: string) => Promise<LocalRecognizer | null>;
+}
+export const realMicTestDeps: MicTestDeps = {
+  openLevel: openLevelMeter,
+  recognizer: (lang) => localRecognizer(typeof window === "undefined" ? undefined : window, lang),
+};
+
+/**
+ * SET-19: Test the microphone. A level meter from the local mic stream and, only where the window can recognise speech on this
+ * device, what Mini heard. Stops by itself after MIC_TEST_MS; leaving the page stops it too. Nothing is recorded or sent.
+ */
+export function MicTest({ deviceId, lang, deps = realMicTestDeps }: { deviceId: string; lang: string; deps?: MicTestDeps }) {
+  const [on, setOn] = useState(false);
+  const [level, setLevel] = useState(0);
+  const [heard, setHeard] = useState("");
+  const [local, setLocal] = useState<boolean | undefined>();
+  const [error, setError] = useState("");
+  const stopRef = useRef<() => void>(() => {});
+  useEffect(() => () => stopRef.current(), []);
+  const stop = () => { stopRef.current(); stopRef.current = () => {}; setOn(false); setLevel(0); };
+  const start = async () => {
+    setError(""); setHeard(""); setLevel(0);
+    let meter: { level(): number; stop(): void };
+    try { meter = await deps.openLevel(deviceId); } catch (e) { setError(micError(e)); return; }
+    let rec: LocalRecognizer | null = null;
+    try { rec = await deps.recognizer(lang); } catch { rec = null; }
+    setLocal(!!rec);
+    let shown = 0;
+    const tick = setInterval(() => { shown = smoothLevel(shown, levelPercent(meter.level())); setLevel(shown); }, MIC_TEST_TICK_MS);
+    const done = setTimeout(() => stop(), MIC_TEST_MS);
+    stopRef.current = () => { clearInterval(tick); clearTimeout(done); meter.stop(); rec?.stop(); };
+    rec?.start(setHeard);
+    setOn(true);
+  };
+  return (
+    <>
+      <Setting id="voice-test" title="Test the microphone" sub={on ? "Say something. The bar moves with your voice." : "Check the input device before you talk to Mini."}
+        help={MIC_TEST_KEPT}
+        control={<Button size="sm" icon={on ? "stop" : "mic"} onClick={() => (on ? stop() : void start())}>{on ? "Stop test" : "Test"}</Button>} />
+      {(on || error || heard) && (
+        <div data-mic-test="" style={{ display: "flex", flexDirection: "column", gap: "var(--sp-15)", padding: "0 0 var(--sp-3)" }}>
+          {on && <ProgressLine value={level / 100} label="Microphone level" />}
+          {local && (on || heard) ? (
+            <div role="status" aria-live="polite" style={{ fontSize: "var(--fs-body)" }}>
+              <span class="muted">Heard: </span>{heard ? <b data-heard="">“{heard}”</b> : <span class="muted">nothing yet</span>}
+            </div>
+          ) : on && local === false ? <div class="muted" role="note" style={{ fontSize: "var(--fs-sm)" }}>{HEARD_NEEDS_LOCAL}</div> : null}
+          {error && <div role="alert" style={{ fontSize: "var(--fs-sm)", color: "var(--danger)" }}>{error}</div>}
+        </div>
+      )}
+    </>
   );
 }
 
@@ -101,6 +160,7 @@ export function VoiceSettings(props: PageProps) {
           control={<ShortcutField value={prefs.shortcut} onChange={(shortcut) => save({ shortcut })} />} />
         <Setting id="voice-input" title="Input device" sub="The microphone to record from."
           control={<Select ariaLabel="Input device" width={220} value={prefs.inputDevice} options={inputOptions} onChange={(inputDevice) => save({ inputDevice })} />} />
+        <MicTest deviceId={prefs.inputDevice} lang={micTestLanguage(load.data, typeof navigator === "undefined" ? undefined : navigator.language)} />
         <Setting id="voice-engine" title="Speech engine" sub="Who turns your voice into words." help="Automatic picks a speech model from Settings › Models, else the browser's own recognition. Audio goes only to the provider you pick."
           control={<Select ariaLabel="Speech engine" width={220} value={prefs.provider} options={engineOptions(providers.data ?? [], prefs.provider)} onChange={(provider) => save({ provider })} />} />
         <Setting id="voice-noise" title="Ignore noise and echo" sub="A fan or Mini's own voice does not count as you." help="Voice learns the room's noise and raises its threshold while Mini speaks, so only you can start or interrupt a turn."
@@ -122,6 +182,10 @@ export function VoiceSettings(props: PageProps) {
           </div>} />
         <Setting id="voice-narrate" title="Say what it is doing" sub="A short “On it.” while the agent works."
           control={<Toggle label="Say what it is doing" on={prefs.narrate} disabled={!canSpeak || !prefs.speakReplies} onChange={(narrate) => save({ narrate })} />} />
+        {prefs.labsNarrateSteps && (
+          <Setting id="voice-narration" title="How much to say" sub="Labs. One line, or a short line for each step the Agent takes."
+            control={<Select ariaLabel="How much to say" width={160} value={prefs.narration} options={[{ value: "line", label: "One line" }, { value: "steps", label: "Each step" }]} disabled={!canSpeak || !prefs.speakReplies || !prefs.narrate} onChange={(n) => save({ narration: n === "steps" ? "steps" : "line" })} />} />
+        )}
         <Setting id="voice-after" title="After Mini answers" sub="Close, or keep listening."
           control={<Select ariaLabel="After Mini answers" width={160} value={prefs.afterReply} options={[{ value: "close", label: "Close" }, { value: "listen", label: "Keep listening" }]} onChange={(afterReply) => save({ afterReply: afterReply as VoicePrefs["afterReply"] })} />} />
       </SettingGroup>

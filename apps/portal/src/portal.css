@@ -680,3 +680,6 @@
   .pt-touch-tile[data-state="lit"] { border: 2px solid Highlight; }
   .pt-touch-tile[data-state="dim"] { border-style: dotted; }
 }
+
+/* BLD-18: the pilot gate card on a staged rollout */
+.portal-gate { display: flex; align-items: center; flex-wrap: wrap; gap: var(--sp-2); margin: var(--sp-2) 0; padding: var(--sp-2) var(--sp-25); border-radius: var(--r-md); background: var(--fill); box-shadow: inset 0 0 0 1px var(--hair); }

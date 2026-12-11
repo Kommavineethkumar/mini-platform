@@ -32,7 +32,7 @@ export function BuilderDialog() {
     );
   }
   const install = builderInstallRequest.value;
-  if (install) return <InstallFlow target={{name:install.name,source:{kind:"bytes",base64:install.base64}}} tree={undefined} toast={shellToast} onClose={()=>{builderInstallRequest.value=null;}} onDone={()=>{builderInstallRequest.value=null;}}/>;
+  if (install) return <InstallFlow target={{name:install.name,source:{kind:"bytes",base64:install.base64},local:true}} tree={undefined} toast={shellToast} onClose={()=>{builderInstallRequest.value=null;}} onDone={()=>{builderInstallRequest.value=null;}}/>;
   const r = builderRequest.value;
   if (!r) return null;
   if (r.sentence !== undefined) return <AppToBuild sentence={r.sentence} retry={() => openBuilder(r)} />;

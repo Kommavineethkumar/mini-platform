@@ -37,6 +37,8 @@ const UpdateReview = lazyComponent(() => import("./UpdateReview").then((m) => m.
 const RecipeLaunchDialog = lazyComponent(() => import("./RecipeLaunchDialog").then((m) => m.RecipeLaunchDialog));
 const RecipeSaveDialog = lazyComponent(() => import("./RecipeSaveDialog").then((m) => m.RecipeSaveDialog));
 const KitMount = lazyComponent(() => import("./KitDialogs").then((m) => m.KitMount));
+// What joining an organisation did, once per workspace, and its suggested apps (flows ACC-03, ACC-06).
+const JoinAppsMount = lazyComponent(() => import("../pages/common/JoinApps").then((m) => m.JoinAppsMount));
 const BuilderDialog = lazyComponent(() => import("./BuilderDialog").then((m) => m.BuilderDialog));
 const MenubarCustomize = lazyComponent(() => import("./MenubarCustomize").then((m) => m.MenubarCustomize));
 const SwitchSheet = lazyComponent(() => import("./voice/SwitchSheet").then((m) => m.SwitchSheet));
@@ -74,6 +76,7 @@ export function Overlays() {
       {recipeLaunchId.value && <RecipeLaunchDialog key={recipeLaunchId.value} id={recipeLaunchId.value} />}
       {recipeSaveOpen.value && <RecipeSaveDialog />}
       <KitMount />
+      <JoinAppsMount />
       <ShareLayoutDialog />
       <PassingPaperMount />
       <CairnMount />

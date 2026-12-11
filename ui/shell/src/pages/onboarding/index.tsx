@@ -21,6 +21,7 @@ import { humanError } from "../common/errors";
 import { useAction, useLoad } from "../common/hooks";
 import { teamGaps } from "../common/teamLogic";
 import { TeamWorkspace } from "../common/TeamWorkspace";
+import { JoinResult } from "../common/JoinApps";
 import { type PageProps, leaveOnboarding, leaveOnboardingInPlace } from "../common/shell";
 import { fallbackIcon, iconSource } from "../common/svg";
 import { AppIcon, Code, ErrorState, Loading, Page } from "../common/ui";
@@ -967,6 +968,7 @@ function ManagedSummary(c: Ctx & { acct?: AccountNode }) {
                 </div>
               ))}
             </div>}
+            {openedDestination && <JoinResult workspace={openedDestination.workspace} />}
             {activeWorkspace && (required.length === 0 || rules.error) && (
               <div style={{ display: "flex", gap: "var(--sp-25)", alignItems: "center", fontSize: textPx(12.5) }}>
                 <span class="muted" style={{ flex: 1 }}>{rules.error ? "Try checking the workspace again."

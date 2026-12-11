@@ -11,6 +11,7 @@ import { VoiceFeed } from "./model/voiceFeed";
 import { Dock } from "./ui/Dock";
 import { Home } from "./ui/Home";
 import { VoiceSurface } from "./ui/Voice";
+import { watchPointParts } from "./pointParts";
 import "./styles.css";
 
 const root = document.getElementById("app")!;
@@ -76,6 +77,8 @@ mini.ready().then(
     if (mini.view.id === "bar") {
       document.documentElement.classList.add("island");
       render(<Bar settings={settings} />, root);
+      // The island's pill and Voice button, for "Change it by pointing" over the top bar's middle (pointParts.ts).
+      watchPointParts();
       // The pill sits on the desktop picture, so under Liquid Glass it asks for glass behind it (nothing is sent in Classic).
       mini.glass.track();
     } else render(<Home settings={settings} />, root);

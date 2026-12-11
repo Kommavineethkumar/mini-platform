@@ -34,6 +34,7 @@ import { discardInterruptedRun, findInterruptedRuns } from "../core/resume";
 import { MAIN_BRANCH_ID, branchFromItem, forkConversation, switchBranch } from "../core/branch";
 import { type BranchCompare, type CompareChoice, compareChoices, loadBranchCompare } from "./run/compare";
 import { noteFileChange, rewindFiles, type RewindFilesOptions } from "../core/rewind-files";
+import { tellTakeBack, toldSteps, type TellTakeBack } from "../core/replay-tell";
 import type { NightCrewHost } from "./nightCrewDesk";
 import { AgentSession, errMessage, loadEngine, type Admit, type FollowUp, type Queued, type SessionState } from "../core/session";
 import { playbookRunOptions } from "../core/playbook-run";
@@ -95,6 +96,7 @@ import { checkAppTakeBacks, runAppTakeBacks, undoAppTakeBacks, type AppTakeBackC
 import { runInverse, stepInverseScope, wayBack, type InverseOutcome, type StepInverse, type StepInverseScope } from "../core/replay-inverse";
 import type { UndoHint } from "../core/undo-hint";
 import type { ReapplyResult } from "../core/replay";
+import { liveStepUndo, runStepUndo, stepUndoRecord, stepUndoneLine, type StepUndoKind } from "../core/replay-step-undo";
 import { addMark, removeMark, type AddMarkResult } from "../core/checkpoints";
 import { checkRewindApps, forgetRewind, parseReplayLaunch, previewReplay, replayLocked, replayOn, replayStepIn, rewindToMessage, undoRewind, type ReplayHost, type ReplayPreview, type RewindChoice, type RewindOutcome, type UndoOutcome } from "./replayModel";
 import type { ChangeScope } from "./changes";
@@ -483,6 +485,7 @@ export class Controller {
     });
     mini.on("models.changed", () => { void this.loadModels(); });
     let wakeLater = readSettings(mini.settings).labsWakeLater;
+    let defaultModel = readSettings(mini.settings).model;
     let stainWas = stainOn(mini.settings);
     if (stainWas) void this.loadStain();
     mini.on("settings", (v) => {
@@ -501,6 +504,12 @@ export class Controller {
       this.set({ slots: { limit: this.slots.limit, running: this.slots.running, queued: this.slots.queued } });
       if (!this.anyRunning()) this.set({ mode: readSettings(v).mode });
       if (readSettings(v).fallbackModel !== this.state.fallbackModel) this.set({ fallbackModel: readSettings(v).fallbackModel });
+      // A new default model (Settings › Models › Agent harness, or this app's settings) is what the next chat starts on,
+      // here too while the app is open. The list is read again so a model of an agent just turned on is found.
+      if (readSettings(v).model !== defaultModel) {
+        defaultModel = readSettings(v).model;
+        if (defaultModel) { this.set({ model: defaultModel }); void this.loadModels(); }
+      }
     });
     // Customs (labs), round twenty-six: the shell tells this frame a Room or the hallway exactly while the lab is on. Record
     // that in the Agent's own storage, so a run no Agent window starts (a schedule, a bot, another app's ask) keeps to the
@@ -2801,8 +2810,9 @@ export class Controller {
     const target = attachments.find((a) => a.kind === "bot" && a.refId && a.refId !== convId)?.refId;
     // `fromDraft` is set only by the composer for its own box, and every other way of sending (templates, retries, recipes,
     // hand-offs from other views) sends `literal` or without it, so a message that is `fromDraft` and not `literal` is what the
-    // person typed, sent unchanged: it may count toward a skill offer (`RunOptions.typed`).
-    const sent = sess.send(t, attachments, journalId ? "queue" : opts.how, { id: journalId ?? attempt?.id, ...(target ? { targetBotId: target } : {}), ...(opts.contextReview ? { contextReview: opts.contextReview } : {}), ...(opts.fromDraft && !opts.literal && !invokesSkill ? { typed: true } : {}), snapshotInteractionMode: sendMode }, admit);
+    // person typed, sent unchanged: it may count toward a skill offer (`RunOptions.typed`). Not in a bot's chat: its runs
+    // are the bot's work under its own role and limits, and are never counted.
+    const sent = sess.send(t, attachments, journalId ? "queue" : opts.how, { id: journalId ?? attempt?.id, ...(target ? { targetBotId: target } : {}), ...(opts.contextReview ? { contextReview: opts.contextReview } : {}), ...(opts.fromDraft && !opts.literal && !invokesSkill && !conv?.bot ? { typed: true } : {}), snapshotInteractionMode: sendMode }, admit);
     // Where this went: a new chat's session may have been given its chat while a skill was read (`bind` moved its draft,
     // chips and draft version there), so it is that chat's now and is not a waiting new chat again.
     const to = convId ?? this.chatOf(sess);
@@ -3385,6 +3395,8 @@ export class Controller {
     if (stop.kind === "files") return fail("A workspace file is not brought across. Ask in its room instead.");
     // Round forty-two: a tab or note the person put in another Room stays there; the one way is to ask in its Room.
     if (stop.kind === "panes") return fail("What you put in another room is not brought across. Ask in its room instead.");
+    // Round forty-seven: nor is a terminal session a run used in another Room.
+    if (stop.kind === "terminal") return fail("A terminal session is not brought across. Ask in its room instead.");
     const ctx = this.bringContext(run, room);
     say("bringing");
     try {
@@ -3416,7 +3428,7 @@ export class Controller {
     const run = this.state.runs[runId] ?? (await this.store.getRun(runId).catch(() => undefined));
     const stop = cleanStop(run?.steps.find((s) => s.id === stepId)?.customs);
     const room = roomOfContext(run?.context);
-    if (!run || !stop || !room || stop.kind === "results" || stop.kind === "notes" || stop.kind === "files" || stop.kind === "panes" || stop.room === room.id || isHallway(room.id)) return false;
+    if (!run || !stop || !room || stop.kind === "results" || stop.kind === "notes" || stop.kind === "files" || stop.kind === "panes" || stop.kind === "terminal" || stop.room === room.id || isHallway(room.id)) return false;
     const r = await this.memory.peekAcross(stop.itemId, this.bringContext(run, room), { author: "person", chatId: run.conversationId }).catch((e) => ({ status: "refused" as const, reason: errMessage(e) }));
     if (r.status !== "ok") {
       this.set({ customs: { ...this.state.customs, [stepId]: { state: "failed", text: r.reason } } });
@@ -5355,13 +5367,22 @@ export class Controller {
     const r = stepTakeBackScope(this.state.conv, this.state.runs, stepId);
     if (!r.ok) return r;
     if (!r.scope.files.length) return { ok: false, reason: "Nothing this step changed can go back on its own." };
-    return { ok: true, scope: r.scope, result: await takeBackStep(this.platform, this.state.conv, r.scope) };
+    const open = this.state.conv;
+    const result = await takeBackStep(this.platform, open, r.scope);
+    await this.replayTell(open, { how: "back", where: { kind: "before", title: r.scope.step.title, turn: r.scope.step.turn }, files: result.changed });
+    await this.replayKeepStepUndo(open, stepUndoRecord(open, { kind: "step", stepId, title: r.scope.step.title, turn: r.scope.step.turn, files: r.scope.files, changed: result.changed }));
+    return { ok: true, scope: r.scope, result };
   }
 
   /** Undo a take-back: the files it put back (`changed`) are written again as the step left them, if still untouched. */
   async replayUndoStep(conv: Conversation, scope: StepTakeBack, changed: readonly string[]): Promise<ReapplyResult> {
     if (replayLocked(this.state) || this.state.conv?.id !== conv.id) return { changed: [], skipped: [], errors: ["Wait for the run to finish first."] };
-    return undoTakeBack(this.platform, conv, scope, changed);
+    const gone = this.replayStepUndoneAlready("step", scope.step.id);
+    if (gone) return { changed: [], skipped: [], errors: [gone] };
+    await this.replayDropStepUndo("step", scope.step.id);
+    const res = await undoTakeBack(this.platform, conv, scope, changed);
+    await this.replayTell(conv, { how: "again", files: res.changed });
+    return res;
   }
 
   /**
@@ -5394,8 +5415,10 @@ export class Controller {
     const result: RewindFilesResult = r.scope.files.length
       ? await rewindToStep(this.platform, open, r.scope)
       : { checkpointId: `replay-to-step:${stepId}`, plan: [], restored: 0, deleted: 0, skipped: 0, conflicts: [], errors: [], changed: [] };
-    if (!apps.length) return { ok: true, scope: r.scope, result };
-    return { ok: true, scope: r.scope, result, apps: await runAppTakeBacks(this.platform, open, apps, () => this.replayStopReason(open.id)) };
+    const ran = apps.length ? await runAppTakeBacks(this.platform, open, apps, () => this.replayStopReason(open.id)) : undefined;
+    await this.replayTell(open, { how: "back", where: { kind: "after", title: r.scope.step.title, turn: r.scope.step.turn }, files: result.changed, steps: toldSteps(ran?.done) });
+    await this.replayKeepStepUndo(open, stepUndoRecord(open, { kind: "to-step", stepId, title: r.scope.step.title, turn: r.scope.step.turn, files: r.scope.files, changed: result.changed, ...(ran ? { apps: ran.done } : {}) }));
+    return { ok: true, scope: r.scope, result, ...(ran ? { apps: ran } : {}) };
   }
 
   /** Why a run of take-backs or undos must stop before its next step, or undefined to go on. */
@@ -5408,14 +5431,25 @@ export class Controller {
 
   /** Undo the app take-backs of a rewind to a step (`done`), last taken back first, each on the app's own way back. */
   async replayUndoToStepApps(conv: Conversation, done: readonly AppTakeBackDone[]): Promise<AppUndoRun> {
-    return undoAppTakeBacks(this.platform, conv, done, () => this.replayStopReason(conv.id));
+    const twice = done.find((d) => this.replayStepUndone.has(`app:${d.id}`));
+    if (twice) return { undone: [], left: [], stopped: { id: twice.id, title: twice.title, turn: twice.turn, why: "refused", reason: "That was already undone from the note under the chat." } };
+    const r = this.state.conv?.replayStepUndo;
+    if (r?.kind === "to-step" && r.apps?.some((a) => done.some((d) => d.id === a.id))) await this.replayDropStepUndo("to-step", r.stepId);
+    const res = await undoAppTakeBacks(this.platform, conv, done, () => this.replayStopReason(conv.id));
+    await this.replayTell(conv, { how: "again", steps: res.undone });
+    return res;
   }
 
   /** Undo a rewind to a step: the files it put back (`changed`) are written again as the chat left them, if still untouched. */
   async replayUndoToStep(conv: Conversation, scope: RewindToStep, changed: readonly string[]): Promise<ReapplyResult> {
     if (!this.replayEnabled()) return { changed: [], skipped: [], errors: ["Replay is off."] };
     if (replayLocked(this.state) || this.state.conv?.id !== conv.id) return { changed: [], skipped: [], errors: ["Wait for the run to finish first."] };
-    return undoRewindToStep(this.platform, conv, scope, changed);
+    const gone = this.replayStepUndoneAlready("to-step", scope.step.id);
+    if (gone) return { changed: [], skipped: [], errors: [gone] };
+    await this.replayDropStepUndo("to-step", scope.step.id);
+    const res = await undoRewindToStep(this.platform, conv, scope, changed);
+    await this.replayTell(conv, { how: "again", files: res.changed });
+    return res;
   }
 
   /**
@@ -5437,16 +5471,120 @@ export class Controller {
     if (replayLocked(this.state)) return { ok: false, reason: "Wait for the run to finish first." };
     const r = await stepInverseScope(this.platform, this.state.conv, this.state.runs, stepId);
     if (!r.ok) return r;
-    return { ok: true, scope: r.scope, outcome: await runInverse(this.platform, this.state.conv, r.scope, r.scope.hint, "take-back") };
+    const open = this.state.conv;
+    const outcome = await runInverse(this.platform, open, r.scope, r.scope.hint, "take-back");
+    if (outcome.status === "done" && !outcome.unchanged) await this.replayTell(open, { how: "back", steps: [{ title: r.scope.step.title, turn: r.scope.step.turn, appName: r.scope.appName }] });
+    if (outcome.status === "done") await this.replayKeepStepUndo(open, stepUndoRecord(open, { kind: "inverse", stepId, title: r.scope.step.title, turn: r.scope.step.turn, appName: r.scope.appName, from: r.scope.hint.action, again: outcome.again }));
+    return { ok: true, scope: r.scope, outcome };
   }
 
   /** Undo a take-back through the app: its own way back from the take-back (`again`), run once on the person's press. */
   async replayInverseUndo(conv: Conversation, scope: StepInverse, again: UndoHint): Promise<InverseOutcome> {
     if (!this.replayEnabled()) return { status: "refused", reason: "Replay is off." };
     if (replayLocked(this.state) || this.state.conv?.id !== conv.id) return { status: "refused", reason: "Wait for the run to finish first." };
+    const gone = this.replayStepUndoneAlready("inverse", scope.step.id);
+    if (gone) return { status: "refused", reason: gone };
+    await this.replayDropStepUndo("inverse", scope.step.id);
     const ok = await wayBack(this.platform, scope.hint.action, again, scope.appName);
     if (!ok.ok) return { status: "refused", reason: ok.reason };
-    return runInverse(this.platform, conv, scope, again, "undo");
+    const out = await runInverse(this.platform, conv, scope, again, "undo");
+    if (out.status === "done" && !out.unchanged) await this.replayTell(conv, { how: "again", steps: [{ title: scope.step.title, turn: scope.step.turn, appName: scope.appName }] });
+    return out;
+  }
+
+  /**
+   * Tell the agent, with the next message, what a step take-back or its Undo changed (core/replay-tell.ts): the chat is not
+   * cut by these, so without a word the agent would go on from files and notes that are no longer as it left them.
+   */
+  private async replayTell(conv: Conversation, what: TellTakeBack): Promise<void> {
+    if (!what.files?.length && !what.steps?.length) return;
+    if (this.state.conv?.id !== conv.id) return;
+    try {
+      await this.editConv((c) => { tellTakeBack(c, what); });
+    } catch {
+      // A run started meanwhile; the person still sees what changed, and the agent reads the files when it needs them.
+    }
+  }
+
+  /** Step take-backs whose Undo already ran from the note under the chat (by kind and step), so a panel's Undo can't run it twice. */
+  private replayStepUndone = new Set<string>();
+
+  private replayStepUndoneAlready(kind: StepUndoKind, stepId: string): string | undefined {
+    return this.replayStepUndone.has(`${kind}:${stepId}`) ? "That was already undone from the note under the chat." : undefined;
+  }
+
+  /** Keep the Undo of a step take-back that just ran on the chat, replacing the last one; one that put nothing back keeps the last. */
+  private async replayKeepStepUndo(conv: Conversation, rec: ReturnType<typeof stepUndoRecord>): Promise<void> {
+    if (!rec || this.state.conv?.id !== conv.id) return;
+    this.replayStepUndone.delete(`${rec.kind}:${rec.stepId}`);
+    for (const a of rec.apps ?? []) this.replayStepUndone.delete(`app:${a.id}`);
+    try {
+      await this.editConv((c) => { c.replayStepUndo = rec; });
+    } catch {
+      // The chat could not be saved (a run started): the panel's own Undo still works while it is open.
+    }
+  }
+
+  /** Forget the chat's step Undo when it names this take-back (its panel's Undo is running it). */
+  private async replayDropStepUndo(kind: StepUndoKind, stepId: string): Promise<void> {
+    const r = this.state.conv?.replayStepUndo;
+    if (!r || r.kind !== kind || r.stepId !== stepId) return;
+    try {
+      await this.editConv((c) => {
+        if (c.replayStepUndo?.id !== r.id) return false;
+        delete c.replayStepUndo;
+      });
+    } catch {
+      // A run started meanwhile; the record stays, and the panel's Undo goes on.
+    }
+  }
+
+  /** The step take-back Undo can put back now, kept with the open chat (Replay on, nothing sent since, nothing running). */
+  replayStepUndoReady(): ReturnType<typeof liveStepUndo> {
+    if (!this.replayEnabled() || replayLocked(this.state)) return undefined;
+    return liveStepUndo(this.state.conv);
+  }
+
+  /**
+   * The note's Undo for the last step take-back, on the person's press: the record is taken off the chat first, so a
+   * second press can't run it again, then each app's way back and each file goes back through the same checked paths
+   * as the panel's Undo. Answers what it did, in one line.
+   */
+  async replayUndoStepFromNote(): Promise<string> {
+    const conv = this.state.conv;
+    if (!this.replayEnabled()) return "Replay is off.";
+    if (!conv || replayLocked(this.state)) return "Wait for the run to finish first.";
+    const r = liveStepUndo(conv);
+    if (!r) return "There is nothing to undo any more.";
+    try {
+      const saved = await this.editConv((c) => {
+        if (c.replayStepUndo?.id !== r.id) return false;
+        delete c.replayStepUndo;
+      });
+      if (saved.replayStepUndo) return "There is nothing to undo any more.";
+    } catch (e) {
+      return errMessage(e);
+    }
+    this.replayStepUndone.add(`${r.kind}:${r.stepId}`);
+    for (const a of r.apps ?? []) this.replayStepUndone.add(`app:${a.id}`);
+    const open = this.state.conv ?? conv;
+    try {
+      const done = await runStepUndo(this.platform, open, r, () => this.replayStopReason(open.id));
+      const inverse = done.inverse?.status === "done" && !done.inverse.unchanged && r.inverse ? [{ title: r.title, turn: r.turn, appName: r.inverse.appName }] : [];
+      await this.replayTell(open, { how: "again", files: done.files?.changed, steps: [...(done.apps?.undone ?? []), ...inverse] });
+      return stepUndoneLine(done);
+    } catch (e) {
+      return stepUndoneLine({ error: errMessage(e) });
+    }
+  }
+
+  /** Forget the chat's step Undo (the person dismissed its note). Nothing is written. */
+  async replayForgetStepUndo(): Promise<void> {
+    if (!this.state.conv?.replayStepUndo || replayLocked(this.state)) return;
+    await this.editConv((c) => {
+      if (!c.replayStepUndo) return false;
+      delete c.replayStepUndo;
+    }).catch(() => undefined);
   }
 
   /**

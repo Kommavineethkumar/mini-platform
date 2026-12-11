@@ -2,8 +2,8 @@
   {
     "packageId": "dev.mini.agent",
     "version": "1.16.0",
-    "sha256": "fa2455641a986104b8e055a6723d8aa40b9a40b95889d2f91c6bda983ef07869",
-    "size": 1173887,
+    "sha256": "c13b3d41c06e2444361aee163f3d0569a19f0a3066263222ffdfc7fc6c78936a",
+    "size": 1195410,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.agent",
@@ -938,6 +938,10 @@
             }
           },
           "sideEffect": "local",
+          "preview": {
+            "kind": "text",
+            "template": "Stops the run named, or the newest run going, which can be a sub-agent's task; its steps so far stay in the chat"
+          },
           "handler": "worker"
         },
         {
@@ -984,6 +988,10 @@
             }
           },
           "sideEffect": "local",
+          "preview": {
+            "kind": "text",
+            "template": "Holds the run named, or the newest run going, at its next step, or lets it carry on with resume"
+          },
           "handler": "worker"
         },
         {
@@ -2563,6 +2571,10 @@
             ]
           },
           "sideEffect": "local",
+          "preview": {
+            "kind": "text",
+            "template": "Copies the chat {conversationId} into a new chat {title}, whole or up to one item; the chat itself is left as it is"
+          },
           "handler": "worker"
         },
         {
@@ -2630,6 +2642,10 @@
             ]
           },
           "sideEffect": "local",
+          "preview": {
+            "kind": "text",
+            "template": "Sends {text} to the run {task}, which takes it at its next step as if you had typed it"
+          },
           "handler": "worker"
         },
         {
@@ -3544,6 +3560,10 @@
             }
           },
           "sideEffect": "local",
+          "preview": {
+            "kind": "text",
+            "template": "Opens a new, empty chat in the Agent view; chats that are running keep going"
+          },
           "handler": "ui"
         }
       ],
@@ -4273,8 +4293,8 @@
   {
     "packageId": "dev.mini.browser",
     "version": "1.6.0",
-    "sha256": "7990d8c0daafe252378607f6903b0a9081f84f46a2a19cd04fe7ccda1e741e5a",
-    "size": 483365,
+    "sha256": "90e0aa98aa66e60f62a70b5de5fdad9b7d8e9e151970c5b70fc09c19eab73bcd",
+    "size": 492249,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.browser",
@@ -6747,6 +6767,13 @@
           "title": "Labs: Point it out to the Agent",
           "description": "Pick a part of a page and write what you want changed. The Agent gets your note with that part's HTML, styles, nearby text and a picture of it, as a draft you can read before sending. You can add up to five parts. Private tabs are never read, and what you typed into the page is left out. Off by default; also in Settings › Labs.",
           "default": false
+        },
+        {
+          "key": "labsFrameRefused",
+          "type": "boolean",
+          "title": "Labs: This site does not allow embedding",
+          "description": "When the Browser shows pages in a frame (Mini opened in a web browser, or preview mode), a site that refuses to be embedded shows a note with Open in a new tab instead of a blank page. Some browsers hide a refusal, so the note can't always appear. Off by default; also in Settings › Labs.",
+          "default": false
         }
       ],
       "roles": [
@@ -6758,8 +6785,8 @@
   {
     "packageId": "dev.mini.builder",
     "version": "1.1.0",
-    "sha256": "e21ea6028ac25c1a6036cb750eb9af71fa31beb404672a65196d74ac7c5629d7",
-    "size": 305927,
+    "sha256": "f8baa2f3d44d32e28e4f8d3d0f3050089b62df3210afa51ffc42db6a63bb1731",
+    "size": 309200,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.builder",
@@ -7061,8 +7088,8 @@
   {
     "packageId": "dev.mini.canvas",
     "version": "0.3.0",
-    "sha256": "db88cd21c68eee41b0979e9610cf18f9ff5c428aa366a005e3bce5e4228c4cc6",
-    "size": 285423,
+    "sha256": "394232f942603c0b29b130f01ce5f1cc463779dbde3b9530ce7ed667445d86cb",
+    "size": 287588,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.canvas",
@@ -7257,8 +7284,8 @@
   {
     "packageId": "dev.mini.capital",
     "version": "0.1.0",
-    "sha256": "70a218799d93e2c984a96bed36bba2f480c5c22b317f0f2a6e04a8279bbb340d",
-    "size": 129480,
+    "sha256": "d4baf15d178ac9ae2ebd3a132054618a68edf247a4435709a834d1f2f521baf0",
+    "size": 129523,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.capital",
@@ -7981,8 +8008,8 @@
   {
     "packageId": "dev.mini.checkin",
     "version": "0.1.0",
-    "sha256": "ec6f33c6312802de4ba91f2b3c1bfa4612a88bdfd4d5969983f616607b79ab9b",
-    "size": 142607,
+    "sha256": "25affbdadeb78452dd480a3bf1920b5fafa949afd03a11b1f009fb593ab65cb1",
+    "size": 142667,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.checkin",
@@ -8357,8 +8384,8 @@
   {
     "packageId": "dev.mini.creative",
     "version": "0.1.0",
-    "sha256": "a54fa5e71d7058473c30c726931d9f3a360edfdbf1aaaf29ead987148f28e459",
-    "size": 144320,
+    "sha256": "763870fc0b0f5289b71a93c4d28bdd56107dd27e32d5b6ce6ea349c130e6cf08",
+    "size": 144347,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.creative",
@@ -8411,8 +8438,8 @@
   {
     "packageId": "dev.mini.dashboard",
     "version": "1.3.0",
-    "sha256": "46221df51df53409c7370e48f5d938950fa887d426d300b03a9fa1180881e739",
-    "size": 226893,
+    "sha256": "f4bc5f000a2a8466753fa8caa9d181c0489ba4daf99537a00f25b0706cb26d56",
+    "size": 227898,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.dashboard",
@@ -8793,8 +8820,8 @@
   {
     "packageId": "dev.mini.editor",
     "version": "1.1.0",
-    "sha256": "866a899ca1368e35b3a73b0bbe243aabf5ee9c1d2b101632cb46e0edbfb87898",
-    "size": 433929,
+    "sha256": "7f10e8c1efb945c9139588ad1a96fbfce0b8e5e39f2575ebcbde35fef677bb80",
+    "size": 433950,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.editor",
@@ -9248,8 +9275,8 @@
   {
     "packageId": "dev.mini.engine.chromium",
     "version": "0.2.0",
-    "sha256": "c958cc7fb220cfa630372003ed2d95129b95267cc0602b48b1104b08f537c75e",
-    "size": 117090,
+    "sha256": "0b2bca3894269b6db515c7500d086a3fa1026f763938ffe3afed2c72037f6570",
+    "size": 117112,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.engine.chromium",
@@ -9341,8 +9368,8 @@
   {
     "packageId": "dev.mini.files",
     "version": "1.0.0",
-    "sha256": "601e2165456ef32e504c74812f66cbc7416d11c2fd8a2716c97180c7b6a7e708",
-    "size": 155678,
+    "sha256": "a99a48ae47162ec61da7596ac0d77ed3ecd4b1e71e407ed9d3395446640a5045",
+    "size": 155689,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.files",
@@ -9910,8 +9937,8 @@
   {
     "packageId": "dev.mini.focus",
     "version": "0.1.0",
-    "sha256": "6c80bd2b4f376b0e0668591e001da6cf2d5ac07ef1ea1eceb1bb8fca5a6bdeea",
-    "size": 123216,
+    "sha256": "758d6d381d9618551610cdf8d3ffdd8c984b6cc3fdf63658b94e91ec3a639b18",
+    "size": 123245,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.focus",
@@ -10325,8 +10352,8 @@
   {
     "packageId": "dev.mini.island",
     "version": "1.0.0",
-    "sha256": "37a5c6977ee89c613a610ccb04ccc153b54cd50276afea1b47b8f92736ea7992",
-    "size": 136407,
+    "sha256": "d3a913f47624b8e25f519bc6c7312ff91da474a3be9813362e4408eafbce85bb",
+    "size": 136582,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.island",
@@ -10410,8 +10437,8 @@
   {
     "packageId": "dev.mini.moldable",
     "version": "0.2.0",
-    "sha256": "bddd96e401fbd011100f198f426f0f136ddfb1bb819b017bab694371ce7be127",
-    "size": 221768,
+    "sha256": "39a80fb93c979da37089a7fc2761cb4ab99ced9baafad44b8c9ac45db187915a",
+    "size": 221816,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.moldable",
@@ -10875,8 +10902,8 @@
   {
     "packageId": "dev.mini.notes",
     "version": "1.4.0",
-    "sha256": "91f47a876aca740e299ddcdd7be7f60fb62a6c3d9f7c4a535c9d44bf9f926b9b",
-    "size": 228360,
+    "sha256": "d27d546b5ee8dfec36866ad87a769f11063b32021d9d081b16ec1ea6ce3d7ae9",
+    "size": 229229,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.notes",
@@ -10939,6 +10966,10 @@
               "kinFrom": {
                 "type": "string",
                 "description": "Kin: the Browser tab the capture came from, by its sidebar id, kept as a cites link only when Mini's Browser sent it. From an agent run, Mini fills in the chat the run belongs to, kept as a made link; leave it out. Ids only"
+              },
+              "kinPage": {
+                "type": "string",
+                "description": "Kin: the page the Browser tab showed when it was saved (origin and path), kept on the cites link only with kinFrom from Mini's Browser. Leave it out"
               }
             },
             "required": [
@@ -11583,7 +11614,8 @@
             "url": "$.url",
             "sourceTitle": "$.sourceTitle",
             "app": "$.app",
-            "kinFrom": "$.kinFrom"
+            "kinFrom": "$.kinFrom",
+            "kinPage": "$.kinPage"
           }
         }
       ],
@@ -11643,8 +11675,8 @@
   {
     "packageId": "dev.mini.portal",
     "version": "0.3.0",
-    "sha256": "c71a98c7897022408e919c42af64713af5a212cd3e748b32b17a8c68b653902c",
-    "size": 536338,
+    "sha256": "f6696b0a8024b47871660294ccb2de5e976c52c42a929c07cddb9bda004a3588",
+    "size": 542489,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.portal",
@@ -12004,8 +12036,8 @@
   {
     "packageId": "dev.mini.reader",
     "version": "1.1.0",
-    "sha256": "672677a3f68b0683f4de826fac061c362bafbede1086984db465429c4175cf30",
-    "size": 716332,
+    "sha256": "2fc218490c9c52fe45bf03e1cc6db949649008b7b167e44f21f8e9e6997511b6",
+    "size": 720698,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.reader",
@@ -12112,6 +12144,10 @@
             "type": "object"
           },
           "sideEffect": "local",
+          "preview": {
+            "kind": "text",
+            "template": "Removes {path} and its place from your recent PDFs; the file itself is never touched"
+          },
           "handler": "worker"
         },
         {
@@ -12199,6 +12235,10 @@
             "type": "object"
           },
           "sideEffect": "local",
+          "preview": {
+            "kind": "text",
+            "template": "Saves reading preferences for every PDF; a Reader already open keeps its look until it opens again"
+          },
           "handler": "worker"
         },
         {
@@ -12239,6 +12279,10 @@
             "type": "object"
           },
           "sideEffect": "none",
+          "preview": {
+            "kind": "text",
+            "template": "Opens {path} in the Reader at page {page}, or where you left off; the PDF open now is put away with its place kept"
+          },
           "handler": "ui"
         },
         {
@@ -12334,6 +12378,10 @@
             "type": "object"
           },
           "sideEffect": "none",
+          "preview": {
+            "kind": "text",
+            "template": "Searches the open PDF for {query}, ignoring case and accents, and lists the matches without moving"
+          },
           "handler": "ui"
         },
         {
@@ -12406,6 +12454,10 @@
             "type": "object"
           },
           "sideEffect": "none",
+          "preview": {
+            "kind": "text",
+            "template": "Scrolls the open PDF to page {page}, or to the passage {blockId}; a page past the end stops at the last one"
+          },
           "handler": "ui"
         },
         {
@@ -12445,6 +12497,10 @@
             "type": "object"
           },
           "sideEffect": "none",
+          "preview": {
+            "kind": "text",
+            "template": "Switches between the pages and the text-only reading view, and keeps that view for every PDF"
+          },
           "handler": "ui"
         }
       ],
@@ -12569,8 +12625,8 @@
   {
     "packageId": "dev.mini.recipes",
     "version": "1.3.2",
-    "sha256": "be45adcc3d4bf1c5be3553329e83bee305efbe71a2c02cda828c60acb0a04894",
-    "size": 171161,
+    "sha256": "9ef02d4b42d963235f43ccc4885c6a487e4b4d2bbad54a99a4ed372382bf6c86",
+    "size": 177896,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.recipes",
@@ -12705,6 +12761,10 @@
             }
           },
           "sideEffect": "local",
+          "preview": {
+            "kind": "text",
+            "template": "Runs the recipe {id} now: its steps in order, skipping any that ask first, then returns its prompt for the agent"
+          },
           "handler": "worker",
           "timeoutMs": 600000
         },
@@ -13062,6 +13122,10 @@
             }
           },
           "sideEffect": "local",
+          "preview": {
+            "kind": "text",
+            "template": "Pauses the routine {id}: it stops running on its schedule until resumed"
+          },
           "handler": "worker"
         },
         {
@@ -13088,6 +13152,10 @@
             }
           },
           "sideEffect": "local",
+          "preview": {
+            "kind": "text",
+            "template": "Turns the routine {id} back on and clears its count of failed runs"
+          },
           "handler": "worker"
         },
         {
@@ -13148,6 +13216,10 @@
             }
           },
           "sideEffect": "local",
+          "preview": {
+            "kind": "text",
+            "template": "Runs the routine {id} once now with its saved inputs, even if paused; skipped if it is already running"
+          },
           "handler": "worker",
           "timeoutMs": 600000
         },
@@ -13344,8 +13416,8 @@
   {
     "packageId": "dev.mini.remote",
     "version": "1.0.0",
-    "sha256": "19be92b88f059458b8bff0b0f089c8a66dfe0d526a17b4ba253250ef0a8e059f",
-    "size": 272450,
+    "sha256": "578304a018056ac13b0289577c8a9d4ac086752db2755959a52352eb0ed02792",
+    "size": 272690,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.remote",
@@ -13675,8 +13747,8 @@
   {
     "packageId": "dev.mini.schedule",
     "version": "0.1.0",
-    "sha256": "6ea3022ea827c955a58af23ee3483135c13c27ba2016c68dc6aeb7ce5edc9c90",
-    "size": 155730,
+    "sha256": "af25cba28e17ab0c7c1670a19a8a1dbc52818f9cff4f0d25d812e834d0221e08",
+    "size": 156580,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.schedule",
@@ -13825,8 +13897,8 @@
   {
     "packageId": "dev.mini.sysmon",
     "version": "1.1.1",
-    "sha256": "b7ff13d5d31e37780948bb2832646d1023638ccd00ba52ab8c603dbd92972648",
-    "size": 181511,
+    "sha256": "cc061ac7a25071c2d2dc26f4dff20c410b389097467c1c607a79ccb42bbea9f7",
+    "size": 181557,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.sysmon",
@@ -14196,8 +14268,8 @@
   {
     "packageId": "dev.mini.teamboard",
     "version": "1.1.1",
-    "sha256": "86e3f07eea505ad72f8123592cec092500cef990deb1faf13daf2ddb5b84a06c",
-    "size": 255104,
+    "sha256": "4ed6323c594e47efa8ab04cd8bf80f41a48b726746e2088281646c5f349301c1",
+    "size": 255273,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.teamboard",
@@ -14942,8 +15014,8 @@
   {
     "packageId": "dev.mini.terminal",
     "version": "1.4.0",
-    "sha256": "f5c3330b94a86e005d779700cbefb04effb6a97b5ddc707738824ead22ea3436",
-    "size": 345638,
+    "sha256": "4f67674b5ba2555aaa551310cb1b83d45cd88c4dc78c010ead649d9dddc5be3d",
+    "size": 345756,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.terminal",
@@ -15855,8 +15927,8 @@
   {
     "packageId": "dev.mini.vault",
     "version": "1.1.0",
-    "sha256": "4d5c44d5cc287cf437d72acc66de53a1559fd30e3204e70a7f974a40f1f12e7a",
-    "size": 125640,
+    "sha256": "4b05b018f162a4971d99b2499fa871591522c69731c75082138d75e9e8599dda",
+    "size": 125647,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.vault",
@@ -15968,8 +16040,8 @@
   {
     "packageId": "dev.mini.voice",
     "version": "2.1.0",
-    "sha256": "1df8d96ced9f76953abf9d49eaa7a9a058c60fc4242b2ca1cbeff768ef1d8724",
-    "size": 165468,
+    "sha256": "ef7ec112be1fca418c0204baf9de896c5c3eef8e40fe6e7a35818fee03b8773e",
+    "size": 167140,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.voice",
@@ -16264,6 +16336,24 @@
           "title": "Say what it is doing",
           "description": "A short line such as \"On it.\" while the agent works. Needs spoken replies.",
           "default": true
+        },
+        {
+          "key": "narration",
+          "type": "enum",
+          "title": "How much to say",
+          "description": "line: one short line when your words go to the Agent. steps: that, and a short line for each step the Agent takes (needs the Labs switch Narrate each step).",
+          "options": [
+            "line",
+            "steps"
+          ],
+          "default": "line"
+        },
+        {
+          "key": "labsNarrateSteps",
+          "type": "boolean",
+          "title": "Labs: Narrate each step",
+          "description": "While the Agent works on what you said, Voice says the title of each step it takes, short and at most one line every few seconds. The titles go to the voice you speak with, so a speech provider receives them as text. Off by default; also in Settings › Labs.",
+          "default": false
         },
         {
           "key": "noiseGate",

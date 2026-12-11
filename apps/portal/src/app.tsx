@@ -7,6 +7,7 @@ import "./stage.css";
 import { mini } from "./host";
 import { answerLaunch, type AnswerLaunch } from "./answerLaunch";
 import { SessionEnded } from "./SessionEnded";
+import { LiveUpdated } from "./LiveUpdated";
 import { ConfirmHost, ErrorState, LoadingRows, ToastHost, useWidth } from "./kitx";
 import { usePremended } from "./premended";
 import { PremendedSectionFailed } from "./premendedCard";
@@ -154,7 +155,7 @@ export function Shell({ session: s, pendingSection, clearPending, answer }: { se
         </header>
       ) : (
         <SubNav<SectionId> items={items as any} value={section} onChange={(v) => s.go(v)} header={<OrgHeader s={s} />}
-          footer={<div class="muted" style={{ padding: "var(--sp-2) var(--sp-35) var(--sp-1)", fontSize: 11.5, display: "flex", alignItems: "center", gap: "var(--sp-15)" }}><Icon name="server" size={12} /><span class="ell" style={{ flex: 1, minWidth: 0 }}>{s.portalHost || "Portal"}</span>{s.liveOn && <span title="Changes from your team appear as they happen" style={{ display: "inline-flex", alignItems: "center", gap: "var(--sp-1)" }}><span key={s.liveAt} class="portal-live-dot" aria-hidden="true" style={{ width: 6, height: 6, borderRadius: 3, background: "var(--ok)" }} />Live</span>}</div>} />
+          footer={<div class="muted" style={{ padding: "var(--sp-2) var(--sp-35) var(--sp-1)", fontSize: 11.5, display: "flex", alignItems: "center", gap: "var(--sp-15)" }}><Icon name="server" size={12} /><span class="ell" style={{ flex: 1, minWidth: 0 }}>{s.portalHost || "Portal"}</span>{s.liveOn && <span title="Changes from your team appear as they happen" style={{ display: "inline-flex", alignItems: "center", gap: "var(--sp-1)" }}><span key={s.liveAt} class="portal-live-dot" aria-hidden="true" style={{ width: 6, height: 6, borderRadius: 3, background: "var(--ok)" }} />Live</span>}{s.liveOn && <LiveUpdated at={s.liveAt} />}</div>} />
       )}
       <main style={{ flex: 1, minWidth: 0, minHeight: 0, position: "relative", overflow: "auto", containerType: "inline-size" }} aria-label={def?.label}>
         <SectionView key={section} id={section} />

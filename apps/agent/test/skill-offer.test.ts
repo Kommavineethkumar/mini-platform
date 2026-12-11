@@ -140,6 +140,20 @@ describe("typed is set only for text the person typed in the composer and sent u
     expect((await sendWith({ literal: true }))?.typed).toBeUndefined();
   });
 
+  it("is not set in a bot's chat", async () => {
+    const s = stub();
+    const c = new Controller(s.mini as never, init);
+    controllers.push(c);
+    await c.load({ openLast: false });
+    await c.createBot("Scout", "Reviewer", "Review code.");
+    expect(c.state.conv?.bot).toBe(true);
+    const send = vi.spyOn(c.session, "send");
+    await c.send("Give me a before and after of these design changes", { fromDraft: true });
+    await c.session.idle();
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(send.mock.calls[0][3]).not.toHaveProperty("typed");
+  });
+
   it("is not set for a skill the person already has, run by name", async () => {
     const s = stub();
     const c = new Controller(s.mini as never, init);

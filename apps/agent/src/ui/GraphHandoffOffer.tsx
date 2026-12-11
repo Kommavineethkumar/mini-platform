@@ -12,7 +12,12 @@ export function GraphHandoffOffer({ mini, store, graph, onSaved }: {
   const [members, setMembers] = useState<Awaited<ReturnType<typeof handoffMembers>> | null>(null);
   const [to, setTo] = useState("");
   const [text, setText] = useState<OfferText>({ task: "", note: "", question: "" });
-  const [reviewing, setReviewing] = useState(false);
+  const [reviewing, paintReviewing] = useState<symbol>();
+  const currentReview = useRef<symbol>();
+  const setReviewing = (open: boolean) => {
+    currentReview.current = open ? Symbol() : undefined;
+    paintReviewing(currentReview.current);
+  };
   const [receipt, setReceipt] = useState<OfferReceipt>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -66,6 +71,8 @@ export function GraphHandoffOffer({ mini, store, graph, onSaved }: {
           <div style={{ display: "flex", gap: "var(--sp-2)", flexWrap: "wrap" }}>
             <Button size="sm" disabled={busy} onClick={() => setReviewing(false)}>Edit offer</Button>
             <Button kind="primary" size="sm" disabled={busy} onClick={() => void work(async () => {
+              if (currentReview.current !== reviewing) return;
+              setReviewing(false);
               setReceipt(await sendGraphHandoff(mini, store, graph, to, text, onSaved));
             })}>Send offer</Button>
           </div>

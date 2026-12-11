@@ -126,6 +126,8 @@ export interface Settings {
   labsExtHole: boolean;
   /** Labs, Point it out to the Agent (core/designPick.ts): pick a part of a page, write what should change, and hand it to the Agent as a draft. Off by default. */
   labsDesignPick: boolean;
+  /** Labs, This site does not allow embedding (frameRefused.ts, flow SET-39): when pages open in a frame, a site that refuses to be embedded gets a note with Open in a new tab instead of a blank frame. Off by default. */
+  labsFrameRefused: boolean;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -149,6 +151,7 @@ export const DEFAULT_SETTINGS: Settings = {
   labsLens: false,
   labsExtHole: false,
   labsDesignPick: false,
+  labsFrameRefused: false,
 };
 
 export const KV = {
@@ -199,6 +202,8 @@ export const KV = {
   newTabProfile: "browser.newTabProfile",
   /** Site rules: host -> engine ("Always open meet.google.com in Chromium"). */
   siteEngines: "browser.siteEngines",
+  /** ENG-06: site rules the person answered "Always open … in …" on the question for: host -> that engine. No question for them. */
+  siteEnginesAlways: "browser.siteEnginesAlways",
   /** BRW-06: zoom by site (host name → factor; 100% is no entry). Never from private or agent tabs (siteZoom.ts). */
   siteZoom: "browser.siteZoom",
 } as const;

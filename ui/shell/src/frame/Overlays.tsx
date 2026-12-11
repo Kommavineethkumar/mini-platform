@@ -15,16 +15,16 @@ import { findItem } from "../state/layout";
 import { occlude, snapshotSrc, snapshots } from "../state/occlusion";
 import { intersects, toWindowRect } from "./rect";
 import { quickStyleOpen } from "../state/quickStyle";
-import { labBar, labCopyCall, labCueSheet, labTide, labTideLine, labTideSnooze } from "../state/labSignals";
+import { labBar, labCommons, labCopyCall, labCueSheet, labTide, labTideLine, labTideSnooze, labZoomOut } from "../state/labSignals";
 import { AGENT_APP, labById, labOn, readLab } from "../state/labs";
-import { CUE_SHORTCUT } from "./cueSheetCommands";
+import { CUE_GO, CUE_SHORTCUT } from "./cueSheetCommands";
 import { SHOW_CALLS_KEY } from "./palette/callToggle";
 import { PIN_KEY } from "./palette/pins";
 import { TideLine } from "./TideLine";
 import { EXPIRY_SOON_MS, EXPIRY_WATCH_MS, clearSnoozes, expiryOf, expiryText, snoozeLabel, snoozeRequest, snoozeState, snoozedRequests, waitText } from "../state/requestSnooze";
 import { TideCells, clearShown, guardArmed, guardEnds, noteShown, toastLine } from "./tideCells";
 import { noticeSourceMark, sourceSub } from "./tideSource";
-import { goToFor, goToPress } from "./tideGoTo";
+import { besideFor, besidePress, goToFor, goToPress } from "./tideGoTo";
 import { watchLapsedRequests } from "../state/requestLapsed";
 import { watchAnsweredRequests } from "../state/requestAnswered";
 import { quietActive, quietHeldRequests } from "../state/quietSignals";
@@ -35,8 +35,11 @@ import { stainLabOn } from "../state/stainLab";
 import { StainHint } from "../pages/common/StainHint";
 import { CLICK_GUARD_MS, KIND_TITLE, alwaysLimits, cardFor, cardKey, decideRefusal, inPlace, narrowForRefusal, ownAddressesOf, placeIsSite, requestStainHint, stainSwapsOf, swapRefusalText, swapsOnMiniCard, type DecideRefusal, type Offer } from "../state/trustModel";
 import { redactSecrets } from "../pages/common/redact";
-import { activeBindings, keyFor, shortcutOs } from "../state/shortcuts";
-import { ARRANGE_CHORDS, DEFAULT_KEYS, formatChord } from "../state/shortcutsModel";
+import { activeBindings, shortcutOs } from "../state/shortcuts";
+import { ARRANGE_CHORDS, DEFAULT_KEYS, EXTRA_COMMANDS, formatChord } from "../state/shortcutsModel";
+import { buildSheet, filterSheet, type Keys, type RegistryEntry, type SheetRow } from "../state/shortcutsSheetModel";
+import { loadCommands } from "./commandsLoader";
+import { lassoPrefs } from "../state/lasso";
 import { ApprovalCardBody, ApprovalCardButtons, ScopeSheet, useClickGuard, type StainKeptLink, type StainSwapControls } from "./ApprovalCard";
 
 // ---------------------------------------------------------------- occlusion snapshots (CONTRACT § 5)
@@ -176,9 +179,12 @@ export function Toasts() {
     const sub = tide && !seen.reduced ? sourceSub(t, noticeSourceMark(t, (id) => names.get(id)?.manifest.name)) : undefined;
     // Tide: a notice from an app whose pane is open here but not focused offers Go to that pane (frame/tideGoTo.ts). Only
     // the press moves focus; the toast stays with its own action.
+    // When that pane is closed or the app is not open here, it offers Open beside instead, only with a free column.
     const go = tide ? goToFor(t) : null;
+    const side = tide && !go ? besideFor(t) : null;
     const own = t.action ? [{ label: t.action, run: () => { t.onAction?.(); dismissToast(t.id); } }] : [];
-    const goTo = go && go.label !== t.action ? [{ label: go.label, kind: "ghost" as const, run: () => { goToPress(t); } }] : [];
+    const goTo = go && go.label !== t.action ? [{ label: go.label, kind: "ghost" as const, run: () => { goToPress(t); } }]
+      : side && side.label !== t.action ? [{ label: side.label, kind: "ghost" as const, run: () => { besidePress(t); } }] : [];
     return {
       id: t.id, text: seen.text, icon: t.icon, kind: t.icon === "warn" ? "warn" : t.icon === "agent" ? "agent" : "neutral",
       ...(sub ? { sub } : {}),
@@ -256,12 +262,14 @@ export function Toasts() {
 }
 
 // ---------------------------------------------------------------- shortcuts sheet (Mod+/)
-/** A shortcut written the platform's way (`sc`: ⌘K on a Mac, Ctrl+K elsewhere), separate keys, or words. */
-type Keys = { sc: string } | string[] | string;
 const sc = (s: string): Keys => ({ sc: s });
 /** In the palette: ⌘K, then type. Commands reached this way have no chord of their own (no collision to manage). */
 const inPalette = (typed: string): string => `${formatShortcut("Mod+K")}, then type “${typed}”`;
-/** The sheet's rows by group. Exported for the chord-collision test. */
+/**
+ * The sheet's hand-written table, by group. A row whose chord is one of the shell's default keys names that command on the sheet
+ * (its group and key come from the registry, state/shortcutsSheetModel.ts); every other row is listed as written here, since no
+ * command carries it. Exported for the chord-collision tests.
+ */
 export const SHORTCUTS: [string, [string, Keys][]][] = [
   ["General", [["Command palette", sc("Mod+K")], ["All apps", sc("Mod+Shift+A")], ["Settings", sc("Mod+,")], ["Keyboard shortcuts", sc("Mod+/")], ["Next workspace", sc("Ctrl+Shift+]")], ["Previous workspace", sc("Ctrl+Shift+[")], ["Switch workspace", "Two-finger swipe on the sidebar"], ["Close dialog or menu", sc("Esc")]]],
   ["Layout", [["Toggle sidebar", sc("Mod+\\")], ["Focus mode (hide sidebar)", sc("Mod+Shift+\\")], ["Peek at hidden sidebar", sc("Mod+Alt+\\")], ["One pane", sc("Mod+1")], ["Two panes", sc("Mod+2")], ["Three panes", sc("Mod+3")], ["Close view", sc("Mod+W")], ["Edit layout", sc("Mod+Shift+E")], ["Appearance & layout", sc("Mod+Shift+L")]]],
@@ -280,34 +288,69 @@ export const CUE_SHEET_ROWS: [string, Keys][] = [["Cue sheet: open, then next cu
 /** The sheet's rows, with `palette` added to the Palette group. */
 const withPaletteRows = (palette: [string, Keys][]): [string, [string, Keys][]][] =>
   palette.length ? SHORTCUTS.map(([g, rows]): [string, [string, Keys][]] => [g, g === "Palette" ? [...rows, ...palette] : rows]) : SHORTCUTS;
-/** The groups whose rows name `query` (case-insensitive); groups with no match drop out. Exported for tests. */
+/** The hand-written groups whose rows name `query` (case-insensitive); groups with no match drop out. Exported for tests. */
 export function findShortcuts(query: string, palette: [string, Keys][] = []): [string, [string, Keys][]][] {
   const q = query.trim().toLowerCase();
   const all = withPaletteRows(palette);
   if (!q) return all;
   return all.map(([g, rows]): [string, [string, Keys][]] => [g, rows.filter(([n]) => n.toLowerCase().includes(q))]).filter(([, rows]) => rows.length > 0);
 }
+/** Keys the shell handles only while their lab (or Lasso) is on: the sheet lists them only then, as Frame.tsx runs them only then. */
+const LAB_KEYED: Readonly<Record<string, () => boolean>> = {
+  "lasso.capture": () => lassoPrefs.value.enabled, "zoomout.toggle": () => labZoomOut.value, "commons.toggle": () => labCommons.value, [CUE_GO]: () => labCueSheet.value,
+};
+type Registry = { titles: ReadonlyMap<string, RegistryEntry>; carried: { cmd: string; chord: string }[] };
+/** Before the command list has loaded, the shell's own keyed commands (state/shortcutsModel.ts) name the rows. */
+const BASE_REGISTRY: Registry = { titles: new Map(EXTRA_COMMANDS.map((c) => [c.name, { title: c.title, keywords: c.keywords }])), carried: [] };
+/** The command registry: the bar's commands (frame/commands.ts, loaded on first open) and the shell's keyed ones, by name. */
+function useRegistry(): Registry {
+  const [reg, setReg] = useState<Registry>(BASE_REGISTRY);
+  useEffect(() => {
+    let live = true;
+    loadCommands().then((m) => {
+      if (!live) return;
+      const titles = new Map(BASE_REGISTRY.titles);
+      for (const c of m.PALETTE_COMMANDS) if (!titles.has(c.name)) titles.set(c.name, { title: c.title, keywords: c.keywords });
+      const carried = m.PALETTE_COMMANDS.flatMap((c) => (c.shortcut && !(c.name in DEFAULT_KEYS) && safeAvailable(c.available) ? [{ cmd: c.name, chord: c.shortcut }] : []));
+      setReg({ titles, carried });
+    }, () => { /* the list did not load: the shell's own titles stand */ });
+    return () => { live = false; };
+  }, []);
+  return reg;
+}
+const safeAvailable = (f: () => boolean): boolean => { try { return f(); } catch { return false; } };
+
+/** A key drawn the platform's way. */
+const keyCap = (chord: string): ComponentChildren => <Kbd>{formatChord(chord, shortcutOs)}</Kbd>;
+function rowKeys(r: SheetRow): ComponentChildren {
+  if (r.noKey) return <span class="muted" style={{ fontSize: "var(--fs-sm)" }}>No key</span>;
+  if (r.chords.length) return r.chords.map((c, i) => <>{i > 0 && <span class="muted" aria-hidden="true"> · </span>}{keyCap(c)}</>);
+  const k = r.keys;
+  if (Array.isArray(k)) return k.map((p) => <Kbd>{p}</Kbd>);
+  if (k && typeof k === "object") return <Kbd>{formatShortcut(k.sc)}</Kbd>;
+  return <span class="muted" style={{ fontSize: "var(--fs-sm)" }}>{k}</span>;
+}
+
 export function ShortcutsSheet() {
   const [query, setQuery] = useState("");
-  const groups = findShortcuts(query, [...(labBar.value ? PIN_ROWS : []), ...(labCopyCall.value ? COPY_CALL_ROWS : []), ...(labCueSheet.value ? CUE_SHEET_ROWS : [])]);
-  void activeBindings.value; // keys the person moved show where they are now (Settings › Shortcuts)
-  /** A default key as it is now: moved, removed, or still the default. */
-  const keyNow = (k: string): ComponentChildren => {
-    const cmd = Object.keys(DEFAULT_KEYS).find((c) => DEFAULT_KEYS[c] === k);
-    if (!cmd) return <Kbd>{formatShortcut(k)}</Kbd>;
-    const cur = keyFor(cmd);
-    return cur ? <Kbd>{formatChord(cur, shortcutOs)}</Kbd> : <span class="muted" style={{ fontSize: "var(--fs-sm)" }}>No key</span>;
-  };
+  const reg = useRegistry();
+  const lab = [...(labBar.value ? PIN_ROWS : []), ...(labCopyCall.value ? COPY_CALL_ROWS : []), ...(labCueSheet.value ? CUE_SHEET_ROWS : [])];
+  // Groups follow the command registry: keys the person moved show where they are now, keys they added show too (Settings › Shortcuts).
+  const all = buildSheet({
+    os: shortcutOs, bindings: activeBindings.value, registry: reg.titles, carried: reg.carried, hand: withPaletteRows(lab),
+    shown: (cmd) => LAB_KEYED[cmd]?.() ?? true, appName: (id) => appById.value.get(id)?.manifest.name,
+  });
+  const groups = filterSheet(all, query, shortcutOs);
   return (
     <Dialog title="Keyboard shortcuts" width={520} onClose={() => { shortcutsOpen.value = false; }}
       footer={<><span style={{ flex: 1 }} /><Button onClick={() => { shortcutsOpen.value = false; navigate("settings/shortcuts"); }}>Change keys…</Button></>}>
-      <Field ariaLabel="Find a binding" placeholder="Find a binding" icon="search" value={query} onInput={setQuery} autoFocus />
+      <Field ariaLabel="Find a binding" placeholder="Find a binding: a name or keys" icon="search" value={query} onInput={setQuery} autoFocus />
       {groups.length === 0 && <p class="muted" role="status">No binding matches. Try “pane” or “sidebar”.</p>}
       <div class="sc-grid">
         {groups.flatMap(([g, rows]) => [
           <h4 key={g}>{g}</h4>,
-          ...rows.flatMap(([n, k]) => [<span key={`${g}${n}`}>{n}</span>, <span key={`${g}${n}k`} class="k">{Array.isArray(k) ? k.map((p) => <Kbd>{p}</Kbd>) : typeof k === "object" ? keyNow(k.sc) : <span class="muted" style={{ fontSize: "var(--fs-sm)" }}>{k}</span>}</span>]),
-          ...(g === "Arrange" && rows.some(([, k]) => typeof k === "object" && !Array.isArray(k) && k.sc.startsWith("Ctrl+Alt+"))
+          ...rows.flatMap((r) => [<span key={`${g}${r.name}`}>{r.name}</span>, <span key={`${g}${r.name}k`} class="k">{rowKeys(r)}</span>]),
+          ...(g === "Arrange" && rows.some((r) => !!r.keys && typeof r.keys === "object" && !Array.isArray(r.keys) && r.keys.sc.startsWith("Ctrl+Alt+"))
             ? [<p key="arrange-fixed" class="muted" style={{ gridColumn: "1 / -1", margin: 0, fontSize: "var(--fs-sm)" }}>{ARRANGE_FIXED_NOTE}</p>] : []),
         ])}
       </div>

@@ -32,6 +32,17 @@
 @keyframes set-flash { 0%, 55% { background: color-mix(in srgb, var(--sys-accent) 14%, transparent); box-shadow: 0 0 0 2px color-mix(in srgb, var(--sys-accent) 40%, transparent); } 100% { background: transparent; box-shadow: 0 0 0 2px transparent; } }
 :root[data-motion="reduced"] .set-row.set-flash { animation: none; background: color-mix(in srgb, var(--sys-accent) 14%, transparent); }
 @media (forced-colors: active) { .set-row.set-flash { outline: 2px solid Highlight; } }
+/* A setting your organisation sets (Setting's `lock`, flow SET-35): the lock line under the words, and the control kept in view
+   but dimmed and out of reach (a disabled fieldset), so the value it holds still reads. */
+.set-lock { display: inline-flex; align-items: center; gap: var(--sp-1); color: var(--muted); }
+.set-lock-ctl { margin: 0; padding: 0; border: 0; min-width: 0; display: flex; align-items: center; gap: var(--sp-2); opacity: .55; }
+/* Your packs under Appearance › Theme pack (ThemePacks.tsx, flow SET-11): a small heading, then a row a theme.json can be
+   dropped on (dashed until a file is held over it, then lit with the accent), then one row per pack. */
+.set-packs { border-top: 1px solid var(--hair); padding: var(--sp-2) 0 var(--sp-1); }
+.set-packs-h { font-size: var(--fs-sm); font-weight: var(--fw-semibold); color: var(--muted); padding-bottom: var(--sp-1); }
+.set-pack-drop { margin: var(--sp-1) 0; padding: 0 var(--sp-25); border-radius: var(--r-md); outline: 1.5px dashed var(--hair3); outline-offset: -2px; transition: background-color var(--dur-fast) var(--ease); }
+.set-pack-drop.over { background: color-mix(in srgb, var(--sys-accent) 10%, transparent); outline-color: var(--sys-accent); }
+@media (forced-colors: active) { .set-pack-drop.over { outline-color: Highlight; } }
 /* The section list says when it has more than it shows (index.tsx useNavScrollCue): the cut edge fades out. */
 .set-layout > nav[data-more="below"] { -webkit-mask-image: linear-gradient(to bottom, black calc(100% - var(--sp-8)), transparent); mask-image: linear-gradient(to bottom, black calc(100% - var(--sp-8)), transparent); }
 .set-layout > nav[data-more="above"] { -webkit-mask-image: linear-gradient(to top, black calc(100% - var(--sp-8)), transparent); mask-image: linear-gradient(to top, black calc(100% - var(--sp-8)), transparent); }
