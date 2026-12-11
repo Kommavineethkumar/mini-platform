@@ -39,7 +39,7 @@ export interface ReviewPanelProps {
   onClose: () => void;
   draftKv?: DraftKv;
   draftWorkspace?: string;
-  isDraftScopeCurrent?: (account: string, workspace: string) => boolean;
+  isDraftScopeCurrent?: (account: string, workspace: string | undefined) => boolean;
 }
 
 type OpenDraft = Draft & { savedId?: string };
@@ -582,6 +582,7 @@ function Share(p: ReviewPanelProps & { local: NonNullable<ReviewPanelProps["loca
   const send = () => p.run(async () => {
     const reviewedTitle = currentTitle.current.trim();
     if (reviewedDestination !== destinationRevision.current || (!existing && !reviewedTitle)) return;
+    if (p.isDraftScopeCurrent?.(p.client.account, p.draftWorkspace) === false) return;
     const body = uploadBody(plan, bytes, p.local.texts);
     const view = existing ? await p.client.revise(existing.id, existing.latestRevision, body) : await p.client.share(project, reviewedTitle, body);
     p.onChanged(view);
