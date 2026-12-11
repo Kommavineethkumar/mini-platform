@@ -5,9 +5,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ASK_ATTR, ASK_MARK_ATTR, MARK_NO_CSS, MARK_STRIKE, locateScript, markGlyph, markScript } from "./askAnchor";
 import { runScript } from "./testScript";
 
-const run = (script: string): any => runScript(script);
+const run = (script: string): unknown => runScript(script);
 const at = (el: Element, b: { x: number; y: number; w: number; h: number }) => {
-  (el as any).getBoundingClientRect = () => ({ left: b.x, top: b.y, width: b.w, height: b.h, right: b.x + b.w, bottom: b.y + b.h, x: b.x, y: b.y });
+  el.getBoundingClientRect = () => ({ left: b.x, top: b.y, width: b.w, height: b.h, right: b.x + b.w, bottom: b.y + b.h, x: b.x, y: b.y }) as DOMRect;
   return el;
 };
 const join = () => {
@@ -18,13 +18,13 @@ const join = () => {
 
 let roots: ShadowRoot[] = [];
 beforeEach(() => {
-  (window as any).happyDOM.setURL("https://meet.example.com/room");
+  (window as unknown as { happyDOM: { setURL: (url: string) => void } }).happyDOM.setURL("https://meet.example.com/room");
   document.body.innerHTML = "";
   roots = [];
   const own = HTMLElement.prototype.attachShadow;
   vi.spyOn(HTMLElement.prototype, "attachShadow").mockImplementation(function (this: HTMLElement, init: ShadowRootInit) { const r = own.call(this, init); roots.push(r); return r; });
 });
-afterEach(() => { document.querySelectorAll(`[${ASK_ATTR}],[${ASK_MARK_ATTR}]`).forEach((n) => n.remove()); vi.restoreAllMocks(); });
+afterEach(() => { document.querySelectorAll(`[${ASK_ATTR}],[${ASK_MARK_ATTR}]`).forEach((n) => { n.remove(); }); vi.restoreAllMocks(); });
 
 describe("the chip Don't allow leaves on the button", () => {
   it("is the yes chip in grey, each glyph struck, and the outline goes", () => {

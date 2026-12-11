@@ -62,9 +62,9 @@ describe("pinning the paragraph the person pointed at", () => {
   it("when the paragraph can't be read, the pin keeps where the page is", async () => {
     const t = setup({ readAt: false });
     await t.pp.press("a", "pin", AT);
-    expect(t.tab().home!.spot).toMatchObject({ near: TOP.near });
-    expect(t.tab().home!.spot!.pick).toBeUndefined();
-    expect(t.toasts[0]![0]).toBe("Pinned this place on Bulk API. Mini will bring you back here.");
+    expect(must(t.tab().home, "home").spot).toMatchObject({ near: TOP.near });
+    expect(must(must(t.tab().home, "home").spot, "spot").pick).toBeUndefined();
+    expect(must(t.toasts[0], "toast")[0]).toBe("Pinned this place on Bulk API. Mini will bring you back here.");
   });
 
   it("without a point it does what the tab menu does", async () => {
@@ -79,10 +79,10 @@ describe("pinning the paragraph the person pointed at", () => {
     await t.pp.press("a", "pin");
     t.tick(1000);
     await t.pp.press("a", "spot", AT);
-    expect(t.tab().home!.spot).toMatchObject({ pick: true });
+    expect(must(t.tab().home, "home").spot).toMatchObject({ pick: true });
     expect(t.toasts.at(-1)).toEqual(["Moved your spot on Bulk API. Mini will bring you back to this paragraph.", PAGE_PLACE_UNDO]);
     expect(await t.pp.undo()).toBe(true);
-    expect(t.tab().home!.spot).toMatchObject({ near: TOP.near });
+    expect(must(t.tab().home, "home").spot).toMatchObject({ near: TOP.near });
   });
 
   it("Pin this place too keeps another place at the paragraph, not through the tab menu", async () => {
@@ -92,7 +92,7 @@ describe("pinning the paragraph the person pointed at", () => {
     await t.pp.press("a", "addPlace", AT);
     expect(t.act).not.toHaveBeenCalled();
     expect(t.keepSpot).toHaveBeenLastCalledWith("a", AT, true);
-    expect(t.tab().home!.more).toEqual([expect.objectContaining({ id: "p2", spot: expect.objectContaining({ pick: true }) })]);
+    expect(must(t.tab().home, "home").more).toEqual([expect.objectContaining({ id: "p2", spot: expect.objectContaining({ pick: true }) })]);
     expect(t.errors).toEqual([]);
   });
 });

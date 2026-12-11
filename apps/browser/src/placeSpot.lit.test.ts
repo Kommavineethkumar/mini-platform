@@ -22,7 +22,7 @@ function setup(light?: () => boolean) {
     wait: async () => {},
     ...(light ? { light } : {}),
   });
-  return { spots, toasts, get: () => s.tabs[0]! };
+  return { spots, toasts, get: () => { const tab = s.tabs[0]; if (!tab) throw new Error("expected tab a"); return tab; } };
 }
 
 const PICKED: Spot = { x: 0, y: 900, near: "Partial failures are listed per item.", nearTop: 340, pick: true, at: 1 };
@@ -35,7 +35,7 @@ describe("the paragraph pointed at, at run time", () => {
       return { x: 0, y: 900, near: PICKED.near, nearTop: 340, pick: true };
     });
     expect(await t.spots.keepHere("a", run, false, false, { x: 140, y: 360 })).toBe(true);
-    expect(t.get().home!.spot).toEqual({ ...PICKED, at: 10_000 });
+    expect(t.get().home?.spot).toEqual({ ...PICKED, at: 10_000 });
     expect(t.toasts).toEqual(["Mini will bring you back to this paragraph on Bulk API"]);
   });
 

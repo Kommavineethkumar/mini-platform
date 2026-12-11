@@ -5,7 +5,9 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { captureSpotScript, isSpot, PLACE_LIT_ATTR, PLACE_LIT_FADE_MS, PLACE_LIT_MS, pagePoint, readSpot, restoreSpotScript, type Spot } from "./place";
 
-const run = (script: string): unknown => (0, eval)(script);
+const indirectEval = Reflect.get(globalThis, "eval") as (s: string) => unknown;
+const run = (script: string): unknown => indirectEval(script);
+const must = <T,>(v: T | null | undefined): T => { if (v == null) throw new Error("expected a spot"); return v; };
 const page = (html: string) => { document.body.innerHTML = html; };
 const ARTICLE = `
   <h1>Bulk API</h1>
@@ -18,7 +20,7 @@ const pointAt = (el: Element | null) => vi.spyOn(document, "elementFromPoint").m
 afterEach(() => {
   window.getSelection()?.removeAllRanges();
   document.body.innerHTML = "";
-  document.querySelectorAll(`[${PLACE_LIT_ATTR}]`).forEach((n) => n.remove());
+  document.querySelectorAll(`[${PLACE_LIT_ATTR}]`).forEach((n) => { n.remove(); });
   vi.restoreAllMocks();
   vi.useRealTimers();
 });
@@ -27,7 +29,7 @@ describe("keeping the paragraph the person pointed at", () => {
   it("keeps the block under the point, marked as picked, not the one at the top of the view", () => {
     page(ARTICLE);
     const at = pointAt(document.querySelector("#partial"));
-    const spot = readSpot(run(captureSpotScript({ x: 120, y: 340 })), 5)!;
+    const spot = must(readSpot(run(captureSpotScript({ x: 120, y: 340 })), 5));
     expect(at).toHaveBeenCalledWith(120, 340);
     expect(spot).toMatchObject({ near: "Partial failures are listed per item.", nearTop: 0, pick: true, at: 5 });
   });
@@ -41,10 +43,10 @@ describe("keeping the paragraph the person pointed at", () => {
   it("with nothing that has words under the point, it keeps where the page is, as without a point", () => {
     page(ARTICLE);
     pointAt(document.querySelector("#bare span"));
-    const spot = readSpot(run(captureSpotScript({ x: 1, y: 1 })), 1)!;
+    const spot = must(readSpot(run(captureSpotScript({ x: 1, y: 1 })), 1));
     expect(spot.pick).toBeUndefined();
     pointAt(null);
-    expect(readSpot(run(captureSpotScript({ x: 1, y: 1 })), 1)!.pick).toBeUndefined();
+    expect(must(readSpot(run(captureSpotScript({ x: 1, y: 1 })), 1)).pick).toBeUndefined();
   });
 
   it("a point that is not a point is left out of the script", () => {
@@ -56,7 +58,7 @@ describe("keeping the paragraph the person pointed at", () => {
 
   it("pick is kept only with its block, and a kept spot with a stray pick is not a spot", () => {
     expect(readSpot({ x: 0, y: 0, pick: true }, 1)).toEqual({ x: 0, y: 0, at: 1 });
-    expect(readSpot({ x: 0, y: 0, near: "Partial failures", nearTop: 4, pick: "yes" }, 1)!.pick).toBeUndefined();
+    expect(must(readSpot({ x: 0, y: 0, near: "Partial failures", nearTop: 4, pick: "yes" }, 1)).pick).toBeUndefined();
     expect(isSpot({ x: 0, y: 0, at: 1, near: "Partial failures", nearTop: 4, pick: true })).toBe(true);
     expect(isSpot({ x: 0, y: 0, at: 1, pick: true })).toBe(false);
     expect(isSpot({ x: 0, y: 0, at: 1, near: "Partial failures", nearTop: 4, pick: 1 })).toBe(false);

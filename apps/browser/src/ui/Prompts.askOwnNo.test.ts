@@ -8,6 +8,7 @@ import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { signal } from "@preact/signals";
 import { DEFAULT_SETTINGS, type Settings } from "../core/types";
+import type { PermissionPrompt } from "../core/prompts";
 
 const settings = signal<Settings>({ ...DEFAULT_SETTINGS });
 const store = new Map<string, unknown>();
@@ -41,12 +42,12 @@ beforeEach(() => {
 afterEach(() => { render(null, root); root.remove(); document.body.innerHTML = ""; });
 
 const tick = () => act(async () => { await new Promise((r) => setTimeout(r, 0)); });
-const mount = async (vnode: any) => { await act(() => { render(vnode, root); }); await tick(); await tick(); };
+const mount = async (vnode: Parameters<typeof render>[0]) => { await act(() => { render(vnode, root); }); await tick(); await tick(); };
 const click = async (label: string) => { await act(async () => { must([...root.querySelectorAll("button")].find((b) => b.textContent?.trim() === label)).click(); await new Promise((r) => setTimeout(r, 0)); }); await tick(); };
 const ORIGIN = "https://meet.example.com";
 const tab = (extra: Record<string, unknown> = {}) => ({ id: "t1", url: "https://meet.example.com/room", agent: false, ...extra });
 const ask = (extra: Record<string, unknown> = {}) => {
-  const p = { kind: "permission", requestId: "r1", wvId: "wv1", tabId: "t1", origin: ORIGIN, permission: "camera", at: Date.now(), ...extra } as any;
+  const p = { kind: "permission", requestId: "r1", wvId: "wv1", tabId: "t1", origin: ORIGIN, permission: "camera", at: Date.now(), ...extra } as PermissionPrompt;
   Live.queuePrompt(p);
   return p;
 };

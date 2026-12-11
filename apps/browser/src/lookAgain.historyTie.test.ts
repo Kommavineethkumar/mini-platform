@@ -4,7 +4,7 @@
 // on and when the Browser comes back to the front; a page read in the last minute is asked about again a minute later.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { signal } from "@preact/signals";
-import { snapshotKey, type SnapshotKv } from "./core/lookAgain";
+import type { SnapshotKv } from "./core/lookAgain";
 import { HISTORY_TIE_GRACE_MS } from "./core/lookAgainHistoryTie";
 import { DEFAULT_SETTINGS, KV, type HistoryEntry, type Settings, type TabsState } from "./core/types";
 

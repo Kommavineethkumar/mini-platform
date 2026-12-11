@@ -7,6 +7,7 @@ import type { HistoryEntry } from "./types";
 
 const visit = (url: string, over: Partial<HistoryEntry> = {}): HistoryEntry => ({ url, title: "", visitedAt: 1000, by: "you", ...over });
 const key = (url: string, profile?: string) => snapshotKey(url, profile);
+const must = <T,>(v: T | null | undefined): T => { if (v == null) throw new Error("expected a visit book"); return v; };
 
 describe("visitBook", () => {
   it("can't tell anything from a list it cannot read", () => {
@@ -15,11 +16,11 @@ describe("visitBook", () => {
   });
 
   it("files the person's visits as Look again files pages: no fragment, no tracking, by profile", () => {
-    const book = visitBook([
+    const book = must(visitBook([
       visit("https://news.example/story?utm_source=x#c"),
       visit("https://docs.example/a", { profile: "project-acme" }),
       visit("https://agent.example/b", { by: "agent", run: "r1" }),
-    ])!;
+    ]));
     expect(book.keys.has(key("https://news.example/story"))).toBe(true);
     expect(book.keys.has(key("https://docs.example/a", "project-acme"))).toBe(true);
     expect(book.keys.has(key("https://docs.example/a"))).toBe(false); // the personal profile never visited it
@@ -28,7 +29,7 @@ describe("visitBook", () => {
   });
 
   it("knows when the list is at its cap, and its oldest visit", () => {
-    const book = visitBook([visit("https://a.example/", { visitedAt: 50 }), visit("https://b.example/", { visitedAt: 70 })], 2)!;
+    const book = must(visitBook([visit("https://a.example/", { visitedAt: 50 }), visit("https://b.example/", { visitedAt: 70 })], 2));
     expect(book).toMatchObject({ full: true, oldest: 50 });
     expect(visitBook([])).toMatchObject({ full: false, oldest: Infinity });
   });
@@ -37,7 +38,7 @@ describe("visitBook", () => {
 describe("tieVerdict", () => {
   const now = 10_000_000;
   const old = now - HISTORY_TIE_GRACE_MS - 1;
-  const book = visitBook([visit("https://kept.example/")])!;
+  const book = must(visitBook([visit("https://kept.example/")]));
 
   it("keeps a page History still has a visit to", () => {
     expect(tieVerdict({ k: key("https://kept.example/"), seen: old }, book, now)).toBe("keep");
@@ -45,7 +46,7 @@ describe("tieVerdict", () => {
 
   it("forgets a page whose visits are gone", () => {
     expect(tieVerdict({ k: key("https://gone.example/"), seen: old }, book, now)).toBe("forget");
-    expect(tieVerdict({ k: key("https://gone.example/"), seen: old }, visitBook([])!, now)).toBe("forget");
+    expect(tieVerdict({ k: key("https://gone.example/"), seen: old }, must(visitBook([])), now)).toBe("forget");
   });
 
   it("waits on a page read in the last minute, whose visit may still be on its way", () => {
@@ -53,7 +54,7 @@ describe("tieVerdict", () => {
   });
 
   it("keeps a page read before the oldest visit of a full list, which may only have aged out of the cap", () => {
-    const full = visitBook([visit("https://a.example/", { visitedAt: 5_000_000 })], 1)!;
+    const full = must(visitBook([visit("https://a.example/", { visitedAt: 5_000_000 })], 1));
     expect(tieVerdict({ k: key("https://gone.example/"), seen: 4_000_000 }, full, now)).toBe("keep");
     expect(tieVerdict({ k: key("https://gone.example/"), seen: 6_000_000 }, full, now)).toBe("forget");
   });
