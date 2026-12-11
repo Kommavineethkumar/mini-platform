@@ -496,6 +496,17 @@ impl Sess {
     }
 }
 
+/// The helper's entry point as its own process (`mini-pty-host <folder>`, or `mini pty-host <folder>` from the desktop
+/// binary): it takes a session of its own, so a closed terminal or a signal sent to Mini's process group does not reach it.
+pub fn run_detached(dir: &Path) -> io::Result<()> {
+    unsafe {
+        libc::setsid();
+        libc::signal(libc::SIGPIPE, libc::SIG_IGN);
+        libc::signal(libc::SIGHUP, libc::SIG_IGN);
+    }
+    run(dir, HostOptions::default())
+}
+
 /// Run the helper for the folder `dir` until it has nothing left to keep, or is told to stop. Only one helper runs per
 /// folder: a second one finds the lock taken and returns `Ok` at once.
 pub fn run(dir: &Path, opts: HostOptions) -> io::Result<()> {

@@ -8,61 +8,105 @@ use std::path::{Path, PathBuf};
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
-/// A profile whose folder holds this file keeps its shells running when Mini quits. `MINI_KEEP_SHELLS=1` turns it on
-/// for one run.
+/// A profile whose folder holds this file keeps its shells running when Mini quits: empty or `1` always, `ask` after
+/// asking at each quit. `MINI_KEEP_SHELLS=1` turns it on for one run.
 const KEEP_FLAG: &str = "keep-shells";
 const CALL_TIMEOUT: Duration = Duration::from_secs(5);
 const START_WAIT: Duration = Duration::from_secs(5);
 
-pub fn keep_shells(profile: &Path) -> bool {
-    std::env::var_os("MINI_KEEP_SHELLS").is_some_and(|v| v == "1") || profile.join(KEEP_FLAG).exists()
+pub use crate::pty::KeepMode;
+
+/// What the profile says about keeping shells (see [`KeepMode`]).
+pub fn keep_mode(profile: &Path) -> KeepMode {
+    if keep_forced_by_env() {
+        return KeepMode::On;
+    }
+    match std::fs::read_to_string(profile.join(KEEP_FLAG)) {
+        Ok(text) if text.trim() == "ask" => KeepMode::Ask,
+        Ok(_) => KeepMode::On,
+        Err(_) => KeepMode::Off,
+    }
 }
 
-pub fn set_keep_shells(profile: &Path, on: bool) -> io::Result<()> {
+/// `MINI_KEEP_SHELLS=1` is set: the profile's own choice cannot turn it off for this run.
+pub fn keep_forced_by_env() -> bool {
+    std::env::var_os("MINI_KEEP_SHELLS").is_some_and(|v| v == "1")
+}
+
+/// New shells go to the detached host (so they can outlive Mini) in `On` and `Ask`.
+pub fn keep_shells(profile: &Path) -> bool {
+    keep_mode(profile) != KeepMode::Off
+}
+
+pub fn set_keep_mode(profile: &Path, mode: KeepMode) -> io::Result<()> {
     let flag = profile.join(KEEP_FLAG);
-    if on {
-        std::fs::create_dir_all(profile)?;
-        std::fs::write(flag, b"1")
-    } else {
-        match std::fs::remove_file(flag) {
+    match mode {
+        KeepMode::Off => match std::fs::remove_file(flag) {
             Err(e) if e.kind() != io::ErrorKind::NotFound => Err(e),
             _ => Ok(()),
+        },
+        KeepMode::On | KeepMode::Ask => {
+            std::fs::create_dir_all(profile)?;
+            std::fs::write(flag, if mode == KeepMode::Ask { "ask" } else { "1" })
         }
     }
 }
 
-/// The helper binary: `MINI_PTY_HOST_BIN`, else beside the running executable (and one folder up, where `cargo test`
-/// puts a package's binaries relative to its test executables).
+pub fn set_keep_shells(profile: &Path, on: bool) -> io::Result<()> {
+    set_keep_mode(profile, if on { KeepMode::On } else { KeepMode::Off })
+}
+
+/// Can this build start a host at all (a helper to run)?
+pub fn available() -> bool {
+    helper().is_some()
+}
+
+pub use crate::pty::HELPER_SUBCOMMAND;
+
+/// How to start the helper: a program and the argument that goes before the folder, if any.
+type Helper = (PathBuf, Option<&'static str>);
+
+/// The helper: `MINI_PTY_HOST_BIN`, else a `mini-pty-host` beside the running executable (and one folder up, where
+/// `cargo test` puts a package's binaries relative to its test executables), else the running executable itself when
+/// it is `mini` (it answers to `mini pty-host <folder>`), so an installed Mini needs no second file.
 pub fn helper_binary() -> Option<PathBuf> {
+    helper().map(|(bin, _)| bin)
+}
+
+fn helper() -> Option<Helper> {
     if let Some(p) = std::env::var_os("MINI_PTY_HOST_BIN") {
-        return Some(PathBuf::from(p));
+        return Some((PathBuf::from(p), None));
     }
     let exe = std::env::current_exe().ok()?;
     let here = exe.parent()?;
-    [here.to_path_buf(), here.parent()?.to_path_buf()]
-        .into_iter()
-        .map(|d| d.join("mini-pty-host"))
-        .find(|p| p.is_file())
+    let beside = [here.to_path_buf(), here.parent()?.to_path_buf()].into_iter().map(|d| d.join("mini-pty-host")).find(|p| p.is_file());
+    if let Some(p) = beside {
+        return Some((p, None));
+    }
+    let is_mini = exe.file_stem().is_some_and(|n| n == "mini");
+    is_mini.then_some((exe, Some(HELPER_SUBCOMMAND)))
 }
 
 pub struct Remote {
     dir: PathBuf,
     bin: PathBuf,
+    lead: Option<&'static str>,
 }
 
 impl Remote {
     /// The helper for `profile`, when this build has one to start.
     pub fn for_profile(profile: &Path) -> Option<Remote> {
-        Some(Remote { dir: socket_dir(profile), bin: helper_binary()? })
+        let (bin, lead) = helper()?;
+        Some(Remote { dir: socket_dir(profile), bin, lead })
     }
 
     /// The helper that may already run for `profile`; never starts one (see [`Remote::ensure`]).
     pub fn existing(profile: &Path) -> Remote {
-        Remote { dir: socket_dir(profile), bin: PathBuf::new() }
+        Remote { dir: socket_dir(profile), bin: PathBuf::new(), lead: None }
     }
 
     pub fn with_binary(profile: &Path, bin: PathBuf) -> Remote {
-        Remote { dir: socket_dir(profile), bin }
+        Remote { dir: socket_dir(profile), bin, lead: None }
     }
 
     pub fn dir(&self) -> &Path {
@@ -87,6 +131,9 @@ impl Remote {
         {
             use std::os::unix::process::CommandExt;
             let mut cmd = std::process::Command::new(&self.bin);
+            if let Some(lead) = self.lead {
+                cmd.arg(lead);
+            }
             cmd.arg(&self.dir).stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null());
             // Not in Mini's process group, so a Ctrl-C at Mini's terminal does not reach it.
             cmd.process_group(0);

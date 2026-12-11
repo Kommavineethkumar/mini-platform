@@ -4,6 +4,7 @@ use super::pty::PTY_LOCK;
 use crate::pty::*;
 use crate::pty_host::{Req, SOCK_NAME};
 use crate::pty_remote::{set_keep_shells, Remote};
+use mini_contract::*;
 use crate::testutil::*;
 use std::os::unix::fs::PermissionsExt;
 use std::sync::Arc;
@@ -114,4 +115,106 @@ fn a_loose_host_folder_is_tightened_and_a_link_is_refused() {
     let link = tmp.path().join("elsewhere");
     std::os::unix::fs::symlink(&dir, &link).unwrap();
     assert!(crate::pty_host::prepare_dir(&link).is_err(), "a link is never trusted");
+}
+
+#[test]
+fn the_keep_setting_has_three_states_and_survives_a_reload() {
+    let _g = PTY_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let tmp = tempfile::tempdir().unwrap();
+    let p = tmp.path();
+    assert_eq!(keep_mode(p), KeepMode::Off);
+    set_keep_mode(p, KeepMode::Ask).unwrap();
+    assert_eq!(keep_mode(p), KeepMode::Ask);
+    assert!(crate::pty_remote::keep_shells(p), "ask puts shells in the host, so they can be kept");
+    set_keep_mode(p, KeepMode::On).unwrap();
+    assert_eq!(keep_mode(p), KeepMode::On);
+    // The flag file an earlier build wrote (`1`) and an empty one both mean "on".
+    std::fs::write(p.join("keep-shells"), "").unwrap();
+    assert_eq!(keep_mode(p), KeepMode::On);
+    set_keep_mode(p, KeepMode::Off).unwrap();
+    assert_eq!(keep_mode(p), KeepMode::Off);
+    assert_eq!(KeepMode::parse("ask"), Some(KeepMode::Ask));
+    assert_eq!(KeepMode::parse("yes"), None);
+}
+
+#[tokio::test]
+async fn the_keep_ops_read_and_change_the_setting_for_a_person_or_an_app_only() {
+    let _g = PTY_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let env = FakeEnv::temp();
+    let c = || serde_json::json!({});
+    let status = call_cap(&env, &PtyCap, Some("dev.term"), "local:ws_1", "keep", c(), c()).await.unwrap();
+    assert_eq!(status["mode"], "off");
+    assert_eq!(status["available"], true, "the host binary is built next to the tests");
+
+    let set = |app: Option<&'static str>, mode: &'static str| {
+        let env = env.clone();
+        async move { call_cap(&env, &PtyCap, app, "local:ws_1", "setKeep", serde_json::json!({ "mode": mode }), serde_json::json!({})).await }
+    };
+    assert_eq!(set(Some("dev.term"), "ask").await.unwrap()["mode"], "ask");
+    assert_eq!(keep_mode(&env.profile), KeepMode::Ask);
+    assert_eq!(set(None, "on").await.unwrap()["mode"], "on");
+    assert_eq!(set(None, "sideways").await.unwrap_err().code, ErrorCode::InvalidInput);
+
+    // An agent does not get to leave processes running.
+    let env_dyn: Arc<dyn HostEnv> = env.clone();
+    let as_agent = |actor| CapCall {
+        actor,
+        app_id: Some("dev.term".into()),
+        context: ctx("local:ws_1"),
+        op: "setKeep".into(),
+        args: serde_json::json!({ "mode": "off" }),
+        constraints: serde_json::json!({}),
+        env: env_dyn.clone(),
+    };
+    for actor in [Actor::Agent { run_id: "r".into(), app_id: "dev.term".into() }, Actor::External { agent_id: "x".into(), name: "x".into() }] {
+        let e = PtyCap.call(as_agent(actor)).await.err().expect("refused");
+        assert_eq!(e.code, ErrorCode::Forbidden);
+    }
+    assert_eq!(keep_mode(&env.profile), KeepMode::On, "a refused call changes nothing");
+    assert_eq!(set(None, "off").await.unwrap()["mode"], "off");
+}
+
+/// Shells taken back from the host count against the same cap as new ones.
+#[tokio::test]
+async fn shells_taken_back_from_the_host_count_toward_the_running_cap() {
+    let _g = PTY_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let env = FakeEnv::temp();
+    let profile = env.profile.clone();
+    set_keep_shells(&profile, true).unwrap();
+    let first = Arc::new(PtyManager::new());
+    for _ in 0..MAX_RUNNING {
+        first.spawn(opts("sleep 60"), env.clone()).unwrap();
+    }
+    assert_eq!(first.running_for(&profile), (MAX_RUNNING, MAX_RUNNING), "every one lives in the host");
+    assert!(first.shutdown_profile(&profile).await);
+    drop(first);
+
+    let second = Arc::new(PtyManager::new());
+    assert_eq!(second.restore_detached(env.clone()), MAX_RUNNING);
+    assert_eq!(second.running_for(&profile), (MAX_RUNNING, MAX_RUNNING));
+    let e = second.spawn(opts("sleep 60"), env.clone()).unwrap_err();
+    assert_eq!(e.code, ErrorCode::Conflict, "restored shells fill the cap");
+    let _ = Remote::existing(&profile).call(&Req::Shutdown);
+}
+
+/// The person answered "end them" at the quit prompt: the detached shells end too.
+#[tokio::test]
+async fn ending_shells_at_the_quit_prompt_kills_the_detached_ones() {
+    let _g = PTY_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let env = FakeEnv::temp();
+    let profile = env.profile.clone();
+    set_keep_mode(&profile, KeepMode::Ask).unwrap();
+    let mgr = Arc::new(PtyManager::new());
+    let pid = mgr.spawn(opts("sleep 60"), env.clone()).unwrap()["pid"].as_u64().unwrap() as u32;
+    end_shells_on_quit();
+    let shut = mgr.shutdown_profile(&profile).await;
+    // Reset for the other tests: this process-wide flag is what the desktop sets once, as it quits.
+    crate::pty::reset_end_shells_on_quit_for_tests();
+    assert!(shut);
+    let end = Instant::now() + Duration::from_secs(5);
+    while alive(pid) {
+        assert!(Instant::now() < end, "the shell must end");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    let _ = Remote::existing(&profile).call(&Req::Shutdown);
 }

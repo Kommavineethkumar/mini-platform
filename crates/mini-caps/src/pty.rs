@@ -35,6 +35,9 @@ use tokio::sync::{broadcast, mpsc};
 /// sent it as one snapshot message on attach.
 pub const SCROLLBACK_BYTES: usize = 1024 * 1024;
 pub const MAX_FINISHED: usize = 8;
+/// The subcommand of the desktop binary that is the detached terminal host (`mini pty-host <folder>`).
+pub const HELPER_SUBCOMMAND: &str = "pty-host";
+
 pub(crate) const MAX_RUNNING: usize = 32;
 const MAX_WRITE: usize = 1024 * 1024;
 /// Bytes of [`PtyManager::write`] calls a session holds before they reach the terminal. A program that stops reading
@@ -382,16 +385,82 @@ impl ChildKiller for PidKiller {
     }
 }
 
-fn keep_shells(profile: &Path) -> bool {
+/// What happens to a profile's shells when Mini quits. Stored per profile (`keep-shells` in its folder).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum KeepMode {
+    /// Shells end with Mini.
+    Off,
+    /// Shells live in the detached host; Mini asks at each quit whether to keep them.
+    Ask,
+    /// Shells live in the detached host and are kept.
+    On,
+}
+
+impl KeepMode {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            KeepMode::Off => "off",
+            KeepMode::Ask => "ask",
+            KeepMode::On => "on",
+        }
+    }
+    pub fn parse(s: &str) -> Option<KeepMode> {
+        match s {
+            "off" => Some(KeepMode::Off),
+            "ask" => Some(KeepMode::Ask),
+            "on" => Some(KeepMode::On),
+            _ => None,
+        }
+    }
+}
+
+/// The person chose, at the quit prompt, to end the shells this once.
+static END_ON_QUIT: AtomicBool = AtomicBool::new(false);
+
+/// Called by the desktop when the quit prompt was answered "end them": the next [`PtyManager::shutdown_profile`] kills
+/// the detached shells too.
+pub fn end_shells_on_quit() {
+    END_ON_QUIT.store(true, Ordering::SeqCst);
+}
+
+#[cfg(test)]
+pub(crate) fn reset_end_shells_on_quit_for_tests() {
+    END_ON_QUIT.store(false, Ordering::SeqCst);
+}
+
+/// The profile's keep-shells setting; always `Off` where there is no detached host (not Unix).
+pub fn keep_mode(profile: &Path) -> KeepMode {
     #[cfg(unix)]
     {
-        crate::pty_remote::keep_shells(profile)
+        crate::pty_remote::keep_mode(profile)
     }
     #[cfg(not(unix))]
     {
         let _ = profile;
-        false
+        KeepMode::Off
     }
+}
+
+/// Change the setting. It applies to shells opened from now on (a shell already running in Mini stays in Mini).
+pub fn set_keep_mode(profile: &Path, mode: KeepMode) -> std::io::Result<()> {
+    #[cfg(unix)]
+    {
+        crate::pty_remote::set_keep_mode(profile, mode)
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = (profile, mode);
+        Err(std::io::Error::new(std::io::ErrorKind::Unsupported, "terminals cannot outlive Mini on this system"))
+    }
+}
+
+fn keep_shells(profile: &Path) -> bool {
+    keep_mode(profile) != KeepMode::Off
+}
+
+/// Does a quit end the detached shells (the person said so at the prompt)?
+fn keep_at_quit(profile: &Path) -> bool {
+    keep_shells(profile) && !END_ON_QUIT.load(Ordering::SeqCst)
 }
 
 /// The detached host for `profile` when "keep shells" is on and this build has one to start.
@@ -690,6 +759,13 @@ impl PtyManager {
         v.iter().map(|s| s.info()).collect()
     }
 
+    /// How many of `profile`'s shells are still running, and how many of those live in the detached host.
+    pub fn running_for(&self, profile: &Path) -> (usize, usize) {
+        let reg = lock(&self.reg);
+        let live = reg.sessions.values().filter(|s| s.profile == profile && !s.exited.load(Ordering::SeqCst));
+        live.fold((0, 0), |(all, kept), s| (all + 1, kept + usize::from(s.detach.is_some())))
+    }
+
     /// Every session with the app that spawned it (`None` for sessions without an owner), oldest first.
     pub fn list_with_owner(&self) -> Vec<(Option<String>, Value)> {
         let mut v: Vec<Arc<Session>> = lock(&self.reg).sessions.values().cloned().collect();
@@ -873,7 +949,7 @@ impl PtyManager {
                 .collect()
         };
         // With "keep shells" on, the sessions that live in the detached host stay there: Mini only lets go of them.
-        let keep = keep_shells(profile);
+        let keep = keep_at_quit(profile);
         for session in &sessions {
             match &session.detach {
                 Some(detach) if keep => detach(),
@@ -1620,17 +1696,37 @@ fn env_pairs(args: &Value) -> MiniResult<Vec<(String, String)>> {
     Ok(out)
 }
 
+/// Can this build keep shells beyond Mini (a Unix system with a host to start)?
+fn keep_available() -> bool {
+    #[cfg(unix)]
+    {
+        crate::pty_remote::available()
+    }
+    #[cfg(not(unix))]
+    {
+        false
+    }
+}
+
+fn keep_status(profile: &Path) -> Value {
+    #[cfg(unix)]
+    let forced = crate::pty_remote::keep_forced_by_env();
+    #[cfg(not(unix))]
+    let forced = false;
+    json!({ "mode": keep_mode(profile).as_str(), "available": keep_available(), "forcedByEnvironment": forced })
+}
+
 impl Capability for PtyCap {
     fn id(&self) -> &'static str {
         "host.pty"
     }
     fn ops(&self) -> &'static [&'static str] {
-        &["spawn", "write", "resize", "kill", "list", "info", "rename", "update", "snapshot"]
+        &["spawn", "write", "resize", "kill", "list", "info", "rename", "update", "snapshot", "keep", "setKeep"]
     }
     fn op_side_effect(&self, op: &str) -> SideEffect {
         match op {
             "spawn" | "write" => SideEffect::External,
-            "kill" | "rename" | "update" => SideEffect::Local,
+            "kill" | "rename" | "update" | "setKeep" => SideEffect::Local,
             _ => SideEffect::None,
         }
     }
@@ -1764,6 +1860,26 @@ impl Capability for PtyCap {
                     let truncated = raw.len() > max;
                     let tail = &raw[raw.len().saturating_sub(max)..];
                     json(json!({ "id": id, "text": strip_ansi(tail), "bytes": raw.len(), "truncated": truncated }))
+                }
+                "keep" => {
+                    let profile = call.env.profile_dir();
+                    json(keep_status(&profile))
+                }
+                "setKeep" => {
+                    // Shells that outlive Mini are the person's call (or the terminal app they use): an agent cannot
+                    // leave processes running on its own say.
+                    if matches!(call.actor, Actor::Agent { .. } | Actor::External { .. }) {
+                        return Err(MiniError::forbidden("only the person or an app can change whether terminals outlive Mini"));
+                    }
+                    let mode = opt_str(&call.args, "mode")
+                        .and_then(KeepMode::parse)
+                        .ok_or_else(|| MiniError::invalid("`mode` must be \"off\", \"ask\" or \"on\""))?;
+                    let profile = call.env.profile_dir();
+                    if mode != KeepMode::Off && !keep_available() {
+                        return Err(MiniError::new(ErrorCode::Conflict, "this build has no terminal host to keep shells in"));
+                    }
+                    set_keep_mode(&profile, mode).map_err(|e| MiniError::internal(format!("could not save the setting: {e}")))?;
+                    json(keep_status(&profile))
                 }
                 other => Err(unknown_op("host.pty", other)),
             }
