@@ -2952,6 +2952,20 @@ describe("Comments on frames", () => {
     expect(notes.get(second)?.value).toMatchObject({ resolved: { by: { id: "usr_me" } } });
   });
 
+  it("does not call an offline Canvas comment list empty", async () => {
+    await mount(teamScope("member"));
+    await click(button("Comments"));
+    await waitFor(() => expect(host.textContent).toContain("No comments yet."));
+    const relay = net.room(FEEDBACK_ROOM);
+    const before = relay.log.length;
+    await act(() => relay.status("offline"));
+    expect(host.textContent).toContain("Comments may be out of date.");
+    expect(host.textContent).not.toContain("No comments yet.");
+    await act(() => relay.status("live"));
+    expect(host.textContent).toContain("No comments yet.");
+    expect(relay.log).toHaveLength(before);
+  });
+
   it("does not submit a new thread resolution while offline", async () => {
     const asha = await teammate();
     await twoFrames(asha);
@@ -2964,10 +2978,15 @@ describe("Comments on frames", () => {
     const relay = net.room(FEEDBACK_ROOM);
     const before = relay.log.length;
     await act(() => relay.status("offline"));
+    expect(host.textContent).toContain("You’re offline. Comments may be out of date.");
+    expect(shownThreads()[0]?.textContent).toContain("Review font size");
     expect(button("Resolve")?.disabled).toBe(true);
     await click(button("Resolve"));
     expect(relay.log.length).toBe(before);
     expect(notes.get(tid)?.value).toMatchObject({ resolved: null });
+    await act(() => relay.status("live"));
+    expect(host.textContent).not.toContain("Comments may be out of date");
+    expect(shownThreads()[0]?.textContent).toContain("Review font size");
   });
 
   it("shows a pending resolution as unconfirmed and prevents a second action", async () => {
