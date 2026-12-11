@@ -30,13 +30,14 @@
 .lc-grid[data-group="pinned"] .lc-pin[aria-pressed="true"] { opacity: 0; }
 .lc-grid[data-group="pinned"] .lc-row:hover .lc-pin, .lc-grid[data-group="pinned"] .lc-row:focus-within .lc-pin { opacity: 1; }
 
-.lc-row { position: relative; display: flex; align-items: center; border-radius: var(--r-md); transition: background-color var(--dur-fast) var(--ease), transform var(--dur-layout) var(--e-glide, var(--ease)); }
+.lc-row { position: relative; display: flex; align-items: center; border-radius: var(--c-row-r, var(--r-md)); transition: background-color var(--dur-fast) var(--ease), transform var(--dur-layout) var(--e-glide, var(--ease)); }
 .lc-row[data-lift] { box-shadow: var(--pop-shadow); background: var(--raised); z-index: 2; transition: none; pointer-events: none; }
 .lc-row[data-gap]::before { content: ""; position: absolute; left: -5px; top: 8px; bottom: 8px; width: 2px; border-radius: 1px; background: var(--sys-accent); }
 .lc-row[data-gap="after"]::before { left: auto; right: -5px; }
 .lc-open { touch-action: pan-y; }
-.lc-row:hover, .lc-row:focus-within { background: var(--hover); }
-.lc-open { flex: 1; min-width: 0; min-height: max(44px, var(--hit)); display: flex; align-items: center; gap: var(--sp-25); padding: var(--sp-15) var(--sp-1) var(--sp-15) var(--sp-2); border: 0; background: transparent; text-align: left; border-radius: var(--r-md); color: var(--ink); }
+.lc-row:hover { background: var(--c-row-hov-c, var(--hover)); }
+.lc-row:focus-within { background: var(--hover); }
+.lc-open { flex: 1; min-width: 0; min-height: max(44px, var(--hit)); display: flex; align-items: center; gap: var(--sp-25); padding: var(--sp-15) var(--sp-1) var(--sp-15) var(--sp-2); border: 0; background: transparent; text-align: left; border-radius: var(--c-row-r, var(--r-md)); color: var(--ink); }
 .lc-open:focus-visible, .lc-pin:focus-visible, .lc-arr:focus-visible, .lc-arrbar button:focus-visible { outline: 2px solid var(--sys-accent); outline-offset: -2px; }
 .lc-ico { flex: none; width: 32px; height: 32px; border-radius: var(--c-tile-r, 9px); background: var(--c-tile-c, var(--raised)); box-shadow: var(--c-tile-sh, var(--card-shadow)); display: grid; place-items: center; color: var(--ink); }
 .lc-ico:has(.mini-app-icon) { background: transparent; box-shadow: none; }

@@ -1,11 +1,11 @@
 /* The fixed top-bar action strip (AK17) and the Presenting switch (AK9). Tokens only. */
 .tb-acts { display: flex; align-items: center; gap: var(--sp-05); margin-right: var(--sp-05); }
-.tb-act { position: relative; border-radius: var(--r-sm); }
+.tb-act { position: relative; border-radius: var(--c-btn-r, var(--r-sm)); }
 .tb-act:disabled { opacity: .5; }
 .tb-act-n { position: absolute; right: 1px; top: 1px; min-width: 12px; height: 12px; padding: 0 3px; border-radius: var(--r-sm); font-size: 9px; line-height: 12px; text-align: center; background: var(--accent-fill); color: var(--on-accent); }
 .tb-cust { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-05); }
-.tb-cust-row { display: flex; align-items: center; gap: var(--sp-25); padding: var(--sp-1) var(--sp-15); border-radius: var(--r-sm); color: var(--muted); }
-.tb-cust-row:hover { background: var(--hover); }
+.tb-cust-row { display: flex; align-items: center; gap: var(--sp-25); padding: var(--sp-1) var(--sp-15); border-radius: var(--c-row-r, var(--r-sm)); color: var(--muted); }
+.tb-cust-row:hover { background: var(--c-row-hov-c, var(--hover)); }
 .tb-cust-t { flex: 1; min-width: 0; color: var(--ink); }
 
 /* Presenting: private details are hidden everywhere; the chip says so, so it is not forgotten. */

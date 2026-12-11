@@ -52,7 +52,8 @@ describe("sidebar rules read the look", () => {
 
   it("reads no other --c- variable than the five the spec names", () => {
     expect(reads(sidebar).sort()).toEqual(["--c-field-r", "--c-row-hov-c", "--c-row-r", "--c-row-sel-c", "--c-row-sel-c"]);
-    expect(reads(styles).sort()).toEqual(["--c-tab-sel-c", "--c-tab-sel-c"]);
+    // styles.css also hooks the row pair and the button radius since the pairs became strict (spec 7.1)
+    expect(reads(styles).sort()).toEqual(["--c-btn-r", "--c-btn-r", "--c-row-hov-c", "--c-row-hov-c", "--c-row-hov-c", "--c-row-r", "--c-row-r", "--c-row-r", "--c-row-sel-c", "--c-row-sel-c", "--c-tab-sel-c", "--c-tab-sel-c"]);
   });
 
   for (const [rel, text] of [["ui/shell/src/sidebar.css", sidebar], ["ui/shell/src/styles.css", styles]] as const) {

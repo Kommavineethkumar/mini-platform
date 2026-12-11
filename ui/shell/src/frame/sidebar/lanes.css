@@ -16,8 +16,8 @@
 .rm-lane-empty { margin: 0; padding: var(--sp-1) var(--sp-15); border-radius: var(--r-md); outline: 1px dashed var(--sb-label3); outline-offset: -1px; color: var(--sb-label3); font-size: var(--fs-meta); }
 .rm-lane-add { align-self: flex-start; margin: 0; }
 
-.rm-chip { position: relative; display: flex; max-width: 100%; min-width: 0; border-radius: var(--r-md); }
-.rm-chip-b { display: flex; align-items: center; gap: var(--sp-1); max-width: 100%; min-width: 0; min-height: var(--hit-sm, 24px); padding: 0 var(--sp-15); border: 0; border-radius: var(--r-md);
+.rm-chip { position: relative; display: flex; max-width: 100%; min-width: 0; border-radius: var(--c-chip-r, var(--r-md)); }
+.rm-chip-b { display: flex; align-items: center; gap: var(--sp-1); max-width: 100%; min-width: 0; min-height: var(--hit-sm, 24px); padding: 0 var(--sp-15); border: 0; border-radius: var(--c-chip-r, var(--r-md));
   background: var(--sb-fill2); color: var(--sb-label); font-size: var(--fs-meta); text-align: left; }
 .rm-chip-b .t { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .rm-chip-b:hover { background: var(--sb-fill3); }

@@ -1,5 +1,5 @@
 /* The approval card (TRUST-SPEC.md 5.1). Risk is an edge plus a word; Undo is a glyph plus words; colour is never alone. */
-.approval-card { position: relative; display: flex; flex-direction: column; gap: var(--sp-25); padding: var(--sp-3) var(--sp-3) var(--sp-3) calc(var(--sp-3) + var(--bw-heavy)); border-radius: var(--r-lg); background: var(--raised); box-shadow: var(--card-shadow); }
+.approval-card { position: relative; display: flex; flex-direction: column; gap: var(--sp-25); padding: var(--sp-3) var(--sp-3) var(--sp-3) calc(var(--sp-3) + var(--bw-heavy)); border-radius: var(--c-card-r, var(--r-lg)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, var(--card-shadow)); }
 .approval-card::before { content: ""; position: absolute; left: 0; top: 8px; bottom: 8px; width: 3px; border-radius: var(--r-2xs); background: var(--ok); }
 .approval-card.risk-medium::before { background: var(--warn); }
 .approval-card.risk-high::before { background: var(--danger); }

@@ -44,7 +44,7 @@
 .cm-card {
   position: absolute; top: 50%; left: calc(var(--cm-x) * 100%); z-index: var(--cm-z, 0);
   display: flex; align-items: center; gap: var(--sp-1); box-sizing: border-box; width: clamp(96px, 13%, 172px); padding: var(--sp-1) var(--sp-15);
-  border: 0; border-radius: var(--r-md); background: var(--raised); color: var(--ink); box-shadow: var(--card-shadow);
+  border: 0; border-radius: var(--c-card-r, var(--r-md)); background: var(--c-card-c, var(--raised)); color: var(--ink); box-shadow: var(--c-card-sh, var(--card-shadow));
   font: inherit; font-size: var(--fs-meta); text-align: left; cursor: default;
   transform: translate(-50%, -50%) scale(calc(0.78 + 0.22 * var(--cm-near)));
   opacity: calc(0.5 + 0.5 * var(--cm-near));

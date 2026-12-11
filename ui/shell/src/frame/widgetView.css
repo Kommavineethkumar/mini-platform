@@ -47,7 +47,7 @@
 
 /* Widget Gallery: the same cards as the Dashboard's catalog */
 .wg-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: var(--sp-4); }
-.wg-card { background: var(--raised); box-shadow: var(--card-shadow); border-radius: 18px; padding: var(--sp-3); display: flex; flex-direction: column; gap: var(--sp-25); min-width: 0; }
+.wg-card { background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, var(--card-shadow)); border-radius: var(--c-card-r, 18px); padding: var(--sp-3); display: flex; flex-direction: column; gap: var(--sp-25); min-width: 0; }
 .wg-card[draggable="true"] .wg-stage { cursor: grab; }
 .wg-head { display: flex; align-items: center; gap: 9px; min-width: 0; }
 .wg-head .tt { font-weight: var(--fw-semibold); font-size: calc(13.5px * var(--text-scale)); }
@@ -57,9 +57,9 @@
 .wg-pv-in { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
 .wg-preview .none, .wg-stage .none { color: var(--muted); font-size: var(--fs-sm); }
 .wg-desc { font-size: calc(12.5px * var(--text-scale)); color: var(--muted); margin: 0; }
-.wg-sizes { display: inline-flex; gap: var(--sp-05); padding: var(--sp-05); border-radius: var(--r-pill); background: var(--fill2); align-self: flex-start; }
+.wg-sizes { display: inline-flex; gap: var(--sp-05); padding: var(--sp-05); border-radius: var(--r-pill); background: var(--c-seg-c, var(--fill2)); align-self: flex-start; }
 .wg-sizes button { min-width: 34px; height: 24px; border: 0; border-radius: var(--r-pill); background: transparent; color: var(--muted); font: inherit; font-size: calc(11.5px * var(--text-scale)); font-weight: var(--fw-semibold); }
-.wg-sizes button[aria-checked="true"] { background: var(--raised); color: var(--ink); box-shadow: var(--pill-shadow); }
+.wg-sizes button[aria-checked="true"] { background: var(--c-thumb-c, var(--raised)); color: var(--ink); box-shadow: var(--c-thumb-sh, var(--pill-shadow)); }
 .wg-sizes button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .wg-actions { display: flex; flex-wrap: wrap; gap: var(--sp-15); margin-top: auto; }
 .wg-note { font-size: calc(11.5px * var(--text-scale)); color: var(--muted); }
@@ -68,7 +68,7 @@
 .wg-side-h h2 { margin: 0; font-size: calc(13.5px * var(--text-scale)); font-weight: var(--fw-semibold); }
 .wg-side-none { margin: 0; font-size: var(--fs-sm); }
 .wg-side-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 460px), 1fr)); gap: var(--sp-25); }
-.wg-side-i { display: flex; align-items: center; gap: var(--sp-3); padding: var(--sp-25) var(--sp-3); border-radius: var(--r-3xl); background: var(--raised); box-shadow: var(--card-shadow); min-width: 0; }
+.wg-side-i { display: flex; align-items: center; gap: var(--sp-3); padding: var(--sp-25) var(--sp-3); border-radius: var(--c-card-r, var(--r-3xl)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, var(--card-shadow)); min-width: 0; }
 .wg-side-pv { flex: none; }
 .wg-side-tx { flex: 1; min-width: 90px; display: flex; flex-direction: column; font-size: var(--fs-sm); }
 .wg-side-tx b { font-weight: var(--fw-semibold); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
