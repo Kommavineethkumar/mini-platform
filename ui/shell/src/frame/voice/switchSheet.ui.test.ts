@@ -8,6 +8,8 @@ import type { Plan } from "../../state/islandMigration";
 import { switchSheet } from "../../state/islandSwitch";
 import { closeSwitch, offerSwitchForTest, runSwitch } from "./migration";
 import { SwitchSheet } from "./SwitchSheet";
+/** The value, or a failed test when it is missing (in place of a non-null assertion). */
+const must = <T>(v: T | null | undefined): T => { if (v === null || v === undefined) throw new Error("missing"); return v; };
 
 const plan: Plan = {
   kind: "offer",
@@ -21,28 +23,29 @@ let root: HTMLElement | null = null;
 const mount = async () => {
   root = document.createElement("div");
   document.body.appendChild(root);
-  await act(() => render(h(SwitchSheet, {}), root!));
+  const el = root;
+  await act(() => render(h(SwitchSheet, {}), el));
 };
 const button = (text: string) => [...document.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.trim() === text);
 const dialog = () => document.querySelector<HTMLElement>('[role="dialog"], [role="alertdialog"]');
-afterEach(async () => { if (root) { await act(() => render(null, root!)); root.remove(); root = null; } switchSheet.value = null; });
+afterEach(async () => { const el = root; if (el) { await act(() => render(null, el)); el.remove(); root = null; } switchSheet.value = null; });
 
 it("asks first, with what moves and what does not, and runs nothing until Switch", async () => {
   const run = vi.fn();
   offerSwitchForTest(plan);
   await mount();
   expect(dialog()?.getAttribute("aria-label")).toBe("Switch to Voice and Island?");
-  const text = dialog()!.textContent!;
+  const text = must(dialog()).textContent ?? "";
   for (const w of ["Talk shortcut", "Speech provider", "Spoken replies", "History", "Not carried over", "installs Voice and Island"]) expect(text).toContain(w);
   expect(run).not.toHaveBeenCalled();
-  await act(() => { button("Not now")!.click(); });
+  await act(() => { must(button("Not now")).click(); });
   expect(switchSheet.value).toBeNull();
 });
 
 it("Switch shows Moving your settings, step by step, then what was kept", async () => {
   offerSwitchForTest(plan);
   await mount();
-  let release!: () => void;
+  let release: () => void = () => {};
   const gate = new Promise<void>((r) => { release = r; });
   const done = runSwitch(async (_p, watch) => {
     watch.step?.("check");
@@ -66,9 +69,9 @@ it("Switch shows Moving your settings, step by step, then what was kept", async 
   release();
   await act(async () => { await done; });
   expect(dialog()?.getAttribute("aria-label")).toBe("Switched to Voice and Island");
-  const text = dialog()!.textContent!;
+  const text = must(dialog()).textContent ?? "";
   for (const w of ["Voice Island was removed", "Talk shortcut", "Speech provider", "Spoken replies"]) expect(text).toContain(w);
-  await act(() => { button("Done")!.click(); });
+  await act(() => { must(button("Done")).click(); });
   expect(switchSheet.value).toBeNull();
 });
 

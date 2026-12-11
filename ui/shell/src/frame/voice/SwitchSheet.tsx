@@ -9,7 +9,7 @@ import "./switchSheet.css";
 
 const APP_NAME: Record<string, string> = { [VOICE_ID]: "Voice", [ISLAND_ID]: "Island" };
 const stepLabel = (id: string) => MIGRATION_STEPS.find((s) => s.id === id)?.label ?? id;
-const MOVES = ["shortcut", "provider", "speakReplies"].map((k) => CARRIED_SETTINGS.find((c) => c.key === k)!.label);
+const MOVES = CARRIED_SETTINGS.filter((c) => ["shortcut", "provider", "speakReplies"].includes(c.key)).map((c) => c.label);
 
 export function SwitchSheet() {
   const st = switchSheet.value;

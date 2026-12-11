@@ -11,8 +11,10 @@ import * as store from "../../state/store";
 import { apps } from "../../state/store";
 import { SettingsPage } from "./index";
 import { searchSettings, SECTION_KEYWORDS } from "./search";
+/** The value, or a failed test when it is missing (in place of a non-null assertion). */
+const must = <T>(v: T | null | undefined): T => { if (v === null || v === undefined) throw new Error("missing"); return v; };
 
-const app = (id: string, manifest: Record<string, unknown>) => ({ id, enabled: true, manifest: { id, name: id.split(".").pop()!, views: [], ...manifest } }) as never;
+const app = (id: string, manifest: Record<string, unknown>) => ({ id, enabled: true, manifest: { id, name: id.split(".").pop() ?? id, views: [], ...manifest } }) as never;
 let root: HTMLElement;
 const navigate = vi.fn();
 beforeEach(() => {
@@ -41,11 +43,11 @@ it("is a section of Settings, under General, with the three parts of the old dia
 it("saves a choice at once, and Reset to default puts everything back", async () => {
   const save = vi.spyOn(api, "saveCoreSettings").mockResolvedValue({} as never);
   act(() => render(h(SettingsPage, { params: { section: "menubar" }, navigate, toast: vi.fn() } as never), root));
-  const reset = () => [...root.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.trim() === "Reset to default")!;
+  const reset = () => must([...root.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.trim() === "Reset to default"));
   expect(reset().disabled).toBe(true);
-  await act(async () => { box("Capital")!.click(); });
+  await act(async () => { must(box("Capital")).click(); });
   expect(save).toHaveBeenLastCalledWith({ [MENUBAR_KEY]: expect.objectContaining({ widgets: [{ app: "dev.mini.capital", widget: "pnl" }] }) });
-  await act(async () => { box("New note")!.click(); });
+  await act(async () => { must(box("New note")).click(); });
   expect(menubarPrefs.value.actions).toEqual([{ appId: "dev.mini.notes", id: "new" }]);
   expect(reset().disabled).toBe(false);
   await act(async () => { reset().click(); });
