@@ -119,3 +119,12 @@ it("does not apply an old Unblock confirmation after the listing sheet is replac
     expect(root.textContent).toContain("Version 2.0.0 is blocked");
   } finally { release(false); }
 });
+
+describe("the listing sheet's wording (PTL-36)", () => {
+  it("calls an available listing suggested, as the publish and template forms do", async () => {
+    await open(listing({ versionBlockedAt: null }));
+    expect(document.body.textContent).toContain("Members get it as: suggested (members choose).");
+    await open(listing({ versionBlockedAt: null, availability: "required" }));
+    expect(document.body.textContent).toContain("Members get it as: required (installed for everyone it covers).");
+  });
+});

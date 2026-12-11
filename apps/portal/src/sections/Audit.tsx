@@ -27,10 +27,12 @@ function ScopedAudit({ session: s }: { session: ReturnType<typeof useSession> })
     active.current = true;
     return () => { active.current = false; };
   }, []);
+  // Another page can open the log on one thing (PTL-38: a device's decision): action, target and range come from the location.
+  const linked = s.nav.section === "audit" ? s.nav.params : {};
   const [actor, setActor] = useState("");
-  const [action, setAction] = useState("");
-  const [range, setRange] = useState("24h");
-  const [target, setTarget] = useState("");
+  const [action, setAction] = useState(() => linked.action ?? "");
+  const [range, setRange] = useState(() => RANGES.some((r) => r.value === linked.range) ? linked.range! : "24h");
+  const [target, setTarget] = useState(() => linked.target ?? "");
   const [open, setOpen] = useState<AuditRow | null>(null);
   const dAction = useDebounced(action, 300);
   const dTarget = useDebounced(target, 200);
