@@ -100,12 +100,12 @@ it.each(["cancel", "submit"] as const)("uses only the active receiving-team deci
     if (route === path) return { workspaceId: workspace, next: null, reviews: [
       { shareId, proposalRevision: 2, portfolioName: "Pilot", requesterName: "Engineering", currentProposal: true, decision: null },
     ] };
-    if (route === path + "/" + shareId && method === "GET") return {
+    if (route === `${path}/${shareId}` && method === "GET") return {
       shareId, currentProposal: true, decision, decisionBinding,
       proposal: { portfolio: { name: "Pilot" }, requester: { name: "Engineering" }, recipient: { id: workspace },
         proposalRevision: 2, proposedGoal: "Limit the pilot", changesApplied: false, impact: [] },
     };
-    if (route === path + "/" + shareId + "/decision" && method === "POST") {
+    if (route === `${path}/${shareId}/decision` && method === "POST") {
       decision = { choice: body.choice, reason: body.reason, changesApplied: false };
       return { decision };
     }
@@ -127,7 +127,7 @@ it.each(["cancel", "submit"] as const)("uses only the active receiving-team deci
   const writes = request.mock.calls.filter(call => call[1] === "POST");
   if (action === "cancel") expect(writes).toEqual([]);
   else {
-    expect(writes).toEqual([["recipient-fixture", "POST", path + "/" + shareId + "/decision",
+    expect(writes).toEqual([["recipient-fixture", "POST", `${path}/${shareId}/decision`,
       { decisionBinding, choice: "changes_requested", reason: "Latest review reason" }]]);
     await vi.waitFor(() => expect(root.textContent).toContain("Changes requested: Latest review reason"));
   }
