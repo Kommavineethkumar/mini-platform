@@ -10,6 +10,8 @@ import {
   a11yApplied, a11yPreview, applyA11yPreview, committedA11y, measureA11ySample, previewA11y, putBackApplied, putBackPreview, resetA11yPreviewForTest, setA11yMeasure,
 } from "./a11yPreviewStore";
 import { toasts } from "./store";
+import { labA11yPreview } from "./labSignals";
+import { clearLabUse } from "./labUse";
 
 const root = () => document.documentElement;
 let t = 5_000_000;
@@ -175,5 +177,16 @@ describe("measuring the sample", () => {
     expect(m.textPx).toBe(13);
     expect(m.mutedRatio).toBeCloseTo(4.54, 1);
     el.remove();
+  });
+  it("a preview is a use of the lab: it is recorded while the lab is on, not while it is off", () => {
+    clearLabUse();
+    labA11yPreview.value = false;
+    previewA11y({ contrast: "more" });
+    expect(localStorage.getItem("mini.labuse.v1")).toBeNull();
+    putBackPreview("asked");
+    labA11yPreview.value = true;
+    previewA11y({ contrast: "more" });
+    expect(Object.keys(JSON.parse(localStorage.getItem("mini.labuse.v1") ?? "{}"))).toEqual(["a11ypreview"]);
+    clearLabUse();
   });
 });

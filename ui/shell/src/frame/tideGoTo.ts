@@ -6,6 +6,7 @@
 // focused the button goes. A pane that is closed or in another workspace offers nothing here (the tray says why). Mini's
 // own notices have no pane, so no button. It never answers, hides or times a request: requests are not plain toasts.
 import { labTide } from "../state/labSignals";
+import { recordLabUse } from "../state/labUse";
 import { findItem, type ShellLayout } from "../state/layout";
 import { openOnStage } from "../state/stageMode";
 import { activeWorkspaceId, appById, focusView, focusedId, layout, type ToastItem } from "../state/store";
@@ -54,6 +55,7 @@ export function goToPress(t: ToastItem): boolean {
   if (!mark) return false;
   const p = goToPane(t, layout.peek(), activeWorkspaceId.peek(), focusedId.peek(), mark.name);
   if (!p) return false;
+  recordLabUse("tide");
   openOnStage(() => focusView(p.item));
   focusFrontView();
   return true;

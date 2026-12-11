@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { labPoint, labReceipt, labsKnown, labTape } from "./labSignals";
-import { clearLabUse, quietDays, recordLabCommand, watchLabUse } from "./labUse";
+import { labA11yPreview, labBar, labGlance, labGravity, labKin, labLanes, labPoint, labReceipt, labRim, labsKnown, labTape, labTide } from "./labSignals";
+import { clearLabUse, labReportsUse, quietDays, recordLabCommand, recordLabUse, watchLabUse } from "./labUse";
 import { usageInfo } from "./usage";
 
 const DAY = 86_400_000;
@@ -41,7 +41,7 @@ describe("lab use", () => {
   });
 
   it("does not measure a lab that reports nothing, or one that is off", () => {
-    expect(quietDays("kin", true, t0 + 900 * DAY)).toBeNull();
+    expect(quietDays("touch", true, t0 + 900 * DAY)).toBeNull();
     expect(quietDays("point", false, t0 + 900 * DAY)).toBeNull();
   });
 
@@ -82,5 +82,46 @@ describe("lab use", () => {
     expect(quietDays("tape", true, t0 + 60 * DAY)).toBeNull();
     clearLabUse();
     expect(quietDays("point", true, t0 + 900 * DAY)).toBeNull();
+  });
+  it("measures the default-on labs that are used outside the palette, through their own use points", () => {
+    for (const [id, sig] of [["kin", labKin], ["bar", labBar], ["tide", labTide], ["gravity", labGravity], ["a11ypreview", labA11yPreview]] as const) {
+      expect(labReportsUse(id)).toBe(true);
+      sig.value = true;
+      recordLabUse(id, t0 + 50 * DAY);
+      expect(quietDays(id, true, t0 + 100 * DAY)).toBeNull();
+      expect(quietDays(id, true, t0 + 110 * DAY)).toBe(60);
+    }
+  });
+
+  it("a use point is ignored while its lab is off or counting is off, and a lab that reports no use point stays unmeasured", () => {
+    labKin.value = false;
+    recordLabUse("kin", t0 + 59 * DAY);
+    labKin.value = true; labBar.value = true;
+    usageInfo.value = { enabled: false } as never;
+    recordLabUse("bar", t0 + 59 * DAY);
+    usageInfo.value = null;
+    expect(quietDays("kin", true, t0 + 60 * DAY)).toBe(60);
+    expect(quietDays("bar", true, t0 + 60 * DAY)).toBe(60);
+    expect(labReportsUse("touch")).toBe(false);
+    expect(labReportsUse("premended")).toBe(false);
+  });
+
+  it("counts Lanes, Glance and Rim commands as use", () => {
+    labLanes.value = true; labGlance.value = true; labRim.value = true;
+    recordLabCommand("lanes:show", t0 + 50 * DAY);
+    recordLabCommand("glance.away", t0 + 50 * DAY);
+    recordLabCommand("rim.strong", t0 + 50 * DAY);
+    for (const id of ["lanes", "glance", "rim"] as const) expect(quietDays(id, true, t0 + 100 * DAY)).toBeNull();
+  });
+
+  it("a lab found off when Mini starts loses a record left from before", () => {
+    recordLabCommand("point.start", t0 + 1 * DAY);
+    stop();
+    labPoint.value = false;
+    now = t0 + 200 * DAY;
+    stop = watchLabUse(() => now);
+    labPoint.value = true;
+    expect(quietDays("point", true, now)).toBeNull();
+    expect(quietDays("point", true, now + 59 * DAY)).toBeNull();
   });
 });

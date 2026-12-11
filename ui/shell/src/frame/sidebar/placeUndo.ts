@@ -4,6 +4,7 @@
 // place back"); while Gravity is on, the shell then shows what happened with Undo, and only the person's press sends
 // `undoPlace` back. An app that answers no undo (or an older one) gets no toast, as before.
 import { announce } from "../../state/announce";
+import { recordLabUse } from "../../state/labUse";
 import { labGravity } from "../../state/labSignals";
 import { PLACE_REMOVE_ACTION, placeAway } from "../../state/places";
 import type { SbEntry } from "../../state/sidebarModel";
@@ -58,6 +59,7 @@ export function offerPlaceUndo(e: SbEntry, action: string, answer: unknown, name
 /** Send a row's menu action; when it gave up a place that can come back, offer Undo. The words are read before the press. */
 export async function runRowAction(e: SbEntry, action: string): Promise<void> {
   const name = action === PLACE_REHOME_ACTION ? placeAway(e)?.place : undefined;
+  recordLabUse("gravity");
   const answer = await sidebarCommand(e, "action", { action });
   offerPlaceUndo(e, action, answer, name);
 }

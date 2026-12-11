@@ -11,6 +11,7 @@
 // The palette keeps its own state (the open row, its form values, its confirm step); a caller here holds the same.
 // Nothing here widens what a press may do: the host still decides every run, and a risky action still waits.
 import type { ActionInfo } from "@mini/types";
+import { recordLabUse } from "../state/labUse";
 import { api } from "../api/client";
 import { recordAction } from "../state/usage";
 import { recentItems, type PaletteItem, type UsageCounts } from "../state/rank";
@@ -97,6 +98,7 @@ export async function fullAction(a: Pick<ActionInfo, "appId" | "id">, list?: Pro
  *  second press in the bar's confirm step ran it (Recipes by doing keeps such a step as one that asks again). Answers how it
  *  ended (the host's status), or undefined when the call failed. */
 export async function runAction(a: ActionInfo, input: Record<string, unknown>, opts: { undoId?: string; asked?: boolean } = {}): Promise<string | undefined> {
+  if (!opts.undoId) recordLabUse("bar");
   const ws = activeWorkspaceId.peek(); // where it was asked: a slow action may answer after the person has changed workspace
   if (opts.undoId) {
     // Checked again on the press itself: the row or confirm step may have been up since before the 10 minutes ran out,

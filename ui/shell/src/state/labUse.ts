@@ -3,7 +3,7 @@
 // measured. Nothing here turns a lab off or hides it: Settings › Labs says "not used in N days" on the row and the switch stays
 // where it was. Day numbers only, no titles or content, and nothing leaves the device.
 import { effect, type Signal } from "@preact/signals";
-import { labCairn, labChromeOnDemand, labCommons, labFocusDim, labIntentTile, labIslandControls, labMise, labPoint, labPointerTail, labQuiet, labReceipt, labRecdo, labRehearse, labSayIt, labSeasons, labsKnown, labTape, labWipe, labZoomOut } from "./labSignals";
+import { labA11yPreview, labBar, labCairn, labChromeOnDemand, labCommons, labFocusDim, labGlance, labGravity, labIntentTile, labIslandControls, labKin, labLanes, labMise, labPoint, labPointerTail, labQuiet, labReceipt, labRecdo, labRehearse, labRim, labSayIt, labSeasons, labsKnown, labTape, labTide, labWipe, labZoomOut } from "./labSignals";
 import type { LabId } from "./labs";
 import { usageInfo } from "./usage";
 
@@ -16,7 +16,9 @@ export const QUIET_AFTER_DAYS = 60;
 /**
  * The labs that report use: how to tell one of their palette commands by name, and the switch that says whether they are on.
  * `prefix` matches every command of the lab; `only` lists exact names where the lab also has commands that are not use
- * (Tape's "forget" ones). A lab whose commands are named per item (Lanes, Glance, Rim) is not listed: it is not measured.
+ * (Tape's "forget" ones). A lab with neither (Kin, Bar, Tide, Gravity, Accessibility that previews) is used somewhere other than
+ * the palette; its use point calls `recordLabUse(id)` itself. Labs whose use happens inside an app's own webview (What it can
+ * touch, Pre-mended) have no message back to the shell, so they are not measured.
  */
 const REPORTING: { id: LabId; prefix?: string; only?: readonly string[]; on: Signal<boolean> }[] = [
   { id: "point", prefix: "point.", on: labPoint },
@@ -37,6 +39,15 @@ const REPORTING: { id: LabId; prefix?: string; only?: readonly string[]; on: Sig
   { id: "tape", only: ["tape.rewind", "tape.open"], on: labTape },
   { id: "chromeond", prefix: "chromeond.", on: labChromeOnDemand },
   { id: "rehearse", prefix: "rehearse.", on: labRehearse },
+  { id: "lanes", prefix: "lanes:", on: labLanes },
+  { id: "glance", prefix: "glance.", on: labGlance },
+  { id: "rim", prefix: "rim.", on: labRim },
+  // Used outside the palette: each calls recordLabUse at its use point.
+  { id: "kin", on: labKin },
+  { id: "bar", on: labBar },
+  { id: "tide", on: labTide },
+  { id: "gravity", on: labGravity },
+  { id: "a11ypreview", on: labA11yPreview },
 ];
 
 const commandOf = (name: string) => REPORTING.find((r) => (r.prefix ? name.startsWith(r.prefix) : r.only?.includes(name)));
@@ -66,10 +77,17 @@ export const labReportsUse = (id: LabId): boolean => REPORTING.some((r) => r.id 
 export function recordLabCommand(name: string, now = Date.now()): void {
   if (usageInfo.peek()?.enabled === false) return;
   const lab = commandOf(name);
+  if (lab) recordLabUse(lab.id, now);
+}
+
+/** A lab was used somewhere other than the palette (its own use point): if it reports and is on, it was used today. Ignored while counting is off. */
+export function recordLabUse(id: LabId, now = Date.now()): void {
+  if (usageInfo.peek()?.enabled === false) return;
+  const lab = REPORTING.find((r) => r.id === id);
   if (!lab?.on.peek()) return;
   const marks = read();
   const d = day(now);
-  write({ ...marks, [lab.id]: { since: marks[lab.id]?.since ?? d, last: d } });
+  write({ ...marks, [id]: { since: marks[id]?.since ?? d, last: d } });
 }
 
 /**
