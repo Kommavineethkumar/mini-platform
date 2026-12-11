@@ -17,7 +17,7 @@ const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "obj
 const isRow = (v: unknown): v is RingRow =>
   isObject(v) && typeof v.runId === "string" && typeof v.subject === "string" && typeof v.startedAt === "number" &&
   Array.isArray(v.hits) && v.hits.every((h) => isObject(h) && typeof h.id === "string") &&
-  (v.errTools === undefined || Array.isArray(v.errTools));
+  (v.errTools === undefined || Array.isArray(v.errTools)) && (v.ver === undefined || typeof v.ver === "string");
 /** A value a newer version of this feature wrote (`v` above ours): left exactly as it is, never read as empty and written over. */
 export const isNewerValue = (v: unknown): boolean => isObject(v) && typeof v.v === "number" && v.v > 1;
 const STATES: readonly string[] = ["open", "resolved", "snoozed", "muted", "ignored"];
