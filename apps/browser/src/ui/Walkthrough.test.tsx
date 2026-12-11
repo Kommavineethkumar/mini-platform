@@ -24,9 +24,11 @@ const findIn = vi.fn(async () => ({ found: true, count: 1 }));
 const webviewIdOf = vi.fn((tabId: string): string | undefined => `wv-${tabId}`);
 type LogRow = { seq: number; url: string; type?: string; status?: number; ts: number };
 const network = vi.fn(async (_id: string, _a: { since?: number; limit?: number }) => ({ entries: [] as LogRow[], next: 0, complete: true }));
+// The first walkthrough tab is "w"; each further page opens in its own tab ("w2", "w3", …, flow BRW-26).
 const openTab = vi.fn(async (url: string, opts: { private?: boolean }): Promise<string> => {
-  tabs.value = { tabs: [...tabs.value.tabs, { id: "w", url, title: "", private: !!opts.private }] };
-  return "w";
+  const id = tabs.value.tabs.some((t) => t.id === "w") ? `w${tabs.value.tabs.length + 1}` : "w";
+  tabs.value = { tabs: [...tabs.value.tabs, { id, url, title: "", private: !!opts.private }] };
+  return id;
 });
 const activate = vi.fn(async (): Promise<void> => undefined);
 const copyText = vi.fn(async (): Promise<boolean> => true);
@@ -1721,10 +1723,17 @@ describe("teammate", () => {
     expect(findIn).toHaveBeenCalledWith("w", "Install");
     expect(status()).toContain("Following: Page 1 · docs.example");
 
+    // BRW-26: a new page opens in its own tab; a step back to a page already opened goes to that tab again.
     follower.apply({ type: "step", step: step(2, "https://docs.example/b") });
     await flush();
-    expect(navigate).toHaveBeenCalledWith("w", "https://docs.example/b");
-    expect(openTab).toHaveBeenCalledTimes(1);
+    expect(openTab).toHaveBeenLastCalledWith("https://docs.example/b", { private: false });
+    expect(openTab).toHaveBeenCalledTimes(2);
+    expect(navigate).not.toHaveBeenCalled();
+    follower.apply({ type: "step", step: step(3, "https://docs.example/a#install", "Install") });
+    await flush();
+    expect(activate).toHaveBeenLastCalledWith("w");
+    expect(navigate).toHaveBeenCalledWith("w", "https://docs.example/a#install");
+    expect(openTab).toHaveBeenCalledTimes(2);
   });
 
   it("shows a page it cannot open, never retries it on its own, and lets the teammate explore and rejoin", async () => {
@@ -1746,7 +1755,9 @@ describe("teammate", () => {
 
     await act(async () => { press("Rejoin presenter"); });
     await flush(); await rerender();
-    expect(navigate).toHaveBeenCalledWith("w", "https://docs.example/c");
+    // Step 2 is another page: it opens in its own tab (BRW-26), not over the page that could not open.
+    expect(openTab).toHaveBeenLastCalledWith("https://docs.example/c", { private: false });
+    expect(navigate).not.toHaveBeenCalled();
     expect(follower.opened).toHaveBeenCalledWith(2);
   });
 
@@ -1819,12 +1830,14 @@ describe("teammate", () => {
     await flush(); await rerender();
     expect(follower.failed).toHaveBeenCalledWith(1, "Sent to another site instead (accounts.idp.example)");
 
-    navigate.mockImplementationOnce(async () => landOn("https://docs.example/login?next=%2Fb"));
+    // The next page opens in its own tab (BRW-26), which lands on a sign-in page.
+    openTab.mockImplementationOnce(async () => { tabs.value = { tabs: [...tabs.value.tabs, { id: "w2", url: "https://docs.example/login?next=%2Fb", title: "Sign in", private: false }] }; return "w2"; });
     follower.apply({ type: "step", step: step(2, "https://docs.example/b") });
     await flush(); await rerender();
     expect(follower.failed).toHaveBeenCalledWith(2, "Sent to a sign-in page instead");
     expect(follower.opened).not.toHaveBeenCalled();
-    expect(openTab).toHaveBeenCalledTimes(1);
+    expect(openTab).toHaveBeenCalledTimes(2);
+    expect(navigate).not.toHaveBeenCalled();
   });
 
   it("starts a new walkthrough while a step from the previous walkthrough is still loading", async () => {
@@ -1890,9 +1903,14 @@ describe("teammate", () => {
     expect(findIn).not.toHaveBeenCalled();
     follower.apply({ type: "presenter", here: true });
     await flush();
-    expect(navigate).toHaveBeenCalledExactlyOnceWith("w", "https://docs.example/b");
+    // Only the latest step is followed, in a tab of its own (BRW-26).
+    expect(navigate).not.toHaveBeenCalled();
+    expect(openTab).toHaveBeenCalledTimes(2);
+    expect(openTab).toHaveBeenLastCalledWith("https://docs.example/b", { private: false });
     expect(follower.opened).toHaveBeenCalledExactlyOnceWith(2);
-    expect(findIn).toHaveBeenCalledExactlyOnceWith("w", "Newest highlight");
+    const own = await openTab.mock.results.at(-1)!.value;
+    expect(own).not.toBe("w");
+    expect(findIn).toHaveBeenCalledExactlyOnceWith(own, "Newest highlight");
   });
 
   it("stops at once when the presenter takes the teammate off", async () => {
