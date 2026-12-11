@@ -252,19 +252,114 @@ export function rowTitle(r: ApprovalRequest, apps: AppNames): string {
   return r.actor.kind === "agent" && t ? `${who} · ${t}` : who;
 }
 
-/** Whether the person can decide: only when routed to them and still waiting. */
-export const decidable = (r: ApprovalRequest, now: number) => r.status === "pending" && r.routedTo === "user" && r.expiresAt > now;
-
-/** The request a route points at: `request` (sent by the Dashboard; the island and toast open Requests without one), then `id`, then the `sub` path segment. */
-export function routeRequestId(params: Record<string, unknown> | undefined): string | undefined {
-  for (const k of ["request", "id", "sub"]) {
-    const v = params?.[k];
-    if (typeof v === "string" && v) return v;
-  }
-  return undefined;
-}
+// `decidable` and `routeRequestId` live in ./route, a leaf the frame can import without loading this page's logic.
+export { decidable, routeRequestId } from "./route";
 
 /** The number in the Requests heading's badge: the count as it is, zero included ("0", never "00"), as the other counts read. */
 export function pendingCountLabel(n: number): string {
   return String(Math.max(0, Math.trunc(n) || 0));
 }
+
+// ---------------------------------------------------------------- filters (NTF-03)
+
+/** The three ways to narrow the list: the app a request is about, the agent that asked, and where it stands. */
+export type FacetKind = "app" | "agent" | "status";
+export const FACET_KINDS: readonly FacetKind[] = ["app", "agent", "status"];
+export const FACET_LABEL: Record<FacetKind, string> = { app: "App", agent: "Agent", status: "Status" };
+
+/** One value of one facet, as a chip: `App: Terminal 2`. */
+export interface FacetChip { kind: FacetKind; key: string; label: string; count: number }
+
+/** The chosen value of each facet; facets combine (a request must match every one chosen). */
+export type RequestFilter = Partial<Record<FacetKind, string>>;
+
+export const STATUS_LABEL: Record<string, string> = { waiting: "Waiting", admins: "With admins", allowed: "Allowed", answered: "Answered", denied: "Denied", expired: "Expired" };
+
+/** The app a request is about: the one it names, else the app that asked (an agent's own app is not "the app"). */
+export function requestApp(r: Pick<ApprovalRequest, "appId" | "actor">, apps: AppNames): { key: string; label: string } | undefined {
+  const id = r.appId ?? (r.actor.kind === "app" ? r.actor.appId : undefined);
+  return id ? { key: id, label: apps[id] ?? actorLabel({ kind: "app", appId: id }, apps) } : undefined;
+}
+
+/** The agent that asked: Mini's own Agent or another app's agent (by its app), or an outside agent (by its name). */
+export function requestAgent(r: Pick<ApprovalRequest, "actor">, apps: AppNames): { key: string; label: string } | undefined {
+  const a = r.actor;
+  if (a.kind === "agent") return { key: `agent:${a.appId}`, label: apps[a.appId] ?? "Agent" };
+  if (a.kind === "external") return { key: `ext:${a.agentId}`, label: a.name || "External agent" };
+  return undefined;
+}
+
+/** Where a request stands, in the words its chip uses. */
+export function requestStatus(r: Pick<ApprovalRequest, "status" | "routedTo" | "decision">): { key: string; label: string } {
+  const key = r.status === "pending" ? (r.routedTo === "user" ? "waiting" : "admins")
+    : r.status === "allowed" ? (r.decision === "answer" ? "answered" : "allowed")
+    : r.status;
+  return { key, label: STATUS_LABEL[key] ?? key };
+}
+
+function facetOf(kind: FacetKind, r: ApprovalRequest, apps: AppNames): { key: string; label: string } | undefined {
+  return kind === "app" ? requestApp(r, apps) : kind === "agent" ? requestAgent(r, apps) : requestStatus(r);
+}
+
+/** Whether `r` matches every facet chosen in `f`, leaving out `skip` (for counting that facet's own chips). */
+export function matchesFilter(r: ApprovalRequest, f: RequestFilter, apps: AppNames, skip?: FacetKind): boolean {
+  for (const k of FACET_KINDS) {
+    const want = f[k];
+    if (!want || k === skip) continue;
+    if (facetOf(k, r, apps)?.key !== want) return false;
+  }
+  return true;
+}
+
+export const filterRequests = (rs: ApprovalRequest[], f: RequestFilter, apps: AppNames): ApprovalRequest[] => rs.filter((r) => matchesFilter(r, f, apps));
+
+/**
+ * The chips for `rs` (the rows of the tab on screen). Each chip counts the rows it would show with the other facets as
+ * chosen, so the counts always add up to what pressing gives. A facet is offered only where it can narrow the list (two or
+ * more values) or one of its values is chosen, so a lone "Status: Waiting" never sits there doing nothing.
+ */
+export function requestChips(rs: ApprovalRequest[], f: RequestFilter, apps: AppNames): FacetChip[] {
+  const out: FacetChip[] = [];
+  for (const kind of FACET_KINDS) {
+    const seen = new Map<string, FacetChip>();
+    const values = new Set<string>();
+    for (const r of rs) {
+      const v = facetOf(kind, r, apps);
+      if (!v) continue;
+      values.add(v.key);
+      if (!matchesFilter(r, f, apps, kind)) continue;
+      const c = seen.get(v.key);
+      if (c) c.count++; else seen.set(v.key, { kind, key: v.key, label: v.label, count: 1 });
+    }
+    const chosen = f[kind];
+    if (values.size < 2 && !chosen) continue;
+    if (chosen && !seen.has(chosen)) {
+      const r = rs.find((x) => facetOf(kind, x, apps)?.key === chosen);
+      const label = (r && facetOf(kind, r, apps)?.label) ?? (kind === "status" ? STATUS_LABEL[chosen] : kind === "app" ? apps[chosen] : undefined) ?? chosen;
+      seen.set(chosen, { kind, key: chosen, label, count: 0 });
+    }
+    out.push(...[...seen.values()].sort((a, b) => b.count - a.count || a.label.localeCompare(b.label)));
+  }
+  return out;
+}
+
+/** Press a chip: choose it, or let it go when it was already chosen. */
+export const toggleFacet = (f: RequestFilter, c: Pick<FacetChip, "kind" | "key">): RequestFilter => {
+  const next = { ...f };
+  if (next[c.kind] === c.key) delete next[c.kind]; else next[c.kind] = c.key;
+  return next;
+};
+
+/** What leads a row: the app that asked (its icon), the agent that asked (its avatar), else the request's kind. */
+export type RowLead = { kind: "app"; appId: string; name: string } | { kind: "agent"; seed: string; name: string } | { kind: "kind"; icon: string };
+export function rowLead(r: Pick<ApprovalRequest, "actor" | "kind">, apps: AppNames): RowLead {
+  const a = r.actor;
+  if (a.kind === "app") return { kind: "app", appId: a.appId, name: apps[a.appId] ?? actorLabel(a, apps) };
+  if (a.kind === "agent") return { kind: "agent", seed: a.appId, name: apps[a.appId] ?? "Agent" };
+  if (a.kind === "external") return { kind: "agent", seed: `ext:${a.agentId}`, name: a.name || "External agent" };
+  return { kind: "kind", icon: KIND_META[r.kind].icon };
+}
+
+// ---------------------------------------------------------------- answering from the Dashboard (NTF-05)
+// In ./route, so frame/AppFrame.tsx can import it without loading this module (see src/importOrder.ui.test.ts).
+export { answerInPlace, DASHBOARD_APP, routeDecision } from "./route";

@@ -164,3 +164,42 @@ describe("the settings model", () => {
     expect(M.describeTrigger({ on: "host:network.online", minIntervalSec: 7200 })).toBe("when network.online happens, at most once every 2 h");
   });
 });
+
+describe("Do Not Disturb with a length (NTF-08)", () => {
+  const at = (h: number, m = 0, d = 10) => new Date(2026, 11, d, h, m, 0, 0).getTime();
+  it("offers an hour, this evening while the day lasts, tomorrow morning and until turned off", () => {
+    const now = at(14, 15);
+    const c = M.dndChoices(now);
+    expect(c.map((x) => x.id)).toEqual(["1h", "evening", "tomorrow", "on"]);
+    expect(c.map((x) => x.label)).toEqual(["For 1 hour", "Until this evening", "Until tomorrow", "Until I turn it off"]);
+    expect(c.map((x) => x.until)).toEqual([now + 3_600_000, at(18), at(8, 0, 11), undefined]);
+  });
+  it("drops 'this evening' once it is less than half an hour away, or past", () => {
+    expect(M.eveningEnd(at(17, 29))).toBe(at(18));
+    expect(M.eveningEnd(at(17, 31))).toBeUndefined();
+    expect(M.dndChoices(at(21)).map((x) => x.id)).toEqual(["1h", "tomorrow", "on"]);
+    // Tomorrow is the next day's morning even just after midnight.
+    expect(M.tomorrowEnd(at(0, 30))).toBe(at(8, 0, 11));
+  });
+  it("says until when in words", () => {
+    const now = at(14);
+    const six = new Date(at(18)).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+    const eight = new Date(at(8, 0, 11)).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+    expect(M.dndEndText(at(18), now)).toBe(`until ${six}`);
+    expect(M.dndEndText(at(8, 0, 11), now)).toBe(`until tomorrow, ${eight}`);
+    expect(M.dndEndText(at(8, 0, 12), now)).toMatch(new RegExp(`^until \\S+ ${eight.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`));
+    expect(M.dndEndText(undefined, now)).toBe("until you turn it off");
+  });
+  it("writes only Mini's own two settings, timed or not", async () => {
+    expect(M.dndPatchUntil(at(18))).toEqual({ "dnd.enabled": false, "dnd.until": at(18) });
+    expect(M.dndPatchUntil()).toEqual({ "dnd.enabled": true, "dnd.until": null });
+    P.applyProactiveSettings({});
+    const until = Date.now() + 7_200_000;
+    await P.setDndUntil(until);
+    expect(saved.at(-1)).toEqual({ "dnd.enabled": false, "dnd.until": until });
+    expect(P.dnd.value).toBe(true);
+    expect(P.dndEnds.value).toBe(until);
+    await P.setDnd(false);
+    expect(P.dnd.value).toBe(false);
+  });
+});

@@ -195,7 +195,7 @@ export interface AppUpdateStatus {
   available: { version: string; url: string; prerelease: boolean; published: string | null } | null;
   error: string | null;
 }
-export interface UpdatesPayload { updates: UpdateOfferWire[]; probation?: { appId: string; version: string }[]; checkedAt?: number }
+export interface UpdatesPayload { updates: UpdateOfferWire[]; probation?: { appId: string; version: string; scope?: { kind: string; id?: string | null }; at?: number }[]; checkedAt?: number }
 export interface VaultItemMeta { id: string; kind: "login" | "api_key" | "note" | "portal_token"; title: string; site?: string; username?: string; provider?: string; createdAt: number; updatedAt: number }
 export interface SessionInfo { appId: string; id: string; title: string; status: "running"; startedAt: number; kind?: string; cwd?: string }
 export interface ExternalAgent { id: string; name: string; kind: string; status: string; createdAt: number; lastSeenAt?: number }

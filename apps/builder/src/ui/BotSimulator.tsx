@@ -1,45 +1,31 @@
 import { useState } from "preact/hooks";
 import type { Draft } from "../core/types";
-import { BotAvatar } from "@mini/kit";
-import { handoffCheck, parseBotPack } from "../core/bot";
+import { BotAvatar, Chip } from "@mini/kit";
+import { parseBotPack } from "../core/bot";
+import { sampleEvents, simulate, type SampleEvent } from "../core/simulate";
 import { visualOf } from "../core/visual";
 export function BotSimulator({ draft }: { draft: Draft }) {
   const bot = parseBotPack(draft.files.bot).bots[0];
   const visual = visualOf(draft);
+  const events = sampleEvents(bot);
   const [text, setText] = useState("");
   const [turns, setTurns] = useState<
-    { who: string; text: string; steps: string[] }[]
+    { who: string; text: string; steps: string[]; actions: string[] }[]
   >([]);
+  // A typed message and a sample event take the same path; only an event says what woke the bot.
+  const run = (input: string, event?: SampleEvent) => {
+    const r = simulate(bot, visual, input, event);
+    setTurns((items) => [
+      ...items,
+      { who: event ? `Event: ${event.label}` : "You", text: input, steps: [], actions: [] },
+      { who: bot?.title ?? "Your bot", text: r.reply, steps: r.steps, actions: r.actions },
+    ]);
+  };
   const send = () => {
     if (!text.trim()) return;
     const input = text.trim();
     setText("");
-    const steps: string[] = [];
-    let target: string | undefined;
-    for (const block of visual.blocks) {
-      if (block.kind === "Condition") {
-        const passes = input.toLowerCase().includes(block.text.toLowerCase());
-        steps.push(`${block.text}: ${passes ? "matched" : "not matched"}`);
-        if (!passes) break;
-      } else if (block.kind === "Handoff") {
-        const rules = (bot?.handoffs ?? []).map((rule) => ({ rule, ...handoffCheck(rule, input) }));
-        for (const { why } of rules) steps.push(why);
-        if (!rules.length) steps.push("The pack has no handoff rules.");
-        target = rules.find((r) => r.fires)?.rule.target;
-        if (target) steps.push(`Hand off: ${block.text}`);
-      } else steps.push(`${block.kind}: ${block.text}`);
-    }
-    setTurns((items) => [
-      ...items,
-      { who: "You", text: input, steps: [] },
-      {
-        who: bot?.title ?? "Your bot",
-        text: target
-          ? `I would hand this to ${target}.`
-          : `I would follow this persona: ${bot?.instructions ?? visual.persona}\nAvailable skills: ${bot?.skills.join(", ") || visual.tools || "none connected"}\nInput received: ${input}`,
-        steps,
-      },
-    ]);
+    run(input);
   };
   return (
     <div class="stage pad">
@@ -51,9 +37,22 @@ export function BotSimulator({ draft }: { draft: Draft }) {
         </header>
       )}
       <p class="muted">
-        Local flow simulation. It walks your conditions and handoffs without
-        contacting a model or running real actions.
+        Local flow simulation. Send a sample event or type a message: it walks
+        your triggers, conditions and handoffs without contacting a model or
+        running real actions.
       </p>
+      <section class="bs-events" aria-labelledby="bs-events-h">
+        <h4 id="bs-events-h" class="cap-t">Sample events</h4>
+        <ul class="rows" aria-label="Sample events to send to your bot">
+          {events.map((ev) => (
+            <li key={ev.id} class="bs-event">
+              <Chip size="sm">{ev.label}</Chip>
+              <span class="muted small ell">{ev.detail}</span>
+              <button type="button" class="btn sm" onClick={() => run(ev.text, ev)} aria-label={`Send ${ev.label}`}>Send</button>
+            </li>
+          ))}
+        </ul>
+      </section>
       <div
         role="log"
         aria-label="Bot conversation"
@@ -63,6 +62,17 @@ export function BotSimulator({ draft }: { draft: Draft }) {
           <article key={i}>
             <b>{turn.who}</b>
             <p style={{ whiteSpace: "pre-wrap" }}>{turn.text}</p>
+            {turn.actions.length > 0 && (
+              <section class="bs-actions" aria-label="Actions it took">
+                <h4 class="cap-t">Actions it took</h4>
+                <ol>
+                  {turn.actions.map((a) => (
+                    <li key={a}>{a}</li>
+                  ))}
+                </ol>
+                <p class="muted small">A dry run: nothing was sent, posted or handed to anyone.</p>
+              </section>
+            )}
             {turn.steps.length > 0 && (
               <details>
                 <summary>Flow trace</summary>

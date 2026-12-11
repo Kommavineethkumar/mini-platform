@@ -18,7 +18,7 @@ import { requestStainHint } from "../state/trustModel";
 import { StainHint } from "../pages/common/StainHint";
 import { glanceAudience } from "../state/glanceSafeStore";
 import { presenter } from "../state/islandWire";
-import { appById, dismissedRequests, islandEntries, islandOpen, launchable, livePending, reviewRequestId, navigate } from "../state/store";
+import { appById, dismissedRequests, islandEntries, islandOpen, launchable, livePending, reviewRequestId, navigate, topbarVoiceButton } from "../state/store";
 import { labTide, labTideSnooze } from "../state/labSignals";
 import { expiryText, snoozeLabel, snoozeRequest } from "../state/requestSnooze";
 import { getPages } from "../state/pages";
@@ -190,7 +190,9 @@ export function IslandView() {
   const list = presented();
   const shown = list.slice(0, DEFAULT_VISIBLE), more = Math.max(0, list.length - DEFAULT_VISIBLE);
   const e = shown[0] ?? null;
-  const voice = voiceAvailable() || launchable.value.some((a) => a.id.split(".").pop() === "voice");
+  // The Voice button can be hidden in Settings › Appearance › Top bar (SET-09); the talk shortcut still starts Voice, and
+  // "Mic in use" always shows.
+  const voice = topbarVoiceButton.value && (voiceAvailable() || launchable.value.some((a) => a.id.split(".").pop() === "voice"));
   const open = islandOpen.value;
   const mic = micActive.value;
   const micWho = mic ? appById.value.get(mic.appId)?.manifest.name ?? mic.appId : "";

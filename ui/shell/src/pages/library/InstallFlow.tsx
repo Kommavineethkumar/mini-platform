@@ -1,7 +1,8 @@
-// Install flow: pick a scope, call api.install, show the review (L2) when permissions need consent, confirm.
+// Install flow (LIB-03): pick a scope, confirm the app, version and scope, call api.install, show the review (L2) when
+// permissions need consent, then an Installing step while the host works and the installed screen.
 import { useEffect, useRef, useState } from "preact/hooks";
 import type { CapabilityRequest, ContextsTree, InstalledApp, Scope } from "@mini/types";
-import { Badge, Button, Checkbox, Dialog, ErrorNote, Icon, Pill, Radio, textPx } from "@mini/kit";
+import { Badge, Button, Checkbox, Dialog, ErrorNote, Icon, Pill, ProgressLine, Radio, textPx } from "@mini/kit";
 import { api, HostError, type ExistingApp, type InstallReview, type ShellApp } from "../../api/client";
 import { capabilityInfo, capabilitySummary } from "../common/capabilities";
 import { useAction } from "../common/hooks";
@@ -14,6 +15,7 @@ import { appById } from "../../state/store";
 import { openApp } from "../../state/launcher";
 import { REPLACE_LOSSES, acceptedIds, existingText, reviewLines, takenBy, type ReviewLine } from "./logic";
 import { reviewCells, type ReviewCells } from "./reviewCells";
+import { addedLines, confirmCopy } from "./installSteps";
 import { UNDO_GLYPH, UNDO_TONE } from "../../state/trustModel";
 import "../../frame/approvalCard.css";
 
@@ -26,6 +28,10 @@ export interface InstallTarget {
   /** Set when updating: the install keeps its scope and new permissions are marked. */
   updating?: ShellApp;
   updateOffer?: { version: string; expectedSource?: string; expectedSha256?: string };
+  /** The catalogue's version of a fresh install: with it, a Confirm step names the app, version and scope first (LIB-03). */
+  version?: string;
+  /** What the listing asks for, when the catalogue says: the Confirm step says whether a permission review follows. */
+  asks?: CapabilityRequest[];
 }
 
 export function InstallFlow(props: {
@@ -41,6 +47,10 @@ export function InstallFlow(props: {
   const [taken, setTaken] = useState<ExistingApp | undefined>();
   /** "What it can touch" lab: a fresh install ends on a ready screen (LIB-03) with what it can reach, until Done or Open. */
   const [ready, setReady] = useState<{ app: InstalledApp; reach: string[] } | undefined>();
+  /** LIB-03: the Confirm step, after the scope and before anything is asked of the host (a fresh catalogue install only). */
+  const [confirming, setConfirming] = useState(false);
+  /** The press that started the host call installs (no review expected), so the Installing step shows while it runs. */
+  const [installing, setInstalling] = useState(false);
   const act = useAction();
 
   const finish = (app: InstalledApp, reach?: string[]) => {
@@ -49,15 +59,16 @@ export function InstallFlow(props: {
     props.onDone(app);
   };
 
-  const start = (replace = false) => act.run(async () => {
+  const start = (replace = false, final = false) => { setInstalling(final); return act.run(async () => {
     const scope = fixed ?? opts.find((o) => o.value === pick)?.scope ?? { kind: "user" };
     let res: Awaited<ReturnType<typeof api.install>> | Awaited<ReturnType<typeof api.updateApp>>;
     try { res = target.updating && target.appId ? await api.updateApp(target.appId, { scope, ...target.updateOffer }) : await api.install(target.source, scope, replace); }
     catch (e) { const t = takenBy(e); if (t) { setTaken(t); return; } throw e; }
     setTaken(undefined);
     if (res.status === "installed" || res.status === "updated") return finish(res.app);
+    setConfirming(false);
     setReview({ r: res.review, lines: reviewLines(res.review, target.updating?.manifest) });
-  });
+  }).finally(() => setInstalling(false)); };
 
   const confirmation = useReviewConfirmation(review?.r.reviewId, Boolean(target.updating), (app, granted) => finish(app, granted));
   const keep = () => {
@@ -69,6 +80,13 @@ export function InstallFlow(props: {
   useEffect(() => { if (fixed) void start(); }, []);
 
   if (ready) return <ReadyDialog app={ready.app} reach={ready.reach} name={target.name} tree={tree} onDone={() => props.onDone(ready.app)} />;
+
+  const pickedScope: Scope = fixed ?? opts.find((o) => o.value === pick)?.scope ?? { kind: "user" };
+  const where = scopeLabel(pickedScope, tree);
+  // The Installing step (LIB-03): the host sends no progress for an install, so the bar runs without a value.
+  if ((installing && act.busy) || (review && confirmation.busy)) {
+    return <InstallingDialog name={review?.r.app.name ?? target.name} version={review?.r.app.version ?? target.version} where={review ? scopeLabel({ kind: review.r.scope.kind as Scope["kind"], id: review.r.scope.id }, tree) : where} updating={Boolean(target.updating)} />;
+  }
 
   if (taken && !review) {
     return (
@@ -90,12 +108,33 @@ export function InstallFlow(props: {
       onCheckUpdates={confirmation.stale ? props.onCheckUpdates ?? props.onClose : undefined} onClose={props.onClose} />;
   }
 
+  const confirmable = !fixed && !target.updating && Boolean(target.version);
+  if (confirming && confirmable && target.version) {
+    const copy = confirmCopy({ name: target.name, version: target.version, where, asks: target.asks });
+    const final = copy.button !== "Continue";
+    return (
+      <Dialog title="Confirm" sub={`${target.name} ${target.version}`} width={480} onClose={props.onClose}
+        footer={<>
+          <Button onClick={() => setConfirming(false)} disabled={act.busy}>Back</Button>
+          <Button kind="primary" onClick={() => start(false, final)} disabled={act.busy}>{act.busy ? "Checking..." : copy.button}</Button>
+        </>}>
+        <div data-testid="install-confirm" style={{ display: "flex", alignItems: "center", gap: "var(--sp-3)" }}>
+          <AppIcon icon={target.icon} name={target.name} category={target.category} size={44} />
+          <div style={{ flex: 1, minWidth: 0, fontSize: textPx(13.5) }}>{copy.line}</div>
+        </div>
+        {target.asks && target.asks.length > 0 && <p style={{ margin: 0, fontSize: textPx(12.5) }}>{capabilitySummary(target.asks)}</p>}
+        <p class="muted" style={{ margin: 0, fontSize: textPx(12.5) }}>{copy.next}</p>
+        <ErrorNote error={act.error} />
+      </Dialog>
+    );
+  }
+
   return (
     <Dialog title={fixed || target.updating ? `${target.updating ? "Update" : "Install"} ${target.name}` : "Who is this for?"} sub={fixed ? `Stays installed for ${scopeLabel(fixed, tree)}.` : target.updating ? "Choose who gets it. You see its permissions next." : `Pick where ${target.name} lives. You see its permissions next.`} width={480} onClose={props.onClose}
       footer={<>
         <Button onClick={props.onClose} disabled={act.busy && !fixed}>Cancel</Button>
         {fixed ? act.error && <Button kind="primary" onClick={() => start()}>Try again</Button>
-          : <Button kind="primary" onClick={() => start()} disabled={act.busy}>{act.busy ? "Checking..." : "Continue"}</Button>}
+          : <Button kind="primary" onClick={() => (confirmable ? setConfirming(true) : void start())} disabled={act.busy}>{act.busy ? "Checking..." : "Continue"}</Button>}
       </>}>
       {fixed && !act.error && <div class="muted" style={{ fontSize: "var(--fs-body)" }}>Checking what changed in this version...</div>}
       {!fixed && (
@@ -318,6 +357,7 @@ export function ReadyDialog(props: { app: InstalledApp; reach: readonly string[]
   const doneRef = useRef<HTMLSpanElement>(null);
   useEffect(() => { doneRef.current?.querySelector("button")?.focus(); }, []);
   const scope = app?.scope ? scopeLabel(app.scope, props.tree) : undefined;
+  const added = addedLines(shell?.manifest ?? app?.manifest);
   return (
     <Dialog title={`${name} is ready`} sub={scope ? `Installed for ${scope}.` : "Installed."} width={460} onClose={props.onDone}
       footer={<>
@@ -330,6 +370,28 @@ export function ReadyDialog(props: { app: InstalledApp; reach: readonly string[]
           <span>{reachSentence(props.reach)}</span>
           <span class="muted">{openable ? "Open it here or from the launcher. " : ""}You can take any of it back on its Library page.</span>
         </div>
+      </div>
+      {added.length > 0 && (
+        <div data-testid="install-added">
+          <div class="cap">What it added</div>
+          <ul style={{ margin: "var(--sp-1) 0 0", paddingLeft: "var(--sp-4)", fontSize: textPx(12.5) }}>{added.map((t) => <li key={t}>{t}</li>)}</ul>
+        </div>
+      )}
+    </Dialog>
+  );
+}
+
+/**
+ * The Installing step (LIB-03): what is being installed and for whom, and a bar while the host works. The host sends no
+ * progress events for an install, so the bar runs without a value; it cannot be cancelled once the host has started.
+ */
+export function InstallingDialog(props: { name: string; version?: string; where: string; updating?: boolean }) {
+  const verb = props.updating ? "Updating" : "Installing";
+  return (
+    <Dialog title={`${verb} ${props.name}`} sub={`${props.version ? `${props.version} · ` : ""}${props.updating ? "Stays installed" : "For"} ${props.where}`} width={440} onClose={() => {}}>
+      <div data-testid="install-progress" aria-live="polite" style={{ display: "flex", flexDirection: "column", gap: "var(--sp-2)" }}>
+        <ProgressLine label={`${verb} ${props.name}`} color="var(--progress)" />
+        <span class="muted" style={{ fontSize: textPx(12.5) }}>{props.updating ? "Mini is putting the new version in place." : "Mini is getting it ready."} This takes a moment.</span>
       </div>
     </Dialog>
   );

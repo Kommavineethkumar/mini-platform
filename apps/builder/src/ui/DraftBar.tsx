@@ -1,7 +1,8 @@
 import type { ComponentChildren } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
-import { Banner, Icon } from "@mini/kit";
+import { Banner, Chip, ChipGroup, Icon } from "@mini/kit";
 import { blueprint } from "../core/blueprints";
+import { EXAMPLES } from "../core/examples";
 import { readiness } from "../core/readiness";
 import { agentPrompt, applyPlan, diffDrafts, parseAgentPlan, planFromPrompt, type DraftDiff, type Plan } from "../core/scaffold";
 import type { Draft, FileKey } from "../core/types";
@@ -74,6 +75,13 @@ export function DraftBar({ draft, ask, onApply, extra, initial }: {
         <button type="submit" class="btn primary" disabled={!text.trim() || busy || applying}>{busy ? "Drafting…" : "Draft"}</button>
         {extra}
       </form>
+      {/* Example chips (BLD-03): a press puts the sentence in the box and nothing more. Drafting still waits for Draft. */}
+      <ChipGroup label="Examples" class="db-ex">
+        {EXAMPLES.map((x) => (
+          <Chip key={x.label} size="sm" pressed={text === x.text} disabled={busy || applying} title={x.text}
+            onClick={() => { setText(x.text); input.current?.focus(); }}>{x.label}</Chip>
+        ))}
+      </ChipGroup>
       <p id="db-help" class="muted small">
         {ask ? "Mini's agent chooses a blueprint and words the app, when Agent is installed." : "Builder is outside Mini, so it drafts from its own templates."} You review the changes before anything is applied.
       </p>

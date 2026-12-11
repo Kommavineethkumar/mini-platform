@@ -27,8 +27,8 @@ import { RecdoPill } from "./Recdo";
 import { lockedNow, presenting, setPresenting } from "../state/audience";
 import { labGlance } from "../state/labSignals";
 import { GlanceChip } from "./GlanceSafe";
-import { dnd, dndEnds, setDnd, wireProactive } from "../state/proactive";
-import { DND_DURATIONS } from "../state/proactiveModel";
+import { dnd, dndEnds, setDnd, setDndUntil, wireProactive } from "../state/proactive";
+import { dndChoices, dndEndText } from "../state/proactiveModel";
 import { QuietChip, QuietMenuItems } from "./QuietHour";
 import { FocusChip, FocusMenuItems } from "./FocusDim";
 import { focusDimActive } from "../state/focusDimSignals";
@@ -42,7 +42,7 @@ import { focusedCollab, inTeamContext, setAppCollabMode } from "../state/collabS
 import { shellSkin, shellStageMode } from "../state/stageMode";
 import { openRuntimeSwitcher } from "./RuntimeSwitcher";
 import { useRelayStatus } from "../pages/relay/useRelayStatus";
-import { navigate, toast } from "../state/store";
+import { navigate, paletteOpen, toast, topbarRelayChip, topbarSearchEntry } from "../state/store";
 import { packById, themePackPref } from "../state/themePack";
 import { frameSupports } from "./frames/capabilities";
 import { editShortcut, isEditing, toggleEditMode } from "../state/layoutEdit";
@@ -129,7 +129,7 @@ function ActiveChips() {
       )}
       {quiet && <QuietChip />}
       {dndOn && !quiet && (
-        <button type="button" class="tb-chip tb-dnd-chip nodrag" data-testid="dnd-switch" aria-pressed="true" title={`Do Not Disturb is on${hm ? ` until ${hm}` : ""}. Only urgent alerts come through. Press to turn it off.`} aria-label="Turn off Do Not Disturb" onClick={() => void setDnd(false)}>
+        <button type="button" class="tb-chip tb-dnd-chip nodrag" data-testid="dnd-switch" aria-pressed="true" title={`Do Not Disturb is on ${dndEndText(until, Date.now())}. Only urgent alerts come through. Press to turn it off.`} aria-label="Turn off Do Not Disturb" onClick={() => void setDnd(false)}>
           <Icon name="bell" size={12} />Do Not Disturb{hm ? ` · ${hm}` : ""}
         </button>
       )}
@@ -139,10 +139,10 @@ function ActiveChips() {
 
 /**
  * One calm Controls button for the band's secondary switches: Presenting, Do Not Disturb, windows and runtimes, the relay when it
- * is idle. Each shows its state inside the menu; the ones that are on also show as a chip in the band (ActiveChips), and a dot on
+ * is idle or its chip is hidden. Each shows its state inside the menu; the ones that are on also show as a chip in the band (ActiveChips), and a dot on
  * the button says something inside is on.
  */
-function TopbarControls({ focusMode, others, relayIdle }: { focusMode: boolean; others: number; relayIdle: boolean }) {
+function TopbarControls({ focusMode, others, relayInMenu }: { focusMode: boolean; others: number; relayInMenu: boolean }) {
   const [at, setAt] = useState<{ x: number; y: number } | null>(null);
   const [dndPick, setDndPick] = useState(false);
   const [quietPick, setQuietPick] = useState(false);
@@ -166,18 +166,32 @@ function TopbarControls({ focusMode, others, relayIdle }: { focusMode: boolean; 
         <Popover x={at.x} y={at.y} width={248} label="Controls" onClose={close}>
           <MenuItem icon={presentingOn ? "eyeoff" : "eye"} check={presentingOn} sub={presentingOn ? "On: private details are hidden" : "Hide private details while you share your screen"} onClick={() => { close(); setPresenting(!presentingOn); }}>Presenting</MenuItem>
           {dndOn
-            ? <MenuItem icon="bell" check sub="On: only urgent alerts come through" onClick={() => { close(); void setDnd(false); }}>Do Not Disturb</MenuItem>
+            ? <MenuItem icon="bell" check sub={`On ${dndEndText(dndEnds.value, Date.now())}: only urgent alerts come through`} onClick={() => { close(); void setDnd(false); }}>Do Not Disturb</MenuItem>
             : dndPick
-              ? DND_DURATIONS.map((d) => <MenuItem key={d.id} icon="bell" indent={12} onClick={() => { close(); void setDnd(true, d.ms); }}>{d.label}</MenuItem>)
+              ? dndChoices(Date.now()).map((d) => <MenuItem key={d.id} icon="bell" indent={12} onClick={() => { close(); void setDndUntil(d.until); }}>{d.label}</MenuItem>)
               : <MenuItem icon="bell" sub="Hold back alerts from apps" onClick={() => setDndPick(true)}>Do Not Disturb…</MenuItem>}
           {!dndPick && <QuietMenuItems close={close} pick={quietPick} onPick={() => setQuietPick(true)} />}
           {!dndPick && !quietPick && <FocusMenuItems close={close} />}
           {!focusMode && <MenuSep />}
           {!focusMode && <MenuItem icon="columns" sub={others ? `${others} other open` : undefined} onClick={() => { close(); openRuntimeSwitcher(); }}>Windows and runtimes</MenuItem>}
-          {relayIdle && <MenuItem icon="link" onClick={() => { close(); navigate("relay"); }}>Mini Relay</MenuItem>}
+          {relayInMenu && <MenuItem icon="link" onClick={() => { close(); navigate("relay"); }}>Mini Relay</MenuItem>}
         </Popover>
       )}
     </span>
+  );
+}
+
+/**
+ * The band's Search entry (Settings › Appearance › Top bar, SET-09): opens the bar, as ⌘K does. Off unless the person turns it
+ * on, since the sidebar's search pill already does the same.
+ */
+export function BandSearch() {
+  if (!topbarSearchEntry.value) return null;
+  return (
+    <button type="button" class="tb-st tb-search nodrag" data-testid="band-search" aria-label={`Search, open or ask (${formatShortcut("Mod+K")})`} title={`Search, open or ask (${formatShortcut("Mod+K")})`}
+      onClick={() => { paletteOpen.value = true; }}>
+      <Icon name="search" size={15} /><span class="tb-st-t">Search {formatShortcut("Mod+K")}</span>
+    </button>
   );
 }
 
@@ -232,6 +246,10 @@ export function TopBand() {
   // Idle Relay moves into Controls; the chip and menu share the band's single status request.
   const relayIdle = !lockedNow.value && !relay.unavailable && !relay.error
     && relay.data?.status.state === "running" && !(relay.data.status.sessions && relay.data.status.sessions > 0);
+  // The person hid the Relay chip (Settings › Appearance › Top bar): Mini Relay stays one press away in Controls.
+  const relayChip = topbarRelayChip.value;
+  const relayLive = !lockedNow.value && !relay.unavailable && !relay.error && !!relay.data?.status && relay.data.status.state !== "stopped";
+  const relayInMenu = relayIdle || (!relayChip && relayLive);
   const rightRef = useRef<HTMLDivElement>(null);
   const headerRef = useRef<HTMLElement>(null);
   const spaceRef = useRef<HTMLSpanElement>(null);
@@ -290,6 +308,7 @@ export function TopBand() {
       {solo && !bv && <PaneBandActions item={solo} />}
       {connection.value === "reconnecting" && <span class="conn" role="status">Reconnecting…</span>}
       <OfflineChip />
+      <BandSearch />
       {!(bv && stripApp === bv.appId) && <TopbarActions />}
       {focusMode && (
         <button type="button" class="tb-mode nodrag" onClick={() => setLayoutMode("shell")} aria-label={`${modeInfo(lm).label} mode. Show the workspace`} title={`Show the workspace (${formatShortcut("Mod+K")} for anything else)`}>
@@ -298,7 +317,7 @@ export function TopBand() {
       )}
       {!focusMode && <TopbarWidgets visible={windowVisible && !covered && !voiceUp} />}
       <TopbarInbox />
-      {!relayIdle && <RelayIndicator load={relay} />}
+      {!relayIdle && relayChip && <RelayIndicator load={relay} />}
       {/* Recipes by doing (labs.recdo): the recording pill, here because no page ever covers the top bar. */}
       <RecdoPill />
       {collab && (
@@ -327,7 +346,7 @@ export function TopBand() {
         style={isEditing.value ? { background: "color-mix(in srgb, var(--guide) 12%, transparent)", color: "var(--guide)" } : undefined}>
         <EdIcon name="layout" size={15} />
       </button>
-      <TopbarControls focusMode={focusMode} others={others} relayIdle={relayIdle} />
+      <TopbarControls focusMode={focusMode} others={others} relayInMenu={relayInMenu} />
       <IconButton icon="agent" label={agentOpen ? "Close agent panel" : "Open agent panel"} color="var(--agent-mark, var(--agent))" active={agentOpen} onClick={toggleAgentPanel} />
       </div>
       <IslandCard />
