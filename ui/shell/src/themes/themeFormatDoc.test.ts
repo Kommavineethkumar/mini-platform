@@ -118,6 +118,20 @@ describe("THEME-FORMAT.md scale limits", () => {
     expect(() => shadow(...Array.from({ length: LOOK_LIMITS.layers }, () => layer({})))).not.toThrow();
     expect(() => shadow(...Array.from({ length: LOOK_LIMITS.layers + 1 }, () => layer({})))).toThrow(/1 to 3 layers/);
     expect(() => shadow(layer({ color: undefined }))).toThrow(/must be \$token or \$token@N/);
+    expect(detail).toContain("or 9 (`#rrggbbaa`). A token that carries its own transparency (such as `hair`) is already 9");
+    const lengthOf = (color: string) => {
+      const l = layer({ inset: true, x: 1, y: 1, blur: 1, spread: 1, color });
+      return Object.values(css(l)).join().length;
+    };
+    expect(lengthOf("$ink")).toBe("inset 1px 1px 1px 1px #111111".length);
+    expect(lengthOf("$ink@50")).toBe(lengthOf("$ink") + 2);
+    expect(lengthOf("$hair")).toBe(lengthOf("$ink") + 2);
+    expect(Object.values(css(layer({ color: "$hair" }))).join()).toMatch(/#0000000f$/);
+    expect(() => shadow(layer({ color: "$hair@50" }))).toThrow(/already carries its own transparency/);
+    expect(detail).toContain("N is 1 to 99");
+    expect(() => shadow(layer({ color: "$ink@1" }))).not.toThrow();
+    expect(() => shadow(layer({ color: "$ink@99" }))).not.toThrow();
+    for (const bad of ["$ink@0", "$ink@100"]) expect(() => shadow(layer({ color: bad })), bad).toThrow(/must be \$token or \$token@N/);
     const long = layer({ inset: true, x: -40, y: -40, blur: 80, spread: -40, color: "$ink@50" });
     expect(() => shadow(long, long, long)).toThrow(new RegExp(`more than ${LOOK_LIMITS.valueLength} characters`));
   });
