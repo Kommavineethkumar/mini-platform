@@ -11,3 +11,6 @@
 .lw-glance[data-tint="ok"] { color: var(--ok-ink); } .lw-glance[data-tint="warn"] { color: var(--warn-ink); } .lw-glance[data-tint="danger"] { color: var(--danger-ink); }
 .lw-glance[data-tint="accent"] { color: var(--accent-text); } .lw-glance[data-tint="agent"] { color: var(--agent-ink); }
 .lw-note { font-size: var(--fs-meta); color: var(--muted); }
+/* A press on a widget while locked (flow VOI-16): one short note under the row, never a button. Empty, it takes no room. */
+.lw-toast:empty { display: none; }
+.lw-toast { align-self: center; padding: var(--sp-15) var(--sp-3); border-radius: var(--r-md); background: var(--raised); box-shadow: var(--card-shadow); font-size: var(--fs-sm); color: var(--ink); text-align: center; }

@@ -62,7 +62,7 @@ describe("the Notebook tab", () => {
     expect(root.querySelector(".nb")).toBeNull();
   });
 
-  it("drops the Notebook tab and shows Remembered when the lab goes off while the sheet is open", async () => {
+  it("drops the Notebook tab and shows Items when the lab goes off while the sheet is open", async () => {
     const settings: Record<string, unknown> = { labsNotebook: true };
     await show(make(settings).ui);
     expect(tab("Notebook")?.getAttribute("aria-selected")).toBe("true");
@@ -139,9 +139,9 @@ describe("the Notebook tab", () => {
     expect(lastAnswerUsed(undefined, {})).toBeUndefined();
   });
 
-  it("marks a struck line on the Remembered tab too", async () => {
+  it("marks a struck line on the Items tab too", async () => {
     await show(make({ labsNotebook: true }).ui);
-    await click([...document.querySelectorAll<HTMLElement>('[role="tab"]')].find((b) => b.textContent?.startsWith("Remembered")));
+    await click([...document.querySelectorAll<HTMLElement>('[role="tab"]')].find((b) => b.textContent?.startsWith("Items")));
     expect(root.textContent).toContain("Struck out: not used");
   });
 });

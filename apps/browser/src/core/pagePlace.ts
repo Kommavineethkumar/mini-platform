@@ -110,11 +110,11 @@ export function pagePlaceWords(u: PagePlaceUndo, after: TabsState, before: TabsS
   if (u.kind === "pin") {
     const spot = a?.home?.spot;
     if (!spot) return `Pinned ${name || "this page"}. Its spot couldn't be read, so it opens at the top.`;
-    return spot.sel ? `Pinned this place on ${name}. Mini will bring you back to this passage.` : `Pinned this place on ${name}. Mini will bring you back here.`;
+    return spot.sel ? `Pinned this place on ${name}. Mini will bring you back to this passage.` : spot.pick ? `Pinned this place on ${name}. Mini will bring you back to this paragraph.` : `Pinned this place on ${name}. Mini will bring you back here.`;
   }
   if (u.kind === "spot") {
-    const sel = !!a?.home?.spot?.sel;
-    const where = sel ? "to this passage" : "here";
+    const kept = a?.home?.spot;
+    const where = kept?.sel ? "to this passage" : kept?.pick ? "to this paragraph" : "here";
     return u.was ? `Moved your spot on ${name}. Mini will bring you back ${where}.` : `Mini will bring you back ${where} on ${name}.`;
   }
   const b = find(before, u.id);

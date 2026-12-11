@@ -1,0 +1,25 @@
+/* Tidy loose tabs (flow TAB-07): the review card under the loose tray (TidyReview.tsx), on the sidebar's --sb-* tokens. */
+.tidy-review { display: grid; gap: var(--sp-15); margin: var(--sp-15) var(--sp-2) 0; padding: var(--sp-2); border-radius: var(--r-md); background: var(--sb-fill); color: var(--sb-label); }
+.tidy-review:focus-visible { outline: none; box-shadow: inset 0 0 0 var(--bw-md) var(--sb-accent); }
+.tidy-head { display: flex; align-items: center; gap: var(--sp-15); font-weight: var(--fw-medium); }
+.tidy-head .grow { flex: 1; min-width: 0; }
+.tidy-line { margin: 0; font-size: var(--fs-meta); color: var(--sb-label2); }
+.tidy-stacks, .tidy-tabs { display: grid; gap: var(--sp-1); margin: 0; padding: 0; list-style: none; }
+.tidy-stack { display: grid; gap: var(--sp-05); padding: var(--sp-1) var(--sp-15); border-radius: var(--r-sm); background: var(--sb-fill2); border-left: 3px solid var(--c, var(--sb-label3)); }
+.tidy-stack.dropped { opacity: .7; }
+.tidy-stack.dropped .nm { flex: 1; min-width: 0; text-decoration: line-through; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.tidy-sh { display: flex; align-items: center; gap: var(--sp-1); min-height: var(--hit-sm, 24px); }
+.tidy-name { flex: 1; min-width: 0; min-height: var(--hit-sm, 24px); padding: 0 var(--sp-1); border: 0; border-radius: var(--r-xs); background: transparent; color: var(--sb-label); font: inherit; font-weight: var(--fw-medium); }
+.tidy-name:hover { background: var(--sb-fill); }
+.tidy-name:focus-visible { outline: none; background: var(--sb-fill); box-shadow: inset 0 0 0 var(--bw-md) var(--sb-accent); }
+.tidy-why { font-size: var(--fs-meta); color: var(--sb-label3); padding-left: var(--sp-1); }
+.tidy-tab { display: flex; align-items: center; gap: var(--sp-1); min-height: var(--hit-sm, 24px); min-width: 0; font-size: var(--fs-meta); color: var(--sb-label2); cursor: pointer; }
+.tidy-tab input { margin: 0; accent-color: var(--sb-accent); flex: none; }
+.tidy-tab .t { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.tidy-tab:has(input:not(:checked)) .t { color: var(--sb-label3); text-decoration: line-through; }
+.tidy-foot { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1); }
+.tidy-go { display: inline-flex; align-items: center; gap: var(--sp-1); min-height: var(--hit-sm, 24px); padding: 0 var(--sp-2); border: 0; border-radius: var(--r-sm); background: var(--sb-accent); color: var(--on-accent, var(--sb-label)); font-weight: var(--fw-medium); font-size: var(--fs-meta); }
+.tidy-go:disabled { opacity: .5; }
+.tidy-review :is(.tidy-go, .rm-ghost):focus-visible { outline: none; box-shadow: inset 0 0 0 var(--bw-md) var(--sb-label); }
+.tidy-review .rm-ghost { display: inline-flex; align-items: center; gap: var(--sp-1); min-height: var(--hit-sm, 24px); padding: 0 var(--sp-2); border: 0; border-radius: var(--r-sm); background: transparent; color: var(--sb-label2); font-size: var(--fs-meta); }
+.tidy-review .rm-ghost:hover:not(:disabled) { background: var(--sb-fill); color: var(--sb-label); }

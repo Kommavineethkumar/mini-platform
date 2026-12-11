@@ -232,6 +232,14 @@ select.inp { padding-right: var(--sp-2); }
 .db-form .btn { min-height: var(--field-h); }
 .db-ico { width: 24px; height: 24px; flex: none; border-radius: var(--c-tile-r, var(--r-tile)); background: var(--fill2); color: var(--ink2); display: inline-flex; align-items: center; justify-content: center; }
 .draftbar > .muted { padding: 0 var(--sp-05); }
+.db-ex { padding: 0 var(--sp-05); }
+
+/* ---- bot simulator: sample events and the dry-run actions (BLD-08) */
+.bs-events { display: grid; gap: var(--sp-1); margin-bottom: var(--sp-2); }
+.bs-event { display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-1) 0; }
+.bs-event .ell { flex: 1; min-width: 0; }
+.bs-actions { display: grid; gap: var(--sp-05); margin: var(--sp-1) 0; }
+.bs-actions ol { margin: 0; padding-left: var(--sp-4); }
 .db-sheet { display: grid; gap: var(--sp-2); padding: var(--sp-25); border-radius: var(--c-card-r, var(--r-in)); background: var(--wash); box-shadow: var(--c-card-sh, inset 0 0 0 1px var(--hair)); }
 .db-sheet:focus { outline: none; }
 .db-sheet:focus-visible { box-shadow: 0 0 0 3px var(--focus-ring); }

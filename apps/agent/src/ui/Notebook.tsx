@@ -107,7 +107,7 @@ export function Notebook({ c, s, hold }: { c: Controller; s: UiState; hold: bool
         {page.lines.length ? (
           <ul class="nb-list">{page.lines.map((i) => <Line key={i.id} c={c} s={s} it={i} used={used.has(i.id)} />)}</ul>
         ) : (
-          <Empty icon="note" title="The notebook is empty" sub="Tell the agent “remember that I prefer…”, or add a line under Remembered." />
+          <Empty icon="note" title="The notebook is empty" sub="Tell the agent “remember that I prefer…”, or add a line under Items." />
         )}
       </section>
       {page.struck.length > 0 && (

@@ -250,3 +250,54 @@ export function panesCustomsNote(stop: Pick<CustomsStop, "room" | "roomName" | "
     : `${panesWords(stop)} the person put in ${where} ${n === 1 ? "was" : "were"} left out of this result.`;
   return `${what} Do not try to reach it another way; suggest the person ask in that room.`;
 }
+
+// Round forty-five: the tab a call reaches without naming one. The Browser's tab actions take an optional `tabId`; with none
+// they act on the agent's most recently used tab, whichever Room it sits in, and a screenshot's result does not even say
+// which tab it was. The run's guard already sends later calls to the tab the run's first page opened (`guard.scope`), but
+// a run whose first Browser call is a read, a click, a screenshot or a snapshot, a `check_url` that reuses a tab, and a
+// call whose run tab the person has since moved into another Room all reached past the wall before the output was walled.
+// So, after the guard fills in the run's tab, the call is checked again: a named tab in another Room is stopped as above, a
+// page opened with no tab named opens one of the run's own, and any other call that names no tab is not sent while some
+// Room this run is walled from holds a Browser tab (or the record cannot be read). Nothing here widens what a call reaches.
+
+/** The Browser's actions that pick "the agent's latest tab" when the call names none. */
+export const LATEST_TAB_ACTIONS: ReadonlySet<string> = new Set([
+  "browser.navigate.v1", "browser.read.v1", "browser.page.compare.v1", "browser.click.v1", "browser.type.v1",
+  "browser.screenshot.v1", "browser.check_url.v1", "browser.snapshot.v1", "browser.fill.v1", "browser.press.v1",
+  "browser.select.v1", "browser.hover.v1", "browser.scroll.v1", "browser.wait_for.v1", "browser.console.v1",
+  "browser.network.v1",
+]);
+/** Of those, the ones that can open a tab of their own instead (`newTab: true`). */
+const OPENS_TAB: ReadonlySet<string> = new Set(["browser.navigate.v1", "browser.check_url.v1"]);
+
+/** Does some Room that `here` is walled from hold a Browser tab? */
+export function walledTabsFor(rooms: PaneRooms, here: RoomTag): boolean {
+  const prefix = `${PANES_BROWSER}\u0000`;
+  for (const k of rooms.keys()) if (k.startsWith(prefix) && walledRoom(rooms, k, here)) return true;
+  return false;
+}
+
+/** What the check of a scoped Browser call decided: stop it at the border, refuse it for naming no tab, or send `input`. */
+export type ScopedTabCheck = { stop: CustomsStop } | { noTab: true } | { input: Record<string, unknown> } | undefined;
+
+/**
+ * The second look at a Browser call, once the run's guard has filled in the run's own tab (`scoped`). `undefined` sends the
+ * call as it is. With no Room, or for any other app, nothing changes.
+ */
+export function scopedTabCheck(rooms: PaneRooms | undefined, action: { id: string; appId?: string }, scoped: unknown, here: RoomTag | undefined): ScopedTabCheck {
+  if (!here || paneApp(action) !== PANES_BROWSER) return undefined;
+  const stop = panesCallStop(rooms, action, scoped, here);
+  if (stop) return { stop };
+  if (!LATEST_TAB_ACTIONS.has(action.id)) return undefined;
+  const input = plain(scoped) ? scoped : {};
+  if (typeof input.tabId === "string" && input.tabId) return undefined;
+  if (OPENS_TAB.has(action.id) && input.newTab === true) return undefined;
+  if (rooms && !walledTabsFor(rooms, here)) return undefined;
+  if (OPENS_TAB.has(action.id)) return { input: { ...input, newTab: true } };
+  return { noTab: true };
+}
+
+/** What the run reads when a Browser call named no tab while tabs in another Room are walled. Never a Room, a title or an id. */
+export function noTabCustomsNote(): string {
+  return "This call names no tab, and tabs the person put in another room are walled from this run, so Mini could not tell which tab it would reach and the call was not made. Open the page with browser.navigate.v1 first; the calls after it use the tab it opens.";
+}

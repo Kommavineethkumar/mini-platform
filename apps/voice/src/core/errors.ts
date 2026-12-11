@@ -24,16 +24,53 @@ export function explainTranscribe(e: unknown): VoiceError {
 
 export const MIC_GRANT: VoiceError = { kind: "mic_grant", message: "Voice is not allowed to use your microphone yet. Allow it, then talk." };
 
+/** The operating system, for words that name its settings. */
+export type Os = "mac" | "windows" | "linux" | "other";
+
+/** Which system this window runs on, from what the browser reports. */
+export function osOf(platform: string, userAgent = ""): Os {
+  const p = `${platform} ${userAgent}`.toLowerCase();
+  if (/mac|iphone|ipad/.test(p)) return "mac";
+  if (/win/.test(p)) return "windows";
+  if (/linux|x11|cros/.test(p)) return "linux";
+  return "other";
+}
+
+const currentOs = (): Os => {
+  const nav = typeof navigator === "undefined" ? undefined : (navigator as Navigator & { userAgentData?: { platform?: string } });
+  return nav ? osOf(nav.userAgentData?.platform ?? nav.platform ?? "", nav.userAgent ?? "") : "other";
+};
+
+/**
+ * VOI-05: where the person allows the microphone, step by step. Mini has no way to open the system's privacy pane (the desktop host opens
+ * only web links), so the card says so and lists the exact steps instead of an "Open System Settings" button.
+ */
+export const NO_DEEP_LINK = "Mini can't open these settings for you.";
+
+export function micSteps(kind: "denied" | "missing", os: Os): string[] {
+  if (kind === "denied") {
+    switch (os) {
+      case "mac": return ["Open System Settings from the Apple menu.", "Choose Privacy & Security, then Microphone.", "Turn on Mini.", "If macOS asks, quit and reopen Mini.", "Press Try again."];
+      case "windows": return ["Open Settings (Windows key + I).", "Choose Privacy & security, then Microphone.", "Turn on Microphone access and Let desktop apps access your microphone.", "Press Try again."];
+      case "linux": return ["Open your desktop's Settings.", "Under Privacy (on GNOME: Privacy & Security › Microphone), turn on microphone access.", "Check that the input is not muted in Sound settings.", "Press Try again."];
+      default: return ["Open your system's privacy settings.", "Allow Mini to use the microphone.", "Press Try again."];
+    }
+  }
+  const sound = os === "mac" ? "System Settings › Sound › Input" : os === "windows" ? "Settings › System › Sound › Input" : "your system's Sound settings, under Input";
+  return ["Plug in a microphone or headset.", `Check that it shows in ${sound} and is not muted.`, "Or pick another input device in Voice's settings.", "Press Try again."];
+}
+
 /** A failed getUserMedia / MediaRecorder start. */
-export function explainMic(e: unknown): VoiceError {
+export function explainMic(e: unknown, os: Os = currentOs()): VoiceError {
   const name = (e as { name?: string })?.name;
   // The shell refuses an app that has no microphone grant with its own words: that is fixed in the Library, not in System Settings.
   if (/have not allowed this app|did not ask to use the microphone/i.test(msg(e))) return MIC_GRANT;
   if (name === "NotAllowedError" || name === "SecurityError") {
-    return { kind: "mic_denied", message: "Mini can't use the microphone. Allow it in your system's privacy settings (on a Mac: System Settings › Privacy & Security › Microphone), then try again." };
+    const where = os === "mac" ? "System Settings › Privacy & Security › Microphone" : os === "windows" ? "Settings › Privacy & security › Microphone" : "your system's privacy settings";
+    return { kind: "mic_denied", message: `Mini can't use the microphone. Allow it in ${where}, then try again. ${NO_DEEP_LINK}`, steps: micSteps("denied", os) };
   }
   if (name === "NotFoundError" || name === "OverconstrainedError" || name === "DevicesNotFoundError") {
-    return { kind: "mic_missing", message: "No microphone found. Plug one in, or pick another input device in Voice Island's settings." };
+    return { kind: "mic_missing", message: "No microphone found. Plug one in, or pick another input device in Voice's settings.", steps: micSteps("missing", os) };
   }
   if (name === "NotReadableError" || name === "AbortError") {
     return { kind: "mic_missing", message: "The microphone is busy in another app. Close it there and try again." };

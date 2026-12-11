@@ -64,7 +64,10 @@ import { botPictures, clearBotPictures, loadBotPictures } from "../state/botPict
 import { CROSS_MIN_CHARS, botTriggerInput, checkHit, currentHits, failureNotice, hitTarget, matches, searchWorkspace, type CrossHit, type CrossKind, type CrossResult } from "../state/crossSearch";
 import { openLink, openUrl } from "../state/openUrl";
 import { LINK_GROUP_KEY, LINK_GROUP_TITLE, LINK_MISS_ID, LINK_ROW_ID, linkRow } from "./palette/linkRow";
-import { readSetting } from "../state/store";
+import { readSetting, paletteScoped } from "../state/store";
+import { orderedWorkspaces } from "../state/workspaceStepModel";
+import { groupByApp, isScopeGroup, scopeGroupLabel, scopedEmpty, scopedLabel } from "./palette/scope";
+import { SKILLS_GROUP_KEY, isSkillRow, loadPaneSkills, placeSkills, skillRows, startPaneSkill, type PaneSkill } from "./palette/agentSkills";
 import { entries as sidebarEntries } from "../state/sidebar";
 import { sidebarCommand } from "./sidebar/commands";
 import { BUILTIN_SNIPPETS, SYMBOLS, expandSnippet, latestClipboard, readSnippets, saveSnippets, snippetFields, symbolMatches, type Snippet, type SymbolEntry } from "./palette/content";
@@ -311,7 +314,7 @@ function PastedNote({ call, fields, form, from }: { call: PastedCall; fields: Fi
   const label = (k: string) => fields.find((f) => f.key === k)?.label ?? k;
   return (
     <div class="pal-pasted muted" role="note">
-      <div>{from ? `From a line in ${from === "Agent" ? "the Agent" : from}.` : "From a pasted line."} Check the values below and change any; Mini asks before it runs, even for something you could run without asking.</div>
+      <div>{from ? `From a line in ${from === "Agent" || from === "Terminal" ? `the ${from}` : from}.` : "From a pasted line."} Check the values below and change any; Mini asks before it runs, even for something you could run without asking.</div>
       {form && form.unfilled.length > 0 && <div>Fill in: {form.unfilled.map(label).join(", ")}.</div>}
       {call.asAgent && <div>The line asks to run as {call.asAgent}. From here it runs as you.</div>}
       {form && form.left.length > 0 && <div>Left out, since this action does not take them: {form.left.join(", ")}.</div>}
@@ -383,6 +386,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
     endPanePreview(); // a dry run in the pane goes before anything runs
     paletteOpen.value = false;
     paletteSeed.value = "";
+    paletteScoped.value = false;
   };
   // With the bar's lab on, Escape first backs out of a confirm step, then clears what was typed, and only then closes
   // (SRC-17). The focus scope keeps its first handler, so it calls through this ref.
@@ -434,9 +438,14 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
 
   // Other apps' things (P6), a moment after typing stops, from the workspace in front only (P8). Disabled while Mini is locked.
   const ws = activeWorkspaceId.value;
+  // "Search this workspace" (SRC-20): only the workspace's own things, grouped by app, until the person widens.
+  const scopedOn = !standalone && !locked && paletteScoped.value && scope === "all";
+  const wsName = scopedOn ? orderedWorkspaces(contexts.value).find((w) => w.context.workspace === ws)?.label : undefined;
+  // A palette that goes away (closed by anything, not only its own close) is never scoped the next time it opens.
+  useEffect(() => (standalone ? undefined : () => { paletteScoped.value = false; }), [standalone]);
   const [cross, setCross] = useState<CrossResult & { q: string; source?: ReelSource }>({ q: "", workspace: ws, hits: [], failed: [] });
   // Reel: on only in the "All" scope and while Mini is unlocked; a stop whose app has gone reads as Everywhere.
-  const reelOn = labReel.value && scope === "all" && !locked;
+  const reelOn = labReel.value && scope === "all" && !locked && !scopedOn;
   // The Themes stop paints this window, so the floating palette (a window of its own) leaves it out.
   const stops = useMemo(() => (reelOn ? reelStops(actions).filter((st) => !(standalone && st.id === "themes")) : []), [reelOn, actions, standalone]);
   const source: ReelSource = reelOn && stops.some((st) => st.id === reel) ? reel : "everywhere";
@@ -467,6 +476,15 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
   // floating palette (the global hotkey) is never anchored.
   const pane = standalone ? null : focused.value;
   const paneApp = pane ? itemTitle(pane).app : "";
+  // The Agent's skills as rows (SRC-21): asked of the focused pane when it is the Agent, once per pane while open.
+  const skillPane = !locked && pane && agentApp.value && pane.appId === agentApp.value.id ? pane.id : null;
+  const [paneSkills, setPaneSkills] = useState<{ itemId: string; skills: PaneSkill[] } | null>(null);
+  useEffect(() => {
+    if (!skillPane) { setPaneSkills(null); return; }
+    let live = true;
+    void loadPaneSkills(skillPane).then((skills) => { if (live) setPaneSkills({ itemId: skillPane, skills }); });
+    return () => { live = false; };
+  }, [skillPane]);
   const barOn = !standalone && labBar.value;
   // Half-remembered's switch: its rows join the list once the floating palette has read it (refreshRecallForFloating).
   const recallOn = labRecall.value;
@@ -596,6 +614,8 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
       if (query && agent) r.push({ id: "agent:ask", kind: "agent", title: `Ask the agent: "${q.length > 40 ? `${q.slice(0, 40)}…` : q}"`, sub: "agent.session.create.v1", icon: "agent", data: { text: q } });
       return { items: r, own: undefined, found: found.length };
     }
+    // Scoped to the workspace (SRC-20): only what its apps found, grouped by app below. Nothing else joins the list.
+    if (scopedOn) return { items: crossItems(shownCross), own: undefined, found: shownCross.length };
 
     let pool = all;
     if (!query) {
@@ -684,8 +704,10 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
     // With a selection attached, its own ask (the question and the selection) takes the plain ask's place.
     if (q.trim() && agent && scope === "all" && !selRows.length) r.push({ id: "agent:ask", kind: "agent", title: `Ask the agent: "${q.length > 40 ? `${q.slice(0, 40)}…` : q}"`, sub: "agent.session.create.v1", icon: "agent", data: { text: q } });
     if (query) r.push(...selRows);
+    // The focused Agent's skills (SRC-21), in their own group (placed below). A skill that matches is a match.
+    const skills = scope === "all" && !locked && paneSkills && paneSkills.itemId === skillPane ? skillRows(paneSkills.skills, query, paneSkills.itemId) : [];
     // Nothing in Mini matches (lab on): say so, ask the agent first, and offer the web.
-    const noMatch = barOn && scope === "all" && !locked && !!query && !pinned.length && nothingMatches(r);
+    const noMatch = barOn && scope === "all" && !locked && !!query && !pinned.length && !skills.length && nothingMatches(r);
     if (noMatch) r.push(webItem(query));
     // With nothing typed over an app's pane, what its actions answered lately from the bar (this session only).
     const now = Date.now();
@@ -693,10 +715,11 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
     // With nothing typed (lab on), the bar's one undo, while its app still lists the action that takes the change back.
     const undoAct = barOn && !query && scope === "all" && !locked ? undoAction(undoNow, actions, ws, now) : null;
     const undo = undoNow && undoAct ? [undoItem(undoNow, undoAct, now)] : [];
-    return { items: r, own, found: shownCross.length, pinned, sel: query ? [] : selRows, noMatch, answers, undo };
-  }, [all, q, scope, agent, calc, linkHits, cross, ws, usage, actions, snippets, locked, clipEntries, tilingItems, osApps, systemItems, ownLead, reelFocus, source, stops, pinIds, seedSel, barOn, recallOn, barApp, answerList, undoNow]);
+    return { items: r, own, found: shownCross.length, pinned, sel: query ? [] : selRows, noMatch, answers, undo, skills };
+  }, [all, q, scope, agent, calc, linkHits, cross, ws, usage, actions, snippets, locked, clipEntries, tilingItems, osApps, systemItems, ownLead, reelFocus, source, stops, pinIds, seedSel, barOn, recallOn, barApp, answerList, undoNow, scopedOn, paneSkills, skillPane]);
 
   const groups = useMemo(() => {
+    if (scopedOn) return groupByApp(ranked.items, (id) => installedApps.get(id)?.manifest.name);
     let gs: PaletteGroup[] = groupByKind(ranked.items);
     const noMatch = "noMatch" in ranked && ranked.noMatch;
     // With nothing matching, Return asks the agent: the pane's app does not lead with its quick rows then.
@@ -718,6 +741,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
       const at = after >= 0 ? after + 1 : gs.findIndex((g) => g.kind !== "calc" && g.kind !== "quicklink");
       gs = at < 0 ? [...gs, und] : [...gs.slice(0, at), und, ...gs.slice(at)];
     }
+    if ("skills" in ranked && ranked.skills?.length) gs = placeSkills(gs, { kind: "agent", key: SKILLS_GROUP_KEY, title: `Skills in ${paneApp || "Agent"}`, items: ranked.skills }, q);
     // The selection's rows, then the pinned ones, lead after the calculation and quicklinks.
     const lead: PaletteGroup[] = [];
     if ("sel" in ranked && ranked.sel?.length) lead.push({ kind: "agent", key: SELECTION_GROUP_KEY, title: "With the selected text", items: ranked.sel });
@@ -733,7 +757,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
     const asked = undoAsk !== null ? out.findIndex((g) => g.key === UNDO_GROUP_KEY && g.items[0]?.id === `${UNDO_PREFIX}${undoAsk}`) : -1;
     const first = asked > 0 ? out[asked] : undefined;
     return first ? [first, ...out.slice(0, asked), ...out.slice(asked + 1)] : out;
-  }, [ranked, q, ownLead, paneApp, usage, reelFocus, pastedRow, linkItem, undoAsk]);
+  }, [ranked, q, ownLead, paneApp, usage, reelFocus, pastedRow, linkItem, undoAsk, scopedOn, installedApps]);
 
   // Where the bar opens (lab on): over the focused pane, read from its box on screen; window-centred (null) without a
   // pane on screen or when the pane is too narrow (`BAR_MIN_PANE`). It follows focus, layout and window size.
@@ -1125,6 +1149,15 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
       input.current?.focus();
       return;
     }
+    // One of the focused Agent's skills (SRC-21): the Agent puts `/name ` in its message box, as "/" does; nothing is sent.
+    if (isSkillRow(item)) {
+      const { skill, itemId } = item.data;
+      close();
+      focusView(itemId);
+      focusFrontView();
+      void startPaneSkill(itemId, skill.name).then((r) => { if (!r.ok) toast(r.message, { icon: "warn" }); });
+      return;
+    }
     // A pasted line Mini cannot use: nothing runs.
     if (item.id === PASTED_MISS_ID) { setSaid("Nothing runs from that line."); return; }
     // A Mini link: open what it names (the main window does the opening), or nothing when Mini cannot use it.
@@ -1162,8 +1195,8 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
         if (d.snippet) { pickSnippet(d.snippet); return; }
         // "Open app…": stay in the palette, show every app (fuzzy search over all of them).
         if (d.command === "openApps") { setScope("apps"); setQ(""); input.current?.focus(); return; }
-        // "Search this workspace…": the palette is that search already; clear the field and stay, in the "All" scope.
-        if (d.command === "workspaceSearch" && !standalone) { setScope("all"); setQ(""); input.current?.focus(); return; }
+        // "Search this workspace…": the palette becomes that search; clear the field and stay, scoped to the workspace.
+        if (d.command === "workspaceSearch" && !standalone) { setScope("all"); setQ(""); paletteScoped.value = true; input.current?.focus(); return; }
         // "Layouts I had…": stay in the palette and open the clue form.
         if (d.command === RECALL_CLUE) { setClue(true); return; }
         close();
@@ -1456,7 +1489,8 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
         </fieldset>
       )}
       {cur.id === PASTED_MISS_ID && <div class="muted" style={{ fontSize: textPx(12.5) }}>{pasted?.error ? "Nothing runs. Copy a single mini call line and paste it again." : "Nothing runs. Check the action's name, or add the app that offers it."}</div>}
-      {cur.kind === "agent" && <div class="muted" style={{ fontSize: textPx(12.5) }}>{cur.id === "sel:ask" ? "Opens the agent beside your current view and hands it the selected text." : "Opens the agent beside your current view and hands it this text."}</div>}
+      {isSkillRow(cur) && <div class="muted" style={{ fontSize: textPx(12.5) }}>Puts /{cur.data.skill.name} at the start of the Agent's message box, as typing / does. Nothing is sent until you press Return there.</div>}
+      {cur.kind === "agent" && !isSkillRow(cur) && <div class="muted" style={{ fontSize: textPx(12.5) }}>{cur.id === "sel:ask" ? "Opens the agent beside your current view and hands it the selected text." : "Opens the agent beside your current view and hands it this text."}</div>}
       {cur.kind === "web" && <div class="muted" style={{ fontSize: textPx(12.5) }}>{cur.id === SEL_OPEN_ID ? "Opens this address in the Browser. Nothing opens until you press Return." : cur.id.startsWith("sel:") ? "Opens a web search for the selected text in the Browser. Nothing is searched until you press Return." : "Opens a web search for what you typed in the Browser. Nothing is searched until you press Return."}</div>}
       {cur.id === SEL_FIND_ID && <div class="muted" style={{ fontSize: textPx(12.5) }}>Puts the selected text in the field and searches your tabs, notes, files and more for it, as if you had typed it. Nothing runs.</div>}
       {cur.kind === "calc" && <div class="pal-calc"><div class="num" aria-hidden="true">{(cur.data as CalcResult).display}</div><div class="muted" style={{ fontSize: textPx(12.5) }}>Press Return to copy {(cur.data as CalcResult).copy}.</div></div>}
@@ -1610,7 +1644,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
               <button type="button" class="pal-seed-x" aria-label="Remove the selected text" onClick={() => { setSeedSel(null); setSaid("Removed the selected text."); input.current?.focus(); }}><Icon name="x" size={11} /></button>
             </span>
           )}
-          <input ref={input} value={q} onInput={(e) => setQ((e.target as HTMLInputElement).value)} onKeyDown={onKey as any} placeholder={place ? `Do something in ${anchor}, or search everything` : placeholder} aria-label="Search, open or ask"
+          <input ref={input} value={q} onInput={(e) => setQ((e.target as HTMLInputElement).value)} onKeyDown={onKey as any} placeholder={scopedOn ? `Search ${wsName || "this workspace"}` : place ? `Do something in ${anchor}, or search everything` : placeholder} aria-label="Search, open or ask"
             role="combobox" aria-haspopup="listbox" aria-expanded={flat.length > 0} aria-controls="pal-list" aria-activedescendant={cur ? optionId(cur.id) : undefined} aria-autocomplete="list" aria-describedby={seedSel ? "pal-seed pal-hints" : "pal-hints"} autocomplete="off" spellcheck={false} />
           {/* Say it, see it (labs.sayit): speak the command instead; the bar shows what Mini understood before anything runs. */}
           {!standalone && !locked && labSayIt.value && voiceAvailable() && <IconButton icon="mic" label="Say a command" onClick={() => { close(); openSayIt(); }} />}
@@ -1620,8 +1654,14 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
               {pillText}
             </span>
           )}
-          <div class="scopes" ref={scopesRef}><Segmented items={SCOPES} value={scope} onChange={setScope} label="Scope" /></div>
+          <div class="scopes" ref={scopesRef}><Segmented items={SCOPES} value={scope} onChange={(v) => { paletteScoped.value = false; setScope(v); }} label="Scope" /></div>
         </div>
+        {scopedOn && (
+          <div class="pal-extra-actions pal-scoped">
+            <span class="pal-scoped-label" role="status"><Icon name="layers" size={12} /> {scopedLabel(wsName)}</span>
+            <Button size="sm" onClick={() => { paletteScoped.value = false; setSel(0); input.current?.focus(); }}>Search everything</Button>
+          </div>
+        )}
         {locked && (
           <Banner layout="bleed" icon="lock" role="status" action={<Button size="sm" onClick={() => { close(); sendMenubarAction("open"); }}>Unlock Mini</Button>}>
             Mini is locked. Clipboard history and workspace data are hidden.
@@ -1663,8 +1703,10 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
           <div class="pal-list" id="pal-list" ref={listRef} role="listbox" aria-label="Results">
             {"noMatch" in ranked && ranked.noMatch && <div class="pal-empty pal-nomatch" role="status">Nothing in Mini matches "{q.trim()}".</div>}
             {groups.map((g) => (
-              <div key={g.key ?? g.kind} role="group" aria-label={g.title} data-group={g.key}>
-                <div class="pal-sec" aria-hidden="true">{g.title}</div>
+              <div key={g.key ?? g.kind} role="group" aria-label={isScopeGroup(g) ? scopeGroupLabel(g) : g.title} data-group={g.key}>
+                {isScopeGroup(g)
+                  ? <div class="pal-sec pal-sec-app" aria-hidden="true"><AppIcon src={api.iconUrl(g.appId)} size={13} fallback="layers" /><span>{g.title}</span><span class="pal-sec-count">{g.count}</span></div>
+                  : <div class="pal-sec" aria-hidden="true">{g.title}</div>}
                 {g.items.map((it) => {
                   const selected = it.id === cur?.id;
                   const call = showCalls ? callOf(it) : null;
@@ -1708,7 +1750,8 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
               </div>
             ))}
             {notice && <div class="pal-notice muted" role="status" style={{ fontSize: textPx(12), padding: "var(--sp-15) var(--sp-3)" }}>{notice}</div>}
-            {!flat.length && <div class="pal-empty" role="status">{q ? `Nothing matches "${q}".` : "Nothing to show yet."}{agent && q ? <div style={{ marginTop: "var(--sp-2)" }}><Button size="sm" onClick={() => { const text = q; close(); if (standalone) dispatchPalettePayload({ kind: "agent", text }); else askAgent(text); }}>Ask the agent instead</Button></div> : null}</div>}
+            {!flat.length && scopedOn && <div class="pal-empty" role="status">{q.trim().length >= CROSS_MIN_CHARS && cross.q !== q.trim() ? `Searching ${wsName || "this workspace"}…` : scopedEmpty(q, CROSS_MIN_CHARS, wsName)}</div>}
+            {!flat.length && !scopedOn && <div class="pal-empty" role="status">{q ? `Nothing matches "${q}".` : "Nothing to show yet."}{agent && q ? <div style={{ marginTop: "var(--sp-2)" }}><Button size="sm" onClick={() => { const text = q; close(); if (standalone) dispatchPalettePayload({ kind: "agent", text }); else askAgent(text); }}>Ask the agent instead</Button></div> : null}</div>}
           </div>
           {detail}
           {rowMenu && (() => {

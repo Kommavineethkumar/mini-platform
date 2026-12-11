@@ -4,6 +4,7 @@
 // tab is as the press left it. Nothing runs without a press, and nothing of the spot leaves this device.
 import type { TabAction } from "./core/tabs";
 import type { TabsState } from "./core/types";
+import type { PagePoint } from "./core/place";
 import { type PagePlaceAction, type PagePlaceUndo, pagePlaceItems, pagePlaceUndoOf, pagePlaceUndoPlan, pagePlaceUndoneWords, pagePlaceWords } from "./core/pagePlace";
 
 /** The label of the toast's button; the shell sends it back as `toast.action`. */
@@ -15,8 +16,11 @@ export interface PagePlaceDeps {
   refresh: () => Promise<unknown>;
   /** Run the tab menu's own step (`sidebar.action`); throws with words for the person when it can't. */
   act: (id: string, action: PagePlaceAction) => Promise<unknown>;
-  /** Keep where the person is on the place's page, quietly; answers whether it could be read. */
-  keepSpot: (id: string) => Promise<boolean>;
+  /**
+   * Keep where the person is on the place's page, quietly; answers whether it could be read. With `at`, the paragraph under
+   * that point is kept; with `add`, as another place on the page (which says so itself).
+   */
+  keepSpot: (id: string, at?: PagePoint | null, add?: boolean) => Promise<boolean>;
   dispatch: (...a: TabAction[]) => Promise<unknown>;
   publish: () => void;
   toast: (text: string, action?: string) => void;
@@ -29,8 +33,12 @@ export interface PagePlaceDeps {
 export function createPagePlace(deps: PagePlaceDeps) {
   let pending: PagePlaceUndo | null = null;
 
-  /** The person pressed `action` in tab `id`'s page menu. */
-  async function press(id: string, action: PagePlaceAction): Promise<void> {
+  /**
+   * The person pressed `action` in tab `id`'s page menu. `at` is where they pointed in the page's view (right-click or long
+   * press): Pin this place, Pin this place too and Move your spot here keep the paragraph there ("click a paragraph, press
+   * Pin this place"); without it, where the page is, as the tab menu does.
+   */
+  async function press(id: string, action: PagePlaceAction, at?: PagePoint | null): Promise<void> {
     if (!deps.on()) return;
     await deps.refresh().catch(() => {});
     const before = deps.tabs();
@@ -41,10 +49,16 @@ export function createPagePlace(deps: PagePlaceDeps) {
     }
     try {
       if (action === "spot") {
-        if (!(await deps.keepSpot(id))) { deps.toastError("Couldn't read this page's spot. Try again once it has loaded."); return; }
+        if (!(await deps.keepSpot(id, at))) { deps.toastError("Couldn't read this page's spot. Try again once it has loaded."); return; }
+        deps.publish();
+      } else if (action === "addPlace" && at) {
+        // Another place on the page, at the paragraph pointed at; the step says what it kept, or why not, itself.
+        if (!(await deps.keepSpot(id, at, true))) return;
         deps.publish();
       } else {
         await deps.act(id, action);
+        // Pinning kept where the page is; keep the paragraph the person pointed at instead, when it can be read.
+        if (action === "pin" && at && (await deps.keepSpot(id, at).catch(() => false))) deps.publish();
       }
     } catch (e) {
       deps.toastError((e as Error).message || "That didn't work.");
@@ -89,7 +103,7 @@ export async function pagePlace(): Promise<PagePlace> {
     tabs: () => tabs.value,
     refresh: refreshTabs,
     act: (id, action) => handleSidebarCommand("sidebar.action", { id, action }),
-    keepSpot: (id) => placeSpots().keepHere(id, (s) => evalIn(id, s), true),
+    keepSpot: (id, at, add) => placeSpots().keepHere(id, (s) => evalIn(id, s), !add, add === true, at),
     dispatch: (...a) => dispatch(...a),
     publish: () => schedulePublish(0),
     toast: (text, action) => mini.ui.toast(text, action),

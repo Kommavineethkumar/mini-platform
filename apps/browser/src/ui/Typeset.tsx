@@ -42,6 +42,8 @@ export interface TypesetProps {
   pageZoom?: number;
   /** Pinch to shorten (Labs, `labsZoom`), as the plain Reader has it: the length switch, and a pinch shortens the article. */
   zoom?: ReaderZoom;
+  /** The tab in front, for what Kin knows about the page on the rail (Highlights.tsx `RailProps.tab`). */
+  tab?: { id: string; private?: boolean; agent?: boolean };
 }
 
 /** The width of `ref`'s element, kept up to date as the pane resizes (0 until it is measured, or where nothing measures). */
@@ -168,7 +170,7 @@ function rows(blocks: readonly Block[]): { from: number; to: number }[] {
   return out;
 }
 
-export function TypesetView({ article, prefs, page, gathered, onOpenPage, pageZoom, zoom }: TypesetProps) {
+export function TypesetView({ article, prefs, page, gathered, onOpenPage, pageZoom, zoom, tab }: TypesetProps) {
   const scrollEl = useRef<HTMLDivElement>(null);
   const paged = prefs.paged === true;
   const pageEl = useRef<HTMLDivElement>(null);
@@ -461,7 +463,7 @@ export function TypesetView({ article, prefs, page, gathered, onOpenPage, pageZo
           onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); jump(); } else if (e.key === "Escape") setTyped(null); }} onBlur={() => setTyped(null)} />
         {railButton}
       </nav>}
-      {gathered && rail && page && <HighlightRail page={{ ...page, title: page.title || article.title }} articleRoot={() => inEl.current} articleText={article.text} echoes={echoes} onOpen={onOpenPage}
+      {gathered && rail && page && <HighlightRail page={{ ...page, title: page.title || article.title }} articleRoot={() => inEl.current} articleText={article.text} echoes={echoes} onOpen={onOpenPage} tab={tab}
         items={anchored.map(({ highlight, parts, found }) => ({ id: highlight.id, color: highlight.color, parts: found ? parts : highlight.parts, found, ...(highlight.note ? { note: highlight.note } : {}) }))} />}
       {page && bar && <HighlightBar target={bar} page={page} onDone={closeBar} onNote={setEditing} />}
     </div>

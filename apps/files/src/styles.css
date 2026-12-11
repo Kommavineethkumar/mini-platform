@@ -230,6 +230,8 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
 }
 
 .error-note { margin: 0 var(--sp-2) var(--sp-15); }
+/* Pre-mended (labs): a failed save's three-part card (saveFailure.ts), in place of the red line above the preview. */
+.files-save-fail { padding: var(--sp-2) var(--sp-3) 0; flex-shrink: 0; max-height: 50%; overflow: auto; }
 
 /* Preview column */
 .preview-column {

@@ -2,7 +2,7 @@
 // how the hand-off to the Browser answers. Pure parts; the view is in kinLinks.ui.test.tsx.
 import { afterEach, describe, expect, it, vi } from "vitest";
 vi.mock("@mini/sdk", () => ({ mini: { on: () => () => {}, intents: { send: vi.fn() }, ui: { toastError: vi.fn() } } }));
-import { KIN_COMMAND, isWebLink, kinLab, kinRowOf, openFromNote, watchKin } from "../src/kinLinks";
+import { KIN_COMMAND, isWebLink, kinLab, kinRowOf, openFromNote, watchKin, webLinkAt } from "../src/kinLinks";
 import type { Note } from "../src/core";
 
 const note = (id: string, extra: Partial<Note> = {}): Note => ({ id, text: `${id}\nbody`, pinned: true, createdAt: 1, updatedAt: 1_000, ...extra });
@@ -79,5 +79,51 @@ describe("the hand-off", () => {
     await openFromNote("https://docs.example/ring", "n_1", d);
     expect(d.openPlain).not.toHaveBeenCalled();
     expect(d.say).toHaveBeenCalledWith("Opening links is turned off.");
+  });
+});
+
+describe("the link under the caret in the write view", () => {
+  const at = (text: string, needle: string, d = 0) => text.indexOf(needle) + d;
+
+  it("finds a bare address anywhere on it, its ends included", () => {
+    const t = "Queue notes\nsee https://docs.example/fsync now";
+    expect(webLinkAt(t, at(t, "https"))).toBe("https://docs.example/fsync");
+    expect(webLinkAt(t, at(t, "fsync", 2))).toBe("https://docs.example/fsync");
+    expect(webLinkAt(t, at(t, " now"))).toBe("https://docs.example/fsync");
+    expect(webLinkAt(t, at(t, "now", 1))).toBeUndefined();
+    expect(webLinkAt(t, at(t, "see"))).toBeUndefined();
+    expect(webLinkAt(t, 2)).toBeUndefined();
+  });
+
+  it("leaves off the punctuation that ends the sentence, and a closing paren only when unbalanced", () => {
+    expect(webLinkAt("go to https://a.example/x.", 10)).toBe("https://a.example/x");
+    expect(webLinkAt("(see https://a.example/x)!", 8)).toBe("https://a.example/x");
+    expect(webLinkAt("it's https://a.example/x', ok", 8)).toBe("https://a.example/x");
+    expect(webLinkAt("https://en.example/wiki/Foo_(bar);", 3)).toBe("https://en.example/wiki/Foo_(bar)");
+    expect(webLinkAt("https://a.example/x?", 3)).toBe("https://a.example/x");
+  });
+
+  it("a [label](url) answers its url, on the label or the address", () => {
+    const t = "See [ring buffers](https://docs.example/ring) and more";
+    expect(webLinkAt(t, at(t, "ring buffers", 3))).toBe("https://docs.example/ring");
+    expect(webLinkAt(t, at(t, "docs", 1))).toBe("https://docs.example/ring");
+    expect(webLinkAt(t, at(t, "["))).toBe("https://docs.example/ring");
+    expect(webLinkAt(t, at(t, " and") + 1)).toBeUndefined();
+    expect(webLinkAt("[x](https://a.example/c)d", 25)).toBeUndefined();
+  });
+
+  it("mail links and other schemes answer nothing", () => {
+    expect(webLinkAt("Mail [Sam](mailto:sam@example.com).", 7)).toBeUndefined();
+    expect(webLinkAt("Mail [Sam](mailto:sam@example.com).", 15)).toBeUndefined();
+    expect(webLinkAt("ftp://a.example/x and file:///etc", 4)).toBeUndefined();
+    expect(webLinkAt("mailto:sam@example.com", 4)).toBeUndefined();
+  });
+
+  it("stays on the caret's own line and answers nothing out of range", () => {
+    const t = "https://a.example/one\nplain";
+    expect(webLinkAt(t, at(t, "plain"))).toBeUndefined();
+    expect(webLinkAt(t, -1)).toBeUndefined();
+    expect(webLinkAt(t, t.length + 1)).toBeUndefined();
+    expect(webLinkAt("", 0)).toBeUndefined();
   });
 });

@@ -139,3 +139,13 @@
 .th-list[data-kin] .sb-item.dim { opacity: .5; transition: opacity var(--dur-fast) var(--ease); }
 :root[data-motion="reduced"] .th-list[data-kin] .sb-item.dim { transition: none; }
 @media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .th-list[data-kin] .sb-item.dim { transition: none; } }
+
+/* TAB-11: the ribbon is a slider. Drag across it or use the arrow keys; the hour scrubbed to is outlined, the hours after it fade. */
+.th-ribbon[role="slider"] { cursor: pointer; touch-action: none; border-radius: var(--r-xs); }
+.th-ribbon[role="slider"]:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: var(--sp-05); }
+.th-ribbon .col[data-after] { opacity: .35; }
+.th-ribbon .col[data-at] .bars { outline: 1.5px solid var(--th-accent, var(--sb-accent)); outline-offset: 0; }
+.th-ribbon .col[data-at] .hr { color: var(--th-accent, var(--sb-accent)); font-weight: var(--fw-semibold); }
+.th-hour { display: flex; flex-direction: column; }
+.th-hour-h .grow { flex: 1; min-width: 0; }
+.th-hour-acts { display: flex; flex-wrap: wrap; gap: var(--sp-2); padding: var(--sp-2) var(--sp-4); }

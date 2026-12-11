@@ -89,3 +89,25 @@ export async function sidebarCommand(e: SbEntry, cmd: SidebarCmd, extra: Record<
     setTimeout(() => { hiddenFrames.value = hiddenFrames.value.filter((h) => h.id !== id); }, 3000);
   }
 }
+
+/**
+ * Ask an app's sidebar a question that changes nothing (Kin's `kin:kept`, kinReopen.ts): only frames of `appId` that are open
+ * and ready already are tried, best-first, each for at most `ms`. It never waits for a frame to get ready, never opens, focuses
+ * or mounts a view (not even a hidden one) and never toasts: when nobody can answer, the question was not worth showing the
+ * app for. Resolves with the first real answer, or null on any error, a timeout, `not_found` from every frame, or no frame.
+ */
+export async function sidebarQuery(appId: string, cmd: SidebarCmd, args: Record<string, unknown>, ms = 1500): Promise<unknown> {
+  const app = appById.value.get(appId);
+  if (!app?.enabled) return null;
+  const mainView = app.manifest.views[0]?.id;
+  const tried = new Set<string>();
+  for (;;) {
+    const next = orderFrames(locate(appId), { mainView, preferredInstance: focused.value?.appId === appId ? focused.value.id : undefined })
+      .find((f) => f.ctx.ready && !tried.has(f.ctx.itemId));
+    if (!next) return null;
+    tried.add(next.ctx.itemId);
+    const res = await callFrame(next.ctx, `sidebar.${cmd}`, args, ms).catch(() => null);
+    if (!res || isNoHandler(res.error) || res.error?.code === "timeout") continue;
+    return res.error ? null : res.output ?? null;
+  }
+}

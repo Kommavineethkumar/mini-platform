@@ -238,3 +238,23 @@
 .lib-block q { font-style: italic; }
 .lib-block-sheet { padding: var(--sp-2) var(--sp-3); border-radius: var(--r-lg); background: var(--danger-wash); }
 .lib-block-sheet[data-kind="yanked"] { background: var(--warn-wash); }
+
+/* The Updates list (LIB-07): the app's name opens its details, drawn as text, not as a button. */
+.lib-upd-name {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ink);
+  font: inherit;
+  font-weight: var(--fw-semibold);
+  cursor: pointer;
+  overflow-wrap: anywhere;
+  text-align: start;
+}
+.lib-upd-name:hover { text-decoration: underline; }
+
+/* LIB-27: one line per catalogue source while one is offline (CatalogSources.tsx). */
+.lib-sources ul { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: var(--sp-1); }
+.lib-sources li { display: flex; align-items: center; gap: var(--sp-25); flex-wrap: wrap; padding: var(--sp-2) var(--sp-3); border-radius: var(--r-lg); background: var(--fill); font-size: var(--fs-sm); }
+.lib-sources li[data-state="saved"], .lib-sources li[data-state="none"] { background: var(--warn-wash); }
+.lib-sources b { font-weight: var(--fw-semibold); }

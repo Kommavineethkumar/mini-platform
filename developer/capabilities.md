@@ -328,7 +328,7 @@ Team messages: chat channels, direct messages, @mentions and mail between people
 
 ## channels.read and channels.send
 
-Chat channels: the chat apps (Telegram today) through which the person talks to Mini's agent. Use them through [`mini.channels`](sdk-reference.md#minichannels).
+Chat channels: the chat apps (Telegram, Discord, Slack, WhatsApp and iMessage) through which the person talks to Mini's agent. Use them through [`mini.channels`](sdk-reference.md#minichannels).
 
 ```json
 { "id": "channels.send", "reason": "Tell you in your chat when an export is ready" }
@@ -341,6 +341,19 @@ Chat channels: the chat apps (Telegram today) through which the person talks to 
 - **Set-up is the person's.** Tokens, pairing and connecting accounts happen in Settings > Channels; no app can do them, with any capability.
 - **No change event.** `channels.changed` is not delivered to apps; call `list()` when you need the current state.
 - **Not in a remote session.** An app opened through a Mini Relay session is refused on both routes.
+
+## skills.write
+
+Saving a skill to the person's own skills folder. Reserved for Mini's own Agent app: it lets the person turn a task they keep repeating into a skill, after they have read it.
+
+```json
+{ "id": "skills.write", "reason": "Save a task you repeat as a skill, after you review it." }
+```
+
+- **Not granted automatically.** The person allows it at install, and it is shown as sensitive because skill text steers the Agent.
+- **Two ops, `check` and `save`.** `check` takes no arguments and answers `{ ok: true }` when the caller may save, and refuses otherwise; it does not look at a draft. `save` takes `{ name, description, body }` and creates `<profile>/skills/<name>/SKILL.md`.
+- **Never overwrites.** A name that is taken (in any letter case) is refused, and so is a 101st skill. The same name, description (one line, up to 300 characters) and size (64 KB) rules apply as for any skill.
+- **First party only.** Another app that declares and is granted `skills.write` still gets `forbidden`, as does a run, a remote session and any organisation context. Third-party apps should not plan around it.
 
 ## portal.api and browser.data
 

@@ -130,6 +130,43 @@ describe("with the switch on", () => {
     }
   });
 
+  it("forgets the copy kept on an earlier visit once the page's own response says no-store or private, in that profile only", async () => {
+    const asked = (rules: { noStore: boolean | null; private: boolean | null } | null) => vi.fn(async () => rules);
+    for (const rules of [{ noStore: true, private: null }, { noStore: null, private: true }]) {
+      L.noteLoaded("t1", page(), 10);
+      await flush();
+      expect(L.hasKeptReading(tab())).toBe(true);
+      // The same page kept in a project profile too: a sign-in in one profile says nothing about another.
+      await L.snapshots().record({ url: "https://news.example/story", profile: "project-a", text: "kept elsewhere ".repeat(10) });
+      const read = L.nextRead("t1");
+      const evaluate = page();
+      const cache = asked(rules);
+      L.noteLoaded("t1", evaluate, 10, cache);
+      // Forgotten as soon as the page is in, before the reading is due: nothing offers Look again for it.
+      await vi.advanceTimersByTimeAsync(0);
+      expect(await L.snapshots().read("https://news.example/story")).toBeUndefined();
+      expect(L.hasKeptReading(tab())).toBe(false);
+      await flush();
+      expect(evaluate).not.toHaveBeenCalled();
+      expect(cache).toHaveBeenCalledTimes(1);
+      expect(await read).toEqual({ url: "https://news.example/story", kept: false, sealed: true });
+      expect(await L.snapshots().read("https://news.example/story")).toBeUndefined();
+      expect(await L.snapshots().read("https://news.example/story", "project-a")).toBeDefined();
+      await L.snapshots().forgetPage("https://news.example/story", "project-a");
+    }
+  });
+
+  it("keeps an earlier copy where the engine cannot say, and a reading that only failed is not called sealed", async () => {
+    L.noteLoaded("t1", page(), 10);
+    await flush();
+    const read = L.nextRead("t1");
+    L.noteLoaded("t1", page(undefined, "<p>Hi</p>"), 10, vi.fn(async () => ({ noStore: null, private: null })));
+    await flush();
+    expect(await read).toEqual({ url: "https://news.example/story", kept: false });
+    expect(await L.snapshots().read("https://news.example/story")).toBeDefined();
+    expect(L.hasKeptReading(tab())).toBe(true);
+  });
+
   it("drops a pending read when the tab's page closes or a new load starts", async () => {
     const first = page();
     L.noteLoaded("t1", first, 10);

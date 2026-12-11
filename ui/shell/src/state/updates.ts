@@ -5,6 +5,7 @@ import { claimInstallReview, eventTaps, toast } from "./store";
 import { parseOffers, type UpdateOffer } from "./updatesModel";
 import { visibleInterval } from "./visibleInterval";
 import { wireAppUpdate } from "./appUpdate";
+import { parseProbation, probation } from "./probation";
 
 export { UPDATE_TIP } from "./updatesModel";
 
@@ -18,7 +19,7 @@ export const updateReview = signal<{ review: InstallReview; appId: string } | nu
 
 let timer: ReturnType<typeof setTimeout> | undefined;
 export async function refreshUpdates(): Promise<void> {
-  try { updateOffers.value = parseOffers(await api.updates()); } catch { /* keep what we had: offline is fine */ }
+  try { const p = await api.updates(); updateOffers.value = parseOffers(p); probation.value = parseProbation(p); } catch { /* keep what we had: offline is fine */ }
 }
 const later = () => { clearTimeout(timer); timer = setTimeout(() => void refreshUpdates(), 400); };
 

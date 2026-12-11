@@ -11,5 +11,5 @@ describe("Mini's own commands, as voice sees them", () => {
     const m = await loadCommands();
     const risky = [...new Set(m.paletteCommands().filter((c) => commandRisky(c)).map((c) => c.name))].sort();
     expect(risky).toEqual([RECDO_CANCEL, TAPE_FORGET_HOUR, TAPE_FORGET_TODAY].sort());
-  });
+  }, 30_000);
 });

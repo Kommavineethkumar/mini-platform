@@ -321,6 +321,9 @@ export function statusLine(s: Pick<WidgetState, "status" | "updatedAt" | "reason
   }
 }
 
+/** LIB-13: a widget whose app was turned off is paused, not gone: its tile keeps its place and says Paused until the app is back on. */
+export const pausedByAppOff = (s: Pick<WidgetState, "status" | "reason"> | undefined): boolean => s?.status === "off" && s.reason === "disabled";
+
 /** Whether a widget button may call this action: only the app's own declared actions (a widget cannot call an undeclared one). */
 export function buttonAllowed(app: ShellApp | undefined, actionId: string): boolean {
   return !!app && (app.manifest.actions ?? []).some((a) => a.id === actionId);

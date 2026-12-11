@@ -1,6 +1,6 @@
 // Tab operations shared by the main view and the sidebar commands.
 import { signal } from "@preact/signals";
-import { closedEntry, isTabId, popClosed, pushClosed, readClosed, takeClosed, type ClosedTab } from "./core/closed";
+import { closedEntry, isTabId, keptClosedIds, popClosed, pushClosed, readClosed, takeClosed, takeClosedById, type ClosedTab } from "./core/closed";
 import { KIN_RECLOSE_ACTION } from "./core/sidebar";
 import type { TabAction } from "./core/tabs";
 import { KV, type Tab } from "./core/types";
@@ -40,11 +40,17 @@ export async function activate(id: string) {
 
 /** How many closed tabs can be brought back; the menu item and Shift+Cmd+T follow it. */
 export const closedCount = signal(0);
+/**
+ * The ring as this view last read or wrote it, newest first. The sidebar publisher lists today's part of it in the core
+ * sidebar (flows TAB-33, TAB-11); other views' closes reach it through `loadClosed`.
+ */
+export const closedList = signal<readonly ClosedTab[]>([]);
 let closedQueue: Promise<unknown> = Promise.resolve();
 const closedSerial = <T>(fn: () => Promise<T>): Promise<T> => { const p = closedQueue.then(fn, fn); closedQueue = p.catch(() => {}); return p; };
 const readStored = async () => readClosed(await mini.kv.get(KV.closed).catch(() => undefined));
+const keepClosed = (list: ClosedTab[]) => { closedList.value = list; closedCount.value = list.length; };
 
-export async function loadClosed() { closedCount.value = (await readStored()).length; }
+export async function loadClosed() { await closedSerial(async () => keepClosed(await readStored())); }
 
 /** What to keep of a tab that is about to close, scroll position included. Null for tabs that are never kept. */
 async function closing(t: Tab): Promise<ClosedTab | null> {
@@ -65,7 +71,7 @@ export async function closeTab(id: string) {
   if (entry) void closedSerial(async () => {
     const next = pushClosed(await readStored(), entry);
     await mini.kv.set(KV.closed, next);
-    closedCount.value = next.length;
+    keepClosed(next);
   }).catch(() => {});
   await dispatch({ type: "close", id });
   const page = closePage(id).finally(() => { if (pagesClosing.get(id) === page) pagesClosing.delete(id); });
@@ -74,49 +80,68 @@ export async function closeTab(id: string) {
 }
 
 /**
- * Shift+Cmd+T (and the menu's "Reopen closed tab"): open the tab that was closed last, in front, in its group (made again when
- * it is gone), and scroll it back when it has loaded. Null when there is none.
+/**
+ * Open closed tabs again, each in front, in its group (made again when it is gone) and scrolled back once it has loaded, and
+ * take them out of the ring. `ids` are the sidebar's `closed:` ids (the Earlier fold, a past hour of the ribbon, flows TAB-33
+ * and TAB-11); without them the tab closed last comes back, as Shift+Cmd+T (and the menu's "Reopen closed tab") does. The last
+ * one opened is the one in front. Returns each tab's id with the record it came from, newest record first.
  *
  * Kin: when the record keeps the tab's own id (never for a private or agent tab, which are not recorded at all), it comes back
  * with that id and what it was opened from, as Kin's "Reopen" does, so the tabs opened from it, a note citing it, a chat that
  * found it and the room that remembers it find it again. When a tab with that id is open already (another view reopened it, or
  * an older record), it opens with a new id and no links, as Shift+Cmd+T always did: never a second tab with one id.
  */
-export async function reopenClosedTab(): Promise<ClosedTab | null> {
-  const entry = await closedSerial(async () => {
-    const { entry: e, rest } = popClosed(await readStored());
-    if (!e) return null;
-    await mini.kv.set(KV.closed, rest);
-    closedCount.value = rest.length;
-    return e;
+export async function reopenClosed(ids?: readonly string[]): Promise<{ id: string; entry: ClosedTab }[]> {
+  const taken = await closedSerial(async () => {
+    const list = await readStored();
+    const pick = ids ? takeClosedById(list, ids) : (() => { const { entry, rest } = popClosed(list); return { taken: entry ? [entry] : [], rest }; })();
+    if (!pick.taken.length) { keepClosed(list); return []; }
+    await mini.kv.set(KV.closed, pick.rest);
+    keepClosed(pick.rest);
+    return pick.taken;
   });
-  if (!entry) return null;
+  if (!taken.length) return [];
   const acts: TabAction[] = [];
-  let group: string | null = null;
-  if (entry.group && !entry.pinned) {
-    const g = tabs.value.groups.find((x) => x.id === entry.group!.id) ?? tabs.value.groups.find((x) => x.name === entry.group!.name);
-    if (g) group = g.id;
-    else { group = entry.group.id; acts.push({ type: "createGroup", id: group, name: entry.group.name, color: entry.group.color }); }
-  }
-  const kept = entry.tabId && isTabId(entry.tabId) && !tabs.value.tabs.some((t) => t.id === entry.tabId) ? entry.tabId : null;
-  // Its old page may still be closing (Cmd+W then Shift+Cmd+T at once): that close must not take the new page's place.
-  if (kept) await pagesClosing.get(kept)?.catch(() => {});
+  const made = new Map<string, string>();
+  const used = new Set<string>();
   const now = Date.now();
-  const opening = (id: string, kin: boolean): TabAction => ({
+  const opening = (entry: ClosedTab, id: string, group: string | null, kin: boolean): TabAction => ({
     type: "open", id, url: entry.url, title: entry.title, group, pinned: !!entry.pinned, activate: true, now,
     ...(entry.profile ? { profile: entry.profile } : {}),
     ...(kin && entry.parentId ? { parentId: entry.parentId } : {}), ...(kin && entry.openedBy ? { openedBy: entry.openedBy } : {}),
   });
-  let id = kept && !tabs.value.tabs.some((t) => t.id === kept) ? kept : uid("t");
-  acts.push(opening(id, id === kept));
+  const opened: { id: string; entry: ClosedTab; group: string | null; kept: boolean }[] = [];
+  // Oldest first, so the most recently closed ends up in front.
+  for (const entry of [...taken].reverse()) {
+    let group: string | null = null;
+    if (entry.group && !entry.pinned) {
+      const g = tabs.value.groups.find((x) => x.id === entry.group!.id) ?? tabs.value.groups.find((x) => x.name === entry.group!.name);
+      const again = made.get(entry.group.id);
+      if (g) group = g.id;
+      else if (again) group = again;
+      else { group = entry.group.id; made.set(group, group); acts.push({ type: "createGroup", id: group, name: entry.group.name, color: entry.group.color }); }
+    }
+    const kept = entry.tabId && isTabId(entry.tabId) && !used.has(entry.tabId) && !tabs.value.tabs.some((t) => t.id === entry.tabId) ? entry.tabId : null;
+    // Its old page may still be closing (Cmd+W then Shift+Cmd+T at once): that close must not take the new page's place.
+    if (kept) { used.add(kept); await pagesClosing.get(kept)?.catch(() => {}); }
+    const id = kept && !tabs.value.tabs.some((t) => t.id === kept) ? kept : uid("t");
+    acts.push(opening(entry, id, group, id === kept));
+    opened.push({ id, entry, group, kept: id === kept });
+  }
   await dispatch(...acts);
   // Opened meanwhile with that id (the open above then changed nothing): a new id after all.
-  if (!tabs.value.tabs.some((t) => t.id === id && t.openedAt === now)) {
-    id = uid("t");
-    await dispatch(opening(id, false));
+  for (const o of opened) {
+    if (!o.kept || tabs.value.tabs.some((t) => t.id === o.id && t.openedAt === now)) continue;
+    o.id = uid("t");
+    await dispatch(opening(o.entry, o.id, o.group, false));
   }
-  if (entry.scroll) restoreScrollOnLoad(id, entry.scroll);
-  return entry;
+  for (const o of opened) if (o.entry.scroll) restoreScrollOnLoad(o.id, o.entry.scroll);
+  return opened.reverse().map(({ id, entry }) => ({ id, entry }));
+}
+
+/** Shift+Cmd+T: open the tab that was closed last (see `reopenClosed`). Null when there is none. */
+export async function reopenClosedTab(): Promise<ClosedTab | null> {
+  return (await reopenClosed())[0]?.entry ?? null;
 }
 
 /**
@@ -131,7 +156,7 @@ export async function reopenKinTab(tabId: string): Promise<{ ids: string[]; undo
     const { entry: e, rest } = takeClosed(await readStored(), tabId);
     if (!e) return null;
     await mini.kv.set(KV.closed, rest);
-    closedCount.value = rest.length;
+    keepClosed(rest);
     return e;
   });
   if (!entry) return null;
@@ -149,6 +174,18 @@ export async function reopenKinTab(tabId: string): Promise<{ ids: string[]; undo
   if (!tabs.value.tabs.some((t) => t.id === tabId && t.openedAt === now)) return null;
   if (entry.scroll) restoreScrollOnLoad(tabId, entry.scroll);
   return { ids: [tabId], undo: `${KIN_RECLOSE_ACTION}${now}` };
+}
+
+/**
+ * Kin's `kin:kept` question: of these closed tab ids, the ones `reopenKinTab` could still bring back (kept in recently closed
+ * with their own id, and not open now). Read in the ring's own queue, so it never sees the ring halfway through a close or a
+ * reopen; it writes nothing, not even this view's copy of the ring.
+ */
+export async function keptKinTabs(ids: unknown): Promise<string[]> {
+  return closedSerial(async () => {
+    const list = await readStored();
+    return keptClosedIds(list, ids, new Set(tabs.value.tabs.map((t) => t.id)));
+  });
 }
 
 export async function duplicateTab(id: string) {

@@ -15,7 +15,8 @@
 //     is taken back first, so the input holds the paragraph as it is now. A deleted paragraph unplugs its cable.
 // Crossing means the shell posts `cable.in {text, from, port}` to the input pane's frame and the app answers whether it
 // took it (Notes adds a line to the open note, the Agent puts a draft in its message box and never sends it). Undo posts
-// `cable.undo {text}`. With Living seams on, each crossing that lands is also on the seam's ledger, as kind "cable".
+// `cable.undo {text}`. With Living seams on, each crossing that lands is also on the seam's ledger, as kind "cable" with its
+// crossing id (never the words), and the ledger's Undo for it is this store's undoCrossing.
 import { batch, computed, effect, signal } from "@preact/signals";
 import { api } from "../api/client";
 import { callFrame, frameById } from "../frame/bridge";
@@ -24,7 +25,7 @@ import { announce } from "./announce";
 import { visibleFrames } from "./frames";
 import { labCables } from "./labs";
 import { lockedPanes } from "./paneLocks";
-import { recordSeam } from "./seamsSession";
+import { markCableUndone, recordSeam } from "./seamsSession";
 import { appById } from "./store";
 import {
   BLOCK_POLL_MS, SCHEDULE_APP, SCHEDULE_POLL_MS, SETTLE_MS, addCrossing, cableLine, canPlug, cleanText, gate, markCrossing, nextEventOf, passed, PLUG_WORDS, previewOf, replyOutcome,
@@ -162,8 +163,8 @@ export async function cross(c: Cable, raw: string): Promise<Crossing | null> {
   crossings.value = addCrossing(crossings.peek(), x);
   if (out.ok) {
     cableBeads.value = { ...cableBeads.peek(), [cur.id]: (cableBeads.peek()[cur.id] ?? 0) + 1 };
-    // Living seams (if on) keeps the ledger: kind and content type, never the words.
-    recordSeam({ from: { app: cur.from.app, item: cur.from.item }, to: { app: cur.to.app, item: cur.to.item }, kind: "cable", content: "text" }, now);
+    // Living seams (if on) keeps the ledger: kind, content type and this crossing's id (so the seam can offer its Undo), never the words.
+    recordSeam({ from: { app: cur.from.app, item: cur.from.item }, to: { app: cur.to.app, item: cur.to.item }, kind: "cable", content: "text", cable: x.id }, now);
   }
   return x;
 }
@@ -180,6 +181,8 @@ export async function undoCrossing(id: string, quiet = false): Promise<boolean> 
   try { reply = await deps.call(c.to.item, "cable.undo", { text: x.text, port: c.to.port }); }
   finally { undoing.delete(id); }
   const out = replyOutcome(reply, deps.nameOf(c.to.app), true);
+  // The seam's ledger (Living seams) lists the same crossing: it says it was taken back out, wherever the Undo was pressed.
+  if (out.ok) markCableUndone(id);
   if (!crossings.peek().some((k) => k.id === id)) return out.ok;
   crossings.value = out.ok ? markCrossing(crossings.peek(), id, "undone") : markCrossing(crossings.peek(), id, "landed", out.note);
   if (!quiet) announce(out.ok ? `Taken back from ${deps.nameOf(c.to.app)}.` : out.note);

@@ -102,7 +102,7 @@ describe("toolbarItems", () => {
     expect(byId({ ...base, reader: "loading" }).reader?.active).toBe(true);
   });
   it("a bookmark toggles its words and state; page-less tabs disable page items", () => {
-    expect(byId({ ...base, bookmarked: true }).bookmark).toMatchObject({ title: "Remove bookmark", active: true });
+    expect(byId({ ...base, bookmarked: true }).bookmark).toMatchObject({ title: "Edit bookmark", active: true });
     expect(byId({ ...base, web: false }).bookmark?.disabled).toBe(true);
   });
   it("downloads: a dot while one runs, a different dot for unseen ones, none otherwise", () => {

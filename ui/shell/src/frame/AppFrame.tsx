@@ -9,7 +9,8 @@ import { materialField } from "../state/glass";
 import { registerGlassFrame, scheduleGlass } from "../state/glassBridge";
 import { applyIsland } from "../state/island";
 import type { ViewItem } from "../state/layout";
-import { activeContext, connection, contexts, dragging, finishTabDrag, focused, focusView, islands, openView, openViewUndoable, resolvedTheme, sidebarMode, sidebarShown, sidebarSheet, sidebarWidth, layout, titles, failToast, toast } from "../state/store";
+import { activeContext, connection, contexts, dragging, finishTabDrag, focused, focusView, islands, openView, openViewUndoable, pendingRequests, resolvedTheme, reviewRequestId, sidebarMode, sidebarShown, sidebarSheet, sidebarWidth, layout, titles, failToast, toast } from "../state/store";
+import { answerInPlace } from "../pages/requests/route";
 import { appMotion } from "../state/motion";
 import { engineAction } from "../state/engineActions";
 import { setTabDrag, tabDrag } from "../state/tabDrag";
@@ -38,7 +39,8 @@ import { startFrameTimer, type FrameTimer } from "../state/frameTiming";
 import { frameIdentities, frameIdentity } from "../state/frameLru";
 import { sameContext } from "../state/contextSwitch";
 import { showAppMenu } from "../state/appMenu";
-import { clearLassoSelection, setLassoSelection, toShellRect } from "../state/lasso";
+import { clearLassoSelection, runLassoOn, setLassoSelection, toShellRect } from "../state/lasso";
+import { BROWSER_APP } from "../state/layoutEditSites";
 import type { FrameHandoff, HandoffInit } from "../state/popHandoff";
 import { announce, announceFromFrame, forgetFrameAnnouncer } from "../state/announce";
 import { readSettings } from "./settingsPush";
@@ -46,6 +48,7 @@ import { labChromeOnDemand, labCircleIt, labGlide, labPremended } from "../state
 import { tailWatched } from "../state/pointerTailStore";
 import { pastedHandUp } from "./PastedHand";
 import { ErrorState } from "../pages/common/ui";
+import { reportStarted } from "../state/probation";
 import { faultNote, stoppedAgain, stoppedCard, type LastStop } from "./appStopped";
 import { appCollabMode, forgetCollabStatus, recordCollabStatus, relayCollabLocal, scopeFor, setAppCollabMode, wireCollabRelay } from "../state/collabScope";
 
@@ -345,6 +348,8 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
             timer.finish(true);
             clearTimeout(loadTimer);
             console.debug(`[mini] frame ready ${it.id} (${a.id})`);
+            // LIB-10: the first start of a new version is reported once (state/probation.ts); the host keeps it on probation.
+            reportStarted(a);
             // A new document always hears where it stands, whatever the last one was told.
             visSent.current = visibleNow;
             post(reg.ctx, { type: "visibility", visible: visibleNow });
@@ -394,7 +399,13 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
           const open = (req: Parameters<typeof openView>[0]) => (msg.undoName ? openViewUndoable(req, msg.undoName, a.manifest.name) : openView(req));
           if (!msg.app || msg.app === a.id) open({ appId: a.id, viewId: msg.view, params, ...routing });
           // Mini's own pages (Settings, Library, Requests …) need no grant: the person sees exactly what opened.
-          else if (msg.app === "core") open({ appId: "core", viewId: msg.view, params, ...routing });
+          else if (msg.app === "core") {
+            // NTF-05: the Dashboard's Approve or Deny on a waiting request raises Mini's own approval card over the
+            // Dashboard, which answers through the same path as the Requests page; the person still presses on the card.
+            const inPlace = answerInPlace(a.id, msg.view, params as Record<string, unknown> | undefined, pendingRequests.peek(), Date.now());
+            if (inPlace) reviewRequestId.value = inPlace;
+            else open({ appId: "core", viewId: msg.view, params, ...routing });
+          }
           // Another app's view: the host checks the `shell.views` grant and that the app is in the target workspace.
           else {
             const appId = msg.app;
@@ -511,6 +522,15 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
           const r = ref.current?.getBoundingClientRect();
           if (hid) break;
           showAppMenu({ items: msg.items, x: (r?.left ?? 0) + (msg.x ?? 24), y: (r?.top ?? 0) + (msg.y ?? 24), answer: (selected) => { if (msg.id) post(reg.ctx, { type: "commandResult", re: msg.id, output: { selected } }); } });
+          break;
+        }
+        case "lasso.run": { // flow BRW-21: the Browser's right-click menu ran a Lasso shortcut; only the first-party Browser, only while it shows
+          const el = ref.current;
+          if (a.id !== BROWSER_APP || hid || !el) break;
+          void runLassoOn({
+            app: a.id, appName: a.manifest.name, kind: "text", text: msg.text, url: msg.url, title: msg.title, item: it.id,
+            rect: toShellRect(el.getBoundingClientRect(), { w: el.offsetWidth, h: el.offsetHeight }, msg.rect),
+          }, msg.action);
           break;
         }
         case "selection": { // Lasso: only the visible, focused frame's selection counts (a hidden tab or a side pane must not raise the panel)

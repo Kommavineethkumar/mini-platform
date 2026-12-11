@@ -30,7 +30,7 @@ export function AppRail({ ctl }: { ctl: RemoteCtl }) {
   const apps = ctl.snapshot.apps.filter((a) => a.id !== "dev.mini.remote");
   const current = ctl.target.app?.id;
   return (
-    <div class="rail">
+    <div class="rail" data-mini-region="rail" data-mini-region-label="Apps to control">
       <div class="chips" role="listbox" aria-label="Apps to control">
         {relay ? (
           <>

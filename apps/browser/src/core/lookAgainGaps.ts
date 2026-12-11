@@ -112,6 +112,22 @@ export function keptGapsLine(n: number): string {
     : `${n} removed paragraphs haven’t been seen yet. Next change shows where they were.`;
 }
 
+/**
+ * What quietly kept marks say on a mixed page: some changes are drawn in the page again and some removed paragraphs (which are never
+ * drawn) have not been seen yet either. Next goes to the first stop not seen yet, a mark or a removed paragraph, in reading order.
+ */
+export function keptMixedLine(marked: number, removed: number): string {
+  const m = marked === 1 ? "1 change is still marked in the page" : `${marked} changes are still marked in the page`;
+  const r = removed === 1 ? "1 removed paragraph hasn’t been seen yet" : `${removed} removed paragraphs haven’t been seen yet`;
+  return `${m}, and ${r}. Next change goes to the first one you haven’t seen.`;
+}
+
+/** The short count beside the step buttons for quietly kept marks: "3 marked", "2 not seen" (removals only) or "3 marked, 1 removed". */
+export function keptCountLabel(marked: number, removed: number): string {
+  if (!marked) return `${removed} not seen`;
+  return removed ? `${marked} marked, ${removed} removed` : `${marked} marked`;
+}
+
 /** The words before a removed paragraph's text, in Mini's own controls. */
 export const REMOVED_KEY = "Removed here:";
 /** Where it stood, in words: "It came after “…”." or "It came before “…”."; empty with no neighbour. */

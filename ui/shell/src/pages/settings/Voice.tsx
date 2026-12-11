@@ -122,6 +122,10 @@ export function VoiceSettings(props: PageProps) {
           </div>} />
         <Setting id="voice-narrate" title="Say what it is doing" sub="A short “On it.” while the agent works."
           control={<Toggle label="Say what it is doing" on={prefs.narrate} disabled={!canSpeak || !prefs.speakReplies} onChange={(narrate) => save({ narrate })} />} />
+        {prefs.labsNarrateSteps && (
+          <Setting id="voice-narration" title="How much to say" sub="Labs. One line, or a short line for each step the Agent takes."
+            control={<Select ariaLabel="How much to say" width={160} value={prefs.narration} options={[{ value: "line", label: "One line" }, { value: "steps", label: "Each step" }]} disabled={!canSpeak || !prefs.speakReplies || !prefs.narrate} onChange={(n) => save({ narration: n === "steps" ? "steps" : "line" })} />} />
+        )}
         <Setting id="voice-after" title="After Mini answers" sub="Close, or keep listening."
           control={<Select ariaLabel="After Mini answers" width={160} value={prefs.afterReply} options={[{ value: "close", label: "Close" }, { value: "listen", label: "Keep listening" }]} onChange={(afterReply) => save({ afterReply: afterReply as VoicePrefs["afterReply"] })} />} />
       </SettingGroup>

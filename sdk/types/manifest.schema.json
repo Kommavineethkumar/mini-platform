@@ -261,7 +261,8 @@
               "collab.messages",
               "channels.read",
               "channels.send",
-              "host.desktop"
+              "host.desktop",
+              "skills.write"
             ]
           },
           "reason": {

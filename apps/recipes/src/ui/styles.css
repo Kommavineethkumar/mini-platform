@@ -228,3 +228,49 @@ body { overflow: hidden; background-color: var(--ground); background-image: none
 
 /* Long unbroken text (a URL in a description, a long input name) wraps inside a sheet instead of running past its edge. */
 .mini-sheet .dh .tt, .mini-sheet .dh .st, .mini-sheet .lbl, .mini-sheet .hint { overflow-wrap: anywhere; }
+
+/* A failed run's step and reason, above the history (flow AGT-65). */
+.rc-fail { margin: 0 var(--sp-35) var(--sp-3) 50px; /* style-ok: lines up with .rc-hist under the row's chevron */ padding: var(--sp-25) var(--sp-3); border-radius: var(--r-md); background: var(--danger-wash); color: var(--danger-ink); display: flex; flex-direction: column; gap: var(--sp-1); font-size: var(--fs-sm); }
+.rc-fail-t { font-weight: var(--fw-semibold); }
+.rc-fail-why { overflow-wrap: anywhere; }
+.rc-fail-acts { display: flex; gap: var(--sp-2); margin-top: var(--sp-1); }
+
+/* The event trigger picker: app events grouped by app, with a search (flow AGT-67). */
+.rc-evt, .rc-evt-app { border: 0; margin: 0; padding: 0; min-width: 0; }
+.rc-evt { display: flex; flex-direction: column; gap: var(--sp-15); }
+.rc-evt-now { display: flex; align-items: center; gap: var(--sp-2); }
+.rc-evt-what { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.rc-evt-pick { display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-25); border: 1px solid var(--hair); border-radius: var(--r-md); }
+.rc-evt-app { display: flex; flex-direction: column; gap: var(--sp-05); }
+.rc-evt-cap { font-size: var(--fs-sm); color: var(--muted); font-weight: var(--fw-medium); }
+.rc-evt-opt { display: flex; justify-content: space-between; gap: var(--sp-2); align-items: baseline; text-align: left; padding: var(--sp-15) var(--sp-2); border: 0; border-radius: var(--r-sm); background: transparent; color: var(--ink); font: inherit; cursor: pointer; }
+.rc-evt-opt:hover { background: var(--hover); }
+.rc-evt-opt[aria-pressed="true"] { background: var(--sel-strong); }
+.rc-evt-opt code { overflow-wrap: anywhere; }
+.rc-evt-foot { display: flex; gap: var(--sp-2); }
+
+/* The bar knows the pane: a dry run drawn while the command bar is open over Recipes (BarDryRun.tsx). Only drawn, never pressed. */
+.rc-card.dry-mark, .rc-row.dry-mark { outline: 2px dashed var(--accent); outline-offset: var(--sp-1); border-radius: var(--r-lg); }
+.rc > .bar-dry {
+  position: absolute; z-index: 3; /* style-ok: above the list and its cards, below kit dialogs and popovers */
+  left: var(--sp-3); right: var(--sp-3); bottom: var(--sp-3); margin: 0 auto; max-width: 520px; /* style-ok: a readable column for the step list */
+  display: flex; flex-direction: column; gap: var(--sp-1); padding: var(--sp-2) var(--sp-25);
+  border: 2px dashed var(--accent); border-radius: var(--r-lg); background: var(--raised); color: var(--ink); pointer-events: none;
+}
+.bar-dry-cap { display: flex; align-items: center; gap: var(--sp-15); min-width: 0; font-size: var(--fs-sm); color: var(--ink2); }
+.bar-dry-tag { flex: none; padding: var(--sp-05) var(--sp-15); border-radius: var(--r-pill); background: color-mix(in srgb, var(--accent) 16%, transparent); color: var(--ink); font-size: var(--fs-meta); font-weight: var(--fw-semibold); }
+.bar-dry-what { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bar-dry-steps { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: var(--sp-05); font-size: var(--fs-meta); }
+.bar-dry-steps li { display: flex; gap: var(--sp-15); min-width: 0; }
+.bar-dry-fate { flex: none; min-width: 72px; /* style-ok: one column for the fate words */ font-weight: var(--fw-semibold); color: var(--ink2); }
+.bar-dry-steps li[data-fate="missing"] .bar-dry-fate, .bar-dry-steps li[data-fate="after"] .bar-dry-fate { color: var(--danger); }
+.bar-dry-step { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink); }
+.bar-dry-more { color: var(--muted); }
+.bar-dry-sub { font-size: var(--fs-meta); color: var(--muted); }
+@media (prefers-reduced-motion: no-preference) {
+  :root:not([data-motion="reduced"]) .bar-dry { animation: mini-fade var(--dur-base) var(--ease); }
+}
+@media (forced-colors: active) {
+  .rc > .bar-dry { border-color: Highlight; background: Canvas; color: CanvasText; }
+  .rc-card.dry-mark, .rc-row.dry-mark { outline-color: Highlight; }
+}

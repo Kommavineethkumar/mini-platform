@@ -45,7 +45,8 @@ export async function lookAgain(tabId: string, reload: (tabId: string) => Promis
 async function showWhatChanged(s: number, tabId: string, url: string, since: number, profile: string | undefined, r: ReadResult): Promise<void> {
   if (!stillOurs(s, tabId, url) || r.url !== url) { if (lookingAgain.peek()?.seq === s) lookingAgain.value = null; return; }
   const done = (state: LookingAgain["state"]) => { lookingAgain.value = { tabId, url, since, state, seq: s }; };
-  if (!r.kept) { done("unread"); return; }
+  // A page whose own response now says no copy may be kept had what Mini kept of it forgotten as it loaded (src/lookAgain.ts): say so.
+  if (!r.kept) { done(r.sealed ? "sealed" : "unread"); return; }
   const note = changeNotes.peek()[tabId];
   if (note && note.url === url) {
     lookingAgain.value = null;

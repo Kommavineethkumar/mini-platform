@@ -371,6 +371,8 @@ export type SiteLayoutFromBrowser =
   | { type: "layoutEdit.sitesWanted" }
   /** "Revert This Site's Layout": remove `sites[site]` from the saved store. */
   | { type: "layoutEdit.siteRevert"; site: string }
+  /** "Change This Site's Layout…" in the Browser's Page actions (flow BRW-23): start the editor in Pane scope on the sending Browser pane. */
+  | { type: "layoutEdit.siteEdit" }
   /** What the page's runtime said, filed under `sites[site]` (the site comes from the Browser's record of the tab, never the page). */
   | { type: "layoutEdit.page"; site: string; msg: LayoutEditFromApp };
 /** The key rule of `parseStore`'s `sites` (host name, optional port). */

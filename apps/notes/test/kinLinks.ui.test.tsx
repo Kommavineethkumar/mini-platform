@@ -93,3 +93,67 @@ describe("a link followed in a note, with Kin on", () => {
     expect(sdk.send).toHaveBeenCalledTimes(1);
   });
 });
+
+describe("a link in the write view, on Cmd- or Ctrl-click", () => {
+  const write = async (noteId: string) => { sdk.params = { noteId, mode: "write" }; await act(async () => { render(<App />, host); }); await tick(); };
+  const body = () => {
+    const ta = host.querySelector("textarea.body") as HTMLTextAreaElement | null;
+    if (!ta) throw new Error("no write view");
+    return ta;
+  };
+  /** Put the caret at `needle` (+ `d`) and click there; answers whether the view kept the click's default. */
+  const clickAt = async (needle: string, mods: MouseEventInit = {}, d = 2) => {
+    const ta = body();
+    const at = ta.value.indexOf(needle) + d;
+    ta.setSelectionRange(at, at);
+    const e = new MouseEvent("click", { bubbles: true, cancelable: true, ...mods });
+    await act(async () => { ta.dispatchEvent(e); });
+    await tick(2);
+    expect(ta.selectionStart).toBe(at); // the caret stays where the click put it
+    expect(ta.selectionEnd).toBe(at);
+    return e.defaultPrevented;
+  };
+
+  it("opens a pinned note's link in the Browser naming its row, labelled or bare, with either key", async () => {
+    kinLab.set(true);
+    await write("n_1");
+    const before = body().value;
+    expect(await clickAt("ring buffers", { metaKey: true })).toBe(true);
+    expect(sdk.send).toHaveBeenLastCalledWith({ intent: "open.url", data: { url: "https://docs.example/ring", kinFrom: "n_1" } });
+    expect(await clickAt("docs.example/fsync", { ctrlKey: true })).toBe(true);
+    expect(sdk.send).toHaveBeenLastCalledWith({ intent: "open.url", data: { url: "https://docs.example/fsync", kinFrom: "n_1" } });
+    expect(sdk.send).toHaveBeenCalledTimes(2);
+    expect(body().value).toBe(before);
+  });
+
+  it("a plain click only places the caret", async () => {
+    kinLab.set(true);
+    await write("n_1");
+    expect(await clickAt("ring buffers")).toBe(false);
+    expect(await clickAt("docs.example/fsync", { shiftKey: true })).toBe(false);
+    expect(sdk.send).not.toHaveBeenCalled();
+  });
+
+  it("with Kin off, the click only places the caret", async () => {
+    await write("n_1");
+    expect(await clickAt("ring buffers", { metaKey: true })).toBe(false);
+    expect(sdk.send).not.toHaveBeenCalled();
+  });
+
+  it("in a note that has no sidebar row (not pinned), the click only places the caret", async () => {
+    kinLab.set(true);
+    await write("n_2");
+    expect(await clickAt("ring buffers", { metaKey: true })).toBe(false);
+    expect(sdk.send).not.toHaveBeenCalled();
+  });
+
+  it("off a link, or on a mail link, the click only places the caret", async () => {
+    kinLab.set(true);
+    await write("n_1");
+    expect(await clickAt("Queue notes", { metaKey: true })).toBe(false);
+    expect(await clickAt(" and https", { metaKey: true }, 3)).toBe(false);
+    expect(await clickAt("Sam", { metaKey: true })).toBe(false);
+    expect(await clickAt("mailto", { ctrlKey: true })).toBe(false);
+    expect(sdk.send).not.toHaveBeenCalled();
+  });
+});

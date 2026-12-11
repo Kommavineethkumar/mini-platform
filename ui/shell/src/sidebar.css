@@ -128,6 +128,17 @@
 .sb-r .t { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; font-weight: 450; }
 .sb-r .sb-sub { flex: 0 1 auto; min-width: 0; max-width: 45%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--sb-label2); font-size: var(--fs-sm); }
 .sb-item.sel .sb-r .t { font-weight: 550; }
+/* Agent presence (TAB-22, state/agentRow.ts): a live line under the title with the step the run is on, and a "Needs you" ring
+   while the run waits on the person. Kit tokens only; the ring's ping stops under reduced motion. */
+.sb-item.sb-live-row { min-height: max(40px, var(--row, 28px)); }
+.sb-two { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.sb-two > .sb-head { flex: none; }
+.sb-live { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--agent-ink); font-size: var(--fs-meta); }
+.sb-item.needs { background: var(--agent-wash); box-shadow: inset 0 0 0 1px var(--agent-line); /* style-ok: the "Needs you" ring, the same inset ring a lifted row wears */ }
+.sb-item.needs .sb-fw::after { content: ""; position: absolute; inset: -3px; border-radius: var(--r-round); box-shadow: 0 0 0 1.5px var(--agent); animation: sb-needs-ping var(--dur-loop-slow) var(--ease) infinite; pointer-events: none; /* style-ok: a ring around the icon, not an elevation shadow */ }
+@keyframes sb-needs-ping { 0% { opacity: .9; transform: scale(.85); } 70%, 100% { opacity: 0; transform: scale(1.25); } }
+:root[data-motion="reduced"] .sb-item.needs .sb-fw::after { animation: none; opacity: .6; }
+@media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .sb-item.needs .sb-fw::after { animation: none; opacity: .6; } }
 .sb-item.dim .t, .sb-r.dim .t { color: var(--sb-label2); }
 .sb-item.dim .sb-fw { opacity: .8; }
 .sb-right { display: flex; align-items: center; gap: var(--sp-15); flex: none; }
@@ -556,3 +567,8 @@ html.mini-inactive .sidebar :is(.sb-pin.sel, .sb-pin[aria-pressed="true"], .sb-p
 html.mini-inactive .sidebar .sb-item.sel { background: var(--c-row-sel-c, color-mix(in srgb, var(--sb-sel) var(--inactive-sel, 55%), transparent)) }
 html.mini-inactive .sidebar :is(.sb-ib, .acct-btn, .sb-gly) { opacity: var(--inactive-chrome-text, .7); }
 @media (forced-colors: active) { html.mini-inactive .sidebar :is(.sb-ib, .acct-btn, .sb-gly) { opacity: 1; } }
+/* Picked with Cmd- or Ctrl-click for "Make a stack…" (flow TAB-05): an outline, so it never reads as the open row. */
+.sb-item.picked { box-shadow: inset 0 0 0 1px var(--accent); }
+/* The "Make a stack" dialog (frame/sidebar/MakeStack.tsx): the tabs to tick, scrolled when there are many. */
+.mk-stack-tabs { border: 0; padding: 0; margin-inline: 0; min-width: 0; display: flex; flex-direction: column; gap: var(--sp-1); margin-top: var(--sp-3); max-height: min(320px, calc(50 * var(--dvh))); overflow: auto; }
+.mk-stack-note { margin-top: var(--sp-2); font-size: var(--fs-meta); color: var(--muted); }

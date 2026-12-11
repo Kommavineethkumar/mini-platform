@@ -15,11 +15,14 @@ vi.mock("./state", () => ({
   homeUrl: () => "mini://newtab",
   dispatch: async (...actions: Array<Record<string, unknown>>) => {
     s.dispatch.push(...actions);
-    for (const a of actions) if (a.type === "open" && !s.tabs.some((t) => t.id === a.id)) s.tabs.push({ id: a.id, url: a.url, openedAt: a.now });
+    for (const a of actions) {
+      if (a.type === "open" && !s.tabs.some((t) => t.id === a.id)) s.tabs.push({ id: a.id, url: a.url, openedAt: a.now });
+      if (a.type === "close") s.tabs = s.tabs.filter((t) => t.id !== a.id);
+    }
   },
 }));
 
-import { reopenKinTab } from "./tabActions";
+import { closeTab, keptKinTabs, reopenKinTab } from "./tabActions";
 import { KV } from "./core/types";
 
 const rec = (over: Record<string, unknown> = {}) => ({ url: "https://ring.example/", title: "Ring buffers", closedAt: 1, tabId: "t_ring", parentId: "t_p", profile: "project-birch", scroll: { x: 0, y: 300 }, group: { id: "g_1", name: "Queues", color: "#123456" }, ...over });
@@ -54,5 +57,24 @@ describe("Reopen a closed relative", () => {
     expect(await reopenKinTab("<x>")).toBeNull();
     expect(s.dispatch).toEqual([]);
     expect((kv.get(KV.closed) as unknown[]).length).toBe(1);
+  });
+});
+
+describe("which closed tabs Reopen could still bring back (kin:kept)", () => {
+  it("names only the asked ids the ring keeps, never an open tab's, and writes nothing", async () => {
+    kv.set(KV.closed, [rec(), { url: "https://old.example/", title: "Old", closedAt: 0 }, rec({ tabId: "t_two", url: "https://two.example/" })]);
+    const before = JSON.stringify(kv.get(KV.closed));
+    expect(await keptKinTabs(["t_two", "t_ring", "t_front", "t_none"])).toEqual(["t_two", "t_ring"]);
+    expect(JSON.stringify(kv.get(KV.closed))).toBe(before);
+    expect(s.dispatch).toEqual([]);
+    expect(s.tabs.map((t) => t.id)).toEqual(["t_front"]);
+  });
+
+  it("never names a private or agent tab that closed, and not a tab once Reopen brought it back", async () => {
+    s.tabs.push({ id: "t_priv", url: "https://p.example/", title: "P", private: true, agent: false }, { id: "t_bot", url: "https://g.example/", title: "G", private: false, agent: true }, { id: "t_pub", url: "https://a.example/", title: "A", private: false, agent: false });
+    for (const id of ["t_priv", "t_bot", "t_pub"]) await closeTab(id);
+    expect(await keptKinTabs(["t_priv", "t_bot", "t_pub"])).toEqual(["t_pub"]);
+    expect(await reopenKinTab("t_pub")).toMatchObject({ ids: ["t_pub"] });
+    expect(await keptKinTabs(["t_pub"])).toEqual([]);
   });
 });

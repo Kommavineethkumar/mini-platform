@@ -31,7 +31,7 @@ export interface ReaderZoom { condenser: Condenser; private: boolean }
  * the person can mark passages, and they gather in a rail beside the article. `onOpenPage` opens a highlight kept on another
  * page (in Reader, at the passage).
  */
-export function ReaderView({ article, prefs, gather, onOpenPage, zoom }: { article: Article & { url: string }; prefs: ReaderPrefs; gather?: HighlightPage; onOpenPage?(url: string, id?: string): void; zoom?: ReaderZoom }) {
+export function ReaderView({ article, prefs, gather, onOpenPage, zoom, tab }: { article: Article & { url: string }; prefs: ReaderPrefs; gather?: HighlightPage; onOpenPage?(url: string, id?: string): void; zoom?: ReaderZoom; tab?: { id: string; private?: boolean; agent?: boolean } }) {
   const scrollEl = useRef<HTMLDivElement>(null);
   const inEl = useRef<HTMLDivElement>(null);
   useEffect(() => { if (gather) void loadHighlights(); }, [!!gather]);
@@ -83,7 +83,7 @@ export function ReaderView({ article, prefs, gather, onOpenPage, zoom }: { artic
           </>
         ) : blocks}
       </div>
-      {page && <HighlightRail page={page} articleRoot={() => inEl.current} articleText={article.text} echoes={echoes} onOpen={onOpenPage}
+      {page && <HighlightRail page={page} articleRoot={() => inEl.current} articleText={article.text} echoes={echoes} onOpen={onOpenPage} tab={tab}
         items={anchored.map(({ highlight, parts, found }) => ({ id: highlight.id, color: highlight.color, parts: found ? parts : highlight.parts, found, ...(highlight.note ? { note: highlight.note } : {}) }))} />}
       {page && bar && <HighlightBar target={bar} page={page} onDone={closeBar} />}
     </div>

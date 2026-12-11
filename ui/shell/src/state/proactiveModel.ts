@@ -28,16 +28,62 @@ export function dndUntil(settings: unknown, now: number): number | undefined {
   return typeof until === "number" && until > now ? until : undefined;
 }
 
-export const DND_DURATIONS: readonly { id: string; label: string; ms?: number }[] = [
-  { id: "1h", label: "For 1 hour", ms: 3_600_000 },
-  { id: "4h", label: "For 4 hours", ms: 4 * 3_600_000 },
-  { id: "on", label: "Until I turn it off" },
-];
+/** "Until this evening" ends at 6:00 pm, "until tomorrow" at 8:00 am, in this computer's time. */
+export const EVENING_HOUR = 18;
+export const MORNING_HOUR = 8;
+/** "Until this evening" is offered while at least this much of the day is left before it. */
+const EVENING_MIN_MS = 30 * 60_000;
+
+export type DndChoiceId = "1h" | "evening" | "tomorrow" | "on";
+export interface DndChoice { id: DndChoiceId; label: string; /** When it ends; none for "until I turn it off". */ until?: number }
+
+/** 6:00 pm today, while that is at least half an hour away; else undefined. */
+export function eveningEnd(now: number): number | undefined {
+  const d = new Date(now);
+  const at = new Date(d.getFullYear(), d.getMonth(), d.getDate(), EVENING_HOUR, 0, 0, 0).getTime();
+  return at - now >= EVENING_MIN_MS ? at : undefined;
+}
+
+/** 8:00 am the next day. */
+export function tomorrowEnd(now: number): number {
+  const d = new Date(now);
+  return new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1, MORNING_HOUR, 0, 0, 0).getTime();
+}
+
+/** How long Do Not Disturb can be turned on for (NTF-08): an hour, until this evening (while it is still day), until tomorrow, until turned off. */
+export function dndChoices(now: number): DndChoice[] {
+  const evening = eveningEnd(now);
+  return [
+    { id: "1h", label: "For 1 hour", until: now + 3_600_000 },
+    ...(evening ? [{ id: "evening" as const, label: "Until this evening", until: evening }] : []),
+    { id: "tomorrow", label: "Until tomorrow", until: tomorrowEnd(now) },
+    { id: "on", label: "Until I turn it off" },
+  ];
+}
+
+/** A time as this computer writes it: "6:00 PM", "18:00". */
+const clock = (t: number) => new Date(t).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+
+/** When a running Do Not Disturb ends, in words: "until 6:00 PM", "until tomorrow, 8:00 AM", "until Fri 8:00 AM", "until you turn it off". */
+export function dndEndText(until: number | undefined, now: number): string {
+  if (until === undefined) return "until you turn it off";
+  const a = new Date(now), b = new Date(until);
+  const day = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+  const days = Math.round((day(b) - day(a)) / 86_400_000);
+  if (days <= 0) return `until ${clock(until)}`;
+  if (days === 1) return `until tomorrow, ${clock(until)}`;
+  return `until ${b.toLocaleDateString([], { weekday: "short" })} ${clock(until)}`;
+}
+
+/** The settings that turn Do Not Disturb on until `until` (a time), or until turned off when there is none. */
+export function dndPatchUntil(until?: number): Record<string, unknown> {
+  return until ? { [DND_KEY]: false, [DND_UNTIL_KEY]: until } : { [DND_KEY]: true, [DND_UNTIL_KEY]: null };
+}
 
 /** The settings that turn Do Not Disturb on (for `ms`, or until turned off) or off. A key set to `null` is deleted by the host. */
 export function dndPatch(on: boolean, now: number, ms?: number): Record<string, unknown> {
   if (!on) return { [DND_KEY]: false, [DND_UNTIL_KEY]: null };
-  return ms ? { [DND_KEY]: false, [DND_UNTIL_KEY]: now + ms } : { [DND_KEY]: true, [DND_UNTIL_KEY]: null };
+  return dndPatchUntil(ms ? now + ms : undefined);
 }
 
 export function alertsOf(settings: unknown): Record<string, AppAlerts> {

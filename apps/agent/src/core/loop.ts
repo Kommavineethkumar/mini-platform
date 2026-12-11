@@ -24,9 +24,10 @@ import { stainForHost } from "./stain";
 import { invokeKey, receiptReason, replayOutcome, retryKey } from "./invoke-key";
 import { washedForHost } from "./stain-wash";
 import { carryBookFor, type CarryBook } from "./stain-carry";
+import { leaveStainChatIfWalled, nameStainChat } from "./stain-chat";
 import { type GoalProof, completeGoal, goalPrompt, shouldContinue, updateGoal } from "./goal";
 import { carriedRead, carriedSet } from "./customs-carried";
-import { DEFAULT_MEMORY_CONFIG, MemoryEngine, customsAsk, customsNote, isHallway, roomFields, roomOfContext, runDream, stopKey, type CustomsStop, type MemoryContext } from "./memory";
+import { DEFAULT_MEMORY_CONFIG, MemoryEngine, customsAsk, customsNote, isHallway, roomFields, roomOfContext, runDream, screen, stopKey, type CustomsStop, type MemoryContext } from "./memory";
 import { movedWords, resultsStop, tagMessage, tagReply, tagResults, walledHistory } from "./customs-results";
 import { UNKNOWN_ROOM, isNotesAction, notesCallStop, notesCustomsNote, readNotesRooms, recordNoteWrite, wallNotesOutput } from "./customs-notes";
 import { UNKNOWN_FILES_ROOM, filesCallStop, filesCustomsNote, isFilesAction, readFilesRooms, recordFileWrite, wallFilesOutput, type FilesHere } from "./customs-files";
@@ -34,7 +35,9 @@ import { simulateDryRunTool } from "./permissions";
 import { OUTPUT_REF, readOutputForModel, readStepOutput, inheritedSpillNote, repeatedSpillNote, spillHeader, spillOutput } from "./output-spill";
 import { isProjectInstructionPath, loadProjectInstructions, projectTokens } from "./project-context";
 import { instructionsCustomsNote, walledInstructions } from "./customs-instructions";
-import { UNKNOWN_PANES_ROOM, panesCallStop, panesCustomsNote, panesWords, paneApp, readPaneRooms, wallPanesOutput } from "./customs-panes";
+import { UNKNOWN_TERMINAL_ROOM, isTerminalAction, noSessionCustomsNote, readTerminalRooms, recordSessionUse, terminalCallStop, terminalCustomsNote, typedFileCustomsNote, wallTerminalOutput } from "./customs-terminal";
+import { reachedFileCustomsNote, wallOutputLines } from "./customs-reach";
+import { PANES_BROWSER, UNKNOWN_PANES_ROOM, noTabCustomsNote, panesCallStop, panesCustomsNote, panesWords, paneApp, readPaneRooms, scopedTabCheck, wallPanesOutput } from "./customs-panes";
 import { blockedMessage, contextItems, deniedItems, gateContext, NO_MEMORY, readBotSkills, reviewedMemory, selectMemory, sendableAttachments, sendablePinned, sendableProject, sendableSkills, type ContextReview, type ContextScope, type MemorySelection } from "./context-review";
 import { botSkillsBlock, extractSources, interactionPrompt, personaPrompt, pinnedContextBlock, projectInstructionsBlock, resultForModel, serializeForModel, stepTitle, storable, summarize, systemPrompt } from "./prompt";
 import { NoProgressDetector, classifyError, retryAfterMs, shouldRetryError, sleep, stableKey } from "./resilience";
@@ -46,7 +49,8 @@ import { parseGraph, saveGraph } from "./task-graph";
 import { takeFileNotes } from "./rewind-files";
 import { SNAPSHOT_SINKS, SnapshotRecorder, contentOf, deleteRefs, snapshotRefs, titleOf } from "./snapshots";
 import { stampRun } from "./run-health-store";
-import { AgentStore, ConversationIndexError, ConversationWriteUncertainError, K, METADATA_CLAIM_WAIT_MS, MemoryKv, adoptListFields, sameExecutionOwner, titleFrom, waitForMetadataClaim, type BotClaim, type ClaimSealReason } from "./store";
+import { fingerprint, recordRun, toolActions, type HintStore, type SkillOffer } from "./skillHints";
+import { AgentStore, ConversationIndexError, ConversationWriteUncertainError, K, METADATA_CLAIM_WAIT_MS, MemoryKv, adoptListFields, sameExecutionOwner, titleFrom, updateKv, waitForMetadataClaim, type BotClaim, type ClaimSealReason } from "./store";
 import { clampConcurrency } from "./crew";
 import { BudgetPool, MAX_FANOUT_CONCURRENCY, MAX_REPORT_CHARS, Mutex, Slots, childProgressLine, fenceReport, reportSummary, runChildTurn, touchesBrowser, type ChildRunHost, type SubAgentSpec } from "./subagents";
 import { teamTurn } from "./team-turn";
@@ -181,6 +185,8 @@ export interface TurnResult {
   text: string;
   /** Whether this bot turn released its own claim without an uncertain action. */
   botAcknowledged?: boolean;
+  /** The person has typed this kind of task often enough to be offered a skill. Travels on the `settled` event only, never on the stored run. */
+  skillOffer?: SkillOffer;
   /**
    * A bot turn run with `keepBotClaim`: its claim is still held, unsealed, for the caller to release (`releaseRunClaim`,
    * clean run with its record update confirmed) or seal (`sealRunClaim`, anything else).
@@ -490,7 +496,7 @@ export async function runTurn(p: AgentPlatform, input: TurnInput): Promise<TurnR
   try { result = await dispatchTurn(p, { ...input, signal: link.signal }); }
   finally { clearTimeout(timer); link.dispose(); }
   if (!input.options.parent) {
-    p.emit({ type: "settled", conversationId: result.conversation.id, runId: result.run.id, status: result.run.status });
+    p.emit({ type: "settled", conversationId: result.conversation.id, runId: result.run.id, status: result.run.status, ...(result.skillOffer ? { skillOffer: result.skillOffer } : {}) });
     try {
       await boundedHook(() => input.options.hooks?.onSettled?.({ run: result.run, conversation: result.conversation }), input.signal);
     } catch {
@@ -548,7 +554,9 @@ async function dispatchTurn(p: AgentPlatform, input: TurnInput): Promise<TurnRes
   // the claim's release counts it (`AgentStore.recoverBotLock`).
   // What admitted the run (a keyed firing, a dead-letter retry) is written with it too, so whoever finds the claim can
   // tell which admission it belongs to.
-  const ownerId = input.resume?.id ?? input.admission?.runId ?? `run_${globalThis.crypto.randomUUID()}`;
+  // A run id the owner's caller chose (`agent.ask.v1`'s `runId`, D63) names the claim like any other: the claim is only
+  // ever taken on an unclaimed chat (the compare-exchange below), so an id cannot adopt a claim that is already there.
+  const ownerId = input.resume?.id ?? input.admission?.runId ?? input.runId ?? `run_${globalThis.crypto.randomUUID()}`;
   const owner: BotClaim = {
     id: ownerId,
     at: Date.now(),
@@ -958,6 +966,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, stageInitialRun?
     grantsUsed: [],
     sources: [],
     origin: opts.origin ?? "ui",
+    ...(opts.handoffTrust && opts.handoffTrust.results !== "free" ? { resultsHeld: true as const } : {}),
     context: opts.context,
     ...(parent ? { parentRunId: parent.runId, parentStepId: parent.stepId } : {}),
     ...(parent?.conversationId ? { rootConversationId: parent.conversationId } : {}),
@@ -993,6 +1002,9 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, stageInitialRun?
     // Async children lived in the process that crashed: they are gone, not still running.
     for (const job of run.childJobs ?? []) if (job.state === "running") { job.state = "stopped"; job.endedAt = sessionStartedAt; }
   }
+  // Labs (Stain): the host starts this run with what it kept for earlier runs of the same chat (./stain-chat.ts); never a
+  // run walled in a Room, a private or an Incognito one.
+  const stainChat = stainTable ? await nameStainChat(p, runId, run) : undefined;
   // Resume preflight occurs before claiming the run. Check again before loading execution context.
   const resumeSkills = input.resume ? await verifiedResumeSkills(p, input.resume, chatScope(conv, opts)) : undefined;
   if (!isSub) {
@@ -1554,6 +1566,27 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, stageInitialRun?
   // `finish` runs once. A failure inside it (its saves) propagates instead of finishing again as an error: a second
   // finish would save the run and chat again over the first one's partial writes and repeat its memory writes.
   let finishing = false;
+  /**
+   * Counts a finished run the person typed toward a skill offer (`core/skillHints.ts`; no model call, and the prompt is
+   * read as typed, before a hook added to it). Outside the memory block: it works with memory off. A failure in it is
+   * swallowed: it never changes how the run ended.
+   */
+  const noteSkillHint = async (): Promise<SkillOffer | undefined> => {
+    if (opts.typed !== true || opts.suggestSkills === false || dryRun || ephemeral || isSub || run.guard?.flagged || opts.context?.org) return undefined;
+    try {
+      if (!toolActions(run.steps).length || !screen(run.prompt, { typedByPerson: true }).ok || !fingerprint(run.prompt)) return undefined;
+      let offer: SkillOffer | undefined;
+      // `update` runs again when another window wrote first; the offer is the one of the update that was stored.
+      await updateKv<HintStore>(p.store, K.skillHints, (cur) => {
+        const r = recordRun(cur, { runId, prompt: run.prompt, title: run.title, at: now() });
+        offer = r.offer;
+        return r.store;
+      });
+      return offer;
+    } catch {
+      return undefined;
+    }
+  };
   const finish = async (status: RunStatus, reason: string, error?: string): Promise<TurnResult> => {
     finishing = true;
     await settleChildren(status !== "done");
@@ -1589,6 +1622,8 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, stageInitialRun?
     }
     offGuard();
     repairHistory(conv!.history);
+    // Labs (Stain): a run that touched a private tab or ran Incognito leaves its chat before it ends.
+    await leaveStainChatIfWalled(p, runId, run, stainChat);
     try {
       await p.endTask?.(runId);
     } catch {
@@ -1617,8 +1652,9 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, stageInitialRun?
       // stays within this run's cost limit, and `runDream` never rejects.
       if (status === "done") void runDream(memory, (req, s) => pricedPlatform.complete(req, s), memCtx, { provider: activeProvider, model: activeModel, now });
     }
+    const skillOffer = status === "done" ? await noteSkillHint() : undefined;
     island("done", status === "done" ? `${run.title} · done` : status === "stopped" ? `${run.title} · stopped` : `${run.title} · failed`);
-    return { run: structuredCopy(run), conversation: structuredCopy(conv!), text };
+    return { run: structuredCopy(run), conversation: structuredCopy(conv!), text, ...(skillOffer ? { skillOffer } : {}) };
   };
 
   // ---- asking the person (H32, and the first-action-per-site card, H6b)
@@ -2715,6 +2751,28 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, stageInitialRun?
         return { type: "tool_result", toolUseId: tu.id, content: `Customs: ${panesCustomsNote(pstop, { refused: true })}` };
       }
     }
+    // Round forty-seven: the same for the Terminal: a call that reads or types into a shell a run used in another Room, a
+    // typed command that names a workspace file a run wrote in another Room, or a clear while such a shell is open, is not
+    // sent at all.
+    if (filesHere && !simulated && !reattach && isTerminalAction(action)) {
+      const tcheck = terminalCallStop(await readTerminalRooms(p.store), await readFilesRooms(p.store), action.id, input, filesHere);
+      if (tcheck) {
+        const t = now();
+        const step: Step = { id: newId("step"), kind: "tool", action: action.id, toolUseId: tu.id, title: "Kept at the border", input: {}, cause: stepCause, status: "ok", summary: "Kept at the border", risk, startedAt: t, endedAt: t };
+        const tstop = "stop" in tcheck ? tcheck.stop : undefined;
+        if (tstop && tstop.room !== UNKNOWN_TERMINAL_ROOM && tstop.room !== UNKNOWN_FILES_ROOM && !customsShown.has(stopKey(tstop))) {
+          customsShown.add(stopKey(tstop));
+          step.customs = tstop;
+        }
+        run.steps.push(step);
+        run.segments.push({ type: "step", stepId: step.id });
+        textSeg = undefined;
+        thinkSeg = undefined;
+        await saveRun();
+        const said = !tstop ? noSessionCustomsNote() : tstop.kind === "files" ? ("reached" in tcheck ? reachedFileCustomsNote(tstop) : typedFileCustomsNote(tstop)) : terminalCustomsNote(tstop, { refused: true });
+        return { type: "tool_result", toolUseId: tu.id, content: `Customs: ${said}` };
+      }
+    }
     // The site a task began on is the one it may act on freely; a sensitive step elsewhere asks first, once per site (H6b).
     guard.noteTarget(action.id, input);
     if (guard.firstSite && !run.firstSite) run.firstSite = guard.firstSite;
@@ -2765,6 +2823,26 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, stageInitialRun?
     // whose schema takes one and that the model left blank.
     if (opts.tzOffsetMinutes !== undefined && takesTz(action) && isPlain(scoped) && (scoped as Record<string, unknown>).tzOffsetMinutes === undefined) {
       scoped = { ...(scoped as Record<string, unknown>), tzOffsetMinutes: opts.tzOffsetMinutes };
+    }
+    // Customs (labs), round forty-five: the Browser call again, now with the run's own tab filled in. A call whose run tab
+    // the person moved into another Room is stopped; one that names no tab opens the run's own or is not sent, so the
+    // agent's latest tab in another Room is never read or acted on. No Room: never.
+    if (runRoom && !simulated && !reattach && paneApp(action) === PANES_BROWSER) {
+      const check = scopedTabCheck(await readPaneRooms(p.store), action, scoped, runRoom);
+      if (check && "input" in check) scoped = check.input;
+      else if (check) {
+        step.status = "ok";
+        step.title = "Kept at the border";
+        step.summary = "Kept at the border";
+        step.input = {};
+        step.endedAt = now();
+        if ("stop" in check && check.stop.room !== UNKNOWN_PANES_ROOM && !customsShown.has(stopKey(check.stop))) {
+          customsShown.add(stopKey(check.stop));
+          step.customs = check.stop;
+        }
+        await saveRun();
+        return { type: "tool_result", toolUseId: tu.id, content: `Customs: ${"stop" in check ? panesCustomsNote(check.stop, { refused: true }) : noTabCustomsNote()}` };
+      }
     }
     // A file this action writes: is something there already, and what does it say? (If we cannot tell, it counts as
     // existing and is never deleted.) The same read gives the text the write's diff and the checkpoint start from.
@@ -2920,6 +2998,22 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, stageInitialRun?
           notesKept = [...notesKept, ...wall.stops];
         }
       }
+      // Round forty-seven: Terminal sessions a run used in another Room are taken out of what the Terminal returns (counted
+      // per Room, never a title, a folder or an id), and a session this run starts or types into in a Room is kept there.
+      if (filesHere && !simulated && isTerminalAction(action)) {
+        const wall = wallTerminalOutput(await readTerminalRooms(p.store), action.id, res.output, filesHere.room);
+        if (wall.stops.length) {
+          res = { ...res, output: wall.output };
+          notesKept = [...notesKept, ...wall.stops];
+        }
+        // Round forty-nine: lines of output that name a workspace file written in another Room are left out.
+        const lines = wallOutputLines(await readFilesRooms(p.store), action.id, res.output, filesHere);
+        if (lines.stops.length) {
+          res = { ...res, output: lines.output };
+          notesKept = [...notesKept, ...lines.stops];
+        }
+        await recordSessionUse(p.store, action.id, input, res.output, filesHere.room, now());
+      }
       step.status = "ok";
       lastChange = !simulated && action.sideEffect !== "none" ? callKey : undefined;
       step.summary = summarize(res.output);
@@ -2992,12 +3086,13 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, stageInitialRun?
       for (const ns of notesKept) {
         const file = ns.kind === "files";
         const pane = ns.kind === "panes";
-        content += `\nCustoms: ${pane ? panesCustomsNote(ns) : file ? filesCustomsNote(ns) : notesCustomsNote(ns)}`;
-        if (ns.room === (pane ? UNKNOWN_PANES_ROOM : file ? UNKNOWN_FILES_ROOM : UNKNOWN_ROOM) || customsShown.has(stopKey(ns))) continue;
+        const term = ns.kind === "terminal";
+        content += `\nCustoms: ${term ? terminalCustomsNote(ns) : pane ? panesCustomsNote(ns) : file ? filesCustomsNote(ns) : notesCustomsNote(ns)}`;
+        if (ns.room === (term ? UNKNOWN_TERMINAL_ROOM : pane ? UNKNOWN_PANES_ROOM : file ? UNKNOWN_FILES_ROOM : UNKNOWN_ROOM) || customsShown.has(stopKey(ns))) continue;
         if (!step.customs) {
           customsShown.add(stopKey(ns));
           step.customs = ns;
-        } else customsBorder(ns, pane ? `${panesWords(ns)} you put in ${ns.roomName ?? "another room"}` : file ? `${ns.count === 1 ? "a workspace file" : `${ns.count} workspace files`} from ${ns.roomName ?? "another room"}` : `${ns.count === 1 ? "a note" : `${ns.count} notes`} in Notes from ${ns.roomName ?? "another room"}`);
+        } else customsBorder(ns, term ? `${ns.count === 1 ? "a terminal session" : `${ns.count} terminal sessions`} from ${ns.roomName ?? "another room"}` : pane ? `${panesWords(ns)} you put in ${ns.roomName ?? "another room"}` : file ? `${ns.count === 1 ? "a workspace file" : `${ns.count} workspace files`} from ${ns.roomName ?? "another room"}` : `${ns.count === 1 ? "a note" : `${ns.count} notes`} in Notes from ${ns.roomName ?? "another room"}`);
       }
       // Labs (Stain): a value copied from a page into Mini earlier, read back from Mini now, is marked again; and a write into
       // Mini that carries marked values is remembered, so they come back marked in a later run.

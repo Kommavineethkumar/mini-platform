@@ -161,3 +161,31 @@ it("cannot save from a removed bookmark dialog after a new dialog opens", async 
   await act(() => save().click());
   expect(newSave).toHaveBeenCalledExactlyOnceWith({ title: "New tab", folder: null });
 });
+
+it("opens with the name selected, so typing replaces it (BRW-16)", async () => {
+  await act(async () => { render(h(BookmarkDialog, { title: "Ferry timetable", folders, onSave: vi.fn(), onClose: vi.fn() }), root); });
+  const input = root.ownerDocument.querySelector("input") as HTMLInputElement;
+  expect(root.ownerDocument.activeElement).toBe(input);
+  expect([input.selectionStart, input.selectionEnd]).toEqual([0, "Ferry timetable".length]);
+});
+
+it("edits a saved bookmark: its folder filled in, Save keeps the changes, Remove removes it (BRW-16)", async () => {
+  const onSave = vi.fn();
+  const onRemove = vi.fn();
+  await act(async () => { render(h(BookmarkDialog, { title: "Ferries", folders, onSave, onClose: vi.fn(), editing: { folder: "f1", onRemove } }), root); });
+  const doc = root.ownerDocument;
+  expect(doc.querySelector('[role="dialog"]')?.getAttribute("aria-label")).toBe("Edit bookmark");
+  expect((doc.querySelector("select") as HTMLSelectElement).value).toBe("f1");
+  const button = (text: string) => must([...doc.querySelectorAll("button")].find((b) => b.textContent === text), text);
+  const input = doc.querySelector("input") as HTMLInputElement;
+  await act(async () => { input.value = "Ferry times"; input.dispatchEvent(new Event("input", { bubbles: true })); });
+  await act(async () => { input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); });
+  expect(onSave).toHaveBeenCalledWith({ title: "Ferry times", folder: "f1" });
+  await act(async () => { button("Remove").click(); });
+  expect(onRemove).toHaveBeenCalledTimes(1);
+});
+
+it("a new bookmark offers no Remove", async () => {
+  await act(async () => { render(h(BookmarkDialog, { title: "Docs", folders, onSave: vi.fn(), onClose: vi.fn() }), root); });
+  expect([...root.ownerDocument.querySelectorAll("button")].some((b) => b.textContent === "Remove")).toBe(false);
+});

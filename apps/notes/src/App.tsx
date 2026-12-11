@@ -24,7 +24,8 @@ import type { BriefArrangement, BriefRoom, Section } from "./brief";
 import type { BriefEdit } from "./BriefPanel";
 import { BATON_PAUSE_MS, createBaton, heldFrom, heldKey, heldTexts, holdMore, likelyBase, markerWords, packHeld, rebase as batonRebase, setAsideWords, takeAllClean, takeItem, unpackHeld, withoutIds, type HeldEdit, type Holder, type Rebased } from "./baton";
 import { batonLab } from "./batonLab";
-import { isWebLink, kinLab, kinRowOf, openFromNote } from "./kinLinks";
+import { isWebLink, kinLab, kinRowOf, openFromNote, webLinkAt } from "./kinLinks";
+import { useGravityFront } from "./gravityFront";
 import { BatonReview, BatonStrip } from "./BatonPanel";
 import { premendedOn, usePremended } from "./premended";
 import { noteSaveFailureCard, type NoteSaveFailureCard } from "./saveFailure";
@@ -607,6 +608,8 @@ export function App() {
 
   // ---- Pins as places (place.ts): spots are kept for the notes of a personal workspace, whose pinned notes are in Mini's sidebar.
   const keepsSpots = () => store.current === api;
+  // Gravity (labs, gravityFront.ts): tell the shell what the open note links to, so tabs that sank and are related can be offered back.
+  useGravityFront(current, draft, keepsSpots());
   /** Keep where the person is in the open note `id` as its place's spot. Answers the spot, or null when none was kept. */
   async function keepSpot(id: string): Promise<NoteSpot | null> {
     if (!keepsSpots() || selRef.current.kind !== "note" || selRef.current.id !== id) return null;
@@ -1431,6 +1434,15 @@ export function App() {
     void openFromNote(url, row);
     return true;
   }, []);
+  // The same in the write view, on the person's own Cmd- or Ctrl-click: the web link under the caret opens as the preview's
+  // would. No link there, the lab off or a note without a row, and the click only places the caret, as before.
+  const openLinkInWrite = useCallback((e: MouseEvent) => {
+    if (!(e.metaKey || e.ctrlKey)) return;
+    const ta = e.currentTarget as HTMLTextAreaElement | null;
+    if (!ta || ta.selectionStart !== ta.selectionEnd) return;
+    const url = webLinkAt(ta.value, ta.selectionStart);
+    if (url && openWebLink(url)) e.preventDefault();
+  }, [openWebLink]);
 
   const copy = async () => {
     try { await copyText(draft, taRef.current); return true; } catch { mini.ui.toastError("Could not copy"); return false; }
@@ -1959,7 +1971,7 @@ export function App() {
                 )}
                 {conflict && sel.kind === "note" && conflict.id === sel.id && <ConflictBanner conflict={conflict} onChoose={(c) => void settle(c)} error={conflictErr} />}
                 <div class={`panes mode-${mode}`} data-mini-region="editor/body" data-mini-region-label="Note text">
-                  {showWrite && <textarea ref={taRef} class="body" aria-label="Note text" value={draft} disabled={locked} readOnly={readOnly} aria-readonly={readOnly ? "true" : undefined} placeholder="Start writing. The first line becomes the title." spellcheck onInput={(e) => { if (!readOnlyRef.current) { batonTyped(); onInput((e.target as HTMLTextAreaElement).value); } }} onFocus={() => setFocused(true)} onBlur={(e) => { const t = e.target as HTMLTextAreaElement; const o = selRef.current; quoteCaret.current = o.kind === "note" ? { noteId: o.id, at: t.selectionEnd, text: t.value } : null; setFocused(false); void flush(); }} />}
+                  {showWrite && <textarea ref={taRef} class="body" aria-label="Note text" value={draft} disabled={locked} readOnly={readOnly} aria-readonly={readOnly ? "true" : undefined} placeholder="Start writing. The first line becomes the title." spellcheck onClick={openLinkInWrite} onInput={(e) => { if (!readOnlyRef.current) { batonTyped(); onInput((e.target as HTMLTextAreaElement).value); } }} onFocus={() => setFocused(true)} onBlur={(e) => { const t = e.target as HTMLTextAreaElement; const o = selRef.current; quoteCaret.current = o.kind === "note" ? { noteId: o.id, at: t.selectionEnd, text: t.value } : null; setFocused(false); void flush(); }} />}
                   {showPreview && (
                     <div ref={previewRef} class={`preview${showWrite ? "" : " solo"}`} role="document" aria-label="Note preview" tabIndex={0}>
                       <Markdown text={previewDraft} onToggleTask={writable && !locked && !readOnly ? toggleTask : undefined} onWikiLink={followLink} onTag={pickTag} hasNote={hasNote} onLink={openWebLink} readOnly={locked || readOnly} />

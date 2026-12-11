@@ -7,6 +7,9 @@ use zeroize::{Zeroize, Zeroizing};
 /// park a channel for longer by asking.
 pub const MAX_RETRY_AFTER: Duration = Duration::from_secs(5 * 60);
 
+/// The one mark every platform that has reactions leaves on a message the agent took: "seen".
+pub const RECEIVED_EMOJI: &str = "\u{1f440}";
+
 /// One secret the owner pastes into Settings so the platform lets Mini in: a bot token, an app-level token.
 ///
 /// Settings shows `label` over a masked input and `help` under it. The value is never shown again.
@@ -55,10 +58,24 @@ pub enum AttachmentKind {
     File,
 }
 
+impl AttachmentKind {
+    /// The kind a MIME type names: its `image/`, `audio/` or `video/` prefix, and `File` for anything else.
+    pub fn from_mime(mime: &str) -> Self {
+        let kind = mime.split('/').next().unwrap_or_default().trim();
+        match kind.to_ascii_lowercase().as_str() {
+            "image" => Self::Image,
+            "audio" => Self::Audio,
+            "video" => Self::Video,
+            _ => Self::File,
+        }
+    }
+}
+
 /// A file that came with a message: what the platform says about it, not its bytes.
 ///
 /// Every field was chosen by the sender or their app, and none of it is trusted: `name` is never a path.
-/// The bytes are not fetched: the agent takes no files (DECISIONS.md D62), so the bridge only says so.
+/// The bytes are fetched only for a connected sender, through [`ChannelAdapter::fetch`], under the
+/// agent's caps (DECISIONS.md D64).
 ///
 /// Build it with `..Default::default()`, so a field added later does not break the adapter.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -68,8 +85,9 @@ pub struct Attachment {
     pub mime: Option<String>,
     /// In bytes, when the platform says.
     pub size: Option<u64>,
-    /// The platform's id for the file, which the adapter that made this could fetch it by. Not a secret,
-    /// and must not be one: never a credential, and never a URL that carries one.
+    /// The platform's id for the file, which the adapter that made this could fetch it by
+    /// ([`ChannelAdapter::fetch`]). Not a secret, and must not be one: never a credential, never a URL that
+    /// carries one, and never a path on this computer.
     pub id: String,
 }
 
@@ -89,8 +107,7 @@ pub struct Inbound {
     pub text: String,
     /// When the platform says the message was sent (epoch milliseconds), if it says.
     pub sent_at_ms: Option<i64>,
-    /// The files that came with the message. With one, `text` is its caption and may be empty. Empty for
-    /// a platform whose adapter reads text only: its file-only messages are then never seen by the bridge.
+    /// The files that came with the message. With one, `text` is its caption and may be empty.
     pub attachments: Vec<Attachment>,
 }
 
@@ -122,6 +139,48 @@ impl std::fmt::Debug for Webhook {
     }
 }
 
+/// One file to send to a chat ([`ChannelAdapter::send_file`]).
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct FileOut<'a> {
+    /// A file name with no folder in it.
+    pub name: &'a str,
+    /// `type/subtype`, or `application/octet-stream` when nothing better is known.
+    pub mime: &'a str,
+    pub bytes: &'a [u8],
+    /// Text to show with the file, where the platform has such a thing.
+    pub caption: Option<&'a str>,
+}
+
+/// The longest file name sent with an upload; a longer one keeps its start and its ending.
+pub const MAX_FILE_NAME_CHARS: usize = 200;
+
+/// A file name as a platform is given it, in a part's header or a message: every control character, quote,
+/// backslash, path separator and character that reorders or breaks the line becomes `_`, so the name
+/// cannot end its quoted string or its line, name a folder, or show an ending it does not have. At most
+/// [`MAX_FILE_NAME_CHARS`], and `file` when nothing is left.
+pub fn file_name(name: &str) -> String {
+    let unsafe_in_a_name = |c: char| {
+        c.is_control() || matches!(c, '"' | '\\' | '/' | '\u{200e}' | '\u{200f}' | '\u{2028}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
+    };
+    let plain: Vec<char> = name.chars().map(|c| if unsafe_in_a_name(c) { '_' } else { c }).collect();
+    if plain.iter().all(|c| matches!(c, '.' | '_' | ' ')) {
+        return "file".to_owned();
+    }
+    if plain.len() <= MAX_FILE_NAME_CHARS {
+        return plain.into_iter().collect();
+    }
+    // The ending says what kind of file it is.
+    const ENDING: usize = 20;
+    plain[..MAX_FILE_NAME_CHARS - ENDING].iter().chain(&plain[plain.len() - ENDING..]).collect()
+}
+
+/// Whether `mime` is a bare `type/subtype` of the characters a media type is made of: nothing that could end a
+/// header line or start a parameter.
+pub fn is_media_type(mime: &str) -> bool {
+    let part = |part: &str| !part.is_empty() && part.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'+' | b'-' | b'_'));
+    mime.len() <= 100 && mime.split_once('/').is_some_and(|(kind, subtype)| part(kind) && part(subtype))
+}
+
 /// Never carries the bot token: adapters strip it before building a `Transient`.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum ChannelError {
@@ -142,7 +201,7 @@ pub type BoxFut<'a, T> = Pin<Box<dyn Future<Output = Result<T, ChannelError>> + 
 ///
 /// # The `token` argument
 ///
-/// `identify`, `poll`, `send` and `typing` are handed the channel's credential as one string, shaped by
+/// `identify`, `poll`, `send`, `typing`, `received` and `fetch` are handed the channel's credential as one string, shaped by
 /// [`credentials`](Self::credentials): for one field it is that field's value; for several it is a JSON
 /// object of key to value, read with [`credential`]; for none it is the empty string. It is a secret: it
 /// must not reach an error, a log line or a [`ChannelError::Transient`] message.
@@ -229,9 +288,81 @@ pub trait ChannelAdapter: Send + Sync {
     /// Send `text` (at most [`max_text`](Self::max_text) units) to `chat_id`, an [`Inbound::chat_id`].
     fn send<'a>(&'a self, token: &'a str, chat_id: &'a str, text: &'a str) -> BoxFut<'a, ()>;
 
+    /// Whether a message this adapter sent can be changed afterwards: [`send_returning_id`](Self::send_returning_id)
+    /// returns an id and [`edit`](Self::edit) takes it. The default is `false`.
+    ///
+    /// When `true`, a run that takes long is shown in the chat as one short status message that the bridge
+    /// edits as the run goes and removes when the answer comes. When `false`, the chat sees "typing" and
+    /// nothing else until the answer.
+    fn edits(&self) -> bool {
+        false
+    }
+
+    /// [`send`](Self::send), returning the id the platform gave the message, for [`edit`](Self::edit) and
+    /// [`delete`](Self::delete). `None`: the message was sent and cannot be named. The default sends and
+    /// returns `None`. The id is the adapter's own: the bridge only hands it back, with the same `chat_id`.
+    fn send_returning_id<'a>(&'a self, token: &'a str, chat_id: &'a str, text: &'a str) -> BoxFut<'a, Option<String>> {
+        Box::pin(async move { self.send(token, chat_id, text).await.map(|()| None) })
+    }
+
+    /// Replace the text of `message_id`, which [`send_returning_id`](Self::send_returning_id) returned for
+    /// `chat_id`, with `text` (at most [`max_text`](Self::max_text) units). The default refuses: not supported.
+    ///
+    /// A courtesy like `typing`: the bridge drops the call after 3 seconds and only logs its error at debug
+    /// level, so return one freely, but never with a credential in it.
+    fn edit<'a>(&'a self, _token: &'a str, _chat_id: &'a str, _message_id: &'a str, _text: &'a str) -> BoxFut<'a, ()> {
+        Box::pin(async move { Err(ChannelError::Transient(format!("{} messages cannot be edited: not supported", self.name()))) })
+    }
+
+    /// Remove `message_id`, which [`send_returning_id`](Self::send_returning_id) returned for `chat_id`. The
+    /// default refuses: not supported, and the bridge then edits the message to a closing word instead.
+    fn delete<'a>(&'a self, _token: &'a str, _chat_id: &'a str, _message_id: &'a str) -> BoxFut<'a, ()> {
+        Box::pin(async move { Err(ChannelError::Transient(format!("{} messages cannot be deleted: not supported", self.name()))) })
+    }
+
+    /// Whether [`send_file`](Self::send_file) works here. The default is `false`: a file a run wrote is
+    /// then not read at all, and the chat is told its name and that it waits in Mini.
+    fn sends_files(&self) -> bool {
+        false
+    }
+
+    /// Send one file to `chat_id` as a document. The default refuses: not supported.
+    ///
+    /// The bridge calls it after the text of an answer, once for each file the run wrote (at most 5 of at
+    /// most 4 MiB each), only for the connected account whose message started the run, and gives up on a
+    /// call after 60 seconds. `file` came out of a run: its name and type are plain text already
+    /// ([`is_media_type`] holds for the type), but put neither into a header or an address unescaped. An
+    /// error names the file in the chat as waiting in Mini; never put a credential in it.
+    fn send_file<'a>(&'a self, _token: &'a str, _chat_id: &'a str, _file: FileOut<'a>) -> BoxFut<'a, ()> {
+        Box::pin(async move { Err(ChannelError::Transient(format!("{} files cannot be sent: not supported", self.name()))) })
+    }
+
     /// Show the chat that an answer is being written. A courtesy: return `Ok(())` if the platform has no
     /// such thing. Dropped by the bridge after 3 seconds.
     fn typing<'a>(&'a self, token: &'a str, chat_id: &'a str) -> BoxFut<'a, ()>;
+
+    /// Show the sender that `message_id` (an [`Inbound::message_id`], sent in `chat_id`) landed: a reaction
+    /// of [`RECEIVED_EMOJI`], or a read receipt. A courtesy, and the default does nothing.
+    ///
+    /// The bridge calls it once, when a connected account's message is queued for the agent, and never for
+    /// anyone else's message, a group's, a command's or a refused one. It runs on its own beside the agent,
+    /// is dropped after 3 seconds, and its error is only logged at debug level: return one freely, but
+    /// never with a credential in it.
+    fn received<'a>(&'a self, _token: &'a str, _chat_id: &'a str, _message_id: &'a str) -> BoxFut<'a, ()> {
+        Box::pin(async { Ok(()) })
+    }
+
+    /// The bytes of `attachment`, which this adapter reported in an [`Inbound`], when they are at most
+    /// `max_bytes`. The default refuses: the platform's files cannot be fetched (yet).
+    ///
+    /// An adapter that implements it must refuse a file the platform declares larger than `max_bytes`
+    /// before downloading, stop reading the body once it passes `max_bytes`, and keep the credential and any
+    /// address that carries it out of every error. `attachment` came from a sender: nothing in it is trusted.
+    ///
+    /// The bridge calls this for a connected sender's files only (DECISIONS.md D64).
+    fn fetch<'a>(&'a self, _token: &'a str, _attachment: &'a Attachment, _max_bytes: u64) -> BoxFut<'a, Vec<u8>> {
+        Box::pin(async move { Err(ChannelError::Transient(format!("{} files cannot be fetched: not supported", self.name()))) })
+    }
 
     /// The session that `identify` began is over: the channel was switched off, its credential was replaced
     /// or forgotten, the platform refused the credential, or the host is stopping. Close what the adapter
@@ -263,6 +394,20 @@ pub trait ChannelAdapter: Send + Sync {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_file_name_is_made_plain_and_short_and_keeps_its_ending() {
+        assert_eq!(file_name("notes.md"), "notes.md");
+        assert_eq!(file_name("résumé 2026.pdf"), "résumé 2026.pdf");
+        assert_eq!(file_name("/etc/passwd"), "_etc_passwd");
+        assert_eq!(file_name("a\\b\"c\0d\te\u{2028}f"), "a_b_c_d_e_f");
+        for nameless in ["", ".", "..", " ", "\r\n", "/"] {
+            assert_eq!(file_name(nameless), "file", "{nameless:?}");
+        }
+        let short = file_name(&format!("{}.tar.gz", "é".repeat(5000)));
+        assert_eq!(short.chars().count(), MAX_FILE_NAME_CHARS);
+        assert!(short.starts_with("éé") && short.ends_with("é.tar.gz"), "{short}");
+    }
 
     /// An adapter that implements only what the trait requires.
     struct Bare;
@@ -299,8 +444,33 @@ mod tests {
         assert_eq!(bare.setup_help(), "");
         assert_eq!(bare.account_label(), "Bare ID");
         assert!(!bare.silent_to_strangers());
+        assert!(!bare.edits());
+        assert!(!bare.sends_files());
         bare.session_ended();
         assert_eq!(bare.webhook(), None);
+    }
+
+    #[tokio::test]
+    async fn an_adapter_that_implements_neither_marks_nothing_and_fetches_nothing() {
+        let bare = Bare;
+        assert_eq!(bare.received("token", "chat", "message").await, Ok(()));
+        let refused = bare.fetch("token", &Attachment::default(), 1024).await;
+        assert_eq!(refused, Err(ChannelError::Transient("Bare files cannot be fetched: not supported".into())));
+    }
+
+    #[test]
+    fn a_mime_type_names_the_kind_of_file() {
+        for (mime, kind) in [
+            ("image/png", AttachmentKind::Image),
+            ("IMAGE/JPEG", AttachmentKind::Image),
+            ("audio/ogg; codecs=opus", AttachmentKind::Audio),
+            ("video/mp4", AttachmentKind::Video),
+            ("application/pdf", AttachmentKind::File),
+            ("imagery", AttachmentKind::File),
+            ("", AttachmentKind::File),
+        ] {
+            assert_eq!(AttachmentKind::from_mime(mime), kind, "{mime}");
+        }
     }
 
     #[test]

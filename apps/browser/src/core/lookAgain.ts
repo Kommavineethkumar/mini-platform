@@ -667,6 +667,13 @@ export interface SnapshotStore {
   forgetPage(url: string, profile?: string): Promise<void>;
   /** Delete every page kept from a site (`siteOf`: the host and its subdomains), in every profile. Answers how many went. */
   forgetSite(host: string): Promise<number>;
+  /**
+   * Delete the kept pages whose index rows `drop` picks (core/lookAgainHistoryTie.ts: pages whose visit is gone from History).
+   * Only the index is read. Answers the snapshot keys that went.
+   */
+  forgetRows(drop: (row: IndexRow) => boolean): Promise<string[]>;
+  /** Delete every page kept in one profile (`project-<key>`; "" for the personal one), the index lost included. Answers how many went. */
+  forgetProfile(profile: string): Promise<number>;
   /** "Forget what Mini saw": delete every snapshot. Can't be undone. */
   forgetAll(): Promise<void>;
   /**
@@ -801,6 +808,26 @@ export function createSnapshotStore(opts: { kv: SnapshotKv; enabled: () => boole
         const s = readSnapshot(await kv.get<unknown>(key));
         const h = s ? siteOf(s.url) : null;
         if (!s || (h && hostMatches(h, site))) gone.push(key);
+      }
+      await removeKeys(gone);
+      const ks = new Set(gone.map((key) => key.slice(pagePrefix.length)));
+      if (ks.size) await mutateIndex((rows) => rows.filter((r) => !ks.has(r.k)));
+      return gone.length;
+    }),
+    forgetRows: (drop) => serial(async () => {
+      // The rows are judged again inside the index write, so a page read again meanwhile in another Browser view is judged as it is now.
+      let gone: string[] = [];
+      if (!readIndex(await kv.get<unknown>(LOOK_KV.index)).rows.some(drop)) return [];
+      await mutateIndex((rows) => { const ks = new Set(rows.filter(drop).map((r) => r.k)); gone = [...ks]; return rows.filter((r) => !ks.has(r.k)); });
+      await removeKeys(gone.map(LOOK_KV.page));
+      return gone;
+    }),
+    forgetProfile: (profile) => serial(async () => {
+      const pagePrefix = LOOK_KV.page("");
+      const gone: string[] = [];
+      for (const key of await kv.list(pagePrefix)) {
+        const s = readSnapshot(await kv.get<unknown>(key));
+        if (s && (s.profile ?? "") === profile) gone.push(key);
       }
       await removeKeys(gone);
       const ks = new Set(gone.map((key) => key.slice(pagePrefix.length)));

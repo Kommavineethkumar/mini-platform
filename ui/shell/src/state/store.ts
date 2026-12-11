@@ -156,10 +156,17 @@ export const paletteSeed = signal("");
  * the agent's chats of the workspace in front (state/crossSearch.ts). `query` fills the field (a palette that is already
  * open takes it too). For keyboard commands and anything else that wants the same search the visible UI uses.
  */
-export function openWorkspaceSearch(query = ""): void {
+export function openWorkspaceSearch(query = "", scoped = false): void {
   paletteSeed.value = query;
+  paletteScoped.value = scoped;
   paletteOpen.value = true;
 }
+/**
+ * The palette is "Search this workspace" (SRC-20): only the workspace's own things, grouped under each app's name, with a
+ * "Scoped to <workspace>" label and a way to widen to everything. Set by `openWorkspaceSearch(q, true)`; the palette
+ * clears it when it closes, when the person widens, or when they pick another scope.
+ */
+export const paletteScoped = signal(false);
 export const shortcutsOpen = signal(false);
 export const islandOpen = signal(false);
 export const reviewRequestId = signal<string | null>(null);
@@ -170,6 +177,14 @@ export const sidebarSheet = signal(false);
 export const sidebarCollapsed = signal<boolean>(ls.get("mini.sidebarCollapsed", false));
 export const sidebarHidden = signal<boolean>(ls.get("mini.sidebarHidden", false));
 export const sidebarHoverReveal = signal<boolean>(ls.get("mini.sidebarHoverReveal", true));
+/**
+ * Settings › Appearance › Top bar (SET-09): which of the band's own entries show, kept on this device like the sidebar's
+ * choices. The Search entry is new to the band, so it starts off (the sidebar already has the search pill); the Relay chip
+ * and the Voice button start as they always were, on. Hidden, each stays reachable: ⌘K, Controls › Mini Relay, the talk shortcut.
+ */
+export const topbarSearchEntry = signal<boolean>(ls.get("mini.topbar.search", false));
+export const topbarRelayChip = signal<boolean>(ls.get("mini.topbar.relay", true));
+export const topbarVoiceButton = signal<boolean>(ls.get("mini.topbar.voice", true));
 /** The "Restored N panes" strip under the top bar (Settings / palette: "Resume strip"). On by default. */
 export const resumeStripEnabled = signal<boolean>(ls.get("mini.resumeStrip", true));
 /** What came back at launch, when a previous session was restored; null otherwise. The strip reads it. */
@@ -1413,6 +1428,21 @@ export async function writeWorkspaceLayout(workspace: string, l: ShellLayout) {
   else await api.saveLayout(workspace, toLayout(l));
 }
 
+/** A workspace's saved layout as stored (the one on screen for the open workspace), or null when it has none or it cannot be read. */
+export async function readWorkspaceLayout(workspace: string): Promise<Layout | null> {
+  if (contexts.peek()?.active?.workspace === workspace) return toLayout(layout.peek());
+  const rsid = layoutScope();
+  const local = rsid ? ls.get<Layout | null>(relayLayoutKey(rsid, workspace), null) : null;
+  return local ?? (await api.layout(workspace).catch(() => null));
+}
+
+/** Store a layout as read by `readWorkspaceLayout` for another workspace (Settings › Workspaces › Add back, flow ACC-08). */
+export async function writeWorkspaceStoredLayout(workspace: string, l: Layout) {
+  const rsid = layoutScope();
+  if (rsid) ls.set(relayLayoutKey(rsid, workspace), l);
+  else await api.saveLayout(workspace, l);
+}
+
 function layoutWithMovedView(raw: Layout | null, item: ViewItem): Layout {
   const next = lOpen(fromLayout(raw), { appId: item.appId, viewId: item.viewId, slot: item.slot, params: item.params, newInstance: true }, { placement: "beside" });
   if (!next.id || next.closed.length) throw new Error("The destination layout has no room for that view.");
@@ -2099,6 +2129,9 @@ effect(() => { ls.set("mini.sidebarCollapsed", sidebarCollapsed.value); });
 effect(() => { ls.set("mini.sidebarHidden", sidebarHidden.value); });
 effect(() => { ls.set("mini.sidebarHoverReveal", sidebarHoverReveal.value); });
 effect(() => { ls.set("mini.resumeStrip", resumeStripEnabled.value); });
+effect(() => { ls.set("mini.topbar.search", topbarSearchEntry.value); });
+effect(() => { ls.set("mini.topbar.relay", topbarRelayChip.value); });
+effect(() => { ls.set("mini.topbar.voice", topbarVoiceButton.value); });
 let persistedSidebarWidth = sidebarWidth.value;
 ls.set("mini.sidebarWidth", persistedSidebarWidth);
 effect(() => {

@@ -132,6 +132,10 @@
         }
       },
       "sideEffect": "local",
+      "preview": {
+        "kind": "text",
+        "template": "Runs the recipe {id} now: its steps in order, skipping any that ask first, then returns its prompt for the agent"
+      },
       "handler": "worker",
       "timeoutMs": 600000
     },
@@ -489,6 +493,10 @@
         }
       },
       "sideEffect": "local",
+      "preview": {
+        "kind": "text",
+        "template": "Pauses the routine {id}: it stops running on its schedule until resumed"
+      },
       "handler": "worker"
     },
     {
@@ -515,6 +523,10 @@
         }
       },
       "sideEffect": "local",
+      "preview": {
+        "kind": "text",
+        "template": "Turns the routine {id} back on and clears its count of failed runs"
+      },
       "handler": "worker"
     },
     {
@@ -575,6 +587,10 @@
         }
       },
       "sideEffect": "local",
+      "preview": {
+        "kind": "text",
+        "template": "Runs the routine {id} once now with its saved inputs, even if paused; skipped if it is already running"
+      },
       "handler": "worker",
       "timeoutMs": 600000
     },
