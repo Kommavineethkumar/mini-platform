@@ -1,0 +1,134 @@
+// @vitest-environment happy-dom
+// Labs, Ask from where it asked, round fifty-two: a pop-up's quiet note says what on the opener page was just used (askPopup.ts),
+// and site information on the new tab says which site opened it. It only tells: the pop-up opened before any of this ran.
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { h, render } from "preact";
+import { act } from "preact/test-utils";
+import { signal } from "@preact/signals";
+import { DEFAULT_SETTINGS, type Settings } from "../core/types";
+
+const settings = signal<Settings>({ ...DEFAULT_SETTINGS });
+const wv = { answerPermission: vi.fn(async (..._a: unknown[]) => ({})) };
+
+vi.mock("../state", () => ({ settings }));
+vi.mock("../webview", () => ({ wv }));
+vi.mock("../tabActions", () => ({ useOcclusion: () => {} }));
+vi.mock("../mini", () => ({
+  standalone: false, isVisible: () => true,
+  mini: {
+    kv: { get: async () => undefined, set: async () => {}, delete: async () => {}, list: async () => [] },
+    ui: { toast: vi.fn(), toastError: vi.fn() }, cap: vi.fn(async () => ({})), vault: { list: async () => [] }, on: () => () => {}, handle: () => {},
+  },
+}));
+
+const { notePopup } = await import("../askPopup");
+const { TaskPermissions } = await import("./Prompts");
+const W = await import("../askWhere");
+
+const opener = { id: "t1", url: "https://www.news.example/story", private: false, agent: false };
+const name = (p: string) => p;
+const pressed = (n: string) => ({ kind: "element", box: { x: 10, y: 10, w: 80, h: 24 }, name: n, vw: 800, vh: 600 });
+const event = (over: Partial<Parameters<typeof notePopup>[0]> = {}) => ({
+  opener, tabId: "t2", url: "https://maps.example/route", front: true, plain: "maps.example opened in a new tab", action: { label: "Back", run: () => {} }, at: Date.now(), ...over,
+});
+
+let root: HTMLElement;
+beforeEach(() => {
+  root = document.createElement("div"); document.body.appendChild(root);
+  settings.value = { ...DEFAULT_SETTINGS, labsAskWhere: true };
+  W.popupFroms.value = []; W.taskAnswers.value = []; W.onceAnswers.value = []; W.agentNoes.value = [];
+});
+afterEach(() => { render(null, root); root.remove(); document.body.innerHTML = ""; });
+
+describe("the note a pop-up leaves", () => {
+  it("asks the engine what was pressed, without drawing, and names it", async () => {
+    const engine = vi.fn(async (..._a: unknown[]) => pressed("Directions"));
+    const run = vi.fn(async () => ({ kind: "none" }));
+    const toast = vi.fn();
+    const ev = event();
+    await notePopup(ev, { run, engine, toast, tabOpen: () => true });
+    expect(engine).toHaveBeenCalledWith("t1", expect.objectContaining({ origin: "https://www.news.example", draw: false }));
+    expect(run).not.toHaveBeenCalled();
+    expect(toast).toHaveBeenCalledWith("Opened maps.example in a new tab, from “Directions” on news.example.", ev.action);
+    expect(W.popupFroms.value).toEqual([expect.objectContaining({ tabId: "t2", opener: "news.example", from: { kind: "control", name: "Directions" } })]);
+  });
+
+  it("takes the engine's nothing as nothing, and says Mini couldn't tell", async () => {
+    const run = vi.fn(async () => pressed("Should not be used"));
+    const toast = vi.fn();
+    await notePopup(event({ front: false }), { run, engine: async () => ({ kind: "none", armed: true }), toast });
+    expect(run).not.toHaveBeenCalled();
+    expect(toast.mock.calls[0]![0]).toBe("news.example opened maps.example in the background. Mini couldn't tell which part of the page did.");
+    expect(W.popupFroms.value[0]!.from).toBeUndefined();
+  });
+
+  it("falls back to the page-script guess where the engine has no op", async () => {
+    const run = vi.fn(async (_t: string, script: string) => { expect(script).toContain("DRAW=false"); return pressed("Book now"); });
+    const toast = vi.fn();
+    await notePopup(event({ url: "https://news.example/book" }), { run, engine: async () => { throw new Error("unknown op"); }, toast });
+    expect(toast.mock.calls[0]![0]).toBe("Opened another news.example page in a new tab, from “Book now” on news.example.");
+  });
+
+  it("does not wait long for a slow page", async () => {
+    const toast = vi.fn();
+    await notePopup(event(), { run: () => new Promise(() => {}), engine: () => new Promise(() => {}), toast }, 20);
+    expect(toast.mock.calls[0]![0]).toContain("Mini couldn't tell which part of the page did.");
+  });
+
+  it("names the agent on its own tab", async () => {
+    const toast = vi.fn();
+    await notePopup(event({ opener: { ...opener, agent: true }, front: false }), { run: async () => null, engine: async () => pressed("Checkout"), toast });
+    expect(toast.mock.calls[0]![0]).toBe("news.example opened maps.example in the background when the agent used “Checkout”.");
+    expect(W.popupFroms.value[0]!.from).toEqual({ kind: "control", name: "Checkout", agent: true });
+  });
+
+  it("keeps nothing for a private tab or one that already closed", async () => {
+    const toast = vi.fn();
+    await notePopup(event({ opener: { ...opener, private: true } }), { run: async () => null, engine: async () => pressed("Go"), toast });
+    expect(toast).toHaveBeenCalledTimes(1);
+    expect(W.popupFroms.value).toEqual([]);
+    await notePopup(event(), { run: async () => null, engine: async () => pressed("Go"), toast, tabOpen: () => false });
+    expect(W.popupFroms.value).toEqual([]);
+  });
+
+  it("shows today's words when the switch went off while the page was asked", async () => {
+    const toast = vi.fn();
+    const ev = event();
+    await notePopup(ev, { run: async () => null, engine: async () => { settings.value = { ...DEFAULT_SETTINGS, labsAskWhere: false }; return pressed("Go"); }, toast });
+    expect(toast).toHaveBeenCalledWith(ev.plain, ev.action);
+    expect(W.popupFroms.value).toEqual([]);
+  });
+
+  it("goes when the tab closes or the switch goes off", async () => {
+    const how = { run: async () => null, engine: async () => pressed("Go"), toast: () => {} };
+    await notePopup(event(), how);
+    W.endFinishedTasks([{ id: "t1", url: opener.url }, { id: "t2", url: "https://maps.example/route" }]);
+    expect(W.popupFroms.value).toHaveLength(1);
+    W.endFinishedTasks([{ id: "t1", url: opener.url }]);
+    expect(W.popupFroms.value).toEqual([]);
+    await notePopup(event(), how);
+    expect(W.popupFroms.value).toHaveLength(1);
+    settings.value = { ...DEFAULT_SETTINGS, labsAskWhere: false };
+    await act(async () => {});
+    expect(W.popupFroms.value).toEqual([]);
+  });
+});
+
+describe("site information on the pop-up tab", () => {
+  const popTab = { id: "t2", url: "https://maps.example/route", private: false, agent: false };
+
+  it("says which site opened it and from which control, with nothing to press", async () => {
+    await notePopup(event(), { run: async () => null, engine: async () => pressed("Directions"), toast: () => {} });
+    await act(() => { render(h(TaskPermissions, { tab: popTab, name }), root); });
+    const sec = root.querySelector("[data-popup-from]") as HTMLElement;
+    expect(sec.textContent).toBe("Opened as a pop-upOpened by news.example when you used “Directions”");
+    expect(sec.querySelector("button")).toBeNull();
+  });
+
+  it("shows nothing with the switch off", async () => {
+    await notePopup(event(), { run: async () => null, engine: async () => pressed("Directions"), toast: () => {} });
+    settings.value = { ...DEFAULT_SETTINGS, labsAskWhere: false };
+    await act(() => { render(h(TaskPermissions, { tab: popTab, name }), root); });
+    expect(root.querySelector("[data-popup-from]")).toBeNull();
+  });
+});

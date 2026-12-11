@@ -21,7 +21,8 @@ import { dropThumbs, maybeCapture } from "./thumbs";
 import { fetchIcon } from "./icons";
 import { dropExpiredPrompts, dropTabPrompts, noteDownload, permitFor, prompts, queuePrompt, quietToast, rememberedAnswer } from "./live";
 import { forgetNotes, noteForAgent } from "./agentNotes";
-import { allowedForTask, endFinishedTasks, noteAnsweredAsBefore } from "./askWhere";
+import { allowedForTask, askWhereOn, endFinishedTasks, noteAnsweredAsBefore } from "./askWhere";
+import { notePopup } from "./askPopup";
 import { endPageMarks } from "./askPageMarks";
 import { endBeforeMarks, markAsBefore } from "./askBeforeMarks";
 import { askingLines } from "./askPulse";
@@ -2170,7 +2171,12 @@ function onEvent(e: WebviewEvent) {
         const front = !tab.agent && visible.value && activeTab.value?.id === tabId;
         void dispatch({ type: "open", id, url: e.url, private: tab.private, agent: tab.agent, activate: front, now: Date.now(), after: tabId, parentId: tabId, ...(tab.agent && tab.run ? { run: tab.run } : {}), ...(tab.profile ? { profile: tab.profile } : {}) });
         const host = hostOf(e.url) || "a page";
-        quietToast(front ? `${host} opened in a new tab` : `${host} opened a pop-up in the background`, front ? { label: "Back", run: () => { void dispatch({ type: "activate", id: tabId, now: Date.now() }); } } : { label: "Show", run: () => { void dispatch({ type: "activate", id, now: Date.now() }); } });
+        const plain = front ? `${host} opened in a new tab` : `${host} opened a pop-up in the background`;
+        const action = front ? { label: "Back", run: () => { void dispatch({ type: "activate", id: tabId, now: Date.now() }); } } : { label: "Show", run: () => { void dispatch({ type: "activate", id, now: Date.now() }); } };
+        // Labs, Ask from where it asked (askPopup.ts): the note also says what on the opener page was just used, or that Mini
+        // couldn't tell. The pop-up itself opened above exactly as before.
+        if (askWhereOn.peek()) void notePopup({ opener: tab, tabId: id, url: e.url, front, plain, action, at: Date.now() }, { run: evalIn, engine: anchorIn, toast: quietToast, tabOpen: (t) => tabs.peek().tabs.some((x) => x.id === t) });
+        else quietToast(plain, action);
       }
       break;
     case "download": {
