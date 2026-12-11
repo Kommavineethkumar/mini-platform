@@ -18,9 +18,6 @@ export const FILL_FALLBACKS = Object.freeze({
   "group-c": "var(--fill)",
 });
 
-/** Variables that carry an ink colour: they are read by `color`, not by a background. */
-const INK_VARIABLES = /(^|-)(ink|glyph)-c$/;
-
 const PROPERTY_FAMILIES = {
   r: /^border(-(top|bottom|start|end|left|right))*-radius$/,
   sh: /^box-shadow$/,
@@ -38,7 +35,6 @@ export function suffixOf(name) {
 export function propertyFits(name, prop) {
   const suffix = suffixOf(name);
   if (!suffix) return false;
-  if (suffix === "c" && INK_VARIABLES.test(name)) return prop === "color";
   return PROPERTY_FAMILIES[suffix].test(prop);
 }
 

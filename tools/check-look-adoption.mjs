@@ -220,6 +220,8 @@ function stemOf(selector) {
   return collapse(
     selector
       .replace(/:hover\b/g, "")
+      .replace(/(^|[\s>+~])(html|body|:root)?\.dark\b/g, "$1")
+      .replace(/(^|[\s>+~])(html|body|:root)?\[data-theme[^\]]*\]/g, "$1")
       .replace(/(^|[\s>+~])\.dark\b/g, "$1")
       .replace(/\.dark\b/g, "")
       .replace(/\[data-theme[^\]]*\]/g, ""),

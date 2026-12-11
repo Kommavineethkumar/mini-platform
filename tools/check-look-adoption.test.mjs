@@ -131,6 +131,12 @@ test("shadow: a hairline ring mixed with a second layer fails; a ring alone pass
   assert.deepEqual(adopt(`box-shadow: ${plain};`, `box-shadow: var(--c-card-sh, ${plain});`), []);
 });
 
+test("ink variables may not be read by color", () => {
+  for (const v of ["chip-glyph-c", "row-sel-ink-c"]) {
+    assert.match(adopt("color: #123;", `color: var(--c-${v}, #123);`).join("\n"), /may not be read by/, v);
+  }
+});
+
 test("twins: when one of :hover, .dark and [data-theme] twins is hooked, all of them must be", () => {
   const base = ".b { border-radius: 6px; } .b:hover { border-radius: 8px; }";
   const half = ".b { border-radius: var(--c-btn-r, 6px); } .b:hover { border-radius: 8px; }";
@@ -141,6 +147,10 @@ test("twins: when one of :hover, .dark and [data-theme] twins is hooked, all of 
   assert.match(check(dark, ".b { background: var(--c-btn-c, var(--pill)); } .dark .b { background: var(--pill); }").join("\n"), /twin/);
   const theme = '.b { border-radius: 6px; } [data-theme="x"] .b { border-radius: 6px; }';
   assert.match(check(theme, '.b { border-radius: var(--c-btn-r, 6px); } [data-theme="x"] .b { border-radius: 6px; }').join("\n"), /twin/);
+  for (const sel of ["html.dark .b", ":root.dark .b", "body.dark .b", 'html[data-theme="x"] .b']) {
+    const t = `.b { border-radius: 6px; } ${sel} { border-radius: 6px; }`;
+    assert.match(check(t, `.b { border-radius: var(--c-btn-r, 6px); } ${sel} { border-radius: 6px; }`).join("\n"), /twin/, sel);
+  }
   const unrelated = ".b { border-radius: 6px; } .c:hover { border-radius: 8px; }";
   assert.deepEqual(check(unrelated, ".b { border-radius: var(--c-btn-r, 6px); } .c:hover { border-radius: 8px; }"), []);
 });
