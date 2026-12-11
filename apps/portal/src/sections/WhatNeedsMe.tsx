@@ -7,7 +7,7 @@ export function WhatNeedsMe({ rows, total, loading, onOpen }: { rows: NeedRow[];
     <section data-testid="what-needs-me" aria-label="What needs me"><Card>
       <h2 class="cap-t" style={{ margin: 0 }}>What needs me{total > 0 ? ` · ${total}` : ""}</h2>
       {rows.length === 0 ? (
-        <div class="muted" style={{ fontSize: 12.5, marginTop: "var(--sp-1)" }}>{loading ? "Checking…" : "Nothing needs you right now. Overdue tasks, mentions and approvals show up here."}</div>
+        <div class="muted" style={{ fontSize: "var(--fs-sm)", marginTop: "var(--sp-1)" }}>{loading ? "Checking…" : "Nothing needs you right now. Overdue tasks, mentions and approvals show up here."}</div>
       ) : (
         <ul class="portal-list" aria-label="Items that need you">
           {rows.map((r) => (
@@ -16,14 +16,14 @@ export function WhatNeedsMe({ rows, total, loading, onOpen }: { rows: NeedRow[];
                 <Pill kind={r.urgent ? "warn" : r.kind === "mention" ? "progress" : "neutral"}>{r.label}</Pill>
                 <span style={{ flex: 1, minWidth: 0 }}>
                   <span class="ell" style={{ display: "block", fontSize: "var(--fs-body)" }}>{r.title}</span>
-                  {r.sub && <span class="muted ell" style={{ display: "block", fontSize: 11.5, color: r.urgent && r.kind === "task" ? "var(--danger-ink)" : undefined }}>{r.sub}</span>}
+                  {r.sub && <span class="muted ell" style={{ display: "block", fontSize: "var(--fs-meta)", color: r.urgent && r.kind === "task" ? "var(--danger-ink)" : undefined }}>{r.sub}</span>}
                 </span>
               </button>
             </li>
           ))}
         </ul>
       )}
-      {total > rows.length && <div class="muted" style={{ fontSize: 11.5 }}>{total - rows.length} more below in Your work and the Mentions inbox.</div>}
+      {total > rows.length && <div class="muted" style={{ fontSize: "var(--fs-meta)" }}>{total - rows.length} more below in Your work and the Mentions inbox.</div>}
     </Card></section>
   );
 }

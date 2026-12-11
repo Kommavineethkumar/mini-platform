@@ -4,6 +4,7 @@ import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, describe, expect, it } from "vitest";
 import { botAccessLine } from "./bots";
+import { BotCard } from "./sections/TeamBots";
 import type { TeamBot } from "./types";
 
 const bot = (o: Partial<TeamBot> = {}) => ({ id: "bot_1", orgId: "o", workspaceId: null, name: "Standup bot", role: "Runs the standup", instructions: "", defaultMode: "read",
@@ -26,17 +27,15 @@ describe("team bot card", () => {
   const root = document.createElement("div");
   afterEach(() => { act(() => render(null, root)); root.remove(); });
 
-  it("shows the owner line and a You can use pill", async () => {
+  it("shows the owner line and a You can use pill", () => {
     document.body.append(root);
-    const { BotCard } = await import("./sections/TeamBots");
     act(() => render(h(BotCard, { bot: bot(), scope: "Platform", access: "Owner Aiko Tanaka · Platform can use", onAdd: async () => undefined, onEdit: () => {}, onDelete: () => {} }), root));
     expect(root.querySelector("[data-testid=bot-access]")?.textContent).toBe("Owner Aiko Tanaka · Platform can use");
     expect(root.textContent).toContain("You can use");
   });
 
-  it("shows neither without an access line", async () => {
+  it("shows neither without an access line", () => {
     document.body.append(root);
-    const { BotCard } = await import("./sections/TeamBots");
     act(() => render(h(BotCard, { bot: bot(), scope: "Platform", onAdd: async () => undefined, onEdit: () => {}, onDelete: () => {} }), root));
     expect(root.querySelector("[data-testid=bot-access]")).toBeNull();
     expect(root.textContent).not.toContain("You can use");

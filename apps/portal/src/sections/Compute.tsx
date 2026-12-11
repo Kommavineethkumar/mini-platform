@@ -79,12 +79,12 @@ function ScopedCompute({ account, person, workspace, org, owner, teamName }: { a
 export function ComputeStrip({ summary, jobsKnown, team }: { summary: ComputeSummary; jobsKnown: boolean; team: string }) {
   const jobsN = (n: number) => (jobsKnown ? n : "…");
   return (
-    <div class="portal-stats" data-testid="compute-strip" aria-label="Shared compute summary">
+    <section class="portal-stats" data-testid="compute-strip" aria-label="Shared compute summary">
       <Card><Stat size={20} n={`${summary.runnersOnline} / ${summary.runners}`} label="runners online" /></Card>
       <Card><Stat size={20} n={jobsN(summary.running)} label="jobs running" /></Card>
       <Card><Stat size={20} n={jobsN(summary.queued)} label="jobs queued" /></Card>
       <Card><Stat size={20} n={<span class="ell">{team}</span>} label="your team" /></Card>
-    </div>
+    </section>
   );
 }
 

@@ -80,7 +80,7 @@ export function BotCard({ bot, scope, access, onAdd, onEdit, onDelete }: { bot: 
           <h3 style={{ margin: 0, fontSize: 14.5, fontWeight: 650, overflowWrap: "anywhere" }}>{bot.name}</h3>
           <div class="muted" style={{ fontSize: 12.5 }}>{bot.role}</div>
           {bot.tagline && <div class="portal-tagline" style={{ fontSize: 12.5, overflowWrap: "anywhere" }}>{bot.tagline}</div>}
-          {access && <div class="muted" data-testid="bot-access" style={{ fontSize: 11.5, marginTop: 2, overflowWrap: "anywhere" }}>{access}</div>}
+          {access && <div class="muted" data-testid="bot-access" style={{ fontSize: "var(--fs-meta)", marginTop: "var(--sp-05)", overflowWrap: "anywhere" }}>{access}</div>}
         </div>
         {access && <Pill kind="ok">You can use</Pill>}
         {bot.canEdit && <>

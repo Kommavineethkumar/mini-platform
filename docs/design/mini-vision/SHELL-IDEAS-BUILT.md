@@ -5103,3 +5103,38 @@ LIB-01 needed nothing here: its tabs, search and kind chips were already on main
   them); per-session Follow host apps on the host computer (the host reports the follow state only for the latest Relay shell); green,
   amber and grey chip dots. Not looked at in a running Mini window. BUILD.md is generated from the gap reports, so its rows still say
   Partial.
+
+## Flows PTL-01, PTL-09, PTL-16, PTL-17, PTL-24 and PTL-48: Portal home, shared items, team bots, compute and live updates (on by default, no Labs entry)
+- What was there on main: Home already had the organisation summary card (People / Workspaces / Your role) and the Approvals
+  "N waiting" card (HomeSummary.tsx), so BUILD.md's PTL-01 row was stale on those; the Live dot in the sidebar footer already
+  re-keyed on each coalescer flush (`liveAt`), with no words.
+- Built, PTL-01: one "What needs me" card under the summary: approvals waiting (for someone who may open Approvals), overdue and
+  due-this-week tasks assigned to you, unread mentions and review or assignment rows from the inbox, at most six with "N more
+  below". A task an unread assignment points at is listed once. Each row opens where it is dealt with: the Team board task, the
+  message in Messages, or Approvals. It reads the same notifications route the Mentions inbox reads, refreshed on task changes.
+- Built, PTL-16: each team bot card says "Owner Aiko Tanaka · Platform can use" (or "Everyone in <org> can use"; the owner is
+  left out when the portal does not name one) with a You can use pill. The portal lists only bots you may see, so every listed bot
+  is one you can use.
+- Built, PTL-17: a strip above the pools: runners online of all runners in owned and granted pools (drained or offline ones not
+  counted), this team's jobs running and queued ("…" until the jobs are read, never a false 0), and the team. Shown only when there
+  is at least one pool.
+- Built, PTL-24: on Overview, a row "2 listings, 1 agent request · Oldest waiting 2 days" with a Needs approvers pill that opens
+  Approvals, from the pending requests and listings the page already reads; and, for a server operator only, a health row from the
+  existing /admin/health report naming its components ("… · All reporting · Healthy", or which need attention) that opens Server.
+  No one else makes that call or sees the row.
+- Built, PTL-48: "Updated just now" beside Live, from the coalescer's last flush, ageing to "Updated 30 s ago", "2 min ago" and
+  "1 h ago" on a 10 s tick that runs only while the shell shows the Portal (`mini.activeInterval`); nothing before a change arrives.
+- On by default: all of it is Portal UI over client calls and server routes that already exist (reads only); it needs nothing from
+  the Rust host, sends nothing new off the device and gives the agent nothing new.
+- Left out, PTL-09: "Pin to your Dashboard" with Pinned ✓ and a toast. No existing call lets an app put an item on the Dashboard
+  (`widget.place` is accepted only from the Dashboard, `widgets.suggest` suggests one of the app's own widgets, and the portal's
+  snapshot pin pins to a project home); it needs a new shell or host call.
+- Left out: PTL-16's Request pill and request flow (no route to request a bot); PTL-01's check-in rows (the portal keeps no due
+  date for check-ins); PTL-17's "runners busy" (a granted pool's runner brief does not say) and one Jobs table; PTL-24's health
+  row for org admins who are not operators, the plan card and the sidebar badge step; PTL-48's polling and offline strip.
+- Code: apps/portal/src/whatNeedsMe.ts, sections/WhatNeedsMe.tsx, sections/Home.tsx; bots.ts (`botAccessLine`),
+  sections/TeamBots.tsx; compute.ts (`computeSummary`), sections/Compute.tsx (`ComputeStrip`); overviewRows.ts,
+  sections/Overview.tsx; live.ts (`updatedWords`), LiveUpdated.tsx, app.tsx.
+- Tests: apps/portal/src/whatNeedsMe.test.ts, teambots-access.test.ts, compute-summary.test.ts, overviewRows.test.ts,
+  live-updated.test.ts. BUILD.md rows updated through docs/design/mini-vision-gap/portal-flows-checked.md and gen-build-data.py.
+  Not looked at in a running Mini window.

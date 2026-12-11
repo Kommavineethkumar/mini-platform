@@ -107,7 +107,7 @@ function OverviewNumbers() {
                 <button type="button" class="portal-rowbtn" onClick={() => s.go("approvals")} aria-label={`${waitRow.line} waiting. ${waitRow.oldest ?? ""}. Open approvals`}>
                   <span style={{ flex: 1, minWidth: 0 }}>
                     <span class="ell" style={{ display: "block", fontSize: "var(--fs-body)", fontWeight: "var(--fw-semibold)" }}>{waitRow.line}</span>
-                    {waitRow.oldest && <span class="muted" style={{ display: "block", fontSize: 11.5 }}>{waitRow.oldest}</span>}
+                    {waitRow.oldest && <span class="muted" style={{ display: "block", fontSize: "var(--fs-meta)" }}>{waitRow.oldest}</span>}
                   </span>
                   <Pill kind="warn">Needs approvers</Pill>
                 </button>
@@ -118,7 +118,7 @@ function OverviewNumbers() {
                 <button type="button" class="portal-rowbtn" onClick={() => s.go("server")} aria-label={`${hRow.title}: ${hRow.line}. ${hRow.pill}. Open server health`}>
                   <span style={{ flex: 1, minWidth: 0 }}>
                     <span class="ell" style={{ display: "block", fontSize: "var(--fs-body)", fontWeight: "var(--fw-semibold)" }}>{hRow.title}</span>
-                    <span class="muted ell" style={{ display: "block", fontSize: 11.5 }}>{hRow.line}</span>
+                    <span class="muted ell" style={{ display: "block", fontSize: "var(--fs-meta)" }}>{hRow.line}</span>
                   </span>
                   <Pill kind={hRow.healthy ? "ok" : "warn"}>{hRow.pill}</Pill>
                 </button>

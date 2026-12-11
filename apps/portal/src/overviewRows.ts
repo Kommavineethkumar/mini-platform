@@ -34,7 +34,7 @@ export function healthRow(report: Pick<HealthReport, "overall" | "components">):
   const parts = Array.isArray(report?.components) ? report.components : [];
   if (parts.length === 0) return null;
   const labels = parts.map((c) => c.label || c.id);
-  const title = labels.length === 1 ? labels[0]! : `${labels.slice(0, -1).join(", ")} and ${labels.at(-1)}`;
+  const title = labels.length === 1 ? String(labels[0]) : `${labels.slice(0, -1).join(", ")} and ${labels.at(-1)}`;
   const bad = parts.filter((c) => c.status !== "healthy");
   if (report.overall === "healthy" && bad.length === 0) return { healthy: true, title, line: "All reporting", pill: "Healthy" };
   const named = bad.map((c) => `${c.label || c.id} ${c.status}`);
