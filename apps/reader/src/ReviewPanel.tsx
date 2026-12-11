@@ -131,6 +131,8 @@ function ReviewPane(p: ReviewPanelProps) {
   }, [storage]);
   const visibleKey = useRef(key);
   visibleKey.current = key;
+  const visiblePage = useRef(p.page);
+  visiblePage.current = p.page;
   useLayoutEffect(() => () => { visibleKey.current = ""; }, []);
   const draft = drafts[key];
   const mayDraft = !!draft || Object.keys(drafts).length < MAX_OPEN_DRAFTS;
@@ -311,13 +313,14 @@ function ReviewPane(p: ReviewPanelProps) {
     if (scopeCurrent() && visibleKey.current === key) setDraft({ ...saved.draft, savedId:saved.id });
   });
   const submitComment = (d: OpenDraft) => run(async () => {
-    if (!p.client || !meta || !key || visibleKey.current !== key || d.ref.page !== p.page) return;
+    const onDraftPage = () => !closed.current && visibleKey.current === key && visiblePage.current === d.ref.page;
+    if (!p.client || !meta || !key || !onDraftPage()) return;
     let requestId: string | undefined;
     if (d.savedId) {
       if (!storage || !scopeCurrent()) return;
       const { ref, body, passage } = d;
       const fresh = await p.client.view(ref.reviewId);
-      if (!scopeCurrent() || visibleKey.current !== key) return;
+      if (!scopeCurrent() || !onDraftPage()) return;
       if (fresh.review.id !== ref.reviewId || !fresh.revisions.some(r =>
           r.revision === ref.revision && r.sha256 === meta.sha256 && r.readable)) {
         throw new Error("Reader couldn't verify the draft's original revision. Nothing was sent.");
@@ -328,7 +331,7 @@ function ReviewPane(p: ReviewPanelProps) {
       setDraft();
       if (scopeCurrent() && saved) setStored(rows => rows.map(x => x.id === d.savedId
         ? { ...x, state:"pending", requestId, draft:{ ref, body, passage } } : x));
-      if (!scopeCurrent() || visibleKey.current !== key) return;
+      if (!scopeCurrent() || !onDraftPage()) return;
     }
     setReceiptNote(undefined);
     const result = await p.client.comment(d.ref.reviewId, meta, d.ref.page, d.body, d.passage, requestId);

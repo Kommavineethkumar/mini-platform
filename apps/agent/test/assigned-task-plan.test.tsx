@@ -175,6 +175,53 @@ it("does not call the model if assignment changes after the first admission repl
   expect(f.journal.size).toBe(1);
 });
 
+it("keeps the original Agent plan private when cancelling its reviewer preview", async () => {
+  const output = "Private plan fixture";
+  const digest = createHash("sha256").update(output).digest("hex");
+  const admissionId = "admitted", id = "result", taskTitle = "Reviewed task";
+  const receipt = { admissionId, resultId: id, previewDigest: "b".repeat(64), reviewerId: "bob",
+    workflowRevision: "workflow", reviewColumn: "review" };
+  const portal = vi.fn(async (_account: string, method: string, path: string) => {
+    if (path.endsWith("/preflight")) return { verified: true };
+    if (path.endsWith("/result")) return { result: { id, admissionId, digest, output } };
+    if (path.endsWith("/review-preview")) return { previewDigest: receipt.previewDigest, preview: {
+      taskId: seed.taskId, taskTitle, ownerId: seed.assigneeId, reviewedRevision: seed.reviewedRevision,
+      resultId: id, resultDigest: digest, admissionId, workflowRevision: receipt.workflowRevision,
+      reviewer: { id: receipt.reviewerId, name: "Bob" }, reviewColumn: { id: receipt.reviewColumn, name: "Review" },
+    } };
+    if (method === "POST" && path.endsWith("/review")) return { receipt };
+    return { reviewedRevision: seed.reviewedRevision, task: { id: seed.taskId, orgId: seed.orgId,
+      workspaceId: seed.workspaceId, projectId: seed.projectId, boardId: seed.boardId, assignee: "user:alice",
+      title: taskTitle, notes: "" } };
+  });
+  const f = fixture(seed, portal);
+  const key = `assigned-plan.v1.${createHash("sha256").update(JSON.stringify(seed)).digest("hex")}`;
+  f.journal.set(key, { v: 1, operationId: "d54f97e8-7414-4bad-9b06-49b017b225bb",
+    intentDigest: "a".repeat(64), planSave: { admissionId, digest } });
+  await mount(f.mini, seed);
+  const button = (name: string) => [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === name);
+  const click = async (name: string) => {
+    await vi.waitFor(() => expect(button(name)?.disabled).toBe(false));
+    await act(async () => { button(name)?.click(); });
+  };
+  await click("Check saved plan");
+  await click("Preview for review");
+  const oldSend = need(button("Send to Bob"), "old Send");
+  const before = [...f.journal];
+  await act(async () => { need(button("Cancel preview"), "Cancel").click(); oldSend.click(); });
+  await vi.waitFor(() => expect(button("Preview for review")?.disabled === false ||
+    root.textContent?.includes("Portal recorded this plan’s send to Review")).toBe(true));
+  const sends = () => portal.mock.calls.filter(([, method, path]) => method === "POST" && path.endsWith("/review"));
+  expect(sends()).toHaveLength(0);
+  expect([...f.journal]).toEqual(before);
+
+  await click("Preview for review");
+  await click("Send to Bob");
+  await waitText("Portal recorded this plan’s send to Review");
+  expect(sends()).toHaveLength(1);
+  expect(f.complete).not.toHaveBeenCalled();
+});
+
 it("hides the private send checks immediately when the Agent workspace changes", async () => {
   const calls = vi.fn(async (_account, method, path) => {
     expect(method).toBe("GET");

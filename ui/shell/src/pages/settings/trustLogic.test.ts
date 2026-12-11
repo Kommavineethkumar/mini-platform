@@ -435,7 +435,7 @@ describe("a vouch record (Labs Stain)", () => {
     const l = vouch();
     expect(l.sentence).toBe("Vouched by you from harbourferries.example: the agent's send to claims.example");
     expect(canRenew(l, NOW)).toBe(false);
-    expect(struckMessage(l)).toBe("Forgot: Vouched by you from harbourferries.example: the agent's send to claims.example. It was for one send, and the next one asks again.");
+    expect(struckMessage(l)).toBe("Forgot: Vouched by you from harbourferries.example: the agent's send to claims.example. Its one send has already gone; this changes no other send.");
     expect(restoreRefusal(new HostError(409, { code: "conflict" as never, message: "x", detail: { reason: "vouch_cannot_restore" } }))).toBe("This record was for one send, so there is nothing to put back.");
     // without the record's own words it says where the send went
     expect(vouch({ vouch: { from: ["a.example", "b.example"], count: 1, of: 1 } }).sentence).toBe("Vouched by you from a.example, b.example: the agent's send to claims.example");
@@ -444,7 +444,7 @@ describe("a vouch record (Labs Stain)", () => {
     const washed = vouch({ vouch: { from: ["harbourferries.example"], to: "claims.example", washed: { count: 2, of: 2 } } });
     expect(washed.sentence).toBe("Washed by you from harbourferries.example: the agent's send to claims.example");
     expect(canRenew(washed, NOW)).toBe(false);
-    expect(struckMessage(washed)).toBe("Forgot: Washed by you from harbourferries.example: the agent's send to claims.example. It was for one send, and the next one asks again.");
+    expect(struckMessage(washed)).toBe("Forgot: Washed by you from harbourferries.example: the agent's send to claims.example. Its one send has already gone; this changes no other send.");
     let rows = Object.fromEntries(detailRows(washed, NOW));
     expect(rows.Washed).toBe("You washed 2 of its 2 marked values");
     expect(rows["Vouched for"]).toBeUndefined();
