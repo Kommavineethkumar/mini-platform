@@ -11,7 +11,7 @@
 .th-app .sb-ib { color: var(--sb-label2); }
 /* The app's own colour, pulled toward the label colour: alone, a dark accent on the dark sidebar's hover fill is under 2:1. */
 .th-app .sb-ib:hover:not(:disabled) { color: color-mix(in oklch, var(--th-accent, var(--sb-accent)) 55%, var(--sb-label)); }
-.th-app .sb-ib:disabled { opacity: .5; }
+.th-app .sb-ib:disabled { opacity: var(--op-disabled); }
 
 .th-lens { display: flex; align-items: center; gap: var(--sp-05); padding: var(--sp-05); border-radius: var(--r-md); background: var(--sb-fill2); box-shadow: inset 0 0 0 1px var(--sb-sep); }
 .th-lens [role="radio"] { flex: 1; min-width: 0; min-height: var(--hit-sm, 24px); display: flex; align-items: center; justify-content: center; gap: 5px; padding: 0 var(--sp-15); border: 0; border-radius: var(--r-sm); background: transparent; color: var(--sb-label2); font-size: calc(12px * var(--text-scale, 1)); font-weight: var(--fw-medium); transition: background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease); }

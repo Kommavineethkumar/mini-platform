@@ -14,7 +14,7 @@
 .sl-ft .grow { flex: 1; }
 .sl-btn { min-height: 28px; padding: 0 var(--sp-3); border: 0; border-radius: 7px; background: transparent; color: var(--ink); font: inherit; box-shadow: inset 0 0 0 1px var(--hair2, var(--hair)); cursor: default; }
 .sl-btn.primary { background: var(--accent-fill); color: var(--on-accent, #fff); box-shadow: none; font-weight: var(--fw-semibold); }
-.sl-btn:disabled { opacity: .45; }
+.sl-btn:disabled { opacity: var(--op-disabled); }
 .sl-btn:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 /* the picker's shared sections */
 .lp-shared { display: flex; flex-direction: column; gap: 1px; max-height: 180px; overflow-y: auto; }
