@@ -7,7 +7,7 @@ import { ALERT_DEVICE_KEY, alertBotKey, isNewerValue } from "./run-health-record
 import { HEALTH_ALERT_EVENT } from "./run-health-sweep";
 import { readHealthChecked, recordCircuitClosed, recordCircuitOpened } from "./run-health-store";
 import { updateKvAtomic } from "./store";
-import type { Conversation, DeadLetterEntry, KvStore, Run } from "./types";
+import type { ConversationSummary, DeadLetterEntry, KvStore, Run } from "./types";
 
 /** The only things an alert is for (spec: deterministic triggers; never a judged hit, never a foreground chat). Most urgent first. */
 export type AlertKind = "circuit_opened" | "dead_letter" | "run_failed";
@@ -108,9 +108,25 @@ export interface AlertDeps {
   pendingDeadLetters: (botId: string) => Promise<ReadonlyArray<Pick<DeadLetterEntry, "id" | "attempts" | "status" | "outcomeUnknown">>>;
 }
 export interface Observed {
-  bot: Pick<Conversation, "id" | "title" | "botHealth">;
+  bot: Pick<ConversationSummary, "id" | "title" | "botHealth">;
   /** The run that just ended, when the look follows one. */
   run?: Pick<Run, "id" | "status" | "triggerSource" | "dryRun" | "ephemeral" | "parentRunId">;
+}
+/** One read of the dead letters shared by every bot of one look: grouped by bot, pending and retrying only. A rejection is not remembered. */
+export function pendingDeadLettersOf(read: () => Promise<readonly DeadLetterEntry[]>): AlertDeps["pendingDeadLetters"] {
+  let once: Promise<Map<string, DeadLetterEntry[]>> | undefined;
+  const group = async () => {
+    const by = new Map<string, DeadLetterEntry[]>();
+    for (const d of await read()) {
+      if (d.status !== "pending" && d.status !== "retrying") continue;
+      by.set(d.conversationId, [...(by.get(d.conversationId) ?? []), d]);
+    }
+    return by;
+  };
+  return async (botId) => {
+    once ??= group().catch((e) => { once = undefined; throw e; });
+    return (await once).get(botId) ?? [];
+  };
 }
 /** "sent": handed to the host, which may still skip it (do-not-disturb, focus, a muted app); the app cannot see that. */
 export type AlertOutcome = "off" | "none" | "sent" | "suppressed";

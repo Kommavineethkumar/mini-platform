@@ -1,7 +1,7 @@
 // The alert observer: one look at bots records circuit Issues and, only when asked, sends at most one coalesced notice.
 // State is kept with compare-and-swap, so a retried write, a sweep right after a run and two windows cannot alert twice.
 import { describe, expect, it, vi } from "vitest";
-import { ALERT_ACTIVITIES, ALERT_DEVICE_KEY, alertBotKey, observeBot, observeBots } from "../src/core/run-health-alerts";
+import { ALERT_ACTIVITIES, ALERT_DEVICE_KEY, alertBotKey, observeBot, observeBots, pendingDeadLettersOf } from "../src/core/run-health-alerts";
 import type { AlertDeps, AlertKey, Observed } from "../src/core/run-health-alerts";
 import { ISSUES_KEY, readIssues } from "../src/core/run-health-store";
 import { MemoryKv } from "../src/core/store";
@@ -420,5 +420,28 @@ describe("delivery through the declared activity (`fire`)", () => {
     expect(await observeBot(deps(), bot("b1", open(T0 + 5)))).toBe("sent");
     expect(fire).toHaveBeenCalledTimes(1);
     expect(r.kv.data.has(ALERT_DEVICE_KEY)).toBe(true);
+  });
+});
+
+describe("pendingDeadLettersOf", () => {
+  const entry = (id: string, conversationId: string, status: DeadLetterEntry["status"]): DeadLetterEntry =>
+    ({ id, conversationId, botTitle: "Scout", source: "trigger:t1", prompt: "p", error: "boom", failedAt: 1, attempts: 1, status });
+  const entries = [entry("d1", "b1", "pending"), entry("d2", "b2", "pending"), entry("d3", "b1", "retrying"), entry("d4", "b1", "resolved"), entry("d5", "b2", "discarded")];
+
+  it("reads once for any number of bots and hands each only its own pending and retrying entries, in the order read", async () => {
+    const read = vi.fn(async () => entries);
+    const of = pendingDeadLettersOf(read);
+    expect((await of("b1")).map((d) => d.id)).toEqual(["d1", "d3"]);
+    expect((await of("b2")).map((d) => d.id)).toEqual(["d2"]);
+    expect(await of("b3")).toEqual([]);
+    expect(read).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not remember a failed read", async () => {
+    const read = vi.fn<() => Promise<DeadLetterEntry[]>>().mockRejectedValueOnce(new Error("locked")).mockResolvedValue(entries);
+    const of = pendingDeadLettersOf(read);
+    await expect(of("b1")).rejects.toThrow("locked");
+    expect((await of("b1")).map((d) => d.id)).toEqual(["d1", "d3"]);
+    expect(read).toHaveBeenCalledTimes(2);
   });
 });

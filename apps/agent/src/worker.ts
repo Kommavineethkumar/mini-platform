@@ -87,7 +87,7 @@ import { asModels, parseModelKey, windowFor } from "./platform/common";
 import { isolatedChildPlatform } from "./core/child-worktree";
 import { buildPrintout } from "./core/run-health-printout";
 import { THRESHOLDS } from "./core/run-health";
-import { alertScheduleEntry, observeBots, type AlertDeps, type Observed } from "./core/run-health-alerts";
+import { alertScheduleEntry, observeBots, pendingDeadLettersOf, type AlertDeps, type Observed } from "./core/run-health-alerts";
 import { boundedHook } from "./core/hooks";
 import { backfillStamps, raiseFloor } from "./core/run-health-store";
 import { HEALTH_ALERT_EVENT, HEALTH_SWEEP_EVENT, syncHealthSweep } from "./core/run-health-sweep";
@@ -1446,13 +1446,7 @@ function alertDeps(ctx: WorkerCtx, kv: KvStore): AlertDeps {
         await ctx.cap("schedule", "remove", { id: entry.id }).catch(() => undefined); // the entry never stays
       }
     },
-    pendingDeadLetters: async (botId) => {
-      const [pending, retrying] = await Promise.all([
-        listDeadLetters(kv, { conversationId: botId, status: "pending", limit: MAX_DEAD_LETTERS }),
-        listDeadLetters(kv, { conversationId: botId, status: "retrying", limit: MAX_DEAD_LETTERS }),
-      ]);
-      return [...pending, ...retrying];
-    },
+    pendingDeadLetters: pendingDeadLettersOf(() => listDeadLetters(kv, { limit: MAX_DEAD_LETTERS })),
   };
 }
 
@@ -1480,7 +1474,7 @@ async function healthSweep(ctx: WorkerCtx): Promise<Awaited<ReturnType<typeof fi
   const store = new AgentStore(p.store);
   const out = await backfillStamps(store, p.store, { batch: THRESHOLDS.sweepBatch, failed: stampFailed });
   await boundedLook(ctx, THRESHOLDS.alertSweepBudgetMs, async () => {
-    const looked: Observed[] = (await allBots(store)).map((bot) => ({ bot }));
+    const looked: Observed[] = (await store.listConversations()).filter((s) => s.bot).map((s) => ({ bot: { id: s.id, title: s.title, ...(s.botHealth ? { botHealth: s.botHealth } : {}) } }));
     return observeBots(alertDeps(ctx, p.store), looked);
   });
   return { fired: false, conversationId: "", stamped: out.stamped, ...(out.more ? { more: true as const } : {}) };

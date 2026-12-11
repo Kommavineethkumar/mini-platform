@@ -493,3 +493,37 @@ describe("failure alerts after a run: what is said, and what never changes", () 
     expect(JSON.stringify([...f.kv.entries()].filter(([k]) => k.startsWith("rh:")))).toBe(before);
   });
 });
+
+describe("what one health sweep reads", () => {
+  afterEach(() => { vi.useRealTimers(); });
+  const reads = (prefix: string, keys: string[]) => keys.filter((k) => k.startsWith(prefix)).length;
+
+  async function sweepReading(settings: Record<string, unknown>, bots: number) {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(NOW);
+    const seen: string[] = [];
+    const f = fakeCtx({ settings, gate: (op, key) => { if (op === "get") seen.push(key); } });
+    for (let i = 1; i <= bots; i++) {
+      const id = `b${i}`;
+      const kv = await seed(f, bot({ id }));
+      await ensureDeadLetter(kv, { ...letter("d1"), conversationId: id });
+    }
+    seen.length = 0;
+    const out = await sweep(f);
+    return { seen, out };
+  }
+
+  it("reads the dead letters once, however many bots there are", async () => {
+    const one = await sweepReading(alertsOn, 1);
+    const three = await sweepReading(alertsOn, 3);
+    expect(reads("bot-dlq:v2", one.seen)).toBe(reads("bot-dlq:v2", three.seen));
+    expect(reads("bot-dlq:v2", three.seen)).toBe(1);
+  });
+
+  it("reads no conversation per bot", async () => {
+    const one = await sweepReading({ runHealth: true }, 1);
+    const three = await sweepReading({ runHealth: true }, 3);
+    expect(reads("conv:", three.seen)).toBe(reads("conv:", one.seen));
+    expect(three.out).toMatchObject({ fired: false });
+  });
+});
