@@ -19,6 +19,7 @@ import {
   preparePlaybookRun,
   publishPlaybook,
   reviewPlaybookRun,
+  usedActions,
   schemaHash,
   PlaybookError,
 } from "../src/core/playbooks";
@@ -41,6 +42,7 @@ import {
   teammate,
   toolStep,
 } from "./playbookFixtures";
+import { ESCALATE_MODEL, REPORT_ISSUE } from "../src/core/virtual-names";
 import type { Run } from "../src/core/types";
 
 async function published() {
@@ -245,6 +247,20 @@ describe("Prompt 42: review the new result, version used and upgrade", () => {
     const run = teammateRun(p);
     run.steps.push(toolStep("t4", "notes.publish.v1", { id: "note_team_1" }, { ok: true }));
     expect(reviewPlaybookRun(run, p.rev).offPlaybook).toEqual(["notes.publish.v1"]);
+  });
+
+  it("does not count the loop's own report or escalation steps as app tools", async () => {
+    const own = (id: string, action: string, virtualKind: "report" | "escalate") => ({ ...toolStep(id, action, { note: "x" }, { ok: true }), virtualKind });
+    const run = authorRun();
+    run.steps.push(own("r1", REPORT_ISSUE, "report"), own("e1", ESCALATE_MODEL, "escalate"));
+    expect(usedActions(run)).not.toContain(REPORT_ISSUE);
+    expect(usedActions(run)).not.toContain(ESCALATE_MODEL);
+    const draft = capturePlaybook(run, captureOptions());
+    expect(draft.tools.map((t) => t.action)).not.toContain(REPORT_ISSUE);
+    const p = await preparedRun();
+    const taught = teammateRun(p);
+    taught.steps.push(own("r2", REPORT_ISSUE, "report"));
+    expect(reviewPlaybookRun(taught, p.rev).offPlaybook).toEqual([]);
   });
 
   it("publishes revision 2 on change, describes what changed, and keeps the old run pinned to revision 1", async () => {
