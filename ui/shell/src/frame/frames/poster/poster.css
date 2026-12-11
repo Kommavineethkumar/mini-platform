@@ -218,8 +218,9 @@
 :root[data-frame="poster"] .po-ib::after { transition: background-color var(--t-swap); }
 :root[data-frame="poster"] .po-band .po-ib:is(:hover, [aria-pressed="true"]) { color: var(--c); }
 :root[data-frame="poster"] .po-ib:is(:hover, [aria-pressed="true"])::after { background: var(--k); }
-/* A key that is on is the hovered key's ink block already (the mock draws both alike), so the pointer over it cuts a band of the field's colour along its foot. */
-:root[data-frame="poster"] .po-ib[aria-pressed="true"]:hover::after { box-shadow: inset 0 calc(-1 * var(--sp-1)) 0 var(--c); }
+/* A key that is on is the hovered key's ink block already (the mock draws both alike) and carries a 4px rule of the field's colour at its foot, so the
+   pointer over it doubles that rule: the same rule at the same height would leave the selected key looking unanswered. */
+:root[data-frame="poster"] .po-ib[aria-pressed="true"]:hover::after { box-shadow: inset 0 calc(-1 * var(--sp-2)) 0 var(--c); }
 
 /* The hosted field: the mock's 40px line (rule included), 18px/700, over a 4px rule of the band's ink (8px while focused, drawn inside the 40px), 8px off the bottom. */
 :root[data-frame="poster"] .po-band .po-line {
