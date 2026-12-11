@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { Pill } from "@mini/kit";
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { describe, expect, it } from "vitest";
@@ -30,6 +31,30 @@ const STATES = [
   { name: "ready", runtime: rt(), source: row(), dead: 0, tone: "ok", label: "Ready" },
   { name: "archived", runtime: rt({ enabled: false }), source: row({ archived: true }), dead: 0, tone: "", label: "Archived" },
 ] as const;
+
+/** Renders the Inspector's Bot tab for one bot row and view, and hands back its pill's text and inline paint plus a reference Pill's paint per kind. */
+const inspectorPill = async (source: Record<string, unknown>, deadLetters: unknown, kinds: readonly ("ok" | "warn" | "danger" | "neutral")[] = []) => {
+  const root = document.createElement("div");
+  document.body.append(root);
+  const conv = { title: "Scout", createdAt: 1, updatedAt: 1, history: [], items: [], bot: true, ...source };
+  const s = { inspectorOpen: true, inspectorTab: "bot", conv, session: { running: false }, sessions: {}, runs: {}, deadLetters } as unknown as UiState;
+  const c = { todoItems: () => [], canPreviewTaskGraphProgress: () => false } as unknown as Controller;
+  try {
+    await act(() => render(<Inspector c={c} s={s} />, root));
+    const pill = root.querySelector("b")?.nextElementSibling;
+    const refs: Record<string, string | null | undefined> = {};
+    for (const k of kinds) {
+      const ref = document.createElement("div");
+      await act(() => render(<Pill kind={k}>x</Pill>, ref));
+      refs[k] = ref.firstElementChild?.getAttribute("style");
+      await act(() => render(null, ref));
+    }
+    return { text: pill?.textContent, style: pill?.getAttribute("style"), refs, all: root.textContent };
+  } finally {
+    await act(() => render(null, root));
+    root.remove();
+  }
+};
 
 describe("one health vocabulary", () => {
   it.each(STATES)("$name reads the same from Fleet's runtime state and from a chat row", (st) => {
@@ -64,19 +89,35 @@ describe("Bot Studio and the Inspector say the same words", () => {
     expect(botHealthTone(s, row({ lastStatus: "waiting" }) as never)).toEqual({ tone: "warn", label: "Needs you" });
     expect(botHealthTone(s, row({ lastStatus: undefined, freshAt: undefined }) as never)).toEqual({ tone: "", label: "No runs yet" });
   });
-  it.each(STATES)("the Inspector's Bot tab pill says $name in the shared words", async (st) => {
-    const root = document.createElement("div");
-    document.body.append(root);
-    const conv = { title: "Scout", createdAt: 1, updatedAt: 1, history: [], items: [], bot: true, ...st.source };
-    const s = { inspectorOpen: true, inspectorTab: "bot", conv, session: { running: false }, sessions: {}, runs: {}, deadLetters: pending(st.dead) } as unknown as UiState;
-    const c = { todoItems: () => [], canPreviewTaskGraphProgress: () => false } as unknown as Controller;
-    try {
-      await act(() => render(<Inspector c={c} s={s} />, root));
-      expect(root.querySelector("b")?.nextElementSibling?.textContent).toBe(st.label);
-      expect(root.textContent).not.toContain("Stopped itself");
-    } finally {
-      await act(() => render(null, root));
-      root.remove();
-    }
+  it.each(STATES)("the Inspector's Bot tab pill says $name in the shared words and colour", async (st) => {
+    const got = await inspectorPill(st.source, pending(st.dead), ["ok", "warn", "danger", "neutral"]);
+    expect(got.text).toBe(st.label);
+    expect(got.all).not.toContain("Stopped itself");
+    const kind = st.tone || "neutral";
+    expect(got.style).toBe(got.refs[kind]);
+    // The check has teeth: no other kind paints the same.
+    for (const other of ["ok", "warn", "danger", "neutral"]) if (other !== kind) expect(got.style).not.toBe(got.refs[other]);
+  });
+});
+
+describe("the retry standing is view-scoped in Studio and the Inspector, host-wide in Fleet", () => {
+  const RETRY = "2 failed runs wait for a retry";
+  const READY = { tone: "ok", label: "Ready" };
+  const elsewhere = Array.from({ length: 2 }, () => ({ conversationId: "other", status: "pending" as const }));
+
+  it("Fleet reads the host-wide count: the retry words", () => {
+    expect(fleetTone(rt({ deadLetterCount: 2 }))).toEqual({ tone: "danger", label: RETRY });
+  });
+  it("(a) with the dead-letter list not loaded, Studio and the Inspector say Ready", async () => {
+    expect(botHealthTone({ sessions: {}, runs: {}, deadLetters: undefined } as never, row() as never)).toEqual(READY);
+    expect((await inspectorPill(row(), undefined)).text).toBe("Ready");
+  });
+  it("(b) with the list holding another bot's entries, Studio and the Inspector say Ready", async () => {
+    expect(botHealthTone(view(elsewhere as never), row() as never)).toEqual(READY);
+    expect((await inspectorPill(row(), elsewhere)).text).toBe("Ready");
+  });
+  it("(c) with the list covering the bot, Studio and the Inspector say the retry words", async () => {
+    expect(botHealthTone(view(pending(2)), row() as never)).toEqual({ tone: "danger", label: RETRY });
+    expect((await inspectorPill(row(), pending(2))).text).toBe(RETRY);
   });
 });
