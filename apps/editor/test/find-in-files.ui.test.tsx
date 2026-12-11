@@ -40,6 +40,28 @@ it.each(["query", "case"] as const)("disables old Editor Find results immediatel
   expect(pick).toHaveBeenCalledExactlyOnceWith({ path: "/fixture/new.txt", line: 1, column: 1 });
 });
 
+it("retries a refused Editor search without retyping or opening an old result", async () => {
+  document.body.append(root);
+  const pick = vi.fn();
+  const run = vi.fn().mockRejectedValueOnce(new Error("Fixture search unavailable")).mockResolvedValueOnce(result("/fixture/recovered.txt"));
+  await act(() => { render(<FindInFiles initial="needle" run={run} onPick={pick} onClose={() => {}} />, root); });
+  const input = must(root.querySelector("input"));
+  await vi.waitFor(() => expect(root.querySelector('[role="status"]')?.textContent).toContain("Fixture search unavailable"));
+  const retry = [...root.querySelectorAll("button")].find(b => b.textContent === "Retry search");
+  expect(retry).toBeDefined();
+  await act(() => { retry?.click(); retry?.click(); });
+  expect(root.querySelector('[role="option"]')).toBeNull();
+  await vi.waitFor(() => expect(root.querySelector('[role="option"]')?.textContent).toContain("recovered.txt"));
+  expect(run.mock.calls.map(call => call.slice(0, 2))).toEqual([
+    ["needle", { caseSensitive:false }], ["needle", { caseSensitive:false }],
+  ]);
+  expect(input.value).toBe("needle");
+  expect(document.activeElement).toBe(input);
+  expect(pick).not.toHaveBeenCalled();
+  await act(() => { input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true })); });
+  expect(pick).toHaveBeenCalledExactlyOnceWith({ path: "/fixture/recovered.txt", line: 1, column: 1 });
+});
+
 it.each(["Escape", "scrim"])("retires visible Find in Files results after dismissal by %s", async dismissal => {
   document.body.append(root);
   const pick = vi.fn(), close = vi.fn();
