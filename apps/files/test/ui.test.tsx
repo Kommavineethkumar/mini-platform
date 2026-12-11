@@ -667,6 +667,31 @@ it("restores a checkpoint once on repeated confirmation before repaint", async (
   await vi.waitFor(() => expect(sdkMocks.toast).toHaveBeenLastCalledWith("Checkpoint restored"));
 });
 
+it("leaves the newer Files preview alone after an older checkpoint restore finishes", async () => {
+  apiMocks.checkpoints.mockResolvedValueOnce({ checkpoints: CPS });
+  let finish!: (result: Awaited<ReturnType<typeof apiMocks.restore>>) => void;
+  apiMocks.restore.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+  const beforeRestore = apiMocks.restore.mock.calls.length;
+  sdkMocks.toast.mockClear();
+  await mount();
+  const press = async (button: HTMLButtonElement | null | undefined) => {
+    if (!button) throw new Error("Missing checkpoint control");
+    await act(async () => { button.click(); });
+  };
+  await press(host.querySelector<HTMLButtonElement>('[aria-label="Open checkpoints"]'));
+  const first = host.querySelector(".checkpoint-card");
+  await press(first?.querySelectorAll("button")[1]);
+  await press([...host.querySelectorAll("button")].find(b => b.textContent === "Restore file"));
+  expect(apiMocks.restore.mock.calls.slice(beforeRestore)).toEqual([["cp_a", { path: "README.md", currentHash: "reviewed-cp_a" }]]);
+  await act(async () => { sdkMocks.command?.({ name: "view.params", args: { path: "another/current.md" } }); });
+  await vi.waitFor(() => expect(host.querySelector(".preview-path")?.textContent).toBe("another/current.md"));
+  const before = apiMocks.read.mock.calls.length;
+  await act(async () => { finish({ restored: true, path: "README.md", checkpointId: "cp_a" }); });
+  expect(host.querySelector(".preview-path")?.textContent).toBe("another/current.md");
+  expect(apiMocks.read.mock.calls).toHaveLength(before);
+  expect(sdkMocks.toast).not.toHaveBeenCalled();
+});
+
 it("opens a PDF once while Reader is busy and allows a new explicit open afterward", async () => {
   sdkMocks.send.mockClear();
   let finish!: (value: { ok: boolean; handler: string | null }) => void;
