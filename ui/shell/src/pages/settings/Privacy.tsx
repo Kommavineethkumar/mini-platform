@@ -20,7 +20,7 @@ import { JournalSection } from "./PrivacyJournal";
 import { ClipboardSection } from "./PrivacyClipboard";
 import { ReceiptSection } from "./PrivacyReceipt";
 import { TouchSection } from "./PrivacyTouch";
-import { CLEAR_RANGES, type ClearRange, clearSince, clearTitle, levelNote, unlockText } from "./privacyModel";
+import { CLEAR_KINDS, CLEAR_NOT_COVERED, CLEAR_RANGES, CLEAR_WHO, type ClearRange, type ClearWho, clearBody, clearQuestion, clearWarning, clearedLine, levelNote, unlockText } from "./privacyModel";
 
 type Release = "ask" | "allow" | "deny";
 const RELEASE: { key: "cli" | "mcp" | "integration"; title: string; sub: string }[] = [
@@ -215,21 +215,31 @@ function RetentionSection() {
   );
 }
 
-/** Delete browsing data: the time range, then the button that deletes. Exported for its test. */
+/**
+ * Delete browsing data (SET-23): whose visits, the time range, what it covers, then the button that deletes. Only what the host's
+ * clear op supports is offered (privacyModel.ts CLEAR_WHO); the result line is the op's own count. Exported for its test.
+ */
 export function ClearHistory() {
   const [open, setOpen] = useState(false);
   const [done, setDone] = useState<number | undefined>();
   const [range, setRange] = useState<ClearRange>("all");
+  const [who, setWho] = useState<ClearWho>("everyone");
   const act = useAction();
   return (
     <>
-      {/* The range comes first: it is chosen before the button that acts on it. */}
-      <Setting id="delete-history-range" title="Time range" sub="How far back to delete."
-        control={<Segmented label="Time range" items={CLEAR_RANGES.map(({ value, label }) => ({ value, label }))} value={range} onChange={setRange} />} />
-      <Setting id="delete-history" title="Delete browsing data" sub={`Clears your browsing history everywhere Mini keeps it. Passwords and bookmarks are never part of this.${done !== undefined ? ` Cleared ${done} visits.` : ""}`}
+      <Setting id="delete-history-who" title="Whose visits" sub={who === "agent" ? "Every page the agent opened, from any time." : "Your visits and the agent's."}
+        control={<Segmented<ClearWho> label="Whose visits" items={CLEAR_WHO} value={who} onChange={setWho} />} />
+      {/* The range comes first: it is chosen before the button that acts on it. The agent-only clear has no range. */}
+      {who === "everyone" && (
+        <Setting id="delete-history-range" title="Time range" sub="How far back to delete."
+          control={<Segmented label="Time range" items={CLEAR_RANGES.map(({ value, label }) => ({ value, label }))} value={range} onChange={setRange} />} />
+      )}
+      <Setting id="delete-history-kinds" title="What is deleted" sub={CLEAR_KINDS} help={CLEAR_NOT_COVERED} />
+      <Setting id="delete-history" title="Delete browsing data" sub="Clears your browsing history everywhere Mini keeps it. Passwords and bookmarks are never part of this."
         control={<Button kind="danger" onClick={() => setOpen(true)}>Delete history</Button>} />
-      {open && <ConfirmDialog title={clearTitle(range)} sub="Visits by you and by the agent are deleted. This cannot be undone." confirm="Delete history" danger busy={act.busy} error={act.error}
-        onConfirm={async () => { const since = clearSince(range, Date.now()); const r = await act.run(() => api.clearBrowsingHistory(since === undefined ? {} : { since })); if (r) { setDone(r.cleared); setOpen(false); } }} onClose={() => setOpen(false)} />}
+      {done !== undefined && <div role="status" data-cleared="" style={{ fontSize: "var(--fs-sm)", padding: "0 0 var(--sp-2)" }}>{clearedLine(done)}</div>}
+      {open && <ConfirmDialog title={clearQuestion(range, who)} sub={clearWarning(who)} confirm="Delete history" danger busy={act.busy} error={act.error}
+        onConfirm={async () => { const r = await act.run(() => api.clearBrowsingHistory(clearBody(range, who, Date.now()))); if (r) { setDone(r.cleared); setOpen(false); } }} onClose={() => setOpen(false)} />}
     </>
   );
 }

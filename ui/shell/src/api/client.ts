@@ -429,7 +429,11 @@ export type EnvironmentView = {
   link: LinkState;
 };
 
-export interface HostStatus { version: string; role: string; profile: string; uptimeMs: number; relaySession?: string | null; portals: { id: string; url: string; status: string }[] }
+export interface HostStatus {
+  version: string; role: string; profile: string; uptimeMs: number; relaySession?: string | null; portals: { id: string; url: string; status: string }[];
+  /** The host API version ("v1"), the embedded shell's SHA-256 and whether the host runs in development mode (Settings › About). */
+  api?: string; shellBuild?: string; dev?: boolean;
+}
 
 /** An account on a chat platform that reached a channel's bot. `since` is RFC 3339. */
 export interface ChannelAccount { id: string; handle?: string; name?: string; state: "pending" | "connected"; since: string }
