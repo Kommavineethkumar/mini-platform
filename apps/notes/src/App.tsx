@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { mini, type MiniCollab } from "@mini/sdk";
 import type { CollabScope } from "@mini/types";
-import { Badge, Banner, Chip, CollabStatusPill, PresenceStack, Segmented, useCollabRoom, Button, Dialog, Empty, EmptyPanel, ErrorNote, Field, Icon, IconButton, IconSwapButton, MenuItem, Popover, RewindScrubber, Skeleton, Spinner, Kbd, ago, inShell } from "@mini/kit";
+import { Badge, Banner, Chip, CollabStatusPill, ErrorCard, PresenceStack, Segmented, useCollabRoom, Button, Dialog, Empty, EmptyPanel, ErrorNote, Field, Icon, IconButton, IconSwapButton, MenuItem, Popover, RewindScrubber, Skeleton, Spinner, Kbd, ago, inShell } from "@mini/kit";
 import { api, explain } from "./api";
 import { COPY_ROOM, NOTES_ROOM, NOTE_ENTRY_BYTES, arrangeNotes, askWhom, deniedSentence, modeSentence, roomStore, scopeName, validNote, type NotesArrangement, type NotesRoom, type NotesStore } from "./collab";
 import { CURRENT_REVISION, KEY_PREFIX, type Note, type NoteView, type PlaceState, type RevisionView, type SearchHit, backlinksFor, sidebarEntries, buildAgentActionPrompt, extractActionItems, findNoteByTitle, hasTag, revisionTimeline, sortNotes, tagCounts, titleOf, toggleTaskLine } from "./core";
@@ -26,6 +26,8 @@ import { BATON_PAUSE_MS, createBaton, heldFrom, heldKey, heldTexts, holdMore, li
 import { batonLab } from "./batonLab";
 import { isWebLink, kinLab, kinRowOf, openFromNote } from "./kinLinks";
 import { BatonReview, BatonStrip } from "./BatonPanel";
+import { premendedOn, usePremended } from "./premended";
+import { noteSaveFailureCard, type NoteSaveFailureCard } from "./saveFailure";
 
 const loadBriefPanel = () => import("./BriefPanel");
 let cachedBriefMod: Awaited<ReturnType<typeof loadBriefPanel>> | null = null;
@@ -107,6 +109,10 @@ export function App() {
   const [searchAttempt, setSearchAttempt] = useState(0);
   const [save, setSave] = useState<SaveState>("idle");
   const [saveErr, setSaveErr] = useState<string | null>(null);
+  /** Pre-mended (labs, STA-17): the three-part card for the failed save whose words `saveErr` holds right now. Drawn only while
+   *  `saveErr` is still exactly `err` and the lab is on, so any later state of the save (saved, another error) hides it. */
+  const [saveFail, setSaveFail] = useState<{ err: string; card: NoteSaveFailureCard } | null>(null);
+  const premended = usePremended();
   type DeleteReview = { id: string; workspace: string | undefined; room: NotesRoom | null; navigation: number };
   const [confirmDelete, paintDeleteReview] = useState<DeleteReview | null>(null);
   const deleteReview = useRef<DeleteReview | null>(null);
@@ -353,6 +359,7 @@ export function App() {
       pending.current = null;
       saving.current = true;
       setSave("saving");
+      const s0 = selRef.current.kind;
       try {
         const s = selRef.current;
         if (s.kind === "note" && roomRef.current) {
@@ -379,7 +386,15 @@ export function App() {
         }
         if (workspace.current !== mini.context?.workspace) { setSave("error"); setSaveErr(WS_CHANGED); return false; }
         setSave("saved"); setSaveErr(null); return true;
-      } catch (e) { pending.current ??= text; setSave("error"); setSaveErr(conflictRef.current ? "Choose which version to keep first (see the notice above the note)." : explain(e)); return false; }
+      } catch (e) {
+        pending.current ??= text;
+        const err = conflictRef.current ? "Choose which version to keep first (see the notice above the note)." : explain(e);
+        setSave("error"); setSaveErr(err);
+        // Pre-mended: only a save of a note on this device, whose store the card's words are true of (saveFailure.ts). A
+        // shared note's save and a conflict keep their own words.
+        setSaveFail(premendedOn() && !conflictRef.current && store.current === api ? { err, card: noteSaveFailureCard({ error: e, isNew: s0 === "new" }) } : null);
+        return false;
+      }
       finally { saving.current = false; }
     });
     return chain.current;
@@ -1420,6 +1435,8 @@ export function App() {
   const copy = async () => {
     try { await copyText(draft, taRef.current); return true; } catch { mini.ui.toastError("Could not copy"); return false; }
   };
+  /** Pre-mended: the failed save's card while it still describes the save state shown. */
+  const failCard = premended && save === "error" && saveFail && saveFail.err === saveErr ? saveFail.card : null;
 
   // ---- history: earlier versions of the open note (kept by the worker on save), stepped through with the RewindScrubber
   const selId = sel.kind === "note" ? sel.id : null;
@@ -1957,10 +1974,20 @@ export function App() {
                   {backlinks.map((n) => <Chip key={n.id} class="backlink" title={`Open “${n.title}”`} onClick={() => void openNote(n.id)}>{n.title}</Chip>)}
                 </nav>
               )}
+              {failCard && (
+                <div class="notes-save-fail" data-failure={failCard.kind}>
+                  <ErrorCard title={failCard.title} happened={failCard.happened} safe={failCard.safe} todo={failCard.todo}
+                    details={failCard.details} level={2} focusAction
+                    action={failCard.action === "retry" ? { label: "Try again", icon: "refresh", onClick: () => void flush() }
+                      : failCard.action === "copy" ? { label: "Copy the text", icon: "copy", onClick: () => void copy().then((ok) => { if (ok) announce("Copied the text."); }) }
+                      : undefined} />
+                </div>
+              )}
               <div class="foot" role="status" data-mini-region="editor/status-bar" data-mini-region-label="Status bar">
                 {save === "saving" && <><Spinner /> Saving…</>}
                 {save === "saved" && <><Icon name="check" size={11} /> Saved</>}
-                {save === "error" && <span class="err">Not saved: {saveErr} <button type="button" class="btn sm" onClick={() => void flush()}>Retry</button></span>}
+                {save === "error" && (failCard ? <span class="err">Not saved</span>
+                  : <span class="err">Not saved: {saveErr} <button type="button" class="btn sm" onClick={() => void flush()}>Retry</button></span>)}
                 {previewing && <><Icon name="history" size={11} /> Previewing a version from {ago(previewing.at)} · read only</>}
                 {!previewing && save === "idle" && current && <>Last edited · {ago(current.updatedAt)}</>}
                 <span style={{ flex: 1 }} />

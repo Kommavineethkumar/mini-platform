@@ -7,6 +7,7 @@ import { watchSeams } from "./seams";
 import { watchPointParts } from "./pointParts";
 import { watchBaton } from "./batonLab";
 import { watchKin } from "./kinLinks";
+import { watchPremended } from "./premended";
 import "./styles.css";
 
 const root = document.getElementById("app")!;
@@ -14,6 +15,8 @@ const root = document.getElementById("app")!;
 watchBaton();
 // Kin (labs): the shell's word on the switch, for links followed in a pinned note (kinLinks.ts).
 watchKin();
+// Pre-mended (labs): the shell's word on the switch, for a failed save's three-part card (premended.ts).
+watchPremended(mini);
 mini.ready().then(
   () => { render(<App />, root); watchSeams(); watchPointParts(); },
   (e) => { root.innerHTML = ""; const p = document.createElement("p"); p.className = "boot-error"; p.textContent = explain(e); root.append(p); },
