@@ -1,6 +1,6 @@
 // Canvas: shapes, frames and text on one shared board. The document is the room's entries; the pointer is one state
 // machine (tools.ts); drawing happens at most once per animation frame, and only when something changed.
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
+import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { mini, type Kv, type MiniCollab, type MiniMessages } from "@mini/sdk";
 import { Badge, Button, CollabStatusPill, DoorCursor, DoorwayStack, doorwayLab, ErrorNote, IconButton, PeerCursor, Pill, PresenceStack, Segmented, Spinner, Toast, useCollabRoom, useDoorway } from "@mini/kit";
 import { useCanvasChat, useFeedbackRoom, useWorkshopRoom } from "./panelHooks";
@@ -15,22 +15,22 @@ import { useReviewRoundSwitch } from "./useReview";
 import { byFrame, compareProposal, compareVersion, frameLabel, lineage, roundComments, roundOf, versionBrief, type Version } from "./nextVersion";
 import { placeVersion, useNextVersion, useVersionsRoom } from "./useVersions";
 import { useLiveboard } from "./useLiveboard";
-import { CANVAS_ROOM, capacity, coordsOf, fullMessage, isAbsolute, liveDrag, liveOf, readRoom, type CanvasRoom, type Coords, type LiveDrag } from "./collab";
+import { CANVAS_ROOM, capacity, coordsOf, fullMessage, isAbsolute, liveOf, readRoom, type CanvasRoom, type Coords, type LiveDrag } from "./collab";
 import {
-  DEFAULT_FILL, center, drawnOrder, edgePos, emptyHistory, frameAt, isBox, isConnector, isKnown, moveOps, newClientId, removeOps, reorder, shifted, toLocal,
+  DEFAULT_FILL, center, drawnOrder, edgePos, emptyHistory, frameAt, isBox, isKnown, moveOps, newClientId, removeOps, reorder, toLocal,
   textOf, topLevel, validShape, type BoxKind, type Rect, type Shape, type ShapeId, type Tree,
 } from "./model";
 import { TOOL_ENTRIES, kindName } from "./kinds";
-import { connectorPath } from "./connector";
 import { connectorBetween, duplicateOps, quickAddOps, reattachOps, type Dir } from "./connectorOps";
 import { readPalette } from "./palette";
-import { TEXT_SIZE, draw, type Palette } from "./render";
-import { Layout, boxAtPoint, endAt, handleAt, hitTest, ownBox, placedBounds, within, type Placed } from "./spatial";
+import { TEXT_SIZE, type Palette } from "./render";
+import { Layout, boxAtPoint, endAt, handleAt, hitTest, ownBox, within } from "./spatial";
 import { useBoardRoom } from "./useBoardRoom";
+import { useDrawLoop } from "./useDrawLoop";
 import { useEditHistory } from "./useEditHistory";
 import { useViewport, ZOOM_MAX, ZOOM_MIN } from "./useViewport";
-import { handleCursor, rectFrom, step, type Effect, type Handle, type Input, type Mode, type Pt, type Tip, type Tool } from "./tools";
-import { applyLinear, invert, turnOf } from "./transform";
+import { handleCursor, step, type Effect, type Handle, type Input, type Mode, type Pt, type Tool } from "./tools";
+import { turnOf } from "./transform";
 import { alignOps, distributeOps, tidyTargets } from "./align";
 import { createSnapper, snapModeFor } from "./snap";
 import { TidyBar, useSnapKeys, useTidyKeys, type TidyAction } from "./Tidy";
@@ -80,7 +80,6 @@ const boardOf = (r: CanvasRoom): BoardRef => ({ key: r.scope.key, title: r.scope
 /** Only the scope's own board is a place: a board in another room (a copy on this device) is not pinned or published. */
 const placeBoard = (r: CanvasRoom | null | undefined): r is CanvasRoom => !!r && r.name === CANVAS_ROOM;
 const explain = (e: unknown): string => (e instanceof Error ? e.message : String(e));
-const raf = (cb: () => void): number => (typeof requestAnimationFrame === "function" ? requestAnimationFrame(cb) : (setTimeout(cb, 16) as unknown as number));
 
 /** Who can own a follow-up: me, the people on the board now, and everyone whose idea made the results. */
 function workshopPeople(me: { id: string; name: string }, peers: readonly { id: string; name: string }[], s: Session | null): { id: string; name: string }[] {
@@ -313,89 +312,12 @@ export function App() {
     return () => { offDup(); offDiscard(); };
   }, [dupActs]);
 
-  // Drawing: at most once per animation frame, and only when something changed.
-  const peers = () => roomRef.current?.presence() ?? [];
-  /** Where shapes are drawn away from the doc: my drag or resize in progress, teammates' live drags, and what they hold. */
-  const moved = (): Map<ShapeId, Placed> => {
-    const layout = store.current, { doc, tree } = layout, changes = new Map<ShapeId, Shape>();
-    const shift = (ids: ShapeId[], dx: number, dy: number) => {
-      for (const id of topLevel(tree, ids.filter((i) => doc.has(i)))) {
-        const s = doc.get(id), parent = tree.parents.get(id);
-        if (!s || parent == null) continue;
-        const by = applyLinear(invert(layout.space(parent)), { x: dx, y: dy });
-        changes.set(id, shifted(s, by));
-      }
-    };
-    for (const p of peers()) { const d = liveDrag(p); if (d && (d.dx || d.dy)) shift(d.ids, d.dx, d.dy); }
-    const m = mode.current;
-    if (m.kind === "dragging" && m.moved) shift(m.ids, m.dx - m.written.x, m.dy - m.written.y);
-    if (m.kind === "resizing") { const s = doc.get(m.id); if (isBox(s)) changes.set(m.id, { ...s, ...localRect(m.id, m.rect) }); }
-    // A connector's end being dragged somewhere else: the line as it would be if dropped here.
-    if (m.kind === "connecting" && m.id) {
-      const s = doc.get(m.id), [op] = reattachOps(layout, m.id, m.end, m.tip);
-      if (isConnector(s) && op?.op === "update") changes.set(m.id, { ...s, ...op.patch } as Shape);
-    }
-    return changes.size ? layout.preview(changes) : new Map();
-  };
-  /**
-   * A shape's box as drawn on the canvas (`Layout.turned`, what a resize works on) as its x, y, w, h in its parent's
-   * space. A shape turns about its centre, so the centre is what is carried across: right whatever turns the shape or its frames.
-   */
-  const localRect = (id: ShapeId, r: Rect): Rect => {
-    const layout = store.current, c = toLocal(layout, layout.tree.parents.get(id) ?? "root", { x: r.x + r.w / 2, y: r.y + r.h / 2 });
-    return { x: c.x - r.w / 2, y: c.y - r.h / 2, w: r.w, h: r.h };
-  };
-  /** Comment markers sit on their frame's top-right corner as drawn, so they follow a drag or resize as it happens. */
-  const pinsRef = useRef<HTMLDivElement>(null);
-  const placePins = (placed: ReadonlyMap<ShapeId, Placed>) => {
-    const layout = store.current, v = vpRef.current;
-    // Comment markers on a frame's top-right corner; Comments to the Agent pins (Labs) on any shape's top-left one.
-    for (const [box, right] of [[pinsRef.current, true], [annotPinsRef.current, false]] as const) {
-      for (const el of Array.from(box?.children ?? []) as HTMLElement[]) {
-        const id = (el.dataset.frame ?? el.dataset.shape) as ShapeId, p = placed.get(id);
-        const b = p ? placedBounds(p) : layout.bounds(id);
-        el.style.visibility = b ? "" : "hidden";
-        if (b) el.style.transform = `translate(${(b.x + (right ? b.w : 0) - v.x) * v.zoom}px, ${(b.y - v.y) * v.zoom}px) translate(-50%, -50%)`;
-      }
-    }
-  };
-  /** The line of a connector being drawn, before it is in the doc. */
-  const draftLine = (from: Tip | null, to: Tip) => {
-    const layout = store.current, c = from && connectorBetween(layout, from, to);
-    return c ? connectorPath(c, layout.boxAt, layout.space(c.parent.id)) : null;
-  };
-  const paint = () => {
-    frameReq.current = 0;
-    if (!dirty.current) return;
-    dirty.current = false;
-    const canvas = canvasRef.current, stage = stageRef.current;
-    if (!canvas || !stage) return;
-    const w = stage.clientWidth, h = stage.clientHeight, dpr = window.devicePixelRatio || 1;
-    const bw = Math.max(1, Math.round(w * dpr)), bh = Math.max(1, Math.round(h * dpr));
-    if (canvas.width !== bw || canvas.height !== bh) { canvas.width = bw; canvas.height = bh; }
-    const g = canvas.getContext("2d");
-    if (!g) return;
-    palette.current ??= readPalette(stage);
-    const m = mode.current, layout = store.current, { doc } = layout, placed = moved();
-    placePins(placed);
-    draw(g, {
-      layout, moved: placed, selection: selRef.current,
-      peers: peers().map((p) => ({ hue: p.hue, name: p.name, selection: (p.selection ?? []).filter((id): id is ShapeId => doc.has(id as ShapeId)) })),
-      marquee: m.kind === "selecting" ? rectFrom(m.from, m.to) : null,
-      draft: m.kind === "drawing" ? { kind: m.shape, rect: rectFrom(m.from, m.to) } : null,
-      link: m.kind === "connecting" ? { path: m.id ? null : draftLine(m.fixed, m.tip), over: "shape" in m.tip ? m.tip.shape : null }
-        // A dragged mind map node: the node it would hang from if let go here.
-        : m.kind === "dragging" && m.moved ? { path: null, over: mind.over(m.ids, { x: m.from.x + m.dx, y: m.from.y + m.dy }) } : null,
-      editing: m.kind === "editingText" ? m.id : null,
-      handles: !roomRef.current?.readOnly && m.kind !== "dragging",
-      guides: snapper.guides(),
-    }, vpRef.current, { w, h, dpr }, palette.current);
-  };
-  const paintRef = useRef(paint);
-  paintRef.current = paint;
-  const invalidate = () => { dirty.current = true; if (!frameReq.current) frameReq.current = raf(() => paintRef.current()); };
-  // A marker just rendered is placed before it is shown, not on the next paint.
-  useLayoutEffect(() => placePins(moved()), [pins, vp, rs.entries]);
+  // Drawing (useDrawLoop.ts): at most once per animation frame, and only when something changed.
+  const { invalidate, moved, localRect, pinsRef, placePins } = useDrawLoop({
+    roomRef, store, mode, vpRef, selRef, snapper, canvasRef, stageRef, annotPinsRef, palette, canvasRect, frameReq, dirty,
+    // Declared further down; only called from a paint, long after this render.
+    mindOver: (ids, at) => mind.over(ids, at), deps: [pins, vp, rs.entries],
+  });
 
   const setSelection = (ids: ShapeId[]) => {
     selRef.current = ids;
@@ -853,26 +775,8 @@ export function App() {
     return () => clearTimeout(t);
   }, [rs.entries, room]);
 
-  useEffect(() => {
-    const stage = stageRef.current;
-    if (!stage) return;
-    const clearRect = () => { canvasRect.current = null; };
-    const ro = typeof ResizeObserver === "function" ? new ResizeObserver(() => { clearRect(); invalidate(); }) : null;
-    ro?.observe(stage);
-    window.addEventListener("resize", clearRect);
-    window.addEventListener("scroll", clearRect, true);
-    // The theme lives in classes and attributes on <html>: read its colours again when they change.
-    const mo = new MutationObserver(() => { palette.current = null; invalidate(); });
-    mo.observe(document.documentElement, { attributes: true });
-    invalidate();
-    return () => {
-      ro?.disconnect();
-      mo.disconnect();
-      window.removeEventListener("resize", clearRect);
-      window.removeEventListener("scroll", clearRect, true);
-      if (cursorThrottle.current.timer !== null) { clearTimeout(cursorThrottle.current.timer); cursorThrottle.current.timer = null; }
-    };
-  }, []);
+  // The cursor that was waiting to be sent has no board to go to.
+  useEffect(() => () => { if (cursorThrottle.current.timer !== null) { clearTimeout(cursorThrottle.current.timer); cursorThrottle.current.timer = null; } }, []);
 
   useEffect(() => {
     if (!toast) return;

@@ -1,0 +1,190 @@
+// @vitest-environment happy-dom
+// The draw loop on its own: a change asks for one frame however often it is asked, a board nobody touches
+// paints nothing, the theme is read again when <html> changes, and a teammate's drag in flight moves what is drawn.
+import { render } from "preact";
+import { act } from "preact/test-utils";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { CanvasRoom } from "../src/collab";
+import type { Doc, ShapeId } from "../src/model";
+import { createSnapper } from "../src/snap";
+import { Layout, placedBounds } from "../src/spatial";
+import type { Mode } from "../src/tools";
+import { useDrawLoop, type DrawLoopApi, type DrawLoopHost } from "../src/useDrawLoop";
+import { FIXED_PALETTE, recorder, rect } from "./fixtures/boards";
+
+const A = "a:1" as ShapeId, B = "a:2" as ShapeId;
+/** The value, or a failed test where there is none. */
+const must = <T,>(v: T | null | undefined): T => { if (v == null) throw new Error("expected a value"); return v; };
+const tick = () => new Promise((r) => setTimeout(r, 0));
+const sized = <T extends HTMLElement>(node: T): T => {
+  Object.defineProperty(node, "clientWidth", { value: 800 });
+  Object.defineProperty(node, "clientHeight", { value: 600 });
+  return node;
+};
+
+let api: DrawLoopApi;
+let host: DrawLoopHost;
+let el: HTMLElement;
+let frames: Map<number, () => void>;
+let cancelled: number[];
+let getContext: ReturnType<typeof vi.fn>;
+let presence: unknown[];
+
+const paints = () => getContext.mock.calls.length;
+/** Run the frames asked for so far (not the ones they ask for in turn). */
+const flush = () => { const due = [...frames.values()]; frames.clear(); for (const cb of due) cb(); };
+
+function Probe() { api = useDrawLoop(host); return null; }
+const mount = () => {
+  const canvas = document.createElement("canvas"), stage = sized(document.createElement("div"));
+  getContext = vi.fn(() => recorder().g);
+  (canvas as unknown as { getContext: unknown }).getContext = getContext;
+  el.append(stage);
+  const store = { current: new Layout() };
+  store.current.update(new Map([[A, rect({ x: 10, y: 20 })], [B, rect({ x: 300, y: 20 })]]) as Doc);
+  host = {
+    roomRef: { current: { readOnly: false, presence: () => presence } as unknown as CanvasRoom },
+    store, mode: { current: { kind: "idle" } as Mode }, vpRef: { current: { x: 0, y: 0, zoom: 1 } }, selRef: { current: [] },
+    snapper: createSnapper(), canvasRef: { current: canvas }, stageRef: { current: stage }, annotPinsRef: { current: null },
+    palette: { current: FIXED_PALETTE }, canvasRect: { current: null }, frameReq: { current: 0 }, dirty: { current: true },
+    mindOver: () => null, deps: [],
+  };
+  act(() => { render(<Probe />, el); });
+  // Mounting asks for the first picture: paint it, and count from there.
+  flush();
+  getContext.mockClear();
+};
+
+beforeEach(() => {
+  let n = 0;
+  frames = new Map();
+  cancelled = [];
+  presence = [];
+  vi.stubGlobal("requestAnimationFrame", (cb: () => void) => { frames.set(++n, cb); return n; });
+  vi.stubGlobal("cancelAnimationFrame", (id: number) => { cancelled.push(id); frames.delete(id); });
+  el = document.createElement("div");
+  document.body.append(el);
+});
+afterEach(() => {
+  act(() => render(null, el));
+  el.remove();
+  document.documentElement.className = "";
+  vi.unstubAllGlobals();
+});
+
+describe("useDrawLoop", () => {
+  it("mounting paints the board once", () => {
+    mount();
+    expect(frames.size).toBe(0);
+    expect(host.dirty.current).toBe(false);
+    expect(host.frameReq.current).toBe(0);
+  });
+
+  it("invalidate schedules one frame however often it is called, and paints once", () => {
+    mount();
+    api.invalidate(); api.invalidate(); api.invalidate();
+    expect(frames.size).toBe(1);
+    flush();
+    expect(paints()).toBe(1);
+    expect(frames.size).toBe(0);
+  });
+
+  it("an idle board paints 0 times", () => {
+    mount();
+    flush();
+    expect(paints()).toBe(0);
+    expect(frames.size).toBe(0);
+  });
+
+  it("sizes the canvas to the stage and the screen's pixel ratio", () => {
+    mount();
+    expect(host.canvasRef.current?.width).toBe(Math.round(800 * (window.devicePixelRatio || 1)));
+    expect(host.canvasRef.current?.height).toBe(Math.round(600 * (window.devicePixelRatio || 1)));
+  });
+
+  it("a change of <html> classes forgets the palette and repaints", async () => {
+    mount();
+    document.documentElement.className = "dark";
+    await tick();
+    expect(frames.size).toBe(1);
+    // Forgotten when the theme changed; read again by the paint that follows.
+    const forgotten = host.palette.current;
+    flush();
+    expect(forgotten).toBeNull();
+    expect(host.palette.current).not.toBeNull();
+    expect(paints()).toBe(1);
+  });
+
+  it("a window resize or scroll forgets where the canvas is on screen", () => {
+    mount();
+    host.canvasRect.current = new DOMRect(0, 0, 800, 600);
+    window.dispatchEvent(new Event("resize"));
+    expect(host.canvasRect.current).toBeNull();
+    host.canvasRect.current = new DOMRect(0, 0, 800, 600);
+    window.dispatchEvent(new Event("scroll"));
+    expect(host.canvasRect.current).toBeNull();
+  });
+
+  it("moved() is empty while nothing is in flight", () => {
+    mount();
+    expect(api.moved().size).toBe(0);
+  });
+
+  it("moved() shifts a peer's live drag", () => {
+    mount();
+    const before = must(host.store.current.bounds(A));
+    presence = [{ id: "p", name: "Pat", hue: 2, live: { drag: { ids: [A], dx: 10, dy: 5 } } }];
+    const placed = api.moved().get(A);
+    expect(placed).toBeDefined();
+    const b = must(placedBounds(must(placed)));
+    expect(b.x).toBe(before.x + 10);
+    expect(b.y).toBe(before.y + 5);
+    expect(api.moved().has(B)).toBe(false);
+    expect(api.peers()).toHaveLength(1);
+  });
+
+  it("moved() shifts my own drag by what the room has not been told yet", () => {
+    mount();
+    const before = must(host.store.current.bounds(B));
+    host.mode.current = { kind: "dragging", ids: [B], moved: true, dx: 30, dy: 12, written: { x: 10, y: 2 } } as unknown as Mode;
+    const b = must(placedBounds(must(api.moved().get(B))));
+    expect(b.x).toBe(before.x + 20);
+    expect(b.y).toBe(before.y + 10);
+  });
+
+  it("localRect gives a drawn box back in its parent's space", () => {
+    mount();
+    expect(api.localRect(A, { x: 40, y: 50, w: 60, h: 70 })).toEqual({ x: 40, y: 50, w: 60, h: 70 });
+  });
+
+  it("placePins puts a marker on its frame's corner as drawn, and hides one whose shape is gone", () => {
+    mount();
+    const here = document.createElement("div"), gone = document.createElement("div");
+    here.dataset.frame = A;
+    gone.dataset.frame = "a:9";
+    api.pinsRef.current = document.createElement("div");
+    api.pinsRef.current.append(here, gone);
+    api.placePins(api.moved());
+    const b = must(host.store.current.bounds(A));
+    expect(here.style.visibility).toBe("");
+    expect(here.style.transform).toContain(`translate(${b.x + b.w}px, ${b.y}px)`);
+    expect(gone.style.visibility).toBe("hidden");
+  });
+
+  it("unmount disconnects the observers and cancels the frame", async () => {
+    mount();
+    api.invalidate();
+    const pending = host.frameReq.current;
+    expect(pending).not.toBe(0);
+    act(() => render(null, el));
+    expect(cancelled).toEqual([pending]);
+    expect(host.frameReq.current).toBe(0);
+    // Nothing is listening any more: neither the theme nor the window asks for a picture.
+    host.canvasRect.current = new DOMRect(0, 0, 1, 1);
+    window.dispatchEvent(new Event("resize"));
+    document.documentElement.className = "dark";
+    await tick();
+    expect(host.canvasRect.current).not.toBeNull();
+    expect(frames.size).toBe(0);
+  });
+});

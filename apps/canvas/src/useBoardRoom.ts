@@ -8,8 +8,7 @@ import { CANVAS_ROOM, ROOM_MAX, conversion, fullMessage, readRoom, roomOps, type
 import { emptyHistory, validShape, type DocOp, type History, type Shape, type ShapeId } from "./model";
 import { Layout } from "./spatial";
 import type { Mode } from "./tools";
-
-const unraf = (n: number) => (typeof cancelAnimationFrame === "function" ? cancelAnimationFrame(n) : clearTimeout(n));
+import { unraf } from "./useDrawLoop";
 
 /** What the hook needs from the app. Refs are shared with it; setters are the app's own state. */
 export interface BoardRoomHost {
