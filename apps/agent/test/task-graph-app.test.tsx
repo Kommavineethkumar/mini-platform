@@ -1397,7 +1397,7 @@ describe("TaskGraphCard", () => {
     const m = mount(<TaskGraphCard graph={g} onDecide={onDecide} onRun={vi.fn()} onStop={vi.fn()} />);
     try {
       expect(m.root.textContent).toContain("Needs your decision");
-      act(() => m.buttons("Don’t allow")[0]!.click());
+      act(() => m.buttons("Don’t allow")[0]?.click());
       expect(onDecide).toHaveBeenCalledWith("review", "reject");
     } finally { m.unmount(); }
     const onStop = vi.fn();
