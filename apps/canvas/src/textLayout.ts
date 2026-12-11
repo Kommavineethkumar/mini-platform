@@ -5,6 +5,9 @@
 /** The line height of a text shape, as a share of its font size. */
 export const LINE = 1.3;
 
+/** The font size of text on the canvas, in canvas units: the one size the renderer, the export and the graph engines share. */
+export const TEXT_SIZE = 16;
+
 /** A frame's name, drawn above its top-left corner: the font size, the gap to the frame, and the name of an unnamed one. */
 // style-ok: canvas units of the board's own drawing, not the interface's spacing.
 export const FRAME_LABEL = { size: 12, gap: 4, fallback: "Frame" } as const;

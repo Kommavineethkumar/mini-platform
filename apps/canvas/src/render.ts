@@ -6,7 +6,7 @@ import { kindName } from "./kinds";
 import { FILLS, isConnector, isOpaque, type BoxKind, type BoxShape, type Connector, type Fill, type Rect, type ShapeId } from "./model";
 import type { Guide } from "./snap";
 import { HEX_INSET, boxed, handlePoints, intersects, ownBox, placedBounds, type Layout, type Placed } from "./spatial";
-import { FRAME_LABEL, LINE, wrapLines } from "./textLayout";
+import { FRAME_LABEL, LINE, TEXT_SIZE, wrapLines } from "./textLayout";
 import type { Viewport } from "./tools";
 import { isTranslation, type Mat, type Pt } from "./transform";
 
@@ -53,7 +53,7 @@ export interface Scene {
   guides?: readonly Guide[];
 }
 
-export const TEXT_SIZE = 16;
+export { TEXT_SIZE };
 const layouts = new Map<string, string[]>();
 
 /** Lines of a text shape, wrapped to its width. Cached: text is laid out once and drawn every frame. */
