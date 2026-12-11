@@ -1,7 +1,8 @@
 // Half-remembered, the sketch (labs.recall; docs/design/mini-vision/command.html#recall): "Sketch where it was" in the
 // clue form (frame/RecallClue.tsx). A miniature screen of three columns and a dock: place the question mark where the
 // thing stood and the apps you remember around it, then say what it was, roughly when and who (you, the Agent or the app
-// that sent it). "Or a kept thing" places one thing the record kept instead of a whole app: a title (only with "Keep
+// that sent it), and any words remembered from its name ("Words in its name": its kept title, only with "Keep titles too"
+// on, its file name or its site). "Or a kept thing" places one thing the record kept instead of a whole app: a title (only with "Keep
 // titles too" on), a file or a site ("the table next to the Atlas notes"). The list under it is the
 // things from the layout record that fit (state/recallSketch.ts `sketchRecall`), each saying which clues it fit and which
 // it missed. Every clue starts as a maybe; S, or pressing it in the How sure row, makes it sure, and a sure clue leaves
@@ -16,10 +17,10 @@
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Button, Kbd } from "@mini/kit";
 import { RECALL_WHEN_CHIPS, recallChoices, recallWhen, type RecallEntry } from "../state/layoutRecall";
-import { recallAppName, recallRecord } from "../state/layoutRecallStore";
+import { keepRecallTitles, recallAppName, recallRecord } from "../state/layoutRecallStore";
 import { paneLabel, viewsOf } from "../state/recallMatch";
 import {
-  SKETCH_CELLS, SKETCH_DOCK, SKETCH_KINDS, cellWords, clearCell, emptySketch, placeChoiceId, placeNear, placeThing, setKind, setSketchLevel, setWhen, setWho,
+  SKETCH_CELLS, SKETCH_DOCK, SKETCH_KINDS, cellWords, clearCell, emptySketch, keptNameFits, nameWords, placeChoiceId, placeNear, placeThing, setKind, setName, setSketchLevel, setWhen, setWho,
   sketchClueName, sketchFromQuery, sketchHasClue, sketchKey, sketchKeys, sketchLevel, sketchLine, sketchPlaces, sketchRecall, weakestSketchClue, whenChip,
   type Sketch, type SketchCell, type SketchHit, type SketchKind, type SketchPlaceChoice,
 } from "../state/recallSketch";
@@ -60,7 +61,18 @@ export function RecallSketch({ seed, onOpen }: { seed: string; onOpen: (ref: str
   const who = useMemo(() => whoChoices(record.entries).map((id) => ({ id, label: whoLabel(id, senderName), name: senderName(id) })), [record]);
   // Kept things that stood beside another pane: any of them can be typed; the most often kept are offered as chips.
   const allPlaces = useMemo(() => sketchPlaces(record, recallAppName, Number.POSITIVE_INFINITY), [record]);
-  const [sketch, setSketch] = useState<Sketch>(() => sketchFromQuery(seed, choices.apps, now, who, allPlaces) ?? emptySketch);
+  // Words that could be part of a kept name (title, file name or site): only those are read from the typed search.
+  const nameFits = useMemo(() => keptNameFits(record), [record]);
+  const titlesKept = useMemo(() => keepRecallTitles(), []);
+  const [sketch, setSketch] = useState<Sketch>(() => sketchFromQuery(seed, choices.apps, now, who, allPlaces, nameFits) ?? emptySketch);
+  // What is typed in "Words in its name". It follows the sketch when a loosening or Put it back changes the words.
+  const [nameText, setNameText] = useState(() => sketch.name?.join(" ") ?? "");
+  useEffect(() => {
+    const held = sketch.name ?? [];
+    const typed = nameWords(nameText);
+    if (held.length !== typed.length || held.some((w, i) => w !== typed[i])) setNameText(held.join(" "));
+  }, [sketch.name]);
+  const typeName = (text: string) => { setNameText(text); setSketch((s) => setName(s, nameWords(text))); };
   // The chips: the most often kept, plus any kept thing already in the sketch (typed, or placed before).
   const places = useMemo(() => {
     const top = allPlaces.slice(0, SKETCH_PLACES);
@@ -207,6 +219,15 @@ export function RecallSketch({ seed, onOpen }: { seed: string; onOpen: (ref: str
         </div>
         <ChipGroup id="rsk-kind" label="What it was" chips={SKETCH_KINDS.map((k) => ({ id: k.id, label: k.label }))} picked={sketch.kind ? [sketch.kind] : []} onPick={pickKind}
           onLevel={() => flip(sketchKey.kind)} levelOf={() => sketchLevel(sketch, sketchKey.kind)} />
+        <div class="rcl-row">
+          <label class="rcl-label" for="rsk-name">Words in its name</label>
+          <div class="rsk-name-field">
+            <input id="rsk-name" class="inp" type="text" spellcheck={false} autoComplete="off" value={nameText} placeholder="budget, q3"
+              aria-describedby="rsk-name-hint" onInput={(e) => typeName((e.target as HTMLInputElement).value)}
+              onKeyDown={(e) => { if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); list.current?.focus({ preventScroll: true }); } }} />
+            <small id="rsk-name-hint" class="muted">{titlesKept ? "Read against kept titles, file names and sites." : "Read against kept file names and sites. Titles are kept only with Keep titles too on."}</small>
+          </div>
+        </div>
         <ChipGroup id="rsk-when" label="Roughly when" chips={[...typedWhen, ...RECALL_WHEN_CHIPS]} picked={sketch.when ? [sketch.when.chip ?? "typed"] : []} onPick={pickWhen}
           onLevel={() => flip(sketchKey.when)} levelOf={() => sketchLevel(sketch, sketchKey.when)} />
         <ChipGroup id="rsk-who" label="Who" chips={who} picked={sketch.who ? [sketch.who] : []} onPick={pickWho}
