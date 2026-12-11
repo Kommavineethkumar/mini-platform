@@ -10,7 +10,8 @@ import { Icon, MenuItem, MenuSep, Popover, ago } from "@mini/kit";
 import { CORE, type Mode } from "../../state/layout";
 import { pageTitle } from "../../state/pages";
 import { labKin, labLanes } from "../../state/labs";
-import { lanesPeek, showsLanes, toggleLanes, togglePeek } from "../../state/lanesStore";
+import { lanesPeek, paneLanesMode, setPaneLanes, showsLanes, toggleLanes, togglePeek } from "../../state/lanesStore";
+import { paneLaneName, paneLanes, zipLanes } from "../../state/paneLanes";
 import { closedName, hallway, kinGraph, kinLabel, kinMarkLabel, kinRelLabel, paneKeyOf, panesShowing, roomFromArrangement, roomRows, LIST_ROWS, type KinGraph, type KinRelative, type PaneKey, type Room } from "../../state/rooms";
 import {
   acceptSuggestion, armRooms, currentRoom, deleteRoomWithUndo, dismissRoomSuggestion, enterRoom, hideKin, kinShown, leaveRoom, moveEntryToHallway, moveEntryToRoom, placeRoom, renameRoomTo,
@@ -160,6 +161,13 @@ export function RoomsList({ onMenu }: { onMenu: (m: MenuAt) => void }) {
             <Icon name="kanban" size={12} />Lanes
           </button>
         )}
+        {labLanes.value && !showsLanes(cur) && (
+          // Lanes by pane (flow TAB-19): one lane per pane, each that pane's own trail, or the room as the usual list.
+          <button type="button" class="rm-ghost rm-panes-tgl" aria-pressed={paneLanesMode.value !== "off"} onClick={() => setPaneLanes(paneLanesMode.peek() === "off" ? "lanes" : "off")}
+            title={paneLanesMode.value !== "off" ? "Show as a list" : "One lane per pane"} aria-label={`Show ${cur.name} by pane`}>
+            <Icon name="columns" size={12} />By pane
+          </button>
+        )}
         <button type="button" class="rm-ghost" onClick={leaveRoom} aria-label={`Leave ${cur.name}, keep the panes on screen`}>Leave</button>
       </header>
       <Miniature room={cur} size="big" focusKey={focusKey} ring={ring} />
@@ -268,7 +276,32 @@ export function RoomsList({ onMenu }: { onMenu: (m: MenuAt) => void }) {
       )}
 
       {cur && showsLanes(cur) && <Lanes onMenu={menuFor} />}
-      {cur && !showsLanes(cur) && (() => {
+      {cur && !showsLanes(cur) && labLanes.value && paneLanesMode.value !== "off" && (() => {
+        // Lanes by pane (flow TAB-19): a lane per pane in screen order, or zipped into one timeline marked by pane.
+        const lanes = paneLanes(roomRows(cur, live, piles));
+        const zipped = paneLanesMode.value === "zip";
+        const nameOf = (lane: (typeof lanes)[number]) => paneLaneName(lane.pane, cols, lane.pane && lane.rows[0] ? appName(lane.rows[0].entry.appId) : "");
+        return (
+          <section class="rm-plane" aria-label={zipped ? `${cur.name}, one timeline` : `${cur.name}, by pane`}>
+            <div class="rm-plane-bar">
+              <button type="button" class="rm-ghost rm-zip" aria-pressed={zipped} onClick={() => setPaneLanes(zipped ? "lanes" : "zip")}
+                title={zipped ? "One lane per pane again" : "Merge the lanes into one timeline, newest first"}>
+                <Icon name={zipped ? "columns" : "list"} size={12} />{zipped ? "Unzip" : "Zip"}
+              </button>
+            </div>
+            {!lanes.length && <p class="rm-plane-empty">Nothing in this room's panes yet.</p>}
+            {zipped
+              ? <div class="rm-tabs" role="group" aria-label={`${cur.name}, newest first`}>{zipLanes(lanes).map((x) => rowOf(x.entry, `room:${cur.id}`, paneMark(x.pane, cols)))}</div>
+              : lanes.map((lane) => (
+                <div key={lane.pane ?? "rest"} class="rm-plane-lane" role="group" aria-label={`${nameOf(lane)}, ${lane.rows.length} ${lane.rows.length === 1 ? "item" : "items"}`}>
+                  <div class="rm-plane-h" aria-hidden="true"><span class="t">{nameOf(lane)}</span><span class="sb-meta num">{lane.rows.length}</span></div>
+                  {lane.rows.map((x) => rowOf(x.entry, `room:${cur.id}:${lane.pane ?? "rest"}`))}
+                </div>
+              ))}
+          </section>
+        );
+      })()}
+      {cur && !showsLanes(cur) && !(labLanes.value && paneLanesMode.value !== "off") && (() => {
         const rows = roomRows(cur, live, piles);
         return rows.length ? (
           <div class="rm-tabs" aria-label={`In ${cur.name}`} role="group">

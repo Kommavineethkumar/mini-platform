@@ -160,3 +160,11 @@
 .rm-flat-head .t { color: var(--sb-label2); font-size: var(--fs-meta); font-weight: 550; }
 .rm-flat .rm-where { color: var(--sb-label3); font-size: var(--fs-meta); white-space: nowrap; }
 .rm-flat-empty { margin: var(--sp-2) var(--sp-3); color: var(--sb-label3); font-size: var(--fs-meta); }
+
+/* Lanes by pane (flow TAB-19, labs.lanes): a lane per pane, each that pane's trail, or zipped into one timeline. */
+.rm-plane { display: flex; flex-direction: column; gap: var(--sp-1); }
+.rm-plane-bar { display: flex; justify-content: flex-end; margin: 0 var(--sp-2); }
+.rm-plane-lane { display: flex; flex-direction: column; margin: 0 var(--sp-1); padding-bottom: var(--sp-1); border-bottom: 1px solid var(--sb-sep); }
+.rm-plane-lane:last-child { border-bottom: 0; }
+.rm-plane-h { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); padding: var(--sp-05) var(--sp-2); color: var(--sb-label2); font-size: var(--fs-meta); font-weight: 550; }
+.rm-plane-empty { margin: var(--sp-1) var(--sp-3); color: var(--sb-label3); font-size: var(--fs-meta); }
