@@ -72,6 +72,12 @@ export const THRESHOLDS = {
   stampRetryMs: 3_600_000,
   // Stage 3: a sweep pass makes at most batch x this many stamp attempts, so many failing runs cost a bounded amount of work even where nothing remembers them.
   sweepTriesPerBatch: 3,
+  // Stage 3, failure alerts (spec section 5): one per kind per bot per 6 h, one per bot per hour, at most 4 an hour per device (the spec says 3-5).
+  alertIssueMs: 21_600_000, alertBotMs: 3_600_000, alertDeviceMax: 4, alertDeviceMs: 3_600_000,
+  // How much alert state is kept: the bot engine keeps at most 200 dead letters (MAX_DEAD_LETTERS); a title is clipped for the island.
+  alertDeadLettersKept: 200, alertRunsKept: 10, alertTitleChars: 40,
+  // Time limits (a look after a run: the stamp's own 2 s, STAMP_BUDGET_MS; a look at every bot in the health sweep), and how long a sent alert stays in the band (notify/activity dismissAfterMs, at most 30 000).
+  alertBudgetMs: 2_000, alertSweepBudgetMs: 10_000, alertShowMs: 30_000,
 } as const;
 
 /** A stamp never holds free text: a reason is kept only when it is a short code (one provider stop reason is not fixed by us). */
