@@ -1,0 +1,109 @@
+// Pins as places from the page's own menu (core/pagePlace.ts has the rules): runs the step the person pressed through the steps
+// the tab menu already has, then says what it did on a toast with Undo when the step moved or forgot something. Undo comes
+// back as the shell's `command toast.action` (as in Notes) and holds for `PAGE_PLACE_UNDO_MS`, only while Gravity is on and the
+// tab is as the press left it. Nothing runs without a press, and nothing of the spot leaves this device.
+import type { TabAction } from "./core/tabs";
+import type { TabsState } from "./core/types";
+import { type PagePlaceAction, type PagePlaceUndo, pagePlaceItems, pagePlaceUndoOf, pagePlaceUndoPlan, pagePlaceUndoneWords, pagePlaceWords } from "./core/pagePlace";
+
+/** The label of the toast's button; the shell sends it back as `toast.action`. */
+export const PAGE_PLACE_UNDO = "Undo";
+
+export interface PagePlaceDeps {
+  tabs: () => TabsState;
+  /** Read the tab list again (another Browser view may have changed it). */
+  refresh: () => Promise<unknown>;
+  /** Run the tab menu's own step (`sidebar.action`); throws with words for the person when it can't. */
+  act: (id: string, action: PagePlaceAction) => Promise<unknown>;
+  /** Keep where the person is on the place's page, quietly; answers whether it could be read. */
+  keepSpot: (id: string) => Promise<boolean>;
+  dispatch: (...a: TabAction[]) => Promise<unknown>;
+  publish: () => void;
+  toast: (text: string, action?: string) => void;
+  toastError: (text: string) => void;
+  now: () => number;
+  /** Whether Gravity is on (the shell's word). */
+  on: () => boolean;
+}
+
+export function createPagePlace(deps: PagePlaceDeps) {
+  let pending: PagePlaceUndo | null = null;
+
+  /** The person pressed `action` in tab `id`'s page menu. */
+  async function press(id: string, action: PagePlaceAction): Promise<void> {
+    if (!deps.on()) return;
+    await deps.refresh().catch(() => {});
+    const before = deps.tabs();
+    // The menu was drawn a moment ago: run the step only if the tab still offers it.
+    if (!pagePlaceItems(before.tabs.find((t) => t.id === id)).some((i) => i.action === action)) {
+      deps.toastError("This tab changed since, so nothing was done.");
+      return;
+    }
+    try {
+      if (action === "spot") {
+        if (!(await deps.keepSpot(id))) { deps.toastError("Couldn't read this page's spot. Try again once it has loaded."); return; }
+        deps.publish();
+      } else {
+        await deps.act(id, action);
+      }
+    } catch (e) {
+      deps.toastError((e as Error).message || "That didn't work.");
+      return;
+    }
+    const after = deps.tabs();
+    const u = pagePlaceUndoOf(action, id, before, after, deps.now());
+    if (!u) return;
+    pending = u;
+    deps.toast(pagePlaceWords(u, after, before), PAGE_PLACE_UNDO);
+  }
+
+  /** The toast's Undo. Answers whether anything was put back. */
+  async function undo(): Promise<boolean> {
+    const u = pending;
+    pending = null;
+    // Switched off with the toast up: Undo sends nothing.
+    if (!u || !deps.on()) return false;
+    await deps.refresh().catch(() => {});
+    const plan = pagePlaceUndoPlan(u, deps.tabs(), deps.now());
+    if (!plan) { deps.toast(pagePlaceUndoneWords(u, false)); return false; }
+    await deps.dispatch(...plan);
+    deps.publish();
+    deps.toast(pagePlaceUndoneWords(u, true));
+    return true;
+  }
+
+  return { press, undo, pending: () => pending };
+}
+
+export type PagePlace = ReturnType<typeof createPagePlace>;
+
+let instance: PagePlace | null = null;
+
+/** The Browser's own instance, over its tab list, the tab menu's steps and the shell's toast; made the first time it is needed. */
+export async function pagePlace(): Promise<PagePlace> {
+  if (instance) return instance;
+  const [{ tabs, dispatch, refreshTabs }, { handleSidebarCommand, schedulePublish }, { placeSpots }, { evalIn }, { mini }, { gravityOn }] = await Promise.all([
+    import("./state"), import("./sidebar"), import("./placeSpot"), import("./pages"), import("./mini"), import("./gravity"),
+  ]);
+  instance ??= createPagePlace({
+    tabs: () => tabs.value,
+    refresh: refreshTabs,
+    act: (id, action) => handleSidebarCommand("sidebar.action", { id, action }),
+    keepSpot: (id) => placeSpots().keepHere(id, (s) => evalIn(id, s), true),
+    dispatch: (...a) => dispatch(...a),
+    publish: () => schedulePublish(0),
+    toast: (text, action) => mini.ui.toast(text, action),
+    toastError: (text) => mini.ui.toastError(text),
+    now: () => Date.now(),
+    on: () => gravityOn.peek(),
+  });
+  return instance;
+}
+
+/** Listen for the toast's Undo (`command toast.action`). Returns the unsubscribe. */
+export function watchPagePlaceUndo(m: { on(ev: "command", fn: (cmd: { name: string; args?: unknown }) => void): () => void }): () => void {
+  return m.on("command", (cmd) => {
+    if (cmd?.name !== "toast.action" || (cmd.args as { action?: unknown } | undefined)?.action !== PAGE_PLACE_UNDO) return;
+    if (instance) void instance.undo();
+  });
+}
