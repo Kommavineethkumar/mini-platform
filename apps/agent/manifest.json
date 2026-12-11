@@ -2166,6 +2166,27 @@
       "handler": "worker"
     },
     {
+      "id": "agent.health.printout.v1",
+      "title": "Run health printout",
+      "description": "Read-only: which health rules fired on the last runs. Ids and counts only.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 200
+          }
+        },
+        "additionalProperties": false
+      },
+      "output": {
+        "type": "object"
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
       "id": "agent.conversations.list.v1",
       "title": "List agent conversations",
       "description": "Conversations with Mini's agent, newest first.",
