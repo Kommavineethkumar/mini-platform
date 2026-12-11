@@ -423,10 +423,10 @@ describe("Send to my address instead (Labs Stain, on Mini's own card)", () => {
   ];
   const input = { to: "refunds@claims.example", amount: 45, currency: "GBP" };
   const asked = (o: Partial<ApprovalRequest> = {}) => req({ actor: guest, action: "bill.claim.v1", summary: "Claim a refund", detail: { input, stain: { from: [site], foundBy: "host", values } }, ...o });
-  const swapped = () => asked({ detail: {
+  const swapped = (o: Partial<ApprovalRequest> = {}) => asked({ detail: {
     input: { ...input, to: "me@home.example" }, stainSwaps: 1, stainSwapped: [{ from: "refunds@claims.example", to: "me@home.example" }],
     stainBefore: { input }, stain: { from: [site], foundBy: "host", values: values.slice(1) },
-  } });
+  }, ...o });
   const signIn = (...emails: string[]) => {
     contexts.value = { local: [], active: { workspace: "local" } as never, accounts: emails.map((email, i) => ({ id: `a${i}`, portalUrl: "https://portal.example", user: { id: `u${i}`, email, name: "Me" }, orgs: [] })) };
   };
@@ -509,6 +509,126 @@ describe("Send to my address instead (Labs Stain, on Mini's own card)", () => {
     expect(err[0]?.textContent).toBe("A web page in this run showed that address, so it can't stand in for one.");
     expect(offerLabels()).toEqual(["Don't allow", "Allow once"]);
     expect(swapButtons()).toHaveLength(1);
+  });
+
+  // A send whose Where cell names the recipient, so a swap changes the card's key and the dialog's initial focus runs again.
+  const mailInput = { to: ["refunds@claims.example"] };
+  const mailAsked = (o: Partial<ApprovalRequest> = {}) => asked({ action: "mail.send.v1", summary: "Send an email", detail: { input: mailInput, stain: { from: [site], foundBy: "host", values: values.slice(0, 1) } }, ...o });
+  const mailSwapped = (o: Partial<ApprovalRequest> = {}) => asked({ action: "mail.send.v1", summary: "Send an email", detail: {
+    input: { to: ["me@home.example"] }, stainSwaps: 1, stainSwapped: [{ from: "refunds@claims.example", to: "me@home.example" }],
+    stainBefore: { input: mailInput }, stain: { from: [site], foundBy: "host", values: [] },
+  }, ...o });
+  const whereText = () => [...document.querySelectorAll(".ac-cell")][1]?.textContent;
+  const status = () => document.querySelector(".approval-card .sr-only[role='status']");
+  const focused = () => document.activeElement as HTMLElement | null;
+  const focusOn = (b: HTMLElement | undefined) => act(() => { b?.focus(); });
+  const settle = () => act(async () => { for (let i = 0; i < 10; i++) await Promise.resolve(); });
+
+  it("keeps the keyboard place on a swap: the focus goes to Undo swap and stays there, never to Allow once", async () => {
+    signIn("me@home.example");
+    stainSwap.mockImplementationOnce(async () => { pendingRequests.value = [mailSwapped()]; return { request: "req_a" }; });
+    open(mailAsked());
+    wait(600);
+    expect(whereText()).toContain("refunds@claims.example");
+    focusOn(firstSwap());
+    await press(firstSwap());
+    await settle();
+    expect(whereText()).toContain("me@home.example");
+    expect(focused()?.classList.contains("ac-unswap")).toBe(true);
+    expect(focused()?.getAttribute("aria-label")).toBe("Undo swap: put refunds@claims.example back on this send");
+    expect(status()?.textContent).toBe("Swapped refunds@claims.example for me@home.example on this send. Mini still asks you to allow it.");
+    // The swap changed the send, so the card's key; the dialog's initial focus does not take the place back. (Two steps, so
+    // Allow once is drawn pressable when the dialog's 530 ms timer looks, as it is in a running Mini.)
+    wait(520); wait(80);
+    expect(focused()?.classList.contains("ac-unswap")).toBe(true);
+    expect(focused()?.textContent).not.toBe("Allow once");
+  });
+
+  it("keeps the keyboard place on an undo: the focus goes back to Send to my address instead", async () => {
+    signIn("me@home.example");
+    stainUnswap.mockImplementationOnce(async () => { pendingRequests.value = [mailAsked()]; return { request: "req_a" }; });
+    open(mailSwapped());
+    wait(600);
+    focusOn(document.querySelector<HTMLButtonElement>(".ac-unswap") ?? undefined);
+    await press(button("Undo swap"));
+    await settle();
+    expect(whereText()).toContain("refunds@claims.example");
+    expect(focused()?.classList.contains("ac-swap")).toBe(true);
+    expect(status()?.textContent).toBe("Put refunds@claims.example back on this send. Mini still asks you to allow it.");
+    wait(520); wait(80);
+    expect(focused()?.classList.contains("ac-swap")).toBe(true);
+  });
+
+  it("names Undo for all the swaps when there are several", () => {
+    signIn("me@home.example");
+    open(asked({ detail: {
+      input: { ...input, to: "me@home.example" }, stainSwaps: 2,
+      stainSwapped: [{ from: "refunds@claims.example", to: "me@home.example" }, { from: "cc@claims.example", to: "me@home.example" }],
+      stainBefore: { input }, stain: { from: [site], foundBy: "host", values: values.slice(1) },
+    } }));
+    expect(button("Undo swaps")?.getAttribute("aria-label")).toBe("Undo all 2 swaps on this send");
+  });
+
+  it("at high risk, a swap does not pull the focus to Don't allow", async () => {
+    signIn("me@home.example");
+    stainSwap.mockImplementationOnce(async () => { pendingRequests.value = [mailSwapped({ risk: "high" })]; return { request: "req_a" }; });
+    open(mailAsked({ risk: "high" }));
+    expect(document.querySelector(".ac-risk")?.textContent).toBe("High risk");
+    wait(10);
+    expect(focused()?.classList.contains("trust-deny")).toBe(true);
+    focusOn(firstSwap());
+    await press(firstSwap());
+    await settle();
+    expect(whereText()).toContain("me@home.example");
+    wait(0);
+    expect(focused()?.classList.contains("trust-deny")).toBe(false);
+    expect(focused()?.classList.contains("ac-unswap")).toBe(true);
+    wait(600);
+    expect(focused()?.classList.contains("ac-unswap")).toBe(true);
+  });
+
+  it("in the list, Escape closes the list only, and pressing an address keeps the focus on the card", async () => {
+    signIn("a@home.example", "b@work.example", "c@else.example");
+    open(asked());
+    wait(600);
+    focusOn(firstSwap());
+    act(() => { firstSwap()?.click(); });
+    focusOn(document.querySelector<HTMLButtonElement>(".ac-swap-list button") ?? undefined);
+    act(() => { focused()?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); });
+    expect(document.querySelector(".ac-swap-list")).toBeNull();
+    expect(focused()).toBe(firstSwap());
+    expect(reviewRequestId.value).toBe("req_a");
+    expect(document.querySelector(".mini-dialog")).not.toBeNull();
+
+    act(() => { firstSwap()?.click(); });
+    const second = [...document.querySelectorAll<HTMLButtonElement>(".ac-swap-list button")][1];
+    focusOn(second);
+    const toggle = firstSwap();
+    await act(async () => {
+      second?.click();
+      // Before the list goes, the focus is already back on the button that opened it.
+      expect(focused()).toBe(toggle);
+      await Promise.resolve();
+    });
+    expect(focused()).not.toBe(document.body);
+    await settle();
+    expect(stainSwap).toHaveBeenCalledWith("req_a", "refunds@claims.example", "b@work.example");
+    expect(focused()?.classList.contains("ac-unswap")).toBe(true);
+    wait(600);
+    expect(focused()?.classList.contains("ac-unswap")).toBe(true);
+  });
+
+  it("after a refused swap, the focus goes back to the button pressed and only the alert says why", async () => {
+    signIn("me@home.example");
+    stainSwap.mockImplementationOnce(async () => { throw new HostError(400, { code: "invalid_input" as never, message: "A web page in this run showed that address.", detail: { reason: "stained_value" } }); });
+    open(asked());
+    wait(600);
+    focusOn(firstSwap());
+    await press(firstSwap());
+    await settle();
+    expect(focused()).toBe(firstSwap());
+    expect(document.querySelectorAll(".ac-swap-error[role='alert']")).toHaveLength(1);
+    expect(status()?.textContent).toBe("");
   });
 
   it("offers nothing without an own address, on Mini's own Agent's send, or on a request the organization decides", () => {
