@@ -133,6 +133,55 @@ Each section follows this shape:
   and visibility in step with the consumer's frame, and refuses a popped-out consumer in the first version." In
   the phase 0 spike list, the embed bullet is answered: it can be placed, and it does not survive a pop-out.
 
+## 4. Can two branded bundles share one profile's keychain and permissions?
+
+- Method: one debug build of the binary, copied into throwaway app bundles in a temp folder. Each was signed
+  with a throwaway self-signed identity ("Mini Spike Probe") kept in its own temporary keychain. The release
+  signing identity was not used or changed. Each bundle was opened on scratch profiles with the real login
+  keychain as the key store, except where noted. Afterwards the two keychain items the probe created, the
+  temporary keychain, the bundles and their registrations were removed, and that was checked.
+
+  | Bundle | Name shown | Identifier |
+  |---|---|---|
+  | A | Spike Workspace | `dev.mini.Mini` |
+  | B | Spike Browser | `dev.mini.spike.browser` |
+  | C | Spike Browser | `dev.mini.Mini` |
+  | D | Spike Browser | a launcher with its own identifier, whose executable starts A |
+
+- Result (run):
+
+  | # | What was done | What happened |
+  |---|---|---|
+  | K1 | A creates a profile and quits. B opens it | macOS asks: "Spike Browser wants to use your confidential information stored in "Mini data protection key" in your keychain", with a field for the login keychain password and Always Allow, Deny, Allow. B does not start until it is answered: no `runtime.json` after 50 s, when it was stopped. A then opened the same profile again in about 1 s |
+  | K2 | Always Allow, then B again | Not run. The prompt needs the login password typed by a person |
+  | K3 | A creates a fresh profile and quits. C opens it | No prompt. Up in about 1 s |
+  | K4 | The same identifier in a rebuilt binary | Not run as a rebuild. C is a separately signed copy with A's identifier and certificate, which is what the item's access rule names (`crates/mini-seal/src/osstore/macos.rs`, header comment) |
+  | D1 | A is running. C is opened on the same profile | C logs "Mini is already running on this profile; asked it to show its window" and exits 0. One window, owned by Spike Workspace |
+  | D | The launcher is opened with nothing running, then again | The app that comes up is A: identifier `dev.mini.Mini`, name Spike Workspace. No keychain prompt. The second open logs the same "already running" line |
+  | N1 | Notifications turned on in A | macOS's permission banner reads "“Mini Platform” Notifications". That is the installed app that owns `dev.mini.Mini` on this Mac, not the bundle that asked |
+  | N1 | Notifications turned on in B (file key store, to get past K1) | No banner was captured. The host logged "Notifications are not allowed for this application" and the test notification was not delivered. The cause was not established |
+  | M1 | Microphone | Not run. It needs a person to start voice and answer the prompt |
+  | G1 | A quarantined copy of C is opened | "“Spike Browser” Not Opened. Apple could not verify “Spike Browser” is free of malware that may harm your Mac or compromise your privacy", with Move to Trash and Done. `spctl` rejects A, B, C and the installed Mini Platform alike |
+
+  The menu bar showed each bundle's own name while that bundle was the running app.
+- What this shows.
+  - The keychain item follows the identifier and the certificate, not the name. Same identifier: silent. A
+    different identifier: a password prompt that blocks start-up.
+  - macOS treats two bundles with one identifier as one app. A permission prompt named the wrong one.
+  - A launcher shares everything, because the app that runs is the shared one. The product's own name is on the
+    icon the person clicks and nowhere else: the menu bar, the Dock and permission prompts show the shared app.
+  - A self-signed download is refused by Gatekeeper whatever it is called.
+- Decision: go with change — launchers over one shared core app, which is the owner's first preference
+  ("Planning answers", OS identity fallback). It opens a shared profile with no prompt and the second launch
+  already hands off. The change to what was assumed: per-product naming stops at the launcher's icon. While
+  running, every product is the shared core app to macOS, so the core app needs a name that fits all of them.
+  Same-identifier bundles are ruled out by the notification result. Per-product identifiers stay the fallback:
+  each product keeps its own name everywhere, and each asks for the login keychain password the first time it
+  opens a profile another product created.
+- Changes to the spec: "Risks and open items", replace the "OS identity (open, settled by the phase 0 spike)"
+  item with the result above. In the phase 0 spike list, the macOS bullet is answered, with microphone and
+  camera prompts marked as not exercised.
+
 ## 5. What breaks when Browser, Agent or Canvas is the only app installed?
 
 Status: script half done. The on-screen half (plan step 4: open each app in a desktop build on the alone profile
