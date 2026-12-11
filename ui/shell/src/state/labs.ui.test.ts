@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { describe, expect, it } from "vitest";
-import { AGENT_APP, CANVAS_APP, CAPITAL_APP, MOLDABLE_APP, PORTAL_APP, TERMINAL_APP, coreLabsFrom, LAB_APP_NAMES, LABS, labNeeds, labOn, SCHEDULE_APP, SYSMON_APP, BROWSER_APP, labWaitsOn, REMOTE_APP } from "./labs";
+import { AGENT_APP, CANVAS_APP, CAPITAL_APP, MOLDABLE_APP, PORTAL_APP, TERMINAL_APP, coreLabsFrom, LAB_APP_NAMES, LABS, labNeeds, labOn, SCHEDULE_APP, SYSMON_APP, BROWSER_APP, labWaitsOn, REMOTE_APP, VOICE_APP } from "./labs";
 import { ROW_IDS, SECTION_KEYWORDS } from "../pages/settings/search";
 import { labRowId } from "../pages/settings/Labs";
 
@@ -151,6 +151,18 @@ describe("labs", () => {
     expect(coreLabsFrom({}).islandcc).toBe(false);
   });
 
+  it("Narrate each step lives in Voice, off by default, and is found by its words in Settings", () => {
+    const lab = LABS.find((l) => l.id === "stepnarrate");
+    if (!lab) throw new Error("no stepnarrate lab");
+    expect(lab).toMatchObject({ name: "Narrate each step", switch: { kind: "app", app: VOICE_APP, key: "labsNarrateSteps" } });
+    expect(lab.defaultOn).toBeUndefined();
+    expect(LABS[LABS.length - 1]).toBe(lab);
+    expect(labNeeds(lab, new Set([AGENT_APP]))).toBe("Voice");
+    expect(labNeeds(lab, new Set([VOICE_APP]))).toBeNull();
+    expect(SECTION_KEYWORDS.labs).toContain("Narrate each step");
+    expect(ROW_IDS.labs?.["narrate each step"]).toBe(labRowId("stepnarrate"));
+  });
+
   it("shows every app a lab lives in by its name, never by its id", () => {
     const appLabs = LABS.filter((l) => l.switch.kind === "app");
     expect(appLabs.length).toBeGreaterThan(0);
@@ -171,7 +183,7 @@ describe("labs", () => {
   });
 
   it("has unique ids and switch keys in the hub's ranking order", () => {
-    expect(LABS.map((l) => l.id)).toEqual(["stain", "hands", "kin", "point", "pointlive", "paper", "customs", "touch", "bar", "baranswers", "premended", "lookagain", "recall", "seams", "gravity", "askwhere", "replay", "tide", "tidesnooze", "tideline", "copycall", "hyper", "cairn", "journal", "receipt", "pair", "stream", "gathered", "talkpoint", "mise", "moving", "tape", "shades", "tagbots", "crew", "annotate", "wipe", "review", "diagram", "porthole", "leash", "desktop", "backdrop", "setuptalk", "a11ypreview", "downloads", "seasons", "glance", "glide", "firstlook", "agentids", "reel", "zoom", "readerzoom", "quiet", "zoomout", "rim", "typeset", "rehearse", "doorway", "doorwaycreative", "fifteen", "intenttile", "policyread", "kind", "xray", "cables", "nextthing", "lens", "copilot", "capitalwords", "river", "notebook", "door", "dashwrite", "materials", "focusdim", "pond", "lanes", "deskhour", "sayit", "grow", "floor", "recdo", "sentenceapp", "surface", "moldtalk", "rewrite", "fork", "wakelater", "tabletrooms", "sayland", "pocket", "nightcrew", "worktreeseed", "chromeond", "remotehand", "circleit", "baton", "desktab", "commons", "pointertail", "cuesheet", "drift", "attention", "exthole", "designpick", "islandcc", "runcard", "street", "phoneshell", "termdrop", "libblocked", "addonperf", "enginesites", "genui", "rapid", "closedtabs"]);
+    expect(LABS.map((l) => l.id)).toEqual(["stain", "hands", "kin", "point", "pointlive", "paper", "customs", "touch", "bar", "baranswers", "premended", "lookagain", "recall", "seams", "gravity", "askwhere", "replay", "tide", "tidesnooze", "tideline", "copycall", "hyper", "cairn", "journal", "receipt", "pair", "stream", "gathered", "talkpoint", "mise", "moving", "tape", "shades", "tagbots", "crew", "annotate", "wipe", "review", "diagram", "porthole", "leash", "desktop", "backdrop", "setuptalk", "a11ypreview", "downloads", "seasons", "glance", "glide", "firstlook", "agentids", "reel", "zoom", "readerzoom", "quiet", "zoomout", "rim", "typeset", "rehearse", "doorway", "doorwaycreative", "fifteen", "intenttile", "policyread", "kind", "xray", "cables", "nextthing", "lens", "copilot", "capitalwords", "river", "notebook", "door", "dashwrite", "materials", "focusdim", "pond", "lanes", "deskhour", "sayit", "grow", "floor", "recdo", "sentenceapp", "surface", "moldtalk", "rewrite", "fork", "wakelater", "tabletrooms", "sayland", "pocket", "nightcrew", "worktreeseed", "chromeond", "remotehand", "circleit", "baton", "desktab", "commons", "pointertail", "cuesheet", "drift", "attention", "exthole", "designpick", "islandcc", "runcard", "street", "phoneshell", "termdrop", "libblocked", "addonperf", "enginesites", "genui", "rapid", "closedtabs", "stepnarrate"]);
     const keys = LABS.map((l) => (l.switch.kind === "core" ? l.switch.key : `${l.switch.app}:${l.switch.key}`));
     expect(new Set(keys).size).toBe(keys.length);
   });

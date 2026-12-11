@@ -49,3 +49,65 @@ export function echoesSpoken(transcript: string, spoken: readonly Spoken[], now:
     return said.length >= 12 && heard.length >= 3 && containsRun(heard, said);
   });
 }
+
+// ---------------------------------------------------------------- per-step narration (VOI-04, Labs "Narrate each step")
+// While the Agent works on what was said, Voice already asks it how the run stands (`agent.run.get.v1`). With per-step narration on it
+// asks for the run's card too (apps/agent/src/core/run-card.ts: the plan's step titles and which one is current, never what a step
+// read or wrote, and no words at all for a run that may not share), and says the current step's title when it changes. Short and
+// rate-limited, so it never chatters: at most one line every STEP_GAP_MS, never over a line still being spoken, at most STEP_MAX_LINES
+// a run, each cut to STEP_LINE_MAX characters.
+
+/** The least time between two step lines (ms). */
+export const STEP_GAP_MS = 4000;
+/** The most step lines one run says. */
+export const STEP_MAX_LINES = 6;
+/** The longest step line, in characters. */
+export const STEP_LINE_MAX = 60;
+
+/** One spoken line from a step title: plain characters, one line, cut at a word, ending as a sentence. "" when there are no words. */
+export function stepLine(raw: unknown, max = STEP_LINE_MAX): string {
+  if (typeof raw !== "string") return "";
+  let out = "";
+  for (const ch of raw) {
+    const c = ch.codePointAt(0) ?? 0;
+    out += c < 0x20 || (c >= 0x7f && c <= 0x9f) || (c >= 0x200b && c <= 0x200f) || (c >= 0x202a && c <= 0x202e) || (c >= 0x2060 && c <= 0x2069) || c === 0xfeff ? " " : ch;
+  }
+  let t = out.replace(/\s+/g, " ").trim();
+  if (!wordsOf(t).length) return "";
+  if (t.length > max) {
+    const cut = t.slice(0, max);
+    const at = cut.lastIndexOf(" ");
+    t = `${(at > max / 2 ? cut.slice(0, at) : cut).replace(/[\s,;:.…-]+$/, "")}…`;
+  }
+  return /[.!?…]$/.test(t) ? t : `${t}.`;
+}
+
+/** The current step of a run's card (as `agent.run.get.v1 {card: true}` returns it), or null: no plan, no current step, or private. */
+export function currentStep(card: unknown): { key: string; title: string } | null {
+  if (!card || typeof card !== "object") return null;
+  const c = card as { steps?: unknown; current?: unknown; private?: unknown };
+  if (c.private === true || !Array.isArray(c.steps) || typeof c.current !== "number" || !Number.isInteger(c.current)) return null;
+  const step = c.steps[c.current] as { title?: unknown } | undefined;
+  const title = typeof step?.title === "string" ? step.title : "";
+  return title.trim() ? { key: `${c.current}:${title}`, title } : null;
+}
+
+/** Decides, poll by poll, which step of one run to say. A new one is made for each run. */
+export class StepNarration {
+  private said = new Set<string>();
+  private lines = 0;
+  private lastAt = -Infinity;
+
+  /** The line to say now for this card, or null. `busy`: Mini is still saying something (the step is tried again at the next poll). */
+  next(card: unknown, now: number, busy: boolean): string | null {
+    const step = currentStep(card);
+    if (!step || this.said.has(step.key) || this.lines >= STEP_MAX_LINES) return null;
+    if (busy || now - this.lastAt < STEP_GAP_MS) return null;
+    const line = stepLine(step.title);
+    this.said.add(step.key);
+    if (!line) return null;
+    this.lines++;
+    this.lastAt = now;
+    return line;
+  }
+}

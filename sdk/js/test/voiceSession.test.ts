@@ -44,3 +44,13 @@ describe("voice.session state", () => {
     expect(JSON.stringify(big).length).toBeLessThan(8192);
   });
 });
+
+describe("error steps (VOI-05)", () => {
+  it("keeps up to six plain steps of up to 160 characters, and leaves them out when there are none", () => {
+    const long = "x".repeat(300);
+    const s = parseVoiceSession({ phase: "error", error: { kind: "mic_denied", message: "Mini can't use the microphone.", steps: ["One.", 2, "", long, "A", "B", "C", "D", "E"] } });
+    expect(s?.error?.steps).toEqual(["One.", long.slice(0, 160), "A", "B", "C", "D"]);
+    expect(parseVoiceSession({ phase: "error", error: { kind: "send", message: "x", steps: "no" } })?.error).toEqual({ kind: "send", message: "x" });
+    expect(parseVoiceSession({ phase: "error", error: { kind: "send", message: "x" } })?.error).toEqual({ kind: "send", message: "x" });
+  });
+});
