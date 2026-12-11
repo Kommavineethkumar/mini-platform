@@ -657,7 +657,7 @@ function heroTagline(s: UiState): string {
 }
 
 /** Another chat is running in the folder this one works in: say so, and offer a worktree thread, which has a folder of its own. */
-export function FolderCollisionNote({ conv, s, onWorktree }: { conv: Conversation; s: UiState; onWorktree(): void }) {
+export function FolderCollisionNote({ conv, s, onWorktree, onMove }: { conv: Conversation; s: UiState; onWorktree(): void; /** Take this chat itself into a worktree of its own; absent: not offered. */ onMove?(): void }) {
   const rivals = folderRivals(conv, s.convs, (id) => !!s.sessions[id]?.running);
   if (!rivals.length) return null;
   const who = rivals.length === 1 ? `\u201c${rivals[0]?.title}\u201d is` : `${rivals.length} other chats are`;
@@ -665,6 +665,7 @@ export function FolderCollisionNote({ conv, s, onWorktree }: { conv: Conversatio
     <div class="ag-folder-note" role="status" data-folder-collision="">
       <span>{who} working in this folder, so edits may collide. A worktree thread is a separate chat on its own branch and folder; this chat and its draft stay here.</span>
       <Button size="sm" kind="ghost" onClick={onWorktree}>Start a worktree thread</Button>
+      {onMove && <Button size="sm" kind="ghost" disabled={!!s.sessions[conv.id]?.running} onClick={onMove}>Move to a worktree</Button>}
     </div>
   );
 }
@@ -962,7 +963,7 @@ export function Chat({ c }: { c: Controller }) {
         </div>
         {conv?.bot && <LazyQuietChecks conv={conv} />}
         {s.customsLab && page === "chat" && carryingRun && <CustomsCarryingLine run={carryingRun} onOpen={() => openRun(c, carryingRun.id)} />}
-        {page === "chat" && conv && c.mini.git && <FolderCollisionNote conv={conv} s={s} onWorktree={() => setWorktreeOpen(true)} />}
+        {page === "chat" && conv && c.mini.git && <FolderCollisionNote conv={conv} s={s} onWorktree={() => setWorktreeOpen(true)} onMove={() => void c.moveToWorktree()} />}
         <Composer key={convId ?? `new-${s.newChatKey}`} c={c} s={s} to={conv?.bot ? botName(conv) : undefined} onTasks={() => setPage("tasks")} hero={hero ? { tagline: heroTagline(s), starters: heroStarters(s), below: <HeroBots c={c} s={s} onOpen={(id) => void c.open(id).catch(fail)} onAll={() => setPage("bots")} /> } : undefined} />
         </>}
         {s.memory.open && <LazyMemorySheet c={c} s={s} />}

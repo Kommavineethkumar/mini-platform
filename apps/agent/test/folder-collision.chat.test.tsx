@@ -85,6 +85,15 @@ describe("The folder note in the chat", () => {
     await act(async () => { button?.click(); });
     await vi.waitFor(() => expect(document.body.querySelector("[role=dialog], dialog")).not.toBeNull());
   });
+
+  it("moves this chat into a worktree from its second button", async () => {
+    const c = await twoChats(true);
+    const move = vi.spyOn(c, "moveToWorktree").mockResolvedValue(true);
+    const button = [...root.querySelectorAll<HTMLButtonElement>("[data-folder-collision] button")].find((b) => b.textContent === "Move to a worktree");
+    expect(button).toBeDefined();
+    await act(async () => { button?.click(); });
+    expect(move).toHaveBeenCalledOnce();
+  });
 });
 
 /** A chat with two messages of yours, open in the real Chat. */

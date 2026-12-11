@@ -114,6 +114,7 @@ function CheckoutChanges({ c, s }: { c: Controller; s: UiState }) {
     paintRemoving(review);
   };
   const [note, setNote] = useState("");
+  const [applyCleanup, setApplyCleanup] = useState(false);
   const running = !!(conv && s.sessions[conv.id]?.running);
   const lastStatus = conv?.lastRunId ? s.runs[conv.lastRunId]?.status : undefined;
 
@@ -333,6 +334,20 @@ function CheckoutChanges({ c, s }: { c: Controller; s: UiState }) {
           <div><Pill kind="neutral" icon="branch">Worktree</Pill> <span class="muted" style={{ overflowWrap: "anywhere" }}>{wt.path}</span></div>
           {seedNote(wt.seeded) && <div class="muted" role="status" style={{ overflowWrap: "anywhere" }}>{seedNote(wt.seeded)}</div>}
           {wt.setup && conv && <WorktreeSetup c={c} convId={conv.id} setup={wt.setup} />}
+          {wt.base && conv && (
+            <div>
+              <Button size="sm" disabled={running || busy || !!removing} title={`Commit what is not committed here, then merge ${wt.branch} into ${wt.base} in the main checkout`} onClick={() => {
+                const id = conv.id;
+                const cleanup = applyCleanup;
+                void act(async () => {
+                  const r = await c.applyWorktree(id, { cleanup });
+                  const text = `Applied ${r.merged.merged} to ${r.merged.into} (${r.merged.sha.slice(0, 7)}).`;
+                  if (mounted.current) setNote(cleanup && !r.removed ? `${text} The worktree was kept.` : text);
+                });
+              }}>{`Apply to ${wt.base}`}</Button>
+              <Checkbox checked={applyCleanup} onChange={setApplyCleanup} label="Remove the worktree and branch afterwards" />
+            </div>
+          )}
           {!removing ? (
             <Button size="sm" kind="ghost" disabled={running} onClick={() => {
               if (mounted.current && conv && !running && !activeRemoval.current) {
