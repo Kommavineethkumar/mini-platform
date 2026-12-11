@@ -8,7 +8,7 @@ import { Avatar, Banner, Button, Empty, Icon, Popover, StatePanel, Tabs, useBump
 import { badgeText, flatten, group, inboxLabel, presenceLabel, whenText } from "../state/inboxLogic";
 import { AGENTS_EMPTY, needsCount, type AgentRow } from "../state/agentAttentionLogic";
 import { StainHint } from "../pages/common/StainHint";
-import { agentInbox, denyRequest, dismissFinished, openAgent, wireAgentAttention } from "../state/agentAttention";
+import { agentInbox, denyRequest, dismissFinished, openAgent, requestedInboxTab, wireAgentAttention } from "../state/agentAttention";
 import { connectToTeam, inboxError, inboxItems, inboxLoading, inboxOpen, inboxTeam, inboxUnread, markInboxRead, openInboxItem, refreshInbox, teammatesOnline, wireInbox } from "../state/inbox";
 import { contexts, reviewRequestId } from "../state/store";
 import { focusOrigin, returnFocus } from "./focusReturn";
@@ -82,7 +82,10 @@ function InboxPanel({ onClose }: { onClose: () => void }) {
   const agents = agentInbox.value;
   const agentRows = agents.flatMap((g) => g.rows);
   // With no team to show, an agent that wants something is the better thing to open on.
-  const [tab, setTab] = useState<InboxTab>(() => (!inboxTeam.peek() && agentInbox.peek().length ? "agents" : "team"));
+  const [tab, setTab] = useState<InboxTab>(() => requestedInboxTab.peek() ?? (!inboxTeam.peek() && agentInbox.peek().length ? "agents" : "team"));
+  // "Agents" from the palette asks for the tab, also while the inbox is already open on Team.
+  const asked = requestedInboxTab.value;
+  useEffect(() => { if (asked) { setTab(asked); requestedInboxTab.value = null; } }, [asked]);
   const rows = tab === "agents" ? agentRows : flatten(groups);
   const list = useRef<HTMLDivElement>(null);
   // The rows scroll under a fixed header; rows past the panel's edge fade (kit .mini-scroll-fade) instead of being cut.
