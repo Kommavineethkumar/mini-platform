@@ -42,8 +42,10 @@ The owner's two requirements:
   only. Embeddings stay out (MEM12 keeps them optional; the binary budget is 25 MiB).
 - Counting repeats across workspaces. Counting is per workspace, where runs already live.
 - Offers in an organisation's workspaces. The first version is personal workspaces only (Design 1).
-- Prompts of fewer than 3 content words, and scripts written without spaces between words (Chinese, Japanese,
-  Thai). The word splitter treats such text as one token and drops one-character words.
+- Prompts of fewer than 3 content words. An unbroken run of Chinese or Japanese falls here too: the word
+  splitter treats it as one token. This is not a full exclusion of scripts written without spaces: the same text
+  with punctuation between phrases, and Thai, split into fragments and do get a fingerprint, so an identical
+  repeat can match. Nothing tests or tunes that case.
 - Runs on an external harness (Claude Code, Codex, Pi, ACP). Their tool use is not visible as tool steps.
 - Editing, renaming, deleting or overwriting skills from the Agent. The new host operation only creates.
 - Publishing to the portal as a team skill.
@@ -112,7 +114,8 @@ block, so it does not depend on memory being on.
 when the text came from the composer draft and was not sent as `literal`; the session carries it on the queued
 message and `optionsFor` turns it into `RunOptions.typed`. Everything else leaves it unset: template and file
 command expansion, `/goal`, recipe replays, text handed in by other views, schedules, bots, mail and work
-triggers, handoffs, sub-agents, and messages that were steered into a run or restored from the outbox. This is
+triggers, handoffs, sub-agents, and messages that were steered into a run or restored from the outbox. A message
+typed in a bot's own chat, or handed to a bot with an `@bot` chip, is left unset as well. This is
 an allow-list, so a new way of starting a run is excluded until someone opts it in. A run counts only when all
 of these hold:
 
@@ -148,7 +151,9 @@ deleting the chats.
 **An offer is due** when an entry in state `counting` has 3 runs on at least 2 different local days within the
 last 14 days, and `lastOfferAt` is more than 24 hours ago. The update that records the run sets `lastOfferAt`
 in the same write, so only one window gets the offer. It travels to the UI as an optional `skillOffer` on the
-`settled` event (never on the stored run).
+`settled` event (never on the stored run). The day is spent when the offer is recorded, whether or not a card
+then appears: if the person has left that chat, or the host does not allow saving skills, nothing is shown and
+the next offer is at least 24 hours away.
 
 ### 2. The offer (Agent UI, no model)
 
