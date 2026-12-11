@@ -5272,3 +5272,68 @@ LIB-01 needed nothing here: its tabs, search and kind chips were already on main
   (none ships with the build; the note lists versions only).
 
 - Not looked at in a running Mini window.
+
+## Flow AGT-50: Bot takes work from boards, only tasks tagged #… and at most N at once (`agent.html#flow=AGT-50`; on by default, no Labs entry)
+
+- What was there on main: Bot Studio's Can take work and May assign work, the per-source work rules (Starts on its own /
+  Waits for my Start / Never, results go out or wait), and the Work page with Start, Post report and Turn down. Missing was
+  the flow's rule "Only tasks tagged #invoice, max 3 at once".
+- Built: Bot Studio's Work rules card has "Tasks from boards": "Only tasks tagged" (a tag such as `#invoice`, one word,
+  any case, saved on Enter or when the field loses focus; empty takes any task) and "At most" (Any number, or 1 to 20 at
+  once). Both save with the rows (`checkRules` checks and keeps them; a stored value that is not valid is no limit) and only
+  ever hold work back. In `runTask` (`boardHold`): a board task that would start on its own but has no `#tag` in its title
+  or notes moves to waiting for the owner's Start (checked again after the claim, so an edit that removes the tag counts);
+  with "at most N", when N of the bot's tasks are already running (the portal's own list of the owner's open work,
+  `GET …/work?owner=me`, an existing read), one more goes back to the queue, deferred a minute; when that list cannot be
+  read it holds back too. The owner's own Start is never held by either. The Work page says why: "Not tagged #invoice, so
+  it waits for your Start."
+- On by default: it fully works in the Agent's worker and view, needs nothing from the Rust host or the portal (no new
+  route; the tag lives with the bot's other work rules on this device), sends nothing new off the device (one existing
+  read of the owner's own work list, only when a limit is set) and gives the agent nothing new (both limits only narrow
+  what starts on its own).
+- Code: apps/agent/src/core/work.ts (`BoardLimits`, `normTag`, `atOnceOf`, `taskHasTag`, `boardHold`, `resolveRules`,
+  `checkRules`), src/core/work-run.ts (`runTask`), src/ui/WorkView.tsx (`WorkRulesEditor` "Tasks from boards", `untagged`
+  on the Work page), src/ui/controllerWork.ts (each bot's tag on the Work page), src/ui/uiState.ts (`WorkBotView.tag`),
+  src/ui/agent.css. Tests: apps/agent/test/work-board-limits.test.ts (tags as written, checks, Start never held, a tagged
+  task runs, an untagged one waits and Start runs it, the at-once limit counts only this bot's other running tasks, holds
+  back when the count is unknown, no read without a limit), test/work-view.test.tsx (the Studio fields save with the rows,
+  a bad tag is refused, clearing it, the Work page's reason).
+- Left: boards have no tag field, so a tag is `#word` in the task's title or notes. The limit applies to board tasks only
+  (not mail, schedules or triggers) and is checked when a task is about to start, so two devices starting at the same
+  moment can briefly go one over. A task held by the limit is tried again a minute later rather than started the moment a
+  slot frees. Not looked at in a running Mini window.
+
+## Flow AGT-74: Research mode, the cited report (`agent.html#flow=AGT-74`; on by default, no Labs entry)
+
+- What was there on main: the composer's Research toggle (more steps, a prompt that asks for several sources and a list of
+  them), and source chips under any answer from the pages a run read (`extractSources`). Missing were the separate
+  research store and the cited report view.
+- Built: a finished Research run with an answer and at least one http(s) source shows a "Report · Cited · N sources" card
+  under the answer in place of the chips: the pages the run read, numbered in the order it read them (title and site, each
+  opening the page; the first five, then "Open all N sources"), Copy report (the answer, then "Sources" with one numbered
+  line per page) and Save to Notes (a new note through Notes' own `notes.create.v1`, as Stream saves one, with the shell's
+  error toast when Notes is missing or Mini refuses, and the button back for another try). Other runs keep the chips.
+- On by default: it fully works in the Agent view, needs nothing from the Rust host, sends nothing new off the device (the
+  sources are the ones the run already kept; Copy goes to the local clipboard and Save to the local Notes app, both on the
+  person's press) and gives the agent nothing new (no new action or prompt; it is only how the answer is shown).
+- Code: apps/agent/src/ui/researchReport.ts (`citedSources`, `isResearchReport`, `reportText`), src/ui/ResearchReport.tsx,
+  src/ui/parts.tsx (the report in place of `Sources` for such a run), src/ui/agent.css. Tests:
+  apps/agent/test/research-report.test.tsx (numbering and dedupe, only http(s), when a run is a report, the copied text,
+  the card under the answer and no chips, Save to Notes with the report text, the error toast and retry, chips for other
+  runs).
+- Left: the separate research store (the raw pages still go into the run's context; keeping them out needs a change to the
+  loop's context handling and a store of its own) and the live "41 sources, 12 read in full" progress card. The answer's
+  own [n] markers are the model's and are not linked to the list, since the model's numbering need not match the order the
+  pages were read. Not looked at in a running Mini window.
+
+## Agent flows round 40: AGT-11, AGT-23 (already built), and AGT-19, AGT-75 to AGT-78 (left out)
+
+- AGT-11 (Tasks page) and AGT-23 (Fork or branch a chat) were already built on main (their sections above); only their
+  BUILD.md rows were stale and now read Shipped.
+- AGT-19 (Review a diff): Accept file and Ask for changes in the Editor's review would approve or steer a run from another
+  app; that touches the approval card and needs a new Editor to Agent message, so it is left out.
+- AGT-75 (Watchers): a watch on a schedule fetches pages on its own (new traffic off the device) and a selector diff needs
+  the Browser's compare action changed: left for a round that puts it behind Labs.
+- AGT-76 (Agent over Slack, Telegram, Discord) needs a relay or pairing service (new server routes) and sends chats off the
+  device; AGT-77 (Computer use) needs the Rust host; AGT-78 (shared compute for team bots) needs portal routes to send bot
+  work through the pool and a per-bot budget. None was built.
