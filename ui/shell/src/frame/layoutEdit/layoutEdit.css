@@ -107,10 +107,10 @@ html[data-mle-mode] [data-mini-region][data-mle-part] { outline: 1px dashed colo
 .ed-btn.primary { background: var(--accent-fill); color: var(--on-accent); box-shadow: inset 0 1px 0 rgba(255,255,255,.18), 0 0 0 .5px rgba(0,0,0,.12), 0 1px 2px rgba(0,0,0,.12); }
 .ed-btn.ghost { background: transparent; box-shadow: none; }
 .ed-btn.danger { color: var(--danger-ink); }
-.ed-btn:disabled { opacity: .45; }
+.ed-btn:disabled { opacity: var(--op-disabled); }
 .ed-ib { width: 28px; height: 28px; border: 0; border-radius: 7px; background: transparent; display: inline-flex; align-items: center; justify-content: center; color: var(--ink2); padding: 0; flex: none; }
 .ed-ib:hover:not(:disabled) { background: var(--hover); }
-.ed-ib:disabled { opacity: .35; }
+.ed-ib:disabled { opacity: var(--op-disabled); }
 .kbd-k { font: 500 calc(11px * var(--text-scale, 1))/calc(16px * var(--text-scale, 1)) var(--sans, system-ui); color: var(--muted); box-shadow: inset 0 0 0 1px var(--hair2); border-radius: var(--r-xs); padding: 0 var(--sp-1); min-width: 16px; text-align: center; display: inline-block; }
 
 .ed-toolbar { left: 50%; bottom: 16px; transform: translateX(-50%); display: flex; align-items: center; gap: var(--sp-1); padding: 5px; border-radius: 13px; white-space: nowrap; max-width: calc(100vw - 32px); animation: ed-rise var(--dur-enter, 400ms) var(--ease-pop, ease); }

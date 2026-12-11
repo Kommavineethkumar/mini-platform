@@ -62,7 +62,7 @@
 .mt-checks tr[data-result="nudged"] td:last-child { color: var(--warn-ink); }
 .mt-checks tr[data-result="fail"] td:last-child { color: var(--danger-ink); font-weight: var(--fw-semibold); }
 .mt-apply { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); }
-.mt-apply .qs-btn:disabled { opacity: .45; }
+.mt-apply .qs-btn:disabled { opacity: var(--op-disabled); }
 .mt-why { flex: 1; min-width: 0; color: var(--muted); line-height: 1.35; }
 
 @media (forced-colors: active) {
