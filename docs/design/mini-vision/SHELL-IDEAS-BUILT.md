@@ -4743,3 +4743,33 @@ Same switch (`labs.baton`), still off by default; the Agent may do nothing new, 
   native pages, which the desktop draws above the shell. The Island app shows the message, not the numbered steps. Per-step
   narration covers headless answers only (a hand-off to the Agent panel ends at "Sent to Agent"). Not looked at in a running Mini
   window. BUILD.md is generated from the gap reports, so its three rows still say Partial.
+
+## Flows BLD-03, BLD-04, BLD-07 and BLD-08: example chips, the Saved · Reloaded pill, Problems · N, sample events with a dry run (`portal.html#flow=BLD-03`, `#flow=BLD-04`, `#flow=BLD-07`, `#flow=BLD-08`; on by default, no Labs entry)
+
+- What was there on main (BUILD.md's rows were stale): the draft sheet already said Accept and Discard; ⌘S / Ctrl+S already saved
+  at once and rebuilt the preview at once, with a "Saved ⌘S" pill in the header and a separate "Reloaded in N ms" pill on the
+  preview (the 260 ms debounce while typing stays); the check panel was already headed "Problems · N" with "Repair all safe ones"
+  running each row's own safe fix (test/problems-repair.test.tsx). Built only the gaps below.
+- Built, BLD-03: the hub's three example chips (Timer, Snippets, Standup bot) under "Describe what to build". A press puts the
+  sentence in the box and focuses it; nothing is drafted until Draft is pressed. The examples moved to core/examples.ts and are
+  shared with From sentence to app and Rapid (re-exported from core/sentenceApp.ts), so the describe bar does not load that module.
+- Built, BLD-04: after a save, once the rebuilt preview has loaded, the header pill reads "Saved · Reloaded in N ms ⌘S". Only the
+  rebuild the save asked for counts (usePreview's `saveReload`); the next edit takes the pill away as before.
+- Built, BLD-08: "Sample events" in the bot simulator: a mention (worded with the bot's first starter), the pack's own schedule (its
+  scheduleHint, else the hub's "weekday 09:30") and "task assigned", each with Send. Send takes the same path as a typed message
+  (the walk moved to core/simulate.ts unchanged) and adds what woke the bot (or that the pack has no trigger of that kind, or that
+  the trigger is off). Each bot turn shows "Actions it took", built from the same walk: woke on, stopped at a condition, wrote an
+  answer, replied or handed off, each outward one marked "dry run, nothing sent". Nothing is run, posted or handed to anyone and no
+  model is asked.
+- On by default: all of it is Builder UI over what Builder already computes; it needs nothing from the Rust host, sends nothing new
+  off the device and gives the agent nothing new.
+- Not built: syntax highlighting in the code editor. Builder has no highlighter among its dependencies (CodeMirror and Lezer are the
+  Editor app's), and the brief allows no new package, so the editor stays a plain textarea.
+- Code: apps/builder/src/ui/DraftBar.tsx, ui/App.tsx, ui/PreviewPane.tsx, ui/usePreview.ts, ui/BotSimulator.tsx, core/examples.ts,
+  core/simulate.ts, core/sentenceApp.ts, styles.css.
+- Tests: apps/builder/test/builder-polish.test.tsx (chips fill the box and draft nothing, then Accept and Discard; sample events from
+  the pack; the dry run's actions for a mention, an off trigger, a missing trigger, a handoff and a failed condition; the simulator
+  UI with Send and the typed path), test/save.test.tsx (the Saved · Reloaded pill, ⌘S reloads with no change).
+- Left: no streaming "Writing files…" list or permissions summary in the draft sheet (BLD-03); the mock's people-and-time lines in
+  the dry run ("asked 4 people") would need a real run and are not invented. Not looked at in a running Mini window. BUILD.md is
+  generated from the gap reports, so its four rows still say Partial.

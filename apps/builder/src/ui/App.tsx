@@ -130,6 +130,8 @@ export function App({ initial, host }: { initial: Draft; host: Host }) {
   // ⌘S: keep the draft now (not after the pause in typing) and rebuild the preview now. `saved` is the draft that was kept.
   const [saves, setSaves] = useState(0);
   const [saved, setSaved] = useState<Draft | null>(null);
+  // How long the preview took to rebuild for a save, once it has: the Saved pill then reads "Saved · Reloaded in N ms".
+  const [saveReload, setSaveReload] = useState<{ saves: number; ms: number } | null>(null);
   // Labs: Set up by talking. Off unless the Builder setting `labsSetupTalk` is on.
   const [talkLab, setTalkLab] = useState(() => { try { return setupTalkOn(host.settings?.()); } catch { return false; } });
   const [talking, setTalking] = useState(false);
@@ -323,7 +325,7 @@ export function App({ initial, host }: { initial: Draft; host: Host }) {
           <div class="bd-act">
             {pane === "code" && lens === "build" && (
               <>
-                {saved === draft && <span role="status"><Chip tone="ok" size="sm">Saved <Kbd>⌘S</Kbd></Chip></span>}
+                {saved === draft && <span role="status"><Chip tone="ok" size="sm">Saved{saveReload?.saves === saves ? ` · Reloaded in ${saveReload.ms} ms` : ""} <Kbd>⌘S</Kbd></Chip></span>}
                 <button type="button" class="btn" onClick={save}>Save</button>
               </>
             )}
@@ -408,7 +410,7 @@ export function App({ initial, host }: { initial: Draft; host: Host }) {
                     <div class="panel">
                       <div class="ph"><h2 class="cap-t">Preview</h2><span class="grow" /><span class="muted small bd-ver">{draft.version} · draft</span></div>
                       {previewMod
-                        ? <previewMod.PreviewPane draft={draft} theme={theme} onTheme={setTheme} active saves={saves} />
+                        ? <previewMod.PreviewPane draft={draft} theme={theme} onTheme={setTheme} active saves={saves} onSaveReload={setSaveReload} />
                         : <p class="muted pad" role="status">Loading preview…</p>}
                     </div>
                   </div>
@@ -446,7 +448,7 @@ export function App({ initial, host }: { initial: Draft; host: Host }) {
               </section>
               <div class="panel">
                 {previewMod
-                  ? <previewMod.PreviewPane draft={draft} theme={theme} onTheme={setTheme} active saves={saves} />
+                  ? <previewMod.PreviewPane draft={draft} theme={theme} onTheme={setTheme} active saves={saves} onSaveReload={setSaveReload} />
                   : <p class="muted pad" role="status">Loading preview…</p>}
               </div>
             </div>
