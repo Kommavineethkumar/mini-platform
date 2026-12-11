@@ -22,9 +22,9 @@ describe("styles.css", () => {
   it("is concentric: panel radius = control radius + padding, inset radius = control radius - inset", () => {
     expect(css).toMatch(/--r-panel:\s*calc\(var\(--r-in\) \+ var\(--pad\)\)/);
     expect(css).toMatch(/--r-tile:\s*calc\(var\(--r-in\) - var\(--pad-in\)\)/);
-    expect(css).toMatch(/\.panel \{[^}]*border-radius: var\(--r-panel\)[^}]*padding: var\(--pad\)/);
-    expect(css).toMatch(/\.bp \{[^}]*padding: var\(--pad-in\)[^}]*border-radius: var\(--r-in\)|\.bp \{[^}]*border-radius: var\(--r-in\)[^}]*padding: var\(--pad-in\)/);
-    expect(css).toMatch(/\.bp-tile \{[^}]*border-radius: var\(--r-tile\)/);
+    expect(css).toMatch(/\.panel \{[^}]*border-radius: var\(--c-card-r, var\(--r-panel\)\)[^}]*padding: var\(--pad\)/);
+    expect(css).toMatch(/\.bp \{[^}]*padding: var\(--pad-in\)[^}]*border-radius: var\(--c-row-r, var\(--r-in\)\)|\.bp \{[^}]*border-radius: var\(--c-row-r, var\(--r-in\)\)[^}]*padding: var\(--pad-in\)/);
+    expect(css).toMatch(/\.bp-tile \{[^}]*border-radius: var\(--c-tile-r, var\(--r-tile\)\)/);
   });
   it("only animates opacity (and colour), never size or position", () => {
     const t = [...css.matchAll(/transition\s*:\s*([^;]+);/g)].map((m) => m[1]!);
