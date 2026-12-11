@@ -18,6 +18,7 @@ import { sanitizePackStyle } from "./packStyle";
 import { accentTextBound } from "./accentText";
 import { backdropFile, readBackdrop, type PackBackdrop } from "./backdrop";
 import { readWelcome, type PackWelcome } from "./rehearse";
+import { LOOK_LIMITS, LOOK_SLOTS, compileLook, type Look, type LookSource, type LookTokens } from "@mini/sdk/theme-look";
 import dial from "../themes/dial/theme.json";
 import matte from "../themes/matte/theme.json";
 import night from "../themes/night/theme.json";
@@ -80,7 +81,9 @@ export type WipeHandle = (typeof WIPE_HANDLES)[number];
 /** Tokens every pack has, that a wipe's line can be drawn in; a pack's own `x-` tokens are allowed when both modes give them. */
 export const WIPE_LINE_TOKENS = ["ink", "muted", "faint", "accent"] as const;
 export interface PackWipe { from?: WipeFrom; line?: string; handle?: WipeHandle }
-export interface ThemePack { id: string; name: string; material: PackMaterial; radius: number; layout: PackLayout; /** How the Theme wipe brings this pack in; absent when the pack says nothing. */ wipe?: PackWipe; /** The frame the shell is drawn in ("classic" is Mini's own) and that frame's options, defaults filled in. */ frame: PackFrame; options: FrameOptions; /** The pack’s own stylesheet as written (tier 3), already checked; "" for none. */ style: string; /** The moving background behind onboarding (state/backdrop.ts), as the pack gave it; null for none (Mini fills one from the palette). */ backdrop: PackBackdrop | null; /** The getting-started list (Rehearsal lab, state/rehearse.ts): its title and which of Mini's steps it holds; absent when the pack says nothing. */ welcome?: PackWelcome; light: PackPalette; dark: PackPalette }
+export interface ThemePack { id: string; name: string; /** 2 when the file says `"format": 2` (theme format 2: `scales` and `components`); 1 otherwise. */ format: 1 | 2; /** The file's `scales` and `components` as written, already checked; absent for a format 1 pack and for a format 2 file that has neither. */ look?: PackLookSource; material: PackMaterial; radius: number; layout: PackLayout; /** How the Theme wipe brings this pack in; absent when the pack says nothing. */ wipe?: PackWipe; /** The frame the shell is drawn in ("classic" is Mini's own) and that frame's options, defaults filled in. */ frame: PackFrame; options: FrameOptions; /** The pack’s own stylesheet as written (tier 3), already checked; "" for none. */ style: string; /** The moving background behind onboarding (state/backdrop.ts), as the pack gave it; null for none (Mini fills one from the palette). */ backdrop: PackBackdrop | null; /** The getting-started list (Rehearsal lab, state/rehearse.ts): its title and which of Mini's steps it holds; absent when the pack says nothing. */ welcome?: PackWelcome; light: PackPalette; dark: PackPalette }
+/** What a format 2 theme file says about how controls look (spec 1.3, 1.4), before it is compiled for a mode. */
+export type PackLookSource = Pick<LookSource, "scales" | "components">;
 export type PackResult = { ok: true; pack: ThemePack } | { ok: false; errors: string[] };
 
 export const PACK_ID = /^[a-z][a-z0-9-]{1,30}$/;
@@ -164,12 +167,99 @@ function checkContrast(p: PackPalette, mode: PackMode, errors: string[]): void {
   if (p.find && p.onFind) need(p.onFind, "on-find", p.find, "find", PACK_TEXT_MIN);
 }
 
+const SURFACES = ["ground", "raised", "raised2", "desk", "side", "wash", "field"] as const;
+const longHex = (h: string): string => { const x = h.toLowerCase(); return /^#[0-9a-f]{3}$/.test(x) ? `#${x[1]}${x[1]}${x[2]}${x[2]}${x[3]}${x[3]}` : x; };
+const hasOwn = (o: object, k: string): boolean => Object.hasOwn(o, k);
+
+/** The theme's own tokens for one mode, as `compileLook` reads them: long hex only (the palette keeps the three-digit forms). */
+function lookTokens(p: PackPalette): Record<string, string> {
+  const t: Record<string, string> = {};
+  for (const s of SURFACES) t[s] = longHex(p[s]);
+  for (const k of ["ink", "ink2", "muted", "faint"] as const) t[k] = longHex(p[k]);
+  if (p.accent && p.onAccent) { t.accent = longHex(p.accent); t["on-accent"] = longHex(p.onAccent); }
+  if (p.hair) t.hair = longHex(p.hair);
+  if (p.find && p.onFind) { t.find = longHex(p.find); t["on-find"] = longHex(p.onFind); }
+  for (const [k, v] of Object.entries(p.x)) t[k] = longHex(v);
+  return t;
+}
+
+/** The look of a pack for one mode as an app hears it (target "app"); empty for a pack with no components. `accent` is the person's, or the pack's when omitted. */
+export function packLook(pack: ThemePack, mode: PackMode, accent?: string): Look {
+  const p = pack[mode];
+  const a = accent ?? p.accent ?? undefined;
+  return compileLook(pack.look, lookTokens(p), { target: "app", accent: a === undefined ? undefined : longHex(a) });
+}
+
+/** The value written for one slot of a look source, or undefined. Own properties only: a name from the file never reaches `Object.prototype`. */
+function slotAt(look: PackLookSource, c: string, s: string, k: string): unknown {
+  const comps = look.components;
+  if (!comps || !hasOwn(comps, c)) return undefined;
+  const states = comps[c] as Record<string, Record<string, unknown>>;
+  if (!hasOwn(states, s)) return undefined;
+  const slots = states[s] as Record<string, unknown>;
+  return hasOwn(slots, k) ? slots[k] : undefined;
+}
+
+/** Spec 1.4 to 1.6 for one mode: compile the look (errors are the SDK's own texts), then the contrast rules C1 to C4. */
+function checkLook(look: PackLookSource, p: PackPalette, mode: PackMode, errors: string[]): void {
+  const tokens = lookTokens(p);
+  const accent = tokens.accent;
+  const compile = (a: string | undefined): Look | null => {
+    try { return compileLook(look, tokens as LookTokens, { target: "app", accent: a }); }
+    catch (e) { errors.push((e instanceof Error ? e.message : String(e)).replace("tokens.<mode>", `tokens.${mode}`)); return null; }
+  };
+  const own = compile(accent);
+  if (!own || look.components === undefined) return;
+  const need = (fg: string, fgName: string, bg: string, bgName: string, min: number) => {
+    const r = contrastRatio(fg, bg);
+    if (r < min) errors.push(`${mode}: ${fgName} ${fg} on ${bgName} ${bg} is ${r.toFixed(2)}:1, and it needs ${min}:1`);
+  };
+  // C1 and C4: a slot fill is an eighth surface. One that uses the accent must hold for the two extreme accents.
+  const fills = LOOK_SLOTS.filter((s) => s.kind === "fill" && s.variable !== null && slotAt(look, s.component, s.state, s.slot) !== undefined);
+  const onAccent = (v: unknown) => typeof v === "string" && /^\$accent(?:@\d+)?$/.test(v);
+  const extremes = fills.some((s) => onAccent(slotAt(look, s.component, s.state, s.slot))) ? ["0", "f"].map((d) => compile(`#${d.repeat(6)}`)) : [];
+  for (const s of fills) {
+    const label = `${s.component}.${s.state}.${s.slot}`;
+    const v = s.variable as string;
+    const accentFill = onAccent(slotAt(look, s.component, s.state, s.slot));
+    const looks = accentFill ? extremes : [own];
+    for (const l of looks) {
+      if (!l || !hasOwn(l.c, v)) continue;
+      const bg = l.c[v] as string;
+      for (const g of ["ink", "ink2", "muted", "faint"] as const) need(tokens[g] as string, g, bg, label, g === "faint" && accentFill ? PACK_MARK_MIN : PACK_TEXT_MIN);
+    }
+  }
+  // C2: an ink against the fill it sits on.
+  const pair = (inkVar: string, ink: string, fillVar: string, fallback: string, fallbackName: string, label: string, min: number) => {
+    if (!hasOwn(own.c, inkVar)) return;
+    const hasFill = hasOwn(own.c, fillVar);
+    need(own.c[inkVar] as string, ink, hasFill ? (own.c[fillVar] as string) : fallback, hasFill ? label : fallbackName, min);
+  };
+  pair("row-sel-ink-c", "row.selected.ink", "row-sel-c", tokens.ground as string, "ground", "row.selected.fill", PACK_TEXT_MIN);
+  pair("chip-glyph-c", "chip.rest.glyph", "chip-c", tokens.raised as string, "raised", "chip.rest.fill", PACK_MARK_MIN);
+  // C3: the field keeps an edge: a solid, unblurred ring of 1px or more, 3:1 on every surface.
+  for (const state of ["rest", "hover"]) {
+    const ev = slotAt(look, "field", state, "elevation");
+    if (ev === undefined) continue;
+    const at = `components.field.${state}.elevation`;
+    const layers = typeof ev === "string" && ev.startsWith("$") && look.scales?.shadows && hasOwn(look.scales.shadows, ev.slice(1)) ? look.scales.shadows[ev.slice(1)] ?? [] : [];
+    const rings = layers.filter((l) => l.inset !== true && (l.blur ?? 0) === 0 && (l.spread ?? 0) >= 1);
+    const colour = (l: { color: string }) => LOOK_LIMITS.tokenRef.exec(l.color);
+    const solid = (l: { color: string }) => { const m = colour(l); return m !== null && m[2] === undefined && m[1] !== undefined && hasOwn(tokens, m[1]) && (tokens[m[1]] as string).length === 7; };
+    const plain = rings.filter((l) => solid(l) && !/^\$(?:on-)?accent$/.test(l.color));
+    const ring = plain[0];
+    if (!ring) { errors.push(rings.some((l) => /^\$(?:on-)?accent$/.test(l.color)) ? `${at} the edge layer cannot use $accent or $on-accent` : `${at} needs an edge layer: not inset, blur 0, spread 1 or more, a colour with no transparency`); continue; }
+    const hex = tokens[(colour(ring) as RegExpExecArray)[1] as string] as string;
+    for (const s of SURFACES) need(hex, `the edge of ${at}`, tokens[s] as string, s, PACK_MARK_MIN);
+  }
+}
+
 /** Read a `theme.json`. Anything unknown is an error, not ignored: a pack that is accepted does all it says. */
 export function parseThemePack(raw: unknown): PackResult {
   const errors: string[] = [];
   if (!isObj(raw) || raw.kind !== "pack" || !isObj(raw.theme)) return { ok: false, errors: ['a theme file is { "kind": "pack", "theme": { … } }'] };
   const t = raw.theme;
-  for (const k of Object.keys(t)) if (!["id", "name", "material", "radius", "layout", "frame", "frameOptions", "style", "backdrop", "tokens", "wipe", "welcome"].includes(k)) errors.push(`theme.${k} is not part of a theme file`);
+  for (const k of Object.keys(t)) if (!["id", "name", "material", "radius", "layout", "frame", "frameOptions", "style", "backdrop", "tokens", "wipe", "welcome", "format", "scales", "components"].includes(k)) errors.push(`theme.${k} is not part of a theme file`);
   const layout = readLayout(t.layout, errors);
   let frame: PackFrame = "classic";
   let options: FrameOptions = {};
@@ -187,6 +277,17 @@ export function parseThemePack(raw: unknown): PackResult {
   if (!name || name.length > PACK_NAME_MAX) errors.push(`theme.name must be 1 to ${PACK_NAME_MAX} characters`);
   const material = t.material === undefined ? "solid" : t.material;
   if (material !== "solid" && material !== "any") errors.push('theme.material must be "solid" or "any"');
+  const format = t.format === undefined ? 1 : t.format;
+  if (format !== 1 && format !== 2) errors.push("theme.format must be 1 or 2");
+  else if (format === 1) {
+    if (t.scales !== undefined) errors.push('theme.scales needs "format": 2');
+    if (t.components !== undefined) errors.push('theme.components needs "format": 2');
+  } else if (material === "any") errors.push('theme.material must be "solid" in a format 2 theme');
+  const look: PackLookSource = {};
+  if (format === 2) {
+    if (t.scales !== undefined) { if (isObj(t.scales)) look.scales = t.scales as LookSource["scales"]; else errors.push("theme.scales must be an object"); }
+    if (t.components !== undefined) { if (isObj(t.components)) look.components = t.components as LookSource["components"]; else errors.push("theme.components must be an object"); }
+  }
   const radius = t.radius === undefined ? 1 : t.radius;
   if (typeof radius !== "number" || !Number.isFinite(radius) || radius < 0 || radius > PACK_RADIUS_MAX) errors.push(`theme.radius must be a number from 0 to ${PACK_RADIUS_MAX}`);
   const backdrop = readBackdrop(t.backdrop, errors);
@@ -196,10 +297,17 @@ export function parseThemePack(raw: unknown): PackResult {
   const dark = readPalette(tokens.dark, "dark", errors);
   if (light) checkContrast(light, "light", errors);
   if (dark) checkContrast(dark, "dark", errors);
+  const hasLook = look.scales !== undefined || look.components !== undefined;
+  if (hasLook && light && dark && errors.length === 0) {
+    const found: string[] = [];
+    checkLook(look, light, "light", found);
+    checkLook(look, dark, "dark", found);
+    errors.push(...new Set(found));
+  }
   const wipe = readWipe(t.wipe, light, dark, errors);
   const welcome = readWelcome(t.welcome, errors);
   if (errors.length || !id || !light || !dark) return { ok: false, errors };
-  return { ok: true, pack: { id, name, material: material as PackMaterial, radius: radius as number, layout, ...(wipe ? { wipe } : {}), ...(welcome ? { welcome } : {}), frame, options, style: style as string, backdrop, light, dark } };
+  return { ok: true, pack: { id, name, format: format as 1 | 2, ...(hasLook ? { look } : {}), material: material as PackMaterial, radius: radius as number, layout, ...(wipe ? { wipe } : {}), ...(welcome ? { welcome } : {}), frame, options, style: style as string, backdrop, light, dark } };
 }
 
 function readWipe(raw: unknown, light: PackPalette | null, dark: PackPalette | null, errors: string[]): PackWipe | null {
@@ -506,7 +614,7 @@ export function packFile(pack: ThemePack): { kind: "pack"; theme: Record<string,
     ...(p.find && p.onFind ? { find: p.find, "on-find": p.onFind } : {}),
     ...p.x,
   });
-  return { kind: "pack", theme: { id: pack.id, name: pack.name, material: pack.material, radius: pack.radius, ...(Object.keys(pack.layout).length ? { layout: pack.layout } : {}), ...(pack.frame !== "classic" ? { frame: pack.frame } : {}), ...(Object.keys(pack.options).length ? { frameOptions: pack.options } : {}), ...(pack.style ? { style: pack.style } : {}), ...(pack.backdrop ? { backdrop: backdropFile(pack.backdrop) } : {}), ...(pack.wipe ? { wipe: pack.wipe } : {}), ...(pack.welcome ? { welcome: pack.welcome } : {}), tokens: { light: mode(pack.light), dark: mode(pack.dark) } } };
+  return { kind: "pack", theme: { id: pack.id, name: pack.name, material: pack.material, ...(pack.format === 2 ? { format: 2, ...(pack.look?.scales ? { scales: pack.look.scales } : {}), ...(pack.look?.components ? { components: pack.look.components } : {}) } : {}), radius: pack.radius, ...(Object.keys(pack.layout).length ? { layout: pack.layout } : {}), ...(pack.frame !== "classic" ? { frame: pack.frame } : {}), ...(Object.keys(pack.options).length ? { frameOptions: pack.options } : {}), ...(pack.style ? { style: pack.style } : {}), ...(pack.backdrop ? { backdrop: backdropFile(pack.backdrop) } : {}), ...(pack.wipe ? { wipe: pack.wipe } : {}), ...(pack.welcome ? { welcome: pack.welcome } : {}), tokens: { light: mode(pack.light), dark: mode(pack.dark) } } };
 }
 
 /** Kept on this device only for now: the host has no core setting for it yet. */
@@ -612,7 +720,18 @@ export function extendPack(raw: unknown): { ok: true; file: unknown } | { ok: fa
   // A backdrop is laid over field by field too (state/backdrop.ts); its colours, mode by mode.
   const bb = isObj(b.backdrop) ? b.backdrop : undefined, gb = given.backdrop;
   const backdrop = isObj(bb) && isObj(gb) ? { ...bb, ...gb, ...(isObj(bb.colors) && isObj(gb.colors) ? { colors: { ...bb.colors, ...gb.colors } } : {}) } : over(bb, gb);
-  return { ok: true, file: { kind: raw.kind, theme: { ...b, ...given, layout: over(b.layout, given.layout), ...(backdrop === undefined ? {} : { backdrop }), tokens } } };
+  // `scales` merge by kind and name, `components` by component, state and slot; the child wins. New objects are built, never written into.
+  const scales = merge(b.scales, given.scales, 2), components = merge(b.components, given.components, 3);
+  return { ok: true, file: { kind: raw.kind, theme: { ...b, ...given, layout: over(b.layout, given.layout), ...(backdrop === undefined ? {} : { backdrop }), ...(scales === undefined ? {} : { scales }), ...(components === undefined ? {} : { components }), tokens } } };
+}
+
+/** `a` with `c` laid over it, `levels` deep, by own keys only; whatever is not an object on both sides is replaced by `c`. Neither input is changed. */
+function merge(a: unknown, c: unknown, levels: number): unknown {
+  if (c === undefined) return a;
+  if (levels === 0 || !isObj(a) || !isObj(c)) return c;
+  const out = new Map<string, unknown>(Object.entries(a));
+  for (const [k, v] of Object.entries(c)) out.set(k, out.has(k) ? merge(out.get(k), v, levels - 1) : v);
+  return Object.fromEntries(out);
 }
 
 /**
