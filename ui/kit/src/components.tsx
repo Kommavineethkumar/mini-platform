@@ -93,9 +93,9 @@ export function Checkbox({ checked, onChange, label, sub, disabled, id, inputRef
   // The tick pops in only after the person has changed this box (motion.css): a page of ticked boxes does not move when it opens.
   const [touched, setTouched] = useState(false);
   return (
-    <label class={`mini-check${touched ? " touched" : ""}`} style={{ display: "flex", gap: "var(--sp-2)", alignItems: "flex-start", fontSize: "var(--fs-body)", opacity: disabled ? 0.5 : 1, position: "relative" }}>
+    <label class={`mini-check${touched ? " touched" : ""}${disabled ? " disabled" : ""}`} style={{ display: "flex", gap: "var(--sp-2)", alignItems: "flex-start", fontSize: "var(--fs-body)", position: "relative" }}>
       <input id={id} ref={inputRef} type="checkbox" checked={checked} disabled={disabled} onChange={(e) => { setTouched(true); onChange?.((e.target as HTMLInputElement).checked); }} style={{ position: "absolute", opacity: 0, width: 1, height: 1 }} />
-      <span class="box" aria-hidden="true" style={{ width: 16, height: 16, flex: "none", borderRadius: "var(--r-xs)", marginTop: 1, display: "inline-flex", alignItems: "center", justifyContent: "center", transition: "background-color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease)", ...(checked ? { background: "var(--accent)", color: "var(--on-accent)" } : { boxShadow: "inset 0 0 0 1.5px var(--hair3)" }) }}>
+      <span class="box" aria-hidden="true" data-checked={checked ? "" : undefined} style={{ width: 16, height: 16, flex: "none", marginTop: 1, display: "inline-flex", alignItems: "center", justifyContent: "center" }}>
         {checked && <Icon name="check" size={11} />}
       </span>
       <span>{label}{sub && <span class="muted" style={{ display: "block", fontSize: "var(--fs-sm)" }}>{sub}</span>}</span>
@@ -107,7 +107,7 @@ export function Radio({ checked, onChange, label, sub, name }: { checked: boolea
   return (
     <label class="mini-radio" style={{ display: "flex", gap: "var(--sp-2)", alignItems: "flex-start", fontSize: "var(--fs-body)", position: "relative" }}>
       <input type="radio" name={name} checked={checked} onChange={() => onChange?.()} style={{ position: "absolute", opacity: 0, width: 1, height: 1 }} />
-      <span class="box" aria-hidden="true" style={{ width: 16, height: 16, flex: "none", marginTop: 1, borderRadius: "var(--r-round)", boxShadow: `inset 0 0 0 ${checked ? "5px var(--accent)" : "1.5px var(--hair3)"}`, transition: "box-shadow var(--dur-base) var(--ease)" }} />
+      <span class="box" aria-hidden="true" data-checked={checked ? "" : undefined} style={{ width: 16, height: 16, flex: "none", marginTop: 1 }} />
       <span>{label}{sub && <span class="muted" style={{ display: "block", fontSize: "var(--fs-sm)" }}>{sub}</span>}</span>
     </label>
   );

@@ -533,6 +533,21 @@ button.chip:not(.mini-chip):not(:disabled):active, a.chip:not(.mini-chip):active
 .mini-switch:disabled { opacity: var(--op-disabled); }
 .mini-switch .thumb { position: absolute; left: 2px; top: 2px; width: 14px; height: 14px; border-radius: var(--r-round); background: #fff; box-shadow: 0 0 0 .5px rgba(0,0,0,.12), 0 1px 2px rgba(0,0,0,.25); transition: transform var(--dur-base) var(--ease); }
 .mini-switch[aria-checked="true"] .thumb { transform: translateX(12px); }
+/* The checkbox and radio box: the ring and fill are class rules whose colour eases (the box is aria-hidden; its state is the label's
+   hover and press, and data-checked). The checked fill is --accent-fill, the fill white ink sits on (see accentFillUse.test.ts); it equals --accent unless that is too light. Press must stay after hover, and the checked rules after the unchecked ones. A disabled label
+   fades and takes no hover or press. */
+.mini-check > .box, .mini-radio > .box { box-shadow: inset 0 0 0 1.5px var(--hair3); }
+.mini-check > .box { border-radius: var(--r-xs); transition: background-color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease); }
+.mini-radio > .box { border-radius: var(--r-round); transition: background-color var(--dur-base) var(--ease), box-shadow var(--dur-base) var(--ease); }
+.mini-check > .box[data-checked] { background-color: var(--accent-fill); color: var(--on-accent); box-shadow: none; }
+.mini-radio > .box[data-checked] { box-shadow: inset 0 0 0 5px var(--accent); }
+.mini-check:not(.disabled):hover .box, .mini-radio:not(.disabled):hover .box { box-shadow: inset 0 0 0 1.5px var(--muted); }
+.mini-check:not(.disabled):active .box, .mini-radio:not(.disabled):active .box { box-shadow: inset 0 0 0 1.5px var(--muted); background-color: var(--press); }
+.mini-check:not(.disabled):hover .box[data-checked] { background-color: color-mix(in srgb, var(--accent-fill), #000 8%); box-shadow: none; }
+.mini-check:not(.disabled):active .box[data-checked] { background-color: color-mix(in srgb, var(--accent-fill), #000 16%); box-shadow: none; }
+.mini-radio:not(.disabled):hover .box[data-checked] { box-shadow: inset 0 0 0 5px color-mix(in srgb, var(--accent), #000 8%); }
+.mini-radio:not(.disabled):active .box[data-checked] { box-shadow: inset 0 0 0 5px color-mix(in srgb, var(--accent), #000 16%); background-color: transparent; }
+.mini-check.disabled, .mini-radio.disabled { opacity: var(--op-disabled); }
 .row { transition: background-color var(--dur-fast) var(--ease); }
 
 /* ---------------------------------------------------------------- floating layers: menus (NSMenu)
@@ -780,6 +795,7 @@ button.chip:not(.mini-chip):not(:disabled):active, a.chip:not(.mini-chip):active
    checkbox, radio and switch draw their own box, so the ring goes on the box their hidden input stands for. */
 .btn:focus-visible, .ib:focus-visible, .chip:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 .mini-switch:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+/* biome-ignore lint/style/noDescendingSpecificity: the hover and press rules above set the ring and fill, this sets the outline; they share no property, so the order cannot change which rule applies */
 .mini-check > input:focus-visible + .box, .mini-radio > input:focus-visible + .box { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 .mini-sheet:focus-visible, .mini-dialog:focus-visible { outline: none; }
 .mini-sheet .dh .tt:focus, .mini-dialog .dh .tt:focus { outline: none; }
@@ -839,8 +855,8 @@ button, [role="button"], [role="tab"], [role="switch"], [role="menuitem"], .btn,
   .mini-switch .thumb { background: ButtonText !important; box-shadow: none !important; }
   .mini-switch[aria-checked="true"] .thumb { background: HighlightText !important; }
   .mini-check > .box, .mini-radio > .box { border: 1px solid ButtonText; forced-color-adjust: none; }
-  .mini-check > input:checked + .box { background: Highlight !important; color: HighlightText !important; }
-  .mini-radio > input:checked + .box { box-shadow: inset 0 0 0 5px Highlight !important; }
+  .mini-check .box[data-checked] { background: Highlight !important; color: HighlightText !important; }
+  .mini-radio .box[data-checked] { box-shadow: inset 0 0 0 5px Highlight !important; }
   /* biome-ignore lint/complexity/noImportantStyles: !important here overrides inline or higher-specificity styles; this release keeps the shipped cascade and removing it was not shown visually neutral */
   .mi:hover:not(:disabled):not([data-keys] *), .mi:focus-visible { background: Highlight; color: HighlightText !important; forced-color-adjust: none; }
   .mini-scrim { background: transparent; }
