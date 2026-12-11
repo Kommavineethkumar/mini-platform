@@ -17,7 +17,7 @@ export const SECTION_KEYWORDS: Record<string, string[]> = {
   workspaces: ["Local workspaces", "New workspace", "Folders", "On this Mac", "Remove workspace", "Delete workspace", "Removed workspaces", "Add back a workspace"],
   engine: ["Browser engine", "Default engine", "WebKit", "Chromium", "CEF", "Engine packs", "Download engine", "Engine per site", "Site engine rules", "Always open this site in", "Engine out of date", "Engine too old", "Ask before opening in another engine"],
   handoff: ["Hand-off", "Handoff", "Cairn", "Stones", "Keep my stones", "Kept stones", "Paired devices", "Devices", "Revoke a device"],
-  relay: ["Cloudflare", "DNS", "1.1.1.1", "Tunnel", "Remote access", "Pairing", "HTTP/3", "QUIC"],
+  relay: ["Cloudflare", "DNS", "1.1.1.1", "Tunnel", "Remote access", "Pairing", "HTTP/3", "QUIC", "Remembered devices", "Forget a device", "Paired devices", "Tunnel details", "Follow host apps"],
   channels: ["Telegram", "Bot token", "BotFather", "Chat app", "Messaging", "Pair an account"],
   diagnostics: ["System Monitor", "Memory", "Processor", "CPU", "Disk space", "Logs", "Verbose logs", "Reveal log folder", "Copy logs", "Widget costs", "Services and background tasks"],
   running: ["Services", "Background tasks", "Keep running", "Stop", "Pause", "Resume", "Run now"],

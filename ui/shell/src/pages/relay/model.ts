@@ -22,6 +22,8 @@ export interface RelaySnapshot {
     keepAwakeError: string | null;
     originPort?: number | null;
     sessions?: number;
+    /** Named tunnels carry Server-Sent Events; quick tunnels do not. Older hosts leave it out. */
+    supportsSse?: boolean;
   };
   capabilities: {
     cloudflaredAvailable: boolean;
@@ -126,4 +128,26 @@ export function linkStatus(link: Pick<RelayLink, "state">, relayRunning: boolean
     case "idle": return { label: relayRunning ? "Waiting for the tunnel" : "Starts with Relay", kind: "neutral" };
     default: return { label: "Off", kind: "neutral" };
   }
+}
+
+/**
+ * Whether a remembered device is signed in now. A session that a remembered device opened carries the device's label and
+ * `remembered: true`, but not the device's id, so the answer is only given when the label names one device: two remembered
+ * devices with the same label (or none) give `undefined`, and the caller shows no state rather than a guess.
+ */
+export function deviceOnline(device: Pick<RelayDevice, "id" | "label">, devices: readonly Pick<RelayDevice, "id" | "label">[], sessions: readonly Pick<RelaySession, "label" | "remembered">[]): boolean | undefined {
+  if (!device.label || devices.filter((d) => d.label === device.label).length !== 1) return undefined;
+  return sessions.some((s) => s.remembered === true && s.label === device.label);
+}
+
+/** The tunnel's readout from what the status already holds: its kind, transport and streaming support. Unknown parts are left out. */
+export function tunnelReadout(config: Pick<RelayConfig, "mode" | "tunnelProtocol" | "publicHostname">, status: Pick<RelaySnapshot["status"], "supportsSse" | "originPort">): { label: string; value: string }[] {
+  const rows: { label: string; value: string }[] = [
+    { label: "Kind", value: config.mode === "named" ? "Named tunnel" : "Quick tunnel" },
+    { label: "Transport", value: TUNNEL_OPTIONS.find((o) => o.value === config.tunnelProtocol)?.label ?? config.tunnelProtocol },
+  ];
+  if (config.mode === "named" && config.publicHostname.trim()) rows.push({ label: "Hostname", value: config.publicHostname.trim() });
+  if (typeof status.supportsSse === "boolean") rows.push({ label: "Live streaming", value: status.supportsSse ? "Supported" : "Not on quick tunnels" });
+  if (typeof status.originPort === "number" && status.originPort > 0) rows.push({ label: "Gateway", value: `127.0.0.1:${status.originPort}` });
+  return rows;
 }

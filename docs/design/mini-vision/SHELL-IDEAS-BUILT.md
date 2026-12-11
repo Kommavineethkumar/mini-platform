@@ -5077,3 +5077,29 @@ LIB-01 needed nothing here: its tabs, search and kind chips were already on main
 - Left: SET-11's live preview of a dropped pack (the picker already previews the chosen pack). SET-35's policy-note panel ("Read
   why"), "who" finer than the organisation and "when" (the policy carries neither), and the org banner on Privacy (another lane
   owns Privacy's data rows). SET-34 shows nothing until the host's schema and `SettingDef` carry `json`, `min` and `max`.
+
+## Flows SYN-04, SYN-05, SYN-07, SYN-10 and SYN-11: Relay devices, session details, chip menu, last connected, follow host apps (on by default, no Labs entry)
+- What was there on main: Remembered devices listed with scope, dates and an immediate Forget; Paired devices with Revoke; the top-bar
+  chip went straight to the Relay page; the environment badge showed the link state; Follow host apps was set only from the Remote app.
+- Built, SYN-04: Forget asks first ("Forget My iPhone?", danger, a failure shows in place). Each remembered device shows Connected or
+  Not connected, read from the session list (a session a remembered device opened carries its label and `remembered`); when two
+  devices share a label, or the list cannot be read, no state is shown rather than a guess.
+- Built, SYN-05: a Tunnel details row while the tunnel runs: kind, transport, hostname (named), live streaming (`supportsSse`) and the
+  gateway port, from the saved settings and status. Sessions keep their paired, last seen and expiry times.
+- Built, SYN-07: pressing the Relay chip opens a menu: "Relay is running" (or starting / has an error), the paired sessions by name and
+  access (loaded when it opens), and Relay settings…. Hiding the chip still moves Relay into Controls.
+- Built, SYN-10: while a remote environment's link is down, the badge adds "Last connected 3:10 pm. What you see may be out of date."
+  from the host's `lastConnectedAt` (in the rail, in its tooltip).
+- Built, SYN-11: in a shell over a Relay session, Settings › Mini Relay shows a "Follow host apps" switch that sends the existing
+  `set_relay_follow` command for its own session; a refusal puts the switch back and says so.
+- On by default: UI over host data and commands that already exist; nothing from the Rust host, nothing new off the device, nothing
+  new for the agent.
+- Code: ui/shell/src/pages/relay/Devices.tsx, FollowHostApps.tsx, index.tsx, model.ts (`deviceOnline`, `tunnelReadout`);
+  frame/RelayIndicator.tsx; frame/EnvironmentMenu.tsx, state/environments.ts (`currentView`, `lastConnectedNote`); api/client.ts
+  (`setRelayFollow`); pages/settings/search.ts.
+- Tests: pages/relay/rememberedDevices.test.ts, relayFlows.test.ts, relay.test.ts, indicator.test.ts; frame/environmentMenu.test.ts.
+- Left: Reconnect for a remembered device or a remote environment (no host op; a device signs back in itself and the environment link
+  retries on its own); browser and IP per session, tunnel edge and latency, and an availability history (the host does not report
+  them); per-session Follow host apps on the host computer (the host reports the follow state only for the latest Relay shell); green,
+  amber and grey chip dots. Not looked at in a running Mini window. BUILD.md is generated from the gap reports, so its rows still say
+  Partial.

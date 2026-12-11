@@ -562,6 +562,8 @@ export const api = {
   relayDevices: () => req<{ devices: RelayDevice[] }>("GET", "/api/v1/relay/devices"),
   forgetRelayDevice: (id: string) => req<{ forgotten: true }>("DELETE", `/api/v1/relay/devices/${encodeURIComponent(id)}`),
   relayLink: () => req<RelayLink>("GET", "/api/v1/relay/link"),
+  /** Follow host apps for this Relay session (the host fills in the caller's own session): the Remote app's existing command. */
+  setRelayFollow: (enabled: boolean) => req<{ ok: boolean; followHostApps: boolean; relaySession: string }>("POST", "/api/v1/remote/act", { op: "set_relay_follow", enabled }),
   setRelayLink: (body: { enabled: boolean; rotate?: boolean }) => req<RelayLink>("PUT", "/api/v1/relay/link", body),
 
   // Channels: trusted shell controls; the bot token goes in and never comes back.
