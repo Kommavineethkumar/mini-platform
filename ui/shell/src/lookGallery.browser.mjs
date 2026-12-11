@@ -201,7 +201,10 @@ try {
     same(`${mode}: the kit group is themed`, [t.group.radius, t.group.bg !== d.group.bg], ["26px", true]);
     // Inert fixtures: a plain element is not drawn by the look (section 10 item 16).
     same(`${mode}: a plain data-tone="accent" element is unthemed`, t.inertTone, d.inertTone);
-    same(`${mode}: a plain element styled like a group is unthemed`, t.inertGroup, d.inertGroup);
+    // The group fixture fills with `--fill`, a colour token the pack tints in its own ink (themePack.ts `overlays`). So the look
+    // is judged against the same theme without its look, and the shape the look could have drawn against the default's.
+    same(`${mode}: a plain element styled like a group is unthemed`, t.inertGroup, get("normal", mode, "nolook").inertGroup);
+    same(`${mode}: a plain element styled like a group keeps the default shape`, [t.inertGroup.radius, t.inertGroup.shadow], [d.inertGroup.radius, d.inertGroup.shadow]);
     // Textarea clamp: a consumer's one-class radius loses to the clamp; a single-line field draws the field radius.
     same(`${mode}: a textarea with a consumer radius is clamped`, [d.area, t.area], ["40px", "16px"]);
     same(`${mode}: a single-line .inp draws the field radius`, t.single, "34px");
