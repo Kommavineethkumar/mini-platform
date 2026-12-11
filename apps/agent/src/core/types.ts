@@ -1144,6 +1144,11 @@ export interface AgentPlatform {
   emit(ev: AgentEvent): void;
   /** Tell the host the task ended so "allow for this task" decisions stop applying. */
   endTask?(task: string): Promise<void>;
+  /**
+   * Labs (Stain): tell the host which chat a run belongs to (`actions.invoke/stainChat`), so its origin index starts the run
+   * with what it kept for earlier runs of that chat; `null` takes the run out of its chat (./stain-chat.ts).
+   */
+  stainChat?(task: string, chat: string | null): Promise<void>;
   now?(): number;
   newId?(prefix: string): string;
 }

@@ -154,5 +154,8 @@ export function createWorkerPlatform(ctx: WorkerCtx, o: { invokeWaitMs?: number 
     async endTask(task) {
       await ctx.cap("actions.invoke", "endTask", { task });
     },
+    async stainChat(task, chat) {
+      await ctx.cap("actions.invoke", "stainChat", { task, chat });
+    },
   };
 }
