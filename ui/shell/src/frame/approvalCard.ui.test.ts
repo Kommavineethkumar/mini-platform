@@ -635,10 +635,17 @@ describe("See what Stain kept (Labs Stain, from a stained card)", () => {
 
     // Forget one entry in the sheet: it leaves the sheet; the card keeps both lines and both choices, still undecided.
     const forgetRefunds = [...(s?.querySelectorAll<HTMLButtonElement>("button") ?? [])].find((b) => b.getAttribute("aria-label") === `Forget refunds@claims.example from ${site}`);
-    await act(async () => { forgetRefunds?.click(); await Promise.resolve(); });
+    await act(async () => { forgetRefunds?.focus(); forgetRefunds?.click(); await Promise.resolve(); });
     await settle();
     expect(forget).toHaveBeenCalledWith({ id: "k1" });
     expect([...(sheet()?.querySelectorAll(".pg-row") ?? [])].map((r) => r.firstElementChild?.firstElementChild?.textContent)).toEqual(["GBP 45.00"]);
+    // The keyboard stays in the sheet's layer, on the next row's Forget: not lost to <body>, and never on the card's choices.
+    const focused = document.activeElement as HTMLElement | null;
+    expect(focused).not.toBe(document.body);
+    expect(focused?.closest(".ac-kept-layer")).not.toBeNull();
+    expect([...document.querySelectorAll(".trust-offer")]).not.toContain(focused);
+    expect(focused?.textContent?.trim()).not.toMatch(/^(Allow|Don't allow)/);
+    expect(focused?.getAttribute("aria-label")).toBe(`Forget GBP 45.00 from ${site}`);
     expect(rowTexts()).toEqual(before);
     expect(offerLabels()).toEqual(["Don't allow", "Allow once"]);
     expect(decide).not.toHaveBeenCalled();
