@@ -2,7 +2,7 @@
 // (`sidebar.activate/close/snooze/move/action`). The shell draws the list; this file only keeps the entries true.
 import { computed, effect } from "@preact/signals";
 import { MiniApiError } from "@mini/sdk";
-import { buildEntries, CommandError, diffEntries, planCommand, type Effect, type SentEntry, type SidebarEntry } from "./core/sidebar";
+import { buildEntries, CommandError, diffEntries, KIN_REOPEN_ACTION, planCommand, type Effect, type SentEntry, type SidebarEntry } from "./core/sidebar";
 import { KV } from "./core/types";
 import { OWNER_TTL, type Owners } from "./core/ownership";
 import { snoozeLabel } from "./core/snooze";
@@ -16,7 +16,7 @@ import { siteIcons } from "./icons";
 import { mini, standalone, viewInstance } from "./mini";
 import { sidebarCap } from "./shell";
 import { activeTab, dispatch, noteSnoozed, refreshTabs, tabs, uid } from "./state";
-import { closeTab, copyAndToast, duplicateTab, reopenOrNavigate, sleepNow, splitTab, windowTab } from "./tabActions";
+import { closeTab, copyAndToast, duplicateTab, reopenKinTab, reopenOrNavigate, sleepNow, splitTab, windowTab } from "./tabActions";
 import { thumbs } from "./thumbs";
 import { pauseAgent, resume, takeOver } from "./agent";
 import { placeSpots } from "./placeSpot";
@@ -220,6 +220,14 @@ async function perform(e: Effect): Promise<void> {
 export async function handleSidebarCommand(name: string, args: unknown): Promise<{ ok: true; groupId?: string; ids?: string[]; undo?: string }> {
   // Another Browser view may have changed the tab list since this one looked.
   await refreshTabs().catch(() => {});
+  // Kin's "Reopen" names a tab that is closed, so it is not planned against the open tabs.
+  const a = args && typeof args === "object" ? (args as Record<string, unknown>) : {};
+  if (name === "sidebar.action" && a.action === KIN_REOPEN_ACTION) {
+    const back = typeof a.id === "string" ? await reopenKinTab(a.id) : null;
+    if (!back) throw new MiniApiError("not_found", "That tab is no longer in recently closed tabs, so it can't be reopened.");
+    schedulePublish(0);
+    return { ok: true, ...back };
+  }
   let plan;
   try { plan = planCommand(tabs.value, name, args, { now: Date.now(), uid }); }
   catch (e) {

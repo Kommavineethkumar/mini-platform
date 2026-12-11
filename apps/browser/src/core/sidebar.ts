@@ -375,6 +375,13 @@ export function planCommand(s: TabsState, name: string, args: unknown, env: Plan
 export const KIN_STACK_ACTION = "kin:stack";
 /** `sidebar.action {id, action: "kin:unstack:<groupId>", expect: [tab ids]}`: Undo of the above, only while it still holds exactly those tabs. */
 export const KIN_UNSTACK_ACTION = "kin:unstack:";
+/**
+ * `sidebar.action {id: <closed tab id>, action: "kin:reopen"}`: bring back a closed relative of a pulled thread, on the
+ * person's press, with the same id (tabActions.ts `reopenKinTab`; handled before `planCommand`, since the tab is not open).
+ */
+export const KIN_REOPEN_ACTION = "kin:reopen";
+/** `sidebar.action {id, action: "kin:reclose:<openedAt>"}`: Undo of the above, only while it is the tab that press opened. */
+export const KIN_RECLOSE_ACTION = "kin:reclose:";
 /** The tab the press was on and at most this many more (spec 3.8: up to 3 back and 12 on). */
 export const MAX_KIN_STACK = 15;
 
@@ -413,6 +420,16 @@ function kinUnstackPlan(s: TabsState, groupId: string, expect: unknown): Plan {
   return { actions: [{ type: "removeGroup", id: groupId }], effects: [] };
 }
 
+/**
+ * Undo a "Reopen" from kin: close the tab again (it goes back to recently closed, as a close does), only while it is the tab
+ * that press opened (same `openedAt`) and no agent drives it.
+ */
+function kinReclosePlan(t: Tab, at: string): Plan {
+  if (!/^\d{1,16}$/.test(at) || t.openedAt !== Number(at)) throw new CommandError("conflict", "The tab changed since, so it was left open.");
+  if (t.agent && t.control !== "person") throw new CommandError("conflict", "The agent is using this tab, so it was left open.");
+  return { actions: [], effects: [{ kind: "close", id: t.id }] };
+}
+
 /** Going back to, forgetting, or bringing back one of the more places on a pinned page (core/place.ts). */
 function morePlacePlan(t: Tab, action: string, env: PlanEnv): Plan {
   const colon = action.indexOf(":");
@@ -440,6 +457,7 @@ export function planAction(s: TabsState, t: Tab, action: string, env: PlanEnv, a
   const one = (x: TabAction): Plan => ({ actions: [x], effects: [] });
   if (action === KIN_STACK_ACTION) return kinStackPlan(s, t, args.with, env);
   if (action.startsWith(KIN_UNSTACK_ACTION)) return kinUnstackPlan(s, action.slice(KIN_UNSTACK_ACTION.length), args.expect);
+  if (action.startsWith(KIN_RECLOSE_ACTION)) return kinReclosePlan(t, action.slice(KIN_RECLOSE_ACTION.length));
   if (action.startsWith("snooze:")) {
     const p = action.slice(7);
     if (!isPreset(p)) throw new CommandError("invalid_input", `Unknown snooze time ${p}.`);
