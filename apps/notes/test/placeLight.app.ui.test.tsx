@@ -1,0 +1,108 @@
+// @vitest-environment happy-dom
+// Gravity, Pins as places in Notes: going back to a pinned note's place lights the paragraph (placeLight.ts), end to end through the view.
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { render } from "preact";
+import { act } from "preact/test-utils";
+import { addMorePlace, placesKey, spotAt, spotKey } from "../src/place";
+
+const QUEUE_TEXT = "Queue notes\nIntro.\n\n## Ring buffers\nA ring buffer drops the oldest entry when full.\n\n## Durable queues\nFsync every batch of 64 entries.\nMore words here.";
+const QUEUE = { id: "n_1", text: QUEUE_TEXT, title: "Queue notes", pinned: true, createdAt: 1, updatedAt: 3_000 };
+const OTHER = { id: "n_2", text: "Other\nbody", title: "Other", pinned: false, createdAt: 1, updatedAt: 2_000 };
+
+const apiMocks = vi.hoisted(() => ({
+  list: vi.fn(async () => [] as any[]),
+  search: vi.fn(async () => []),
+  create: vi.fn(),
+  update: vi.fn(async (id: string, patch: { text?: string; pinned?: boolean }) => ({ id, text: "Other\nbody", title: "Other", pinned: patch.pinned ?? false, createdAt: 1, updatedAt: 4_000 })),
+  remove: vi.fn(async () => true),
+  restore: vi.fn(),
+  trash: vi.fn(async () => [] as any[]),
+  revisions: vi.fn(async () => [] as any[]),
+  restoreRevision: vi.fn(),
+}));
+const sdk = vi.hoisted(() => ({
+  sidebar: new Map<string, (a: any) => unknown>(),
+  kv: new Map<string, unknown>(),
+  order: [] as string[],
+  toast: vi.fn(),
+  upsert: vi.fn(async (_e: any[]) => 1),
+  list: vi.fn(async () => [] as any[]),
+  params: {} as Record<string, unknown>,
+}));
+vi.mock("../src/api", () => ({ api: apiMocks, explain: (e: unknown) => String((e as Error)?.message ?? e) }));
+vi.mock("@mini/sdk", () => ({
+  mini: {
+    context: { workspace: "local:ws_1" }, settings: {}, view: { get params() { return sdk.params; }, slot: "pane" },
+    on: () => () => {}, handle: () => () => {},
+    sidebar: { on: (c: string, fn: (a: any) => unknown) => { sdk.sidebar.set(c, fn); return () => {}; }, list: sdk.list, upsert: sdk.upsert },
+    kv: {
+      get: async (k: string) => sdk.kv.get(k),
+      set: async (k: string, v: unknown) => { sdk.order.push(`kv.set ${k}`); sdk.kv.set(k, structuredClone(v)); },
+      delete: async (k: string) => { sdk.kv.delete(k); },
+    },
+    ui: { setTitle: vi.fn(), toast: sdk.toast, openView: vi.fn() },
+  },
+}));
+import { App } from "../src/App";
+
+if (!globalThis.ResizeObserver) globalThis.ResizeObserver = class { observe() {} disconnect() {} unobserve() {} } as any;
+const host = document.createElement("div");
+document.body.append(host);
+beforeEach(() => {
+  vi.clearAllMocks(); sdk.sidebar.clear(); sdk.kv.clear(); sdk.order.length = 0; sdk.params = {};
+  apiMocks.list.mockResolvedValue([QUEUE, OTHER]);
+  apiMocks.update.mockImplementation(async (id: string, patch: { pinned?: boolean }) => { sdk.order.push(`update ${id}`); return { ...(id === "n_1" ? QUEUE : OTHER), ...patch, updatedAt: 4_000 }; });
+  sdk.list.mockImplementation(async () => [{ id: "n_1", kind: "item", title: "Queue notes", subtitle: "Intro.", lastActiveAt: 3_000, actions: [{ id: "unpin", label: "Unpin" }, { id: "spot", label: "Remember this spot" }], from: [{ rel: "cites", id: "n_2" }] }]);
+});
+afterEach(() => render(null, host));
+const tick = async (n = 8) => { for (let i = 0; i < n; i++) await act(async () => { await new Promise((r) => setTimeout(r, 0)); }); };
+const mount = async () => { await act(async () => { render(<App />, host); }); await tick(); };
+// Called the way the bridge calls it: outside act, so renders happen between the view's own steps.
+const command = async (c: string, args: any) => { const p = sdk.sidebar.get(c)!(args); for (let i = 0; i < 20; i++) await tick(1); const out = await p; await tick(); return out; };
+const ta = () => host.querySelector("textarea") as HTMLTextAreaElement;
+import { gravityLab } from "../src/gravityFront";
+import { endPlaceLight } from "../src/placeLight";
+
+afterEach(() => { endPlaceLight(); gravityLab.set(false); });
+const lit = () => host.querySelector(".preview [data-place-lit]");
+const split = async () => { sdk.params = { noteId: "n_2", mode: "split" }; await mount(); };
+
+describe("going back to a pinned note's place, with Gravity on", () => {
+  it("lights the paragraph that holds the kept spot in the preview, and says so", async () => {
+    gravityLab.set(true);
+    await split();
+    const pos = QUEUE_TEXT.indexOf("More words");
+    sdk.kv.set(spotKey("n_1"), spotAt(QUEUE_TEXT, pos));
+    expect(await command("action", { id: "n_1", action: "place" })).toEqual({ done: true, found: "exact", lit: true });
+    expect(lit()?.textContent).toContain("Fsync every batch of 64 entries.");
+    expect(lit()?.getAttribute("data-place-lit")).toBe("on");
+    // It only shows: the kept spot comes back as before and nothing is written.
+    expect([ta().selectionStart, ta().selectionEnd]).toEqual([pos, pos]);
+    expect(apiMocks.update).not.toHaveBeenCalled();
+  });
+
+  it("another place in the note lights its own paragraph", async () => {
+    gravityLab.set(true);
+    await split();
+    sdk.kv.set(spotKey("n_1"), spotAt(QUEUE_TEXT, QUEUE_TEXT.indexOf("Fsync")));
+    sdk.kv.set(placesKey("n_1"), addMorePlace(null, "p1", spotAt(QUEUE_TEXT, QUEUE_TEXT.indexOf("oldest"))));
+    expect(await command("action", { id: "n_1", action: "place:p1" })).toMatchObject({ done: true, lit: true });
+    expect(lit()?.textContent).toContain("A ring buffer drops the oldest entry");
+  });
+
+  it("lights nothing when the spot moved, was only the top of the view, or Gravity is off", async () => {
+    gravityLab.set(true);
+    await split();
+    const spot = spotAt(QUEUE_TEXT, QUEUE_TEXT.indexOf("Fsync"));
+    sdk.kv.set(spotKey("n_1"), { ...spot, heading: { slug: "gone", nth: 0, text: "Gone" }, before: "gone gone gone gone", after: "never written anywhere at all" });
+    expect(await command("action", { id: "n_1", action: "place" })).toEqual({ done: true, found: "moved" });
+    expect(lit()).toBeNull();
+    sdk.kv.set(spotKey("n_1"), { ...spot, view: true });
+    expect(await command("action", { id: "n_1", action: "place" })).toEqual({ done: true, found: "exact" });
+    expect(lit()).toBeNull();
+    gravityLab.set(false);
+    sdk.kv.set(spotKey("n_1"), spot);
+    expect(await command("action", { id: "n_1", action: "place" })).toEqual({ done: true, found: "exact" });
+    expect(lit()).toBeNull();
+  });
+});
