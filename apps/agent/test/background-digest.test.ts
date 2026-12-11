@@ -81,6 +81,32 @@ describe("buildDigest", () => {
     expect(d.approxTokens).toBeLessThanOrEqual(THRESHOLDS.bgJudgeInTokens);
   });
 
+  it("strips a zero-width character before looking for a credential", () => {
+    const d = built(run({ prompt: "key sk-abcd\u200befghijklmnop1234 here. pass\u200bword: hunter2hunter2" }));
+    const j = JSON.parse(d.text);
+    expect(j.request).not.toContain("abcdefghijklmnop1234");
+    expect(j.request).not.toContain("hunter2hunter2");
+    expect(d.dropped.secrets).toBeGreaterThan(0);
+  });
+
+  it("still splits on a newline, so a copied line without a full stop is caught", () => {
+    const line = "first copied line from a file without a stop at the end";
+    const d = built(run({ segments: [{ type: "text", text: `${line}\nI read it.` }] } as Partial<Run>), withHistory(`${line}\nOther`));
+    expect(JSON.parse(d.text).answer).toBe("I read it.");
+    expect(d.dropped.copiedFromTools).toBe(1);
+  });
+
+  it("matches against the newest tool results of a long chat", () => {
+    const recent = "the newest tool result that the finished run repeated word for word.";
+    const conv = { history: [
+      { role: "user", content: [{ type: "tool_result", toolCallId: "a", content: "x".repeat(210_000) }] },
+      { role: "user", content: [{ type: "tool_result", toolCallId: "b", content: recent }] },
+    ] } as unknown as Conversation;
+    const d = built(run({ segments: [{ type: "text", text: `${recent} Done.` }] } as Partial<Run>), conv);
+    expect(d.dropped.copiedFromTools).toBe(1);
+    expect(JSON.parse(d.text).answer).toBe("Done.");
+  });
+
   it("is not built for what it must not send", () => {
     const cases: [Partial<Run>, string][] = [
       [{ status: "running" }, "not_finished"],

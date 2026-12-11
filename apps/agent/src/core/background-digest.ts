@@ -26,15 +26,17 @@ export const approxTokensOf = (text: string): number => Math.ceil(encoder.encode
 const cutHead = (s: string, max: number): string => [...s].slice(0, Math.max(0, max)).join("").trim();
 
 /**
- * One piece of run text made safe to send: credentials out first, then control and format characters (a zero-width
- * character cannot hide an instruction), then every sentence that reads like an instruction or is copied from a tool
+ * One piece of run text made safe to send: format characters out first (a zero-width character can neither hide a
+ * credential nor an instruction), then credentials, then control characters, then every sentence that reads like an instruction or is copied from a tool
  * result. Cut to `max` characters.
  */
 function clean(raw: unknown, max: number, haystack: string, dropped: DigestDropped): string {
   if (typeof raw !== "string") return "";
-  const r = redactSecrets(raw);
+  // Format characters go first: a zero-width character inside a credential must not stop it being matched.
+  const r = redactSecrets(raw.replace(/\p{Cf}/gu, ""));
   dropped.secrets += r.count;
-  const text = r.text.replace(/\p{Cf}/gu, "").replace(/[^\S\n]|\p{Cc}/gu, " ");
+  // Control characters become spaces, but a newline stays: it still splits sentences.
+  const text = r.text.replace(/[^\S\n]|[^\P{Cc}\n]/gu, " ");
   const kept: string[] = [];
   for (const part of text.split(SENTENCES)) {
     const sentence = part.replace(/\s+/g, " ").trim();
@@ -58,7 +60,7 @@ export function buildDigest(input: { run: Run; conversation: Conversation | unde
   if (!runMayShare(run)) return { ok: false, reason: "not_shareable" };
   try {
     const dropped: DigestDropped = { instructionLike: 0, copiedFromTools: 0, secrets: 0 };
-    const haystack = normalizeStain(toolResultTexts(conversation?.history ?? []).join("\n")).slice(0, HAYSTACK_CHARS);
+    const haystack = normalizeStain(toolResultTexts(conversation?.history ?? []).join("\n").slice(-HAYSTACK_CHARS));
     const f = factsOf(run, conversation);
     const work = (run.steps ?? []).filter(isWorkStep);
     const cap = THRESHOLDS.bgDigestSteps;
