@@ -8,16 +8,17 @@ import { HostError, api } from "../../api/client";
 import { refreshContexts } from "../../state";
 import { Workspaces } from "../settings/Workspaces";
 import { OnboardingPage } from "../onboarding";
+import { clearTeamDrafts } from "../common/TeamWorkspace";
 import { PROGRESS_KEY } from "../onboarding/logic";
 
 type Org = { id: string; name: string; role: string; workspaces: { id: string; name: string }[] };
-interface Server { orgs: Org[]; active: Record<string, string>; down: boolean; taken?: "org" | "workspace"; calls: string[]; email: string; name: string }
+interface Server { orgs: Org[]; active: Record<string, string>; down: boolean; offline?: boolean; taken?: "org" | "workspace"; calls: string[]; email: string; name: string }
 
 let root: HTMLDivElement;
 let srv: Server;
 const portalTree = () => ({
   local: [{ id: "local:ws_1", name: "Personal" }],
-  accounts: [{ id: "acc1", portalUrl: "http://127.0.0.1:7420", status: "online", user: { id: "u", email: srv.email, name: srv.name }, orgs: srv.orgs }],
+  accounts: [{ id: "acc1", portalUrl: "http://127.0.0.1:7420", status: srv.offline ? "offline" : "online", user: { id: "u", email: srv.email, name: srv.name }, orgs: srv.orgs }],
   active: srv.active,
 });
 // What the host sends for the portal's 409 `{"error":{"code":"conflict","message":...}}` (crates/mini-host/src/portal.rs adds `portalStatus`).
@@ -60,6 +61,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   render(null, root); root.remove(); document.body.innerHTML = "";
+  clearTeamDrafts();
   vi.restoreAllMocks(); vi.unstubAllGlobals();
   try { localStorage.removeItem(PROGRESS_KEY); } catch { /* none */ }
 });
@@ -176,6 +178,25 @@ describe("onboarding, managed step", () => {
     await click(button("Create team and workspace"));
     await settle();
     expect(srv.orgs).toHaveLength(1);
+    expect(srv.orgs[0]).toMatchObject({ name: "Acme Labs", workspaces: [{ name: "Core" }] });
+  });
+
+  it("keeps the typed names across the offline card that replaces the form while the portal is unreachable", async () => {
+    await openManaged();
+    await type("Team name", "Acme Labs");
+    await type("First workspace", "Core");
+    srv.offline = true;
+    await act(async () => { await refreshContexts(); });
+    await settle();
+    expect(text()).toContain("Your Portal is offline");
+    expect(() => field("Team name")).toThrow();
+    srv.offline = false;
+    await click(button("Check Portal again"));
+    await settle();
+    expect(field("Team name").value).toBe("Acme Labs");
+    expect(field("First workspace").value).toBe("Core");
+    await click(button("Create team and workspace"));
+    await settle();
     expect(srv.orgs[0]).toMatchObject({ name: "Acme Labs", workspaces: [{ name: "Core" }] });
   });
 

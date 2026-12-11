@@ -9,10 +9,19 @@ import { createTeamSpace, defaultTeamName, DEFAULT_TEAM_WORKSPACE, TEAM_PLACEHOL
 
 const host = (url: string) => url.replace(/^https?:\/\//, "").replace(/\/$/, "");
 
+type Draft = { team: string; workspace: string };
+/** What was typed, per portal gap. The form is replaced by an "offline" card while the portal cannot be reached and comes back afterwards: the names must come back with it. */
+const drafts = new Map<string, Draft>();
+/** Forgets every draft (tests; nothing in the product needs it). */
+export const clearTeamDrafts = () => drafts.clear();
+const draftKey = (gap: TeamGap) => `${gap.account.id}/${gap.kind === "no-org" ? "" : gap.org.id}`;
+
 /** One portal's gap: a short explanation and the form (or, for a member who cannot create one, what to do). */
 export function TeamWorkspace({ gap, onDone }: { gap: TeamGap; onDone?: () => void }) {
   const noOrg = gap.kind === "no-org";
-  const [f, setF] = useState({ team: defaultTeamName(gap.account), workspace: DEFAULT_TEAM_WORKSPACE });
+  const key = draftKey(gap);
+  const [f, setDraft] = useState<Draft>(() => drafts.get(key) ?? { team: defaultTeamName(gap.account), workspace: DEFAULT_TEAM_WORKSPACE });
+  const setF = (next: Draft) => { drafts.set(key, next); setDraft(next); };
   const [errs, setErrs] = useState<TeamErrors>({});
   const [problem, setProblem] = useState<string | undefined>();
   const act = useAction();
@@ -35,6 +44,7 @@ export function TeamWorkspace({ gap, onDone }: { gap: TeamGap; onDone?: () => vo
         const ctx = await createTeamSpace(api, gap, f);
         await refreshContexts();
         await switchContext(ctx);
+        drafts.delete(key);
         return true;
       } catch (err) {
         await refreshContexts().catch(() => {}); // a half-made team (the organisation, not yet the workspace) shows as the smaller gap on retry
