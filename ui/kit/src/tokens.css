@@ -560,8 +560,8 @@ button.chip:not(.mini-chip):not(:disabled):active, a.chip:not(.mini-chip):active
    page's own: frames 1 to 7, sheet frames 46, lifted panes 51, dialogs 40/41, palette 60/61, toasts 80, lock screen 1000.
    A menu is above everything except toasts and the lock screen. */
 .mini-menu-backdrop { position: fixed; inset: 0; z-index: 69; -webkit-app-region: no-drag; }
-.mini-menu { position: fixed; z-index: 70; -webkit-app-region: no-drag; max-width: calc(100vw - 16px); max-height: calc(var(--vvh) - 16px); overflow: hidden; box-sizing: border-box; padding: 5px; border-radius: var(--r-md);
-  background: var(--menu-bg); -webkit-backdrop-filter: var(--mat-thin-filter); backdrop-filter: var(--mat-thin-filter); box-shadow: var(--mat-rim), var(--menu-shadow);
+.mini-menu { position: fixed; z-index: 70; -webkit-app-region: no-drag; max-width: calc(100vw - 16px); max-height: calc(var(--vvh) - 16px); overflow: hidden; box-sizing: border-box; padding: 5px; border-radius: var(--c-pop-r, var(--r-md));
+  background: var(--c-pop-c, var(--menu-bg)); -webkit-backdrop-filter: var(--mat-thin-filter); backdrop-filter: var(--mat-thin-filter); box-shadow: var(--mat-rim), var(--c-pop-sh, var(--menu-shadow));
   display: flex; flex-direction: column; gap: 0; font-size: var(--fs-body); transform-origin: top left; animation: mini-menu-in var(--dur-fast) var(--ease); }
 .mini-menu.up { transform-origin: bottom left; }
 /* A tall menu scrolls its rows in this inner box: the outer .mini-menu keeps its shadow, rim and radius, while the inner one
@@ -608,8 +608,8 @@ button.chip:not(.mini-chip):not(:disabled):active, a.chip:not(.mini-chip):active
 /* --dlg-top: the dialog's top edge; its height keeps 12 px clear above whatever covers the bottom (the home indicator, the
    keyboard), so the footer's buttons stay reachable while a field inside has the keyboard up. */
 .mini-dialog { --dlg-top: max(calc(12 * var(--dvh)), var(--traffic-clear)); position: fixed; left: 50%; top: var(--dlg-top); transform: translateX(-50%); max-width: calc(100vw - 32px);
-  max-height: min(calc(76 * var(--dvh)), calc(100 * var(--dvh) - var(--dlg-top) - 12px - var(--bottom-inset))); border-radius: var(--r-2xl);
-  background: var(--sheet); box-shadow: var(--pop-shadow); display: flex; flex-direction: column; overflow: hidden; z-index: 41; outline: none;
+  max-height: min(calc(76 * var(--dvh)), calc(100 * var(--dvh) - var(--dlg-top) - 12px - var(--bottom-inset))); border-radius: var(--c-dlg-r, var(--r-2xl));
+  background: var(--sheet); box-shadow: var(--c-pop-sh, var(--pop-shadow)); display: flex; flex-direction: column; overflow: hidden; z-index: 41; outline: none;
   animation: mini-pop var(--dur-layout) var(--ease); }
 .mini-dialog .dh { display: flex; align-items: flex-start; gap: 10px; padding: 18px 16px 0 20px; }
 .mini-dialog .dh .tt, .mini-sheet .dh .tt { font-family: var(--font-display); font-size: var(--fs-lead); font-weight: 650; letter-spacing: var(--track-title); line-height: 1.3; }
@@ -618,7 +618,7 @@ button.chip:not(.mini-chip):not(:disabled):active, a.chip:not(.mini-chip):active
 .mini-dialog :is(.dh .tt, .dh .st, .db), .mini-sheet :is(.dh .tt, .dh .st, .db) { overflow-wrap: break-word; }
 .mini-dialog .db { flex: 1; min-height: 0; overflow: auto; padding: 14px 20px 18px; display: flex; flex-direction: column; gap: 14px; }
 .mini-dialog .df, .mini-sheet .df { display: flex; gap: 8px; justify-content: flex-end; align-items: center; padding: 12px 16px 12px 20px; border-top: 1px solid var(--hair); background: color-mix(in srgb, var(--wash) 55%, transparent); }
-.mini-sheet { position: absolute; right: 10px; top: 10px; bottom: max(10px, var(--kb)); max-width: calc(100% - 20px); border-radius: var(--r-xl); background: var(--sheet); box-shadow: var(--pop-shadow);
+.mini-sheet { position: absolute; right: 10px; top: 10px; bottom: max(10px, var(--kb)); max-width: calc(100% - 20px); border-radius: var(--c-dlg-r, var(--r-xl)); background: var(--sheet); box-shadow: var(--c-pop-sh, var(--pop-shadow));
   display: flex; flex-direction: column; overflow: hidden; z-index: 30; outline: none; animation: mini-sheet var(--dur-layout) var(--ease); }
 .mini-sheet .dh { display: flex; align-items: flex-start; gap: 10px; padding: 16px 14px 12px 18px; border-bottom: 1px solid var(--hair); }
 .mini-sheet .db[data-more-bottom] { -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 28px), transparent); mask-image: linear-gradient(to bottom, #000 calc(100% - 28px), transparent); } /* style-ok: #000 is mask alpha, not a colour */
@@ -944,8 +944,8 @@ button, [role="button"], [role="tab"], [role="switch"], [role="menuitem"], .btn,
 .collab-pill-label { overflow: hidden; text-overflow: ellipsis; }
 .collab-pill-icon { position: relative; display: inline-flex; flex: none; }
 .collab-pill-badge { position: absolute; right: -5px; bottom: -4px; display: inline-flex; padding: 1px; border-radius: 999px; background: var(--pill); }
-.collab-pop { position: fixed; z-index: 70; box-sizing: border-box; width: min(300px, calc(100vw - 16px)); max-height: calc(var(--vvh) - 16px); overflow-y: auto; padding: 12px; border-radius: var(--r-md); -webkit-app-region: no-drag;
-  background: var(--menu-bg); -webkit-backdrop-filter: var(--mat-thin-filter); backdrop-filter: var(--mat-thin-filter); box-shadow: var(--mat-rim), var(--menu-shadow);
+.collab-pop { position: fixed; z-index: 70; box-sizing: border-box; width: min(300px, calc(100vw - 16px)); max-height: calc(var(--vvh) - 16px); overflow-y: auto; padding: 12px; border-radius: var(--c-pop-r, var(--r-md)); -webkit-app-region: no-drag;
+  background: var(--c-pop-c, var(--menu-bg)); -webkit-backdrop-filter: var(--mat-thin-filter); backdrop-filter: var(--mat-thin-filter); box-shadow: var(--mat-rim), var(--c-pop-sh, var(--menu-shadow));
   color: var(--ink); font-size: var(--fs-body); animation: mini-menu-in var(--dur-fast) var(--ease); }
 .collab-pop:focus { outline: none; }
 .collab-pop p { margin: 4px 0 0; color: var(--muted); }
@@ -1107,6 +1107,70 @@ button, [role="button"], [role="tab"], [role="switch"], [role="menuitem"], .btn,
 .mini-seg [data-fallback] { background: var(--c-thumb-c, var(--raised)); box-shadow: var(--c-thumb-sh, var(--pill-shadow)); }
 .mini-group { background: var(--c-group-c, var(--fill)); border-radius: var(--c-group-r, var(--r-xl)); box-shadow: var(--c-group-sh, none); }
 @media (forced-colors: active) { .mini-group { border: 1px solid ButtonText; } }
+/* Under forced colours a look's fills, shadows and weight are put back to the kit's own: !important beats the inline value the SDK or shell sets on
+   the root, and `initial` makes a hook's var() take its fallback. Radius variables are left alone (spec 9: hooked radii still apply). */
+@media (forced-colors: active) {
+  :root {
+    /* biome-ignore lint/complexity/noImportantStyles: the inline value a look writes on the root must lose under forced colours */
+    --c-tab-sel-c: initial !important;
+    /* biome-ignore lint/complexity/noImportantStyles: the inline value a look writes on the root must lose under forced colours */
+    --c-seg-c: initial !important;
+    /* biome-ignore lint/complexity/noImportantStyles: the inline value a look writes on the root must lose under forced colours */
+    --c-thumb-c: initial !important;
+    /* biome-ignore lint/complexity/noImportantStyles: the inline value a look writes on the root must lose under forced colours */
+    --c-thumb-sh: initial !important;
+    /* biome-ignore lint/complexity/noImportantStyles: the inline value a look writes on the root must lose under forced colours */
+    --c-row-hov-c: initial !important;
+    /* biome-ignore lint/complexity/noImportantStyles: the inline value a look writes on the root must lose under forced colours */
+    --c-row-sel-c: initial !important;
+    /* biome-ignore lint/complexity/noImportantStyles: the inline value a look writes on the root must lose under forced colours */
+    --c-row-sel-ink-c: initial !important;
+    /* biome-ignore lint/complexity/noImportantStyles: the inline value a look writes on the root must lose under forced colours */
+    --c-row-sel-tile-c: initial !important;
+    /* biome-ignore lint/complexity/noImportantStyles: the inline value a look writes on the root must lose under forced colours */
+    --c-row-sel-badge-c: initial !important;
+    /* biome-ignore lint/complexity/noImportantStyles: the inline value a look writes on the root must lose under forced colours */
+    --c-tile-c: initial !important;
+    /* biome-ignore lint/complexity/noImportantStyles: the inline value a look writes on the root must lose under forced colours */
+    --c-tile-sh: initial !important;
+    /* biome-ignore lint/complexity/noImportantStyles: the inline value a look writes on the root must lose under forced colours */
+    --c-tilea-c: initial !important;
+    /* biome-ignore lint/complexity/noImportantStyles: the inline value a look writes on the root must lose under forced colours */
+    --c-tilea-sh: initial !important;
+    /* biome-ignore lint/complexity/noImportantStyles: the inline value a look writes on the root must lose under forced colours */
+    --c-badge-c: initial !important;
+    /* biome-ignore lint/complexity/noImportantStyles: the inline value a look writes on the root must lose under forced colours */
+    --c-chip-c: initial !important;
+    /* biome-ignore lint/complexity/noImportantStyles: the inline value a look writes on the root must lose under forced colours */
+    --c-chip-sh: initial !important;
+    /* biome-ignore lint/complexity/noImportantStyles: the inline value a look writes on the root must lose under forced colours */
+    --c-chip-glyph-c: initial !important;
+    /* biome-ignore lint/complexity/noImportantStyles: the inline value a look writes on the root must lose under forced colours */
+    --c-btn-c: initial !important;
+    /* biome-ignore lint/complexity/noImportantStyles: the inline value a look writes on the root must lose under forced colours */
+    --c-btn-sh: initial !important;
+    /* biome-ignore lint/complexity/noImportantStyles: the inline value a look writes on the root must lose under forced colours */
+    --c-btn-hov-sh: initial !important;
+    /* biome-ignore lint/complexity/noImportantStyles: the inline value a look writes on the root must lose under forced colours */
+    --c-field-sh: initial !important;
+    /* biome-ignore lint/complexity/noImportantStyles: the inline value a look writes on the root must lose under forced colours */
+    --c-field-hov-sh: initial !important;
+    /* biome-ignore lint/complexity/noImportantStyles: the inline value a look writes on the root must lose under forced colours */
+    --c-card-c: initial !important;
+    /* biome-ignore lint/complexity/noImportantStyles: the inline value a look writes on the root must lose under forced colours */
+    --c-card-sh: initial !important;
+    /* biome-ignore lint/complexity/noImportantStyles: the inline value a look writes on the root must lose under forced colours */
+    --c-group-c: initial !important;
+    /* biome-ignore lint/complexity/noImportantStyles: the inline value a look writes on the root must lose under forced colours */
+    --c-group-sh: initial !important;
+    /* biome-ignore lint/complexity/noImportantStyles: the inline value a look writes on the root must lose under forced colours */
+    --c-label-wt: initial !important;
+    /* biome-ignore lint/complexity/noImportantStyles: the inline value a look writes on the root must lose under forced colours */
+    --c-pop-c: initial !important;
+    /* biome-ignore lint/complexity/noImportantStyles: the inline value a look writes on the root must lose under forced colours */
+    --c-pop-sh: initial !important;
+  }
+}
 
 /* The look's additive rules (spec 2.1 rows 1, 2, 29 to 31, 42; 2.2): gated by a mark, never under forced colours or more contrast.
    They come last in the file, so nothing here outranks the forced-colours blocks above. */
