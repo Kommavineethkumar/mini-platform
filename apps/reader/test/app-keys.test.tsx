@@ -471,7 +471,7 @@ it.each(["Agent", "Notes"] as const)("lets the new PDF use %s while the earlier 
   expect(control().disabled).toBe(true);
   await act(async () => { replies[0]?.({ ok: false, status: "none" }); });
   expect(control().disabled).toBe(true);
-  expect(host.textContent).not.toContain("No " + target);
+  expect(host.textContent).not.toContain(`No ${target}`);
   await act(async () => { replies[1]?.({ ok: true, status: "handled" }); });
   expect(control().disabled).toBe(false);
 });
