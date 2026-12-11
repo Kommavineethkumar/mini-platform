@@ -306,7 +306,7 @@ function PastedNote({ call, fields, form, from }: { call: PastedCall; fields: Fi
   const label = (k: string) => fields.find((f) => f.key === k)?.label ?? k;
   return (
     <div class="pal-pasted muted" role="note">
-      <div>{from ? `From a line in ${from === "Agent" ? "the Agent" : from}.` : "From a pasted line."} Check the values below and change any; Mini asks before it runs, even for something you could run without asking.</div>
+      <div>{from ? `From a line in ${from === "Agent" || from === "Terminal" ? `the ${from}` : from}.` : "From a pasted line."} Check the values below and change any; Mini asks before it runs, even for something you could run without asking.</div>
       {form && form.unfilled.length > 0 && <div>Fill in: {form.unfilled.map(label).join(", ")}.</div>}
       {call.asAgent && <div>The line asks to run as {call.asAgent}. From here it runs as you.</div>}
       {form && form.left.length > 0 && <div>Left out, since this action does not take them: {form.left.join(", ")}.</div>}
