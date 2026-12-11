@@ -501,6 +501,32 @@ it("discards only the confirmed earlier local idea and leaves the shared worksho
   expect(net.room(WORKSHOP_ROOM).log).toHaveLength(ops);
 });
 
+it("keeps an earlier private idea when the workshop closes before discard", async () => {
+  const net = relay();
+  const { b } = await startWorkshop(net);
+  const key = draftKey("000000000000", b.room.scope.key, ben.id);
+  const idea = { id: "first", text: "Keep my private workshop idea", at: 1 };
+  await b.kv.set(key, [idea]);
+  const ops = net.room(WORKSHOP_ROOM).log.length;
+  await b.click("View earlier drafts");
+  await b.click("Discard saved idea 1");
+  const swap = vi.spyOn(b.kv, "compareExchange");
+  const confirm = must(b.button("Discard local copy"), "old discard confirmation");
+  await act(async () => { must(b.button("Close workshop"), "close").click(); confirm.click(); });
+  await tick();
+  expect(await b.kv.get(key)).toEqual([idea]);
+  expect(swap).not.toHaveBeenCalled();
+
+  await act(() => render(null, b.host));
+  const reopened = await mountWorkshop(b.room, b.kv, ben);
+  await reopened.click("View earlier drafts");
+  await reopened.click("Discard saved idea 1");
+  await reopened.click("Discard local copy");
+  expect((await b.kv.get(key)) ?? []).toEqual([]);
+  expect(swap).toHaveBeenCalledTimes(1);
+  expect(net.room(WORKSHOP_ROOM).log).toHaveLength(ops);
+});
+
 it("does not discard a newer copy saved by another pane after review", async () => {
   const net = relay();
   const { b } = await startWorkshop(net);
