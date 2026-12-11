@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { JSX } from "preact";
 import { mini } from "@mini/sdk";
-import { Badge, Banner, Button, Chip, Dialog, EmptyPanel, Icon, IconButton, IconSwapButton, inShell, Kbd, Pill, RewindScrubber, Select, Sheet, Spinner } from "@mini/kit";
+import { Badge, Banner, Button, Chip, Dialog, EmptyPanel, ErrorCard, Icon, IconButton, IconSwapButton, inShell, Kbd, Pill, RewindScrubber, Select, Sheet, Spinner } from "@mini/kit";
 import type { RewindItem } from "@mini/kit";
 import { api, explain } from "./api";
 import { fileIcon, fileTone, formatBytes, handOffPdf, previewOf, unifiedDiff, type Checkpoint, type FileEntry, type Preview, type RestoreReview } from "./core";
@@ -9,6 +9,8 @@ import { followFolder } from "./followFolder";
 import { joinPath, normalizePath, requireLeafName, WORKSPACE } from "./policy";
 import { BarDryRunView, useBarDryRun } from "./BarDryRun";
 import { dryRowMark } from "./barPreview";
+import { premendedOn, usePremended } from "./premended";
+import { filesSaveFailureCard, UNVERIFIED_SAVE, type FilesSaveFailureCard } from "./saveFailure";
 import { chooseFolderTarget, FOLDER_SEEN_KEY, NO_FOLDER_RETRY_MS, noFolderReason, noFolderView, type NoFolderReason, type NoFolderView } from "./noFolder";
 
 // Keep path labels and actions in one small local helper set.
@@ -132,6 +134,10 @@ export function App() {
   const writingFile = useRef(false);
   const [savingFile, setSavingFile] = useState(false);
   const [saveError, setSaveError] = useState("");
+  /** Pre-mended (labs, settings.html#premended, STA-17): the three-part card for the failed save, drawn in place of the red
+   *  line while that same failure is showing and the lab is on (saveFailure.ts). */
+  const [saveFail, setSaveFail] = useState<{ path: string; text: string; card: FilesSaveFailureCard } | null>(null);
+  const premended = usePremended();
   const [diskReview, setDiskReview] = useState<{ pending: true } | { text: string } | null>(null);
   const diskReviewRequest = useRef(0);
   const closeDiskReview = useCallback(() => {
@@ -509,7 +515,8 @@ export function App() {
   const saveEdit = async () => {
     if (!selection || !edit || writingFile.current || currentPendingNav.current || renderedEditEpoch !== editActionEpoch.current) return;
     if (!openedRevision || !/^[0-9a-f]{16}$/.test(openedRevision)) {
-      setSaveError("Files could not verify the opened file version. Your draft is still here; copy it before reopening the file.");
+      if (premendedOn()) setSaveFail({ path: selection, text: UNVERIFIED_SAVE, card: filesSaveFailureCard({ name: basename(selection), error: new Error(UNVERIFIED_SAVE), checkpoint: false }) });
+      setSaveError(UNVERIFIED_SAVE);
       return;
     }
     const revision = draftRevision.current;
@@ -518,6 +525,7 @@ export function App() {
     writingFile.current = true;
     setSavingFile(true);
     setSaveError("");
+    setSaveFail(null);
     try {
       const saved = await api.write(selection, text, openedRevision);
       if (view !== previewRequest.current) return;
@@ -527,7 +535,19 @@ export function App() {
       if (unchanged) setEdit(false);
       setError("");
       mini.ui.toast(unchanged ? (saved.checkpointId ? "Saved with a checkpoint" : "File saved") : "Earlier edit saved. Newer typing is still unsaved.");
-    } catch (e) { if (view === previewRequest.current) setSaveError(explain(e)); }
+    } catch (e) {
+      if (view !== previewRequest.current) return;
+      const text = explain(e);
+      if (premendedOn()) {
+        // Only a checkpoint with exactly the version the person opened lets the card say the file can be got back.
+        const opened = openedRevision;
+        const checkpoint = await api.checkpoints(selection)
+          .then(({ checkpoints }) => checkpoints.some((c) => c.path === selection && c.hash === opened), () => false);
+        if (view !== previewRequest.current) return;
+        setSaveFail({ path: selection, text, card: filesSaveFailureCard({ name: basename(selection), error: e, checkpoint }) });
+      }
+      setSaveError(text);
+    }
     finally { writingFile.current = false; setSavingFile(false); }
   };
   const compareWithDisk = async () => {
@@ -645,6 +665,7 @@ export function App() {
     }
   };
 
+  const failCard = premended && saveFail && saveFail.text === saveError && saveFail.path === selection ? saveFail.card : null;
   const renderPreview = () => {
     if (!selection) return <EmptyPanel fill icon="reader" title="Choose a file to preview" body="Select any file from the workspace list." />;
     if (!preview) return <EmptyPanel fill kind="loading" title={`Reading ${basename(selection)}`} />;
@@ -710,7 +731,15 @@ export function App() {
       </section>
       <section class={`preview-column ${narrow && !showPreview ? "hidden-narrow" : ""}`} aria-label="File preview" data-mini-region="preview" data-mini-region-label="Preview">
         <div class="preview-head" data-mini-region="preview/header" data-mini-region-label="Preview header">{narrow && <IconButton icon="left" label="Back to files" onClick={() => setShowPreview(false)} />}<div class="preview-title"><span class="ficon" aria-hidden="true"><Icon name={selection ? "file" : "reader"} size={14}/></span><strong>{selection ? basename(selection) : "Preview"}</strong>{selection && <span class="preview-path">{selection}</span>}{selection && <IconSwapButton icon="copy" activeIcon="check" label="Copy path" activeLabel="Copied path" size={14} onClick={copyPath} />}</div><span class="toolbar-grow" />{selection && rawText(preview) !== undefined && <>{edit ? <><Button size="sm" onClick={cancelEdit}>Cancel</Button><Button size="sm" kind="primary" disabled={savingFile || !!pendingNav} onClick={() => void saveEdit()}>{savingFile ? "Saving file…" : "Save file"}</Button></> : <Button size="sm" onClick={() => setEdit(true)}>Edit</Button>}</>}</div>
-        {edit && saveError && <Banner class="error-note" tone="danger" role="alert" dismissLabel="Dismiss save error" onDismiss={() => setSaveError("")}>{saveError}<Button size="sm" onClick={() => void compareWithDisk()}>Compare with disk</Button>{selection && <Button size="sm" onClick={() => openNameDialog("copy", selection)}>Save a copy</Button>}</Banner>}
+        {edit && saveError && (failCard ? <div class="files-save-fail" data-failure={failCard.kind}>
+          <ErrorCard title={failCard.title} happened={failCard.happened} safe={failCard.safe} todo={failCard.todo} details={failCard.details} level={2} focusAction
+            action={failCard.action === "retry" ? { label: "Try again", icon: "refresh", onClick: () => void saveEdit() }
+              : failCard.action === "compare" ? { label: "Compare with disk", icon: "history", onClick: () => void compareWithDisk() }
+              : failCard.action === "copy" && selection ? { label: "Save a copy", icon: "file", onClick: () => openNameDialog("copy", selection) }
+              : failCard.action === "copyText" ? { label: "Copy your edits", icon: "copy", onClick: () => void copyText(currentDraft.current).then((ok) => mini.ui.toast(ok ? "Copied your edits." : "Files could not copy your edits.")) }
+              : undefined} />
+        </div>
+          : <Banner class="error-note" tone="danger" role="alert" dismissLabel="Dismiss save error" onDismiss={() => setSaveError("")}>{saveError}<Button size="sm" onClick={() => void compareWithDisk()}>Compare with disk</Button>{selection && <Button size="sm" onClick={() => openNameDialog("copy", selection)}>Save a copy</Button>}</Banner>)}
         {preview?.size !== undefined && <div class="preview-meta"><Pill icon={preview.kind === "markdown" ? "note" : preview.kind === "csv" ? "grid" : preview.kind === "pdf" ? "doc" : "code"}>{preview.kind}</Pill><span class="mono">{formatBytes(preview.size)}</span>{preview.language && <span class="mono">{preview.language}</span>}</div>}
         <div class="preview-content" data-mini-region="preview/content" data-mini-region-label="Preview content">{renderPreview()}</div>
         {selection && <footer class="preview-footer" data-mini-region="preview/footer" data-mini-region-label="Preview footer"><span>Workspace preview</span><Button size="sm" icon="history" onClick={openCheckpoints}>Checkpoints</Button></footer>}

@@ -1,0 +1,146 @@
+// @vitest-environment happy-dom
+// Pre-mended in Files (settings.html#premended, STA-17): with the shell's word that the lab is on, a save that failed is the
+// three-part card in place of the red line; its one button runs only on a press, and the checkpoint is named only when one
+// with the opened version exists. With the lab off the line is today's. The real App against a mocked api, as ui.test.tsx.
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { render } from "preact";
+import { act } from "preact/test-utils";
+import { contentHash } from "../src/core";
+
+const apiMocks = vi.hoisted(() => ({
+  list: vi.fn(async () => ({ path: "", entries: [{ path: "README.md", name: "README.md", kind: "file", size: 9, mtime: 1, hidden: false, blocked: false }] })),
+  recent: vi.fn(async () => ({ items: [] })), bookmarks: vi.fn(async () => ({ bookmarks: [] })),
+  read: vi.fn(async (): Promise<{ preview: Record<string, unknown>; revision?: string }> => ({ preview: { kind: "markdown", content: "# Welcome", outline: ["Welcome"], size: 9 }, revision: contentHash("# Welcome") })),
+  checkpoints: vi.fn(async (_path?: string) => ({ checkpoints: [] as unknown[] })), search: vi.fn(async () => ({ results: [] })),
+  diff: vi.fn(), restore: vi.fn(), createCheckpoint: vi.fn(async () => ({})),
+  write: vi.fn(),
+  create: vi.fn(async (path: string) => ({ path, bytes: 0 })),
+  rename: vi.fn(async (path: string, name: string) => ({ path: name, from: path })),
+}));
+vi.mock("../src/api", () => ({ api: apiMocks, explain: (e: unknown) => String((e as Error).message) }));
+const sdk = vi.hoisted(() => ({ toast: vi.fn() }));
+vi.mock("@mini/sdk", () => ({ mini: { context: { workspace: "ws-pm" }, view: { params: {}, slot: "full-page" }, on: () => () => {}, handle: () => () => {}, ui: { setTitle: () => {}, toast: sdk.toast }, intents: { send: vi.fn() } } }));
+if (!globalThis.ResizeObserver) globalThis.ResizeObserver = class { observe() {} disconnect() {} unobserve() {} } as never;
+
+let App: typeof import("../src/App").App;
+let premended: typeof import("../src/premended");
+let root: HTMLDivElement;
+const flush = async () => { await act(async () => { await new Promise((r) => setTimeout(r, 5)); }); };
+const coded = (code: string, message: string) => Object.assign(new Error(message), { code });
+const button = (name: string) => [...root.querySelectorAll("button")].find((b) => b.textContent === name) ?? null;
+const press = async (name: string) => { const b = button(name); if (!b) throw new Error(`no ${name} button`); await act(async () => { b.click(); }); await flush(); };
+const card = () => root.querySelector<HTMLElement>(".files-save-fail");
+const fact = (n: 1 | 2 | 3) => card()?.querySelector(`.mini-fail-fact[data-step="${n}"] dd`)?.textContent;
+
+async function editAndSave(text = "# Mine") {
+  await press("Edit");
+  const area = root.querySelector<HTMLTextAreaElement>("textarea")!;
+  await act(async () => { area.value = text; area.dispatchEvent(new Event("input", { bubbles: true })); });
+  await press("Save file");
+}
+
+beforeEach(async () => {
+  vi.resetModules();
+  ({ App } = await import("../src/App"));
+  premended = await import("../src/premended");
+  apiMocks.write.mockReset(); apiMocks.checkpoints.mockReset().mockResolvedValue({ checkpoints: [] }); sdk.toast.mockReset();
+  root = document.createElement("div"); document.body.appendChild(root);
+  await act(async () => { render(<App />, root); }); await flush();
+});
+afterEach(() => { act(() => render(null, root)); root.remove(); act(() => premended.setPremended(false)); });
+
+describe("a failed save in Files", () => {
+  it("keeps today's red line with the lab off", async () => {
+    apiMocks.write.mockRejectedValueOnce(coded("internal", "No space left on device (os error 28)"));
+    await editAndSave();
+    expect(card()).toBeNull();
+    expect(root.querySelector(".preview-column .error-note")?.textContent).toContain("No space left on device");
+    expect(button("Compare with disk")).toBeTruthy();
+    expect(apiMocks.checkpoints).not.toHaveBeenCalledWith("README.md");
+  });
+
+  it("with the lab on, a full disk is the three-part card, names the checkpoint it found, and tries again only on a press", async () => {
+    act(() => premended.setPremended(true));
+    apiMocks.checkpoints.mockResolvedValue({ checkpoints: [{ id: "cp_1", path: "README.md", hash: contentHash("# Welcome"), contentKey: "k", size: 9, createdAt: 1, label: "Before write" }] });
+    apiMocks.write.mockRejectedValueOnce(coded("internal", "No space left on device (os error 28)"));
+    await editAndSave();
+    expect(card()?.dataset.failure).toBe("full");
+    expect(card()?.textContent).toContain("Files could not save README.md");
+    expect(fact(1)).toContain("may now be incomplete");
+    expect(fact(2)).toBe("Your edits are still open here. Files has a checkpoint of README.md as you opened it, under Checkpoints.");
+    expect(fact(3)).toBe("Free some space on this disk, then press Try again.");
+    expect(root.querySelector(".preview-column .error-note")).toBeNull();
+    expect(apiMocks.write).toHaveBeenCalledTimes(1);
+    apiMocks.write.mockResolvedValueOnce({ path: "README.md", bytes: 6, revision: contentHash("# Mine") });
+    await press("Try again");
+    expect(apiMocks.write).toHaveBeenCalledTimes(2);
+    expect(apiMocks.write).toHaveBeenLastCalledWith("README.md", "# Mine", contentHash("# Welcome"));
+    expect(card()).toBeNull();
+  });
+
+  it("names no checkpoint when none holds the opened version", async () => {
+    act(() => premended.setPremended(true));
+    apiMocks.checkpoints.mockResolvedValue({ checkpoints: [{ id: "cp_2", path: "README.md", hash: "0000000000000000", contentKey: "k", size: 1, createdAt: 1, label: "Old" }] });
+    apiMocks.write.mockRejectedValueOnce(coded("internal", "No space left on device"));
+    await editAndSave();
+    expect(fact(2)).toBe("Your edits are still open here.");
+  });
+
+  it("a file changed on disk offers only the read-only comparison, and nothing was written", async () => {
+    act(() => premended.setPremended(true));
+    apiMocks.write.mockRejectedValueOnce(coded("worker_error", "The file changed since you opened it. Review the current file before saving again."));
+    await editAndSave();
+    expect(card()?.dataset.failure).toBe("changed");
+    expect(fact(2)).toBe("Your edits are still open here. Files did not write anything to README.md.");
+    expect(button("Try again")).toBeNull();
+    expect(button("Save a copy")).toBeNull();
+    const reads = apiMocks.read.mock.calls.length;
+    await press("Compare with disk");
+    expect(apiMocks.read.mock.calls.length).toBe(reads + 1);
+    expect(apiMocks.write).toHaveBeenCalledTimes(1);
+    expect(root.textContent).toContain("Read-only snapshot");
+  });
+
+  it("a missing permission has no button and points to Settings", async () => {
+    act(() => premended.setPremended(true));
+    apiMocks.write.mockRejectedValueOnce(coded("capability_not_granted", "host.fs write not granted"));
+    await editAndSave();
+    expect(card()?.dataset.failure).toBe("appReadOnly");
+    expect([...card()!.querySelectorAll(".mini-fail-acts button")].map((x) => x.textContent)).toEqual(["Details"]);
+    expect(fact(3)).toContain("Settings › Apps");
+  });
+
+  it("a file too large to checkpoint opens Save a copy on a press, which creates nothing by itself", async () => {
+    act(() => premended.setPremended(true));
+    apiMocks.write.mockRejectedValueOnce(coded("worker_error", "This file is too large to checkpoint. The 1 MiB storage limit includes JSON quotes and escapes."));
+    await editAndSave();
+    expect(card()?.dataset.failure).toBe("checkpointTooBig");
+    await press("Save a copy");
+    expect(root.textContent).toContain("Create a separate file in the same folder.");
+    expect(apiMocks.create).not.toHaveBeenCalled();
+  });
+
+  it("a folder that is gone copies the edits on a press", async () => {
+    act(() => premended.setPremended(true));
+    const writeText = vi.fn(async () => {});
+    Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
+    apiMocks.write.mockRejectedValueOnce(coded("not_found", "/w does not exist"));
+    await editAndSave("# Keep me");
+    expect(card()?.dataset.failure).toBe("gone");
+    expect([...card()!.querySelectorAll(".mini-fail-acts button")].map((x) => x.textContent)).toEqual(["Copy your edits", "Details"]);
+    expect(writeText).not.toHaveBeenCalled();
+    await press("Copy your edits");
+    expect(writeText).toHaveBeenCalledWith("# Keep me");
+    expect(sdk.toast).toHaveBeenCalledWith("Copied your edits.");
+  });
+
+  it("the card goes back to the line when the lab is turned off", async () => {
+    act(() => premended.setPremended(true));
+    apiMocks.write.mockRejectedValueOnce(coded("network_error", "Failed to fetch"));
+    await editAndSave();
+    expect(card()?.dataset.failure).toBe("host");
+    act(() => premended.setPremended(false)); await flush();
+    expect(card()).toBeNull();
+    expect(root.querySelector(".preview-column .error-note")?.textContent).toContain("Failed to fetch");
+  });
+});
