@@ -16,7 +16,7 @@
 //! get to is sent again, and its `message_id` is the same each time, so the engine drops the repeat.
 //! Every other envelope is acknowledged at once.
 use super::adapter::{
-    credential, Attachment, AttachmentKind, Batch, BoxFut, ChannelAdapter, ChannelError, CredentialField, FileOut, Identity, Inbound,
+    credential, Attachment, AttachmentKind, Batch, file_name, BoxFut, ChannelAdapter, ChannelError, CredentialField, FileOut, Identity, Inbound,
     Sender, MAX_RETRY_AFTER,
 };
 use futures_util::{SinkExt, StreamExt};
@@ -64,8 +64,6 @@ const MAX_FRAME_BYTES: usize = 1 << 20;
 const MAX_ERROR_CODE_CHARS: usize = 64;
 /// The longest file id taken from an event. Slack's are about a dozen characters.
 const MAX_FILE_ID_CHARS: usize = 64;
-/// The longest file name sent with an upload; a longer one keeps its start and its ending.
-const MAX_FILE_NAME_CHARS: usize = 200;
 /// The longest text sent along with a file.
 const MAX_CAPTION_CHARS: usize = 1000;
 
@@ -616,25 +614,6 @@ fn needs_files_write(method: &str, error: ChannelError) -> ChannelError {
         );
     }
     error
-}
-
-/// A file name as Slack is given it: every control character, quote, backslash, path separator and
-/// character that reorders or breaks the line becomes `_`, so the name cannot name a folder or show an
-/// ending it does not have. At most [`MAX_FILE_NAME_CHARS`], and `file` when nothing is left.
-fn file_name(name: &str) -> String {
-    let unsafe_in_a_name = |c: char| {
-        c.is_control() || matches!(c, '"' | '\\' | '/' | '\u{200e}' | '\u{200f}' | '\u{2028}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
-    };
-    let plain: Vec<char> = name.chars().map(|c| if unsafe_in_a_name(c) { '_' } else { c }).collect();
-    if plain.iter().all(|c| matches!(c, '.' | '_' | ' ')) {
-        return "file".to_owned();
-    }
-    if plain.len() <= MAX_FILE_NAME_CHARS {
-        return plain.into_iter().collect();
-    }
-    // The ending says what kind of file it is.
-    const ENDING: usize = 20;
-    plain[..MAX_FILE_NAME_CHARS - ENDING].iter().chain(&plain[plain.len() - ENDING..]).collect()
 }
 
 /// `value` as one value of an `application/x-www-form-urlencoded` body: everything but letters, digits
@@ -2377,16 +2356,7 @@ mod tests {
     }
 
     #[test]
-    fn a_file_name_is_made_plain_and_short_and_keeps_its_ending() {
-        assert_eq!(file_name("notes.md"), "notes.md");
-        assert_eq!(file_name("/etc/passwd"), "_etc_passwd");
-        assert_eq!(file_name("a\\b\"c\0d\te\u{2028}f"), "a_b_c_d_e_f");
-        for nameless in ["", ".", "..", " ", "\r\n", "/"] {
-            assert_eq!(file_name(nameless), "file", "{nameless:?}");
-        }
-        let short = file_name(&format!("{}.tar.gz", "é".repeat(5000)));
-        assert_eq!(short.chars().count(), MAX_FILE_NAME_CHARS);
-        assert!(short.starts_with("éé") && short.ends_with("é.tar.gz"), "{short}");
+    fn a_form_value_cannot_end_its_field() {
         assert_eq!(form_value("a-b_c.d~e"), "a-b_c.d~e");
         assert_eq!(form_value("a b&c=d+e%é\n"), "a%20b%26c%3Dd%2Be%25%C3%A9%0A");
     }

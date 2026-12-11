@@ -29,7 +29,7 @@
 //! message sent while Mini was not running is gone: Discord does not queue them for a bot that is offline,
 //! and this adapter does not read channel history to find them.
 use super::adapter::{
-    is_media_type, Attachment, AttachmentKind, Batch, BoxFut, ChannelAdapter, ChannelError, FileOut, Identity, Inbound, Sender, MAX_RETRY_AFTER,
+    is_media_type, Attachment, AttachmentKind, Batch, file_name, BoxFut, ChannelAdapter, ChannelError, FileOut, Identity, Inbound, Sender, MAX_RETRY_AFTER,
     RECEIVED_EMOJI,
 };
 use super::lock;
@@ -60,8 +60,6 @@ const DEFAULT_RETRY: Duration = Duration::from_secs(5);
 const MAX_MESSAGE_CHARS: usize = 200;
 /// The longest `content` Discord takes, which a file's caption is.
 const MAX_CAPTION_CHARS: usize = 2000;
-/// The longest file name sent with an upload; a longer one keeps its start and its ending.
-const MAX_FILE_NAME_CHARS: usize = 200;
 /// `DIRECT_MESSAGES`, the only intent asked for. It is not privileged, and Discord sends the text of a
 /// direct message to the bot without the privileged `MESSAGE_CONTENT` intent.
 const INTENTS: u64 = 1 << 12;
@@ -417,26 +415,6 @@ fn upload_form(file: &FileOut<'_>) -> (String, Vec<u8>) {
     body.extend_from_slice(file.bytes);
     body.extend_from_slice(format!("\r\n--{boundary}--\r\n").as_bytes());
     (boundary, body)
-}
-
-/// A file name as it goes into a part's header: every control character, quote, backslash, path separator and
-/// character that reorders or breaks the line becomes `_`, so the name cannot end its quoted string or its
-/// line, name a folder, or show an ending it does not have. At most [`MAX_FILE_NAME_CHARS`], and `file`
-/// when nothing is left.
-fn file_name(name: &str) -> String {
-    let unsafe_in_a_name = |c: char| {
-        c.is_control() || matches!(c, '"' | '\\' | '/' | '\u{200e}' | '\u{200f}' | '\u{2028}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
-    };
-    let plain: Vec<char> = name.chars().map(|c| if unsafe_in_a_name(c) { '_' } else { c }).collect();
-    if plain.iter().all(|c| matches!(c, '.' | '_' | ' ')) {
-        return "file".to_owned();
-    }
-    if plain.len() <= MAX_FILE_NAME_CHARS {
-        return plain.into_iter().collect();
-    }
-    // The ending says what kind of file it is.
-    const ENDING: usize = 20;
-    plain[..MAX_FILE_NAME_CHARS - ENDING].iter().chain(&plain[plain.len() - ENDING..]).collect()
 }
 
 /// Discord's REST API, with the token in the `Authorization` header.
@@ -2311,21 +2289,6 @@ mod tests {
         assert!(body.contains("filename=\".._a___X-Evil: 1_____b_.txt\"\r\nContent-Type: application/octet-stream\r\n\r\nx\r\n"), "{body}");
         assert!(body.contains(r#"{"allowed_mentions":{"parse":[]},"content":"hi\r\n--x\r\nX-Evil: 3"}"#), "{body}");
         assert_eq!(body.matches(&format!("--{boundary}")).count(), 3, "two parts and the end");
-    }
-
-    #[test]
-    fn a_file_name_is_made_plain_and_short_and_keeps_its_ending() {
-        assert_eq!(file_name("notes.md"), "notes.md");
-        assert_eq!(file_name("résumé 2026.pdf"), "résumé 2026.pdf");
-        assert_eq!(file_name("/etc/passwd"), "_etc_passwd");
-        assert_eq!(file_name("a\\b\"c\0d\te\u{2028}f"), "a_b_c_d_e_f");
-        for nameless in ["", ".", "..", " ", "\r\n", "/"] {
-            assert_eq!(file_name(nameless), "file", "{nameless:?}");
-        }
-        let long = format!("{}.tar.gz", "é".repeat(5000));
-        let short = file_name(&long);
-        assert_eq!(short.chars().count(), MAX_FILE_NAME_CHARS);
-        assert!(short.starts_with("éé") && short.ends_with("é.tar.gz"), "{short}");
     }
 
     #[tokio::test]

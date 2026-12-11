@@ -151,6 +151,29 @@ pub struct FileOut<'a> {
     pub caption: Option<&'a str>,
 }
 
+/// The longest file name sent with an upload; a longer one keeps its start and its ending.
+pub const MAX_FILE_NAME_CHARS: usize = 200;
+
+/// A file name as a platform is given it, in a part's header or a message: every control character, quote,
+/// backslash, path separator and character that reorders or breaks the line becomes `_`, so the name
+/// cannot end its quoted string or its line, name a folder, or show an ending it does not have. At most
+/// [`MAX_FILE_NAME_CHARS`], and `file` when nothing is left.
+pub fn file_name(name: &str) -> String {
+    let unsafe_in_a_name = |c: char| {
+        c.is_control() || matches!(c, '"' | '\\' | '/' | '\u{200e}' | '\u{200f}' | '\u{2028}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
+    };
+    let plain: Vec<char> = name.chars().map(|c| if unsafe_in_a_name(c) { '_' } else { c }).collect();
+    if plain.iter().all(|c| matches!(c, '.' | '_' | ' ')) {
+        return "file".to_owned();
+    }
+    if plain.len() <= MAX_FILE_NAME_CHARS {
+        return plain.into_iter().collect();
+    }
+    // The ending says what kind of file it is.
+    const ENDING: usize = 20;
+    plain[..MAX_FILE_NAME_CHARS - ENDING].iter().chain(&plain[plain.len() - ENDING..]).collect()
+}
+
 /// Whether `mime` is a bare `type/subtype` of the characters a media type is made of: nothing that could end a
 /// header line or start a parameter.
 pub fn is_media_type(mime: &str) -> bool {
@@ -371,6 +394,20 @@ pub trait ChannelAdapter: Send + Sync {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_file_name_is_made_plain_and_short_and_keeps_its_ending() {
+        assert_eq!(file_name("notes.md"), "notes.md");
+        assert_eq!(file_name("résumé 2026.pdf"), "résumé 2026.pdf");
+        assert_eq!(file_name("/etc/passwd"), "_etc_passwd");
+        assert_eq!(file_name("a\\b\"c\0d\te\u{2028}f"), "a_b_c_d_e_f");
+        for nameless in ["", ".", "..", " ", "\r\n", "/"] {
+            assert_eq!(file_name(nameless), "file", "{nameless:?}");
+        }
+        let short = file_name(&format!("{}.tar.gz", "é".repeat(5000)));
+        assert_eq!(short.chars().count(), MAX_FILE_NAME_CHARS);
+        assert!(short.starts_with("éé") && short.ends_with("é.tar.gz"), "{short}");
+    }
 
     /// An adapter that implements only what the trait requires.
     struct Bare;

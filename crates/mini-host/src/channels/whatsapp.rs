@@ -13,7 +13,7 @@
 //! words, a status and a code; what Meta said is added only with the secrets taken out, and the address of
 //! a file never.
 use super::adapter::{
-    credential, is_media_type, Attachment, AttachmentKind, Batch, BoxFut, ChannelAdapter, ChannelError, CredentialField, FileOut, Identity,
+    credential, is_media_type, Attachment, AttachmentKind, Batch, file_name, BoxFut, ChannelAdapter, ChannelError, CredentialField, FileOut, Identity,
     Inbound, Sender, Webhook, MAX_RETRY_AFTER,
 };
 use super::host::Host;
@@ -57,8 +57,6 @@ const NO_ADDRESS_FOR: Duration = Duration::from_secs(120);
 const MAX_DETAIL_CHARS: usize = 200;
 /// The longest caption WhatsApp takes with a file.
 const MAX_CAPTION_CHARS: usize = 1024;
-/// The longest file name sent with an upload; a longer one keeps its start and its ending.
-const MAX_FILE_NAME_CHARS: usize = 200;
 /// The one host the Cloud API gives media addresses on. The access token is sent to no other: not to
 /// another of Meta's hosts, and not to a host under this one.
 const FILE_HOST: &str = "lookaside.fbsbx.com";
@@ -568,26 +566,6 @@ fn media_form(file: &FileOut<'_>, mime: &str) -> (String, Vec<u8>) {
     body.extend_from_slice(file.bytes);
     body.extend_from_slice(format!("\r\n--{boundary}--\r\n").as_bytes());
     (boundary, body)
-}
-
-/// A file name as it goes into a part's header and a message: every control character, quote, backslash,
-/// path separator and character that reorders or breaks the line becomes `_`, so the name cannot end its
-/// quoted string or its line, name a folder, or show an ending it does not have. At most
-/// [`MAX_FILE_NAME_CHARS`], and `file` when nothing is left.
-fn file_name(name: &str) -> String {
-    let unsafe_in_a_name = |c: char| {
-        c.is_control() || matches!(c, '"' | '\\' | '/' | '\u{200e}' | '\u{200f}' | '\u{2028}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
-    };
-    let plain: Vec<char> = name.chars().map(|c| if unsafe_in_a_name(c) { '_' } else { c }).collect();
-    if plain.iter().all(|c| matches!(c, '.' | '_' | ' ')) {
-        return "file".to_owned();
-    }
-    if plain.len() <= MAX_FILE_NAME_CHARS {
-        return plain.into_iter().collect();
-    }
-    // The ending says what kind of file it is.
-    const ENDING: usize = 20;
-    plain[..MAX_FILE_NAME_CHARS - ENDING].iter().chain(&plain[plain.len() - ENDING..]).collect()
 }
 
 fn too_large(max_bytes: u64) -> ChannelError {
@@ -2434,19 +2412,6 @@ mod tests {
         assert_eq!(body.matches(&format!("--{boundary}")).count(), 4, "three parts and the end");
         let calls = rig.graph.calls.lock().unwrap();
         assert_eq!(calls[1].body["document"], json!({ "id": MEDIA, "filename": ".._a___X-Evil: 1_____b_.txt" }));
-    }
-
-    #[test]
-    fn a_file_name_is_made_plain_and_short_and_keeps_its_ending() {
-        assert_eq!(file_name("notes.md"), "notes.md");
-        assert_eq!(file_name("/etc/passwd"), "_etc_passwd");
-        assert_eq!(file_name("a\\b\"c\0d\te\u{2028}f"), "a_b_c_d_e_f");
-        for nameless in ["", ".", "..", " ", "\r\n", "/"] {
-            assert_eq!(file_name(nameless), "file", "{nameless:?}");
-        }
-        let short = file_name(&format!("{}.tar.gz", "é".repeat(5000)));
-        assert_eq!(short.chars().count(), MAX_FILE_NAME_CHARS);
-        assert!(short.starts_with("éé") && short.ends_with("é.tar.gz"), "{short}");
     }
 
     #[tokio::test]
