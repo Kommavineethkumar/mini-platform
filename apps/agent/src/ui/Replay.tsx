@@ -11,6 +11,7 @@
 import { Button, Checkbox, Icon, IconButton, Pill, Popover, ToastStack } from "@mini/kit";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { AppTakeBackDone, AppStop } from "../core/replay-to-step-apps";
+import { stepUndoHeadline, stepUndoSub } from "../core/replay-step-undo";
 import type { Controller } from "./controller";
 import { inverseLine } from "./ReplayInverse";
 import { appsUndoneLine, stopLine } from "./ReplayToStep";
@@ -225,7 +226,19 @@ export function ReplayUndoToast({ c, s, lab = true }: { c: Controller; s: UiStat
   const [note, setNote] = useState<{ id: number; text: string } | undefined>(undefined);
   const st = undoOffered(s, lab) ? undoState(s) : undefined;
   const u = st?.kind === "ready" ? st.u : undefined;
+  // The last step take-back (Take back this step, Rewind files to here, or through an app), kept with the chat: its
+  // Undo outlasts closing the world view and a reload, until a message is sent. Only while the lab is on.
+  const step = lab ? c.replayStepUndoReady() : undefined;
   const items = [
+    ...(step ? [{
+      id: `replay-step-${step.id}`, icon: "history", kind: "agent" as const,
+      text: `${stepUndoHeadline(step)} in turn ${step.turn}`,
+      sub: stepUndoSub(step),
+      actions: [{ label: "Undo", kind: "primary" as const, run: async () => {
+        const line = await c.replayUndoStepFromNote();
+        setNote({ id: Date.now(), text: line });
+      } }],
+    }] : []),
     ...(u ? [{
       id: `replay-${u.branchId}`, icon: "history", kind: "agent" as const,
       text: u.text ? `Rewound to before “${u.text}”` : "Rewound",
@@ -244,5 +257,5 @@ export function ReplayUndoToast({ c, s, lab = true }: { c: Controller; s: UiStat
   ];
   // With the lab off the toast is there only for the picker's rewinds: nothing at all while it has nothing to say.
   if (!lab && !items.length) return null;
-  return <ToastStack items={items} label="Rewind" center onDismiss={(id) => { if (String(id).startsWith("replay-note-")) setNote(undefined); else void c.forgetRewind(); }} />;
+  return <ToastStack items={items} label="Rewind" center onDismiss={(id) => { if (String(id).startsWith("replay-note-")) setNote(undefined); else if (String(id).startsWith("replay-step-")) void c.replayForgetStepUndo(); else void c.forgetRewind(); }} />;
 }

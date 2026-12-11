@@ -59,7 +59,7 @@ export function snapshot(src: Pick<SessionSource, "s" | "face" | "choice" | "spe
   return fitVoiceSession({
     v: 1, n: s.n, phase: s.phase, face, muted: s.muted, mode: s.mode, engine: s.engine,
     interim: s.interim.slice(-400), heard: s.heard.slice(0, 400), reply: s.reply.slice(0, 800), replyKind: s.replyKind, agent: s.agent,
-    error: s.error ? { kind: s.error.kind, message: s.error.message.slice(0, 400) } : null, speaking: src.speaking,
+    error: s.error ? { kind: s.error.kind, message: s.error.message.slice(0, 400), ...(s.error.steps?.length ? { steps: s.error.steps.slice(0, 6).map((x) => x.slice(0, 160)) } : {}) } : null, speaking: src.speaking,
     status: c.status, text: c.text.slice(0, 800), soft: c.soft, action: c.action, muteLabel: c.muteLabel, wake: settings.wake,
     engineLabel: src.choice.label.slice(0, 80), history: history.slice(0, HISTORY_MAX).map((h) => ({ ...h, text: h.text.slice(0, 200), reply: h.reply.slice(0, 300) })), shortcut,
     closesAt: src.closesAt ?? null,

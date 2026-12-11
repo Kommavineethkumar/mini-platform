@@ -726,3 +726,16 @@ input[type="range"].rng { flex: 1; accent-color: var(--ink); }
 .br > .bar-dry .bar-dry-more { list-style: none; color: var(--muted); }
 .br > .bar-dry .bar-dry-sub { font-size: var(--fs-sm); color: var(--muted); }
 @media (forced-colors: active) { .br > .bar-dry { border-color: Highlight; } }
+
+/* Labs, Ask from where it asked, round forty-eight: the pointer to an asking chip scrolled out of the strip. Sticky at the edge and
+   no wider than nothing in the row (its negative margin takes back the strip's gap), so it never moves the chips it points past. */
+.br-strip-edge { position: sticky; z-index: 1; flex: none; width: 0; height: 24px; } /* style-ok: the edge pointer must paint over the chips that scroll under it */
+.br-strip-edge.left { left: 0; margin-right: calc(-1 * var(--sp-05)); }
+.br-strip-edge.right { right: 0; margin-left: calc(-1 * var(--sp-05)); }
+.br-strip-edge > button { position: absolute; top: 0; height: 24px; display: inline-flex; align-items: center; gap: var(--sp-05); padding: 0 var(--sp-1); border: 0; border-radius: var(--r-sm); background: var(--side); box-shadow: 0 0 0 1px var(--hair); color: var(--muted); font-size: var(--fs-micro); font-weight: var(--fw-semibold); white-space: nowrap; }
+.br-strip-edge.left > button { left: 0; }
+.br-strip-edge.right > button { right: 0; }
+.br-strip-edge > button:hover { color: var(--ink); box-shadow: 0 0 0 1px var(--hair), inset 0 0 0 24px var(--hover); } /* style-ok: an opaque hover, so chips never show through the pointer */
+.br-strip-edge > button:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.br-strip-edge-mark { display: inline-flex; align-items: center; justify-content: center; width: 14px; height: 14px; border-radius: var(--r-round); color: var(--info-ink); background: var(--info-wash); }
+.br-strip-edge-n { font-variant-numeric: tabular-nums; }

@@ -9,10 +9,16 @@
 // pane (ids, its title and the pages its links point to), which the shell keeps in memory (state/gravityFront.ts) so the
 // sidebar can offer back sunk tabs related to the note in the focused pane, on a press, with Undo. A message from any other
 // app, or while the lab is off, is dropped; turning the lab off forgets every note.
+//
+// Schedule hears it too (apps/schedule/src/gravitySoon.ts): with it on, Schedule posts `gravity.soon` for the events on now
+// or soon that link to a page (ids, titles, times and the pages), which the shell keeps in memory per Schedule frame
+// (state/gravitySoon.ts) for the same offer. Dropped from any other app, while the lab is off, and when the frame reloads.
 import { effect } from "@preact/signals";
 import { labGravity } from "../state/labSignals";
 import { clearFrontNotes, noteFront } from "../state/gravityFront";
 import { FRONT_NOTES_APP } from "../state/gravityFrontMsg";
+import { clearSoonEvents, scheduleSoon } from "../state/gravitySoon";
+import { SOON_SCHEDULE_APP } from "../state/gravitySoonMsg";
 import { broadcast, onFrameReady, post, tapFrameMessages } from "./bridge";
 
 /** The Browser app (its manifest id). */
@@ -21,13 +27,13 @@ export const BROWSER_APP = "dev.mini.browser";
 /** The command the Browser listens for (apps/browser/src/gravity.ts `GRAVITY_COMMAND`). */
 export const GRAVITY_COMMAND = "labs.gravity";
 
-/** The apps told the switch: the Browser (its page menu) and Notes (the note in front). */
-const told = (appId: string) => appId === BROWSER_APP || appId === FRONT_NOTES_APP;
+/** The apps told the switch: the Browser (its page menu), Notes (the note in front) and Schedule (the events on now or soon). */
+const told = (appId: string) => appId === BROWSER_APP || appId === FRONT_NOTES_APP || appId === SOON_SCHEDULE_APP;
 
 const message = (on: boolean) => ({ type: "command", name: GRAVITY_COMMAND, args: { on } });
 
 let wired = false;
-/** Keep Browser and Notes frames told whether Gravity is on, and read what Notes says is open. Idempotent. */
+/** Keep Browser, Notes and Schedule frames told whether Gravity is on, and read what Notes and Schedule say. Idempotent. */
 export function wireGravityBrowser(): void {
   if (wired) return;
   wired = true;
@@ -38,17 +44,19 @@ export function wireGravityBrowser(): void {
     if (last === undefined && !on) { last = on; return; }
     if (on === last) return;
     last = on;
-    if (!on) clearFrontNotes();
+    if (!on) { clearFrontNotes(); clearSoonEvents(); }
     broadcast(message(on), (c) => told(c.appId));
   });
   // A new Browser or Notes document (first load or a reload) starts off; it hears only while the lab is on. A reloaded Notes
   // pane has nothing open yet, so what it said before is forgotten until it says again.
   onFrameReady((ctx) => {
     if (ctx.appId === FRONT_NOTES_APP) noteFront(ctx.itemId, null);
+    if (ctx.appId === SOON_SCHEDULE_APP) scheduleSoon(ctx.itemId, []);
     if (told(ctx.appId) && labGravity.peek()) post(ctx, message(true));
   });
   tapFrameMessages((ctx, msg) => {
-    if (msg.type !== "gravity.front" || ctx.appId !== FRONT_NOTES_APP || !labGravity.peek()) return;
-    noteFront(ctx.itemId, msg.note);
+    if (!labGravity.peek()) return;
+    if (msg.type === "gravity.front" && ctx.appId === FRONT_NOTES_APP) noteFront(ctx.itemId, msg.note);
+    else if (msg.type === "gravity.soon" && ctx.appId === SOON_SCHEDULE_APP) scheduleSoon(ctx.itemId, msg.events);
   });
 }

@@ -24,6 +24,8 @@ export interface Resurface {
   focus: SbEntry | null;
   /** What the row in front is called. */
   about: string;
+  /** When what is related is, for an event on now or soon (gravitySoon.ts): "which starts in 5 min". */
+  when?: string;
   rows: ResurfaceRow[];
   /** Which offer this is (the row in front and the tabs offered), so "Not now" holds only for this one. */
   id: string;
@@ -97,7 +99,8 @@ export function resurfaceOf(
 
 /** What the offer says: one tab by name, or how many. */
 export function resurfaceSentence(r: Resurface): string {
+  const when = r.when ? `, ${r.when}` : "";
   return r.rows.length === 1
-    ? `“${r.rows[0].entry.title}” sank to Later and is related to ${r.about}.`
-    : `${r.rows.length} tabs that sank to Later are related to ${r.about}.`;
+    ? `“${r.rows[0].entry.title}” sank to Later and is related to ${r.about}${when}.`
+    : `${r.rows.length} tabs that sank to Later are related to ${r.about}${when}.`;
 }

@@ -347,7 +347,8 @@ export interface LookingAgain {
   url: string;
   /** When the person last saw the version a diff would start from. */
   since: number;
-  state: "reading" | "same" | "churn" | "unread";
+  /** `sealed`: the page's own response now says no copy may be kept, so what Mini kept of it was forgotten. */
+  state: "reading" | "same" | "churn" | "unread" | "sealed";
   seq: number;
 }
 export const lookingAgain = signal<LookingAgain | null>(null);
@@ -389,8 +390,11 @@ export function dismissPlaceReturn(tabId: string): void {
   if (placeReturn.peek()?.tabId === tabId) placeReturn.value = null;
 }
 
-/** The reading after a load: the page it was of (null when the tab went first) and whether it was kept. */
-export interface ReadResult { url: string | null; kept: boolean }
+/**
+ * The reading after a load: the page it was of (null when the tab went first) and whether it was kept. `sealed`: the page's own
+ * response said no-store or private, so nothing was read and any copy kept of it before was forgotten.
+ */
+export interface ReadResult { url: string | null; kept: boolean; sealed?: true }
 const waiters = new Map<string, { after: number; done: (r: ReadResult) => void }[]>();
 /** Loads seen per tab (noteLoaded), so a wait only takes a reading of a load that began after it. */
 const loadCounts = new Map<string, number>();
@@ -452,18 +456,38 @@ export function noteLoaded(tabId: string, evaluate: Evaluate, delay = READ_DELAY
   if (!tab || !url || !mayKeep(tab, lookAgainOn.peek(), neverHosts.peek())) { setKept(tabId, null); settleRead(tabId, { url, kept: false }, load); return; }
   const kept = keptPages.peek()[tabId];
   if (kept && (kept.url !== url || (kept.profile ?? "") !== (tab.profile ?? ""))) setKept(tabId, null);
-  // Whether this page has a kept reading already (a page seen before), so Look again is offered from the start of the visit.
-  void snapshots().read(url, tab.profile).then((s) => {
+  // The site's own word is asked once per load, as soon as the page is in: the document's response does not change while it shows.
+  let asked: ReturnType<CacheRules> | null = null;
+  const rules: CacheRules | undefined = cacheRules ? () => (asked ??= cacheRules()) : undefined;
+  // Whether this page has a kept reading already (a page seen before), so Look again is offered from the start of the visit. A page
+  // whose response now says no-store or private has what was kept of it forgotten instead, before anything offers it.
+  void (async () => {
+    if (rules && sealedBy(await rules().catch(() => null))) { await forgetSealed(url, tab.profile); return; }
+    const s = await snapshots().read(url, tab.profile);
     const now = current(tabId);
     if (s && now && lookAgainOn.peek() && normalisePageUrl(now.url) === url && (now.profile ?? "") === (tab.profile ?? "") && loadCounts.get(tabId) === load) setKept(tabId, { url, ...(tab.profile ? { profile: tab.profile } : {}) });
-  }).catch(() => {});
+  })().catch(() => {});
   timers.set(tabId, setTimeout(() => {
     timers.delete(tabId);
-    void readAndKeep(tabId, url, evaluate, cacheRules).catch(() => false).then((k) => {
-      settleRead(tabId, { url, kept: k }, load);
+    void readPage(tabId, url, evaluate, rules).catch((): Outcome => "no").then((o) => {
+      settleRead(tabId, { url, kept: o === "kept", ...(o === "sealed" ? { sealed: true as const } : {}) }, load);
       if (loadCounts.get(tabId) === load) tell((l) => l.read?.(tabId, url, evaluate as PageEval));
     });
   }, delay));
+}
+
+/** The site's own word on its response forbids a copy: no-store (keep none) or a bare private (made for one person, so likely signed in). */
+const sealedBy = (r: Awaited<ReturnType<CacheRules>> | null): boolean => r?.noStore === true || r?.private === true;
+
+/**
+ * A page whose own response says no copy may be kept: forget what was kept of it in this profile (its change chips, the Look again
+ * offer, marks left up and its place in the address bar and History go with it). Only the page as it is in this profile, since a
+ * sign-in in one profile says nothing about another. Does nothing when nothing was kept, so nothing else is disturbed.
+ */
+async function forgetSealed(url: string, profile: string | undefined): Promise<boolean> {
+  if (!(await snapshots().read(url, profile).catch(() => undefined))) return false;
+  await snapshots().forgetPage(url, profile);
+  return true;
 }
 
 /** The tab went (closed, slept): a pending read goes with it. */
@@ -482,25 +506,33 @@ export function forgetTabRead(tabId: string): void {
 const current = (tabId: string): Tab | undefined => tabs.peek().tabs.find((t) => t.id === tabId);
 
 export async function readAndKeep(tabId: string, url: string, evaluate: Evaluate, cacheRules?: CacheRules): Promise<boolean> {
+  return (await readPage(tabId, url, evaluate, cacheRules)) === "kept";
+}
+
+/** What reading a page came to: kept, refused by the page's own response (`sealed`), or not kept for any other reason. */
+type Outcome = "kept" | "sealed" | "no";
+
+async function readPage(tabId: string, url: string, evaluate: Evaluate, cacheRules?: CacheRules): Promise<Outcome> {
   const before = current(tabId);
-  if (!before || !mayKeep(before, lookAgainOn.peek(), await loadNeverList()) || normalisePageUrl(before.url) !== url) return false;
+  if (!before || !mayKeep(before, lookAgainOn.peek(), await loadNeverList()) || normalisePageUrl(before.url) !== url) return "no";
   // The site's own word on its response: no-store asks that no copy be kept, private says it was made for one person (signed
-  // in). Engines that cannot say answer null, and the address and page guesses below still apply.
+  // in). Either way nothing is read, and a copy kept on an earlier visit is forgotten too. Engines that cannot say answer null,
+  // and the address and page guesses below still apply.
   const rules = cacheRules ? await cacheRules().catch(() => null) : null;
-  if (rules?.noStore === true || rules?.private === true) return false;
+  if (sealedBy(rules)) { await forgetSealed(url, before.profile); return "sealed"; }
   const r = await evaluate(LOOK_FETCH_SCRIPT);
   const tab = current(tabId);
   // The page moved on, the tab went, the switch went off or the site went on the never-store list while the page was read: keep nothing.
-  if (!r?.html || !tab || !mayKeep(tab, lookAgainOn.peek(), neverHosts.peek()) || normalisePageUrl(r.url ?? "") !== url || normalisePageUrl(tab.url) !== url) return false;
-  if (looksSignedIn(url, r.html)) return false;
+  if (!r?.html || !tab || !mayKeep(tab, lookAgainOn.peek(), neverHosts.peek()) || normalisePageUrl(r.url ?? "") !== url || normalisePageUrl(tab.url) !== url) return "no";
+  if (looksSignedIn(url, r.html)) return "no";
   const article = extractFromHtml(r.html);
-  if (article.words < MIN_WORDS) return false;
+  if (article.words < MIN_WORDS) return "no";
   const kept = await snapshots().record({ url, profile: tab.profile, text: article.text, format: COMPOSED_FORMAT, ...(r.shadow === true ? { shadow: true } : {}) });
   if (kept) {
     if (normalisePageUrl(current(tabId)?.url ?? "") === url) setKept(tabId, { url, ...(tab.profile ? { profile: tab.profile } : {}) });
     await noteChanges(tabId, url, tab.profile);
   }
-  return kept;
+  return kept ? "kept" : "no";
 }
 
 /** After a reading is kept: give the tab a change note when its page holds changes the person has not seen. */

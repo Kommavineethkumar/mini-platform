@@ -24,7 +24,7 @@ import { TideLine } from "./TideLine";
 import { EXPIRY_SOON_MS, EXPIRY_WATCH_MS, clearSnoozes, expiryOf, expiryText, snoozeLabel, snoozeRequest, snoozeState, snoozedRequests, waitText } from "../state/requestSnooze";
 import { TideCells, clearShown, guardArmed, guardEnds, noteShown, toastLine } from "./tideCells";
 import { noticeSourceMark, sourceSub } from "./tideSource";
-import { goToFor, goToPress } from "./tideGoTo";
+import { besideFor, besidePress, goToFor, goToPress } from "./tideGoTo";
 import { watchLapsedRequests } from "../state/requestLapsed";
 import { watchAnsweredRequests } from "../state/requestAnswered";
 import { quietActive, quietHeldRequests } from "../state/quietSignals";
@@ -176,9 +176,12 @@ export function Toasts() {
     const sub = tide && !seen.reduced ? sourceSub(t, noticeSourceMark(t, (id) => names.get(id)?.manifest.name)) : undefined;
     // Tide: a notice from an app whose pane is open here but not focused offers Go to that pane (frame/tideGoTo.ts). Only
     // the press moves focus; the toast stays with its own action.
+    // When that pane is closed or the app is not open here, it offers Open beside instead, only with a free column.
     const go = tide ? goToFor(t) : null;
+    const side = tide && !go ? besideFor(t) : null;
     const own = t.action ? [{ label: t.action, run: () => { t.onAction?.(); dismissToast(t.id); } }] : [];
-    const goTo = go && go.label !== t.action ? [{ label: go.label, kind: "ghost" as const, run: () => { goToPress(t); } }] : [];
+    const goTo = go && go.label !== t.action ? [{ label: go.label, kind: "ghost" as const, run: () => { goToPress(t); } }]
+      : side && side.label !== t.action ? [{ label: side.label, kind: "ghost" as const, run: () => { besidePress(t); } }] : [];
     return {
       id: t.id, text: seen.text, icon: t.icon, kind: t.icon === "warn" ? "warn" : t.icon === "agent" ? "agent" : "neutral",
       ...(sub ? { sub } : {}),

@@ -4548,3 +4548,198 @@ Same switch (`labs.baton`), still off by default; the Agent may do nothing new, 
 - Left: the vision's swipe to open the sheet and its colour or emoji for a new stack are not built (the Browser picks the
   group's colour); renaming a stack in place still has no sidebar command. Picking works in the rows drawn by the shared
   `EntryRow`; rows a layout draws its own way (a pile's header, Thread's own rows) do not pick. Not looked at in a running Mini window. BUILD.md's three rows still say Partial.
+
+## Flows ENG-03 and ENG-06: what a switch moved and skipped, and "Always open this site in …" on the engine question (`browse.html#flow=ENG-03`, `#flow=ENG-06`; on by default, no Labs entry)
+
+- What was there on main (BUILD.md's "Partial" was right for both): ENG-03's host half is complete. `POST /api/v1/engines/switch`
+  starts the new engine first and answers `cookies: {moved, skipped}` (skipped counts cookies the new engine refused, and a whole
+  profile's list when it could not be added), `notMoved` (the kinds of site storage that never move) and `warnings`
+  (crates/mini-host/src/engines/mod.rs `switch`). The shell read only `moved`, and only when it was above 0
+  (`switchToast`). ENG-06: the Browser's question before a site rule opens a tab in another engine (pages.ts `needsAsk`, only
+  when a rule exists and "Ask before opening a tab in another engine" is on) offered "Open in Chromium" for this tab and "Open
+  here"; nothing let the person say "always, stop asking" for a site.
+- Built, ENG-03: after a switch Settings › Browser engine shows one line under the default engine (`role="status"`), from the
+  host's own counts and shown also when nothing moved: "Switched to Chromium. Moved 412 cookies; 9 skipped. Not moved: local
+  storage, IndexedDB, service workers and cache." / "No cookies moved; 12 skipped." The toast now says "Default engine is now
+  Chromium. Open tabs keep their engine." (the mock's last step). Use Built-in says "Cookies were not carried over." (it asks
+  for none). Nothing is worked out in the shell: a count the host does not send is said to be missing ("Mini did not say how
+  many were skipped"). First run's switch-when-downloaded toast uses the same line.
+- Built, ENG-06: the question now has three answers: "Open in Chromium once" (this tab, as before), "Always open this site in
+  Chromium" and "Stay here" (was "Open here"). Always saves the site rule with the same `saveRule` the site menu uses (under the
+  host whose rule applied, so a parent-domain rule is not duplicated), so it shows in Settings › Engine per site (ENG-07) and in
+  the site menu's "Stop opening … in …", and records the answer in the Browser's own storage.kv (`browser.siteEnginesAlways`,
+  host -> engine, per workspace). That site then opens there without asking, in every tab. The answer counts only while the same
+  rule still names the same engine: removing the rule (site menu or Settings) or pointing it at another engine drops it, and the
+  question comes back. A toast says how to undo it. Not offered in a private tab (nothing about a private tab is kept); a failed
+  save opens the tab there once and says the question will come back.
+- On by default: both use only what the host already does (no Rust change); the counts are read from the local host's answer
+  and the answer is kept in the Browser's local storage, so nothing new leaves the device; the agent gets nothing (no action or
+  capability was added; the question is person-only Browser UI). ENG-07's list and ENG-08 behave as before.
+- Code: ui/shell/src/pages/settings/engineLogic.ts (`switchResultLine`, replacing `switchToast`), engine.tsx (the result line,
+  the toggle's help), engineLive.ts (the watcher's toast); apps/browser/src/engines/model.ts (`ruleHostOf`, `alwaysFor`,
+  `staleAlways`), engines/registry.ts (`alwaysRules`, `loadAlways`, `alwaysOpen`, `alwaysSite`; `saveRule` and `loadRules` drop
+  answers whose rule changed; the `storage.changed` listener re-reads the answers), core/types.ts (`KV.siteEnginesAlways`),
+  pages.ts (`askFor`, `alwaysEngine`), ui/PageNotes.tsx (`EngineAskNote`, `PageNote`'s third button), ui/Main.tsx, main.tsx.
+- Tests: ui/shell/src/pages/tests/engines.test.ts (the line's wording: moved and skipped, nothing moved, none asked for, a
+  missing count, unknown storage kinds; the watcher), engines.ui.test.ts (the line after a switch, and when nothing moved);
+  apps/browser/src/engines/model.test.ts (rule host, when the answer counts, stale answers), engines/registry.test.ts (Always
+  saves both, a changed or removed rule drops the answer, a refused save claims nothing, re-read on another view's write),
+  pages.engines.test.ts (Always opens now and no question in another tab, the question back once the answer goes, a private
+  tab keeps nothing), ui/PageNotes.engineAsk.test.tsx (the three buttons, none in a private tab).
+- Left: the mock's "Cookies moved" step is a line, not a separate card with "Save setting" (the host saves the setting in the
+  same call); the host gives no per-site count ("for 38 sites") or reason for a skip ("expired or from private tabs"), so neither
+  is shown. The vision's "This site works best in Chromium" question for a site with no rule (compatibility hints) is not built:
+  nothing in the repo knows which sites need which engine. No "Undo for 30 days" (remove the rule instead). Settings' ENG-07
+  list does not say which rules skip the question. Not looked at in a running Mini window. BUILD.md's two rows still say Partial.
+
+## Flows ACC-03, ACC-04, ACC-06 and ACC-11: the invite card, what joining did, suggested apps with Add or Skip, the team kit's version (`start.html#flow=ACC-03`, `#flow=ACC-04`, `#flow=ACC-06`, `#flow=ACC-11`; on by default, no Labs entry)
+- Found on main: The door (Labs, `labs.door`, off) already reads the portal's invite preview before Accept and shows a lobby
+  with the required apps after it. With the lab off there was no card before Join, no line for what the template installed,
+  the Managed step listed only Required apps, suggested apps were never offered (the host keeps them, `core:suggestions`,
+  and marks catalog entries `suggested`, but the shell never showed them), and Publish as a team kit had no version.
+- Built, ACC-03: in the connect form (Settings › Accounts › Connect a portal, and first run's account step) an invite shows
+  a "Your invite" card from the pasted text alone: the portal's host, marked "from the invite link" when it came from the
+  link. An invite link carries the portal and a one-time code only, so the organisation, the role and the inviter have no
+  row; the card says plainly that Mini shows them once you join. Nothing is fetched for it. With The door on, the door shows
+  instead. After joining, first run's Managed step says "You joined Acme as Member." (contexts tree) and what the template
+  installed, from the host's existing `catalog.changed` event `{workspace, installed, suggested}` (sent when it applies the
+  template on opening the workspace): "Your organisation's template installed Agent and Team board.", or that it installed
+  no new apps, after a short "Applying…" wait.
+- Built, ACC-04 and ACC-06: beside Required apps, "Suggested apps" lists the template's suggested apps not on this Mac
+  (catalog `suggested` mark, or the event's list), each with Skip (pressed by default) and Add. Add opens the existing
+  install flow (Library's `InstallFlow`: who it is for, then the permission review); closing it leaves the app skipped.
+  Under the list, "Sidebar updated: N apps added (…)" counts the template's installs and the apps added. Outside first run
+  (joined from Settings, then the workspace opened), the main window says the template line once per workspace in a toast,
+  with Review opening the same list in a dialog; the workspaces already told are kept on this device
+  (`mini.joinApps.offered.v1`).
+- Built, ACC-11: Portal's `POST /orgs/{org}/kits` takes no version (it numbers versions itself), so the publish dialog shows
+  the version Portal will assign, read-only, under the kit's name: latest + 1 for a name already published, 1 for a new
+  one, from the same kit list the browse dialog reads. It says why it cannot be typed, that an unchanged republish keeps
+  the old number, and that a retracted name continues its numbering. The request body is unchanged.
+- On by default: all four work fully in the shell, need nothing from the Rust host, send nothing new off the device (the
+  card fetches nothing; the catalog and kit list are reads the Library and the browse dialog already make; an app installs
+  only through the existing flow on the person's Add) and give the agent nothing new.
+- Code: ui/shell/src/state/orgJoin.ts (model), state/orgJoinStore.ts (event tap, offered memory), pages/common/JoinApps.tsx
+  (`JoinResult`, `SuggestedApps`, `JoinAppsDialog`, `JoinAppsMount`), pages/settings/Accounts.tsx (`InviteCardView`),
+  pages/onboarding/index.tsx (Managed step), frame/FrameOverlays.tsx; state/kitActions.ts (`nextKitVersion`,
+  `kitVersionText`), frame/KitDialogs.tsx.
+- Tests: ui/shell/src/state/orgJoin.test.ts, pages/common/JoinApps.ui.test.ts, frame/KitDialogs.ui.test.ts (version).
+- Left: the organisation, role and inviter before Accept by default (the link does not carry them; reading them is a new
+  request to the portal, which The door makes behind its lab); the order and copy of first run's org step (ACC-04's third
+  gap); a typed version for kits (needs a Portal API field). The template's installs are reported only when the host's
+  event arrives; a join whose template has nothing to install or suggest sends no event, and the line then says no apps
+  were installed. Not looked at in a running Mini window. BUILD.md's four rows still say Partial.
+
+## Flows AGT-57 and AGT-26: choose the agent harness, and the memory sheet's tabs (`agent.html#flow=AGT-57`, `agent.html#flow=AGT-26`; on by default, no Labs entry)
+
+- What was there on main: AGT-57: external agents were turned on one by one ("Enable in Agent" under Agent providers, or
+  the toggle under Detected on this Mac) and their models then appeared in the Agent's picker; nothing said which engine
+  runs new chats, or offered the built-in loop as one choice among them. The presets (Claude, Codex, Pi, Antigravity,
+  OpenCode, Hermes) were already there, Pi included; BUILD.md's "no Pi" was stale. AGT-26: tabs Remembered / Suggested /
+  Tasks / Faded / Files / History, icon-only Pin / Edit / Forget, and Move scope already there as a "Move to…" list over
+  the store's four scopes (chat, project, workspace, person). AGT-27/28's held suggestions and Tidying are kept as they were.
+- Built, AGT-57: Settings › Models › Agent harness, a choice of Mini's built-in loop and each registered agent, each with
+  one line on what it is (Claude Code asks before each tool call, Codex only past its sandbox, Pi runs without tools, an ACP
+  agent's plan and requests show in Mini's cards; a registration that did not come from a detected agent reads as "an agent
+  on this Mac", since the host does not say how it is started). Choosing writes the Agent's own `defaultModel` setting: a
+  registration's first model (or the one already chosen), or for the built-in loop your first provider's default (else an
+  environment key's model). A registration that is off asks the same question as "Enable in Agent" and turns it on with
+  the same `allowTurns` call. One with no models yet, or unreachable, cannot be chosen and says why; in an organisation's
+  workspace external agents cannot be chosen (the host lists them only in personal ones). "Set up another" opens the
+  Register agent provider dialog with a preset filled in, and that dialog now says what the command will run as. The open
+  Agent applies a new default model to the composer at once and reads the model list again. Settings search finds it.
+- Built, AGT-26: tabs in the vision's order and words where the meaning is the same: Items (was Remembered), Episodes
+  (was Tasks: finished tasks), Suggested, then Faded, Files and History, which the vision has no word for. Items can be shown
+  by type: All, Facts, Preferences, Procedures, with counts. Pin / Unpin, Edit and Forget carry their words beside the icon
+  and keep their accessible names ("Pin: <text>"). Move scope is the list "Move scope…" with This chat, This project, This
+  workspace and Everywhere (the person scope, offered only where memory can follow you).
+- On by default: both work fully in the web UI over host endpoints that already exist, need nothing from the Rust host,
+  send nothing new off the device (an agent receives the conversation only once you enable it, as before) and give the
+  agent nothing new.
+- Code: ui/shell/src/pages/settings/harnessLogic.ts, AgentHarness.tsx, Models.tsx (presets moved to harnessLogic.ts,
+  Register dialog opened with a preset), SettingsUi.tsx (`Choice` can be disabled), search.ts, api/client.ts
+  (`detectedId`); apps/agent/src/ui/controller.ts (settings listener), MemorySheet.tsx, Notebook.tsx, agent.css.
+- Tests: ui/shell/src/pages/settings/harnessLogic.test.ts, agentHarness.ui.test.ts, search.test.ts;
+  apps/agent/test/memory-sheet-tabs.test.tsx, default-model-setting.test.ts, memory-notebook-ui.test.tsx.
+- Left: the vision's "shared plan and approvals" preview per engine in the chat is not built (the cards are the host's
+  and already shared). The harness kind of a registration made by hand is not known, so it gets the general line. The
+  vision's Export sheet with a format choice is not changed (Export and JSON buttons stay). Not looked at in a running Mini
+  window. BUILD.md's two rows still say Partial.
+
+## Flows AGT-64, AGT-65 and AGT-67: Delete in a routine row's menu, Run again with the failed step, and the event trigger picker (`agent.html#flow=AGT-64`, `#flow=AGT-65`, `#flow=AGT-67`; on by default, no Labs entry)
+
+- What was there on main: the Routines tab of Recipes (an Agent app, `category: agent`) had per-row Pause / Resume (a
+  toggle), Run now, Edit and an expandable history with each run's summary. Delete was only in the edit sheet, with no
+  confirm and no Undo. A failed run showed a Failed pill and a one-line summary; the button still read Run now. The event
+  trigger was a select of four known event names plus "Another event…" for a typed name (the datalist had already gone).
+- Built, AGT-64: each routine row has a "More for …" menu (Run now or Run again, Pause or Resume, Edit, Delete…). Delete…
+  asks in a dialog titled with the routine's name ("Delete “Weekly vendor check”?"; it stops running, its history goes,
+  its recipe stays). On Delete routine, `api.deleteRoutine` reads the stored routine and its whole history, then removes
+  it as the sheet's delete does; the toast "Deleted “…”" offers Undo (`command toast.action`), which calls
+  `api.restoreRoutine`: the routine is scheduled again as it was (a paused one stays paused) and its history written back.
+  Only the latest delete can be undone, once; a failed delete says why and offers no Undo.
+- Built, AGT-65: `runFailure` reads the run record for the first step that failed or was refused (number, label, action,
+  its error), else the run's own error; a mode's skipped steps and a hand-off are not failures. A row whose last run failed
+  shows "Run again" (same `recipes.routine.run.v1` as Run now); opened, it shows "Step 2 failed: Read folder", the reason,
+  the action name, and Run again and Edit inputs above the history. Rows that did not fail keep Run now.
+- Built, AGT-67: the event trigger shows what the routine waits for in words ("Team board · A task is assigned") with
+  Choose an event or Change. That opens a picker of the known events grouped by app (from the event's first part), each
+  in words with its name, and a search over words, name and app. A searched name that is not listed but looks like an
+  event can be used as is, and "Another event…" opens the free-text field as before; No event clears it. Both routine
+  sheets (recipe and chat) use it. No routine can wait for anything it could not wait for before.
+- On by default: all three work fully in the web UI with the host calls Recipes already makes (`schedule` set/remove, kv),
+  need nothing from the Rust host, send nothing new off the device and give the agent nothing new.
+- Code: apps/recipes/src/core.ts (`runFailure`, `KNOWN_EVENTS`, `EVENT_LABELS`, `eventApp`, `eventChoice`, `eventGroups`,
+  `looksLikeEvent`), src/ui/api.ts (`deleteRoutine`, `restoreRoutine`, `DeletedRoutine`), src/ui/App.tsx (row menu,
+  confirm, Undo, failure card), src/ui/parts.tsx (`EventTrigger`), src/ui/styles.css (`.rc-fail*`, `.rc-evt*`).
+- Tests: apps/recipes/test/routine-row-flows.ui.test.tsx (confirm and Cancel, delete with Undo once, failed delete, the
+  api's delete and restore, `runFailure`, Run again and the failed step, the row menu, event groups and search, picking,
+  free text, No event).
+- Left: no app manifest declares the events it sends (the manifest schema has no field for it), so the picker is built
+  from the known list; an app that starts sending a new event needs it added there or typed in. The island activity "A
+  routine did not finish" was already there and is unchanged; the vision's "1 failed" count on the tab and the heartbeat
+  view after an event fires are not built here. The edit sheet's own Delete keeps its old behaviour (no confirm, no
+  Undo). Not looked at in a running Mini window. BUILD.md (generated) still has the old notes for the three rows.
+
+## Flows VOI-01, VOI-04 and VOI-05: voice rim, barge-in and per-step narration, microphone help (`command.html#flow=VOI-01`, `#flow=VOI-04`, `#flow=VOI-05`; rim, barge-in and microphone help on by default; per-step narration behind the new lab "Narrate each step", off)
+
+- What was there on main: no rim of any kind while Voice listened (the Ambient rim lab lights a listening pane, not the window); Mini's
+  spoken reply or narration stopped only once a new recording had started (after the host was asked for speech providers), and
+  narration was one line ("On it."); a denied or missing microphone showed one sentence and Try again.
+- Built, VOI-01: a thin rim inside the window's edge while Voice listens with the microphone on (frame/voice/VoiceRim.tsx, mounted by
+  the island host). It follows Voice's published `voice.session` through the existing `voiceLive` signal, so it goes out when Voice
+  stops listening, is muted, thinks or ends. Kit tokens only (the listening colour `--ok`, `--dur-*`), never takes the pointer, fades
+  in and breathes, still under Reduce Motion (system or Mini's own), a solid `Highlight` ring in forced colours. It stays lit when the
+  window is not focused: the design does not dim it, and a live microphone should stay visible.
+- Built, VOI-04 barge-in: pressing the Talk shortcut or the orb while Mini speaks (a reply, a narration line, another app's `say`)
+  stops the speech at once, before the microphone is asked for, and what the person says is the next turn. Speech detected by the
+  microphone cannot interrupt: Voice never listens while Mini speaks (it stops speaking first), so there is no detection to hook into.
+- Built, VOI-04 per-step narration (Labs): a "How much to say" choice, One line (the default, as before) or Each step, in Voice's
+  settings and Settings › Voice, shown only while the lab is on. With it, while Voice waits on a headless run it asks
+  `agent.run.get.v1` for the run's card (the plan's step titles and the current one; no words for a run that may not share) and says
+  the current step's title when it changes: one sentence, at most 60 characters, at least 4 s apart, never over a line still being
+  spoken, at most 6 a run. A press cuts it short like any speech.
+- Built, VOI-05: the host has no op to open the system's privacy pane (the desktop's `openExternal` opens only http and https links,
+  `system.launchApp` only launches an app), so there is no Open System Settings button. The message names the exact place for the
+  system Voice runs on (macOS, Windows, Linux) and says "Mini can't open these settings for you."; Voice's card lists the steps in
+  order (allow: privacy pane, turn on Mini, reopen if asked, Try again; missing: plug in, check Sound › Input, or pick another input
+  device). Retry and Choose input device stay. The steps travel on `voice.session` as an added `error.steps` (bounded, additive).
+- On by default: the rim, barge-in and the microphone help work in the web UI, need nothing from the Rust host, send nothing new off
+  the device and give the agent nothing new. Behind the lab "Narrate each step" (Voice's own setting `labsNarrateSteps`, last in
+  LABS, off): the step titles are new text spoken through the voice the person speaks with, and when that is a speech provider they
+  leave the device as text.
+- Code: ui/shell/src/frame/voice/VoiceRim.tsx, voice.css, IslandHost.tsx; apps/voice/src/controller.ts (`bargeIn`, `narrateStep`,
+  `speakAside`), core/narration.ts (`stepLine`, `currentStep`, `StepNarration`), core/errors.ts (`osOf`, `micSteps`, `explainMic`),
+  core/settings.ts (`narration`, `labsNarrateSteps`, `narratesSteps`), core/types.ts, platform/host.ts (`getRun` with `card`),
+  session/provider.ts, ui/Main.tsx (`ErrorSteps`, How much to say), styles.css, manifest.json; sdk/js/src/voiceSession.ts
+  (`error.steps`); ui/shell/src/state/labs.ts (`stepnarrate`, `VOICE_APP`), pages/settings/search.ts, Voice.tsx, voiceModel.ts;
+  docs/CONTRACT.md (the added field).
+- Tests: apps/voice/test/voicetalk.test.ts (barge-in on shortcut, orb and during narration; one line by default, lab off, lab on with
+  steps spaced out, private runs and narration off; step lines and rate limits; OS steps for denied, missing, busy and grant; steps
+  published), test/error-steps.test.tsx; sdk/js/test/voiceSession.test.ts (steps bounded); ui/shell/src/frame/voice/voiceRim.ui.test.ts
+  (lit only while listening, Voice only, reduced motion); state/labs.ui.test.ts (the lab, last, off, search words);
+  pages/settings/settingsUi.ui.test.ts (the two prefs).
+- Left: live words still need Web Speech (VOI-01's other gap). No ducking: speech stops, it does not fade. The rim is not drawn over
+  native pages, which the desktop draws above the shell. The Island app shows the message, not the numbered steps. Per-step
+  narration covers headless answers only (a hand-off to the Agent panel ends at "Sent to Agent"). Not looked at in a running Mini
+  window. BUILD.md is generated from the gap reports, so its three rows still say Partial.

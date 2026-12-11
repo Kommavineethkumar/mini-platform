@@ -86,6 +86,8 @@ body { overflow: hidden; background-color: var(--ground); background-image: none
 }
 .voice .sub { font-size: 12.5px; color: var(--muted); margin-top: var(--sp-05); line-height: 1.45; }
 .voice .vcard.err .sub { color: var(--danger-ink); }
+/* VOI-05: the steps to allow the microphone, since Mini can't open the system's settings itself. */
+.voice .err-steps { margin: 0; padding-inline-start: var(--sp-5); display: grid; gap: var(--sp-05); font-size: var(--fs-sm); line-height: 1.45; color: var(--ink); }
 .voice .quote { margin: 0; font-size: var(--fs-lg); line-height: 1.44; font-weight: var(--fw-medium); letter-spacing: -.01em; min-height: 24px; color: var(--ink); }
 .voice .quote.faint { color: var(--muted); font-weight: var(--fw-regular); }
 .voice .said { margin: 0; font-size: var(--fs-body); line-height: 1.5; color: var(--muted); }
