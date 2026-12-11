@@ -101,6 +101,10 @@ export interface EditorReview {
   excerpt?: string;
   project?: string;
   workspace?: string;
+  /** Replay (labs): "rewind" shows what a rewind would do to the file, not a change waiting for approval (core/replay-ghost.ts). */
+  kind?: "rewind";
+  /** For a rewind, the point it goes back to ("after turn 2"). */
+  where?: string;
 }
 
 /** The review for a step's proposed change, with the provenance of the hand-off that started the chat (if any). */
