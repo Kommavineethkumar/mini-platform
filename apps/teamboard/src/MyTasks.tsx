@@ -77,7 +77,7 @@ export function MyTasks({ ctx }: { ctx: Ctx }) {
     return g.filter((x) => x.items.length);
   }, [tasks, today]);
 
-  useEffect(() => { try { mini.ui?.setTitle?.("My tasks", "Team board"); } catch { /* not hosted */ } }, []);
+  useEffect(() => { try { mini.ui?.setTitle?.("My tasks", "Board"); } catch { /* not hosted */ } }, []);
 
   const add = async (draft: string) => {
     const title = draft.trim();

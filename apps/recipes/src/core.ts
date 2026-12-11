@@ -188,7 +188,7 @@ export const APP_INFO: Record<string, { name: string; icon: string }> = {
   "dev.mini.terminal": { name: "Terminal", icon: "term" },
   "dev.mini.editor": { name: "Editor", icon: "code" },
   "dev.mini.agent": { name: "Agent", icon: "agent" },
-  "dev.mini.teamboard": { name: "Team board", icon: "kanban" },
+  "dev.mini.teamboard": { name: "Board", icon: "kanban" },
   "dev.mini.recipes": { name: "Recipes", icon: "wand" },
 };
 export const appInfo = (id: string) => APP_INFO[id] ?? { name: id.split(".").pop() ?? id, icon: "box" };
@@ -307,13 +307,13 @@ export const BUILTIN: Recipe[] = [
   },
   {
     id: "team-board-standup",
-    title: "Team board standup",
-    description: "Your open Team board tasks plus yesterday's activity, as a standup note and a progress comment.",
+    title: "Board standup",
+    description: "Your open Board tasks plus yesterday's activity, as a standup note and a progress comment.",
     icon: "kanban",
     category: "team",
     inputs: [{ name: "blockers", label: "Blockers", type: "text", placeholder: "Optional" }],
     prompt:
-      "Write my standup for {{today}}. Use the activity summary from the steps and my open tasks on the Team board (teamboard.tasks.list.v1). Save it as a note with notes.create.v1 (done, today, blockers: {{blockers}}). Then add one short progress comment with teamboard.task.comment.v1 on the task I worked on most; it is shared with the team, so it asks first.",
+      "Write my standup for {{today}}. Use the activity summary from the steps and my open tasks on the Board (teamboard.tasks.list.v1). Save it as a note with notes.create.v1 (done, today, blockers: {{blockers}}). Then add one short progress comment with teamboard.task.comment.v1 on the task I worked on most; it is shared with the team, so it asks first.",
     steps: [{ label: "Collect activity", action: "recipes.activity.v1", input: { day: "yesterday" } }],
     apps: ["dev.mini.teamboard", "dev.mini.notes"],
     actions: ["recipes.activity.v1", "teamboard.tasks.list.v1", "teamboard.task.comment.v1", "notes.create.v1"],

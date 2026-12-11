@@ -154,6 +154,8 @@ pub struct HostBuilder {
     /// Tests only: the chat platforms the channels engine runs over, in place of the ones Mini ships.
     #[cfg(test)]
     pub(crate) channel_adapters: Option<Vec<Arc<dyn channels::adapter::ChannelAdapter>>>,
+    /// Keep the portal behind personal workspaces running with the host (default false; the `mini` binary turns it on).
+    pub personal_portal: bool,
 }
 
 impl HostBuilder {
@@ -188,10 +190,15 @@ impl HostBuilder {
             detect_agents: false,
             #[cfg(test)]
             channel_adapters: None,
+            personal_portal: false,
         }
     }
     pub fn detect_agents(mut self, yes: bool) -> Self {
         self.detect_agents = yes;
+        self
+    }
+    pub fn personal_portal(mut self, yes: bool) -> Self {
+        self.personal_portal = yes;
         self
     }
     pub fn port(mut self, port: u16) -> Self {
@@ -348,6 +355,7 @@ impl HostBuilder {
             protection,
             profile: self.profile_dir.clone(),
             local_portal: local_portal::LocalPortal::new(&self.profile_dir),
+            personal_portal: self.personal_portal.then(|| local_portal::LocalPortal::personal(&self.profile_dir)),
             relay,
             channels,
             model_discovery_targets: self.model_discovery_targets,
@@ -581,6 +589,8 @@ impl Host {
         channels::spawn(state.clone(), stop_rx.clone());
         // Housekeeping (housekeeping.rs): requests expire on time; portals refresh and expired tokens go every ~10 minutes.
         housekeeping::spawn(state.clone(), stop_rx.clone());
+        // The personal portal (local_portal.rs): started with the host when `personal_portal` is on, stopped with it.
+        local_portal::spawn(state.clone(), stop_rx.clone());
         // Data protection: seal legacy plaintext (once the recovery key is saved) and run the daily retention job. The first
         // sweep is `spawn_migration`'s; the hourly check starts an hour later.
         spawn_migration(state.clone());

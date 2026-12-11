@@ -355,6 +355,7 @@ fn host_builder(profile: &std::path::Path, worker: Arc<dyn mini_contract::Worker
         .capabilities(mini_host::default_capabilities())
         .worker(worker)
         .detect_agents(true)
+        .personal_portal(true)
         .routes_with(|gw, auth| mini_mcp::http_router(gw, auth))
 }
 
@@ -393,6 +394,7 @@ fn portal(mut p: lexopt::Parser) -> Result<()> {
     let mut operator: Option<String> = None;
     let mut federation: Option<bool> = None;
     let mut federation_insecure_local: Option<bool> = None;
+    let mut exit_with_parent = false;
     while let Some(arg) = p.next()? {
         match arg {
             Value(v) if v == "setup-code" && !setup_code && !fed_key => setup_code = true,
@@ -423,6 +425,7 @@ fn portal(mut p: lexopt::Parser) -> Result<()> {
             }
             Long("public-url") => public_url = Some(p.value()?.string()?),
             Long("seed-demo") => seed_demo = true,
+            Long("exit-with-parent") => exit_with_parent = true,
             Long("help") => {
                 println!("{USAGE}");
                 return Ok(());
@@ -505,7 +508,21 @@ fn portal(mut p: lexopt::Parser) -> Result<()> {
         let url = running.url().to_string();
         // Listen only once the portal is up: a signal during startup still ends the process at once.
         let mut signals = StopSignals::listen()?;
-        signals.recv().await;
+        // The host that started this portal holds the other end of stdin; it closes when that host exits, however it exits.
+        let (parent_gone_tx, parent_gone) = tokio::sync::oneshot::channel::<()>();
+        if exit_with_parent {
+            // A plain thread, so a read that never returns cannot hold up the runtime's shutdown.
+            std::thread::spawn(move || {
+                let _ = std::io::copy(&mut std::io::stdin(), &mut std::io::sink());
+                let _ = parent_gone_tx.send(());
+            });
+        } else {
+            std::mem::forget(parent_gone_tx);
+        }
+        tokio::select! {
+            _ = signals.recv() => {}
+            _ = parent_gone => tracing::info!("the host that started the portal at {url} exited"),
+        }
         tracing::info!("shutting down portal at {url}");
         tokio::select! {
             _ = running.shutdown() => Ok(()),

@@ -1,11 +1,11 @@
-// The Messages section's pure logic: names of local, remote and bot addresses, titles and previews, the list's filter, @mentions,
+// A messages screen's pure logic (@mini/sdk/conversations): names of local, remote and bot addresses, titles and previews, the list's filter, @mentions,
 // paging back (including a late joiner's floor), and recipients typed by hand.
 import { describe, expect, it } from "vitest";
 import type { Address, ChatMessage, MailItem, Message } from "@mini/types";
 import {
   addressLabel, canWrite, conversationTitle, encodeMentions, filterConversations, lastLine, mentionPeople, mentionQuery, mergeOlder,
   olderPage, oldestSeq, previewText, resolveRecipient, segments, suggest, unreadOf, upsert, whoText, type Names, type Person,
-} from "./messages";
+} from "../src/conversations";
 
 const me = "user:amy" as Address;
 const names: Names = { "user:amy": "Amy", "user:bea": "Bea Lund", "bot:bea/scout": "scout" };

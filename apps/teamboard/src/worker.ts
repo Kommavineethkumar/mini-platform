@@ -355,7 +355,7 @@ export default defineWorker<Actions>({
   async "teamboard.task.delete.v1"(input, ctx) {
     const id = requireId(input?.id);
     // shared boards keep their deletes in the Team board view, where the portal records them in the audit log
-    if (!isPersonal(ctx)) throw Object.assign(new Error("Only tasks on your personal board can be deleted this way. Delete team board tasks from the Team board view."), { code: "forbidden" });
+    if (!isPersonal(ctx)) throw Object.assign(new Error("Only tasks on your personal board can be deleted this way. Delete team board tasks from the Board view."), { code: "forbidden" });
     await need(ctx).deleteTask(id);
     ctx.log("deleted personal task", id);
     return { deleted: true };
