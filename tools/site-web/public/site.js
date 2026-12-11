@@ -44,8 +44,9 @@
   window.addEventListener("hashchange", openTarget);
   openTarget();
   // Demo clips play only while they are on screen, and never start by themselves for people who ask for less motion
-  // (they get controls instead, and a clip they start is still paused when it scrolls away).
-  // Without script or without IntersectionObserver a clip stays a poster with its own controls.
+  // (they start it with its controls, and a clip they start is still paused when it scrolls away).
+  // The markup's `controls` stay on for everyone: a loop of about 10 s needs a pause control (WCAG 2.2.2), so this
+  // loader never turns them off. Without script or without IntersectionObserver a clip stays a poster with controls.
   const clips = [...document.querySelectorAll("video[data-clip]")];
   if (clips.length && "IntersectionObserver" in window) {
     const stillOnly = window.matchMedia("(prefers-reduced-motion: reduce)");
@@ -53,14 +54,13 @@
       for (const { target, isIntersecting } of entries) {
         if (!isIntersecting) target.pause();
         else if (!stillOnly.matches) {
-          // A play() that is interrupted by scrolling away rejects with AbortError: that is not a blocked clip.
-          target.play().catch((err) => { if (err?.name === "NotAllowedError") target.controls = true; });
+          // A blocked or interrupted play() (autoplay policy, or scrolling away) leaves the poster and the controls.
+          target.play().catch(() => {});
         }
       }
     }, { threshold: 0.25 });
     const apply = () => {
       for (const clip of clips) {
-        clip.controls = stillOnly.matches;
         if (stillOnly.matches) clip.pause();
         // Observing again reports the clip's current visibility, so it starts if it is on screen and motion is allowed.
         watcher.unobserve(clip);

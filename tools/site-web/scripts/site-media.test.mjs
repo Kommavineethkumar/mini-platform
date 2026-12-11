@@ -40,13 +40,14 @@ function load({ reduced, observer = true }) {
   return { clip, watching, window, see: (isIntersecting) => report([{ target: clip, isIntersecting }]), setReduced(v) { query.matches = v; for (const fn of listeners) fn(); } };
 }
 
-test("with motion allowed a clip plays when seen, pauses when not, and shows no controls", () => {
+test("with motion allowed a clip plays when seen, pauses when not, and keeps its controls", () => {
   const page = load({ reduced: false });
-  assert.equal(page.clip.controls, false);
+  assert.equal(page.clip.controls, true);
   assert.equal(page.window.options.threshold, 0.25);
   page.see(true);
   page.see(false);
   assert.deepEqual([page.clip.plays, page.clip.pauses], [1, 1]);
+  assert.equal(page.clip.controls, true);
 });
 
 test("with reduced motion a clip never starts by itself, keeps its controls and still pauses off screen", () => {
@@ -64,7 +65,7 @@ test("changing the motion preference re-evaluates the clip without a reload", ()
   page.setReduced(true);
   assert.deepEqual([page.watching.size, page.clip.controls, page.clip.pauses], [1, true, 1]);
   page.setReduced(false);
-  assert.deepEqual([page.watching.size, page.clip.controls], [1, false]);
+  assert.deepEqual([page.watching.size, page.clip.controls], [1, true]);
 });
 
 test("a browser that blocks play() leaves the clip's controls on", async () => {
@@ -76,13 +77,13 @@ test("a browser that blocks play() leaves the clip's controls on", async () => {
   assert.equal(page.clip.controls, true);
 });
 
-test("a play() cut short by scrolling away does not turn the controls on", async () => {
+test("a play() cut short by scrolling away leaves the controls on", async () => {
   const page = load({ reduced: false });
   page.clip.play = () => Promise.reject(Object.assign(new Error("interrupted"), { name: "AbortError" }));
   page.see(true);
   await Promise.resolve();
   await Promise.resolve();
-  assert.equal(page.clip.controls, false);
+  assert.equal(page.clip.controls, true);
 });
 
 test("without IntersectionObserver the clip stays a poster with controls", () => {
