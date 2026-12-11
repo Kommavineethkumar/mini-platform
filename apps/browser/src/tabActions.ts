@@ -1,6 +1,6 @@
 // Tab operations shared by the main view and the sidebar commands.
 import { signal } from "@preact/signals";
-import { closedEntry, isTabId, popClosed, pushClosed, readClosed, reopenIdentity, takeClosed, type ClosedTab } from "./core/closed";
+import { closedEntry, isTabId, popClosed, pushClosed, readClosed, takeClosed, type ClosedTab } from "./core/closed";
 import { KIN_RECLOSE_ACTION } from "./core/sidebar";
 import type { TabAction } from "./core/tabs";
 import { KV, type Tab } from "./core/types";
@@ -13,7 +13,6 @@ import { occlude } from "./shell";
 import { useEffect } from "preact/hooks";
 import { profileField } from "./core/identity";
 import { newTabIdentity } from "./profileState";
-import { kinOn } from "./kinWord";
 
 /**
  * Open a tab. `profile` is the project profile (`project-<key>`); without one a tab opens in the profile the person chose for
@@ -54,6 +53,9 @@ async function closing(t: Tab): Promise<ClosedTab | null> {
   return closedEntry(t, tabs.value.groups, scroll, Date.now());
 }
 
+/** Pages still being closed, by tab id: a tab reopened with its own id waits for its old page to be gone first. */
+const pagesClosing = new Map<string, Promise<void>>();
+
 export async function closeTab(id: string) {
   const t = tabs.value.tabs.find((x) => x.id === id);
   if (!t) return;
@@ -66,13 +68,19 @@ export async function closeTab(id: string) {
     closedCount.value = next.length;
   }).catch(() => {});
   await dispatch({ type: "close", id });
-  await closePage(id);
+  const page = closePage(id).finally(() => { if (pagesClosing.get(id) === page) pagesClosing.delete(id); });
+  pagesClosing.set(id, page);
+  await page;
 }
 
 /**
- * Shift+Cmd+T: open the tab that was closed last, in its group, and scroll it back when it has loaded. Null when there is none.
- * With Kin on (kinWord.ts) it comes back with its own id and where it was opened from, so it is on its thread again
- * (`reopenIdentity`); off, with a new id, as before.
+ * Shift+Cmd+T (and the menu's "Reopen closed tab"): open the tab that was closed last, in front, in its group (made again when
+ * it is gone), and scroll it back when it has loaded. Null when there is none.
+ *
+ * Kin: when the record keeps the tab's own id (never for a private or agent tab, which are not recorded at all), it comes back
+ * with that id and what it was opened from, as Kin's "Reopen" does, so the tabs opened from it, a note citing it, a chat that
+ * found it and the room that remembers it find it again. When a tab with that id is open already (another view reopened it, or
+ * an older record), it opens with a new id and no links, as Shift+Cmd+T always did: never a second tab with one id.
  */
 export async function reopenClosedTab(): Promise<ClosedTab | null> {
   const entry = await closedSerial(async () => {
@@ -90,11 +98,23 @@ export async function reopenClosedTab(): Promise<ClosedTab | null> {
     if (g) group = g.id;
     else { group = entry.group.id; acts.push({ type: "createGroup", id: group, name: entry.group.name, color: entry.group.color }); }
   }
-  const kin = reopenIdentity(entry, kinOn.peek(), (x) => tabs.value.tabs.some((t) => t.id === x));
-  const id = kin.id ?? uid("t");
-  acts.push({ type: "open", id, url: entry.url, title: entry.title, group, pinned: !!entry.pinned, activate: true, now: Date.now(), ...(entry.profile ? { profile: entry.profile } : {}),
-    ...(kin.parentId ? { parentId: kin.parentId } : {}), ...(kin.openedBy ? { openedBy: kin.openedBy } : {}) });
+  const kept = entry.tabId && isTabId(entry.tabId) && !tabs.value.tabs.some((t) => t.id === entry.tabId) ? entry.tabId : null;
+  // Its old page may still be closing (Cmd+W then Shift+Cmd+T at once): that close must not take the new page's place.
+  if (kept) await pagesClosing.get(kept)?.catch(() => {});
+  const now = Date.now();
+  const opening = (id: string, kin: boolean): TabAction => ({
+    type: "open", id, url: entry.url, title: entry.title, group, pinned: !!entry.pinned, activate: true, now,
+    ...(entry.profile ? { profile: entry.profile } : {}),
+    ...(kin && entry.parentId ? { parentId: entry.parentId } : {}), ...(kin && entry.openedBy ? { openedBy: entry.openedBy } : {}),
+  });
+  let id = kept && !tabs.value.tabs.some((t) => t.id === kept) ? kept : uid("t");
+  acts.push(opening(id, id === kept));
   await dispatch(...acts);
+  // Opened meanwhile with that id (the open above then changed nothing): a new id after all.
+  if (!tabs.value.tabs.some((t) => t.id === id && t.openedAt === now)) {
+    id = uid("t");
+    await dispatch(opening(id, false));
+  }
   if (entry.scroll) restoreScrollOnLoad(id, entry.scroll);
   return entry;
 }
@@ -115,6 +135,7 @@ export async function reopenKinTab(tabId: string): Promise<{ ids: string[]; undo
     return e;
   });
   if (!entry) return null;
+  await pagesClosing.get(tabId)?.catch(() => {});
   const eg = entry.group;
   const group = eg && !entry.pinned
     ? (tabs.value.groups.find((x) => x.id === eg.id) ?? tabs.value.groups.find((x) => x.name === eg.name))?.id ?? null
