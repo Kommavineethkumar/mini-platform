@@ -97,7 +97,7 @@ import { validBranch, worktreeBranchName, worktreeConversation } from "../core/w
 import { SETUP_OUTPUT_CHARS, WORKTREE_CONFIG_PATH, parseWorktreeConfig, readSeeded, setupCommand, setupHash, setupTrusted, withSetupTrusted, worktreeSeedOn, type WorktreeSeedChoice, type WorktreeSeedPlan } from "../core/worktree-config";
 import { MAX_PASTED, WASH_KEEP_MS, liveWashes, rootRunId, sentRecipients, stainItems, stainOn, swapChoices, takeBackWash, unwashValue, vouchPicked, vouchedForHost, washableBy, washedForHost, vouchValue, washKey, washShelf, washValue, type KnownRecipients, type ShelfAddress, type VouchSaid, type WashEntry, type WashRecord } from "../core/stain-wash";
 import { stainForHost } from "../core/stain";
-import { stainCopies, type StainCopies } from "../core/stain-copies";
+import { NOTE_UNDO_MS, noteOf, stainCopies, swapInNote, type StainCopies } from "../core/stain-copies";
 import { STAIN_SENT_KEY, cleanStainSent, forgetStainSent, loadStainPeople, rememberStainSent, stainAddress, stainPeopleKey, stainSentIn, type StainSentEntry } from "./stainKnown";
 import { STAIN_KEPT_KEY, cleanStainKept, forgetStainKeptChat, keepRunStain, keptRecords, type StainKeptEntry } from "./stainKept";
 import { KeptStainList, pageStorage } from "./stainStorage";
@@ -171,6 +171,9 @@ type SendOptions = { literal?: boolean; how?: FollowUp; attachments?: ContextAtt
 const sameSettings = (c: Conversation, edits: BotSettings) => (Object.keys(edits) as (keyof BotSettings)[]).every((k) => JSON.stringify(c[k] ?? null) === JSON.stringify(edits[k] ?? null));
 
 /** The name of the app's own host event (`app.event`) by which a pane tells the others a run started, ended or was steered. */
+/** A plain object (an action's answer, read without trusting its shape). */
+const isPlainRecord = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
+
 const LIVE_EVENT = "agent.live";
 /** The `app.event` the host sends this app's views when Remote sends the agent a prompt (crates/mini-host/src/remote.rs). */
 export const REMOTE_PROMPT_EVENT = "agent.remote.prompt";
@@ -3823,6 +3826,103 @@ export class Controller {
     const { [request]: _undone, ...rest } = this.state.stainSwapped ?? {};
     this.set({ stainSwapped: rest });
     return true;
+  }
+
+  /**
+   * Stain (labs, moonshots.html#stain: "one wash cleans every copy"): the note a written copy `there` of the marked address
+   * `key` went into, and the address the person swapped it for on this send, when "Swap in the note too" can be offered: the
+   * lab is on, this step waits on the host and its address was swapped here, the copy is a note the run wrote it into with
+   * one of Notes' own calls (`noteOf`), it was not swapped in that note yet, and the address is still one of the person's
+   * clean ones (`washableBy`). Undefined otherwise.
+   */
+  stainNoteSwapTo(runId: string, stepId: string, key: string, there: { runId: string; stepId: string }): { note: string; from: string; to: string } | undefined {
+    if (!stainOn(this.mini.settings)) return undefined;
+    const item = this.stainItem(runId, stepId, key);
+    const step = this.state.runs[runId]?.steps.find((s) => s.id === stepId);
+    const from = item ? stainAddress(item.value) : undefined;
+    if (!from || !step?.request || step.status !== "waiting") return undefined;
+    const to = this.stainSwapsOf(step.request).find((s) => s.from === from)?.to;
+    if (!to || !washableBy(to, this.stainKnown(runId))) return undefined;
+    const copy = this.stainCopiesOf(runId, stepId, key).copies.find((c) => c.how === "written" && c.runId === there.runId && c.stepId === there.stepId);
+    const written = copy ? this.state.runs[copy.runId]?.steps.find((s) => s.id === copy.stepId) : undefined;
+    const note = written ? noteOf(written) : undefined;
+    if (!note || this.stainNoteSwapOf(note, from)) return undefined;
+    return { note, from, to };
+  }
+
+  /** Stain (labs): the note a step of a run wrote into with one of Notes' own calls (`noteOf`), if any. Nothing with the lab off. */
+  stainNoteAt(there: { runId: string; stepId: string }): string | undefined {
+    if (!stainOn(this.mini.settings)) return undefined;
+    const step = this.state.runs[there.runId]?.steps.find((s) => s.id === there.stepId);
+    return step && step.kind === "tool" && !step.simulated ? noteOf(step) : undefined;
+  }
+
+  /** Stain (labs): the swap the person made in a note for the page's address `from`, if any (memory only). */
+  stainNoteSwapOf(note: string, from: string): { note: string; from: string; to: string; before: string; updatedAt: number; at: number } | undefined {
+    return this.state.stainNoteSwaps?.[`${note}\n${from}`];
+  }
+
+  /** Notes being read or written for a swap or its undo, so one note is asked about once at a time. */
+  private readonly stainNoteFlight = new Set<string>();
+
+  /**
+   * Stain (labs): the person's press of "Swap in the note too" on a written copy: put the address they swapped this send to
+   * in place of the page's address in the note the run wrote it into (`stainNoteSwapTo`, checked again here). Mini reads the
+   * note with Notes' own search and writes it with `notes.update.v1` guarded by the time it was read, so an edit since is
+   * never written over; Notes keeps the text before in History. Only whole copies of the address change, nothing else in
+   * the note. Only from the card (StainValues); no action, tool, command or worker path calls it. It sends nothing out of
+   * Mini, and the host may ask before Notes is changed. The answer is the card's line.
+   */
+  async swapStainInNote(runId: string, stepId: string, key: string, there: { runId: string; stepId: string }): Promise<{ ok: boolean; said: string }> {
+    const target = this.stainNoteSwapTo(runId, stepId, key, there);
+    if (!target) return { ok: false, said: "The note was not changed." };
+    const { note, from, to } = target;
+    if (this.stainNoteFlight.has(note)) return { ok: false, said: "" };
+    this.stainNoteFlight.add(note);
+    try {
+      const found = await this.mini.invoke("notes.search.v1", { query: from, limit: 50 }).catch(() => undefined);
+      const hits = found?.status === "ok" && isPlainRecord(found.output) && Array.isArray(found.output.notes) ? found.output.notes : [];
+      const hit = hits.find((n): n is { id: string; text: string; updatedAt: number } =>
+        isPlainRecord(n) && n.id === note && typeof n.text === "string" && typeof n.updatedAt === "number");
+      if (!found || found.status !== "ok") return { ok: false, said: "Mini couldn't read the note, so it left it as it is." };
+      const swapped = hit ? swapInNote(hit.text, from, to) : { text: "", count: 0 };
+      if (!hit || !swapped.count) return { ok: false, said: "The note no longer has the page's address written plainly, so it was left as it is." };
+      if (this.disposed || !this.stainNoteSwapTo(runId, stepId, key, there)) return { ok: false, said: "The note was not changed." };
+      const r = await this.mini.invoke("notes.update.v1", { id: note, text: swapped.text, expectedUpdatedAt: hit.updatedAt }).catch(() => undefined);
+      if (r?.status === "pending") return { ok: false, said: "Mini is asking you to allow the change to the note first." };
+      const after = r?.status === "ok" && isPlainRecord(r.output) && isPlainRecord(r.output.note) ? r.output.note.updatedAt : undefined;
+      if (typeof after !== "number") return { ok: false, said: "The note was not changed." };
+      if (this.disposed) return { ok: true, said: "" };
+      const rec = { note, from, to, before: hit.text, updatedAt: after, at: Date.now() };
+      this.set({ stainNoteSwaps: { ...this.state.stainNoteSwaps, [`${note}\n${from}`]: rec } });
+      return { ok: true, said: `Swapped for ${to} in the note too. Mini still asks you to allow this send.` };
+    } finally {
+      this.stainNoteFlight.delete(note);
+    }
+  }
+
+  /**
+   * Stain (labs): the person's Undo on a note they swapped from the card, within 10 seconds: put the note's text back as it
+   * was before the swap, page's address and all, only while the note is exactly as the swap left it (`expectedUpdatedAt`).
+   * After that, or once anyone edited the note, it is left as it is; Notes keeps the earlier version in History. Only from
+   * the card (StainValues). Nothing with the lab off.
+   */
+  async undoStainInNote(note: string, from: string): Promise<{ ok: boolean; said: string }> {
+    const rec = this.stainNoteSwapOf(note, from);
+    if (!stainOn(this.mini.settings) || !rec || Date.now() - rec.at >= NOTE_UNDO_MS) return { ok: false, said: "" };
+    if (this.stainNoteFlight.has(note)) return { ok: false, said: "" };
+    this.stainNoteFlight.add(note);
+    try {
+      const r = await this.mini.invoke("notes.update.v1", { id: note, text: rec.before, expectedUpdatedAt: rec.updatedAt }).catch(() => undefined);
+      if (r?.status === "pending") return { ok: false, said: "Mini is asking you to allow the change to the note first." };
+      if (r?.status !== "ok") return { ok: false, said: "The note was changed since, so it was left as it is. Its earlier version is in History in Notes." };
+      if (this.disposed) return { ok: true, said: "" };
+      const { [`${note}\n${from}`]: _undone, ...rest } = this.state.stainNoteSwaps ?? {};
+      this.set({ stainNoteSwaps: rest });
+      return { ok: true, said: "The page's address is back in the note, and still marked." };
+    } finally {
+      this.stainNoteFlight.delete(note);
+    }
   }
 
   /**
