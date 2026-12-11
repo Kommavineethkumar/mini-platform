@@ -4629,3 +4629,39 @@ Same switch (`labs.baton`), still off by default; the Agent may do nothing new, 
   gap); a typed version for kits (needs a Portal API field). The template's installs are reported only when the host's
   event arrives; a join whose template has nothing to install or suggest sends no event, and the line then says no apps
   were installed. Not looked at in a running Mini window. BUILD.md's four rows still say Partial.
+
+## Flows AGT-57 and AGT-26: choose the agent harness, and the memory sheet's tabs (`agent.html#flow=AGT-57`, `agent.html#flow=AGT-26`; on by default, no Labs entry)
+
+- What was there on main: AGT-57: external agents were turned on one by one ("Enable in Agent" under Agent providers, or
+  the toggle under Detected on this Mac) and their models then appeared in the Agent's picker; nothing said which engine
+  runs new chats, or offered the built-in loop as one choice among them. The presets (Claude, Codex, Pi, Antigravity,
+  OpenCode, Hermes) were already there, Pi included; BUILD.md's "no Pi" was stale. AGT-26: tabs Remembered / Suggested /
+  Tasks / Faded / Files / History, icon-only Pin / Edit / Forget, and Move scope already there as a "Move to…" list over
+  the store's four scopes (chat, project, workspace, person). AGT-27/28's held suggestions and Tidying are kept as they were.
+- Built, AGT-57: Settings › Models › Agent harness, a choice of Mini's built-in loop and each registered agent, each with
+  one line on what it is (Claude Code asks before each tool call, Codex only past its sandbox, Pi runs without tools, an ACP
+  agent's plan and requests show in Mini's cards; a registration that did not come from a detected agent reads as "an agent
+  on this Mac", since the host does not say how it is started). Choosing writes the Agent's own `defaultModel` setting: a
+  registration's first model (or the one already chosen), or for the built-in loop your first provider's default (else an
+  environment key's model). A registration that is off asks the same question as "Enable in Agent" and turns it on with
+  the same `allowTurns` call. One with no models yet, or unreachable, cannot be chosen and says why; in an organisation's
+  workspace external agents cannot be chosen (the host lists them only in personal ones). "Set up another" opens the
+  Register agent provider dialog with a preset filled in, and that dialog now says what the command will run as. The open
+  Agent applies a new default model to the composer at once and reads the model list again. Settings search finds it.
+- Built, AGT-26: tabs in the vision's order and words where the meaning is the same: Items (was Remembered), Episodes
+  (was Tasks: finished tasks), Suggested, then Faded, Files and History, which the vision has no word for. Items can be shown
+  by type: All, Facts, Preferences, Procedures, with counts. Pin / Unpin, Edit and Forget carry their words beside the icon
+  and keep their accessible names ("Pin: <text>"). Move scope is the list "Move scope…" with This chat, This project, This
+  workspace and Everywhere (the person scope, offered only where memory can follow you).
+- On by default: both work fully in the web UI over host endpoints that already exist, need nothing from the Rust host,
+  send nothing new off the device (an agent receives the conversation only once you enable it, as before) and give the
+  agent nothing new.
+- Code: ui/shell/src/pages/settings/harnessLogic.ts, AgentHarness.tsx, Models.tsx (presets moved to harnessLogic.ts,
+  Register dialog opened with a preset), SettingsUi.tsx (`Choice` can be disabled), search.ts, api/client.ts
+  (`detectedId`); apps/agent/src/ui/controller.ts (settings listener), MemorySheet.tsx, Notebook.tsx, agent.css.
+- Tests: ui/shell/src/pages/settings/harnessLogic.test.ts, agentHarness.ui.test.ts, search.test.ts;
+  apps/agent/test/memory-sheet-tabs.test.tsx, default-model-setting.test.ts, memory-notebook-ui.test.tsx.
+- Left: the vision's "shared plan and approvals" preview per engine in the chat is not built (the cards are the host's
+  and already shared). The harness kind of a registration made by hand is not known, so it gets the general line. The
+  vision's Export sheet with a format choice is not changed (Export and JSON buttons stay). Not looked at in a running Mini
+  window. BUILD.md's two rows still say Partial.

@@ -220,6 +220,8 @@ export interface AcpRegistration {
   history: AcpUsageSample[];
   /** The last check failed: the agent is unreachable until one succeeds. */
   checkError?: { reason: string; at: number } | null;
+  /** The detected agent this registration came from (`claude`, `codex`, …), if it came from one. */
+  detectedId?: string | null;
 }
 export interface ModelProvider { id: string; kind: "anthropic" | "openai" | "ollama" | "openai_compatible"; baseUrl?: string; apiKeyItem?: string; models: string[]; default?: string; speech?: { transcribe?: string; speak?: string; voice?: string } }
 
