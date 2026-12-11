@@ -683,7 +683,9 @@ mod tests {
         record(&state, &available, Stage::Downloading, None, None);
         let busy = download_with(&state, Some("acme/mini"), Some(KEY), Arc::new(Offline)).await.unwrap_err();
         assert_eq!(busy.code, ErrorCode::Conflict);
-        assert_eq!(app_update::status(&state)["stage"]["state"], "downloading", "the running download is left alone");
+        let status = app_update::status(&state);
+        assert_eq!(status["stage"]["state"], "downloading", "the running download is left alone");
+        assert_eq!(status["canDownload"], false, "this test build has no release page or key compiled in");
     }
 
     #[tokio::test]

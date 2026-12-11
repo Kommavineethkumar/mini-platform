@@ -167,6 +167,8 @@ pub fn status(state: &HostState) -> Value {
         "checkedAt": (s.checked_at > 0).then_some(s.checked_at),
         "available": available,
         "stage": stage,
+        // Whether this build can fetch and check a download at all (a release page and a release key were compiled in).
+        "canDownload": release_repo().is_some() && stage::release_key().is_some(),
         "error": s.error,
     })
 }

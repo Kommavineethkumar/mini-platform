@@ -187,7 +187,9 @@ export interface UpdateOfferWire {
   permissionsAdded: AddedPermission[]; whatsNew?: string | null; policy: UpdatePolicy; pinned?: string | null;
   error?: { message: string; at?: number; version?: string } | null; firstSeenAt?: number | null;
 }
-/** `GET /api/v1/app-update`: Mini's own version and the newer one the last check found (a notice and a link, never an install). */
+/** How far fetching the newer Mini has got (host: `app_update_stage.rs`). `ready` is a downloaded file that matched the signed checksum. */
+export type AppUpdateStageState = "available" | "downloading" | "ready" | "failed";
+/** `GET /api/v1/app-update`: Mini's own version and the newer one the last check found, and how far its download has got. */
 export interface AppUpdateStatus {
   current: string;
   /** False in a build without a release repository: nothing is ever requested. */
@@ -196,6 +198,10 @@ export interface AppUpdateStatus {
   enabled: boolean;
   checkedAt: number | null;
   available: { version: string; url: string; prerelease: boolean; published: string | null } | null;
+  /** Only when `available` is set. `error` is a sentence for the person when the state is `failed`. */
+  stage: { state: AppUpdateStageState; error: string | null } | null;
+  /** False in a build without a release page or release key: it cannot check a download, so none is offered. */
+  canDownload: boolean;
   error: string | null;
 }
 export interface UpdatesPayload { updates: UpdateOfferWire[]; probation?: { appId: string; version: string }[]; checkedAt?: number }
@@ -615,6 +621,8 @@ export const api = {
   // updates (AK6): the offers, one click to update, the per-app policy, and the shell's report that the new version started.
   appUpdate: () => req<AppUpdateStatus>("GET", "/api/v1/app-update"),
   appUpdateCheck: () => req<AppUpdateStatus>("POST", "/api/v1/app-update/check"),
+  /** Start fetching the newer Mini; answers at once with stage `downloading`, the end comes as the `app.update.stage` event. */
+  appUpdateDownload: () => req<AppUpdateStatus>("POST", "/api/v1/app-update/download"),
   updates: () => req<UpdatesPayload>("GET", `/api/v1/updates${q({ context: "current" })}`),
   updateApp: async (id: string, o: { version?: string; scope?: { kind: string; id?: string }; expectedSource?: string; expectedSha256?: string } = {}): Promise<{ status: "updated"; app: InstalledApp } | { status: "review"; review: InstallReview }> => {
     const r = await req<any>("POST", `/api/v1/apps/${encodeURIComponent(id)}/update`, o);
