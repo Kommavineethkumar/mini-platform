@@ -164,6 +164,18 @@ describe("a report is not work", () => {
     expect(islands.every((e) => !e.progress || e.progress.done === 0)).toBe(true);
   });
 
+  it("does not let a refused or repeated report become an ordinary tool step under an in-progress todo item", async () => {
+    const { result } = await runWith(
+      conv({ todo: [{ id: "item", text: "Read", status: "in_progress" }] }),
+      async () => "bots",
+      [report("a", "blocked", "same"), report("b", "blocked", "same"), report("c", "invented", "x")],
+    );
+    expect(result.run.status).toBe("done");
+    const tools = result.run.steps.filter((s) => s.kind === "tool");
+    expect(tools).toHaveLength(1);
+    expect(tools[0]).toMatchObject({ action: REPORT_ISSUE, virtualKind: "report", countsTowardLimit: false });
+  });
+
   it("does not stand between two identical calls: the stuck-run stop lands where it would without it", async () => {
     const read = () => call(tool(`t${Math.random()}`, "notes__read__v1", { text: "same" }));
     const makeScript = (withReport: boolean) => {

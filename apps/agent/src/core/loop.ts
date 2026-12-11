@@ -2676,7 +2676,8 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, stageInitialRun?
       if (v) {
         const step = run.steps.find((s) => s.toolUseId === tu.id) ?? { id: tu.id, kind: "tool" as const, title: tu.name, status: "ok" as const, startedAt: now() };
         step.cause = stepCause;
-        if (stepCause && !run.steps.includes(step)) { run.steps.push(step); run.segments.push({ type: "step", stepId: step.id }); }
+        // A refused or repeated report leaves no step of its own (a note is not work), so it gets no stand-in step either.
+        if (stepCause && tu.name !== REPORT_ISSUE && !run.steps.includes(step)) { run.steps.push(step); run.segments.push({ type: "step", stepId: step.id }); }
         await afterResult(gated.call.action, input, { status: "ok", invocation: tu.id, output: v }, step);
         return v;
       }
