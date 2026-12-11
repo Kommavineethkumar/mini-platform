@@ -123,8 +123,10 @@ export interface AlertDeps {
   now: () => number;
   /** The person's two switches, read fresh at each look. */
   enabled: () => Promise<{ health: boolean; alerts: boolean }>;
-  /** Shows `text` to the person. The worker sends it as a high-priority island activity, which the host's do-not-disturb skips (Ruling 23). Rejects when it could not. */
-  notify: (text: string) => Promise<void>;
+  /** Fires the declared top-bar activity of `key` through the host's engine, which applies do-not-disturb, mute and limits (the in-app island is not gated by do-not-disturb; the declared activity is). Resolves `true` when the host started it, `false` when it skipped it because the same alert is still on its way. Rejects when it could not. */
+  fire?: (key: AlertKey) => Promise<boolean>;
+  /** Shows `text` to the person through a plain island activity, which no do-not-disturb gate sees. Used only when `fire` is absent. Rejects when it could not. */
+  notify?: (text: string) => Promise<void>;
   /** The bot's dead letters that may need a person (pending and retrying ones). Rejects when the store cannot be read. */
   pendingDeadLetters: (botId: string) => Promise<ReadonlyArray<Pick<DeadLetterEntry, "id" | "attempts" | "status" | "outcomeUnknown">>>;
 }
@@ -151,7 +153,7 @@ async function collect(kv: KvStore, o: Observed, seen: BotSeen, now: number): Pr
   return found;
 }
 
-async function deliver(kv: KvStore, notify: AlertDeps["notify"], candidates: AlertCandidate[], now: number): Promise<AlertOutcome> {
+async function deliver(kv: KvStore, deps: Pick<AlertDeps, "fire" | "notify">, candidates: AlertCandidate[], now: number): Promise<AlertOutcome> {
   if (candidates.length === 0) return "none";
   let plan: ReturnType<typeof planDevice> | undefined;
   try {
@@ -164,7 +166,12 @@ async function deliver(kv: KvStore, notify: AlertDeps["notify"], candidates: Ale
   } catch { return "none"; }
   if (!plan) return "none";
   if (!plan.allowed) return "suppressed";
-  await notify(alertText(candidates, plan.count - candidates.length)).catch(() => undefined);
+  const extra = plan.count - candidates.length;
+  if (deps.fire) {
+    // the same key says the same thing, and the host drops a second firing inside the trigger's minimum interval: a skipped one is not retried
+    try { return (await deps.fire(alertKeyOf(candidates, extra))) ? "sent" : "suppressed"; } catch { return "sent"; } // a rejection is lost quietly, as a failed notice always was
+  }
+  await deps.notify?.(alertText(candidates, extra)).catch(() => undefined);
   return "sent";
 }
 
@@ -207,7 +214,7 @@ export async function observeBots(deps: AlertDeps, items: readonly Observed[]): 
       const c = await collect(deps.kv, o, seen, now);
       if (c) candidates.push(c);
     }
-    return on.alerts ? await deliver(deps.kv, deps.notify, candidates, now) : "off";
+    return on.alerts ? await deliver(deps.kv, deps, candidates, now) : "off";
   } catch { return "none"; }
 }
 export const observeBot = (deps: AlertDeps, bot: Observed["bot"], run?: Observed["run"]): Promise<AlertOutcome> => observeBots(deps, [{ bot, ...(run ? { run } : {}) }]);

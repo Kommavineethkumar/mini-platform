@@ -375,3 +375,53 @@ describe("the alert observer", () => {
     });
   });
 });
+
+describe("delivery through the declared activity (`fire`)", () => {
+  /** A rig whose host fires the declared activity, answering `answer`; the notice path must stay unused. */
+  function firing(answer: () => Promise<boolean> = async () => true) {
+    const r = rig();
+    const fire = vi.fn(answer);
+    const notify = vi.fn(async () => undefined);
+    const deps = () => r.deps({ fire, notify });
+    return { r, fire, notify, deps };
+  }
+
+  it("a new dead letter fires the dead_letter key once and sends no notice", async () => {
+    const { r, fire, notify, deps } = firing();
+    await observeBot(deps(), bot("b1"));
+    r.state.dead = [dead("d1", { status: "retrying", outcomeUnknown: { at: 1, error: "e" } })];
+    r.state.now += 10;
+    expect(await observeBot(deps(), bot("b1"))).toBe("sent");
+    expect(fire.mock.calls).toEqual([["dead_letter"]]);
+    expect(notify).not.toHaveBeenCalled();
+  });
+
+  it("two candidates in one look fire the several key once", async () => {
+    const { r, fire, deps } = firing();
+    await observeBots(deps(), [{ bot: bot("b1") }, { bot: bot("b2") }]);
+    r.state.now += 10;
+    expect(await observeBots(deps(), [{ bot: bot("b1", open(T0 + 5)) }, { bot: bot("b2", open(T0 + 5)) }])).toBe("sent");
+    expect(fire.mock.calls).toEqual([["several"]]);
+  });
+
+  it("a host that skips the firing (the same alert still running) is 'suppressed', and the state equals a sent one", async () => {
+    const sent = firing();
+    const skipped = firing(async () => false);
+    for (const t of [sent, skipped]) {
+      await observeBot(t.deps(), bot("b1"));
+      t.r.state.now += 10;
+    }
+    expect(await observeBot(sent.deps(), bot("b1", open(T0 + 5)))).toBe("sent");
+    expect(await observeBot(skipped.deps(), bot("b1", open(T0 + 5)))).toBe("suppressed");
+    expect(JSON.stringify([...skipped.r.kv.data.entries()].filter(([k]) => k.startsWith("rh:alert")))).toBe(JSON.stringify([...sent.r.kv.data.entries()].filter(([k]) => k.startsWith("rh:alert"))));
+  });
+
+  it("a rejected firing is lost quietly: it resolves as sent and leaves the state as a sent one", async () => {
+    const { r, fire, deps } = firing(async () => { throw new Error("cap"); });
+    await observeBot(deps(), bot("b1"));
+    r.state.now += 10;
+    expect(await observeBot(deps(), bot("b1", open(T0 + 5)))).toBe("sent");
+    expect(fire).toHaveBeenCalledTimes(1);
+    expect(r.kv.data.has(ALERT_DEVICE_KEY)).toBe(true);
+  });
+});

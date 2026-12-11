@@ -1,14 +1,18 @@
 // Run health failure alerts, worker side: the host sweep looks at every bot, the person's switches are read fresh, and a look never delays or breaks the sweep.
+import { readFileSync } from "node:fs";
+import { topbarActivities as ta } from "@mini/types";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { claimDeadLetterRetry, ensureDeadLetter, settleRetryingDeadLetter } from "../src/core/bot-engine";
 import { THRESHOLDS } from "../src/core/run-health";
-import { HEALTH_SWEEP_EVENT } from "../src/core/run-health-sweep";
+import { alertScheduleEntry } from "../src/core/run-health-alerts";
+import { HEALTH_ALERT_EVENT, HEALTH_SWEEP_EVENT } from "../src/core/run-health-sweep";
 import { AgentStore } from "../src/core/store";
 import type { Conversation, DeadLetterEntry } from "../src/core/types";
 import { createWorkerPlatform } from "../src/platform/worker";
 import worker from "../src/worker";
 
 const NOW = 5_000_000;
+const manifest = JSON.parse(readFileSync(new URL("../manifest.json", import.meta.url), "utf8")) as { topbar: unknown };
 const AGENT = { kind: "app", appId: "dev.mini.agent" };
 
 type Call = { cap: string; op: string; args: Record<string, unknown> };
@@ -17,14 +21,25 @@ type Notify = (call: Call) => unknown;
 /** Runs before every storage.kv call; it may throw (a locked store) or never settle (a hung one). */
 type Gate = (op: string, key: string, args: Record<string, unknown>) => unknown;
 
-function fakeCtx(o: { settings?: Record<string, unknown>; notify?: Notify; gate?: Gate } = {}) {
+function fakeCtx(o: { settings?: Record<string, unknown>; notify?: Notify; schedule?: Notify; gate?: Gate } = {}) {
   const kv = new Map<string, unknown>();
   const notified: Call[] = [];
+  /** Every schedule write the worker made, and the entries the fake host still holds. */
+  const scheduled: Call[] = [];
+  const entries = new Map<string, unknown>();
   const copy = (v: unknown) => (v === undefined ? v : JSON.parse(JSON.stringify(v)));
   const ctx = {
     actor: AGENT, context: { workspace: "local:ws_1" }, settings: o.settings ?? {}, log() {},
     async cap(cap: string, op: string, args: Record<string, unknown> = {}) {
-      if (cap === "schedule") return op === "list" ? { schedules: [] } : {};
+      if (cap === "schedule") {
+        if (op === "list") return { schedules: [] };
+        const call = { cap, op, args };
+        scheduled.push(call);
+        const r = await o.schedule?.(call);
+        if (op === "set") entries.set(String(args.id), args);
+        if (op === "remove") entries.delete(String(args.id));
+        return r ?? {};
+      }
       if (cap === "model" && op === "complete") throw Object.assign(new Error("model down"), { code: "unavailable" });
       if (cap === "actions.invoke") return op === "list" ? { actions: [] } : {};
       if (cap === "notify") {
@@ -47,7 +62,7 @@ function fakeCtx(o: { settings?: Record<string, unknown>; notify?: Notify; gate?
       throw Object.assign(new Error(`unexpected ${cap}/${op}`), { code: "not_found" });
     },
   };
-  return { ctx, kv, notified };
+  return { ctx, kv, notified, scheduled, entries };
 }
 
 const bot = (patch: Partial<Conversation> = {}): Conversation =>
@@ -67,28 +82,37 @@ async function seed(f: ReturnType<typeof fakeCtx>, conv: Conversation = bot()) {
 const sweep = (f: ReturnType<typeof fakeCtx>) =>
   worker["agent.bot.trigger.v1"]({ event: HEALTH_SWEEP_EVENT } as never, f.ctx as never) as unknown as Promise<Record<string, unknown>>;
 
+/** The host schedule writes that belong to a failure alert, in the order they were made. */
+const alertCalls = (f: ReturnType<typeof fakeCtx>) => f.scheduled.filter((c) => String(c.args.id).startsWith("rh.alert."));
+/** The alert entries the worker asked the host to run. */
+const fired = (f: ReturnType<typeof fakeCtx>) => alertCalls(f).filter((c) => c.op === "run").map((c) => c.args.id);
+const leftover = (f: ReturnType<typeof fakeCtx>) => [...f.entries.keys()].filter((k) => k.startsWith("rh.alert."));
+
 describe("failure alerts from the health sweep", () => {
   afterEach(() => { vi.useRealTimers(); });
   const pin = () => { vi.useFakeTimers({ toFake: ["Date"] }); vi.setSystemTime(NOW); };
 
-  it("takes what is already open as the baseline, then tells the person once about what is new, through a high-priority island activity", async () => {
+  it("takes what is already open as the baseline, then tells the person once about what is new, through the declared activity", async () => {
     pin();
     const f = fakeCtx({ settings: alertsOn });
     const kv = await seed(f);
     await ensureDeadLetter(kv, letter("d0"));
     await sweep(f);
-    expect(f.notified).toEqual([]);
+    expect(alertCalls(f)).toEqual([]);
     await ensureDeadLetter(kv, letter("d1"));
     await sweep(f);
-    expect(f.notified.map((c) => c.op)).toEqual(["activity", "activity"]);
-    expect(f.notified.at(0)?.args).toMatchObject({ op: "start", kind: "agent", priority: "high", title: "Nightly digest has a failed run waiting for a retry." });
-    expect(f.notified.at(1)?.args).toMatchObject({ op: "end", dismissAfterMs: THRESHOLDS.alertShowMs, final: { title: "Nightly digest has a failed run waiting for a retry." } });
-    expect(f.notified.at(0)?.args.id).toBe(f.notified.at(1)?.args.id);
+    expect(alertCalls(f)).toEqual([
+      { cap: "schedule", op: "set", args: alertScheduleEntry("dead_letter") },
+      { cap: "schedule", op: "run", args: { id: "rh.alert.dead_letter", wait: false } },
+      { cap: "schedule", op: "remove", args: { id: "rh.alert.dead_letter" } },
+    ]);
+    expect(f.notified).toEqual([]);
+    expect(leftover(f)).toEqual([]);
     await sweep(f);
-    expect(f.notified).toHaveLength(2);
+    expect(fired(f)).toHaveLength(1);
   });
 
-  it("gives every alert its own activity id", async () => {
+  it("two bots' alerts each fire the declared entry and leave nothing in the host", async () => {
     pin();
     const f = fakeCtx({ settings: alertsOn });
     const kv = await seed(f);
@@ -99,9 +123,28 @@ describe("failure alerts from the health sweep", () => {
     await sweep(f);
     await ensureDeadLetter(kv, { ...letter("d2"), conversationId: "b2" });
     await sweep(f);
-    const ids = f.notified.filter((c) => (c.args as { op: string }).op === "start").map((c) => c.args.id);
-    expect(ids).toHaveLength(2);
-    expect(new Set(ids).size).toBe(2);
+    expect(fired(f)).toEqual(["rh.alert.dead_letter", "rh.alert.dead_letter"]);
+    expect(leftover(f)).toEqual([]);
+  });
+
+  it("with do-not-disturb on the host drops the very entry the worker fires, and with it off the host starts it", async () => {
+    pin();
+    const f = fakeCtx({ settings: alertsOn });
+    await seed(f);
+    await sweep(f);
+    await seed(f, bot({ botHealth: circuit }));
+    await sweep(f);
+    const run = f.scheduled.find((c) => c.op === "run");
+    expect(run?.args.id).toBe("rh.alert.circuit_opened");
+    const id = String(run?.args.id);
+    const activity = ta.activitiesOf(manifest).find((x) => x.triggers.some((t) => ta.matches(t, { source: "schedule", name: id, data: { id, status: "ok", at: NOW } })));
+    const trigger = activity?.triggers[0];
+    if (!activity || !trigger) throw new Error("the entry the worker fired is declared by no activity");
+    // the host emits schedule.fired for the run; its engine then applies the gates
+    const data = { id, status: "ok", at: NOW };
+    const gate = { policyOff: false, dnd: false, muted: false, triggerOff: false, consent: true, urgentOk: true };
+    expect(ta.decide(new ta.Ledger(), 1_000_000, "dev.mini.agent", activity, trigger, data, { ...gate, dnd: true })).toMatchObject({ verdict: "drop", reason: "dnd" });
+    expect(ta.decide(new ta.Ledger(), 1_000_000, "dev.mini.agent", activity, trigger, data, { ...gate, dnd: false })).toMatchObject({ verdict: "start" });
   });
 
   it("with failure alerts off sends nothing and keeps no alert record, while an open circuit is still recorded", async () => {
@@ -111,6 +154,7 @@ describe("failure alerts from the health sweep", () => {
     await ensureDeadLetter(kv, letter("d1"));
     await sweep(f);
     await sweep(f);
+    expect(alertCalls(f)).toEqual([]);
     expect(f.notified).toEqual([]);
     expect([...f.kv.keys()].filter((k) => k.startsWith("rh:alert"))).toEqual([]);
     expect([...f.kv.keys()].some((k) => k.startsWith("rh:"))).toBe(true);
@@ -122,23 +166,64 @@ describe("failure alerts from the health sweep", () => {
     const kv = await seed(f);
     await ensureDeadLetter(kv, letter("d1"));
     expect(await sweep(f)).toMatchObject({ reason: "run_health_off" });
+    expect(alertCalls(f)).toEqual([]);
     expect(f.notified).toEqual([]);
     expect([...f.kv.keys()].filter((k) => k.startsWith("rh:alert"))).toEqual([]);
   });
 
-  it("a notice the host rejects is lost quietly and the sweep still stamps and answers", async () => {
+  it("a run the host rejects is lost quietly, the entry is still removed, and the alert counts as told once", async () => {
     pin();
-    const f = fakeCtx({ settings: alertsOn, notify: () => { throw new Error("host says no"); } });
+    const f = fakeCtx({ settings: alertsOn, schedule: (c) => { if (c.op === "run") throw new Error("host says no"); } });
     const kv = await seed(f);
     await sweep(f);
     await ensureDeadLetter(kv, letter("d1"));
     await expect(sweep(f)).resolves.toMatchObject({ fired: false });
+    expect(alertCalls(f).map((c) => c.op)).toEqual(["set", "run", "remove"]);
+    expect(leftover(f)).toEqual([]);
+    await sweep(f);
+    expect(fired(f)).toHaveLength(1);
+  });
+
+  it("the host's schedule cap on the entry calls neither run nor remove, resolves, and counts the alert as told once", async () => {
+    pin();
+    const f = fakeCtx({ settings: alertsOn, schedule: (c) => { if (c.op === "set" && String(c.args.id).startsWith("rh.alert.")) throw new Error("An app can keep at most 50 schedules per workspace."); } });
+    const kv = await seed(f);
+    await sweep(f);
+    await ensureDeadLetter(kv, letter("d1"));
+    await expect(sweep(f)).resolves.toMatchObject({ fired: false });
+    expect(alertCalls(f).map((c) => c.op)).toEqual(["set"]);
+    expect(leftover(f)).toEqual([]);
+    await sweep(f);
+    expect(alertCalls(f)).toHaveLength(1);
+    expect(f.notified).toEqual([]);
+  });
+
+  it("a run the host skips because the same alert is still running is not retried, and the entry is still removed", async () => {
+    pin();
+    const f = fakeCtx({ settings: alertsOn, schedule: (c) => (c.op === "run" ? { started: false, skipped: true, reason: "already_running" } : undefined) });
+    const kv = await seed(f);
+    await sweep(f);
+    await ensureDeadLetter(kv, letter("d1"));
+    await sweep(f);
+    await sweep(f);
+    expect(alertCalls(f).map((c) => c.op)).toEqual(["set", "run", "remove"]);
+    expect(leftover(f)).toEqual([]);
+  });
+
+  it("the alert ping the host's activity fires is a no-op that touches no store key and no cap", async () => {
+    const f = fakeCtx({ settings: alertsOn });
+    const out = await worker["agent.bot.trigger.v1"]({ event: HEALTH_ALERT_EVENT } as never, f.ctx as never);
+    expect(out).toMatchObject({ fired: false });
+    expect(f.kv.size).toBe(0);
+    expect(f.scheduled).toEqual([]);
+    expect(alertCalls(f)).toEqual([]);
+    expect(f.notified).toEqual([]);
   });
 
   it("a hung host call cannot hold the sweep past its time limit", async () => {
     vi.useFakeTimers();
     vi.setSystemTime(NOW);
-    const f = fakeCtx({ settings: alertsOn, notify: () => new Promise(() => {}) });
+    const f = fakeCtx({ settings: alertsOn, schedule: (c) => (c.op === "run" ? new Promise(() => {}) : undefined) });
     const kv = await seed(f);
     await sweep(f);
     await ensureDeadLetter(kv, letter("d1"));
@@ -161,23 +246,23 @@ describe("failure alerts after a run", () => {
     const f = fakeCtx({ settings: alertsOn });
     await seed(f, bot({ botTriggers: triggers }));
     await fire(f, { triggerId: "t1", payload: {} });
-    const starts = f.notified.filter((c) => c.args.op === "start");
-    expect(starts).toHaveLength(1);
-    expect(starts.at(0)?.args).toMatchObject({ priority: "high", title: "A run of Nightly digest failed." });
-    expect(JSON.stringify(f.notified)).not.toContain("model down");
+    expect(fired(f)).toEqual(["rh.alert.run_failed"]);
+    expect(JSON.stringify(f.scheduled)).not.toContain("model down");
+    expect(f.notified.filter((c) => c.op === "activity")).toEqual([]);
   });
 
   it("the same failure with the switch off says nothing", async () => {
     const f = fakeCtx({ settings: { runHealth: true } });
     await seed(f, bot({ botTriggers: triggers }));
     await fire(f, { triggerId: "t1", payload: {} });
+    expect(alertCalls(f)).toEqual([]);
     expect(f.notified.filter((c) => c.op === "activity")).toEqual([]);
   });
 });
 
 const rhOnly = (fn: (op: string, key: string) => unknown): Gate => (op, key) => (key.startsWith("rh:") ? fn(op, key) : undefined);
 const alertKeys = (f: ReturnType<typeof fakeCtx>) => [...f.kv.keys()].filter((k) => k.startsWith("rh:alert"));
-const starts = (f: ReturnType<typeof fakeCtx>) => f.notified.filter((c) => c.args.op === "start");
+const starts = fired;
 const circuit = { circuitOpen: true, circuitOpenedAt: NOW - 500, consecutiveFailures: 3, totalRuns: 3, successRuns: 0, failedRuns: 3 } as never;
 
 describe("failure alerts from the health sweep: what is said, and what is never said", () => {
@@ -191,8 +276,7 @@ describe("failure alerts from the health sweep: what is said, and what is never 
     await sweep(f);
     await seed(f, bot({ botHealth: circuit }));
     await sweep(f);
-    expect(starts(f)).toHaveLength(1);
-    expect(starts(f).at(0)?.args).toMatchObject({ priority: "high", title: "Nightly digest stopped itself after repeated failures." });
+    expect(starts(f)).toEqual(["rh.alert.circuit_opened"]);
   });
 
   it("a retry in progress is not told, but one whose outcome is unknown is", async () => {
@@ -203,11 +287,11 @@ describe("failure alerts from the health sweep: what is said, and what is never 
     await ensureDeadLetter(kv, letter("d1"));
     await claimDeadLetterRetry(kv, "d1", NOW, () => "try1");
     await sweep(f);
+    expect(alertCalls(f)).toEqual([]);
     expect(f.notified).toEqual([]);
     await settleRetryingDeadLetter(kv, "d1", { outcomeUnknown: { at: NOW - 10, error: "lost reply" } }, "try1");
     await sweep(f);
-    expect(starts(f)).toHaveLength(1);
-    expect(starts(f).at(0)?.args.title).toBe("Nightly digest has a failed run waiting for a retry.");
+    expect(starts(f)).toEqual(["rh.alert.dead_letter"]);
   });
 
   it.each([
@@ -222,6 +306,7 @@ describe("failure alerts from the health sweep: what is said, and what is never 
     await ensureDeadLetter(kv, letter("d1"));
     await seed(f, bot({ botHealth: circuit }));
     await sweep(f);
+    expect(alertCalls(f)).toEqual([]);
     expect(f.notified).toEqual([]);
     expect(alertKeys(f)).toEqual([]);
   });
@@ -235,6 +320,7 @@ describe("failure alerts from the health sweep: what is said, and what is never 
     await seed(f, bot({ id: "c1", bot: false, title: "A chat", botHealth: circuit } as never));
     await ensureDeadLetter(kv, { ...letter("d9"), conversationId: "c1" });
     await sweep(f);
+    expect(alertCalls(f)).toEqual([]);
     expect(f.notified).toEqual([]);
     expect(alertKeys(f).some((k) => k.endsWith(":c1"))).toBe(false);
   });
@@ -249,6 +335,7 @@ describe("failure alerts from the health sweep: what is said, and what is never 
     locked = true;
     const before = JSON.stringify([...f.kv.entries()]);
     await expect(sweep(f)).resolves.toMatchObject({ fired: false });
+    expect(alertCalls(f)).toEqual([]);
     expect(f.notified).toEqual([]);
     expect(JSON.stringify([...f.kv.entries()])).toBe(before);
     locked = false;
@@ -256,7 +343,7 @@ describe("failure alerts from the health sweep: what is said, and what is never 
     expect(starts(f)).toHaveLength(1);
   });
 
-  it("never uses the island's needs state, and a long bot title cannot make the alert title longer than 80 characters", async () => {
+  it("never uses the island's needs state, and a bot's own title reaches neither the host's entry nor a notice", async () => {
     pin();
     const f = fakeCtx({ settings: alertsOn });
     const long = "x".repeat(200);
@@ -270,22 +357,8 @@ describe("failure alerts from the health sweep: what is said, and what is never 
     await ensureDeadLetter(kv, { ...letter("d2"), conversationId: "b2", botTitle: long });
     await sweep(f);
     expect(starts(f).length).toBeGreaterThan(0);
-    expect(f.notified.every((c) => c.cap === "notify" && c.op === "activity")).toBe(true);
-    for (const c of f.notified) {
-      const t = (c.args.title ?? (c.args.final as { title: string } | undefined)?.title) as string;
-      expect(t.length).toBeLessThanOrEqual(80);
-    }
-  });
-
-  it("a rejected end of the activity still counts the alert as told, once", async () => {
-    pin();
-    const f = fakeCtx({ settings: alertsOn, notify: (c) => { if (c.args.op === "end") throw new Error("host says no"); return {}; } });
-    const kv = await seed(f);
-    await sweep(f);
-    await ensureDeadLetter(kv, letter("d1"));
-    await expect(sweep(f)).resolves.toMatchObject({ fired: false });
-    await sweep(f);
-    expect(starts(f)).toHaveLength(1);
+    expect(f.notified).toEqual([]);
+    expect(JSON.stringify(f.scheduled)).not.toContain("xxxx");
   });
 });
 
@@ -295,7 +368,7 @@ describe("failure alerts after a run: what is said, and what never changes", () 
   const triggers = [{ id: "t1", kind: "webhook" as const, label: "Hook", enabled: true, prompt: "go" }];
   const fire = (f: ReturnType<typeof fakeCtx>, input: Record<string, unknown> = { triggerId: "t1", payload: {} }) =>
     worker["agent.bot.trigger.v1"]({ conversationId: "b1", ...input } as never, user(f)) as unknown as Promise<Record<string, unknown>>;
-  const activities = (f: ReturnType<typeof fakeCtx>) => f.notified.filter((c) => c.op === "activity");
+  const activities = fired;
   /** What a run leaves behind, without its ids and times. */
   const VOLATILE = new Set(["runId", "at", "endedAt", "durationMs", "lastRunAt", "countedRunIds", "avgDurationMs", "p95DurationMs", "deadLetterId", "updatedAt", "firedAt", "id", "fireId", "lastFireId", "lastFiredAt", "createdAt", "doneAt", "lastRunId", "payloadRef", "ownerId"]);
   const shape = (v: unknown): unknown =>
@@ -357,7 +430,7 @@ describe("failure alerts after a run: what is said, and what never changes", () 
     expect(alertKeys(f)).toEqual([]);
   });
 
-  it("a failed run's alert is an activity only, never an island state, and its title stays within 80 characters", async () => {
+  it("a failed run's alert is the declared activity only, never an island state, and the bot's title does not reach it", async () => {
     const off = fakeCtx({ settings: { runHealth: true } });
     await seed(off, bot({ title: "y".repeat(200), botTriggers: triggers }));
     await fire(off);
@@ -367,18 +440,18 @@ describe("failure alerts after a run: what is said, and what never changes", () 
     expect(starts(f)).toHaveLength(1);
     // The run's own island notices are the same with or without alerts: the alert added nothing to the island.
     expect(f.notified.filter((c) => c.op === "island")).toEqual(off.notified.filter((c) => c.op === "island"));
-    expect(f.notified.filter((c) => c.op !== "island").every((c) => c.op === "activity")).toBe(true);
-    for (const c of activities(f)) expect(((c.args.title ?? (c.args.final as { title: string }).title) as string).length).toBeLessThanOrEqual(80);
+    expect(f.notified.filter((c) => c.op === "activity")).toEqual([]);
+    expect(JSON.stringify(f.scheduled)).not.toContain("yyyy");
   });
 
-  it("a notify the host rejects leaves the run's result, ledger and bot record as they are with alerts off", async () => {
+  it("a schedule run the host rejects leaves the run's result, ledger and bot record as they are with alerts off", async () => {
     const off = fakeCtx({ settings: { runHealth: true } });
     await seed(off, bot({ botTriggers: triggers }));
     const offOut = await fire(off);
-    const throwing = fakeCtx({ settings: alertsOn, notify: () => { throw new Error("host says no"); } });
+    const throwing = fakeCtx({ settings: alertsOn, schedule: (c) => { if (c.op === "run") throw new Error("host says no"); } });
     await seed(throwing, bot({ botTriggers: triggers }));
     const onOut = await fire(throwing);
-    expect(throwing.notified.length).toBeGreaterThan(0);
+    expect(fired(throwing).length).toBeGreaterThan(0);
     expect(shape(onOut)).toEqual(shape(offOut));
     expect(await record(throwing)).toEqual(await record(off));
   });
@@ -386,7 +459,7 @@ describe("failure alerts after a run: what is said, and what never changes", () 
   it("a hung host call at the end of a run cannot hold the run past the alert time limit", async () => {
     vi.useFakeTimers();
     vi.setSystemTime(NOW);
-    const f = fakeCtx({ settings: alertsOn, notify: () => new Promise(() => {}) });
+    const f = fakeCtx({ settings: alertsOn, schedule: (c) => (c.op === "run" ? new Promise(() => {}) : undefined) });
     await seed(f, bot({ botTriggers: triggers }));
     let done = false;
     const running = fire(f).then((r) => { done = true; return r; });

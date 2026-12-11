@@ -59,8 +59,8 @@ function perRunHits(facts: RunFacts, earlier: RingRow[]): RuleHit[] {
   if (facts.attempts >= T.retryStorm) bad("retry_storm");
   if (facts.toolSteps >= T.errorRateMinTools && facts.toolErrors / facts.toolSteps >= T.errorRate) hits.push({ id: "high_tool_error_rate", level: "info" });
   if (facts.loopTool !== undefined) bad("no_progress_loop", facts.loopTool);
-  // circuit_opened is reserved for stage 3: the circuit is the bot's, not the run's, so reading it at settle blames
-  // whichever run settled after it opened; it comes back with an observer at the point the circuit opens.
+  // circuit_opened is not read here: the circuit is the bot's, not the run's, so reading it at settle would blame
+  // whichever run settled after it opened. The alert observer (core/run-health-alerts.ts) delivers it.
   if (facts.handoffFailed) bad("undelivered_handoff");
 
   // The multiple is compared with ordinary floating-point arithmetic, so a value exactly on the boundary may fall either side.

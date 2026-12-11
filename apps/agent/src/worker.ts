@@ -87,10 +87,10 @@ import { asModels, parseModelKey, windowFor } from "./platform/common";
 import { isolatedChildPlatform } from "./core/child-worktree";
 import { buildPrintout } from "./core/run-health-printout";
 import { THRESHOLDS } from "./core/run-health";
-import { observeBots, type AlertDeps, type Observed } from "./core/run-health-alerts";
+import { alertScheduleEntry, observeBots, type AlertDeps, type Observed } from "./core/run-health-alerts";
 import { boundedHook } from "./core/hooks";
 import { backfillStamps, raiseFloor } from "./core/run-health-store";
-import { HEALTH_SWEEP_EVENT, syncHealthSweep } from "./core/run-health-sweep";
+import { HEALTH_ALERT_EVENT, HEALTH_SWEEP_EVENT, syncHealthSweep } from "./core/run-health-sweep";
 import { createWorkerPlatform } from "./platform/worker";
 import { avatarOfLook, botsWidget, needsYouWidget, runsWidget, type AvatarLookup } from "./core/widgets";
 import { botAddress, botPictureSrc, type Address, type BotAddress, type WidgetAvatar } from "@mini/types";
@@ -1424,9 +1424,6 @@ async function streamWake(input: BotTriggerInput, ctx: WorkerCtx): Promise<Await
   return { ...out, fired: fired > 0, conversationId: "" };
 }
 
-/** Alerts are one island activity each time: the host drops an activity whose key it has already seen, so a reused id would silence every alert after the first. */
-let alertSeq = 0;
-
 function alertDeps(ctx: WorkerCtx, kv: KvStore): AlertDeps {
   return {
     kv,
@@ -1435,12 +1432,19 @@ function alertDeps(ctx: WorkerCtx, kv: KvStore): AlertDeps {
       const s = readSettings(ctx.settings);
       return { health: s.runHealth, alerts: s.failureAlerts };
     },
-    // `high` is skipped by the host's do-not-disturb only for `urgent`; the host reports nothing back, so there is no fallback.
-    notify: async (text) => {
-      alertSeq = (alertSeq + 1) % 1_679_616;
-      const id = `rh-alert-${Date.now().toString(36)}-${alertSeq.toString(36)}`;
-      await ctx.cap("notify", "activity", { op: "start", id, kind: "agent", title: text, priority: "high", tint: "warn" });
-      await ctx.cap("notify", "activity", { op: "end", id, final: { title: text }, dismissAfterMs: THRESHOLDS.alertShowMs }).catch(() => undefined);
+    // The in-app island is not gated by do-not-disturb; a declared top-bar activity is. So the alert is the host's own schedule
+    // entry for this key (declared in the manifest, written disabled, run once, removed): the host's engine decides, and the
+    // worker neither reads do-not-disturb nor shows anything itself.
+    fire: async (key) => {
+      const entry = alertScheduleEntry(key);
+      await ctx.cap("schedule", "set", entry); // rejects at the host's schedule cap: nothing below runs
+      try {
+        const r = await ctx.cap("schedule", "run", { id: entry.id, wait: false });
+        // `started: false` is the same alert still on its way
+        return !(typeof r === "object" && r !== null && (r as { started?: unknown }).started === false);
+      } finally {
+        await ctx.cap("schedule", "remove", { id: entry.id }).catch(() => undefined); // the entry never stays
+      }
     },
     pendingDeadLetters: async (botId) => {
       const [pending, retrying] = await Promise.all([
@@ -2110,6 +2114,8 @@ export default {
     if (typeof input?.event === "string" && input.event.trim() === STREAM_SWEEP_EVENT && !input.conversationId && !input.botId) return streamWake(input, ctx);
     // the Agent's own schedule repairing run health stamps (names no bot either)
     if (typeof input?.event === "string" && input.event.trim() === HEALTH_SWEEP_EVENT && !input.conversationId && !input.botId) return healthSweep(ctx);
+    // the declared failure alert, run by the host once its gates allow: the activity is the whole effect, so this is a ping
+    if (typeof input?.event === "string" && input.event.trim() === HEALTH_ALERT_EVENT && !input.conversationId && !input.botId) return { fired: false, conversationId: "", reason: "alert ping" };
     return fireBotTrigger(input, ctx);
   },
 
