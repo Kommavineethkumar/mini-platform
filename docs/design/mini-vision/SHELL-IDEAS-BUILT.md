@@ -5138,3 +5138,34 @@ LIB-01 needed nothing here: its tabs, search and kind chips were already on main
 - Tests: apps/portal/src/whatNeedsMe.test.ts, teambots-access.test.ts, compute-summary.test.ts, overviewRows.test.ts,
   live-updated.test.ts. BUILD.md rows updated through docs/design/mini-vision-gap/portal-flows-checked.md and gen-build-data.py.
   Not looked at in a running Mini window.
+
+## Flows PTL-26, PTL-27, PTL-35, PTL-36, PTL-38, PTL-41, PTL-44 and PTL-49: Portal admin gaps (`portal.html#flow=PTL-26` and the rest; on by default, no Labs entry)
+- What was there on main: a role change asked first only when an owner was involved; Offboard had no preview of what moves and no
+  done note; members could not see their own AI spend (Gateway is an admin section); Unblock version, the operator's Block a package
+  version form, the "A new member gets" template preview and most "Suggested" wording were already built.
+- Built, PTL-26: every role change asks "Make Dana Okafor an approver?", says what the new role lets them do and, for a step down,
+  what they lose.
+- Built, PTL-27: "What moves" cards in the offboard sheet (workspaces, apps, devices, reports), counted from the people directory,
+  devices and listings the client already reads, worded as the portal's offboarding acts; a source that fails says so. After the
+  confirm, the Offboarding page keeps a Done (or Scheduled) note.
+- Built, PTL-35: "My AI spend today" on My requests, with a bar against the daily allowance and who else sees the spend, from the
+  Gateway view every member can read; the same line under "Your spend today" on Gateway.
+- Built, PTL-36 and PTL-49: the listing sheet says "suggested (members choose)"; saving a template says "New members get …, and are
+  offered …".
+- Built, PTL-38: "See audit" on a decided device opens the Audit log filtered to that device's device actions over all time (the
+  Audit log now takes action, target and range from the page location).
+- Built, PTL-41: a Peers table under the federation settings, from the saved allow list, with Covers and Policy columns that apply
+  deny-over-allow as the portal does.
+- On by default: UI over existing client calls and server routes; nothing from the Rust host, no new server route, nothing new off
+  the device, nothing new for the agent.
+- Code: apps/portal/src/perms.ts (`roleChangeReview`), sections/Members.tsx, offboardPreview.ts, sections/Offboarding.tsx,
+  sections/MyAiSpend.tsx (`MyAiSpend`, `Meter`), sections/MyRequests.tsx, sections/Gateway.tsx, templatepreview.ts
+  (`templateSummary`), sections/Catalog.tsx, sections/Devices.tsx, sections/Audit.tsx, federation.ts (`peerRows`),
+  sections/FederationSettings.tsx.
+- Tests: perms.test.ts, member-paging-ui.test.ts, offboardPreview.test.ts, offboard-preview.ui.test.tsx, my-ai-spend.ui.test.tsx,
+  templatepreview.test.tsx, template-actions.test.tsx, version-block-ui.test.ts, device-audit-link.ui.test.tsx, federation.test.ts,
+  federation-peers.ui.test.tsx.
+- Left: the last-owner rule explained before the change (the portal's refusal is shown); bots and tasks cards (the portal's
+  offboarding moves neither); a monthly own spend (the portal reports a member's own spend per day) and the vision's "Only you see
+  your own spend", which would be untrue; a disk-encrypted device attribute; the federation Delivery column and Test action; the
+  operator Storage column; a template version number. Each needs a server field or route. Not looked at in a running Mini window.

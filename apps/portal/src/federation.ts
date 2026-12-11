@@ -89,6 +89,31 @@ export function policySummary(portal: FederationPortal, p: FederationPolicy): st
   return `Mail with ${p.allow.join(", ")}${p.deny.length ? `, except ${p.deny.join(", ")}` : ""}.`;
 }
 
+/** One row of the peers table (PTL-41): an allow entry as saved, what it covers, and what the saved policy does with it. */
+export interface PeerRow { entry: string; peer: string; covers: string; policy: string; tone: "ok" | "warn" | "neutral" }
+
+const portalOf = (e: string) => e.split("/")[0];
+
+/**
+ * The saved policy's allow list as peers, with a Policy column that applies the portal's own rule (policy.rs): a deny
+ * entry wins over an allow entry, `*` covers every portal, a portal entry with no org covers every org there. Mail
+ * delivery and a test send are not shown: the portal reports neither per peer.
+ */
+export function peerRows(p: FederationPolicy): PeerRow[] {
+  return p.allow.map((entry) => {
+    const [portal, org] = entry.split("/");
+    const local = portal === "local";
+    const peer = entry === "*" ? "Anyone" : local ? (org ? `${org} (this portal)` : "This portal") : entry;
+    const covers = entry === "*" ? "Every organisation anywhere" : org ? (local ? "One organisation on this portal" : "One organisation there")
+      : local ? "Every other organisation on this portal" : "Every organisation there";
+    const blocked = p.deny.some((d) => d === "*" || d === entry || (!d.includes("/") && d === portalOf(entry) && entry !== "*"));
+    const except = blocked ? [] : p.deny.filter((d) => entry === "*" || (!org && d.includes("/") && portalOf(d) === portal));
+    const policy = !p.enabled ? "Off: nothing is exchanged" : blocked ? "Denied: a deny entry wins"
+      : except.length ? `Allowed, except ${except.join(", ")}` : "Allowed";
+    return { entry, peer, covers, policy, tone: !p.enabled ? "neutral" : blocked ? "warn" : "ok" };
+  });
+}
+
 export function normOrgFederation(r: any): OrgFederation {
   const p = r?.policy ?? {};
   const list = (x: unknown) => (Array.isArray(x) ? x.filter((v): v is string => typeof v === "string") : []);

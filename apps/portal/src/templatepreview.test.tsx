@@ -5,12 +5,21 @@ import { act } from "preact/test-utils";
 import { afterEach, describe, expect, it } from "vitest";
 import { SessionProvider, type Session } from "./session";
 import { TemplateEditor } from "./sections/Catalog";
-import { templatePreview } from "./templatepreview";
+import { templatePreview, templateSummary } from "./templatepreview";
 import type { Template } from "./types";
 
 const root = document.createElement("div");
 afterEach(() => { render(null, root); root.remove(); });
 const nameOf = (id: string) => ({ board: "Team board", focus: "Focus" })[id] ?? id;
+
+describe("template summary", () => {
+  it("says what a new member gets and is offered, in one line", () => {
+    expect(templateSummary([{ packageId: "board", required: true }, { packageId: "focus", required: false }], nameOf)).toBe("New members get Team board, and are offered Focus.");
+    expect(templateSummary([{ packageId: "board", required: true }], nameOf)).toBe("New members get Team board.");
+    expect(templateSummary([{ packageId: "focus", required: false }, { packageId: "notes", required: false }, { packageId: "x", required: false }], nameOf)).toBe("New members are offered Focus, notes and x.");
+    expect(templateSummary([], nameOf)).toBe("New members get no default apps.");
+  });
+});
 
 describe("template preview", () => {
   it("says required apps are installed and suggested ones only offered", () => {

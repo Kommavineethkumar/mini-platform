@@ -162,3 +162,12 @@ it("refreshes a conflicting Catalog template without retrying the write", async 
   expect(world.save).not.toHaveBeenCalled();
   expect(world.remove).not.toHaveBeenCalled();
 });
+
+it("says what new members get when a template is saved (PTL-36, PTL-49)", async () => {
+  world.guardedSave.mockResolvedValue({});
+  await paint();
+  const suggested = [...root.querySelectorAll<HTMLElement>('[aria-label="Notes availability"] *')].find((b) => b.textContent === "Suggested");
+  await act(() => suggested?.click());
+  await act(async () => { button("Save template").click(); });
+  await vi.waitFor(() => expect(world.toast).toHaveBeenCalledWith("Template saved for Fixture. New members are offered Notes."));
+});
