@@ -30,6 +30,9 @@ const ADDED_RULES: readonly string[] = [
   "@media (forced-colors: active){.mini-group{border: 1px solid ButtonText;}}",
   // K2: the dark segmented thumb under forced colours (no hook: it restores the literal the hooked rule above would let a look override).
   "@media (forced-colors: active){.dark .mini-seg .thumb{background: #26262b;}}",
+  // K5: under forced colours every non-radius look variable goes back to its initial value on :root, so a hook takes its kit fallback
+  // (spec 9: colours are the system's; hooked radii still apply). It names no hook and no data-look. lookGated.test.ts checks its shape.
+  `@media (forced-colors: active){:root{${LOOK_VARIABLES.filter((n) => !n.endsWith("-r")).map((n) => `--c-${n}: initial !important;`).join("")}}}`,
 ];
 
 /** Comments out, whitespace collapsed to one space, and none left around braces and semicolons. */
@@ -127,8 +130,8 @@ describe("stripHooks", () => {
     expect(stripHooks("border: var(--c-a, 1px) solid var(--c-b, var(--hair));")).toBe("border: 1px solid var(--hair);");
   });
 
-  it("lists 37 distinct variable names", () => {
-    expect(new Set(LOOK_VARIABLES).size).toBe(37);
+  it("lists 41 distinct variable names", () => {
+    expect(new Set(LOOK_VARIABLES).size).toBe(41);
   });
 });
 

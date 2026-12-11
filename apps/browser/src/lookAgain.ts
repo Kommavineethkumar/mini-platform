@@ -30,7 +30,7 @@ import {
   type DiffEntry, type NeverList, type SnapshotKv, type SnapshotStore,
 } from "./core/lookAgain";
 import { COMPOSED_FORMAT, LOOK_FETCH_SCRIPT } from "./core/lookAgainCompose";
-import { HISTORY_TIE_GRACE_MS, tieVerdict, visitBook } from "./core/lookAgainHistoryTie";
+import { HISTORY_TIE_GRACE_MS, tieVerdict, visitBook, visitFor } from "./core/lookAgainHistoryTie";
 import { addSeen, changeIds, unseenCount } from "./core/lookAgainSeen";
 import { clearMarksScript, type MarkPassage } from "./core/lookAgainMarks";
 import { rewritePairs } from "./core/lookAgainBefore";
@@ -599,7 +599,9 @@ async function readPage(tabId: string, url: string, evaluate: Evaluate, cacheRul
   if (looksSignedIn(url, r.html)) return "no";
   const article = extractFromHtml(r.html);
   if (article.words < MIN_WORDS) return "no";
-  const kept = await snapshots().record({ url, profile: tab.profile, text: article.text, format: COMPOSED_FORMAT, ...(r.shadow === true ? { shadow: true } : {}) });
+  // The visit this reading came from, so a partial clear that deletes it later takes the text too (core/lookAgainHistoryTie.ts).
+  const visit = visitFor(await kvNow().get<unknown>(KV.history).catch(() => undefined), url, tab.profile, Date.now());
+  const kept = await snapshots().record({ url, profile: tab.profile, text: article.text, format: COMPOSED_FORMAT, ...(r.shadow === true ? { shadow: true } : {}), ...(visit !== undefined ? { visit } : {}) });
   if (kept) {
     if (normalisePageUrl(current(tabId)?.url ?? "") === url) setKept(tabId, { url, ...(tab.profile ? { profile: tab.profile } : {}) });
     await noteChanges(tabId, url, tab.profile);

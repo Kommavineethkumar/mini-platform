@@ -222,9 +222,9 @@ progress::-moz-progress-bar { background: var(--ink2); border-radius: var(--r-xs
 .error { padding: var(--sp-2) var(--sp-3); border-radius: var(--r-md); background: var(--danger-wash); color: var(--danger-ink); font-size: 12.5px; }
 dialog {
   border: 1px solid var(--hair2);
-  border-radius: var(--r-xl);
+  border-radius: var(--c-dlg-r, var(--r-xl));
   background: var(--pop, var(--raised));
-  box-shadow: var(--pop-shadow);
+  box-shadow: var(--c-pop-sh, var(--pop-shadow));
   color: var(--ink);
   padding: 18px var(--sp-5);
   max-width: min(520px, calc(100% - 32px));

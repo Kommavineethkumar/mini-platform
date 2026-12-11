@@ -8,6 +8,7 @@ import { downloadsLandOn, openShelf } from "../landing";
 
 export function DownloadsPopover({ x, y, onClose }: { x: number; y: number; onClose(): void }) {
   const list = downloads.value;
+  const finished = list.filter(d => d.state !== "started");
   const cancelling = cancellingDownloads.value;
   const opening = openingDownloads.value;
   useEffect(() => { downloadsUnseen.value = 0; void loadDownloads(); }, []);
@@ -28,7 +29,7 @@ export function DownloadsPopover({ x, y, onClose }: { x: number; y: number; onCl
       <div class="dl-head">
         <span style={{ fontWeight: 650, flex: 1 }}>Downloads</span>
         {downloadsLandOn.value && <Button size="sm" kind="ghost" icon="box" onClick={() => actOnList(() => { close(); void openShelf(); })}>Shelf</Button>}
-        {list.some((d) => d.state !== "started") && <Button size="sm" kind="ghost" onClick={() => actOnList(clearDownloads)}>Clear</Button>}
+        {finished.length > 0 && <Button size="sm" kind="ghost" onClick={() => actOnList(() => clearDownloads(finished))}>Clear</Button>}
       </div>
       {list.length === 0 && <EmptyPanel size="compact" icon="download" title="No downloads yet" body="Files you download show up here." />}
       {list.map((d) => (

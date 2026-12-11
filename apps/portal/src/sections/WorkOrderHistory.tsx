@@ -42,14 +42,16 @@ const STATES = new Map([
 function useScopedRead<T>(account: string, record: string, read: () => Promise<T>, missing: string) {
   const hostWorkspace = useRef(mini.context?.workspace).current;
   const [attempt, setAttempt] = useState(0);
+  const activeAttempt = useRef(0);
   const [result, setResult] = useState<{ data?: T; error?: string; missingRoute?: boolean }>();
   const current = () => getAccount() === account && mini.context?.workspace === hostWorkspace;
+  const isCurrent = () => attempt === activeAttempt.current && current();
   useEffect(() => {
-    if (!current()) return;
+    if (!isCurrent()) return;
     let live = true;
     setResult(undefined);
-    void read().then(data => { if (live && current()) setResult({ data }); }, e => {
-      if (!live || !current()) return;
+    void read().then(data => { if (live && isCurrent()) setResult({ data }); }, e => {
+      if (!live || !isCurrent()) return;
       const failure = toPortalError(e);
       setResult({ error: failure.status === 404 || failure.code === "not_found" ? missing : failure.message,
         // Older Portal also returns 405 for the GET: its generic work-order step route only accepted POST.
@@ -58,8 +60,13 @@ function useScopedRead<T>(account: string, record: string, read: () => Promise<T
     });
     return () => { live = false; };
   }, [account, record, attempt]);
-  return { result: current() ? result : { error: "The Portal workspace changed. Reopen Work orders." },
-    reload: () => setAttempt(n => n + 1) };
+  return { result: current() ? (isCurrent() ? result : undefined) : { error: "The Portal workspace changed. Reopen Work orders." }, isCurrent,
+    reload: () => {
+      if (!isCurrent()) return;
+      activeAttempt.current++;
+      setResult(undefined);
+      setAttempt(activeAttempt.current);
+    } };
 }
 
 export function WorkOrderHistory({ account, workspace, workspaceName, person, onClose }: {
@@ -82,9 +89,9 @@ export function WorkOrderHistory({ account, workspace, workspaceName, person, on
       {list.result?.error && <><p role="alert">{list.result.error}</p><Button onClick={list.reload}>Retry work orders</Button></>}
       {list.result?.data && <>
         {new Set(list.result.data.sent.map(order => order.to.id)).size > 1 &&
-          <Button size="sm" onClick={() => setComparing(true)}>Compare recommendations</Button>}
-        <Orders direction="Sent" rows={list.result.data.sent} onSelect={select} />
-        <Orders direction="Received" rows={list.result.data.received} onSelect={select} />
+          <Button size="sm" onClick={() => { if (list.isCurrent()) setComparing(true); }}>Compare recommendations</Button>}
+        <Orders direction="Sent" rows={list.result.data.sent} onSelect={order => { if (list.isCurrent()) select(order); }} />
+        <Orders direction="Received" rows={list.result.data.received} onSelect={order => { if (list.isCurrent()) select(order); }} />
         <Button size="sm" onClick={list.reload}>Refresh work orders</Button>
       </>}
     </>}

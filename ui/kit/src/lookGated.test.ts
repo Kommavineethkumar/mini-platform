@@ -10,7 +10,7 @@ import { h, render, type ComponentChild } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, describe, expect, it } from "vitest";
 import { Chip } from "./parts/chip";
-import { closeAt, stripHooks } from "./testing/lookHooks";
+import { closeAt, LOOK_VARIABLES, stripHooks } from "./testing/lookHooks";
 
 const SRC = dirname(fileURLToPath(import.meta.url));
 const GATE = "@media not ((forced-colors: active) or (prefers-contrast: more))";
@@ -70,6 +70,17 @@ const ALLOWED_FORCED = [
   `${FORCED}{.dark .mini-seg .thumb{background: #26262b;}}`,
 ];
 
+/** The one ungated forced-colours rule that names look variables: on :root, every variable of a fill, ink, shadow or weight set to `initial !important`
+ *  (so the inline value the SDK or the shell writes on the root loses, and each hook falls back to the kit's own value). No radius variable is in it. */
+const RESET_VARS = LOOK_VARIABLES.filter((n) => !n.endsWith("-r")).sort();
+function isReset(r: Rule): boolean {
+  if (r.media !== FORCED || r.head !== ":root") return false;
+  const decls = r.body.split(";").map((d) => squash(d)).filter(Boolean);
+  const names = decls.flatMap((d) => (/^--c-([a-z0-9-]+): initial !important$/.exec(d) ?? []).slice(1));
+  return names.length === decls.length && JSON.stringify([...names].sort()) === JSON.stringify(RESET_VARS);
+}
+const addedForcedBesidesReset = (rules: readonly Rule[]) => addedForced(rules.filter((r) => !isReset(r)));
+
 describe("rules that read data-look", () => {
   const reading = RULES.filter((r) => r.head.includes("data-look"));
 
@@ -102,18 +113,44 @@ describe("rules that read data-look", () => {
 
 describe("ungated forced-colours rules added by the look", () => {
   it("are exactly the group border and the dark thumb", () => {
-    expect(addedForced(RULES).sort()).toEqual([...ALLOWED_FORCED].sort());
+    expect(addedForcedBesidesReset(RULES).sort()).toEqual([...ALLOWED_FORCED].sort());
   });
 
   it("flag a third rule", () => {
     const extra = parseRules(`${FORCED} { .mini-lr { color: red; } }`, "x.css");
-    expect(addedForced([...RULES, ...extra]).sort()).toEqual([...ALLOWED_FORCED, `${FORCED}{.mini-lr{color: red;}}`].sort());
+    expect(addedForcedBesidesReset([...RULES, ...extra]).sort()).toEqual([...ALLOWED_FORCED, `${FORCED}{.mini-lr{color: red;}}`].sort());
   });
 
   it("do not read a hook or data-look", () => {
-    for (const r of RULES.filter((x) => x.media === FORCED && addedForced([x]).length)) {
+    for (const r of RULES.filter((x) => x.media === FORCED && !isReset(x) && addedForced([x]).length)) {
       expect(r.body + r.head).not.toMatch(/--c-|data-look/);
     }
+  });
+});
+
+describe("the forced-colours reset of the look's variables", () => {
+  const rule = (body: string, head = ":root"): Rule => ({ file: "x.css", media: FORCED, head, body });
+  const all = RESET_VARS.map((n) => `--c-${n}: initial !important;`);
+
+  it("exists exactly once, in tokens.css", () => {
+    const found = RULES.filter(isReset);
+    expect(found).toHaveLength(1);
+    expect(relative(SRC, found[0]?.file ?? "")).toBe("tokens.css");
+  });
+
+  it("covers every non-radius variable and no radius variable (spec 9: hooked radii still apply)", () => {
+    expect(RESET_VARS.length).toBe(LOOK_VARIABLES.length - LOOK_VARIABLES.filter((n) => n.endsWith("-r")).length);
+    expect(RESET_VARS.some((n) => n.endsWith("-r"))).toBe(false);
+  });
+
+  it("accepts the full list and refuses a short list, a radius, a value, a missing !important, a stray declaration or another selector", () => {
+    expect(isReset(rule(all.join(" ")))).toBe(true);
+    expect(isReset(rule(all.slice(1).join(" ")))).toBe(false);
+    expect(isReset(rule([...all, "--c-seg-r: initial !important;"].join(" ")))).toBe(false);
+    expect(isReset(rule(all.map((d, i) => (i === 0 ? d.replace("initial", "red") : d)).join(" ")))).toBe(false);
+    expect(isReset(rule(all.map((d, i) => (i === 0 ? d.replace(" !important", "") : d)).join(" ")))).toBe(false);
+    expect(isReset(rule([...all, "color: red;"].join(" ")))).toBe(false);
+    expect(isReset(rule(all.join(" "), ".mini-seg"))).toBe(false);
   });
 });
 

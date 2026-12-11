@@ -7,7 +7,7 @@ Status: design, ready to build. Base: `origin/main` at `a0354c4bd` (branch `feat
 A theme file today sets colours, six radii, a layout, a frame and a backdrop. It cannot say that a segmented control is a grey pill with a white raised thumb, or that a selected row is a grey rounded card. Format 2 adds two optional objects to `theme.json`:
 
 - `scales`: named radii and named shadows, defined once.
-- `components`: for each of 14 components, for each state (`rest`, `hover`, `selected`), the values of its slots (fill, radius, elevation, ink and a few shapes).
+- `components`: for each of 16 components, for each state (`rest`, `hover`, `selected`), the values of its slots (fill, radius, elevation, ink and a few shapes).
 
 One pure function, `compileLook`, in `@mini/sdk/theme-look`, turns that into CSS custom properties named `--c-*` and a short list of marks. The kit reads each property as `var(--c-x, <what it draws today>)`. The shell paints the same compiled map into its own page and sends it to every app frame over the existing look channel. A theme that carries no `components` compiles to nothing, so every existing theme and the default look draw exactly as they do now. The first theme to use it is **Mist** (section 8).
 
@@ -15,12 +15,12 @@ Counts, so a reader can check the rest of the document against them:
 
 | What | Count |
 |---|---|
-| Components | 14 |
-| Slots (one row each in the table in section 2) | 42 |
-| Slots that emit a CSS variable | 37 |
+| Components | 16 |
+| Slots (one row each in the table in section 2) | 46 |
+| Slots that emit a CSS variable | 41 |
 | Slots that set a mark only (no variable) | 5 |
 | Marks (tokens of the one root attribute `data-look`) | 10 |
-| Variables Mist emits | 35 (it leaves `card.rest.fill` and `chip.rest.glyph` alone) |
+| Variables Mist emits | 39 (it leaves `card.rest.fill` and `chip.rest.glyph` alone) |
 | Marks Mist sets | 9 (all but `chip-glyph`) |
 
 ## Decisions this document makes where the code or the earlier proposal left a choice
@@ -115,7 +115,7 @@ The component, state and slot names are the closed set in the table in section 2
 | Unknown state for that component | `components.<c>.<state> is not a state of <c>` |
 | Unknown slot for that state | `components.<c>.<state>.<slot> is not a slot of <c>` |
 | A value of the wrong kind | `components.<c>.<state>.<slot> must be <what the kind accepts>` (the kinds are in 1.5) |
-| More than 64 variables would be emitted | `components compile to more than 64 variables` (a defensive bound: the fixed list of 37 names already guarantees it, so it cannot occur today; the check guards a future table) |
+| More than 64 variables would be emitted | `components compile to more than 64 variables` (a defensive bound: the fixed list of 41 names already guarantees it, so it cannot occur today; the check guards a future table) |
 
 ### 1.5 Value kinds
 
@@ -138,9 +138,9 @@ Each slot has one kind. The tokens named in a value (`$ground`, `$ink`, `$x-fill
 
 These are errors, in the existing style (`${mode}: …`). They run for light and dark, after the existing `checkContrast`, over the compiled `target: "app"` map using the theme's own accent.
 
-- **C1. A slot fill is an eighth surface.** For every `fill` slot that is present, `ink`, `ink2`, `muted` and `faint` must all reach 4.5:1 (`PACK_TEXT_MIN`), the same bar `packTextContrast` holds them to on the seven surfaces. One carve-out: a fill that uses `$accent` or `$accent@N` is checked with the two extreme accents (`#000000` and `#ffffff`, composited by the rule in 1.5, over ground), and for those `faint` needs only 3:1 (`PACK_MARK_MIN`), because faint text on an accent-tinted fill is an ornament, and `ink`, `ink2` and `muted` still need 4.5:1. A bare `$accent` fill is checked the same way (it passes only if the theme's text colours work on both a black and a white fill, which in practice refuses it). Message: `<mode>: <token> <hex> on <component>.<state>.<slot> <fill> is <r>:1, and it needs <min>:1`.
+- **C1. A slot fill is an eighth surface.** For every `fill` slot that is present (`popover.rest.fill` among them, held to the same bar as `card.rest.fill`), `ink`, `ink2`, `muted` and `faint` must all reach 4.5:1 (`PACK_TEXT_MIN`), the same bar `packTextContrast` holds them to on the seven surfaces. One carve-out: a fill that uses `$accent` or `$accent@N` is checked with the two extreme accents (`#000000` and `#ffffff`, composited by the rule in 1.5, over ground), and for those `faint` needs only 3:1 (`PACK_MARK_MIN`), because faint text on an accent-tinted fill is an ornament, and `ink`, `ink2` and `muted` still need 4.5:1. A bare `$accent` fill is checked the same way (it passes only if the theme's text colours work on both a black and a white fill, which in practice refuses it). Message: `<mode>: <token> <hex> on <component>.<state>.<slot> <fill> is <r>:1, and it needs <min>:1`.
 - **C2. An ink slot against the fill it sits on.** `row.selected.ink` against `row.selected.fill` (or against `$ground` if that fill is absent), 4.5:1. `chip.rest.glyph`, when a theme sets it, against `chip.rest.fill` (or `$raised` if absent), 3:1. Mist does not set the glyph slot (it keeps the chip's own ink), so this half of the rule is exercised by the SDK and shell tests and not by Mist. The glyph rule reaches only chips that are not toned and not pressed (rows 23 and 24 are written for `:not([data-tone]):not(:is([aria-pressed="true"], [data-pressed]))`); what a pressed or hovered chip does to the text on it is C5.
-- **C3. The field has an edge.** When `field.rest.elevation` is present it must contain one layer that is not inset, has `blur` 0, `spread` 1 or more, and a colour that is not `$accent` or `$on-accent` (the person's accent is not known to the check: `components.field.<state>.elevation the edge layer cannot use $accent or $on-accent`). The colour may be see-through, like the hairline on a card; drawn on each of the seven surfaces it must stand apart from that surface by a hairline's weight, `PACK_EDGE_MIN` (1.1:1; the kit's own card hairline draws at about 1.14:1). The same rule applies to `field.hover.elevation` when present. The floor was 3:1 until Mist's field was matched to its reference; a themed field may now be as quiet as a card. The kit's own 3:1 ring returns under Increase contrast, where every look variable is reset (section 9), and the focus ring and the invalid state are not part of the look.
+- **C3. The field has an edge.** When `field.rest.elevation` is present it must contain one layer that is not inset, has `blur` 0, `spread` 1 or more, and a colour that is not `$accent` or `$on-accent` (the person's accent is not known to the check: `components.field.<state>.elevation the edge layer cannot use $accent or $on-accent`). The colour may be see-through, like the hairline on a card; drawn on each of the seven surfaces it must stand apart from that surface by a hairline's weight, `PACK_EDGE_MIN` (1.1:1; the kit's own card hairline draws at about 1.14:1). The same rule applies to `field.hover.elevation` and to `popover.rest.elevation` when present: a popover floats over whatever is behind it, so a fill and a soft shadow alone would let a menu dissolve into the page, and its edge is held to the same weight on the same seven surfaces (`components.popover.rest.elevation needs an edge layer: not inset, blur 0, spread 1 or more`). `card.rest.elevation` and the other elevations are not held to an edge. The floor was 3:1 until Mist's field was matched to its reference; a themed field may now be as quiet as a card. The kit's own 3:1 ring returns under Increase contrast, where every look variable is reset (section 9), and the focus ring and the invalid state are not part of the look.
 - **C4. Accent-derived fills stay quiet.** The accent is the person's choice and the parser cannot know it, so a fill that uses `$accent@N` must pass C1 with the two extreme accents. That limits N in practice: with Mist's tokens, `tile-accent` at 16% fails (a black accent gives muted 4.33:1 on the light ground) and at 12% and at 8% passes (muted 4.76:1 and 5.27:1 worst case); Mist uses 8%. All numbers in this document that depend on Mist's colours are in 8.1 and were computed by script.
 - **C5. The text on a chip and on the selected tab survives the kit's own washes.** The kit paints a chip's hover as `--sel` laid over the chip fill and its press as `--press` laid over that. The check composites them in that order over `chip.rest.fill` (or `$raised`), and composites `--hover` over `tab.selected.fill`. The washes are the kit's black (light) or white (dark) at a fixed alpha: light `.035` hover, `.06` sel, `.065` press; dark `.045`, `.085`, `.075`. `ink`, `ink2` and `muted` must reach 4.5:1 on each result and, when the chip has a glyph, the glyph 3:1; `faint` is not checked (it is shown in 8.1 for information). A refusal reads `<mode>: <ink> <hex> on <component>.<state>.fill while hovered|pressed <hex> is <r>:1, and it needs <min>:1`, for example `dark: muted #a8a8a8 on chip.rest.fill while hovered #404040 is 4.36:1, and it needs 4.5:1`. A chip-only token (Mist's `x-chip`) tunes a chip fill without moving the other fills that share `x-lift`; that is why Mist's chip fill is `$x-chip` and not `$x-lift`. The washes are copied from `ui/kit/src/tokens.css` and a test (`mist.look.test.ts`) reads them back from the CSS so they cannot drift.
 
@@ -206,12 +206,16 @@ All kit lines are in `ui/kit/src/tokens.css` unless a file is named.
 | 40 | `group` | rest | `elevation` | elevation | `group-sh` | Hooked: `.mini-group { box-shadow: var(--c-group-sh, none) }` | `none` | — |
 | 41 | `label` | rest | `weight` | weight | `label-wt` | Hooked in three rules: `.cap` (:289), `.sec` (:359) and `.tbl th` (:386), each `font-weight: var(--c-label-wt, 600)` | `600` | — |
 | 42 | `label` | rest | `case` | enum `plain` | — | Additive, gated: `.cap, .tbl th { text-transform: none; letter-spacing: 0 }` | `uppercase`, `.06em` (`.cap`), `.05em` (`.tbl th`) | `label-plain` |
+| 43 | `popover` | rest | `fill` | fill | `pop-c` | Hooked in three rules: `.mini-menu` (:563) and `.collab-pop` (:947) `background: var(--c-pop-c, var(--menu-bg))`, and `.mk-metric-pop` (`tactile.css:65`) `background: var(--c-pop-c, var(--pop))`. A popover is a floating panel anchored to a control: a menu, a popover, a dropdown or picker panel, a context menu, a hover card. `.mini-menu` draws the thin material today, translucent with a backdrop blur under glass; a solid look fill covers it, so the blur has nothing to show and the panel reads as a plain surface. The material's rim (`--mat-rim`) is drawn after the fill and stays. Not hooked: the toolbar surface `.mini-toolbar[data-surface]` (the regular material, 2px of padding), the toast and the tooltip | `var(--menu-bg)` (the thin material; `var(--pop)` on `.mk-metric-pop`) | — |
+| 44 | `popover` | rest | `radius` | radius | `pop-r` | Hooked: `.mini-menu` (:563) and `.collab-pop` (:947) `border-radius: var(--c-pop-r, var(--r-md))`, `.mk-metric-pop` `var(--c-pop-r, var(--r-xl))`. A one-row menu is 34px tall, so a radius of 16px leaves its rows clear of the corners; an app popover under about 32px on its smaller side writes the clamp `min(var(--c-pop-r, X), 12px)` (section 7) | `var(--r-md)`; `var(--r-xl)` on `.mk-metric-pop` | — |
+| 45 | `popover` | rest | `elevation` | elevation | `pop-sh` | Hooked: `.mini-menu` and `.collab-pop` `box-shadow: var(--mat-rim), var(--c-pop-sh, var(--menu-shadow))` (the material rim stays before the hook, and `--menu-shadow` is `var(--pop-shadow)`); `.mini-dialog` (:610), `.mini-sheet` (:621) and `.mk-metric-pop` `box-shadow: var(--c-pop-sh, var(--pop-shadow))`. A modal or side panel draws the popover elevation. The look's elevation replaces the kit's ring and drop shadow whole, never one layer of it | `var(--pop-shadow)` | — |
+| 46 | `dialog` | rest | `radius` | radius | `dlg-r` | Hooked: `.mini-dialog` (:610) `border-radius: var(--c-dlg-r, var(--r-2xl))` and `.mini-sheet` (:621) `border-radius: var(--c-dlg-r, var(--r-xl))`. A dialog is a modal or a side panel. The bottom sheet of a narrow window (`max-width: 560px`) keeps its literal `var(--r-2xl) var(--r-2xl) 0 0`. The dialog's fill stays the kit's `var(--sheet)`, and its shadow is row 45 | `var(--r-2xl)` on `.mini-dialog`, `var(--r-xl)` on `.mini-sheet` | — |
 
-Totals: 14 components, 42 slots; 37 emit a variable (all but rows 1, 29, 30, 34 and 42, which are enum slots that set only a mark); 10 marks (`tab-pill`, `check-circle`, `check-dashed`, `ph-accent`, `label-plain`, `row-sel-ink`, `row-sel-tile`, `row-sel-badge`, `chip-sh`, `chip-glyph`). Rows 11, 12, 13, 23 and 24 emit both a variable and a mark (Mist sets all of them but row 24). A mark is set when, and only when, its slot is present in the theme. Row 2 (`tab-sel-c`) has no mark of its own: the kit reads it only under `tab-pill`, and the shell's top bar reads it directly (section 6).
+Totals: 16 components, 46 slots; 41 emit a variable (all but rows 1, 29, 30, 34 and 42, which are enum slots that set only a mark); 10 marks (`tab-pill`, `check-circle`, `check-dashed`, `ph-accent`, `label-plain`, `row-sel-ink`, `row-sel-tile`, `row-sel-badge`, `chip-sh`, `chip-glyph`). Rows 11, 12, 13, 23 and 24 emit both a variable and a mark (Mist sets all of them but row 24). A mark is set when, and only when, its slot is present in the theme. Row 2 (`tab-sel-c`) has no mark of its own: the kit reads it only under `tab-pill`, and the shell's top bar reads it directly (section 6).
 
 **Shell readers of the tile and group rows.** The launcher's app tile `.lc-ico` (including its pinned 48px size) reads row 14 (`tile`: fill, radius, elevation) and the settings group card `.set-group` reads row 38 (`group`: fill, radius, elevation). Their fallbacks are the element's own value, not the kit's: the fill falls back to `var(--raised)` (not `var(--fill)`) and the elevation to `var(--card-shadow)`. Rows 17 and 18 (`tile-accent`) have no built-in consumer: they reach only a kit `Tile tone="accent"`. Hooking one in the shell needs a new accent-toned surface, which would change the default look, so it is left (section 10).
 
-The states are fixed per component: `tab` has `rest`, `selected`; `seg`, `seg-thumb`, `tile`, `tile-accent`, `badge`, `chip`, `check`, `card`, `group`, `label` have `rest` only; `row` has `rest`, `hover`, `selected`; `button` has `rest`, `hover`; `field` has `rest`, `hover`.
+The states are fixed per component: `tab` has `rest`, `selected`; `seg`, `seg-thumb`, `tile`, `tile-accent`, `badge`, `chip`, `check`, `card`, `group`, `label`, `popover`, `dialog` have `rest` only; `row` has `rest`, `hover`, `selected`; `button` has `rest`, `hover`; `field` has `rest`, `hover`.
 
 ### 2.2 Marks and the CSS each one gates
 
@@ -273,9 +277,9 @@ export type LookTokens = Readonly<Record<string, string>>;
 
 export interface Look { c: Record<string, string>; m: string[] }
 
-export const LOOK_SLOTS: readonly LookSlot[];   // the 42 rows of 2.1, in table order
+export const LOOK_SLOTS: readonly LookSlot[];   // the 46 rows of 2.1, in table order
 
-/** `"--c-" + variable` for every row whose `variable` is not null, in table order: 37 names, frozen. */
+/** `"--c-" + variable` for every row whose `variable` is not null, in table order: 41 names, frozen. */
 export const LOOK_PROPS: readonly string[];
 
 export function compileLook(
@@ -318,6 +322,8 @@ The tokens are Mist's light tokens (`ground #ffffff`, `ink #111111`, `hair #0000
 | the same | css | `c["tilea-sh"] = "inset 0px -2px 0px 0px color-mix(in srgb, var(--sys-accent) 28%, transparent)"` |
 | `components.check.rest.shape = "circle"` | app | `m` gains `"check-circle"`, `c` unchanged |
 | `components.label.rest.weight = 500` | app | `c["label-wt"] = "500"` |
+| `components.popover.rest.elevation = "$pop"` with `pop = [{spread:1, color:"$hair"}, {y:12, blur:32, color:"$x-shade@16"}]` | app | `c["pop-sh"] = "0px 0px 0px 1px #0000000f, 0px 12px 32px 0px #11111129"` |
+| `components.popover.rest.fill = "$raised"` and `components.dialog.rest.radius = "$dialog"` with `dialog = 26` | app | `c["pop-c"] = "#ffffff"`, `c["dlg-r"] = "26px"` |
 | `components.seg.rest.fill = "$x-fill@10"` where `x-fill` is the opaque `#f4f4f4` | any | `c["seg-c"] = "#fefefe"` (10% of `#f4f4f4` over the white ground) |
 | `components.seg.rest.fill = "$hair@10"` (`hair` is 8 digits) | any | throws `components.seg.rest.fill $hair already carries its own transparency, so @N is not allowed` |
 | `components: {}` or `source` undefined | any | `{ c: {}, m: [] }` |
@@ -325,20 +331,20 @@ The tokens are Mist's light tokens (`ground #ffffff`, `ink #111111`, `hair #0000
 
 The complete compiled output of Mist follows, from `compileLook(mist, tokens[mode], { target: "app" })` run on the file in section 8. These are computed, not typed.
 
-**light**, `target: "app"`, 35 variables and 9 marks:
+**light**, `target: "app"`, 39 variables and 9 marks:
 
 ```json
 {
-  "c": { "tab-sel-c": "#eeeeee", "seg-c": "#f4f4f4", "seg-r": "999px", "thumb-c": "#ffffff", "thumb-r": "999px", "thumb-sh": "0px 1px 3px 0px #1111111f", "row-r": "14px", "row-hov-c": "#f2f2f2", "row-sel-c": "#eeeeee", "row-sel-ink-c": "#111111", "row-sel-tile-c": "#ffffff", "row-sel-badge-c": "#ffffff", "tile-c": "#f4f4f4", "tile-r": "10px", "tile-sh": "none", "tilea-c": "#eff3fb", "tilea-sh": "inset 0px 0px 0px 1px #2f6bd024, inset 0px -2px 0px 0px #2f6bd038", "badge-c": "#f4f4f4", "badge-r": "999px", "chip-c": "#ffffff", "chip-r": "999px", "chip-sh": "0px 0px 0px 1px #0000000f, 0px 1px 2px 0px #11111114", "btn-c": "#f4f4f4", "btn-r": "12px", "btn-sh": "none", "btn-hov-sh": "0px 1px 3px 0px #1111111f", "field-r": "34px", "field-sh": "0px 0px 0px 1px #6c6c6c, 0px 8px 40px 0px #2f6bd029", "field-hov-sh": "0px 0px 0px 1px #606060, 0px 8px 40px 0px #2f6bd038", "card-r": "16px", "card-sh": "0px 0px 0px 1px #0000000f, 0px 1px 1px 0px #1111110f", "group-c": "#f4f4f4", "group-r": "26px", "group-sh": "none", "label-wt": "500" },
+  "c": { "tab-sel-c": "#eeeeee", "seg-c": "#f4f4f4", "seg-r": "999px", "thumb-c": "#ffffff", "thumb-r": "999px", "thumb-sh": "0px 1px 3px 0px #1111111f", "row-r": "14px", "row-hov-c": "#f2f2f2", "row-sel-c": "#eeeeee", "row-sel-ink-c": "#111111", "row-sel-tile-c": "#ffffff", "row-sel-badge-c": "#ffffff", "tile-c": "#f4f4f4", "tile-r": "10px", "tile-sh": "none", "tilea-c": "#eff3fb", "tilea-sh": "inset 0px 0px 0px 1px #2f6bd024, inset 0px -2px 0px 0px #2f6bd038", "badge-c": "#f4f4f4", "badge-r": "999px", "chip-c": "#ffffff", "chip-r": "999px", "chip-sh": "0px 0px 0px 1px #0000000f, 0px 1px 2px 0px #11111114", "btn-c": "#f4f4f4", "btn-r": "12px", "btn-sh": "none", "btn-hov-sh": "0px 1px 3px 0px #1111111f", "field-r": "34px", "field-sh": "0px 0px 0px 1px #6c6c6c, 0px 8px 40px 0px #2f6bd029", "field-hov-sh": "0px 0px 0px 1px #606060, 0px 8px 40px 0px #2f6bd038", "card-r": "16px", "card-sh": "0px 0px 0px 1px #0000000f, 0px 1px 1px 0px #1111110f", "group-c": "#f4f4f4", "group-r": "26px", "group-sh": "none", "label-wt": "500", "pop-c": "#ffffff", "pop-r": "16px", "pop-sh": "0px 0px 0px 1px #0000000f, 0px 12px 32px 0px #11111129", "dlg-r": "26px" },
   "m": [ "tab-pill", "row-sel-ink", "row-sel-tile", "row-sel-badge", "chip-sh", "check-circle", "check-dashed", "ph-accent", "label-plain" ]
 }
 ```
 
-**dark**, `target: "app"`, 35 variables and 9 marks:
+**dark**, `target: "app"`, 39 variables and 9 marks:
 
 ```json
 {
-  "c": { "tab-sel-c": "#282828", "seg-c": "#1f1f1f", "seg-r": "999px", "thumb-c": "#2e2e2e", "thumb-r": "999px", "thumb-sh": "0px 1px 3px 0px #0000001f", "row-r": "14px", "row-hov-c": "#222222", "row-sel-c": "#282828", "row-sel-ink-c": "#f2f2f2", "row-sel-tile-c": "#2e2e2e", "row-sel-badge-c": "#2e2e2e", "tile-c": "#1f1f1f", "tile-r": "10px", "tile-sh": "none", "tilea-c": "#1c1f25", "tilea-sh": "inset 0px 0px 0px 1px #7ba5ee24, inset 0px -2px 0px 0px #7ba5ee38", "badge-c": "#1f1f1f", "badge-r": "999px", "chip-c": "#1a1a1a", "chip-r": "999px", "chip-sh": "0px 0px 0px 1px #ffffff1a, 0px 1px 2px 0px #00000014", "btn-c": "#1f1f1f", "btn-r": "12px", "btn-sh": "none", "btn-hov-sh": "0px 1px 3px 0px #0000001f", "field-r": "34px", "field-sh": "0px 0px 0px 1px #999999, 0px 8px 40px 0px #7ba5ee29", "field-hov-sh": "0px 0px 0px 1px #a8a8a8, 0px 8px 40px 0px #7ba5ee38", "card-r": "16px", "card-sh": "0px 0px 0px 1px #ffffff1a, 0px 1px 1px 0px #0000000f", "group-c": "#1f1f1f", "group-r": "26px", "group-sh": "none", "label-wt": "500" },
+  "c": { "tab-sel-c": "#282828", "seg-c": "#1f1f1f", "seg-r": "999px", "thumb-c": "#2e2e2e", "thumb-r": "999px", "thumb-sh": "0px 1px 3px 0px #0000001f", "row-r": "14px", "row-hov-c": "#222222", "row-sel-c": "#282828", "row-sel-ink-c": "#f2f2f2", "row-sel-tile-c": "#2e2e2e", "row-sel-badge-c": "#2e2e2e", "tile-c": "#1f1f1f", "tile-r": "10px", "tile-sh": "none", "tilea-c": "#1c1f25", "tilea-sh": "inset 0px 0px 0px 1px #7ba5ee24, inset 0px -2px 0px 0px #7ba5ee38", "badge-c": "#1f1f1f", "badge-r": "999px", "chip-c": "#1a1a1a", "chip-r": "999px", "chip-sh": "0px 0px 0px 1px #ffffff1a, 0px 1px 2px 0px #00000014", "btn-c": "#1f1f1f", "btn-r": "12px", "btn-sh": "none", "btn-hov-sh": "0px 1px 3px 0px #0000001f", "field-r": "34px", "field-sh": "0px 0px 0px 1px #999999, 0px 8px 40px 0px #7ba5ee29", "field-hov-sh": "0px 0px 0px 1px #a8a8a8, 0px 8px 40px 0px #7ba5ee38", "card-r": "16px", "card-sh": "0px 0px 0px 1px #ffffff1a, 0px 1px 1px 0px #0000000f", "group-c": "#1f1f1f", "group-r": "26px", "group-sh": "none", "label-wt": "500", "pop-c": "#141414", "pop-r": "16px", "pop-sh": "0px 0px 0px 1px #ffffff1a, 0px 12px 32px 0px #00000029", "dlg-r": "26px" },
   "m": [ "tab-pill", "row-sel-ink", "row-sel-tile", "row-sel-badge", "chip-sh", "check-circle", "check-dashed", "ph-accent", "label-plain" ]
 }
 ```
@@ -371,7 +377,7 @@ interface WireLook { c: Record<string, string>; m: string[] }
 
 ### 4.2 `parseLook(raw: unknown): WireLook | null` (in `protocol.ts`)
 
-The SDK does not know the slot table (components, states, kinds), but it does know the names the table can emit: `LOOK_PROPS` (3.1, 37 names), which `protocol.ts` imports from `./themeLook` (that file imports nothing, so the import pulls in no further module). A name that is not in that list is dropped however well formed it is, so nothing `parseLook` lets through can be a property the clear in 4.3 step 1 misses. Entries are validated one by one and bad ones dropped; one bad entry never discards the rest.
+The SDK does not know the slot table (components, states, kinds), but it does know the names the table can emit: `LOOK_PROPS` (3.1, 41 names), which `protocol.ts` imports from `./themeLook` (that file imports nothing, so the import pulls in no further module). A name that is not in that list is dropped however well formed it is, so nothing `parseLook` lets through can be a property the clear in 4.3 step 1 misses. Entries are validated one by one and bad ones dropped; one bad entry never discards the rest.
 
 | Part | Rule |
 |---|---|
@@ -392,7 +398,7 @@ The values are tight on purpose: nothing accepted into `c` can contain `url(`, `
 `applyLook(raw)`:
 
 0. **Remember.** Only when called from `applyPack` or `applyInitBundle` (a new `pack` message or bundle): `lastLook = parseLook(raw)`, stored unconditionally, including `null`. A re-run caused by a `contrast` message or a media-query change does not parse again and does not touch `lastLook`.
-1. **Clear.** Remove the custom properties named in `LOOK_PROPS` and remove `data-look`. `LOOK_PROPS` is a frozen list exported from the SDK and derived from the slot table: every `--c-<variable>` a slot can emit (37 names). The style object is not scanned, so an app's own `--c-foo` on the root survives. A stale value from an earlier message or from the boot script is removed because the clear can name everything that can have been set: `parseLook` and the boot script each accept only names in `LOOK_PROPS` (4.2, 4.5), so no well-formed name outside the list is ever written (a test asserts that `LOOK_PROPS` equals the set of names `compileLook` can emit, and that both validators reject a well-formed name outside it, such as `foo-c`).
+1. **Clear.** Remove the custom properties named in `LOOK_PROPS` and remove `data-look`. `LOOK_PROPS` is a frozen list exported from the SDK and derived from the slot table: every `--c-<variable>` a slot can emit (41 names). The style object is not scanned, so an app's own `--c-foo` on the root survives. A stale value from an earlier message or from the boot script is removed because the clear can name everything that can have been set: `parseLook` and the boot script each accept only names in `LOOK_PROPS` (4.2, 4.5), so no well-formed name outside the list is ever written (a test asserts that `LOOK_PROPS` equals the set of names `compileLook` can emit, and that both validators reject a well-formed name outside it, such as `foo-c`).
 2. **Stop under high contrast.** If `root.dataset.contrast === "more"` or `matchMedia("(prefers-contrast: more)").matches`, stop here. Nothing is set.
 3. **Use** `lastLook`. If it is `null`, stop.
 4. **Set** each entry as `--c-<name>` with `style.setProperty`, then set `data-look` to the marks joined by a space. The attribute is set whenever `lastLook` has any entry in `c` or in `m`, so a look with variables and no marks gets `data-look=""` (the clamp of 2.1 row 31 needs `[data-look]` to match). It is left off only when both are empty, which `parseLook` turns into `null` and step 3 already stopped.
@@ -407,7 +413,7 @@ Why remove rather than rely on the kit's own contrast-more overrides: the kit ti
 
 | Mode | Behaviour | How it is proven |
 |---|---|---|
-| `forced-colors: active` | The UA forces colours and removes shadows. Variables stay set and are harmless. Every additive rule (the ones that need a mark) is inside `@media not ((forced-colors: active) or (prefers-contrast: more))` and carries `:not([data-contrast="more"])`, so none applies. Hooked radius slots (segment, thumb, button, field, card, row) still apply, which keeps those shapes while colours are the system's. Shapes that come from a mark (pill tabs, round or dashed checks) do not. | `lookGated.test.ts` (A4) and the browser gate |
+| `forced-colors: active` | The UA forces colours and removes shadows, and it keeps the alpha of a background it forces, so a look's opaque fill would not be the kit's translucent one. So one ungated rule in `tokens.css` sets every non-radius look variable (fills, inks, elevations, the label weight) to `initial !important` on `:root`: it beats the inline value the SDK or shell writes, and each hook takes its kit fallback. Every additive rule (the ones that need a mark) is inside `@media not ((forced-colors: active) or (prefers-contrast: more))` and carries `:not([data-contrast="more"])`, so none applies. Hooked radius slots (segment, thumb, button, field, card, row) still apply, which keeps those shapes while colours are the system's. Shapes that come from a mark (pill tabs, round or dashed checks) do not. | `lookGated.test.ts` (A4) and the browser gate |
 | `contrast: more` (setting or OS) | The SDK removes every `--c-*` and `data-look`; the kit draws its own high-contrast values. | `applyLook.test.ts` (A2) |
 | `prefers-reduced-transparency` | Every fill the look can emit is an opaque `#rrggbb` (a test asserts it). Shadows may carry transparency, but they are decoration, not information. | `themeLook.test.ts` (A6) |
 | `prefers-reduced-motion` | The look adds no `transition`, `animation` or keyframe. | `lookGated.test.ts` (A12) |
@@ -421,7 +427,7 @@ An iframe would otherwise paint unthemed for a moment, until the `pack` message 
 The boot script reads `b.c` and `b.m` and applies them only if all of these hold, each entry independently:
 
 - `typeof matchMedia === "function"` and `matchMedia("(prefers-contrast: more)")` does not match, and `(root.dataset || {}).contrast` is not `"more"` (the shell also omits `c` and `m` when the effective contrast is "more"); the script touches `matchMedia`, `dataset` and `setAttribute` only when `b.c` or `b.m` is present, and guards each (`root.setAttribute &&`), so a boot parameter without a look runs exactly the code it ran before;
-- the key is a name from `LOOK_PROPS` without its `--c-` prefix: `vite.ts` imports `LOOK_PROPS` from `./themeLook` and writes the 37 names into the script text when it builds `BOOT_SCRIPT` (as an array tested with `indexOf`), so there is no key pattern and no length limit that could disagree with `parseLook` (4.2); the per-suffix value grammar is not checked here;
+- the key is a name from `LOOK_PROPS` without its `--c-` prefix: `vite.ts` imports `LOOK_PROPS` from `./themeLook` and writes the 41 names into the script text when it builds `BOOT_SCRIPT` (as an array tested with `indexOf`), so there is no key pattern and no length limit that could disagree with `parseLook` (4.2); the per-suffix value grammar is not checked here;
 - the value of a `c` entry is shorter than 80 characters and matches the narrower whitelist `^[#a-zA-Z0-9%\s,-]+$` (no parentheses, no dot, no slash: nothing the app grammar of 3.2 needs, and nothing that can spell `url(x)`, `var(--a)` or `1.5px`). `compileLook` writes lowercase hex and integers only, so an uppercase letter is never needed and a test pins the output to lowercase. The whitelist the boot script already applies to `t` is **not** changed;
 - at most 12 marks, each matching the mark regex;
 - when it applies anything from `b.c` or `b.m` it also sets `data-look` to the accepted marks joined by a space (the empty string when there are none), under the same rule as 4.3 step 4.
@@ -436,9 +442,9 @@ The boot script is a first-paint approximation: it is cheaper than `parseLook` a
 |---|---|
 | The nine existing themes (dark, the larger mode) | 621 to 1,048 bytes (pearl is the largest at 1,048) |
 | Mist before this feature (format 1 part only, with its six `x-` tokens) | 778 bytes light, 777 bytes dark |
-| **Mist with its look** | **3,040 bytes light and 3,040 bytes dark (measured by `mist.look.test.ts`'s `bootParam` at the end of this pass; it was 2,481 at the earlier measurement)** |
+| **Mist with its look** | **3,211 bytes light and 3,211 bytes dark (measured by `mist.look.test.ts`'s `bootParam` after the popover and dialog slots were added; it was 3,040 before them and 2,481 at the earliest measurement)** |
 
-Mist uses about 74% of the budget (3,023 of 4,096 in both modes, as `mist.look.test.ts` builds it; it was about 61% at the earlier measurement, the cause of the growth was not itemised, and the split between the look and the rest below was not re-measured). (Its seven own `x-` tokens are part of `t`; the look's 1,703 was the encoded length of the compiled `c` and `m` alone, the 2,481 less the 778 of its format 1 part. It was 1,766 before the chip glyph slot was removed from Mist, which took one variable and one mark out.) For scale, the host's request-head limit is about 417,792 bytes (hyper 1.12.0, `DEFAULT_MAX_BUFFER_SIZE = 8192 + 4096 * 100`), and the worst case the value grammar allows is about 26 KB, so even a hostile file cannot approach it. The test that enforces the 4,096 is in `appLooks.test.ts` (it builds `mb` for every built-in pack and both modes).
+Mist uses about 78% of the budget (3,211 of 4,096 in both modes, as `mist.look.test.ts` builds it; it was about 74% before the four popover and dialog variables `pop-c`, `pop-r`, `pop-sh` and `dlg-r` were added, and about 61% at the earliest measurement; the split between the look and the rest below was not re-measured). (Its seven own `x-` tokens are part of `t`; the look's 1,703 was the encoded length of the compiled `c` and `m` alone, the 2,481 less the 778 of its format 1 part. It was 1,766 before the chip glyph slot was removed from Mist, which took one variable and one mark out.) For scale, the host's request-head limit is about 417,792 bytes (hyper 1.12.0, `DEFAULT_MAX_BUFFER_SIZE = 8192 + 4096 * 100`), and the worst case the value grammar allows is about 26 KB, so even a hostile file cannot approach it. The test that enforces the 4,096 is in `appLooks.test.ts` (it builds `mb` for every built-in pack and both modes).
 
 ---
 
@@ -454,7 +460,7 @@ Mist uses about 74% of the budget (3,023 of 4,096 in both modes, as `mist.look.t
 
 ### 5.2 Per-mode checks on slot fills
 
-Section 1.6 is the rule set. In plain words: each fill is treated as an eighth surface and must keep all four text greys readable on it; an ink must read on the fill it sits on; the field keeps a 3:1 edge; an accent-derived fill must survive the worst accent. All numbers are computed per mode, and the Mist numbers are in section 8.
+Section 1.6 is the rule set. In plain words: each fill is treated as an eighth surface and must keep all four text greys readable on it; an ink must read on the fill it sits on; the field and the popover keep an edge that stands apart from every surface by a hairline's weight; an accent-derived fill must survive the worst accent. All numbers are computed per mode, and the Mist numbers are in section 8.
 
 ### 5.3 The generated stylesheet
 
@@ -601,7 +607,7 @@ These are what the engineers who converted each app found. They record decisions
 
 Mist is the first user of the format. Its id is `mist`; the gallery line is "A pale page where grey is the only grouping. Colour is kept for tiny marks and one gentle blue." It is a **classic-frame** pack (`frame: "classic"`, `layout.sidebar: "full"`, the classic labelled sidebar), so the Classic layout is kept; classic is an allowed frame for a built-in pack (`apps/theme-dusk` is one). `material` is `solid`, which format 2 requires.
 
-The look, in words: two surfaces (white and one light grey grouping fill) with hairlines; quiet sentence-case grey labels; pill tabs; a grey pill segmented track with a white raised thumb; a selected row that is a grey rounded card whose tile and count badge turn white; white pill chips with a hairline and a faint shadow (in dark the chip is a step lighter than the ground, 1.06:1, and Mist sets no chip glyph colour); hairline cards at 16px; a borderless grey group card at 26px; quiet grey buttons; a dashed circular checkbox whose ring is an opaque grey, not a hairline; a field at 34px radius with a soft glow that follows the person's accent and an edge held at the 3:1 floor. The selected row darkens its text from muted to ink, because the grey fill alone is about 1.16:1 on white. Hover and selected are drawn from their own tokens (`x-soft`, `x-pick`), not from the grouping grey `x-fill`, so a hovered row differs from the sidebar plane (`side`) and a selected row is darker than a hovered one. The glow, the checks and the accent tile follow the person's chosen accent. The dark values are invented here and adjusted only where the repository's contrast rules forced it.
+The look, in words: two surfaces (white and one light grey grouping fill) with hairlines; quiet sentence-case grey labels; pill tabs; a grey pill segmented track with a white raised thumb; a selected row that is a grey rounded card whose tile and count badge turn white; white pill chips with a hairline and a faint shadow (in dark the chip is a step lighter than the ground, 1.06:1, and Mist sets no chip glyph colour); hairline cards at 16px; a borderless grey group card at 26px; floating panels (menus, popovers, hover cards) on the raised surface at 16px with a hairline ring and one soft drop shadow, a little deeper than a card's because they float, and dialogs and side panels at 26px, the group's radius; quiet grey buttons; a dashed circular checkbox whose ring is an opaque grey, not a hairline; a field at 34px radius with a soft glow that follows the person's accent and an edge held at the 3:1 floor. The selected row darkens its text from muted to ink, because the grey fill alone is about 1.16:1 on white. Hover and selected are drawn from their own tokens (`x-soft`, `x-pick`), not from the grouping grey `x-fill`, so a hovered row differs from the sidebar plane (`side`) and a selected row is darker than a hovered one. The glow, the checks and the accent tile follow the person's chosen accent. The dark values are invented here and adjusted only where the repository's contrast rules forced it.
 
 The file, to be saved as `ui/shell/src/themes/mist/theme.json` exactly as printed:
 
@@ -634,11 +640,12 @@ The file, to be saved as `ui/shell/src/themes/mist/theme.json` exactly as printe
       }
     },
     "scales": {
-      "radii": { "pill": "round", "btn": 12, "tile": 10, "row": 14, "card": 16, "group": 26, "field": 34 },
+      "radii": { "pill": "round", "btn": 12, "tile": 10, "row": 14, "card": 16, "group": 26, "field": 34, "pop": 16, "dialog": 26 },
       "shadows": {
         "lift": [{ "y": 1, "blur": 3, "color": "$x-shade@12" }],
         "chip": [{ "spread": 1, "color": "$hair" }, { "y": 1, "blur": 2, "color": "$x-shade@8" }],
         "cardsh": [{ "spread": 1, "color": "$hair" }, { "y": 1, "blur": 1, "color": "$x-shade@6" }],
+        "pop": [{ "spread": 1, "color": "$hair" }, { "y": 12, "blur": 32, "color": "$x-shade@16" }],
         "glow": [{ "spread": 1, "color": "$hair" }, { "y": 8, "blur": 40, "color": "$accent@16" }],
         "glow-hov": [{ "spread": 1, "color": "$ink@14" }, { "y": 8, "blur": 40, "color": "$accent@22" }],
         "foot": [{ "spread": 1, "inset": true, "color": "$accent@14" }, { "y": -2, "inset": true, "color": "$accent@22" }]
@@ -658,13 +665,15 @@ The file, to be saved as `ui/shell/src/themes/mist/theme.json` exactly as printe
       "field": { "rest": { "radius": "$field", "elevation": "$glow", "placeholder": "accent" }, "hover": { "elevation": "$glow-hov" } },
       "card": { "rest": { "radius": "$card", "elevation": "$cardsh" } },
       "group": { "rest": { "fill": "$x-fill", "radius": "$group", "elevation": "none" } },
-      "label": { "rest": { "weight": 500, "case": "plain" } }
+      "label": { "rest": { "weight": 500, "case": "plain" } },
+      "popover": { "rest": { "fill": "$raised", "radius": "$pop", "elevation": "$pop" } },
+      "dialog": { "rest": { "radius": "$dialog" } }
     }
   }
 }
 ```
 
-Light and dark values are in `tokens.light` and `tokens.dark`. Mist has seven own tokens (`x-fill`, `x-pick`, `x-soft`, `x-lift`, `x-chip`, `x-shade`, `x-check-ring`; the limit is 24). The field edge has no token of its own: at rest it is the theme's `hair` (light `#0000000f`, dark `#ffffff1a`), the line a card and a chip carry, and on hover it is `$ink@14`. `x-check-ring` (light `#888888`, dark `#8a8a8a`) is the unchecked checkbox ring, an opaque grey in both modes (the earlier ring was a translucent hairline, and in dark it was barely visible). `x-chip` (light `#ffffff`, dark `#1a1a1a`) is the chip's own fill, so it can be tuned for the washes of C5 without moving the segmented thumb and the selected row's tile and badge, which share `x-lift`. Dark `desk`, `side`, `raised2` and `ink2` are not set; the parser derives them (`readPalette`), and the numbers below use the derived values.
+Light and dark values are in `tokens.light` and `tokens.dark`. Mist has seven own tokens (`x-fill`, `x-pick`, `x-soft`, `x-lift`, `x-chip`, `x-shade`, `x-check-ring`; the limit is 24). The field edge has no token of its own: at rest it is the theme's `hair` (light `#0000000f`, dark `#ffffff1a`), the line a card and a chip carry, and on hover it is `$ink@14`. The popover edge has none either: its ring is the same `hair`, and its drop shadow is `x-shade` at 16% (`0 12px 32px`, against a card's 6% at `0 1px 1px`). The popover fill is the theme's `raised` surface, so a menu is white in light and `#141414` in dark, the colour of the ground, and in dark it is told from the page by its ring and shadow alone. The popover radius is 16 (the card's) and the dialog radius 26 (the group's); each has its own name in `scales.radii` (`pop`, `dialog`). `x-check-ring` (light `#888888`, dark `#8a8a8a`) is the unchecked checkbox ring, an opaque grey in both modes (the earlier ring was a translucent hairline, and in dark it was barely visible). `x-chip` (light `#ffffff`, dark `#1a1a1a`) is the chip's own fill, so it can be tuned for the washes of C5 without moving the segmented thumb and the selected row's tile and badge, which share `x-lift`. Dark `desk`, `side`, `raised2` and `ink2` are not set; the parser derives them (`readPalette`), and the numbers below use the derived values.
 
 ### 8.1 Contrast numbers
 
@@ -705,10 +714,11 @@ Every slot fill treated as an eighth surface (C1: all four need 4.5 on a plain f
 | chip.rest.fill while pressed (`--press` over that) | `#e0e0e0` | 14.30 | 11.76 | 4.76 | 3.98 | 1.32 |
 | button.rest.fill | `#f4f4f4` | 17.17 | 14.11 | 5.72 | 4.77 | 1.10 |
 | group.rest.fill | `#f4f4f4` | 17.17 | 14.11 | 5.72 | 4.77 | 1.10 |
+| popover.rest.fill | `#ffffff` | 18.88 | 15.52 | 6.29 | 5.25 | 1.00 |
 
 Ink slots against the fill they sit on: `row.selected.ink` #111111 on `row.selected.fill` #eeeeee: 16.28:1 (needs 4.5). Mist sets no `chip.rest.glyph`, so there is no glyph row. Faint is shown in the chip rows for information only: C5 does not check it, and a pressed chip's faint text is below 4.5 (3.98 in light, 3.81 in dark). The selected tab under the hover wash (C5): `#eeeeee` with `--hover` (.035 black) over it is `#e6e6e6`: ink 15.13, ink2 12.44, muted 5.04.
 
-Field edge (the non-inset layer of `field.rest.elevation` and of `field.hover.elevation`), drawn on each of the seven surfaces and compared with it, worst case: `$hair` 1.13:1 (rest), `$ink@14` 1.35:1 (hover). Both need `PACK_EDGE_MIN`, 1.1. The unchecked check ring `#888888` is asserted at 3:1 or more on every surface and plain fill of the mode (`mist.look.test.ts`).
+Field edge (the non-inset layer of `field.rest.elevation` and of `field.hover.elevation`), drawn on each of the seven surfaces and compared with it, worst case: `$hair` 1.13:1 (rest), `$ink@14` 1.35:1 (hover). Both need `PACK_EDGE_MIN`, 1.1. The popover edge (the non-inset layer of `popover.rest.elevation`) is the same `$hair`, 1.13:1 worst case, and needs the same 1.1. The unchecked check ring `#888888` is asserted at 3:1 or more on every surface and plain fill of the mode (`mist.look.test.ts`).
 
 An accent-derived fill (`$accent@N`) is checked with the two extreme accents, black and white, composited at N% over the ground; at N = 8, the worst of the two gives ink 15.84, ink2 13.02, muted 5.27, faint 4.40 (below the 4.5 a plain fill needs, so this is the case the C1 carve-out covers: an accent-derived fill needs faint 3).
 
@@ -751,10 +761,11 @@ Every slot fill treated as an eighth surface (C1: all four need 4.5 on a plain f
 | chip.rest.fill while pressed (`--press` over that) | `#3d3d3d` | 9.70 | 8.23 | 4.57 | 3.81 | 1.70 |
 | button.rest.fill | `#1f1f1f` | 14.72 | 12.49 | 6.93 | 5.79 | 1.12 |
 | group.rest.fill | `#1f1f1f` | 14.72 | 12.49 | 6.93 | 5.79 | 1.12 |
+| popover.rest.fill | `#141414` | 16.46 | 13.96 | 7.75 | 6.47 | 1.00 |
 
 Ink slots against the fill they sit on: `row.selected.ink` #f2f2f2 on `row.selected.fill` #282828: 13.17:1 (needs 4.5). Mist sets no `chip.rest.glyph`, so there is no glyph row. The chip fill `#1a1a1a` is 1.06:1 against the ground. Faint is shown in the chip rows for information only. The selected tab under the hover wash (C5): `#282828` with `--hover` (.045 white) over it is `#323232`: ink 11.45, ink2 9.71, muted 5.39.
 
-Field edge, the same way, worst case: `$hair` 1.32:1 (rest), `$ink@14` 1.46:1 (hover). Both need `PACK_EDGE_MIN`, 1.1. The unchecked check ring `#8a8a8a` is asserted at 3:1 or more on every surface and plain fill of the mode (`mist.look.test.ts`).
+Field edge, the same way, worst case: `$hair` 1.32:1 (rest), `$ink@14` 1.46:1 (hover). Both need `PACK_EDGE_MIN`, 1.1. The popover edge is the same `$hair`, 1.32:1. The unchecked check ring `#8a8a8a` is asserted at 3:1 or more on every surface and plain fill of the mode (`mist.look.test.ts`).
 
 An accent-derived fill (`$accent@N`) is checked with the two extreme accents, black and white, composited at N% over the ground; at N = 8, the worst of the two gives ink 13.52, ink2 11.46, muted 6.36, faint 5.31.
 
@@ -835,3 +846,4 @@ Sidebar plane (`side` `#1d1d1d`): `row.hover.fill` `#222222` is 1.06:1 against i
 28. **Shell stylesheets are read with a looser profile.** The checker reads them (7.1), but the shell has no fill fallback table, so a shell fill hook is proved only by text identity with the merge-base declaration, not against a slot's kit token. Part of `leadTile.css` (the `--lead-ink` pattern) is proved by `leadTile.test.ts` and `leadTile.browser.mjs`, which `ui/shell/package.json` runs in `test:browser`, not by the checker.
 29. **Some Mist guarantees are asserted on text and tables, not on rendered pixels.** The check ring and field edge contrast are asserted from the theme's own colours against the listed surfaces, and the kit rule text is asserted as a string; no test measures composited pixels. The `leadTile.browser.mjs` fixture copies Mist's tile values instead of compiling the pack, so a change to the compiled values is not noticed there.
 30. **Mist is compared with its reference by eye, not by a test.** The shell, Settings, Library, the palette and the Notes and Files apps were rendered under Mist in a real host and looked at beside the three reference screenshots supplied with the request (`shot-1` to `shot-3`, not kept in the repository), in light and dark; no test compares pixels with the reference images. Onboarding was rendered through `leadTile.surfaces.browser.mjs`, not in a first-run host.
+31. **A square child can paint past a rounded `Group` corner.** The kit's `Group` has no overflow clip, with a look or without one, and a look that raises the group radius (26px for Mist, 12px in the kit) enlarges the corners a full-bleed child can spill into; the browser gate counts the stray pixels of a deliberately square child in each corner and prints them. A clip would also cut a focus ring at the group's edge, so none was added; a row inside a group should keep its own padding. This is recorded by `lookStates.browser.mjs` and not asserted.

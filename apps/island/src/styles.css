@@ -148,10 +148,10 @@ button.pill:hover { background: var(--c-row-hov-c, var(--hover)); }
   box-sizing: border-box;
   max-height: 392px;
   overflow: auto;
-  border-radius: var(--c-card-r, var(--r-xl));
+  border-radius: var(--c-pop-r, var(--c-card-r, var(--r-xl)));
   background: var(--pop, var(--raised));
   border: 1px solid var(--hair2);
-  box-shadow: var(--pop-shadow);
+  box-shadow: var(--c-pop-sh, var(--pop-shadow));
   padding: 6px;
   display: flex;
   flex-direction: column;

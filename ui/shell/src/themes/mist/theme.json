@@ -26,11 +26,12 @@
       }
     },
     "scales": {
-      "radii": { "pill": "round", "btn": 12, "tile": 10, "row": 14, "card": 16, "group": 26, "field": 34 },
+      "radii": { "pill": "round", "btn": 12, "tile": 10, "row": 14, "card": 16, "group": 26, "field": 34, "pop": 16, "dialog": 26 },
       "shadows": {
         "lift": [{ "y": 1, "blur": 3, "color": "$x-shade@12" }],
         "chip": [{ "spread": 1, "color": "$hair" }, { "y": 1, "blur": 2, "color": "$x-shade@8" }],
         "cardsh": [{ "spread": 1, "color": "$hair" }, { "y": 1, "blur": 1, "color": "$x-shade@6" }],
+        "pop": [{ "spread": 1, "color": "$hair" }, { "y": 12, "blur": 32, "color": "$x-shade@16" }],
         "glow": [{ "spread": 1, "color": "$hair" }, { "y": 8, "blur": 40, "color": "$accent@16" }],
         "glow-hov": [{ "spread": 1, "color": "$ink@14" }, { "y": 8, "blur": 40, "color": "$accent@22" }],
         "foot": [{ "spread": 1, "inset": true, "color": "$accent@14" }, { "y": -2, "inset": true, "color": "$accent@22" }]
@@ -50,7 +51,9 @@
       "field": { "rest": { "radius": "$field", "elevation": "$glow", "placeholder": "accent" }, "hover": { "elevation": "$glow-hov" } },
       "card": { "rest": { "radius": "$card", "elevation": "$cardsh" } },
       "group": { "rest": { "fill": "$x-fill", "radius": "$group", "elevation": "none" } },
-      "label": { "rest": { "weight": 500, "case": "plain" } }
+      "label": { "rest": { "weight": 500, "case": "plain" } },
+      "popover": { "rest": { "fill": "$raised", "radius": "$pop", "elevation": "$pop" } },
+      "dialog": { "rest": { "radius": "$dialog" } }
     }
   }
 }

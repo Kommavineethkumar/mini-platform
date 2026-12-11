@@ -21,8 +21,8 @@ describe("parseLook: shape", () => {
 });
 
 describe("parseLook: names", () => {
-  it("keeps each of the 37 LOOK_PROPS names, without its prefix, with a valid value for its suffix", () => {
-    expect(NAMES).toHaveLength(37);
+  it("keeps each of the 41 LOOK_PROPS names, without its prefix, with a valid value for its suffix", () => {
+    expect(NAMES).toHaveLength(41);
     for (const n of NAMES) expect(one(n, GOOD[suffix(n)]), n).toBe(GOOD[suffix(n)]);
   });
   it("drops a well-formed name outside the list alone and keeps the rest", () => {
@@ -85,11 +85,11 @@ describe("parseLook: marks", () => {
 });
 
 describe("parseLook: limits", () => {
-  it("c cannot exceed the 37 known names however many keys arrive", () => {
+  it("c cannot exceed the 41 known names however many keys arrive", () => {
     const c: Record<string, string> = {};
     for (let i = 0; i < 200; i++) c[`k${i}-c`] = "#ffffff";
     for (const n of NAMES) c[n] = GOOD[suffix(n)] as string;
-    expect(Object.keys(parseLook({ c, m: [] })?.c ?? {})).toHaveLength(37);
+    expect(Object.keys(parseLook({ c, m: [] })?.c ?? {})).toHaveLength(41);
   });
 });
 

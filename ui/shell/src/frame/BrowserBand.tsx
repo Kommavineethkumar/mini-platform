@@ -33,8 +33,9 @@ export function useBandRooms(header: RefObject<HTMLElement>, on: boolean): { lef
       const left = h.querySelector<HTMLElement>(".bb-left");
       const right = h.querySelector<HTMLElement>(".tb-right");
       const mine = h.querySelector<HTMLElement>(".bb-right");
-      // 28 px each side of the island: the band keeps some of its own drag space (the window moves by it).
-      const half = hr.width / 2 - islW / 2 - 28;
+      // 55 px each side of the island (the right side also keeps 10 px below): at least 120 px of the band stay free to drag the window by
+      // (docs/design/browser-chrome-in-topbar.md, "Window stays draggable"), whatever else the top bar carries.
+      const half = hr.width / 2 - islW / 2 - 55;
       const leftOff = left ? left.getBoundingClientRect().left - hr.left : 120;
       const rightOther = right ? right.getBoundingClientRect().width - (mine ? mine.getBoundingClientRect().width : 0) : 220;
       const next = { left: Math.floor(half - leftOff), right: Math.floor(half - rightOther - 10) };

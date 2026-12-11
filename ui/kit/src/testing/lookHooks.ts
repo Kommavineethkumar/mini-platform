@@ -2,7 +2,7 @@
 // The kit never imports @mini/sdk, so the variable names are written out by hand; the adoption checker asserts they equal the
 // `variable` column of LOOK_SLOTS.
 
-/** The 37 `--c-*` variables of spec 2.1 without the `--c-` prefix, in table order. */
+/** The 41 `--c-*` variables of spec 2.1 without the `--c-` prefix, in table order. */
 export const LOOK_VARIABLES: readonly string[] = [
   "tab-sel-c",
   "seg-c",
@@ -41,6 +41,10 @@ export const LOOK_VARIABLES: readonly string[] = [
   "group-r",
   "group-sh",
   "label-wt",
+  "pop-c",
+  "pop-r",
+  "pop-sh",
+  "dlg-r",
 ];
 
 /** The index of the `)` or `}` that closes the bracket opened just before `from`, skipping quoted strings; -1 when it never closes. */
