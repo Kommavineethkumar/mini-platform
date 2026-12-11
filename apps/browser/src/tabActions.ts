@@ -1,6 +1,6 @@
 // Tab operations shared by the main view and the sidebar commands.
 import { signal } from "@preact/signals";
-import { closedEntry, isTabId, popClosed, pushClosed, readClosed, takeClosed, takeClosedById, type ClosedTab } from "./core/closed";
+import { closedEntry, isTabId, keptClosedIds, popClosed, pushClosed, readClosed, takeClosed, takeClosedById, type ClosedTab } from "./core/closed";
 import { KIN_RECLOSE_ACTION } from "./core/sidebar";
 import type { TabAction } from "./core/tabs";
 import { KV, type Tab } from "./core/types";
@@ -174,6 +174,18 @@ export async function reopenKinTab(tabId: string): Promise<{ ids: string[]; undo
   if (!tabs.value.tabs.some((t) => t.id === tabId && t.openedAt === now)) return null;
   if (entry.scroll) restoreScrollOnLoad(tabId, entry.scroll);
   return { ids: [tabId], undo: `${KIN_RECLOSE_ACTION}${now}` };
+}
+
+/**
+ * Kin's `kin:kept` question: of these closed tab ids, the ones `reopenKinTab` could still bring back (kept in recently closed
+ * with their own id, and not open now). Read in the ring's own queue, so it never sees the ring halfway through a close or a
+ * reopen; it writes nothing, not even this view's copy of the ring.
+ */
+export async function keptKinTabs(ids: unknown): Promise<string[]> {
+  return closedSerial(async () => {
+    const list = await readStored();
+    return keptClosedIds(list, ids, new Set(tabs.value.tabs.map((t) => t.id)));
+  });
 }
 
 export async function duplicateTab(id: string) {

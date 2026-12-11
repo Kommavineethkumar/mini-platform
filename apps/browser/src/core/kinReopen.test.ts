@@ -1,7 +1,7 @@
 // Kin, "Reopen" on a pulled thread (labs.kin, ROOMS-SPEC 3.8): a closed tab's record keeps its own id and where it was opened
 // from, ids only, so it can come back with the same id; Undo closes it again only while it is the tab that press opened.
 import { describe, expect, it } from "vitest";
-import { closedEntry, readClosed, takeClosed, type ClosedTab } from "./closed";
+import { closedEntry, KIN_KEPT_MAX, keptClosedIds, readClosed, takeClosed, type ClosedTab } from "./closed";
 import { KIN_RECLOSE_ACTION, planCommand } from "./sidebar";
 import type { TabsState } from "./types";
 
@@ -50,5 +50,32 @@ describe("Undo of a Reopen", () => {
     expect(() => reclose(s({ openedAt: 51 }), "50")).toThrow(/left open/);
     expect(() => reclose(s(), "5x")).toThrow(/left open/);
     expect(() => reclose(s({ agent: true, control: "agent" }), "50")).toThrow(/agent/);
+  });
+});
+
+describe("which closed tabs are still kept (kin:kept)", () => {
+  const ring: ClosedTab[] = [
+    { url: "https://1/", title: "1", closedAt: 3, tabId: "t_1" },
+    { url: "https://2/", title: "2", closedAt: 2 },
+    { url: "https://3/", title: "3", closedAt: 1, tabId: "t_3" },
+  ];
+  it("names only the asked ids the ring keeps, in the order asked", () => {
+    expect(keptClosedIds(ring, ["t_3", "t_9", "t_1"], new Set())).toEqual(["t_3", "t_1"]);
+    expect(keptClosedIds(ring, [], new Set())).toEqual([]);
+  });
+  it("never an open tab's id, even while the ring still has a record of it", () => {
+    expect(keptClosedIds(ring, ["t_1", "t_3"], new Set(["t_1"]))).toEqual(["t_3"]);
+  });
+  it("drops what is not a tab id, counts a repeat once, and looks at no more than the cap", () => {
+    expect(keptClosedIds(ring, ["t_1", "t_1", "a b", 7, null, { id: "t_3" }, "<t_3>"], new Set())).toEqual(["t_1"]);
+    expect(keptClosedIds(ring, "t_1", new Set())).toEqual([]);
+    expect(keptClosedIds(ring, null, new Set())).toEqual([]);
+    const many = Array.from({ length: KIN_KEPT_MAX }, (_, i) => `t_x${i}`);
+    expect(keptClosedIds(ring, [...many, "t_1"], new Set())).toEqual([]);
+    expect(keptClosedIds(ring, [...many.slice(1), "t_1"], new Set())).toEqual(["t_1"]);
+  });
+  it("a record without its own id is never kept, whatever is asked", () => {
+    const old: ClosedTab[] = [{ url: "https://2/", title: "2", closedAt: 2 }, { url: "https://4/", title: "4", closedAt: 1, parentId: "t_4" }];
+    expect(keptClosedIds(old, ["t_4", "", "undefined"], new Set())).toEqual([]);
   });
 });

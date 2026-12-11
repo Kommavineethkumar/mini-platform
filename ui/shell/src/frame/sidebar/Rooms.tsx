@@ -29,7 +29,7 @@ import { Miniature, roomColor } from "./Miniature";
 import { canOpenBeside, openKinBeside } from "./kinBeside";
 import { makeKinStack, stackLabel, stackPlanFor } from "./kinStack";
 import { EntryIcon, EntryRow, type MenuAt } from "./rows";
-import { canReopen, reopenKin } from "./kinReopen";
+import { askKinKept, browserRowsMark, canReopen, closedBrowserIds, reopenKin } from "./kinReopen";
 import { Lanes, LanesPeek } from "./Lanes";
 import { ForkBranch, forkLine } from "../ForkBranch";
 import { paperDropFor, paperHot } from "../paperDrop";
@@ -424,6 +424,11 @@ export function KinThread({ entry, list, here }: { entry: SbEntry; list: KinRela
     el.addEventListener("keydown", onKey);
     return () => el.removeEventListener("keydown", onKey);
   }, [k]);
+  // Which closed Browser tabs on the thread the Browser still keeps: asked when the thread is pulled and again when the
+  // Browser publishes another set of tabs, so Reopen shows only where it can work (kinReopen.ts).
+  const closedIds = closedBrowserIds(list).join(",");
+  const browserMark = browserRowsMark.value;
+  useEffect(() => { void askKinKept(list); }, [closedIds, browserMark]);
   const close = () => { hideKin(); focusRowOf(k); };
   // "Make a stack" (spec 3.8): the thread's Browser tabs in one new stack, on the person's press, with Undo.
   const stack = stackPlanFor(entry, list);

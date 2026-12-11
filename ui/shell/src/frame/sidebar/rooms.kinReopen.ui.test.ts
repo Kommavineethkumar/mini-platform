@@ -2,6 +2,8 @@
 // Kin, a closed tab on a pulled thread (ROOMS-SPEC.md 3.8: "A link to an entry that is gone stays, drawn as closed"): it offers
 // "Reopen", which asks the Browser, with the tab's id only, to bring that tab back in the background. Nothing is sent before the
 // press; a toast offers Undo; a refusal takes the button away for the session; never for a private or another app's row.
+// Before the press, pulling a thread asks the Browser which of its closed tabs it still keeps (`kin:kept`, ids only), and Reopen
+// shows only on those; an older Browser, or none open, leaves Reopen on every closed tab.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
@@ -11,12 +13,14 @@ import { labKin, resetLabsForTest } from "../../state/labs";
 import { __resetRoomsForTests, saveAsRoom } from "../../state/roomsStore";
 import { folded, setSidebarLayout, sidebarEntries } from "../../state/sidebar";
 import type { SbEntry } from "../../state/sidebarModel";
-import { apps, focusedId, layout, toasts, winW } from "../../state/store";
-import { sidebarCommand } from "./commands";
-import { canReopen, closedTabId, KIN_REOPEN_ACTION, kinNotKept, reopenKin } from "./kinReopen";
+import { apps, focusedId, hiddenFrames, layout, toasts, winW } from "../../state/store";
+import { markReady, registerFrame } from "../bridge";
+import { sidebarCommand, sidebarQuery } from "./commands";
+import { askKinKept, canReopen, closedBrowserIds, closedTabId, KIN_KEPT_ACTION, KIN_REOPEN_ACTION, kinKept, kinNotKept, reopenKin } from "./kinReopen";
 import { RoomsList } from "./Rooms";
 
-vi.mock("./commands", () => ({ sidebarCommand: vi.fn() }));
+vi.mock("./commands", () => ({ sidebarCommand: vi.fn(), sidebarQuery: vi.fn() }));
+const realCommands = await vi.importActual<typeof import("./commands")>("./commands");
 function must<T>(v: T | null | undefined, what = "value"): T { if (v == null) throw new Error(`missing ${what}`); return v; }
 
 const B = "dev.mini.browser";
@@ -46,8 +50,11 @@ beforeEach(() => {
   resetLabsForTest();
   labKin.value = true;
   kinNotKept.value = new Set();
+  kinKept.value = null;
+  hiddenFrames.value = [];
   __resetRoomsForTests("");
   vi.mocked(sidebarCommand).mockReset();
+  vi.mocked(sidebarQuery).mockReset();
 });
 afterEach(() => { act(() => render(null, root)); root.remove(); resetLabsForTest(); __resetRoomsForTests(""); });
 const draw = () => act(() => render(h(RoomsList, { onMenu: () => {} }), root));
@@ -155,5 +162,157 @@ describe("a note that cites a tab now closed (Browser \"Save page to Notes\", ap
     expect(root.querySelector(".rm-kin")).toBeNull();
     expect(noteRow().querySelector(".rm-kin-mark")?.getAttribute("title")).toBe("Cites Ring buffers");
     expect(rowOf("t0").querySelector(".rm-kin-mark")?.getAttribute("title")).toBe("Cited in Ring buffer notes, 2 related");
+  });
+});
+
+describe("knowing before the press whether the Browser still keeps a closed tab (kin:kept)", () => {
+  const N = "dev.mini.notes";
+  // A note citing two tabs that are both closed now: its thread has two closed Browser tabs.
+  const note: SbEntry = { appId: N, id: "n1", kind: "item", title: "Ring buffer notes", lastActiveAt: 9, from: [{ rel: "cites", id: "t0", appId: B }, { rel: "cites", id: "t1", appId: B }] };
+  const noteRow = () => must(root.querySelector<HTMLElement>(`[data-entry="${N}\u001fn1"]`), "note row");
+  const pullNote = () => press(must(noteRow().querySelector(".sb-r"), "note button"), "k");
+  beforeEach(() => {
+    apps.value = [app(B, "Browser"), app(N, "Notes")];
+    sidebarEntries.value = [...ROWS, note];
+    layout.value = { mode: 2, items: [v("b", B), v("n", N)] };
+    saveAsRoom({ name: "Research" });
+  });
+  const asked = () => vi.mocked(sidebarQuery).mock.calls.map((c) => c.slice(0, 3));
+  const deferred = () => { let done: (v: unknown) => void = () => {}; const p = new Promise<unknown>((r) => { done = r; }); return { p, done: (v: unknown) => { done(v); } }; };
+
+  it("pulling a thread asks the Browser with the closed tabs' ids only, and Reopen shows only on the ones it keeps", async () => {
+    vi.mocked(sidebarQuery).mockResolvedValue({ ok: true, kept: ["t1"] });
+    draw();
+    expect(sidebarQuery).not.toHaveBeenCalled();
+    pullNote();
+    await flush();
+    expect(asked()).toEqual([[B, "action", { id: "t0", action: KIN_KEPT_ACTION, ids: ["t0", "t1"] }]]);
+    expect(vi.mocked(sidebarCommand)).not.toHaveBeenCalled();
+    expect(reopenBtns()).toHaveLength(1);
+    // The one left is t1's: the press sends t1.
+    vi.mocked(sidebarCommand).mockResolvedValueOnce({ ok: true, ids: ["t1"], undo: "kin:reclose:9" });
+    act(() => must(reopenBtns()[0], "reopen").click());
+    await flush();
+    expect(vi.mocked(sidebarCommand).mock.calls[0]?.[0].id).toBe("t1");
+  });
+
+  it("asks again when the Browser publishes another set of tabs, and not on its other publishes", async () => {
+    vi.mocked(sidebarQuery).mockResolvedValue({ ok: true, kept: ["t0", "t1"] });
+    draw();
+    pullNote();
+    await flush();
+    expect(sidebarQuery).toHaveBeenCalledTimes(1);
+    sidebarEntries.value = sidebarEntries.value.map((e) => (e.id === "t2" ? { ...e, title: "Durable queues, part 2" } : e));
+    draw();
+    await flush();
+    expect(sidebarQuery).toHaveBeenCalledTimes(1);
+    vi.mocked(sidebarQuery).mockResolvedValue({ ok: true, kept: ["t0"] });
+    sidebarEntries.value = [...sidebarEntries.value, tab("t7", { title: "Something else" })];
+    draw();
+    await flush();
+    expect(sidebarQuery).toHaveBeenCalledTimes(2);
+    expect(reopenBtns()).toHaveLength(1);
+  });
+
+  it("an older Browser (not_found, so no answer) keeps Reopen on every closed tab, and the press still asks", async () => {
+    vi.mocked(sidebarQuery).mockResolvedValue(null);
+    draw();
+    pullNote();
+    await flush();
+    expect(sidebarQuery).toHaveBeenCalledTimes(1);
+    expect(kinKept.value).toBeNull();
+    expect(reopenBtns()).toHaveLength(2);
+  });
+
+  it("with no Browser frame open, nothing is mounted, opened or toasted, and Reopen stays", async () => {
+    vi.mocked(sidebarQuery).mockImplementation(realCommands.sidebarQuery);
+    layout.value = { mode: 1, items: [v("n", N)] };
+    draw();
+    pullNote();
+    await flush();
+    expect(sidebarQuery).toHaveBeenCalledTimes(1);
+    expect(hiddenFrames.value).toEqual([]);
+    expect(toasts.value).toEqual([]);
+    expect(layout.value.items.map((i) => i.id)).toEqual(["n"]);
+    expect(reopenBtns()).toHaveLength(2);
+  });
+
+  it("ignores an id the Browser names that was not asked, and an answer that is not one", async () => {
+    vi.mocked(sidebarQuery).mockResolvedValue({ ok: true, kept: ["t9", 5, "t1"] });
+    draw();
+    pullNote();
+    await flush();
+    expect([...(kinKept.value?.kept ?? [])]).toEqual(["t1"]);
+    expect(reopenBtns()).toHaveLength(1);
+    vi.mocked(sidebarQuery).mockResolvedValue({ ok: true, kept: "t0" });
+    await act(async () => { await askKinKept([{ key: `${B}\u001ft0`, entry: null, private: false }]); });
+    expect(kinKept.value).toBeNull();
+  });
+
+  it("drops an answer that came after a newer question", async () => {
+    const first = deferred(), second = deferred();
+    vi.mocked(sidebarQuery).mockReturnValueOnce(first.p).mockReturnValueOnce(second.p);
+    draw();
+    pullNote();
+    await flush();
+    sidebarEntries.value = [...sidebarEntries.value, tab("t7", { title: "Something else" })];
+    draw();
+    await flush();
+    expect(sidebarQuery).toHaveBeenCalledTimes(2);
+    second.done({ ok: true, kept: ["t0", "t1"] });
+    await flush();
+    first.done({ ok: true, kept: [] });
+    await flush();
+    expect([...(kinKept.value?.kept ?? [])].sort()).toEqual(["t0", "t1"]);
+    expect(reopenBtns()).toHaveLength(2);
+  });
+
+  it("asks nothing with the lab off or with no closed Browser tab on the thread, and never names a private one", async () => {
+    draw();
+    pull("t3"); // a Terminal session that ended: closed, but not a Browser tab
+    await flush();
+    expect(sidebarQuery).not.toHaveBeenCalled();
+    labKin.value = false;
+    await askKinKept([{ key: `${B}\u001ft0`, entry: null, private: false }]);
+    expect(sidebarQuery).not.toHaveBeenCalled();
+    expect(closedBrowserIds([
+      { key: `${B}\u001ftp`, entry: null, private: true },
+      { key: `${B}\u001ft0`, entry: null, private: false },
+      { key: `${B}\u001ft0`, entry: null, private: false },
+      { key: `${B}\u001ft2`, entry: tab("t2"), private: false },
+      { key: "notes\u001fn9", entry: null, private: false },
+    ])).toEqual(["t0"]);
+    expect(closedBrowserIds(Array.from({ length: 50 }, (_, i) => ({ key: `${B}\u001ft_${i}`, entry: null, private: false })))).toHaveLength(40);
+  });
+});
+
+describe("sidebarQuery: a question for frames that are already there", () => {
+  const regs: { unregister(): void }[] = [];
+  afterEach(() => { regs.splice(0).forEach((r) => { r.unregister(); }); });
+  const frame = (itemId: string, ready: boolean) => {
+    const got: Record<string, unknown>[] = [];
+    const win = { postMessage: (m: Record<string, unknown>) => { got.push(m); } } as unknown as Window;
+    const r = registerFrame({ itemId, appId: B, win, hostOrigin: "http://127.0.0.1:7410", handler: () => {} });
+    regs.push(r);
+    if (ready) markReady(r.ctx);
+    return () => got.filter((m) => m.type === "command");
+  };
+
+  it("never waits for a frame that is not ready, asks a ready one with the args as given, and answers null when it is silent", async () => {
+    layout.value = { mode: 2, items: [v("b", B), v("b2", B)] };
+    const loading = frame("b", false);
+    const ready = frame("b2", true);
+    const args = { id: "t0", action: KIN_KEPT_ACTION, ids: ["t0"] };
+    expect(await realCommands.sidebarQuery(B, "action", args, 10)).toBeNull();
+    expect(loading()).toEqual([]);
+    expect(ready().map((m) => [m.name, m.args])).toEqual([["sidebar.action", args]]);
+    expect(hiddenFrames.value).toEqual([]);
+    expect(toasts.value).toEqual([]);
+  });
+
+  it("answers null at once with no frame, or the app not enabled", async () => {
+    expect(await realCommands.sidebarQuery(B, "action", { id: "t0" })).toBeNull();
+    expect(await realCommands.sidebarQuery("dev.mini.none", "action", { id: "t0" })).toBeNull();
+    expect(hiddenFrames.value).toEqual([]);
   });
 });
