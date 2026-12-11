@@ -243,8 +243,11 @@ it("P69 sends only the displayed proposal and recovers delivery after a lost rep
   expect(shown()).toContain(expectedSubject);
   expect(shown()).toContain("cannot be recalled");
   expect(sends()).toHaveLength(0);
-  await click("Cancel message preview");
+  const staleSend = need(button("Confirm and send proposal"), "old proposal send");
+  await act(async () => { need(button("Cancel message preview"), "Cancel").click(); staleSend.click(); });
+  expect(sends()).toHaveLength(0);
   expect(button("Confirm and send proposal")).toBeUndefined();
+  expect(button("Check proposal delivery")).toBeUndefined();
   await click("Preview message to partner");
   await click("Confirm and send proposal");
   await vi.waitFor(() => expect(shown()).toContain("Portal did not confirm sending"));
