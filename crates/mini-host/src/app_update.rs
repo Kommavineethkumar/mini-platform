@@ -140,6 +140,19 @@ pub(crate) fn save(state: &HostState, s: &Stored) {
     }
 }
 
+/// One writer at a time for `Stored`: the check (after its slow fetch), the stage steps and the start-up settle each load,
+/// change and save it, and without this a check's save would put back a stale `stage`.
+static STORED_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+/// Load `Stored`, let `change` edit it, save it, all under [`STORED_LOCK`]. Nothing slow or re-entrant belongs in `change`.
+pub(crate) fn update<R>(state: &HostState, change: impl FnOnce(&mut Stored) -> R) -> R {
+    let _guard = STORED_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let mut s = load(state);
+    let out = change(&mut s);
+    save(state, &s);
+    out
+}
+
 pub fn enabled(state: &HostState) -> bool {
     state.store.setting_get(SETTING).ok().flatten().and_then(|v| v.as_bool()).unwrap_or(true)
 }
@@ -188,29 +201,31 @@ pub fn check_with(state: &HostState, repo: Option<&str>, manual: bool, now: i64,
     if !manual && !enabled(state) {
         return status(state);
     }
-    let mut s = load(state);
-    s.attempt_at = now;
     let result = fetch(&feed_url(repo)).and_then(|body| parse_feed(&body));
-    match result {
-        Err(_) => {
-            // Offline, rate limited, a captive portal: say so quietly and try again within the hour.
-            s.ok = false;
-            s.error = Some("Mini could not reach the release page. It will try again later.".into());
-        }
-        Ok(releases) => {
-            s.ok = true;
-            s.error = None;
-            s.checked_at = now;
-            s.available = Version::parse(current_version()).ok().and_then(|c| newest(&releases, &c, repo));
-            if let Some(a) = &s.available {
-                if s.notified.as_deref() != Some(a.version.as_str()) {
-                    s.notified = Some(a.version.clone());
-                    state.emit(Event::new("app.update.available", json!({ "version": a.version, "url": a.url, "prerelease": a.prerelease })));
-                }
+    // Only now, after the slow fetch, read and write the stored state: the check writes its own fields and leaves `stage` as it is.
+    let announce = update(state, |s| {
+        s.attempt_at = now;
+        match result {
+            Err(_) => {
+                // Offline, rate limited, a captive portal: say so quietly and try again within the hour.
+                s.ok = false;
+                s.error = Some("Mini could not reach the release page. It will try again later.".into());
+                None
+            }
+            Ok(releases) => {
+                s.ok = true;
+                s.error = None;
+                s.checked_at = now;
+                s.available = Version::parse(current_version()).ok().and_then(|c| newest(&releases, &c, repo));
+                let a = s.available.clone().filter(|a| s.notified.as_deref() != Some(a.version.as_str()))?;
+                s.notified = Some(a.version.clone());
+                Some(a)
             }
         }
+    });
+    if let Some(a) = announce {
+        state.emit(Event::new("app.update.available", json!({ "version": a.version, "url": a.url, "prerelease": a.prerelease })));
     }
-    save(state, &s);
     status(state)
 }
 

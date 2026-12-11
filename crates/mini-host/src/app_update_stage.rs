@@ -11,7 +11,7 @@
 //! time, the same key `docs/RELEASING.md` publishes); the file is kept only when its SHA-256 is the one that signed list
 //! gives. A build without that key refuses to download at all.
 
-use crate::app_update::{self, Available, Stored};
+use crate::app_update::{self, Available};
 use crate::state::{HostState, S};
 use base64::Engine as _;
 use blake2::{Blake2b512, Digest as _};
@@ -300,32 +300,39 @@ pub fn staged_artifact(state: &HostState) -> Option<PathBuf> {
 
 // ---------------------------------------------------------------- the stages
 
-fn record(state: &HostState, available: &Available, stage: Stage, staged: Option<&Staged>, error: Option<String>) {
-    let mut s = app_update::load(state);
-    s.stage = Some(StageRecord {
-        version: available.version.clone(),
-        stage,
-        name: staged.map(|d| d.name.clone()),
-        sha256: staged.map(|d| d.sha256.clone()),
-        error: error.clone(),
-    });
-    app_update::save(state, &s);
-    state.emit(Event::new("app.update.stage", json!({ "version": available.version, "state": stage, "error": error })));
+/// The stage record for `available`, built from one step's outcome.
+fn stage_record(available: &Available, stage: Stage, staged: Option<&Staged>, error: Option<String>) -> StageRecord {
+    StageRecord { version: available.version.clone(), stage, name: staged.map(|d| d.name.clone()), sha256: staged.map(|d| d.sha256.clone()), error }
 }
 
-/// Start a download: the newer version must be known and not already on its way. Marks it `Downloading` and returns it.
+fn announce(state: &HostState, r: &StageRecord) {
+    state.emit(Event::new("app.update.stage", json!({ "version": r.version, "state": r.stage, "error": r.error })));
+}
+
+fn record(state: &HostState, available: &Available, stage: Stage, staged: Option<&Staged>, error: Option<String>) {
+    let r = stage_record(available, stage, staged, error);
+    app_update::update(state, |s| s.stage = Some(r.clone()));
+    announce(state, &r);
+}
+
+/// Start a download: the newer version must be known and not already on its way. Marks it `Downloading` and returns it. The
+/// check and the mark are one locked step, so two requests at once cannot both start.
 pub fn begin(state: &HostState, pubkey: Option<&str>) -> Result<Available, MiniError> {
     if configured(pubkey).is_none() {
         return Err(MiniError::new(ErrorCode::InvalidInput, NO_KEY));
     }
-    let s: Stored = app_update::load(state);
-    let available = app_update::available_of(&s).ok_or_else(|| MiniError::new(ErrorCode::NotFound, "There is no newer Mini to download."))?;
-    match s.stage.as_ref().filter(|r| r.version == available.version).map(|r| r.stage) {
-        Some(Stage::Downloading) => return Err(MiniError::new(ErrorCode::Conflict, "Mini is already downloading this update.")),
-        Some(Stage::Ready) => return Err(MiniError::new(ErrorCode::Conflict, "This update is already downloaded.")),
-        _ => {}
-    }
-    record(state, &available, Stage::Downloading, None, None);
+    let (available, r) = app_update::update(state, |s| {
+        let available = app_update::available_of(s).ok_or_else(|| MiniError::new(ErrorCode::NotFound, "There is no newer Mini to download."))?;
+        match s.stage.as_ref().filter(|r| r.version == available.version).map(|r| r.stage) {
+            Some(Stage::Downloading) => return Err(MiniError::new(ErrorCode::Conflict, "Mini is already downloading this update.")),
+            Some(Stage::Ready) => return Err(MiniError::new(ErrorCode::Conflict, "This update is already downloaded.")),
+            _ => {}
+        }
+        let r = stage_record(&available, Stage::Downloading, None, None);
+        s.stage = Some(r.clone());
+        Ok((available, r))
+    })?;
+    announce(state, &r);
     Ok(available)
 }
 
@@ -704,5 +711,30 @@ mod tests {
             }
         }
         assert_eq!(last, Some(json!("failed")));
+    }
+
+    #[test]
+    fn a_check_that_overlaps_a_download_does_not_put_back_a_stale_stage() {
+        let (_d, state, _) = host_with_newer();
+        let key = pubkey_line();
+        // The person presses Download while the check is still waiting on the network.
+        app_update::check_with(&state, Some("acme/mini"), true, 2_000, &|_| {
+            begin(&state, Some(&key)).unwrap();
+            Ok(r#"[{"tag_name":"v99.0.0"}]"#.into())
+        });
+        let status = app_update::status(&state);
+        assert_eq!(status["stage"]["state"], "downloading", "the check must keep the stage it did not write");
+        assert_eq!(begin(&state, Some(&key)).unwrap_err().code, ErrorCode::Conflict, "a second download must not start");
+    }
+
+    #[test]
+    fn two_downloads_started_at_once_start_only_one() {
+        let (_d, state, _) = host_with_newer();
+        let key = pubkey_line();
+        let started: usize = std::thread::scope(|sc| {
+            let hs: Vec<_> = (0..8).map(|_| sc.spawn(|| begin(&state, Some(&key)).is_ok())).collect();
+            hs.into_iter().map(|h| usize::from(h.join().unwrap())).sum()
+        });
+        assert_eq!(started, 1);
     }
 }

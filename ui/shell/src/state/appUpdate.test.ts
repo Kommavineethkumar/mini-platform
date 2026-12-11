@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { describe, expect, it, vi } from "vitest";
 import type { AppUpdateStatus } from "../api/client";
-import { appUpdate, appUpdateLine, downloadAction, downloadAppUpdate, sinceText, wireAppUpdate } from "./appUpdate";
+import { appUpdate, appUpdateLine, availableToastText, downloadAction, downloadAppUpdate, sinceText, wireAppUpdate } from "./appUpdate";
 import { eventTaps } from "./store";
 
 const base: AppUpdateStatus = { current: "0.1.1-beta.2", configured: true, enabled: true, checkedAt: null, available: null, stage: null, canDownload: false, error: null };
@@ -82,5 +82,12 @@ describe("downloading and following the stage", () => {
     await new Promise((r) => setTimeout(r, 0));
     expect(apiMock.appUpdate).toHaveBeenCalledTimes(1);
     expect(appUpdate.value?.stage?.error).toContain("checksum");
+  });
+});
+
+describe("the update toast", () => {
+  it("says where the download is", () => {
+    expect(availableToastText("0.2.0")).toBe("Mini 0.2.0 is available. Settings, About holds the download.");
+    expect(availableToastText(undefined)).toBe("A new version of Mini is available. Settings, About holds the download.");
   });
 });

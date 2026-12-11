@@ -76,6 +76,12 @@ export async function downloadAppUpdate(): Promise<void> {
   }
 }
 
+/** The toast for a newer Mini. It says where the download is, so a person who sees only the toast knows it exists. */
+export function availableToastText(version: unknown): string {
+  const what = typeof version === "string" ? `Mini ${version} is available` : "A new version of Mini is available";
+  return `${what}. Settings, About holds the download.`;
+}
+
 /** The menu's "Check for Updates…": open About, look, and say the answer. */
 export async function checkFromMenu(): Promise<void> {
   void openCore("settings", "", { section: "about" });
@@ -99,6 +105,6 @@ export function wireAppUpdate() {
     if (ev.type !== "app.update.available") return;
     void refreshAppUpdate();
     const v = ev.version;
-    toast(typeof v === "string" ? `Mini ${v} is available` : "A new version of Mini is available", { action: "See details", onAction: () => void openCore("settings", "", { section: "about" }), ttl: 12_000 });
+    toast(availableToastText(v), { action: "See details", onAction: () => void openCore("settings", "", { section: "about" }), ttl: 12_000 });
   });
 }
