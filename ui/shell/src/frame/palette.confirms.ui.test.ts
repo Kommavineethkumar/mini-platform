@@ -292,6 +292,19 @@ describe("SRC-06: risky rows ask once", () => {
     }
   });
 
+  it("a row of an add-on whose manifest could not be read says so", async () => {
+    const { addOnReadFailed, resetAddOnHostsForTest } = await import("../state/addOnLoad");
+    apps.value = [app(NOTES, "Notes"), { ...app(MAIL, "Mail"), kind: "plugin" }] as never;
+    addOnReadFailed.value = new Set([MAIL]);
+    try {
+      await mount();
+      await type("send the digest");
+      expect(root.textContent).toContain("its commands could not be read");
+    } finally {
+      resetAddOnHostsForTest();
+    }
+  });
+
   it("the floating palette asks too, and its second press hands the run over as one that asked", async () => {
     await mount(true);
     await type("send the digest");

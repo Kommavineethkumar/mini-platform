@@ -123,6 +123,15 @@ describe("refreshAddOnHosts", () => {
     expect(addOnReadFailed.value.size).toBe(0);
   });
 
+  it("reads a newly installed version at once even while the old version's read is waiting out its retry", async () => {
+    const load = vi.fn().mockRejectedValueOnce(new Error("offline")).mockResolvedValue({ manifest: { extends: [{ app: EDITOR }] } });
+    await refreshAddOnHosts([row("dev.x.blame", "plugin", "1")], load, 1000);
+    await refreshAddOnHosts([row("dev.x.blame", "plugin", "2")], load, 1001);
+    expect(load).toHaveBeenCalledTimes(2);
+    expect(addOnHosts.value.get("dev.x.blame")).toEqual([EDITOR]);
+    expect(addOnReadFailed.value.has("dev.x.blame")).toBe(false);
+  });
+
   it("reads an app with no kind as an app", () => {
     expect(kindOf(row("a.b.c", undefined))).toBe("app");
     expect(kindOf(row("a.b.c", undefined, "1", "plugin"))).toBe("plugin");

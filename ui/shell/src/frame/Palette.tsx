@@ -53,7 +53,7 @@ import { attachStage, shellStageMode } from "../state/stageMode";
 import { isPinned, launcherApps, togglePin } from "../state/launcher";
 import { actionSource } from "./palette/actionSource";
 import { commandFor, pluginCommands } from "../state/contributions";
-import { refreshAddOnHosts } from "../state/addOnLoad";
+import { addOnReadFailed, READ_RETRY_MS, refreshAddOnHosts } from "../state/addOnLoad";
 import { occlude } from "../state/occlusion";
 import { useFittingPlaceholder, useScrollCue, useVScrollCue } from "./paletteFit";
 import { paletteCommands, runCommand } from "./commands";
@@ -201,7 +201,8 @@ export function buildItems(actions: ActionInfo[]): PaletteItem[] {
   for (const a of actions) {
     const source = actionSource(a.appId, apps.value);
     const named = commandFor(a.appId, a.id);
-    out.push({ id: `action:${a.id}`, kind: "action", title: named?.title ?? a.title, sub: source ? `${source} · ${a.id}` : a.id, keywords: [named?.description ?? a.description ?? "", a.appName ?? "", source ?? "", ...(named ? [a.title] : [])].filter(Boolean), icon: "zap", data: a });
+    const unread = addOnReadFailed.peek().has(a.appId);
+    out.push({ id: `action:${a.id}`, kind: "action", title: named?.title ?? a.title, sub: [source ? `${source} · ${a.id}` : a.id, unread ? "its commands could not be read" : ""].filter(Boolean).join(" · "), keywords: [named?.description ?? a.description ?? "", a.appName ?? "", source ?? "", ...(named ? [a.title] : [])].filter(Boolean), icon: "zap", data: a });
   }
   for (const a of launcherApps.value) {
     out.push({ id: `app:${a.id}`, kind: "app", title: a.manifest.name, sub: a.manifest.description ?? a.id, keywords: [a.id, a.manifest.category ?? ""], data: { appId: a.id } });
@@ -578,8 +579,14 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
   useEffect(loadFull, [catalogVersion.value, actionKey]);
 
   // Plugins name commands for the palette in their manifests; the slim app rows leave those out, so read them once per version.
-  useEffect(() => { void refreshAddOnHosts(apps.value, (id) => api.app(id)); }, [apps.value]);
-  const all = useMemo(() => buildItems(actions), [actions, apps.value, catalogVersion.value, pluginCommands.value]);
+  useEffect(() => {
+    void refreshAddOnHosts(apps.value, (id) => api.app(id));
+    // A failed read is retried once its wait is over, even if no app changes meanwhile.
+    if (!addOnReadFailed.value.size) return;
+    const t = setTimeout(() => { void refreshAddOnHosts(apps.value, (id) => api.app(id)); }, READ_RETRY_MS + 50);
+    return () => clearTimeout(t);
+  }, [apps.value, addOnReadFailed.value]);
+  const all = useMemo(() => buildItems(actions), [actions, apps.value, catalogVersion.value, pluginCommands.value, addOnReadFailed.value]);
   const tilingItems = useMemo(() => (isDesktop() || standalone ? buildTilingItems() : []), [standalone]);
   const systemItems = useMemo(() => (isDesktop() || standalone ? buildSystemItems(!locked) : []), [standalone, locked]);
   const agent = locked ? null : agentApp.value;

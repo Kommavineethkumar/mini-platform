@@ -102,7 +102,8 @@ export async function refreshAddOnHosts(list: readonly ShellApp[], load: (id: st
     addOnHosts.value = kept;
   }
   keepPluginCommands(ids);
-  for (const id of failedAt.keys()) if (!ids.has(id.slice(0, id.lastIndexOf("@")))) failedAt.delete(id);
+  const installed = new Set(plugins.map((a) => `${a.id}@${a.version}`));
+  for (const key of failedAt.keys()) if (!installed.has(key)) failedAt.delete(key);
   for (const id of addOnReadFailed.peek()) if (!ids.has(id)) setFailed(id, false);
   await Promise.all(plugins.filter((a) => readVersion.get(a.id) !== a.version).map((a) => {
     const key = `${a.id}@${a.version}`;
