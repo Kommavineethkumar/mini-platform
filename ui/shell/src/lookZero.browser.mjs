@@ -5,6 +5,12 @@
 // the two are compared by computed style and bounding box. There is no stored golden: fonts and rendering differ between
 // machines, so the reference is built fresh every time.
 //
+//   - When there is nothing to compare. Once a branch is on main, the merge-base is HEAD, and with an unmodified tree both sides
+//     are the same sources. The gate then says so, makes no comparison, prints no "ok" for one, and ends with "compared nothing"
+//     (still exit 0 when its own checks hold). The mutation checks still run: they prove the gate can see a change. A working
+//     tree with uncommitted changes in the compared sources is not "the same": it is compared with HEAD as usual.
+//     LOOK_ADOPTION_BASE (as in tools/check-look-adoption.mjs) names the base commit itself, instead of the merge-base.
+//
 //   - Two trees. The merge-base worktree gets `node_modules` mirrored from this tree (the workspace links stay inside the
 //     worktree, so `@mini/kit` there is the OLD kit), and its own Vite server; this tree is served by the harness's server.
 //   - One gallery spec, rendered twice: ROWS below, in `div[data-gallery-key]`, the first element child compared. Each tree
@@ -30,6 +36,8 @@ const SHELL = fileURLToPath(new URL("../", import.meta.url)); // ui/shell/
 const ROOT = execFileSync("git", ["rev-parse", "--show-toplevel"], { cwd: SHELL, encoding: "utf8" }).trim();
 const GALLERY_DIR = ".look-gallery";
 const LIMIT_MS = 45000;
+/** What the two sides are built from: the gallery's sources and the files the mutation phase copies over the reference tree. */
+const COMPARED_SOURCES = ["ui/kit/src", "ui/shell/src", "sdk/js/src", "sdk/js/package.json", "ui/kit/package.json", "ui/shell/package.json", "ui/shell/vite.config.ts"];
 const started = Date.now();
 
 let failures = 0;
@@ -372,12 +380,22 @@ for (const sig of ["SIGTERM", "SIGINT"]) process.on(sig, () => { cleanup(); proc
 
 let browser;
 let refServer;
+let compared = false;
 try {
   let mergeBase;
-  for (const ref of ["origin/main", "main"]) {
+  const override = process.env.LOOK_ADOPTION_BASE;
+  if (override) mergeBase = execFileSync("git", ["rev-parse", "--verify", `${override}^{commit}`], { cwd: ROOT, encoding: "utf8" }).trim();
+  else for (const ref of ["origin/main", "main"]) {
     try { mergeBase = execFileSync("git", ["merge-base", "HEAD", ref], { cwd: ROOT, encoding: "utf8" }).trim(); break; } catch { /* try the next */ }
   }
   if (!mergeBase) throw new Error("no merge-base with origin/main or main");
+  const head = execFileSync("git", ["rev-parse", "HEAD"], { cwd: ROOT, encoding: "utf8" }).trim();
+  const sameCommit = mergeBase === head;
+  // Both sides are the same sources only when nothing the gallery is built from differs from HEAD (tracked or untracked).
+  const changed = sameCommit ? execFileSync("git", ["status", "--porcelain", "--untracked-files=all", "--", ...COMPARED_SOURCES], { cwd: ROOT, encoding: "utf8" }).trim() : "";
+  const nothingToCompare = sameCommit && changed === "";
+  if (nothingToCompare) console.log(`note  nothing to compare: the merge-base is HEAD (${head.slice(0, 9)}) and ${COMPARED_SOURCES.join(", ")} are unmodified, so both sides are the same sources. The kit-versus-merge-base checks are NOT made; only the gate's own checks run.`);
+  else if (sameCommit) console.log(`note  the merge-base is HEAD (${head.slice(0, 9)}), but the working tree has uncommitted changes in the compared sources: comparing the tree with HEAD`);
 
   treeDir = mkdtempSync(join(tmpdir(), "look-zero-"));
   worktree = join(treeDir, "base");
@@ -391,15 +409,21 @@ try {
   const ref = await collect(browser, refServer.base, FULL);
   await refServer.server.close();
   refServer = null;
-  const now = await collect(browser, BASE, FULL);
-
-  check("both sides list the same themes", JSON.stringify(ref.ids) === JSON.stringify(now.ids) && ref.ids.length === NINE.length, `merge-base ${JSON.stringify(ref.ids)}, now ${JSON.stringify(now.ids)}`);
   const empty = drewNothing(ref);
-  check("every row and part draws at the merge-base", empty === null, empty ?? "");
-  const diff = firstDifference(ref, now);
-  check(`the kit gallery draws the same as at ${mergeBase.slice(0, 9)} (${SCENARIOS.length} scenarios, ${NINE.length + 1} looks, light and dark)`, diff === null, diff ?? "");
-  const pending = ROWS.filter((r) => r.since === "new" && !now.dumps.get("normal|default|light")?.[`rest|${r.key}`]).map((r) => r.key);
-  if (pending.length) console.log(`note  cells a later phase adds, not drawn yet: ${pending.join(", ")}`);
+  if (nothingToCompare) {
+    // The reference is only the fixed point the mutation checks are measured against: check it is a usable one, and claim nothing more.
+    check("the reference gallery lists the nine themes", ref.ids.length === NINE.length, `listed ${JSON.stringify(ref.ids)}`);
+    check("the reference gallery draws every row and part", empty === null, empty ?? "");
+  } else {
+    const now = await collect(browser, BASE, FULL);
+    check("both sides list the same themes", JSON.stringify(ref.ids) === JSON.stringify(now.ids) && ref.ids.length === NINE.length, `merge-base ${JSON.stringify(ref.ids)}, now ${JSON.stringify(now.ids)}`);
+    check("every row and part draws at the merge-base", empty === null, empty ?? "");
+    const diff = firstDifference(ref, now);
+    check(`the kit gallery draws the same as at ${mergeBase.slice(0, 9)} (${SCENARIOS.length} scenarios, ${NINE.length + 1} looks, light and dark)`, diff === null, diff ?? "");
+    const pending = ROWS.filter((r) => r.since === "new" && !now.dumps.get("normal|default|light")?.[`rest|${r.key}`]).map((r) => r.key);
+    if (pending.length) console.log(`note  cells a later phase adds, not drawn yet: ${pending.join(", ")}`);
+  }
+  compared = !nothingToCompare;
 
   // The mutation checks: the new side, copied over the merge-base worktree (which is no longer needed), then edited.
   for (const dir of ["ui/kit/src", "ui/shell/src", "sdk/js/src"]) {
@@ -436,5 +460,7 @@ try {
 }
 const elapsed = Date.now() - started;
 check(`the gate finished in under ${LIMIT_MS / 1000}s`, elapsed < LIMIT_MS, `${Math.round(elapsed / 1000)}s: split the themes into groups run as separate files`);
-console.log(failures ? `\n${failures} failure(s)` : "\nthe look gate passed");
+if (failures) console.log(`\n${failures} failure(s)`);
+else if (compared) console.log("\nthe look gate passed");
+else console.log("\nthe look gate compared nothing: the merge-base is HEAD with an unmodified tree, so there was no change to check. Its own checks (reference gallery, mutations) passed. This is not a pass for the kit.");
 process.exit(failures ? 1 : 0);
