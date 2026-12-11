@@ -21,7 +21,7 @@ import { build, mergeConfig, type Plugin, transformWithEsbuild, type UserConfig 
 // Explicit .ts, and no import of the SDK's other files but themeLook.ts (which imports nothing, for the boot script's names): Node loads this file itself when it reads a vite.config.ts, and does not guess extensions.
 // (The version-range grammar of extends[].range is left to `mini app check` and the host.)
 import { kindProblems } from "@mini/types/kinds.ts";
-import { satisfies, validRange } from "./link.ts";
+import { satisfies, validRange } from "./semver.ts";
 import { widgetProblems } from "@mini/types/widgets.ts";
 import { needsComputerProblem } from "@mini/types/needsComputer.ts";
 import { LOOK_PROPS } from "./themeLook.ts";
