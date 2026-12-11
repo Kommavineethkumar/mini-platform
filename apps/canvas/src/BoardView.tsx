@@ -1,0 +1,361 @@
+// The board view: everything Canvas puts on screen, laid out from what `App` hands it. Nothing here
+// holds state or talks to the room; it is the markup and the few helpers only the markup uses.
+import type { JSX, RefObject } from "preact";
+import type { Dispatch, MutableRef, StateUpdater } from "preact/hooks";
+import type { SurfaceState, SurfaceView } from "@mini/types/oneSurface";
+import type { BoardBotsView } from "./useBoardBots";
+import type { BoardHistory } from "./useBoardHistory";
+import type { CanvasChat, FeedbackRoom, WorkshopRoom } from "./panelHooks";
+import type { DiagramFeature } from "./diagram";
+import type { DocOp } from "./model";
+import type { FrameTally, ThreadView } from "./feedback";
+import type { Input, Viewport } from "./tools";
+import type { Liveboard } from "./useLiveboard";
+import type { Mermaid } from "./mermaid";
+import type { MindMap } from "./mindmap";
+import type { Navigation } from "./navigation";
+import type { Picture, Target } from "./annotate";
+import type { Placed } from "./spatial";
+import { mini, type Kv, } from "@mini/sdk";
+import { Badge, Button, CollabStatusPill, DoorCursor, DoorwayStack, ErrorNote, IconButton, PeerCursor, Pill, PresenceStack, Segmented, Spinner, Toast, type useCollabRoom, type useDoorway } from "@mini/kit";
+import { readSession, type Session, type WorkshopEntry } from "./workshop";
+import type { PortalRequest } from "./workshopIo";
+import type { Note } from "./feedback";
+import { shapeName, threadsAt } from "./review";
+import { fullMessage, type CanvasRoom, type Coords } from "./collab";
+import {
+  textOf, type Rect, type Shape, type ShapeId, type Tree,
+} from "./model";
+import { TOOL_ENTRIES, kindName } from "./kinds";
+import { readPalette } from "./palette";
+import { TEXT_SIZE, type Palette } from "./render";
+import type { Layout } from "./spatial";
+import { placeBoard, } from "./usePins";
+import type { Tool } from "./tools";
+import { tidyTargets } from "./align";
+import { TidyBar, type TidyAction } from "./Tidy";
+import { AnnotateLayer } from "./AnnotateLayer";
+import { ExportMenu } from "./ExportMenu";
+import { COLLAB_LIMITS } from "@mini/types";
+import { alsoOnLine, surfaceTargets } from "@mini/types/oneSurface";
+import { CANVAS_APP, NOTES_APP, openLabel } from "./surface";
+
+/** The Agent's place in the kit presence palette: its cursor is always this colour, with its name beside it. */
+const AGENT_HUE = 5;
+
+/** Who can own a follow-up: me, the people on the board now, and everyone whose idea made the results. */
+function workshopPeople(me: { id: string; name: string }, peers: readonly { id: string; name: string }[], s: Session | null): { id: string; name: string }[] {
+  const out = new Map<string, { id: string; name: string }>([[me.id, me]]);
+  for (const p of peers) if (!out.has(p.id)) out.set(p.id, { id: p.id, name: p.name });
+  for (const r of s?.results ?? []) if (!out.has(r.author.id)) out.set(r.author.id, r.author);
+  return [...out.values()];
+}
+
+const TOOLS = TOOL_ENTRIES;
+/** A layer row: a text shape by its first line, anything else by its kind (a kind this build does not know by its stored name). */
+const layerName = (s: Shape) => { const t = s.kind === "text" ? textOf(s)?.trim() : ""; return t ? `Text: ${(t.split("\n")[0] ?? "").slice(0, 40)}` : kindName(s.kind); };
+
+/** Everything the board view draws from: `App` works it out, this file only lays it out. */
+type BoardRoomState = ReturnType<typeof useCollabRoom<Shape, Coords, CanvasRoom>>;
+
+export interface BoardViewProps {
+  annotPinsRef: RefObject<HTMLDivElement>;
+  annotateKey: string | undefined;
+  annotateSentKey: string | undefined;
+  annotating: MutableRef<{ allowed: boolean; picking: boolean; }>;
+  canAnnotate: boolean;
+  canComment: boolean;
+  canPutHere: () => boolean;
+  canvasRef: RefObject<HTMLCanvasElement>;
+  cap: { state: "ok" | "near" | "full"; max: number; };
+  chat: CanvasChat;
+  chatDraftKey: string | undefined;
+  chatMod: typeof import("./ChatPanel") | null;
+  chatOpen: boolean;
+  chipAnchors: MutableRef<Map<string, HTMLElement>>;
+  commentOnFrame: () => void;
+  commenting: boolean;
+  commit: (ops: DocOp[], extend?: boolean, restore?: boolean) => boolean;
+  composeFor: ShapeId | null;
+  composeRequest: number;
+  count: number;
+  describeShape: (id: ShapeId) => Target | null;
+  diagram: DiagramFeature;
+  dispatch: (input: Input) => void;
+  door: ReturnType<typeof useDoorway<BoardRoomState["peers"][number]>>;
+  doorwayOn: boolean;
+  draft: string;
+  draftWorkspace: string;
+  editShape: Rect | undefined;
+  editing: ShapeId | null;
+  error: string | null;
+  feedback: { room: FeedbackRoom | null; error: string | null; };
+  feedbackMod: typeof import("./FeedbackPanel") | null;
+  feedbackOpen: boolean;
+  finishText: (id: ShapeId, text: string) => void;
+  fit: () => void;
+  focus: ShapeId | null;
+  frameName: (id: ShapeId) => string;
+  frameNo: Map<ShapeId, number>;
+  fs: ReturnType<typeof useCollabRoom<Note, never>>;
+  hasSel: boolean;
+  historyLen: { undo: number; redo: number; };
+  kv: Kv | undefined;
+  layersOpen: boolean;
+  layersRef: RefObject<HTMLUListElement>;
+  liveboard: Liveboard;
+  me: { id: string; name: string; };
+  mermaid: Mermaid;
+  mind: MindMap;
+  moved: () => Map<ShapeId, Placed>;
+  nav: Navigation;
+  nextVersionPanel: (frame: ShapeId) => JSX.Element | null;
+  onDblClick: (e: MouseEvent) => void;
+  onPointerDown: (e: PointerEvent) => void;
+  onPointerMove: (e: PointerEvent) => void;
+  onWheel: (e: WheelEvent) => void;
+  onlySelected: ShapeId | undefined;
+  openThreads: number;
+  order: ShapeId[];
+  palette: MutableRef<Palette | null>;
+  past: BoardHistory;
+  pictureOf: (marks: readonly { n: number; shape: ShapeId; }[]) => Picture | null;
+  pinName: (id: ShapeId) => string;
+  pinnedNow: boolean;
+  pins: Map<ShapeId, FrameTally>;
+  pinsRef: { current: HTMLDivElement | null; };
+  placePins: (placed: ReadonlyMap<ShapeId, Placed>) => void;
+  putInNotes: () => void;
+  readOnly: boolean;
+  removeSelection: () => void;
+  reorderSelection: (side: "front" | "back") => void;
+  request: PortalRequest | undefined;
+  reviewFrame: ShapeId | null;
+  reviewMod: typeof import("./ReviewPanel") | null;
+  reviewOn: boolean;
+  reviewOpen: boolean;
+  room: CanvasRoom | null;
+  rs: BoardRoomState;
+  said: string;
+  sayDone: (text: string, ok: boolean) => void;
+  selectedLink: SurfaceView | undefined;
+  selectedSticky: ShapeId | null;
+  selection: ShapeId[];
+  sendCursor: (cursor: { x: number; y: number; } | null) => void;
+  separateSticky: () => void;
+  setChatOpen: (on: boolean) => void;
+  setCommenting: Dispatch<StateUpdater<boolean>>;
+  setComposeFor: Dispatch<StateUpdater<ShapeId | null>>;
+  setDraft: Dispatch<StateUpdater<string>>;
+  setFeedbackOpen: (on: boolean) => void;
+  setLayersOpen: Dispatch<StateUpdater<boolean>>;
+  setReviewOpen: (on: boolean) => void;
+  setSelection: (ids: ShapeId[]) => void;
+  setToast: Dispatch<StateUpdater<string | null>>;
+  setTool: (t: Tool) => void;
+  setWorkshopOpen: (on: boolean) => void;
+  shapeExists: (id: ShapeId) => boolean;
+  stageRef: RefObject<HTMLDivElement>;
+  status: { kind: "ok" | "warn" | "neutral"; text: string; };
+  store: MutableRef<Layout>;
+  surf: SurfaceState;
+  surfaceApi: () => typeof mini.surface | undefined;
+  tagBots: BoardBotsView;
+  team: boolean;
+  tidy: (a: TidyAction) => void;
+  toast: string | null;
+  togglePin: () => Promise<void>;
+  tool: Tool;
+  travel: (dir: "undo" | "redo") => void;
+  views: ThreadView[];
+  vp: Viewport;
+  workshop: { room: WorkshopRoom | null; error: string | null; };
+  workshopMod: typeof import("./WorkshopPanel") | null;
+  workshopOpen: boolean;
+  ws: ReturnType<typeof useCollabRoom<WorkshopEntry, never>>;
+  zoomBy: (factor: number) => void;
+}
+
+export function BoardView(p: BoardViewProps): JSX.Element {
+  const {
+    annotPinsRef, annotateKey, annotateSentKey, annotating, canAnnotate, canComment, canPutHere, canvasRef, cap, chat, chatDraftKey, chatMod, chatOpen, chipAnchors, commentOnFrame, commenting, commit, composeFor, composeRequest, count, describeShape, diagram, dispatch, door, doorwayOn, draft, draftWorkspace, editShape, editing, error, feedback, feedbackMod, feedbackOpen, finishText, fit, focus, frameName, frameNo, fs, hasSel, historyLen, kv, layersOpen, layersRef, liveboard, me, mermaid, mind, moved, nav, nextVersionPanel, onDblClick, onPointerDown, onPointerMove, onWheel, onlySelected, openThreads, order, palette, past, pictureOf, pinName, pinnedNow, pins, pinsRef, placePins, putInNotes, readOnly, removeSelection, reorderSelection, request, reviewFrame, reviewMod, reviewOn, reviewOpen, room, rs, said, sayDone, selectedLink, selectedSticky, selection, sendCursor, separateSticky, setChatOpen, setCommenting, setComposeFor, setDraft, setFeedbackOpen, setLayersOpen, setReviewOpen, setSelection, setToast, setTool, setWorkshopOpen, shapeExists, stageRef, status, store, surf, surfaceApi, tagBots, team, tidy, toast, togglePin, tool, travel, views, vp, workshop, workshopMod, workshopOpen, ws, zoomBy,
+  } = p;
+  return (
+    <div class="canvas-app mini-root" data-tool={tool} data-readonly={readOnly ? "" : undefined} data-annotating={annotating.current.picking ? "" : undefined} data-presenting={nav.presenting ? "" : undefined}>
+      <header class="bar" data-mini-region="toolbar" data-mini-region-label="Toolbar">
+        {!readOnly && <Segmented label="Tool" items={TOOLS.map((t) => ({ value: t.value, label: <span title={`${t.label} (${t.key.toUpperCase()})`}>{t.label}</span> }))} value={tool} onChange={(t) => setTool(t)} />}
+        {diagram.shown && <IconButton icon="wand" label="Describe a diagram" title="Describe a diagram for your model to draw" onClick={diagram.open} />}
+        {canAnnotate && <IconButton icon="agent" label="Comment for the Agent" title="Comment for the Agent (C on a selected shape)" pressed={commenting}
+          onClick={() => { setCommenting(!commenting); setComposeFor(null); }} />}
+        <span class="group">
+          <IconButton icon="trash" label="Delete" disabled={!hasSel} onClick={removeSelection} />
+          <IconButton icon="up" label="Bring to front" disabled={!hasSel} onClick={() => reorderSelection("front")} />
+          <IconButton icon="down" label="Send to back" disabled={!hasSel} onClick={() => reorderSelection("back")} />
+          <Button size="sm" kind="ghost" disabled={readOnly || !historyLen.undo} onClick={() => travel("undo")}>Undo</Button>
+          <Button size="sm" kind="ghost" disabled={readOnly || !historyLen.redo} onClick={() => travel("redo")}>Redo</Button>
+        </span>
+        {!readOnly && <TidyBar count={tidyTargets(store.current, selection).length} onAction={tidy} />}
+        <span class="group">
+          <IconButton icon="minus" label="Zoom out" onClick={() => zoomBy(1 / 1.25)} />
+          <Button size="sm" kind="ghost" label={`Zoom to fit, now ${Math.round(vp.zoom * 100)}%`} onClick={fit}><span class="num">{Math.round(vp.zoom * 100)}%</span></Button>
+          <IconButton icon="plus" label="Zoom in" onClick={() => zoomBy(1.25)} />
+          <IconButton icon="layers" label="Layers" pressed={layersOpen} onClick={() => setLayersOpen(!layersOpen)} />
+          {!readOnly && <Button size="sm" kind="ghost" icon="plus" label="New mind map" onClick={mind.start}>Mind map</Button>}
+          <ExportMenu doc={() => store.current.doc} selection={selection} say={sayDone} onCopyMermaid={mermaid.copy}
+            palette={() => palette.current ?? (stageRef.current ? readPalette(stageRef.current) : null)} />
+          {placeBoard(room) && kv && <IconButton icon="pin" label="Pin this board" title={pinnedNow ? "Unpin this board" : "Pin this board to the sidebar"} pressed={pinnedNow} active={pinnedNow} onClick={() => void togglePin()} />}
+        </span>
+        <span class="group">
+          {canComment && <Button size="sm" kind="ghost" icon="note" disabled={!focus} label={focus ? `Comment on ${frameName(focus)}` : "Comment on frame: select one frame first"} onClick={commentOnFrame}>Comment</Button>}
+          {room && (
+            <Button size="sm" kind="ghost" icon="pin" pressed={feedbackOpen} label={openThreads ? `Comments, ${openThreads} open` : "Comments"} onClick={() => setFeedbackOpen(!feedbackOpen)}>
+              Comments{openThreads > 0 && <Badge kind="progress">{openThreads}</Badge>}
+            </Button>
+          )}
+          {reviewOn && room && (
+            <Button size="sm" kind="ghost" icon="edit" pressed={reviewOpen} label="Inspect: edit the selected shape and comment on it" onClick={() => setReviewOpen(!reviewOpen)}>Inspect</Button>
+          )}
+          {team && (
+            <Button size="sm" kind="ghost" icon="list" pressed={workshopOpen} label="Workshop" onClick={() => setWorkshopOpen(!workshopOpen)}>Workshop</Button>
+          )}
+          {chat.status !== "off" && (
+            <Button size="sm" kind="ghost" icon="users" pressed={chatOpen} label={chat.unread && !chatOpen ? `Chat, ${chat.unread} unread` : "Chat"} onClick={() => setChatOpen(!chatOpen)}>
+              Chat{chat.unread > 0 && !chatOpen && <Badge kind="progress">{chat.unread}</Badge>}
+            </Button>
+          )}
+        </span>
+        {nav.toolbar}
+        {past.toolbar}
+        <span class="grow" />
+        {room && (team ? <Pill kind={status.kind} dot>{status.text}</Pill> : <Pill kind="neutral">On this device</Pill>)}
+        {team && doorwayOn && door.items.length > 0 && <DoorwayStack door={door} anchors={chipAnchors.current} />}
+        {team && !doorwayOn && rs.peers.length > 0 && <PresenceStack peers={rs.peers} />}
+        {room && <CollabStatusPill compact scope={room.scope} peers={rs.peers} status={rs.status} />}
+      </header>
+      <ErrorNote error={error} />
+      {surf.on && selectedLink && (selectedLink.elsewhere.length > 0 || selectedLink.pending) && (
+        <fieldset class="surface-strip" aria-label="Where else this sticky lives" data-mini-region="surface" data-mini-region-label="Also on">
+          <span>{alsoOnLine(selectedLink) || (selectedLink.pending ? `On its way to ${selectedLink.pending.appName}…` : "")}</span>
+          {selectedLink.elsewhere.map((e) => <Button key={e.app} size="sm" kind="ghost" onClick={() => surfaceApi()?.open(selectedLink.id, e.app)}>{openLabel(e)}</Button>)}
+          {!readOnly && !selectedLink.pending && canPutHere() && surfaceTargets(CANVAS_APP, selectedLink, [NOTES_APP]).filter((t) => !t.where && !t.pending).map((t) => (
+            <Button key={t.app} size="sm" kind="ghost" icon="note" onClick={putInNotes} title="The same sticky as a note in Notes on this device, not a copy: edit it in either place">{t.put}</Button>
+          ))}
+          <span class="grow" />
+          {!readOnly && <Button size="sm" kind="ghost" onClick={separateSticky} title="This sticky and the other places keep their words and stop following each other">Make a separate copy</Button>}
+        </fieldset>
+      )}
+      {surf.on && selectedSticky && !(selectedLink && (selectedLink.elsewhere.length > 0 || selectedLink.pending)) && !readOnly && canPutHere() && (
+        <fieldset class="surface-strip" aria-label="Show this sticky elsewhere" data-mini-region="surface" data-mini-region-label="Show elsewhere">
+          <span class="grow" />
+          {surfaceTargets(CANVAS_APP, undefined, [NOTES_APP]).map((t) => (
+            <Button key={t.app} size="sm" kind="ghost" icon="note" onClick={putInNotes} title="The same sticky as a note in Notes on this device, not a copy: edit it in either place">{t.put}</Button>
+          ))}
+        </fieldset>
+      )}
+      {cap.state !== "ok" && (
+        <p class="cap-note" role="status" data-mini-region="limit-note" data-mini-region-label="Limit note">
+          {cap.state === "full" ? fullMessage(cap.max) : `This canvas holds ${count} of ${cap.max} shapes and connectors. Start another canvas for more.`}
+        </p>
+      )}
+      <div class="main">
+        <div ref={stageRef} class="stage" data-mini-region="off">
+          <canvas ref={canvasRef} tabIndex={0} role="img" aria-label={`Canvas with ${count} ${count === 1 ? "shape" : "shapes"}${selection.length ? `, ${selection.length} selected` : ""}`}
+            onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={() => { dispatch({ type: "up" }); if (canvasRef.current) canvasRef.current.style.cursor = ""; }} onPointerCancel={() => { dispatch({ type: "cancel" }); if (canvasRef.current) canvasRef.current.style.cursor = ""; }}
+            onPointerLeave={() => sendCursor(null)} onDblClick={onDblClick} onWheel={onWheel} />
+          {doorwayOn ? door.items.map((it) => {
+            const p = it.peer, cx = p.cursor?.x, cy = p.cursor?.y;
+            return typeof cx === "number" && typeof cy === "number" && Number.isFinite(cx) && Number.isFinite(cy)
+              ? <DoorCursor key={it.key} peer={p} x={(cx - vp.x) * vp.zoom} y={(cy - vp.y) * vp.zoom} leaving={it.phase === "leaving"} from={() => chipAnchors.current.get(it.key)} />
+              : null;
+          }) : rs.peers.map((p) => {
+            const cx = p.cursor?.x, cy = p.cursor?.y;
+            return typeof cx === "number" && typeof cy === "number" && Number.isFinite(cx) && Number.isFinite(cy)
+              ? <PeerCursor key={p.session ?? p.id} peer={p} x={(cx - vp.x) * vp.zoom} y={(cy - vp.y) * vp.zoom} />
+              : null;
+          })}
+          {liveboard.cursors.map((c) => {
+            const b = store.current.bounds(c.shape);
+            return b ? <PeerCursor key={`agent:${c.task}`} peer={{ id: `agent:${c.task}`, name: "Agent", role: "member", hue: AGENT_HUE }} x={(b.x + b.w - vp.x) * vp.zoom} y={(b.y + b.h / 2 - vp.y) * vp.zoom} /> : null;
+          })}
+          <div ref={pinsRef} class="fb-pins">
+            {[...pins].map(([id, t]) => (
+              <button key={id} type="button" class="fb-pin" data-frame={id} data-resolved={t.open ? undefined : ""} aria-pressed={feedbackOpen && focus === id}
+                aria-label={`${pinName(id)}: ${t.open ? `${t.open} open ${t.open === 1 ? "thread" : "threads"}` : `${t.total} resolved ${t.total === 1 ? "thread" : "threads"}`}`}
+                onClick={() => { setSelection([id]); if (reviewOn && !frameNo.has(id)) setReviewOpen(true); else setFeedbackOpen(true); }}>
+                {t.open || t.total}
+              </button>
+            ))}
+          </div>
+          {canAnnotate && annotateKey && (
+            <AnnotateLayer key={annotateKey} storage={kv && draftWorkspace ? { kv, workspace: draftWorkspace, key: annotateKey, ...(annotateSentKey ? { sent: annotateSentKey } : {}) } : undefined}
+              composeFor={composeFor} onComposeClose={() => setComposeFor(null)} describe={describeShape} picture={pictureOf} vp={vp}
+              stageWidth={() => stageRef.current?.clientWidth ?? 0} pinsRef={annotPinsRef} placePins={() => placePins(moved())} onError={setToast} />
+          )}
+          {editing && editShape && (
+            <textarea class="text-edit" aria-label="Text" value={draft} ref={(el) => { if (el && document.activeElement !== el) el.focus(); }}
+              style={{ left: (editShape.x - vp.x) * vp.zoom, top: (editShape.y - vp.y) * vp.zoom, width: Math.max(40, editShape.w * vp.zoom), minHeight: editShape.h * vp.zoom, fontSize: TEXT_SIZE * vp.zoom }}
+              onInput={(e) => setDraft((e.currentTarget as HTMLTextAreaElement).value)}
+              onBlur={(e) => finishText(editing, (e.currentTarget as HTMLTextAreaElement).value)}
+              onKeyDown={(e) => {
+                if (e.key === "Escape") { e.preventDefault(); (e.currentTarget as HTMLTextAreaElement).blur(); }
+                else mind.editKey(e, editing, (e.currentTarget as HTMLTextAreaElement).value, finishText);
+              }} />
+          )}
+          {room && rs.status === "loading" && <div class="hint"><Spinner /> Loading the canvas</div>}
+          {room && rs.status !== "loading" && !count && <div class="hint">{readOnly ? "Nothing on this canvas yet." : "Pick a tool and drag on the canvas to draw."}</div>}
+        </div>
+        {layersOpen && (
+          <ul ref={layersRef} class="layers" aria-label="Layers" data-mini-region="layers" data-mini-region-label="Layers">
+            {[...order].reverse().map((id) => {
+              const s = store.current.doc.get(id);
+              if (!s) return null;
+              const on = selection.includes(id);
+              return (
+                <li key={id} style={{ paddingLeft: 8 + depth(store.current.tree, id) * 12 }}>
+                  <button type="button" aria-pressed={on} onClick={(e) => setSelection(e.shiftKey ? (on ? selection.filter((x) => x !== id) : [...selection, id]) : [id])}>{layerName(s)}</button>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+        {chatOpen && chat.status !== "off" && chatMod && <chatMod.ChatPanel key={JSON.stringify([chat.identity, chatDraftKey, draftWorkspace])} chat={chat} peers={rs.peers}
+          draftStorage={kv?.compareExchange && draftWorkspace && chatDraftKey ? { kv, workspace: draftWorkspace, key: chatDraftKey } : undefined}
+          onClose={() => setChatOpen(false)} />}
+        {feedbackOpen && room && feedbackMod && (
+          <feedbackMod.FeedbackPanel room={feedback.room} state={fs} error={feedback.error} views={views} focus={focus} frameName={frameName} me={me}
+            draftStorage={kv?.compareExchange ? { kv, workspace: mini.context.workspace } : undefined}
+            framesReady={rs.status === "live"} frameExists={(id) => store.current.doc.get(id)?.kind === "frame"}
+            composeRequest={composeRequest} onShow={(id) => setSelection(id ? [id] : [])} onClose={() => setFeedbackOpen(false)}
+            {...(tagBots.on ? { tagBots } : {})}
+            {...(reviewOn ? { pinnedName: (id: ShapeId) => (store.current.doc.has(id) ? shapeName(store.current.doc.get(id)) : null) } : {})} />
+        )}
+        {reviewOpen && reviewOn && room && reviewMod && (
+          <reviewMod.ReviewPanel doc={store.current.doc} selection={selection} readOnly={readOnly} onWrite={(ops) => commit(ops)}
+            frame={reviewFrame} frameName={frameName} me={me}
+            threads={onlySelected !== undefined ? threadsAt(views, onlySelected, shapeExists) : []}
+            comments={{ room: feedback.room, readOnly: fs.readOnly, full: fs.entries.length >= COLLAB_LIMITS.roomEntries }}
+            onOpenComments={(f) => { setSelection([f]); setFeedbackOpen(true); }} onClose={() => setReviewOpen(false)}>
+            {reviewFrame && nextVersionPanel(reviewFrame)}
+          </reviewMod.ReviewPanel>
+        )}
+        {workshopOpen && team && workshopMod && (
+          <workshopMod.WorkshopPanel room={workshop.room} state={ws} error={workshop.error} me={me} people={workshopPeople(me, rs.peers, readSession(ws.entries))}
+            kv={kv} storageWorkspace={mini.context?.workspace} request={request} roomRequest={(method, path, body) => mini.request(method, path, body)}
+            onClose={() => setWorkshopOpen(false)} />
+        )}
+      </div>
+      {toast && <div class="toast-wrap"><Toast icon="warn" text={toast} onDismiss={() => setToast(null)} /></div>}
+      <div class="sr-only" role="status" aria-live="polite">{said}</div>
+      {nav.overlay}
+      {mermaid.overlay}
+      {past.overlay}
+      {diagram.overlay}
+    </div>
+  );
+}
+
+function depth(tree: Tree, id: ShapeId): number {
+  let n = 0;
+  for (let p = tree.parents.get(id); p && p !== "root"; p = tree.parents.get(p)) n++;
+  return n;
+}
