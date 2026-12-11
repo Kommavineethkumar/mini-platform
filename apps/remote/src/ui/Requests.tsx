@@ -94,8 +94,10 @@ export function RequestCard({ ctl, req, compact }: { ctl: RemoteCtl; req: Remote
 
   if (compact) {
     return (
-      <div class="req-row" role="group" aria-label={question ? req.summary : form.title}>
+      <div class="req-row" role="group" aria-label={question ? req.summary : form.stain ? `${form.title}. ${form.stain}` : form.title}>
         <span class="req-sum" title={question ? prompt : form.title}>{question ? <Icon name="info" size={12} /> : <Icon name="shield" size={12} />}{question ? prompt : form.title}</span>
+        {/* Labs Stain: in the strip's one row, a small mark whose name is the hint; the full card says it in words. */}
+        {!question && form.stain && <span class="req-stain-mark" role="img" aria-label={form.stain} title={form.stain} data-stain-hint="" />}
         {question && req.choices?.length ? req.choices.slice(0, 3).map((c) => (
           <button type="button" class="tb-btn sm" onClick={() => void decide(ctl, req, "answer", { choiceId: c.id })}><FeedbackIcon state={fb(`answer:${c.id}`)} />{c.label}</button>
         )) : question ? (
@@ -155,6 +157,7 @@ export function RequestCard({ ctl, req, compact }: { ctl: RemoteCtl; req: Remote
               <span class="sr-only">Agent ID: </span>{form.agentId.text}
             </p>
           )}
+          {!lock && form.stain && <p class="req-stain" data-stain-hint=""><span class="req-stain-mark" aria-hidden="true" />{form.stain}</p>}
           {form.note && <p class="req-note" role="note">{form.note}</p>}
           <div class="req-btns"><OfferButtons ctl={ctl} req={req} form={form} review={review} /></div>
         </>

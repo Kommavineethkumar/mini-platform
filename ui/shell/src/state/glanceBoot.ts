@@ -12,6 +12,7 @@ import { activityNow, activityState, buildPresented, routeAct } from "./islandAc
 import { wireIsland } from "./islandWire";
 import { menubarPrefs, placedInMenubar, wireMenubarPrefs } from "./menubarPrefs";
 import { dnd } from "./proactive";
+import { stainLabOn, wireStainLab } from "./stainLab";
 import { statusView, wireStatus } from "./status";
 import { appById, islandEntries, pendingRequests, reviewRequestId } from "./store";
 import type { OfferId } from "./trustModel";
@@ -55,7 +56,7 @@ export const glanceNow = computed(() => {
     .map((s) => ({ appId: s.appId, icon: s.icon, text: s.text, tint: s.tint, progress: s.progress }));
   return buildGlance({
     audience: glanceAudience.value, requests: pendingRequests.value, activities, status,
-    widgets: glanceWidgets.value, actions: placed.value.actions, nameOf, refused: glanceRefused.value,
+    widgets: glanceWidgets.value, actions: placed.value.actions, nameOf, refused: glanceRefused.value, stainLab: stainLabOn.value,
   });
 });
 
@@ -90,6 +91,7 @@ let wired = false;
 export function wireGlance(): void {
   if (wired) return;
   wired = true;
+  wireStainLab();
   wireStatus();
   wireIsland();
   wireWidgets();

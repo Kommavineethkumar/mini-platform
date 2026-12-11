@@ -213,6 +213,12 @@ button.mb-stat:hover {
   font-size: var(--fs-body);
 }
 
+/* Labs Stain: "Carries a value from …" under the request's text (pages/common/StainHint.tsx). */
+.mb-req-stain {
+  font-size: var(--fs-sm);
+  color: var(--muted);
+}
+
 .mb-req-acts {
   display: flex;
   gap: var(--sp-15);

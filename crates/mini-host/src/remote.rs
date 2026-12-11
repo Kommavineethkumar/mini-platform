@@ -3382,6 +3382,41 @@ mod tests {
         state.emit(Event::new("settings.changed", json!({})));
     }
 
+    #[test]
+    fn a_stained_request_carries_its_stain_hint_to_the_phone_only_with_the_lab_on() {
+        use mini_contract::{Actor, Risk};
+        let raw = "refunds@claims.example";
+        let site = "harbourferries.example";
+        let dir = tempfile::tempdir().unwrap();
+        let host = crate::HostBuilder::new(dir.path().join("host")).memory_keystore().port(0).ui_dir(None).build().unwrap();
+        let state = &host.state;
+        let add = |detail: Value| {
+            let actor = Actor::Agent { app_id: "dev.mini.agent".into(), run_id: "run_1".into() };
+            let r = crate::dispatch::new_request(RequestKind::Action, &actor, Some("dev.mini.agent"), Some("mail.send.v1"), None, "Send the claim form".into(), detail, Risk::Medium, None);
+            state.store.request_insert(&r).unwrap();
+            r.id
+        };
+        let stain = json!({ "from": [site], "foundBy": "host", "values": [{ "kind": "address", "value": raw, "at": "to", "from": [site] }] });
+        let stained = add(json!({ "input": { "to": raw }, "stain": stain }));
+        let declared = add(json!({ "input": { "to": raw }, "stain": { "from": [site] } }));
+        let plain = add(json!({ "input": { "to": "me@home.example" } }));
+        let lab = |on: bool| {
+            state.store.kv_set("core:app-settings", crate::stain_origins::AGENT_APP, &json!({ crate::stain_origins::LAB_KEY: on })).unwrap();
+            crate::stain_origins::settings_changed(state, crate::stain_origins::AGENT_APP);
+        };
+        let hints = || {
+            let snap = build_snapshot(state).unwrap();
+            assert!(!snap["requests"].to_string().contains(raw), "no value reaches the phone");
+            let rows = snap["requests"].as_array().unwrap().clone();
+            let of = |id: &str| rows.iter().find(|r| r["id"] == json!(id)).unwrap().get("stainHint").cloned();
+            (of(&stained), of(&declared), of(&plain))
+        };
+        lab(true);
+        assert_eq!(hints(), (Some(json!(format!("Carries a value from {site}"))), None, None));
+        lab(false);
+        assert_eq!(hints(), (None, None, None));
+    }
+
     #[tokio::test]
     async fn snapshots_leave_expired_requests_to_the_sweeper_which_announces_them() {
         use mini_contract::{Actor, Risk};

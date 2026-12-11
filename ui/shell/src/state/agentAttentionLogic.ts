@@ -3,6 +3,7 @@
 
 import type { ApprovalRequest } from "@mini/types";
 import type { IslandEntry, IslandKind } from "./island";
+import { requestStainHint } from "./trustModel";
 
 /** An agent run that ended: what the island showed as "done" before it was swept away. */
 export interface FinishedRun { appId: string; text: string; at: number }
@@ -24,23 +25,31 @@ export interface AgentRow {
   deniable: boolean;
   /** The sentence a screen reader hears for the row. */
   label: string;
+  /**
+   * Labs Stain: "Carries a value from shop.example" on a request row whose request carries a value a page showed, with the
+   * lab on (`stainHint` in trustModel.ts). The site only, never the value. Information only: Review and Decline are the same.
+   */
+  stain?: string;
 }
 export interface AgentGroup { id: AgentGroupId; label: string; rows: AgentRow[] }
 
-export type AgentRequest = Pick<ApprovalRequest, "id" | "kind" | "actor" | "summary" | "createdAt" | "status">;
+export type AgentRequest = Pick<ApprovalRequest, "id" | "kind" | "actor" | "summary" | "createdAt" | "status"> & Partial<Pick<ApprovalRequest, "detail">>;
 export interface AgentInput {
   requests: readonly AgentRequest[];
   entries: readonly IslandEntry[];
   finished: readonly FinishedRun[];
   isAgent: (appId: string) => boolean;
   nameOf: (appId: string) => string;
+  /** Labs Stain is on: a request row that carries values a page showed says so (`AgentRow.stain`). */
+  stainLab?: boolean;
 }
 
 const GROUP_LABEL: Record<AgentGroupId, string> = { needs: "Needs you", working: "Working", finished: "Finished" };
 const STATE_WORD: Record<AgentGroupId, string> = { needs: "needs you", working: "is working", finished: "finished" };
 
-function row(group: AgentGroupId, key: string, appId: string, who: string, text: string, at: number, extra: { requestId?: string; deniable?: boolean } = {}): AgentRow {
-  return { key, group, appId, who, text, at, requestId: extra.requestId, deniable: extra.deniable ?? false, label: `${who} ${STATE_WORD[group]}${text ? `: ${text}` : ""}` };
+function row(group: AgentGroupId, key: string, appId: string, who: string, text: string, at: number, extra: { requestId?: string; deniable?: boolean; stain?: string } = {}): AgentRow {
+  const label = `${who} ${STATE_WORD[group]}${text ? `: ${text}` : ""}${extra.stain ? `. ${extra.stain}` : ""}`;
+  return { key, group, appId, who, text, at, requestId: extra.requestId, deniable: extra.deniable ?? false, label, ...(extra.stain ? { stain: extra.stain } : {}) };
 }
 
 /**
@@ -56,7 +65,8 @@ export function agentGroups(i: AgentInput): AgentGroup[] {
   for (const r of pending) {
     asked.add(r.id);
     const appId = r.actor.kind === "agent" ? r.actor.appId : "";
-    needs.push(row("needs", `request/${r.id}`, appId, i.nameOf(appId), r.summary, r.createdAt, { requestId: r.id, deniable: r.kind !== "question" }));
+    const stain = r.kind === "question" ? undefined : requestStainHint({ detail: r.detail ?? {} }, i.stainLab === true);
+    needs.push(row("needs", `request/${r.id}`, appId, i.nameOf(appId), r.summary, r.createdAt, { requestId: r.id, deniable: r.kind !== "question", stain }));
   }
   const agents = i.entries.filter((e) => i.isAgent(e.appId));
   for (const e of agents) {
