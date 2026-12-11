@@ -4,7 +4,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { render, type ComponentChildren } from "preact";
 import { act } from "preact/test-utils";
-import { Dialog, MenuItem, Popover, Table, ToastStack, setOverlayHold, setOverlayReady } from "./index";
+import { Dialog, MenuItem, Popover, Portal, Table, ToastStack, setOverlayHold, setOverlayReady } from "./index";
 
 /** Narrows a lookup the test has already established; throws rather than letting `null` flow on. */
 const present = <T,>(value: T): NonNullable<T> => {
@@ -211,6 +211,41 @@ describe("Dialog", () => {
     key("Escape");
     expect(under).toHaveBeenCalledTimes(1);
     expect(over).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps Tab in the dialog opened last, also one drawn outside the one under it; the one under it traps again once it goes", () => {
+    const spy = vi.spyOn(HTMLElement.prototype, "getClientRects").mockReturnValue([{}] as unknown as DOMRectList);
+    try {
+      const under = (over: boolean) => (
+        <Dialog title="Under" onClose={() => {}} footer={<><button type="button">U1</button><button type="button">U2</button></>}>
+          a
+          {over && <Portal><Dialog title="Over" onClose={() => {}} footer={<><button type="button">O1</button><button type="button">O2</button></>}>b</Dialog></Portal>}
+        </Dialog>
+      );
+      // Opened over it later, as a layer is (one mounted in the same commit as the one under it registers first, for Escape too).
+      act(() => { render(under(false), root); });
+      act(() => { render(under(true), root); });
+      const over = present([...document.querySelectorAll<HTMLElement>(".mini-dialog")].find((d) => d.getAttribute("aria-label") === "Over"));
+      const lower = present(root.querySelector<HTMLElement>(".mini-dialog"));
+      expect(lower.contains(over)).toBe(false);
+      const [oClose, o1, o2] = [...over.querySelectorAll<HTMLButtonElement>("button")];
+      const tab = (shiftKey = false) => { const ev = new KeyboardEvent("keydown", { key: "Tab", shiftKey, bubbles: true, cancelable: true }); act(() => { (document.activeElement ?? document.body).dispatchEvent(ev); }); return ev; };
+      // In the middle, Tab is the browser's: the dialog under it does not pull the focus out to itself.
+      act(() => { present(o1).focus(); });
+      expect(tab().defaultPrevented).toBe(false);
+      expect(document.activeElement).toBe(o1);
+      act(() => { present(o2).focus(); });
+      expect(tab().defaultPrevented).toBe(true);
+      expect(document.activeElement).toBe(oClose);
+      expect(tab(true).defaultPrevented).toBe(true);
+      expect(document.activeElement).toBe(o2);
+      // Gone: Tab is the lower dialog's again, and focus that is not in it comes in.
+      act(() => { render(under(false), root); });
+      const [uClose, , u2] = [...lower.querySelectorAll<HTMLButtonElement>("button")];
+      act(() => { present(u2).focus(); });
+      tab();
+      expect(document.activeElement).toBe(uClose);
+    } finally { spy.mockRestore(); }
   });
 
   it("is a dialog, and an alert dialog when it asks before something that cannot be undone", () => {
