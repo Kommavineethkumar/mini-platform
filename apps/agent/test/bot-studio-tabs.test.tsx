@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
-// Bot Studio's five tabs by the names a person reads (Profile, Behaviour, Automation, Test, Activity), and what each
-// one holds: who the bot is, how it behaves and what it knows, what makes it run, a place to try it, what it has done.
+// Bot Studio's six tabs by the names a person reads (Profile, Behaviour, Automation, Test, Activity, Memory), and what
+// each one holds: who the bot is, how it behaves, what makes it run, a place to try it, what it has done, what it keeps.
 // Nothing the Studio could do before is missing; it is only somewhere a person would look for it.
 import { describe, expect, it } from "vitest";
 import { studioHarness } from "./studioHarness";
@@ -8,10 +8,10 @@ import { studioHarness } from "./studioHarness";
 const h = studioHarness();
 
 describe("Bot Studio's tabs", () => {
-  it("are Profile, Behaviour, Automation, Test and Activity, and open on Profile", async () => {
+  it("are Profile, Behaviour, Automation, Test, Activity and Memory, and open on Profile", async () => {
     const { c, scout } = await h.setup();
     await h.open(c, scout);
-    expect(h.tabs().map((t) => t.textContent)).toEqual(["Profile", "Behaviour", "Automation", "Test", "Activity"]);
+    expect(h.tabs().map((t) => t.textContent)).toEqual(["Profile", "Behaviour", "Automation", "Test", "Activity", "Memory"]);
     expect(h.tabs()[0]?.getAttribute("aria-selected")).toBe("true");
     expect(h.panel("overview").hidden).toBe(false);
     expect(h.panel("overview").getAttribute("aria-label")).toBe("Profile");
@@ -20,8 +20,8 @@ describe("Bot Studio's tabs", () => {
   it("name each panel after its tab", async () => {
     const { c, scout } = await h.setup();
     await h.open(c, scout);
-    const names = (["overview", "builder", "triggers", "playground", "runs"] as const).map((t) => h.panel(t).getAttribute("aria-label"));
-    expect(names).toEqual(["Profile", "Behaviour", "Automation", "Test", "Activity"]);
+    const names = (["overview", "builder", "triggers", "playground", "runs", "memory"] as const).map((t) => h.panel(t).getAttribute("aria-label"));
+    expect(names).toEqual(["Profile", "Behaviour", "Automation", "Test", "Activity", "Memory"]);
   });
 
   it("Profile is who the bot is and a way to take it elsewhere, with no run numbers", async () => {
@@ -31,10 +31,18 @@ describe("Bot Studio's tabs", () => {
     expect(h.panel("overview").querySelector(".bs-health-strip")).toBeNull();
   });
 
-  it("Behaviour holds how it acts and what it remembers", async () => {
+  it("Behaviour holds how it acts, and no longer its memory", async () => {
     const { c, scout } = await h.setup();
     await h.open(c, scout, "builder");
-    expect(h.sections("builder")).toEqual(["Role and instructions", "Model and access", "Skills", "Models and thinking", "Limits", "Apps it may use", "Working memory inspector"]);
+    expect(h.sections("builder")).toEqual(["Role and instructions", "Model and access", "Skills", "Models and thinking", "Limits", "Apps it may use"]);
+  });
+
+  it("Memory (AGT-47) holds the working memory inspector, opened from the tab strip", async () => {
+    const { c, scout } = await h.setup();
+    await h.open(c, scout);
+    await h.goTab("Memory");
+    expect(h.panel("memory").hidden).toBe(false);
+    expect(h.sections("memory")).toEqual(["Working memory inspector"]);
   });
 
   it("Automation holds everything that makes the bot run without being asked: schedules, triggers, handoffs, mail and team work", async () => {

@@ -1337,6 +1337,10 @@ button.todo-strip:hover { background: var(--hover); }
 .ag-mail-from { font-family: var(--mono); font-size: var(--fs-meta); color: var(--ink2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ag-mail-subject { color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ag-mail-acts { grid-column: 1 / -1; display: flex; align-items: center; gap: var(--sp-2); flex-wrap: wrap; }
+/* AGT-49: Inbox / Answers / Held with their counts, and the Undo line after a delete. */
+.ag-mail-count { margin-left: var(--sp-15); color: var(--muted); font-variant-numeric: tabular-nums; }
+.ag-mail-undo { display: flex; flex-direction: column; gap: var(--sp-1); font-size: var(--fs-sm); }
+.ag-mail-undo-row { display: flex; align-items: center; gap: var(--sp-2); flex-wrap: wrap; }
 .ag-rules { width: 100%; border-collapse: collapse; }
 .ag-rules th { text-align: left; font-weight: var(--fw-medium); padding: var(--sp-15) var(--sp-2) var(--sp-15) 0; vertical-align: top; }
 .ag-rules td { padding: var(--sp-15) 0; display: flex; gap: var(--sp-15); flex-wrap: wrap; }
