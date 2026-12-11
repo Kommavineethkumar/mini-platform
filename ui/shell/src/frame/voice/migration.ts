@@ -1,8 +1,10 @@
-// Runs the Voice Island → Voice + Island switch (state/islandMigration.ts) in the real shell.
+// Runs the Voice Island → Voice + Island switch (state/islandMigration.ts) in the real shell. When the person must decide, it asks in the
+// "Switch to Voice and Island?" sheet (state/islandSwitch.ts, SwitchSheet.tsx), which then shows the switch's steps and its result (VOI-11).
 import { api } from "../../api/client";
 import { installSource } from "../../pages/library/logic";
 import { apps, toast } from "../../state/store";
-import { planMigration, runMigration, type InstalledLite, type MigrationEnv } from "../../state/islandMigration";
+import { planMigration, runMigration, stepsFor, type InstalledLite, type MigrationEnv, type MigrationWatch, type Outcome, type Plan } from "../../state/islandMigration";
+import { switchSheet } from "../../state/islandSwitch";
 import { VOICE_ISLAND_ID } from "../../state/island";
 
 const env: MigrationEnv = {
@@ -25,7 +27,10 @@ const lite = (): InstalledLite[] => apps.value.map((a) => ({ id: a.id, version: 
 
 let busy = false;
 let offered = false;
-/** Called when the apps are loaded. Quiet when there is nothing to do; one toast with a Switch button when the person must decide. */
+/** The switch the sheet asked about, kept until the person answers it. */
+let pending: Plan | null = null;
+
+/** Called when the apps are loaded. Quiet when there is nothing to do; the "Switch to Voice and Island?" sheet when the person must decide. */
 export async function checkMigration(): Promise<void> {
   if (busy || !apps.value.some((a) => a.id === VOICE_ISLAND_ID)) return;
   const quiet = planMigration(lite(), []);
@@ -41,14 +46,39 @@ export async function checkMigration(): Promise<void> {
   const plan = planMigration(lite(), catalog.map((c) => ({ packageId: c.packageId, version: c.version, source: c.source, capabilities: (c.capabilities ?? (c as { manifest?: { capabilities?: { id: string }[] } }).manifest?.capabilities)?.map((k) => k.id) })));
   if (plan.kind !== "offer") return;
   offered = true;
-  toast("Voice Island is now two apps: Voice and Island.", {
-    action: "Switch",
-    onAction: () => {
-      busy = true;
-      void runMigration(env, plan).then((r) => {
-        busy = false;
-        toast(r.ok ? "Switched to Voice and Island. Your settings were kept." : r.reason, r.ok ? undefined : { icon: "warn" });
-      });
+  pending = plan;
+  switchSheet.value = { phase: "ask", installs: plan.install.map((s) => s.packageId), steps: stepsFor(plan) };
+}
+
+/** Switch on the sheet: run the switch, showing each step as it starts, then the result in the same sheet. */
+export async function runSwitch(run: (plan: Plan, watch: MigrationWatch) => Promise<Outcome> = (plan, watch) => runMigration(env, plan, watch)): Promise<void> {
+  const plan = pending;
+  if (!plan || busy) return;
+  busy = true;
+  const steps = stepsFor(plan);
+  let kept: string[] = [];
+  switchSheet.value = { phase: "moving", steps, current: steps[0] ?? "check", done: [] };
+  const r = await run(plan, {
+    step: (next) => {
+      const cur = switchSheet.peek();
+      const done = cur?.phase === "moving" && cur.current !== next ? [...cur.done, cur.current] : cur?.phase === "moving" ? cur.done : [];
+      switchSheet.value = { phase: "moving", steps, current: next, done };
     },
-  });
+    kept: (keys) => { kept = keys; },
+  }).catch((e: unknown): Outcome => ({ ok: false, reason: (e as Error)?.message || "The switch did not finish." }));
+  busy = false;
+  pending = null;
+  switchSheet.value = r.ok ? { phase: "done", kept } : { phase: "failed", reason: r.reason };
+}
+
+/** Not now, Done or Close. While the switch runs the sheet stays: it would otherwise hide a step that is half done. */
+export function closeSwitch(): void {
+  if (switchSheet.peek()?.phase === "moving") return;
+  switchSheet.value = null;
+}
+
+/** For tests: a sheet asked about `plan`, as checkMigration leaves it. */
+export function offerSwitchForTest(plan: Plan): void {
+  pending = plan; busy = false;
+  switchSheet.value = plan.kind === "offer" ? { phase: "ask", installs: plan.install.map((s) => s.packageId), steps: stepsFor(plan) } : null;
 }
