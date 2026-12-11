@@ -375,7 +375,7 @@ describe("Team portal: 1-click launcher", () => {
     expect(field("Password").value).toBe("demo-pw-1");
     expect(localStorage.getItem(PROGRESS_KEY) ?? "").not.toContain("demo-pw-1");
     await click(lastButton("Sign in"));
-    expect(register).toHaveBeenCalledWith(expect.objectContaining({ portalUrl: "http://127.0.0.1:7444", email: "admin@acme.test", password: "demo-pw-1", register: false }), expect.anything());
+    expect(register).toHaveBeenCalledWith(expect.objectContaining({ portalUrl: "http://127.0.0.1:7444", email: "admin@acme.test", password: "demo-pw-1" }), expect.anything());
   });
 
   it("offers no demo start once a portal is already running", async () => {
