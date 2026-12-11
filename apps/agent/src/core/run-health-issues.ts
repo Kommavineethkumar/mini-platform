@@ -86,12 +86,13 @@ function capped(issues: Issue[]): Issue[] {
   return issues.filter((i) => !drop.has(i));
 }
 
-/** Clean rows in `scope` (oldest first) after the newest row carrying this Issue's own hit; every clean row when none carries it. */
+/** Clean rows in `scope` (oldest first) after the newest row carrying this Issue's own hit; every clean row when none carries it. A person's "bring back" starts the count over: only rows that began after `reopenedAt` count. */
 function cleanRunsSince(scope: RingRow[], issue: Issue): number {
   let n = 0;
   for (let i = scope.length - 1; i >= 0; i--) {
     const row = scope[i];
     if (!row) continue;
+    if (issue.reopenedAt !== undefined && row.startedAt <= issue.reopenedAt) continue;
     if (row.hits.some((h) => sameHit(h, issue.signal, issue.key))) break;
     if (row.hits.some((h) => h.id === "finished_clean")) n += 1;
   }

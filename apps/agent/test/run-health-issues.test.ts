@@ -175,6 +175,23 @@ describe("applyStamp: resolving and coming back", () => {
     expect(applyAll(more).issues[0]).toMatchObject({ cleanSince: 2 });
   });
 
+  it("bringing an Issue back is not undone by the next clean run; five clean runs after it resolve it again", () => {
+    const cleans = [3, 4, 5, 6, 7].map((n) => stampOf(n, [clean]));
+    const resolved = applyAll([...opened, ...cleans]);
+    const reopenAt = T0 + 7_500;
+    const back = changeIssue(resolved, "bot:b1|repeated_tool_error|web.fetch", { kind: "reopen" }, reopenAt);
+    expect(back.issues[0]).toMatchObject({ state: "open", cleanSince: 0 });
+    const after = [8, 9, 10, 11, 12].map((n) => stampOf(n, [clean]));
+    const scope = (k: number) => [...opened, ...cleans, ...after.slice(0, k)].map(ringRowOf);
+    let b = back;
+    after.forEach((s, i) => { b = applyStamp(b, s, scope(i + 1), T0 + DAY); });
+    expect(b.issues[0]).toMatchObject({ state: "resolved", resolvedReason: "clean" });
+    const one = applyStamp(back, at(after, 0), scope(1), T0 + DAY);
+    expect(one.issues[0]).toMatchObject({ state: "open", cleanSince: 1 });
+    const four = after.slice(0, 4).reduce((acc, s, i) => applyStamp(acc, s, scope(i + 1), T0 + DAY), back);
+    expect(four.issues[0]).toMatchObject({ state: "open", cleanSince: 4 });
+  });
+
   it("clean runs of another subject do not count", () => {
     const other = [3, 4, 5, 6, 7].map((n) => stampOf(n, [clean], { subject: "chats" }));
     const book = applyAll(opened);
