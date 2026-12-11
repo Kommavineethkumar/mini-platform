@@ -4743,3 +4743,42 @@ Same switch (`labs.baton`), still off by default; the Agent may do nothing new, 
   native pages, which the desktop draws above the shell. The Island app shows the message, not the numbered steps. Per-step
   narration covers headless answers only (a hand-off to the Agent panel ends at "Sent to Agent"). Not looked at in a running Mini
   window. BUILD.md is generated from the gap reports, so its three rows still say Partial.
+
+## Flows LIB-02, LIB-03 and LIB-07: Open on an installed app's page, Confirm and Installing before the installed screen, the Updates tab as a list with Update all (`portal.html#flow=LIB-02`, `#flow=LIB-03`, `#flow=LIB-07`; on by default, no Labs entry)
+
+LIB-01 needed nothing here: its tabs, search and kind chips were already on main.
+
+- Already there: the app page's primary button already read Install (BUILD.md still says "Get"). The scope picker, the permission
+  review and, with "What it can touch" (on by default), the installed screen with Open and what it can reach were there too.
+- Built, LIB-02: an installed app's page now has Open as its primary button, if the app is on and has a screen. An update waiting
+  keeps Update to x.y.z first.
+- Built, LIB-03: a fresh install from the catalogue now has a Confirm step after "Who is this for?". It reads "Install Terminal
+  Buddy 0.9.2 for Just me.", with the listing's permissions in one sentence. If the listing asks for nothing to allow, the button is
+  Install for <scope>. If it asks for something, the button is Continue and the usual review follows. Nothing is asked of the host
+  before that press, and Back returns to the scope. While the host installs (after the Confirm step's Install, or the review's),
+  an Installing step names the app, version and scope with a progress bar. The host sends no progress events for an install, so the
+  bar runs without a value. A failure returns to the step that started it, with the error. The installed screen now also lists
+  what the install added: screens, actions, a background worker, settings and widgets, from the installed manifest. A file install
+  has no version from the catalogue, so it goes straight to the review as before.
+- Built, LIB-07: the Updates tab is now a list. Each row shows the name, "0.9.2 → 1.0.0", a "+ <access>" pill for each permission
+  the catalogue says it adds (or No new access), the notes, the update icon, and Update (Review when it adds access). Update all
+  runs the same one-click update as the icon, one app at a time, only for updates that add nothing. A line names the ones that
+  wait for their own review. If the host opens a review anyway, Update all stops there. A failed update shows on its row, and the
+  closing toast is the failure toast.
+- Left out: the Verified publisher pill and the per-version Signed pill. The catalogue and the Portal's versions list carry no
+  verified-publisher or signature field (only sha256, size, scan and blockedAt), so showing either would claim something the data
+  does not say. Per-version notes: the Portal keeps notes only for the current listing, which the page already shows under that
+  version. The CLI dialog's title (LIB-06) and the kind chips' names (LIB-01) are not part of this change.
+- On by default: it all works in the web UI over the calls the Library already makes (install, confirm, updateApp), needs nothing
+  from the Rust host, sends nothing new off the device and gives the agent nothing new.
+- Code: ui/shell/src/pages/library/installSteps.ts (`askedOf`, `needsConsent`, `confirmCopy`, `addedLines`, `updateRow`,
+  `versionMove`, `updateAllPlan`, `updateAllNote`, `updateAllSummary`), InstallFlow.tsx (Confirm step, `InstallingDialog`,
+  What it added on `ReadyDialog`), AppDetail.tsx (Open), UpdatesList.tsx, index.tsx (version and asks on Get, the list on Updates),
+  library.css (`.lib-upd-name`).
+- Tests: ui/shell/src/pages/tests/library.installSteps.test.ts (Confirm words with and without a review to follow or known asks,
+  asks from the manifest, what it added, rows, the plan and its note, the summary and its failure tone);
+  library.libstore.ui.test.ts (Confirm before any host call, Back, Installing while the host works, installed screen with what it
+  added and Open, the review kept, a failure back on Confirm; Install, Open and Update on the app page; Updates rows, Review, Update
+  all only for updates that add no access, stop at a review, failure toast).
+- Left: no real progress until the host sends install events. Update all leaves the review-needing updates to their rows. Not
+  looked at in a running Mini window. BUILD.md is generated from the gap reports, so its rows still say Partial.

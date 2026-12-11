@@ -26,6 +26,8 @@ import { AppSettings } from "./AppSettings";
 import { FileDialog } from "./FileDialog";
 import { OfflineNote } from "./OfflineNote";
 import { InstallFlow, type InstallTarget } from "./InstallFlow";
+import { UpdatesList } from "./UpdatesList";
+import { askedOf } from "./installSteps";
 import { PublishDialog } from "./PublishDialog";
 import { MyListings } from "./MyListings";
 import type { PublishOutcome } from "./publish";
@@ -89,7 +91,8 @@ export function LibraryPage(props: PageProps) {
       openLedgerLine={(line) => props.navigate("settings", { section: "agent", row: "trust", line })} />;
   }
 
-  const get = (e: RichEntry) => setFlow({ source: installSource(e), name: e.name, icon: e.icon, category: e.category, appId: e.installed ? e.packageId : undefined });
+  const get = (e: RichEntry) => setFlow({ source: installSource(e), name: e.name, icon: e.icon, category: e.category, appId: e.installed ? e.packageId : undefined,
+    ...(e.installed ? {} : { version: e.version, asks: askedOf(e as RichEntry & { manifest?: unknown }) }) });
   const update = (e: RichEntry) => {
     if (catalog.error) return;
     const cur = apps.data?.find((a) => a.id === e.packageId);
@@ -156,6 +159,9 @@ export function LibraryPage(props: PageProps) {
       }
       return <Empty icon="search" title={query || scope !== "all" || kind !== "all" ? "Nothing matches" : "The catalog is empty"} sub={query || scope !== "all" || kind !== "all" ? "Try another search, scope or kind." : "No apps are available in this context yet."}
             action={(query || scope !== "all" || kind !== "all") ? <Button onClick={() => { setQuery(""); setScope("all"); setKind("all"); }}>Clear filters</Button> : undefined} />;
+    }
+    if (tab === "updates") {
+      return <UpdatesList entries={shown} tree={tree.data} onUpdate={update} onDetails={(e) => setSelected(catalogKey(e))} onDone={refresh} toast={props.toast} />;
     }
     if (streetOn && tab === "apps" && streetMode === "street") {
       return <StreetView entries={shown} tree={tree.data} onGet={get} onUpdate={update} onDetails={(e) => setSelected(catalogKey(e))} onSettings={openSettings} />;

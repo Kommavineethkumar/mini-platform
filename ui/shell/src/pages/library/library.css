@@ -238,3 +238,17 @@
 .lib-block q { font-style: italic; }
 .lib-block-sheet { padding: var(--sp-2) var(--sp-3); border-radius: var(--r-lg); background: var(--danger-wash); }
 .lib-block-sheet[data-kind="yanked"] { background: var(--warn-wash); }
+
+/* The Updates list (LIB-07): the app's name opens its details, drawn as text, not as a button. */
+.lib-upd-name {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ink);
+  font: inherit;
+  font-weight: var(--fw-semibold);
+  cursor: pointer;
+  overflow-wrap: anywhere;
+  text-align: start;
+}
+.lib-upd-name:hover { text-decoration: underline; }
