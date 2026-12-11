@@ -4428,3 +4428,53 @@ Same switch (`labs.baton`), still off by default; the Agent may do nothing new, 
   save-as-skill (writing a skill file) does not exist. The mock's "Team" pill on each team row and the "New" chip on the
   save row are not drawn (the source label says it). Not looked at in a running Mini window. BUILD.md's two rows still
   say Partial.
+
+## Flows AGT-08 and AGT-17: the run page's step count and receipt, and the inspector's Rules and Health tabs (`agent.html#flow=AGT-08`, `#flow=AGT-17`; on by default, no Labs entry)
+
+- Already on main: the run page's step list, trace on a shared axis, "What it can touch" panel, a big "N of M" with a
+  progress bar, and a receipt that was a prose line over the run's Activity rows; the inspector beside the thread with
+  Run, Plan, Changes, Files, Timeline, Context (model context, pinned context and the chat's and workspace's permission
+  rules, editable) and Bot (bots only). Missing: the reach line, a Reversible chip and table, a Rules tab and a Health tab.
+- Built, AGT-08: a finished run's big number is its step count ("4 steps"); a run still going keeps "N of M" and the
+  bar. Under it, one line counted from the run record: "3 reads · 1 write in Mini · 0 outside Mini", then only the counts
+  there are of simulated (dry run), not allowed, failed, going and not classified steps. The classification
+  (`ui/runReach.ts`, `stepReach`) uses the risk the gate recorded on each tool step (`Step.risk`; for an older record the
+  same pure `classifyActionRisk`): read → read; write_local → in Mini; write_external and send_publish → outside Mini;
+  destructive and credential → by the action's declared side effect (`external`, or a `browser.`/`mcp.` action, is
+  outside; `local`/`destructive` is in Mini). The loop's own tools (ask, delegate, plan, review, handoff, surface) count as
+  steps but not as reads or writes. Not classified: a local agent's report (`kind: "agent"`, work Mini did not run), a
+  step with no action, and a destructive or credential step whose side effect is not known.
+- Built, AGT-08 receipt: a chip, Reversible (nothing changed, or only things in Mini with the run's checkpoint kept), Not
+  reversible (any write reached outside Mini) or Can't tell (still going, a step not classified, a failed step that
+  reached for outside Mini, or in-Mini writes with no checkpoint), its reason in one line, then a short table: Started
+  (and finished), Cost and tokens, Steps, Changed, Left Mini, and when there are some, Allowed for this task and Not
+  classified. The Activity rows and "Open in Activity" stay below it, unchanged.
+- Built, AGT-17: two new tabs after Context. Rules lists "rules that applied in this run": the run does not record which
+  rule decided a call, so each recorded tool call is checked again with the pure rules engine (`evaluatePermissionRules`,
+  the gate's own choice: action, stored input, the site of a `url` in it) against the chat's rules and the workspace's
+  (`ui/inspectorTabs.ts`, `rulesThatMatched`); nothing is re-run. Each rule shows its decision, how many calls it decides
+  and which actions, and whether it is this chat's (or bot's) or every chat's. Below: the calls the run recorded as stopped
+  by a rule, in its own words; the actions allowed for this task (`Run.grantsUsed`); and the Trust ledger lines that let
+  calls run without a card (the existing `useTrustMarks` over the run's Activity rows), each opening in Settings. It says
+  what it cannot know: a rule changed since shows as it is now, calls whose input names no site are not checked against
+  site rules, and Mini's own rules are not listed. The rule editor stays in Context.
+- Built, AGT-17 Health (every chat, not only bots): Healthy / Needs a look, then Model (the chat's, or the bot's own; "no
+  longer offered" when the loaded list lacks it), Provider ("set up", or the picker's own reason it cannot be used),
+  Fallback, Last error (the run's, or its latest failed attempt's), Slots (in use, waiting for a slot) and This chat
+  (running or idle, messages queued) (`healthOf`). It never says "reachable" or a latency: nothing is probed. The Bot tab
+  is kept for a bot's own record.
+- On by default: read-only views over the run record and state the window already holds; need nothing from the Rust host,
+  send nothing new off the device (the Rules tab reads the same Activity rows the run page already reads, through the
+  host on the device) and give the agent nothing new.
+- Code: apps/agent/src/ui/runReach.ts (`stepReach`, `runReach`, `reachLine`, `runReversibility`, `receiptRows`),
+  ui/inspectorTabs.ts (`rulesThatMatched`, `healthOf`), ui/RunView.tsx (header and receipt), ui/Inspector.tsx (`RulesTab`,
+  `HealthTab`, the tab list), ui/uiState.ts (`InspectorTab` gains `rules`, `health`).
+- Tests: apps/agent/test/run-reach.test.ts (classification, counts, line, reversibility, table), test/inspector-tabs.test.ts
+  (matched rules, specificity, workspace, site rules, recorded denials; health rows and states), test/agent-inspector-flow
+  .test.tsx (run page header, live N of M, receipt chip and table with Activity rows kept, Not reversible; Rules tab, empty
+  Rules, Health with no call made), test/ui-v2-workspace.test.tsx (tab lists).
+- Left: the run record does not store which rule decided each call or the browser's site for a call without a `url`, so
+  the Rules tab works from today's rules (storing the matched rule id on `Step` in core/gate.ts would make it exact); Mini's
+  own (host) rules are not readable here. Health shows no model latency or reachability (that would need a probe). The
+  vision's "Changed files" tab name stays "Changes", and Files and Timeline stay. BUILD.md's two rows still say Partial.
+  Not looked at in a running Mini window.
