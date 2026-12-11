@@ -52,7 +52,7 @@ import { ARRANGEMENT_PRESETS, applyArrangement, applySavedLayout, layoutHint, op
 import { toggleRuntimeSidebar } from "../state/sidebar";
 import { notifyView } from "./appCommand";
 import { openRuntimeSwitcher } from "./RuntimeSwitcher";
-import { closeThisWindow } from "../state/popWindows";
+import { closeMainWindow } from "./closeMain";
 import { openUrl } from "../state/openUrl";
 import { contexts, openWorkspaceSearch, switchContext } from "../state/store";
 import { focusFrontView } from "./focusReturn";
@@ -75,7 +75,7 @@ import { NEXT_DO, NEXT_NOT_NOW, nextThingPaletteCommands, runNextThingCommand } 
 import { DESKTAB_NAMES, deskTabPaletteCommands, runDeskTabCommand } from "./deskTabCommands";
 import { TILE_OPEN, TILE_PREFIX, TILE_UNDO, intentTilePaletteCommands, runIntentTileCommand } from "./intentTileCommands";
 import { SEASON_BACK, SEASON_EDIT, SEASON_PREFIX, runSeasonsCommand, seasonsPaletteCommands } from "./seasonsCommands";
-import { LANES_ADD, LANES_LIST, LANES_PREFIX, LANES_SHOW, lanesPaletteCommands, runLanesCommand } from "./lanesCommands";
+import { LANES_ADD, LANES_LIST, LANES_PANES, LANES_PANES_OFF, LANES_PREFIX, LANES_SHOW, LANES_ZIP, lanesPaletteCommands, runLanesCommand } from "./lanesCommands";
 import { FORK_NAMES, forkPaletteCommands, runForkCommand } from "./forkCommands";
 
 /** Put the keyboard in the pane in column `i` (from 0); says so when the window has no such pane. */
@@ -144,7 +144,7 @@ export const COMMANDS: Record<string, () => void> = {
     const f = focused.value ?? layout.value.items.find((i) => i.slot !== "sidebar-panel");
     if (f?.appId === "dev.mini.browser") notifyView(f.id, "browser.closeTab");
     else if (f) closeView(f.id);
-    else closeThisWindow();
+    else closeMainWindow();
   },
   reloadView: () => {
     const f = focused.value ?? layout.value.items.find((i) => i.slot !== "sidebar-panel");
@@ -156,7 +156,7 @@ export const COMMANDS: Record<string, () => void> = {
     if (f?.appId === "dev.mini.browser") notifyView(f.id, "browser.inspect");
   },
   /** Close (the main window: hide) this window (⇧⌘W). */
-  closeWindow: () => closeThisWindow(),
+  closeWindow: () => closeMainWindow(),
   lockMini: () => {
     void api.dpLock("manual").then((st) => { protection.value = st; }).catch((e) => failToast(e));
   },
@@ -387,7 +387,7 @@ export function runCommand(name: string): boolean {
   // Seasons (labs.seasons; frame/seasonsCommands.ts).
   if (name.startsWith(SEASON_PREFIX) || name === SEASON_BACK || name === SEASON_EDIT) return runSeasonsCommand(name);
   // Lanes (labs.lanes; frame/lanesCommands.ts).
-  if (name.startsWith(LANES_PREFIX) || name === LANES_SHOW || name === LANES_LIST || name === LANES_ADD) return runLanesCommand(name);
+  if (name.startsWith(LANES_PREFIX) || name === LANES_SHOW || name === LANES_LIST || name === LANES_ADD || name === LANES_PANES || name === LANES_ZIP || name === LANES_PANES_OFF) return runLanesCommand(name);
   // Fork the moment (labs.fork; frame/forkCommands.ts).
   if (FORK_NAMES.includes(name)) return runForkCommand(name);
   // Tab for the desk (labs.desktab; frame/deskTabCommands.ts).

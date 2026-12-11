@@ -2,13 +2,12 @@ import { BandRim } from "./Rim";
 import { anchorOf, slowUse } from "../state/firstHints";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { Icon, IconButton, MenuItem, MenuSep, Popover, formatShortcut } from "@mini/kit";
-import { setMode, sidebarMode, sidebarSheet, sidebarCollapsed, sidebarHidden, layout, focused, activeLabel, toggleAgentPanel, agentApp, connection, maxPanes, soloPane, islandEntries, islandOpen, peerWindows, winW } from "../state/store";
+import { setMode, sidebarMode, sidebarSheet, sidebarCollapsed, sidebarHidden, layout, focused, activeLabel, toggleAgentPanel, agentPanelOpen, connection, maxPanes, soloPane, islandEntries, islandOpen, peerWindows, winW } from "../state/store";
 import { hasActivities } from "../state/islandActivities";
 import { micActive } from "./micRuntime";
 import { PaneHeader, startSoloMove } from "./Panes";
 import { PaneBandActions } from "./ViewActions";
 import { LayoutPickerButton } from "./LayoutPicker";
-import { columns } from "../state/layout";
 import { IslandCard, IslandView } from "./Island";
 import { IslandHost } from "./voice/IslandHost";
 import { takeover } from "./voice/hostState";
@@ -18,6 +17,7 @@ import { appCommand } from "./appCommand";
 import { TopbarActions } from "./TopbarActions";
 import { TopbarInbox } from "./Inbox";
 import { OfflineChip } from "./OfflineChip";
+import { AppUpdateBand } from "./AppUpdateBand";
 import { BandLeft, BandRight, useBandFit, useBandRooms } from "./BrowserBand";
 import { bandHidesLayouts, bandView, wireToolbar } from "../state/toolbar";
 import { strip as topbarStrip } from "../state/topbarActions";
@@ -220,7 +220,7 @@ export function TopBand() {
   const title = focused.value ? workspace : "Mini";
   const sub = focused.value ? "" : workspace;
   const mode = Math.min(layout.value.mode, maxPanes.value);
-  const agentOpen = agentApp.value ? columns(layout.value).some((c) => c.appId === agentApp.value!.id) : false;
+  const agentOpen = agentPanelOpen.value;
   // While Voice Island owns the band it covers it: nothing underneath may take focus (it is also hidden from screen readers).
   // The strip and a view/sidebar skin hide the band (styles.css): it must not take focus or be read there either.
   const skin = shellSkin.value;
@@ -317,6 +317,7 @@ export function TopBand() {
       )}
       {!focusMode && <TopbarWidgets visible={windowVisible && !covered && !voiceUp} />}
       <TopbarInbox />
+      <AppUpdateBand />
       {!relayIdle && relayChip && <RelayIndicator load={relay} />}
       {/* Recipes by doing (labs.recdo): the recording pill, here because no page ever covers the top bar. */}
       <RecdoPill />

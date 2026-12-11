@@ -27,7 +27,7 @@ export const browserDuplicateDeps: DuplicateDeps = {
     await refreshTabs();
     return tabs.peek().tabs.find((t) => t.id === id) ?? null;
   },
-  close: (id: string) => closeTab(id),
+  close: async (id: string) => { await closeTab(id); },
   note: (text: string) => { quietToast(text); },
 };
 

@@ -31,6 +31,45 @@ function useNow(every: number): number {
   return now;
 }
 
+/** The scroller the film moves in: the nearest ancestor that scrolls (the sidebar's list), else the window. */
+function scrollerOf(el: HTMLElement | null): HTMLElement | Window {
+  for (let p = el?.parentElement ?? null; p; p = p.parentElement) {
+    const y = getComputedStyle(p).overflowY;
+    if (y === "auto" || y === "scroll") return p;
+  }
+  return window;
+}
+
+/** How long the passing chip stays after the film stops moving. */
+export const PASSING_MS = 1_200;
+/**
+ * The time of the first frame still in view while the film scrolls ("Yesterday 4:10 PM" for another day), or null when it
+ * is still. Only listens while mounted; one timer at most, and only after a scroll.
+ */
+function usePassing(film: { current: HTMLOListElement | null }, has: boolean): string | null {
+  const [label, setLabel] = useState<string | null>(null);
+  useEffect(() => {
+    const el = film.current;
+    if (!el || !has) return;
+    const box = scrollerOf(el);
+    let t: ReturnType<typeof setTimeout> | undefined;
+    const onScroll = () => {
+      const top = box instanceof Window ? 0 : box.getBoundingClientRect().top;
+      const frames = [...el.querySelectorAll<HTMLElement>("[data-at]")];
+      const hit = frames.find((f) => f.getBoundingClientRect().bottom > top) ?? frames[frames.length - 1];
+      if (!hit) return;
+      const at = Number(hit.dataset.at);
+      const day = dayLabel(at, Date.now());
+      setLabel(day === "Today" ? clock(at) : `${day} ${clock(at)}`);
+      clearTimeout(t);
+      t = setTimeout(() => setLabel(null), PASSING_MS);
+    };
+    box.addEventListener("scroll", onScroll, { passive: true });
+    return () => { box.removeEventListener("scroll", onScroll); clearTimeout(t); };
+  }, [film, has]);
+  return label;
+}
+
 export function TapeList() {
   void deskTape.value;
   const now = useNow(30_000);
@@ -38,6 +77,8 @@ export function TapeList() {
   const [sel, setSel] = useState<string | null>(null);
   const [focus, setFocus] = useState<string | null>(null);
   const film = useRef<HTMLOListElement>(null);
+  // Flow TAB-21: while the film scrolls, a chip at its top says the time of the frame you are passing.
+  const passing = usePassing(film, list.length > 0);
   // Leaving Tape (another layout, the lab off) leaves the live desk on screen.
   useEffect(() => () => { tapePreview.value = null; }, []);
   const selected = list.some((m) => m.id === sel) ? sel : null;
@@ -80,6 +121,7 @@ export function TapeList() {
       </div>
       {list.length ? (
         <>
+          {passing && <div class="tp-when" aria-hidden="true"><b>{passing}</b></div>}
           <p class="tp-help" id="tp-help">Arrow keys move between frames. Enter shows that moment on the panes; Enter again puts the desk back like it. Escape comes back.</p>
           <ol ref={film} class="tp-film" aria-label="Desk moments, newest first" aria-describedby="tp-help" onPointerLeave={() => { tapePreview.value = selected; }}>
             {list.map((m, k) => {
@@ -91,7 +133,7 @@ export function TapeList() {
               return (
                 <li key={m.id} class={`tp-li${on ? " on" : ""}`}>
                   {head && <div class="tp-day" aria-hidden="true">{head}</div>}
-                  <button type="button" class="tp-frame" data-frame={m.id} aria-pressed={on} tabIndex={roving === m.id ? 0 : -1}
+                  <button type="button" class="tp-frame" data-frame={m.id} data-at={m.at} aria-pressed={on} tabIndex={roving === m.id ? 0 : -1}
                     aria-label={`${momentWhen(m.at, now)}: ${words}`}
                     onFocus={() => setFocus(m.id)}
                     onPointerEnter={() => { tapePreview.value = m.id; }}

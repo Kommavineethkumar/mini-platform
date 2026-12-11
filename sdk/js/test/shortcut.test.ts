@@ -76,3 +76,21 @@ describe("accelerators", () => {
     expect(nativeAccelerator("nope", false)).toBeNull();
   });
 });
+
+describe("how a new talk shortcut reads on each platform (flow VOI-08)", () => {
+  it("lists macOS, Windows and Linux with the same saved keys", async () => {
+    const { platformLabels } = await import("../src/shortcut");
+    expect(platformLabels("Shift+Super+Space")).toEqual([
+      { platform: "mac", name: "macOS", label: "⇧⌘Space" },
+      { platform: "windows", name: "Windows", label: "Shift+Win+Space" },
+      { platform: "linux", name: "Linux", label: "Shift+Super+Space" },
+    ]);
+    expect(platformLabels("Ctrl+Alt+KeyM")?.map((p) => p.label)).toEqual(["⌃⌥M", "Ctrl+Alt+M", "Ctrl+Alt+M"]);
+    expect(platformLabels("nonsense")).toBeNull();
+  });
+  it("says it was saved and how to try it", async () => {
+    const { savedShortcutLine } = await import("../src/shortcut");
+    expect(savedShortcutLine("Shift+Super+Space", "mac")).toBe("Saved. Hold ⇧⌘Space and speak to try it.");
+    expect(savedShortcutLine("Ctrl+Shift+Space", "linux")).toBe("Saved. Hold Ctrl+Shift+Space and speak to try it.");
+  });
+});

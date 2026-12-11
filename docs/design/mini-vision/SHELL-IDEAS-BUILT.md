@@ -5272,3 +5272,359 @@ LIB-01 needed nothing here: its tabs, search and kind chips were already on main
   (none ships with the build; the note lists versions only).
 
 - Not looked at in a running Mini window.
+
+## Flow AGT-50: Bot takes work from boards, only tasks tagged #… and at most N at once (`agent.html#flow=AGT-50`; on by default, no Labs entry)
+
+- What was there on main: Bot Studio's Can take work and May assign work, the per-source work rules (Starts on its own /
+  Waits for my Start / Never, results go out or wait), and the Work page with Start, Post report and Turn down. Missing was
+  the flow's rule "Only tasks tagged #invoice, max 3 at once".
+- Built: Bot Studio's Work rules card has "Tasks from boards": "Only tasks tagged" (a tag such as `#invoice`, one word,
+  any case, saved on Enter or when the field loses focus; empty takes any task) and "At most" (Any number, or 1 to 20 at
+  once). Both save with the rows (`checkRules` checks and keeps them; a stored value that is not valid is no limit) and only
+  ever hold work back. In `runTask` (`boardHold`): a board task that would start on its own but has no `#tag` in its title
+  or notes moves to waiting for the owner's Start (checked again after the claim, so an edit that removes the tag counts);
+  with "at most N", when N of the bot's tasks are already running (the portal's own list of the owner's open work,
+  `GET …/work?owner=me`, an existing read), one more goes back to the queue, deferred a minute; when that list cannot be
+  read it holds back too. The owner's own Start is never held by either. The Work page says why: "Not tagged #invoice, so
+  it waits for your Start."
+- On by default: it fully works in the Agent's worker and view, needs nothing from the Rust host or the portal (no new
+  route; the tag lives with the bot's other work rules on this device), sends nothing new off the device (one existing
+  read of the owner's own work list, only when a limit is set) and gives the agent nothing new (both limits only narrow
+  what starts on its own).
+- Code: apps/agent/src/core/work.ts (`BoardLimits`, `normTag`, `atOnceOf`, `taskHasTag`, `boardHold`, `resolveRules`,
+  `checkRules`), src/core/work-run.ts (`runTask`), src/ui/WorkView.tsx (`WorkRulesEditor` "Tasks from boards", `untagged`
+  on the Work page), src/ui/controllerWork.ts (each bot's tag on the Work page), src/ui/uiState.ts (`WorkBotView.tag`),
+  src/ui/agent.css. Tests: apps/agent/test/work-board-limits.test.ts (tags as written, checks, Start never held, a tagged
+  task runs, an untagged one waits and Start runs it, the at-once limit counts only this bot's other running tasks, holds
+  back when the count is unknown, no read without a limit), test/work-view.test.tsx (the Studio fields save with the rows,
+  a bad tag is refused, clearing it, the Work page's reason).
+- Left: boards have no tag field, so a tag is `#word` in the task's title or notes. The limit applies to board tasks only
+  (not mail, schedules or triggers) and is checked when a task is about to start, so two devices starting at the same
+  moment can briefly go one over. A task held by the limit is tried again a minute later rather than started the moment a
+  slot frees. Not looked at in a running Mini window.
+
+## Flow AGT-74: Research mode, the cited report (`agent.html#flow=AGT-74`; on by default, no Labs entry)
+
+- What was there on main: the composer's Research toggle (more steps, a prompt that asks for several sources and a list of
+  them), and source chips under any answer from the pages a run read (`extractSources`). Missing were the separate
+  research store and the cited report view.
+- Built: a finished Research run with an answer and at least one http(s) source shows a "Report · Cited · N sources" card
+  under the answer in place of the chips: the pages the run read, numbered in the order it read them (title and site, each
+  opening the page; the first five, then "Open all N sources"), Copy report (the answer, then "Sources" with one numbered
+  line per page) and Save to Notes (a new note through Notes' own `notes.create.v1`, as Stream saves one, with the shell's
+  error toast when Notes is missing or Mini refuses, and the button back for another try). Other runs keep the chips.
+- On by default: it fully works in the Agent view, needs nothing from the Rust host, sends nothing new off the device (the
+  sources are the ones the run already kept; Copy goes to the local clipboard and Save to the local Notes app, both on the
+  person's press) and gives the agent nothing new (no new action or prompt; it is only how the answer is shown).
+- Code: apps/agent/src/ui/researchCite.ts (`citedSources`, `isResearchReport`, `reportText`), src/ui/ResearchReport.tsx,
+  src/ui/parts.tsx (the report in place of `Sources` for such a run), src/ui/agent.css. Tests:
+  apps/agent/test/research-report.test.tsx (numbering and dedupe, only http(s), when a run is a report, the copied text,
+  the card under the answer and no chips, Save to Notes with the report text, the error toast and retry, chips for other
+  runs).
+- Left: the separate research store (the raw pages still go into the run's context; keeping them out needs a change to the
+  loop's context handling and a store of its own) and the live "41 sources, 12 read in full" progress card. The answer's
+  own [n] markers are the model's and are not linked to the list, since the model's numbering need not match the order the
+  pages were read. Not looked at in a running Mini window.
+
+## Agent flows round 40: AGT-11, AGT-23 (already built), and AGT-19, AGT-75 to AGT-78 (left out)
+
+- AGT-11 (Tasks page) and AGT-23 (Fork or branch a chat) were already built on main (their sections above); only their
+  BUILD.md rows were stale and now read Shipped.
+- AGT-19 (Review a diff): Accept file and Ask for changes in the Editor's review would approve or steer a run from another
+  app; that touches the approval card and needs a new Editor to Agent message, so it is left out.
+- AGT-75 (Watchers): a watch on a schedule fetches pages on its own (new traffic off the device) and a selector diff needs
+  the Browser's compare action changed: left for a round that puts it behind Labs.
+- AGT-76 (Agent over Slack, Telegram, Discord) needs a relay or pairing service (new server routes) and sends chats off the
+  device; AGT-77 (Computer use) needs the Rust host; AGT-78 (shared compute for team bots) needs portal routes to send bot
+  work through the pool and a per-bot budget. None was built.
+
+## Browser flows, part A (round 40: BRW-02, 04, 07, 08, 10, 11, 19)
+
+### BRW-02: "Ask Mini: …" in the address list (on by default)
+- What: words that read as a question (they end in "?", or open with a question word such as why, how, what, is, can and run to
+  three words or more) get an "Ask Mini: <question>" row at the top of the suggestions, with the Agent's mark, above any page that
+  merely matches the words; the web search stays as the last row. A plain Enter takes that row, so the question asks Mini instead of
+  searching; moving the highlight onto another row goes there. The footer says "↵ ask Mini". The same row and rules hold in the
+  Browser's own field and in the field the shell draws in the top band. ⌘↵ asks from any text, as before.
+- Where: apps/browser/src/core/suggest.ts (`looksLikeQuestion`, `askRow`), core/omnibox.ts (`enterPick`, `resolveCommit`),
+  ui/Omnibox.tsx, ui/Main.tsx (band commit), ui/shell/src/frame/BrowserBand.tsx (`enterWord`, row icon).
+- Tests: apps/browser/src/core/askRow.test.ts; ui/shell/src/frame/browserBand.ui.test.ts ("BRW-02 …").
+- Left: asking opens the Agent with the question in its composer (the existing ⌘↵ hand-off); it does not answer at once. ⌥↵ "ask
+  in the background" is not built: the Browser could only do it by invoking `agent.ask.v1` through `actions.invoke`, a new path for
+  the Agent to run on, so it was left for a decision. ⌥↵ on the row asks the same way.
+
+### BRW-04: page actions fold into ⋯ under 1000 px (on by default)
+- What: in the shell's top band, a window under 1000 px (the compact and tight tiers) folds every page item (Bookmark, Reader,
+  zoom and the rest) into the ⋯ menu instead of keeping the ones that happen to fit, as docs/design/browser-chrome-in-topbar.md
+  § 4b says. From 1000 px they show as before, fitted to the measured room. The pill stays capped at 380 px and the rooms are
+  measured from the island's centre, so the island keeps its place.
+- Where: sdk/types/toolbar.ts `fitBand`. Tests: ui/shell/src/state/toolbarModel.test.ts ("BRW-04 …").
+
+### BRW-07: Reader on ⇧⌘R and in the top bar (on by default)
+- What: ⇧⌘R (Ctrl+Shift+R) toggles Reader, as in other browsers; ⌥⌘R still does where the shell or the Browser sees the key. The
+  native App menu's "Toggle Reader" carries ⇧⌘R, so it works while a native page has the keyboard (the menu is the shell's, sent to
+  the desktop app as before; no host change). The Reader button is in the top band by default (placement stays the person's to
+  change in Customize); Reader settings (font, size, Paper/Sepia/Night) was already there. ⇧⌘R is listed among the Browser's
+  reserved keys in Settings › Shortcuts.
+- Where: apps/browser/src/core/toolbar.ts (Reader `default: "band"`, shortcut), ui/Main.tsx (keys), ui/shell/src/frame/browserKeys.ts
+  (the Browser's keys, moved out of Frame.tsx so they can be tested), state/nativeAppMenu.ts, state/shortcutsModel.ts.
+- Tests: ui/shell/src/frame/browserKeys.test.ts, state/nativeAppMenu.test.ts, apps/browser/src/core/toolbar.test.ts.
+- Left: the "Reader closed · original page" toast. ⌥⌘R no longer comes from the native menu while a page has focus.
+
+### BRW-19: the Extensions page, mini://extensions (on by default)
+- What: an own page of the Browser that says Mini doesn't run browser extensions, how a store listing gets its one-sentence answer
+  (the extension-shaped hole, a Labs idea; with it off the page says so and opens Settings › Labs at its row, never turning it on),
+  and what in Mini does the job of each common kind of extension (Built in, Labs or Recipe), then the kinds with nothing yet and
+  the kinds refused on purpose (coupon finders, wallets). Read from the Browser's own table; nothing is fetched, installed or kept.
+- Where: apps/browser/src/ui/ExtensionsPage.tsx (lazy), core/extHole.ts `insteadRows`, core/url.ts (`extensions` internal page,
+  title), core/icon.ts, ui/common.tsx, ui/Main.tsx, `.xh-list` in ui/styles.css.
+- Tests: apps/browser/src/ui/ExtensionsPage.test.tsx.
+- Left: v2 (an extension as a guest with the four-cell card and dated grants) needs an engine that loads extensions and grant
+  plumbing in the host. The hole itself stays behind its Labs switch (not yet looked at against the live store pages). No menu
+  item leads to the page yet; it opens by its address.
+
+### BRW-11: private tab (traced; nothing new built)
+- Traced: the agent cannot see a person's private tab (apps/browser/src/agentGuard.ts `pickTab` refuses it, worker.ts
+  `browser.tabs.list.v1` leaves it out, core/share.ts hands nothing of it to another app; tests agent.test.ts, automation.test.ts,
+  integrations.private.test.ts), and the private start page says so ("Kept from the agent").
+- Left: a private window (the Browser keeps one tab list for all its views; a window of only private tabs needs a window-scoped tab
+  set) and the "Close private tab? Close and erase" confirm (whether one tab's data is erased on close depends on the host's store).
+
+### BRW-08 print / PDF and BRW-10 picture in picture: left out
+- Both need the host: a print and PDF-export op on the page's web view (WKWebView `printOperation` / `createPDF`, WebView2
+  `PrintToPdf`), and PiP driven on the page's video (a script in the page has no user gesture to start it). No changes in crates/.
+
+## Flows BRW-22, BRW-26, BRW-29, BRW-31 and BRW-33: Lasso a region, a tab per walkthrough page, tabs that wake where they were, a saved-login offer, PDF links to Reader (`browse.html#flow=BRW-22` and the rest; on by default, no Labs entry)
+
+All five finish with existing client calls (`capture`, `ask.agent`, `vault.list`/`vault.fill`, `open.file`, the download list);
+nothing new leaves the device and the agent gets nothing it could not get from the shell's own area picker. BRW-20 (content
+blocking) and BRW-32 (passkeys) were checked again and left Missing: both need the native host (request filtering; the passkey
+entitlement and WebAuthn delegation), and round 40 allows no Rust changes.
+
+### BRW-22: Lasso a region (on by default)
+- What: More › "Lasso a region…" (in the pane's menu and the band's) pictures the page as it is, lays that picture over the page
+  with "Drag to lasso · Esc cancels", and after a drag shows "Region selected · 62×34%" with Ask about it (one Agent draft with the
+  picture and the page's title and address), Copy image and Cancel. Private and agent tabs are refused; the pictures stay in memory
+  and go when the tab changes. Failures use the error toast.
+- Code: apps/browser/src/core/regionLasso.ts (rules, the ask), src/regionLasso.ts (phases, capture, crop, ask, copy),
+  ui/RegionLasso.tsx, ui/Main.tsx (menu and layer), core/toolbar.ts (`menu:lassoRegion`), styles.css.
+- Tests: core/regionLasso.test.ts, regionLasso.test.ts, ui/RegionLasso.test.tsx, core/toolbar.test.ts.
+- Left: Copy text (OCR) needs on-device text recognition from the host. No ⇧⌘L shortcut: the shell's Look panel has that key.
+
+### BRW-26: Walkthrough follower, a tab per shared page (on by default)
+- What: the follower's view opens each new page the presenter shares in its own tab; stepping back to a page already opened returns
+  to that tab (and to the step's anchor) instead of replacing the page in one tab. A closed tab gets a new one.
+- Code: apps/browser/src/core/walkthrough.ts (`stepTab`), ui/Walkthrough.tsx (`openStep`, `FollowNavigation.pages`).
+- Tests: core/walkthrough.test.ts (stepTab), ui/Walkthrough.test.tsx (updated for a tab per page).
+- Left: the invite does not "arrive"; the follower pastes the code. Delivering it needs a server push to that person.
+
+### BRW-29: Tabs wake where they were (on by default)
+- What: the 3-minute default was already on main. A tab put to sleep now keeps how far its page was scrolled and wakes there, with a
+  quiet "Woke up · back where you left it" (or "the page loaded again" when there was nothing to restore). The tab strip marks a
+  sleeping tab with "ᶻᶻ" (Asleep), as the sidebar already did.
+- Code: apps/browser/src/core/sleepWake.ts, pages.ts (`sleepTab`, `noteWaking`, `restorePageScroll`), ui/TabStrip.tsx, styles.css.
+- Tests: core/sleepWake.test.ts, pages.test.ts (two BRW-29 tests), ui/TabStrip.test.tsx.
+- Left: the "freed 142 MB" figure: the host reports no per-page memory.
+
+### BRW-31: Use a saved login when a sign-in field has focus (on by default)
+- What: while a username or password field has focus on the page in front, "Use saved login" shows beside the address and in the
+  band. It lists the site's saved logins (`vault.list`, asked per use by the host) and fills the pick with `vault.fill`, so the
+  password goes from Vault to the page and the Browser never holds it; "Not now" stops the offer on that page. The page is asked only
+  which kind of field has focus (new-password and one-time-code fields are left alone).
+- Code: apps/browser/src/core/loginOffer.ts (field script, rules), src/loginOffer.ts (poll, offer signal, dismiss),
+  ui/LoginOffer.tsx (chip and panel), core/toolbar.ts (`vaultLogin`), ui/Main.tsx, main.tsx, styles.css.
+- Tests: core/loginOffer.test.ts, loginOffer.test.ts, ui/LoginOffer.test.tsx, core/toolbar.test.ts.
+- Left: the offer to save a new login: reading a typed password into the Browser would put the secret in app memory; it needs a
+  host-side capture from page to Vault.
+
+### BRW-33: PDF links open in Reader (on by default)
+- What: when a page's PDF finishes downloading, the Browser opens it in Reader through the existing `open.file` intent ("Opening
+  X in Reader"), or offers "Open in Reader", or only keeps it, as the new Browser setting "PDF links" says (reader, ask or keep;
+  default reader). Private and agent tabs only keep the file.
+- Code: apps/browser/src/core/pdfLinks.ts (rules), src/pdfLinks.ts (download listener), main.tsx; setting `pdfLinks` in
+  manifest.json, core/types.ts, state.ts.
+- Tests: core/pdfLinks.test.ts, pdfLinks.test.ts.
+- Left: PDFs the page engine shows inline never become downloads; handing those over needs the host to see the response type.
+
+- Not looked at in a running Mini window.
+
+## Flow TAB-03: Undo when a tab closes (`sidebar.html#flow=TAB-03`; on by default, no Labs entry)
+
+- What was there on main: closing a tab from the strip, ⌘W or the sidebar dropped it into the Browser's closed ring (20 kept;
+  private, agent and blank tabs never recorded) and ⇧⌘T brought the newest back. Nothing said a tab had closed and there was
+  no Undo.
+- Built: in the Browser, ⌘W, the strip's ×, middle-click and the refused-frame "Close tab" say "Closed “Title”." with Undo
+  for 10 seconds (`closeTabWithUndo`). Undo reopens that very tab from the ring (not merely the newest), with its address,
+  title, group (recreated if gone), pin, profile and scroll, through the same `reopenClosed` that ⇧⌘T uses. In the shell, a
+  sidebar row's ×, its menu's Close and the Inbox's Done get the same toast: the Browser's answer to `sidebar.close` now
+  carries `undo: "undoClose"`, and the toast's Undo sends `sidebar.action {action: "undoClose", id}` (the pattern
+  `undoPlace` already uses). A private or redacted tab gets no toast. An Undo that can no longer be done (the tab is already
+  back, or left the ring) is said as an error (`toastError` in the Browser; a `conflict` answer in the shell).
+- On by default: the shell and the Browser already had everything it needs; no Rust host change, nothing new leaves the
+  device, nothing new for the agent.
+- Code: apps/browser/src/closeUndo.ts, tabActions.ts (`closeTab` returns whether it was recorded, `undoCloseTab`,
+  `UNDO_CLOSE_ACTION`), sidebar.ts (`undo` on close, `undoClose` action), ui/Main.tsx, ui/TabStrip.tsx, duplicate.ts;
+  ui/shell/src/frame/sidebar/closeUndo.ts, sidebar/rows.tsx, Inbox.tsx, frames/actions.tsx.
+- Tests: apps/browser/src/ui/Main.closeUndo.test.ts, apps/browser/src/sidebar.test.ts (undo of a close),
+  ui/shell/src/frame/sidebar/closeUndo.ui.test.ts.
+- Left: closing several tabs at once (a group, "Close others") still has no Undo. Not looked at in a running Mini window.
+
+## Flow SHL-07: the Agent as the sidebar panel (`shell.html#flow=SHL-07`; on by default, no Labs entry)
+
+- What was there on main: the Agent's `panel` view (slot `sidebar-panel`) could be dragged or moved to the side panel, but
+  the band's Agent button always opened the Agent as a pane.
+- Built: the band's Agent button (and the frame menu's) opens the Agent as the single sidebar panel when the sidebar shows in
+  full (not the rail, a sheet, a detached or locked sidebar, nor a runtime window) and no other app holds the panel; otherwise
+  as a pane, as before. It reads "Close agent panel" while the Agent is in either place, and a second press closes it there
+  (`agentPanelStep`, `agentPanelOpen`). The sidebar reports whether it has room (`sidePanelRoom`).
+- On by default: a shell-only placement choice; no Rust host change, nothing sent, nothing new for the agent.
+- Code: ui/shell/src/state/agentPanel.ts, state/store.ts (`toggleAgentPanel`, `agentPanelOpen`), frame/Sidebar.tsx,
+  frame/TopBand.tsx, frame/FrameMenu.tsx.
+- Tests: ui/shell/src/state/agentPanel.test.ts, ui/shell/src/frame/agentPanel.ui.test.ts.
+- Left: the mock's "current task" summary at the top of the panel belongs to the Agent app's own view. Not looked at in a
+  running Mini window.
+
+## Flow SHL-32: ask before closing the window quits Mini with work running (`shell.html#flow=SHL-32`; on by default, no Labs entry)
+
+- What was there on main: the Rust host decides what closing the main window does (hide when background Mini is on, allowed
+  and its icon shows, or pop-outs remain; else quit). Quitting from the menu already asked first when work was running
+  (SRC-13); closing the last window did not.
+- Built: Mini's own close controls on the main window (the Windows caption ×, ⇧⌘W, the Close window command, the sidebar
+  menu's Close window, the window switcher's close) first read `GET /api/v1/background` and, when closing would quit Mini
+  (`closeQuits`) and work is running (`runningWorkFrom`, as SRC-13), ask "Close Mini?" ("Closing this window quits Mini. One
+  thing is still running, and quitting stops it.") listing that work, with "Close anyway". When it hides instead, or the
+  answer is unknown within 1.5 s, or nothing runs, it closes at once as before. Runtime windows close as before.
+- On by default: it only reads a setting the shell already reads and asks in the shell; no Rust host change, nothing sent,
+  nothing new for the agent.
+- Code: ui/shell/src/state/closeAsk.ts, frame/closeWindow.ts (lazily loaded), frame/closeMain.ts, frame/Frame.tsx,
+  frame/WindowCaption.tsx, frame/Sidebar.tsx, frame/RuntimeSwitcher.tsx, state/commands.ts.
+- Tests: ui/shell/src/state/closeAsk.test.ts, ui/shell/src/frame/closeWindow.ui.test.ts.
+- Left: the OS's own close (macOS red button, Alt+F4, a native title bar's ×) goes straight to the Rust host, which would
+  need to ask the shell first; not built (no Rust changes in this lane). Not looked at in a running Mini window.
+
+## Flow SHL-02: a Mini update icon in the top band (`shell.html#flow=SHL-02`; on by default, no Labs entry)
+
+- What was there on main: the host checks for a newer Mini on a schedule; the shell showed it as a toast and in Settings ›
+  About, with per-app update marks in the sidebar, but nothing in the band.
+- Built: while a newer Mini is known (`appUpdate.available`), the band's right side shows one update icon, "Mini 1.5.0 is
+  available. Open About", which opens Settings › About where the release link is. It goes away once the status says none.
+- On by default: it reads a status the shell already holds; no Rust host change, nothing new fetched or sent, nothing for
+  the agent.
+- Code: ui/shell/src/frame/AppUpdateBand.tsx, frame/TopBand.tsx.
+- Tests: ui/shell/src/frame/AppUpdateBand.ui.test.ts.
+- Left: the band's collapse order and the focus/pressed styling still differ from the mock. Not looked at in a running Mini
+  window.
+
+## Flow SHL-15: Rename a pinned layout from the sidebar (`shell.html#flow=SHL-15`; on by default, no Labs entry)
+
+- What was there on main: Rename only in the band's layout picker; the sidebar's pinned-layout menu had Apply, Update, Unpin
+  and Delete.
+- Built: the full sidebar's pinned-layout menu has Rename…, which turns the row into the picker's own name field
+  (`RenameField`, now exported): Enter saves, Escape keeps the old name, an empty or taken name is refused under the field;
+  leaving it puts focus back on that row's ⋯ button. The rail has no room for a field, so its menu has no Rename.
+- On by default: same storage and checks as the picker's Rename; no Rust host change, nothing sent, nothing for the agent.
+- Code: ui/shell/src/frame/sidebar/PinnedLayouts.tsx, frame/LayoutPicker.tsx.
+- Tests: ui/shell/src/frame/layoutNames.ui.test.ts ("Rename from the sidebar").
+- Left: the "Install … first?" step when a layout needs a missing app (needs the install review flow wired into apply).
+
+## Flows checked and left: SHL-01, SHL-19, SHL-25, SHL-33, SHL-34, TAB-08, TAB-14
+
+- TAB-08, TAB-14, SHL-25 and SHL-19 were already built on main (sections above); their BUILD.md rows were stale and now say so.
+- SHL-01 Snap Layouts on Maximize needs the Rust host to answer the Windows hit-test: not built.
+- SHL-33 keeps Cmd+Shift+\ for Focus mode (moving it is a product call); splitting from the Browser works by Ctrl/Cmd+Alt+\,
+  the row menu and the Omnibox.
+- SHL-34 ⌘N new window is not built: the Browser keeps one active tab for all windows, so a second Browser window would mirror
+  the first until it has per-window state.
+
+## Flows TAB-18, TAB-19, TAB-20 and TAB-21: today's strip and All tabs in Rooms, Lanes by pane, Journal's Everything, Tape's passing chip; rows checked for TAB-27, TAB-30 and ONB-22 (`sidebar.html#flow=TAB-18`, `#flow=TAB-19`, `#flow=TAB-20`, `#flow=TAB-21`, `#flow=TAB-27`, `#flow=TAB-30`, `start.html#flow=ONB-22`; on by default, no new Labs entry)
+
+- What was there on main (BUILD.md's "Missing" was stale for all four concepts): Rooms (an opt-in sidebar layout), Lanes as
+  named lanes in a room (`labs.lanes`), Journal (`labs.journal`) and Tape with the time ribbon (`labs.tape`) were all built in
+  earlier rounds. TAB-27's hover reveal, TAB-30's Notes and Recipes rows and ONB-22's first-run hints were built too (their own
+  sections above); their rows only needed the gap report brought up to date, and this round changed no code for them.
+- Built, TAB-18 (Rooms): each other room's row carries a thin strip of when you were in it today, on one strip of today's hours
+  shared by every row so they line up, in the room's colour, and said in the row's name ("Here today 9:00 AM to 9:40 AM.").
+  Stays come from what Rooms already keeps (`Room.visits`, the last 30 entries): a stay ends at the next room you entered, now,
+  or after 90 minutes, because leaving a room for no room is not recorded; back-to-back entries read as one stay. All tabs (a
+  button under the rooms, or the palette's "All tabs of every room") replaces the rooms with one list of every tab of every
+  room and the hallway, newest first, each row saying its room; picking a row brings it up as anywhere in the sidebar; Rooms,
+  Escape or "Show rooms again" go back. The flattened state is per window and not stored.
+- Built, TAB-19 (Lanes, inside `labs.lanes`): beside the named Lanes toggle, By pane shows the room you are in as one lane per
+  pane, left to right as the panes stand, then the dock, the side panel and "Also in this room" (a stack's tabs, notes moved in),
+  each lane that pane's own trail, newest first and named "Left pane · Browser". Zip merges the lanes into one timeline, newest
+  first, each row keeping its pane mark; Unzip and By pane go back. Palette: "Show this room by pane", "Zip the pane lanes",
+  "Show this room as a list". Nothing is stored; turning the lab off puts the list back.
+- Built, TAB-20 (Journal, inside `labs.journal`): Everything, a toggle beside Keep my entries, shows every tab, page and note in
+  the entries as plain rows, newest first, one row per app and address (or title); a press opens it (the address in the Browser,
+  else the app's view). Gaps and panes with neither a title nor an address never become rows.
+- Built, TAB-21 (Tape, inside `labs.tape`): while the film scrolls, a chip at its top says the time of the first frame still in
+  view ("Yesterday 4:10 PM" for another day), and goes 1.2 s after the film stops. It is `aria-hidden`: each frame already says
+  its time.
+- On by default, no new Labs entry: each part fully works in the shell, needs nothing from the Rust host, reads only what the
+  shell already keeps on this device, sends nothing off it and gives the agent nothing. The Rooms parts show wherever Rooms is
+  the sidebar layout; the Lanes, Journal and Tape parts are part of those flows and show only while their existing labs are on.
+- Code: ui/shell/src/state/roomsToday.ts (`todayStrips`, `staysWords`, `allTabs`), state/roomsStore.ts (`roomsFlat`,
+  `setRoomsFlat`), frame/sidebar/Rooms.tsx (`RoomRow` strip, `AllTabs`, By pane and Zip), rooms.css, frame/roomsCommands.ts;
+  state/paneLanes.ts, state/lanesStore.ts (`paneLanesMode`, `setPaneLanes`), frame/lanesCommands.ts, frame/commands.ts;
+  state/journal.ts (`everythingRows`), state/journalStore.ts (`openJournalPane`), frame/sidebar/Journal.tsx, journal.css;
+  frame/sidebar/Tape.tsx (`usePassing`), tape.css.
+- Tests: state/roomsToday.test.ts, frame/sidebar/rooms.allTabs.ui.test.ts, frame/sidebar/lanes.byPane.ui.test.ts (and the
+  palette row list in lanes.ui.test.ts), frame/sidebar/journal.everything.ui.test.ts, frame/sidebar/tape.passing.ui.test.ts.
+- Left: pulling the Rooms list down past its top to flatten (the button and palette do it); Lanes zip by a button, not by
+  merging panes on screen, and there are no pane lanes outside a room; dragging Tape's folded ribbon to scrub, and reloading
+  pages at their scroll and selection on step in (the shell does not know them); ONB-19, ONB-20 and ONB-21 (profile import,
+  password import, default browser) need the Rust host and were left out. Not looked at in a running Mini window.
+
+## Flows ACC-10, ACC-22, LIB-06, LIB-17 and VOI-08, with ACC-05, ACC-24, LIB-15, LIB-23 and VOI-18 checked: workspace steps, start page, incoming install heading, launcher number keys, talk shortcut Save (`start.html#flow=ACC-10`, `#flow=ACC-22`, `portal.html#flow=LIB-06`, `#flow=LIB-17`, `settings.html#flow=VOI-08`; on by default, no new Labs entry)
+
+Round 40. Main's code was read first: two rows were stale and only needed their BUILD.md rows corrected; three flows had gaps that
+could be built in the UI with existing host calls. Nothing here needs the Rust host, sends anything new off the device or gives the
+agent anything new, so all of it is on by default.
+
+### ACC-10 and ACC-22: already shipped (rows corrected)
+- ACC-10: the palette, the switcher menu, the sidebar swipe and Ctrl+Shift+[ / ] all step workspaces and end in the toast "Atlas ·
+  Next workspace. Press Ctrl+Shift+[ to go back." (state/workspaceStep.ts, workspaceStepModel.ts; frame/Frame.tsx binds the keys,
+  state/shortcutsModel.ts lists them). Tests: frame/workspaceSwitch.ui.test.ts. The keys differ from the mock's ⌃⌥← / →, which
+  arrange panes.
+- ACC-22: Settings › General › Start page has New tab (with the Browser), says "Saved. Mini opens there next time." and has the
+  organisation-set copy (pages/settings/General.tsx, state/startPage.ts).
+
+### LIB-06: the incoming install review says where it came from (on by default)
+- What: the review for `mini app install` (or an install another Mini window started) is titled "Install request from outside this
+  window" (or "Update request…"), with "Terminal Buddy 0.9.2 · from a file · for you. The mini command line or another Mini window
+  asked; nothing changes until you accept." A replace or an update asking for more keeps its own headline; the Library's own installs
+  keep "Review install".
+- Code: ui/shell/src/pages/library/incomingWords.ts (`elsewhereHeading`), pages/library/InstallFlow.tsx (`elsewhere` on
+  `ReviewDialog`), frame/IncomingReview.tsx.
+- Tests: pages/tests/library.incomingReview.ui.test.ts.
+- Left: naming the command itself (the host's review does not say which program asked) and the terminal's ✓ line (CLI side).
+
+### LIB-17: ⌘1 to ⌘9 in the launcher (on by default)
+- What: the first nine apps in the order the launcher draws them (Pinned, Recent, All apps; the results while searching), one number
+  per app, carry ⌘1 to ⌘9 (Ctrl+1 to Ctrl+9 off macOS), shown on the tile and summed up in the footer. The key opens that app; the
+  launcher takes it, so the layout keys (⌘1 to ⌘3) behind it are left alone. Shift or Alt with the digit is not the number key.
+- Code: ui/shell/src/state/launcherModel.ts (`numberedTiles`, `tileDigit`), frame/Launcher.tsx, frame/launcher/Tile.tsx,
+  frame/launcher.css (`.lc-num`).
+- Tests: frame/launcherNumbers.ui.test.ts, state/launcherModel.test.ts.
+- Left: ⌘Space to open it (macOS keeps it for Spotlight; ⌘⇧A, All apps and the palette open it).
+
+### VOI-08: Save for a new talk shortcut, with how each platform says it (on by default)
+- What: a recorded chord is no longer saved on the key press. It shows "How each platform says it" (macOS, Windows, Linux), Save
+  keeps it and says "Saved. Hold ⇧⌘Space and speak to try it." (a toast in Settings › Voice, a status line in Voice's own settings),
+  Cancel or Esc keeps the old shortcut, and a save that fails keeps the chord on offer. Both recorders behave the same.
+- Code: sdk/js/src/shortcut.ts (`PLATFORM_NAMES`, `platformLabels`, `savedShortcutLine`); ui/shell/src/pages/settings/Voice.tsx
+  (`ShortcutField`, `saveShortcut`); apps/voice/src/ui/Recorder.tsx, ui/Main.tsx (`save` now resolves whether it was kept),
+  styles.css (`.rec-platforms`).
+- Tests: sdk/js/test/shortcut.test.ts, ui/shell/src/pages/settings/talkShortcut.ui.test.ts, apps/voice/test/recorder.test.tsx.
+- Left: the saved value names the keys (Super, not Mod), as before, so on another platform the same setting reads as the preview
+  shows rather than becoming Ctrl.
+
+### Checked and left out
+- ACC-05 (single sign-on): needs the host to open the browser and receive the OIDC callback (loopback or deep link). Not built.
+- ACC-24 (guest): the names-only directory and the guest app limits are the Portal server's to enforce; not built here.
+- LIB-15 and LIB-23: already built behind the Labs switches Add-on performance warning and Blocked or yanked, in words (both off, for
+  the reasons in labs.ts). What is left needs the host (add-on frames in a host's slots; the blocker, reason and yanked versions
+  reaching the shell; stopping or rolling back an installed copy). Rows updated.
+- VOI-18: the "Mini started in the background" login card needs the host to say a start came from the login item, and the card is
+  the menu-bar icon's. Not built.
+- Not looked at in a running Mini window.

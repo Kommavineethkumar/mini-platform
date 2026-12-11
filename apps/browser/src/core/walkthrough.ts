@@ -196,3 +196,17 @@ export function parseFollowerSignal(v: unknown): FollowerSignal | null {
   const on = seq(v.on), blocked = seq(v.blocked);
   return { mode: v.mode, ...(on !== undefined ? { on } : {}), ...(blocked !== undefined ? { blocked } : {}) };
 }
+
+/**
+ * Flow BRW-26: which tab a follower's step goes to. Each shared page opens in its own tab, so this answers the current walkthrough tab
+ * when it already shows the step's page (a new highlight on the same page), else the tab opened earlier for that page if it is still
+ * open, else null: open a new tab. Pages are compared without their #fragment. `pages` maps a page (no fragment) to the tab opened for it.
+ */
+export function stepTab(url: string, nav: { tab: string | null; pages: ReadonlyMap<string, string> }, open: readonly { id: string; url: string }[]): string | null {
+  const page = (u: string) => u.split("#")[0];
+  const key = page(url);
+  const showing = nav.tab ? open.find((t) => t.id === nav.tab) : undefined;
+  if (showing && page(showing.url) === key) return showing.id;
+  const opened = nav.pages.get(key);
+  return opened && open.some((t) => t.id === opened) ? opened : null;
+}
