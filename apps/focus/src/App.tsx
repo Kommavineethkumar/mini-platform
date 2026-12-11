@@ -199,13 +199,14 @@ export function App() {
   }
   async function act(name: string, input: object = {}) {
     const version = generation.current;
+    const at = workspace.current;
     try {
-      if (workspace.current !== mini.context?.workspace) throw new Error(WORKSPACE_CHANGED);
-      await mini.call(`focus.session.${name}.v1`, { ...input, expectedWorkspace: workspace.current });
+      if (at !== mini.context?.workspace) throw new Error(WORKSPACE_CHANGED);
+      await mini.call(`focus.session.${name}.v1`, { ...input, expectedWorkspace: at });
+      if (!alive.current || version !== generation.current || at !== mini.context?.workspace) return;
       // Recipes by doing (labs): the person started a block from this screen, so a recipe being recorded may keep it as a step,
       // with the same input the action takes (never the workspace guard). The shell keeps it only while recording; it runs nothing.
       if (name === "start") mini.actions?.did?.("focus.session.start.v1", { ...input });
-      if (!alive.current || version !== generation.current) return;
       setError("");
       if (name === "start") setCelebration("");
       setAnnouncement(name === "start" ? "Focus block started." : `Focus block ${name === "complete" ? "complete" : name === "pause" ? "paused" : name === "resume" ? "resumed" : "cancelled"}.`);
